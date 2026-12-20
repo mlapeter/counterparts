@@ -22,7 +22,7 @@ import { openServer } from "../src/adapters/mcp/index.js";
 import type { SpawnPlan } from "../src/adapters/spawn.js";
 import { serveHttp } from "../src/adapters/remote/http.js";
 import { Counterpart } from "../src/core/counterpart.js";
-import { MEET_LINE_OPEN, MEET_NO_ANSWER, ONBOARDING_AHA_KEY, ONBOARDING_ANSWERS_KEY, ONBOARDING_DONE_KEY, ONBOARDING_MEET_KEY, ONBOARDING_OFFERED_KEY, RETENTION_LINE, WEB_RETENTION_LINE, WEB_UNINSTALL, beginNewInstall, finishText, meetingInstructions, offerLine } from "../src/core/onboarding.js";
+import { FIRST_LINE_OPEN, MEET_LINE_OPEN, MEET_NO_ANSWER, ONBOARDING_AHA_KEY, ONBOARDING_ANSWERS_KEY, ONBOARDING_DONE_KEY, ONBOARDING_MEET_KEY, ONBOARDING_OFFERED_KEY, RETENTION_LINE, WEB_RETENTION_LINE, WEB_UNINSTALL, beginNewInstall, finishText, meetingInstructions, offerLine } from "../src/core/onboarding.js";
 
 let root: string;
 let dir: string;
@@ -123,7 +123,10 @@ describe("a cold first chat on claude.ai meets", () => {
     const s1 = String(w1.structured["session"]);
     expect(w1.text).toContain(MEET_LINE_OPEN);
     expect(w1.text).toContain("introduce yourself in one warm line");
-    expect((await call(url, "meet", { session: s1 })).text).toContain("Hi, I'm Claude, with Counterparts now");
+    // GAUNTLET-R2 (item 4a): the introduction names no host.
+    const intro = (await call(url, "meet", { session: s1 })).text;
+    expect(intro).toContain(`"${FIRST_LINE_OPEN} a memory that's mine, so I can carry`);
+    expect(intro).not.toContain("I'm Claude");
     expect((await call(url, "meet", { session: s1, step: "later" })).structured).toMatchObject({ recorded: "later", meet: "later" });
     await close();
 

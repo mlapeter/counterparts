@@ -49,6 +49,12 @@ export interface Caller {
   readonly storeId: string;
   /** IANA zone (`people.time_zone`). */
   readonly timeZone?: string;
+  /**
+   * GAUNTLET-R1: which AI this token was issued to, when its client is known for sure (`oauth.ts#connectionKind`),
+   * as `src/adapters/hosts.ts` names it (`chatgpt`, `claude-ai`). Handed to each call (`McpCallContext.host`) so
+   * wake names the AI that called it, not the door's `claude-ai`. Absent: the connection's client name decides.
+   */
+  readonly host?: string;
 }
 
 /** Token → caller, or null. The token is never logged by anything here. */
@@ -87,12 +93,17 @@ export interface HostedServerOptions {
    * the day, `accounts.ts#noteSeen`). Nothing else about the call. A throw is swallowed.
    */
   readonly onToolCall?: (personId: string) => void;
+  /**
+   * DIR1 (12-20): told the person behind each `remember` that landed (its answer not an error), for the account page's
+   * steps to fold (`accounts.ts#noteSetupDone`). Nothing about what was kept. A throw is swallowed.
+   */
+  readonly onRemember?: (personId: string) => void;
   /** The salt the store tag is keyed with. Random per process when absent. */
   readonly logSalt?: string;
   /** Per-account limits on `/mcp` (`limits.ts`). Absent ⇒ none (tests of the earlier steps). */
   readonly limits?: McpLimits;
   /** Told each limit refusal and each store refused for a missing restore, with the hashed store tag only. A throw is swallowed. */
-  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore", store: string) => void;
+  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized", store: string, detail?: string) => void;
   /**
    * Told each error that became a 500 or a JSON-RPC "internal error": where (`call` a tool or method threw,
    * `door` the MCP transport, `tenant` opening or queuing the store, `route` anything else), the hashed store
@@ -225,6 +236,9 @@ export function createHostedServer(opts: HostedServerOptions): Server {
   const unauthorized = { status: 401, headers: challenge("invalid_token") };
   // Who each connection is (GW1): one server per store serves every connection, so the door remembers.
   const clients = new ConnectionClients();
+  // How many /mcp calls this process has answered 401 (GAUNTLET-R4 E), said on each one's log line.
+  let unauthorizedCount = 0;
+  let noTokenCount = 0;
 
   const mcp = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     // A BROWSER CLIENT ON THE ALLOW-LIST (DIR1: MCP Inspector's web page): its preflight is answered and
@@ -265,6 +279,20 @@ export function createHostedServer(opts: HostedServerOptions): Server {
     }
     if (caller === null) {
       req.resume();
+      // THE DOOR'S TOKEN-CHECK 401s, COUNTED (GAUNTLET-R4 E, 2026-12-20; the locked-store and revoked 401s are not
+      // logged here): this process's count, why, and which client — never the
+      // token, nor anything made from it. The client is the name the connection's `initialize` gave, when the door
+      // knows the connection, else the User-Agent's product, cut to a short plain word (`clientWord`): both are
+      // unauthenticated, so neither is trusted further than a log line. No store: a token that didn't check names none.
+      // A call with no token is how every OAuth client starts (discovery), and a scanner's every hit: those lines
+      // are thinned to the 1st, 10th, 100th… and every 1,000th. A token that didn't check is said each time.
+      unauthorizedCount += 1;
+      if (token === null) noTokenCount += 1;
+      if (token !== null || saidAt(noTokenCount)) {
+        const conn = req.headers["mcp-session-id"];
+        const known = typeof conn === "string" && conn.length > 0 ? clients.get(conn) : undefined;
+        event("door.unauthorized", "none", `n=${String(unauthorizedCount)} why=${token === null ? `no-token no-token-n=${String(noTokenCount)}` : "bad-token"} client=${clientWord(known ?? req.headers["user-agent"])}`);
+      }
       text(res, 401, token === null ? DOOR_WORDS.noToken : DOOR_WORDS.badToken, { ...challenge(token === null ? undefined : "invalid_token"), ...hsts });
       return;
     }
@@ -320,7 +348,21 @@ export function createHostedServer(opts: HostedServerOptions): Server {
               if (now === null || now.personId !== caller.personId || now.storeId !== caller.storeId) throw new TokenRevoked();
               return call();
             });
-          const mcpServer = limits === undefined ? target.server : limits.wrap(target.server, caller.personId, caller.storeId, (reason) => event(`limit.${reason}`, store));
+          const limited = limits === undefined ? target.server : limits.wrap(target.server, caller.personId, caller.storeId, (reason) => event(`limit.${reason}`, store));
+          // GAUNTLET-R1: each message carries the AI its token was issued to, for what wake names (`Caller.host`).
+          const host = caller.host;
+          const mcpServer: typeof limited =
+            host === undefined
+              ? limited
+              : {
+                  handle: (request, context) => limited.handle(request, { ...context, host }),
+                  get clientName() {
+                    return limited.clientName ?? null;
+                  },
+                  get clientVersion() {
+                    return limited.clientVersion ?? null;
+                  },
+                };
           handleMcpPost(req, res, { serial, server: mcpServer }, {
             clients,
             ...(opts.maxBodyBytes === undefined ? {} : { maxBodyBytes: opts.maxBodyBytes }),
@@ -334,6 +376,13 @@ export function createHostedServer(opts: HostedServerOptions): Server {
               if (r.method === "tools/call") {
                 try {
                   opts.onToolCall?.(caller.personId);
+                } catch {
+                  /* a note, not a gate */
+                }
+              }
+              if (r.method === "tools/call" && r.tool === "remember" && r.ok) {
+                try {
+                  opts.onRemember?.(caller.personId);
                 } catch {
                   /* a note, not a gate */
                 }
@@ -386,9 +435,10 @@ export function createHostedServer(opts: HostedServerOptions): Server {
       /* a log, not a gate */
     }
   };
-  const event = (name: `limit.${LimitReason}` | "store.needs-restore", store: string): void => {
+  const event = (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized", store: string, detail?: string): void => {
     try {
-      opts.onEvent?.(name, store);
+      if (detail === undefined) opts.onEvent?.(name, store);
+      else opts.onEvent?.(name, store, detail);
     } catch {
       /* a log, not a gate */
     }
@@ -457,4 +507,20 @@ export function createHostedServer(opts: HostedServerOptions): Server {
   server.headersTimeout = 30_000;
   server.requestTimeout = 300_000;
   return server;
+}
+
+/**
+ * A CLIENT'S NAME, AS A 401's LOG LINE SAYS IT (GAUNTLET-R4 E): the product word before any `/` or space
+ * (`openai-mcp/1.0 (…)` → `openai-mcp`), letters, digits, `.`, `_` and `-` only, at most 40; `unknown` when nothing is
+ * left. The input is whatever the request sent, so nothing else of it reaches the log.
+ */
+export function clientWord(raw: string | null | undefined): string {
+  if (typeof raw !== "string") return "unknown";
+  const word = (raw.trim().split(/[\s/]/, 1)[0] ?? "").replace(/[^\w.-]/g, "").slice(0, 40);
+  return word.length === 0 ? "unknown" : word;
+}
+
+/** The no-token counts a 401 line is said at (GAUNTLET-R4 E): 1, 10, 100, 1,000, then every 1,000th. */
+function saidAt(n: number): boolean {
+  return n === 1 || n === 10 || n === 100 || (n > 0 && n % 1000 === 0);
 }

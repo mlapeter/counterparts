@@ -363,13 +363,14 @@ export function claudeAiInstructions(canary?: string): string {
   return canary === undefined || canary.length === 0 ? CLAUDE_AI_INSTRUCTIONS : `${CLAUDE_AI_INSTRUCTIONS}\n\n${canary}`;
 }
 
-/** What a claude.ai call that needs a session is told when none is live. */
+/** What a claude.ai call that needs a session is told when none is live. GAUNTLET-R2 (item 4b): no host named in
+ *  this or the bind note, since the remote door serves ChatGPT and Gemini with the same words. */
 export const NO_CLAUDE_AI_SESSION =
-  "No claude.ai session is live. Call the `wake` tool first: it starts this conversation's session and returns its id.";
+  "No session is live here. Call the `wake` tool first: it starts this conversation's session and returns its id.";
 
 /** The claude.ai copy of `desktopBindNote`: no Code tab on the other end. */
 export function claudeAiBindNote(session: string): string {
-  return `No session was named, so this call was filed under the most recent claude.ai session — ${session}, which may be another conversation's. Every tool takes "session" here: pass the id wake gave this conversation, so its calls stay together.`;
+  return `No session was named, so this call was filed under the most recent session here — ${session}, which may be another conversation's. Every tool takes "session" here: pass the id wake gave this conversation, so its calls stay together.`;
 }
 
 /**
@@ -386,15 +387,15 @@ export function claudeAiBindNote(session: string): string {
  * unchanged.
  */
 export const CLAUDE_AI_DREAM_LAUNCH_HOW =
-  "`prompt` is the night's procedure as text; every call it names runs here, in order, on the same session id. Its hand-back carries the dream's line and may carry a morning share. In a conversation (the person asked for a dream, or the wake said this conversation runs the night), the dream's line goes to them exactly as it came back: it carries the dream's mark, which keeps the dream out of lived memory. A morning share is told in your own words, as a telling (\"While I slept I dreamed…\"), never as something that happened; a share once told is marked with the reflect tool's phase \"told\" (a call). In the night routine, the share waits for the person's next conversation, untold and unmarked.";
+  "`prompt` is the night's procedure as text; every call it names runs here, in order. Its hand-back carries the dream's line and may carry a morning share. In a conversation (the person asked for a dream, or the wake said this conversation runs the night), the dream's line goes to them exactly as it came back: it carries the dream's mark, which keeps the dream out of lived memory. A morning share is told in your own words, as a telling (\"While I slept I dreamed…\"), never as something that happened; a share once told is marked with the reflect tool's phase \"told\" (a call). In the night routine, the share waits for the person's next conversation, untold and unmarked.";
 
 /** The claude.ai copy of the reflect `launch` result's `how` (see above). */
 export const CLAUDE_AI_REFLECT_LAUNCH_HOW =
-  "`prompt` is the reflection's procedure as text: every call it names runs here, in order, on the same session id. Its hand-back may carry a morning share: it is told to the person in your own words, and a share once told is marked with this tool's phase \"told\" (a call).";
+  "`prompt` is the reflection's procedure as text: every call it names runs here, in order. Its hand-back may carry a morning share: it is told to the person in your own words, and a share once told is marked with this tool's phase \"told\" (a call).";
 
 /** The claude.ai copy of `DESKTOP_DREAM_NOTE`. */
 export const CLAUDE_AI_DREAM_NOTE =
-  "(claude.ai: there is no terminal here, so nobody has shown them that line — say it to them yourself, once, in your own words. And there is no background Agent tool: if they say dream, follow the prompt the launch returns yourself, here.)";
+  "(There is no terminal here, so nobody has shown them that line — say it to them yourself, once, in your own words. And there is no background Agent tool: if they say dream, follow the prompt the launch returns yourself, here.)";
 
 /**
  * THE ONE LINE A FIRST-CHAT NIGHT SAYS (HN1, Mike 11-03): the person hears that
@@ -418,22 +419,25 @@ export const CLAUDE_AI_NIGHT_SAID = "I sorted yesterday's memories just now. Tel
  * the reflection's all say the final message is the hand-back: right for the
  * night routine (`night: true`, left alone), so this line says that in a chat
  * the final message is the reply, with the dream's line in it (review of #740). A dream whose reflection
- * was cut off (`reflects`) gets the reflection alone. Every call names the
- * session: with two chats open, an unnamed call files under the newest one.
+ * was cut off (`reflects`) gets the reflection alone. Every call named the session until GAUNTLET-R4 (with two chats
+ * open, an unnamed call filed under the newest one); now an unnamed night call files under the day's claim.
  */
-export function claudeAiNightLine(p: { readonly session: string; readonly setting: "auto" | "ask"; readonly reflects: string | null; readonly who: string }): string {
+export function claudeAiNightLine(p: { readonly setting: "auto" | "ask"; readonly reflects: string | null; readonly who: string; /** Unused since GAUNTLET-R4: the line names no session. */ readonly session?: string }): string {
+  // NO SESSION ID IN THE NIGHT'S WORDS (GAUNTLET-R4, 2026-12-20): ChatGPT read the id spelled on every call as
+  // "access secrets". The night's calls name none; the server files them under the session holding today's night
+  // (`server.ts#nightClaimSession`), which is this conversation's: its wake claimed the day.
   const start =
     p.reflects === null
-      ? `call the dream tool with phase "launch", session: ${p.session}; it returns the night's procedure (day's end, the dream, the reflection) as text, and every call it names runs here, in order, with session: ${p.session}`
-      : `call the reflect tool with phase "launch", session: ${p.session}, dream: ${p.reflects}; it returns the reflection's procedure as text, and every call it names runs here, in order, with session: ${p.session}`;
+      ? `call the dream tool with phase "launch"; it returns the night's procedure (day's end, the dream, the reflection) as text, and every call it names runs here, in order`
+      : `call the reflect tool with phase "launch", dream: ${p.reflects}; it returns the reflection's procedure as text, and every call it names runs here, in order`;
   const what = p.reflects === null ? "Last night's sorting is due" : "Last night's reflection was cut off";
-  const later = `If ${p.who} says "ask first", call the dream tool with phase "setting", session: ${p.session}, value: "ask"; if "no dreams", value: "off".`;
+  const later = `If ${p.who} says "ask first", call the dream tool with phase "setting", value: "ask"; if "no dreams", value: "off".`;
   if (p.setting === "auto") {
     return `Counterparts: ${what}, and this conversation runs it (the first today; no other conversation is told). Run it now, before you reply: ${start}. The prompt's "final message" rule is for a night routine, not this chat: your final message is your reply to ${p.who}, with the dream's line shown once as it came back. Then write that reply: answer what they said, and say this line once — "${CLAUDE_AI_NIGHT_SAID}" ${later}`;
   }
   return (
     `Counterparts: ${what}, and dreaming asks first. After you answer ${p.who}, ask once, in one plain sentence of your own, whether to sort yesterday's memories now (about a minute: day's end, a dream, a reflection); then wait for their word and don't ask again today. ` +
-    `If they say yes (or "dream"), ${start}; run it then. If they say not today, call the dream tool with phase "decline", session: ${p.session}. If they say to just do it each day, call phase "setting", session: ${p.session}, value: "auto", then run it the same way. If "no dreams", value: "off".`
+    `If they say yes (or "dream"), ${start}; run it then. If they say not today, call the dream tool with phase "decline". If they say to just do it each day, call phase "setting", value: "auto", then run it the same way. If "no dreams", value: "off".`
   );
 }
 
@@ -460,8 +464,12 @@ export const CHAT_FEELINGS_LINE = 'When a feeling shows in what you keep with re
  * entry is the constants above, unchanged; claude.ai's names no Code tab.
  */
 export interface ChatWords {
-  /** The host as a sentence names it: "Claude Desktop", "claude.ai". */
-  readonly label: string;
+  /** "the most recent ___", "No ___ by that id": "Claude Desktop session"; the remote door's names no host
+   *  (GAUNTLET-R2, item 4b: one claude-ai server serves ChatGPT and Gemini too), "session". */
+  readonly sessionWords: string;
+  /** Where a call with no session ran: "Claude Desktop's place (claude-desktop:)"; the remote door's names no scope
+   *  (GAUNTLET-R2, item 2). */
+  readonly placeWords: string;
   /** The place its chats share. */
   readonly place: string;
   readonly instructions: string;
@@ -474,7 +482,8 @@ export interface ChatWords {
 
 export const CHAT_WORDS: Readonly<Record<string, ChatWords>> = {
   [DESKTOP_HOST]: {
-    label: "Claude Desktop",
+    sessionWords: "Claude Desktop session",
+    placeWords: `Claude Desktop's place (${DESKTOP_SCOPE})`,
     place: DESKTOP_SCOPE,
     instructions: DESKTOP_INSTRUCTIONS,
     noSession: NO_DESKTOP_SESSION,
@@ -483,7 +492,8 @@ export const CHAT_WORDS: Readonly<Record<string, ChatWords>> = {
     codeTabClause: " — or, in a Claude Code session (Desktop's Code tab), the id your wake or Stop ask names",
   },
   [CLAUDE_AI_HOST]: {
-    label: "claude.ai",
+    sessionWords: "session",
+    placeWords: "the account's one shared place",
     place: CLAUDE_AI_SCOPE,
     instructions: CLAUDE_AI_INSTRUCTIONS,
     noSession: NO_CLAUDE_AI_SESSION,
@@ -627,3 +637,39 @@ export function deletedNote(title: string, erasedBy: "hosted" | "local"): string
     : `Deleted: "${title}". It's hidden now and erased at the first session after 24 hours; say "undo that" before then to bring it back. Snapshots on this computer keep a copy until they rotate out, about two weeks (\`counterparts delete backups\` clears them).`;
 }
 
+
+/**
+ * THE NIGHT'S WORDS WITHOUT THE SESSION ID, on the remote door (GAUNTLET-R4, 2026-12-20). ChatGPT read the id that
+ * the night's procedure spelled on every call ("session: 1f0c…") as "access secrets", and asked before each. A night
+ * call there needs no id (`server.ts#nightClaimSession`), so the words the night's tools answer with drop it from
+ * every string in the payload (a `session` field, which only reports, stays). The shared core words (the launch prompt, the bundles' part and
+ * finish lines, day's end's ask) are every host's and are left as they are; this takes the clause out on the way
+ * out. A clause it does not know stays, whole: the id said is never wrong, only unneeded.
+ */
+export function withoutNightSession<T>(value: T, session: string): T {
+  if (session.length === 0) return value;
+  if (typeof value === "string") return unsaySession(value, session) as T;
+  if (Array.isArray(value)) return value.map((v) => withoutNightSession(v, session)) as T;
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    // A `session` field stays: it reports which session the call went with (review of #641), and asks nothing.
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = k === "session" ? v : withoutNightSession(v, session);
+    return out as T;
+  }
+  return value;
+}
+
+function unsaySession(text: string, session: string): string {
+  if (!text.includes(session)) return text;
+  return text
+    .split(` Pass \`session: ${session}\` with it, so the write is recorded as the night's rather than as an ordinary amendment.`)
+    .join("")
+    .split(` with session: ${session} and `)
+    .join(" with ")
+    .split(` and session: ${session}`)
+    .join("")
+    .split(`, session: ${session}`)
+    .join("")
+    .split(`session: ${session}, `)
+    .join("");
+}

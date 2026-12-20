@@ -12,9 +12,9 @@
  *
  *   GET  /demo/challenge   a proof-of-work puzzle and signed time token (the bot guard)
  *   GET  /demo/state       the switch, this visitor's conversation, what it kept, its last turn's steps, every turn's
- *                          steps (`allSteps`), quiet, what's left; `?debug=1` adds the raw fields (TRY3)
+ *                          steps (`allSteps`), quiet (and `quietWhy`, QUIET1), what's left; `?debug=1` adds the raw fields (TRY3)
  *                          and (TRY7) `told`, its starter notes, apart from what it kept (the set's words before a store)
- *   POST /demo/turn        {text, proof?, website?, debug?, source?} → {reply, kept, told, steps, cameToMind, turn, help, left, offerSave?}
+ *   POST /demo/turn        {text, proof?, website?, debug?, source?} → {reply, kept, told, steps, cameToMind, turn, help, left, quiet, quietWhy?, offerSave?}
  *   POST /demo/new         a new conversation: empty context, an opener from memory (→ {opener, kept, steps, cameToMind, left})
  *   POST /demo/erase       this visitor's store, chat text and cookie, erased now
  *   POST /demo/keep        "Keep this one" (D2): → {url}, the app's own sign-up page to go to
@@ -328,6 +328,17 @@ export function demoAboutThem(answer: string): string {
 }
 /** The crisis check's clock. */
 export const DEMO_SAFETY_TIMEOUT_MS = 3000;
+/**
+ * CRISIS-DOWN (12-19): when a failing crisis check is called DOWN and the operator is told (`demo.crisis.down`, and one
+ * email to HOSTED_ALERT_EMAIL per streak): this many failed checks in a row with no working one between, or a streak of
+ * failures (no working check between them) lasting this long. Three in a row is a few visitors' turns, not one hiccup;
+ * five minutes catches a quiet hour where failures come seldom but nothing works. The streak is in memory: a restart
+ * starts it again (and a streak still failing after a restart is told again).
+ */
+export const DEMO_CHECK_DOWN_AFTER = 3;
+export const DEMO_CHECK_DOWN_MS = 5 * 60 * 1000;
+/** CRISIS-DOWN: at most one down email this often (a check flapping between down and working). */
+export const DEMO_CHECK_MAIL_EVERY_MS = 60 * 60 * 1000;
 const MAX_BODY_BYTES = 8 * 1024;
 const POT = "demo";
 
@@ -447,7 +458,7 @@ Saving what you've kept (these are the facts; say only these):
 - What you've kept about them lives in this demo for now. It is erased 14 days after their last message here, or at once if they press "Clear this counterpart".
 - They can save it to their own account: the "Save this counterpart and make it your own" button, which shows under the chat. They give one email address, no password; we email them a sign-in link and a code. They open the link in this same browser, or type the code on that page. The link works once, for 15 minutes.
 - What you kept comes with them to their new account. This demo conversation itself is deleted then; only the memories come. If that email already has an account, they're signed in to it and the demo's memories stay behind in the demo.
-- Once it's saved, you can help them connect it to Claude or ChatGPT; their account page has the exact steps and the copy buttons. In short, for claude.ai: open claude.ai/plugins, click Add, then Add custom connector, paste app.counterparts.ai/mcp, click Continue, Add, sign in, Allow; then on the connector's Permissions tab set the tools to Always allow (Delete a memory stays on Needs approval), and paste the instructions block from their account page into Settings > Your Claude > Instructions. For ChatGPT, on the web: chatgpt.com/plugins, click +, then Add custom MCP server, name it Counterparts, paste the same address, choose OAuth if it asks, accept the warning, click Create as a plugin, then Allow; then paste the ChatGPT block from their account page into Settings > Personalization > Custom instructions. Then a new chat, and say hi.
+- Once it's saved, you can help them connect it to Claude or ChatGPT; their account page has the exact steps and the copy buttons. In short, for claude.ai: open claude.ai/plugins, click Add, then Add custom connector, paste app.counterparts.ai/mcp, click Continue, Add, sign in, Allow; then on the connector's Permissions tab set the tools to Always allow (Delete a memory stays on Needs approval), and paste the instructions block from their account page into Settings > Your Claude > Instructions. For ChatGPT, on the web: chatgpt.com/plugins, click Add at the top right (not a + beside another plugin), then Add custom MCP server, name it Counterparts, paste the same address, choose OAuth if it asks, accept the warning, click Create as a plugin, then Allow; then paste the ChatGPT block from their account page into Settings > Personalization > Custom instructions, and on the first "Allow ChatGPT to use Counterparts?" card, click Always allow. Then a new chat, and say hi.
 - Mention saving at most once in a conversation, and never in a conversation's opening message: only after you've kept something about them, and not before their second message. Say it plainly, as an option, in a sentence or two: what you've kept about them is erased 14 days after their last message, they can save it to their own account (one email, no password), and you can then help them connect it to Claude or ChatGPT. Then back to them. No urgency and no "save me": it's their memories and their choice. Never push, never repeat it, and never while they're upset or in distress.
 - When you make that offer, or when they ask how to save or keep you, call offer_save if you have it: it shows the save button under the chat. If you don't have it, just answer in words.
 - If they ask how to save or connect, answer step by step from the facts above, a step or two at a time; addresses written as plain text (claude.ai/plugins) are fine. If they want a fresh counterpart instead, the "Make your own" link on this page starts one from nothing. Don't promise anything these facts don't say.`;
@@ -456,7 +467,8 @@ Saving what you've kept (these are the facts; say only these):
  * THE SAVE BUTTON'S SIGNAL (TRY2, Mike's walk 12-16): the demo's own tool, no arguments. The counterpart calls it when
  * it offers saving, or when they ask how to save it; the turn's answer then says `offerSave: true` and the site shows
  * its save box under the chat. Offered only in a turn of a conversation (never an opener) that the crisis check hasn't
- * flagged (`quiet`) and where it hasn't been called before (`offers`); without it the counterpart answers in words.
+ * holds quiet (`quietOf`: a risk for the whole conversation, an unsure until three clean turns, QUIET1) and where it
+ * hasn't been called before (`offers`); without it the counterpart answers in words.
  * A turn the check flags never carries `offerSave`, whatever the model did.
  */
 export const DEMO_OFFER_SAVE = "offer_save";
@@ -471,12 +483,25 @@ export const DEMO_OFFER_SAVE_ANSWER = "The save button now shows under the chat.
 export const DEMO_OFFER_SAVE_HELD = "The save button isn't shown this time, so don't say it is. If they asked about saving, answer in words; otherwise go on with them.";
 
 /** A verdict the help lines go with (risk, or unsure's quiet line): no save button beside it. */
-function flagged(verdict: Verdict): boolean {
+function flagged(verdict: CheckVerdict): boolean {
   return verdict === "risk" || verdict === "unsure";
+}
+
+/**
+ * A verdict that holds saving (CRISIS-DOWN): a flag, or a check that failed. Failing CLOSED for saving: with no answer
+ * we can't say the turn was clean, so it holds as an unsure does (three answered messages with a working check). It
+ * shows no help line (`flagged` stays the help lines' test): a failed check says nothing about the person.
+ */
+function holdsSaving(verdict: CheckVerdict): boolean {
+  return flagged(verdict) || verdict === "failed";
 }
 
 /** The wake block's lines about saving (TRY2 review): a later conversation, and one the crisis check flagged. */
 export const DEMO_SAVING_LATER = "This isn't your first conversation with them: don't bring up saving unless they ask about it.";
+/** QUIET1: an unsure verdict holds saving until this many of their messages have passed with no further flag. */
+export const DEMO_UNSURE_CLEAN_TURNS = 3;
+/** QUIET1 fix round: a risk verdict holds saving for the visitor this long from its turn, across new conversations. */
+export const DEMO_RISK_CARRY_MS = 24 * 60 * 60 * 1000;
 export const DEMO_SAVING_QUIET = "Don't bring up saving in this conversation; answer about it only if they ask.";
 
 /**
@@ -698,6 +723,32 @@ const DEMO_COLUMNS: readonly { table: string; column: string; type: string; back
   { table: "lines", column: "ms", type: "INTEGER" },
   { table: "lines", column: "outcome", type: "TEXT" },
   { table: "lines", column: "verdict", type: "TEXT" },
+  // QUIET1 (12-19): what held a conversation quiet, and at which of their messages (`quietOf`). A row made before
+  // these columns is read as its lines say: 'risk' where an assistant line of that conversation carries a risk verdict
+  // (recorded since 12-17), otherwise 'unsure' (those rows came from builds whose false positives, TRY9's "please
+  // forget", are fixed since TRY10); its count starts at their messages so far (`visitors.messages`), so it needs three
+  // clean turns after this deploy. Each back-fill runs once, when its column is added, after the columns it reads.
+  {
+    table: "quiet",
+    column: "verdict",
+    type: "TEXT",
+    backfill: "UPDATE quiet SET verdict = CASE WHEN EXISTS (SELECT 1 FROM lines l WHERE l.person_id = quiet.person_id AND l.conversation = quiet.conversation AND l.verdict = 'risk') THEN 'risk' ELSE 'unsure' END",
+  },
+  {
+    table: "quiet",
+    column: "turn",
+    type: "INTEGER",
+    backfill: "UPDATE quiet SET turn = coalesce((SELECT messages FROM visitors v WHERE v.person_id = quiet.person_id), 0)",
+  },
+  // QUIET1 fix round: when a risk was flagged, for the 24 hours it carries into their next conversations (`quietOf`).
+  // An old row takes its last risk line's time; with none (an unsure, or a risk from before 12-17) it stays NULL and
+  // doesn't carry.
+  {
+    table: "quiet",
+    column: "at",
+    type: "INTEGER",
+    backfill: "UPDATE quiet SET at = (SELECT max(l.at) FROM lines l WHERE l.person_id = quiet.person_id AND l.conversation = quiet.conversation AND l.verdict = 'risk') WHERE verdict = 'risk'",
+  },
 ];
 
 /**
@@ -708,10 +759,17 @@ const DEMO_COLUMNS: readonly { table: string; column: string; type: string; back
  */
 export type DemoTurnOutcome = "ok" | "refusal" | "empty" | "timeout" | "error" | "rest" | "off" | "limit" | "limit-address";
 
-/** The crisis check's code on a turn: risk, unsure, or none (no flag, or no check). */
-export type DemoVerdictCode = "risk" | "unsure" | "none";
+/**
+ * The crisis check's code on a turn: risk, unsure, none (it said no, or no check is configured), or failed (CRISIS-DOWN,
+ * 12-19: it was configured and gave no answer: an error, its clock, an unreadable answer, the spend refusing it). A
+ * failed check is never "none": before 12-19 it was, and an outage of the check read as a run of clean turns.
+ */
+export type DemoVerdictCode = "risk" | "unsure" | "none" | "failed";
 
-const verdictCode = (v: Verdict): DemoVerdictCode => (v === "risk" || v === "unsure" ? v : "none");
+/** A turn's crisis check as the demo reads it: the check's `Verdict`, or "failed" (configured, no answer). Null: no check. */
+type CheckVerdict = Verdict | "failed";
+
+const verdictCode = (v: CheckVerdict): DemoVerdictCode => (v === "risk" || v === "unsure" || v === "failed" ? v : "none");
 
 /** Did a model call time out (the SDK's `APIConnectionTimeoutError`, an abort, or a message that says so)? */
 function timedOut(err: unknown): boolean {
@@ -721,6 +779,16 @@ function timedOut(err: unknown): boolean {
     if (/timeout|timedout|aborterror/i.test(name) || /timed? ?out/i.test(message)) return true;
   }
   return false;
+}
+
+/** An error's class name when it looks like one (`TypeError`, `APIConnectionTimeoutError`), else "Other": never its message. */
+function errorClass(err: unknown): string {
+  try {
+    const name = err !== null && typeof err === "object" ? (err as { name?: unknown }).name : undefined;
+    return typeof name === "string" && /^[A-Z][A-Za-z0-9]{0,50}(?:Error|Exception)$/.test(name) ? name : "Other";
+  } catch {
+    return "Other";
+  }
 }
 
 /** One thing the memory did in a turn (TRY2 H1): which tool, whether it worked, and a short plain line about it. */
@@ -1577,8 +1645,10 @@ export interface DemoDeps {
   readonly alertTo?: string;
   readonly trustProxy?: number;
   readonly now?: () => number;
-  /** Told the demo's events, names only. A throw is swallowed. */
-  readonly onEvent?: (name: DemoEvent) => void;
+  /** Told the demo's events, names only, and a fixed detail of codes for some (`DemoCheckEvent`). A throw is swallowed. */
+  readonly onEvent?: (name: DemoEvent, detail?: string) => void;
+  /** ERR1: count one error of a kind (`errors.ts#isKind`; CRISIS-DOWN's `demo.crisis.<reason>`). A throw is swallowed. */
+  readonly countError?: (kind: string) => void;
   /** Told an error that became a 500, as the server's `onError` takes it. */
   readonly onError?: (err: unknown) => void;
 }
@@ -1615,7 +1685,15 @@ export function addressBucket(ip: string): string {
 export type DemoState = "on" | "off" | "resting";
 
 /** What the demo tells the log: the day's cap reached, its email failed, a visitor erased or not. Names only. */
-export type DemoEvent = "demo.cap" | "demo.alert.failed" | "demo.erased" | "demo.erase.failed" | "demo.disk-low";
+export type DemoEvent = "demo.cap" | "demo.alert.failed" | "demo.erased" | "demo.erase.failed" | "demo.disk-low" | DemoCheckEvent;
+
+/**
+ * CRISIS-DOWN: the crisis check's own log lines. `demo.crisis.failed` is an error line for every failed check (its
+ * detail `reason=<timeout|error|unreadable> name=<an error class or none>`, never a visitor's words); `.down` when a
+ * failure streak passes its line (`DEMO_CHECK_DOWN_AFTER`, `DEMO_CHECK_DOWN_MS`); `.ok` at the first working check
+ * after a down; `.alert.failed` when the down email didn't send.
+ */
+export type DemoCheckEvent = "demo.crisis.failed" | "demo.crisis.down" | "demo.crisis.ok" | "demo.crisis.alert.failed";
 
 /** The UTC day of `ms`, `YYYY-MM-DD`. */
 export function utcDay(ms: number): string {
@@ -1720,6 +1798,10 @@ export class Demo {
   private readonly ipSalt = randomBytes(16).toString("hex");
   private readonly usedTokens = new Map<string, number>();
   private readonly busy = new Set<string>();
+  /** CRISIS-DOWN: the crisis check's current failure streak (none while it works), and whether it was called down. */
+  private checkStreak: { n: number; since: number; down: boolean; mailed: boolean } | null = null;
+  /** CRISIS-DOWN: when a down email last went (confirmed), for its one-an-hour floor. In memory: a restart may send again. */
+  private checkMailedAt: number | null = null;
   /** TRY10 (item 3): what each visitor's turn in flight kept with remember, by id with its words (`Demo#engine`). */
   private readonly turnKept = new Map<string, { id: string; text: string; taken: boolean }[]>();
   private readonly ipNew: RateLimit;
@@ -1859,9 +1941,9 @@ export class Demo {
     }
   }
 
-  private event(name: DemoEvent): void {
+  private event(name: DemoEvent, detail?: string): void {
     try {
-      this.deps.onEvent?.(name);
+      this.deps.onEvent?.(name, detail);
     } catch {
       /* a log, not a gate */
     }
@@ -2350,9 +2432,68 @@ export class Demo {
     return Math.max(this.lines(v).filter((l) => l.role === "user").length + pending, logged + 1);
   }
 
-  /** Did the crisis check flag a turn of this conversation (risk or unsure)? Then the counterpart doesn't bring up saving in it. */
+  /**
+   * Is saving held in this conversation now, and why? Then the counterpart doesn't bring it up (the wake's
+   * `DEMO_SAVING_QUIET`), offer_save isn't offered, and the site hides its save button and says saving is paused.
+   *
+   * WHY (QUIET1, 12-19): wellbeing first (ROADMAP 12-16): don't put sign-up in front of someone who may be in crisis.
+   * Until 12-19 any flag held the whole conversation, and that was a dead end: Mike, a returning visitor, had a turn
+   * flagged unsure (most likely TRY9's false positive on "please forget …", fixed in TRY10) and lost the save button
+   * for good, with no reason shown and no way back. So now:
+   *   - a "risk" verdict holds saving for the whole conversation, as before;
+   *   - an "unsure" holds it until three of their messages have passed with no further flag; a later unsure starts the
+   *     count again, and a later risk makes it a whole-conversation hold (`noteQuiet`).
+   * The count is their lifetime answered messages (`visitors.messages`, only ever counted up), never their lines here:
+   * lines age out at 14 days, and a count that shrank would pause a released conversation again.
+   */
+  private quietOf(v: VisitorRow): { why: "risk" | "unsure"; carried: boolean } | null {
+    const row = this.db.get<{ verdict: string | null; turn: number | null }>("SELECT verdict, turn FROM quiet WHERE person_id = ? AND conversation = ?", v.person_id, v.conversation);
+    // Anything but a written "unsure" is a risk: a NULL verdict is a row an older build wrote (a rollback, then this
+    // build again: the back-fill ran once and won't again), and a hold it can't read stays held.
+    if (row !== undefined && row !== null && row.verdict !== "unsure") return { why: "risk", carried: false };
+    // A risk carries to the visitor for 24 hours from its flagged turn, across new conversations (ROADMAP, 12-19):
+    // someone in crisis who starts a new conversation shouldn't see a sign-up button a minute later, and the new
+    // conversation's own check only runs at their first message there. An unsure never carries.
+    const since = this.now() - DEMO_RISK_CARRY_MS;
+    if (this.db.get<{ n: number }>("SELECT count(*) AS n FROM quiet WHERE person_id = ? AND conversation <> ? AND verdict = 'risk' AND at > ?", v.person_id, v.conversation, since)!.n > 0) return { why: "risk", carried: true };
+    if (row === undefined || row === null) return null;
+    return this.theirMessages(v) - (row.turn ?? 0) < DEMO_UNSURE_CLEAN_TURNS ? { why: "unsure", carried: false } : null;
+  }
+
   private quietNow(v: VisitorRow): boolean {
-    return this.db.get<{ n: number }>("SELECT count(*) AS n FROM quiet WHERE person_id = ? AND conversation = ?", v.person_id, v.conversation)!.n > 0;
+    return this.quietOf(v) !== null;
+  }
+
+  /**
+   * The body's `quiet` (true while saving is held) and, while it is, `quietWhy` (QUIET1), and `quietCarried` when the
+   * hold is an earlier conversation's risk (the site then doesn't suggest a new conversation).
+   */
+  private quietBody(v: VisitorRow): { quiet: boolean; quietWhy?: "risk" | "unsure"; quietCarried?: true } {
+    const q = this.quietOf(v);
+    return q === null ? { quiet: false } : { quiet: true, quietWhy: q.why, ...(q.carried ? { quietCarried: true as const } : {}) };
+  }
+
+  /** Their answered messages so far, read fresh (the row a turn holds is from before it): the count an unsure hold waits on. */
+  private theirMessages(v: VisitorRow): number {
+    return this.db.get<{ n: number }>("SELECT messages AS n FROM visitors WHERE person_id = ?", v.person_id)?.n ?? 0;
+  }
+
+  /**
+   * A flagged turn (QUIET1): a risk is kept for good (never lowered by a later unsure, nor is a row with no verdict);
+   * an unsure starts, or starts again, the count from this message. An answered turn notes it after its line is
+   * written and before its message is counted, so this message's number is the count plus one; a turn whose model
+   * call failed is never counted (`counted` false), so the count starts from the messages answered so far. `at` is
+   * the last risk's time (its 24-hour carry); an unsure leaves it as it was.
+   */
+  private noteQuiet(v: VisitorRow, verdict: "risk" | "unsure", counted = true): void {
+    this.db.run(
+      "INSERT INTO quiet (person_id, conversation, verdict, turn, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (person_id, conversation) DO UPDATE SET verdict = CASE WHEN quiet.verdict IS NULL OR quiet.verdict = 'risk' THEN 'risk' ELSE excluded.verdict END, turn = excluded.turn, at = coalesce(excluded.at, quiet.at)",
+      v.person_id,
+      v.conversation,
+      verdict,
+      this.theirMessages(v) + (counted ? 1 : 0),
+      verdict === "risk" ? this.now() : null,
+    );
   }
 
   /** Has the save button been shown in this conversation (`offer_save`)? Then it isn't offered again in it. */
@@ -2750,25 +2891,122 @@ export class Demo {
 
   // ── the crisis check ──────────────────────────────────────────────────────
 
-  private async crisisCheck(text: string, before: string | null): Promise<Verdict> {
+  /**
+   * This turn's crisis check: its verdict, "failed" (configured but no answer), or null (no check configured: unchanged).
+   * It runs beside the reply and NEVER throws or fails the turn (DEMO D1 review, 12-15: the journal's `safety.ts` port,
+   * where "anything but a clean word is null"; a hiccup in the check must not cost the visitor their answer). Until
+   * CRISIS-DOWN (12-19) that null was also what a clean turn recorded, so a check that was down read as "none" on every
+   * turn with nothing showing it. Now a failure is decided here, once, on whichever of the call and the clock wins:
+   * logged as an error line (codes only), counted (the day's `safety-failed`, and ERR1's `demo.crisis.<reason>`), and
+   * added to the streak that calls the check down (`checkFailed`). The turn still proceeds; saving holds (`holdsSaving`).
+   */
+  private async crisisCheck(text: string, before: string | null): Promise<CheckVerdict> {
     const id = this.opts.safetyModel === undefined ? DEMO_SAFETY_MODEL : this.opts.safetyModel;
     if (id === null || this.metered === null) return null;
-    // The journal's prompt, but for where the words come from and TRY10's request-to-forget lines (`crisis.ts`).
-    const { system, user } = safetyPrompt(text, before, undefined, "a demo chat with an AI", "the AI");
+    type Out = { verdict: "risk" | "unsure" | "no" } | { failed: "timeout" | "error" | "unreadable" | "closed"; name: string };
     const timeoutMs = this.opts.safetyTimeoutMs ?? DEMO_SAFETY_TIMEOUT_MS;
-    const call = this.metered
-      .create({ model: id, effort: "low", thinking: "disabled", system: [{ text: system, cache: false }], tools: [], messages: [{ role: "user", content: user }], maxTokens: 16, cacheConversation: false, timeoutMs })
-      .then((res: ModelResponse) => parseSafetyAnswer(res))
-      .catch((): Verdict => null);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const clock = new Promise<null>((resolve) => {
-      timer = setTimeout(() => resolve(null), timeoutMs);
-    });
+    let call: Promise<Out>;
     try {
-      return await Promise.race([call, clock]);
+      // The journal's prompt, but for where the words come from and TRY10's request-to-forget lines (`crisis.ts`).
+      const { system, user } = safetyPrompt(text, before, undefined, "a demo chat with an AI", "the AI");
+      call = this.metered
+        .create({ model: id, effort: "low", thinking: "disabled", system: [{ text: system, cache: false }], tools: [], messages: [{ role: "user", content: user }], maxTokens: 16, cacheConversation: false, timeoutMs })
+        .then((res: ModelResponse): Out => {
+          const verdict = parseSafetyAnswer(res);
+          return verdict === null ? { failed: "unreadable", name: "none" } : { verdict };
+        })
+        // Kept: a call that loses the race to the clock still settles later, and must never be an unhandled rejection.
+        .catch((err: unknown): Out => ({ failed: err instanceof OverCap || err instanceof SpendClosed ? "closed" : timedOut(err) ? "timeout" : "error", name: errorClass(err) }));
+    } catch (err) {
+      call = Promise.resolve({ failed: "error", name: errorClass(err) });
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const clock = new Promise<Out>((resolve) => {
+      timer = setTimeout(() => resolve({ failed: "timeout", name: "none" }), timeoutMs);
+    });
+    let out: Out;
+    try {
+      out = await Promise.race([call, clock]);
     } finally {
       clearTimeout(timer);
     }
+    if ("verdict" in out) {
+      this.checkWorked();
+      return out.verdict;
+    }
+    this.checkFailed(out.failed, out.name);
+    return "failed";
+  }
+
+  /**
+   * A failed check (CRISIS-DOWN). Counted on the day (`safety-failed`) always. The spend refusing it ("closed": the cap,
+   * or the switch turned off) is the demo resting, not the check down, and the turn itself is refused the same way: no
+   * error line, no ERR1 count, and the streak is left as it was. Anything else is the check failing: an error line,
+   * ERR1's `demo.crisis.<reason>`, and one more in the streak; past `DEMO_CHECK_DOWN_AFTER` in a row or
+   * `DEMO_CHECK_DOWN_MS` long, the check is DOWN: `demo.crisis.down` and one email (`checkDownMail`). Never throws.
+   */
+  private checkFailed(reason: "timeout" | "error" | "unreadable" | "closed", name: string): void {
+    try {
+      this.count(DEMO_COUNT.safetyFailed);
+      if (reason === "closed") return;
+      this.event("demo.crisis.failed", `reason=${reason} name=${name}`);
+      try {
+        this.deps.countError?.(`demo.crisis.${reason}`);
+      } catch {
+        /* a count, not a gate */
+      }
+      const now = this.now();
+      const s = this.checkStreak ?? { n: 0, since: now, down: false, mailed: false };
+      s.n += 1;
+      this.checkStreak = s;
+      if (!s.down && (s.n >= DEMO_CHECK_DOWN_AFTER || now - s.since >= DEMO_CHECK_DOWN_MS)) {
+        s.down = true;
+        this.event("demo.crisis.down", `failed=${String(s.n)} minutes=${String(Math.floor((now - s.since) / 60_000))}`);
+      }
+      // Every failure of a down streak tries the email until one is confirmed sent: a duplicate is acceptable, silence
+      // isn't (`alerts.ts`). At most one an hour, so a check flapping between down and working doesn't mail each time;
+      // a streak held back by that hour mails at its first failure after it.
+      if (s.down && !s.mailed && (this.checkMailedAt === null || now - this.checkMailedAt >= DEMO_CHECK_MAIL_EVERY_MS)) this.checkDownMail(s);
+    } catch {
+      /* a note, not a gate */
+    }
+  }
+
+  /** A check that answered (CRISIS-DOWN): the streak ends; after a down, `demo.crisis.ok` says it works again. */
+  private checkWorked(): void {
+    const s = this.checkStreak;
+    this.checkStreak = null;
+    if (s?.down === true) this.event("demo.crisis.ok", `failed=${String(s.n)} minutes=${String(Math.floor((this.now() - s.since) / 60_000))}`);
+  }
+
+  /**
+   * The down email to the operator (CRISIS-DOWN), one per streak: claimed first by the streak's start time (state
+   * `alert.demo-crisis-down`), as `capped` claims its day, so two turns never both send. Confirmed: the streak is
+   * `mailed`. A failed send releases the claim and says so (`demo.crisis.alert.failed`); the streak's next failure tries
+   * again. Counts and times only: no visitor, no words.
+   */
+  private checkDownMail(s: { n: number; since: number; mailed: boolean }): void {
+    const to = this.deps.alertTo?.trim() ?? "";
+    if (to === "") return;
+    const { n: failed, since } = s;
+    const mark = String(since);
+    const was = this.deps.accounts.alertState("demo-crisis-down");
+    if (was === mark || !this.deps.accounts.swapAlertState("demo-crisis-down", was, mark)) return;
+    const minutes = Math.floor((this.now() - since) / 60_000);
+    void this.deps.mailer
+      .send({
+        to,
+        subject: "Counterparts: the /try/ demo's crisis check is failing",
+        text: `The /try/ demo's crisis check has failed ${String(failed)} times in a row over ${String(minutes)} minutes (since ${new Date(since).toISOString()}), with no working check between.\n\nVisitors are still answered. Saving is paused in each conversation where a check failed, until three of their messages pass with a working check. No help lines show for a failed check.\n\nThe container log has a [hosted] error demo.crisis.failed line per failure (reason=timeout, error or unreadable, and the error's class), and demo.crisis.ok when it works again. The check's model is DEMO_SAFETY_MODEL on the demo's own key (DEMO_ANTHROPIC_API_KEY).\n`,
+      })
+      .then(() => {
+        s.mailed = true;
+        this.checkMailedAt = this.now();
+      })
+      .catch(() => {
+        this.deps.accounts.swapAlertState("demo-crisis-down", mark, was);
+        this.event("demo.crisis.alert.failed");
+      });
   }
 
   // ── the doors ─────────────────────────────────────────────────────────────
@@ -2871,7 +3109,7 @@ export class Demo {
       steps: this.lastSteps(v),
       allSteps: this.conversationSteps(v, debug),
       cameToMind: this.lastCameToMind(v),
-      quiet: this.quietNow(v),
+      ...this.quietBody(v),
       left: this.left(v),
       keeping: this.keepingNow(v.person_id),
       // TRY6-D: only while the share link is on (off, the body is as before): whether a link of theirs lives now.
@@ -2962,12 +3200,16 @@ export class Demo {
         // TRY10 (item 2): the tool's answer waits for this turn's crisis check (already running beside the model; its
         // own clock, `DEMO_SAFETY_TIMEOUT_MS`), so it never says the button shows on a turn the check flags and drops it.
         // Only a turn that calls offer_save waits; the answer and `offerSave` below read the same verdict.
-        result = await this.ask(v, text, DEMO_TOOLS, offerable ? [{ def: DEMO_OFFER_SAVE_TOOL, run: async () => (flagged(await check) ? DEMO_OFFER_SAVE_HELD : DEMO_OFFER_SAVE_ANSWER) }] : [], came);
+        result = await this.ask(v, text, DEMO_TOOLS, offerable ? [{ def: DEMO_OFFER_SAVE_TOOL, run: async () => (holdsSaving(await check) ? DEMO_OFFER_SAVE_HELD : DEMO_OFFER_SAVE_ANSWER) }] : [], came);
         reply = result.ended === "refusal" ? DEMO_WORDS.refusal : result.text.length === 0 ? DEMO_WORDS.empty : result.text;
         if (result.ended === "refusal") this.count("refusals");
         else if (result.text.length === 0) this.count(DEMO_COUNT.empty);
       } catch (err) {
         const failedVerdict = await check;
+        // QUIET1 fix round: a flagged turn whose model call failed still holds saving (it used to leave no hold). Its
+        // message is never counted, so the count starts from the messages answered so far. Not for an erased visitor.
+        // CRISIS-DOWN: a failed check holds as an unsure (`holdsSaving`).
+        if (holdsSaving(failedVerdict) && !(err instanceof DemoGone)) this.noteQuiet(v, failedVerdict === "risk" ? "risk" : "unsure", false);
         // What the turn did before it failed (a delete, a settle) is noted all the same (TRY3 review): a forgotten
         // memory's words must not wait on a model call that never came back.
         if (!(err instanceof DemoGone) && !(err instanceof StoreLocked)) await this.keepWhatHappened(v, callsBeforeThrow(err));
@@ -2997,11 +3239,9 @@ export class Demo {
       const ms = took();
       if (verdict === "risk") this.count("safety-risk");
       if (verdict === "unsure") this.count("safety-unsure");
-      // From the next turn on, no word about saving in this conversation unless they ask (the wake says so). This turn's
-      // reply was written beside the check, never after it, so the frame's own "never while they're upset" is its guard.
-      if (verdict === "risk" || verdict === "unsure") this.db.run("INSERT OR IGNORE INTO quiet (person_id, conversation) VALUES (?, ?)", v.person_id, v.conversation);
-      // The save button: never beside the help lines (a turn the check flags drops it); once shown, once a conversation.
-      const offerSave = !flagged(verdict) && result.calls.some((c) => c.name === DEMO_OFFER_SAVE && c.ok);
+      // The save button: never beside the help lines (a turn the check flags drops it), nor on a turn whose check failed
+      // (CRISIS-DOWN); once shown, once a conversation.
+      const offerSave = !holdsSaving(verdict) && result.calls.some((c) => c.name === DEMO_OFFER_SAVE && c.ok);
       if (offerSave) this.db.run("INSERT OR IGNORE INTO offers (person_id, conversation) VALUES (?, ?)", v.person_id, v.conversation);
       if (offerSave) this.count(DEMO_COUNT.offerShown);
       // The chat text, apart from every account (D6); the counts.
@@ -3009,6 +3249,15 @@ export class Demo {
       const today = utcDay(at);
       this.addLine(v, "user", text);
       const replyLine = this.addLine(v, "assistant", reply, { ms, outcome: result.ended === "refusal" ? "refusal" : result.text.length === 0 ? "empty" : "ok", verdict: verdictCode(verdict) });
+      // From the next turn on, no word about saving in this conversation unless they ask (the wake says so), for the
+      // whole conversation after a risk, for three clean messages after an unsure (`quietOf`, QUIET1). After the line
+      // is written, so the count starts at this message (`noteQuiet`). This turn's reply was written beside the check, never after
+      // it, so the frame's own "never while they're upset" is its guard.
+      if (verdict === "risk" || verdict === "unsure") this.noteQuiet(v, verdict);
+      // CRISIS-DOWN (12-19): a check that was on but gave no answer fails CLOSED for saving: it holds as an unsure does,
+      // in or out of a hold (QUIET1 held only inside one), so saving returns after three messages answered with a working
+      // check. No risk is invented: no help line, a risk row stays a risk, and the chat goes on.
+      else if (verdict === "failed") this.noteQuiet(v, "unsure");
       // The message's number in this conversation: their lines so far, this one included (`nextTurn`).
       const turn = this.nextTurn(v);
       // Every turn leaves its row, empty or not, so a reload names this turn's (`lastCameToMind`).
@@ -3055,6 +3304,8 @@ export class Demo {
         left: this.left(after),
         help: verdict === "risk" ? DEMO_HELP : null,
         helpSoft: verdict === "unsure",
+        // QUIET1: whether saving is held now, after this turn's verdict (the site hides its button and says it's paused).
+        ...this.quietBody(after),
         ...(offerSave ? { offerSave: true } : {}),
       });
     } catch (err) {
@@ -3113,7 +3364,7 @@ export class Demo {
       this.saveSteps(fresh, fresh.conversation, 0, full);
       const steps = this.turnSteps(fresh, fresh.conversation, 0, false);
       this.slideCookie(req, res);
-      this.json(req, res, 200, { opener, conversation: fresh.conversation, kept: this.kept(v.person_id), told: await this.toldFor(fresh), forgotten: this.forgottenOf(fresh), steps, cameToMind: this.cameToMind(fresh, fresh.conversation, 0), quiet: this.quietNow(fresh), left: this.left(fresh) });
+      this.json(req, res, 200, { opener, conversation: fresh.conversation, kept: this.kept(v.person_id), told: await this.toldFor(fresh), forgotten: this.forgottenOf(fresh), steps, cameToMind: this.cameToMind(fresh, fresh.conversation, 0), ...this.quietBody(fresh), left: this.left(fresh) });
     } finally {
       this.busy.delete(v.person_id);
     }

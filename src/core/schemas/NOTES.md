@@ -408,6 +408,36 @@ too: it is not a claim.
   matcher's own word class) and every candidate confirmed by the one rule — so the
   prefilter can skip work without changing an answer (`test/recall-write-side.test.ts`).
 
+## 2026-12-19 — #245: a close sent with `how: open` is read for sameness
+
+**Why.** The 10-09 guard never read `how: open` ("open moves nothing"). Since UR1 (12-06)
+a `done` with `how: open` closes the open item it names. On 12-14 (the QC1 trace) an answer
+about one thing was sent with `how: open`, `status: done` and the wrong id, and closed the
+owner's open question about another until it was fixed by hand.
+
+**What.** `guardOpenClose` reads only that shape — `how: open`, a `done` or `unresolved:
+false`, at an open item that is not a core memory — with `closeSameness`: held when both say
+at least `SAMENESS_MIN_WORDS` (8) content words, they share under `SAMENESS_SHARED_SHARE`
+(0.1) of the shorter one's and no tag, and they are under the store's bar plus
+`SAMENESS_COSINE_MARGIN` (0.1) in meaning. Vectors are read only when the words alone say
+unrelated. A hold is the 10-09 hold; `HELD_HINT` now also says "not closed" and that only
+`how: changed` closes the item when settling after a hold (`open` keeps both, so the item
+stays open — making a settle after a held close apply the close was not small; not done).
+
+**Why so narrow (review of #1056).** The first version also read every plain close, redate
+and status change, and, after meaning, every `changed`. The review found it held ordinary
+closes: a substantive answer to a longer question shares no word with it ("which cache …
+latency budget …?" / "Redis on Upstash: p99 under three ms …", and the same in Spanish),
+and its cosine sits under the bar plus 0.1, even on the real table. The calibration below
+measured `changed` pairs, not answers closing questions, so it could not see that. Guards
+loose first: only the shape that caused the issue is read.
+
+**The calibration** (12-19; scratch scripts, not committed; texts from the backlog walk's
+dumps of the owner's store, read in place, numbers only kept). The 12-14 pair: 80 and 42
+content words, 1 shared (0.024), cosine 0.51 under potion-base-8M — held. The 67 real
+declared updates among the walk's gold pairs: shared share 0.158 or more, cosine 0.59 or
+more — none would be held. CAL, lightly held.
+
 ## 2026-10-09 — the update guard: a `changed` or `corrected` is read before it moves anything
 
 **Why.** §16's arm settles on the writer's word. A 10-02 benchmark read (counterparts-87,

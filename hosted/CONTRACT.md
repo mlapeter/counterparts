@@ -949,7 +949,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       the code one of `errors.ts#OAUTH_KINDS` (the error page's codes and the token endpoint's) or `other`; and each
       error that became a 500 or a JSON-RPC "internal error" (`server.ts`'s `onError`, the dashboard's, and the
       library's own `server_error`) as `server.<call|door|tenant|route|auth|oauth>.<Name>`, Name the error's class
-      when it is an identifier ending in Error or Exception, else `Other`. Counted always, alerts on or not.
+      when it is an identifier ending in Error or Exception, else `Other`; and (CRISIS-DOWN, 12-19) each failure of
+      the /try/ demo's crisis check as `demo.crisis.<timeout|error|unreadable>` (the demo also calls the check down
+      and emails on its own streak, `demo.ts#checkFailed`). Counted always, alerts on or not.
     - **THE GUARANTEE: kinds only.** A kind is built from fixed lists, and `count` refuses (counts as `other`)
       anything `isKind` doesn't accept, at most 50 kinds a day. Never an error's message or description, a path, a
       query, a cookie, a body, an address, an id or memory text: in the stored counts or in an email. Tested

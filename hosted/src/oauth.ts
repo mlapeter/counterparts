@@ -34,6 +34,7 @@ import { QUOTA_CONTACT } from "./limits.js";
 import { DIRECTORY_SETUP_URL, DIRECTORY_WORDS, cameThroughSite, pluginStepUrl } from "./directory-arrival.js";
 import { foxHtml } from "./fox.js";
 import { OidcStore } from "./oauth-adapter.js";
+import { CLAUDE_INSTRUCTIONS_STEP, CLAUDE_PERMISSIONS_STEP, CLAUDE_STEP_TITLES, setupFinished } from "./pages.js";
 import type { ConnectionView, Pages } from "./pages.js";
 import { OAUTH_EVENTS } from "./errors.js";
 import { resourceMetadataUrl, resourceUrl } from "./server.js";
@@ -46,6 +47,22 @@ export const REFRESH_TTL_S = 30 * 24 * 60 * 60;
 /** No absolute cap in the beta (Q11): a grant outlives any refresh token by far. */
 export const GRANT_TTL_S = 5 * 365 * 24 * 60 * 60;
 export const CODE_TTL_S = 120;
+/**
+ * DIR1: the page after Allow's button goes through once: the first click is let through and marks it
+ * `aria-disabled`; any later click does nothing (a second resume would find the sign-in finished).
+ */
+export const ARRIVAL_ONCE_SCRIPT = `(function(){var a=document.querySelector("a.cp-arrival-done");if(!a)return;a.addEventListener("click",function(e){if(a.getAttribute("aria-disabled")==="true"){e.preventDefault();return}a.setAttribute("aria-disabled","true")})})()`;
+
+/** DIR1: the page after Allow (`arrivalPage`). The steps themselves are the account page's (`pages.ts`). */
+export const ARRIVAL_WORDS = {
+  heading: "Two quick things so it works well",
+  lead: "You're almost connected: the button at the bottom finishes it and takes you back to Claude. Copy the instructions now; the second step is done in claude.ai once you're back.",
+  later: "Both stay on your account page too, until Claude first keeps something.",
+  button: "Done, take me back to Claude",
+  /** On the Allow page, for someone who didn't come through the site, in place of DIR3's pointer to it. */
+  next: "After you click Allow, we'll show the two quick things left, then send you back to Claude.",
+} as const;
+
 export const INTERACTION_TTL_S = 60 * 60;
 
 /**
@@ -80,6 +97,25 @@ export interface OAuthOptions {
   readonly onError?: (event: string, err: unknown) => void;
   /** DIR3: is the claude.ai plugin's download offered to this person (`AppOptions.hooksPluginDownload`)? Absent: no. */
   readonly pluginOffered?: (personId: string) => boolean;
+  /**
+   * DIR1 (12-20): the page after Allow (`arrivalPage`) for someone arriving from Claude's directory: `true` for
+   * everyone, or a list of email globs (`arrivalOn`). Off unless set (`AppOptions.arrivalPage`; `HOSTED_ARRIVAL_PAGE`
+   * is `all` or the globs, `main.ts#arrivalPageEnv`): ROADMAP walks it inside claude.ai's real connect first. Off, the
+   * Allow page, the hand-back and the nudge are as before it.
+   */
+  readonly arrivalPage?: true | readonly string[];
+}
+
+/**
+ * DIR1: whether the page after Allow is on for this email: `true` for everyone, or a list of address globs (`*` any
+ * run of characters, whole address, any case; the same style as `HOSTED_FUNNEL_OURS`), so a walk account can try it
+ * alone. Absent or an empty list: nobody.
+ */
+export function arrivalOn(setting: true | readonly string[] | undefined, email: string | null): boolean {
+  if (setting === true) return true;
+  if (setting === undefined || email === null) return false;
+  const address = email.toLowerCase();
+  return setting.some((glob) => new RegExp(`^${glob.trim().toLowerCase().split("*").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`).test(address));
 }
 
 export interface OAuth {
@@ -483,6 +519,18 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       });
     }
   }
+  // DIR1: a code exchanged is a connect finished, so EM1's nudge is settled here too: the page after Allow
+  // (`arrivalPage`) leaves it open until its button, and a person who closes that page still gets the nudge.
+  // Idempotent (`skipNudge` touches only a nudge not yet settled). Emitted inside the library: never throw.
+  (provider.on as (name: string, listener: (ctx: unknown) => void) => unknown).call(provider, "grant.success", (ctx: unknown) => {
+    try {
+      const oidc = (ctx as { oidc?: { params?: { grant_type?: unknown }; entities?: { AuthorizationCode?: { accountId?: unknown } } } }).oidc;
+      const accountId = oidc?.params?.grant_type === "authorization_code" ? oidc.entities?.AuthorizationCode?.accountId : undefined;
+      if (typeof accountId === "string") accounts.skipNudge(accountId);
+    } catch {
+      /* a note, not a gate */
+    }
+  });
   // At 1 or more hops koa trusts X-Forwarded-Proto (`ctx.secure`, the cookies'
   // `secure` flag). `maxIpsCount` makes koa's `ctx.ip` pick the same entry as
   // clientIp; the library reads `ctx.ip` only for the device flow, which is off.
@@ -541,13 +589,59 @@ export function createOAuth(opts: OAuthOptions): OAuth {
    * ends goes through here: Allow, Deny, no `memory`, and the loop guard. The link is the fallback
    * for a browser that ignores the refresh; neither carries a code, a state or the app's URL.
    */
-  const handBack = async (req: IncomingMessage, res: ServerResponse, result: Parameters<Provider["interactionResult"]>[2]): Promise<void> => {
+  const handBack = async (req: IncomingMessage, res: ServerResponse, result: Parameters<Provider["interactionResult"]>[2], hold?: (to: string, nonce: string) => string): Promise<void> => {
     const to = await provider.interactionResult(req, res, result, { mergeWithLastSubmission: false });
+    if (hold !== undefined) {
+      // DIR1: the page after Allow (`arrivalPage`): no refresh; its button is the way on.
+      const nonce = randomBytes(16).toString("base64");
+      page(res, 200, { title: ARRIVAL_WORDS.heading, nonce, body: hold(to, nonce) });
+      return;
+    }
     page(res, 200, {
       title: "Back to the app",
       head: `<meta http-equiv="refresh" content="0;url=${escapeHtml(to)}">`,
       body: `<h1>Going back to the app</h1><p>If nothing happens, <a href="${escapeHtml(to)}">continue</a>.</p>`,
     });
+  };
+
+  /**
+   * THE PAGE AFTER ALLOW, BEFORE CLAUDE (DIR1, 2026-12-20; Mike's 12-15 "directory-arrival setup yes"). Someone who
+   * clicks Connect in Claude's directory goes through our sign-up and Allow and lands back in claude.ai, and never
+   * sees steps 2 and 3 (Always allow, the instructions), without which Claude often won't read its memory. So a
+   * claude.ai connect whose account hasn't finished setup (`pages.ts#setupFinished`) gets them here, in view, the
+   * account page's own words (`CLAUDE_PERMISSIONS_STEP`, `CLAUDE_INSTRUCTIONS_STEP`), with one button on.
+   * How it stays safe and still connects:
+   *   - the Allow is already saved (`interactionResult`) and the button is a plain link to the library's resume,
+   *     the same address the usual hand-back refreshes to (GM1), so `form-action 'self'` holds and no code is made
+   *     until it is pressed: the code's 120 s (`CODE_TTL_S`) starts then, and the sign-in itself waits an hour
+   *     (`INTERACTION_TTL_S`);
+   *   - closing the window without the button leaves nothing half-connected: the grant has no token, so the account
+   *     page doesn't list it as working (`grantActive`), and claude.ai shows the connect as not finished;
+   *   - Claude Code, ChatGPT, Gemini, and anyone whose setup is done get the usual hand-back, unchanged.
+   */
+  /**
+   * Who gets it: the switch on, a claude.ai connect (not Claude Code), someone who didn't come through the site (the
+   * site's and /account's own steps are open in their tab: BACK1's line stays theirs), and setup not finished.
+   */
+  const arrives = (clientId: string, redirectUris: readonly string[], personId: string): boolean =>
+    arrivalOn(opts.arrivalPage, accounts.person(personId)?.email ?? null) &&
+    connectionKind(clientId, redirectUris) === "claude" &&
+    clientId !== CLAUDE_CODE_CLIENT_ID &&
+    !cameThroughSite(accounts.attributionOf(personId)) &&
+    !setupFinished(accounts, personId);
+
+  const arrivalPage = (to: string, nonce: string): string => {
+    const step = (n: number, title: string, st: { readonly body: string; readonly fold: string }): string =>
+      `<li class="cp-step"><h3 class="cp-step-h"><span class="cp-num">${String(n)}</span> ${escapeHtml(title)}</h3>\n<div class="cp-step-b">${st.body}\n${st.fold}</div></li>`;
+    return `<h1>${escapeHtml(ARRIVAL_WORDS.heading)}</h1>
+<p>${escapeHtml(ARRIVAL_WORDS.lead)}</p>
+<ol class="cp-steps">
+${step(1, CLAUDE_STEP_TITLES[2], CLAUDE_INSTRUCTIONS_STEP)}
+${step(2, CLAUDE_STEP_TITLES[1], CLAUDE_PERMISSIONS_STEP)}
+</ol>
+<p class="muted">${escapeHtml(ARRIVAL_WORDS.later)}</p>
+<p><a class="cp-button cp-arrival-done" href="${escapeHtml(to)}">${escapeHtml(ARRIVAL_WORDS.button)}</a></p>
+<script nonce="${nonce}">${COPY_SCRIPT};${ARRIVAL_ONCE_SCRIPT}</script>`;
   };
 
   /**
@@ -648,9 +742,14 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       // ChatGPT or Gemini connect: as BACK1 was.
       const fromSite = cameThroughSite(accounts.attributionOf(personId));
       const newTab = 'target="_blank" rel="noopener"';
+      // DIR1 (12-20): when the page after Allow will show the steps (`arrivalPage`), this says so instead of sending them
+      // to the site's page, which starts with adding the connector they're adding now.
+      const arrivalNext = arrives(client.clientId, client.redirectUris ?? [], personId);
       const pointer =
         kind === "claude"
-          ? `<p>${escapeHtml(DIRECTORY_WORDS.instructions)} <a href="${escapeHtml(DIRECTORY_SETUP_URL)}" ${newTab}>${escapeHtml(DIRECTORY_WORDS.instructionsLink)}</a></p>\n` +
+          ? (arrivalNext
+              ? `<p>${escapeHtml(ARRIVAL_WORDS.next)}</p>\n`
+              : `<p>${escapeHtml(DIRECTORY_WORDS.instructions)} <a href="${escapeHtml(DIRECTORY_SETUP_URL)}" ${newTab}>${escapeHtml(DIRECTORY_WORDS.instructionsLink)}</a></p>\n`) +
             (opts.pluginOffered?.(personId) === true ? `<p class="muted">${escapeHtml(DIRECTORY_WORDS.plugin)} <a href="${escapeHtml(pluginStepUrl(origin))}" ${newTab}>${escapeHtml(DIRECTORY_WORDS.pluginLink)}</a></p>\n` : "")
           : "";
       const comeBack = !firstConnect ? "" : fromSite || kind !== "claude" ? `<p>After you click <strong>Allow</strong>, go back to the Counterparts page you came from for the next steps.</p>\n` : pointer;
@@ -712,6 +811,12 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
       await handBack(req, res, { error: "access_denied", error_description: `this server offers only ${SCOPE}` });
       return;
     }
+    // DIR1 (12-20): an earlier Allow of this person for this same app that never gave anything out (Allow pressed
+    // twice, or the page after Allow closed and the connect started again) goes, so the account page doesn't list a
+    // second, "Not working" row beside the one this makes. Chosen over hiding such grants in the list: the list then
+    // tells no story the data doesn't, and nothing that worked is touched (a code given out, a token, or a use at /mcp
+    // keeps a grant). Run before this grant is saved, so it can never be this one.
+    for (const g of store.grantsOf(personId)) if (g.clientId === client.clientId && store.neverIssued(g.id)) store.revokeGrant(g.id);
     const grant = new provider.Grant({ accountId: personId, clientId: client.clientId });
     const asked = params["resource"];
     const resources = (Array.isArray(asked) ? asked : asked === undefined ? [RESOURCE] : [asked]).map(String).filter((r) => isOurResource(r, origin));
@@ -735,9 +840,13 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     if (details.session?.accountId !== undefined && details.session.accountId !== personId) await leaveLibraryLogin(details);
     const grantId = await grant.save();
     accounts.audit(personId, null, "oauth.allowed", client.clientId.slice(0, 120));
+    // DIR1: a claude.ai connect (not Claude Code) whose account hasn't finished setup: the two steps first (`arrivalPage`).
+    const arrival = arrives(client.clientId, client.redirectUris ?? [], personId);
     // EM1: an AI connected: the day-two nudge ("nothing has connected") is settled for good, even if it disconnects.
-    accounts.skipNudge(personId);
-    await handBack(req, res, { login: { accountId: personId }, consent: { grantId } });
+    // DIR1: not yet on the page after Allow, which can be closed before the connect finishes; the nudge's sweep checks
+    // for a working connection then (`app.ts`, `connected`).
+    if (!arrival) accounts.skipNudge(personId);
+    await handBack(req, res, { login: { accountId: personId }, consent: { grantId } }, arrival ? arrivalPage : undefined);
   };
 
   // ── routes ────────────────────────────────────────────────────────────────
@@ -990,7 +1099,11 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     const person = accounts.person(personId);
     if (person === null || person.storeId === null) return null;
     store.touchGrant(at.grantId);
-    return { personId, storeId: person.storeId, ...(person.timeZone === null ? {} : { timeZone: person.timeZone }) };
+    // GAUNTLET-R1: the AI this token is for, by its exact CIMD client id (no lookup: Gemini, told apart by its
+    // redirect URIs, is named by its connection's client name instead, `hosts.ts#REMOTE_CLIENT_HOSTS`).
+    const kind = typeof at.clientId === "string" ? connectionKind(at.clientId, []) : undefined;
+    const host = kind === "chatgpt" ? "chatgpt" : kind === "claude" ? "claude-ai" : undefined;
+    return { personId, storeId: person.storeId, ...(person.timeZone === null ? {} : { timeZone: person.timeZone }), ...(host === undefined ? {} : { host }) };
   };
 
   const connections = {

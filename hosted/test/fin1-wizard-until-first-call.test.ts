@@ -258,7 +258,7 @@ describe("FIN1: the steps stay until the first tool call", () => {
     assert.equal((await dashboard(fresh.browser)).tagged, true);
   });
 
-  test("a wake through the hooks door is a call on record: it flips both pages", async () => {
+  test("a wake through the hooks door is a call on record, but (DIR1) only the first remember flips both pages", async () => {
     const r = await open();
     const c = await connect(r, { clientId: CLAUDE_AI_ID, email: "door@example.com", invite: r.app.accounts.createInvite().code });
     const personId = r.app.accounts.personByIdentity("email", "door@example.com")!;
@@ -268,6 +268,10 @@ describe("FIN1: the steps stay until the first tool call", () => {
     assert.ok(made.ok);
     const res = await fetch(`${r.origin}${HOOKS_WAKE_PATH}`, { method: "POST", headers: { "content-type": "application/json", ...bearer(made.key) }, body: JSON.stringify({ v: HOOKS_VERSION, event: "UserPromptSubmit", budgetMs: 5000 }) });
     assert.equal(res.status, 200);
+    assert.notEqual(r.app.accounts.lastSeenOn(personId), null, "the day is on record");
+    // DIR1 (12-20): for an account made from DIR1's day, a wake alone leaves the steps; the first remember ends them.
+    assert.match(await (await c.browser.go("/account")).text(), /<h1>Finish setting up<\/h1>/);
+    await firstCall(r, c);
     assert.match(await (await c.browser.go("/account")).text(), /<h1>Your account<\/h1>/);
     assert.equal((await dashboard(c.browser)).tagged, false);
   });
@@ -278,7 +282,7 @@ describe("FIN1: the steps stay until the first tool call", () => {
     const c = await connect(r, { clientId: CLAUDE_AI_ID, email, invite: r.app.accounts.createInvite().code });
     // Signed in, the bare address and /login: the account page, where the steps are.
     assert.equal((await c.browser.go("/")).headers.get("location"), "/account");
-    assert.equal((await c.browser.go("/login")).headers.get("location"), "/account");
+    assert.equal((await c.browser.go("/login")).headers.get("location"), "/account?from=signed-in");
     // A fresh browser signing in by link lands there too.
     const other = new Browser(r.origin);
     assert.equal((await signInByLink(r, other, email, "", "/account")).headers.get("location"), "/account");

@@ -137,7 +137,7 @@ describe("TRY8: the demo's first meeting", () => {
     assert.match(script, /COUNTERPARTS: THE FIRST MEETING/);
     assert.ok(script.includes(DEMO_MEET_FIRST_STEP), "the demo's step 1");
     assert.ok(!script.includes(firstStep(true)[0]!) && !script.includes(firstStep(true)[1]!.trim()), "no scripted introduction");
-    assert.doesNotMatch(script, /Introduce yourself in one warm line|Hi, I'm Claude, with Counterparts now/);
+    assert.doesNotMatch(script, /Introduce yourself in one warm line|Hi, I have Counterparts now/);
     // The routing stays: later and skipped still go to meet.
     assert.match(script, /Later → meet \{step: "later"\}/);
     assert.match(script, /meet \{step: "skipped"\}/);
@@ -235,11 +235,13 @@ describe("TRY8: the name answer's other door in the demo", () => {
 describe("TRY8: every host's tool list unchanged", () => {
   const sha = (v: unknown): string => createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 16);
   test("claude.ai, Claude Code, Desktop, Codex and the demo", () => {
-    assert.equal(sha(toolDefinitions("claude-ai")), "65861f8ef3f2adc6");
-    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 30849);
+    // GAUNTLET-R2 (item 4b): remember's admission says "nothing here asks", not "nothing on claude.ai asks" (-8 bytes);
+    // was 65861f8ef3f2adc6 / 30849.
+    assert.equal(sha(toolDefinitions("claude-ai")), "9c64f0f3f9cf5b51"); // GAUNTLET-R4: dream and reflect say session is "a label for this chat; not a credential" (was 85af9d883266c0fc)
+    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 30835); // GAUNTLET-R4: -6 B (was 30841)
     assert.equal(sha(toolDefinitions("claude-code")), "8fabd1203ed0db4a");
     assert.equal(sha(toolDefinitions("claude-desktop")), "9ecb2986e16cdd8a");
     assert.equal(sha(toolDefinitions("codex")), "8fabd1203ed0db4a");
-    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "4f62888a17e0c8c9");
+    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "eaa85e441f5d6e2c"); // GAUNTLET-R2: the same remember words (was 4f62888a17e0c8c9)
   });
 });

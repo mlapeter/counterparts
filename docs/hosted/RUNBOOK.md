@@ -284,6 +284,29 @@ their last tool call on a later day than they signed up, and which AI the connec
 Code, ChatGPT, Gemini, other; unknown when the connection and its event are both gone). A link asked for and never
 clicked isn't counted: those rows are erased a day after they expire.
 
+Last, where each sign-up came from (DIR1, 2026-12-20), approximate and from what control already keeps: **site** (the
+site's landing page was recorded, kept since 2026-12-07), **conn claude** (no landing, and the first Allow was
+claude.ai within an hour of the sign-up: Claude's directory, or a connector added before the account; the directory's
+upper bound), **conn other** (the same from another AI), **none** (the rest). A **connected** count includes people
+who pressed Allow and closed the page after it without its button (their `oauth.allowed` event stays; nothing works).
+
+**Two DIR1 switches, both off by default** (Railway variables; a redeploy picks them up, and unsetting one goes back):
+- `HOSTED_ARRIVAL_PAGE`: after Allow, a claude.ai connect from someone who didn't come through the site and hasn't
+  finished setup sees "Two quick things so it works well" (the instructions with Copy, Always allow) and a "Done, take
+  me back to Claude" button, instead of going straight back. Three values: unset (or empty, or `off`) is off; `all` is
+  everyone; anything else is a comma-separated list of email globs, matched against the signed-in person's email at
+  Allow (whole address, any case, `*` any run of characters, the style of `HOSTED_FUNNEL_OURS`), for example
+  `*gauntlet3*` for a walk account alone. Turn it on for everyone only after a walk inside claude.ai's real connect
+  (the directory's Connect, sign up, Allow, the page, the button, connected). Don't disconnect or reconnect a claude.ai
+  connector to test it: the directory dashboard counts disconnects (the close-and-reconnect path is a server test,
+  `hosted/test/dir1-arrival.test.ts`). Off, the Allow page, the hand-back and the day-two nudge are as before DIR1.
+- `HOSTED_WELCOME_CONNECTING=1`: a sign-up made inside a claude.ai connect gets the welcome for someone already
+  connecting (the two things left, never "connect it"). Off, the welcome is as before (DIR3's). Waits for Mike's words.
+
+The account page's setup steps (FIN1, DIR1) end at an account's first `remember` through `/mcp` or its "I've done
+these" button, recorded once as an `audit` row `setup.done` (detail `remember` or `button`); accounts made before the
+server first started with DIR1 (the `settings` row `setup.remember-since`) end them at the first tool call, as before.
+
 It leaves out our own and test accounts and reviewers, printing only how many. The built-in list
 (`hosted/src/funnel.ts#OUR_ADDRESSES`) has only the addresses safe in a public repo (`etienne*@counterparts.ai`, which
 covers the walk account and its `+` aliases, and anything with `cptest`). Personal ones go in `HOSTED_FUNNEL_OURS` on Railway,
@@ -418,6 +441,15 @@ between a turn's rounds too. Server-side model fallbacks are off: a refused repl
 the demo rests until 00:00 UTC and the page says so with the sign-up link; one email a day goes to `HOSTED_ALERT_EMAIL` (logged `[hosted] demo.cap`). One small Haiku call per
 message checks for crisis words and shows help lines; it is in the same ledger.
 
+**If the crisis check fails** (CRISIS-DOWN, 2026-12-19): a check that errors, misses its 3-second clock or answers
+something unreadable is recorded as `failed` on the turn (never `none`), logged `[hosted] error demo.crisis.failed
+reason=<timeout|error|unreadable> name=<error class>`, and counted (the demo digest's `check failed`, and the error
+digest's `demo.crisis.<reason>`). The visitor is still answered, with no help line, but saving pauses in that
+conversation as for an unsure flag, until three of their messages pass with a working check. Three failures in a
+row, or a failure streak lasting five minutes, logs `[hosted] error demo.crisis.down` and sends one email to
+`HOSTED_ALERT_EMAIL` per streak; the first working check after logs `demo.crisis.ok`. A check the spend cap or the
+switch refused is recorded `failed` but is the demo resting, not the check down (no error line, no alert).
+
 **Limits** (loose; tighten only on a real problem): 12 messages and 3 new conversations per visitor a UTC day, 600
 characters a message, 10 new visitors and 40 messages per network address in 24 hours (an IPv6 address counts by its
 /64), 400 new visitors a day in all, none while the volume has under 1 GB free (logged `demo.disk-low`), 8 MB a demo
@@ -462,7 +494,8 @@ server errors (500s) by KIND only: what failed and where, never who, never what 
 
   `oauth.<endpoint>.<code>` is a sign-in or connection error (the code is what the person's error page showed).
   `server.<where>.<Error>` is a 500 or an MCP internal error; the container log has a `[hosted] error where=...`
-  line for each, with its code and code locations. A day with no errors sends nothing.
+  line for each, with its code and code locations. `demo.crisis.<reason>` is the /try/ demo's crisis check failing
+  (above, the demo). A day with no errors sends nothing.
 - **The hourly alert**: when a kind happens 20 times within an hour, an email at once ("server.route.TypeError
   20 times in the last hour", or "5 kinds of error past their line in the last hour", listing each with its
   count). One email names every kind past its line, and at most one goes an hour. An app's expired refresh

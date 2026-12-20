@@ -360,14 +360,16 @@ describe("signing up and signing in", () => {
     assert.ok(html.includes(`<pre class="cp-paste cp-scroll" id="cp-instructions" tabindex="0" aria-label="instructions for Claude">${SETUP_INSTRUCTIONS.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;")}</pre>`));
     assert.equal(html.match(/<button type="button" class="cp-copy" data-copy="cp-(mcp|instructions|mcp-chatgpt|mcp-gemini)">/g)?.length, 4);
     // The facts, each step's one or two lines; the reasons and edge cases in a fold beside it.
-    assert.ok(html.includes('Open <a href="https://claude.ai/plugins" target="_blank" rel="noopener">claude.ai/plugins</a>, click <strong>Add</strong>, then <strong>Add custom connector</strong>.'));
+    // DIR1 (12-20): Claude's directory first; adding it by address is the fold's fallback.
+    assert.ok(html.includes('Open <a href="https://claude.ai/directory/counterparts-memory" target="_blank" rel="noopener">Counterparts Memory in Claude&rsquo;s directory</a> and click <strong>Connect</strong>.'));
+    assert.ok(html.includes('On <a href="https://claude.ai/plugins" target="_blank" rel="noopener">claude.ai/plugins</a>, click <strong>Add</strong>, then <strong>Add custom connector</strong>.'));
     assert.ok(html.includes("every tool starts at <strong>Needs approval</strong>. Set both group dropdowns, <strong>Read-only tools</strong> and <strong>Write/delete tools</strong>, to <strong>Always allow</strong>. Then set <strong>Delete a memory</strong> back to <strong>Needs approval</strong>."));
     assert.ok(html.includes("In <strong>Settings &gt; Your Claude</strong>, paste this into <strong>Instructions</strong>:"));
     assert.ok(html.includes("usually won&rsquo;t read its memory.") && html.includes("never read this one."));
     assert.ok(at('<details class="cp-why"><summary>Why?</summary><p class="muted">It&rsquo;s written in your voice on purpose') > at("cp-instructions"));
     assert.ok(html.includes("<strong>Customize &gt; Connectors</strong>"), "the older menu, in Details");
     // "Done, next" between steps; the last step's button instead.
-    assert.equal(html.match(/<button type="button" class="cp-next">Done, next<\/button>/g)?.length, 10, "claude.ai 3, ChatGPT 2, Gemini 5");
+    assert.equal(html.match(/<button type="button" class="cp-next">Done, next<\/button>/g)?.length, 11, "claude.ai 3, ChatGPT 3 (GAUNTLET-R2's 'without asking' step), Gemini 5");
     // The scripts run under the page's nonce; the CSP is unchanged otherwise.
     const nonce = /script-src 'nonce-([^']+)'/.exec(res.headers.get("content-security-policy") ?? "")![1]!;
     assert.ok(html.includes(`<script nonce="${nonce}">`));

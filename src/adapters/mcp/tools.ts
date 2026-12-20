@@ -557,7 +557,7 @@ const SETTLE_PRIVILEGES: readonly Privilege[] = [
   },
   {
     claim:
-      "A changed or corrected at a memory that looks unrelated to the new one — not close in meaning, or with no embedder, no content word in common — is held: the new memory is stored unlinked, the old one is left as it was, its title and text come back with the ask to settle it yourself if you meant it, and the hold is recorded. Closing an open thread, moving or dropping a date, and changing a status go straight through.",
+      "A changed or corrected at a memory that looks unrelated to the new one — not close in meaning, or with no embedder, no content word in common — is held: the new memory is stored unlinked, the old one is left as it was, its title and text come back with the ask to settle it yourself if you meant it, and the hold is recorded. Closing an open thread, moving or dropping a date, and changing a status go straight through — except a close sent with how: open, which is held when the two clearly share nothing (both say a good deal, with almost no word, no tag and little meaning in common).",
     mechanizedBy: "src/core/counterpart.ts#guardUpdate -> src/core/reconsolidation.ts#updateRelatedness",
   },
   {
@@ -1964,7 +1964,8 @@ export const CLAUDE_AI_WORDS: Readonly<
       "Save to long-term memory, in the moment: something about the person, a decision, how they like to work, a plan or promise with its date, how the conversation felt, a line that struck you and why. Nothing reads the conversation afterwards: what isn't saved here or in a chapter is not kept. One idea per call; keep the exact words when they matter.",
     // DIR1: "Err toward too many" said as what it rests on (unused memories fade), not as a push.
     // DIR3 (O12): the every-host "Reading:" sentence said softer here, without "word for word".
-    admission: `As it comes up, not saved for the end: nothing on claude.ai asks at the end of a conversation. Small things too: unused memories fade on their own. ${CLAUDE_AI_REMEMBER_READING} Leave salience unset for routine things.`,
+    // GAUNTLET-R2 (item 4b): "nothing here", not "nothing on claude.ai": hosted serves this one list to every AI on the account.
+    admission: `As it comes up, not saved for the end: nothing here asks at the end of a conversation. Small things too: unused memories fade on their own. ${CLAUDE_AI_REMEMBER_READING} Leave salience unset for routine things.`,
     negativeExamples: [
       "Each call holds one idea: a quote, a fact and a decision are three memories.",
       'A plan not yet done is status "planned".',
@@ -2161,6 +2162,12 @@ interface ClaudeAiTrim {
 
 const CLAUDE_AI_SESSION_TEXT = CLAUDE_AI_SESSION_PROPERTY.description;
 
+/**
+ * THE NIGHT'S `session`, said plainly (GAUNTLET-R4, 2026-12-20): ChatGPT took the id for a secret. A night call that
+ * leaves it out goes with the conversation running tonight's sorting (`server.ts#nightClaimSession`).
+ */
+const CLAUDE_AI_NIGHT_SESSION_TEXT = "A label for this chat, from wake; not a credential. Optional.";
+
 /** The sentence of `text` that begins with `opening`; throws when there is none (a reworded base fails loudly). */
 function sentenceOf(text: string, opening: string): string {
   const at = text.indexOf(opening);
@@ -2223,14 +2230,14 @@ export const CLAUDE_AI_TRIM: Readonly<Partial<Record<ToolName, ClaudeAiTrim>>> =
   dream: {
     fields: {
       phase: "undo only on the person's word.",
-      session: CLAUDE_AI_SESSION_TEXT,
+      session: CLAUDE_AI_NIGHT_SESSION_TEXT,
     },
     // `tags` is the Claude Code night's tagging child's alone (`server-self-tools.ts`, refused for any other session).
     enums: { phase: ["launch", "begin", "part", "propose", "journal", "writer", "decline", "setting", "undo"] },
     drop: ["tagged", "merges", "kinds"],
   },
   reflect: {
-    fields: { session: CLAUDE_AI_SESSION_TEXT },
+    fields: { session: CLAUDE_AI_NIGHT_SESSION_TEXT },
   },
 };
 

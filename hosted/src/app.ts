@@ -147,7 +147,7 @@ export interface AppOptions {
    * wait (when that count changes). UP1's move-in by `storeTag`, with a
    * `detail`: a refusal's word, a failure's `stage=<step> error=<class>`.
    */
-  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "store.waiting-empty" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent | DemoEvent | ResidentEvent, store: string, detail?: string) => void;
+  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "store.waiting-empty" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent | DemoEvent | ResidentEvent, store: string, detail?: string) => void;
   /** The clock for accounts (a pending delete's deadline, sessions, links), the pages, the limits and the sweeps. */
   readonly now?: () => number;
   /** How often the server finishes deletes while it runs: erases that were cut short, pending deletes now due, and a chat's deletes whose 24-hour hold has passed (HD1). Ten minutes by default. */
@@ -200,6 +200,10 @@ export interface AppOptions {
    * email sign-ups make while this is on are ever sent either. The hosted entry point turns it on; absent: off.
    */
   readonly onboardingMail?: boolean;
+  /** DIR1 (12-20): the page after Allow for a directory arrival (`oauth.ts#arrivalPage`): everyone, or the accounts whose email matches a glob. Off unless set: `HOSTED_ARRIVAL_PAGE`. */
+  readonly arrivalPage?: true | readonly string[];
+  /** DIR1 (12-20): the welcome for a sign-up inside a claude.ai connect (`email.ts#connectingWelcomeMail`). Off unless set: `HOSTED_WELCOME_CONNECTING=1`. */
+  readonly welcomeConnecting?: boolean;
   /**
    * PLG1 (2026-12-03): the hooks keys on the account page (`hooks-keys.ts`) and the hooks door
    * (`hooks-door.ts`), for the Claude plugin. The entry point turns it on only with `HOSTED_HOOKS_DOOR=1`. Absent: off, and a hooks key (there are none) opens nothing.
@@ -393,6 +397,8 @@ export function createApp(opts: AppOptions): App {
   const serverDatabases = serverDatabasePaths(opts.backup?.serverDatabases);
   const publicOrigin = opts.publicOrigin.replace(/\/+$/, "");
   const accounts = new Accounts({ path: join(opts.dataRoot, "control", "accounts.sqlite"), ...(opts.now === undefined ? {} : { now: opts.now }), onboardingMail: opts.onboardingMail === true });
+  // DIR1: the first start with the "until the first remember" rule (`pages.ts#setupFinished`); later starts keep it.
+  accounts.startSetupRule();
   // ERR1: errors counted by kind, always; the emails only with the alerts' address.
   const errors = new ErrorCounts({ accounts, ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.alerts?.errorsPerHour === undefined ? {} : { perHour: opts.alerts.errorsPerHour }) });
   const onError = (where: ErrorWhere, store: string | null, err: unknown): void => {
@@ -478,9 +484,12 @@ export function createApp(opts: AppOptions): App {
           mailer: opts.mailer,
           publicOrigin,
           unsubscribeUrl: (personId, email) => unsubscribeTokens.url(publicOrigin, personId, email),
-          connected: (personId) => (oauth?.store.grantsOf(personId).length ?? 0) > 0,
+          // DIR1: a connection that works (a token), not just an Allow: someone who closed the page after Allow
+          // (`oauth.ts#arrivalPage`) has a grant and no token, and still gets the nudge.
+          connected: (personId) => oauth?.store.grantsOf(personId).some((g) => oauth?.store.grantActive(g.id) === true) ?? false,
           // DIR3: bound late, as `pluginOffered` is made with the plugin's switches below.
           pluginOffered: (personId) => pluginOffered(personId),
+          ...(opts.welcomeConnecting === true ? { connectingWelcome: true } : {}),
           onFailed: (which, storeId) => opts.onEvent?.(`mail.${which}.failed`, storeId === null ? "none" : storeTag(storeId)),
         })
       : null;
@@ -652,6 +661,7 @@ export function createApp(opts: AppOptions): App {
     accounts,
     pages,
     pluginOffered,
+    ...(opts.arrivalPage === undefined ? {} : { arrivalPage: opts.arrivalPage }),
     storePath: join(opts.dataRoot, "control", "oauth.sqlite"),
     ...(opts.trustProxy === undefined ? {} : { trustProxy: opts.trustProxy }),
     ...(opts.cookieKeys === undefined ? {} : { cookieKeys: opts.cookieKeys }),
@@ -1155,6 +1165,8 @@ export function createApp(opts: AppOptions): App {
    * demo's "first connect" count when it is the first use ever of an account whose sign-up came from the demo. A count,
    * never a gate: nothing here can change the call.
    */
+  /** DIR1: people whose setup is already marked done in this process, so a remember reads the audit once per person. */
+  const setupNoted = new Set<string>();
   const seen = (personId: string): void => {
     let first = false;
     try {
@@ -1204,13 +1216,15 @@ export function createApp(opts: AppOptions): App {
             ...(opts.alerts?.to === undefined ? {} : { alertTo: opts.alerts.to }),
             ...(opts.trustProxy === undefined ? {} : { trustProxy: opts.trustProxy }),
             ...(opts.now === undefined ? {} : { now: opts.now }),
-            onEvent: (name) => {
+            onEvent: (name, detail) => {
               try {
-                opts.onEvent?.(name, "");
+                opts.onEvent?.(name, "", detail);
               } catch {
                 /* a log, not a gate */
               }
             },
+            // CRISIS-DOWN: a failed crisis check, by reason, in ERR1's counts (the digest, and the hourly line).
+            countError: (kind) => errors.count(kind),
             onError: (err) => onError("route", null, err),
           },
           opts.demo,
@@ -1268,6 +1282,12 @@ export function createApp(opts: AppOptions): App {
     onWake: (personId) => void accounts.noteWake(personId),
     // The day of each person's last tool call (CN1): the counts' "used" and "active". A write once a day at most.
     onToolCall: (personId) => seen(personId),
+    // DIR1: the first remember that lands folds the account page's setup steps (one audit row, once per person).
+    onRemember: (personId) => {
+      if (setupNoted.has(personId)) return;
+      accounts.noteSetupDone(personId, "remember");
+      setupNoted.add(personId);
+    },
     onError,
     ...(opts.onEvent === undefined ? {} : { onEvent: opts.onEvent }),
     ...(opts.logForwardedFor === undefined ? {} : { logForwardedFor: opts.logForwardedFor }),

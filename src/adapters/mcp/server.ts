@@ -100,7 +100,7 @@ import { homedir } from "node:os";
 
 import { NONESSENTIAL_TRAFFIC_ENV, UPDATE_CHECK_ENV, UPDATE_OFF_KEY, askedOff, updateSwitch } from "../update-check.js";
 import type { UpdateSwitch } from "../update-check.js";
-import { CLAUDE_AI_HOST, CODEX_HOST, CODEX_HOST_NAME, CODE_TAB_ENTRYPOINT, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, chatScopeOf, claudeCodeEnvMarker, hostOfClient, isChatHost, isPseudoScope, isReaderHost, NO_NIGHT_CHAIN_SEEN_KEY, readsText, runsNoNightChain, wordingFor } from "../hosts.js";
+import { CLAUDE_AI_HOST, CODEX_HOST, CODEX_HOST_NAME, CODE_TAB_ENTRYPOINT, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, chatScopeOf, claudeCodeEnvMarker, hostOfClient, isChatHost, isPseudoScope, isReaderHost, NO_NIGHT_CHAIN_SEEN_KEY, readsText, remoteHostOf, runsNoNightChain, wordingFor } from "../hosts.js";
 import { READER_FEELINGS_META_KEY, READER_SAID_BY_META_KEY, READER_US_META_KEY, isCounterpartIdentityRow, readerLabel, writesReaderSelf, writesReaderUs } from "../../core/reader-note.js";
 import type { ReaderSelf } from "../../core/reader-note.js";
 import { PLUGIN_ROOT_ENV, recordedForThisCopy } from "../plugin.js";
@@ -228,6 +228,14 @@ import { AliasMap, TOOL_RESULT_CEILING, clipWire, lineOf, noteLookups, readIndex
 import type { FitIndex, FitMechanism } from "../../core/fit/index.js";
 
 /** Recall's keys a night run's short ids may stand in (2026-10-23). */
+/**
+ * THE NIGHT'S PHASES A NAMELESS CALL ON THE REMOTE DOOR FILES UNDER TODAY'S CLAIM (`nightClaimSession`): the run's
+ * own, and the answers to the night line (decline, setting). Not `undo` (the owner's, any day) or `tags` (Claude
+ * Code's tagging child's).
+ */
+const NIGHT_CLAIM_DREAM_PHASES: ReadonlySet<string> = new Set(["launch", "begin", "part", "propose", "journal", "writer", "decline", "setting"]);
+const NIGHT_CLAIM_REFLECT_PHASES: ReadonlySet<string> = new Set(["launch", "begin", "part", "finish", "settle", "told", "close", "reopen", "join"]);
+
 const RECALL_ID_KEYS: ReadonlySet<string> = new Set(["ids", "handle"]);
 
 /** How many items the `still open` handle gives a page (2026-10-25). CAL. */
@@ -322,6 +330,7 @@ import {
   SHOWN_BEFORE_NOTE,
   deletedNote,
   claudeAiNightLine,
+  withoutNightSession,
   NO_CHAIN_NIGHT_LINE,
   CHAT_FEELINGS_LINE,
 } from "./server-words.js";
@@ -455,6 +464,8 @@ export class McpServer {
   private onceField: string | null = null;
   /** This call carried a connection id the door doesn't know (GW1 review: after a deploy): no night line, no claim. */
   private callUnknownConnection = false;
+  /** This call's AI as the door knows it for sure (GAUNTLET-R1, `McpCallContext.host`); set for one `handle`. */
+  private callHost: string | undefined = undefined;
   /** The claude.ai trial's canary, said in `instructions` only (`McpServerOptions.canary`). */
   private readonly canary: string | undefined;
 
@@ -506,7 +517,7 @@ export class McpServer {
    * enough; it is cleared when the call ends.
    */
   private callSession: string | null = null;
-  private callBoundBy: "named" | "most-recent" | null = null;
+  private callBoundBy: "named" | "most-recent" | "night-claim" | null = null;
   private callRefusal: { reason: string; detail: string } | null = null;
   /**
    * DESKTOP'S CODE TAB, SERVED AS ITSELF (2026-10-01). Measured: a Code-tab
@@ -701,15 +712,29 @@ export class McpServer {
    * One request in, one response out — or `null` for a notification, which is
    * answered with nothing at all.
    */
-  async handle(request: Request, context: { readonly client?: string | null; readonly unknownConnection?: boolean } = {}): Promise<Response | null> {
+  async handle(request: Request, context: { readonly client?: string | null; readonly unknownConnection?: boolean; readonly host?: string } = {}): Promise<Response | null> {
     this.callClient = context.client;
     this.callUnknownConnection = context.unknownConnection === true;
+    this.callHost = typeof context.host === "string" && context.host.length > 0 ? context.host : undefined;
     try {
       return await this.handleRequest(request);
     } finally {
       this.callClient = undefined;
       this.callUnknownConnection = false;
+      this.callHost = undefined;
     }
+  }
+
+  /**
+   * THE HOST WAKE NAMES (GAUNTLET-R1, 2026-12-19): this server's host, except on the remote door, where one
+   * `claude-ai` server serves every AI on the account: there, the AI this call came from (`hosts.ts#remoteHostOf`).
+   * The door's word first (the sign-in's client), then this call's own connection's client name; never
+   * `clientName`, which is whoever initialized last (`resultOnce` keeps the same rule).
+   */
+  private wokenHost(): string {
+    if (this.host !== CLAUDE_AI_HOST) return this.host;
+    if (this.callHost !== undefined) return this.callHost;
+    return (this.callUnknownConnection ? null : remoteHostOf(this.callClient)) ?? this.host;
   }
 
   private async handleRequest(request: Request): Promise<Response | null> {
@@ -883,7 +908,7 @@ export class McpServer {
     this.callObserver = place === null ? null : place === "observer";
     if (this.callAs !== null) this.emit("mcp.session.served", this.callAs.session, { tool: name, host: DEFAULT_HOST });
     const desktopCall = this.desktop && this.callAs === null && name !== "wake" && !this.observer && place !== "off";
-    if (desktopCall) this.bindDesktopCall(args);
+    if (desktopCall) this.bindDesktopCall(args, name);
     let result: ToolResult | null = null;
     try {
       try {
@@ -897,7 +922,8 @@ export class McpServer {
       // THE NET LAST (2026-10-02): after the Desktop extras, which rebuild the
       // result, so nothing leaves past it; a part's row after the net. The
       // update notice before the net, so the net measures what leaves.
-      const served = desktopCall ? this.afterDesktopCall(name, result as ToolResult) : (result as ToolResult);
+      const bound = desktopCall ? this.afterDesktopCall(name, result as ToolResult) : (result as ToolResult);
+      const served = this.withoutNightSessionWords(name, bound);
       const out = this.withinCeiling(name, args, this.withUpdateNotice(name, served));
       this.writePart(out);
       return this.sendOnce(out);
@@ -955,7 +981,7 @@ export class McpServer {
    * `wake`; the ones that do not (`remember`, `recall`, `status`, …) run unbound, as
    * they always could. Reads only.
    */
-  private bindDesktopCall(args: Record<string, unknown>): void {
+  private bindDesktopCall(args: Record<string, unknown>, tool?: string): void {
     const now = this.nowFn();
     const claimed = args["session"];
     if (typeof claimed === "string" && claimed.length > 0) {
@@ -964,7 +990,7 @@ export class McpServer {
       if (this.host !== DESKTOP_HOST && (record === null || hostOf(record) !== this.host)) {
         this.callRefusal = {
           reason: "session-unknown",
-          detail: `No ${chatWordsFor(this.host).label} session by that id is recorded. Use the id \`wake\` returned for this conversation, exactly, or call \`wake\` to start one.`,
+          detail: `No ${chatWordsFor(this.host).sessionWords} by that id is recorded. Use the id \`wake\` returned for this conversation, exactly, or call \`wake\` to start one.`,
         };
         return;
       }
@@ -1002,6 +1028,12 @@ export class McpServer {
       this.callBoundBy = "named";
       return;
     }
+    const night = tool === undefined ? null : this.nightClaimSession(tool, args, now);
+    if (night !== null) {
+      this.callSession = night;
+      this.callBoundBy = "night-claim";
+      return;
+    }
     const latest = latestLiveSession(this.registryDir, this.host, now, this.sessionTtlMs);
     if (latest === null) {
       this.callRefusal = {
@@ -1012,6 +1044,69 @@ export class McpServer {
     }
     this.callSession = latest.sessionId;
     this.callBoundBy = "most-recent";
+  }
+
+  /**
+   * THE NIGHT'S TOOLS' WORDS ON THE REMOTE DOOR NAME NO SESSION ID (GAUNTLET-R4): dream, reflect and self_page
+   * answer without it (`server-words.ts#withoutNightSession`), since a night call there needs none
+   * (`nightClaimSession`). Every other host and tool, unchanged.
+   */
+  private withoutNightSessionWords(name: string, result: ToolResult): ToolResult {
+    if (this.host !== CLAUDE_AI_HOST || (name !== "dream" && name !== "reflect" && name !== "self_page")) return result;
+    const session = this.session;
+    if (session === null) return result;
+    // ONLY WHERE A NAMELESS CALL WOULD COME BACK HERE (review of #1062): bound by today's claim, or the session that
+    // holds it (not declined). Any other session's words keep its id: its next nameless call would file elsewhere.
+    if (this.callBoundBy !== "night-claim") {
+      try {
+        const row = this.counterpart.store.dreamAsk(this.counterpart.store.today());
+        if (row === undefined || row.state === "declined" || row.session !== session) return result;
+      } catch {
+        return result;
+      }
+    }
+    const payload = withoutNightSession(result.structuredContent, session);
+    if (JSON.stringify(payload) === JSON.stringify(result.structuredContent)) return result;
+    return this.result(payload, result.isError === true);
+  }
+
+  /**
+   * THE NIGHT'S CALLS NEED NO SESSION ON THE REMOTE DOOR (GAUNTLET-R4, 2026-12-20). ChatGPT read the session id the
+   * night's words spelled on every call as "access secrets", and showed a card for each. A night call that names no
+   * session — the dream's and the reflection's phases, and day's end's page write (one with its `summary`) while this
+   * day's night holds the page writer's claim — goes with the session that HOLDS TODAY'S NIGHT: the `dream_asks` row the first chat's wake
+   * claimed (`claudeAiNight` → `Dreams#claimOffer`) and its launch wrote again (`Dreams#launched`). Of two chats open,
+   * the claim names the one told to run the night, never merely the newer one, which is what the most-recent
+   * fallback would pick (and did: HN1's review of #740). The claim must be this host's and live, as a named id must;
+   * otherwise the call falls through to the most-recent fallback, unchanged. The remote door only (`CLAUDE_AI_HOST`):
+   * Desktop's chats name their session as before. Null when it does not apply. Reads only; never throws.
+   */
+  private nightClaimSession(tool: string, args: Record<string, unknown>, now: number): string | null {
+    if (this.host !== CLAUDE_AI_HOST) return null;
+    const phase = args["phase"];
+    const night =
+      (tool === "dream" && typeof phase === "string" && NIGHT_CLAIM_DREAM_PHASES.has(phase)) ||
+      (tool === "reflect" && typeof phase === "string" && NIGHT_CLAIM_REFLECT_PHASES.has(phase)) ||
+      // A page write is the night's only with day's end's summary (review of #1062, #271's D(a)): an owner-directed
+      // edit, with none, stays the session's own and never settles the night.
+      (tool === "self_page" && typeof args["summary"] === "string");
+    if (!night) return null;
+    try {
+      const store = this.counterpart.store;
+      const row = store.dreamAsk(store.today());
+      // A DECLINED DAY holds no night (review of #1062): `launched` leaves it as it is, so it names nobody's run.
+      if (row === undefined || row.state === "declined") return null;
+      const claimed = row.session ?? null;
+      if (claimed === null || !isSessionId(claimed)) return null;
+      const record = readSession(this.registryDir, claimed);
+      if (record === null || hostOf(record) !== this.host || !isLive(record, now, this.sessionTtlMs)) return null;
+      // The page is the night's only while day's end holds its claim for that session; any other page write is
+      // the chat's own amendment, bound as before (review of #271).
+      if (tool === "self_page" && this.counterpart.nightClaimFor(claimed) === null) return null;
+      return claimed;
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -1081,7 +1176,7 @@ export class McpServer {
       {
         ...result.structuredContent,
         sessionRefused: why.reason,
-        sessionNote: `${why.detail} So this call ran with no session, under ${chatWordsFor(this.host).label}'s place (${chatWordsFor(this.host).place}).`,
+        sessionNote: `${why.detail} So this call ran with no session, under ${chatWordsFor(this.host).placeWords}.`,
       },
       result.isError === true,
     );
@@ -4490,6 +4585,13 @@ export class McpServer {
     // its wake says nothing of one, nor of another open session (journal finding 18).
     // A resident's wake (`code`) keeps them: Claude Code's shape, and its own continuity.
     const composeInput = { ...input, ...(this.nights === "host" && !code ? { withoutHandoffs: true } : {}), ...(defer ? { deferStillOpen: true } : {}) };
+    // THE FIRST WAKE OF A DAY READS TODAY (GAUNTLET-R4): with no wake budget (the remote door's default), the
+    // published bundle is delivered as it is, so yesterday's is rendered again for today first
+    // (`Counterpart#catchUpDay`; a no-op once today's is published). The budget stays opt-in.
+    if (this.host === CLAUDE_AI_HOST && this.lifecycleOpts.config?.injectionBudgetBytes === undefined && input.at !== undefined) {
+      const caught = this.counterpart.catchUpDay(input.at);
+      if (caught !== null) this.emit("mcp.wake.day-caught-up", undefined, { reason: caught.reason, bytes: caught.bytes });
+    }
     const woke = lc.composeWake(composeInput, this.lifecycleOpts.config?.injectionBudgetBytes, () => [lc.onboardingMarker(input)]);
     const stillOpenShown = (): void => lc.noteStillOpenShownFor(input, woke);
     if (defer) commits.push(stillOpenShown);
@@ -4611,10 +4713,14 @@ export class McpServer {
       // The hook's cap (PLG1-F): how many parts the fit left out, and whether it had to cut on a line.
       ...(defer && fitBytes !== undefined ? { trimmed: fitted?.dropped.size ?? 0, cut: fitted?.cut === true || cutHere } : {}),
     });
+    // GAUNTLET-R2 (12-19, item 2): on the remote door the scope is the one `claude-ai:` place every AI on the account
+    // shares, a name no model needs; ChatGPT read it out as "the Claude AI scope". So that door's payload leaves it
+    // out (nothing reads it: the call log and the hooks door take `session`, residents `session` and `wake`). The
+    // scope itself is unchanged, and Desktop's payload keeps it.
     const payload: Record<string, unknown> = {
       session: input.sessionId,
-      scope: this.scope,
-      host: this.host,
+      ...(this.host === CLAUDE_AI_HOST ? {} : { scope: this.scope }),
+      host: this.wokenHost(),
       wake: text,
     };
     // THE BRIEFING AS TEXT, not as JSON: whichever of the two a host hands the
@@ -4724,7 +4830,7 @@ export class McpServer {
       }
       const setting = offer.headless ? "auto" : "ask";
       this.emit("mcp.wake.dream", input.sessionId, { told: true, state: offer.state, setting, firstChat: true, reflects: offer.reflects !== null });
-      return claudeAiNightLine({ session: input.sessionId, setting, reflects: offer.reflects, who: this.counterpart.ownerDisplayName() ?? "the person" });
+      return claudeAiNightLine({ setting, reflects: offer.reflects, who: this.counterpart.ownerDisplayName() ?? "the person" });
     } catch {
       return null;
     }

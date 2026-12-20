@@ -123,8 +123,14 @@ name/alias resolution; birth and death telemetry.
    meant to; a `contradiction.held` row records it; no pair is written. A CLOSE OR A REDATE
    goes straight through: the memory named is an open thread, or the write sends a reminder
    field (`eventDate`, a date or null, or `remind`) and it holds a date, or the write sends a
-   `status` and it has a different one. `open`, a content match the engine made itself and a
-   swept declaration are not read. A batch writer (a write-up, the nightly catch-up) has
+   `status` and it has a different one. `open` is not read — except the one shape that moves
+   something (2026-12-19, #245, `counterpart-deposit.ts#guardOpenClose`): `how: open` with a
+   `done` or `unresolved: false` at an open item, which UR1 closes. That is read for SAMENESS
+   only (`reconsolidation.ts#closeSameness`) and held the same way when the two clearly share
+   nothing: both say at least `SAMENESS_MIN_WORDS` content words, they share under
+   `SAMENESS_SHARED_SHARE` of the shorter one's and no tag, and they are not close in meaning
+   (under the store's bar plus `SAMENESS_COSINE_MARGIN`; vectors read only when the words say
+   unrelated). A content match the engine made itself and a swept declaration are not read. A batch writer (a write-up, the nightly catch-up) has
    nobody to read the reply, so its hold stays a hold. A **protected** element refuses every one of those paths. Authored
    declarations count for more than swept ones through the PHYSICS alone — a fallback
    challenger's claim was already cut at the minting seam — and no second weighting

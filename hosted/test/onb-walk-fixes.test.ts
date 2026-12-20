@@ -90,7 +90,7 @@ describe("ONB: the claude.ai steps on /account", () => {
     const r = await open();
     const claude = section(await accountPage(r, "onb-steps@example.com"), "setup");
     assert.ok(claude.includes("then click <strong>Allow</strong>. Then click <strong>Counterparts</strong> under <strong>Your plugins</strong>.</p>"));
-    const lead = `<p>After Allow you land back on <a href="https://claude.ai/plugins" target="_blank" rel="noopener">claude.ai/plugins</a>. Under <strong>Your plugins</strong>, click <strong>Counterparts</strong>, then open its <strong>Permissions</strong> tab.</p>\n<p>There, every tool starts at <strong>Needs approval</strong>.`;
+    const lead = `<p>Back in claude.ai, open <a href="https://claude.ai/plugins" target="_blank" rel="noopener">claude.ai/plugins</a>. Under <strong>Your plugins</strong>, click <strong>Counterparts</strong>, then open its <strong>Permissions</strong> tab.</p>\n<p>There, every tool starts at <strong>Needs approval</strong>.`;
     assert.ok(claude.includes(lead));
     assert.ok(claude.indexOf(CLAUDE_STEP_TITLES[1]) < claude.indexOf(lead) && claude.indexOf(lead) < claude.indexOf(CLAUDE_STEP_TITLES[2]), "in step 2");
     const thirty = "<p>One paste; it takes about 30 seconds.</p>\n<p>In <strong>Settings &gt; Your Claude</strong>, paste this into <strong>Instructions</strong>:</p>";

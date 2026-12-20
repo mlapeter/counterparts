@@ -450,15 +450,17 @@ describe("TRY2 review: saving is mentioned gently, and not where it shouldn't be
       assert.ok(!after.includes(DEMO_SAVING_LATER), "one line about saving, the stricter");
 
       assert.equal((await v.go("/demo/state")).body["quiet"], true, "the state door says so, for the site after a reload");
-      // A new conversation starts without the flag (its own "later" line instead).
+      // A new conversation: an unsure starts without the flag (its own "later" line instead); a risk carries to the
+      // visitor for 24 hours (QUIET1 fix round, `quiet1-save-hold.test.ts` has the release).
       r.model.push(reply("Hello again."));
       const newer = await v.go("/demo/new", {});
       assert.equal(newer.status, 200);
-      assert.equal(newer.body["quiet"], false);
-      assert.equal((await v.go("/demo/state")).body["quiet"], false);
+      const carried = word === "risk";
+      assert.equal(newer.body["quiet"], carried);
+      assert.equal((await v.go("/demo/state")).body["quiet"], carried);
       const fresh = sys(r.model.requests.filter((q) => q.tools.length > 0).at(-1)!);
-      assert.ok(!fresh.includes(DEMO_SAVING_QUIET));
-      assert.ok(fresh.includes(DEMO_SAVING_LATER));
+      assert.equal(fresh.includes(DEMO_SAVING_QUIET), carried);
+      assert.equal(fresh.includes(DEMO_SAVING_LATER), !carried);
 
       // Erased with the visitor.
       assert.equal((await v.go("/demo/erase", {})).body["erased"], true);
@@ -595,7 +597,8 @@ describe("the plain sign-up page says what's next (12-16)", () => {
     };
     const plain = await html("/login");
     assert.ok(plain.includes(SIGN_UP_NEXT));
-    assert.ok(plain.includes("connect Counterparts to claude.ai or ChatGPT (beta), with the steps shown next."), "ChatGPT is named as beta");
+    assert.ok(plain.includes("connect Counterparts to claude.ai or ChatGPT, with the steps shown next."), "ChatGPT is named, with no beta label (GAUNTLET-R3)");
+    assert.doesNotMatch(SIGN_UP_NEXT, /\(beta\)/);
     assert.ok(plain.includes(`${SIGN_UP_CLAUDE_CODE.lead} <a href="https://counterparts.ai/claude-code/#install" rel="noopener">${SIGN_UP_CLAUDE_CODE.link}</a> &rarr;`));
     assert.doesNotMatch(SIGN_UP_NEXT, /Gemini/, "only the doors both the account page and the site's /claude-ai/ list");
     assert.ok((await html("/login?r=site")).includes(SIGN_UP_NEXT), "the site's door is the plain page");

@@ -216,7 +216,13 @@ export function toldSet(surface: ToldSurface): readonly ToldMemory[] {
     told(
       "how I differ from built-in memory",
       [
-        "if someone asks how this differs from Claude's built-in memory, or a moment shows it, these are true:",
+        // GAUNTLET-R1 (12-19): hosted serves ChatGPT and Gemini too, so its words (and the demo's, word for word) name no
+        // one AI; new stores only (no set version: an account that exists keeps its words, as DIR2 did; the old body
+        // counts as "as planted" below).
+        pick(
+          "if someone asks how this differs from Claude's built-in memory, or a moment shows it, these are true:",
+          "if someone asks how this differs from the built-in memory of the AI they use (Claude's, ChatGPT's or Gemini's), or a moment shows it, these are true:",
+        ),
         "- I keep how things went, not only facts, often with who said it and when.",
         "- I follow up: a date I write down comes back around that day, and an open question stays on my list until it's settled.",
         "- I notice change over weeks: what they keep coming back to, what's settled.",
@@ -415,10 +421,22 @@ const HOSTED_V2_AUTO_HOW =
   "Told, not lived: I keep what something meant and how it went, in my own words, not a transcript. What isn't used fades, on purpose, so the important things stay easy to find. If I can't find something, I try other words before saying it's gone. " +
   "After a day of use, the next day's first chat runs a night pass before I answer: it sorts that day, connects things, settles what changed, and writes a short dream and reflection. A nightly routine they set up runs it instead, when it comes first. " +
   "The person owns all of it. It lives on Counterparts' server, with encrypted backups.";
+/*
+ * HOSTED "how I differ from built-in memory" AS PLANTED BEFORE GAUNTLET-R1 (to 2026-12-19), frozen the same way: it
+ * named Claude's built-in memory alone; GAUNTLET-R1 named the AI they use, for new stores, without a set version.
+ */
+const HOSTED_V3_CLAUDE_DIFFER =
+  "Told, not lived: if someone asks how this differs from Claude's built-in memory, or a moment shows it, these are true:\n" +
+  "- I keep how things went, not only facts, often with who said it and when.\n" +
+  "- I follow up: a date I write down comes back around that day, and an open question stays on my list until it's settled.\n" +
+  "- I notice change over weeks: what they keep coming back to, what's settled.\n" +
+  "- I have a view of my own, kept on a page about who I am with them, which they can ask to see.\n" +
+  "Say it plainly, without selling. The built-in memory is fine at what it does; this is a different kind.";
 /** Earlier hosted v2 bodies that still count as "as planted", by title. */
 export const HOSTED_NIGHTS_V2_AUTO_WORDS: ReadonlyMap<string, readonly string[]> = new Map([
   ["Told: tips to offer once", [HOSTED_V2_AUTO_TIPS]],
   ["Told: how my memory works", [HOSTED_V2_AUTO_HOW]],
+  ["Told: how I differ from built-in memory", [HOSTED_V3_CLAUDE_DIFFER]],
 ]);
 
 /*

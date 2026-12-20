@@ -54,7 +54,7 @@ export function count(d) {
   return d.total + (d.total === 1 ? " memory" : " memories") + starter + (d.newToday > 0 ? " · " + d.newToday + " new today" : "");
 }
 
-/** Who "I" am, once: "I'm Claude. This is what I've kept from working with Mike." */
+/** Who "I" am, once: "I'm your counterpart. This is what I've kept from working with Mike." */
 export function intro(owner) {
   return "I'm " + MY_NAME + ". This is what I've kept from working with " + ownerOr(owner) + ".";
 }

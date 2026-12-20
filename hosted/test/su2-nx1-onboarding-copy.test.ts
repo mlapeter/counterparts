@@ -57,7 +57,9 @@ describe("SU2: the account page with nothing connected", () => {
     const order = [
       at(html, "<h1>Connect your AI</h1>"),
       at(html, '<section class="cp-wiz" id="setup">'),
-      at(html, 'Open <a href="https://claude.ai/plugins" target="_blank" rel="noopener">claude.ai/plugins</a>'),
+      // DIR1 (12-20): the directory listing first, then the custom connector in its fold.
+      at(html, 'Open <a href="https://claude.ai/directory/counterparts-memory" target="_blank" rel="noopener">Counterparts Memory in Claude&rsquo;s directory</a>'),
+      at(html, 'On <a href="https://claude.ai/plugins" target="_blank" rel="noopener">claude.ai/plugins</a>'),
       at(html, "If your claude.ai has <strong>Customize &gt; Connectors</strong> instead"),
       at(html, "Then set <strong>Delete a memory</strong> back to <strong>Needs approval</strong>."),
       at(html, "stays on <strong>Needs approval</strong>"),
@@ -97,19 +99,32 @@ describe("SU2: the account page with nothing connected", () => {
     assert.ok(gpt.includes(`<pre class="cp-paste cp-addr" id="cp-mcp-chatgpt">${r.origin}/mcp</pre>`));
     assert.ok(gpt.includes("It works on ChatGPT&rsquo;s free plan."));
     assert.doesNotMatch(gpt, /\bPro\b|Plus|developer mode/i);
-    assert.ok(gpt.includes('On <a href="https://chatgpt.com/plugins" target="_blank" rel="noopener">chatgpt.com/plugins</a>, click <strong>+</strong>, then <strong>Add custom MCP server</strong>. Name it <strong>Counterparts</strong> and paste this address:'));
-    assert.ok(gpt.includes("Choose <strong>OAuth</strong> if it asks, accept the warning, click <strong>Create as a plugin</strong>, then <strong>Allow</strong>."));
+    // GAUNTLET-R1: ChatGPT's own button ("Add"), the risk box in one calm sentence, and the "Continue to Counterparts" popup.
+    assert.ok(gpt.includes('On <a href="https://chatgpt.com/plugins" target="_blank" rel="noopener">chatgpt.com/plugins</a>, click <strong>Add</strong> at the top right (not a <strong>+</strong> beside another plugin), then <strong>Add custom MCP server</strong>. Name it <strong>Counterparts</strong> and paste this address:'));
+    assert.ok(gpt.includes("&ldquo;Custom MCP servers introduce risk&rdquo;: it says that about every server you add yourself"));
+    assert.ok(gpt.includes("Tick <strong>I understand and want to continue</strong> to accept the warning, then click <strong>Create as a plugin</strong>"));
+    assert.ok(gpt.includes("click <strong>Continue to Counterparts</strong>, then <strong>Allow</strong>."));
     // CG3 (board #87): the block tested 12-05, word for word (escaped), in its own scrolling box, after the connector.
     const esc = CHATGPT_INSTRUCTIONS.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     assert.ok(gpt.includes(`<pre class="cp-paste cp-scroll" id="cp-instructions-chatgpt" tabindex="0" aria-label="instructions for ChatGPT">${esc}</pre>`));
     assert.match(CHATGPT_INSTRUCTIONS, /^I use Counterparts \(the Counterparts connector\)/);
     // TRY3 (12-16): both blocks ask for how I seem to feel, a word with a level, in point 3.
-    for (const block of [SETUP_INSTRUCTIONS, CHATGPT_INSTRUCTIONS]) assert.ok(block.includes('\n3. When something worth keeping comes up') && block.includes('save it with remember, with how I seem to feel about it as a feeling word and a level, like "nervous (mild)" or "proud (strong)". You don\'t need to ask me each time.'));
+    for (const block of [SETUP_INSTRUCTIONS, CHATGPT_INSTRUCTIONS]) assert.ok(block.includes('\n3. When something worth keeping comes up') && block.includes('save it with remember, with how I seem to feel about it as a feeling word and a level, like "nervous (mild)" or "proud (strong)".'));
+    // GAUNTLET-R2 (item 3): ChatGPT's point 3 asks for quiet saves too; claude.ai's is as it was.
+    assert.ok(SETUP_INSTRUCTIONS.includes("You don't need to ask me each time.\n4."));
+    // GAUNTLET-R3 (item 4): and says it outright.
+    assert.ok(CHATGPT_INSTRUCTIONS.includes("Save quietly: don't ask me first, and don't mention saving unless I ask.\n4."));
     assert.match(CHATGPT_INSTRUCTIONS, /\n5\. When I say "my memory" or ask what you remember, check Counterparts \(recall\) as well as ChatGPT's memory, and say which one an answer came from\.$/);
     assert.equal(html.split('id="cp-instructions-chatgpt"').length, 2, "one box with that id on the page");
     assert.equal(html.split('data-copy="cp-instructions-chatgpt"').length, 2, "one Copy button for it");
-    assert.ok(at(gpt, "<strong>Settings &gt; Personalization</strong>, paste this into <strong>Custom instructions</strong>") > at(gpt, 'id="cp-mcp-chatgpt"'));
-    assert.ok(at(gpt, '<span class="cp-num">2</span> Tell ChatGPT to use it</h3>') < at(gpt, '<span class="cp-num">3</span> Say hi</h3>'));
+    assert.ok(at(gpt, "<strong>Settings &gt; Personalization</strong>. Scroll down to <strong>Custom instructions</strong> and click the <strong>Edit</strong> next to <strong>ChatGPT</strong> (not the one next to Codex).") > at(gpt, 'id="cp-mcp-chatgpt"'));
+    // GAUNTLET-R3 (item 3): an older Counterparts block is replaced; the person's own words stay.
+    assert.ok(gpt.includes("Paste this into <strong>Custom instructions</strong>. If an older Counterparts block is there, replace it with this one. Keep anything else you&rsquo;ve written there and add this below it."));
+    // GAUNTLET-R1 (item 5): the line above the block names who it is written for; claude.ai's block has none.
+    assert.ok(at(gpt, "This is written for ChatGPT, not for you: copy it and paste it in.") < at(gpt, 'id="cp-instructions-chatgpt"'));
+    assert.ok(!html.slice(at(html, '<section class="cp-wiz" id="setup"'), at(html, '<section class="cp-wiz" id="chatgpt">')).includes("This is written for"));
+    assert.ok(at(gpt, '<span class="cp-num">2</span> Tell ChatGPT to use it</h3>') < at(gpt, '<span class="cp-num">3</span> Let ChatGPT use it without asking</h3>'));
+    assert.ok(at(gpt, '<span class="cp-num">3</span> Let ChatGPT use it without asking</h3>') < at(gpt, '<span class="cp-num">4</span> Say hi</h3>'));
     assert.ok(gpt.includes("Without these instructions, ChatGPT uses Counterparts only when you name it"));
     assert.doesNotMatch(gpt, /Name it when you want it|Start a message with <strong>@Counterparts<\/strong>/);
     // ACC1: Gemini is a third tab, labelled beta, after ChatGPT (walk4.test.ts reads its steps).
@@ -131,7 +146,7 @@ describe("SU2: the account page with nothing connected", () => {
     const pressed = await again.form("/login/link", { csrf: csrfOf(opened), token: new URL(link).searchParams.get("token")!, next: "/account" });
     assert.equal(pressed.headers.get("location"), "/dashboard/");
     assert.equal((await again.go("/")).headers.get("location"), "/dashboard/", "the bare address too");
-    assert.equal((await again.go("/login")).headers.get("location"), "/dashboard/", "and /login while signed in");
+    assert.equal((await again.go("/login")).headers.get("location"), "/dashboard/?from=signed-in", "and /login while signed in");
   });
 });
 

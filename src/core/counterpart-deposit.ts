@@ -17,6 +17,7 @@ import {
   proposeSlot,
   settle as settlePair,
   RETELL_SOURCE,
+  closeSameness,
   updateRelatedness,
   guardBar,
   heldView,
@@ -762,7 +763,8 @@ export function proposeSlotFor(cp: Counterpart, id: string, p: Proposal, session
  * Only where the write would move the old memory on its word alone:
  *
  *   - an AUTHOR's `how` of `changed` (said or defaulted) or `corrected` —
- *     `open` moves nothing and stays as it was, and a sweep sends no `how`;
+ *     `open` moves nothing and stays as it was (except a close of an open
+ *     item, `guardOpenClose`, #245), and a sweep sends no `how`;
  *   - at an address the author DECLARED and the store resolved — a content
  *     match is the engine's own reading, already held to a score floor and a
  *     margin (`remember/updates.ts`);
@@ -777,6 +779,7 @@ export function proposeSlotFor(cp: Counterpart, id: string, p: Proposal, session
  */
 export async function guardUpdate(cp: Counterpart, p: Proposal, ctx: DepositContext): Promise<HeldUpdate | null> {
   const how = p.how;
+  if (how === "open") return guardOpenClose(cp, p, ctx);
   if (how !== "changed" && how !== "corrected") return null;
   const target = p.updates?.method === "declared" ? p.updates.resolved : null;
   if (target === null) return null;
@@ -791,27 +794,8 @@ export async function guardUpdate(cp: Counterpart, p: Proposal, ctx: DepositCont
   } catch {
     return null;
   }
-  let overVec: number[] | null = null;
-  let textVec: number[] | null = null;
-  if (cp["vectors"] !== undefined) {
-    try {
-      // The new memory's vector is the gate's, already in the cache; the old
-      // one's is computed here rather than read from box 3, which a backfill
-      // may not have reached and which may hold another model's vectors.
-      textVec = await cp["vectors"].vector(p.title, p.content);
-      overVec = await cp["vectors"].vector(row.title, row.body);
-    } catch {
-      textVec = null;
-      overVec = null;
-    }
-  }
-  let ignoreNames: string[] = [];
-  try {
-    // The owner's names: half the store says them, so sharing one says nothing.
-    ignoreNames = ownerNames(cp.store);
-  } catch {
-    // No names to set aside: the words read as they are.
-  }
+  const { overVec, textVec } = await pairVectors(cp, p, row);
+  const ignoreNames = ownerNamesOf(cp);
   const read = updateRelatedness({
     over: `${row.title ?? ""}\n${row.body}`,
     text: `${p.title ?? ""}\n${p.content}`,
@@ -830,6 +814,94 @@ export async function guardUpdate(cp: Counterpart, p: Proposal, ctx: DepositCont
   });
   if (read.related) return null;
   return { over: target, ...heldView(row), how, by: read.by, cosine: read.cosine, shared: read.shared.length };
+}
+
+/**
+ * `how: open` THAT CLOSES AN OPEN ITEM (#245, 2026-12-19). `open` moves
+ * nothing and was never read — but since UR1 a `done` (or `unresolved:
+ * false`) with `how: open` at an open item closes it. On 12-14 such a write
+ * named the wrong id and closed the owner's open question about another
+ * thing. Only this shape is read, and only for sameness (`closeSameness`):
+ * held when both say a good deal and share essentially nothing. A plain
+ * close, a redate and a status change go straight through as before (a
+ * review of #1056: a substantive answer to a longer question shares no word
+ * with it, "which cache ... latency budget" / "Redis on Upstash, p99 ...").
+ * A core memory is left as it was. Vectors are read only when the words
+ * alone say unrelated.
+ */
+async function guardOpenClose(cp: Counterpart, p: Proposal, ctx: DepositContext): Promise<HeldUpdate | null> {
+  const target = p.updates?.method === "declared" ? p.updates.resolved : null;
+  if (target === null) return null;
+  const closes = ctx.facts?.status === "done" || (p.threadSaid === true && p.unresolved === false);
+  if (!closes) return null;
+  let row: MemoryRow | undefined;
+  try {
+    row = cp.store.row(target);
+    if (row === undefined || row.promoted_identity === 1 || row.band === "identity") return null;
+    if (openThreadOf(cp, target) === null) return null;
+  } catch {
+    return null;
+  }
+  const words = {
+    over: `${row.title ?? ""}\n${row.body}`,
+    text: `${p.title ?? ""}\n${p.content}`,
+    ignoreNames: ownerNamesOf(cp),
+    overTags: tagsOfRow(cp, target),
+    textTags: sentTags(ctx.tags),
+  };
+  let read = closeSameness(words);
+  if (!read.related) {
+    const { overVec, textVec } = await pairVectors(cp, p, row);
+    if (overVec !== null && textVec !== null) read = closeSameness({ ...words, overVec, textVec, bar: guardBar(cp.store) });
+  }
+  cp["emit"]("counterpart.update.read", target, {
+    related: read.related,
+    by: read.by,
+    cosine: read.cosine,
+    shared: read.shared.length,
+    how: "open",
+    close: true,
+  });
+  if (read.related) return null;
+  return { over: target, ...heldView(row), how: "open", by: read.by, cosine: read.cosine, shared: read.shared.length };
+}
+
+/** The two memories' vectors, both or neither. Never throws. */
+async function pairVectors(cp: Counterpart, p: Proposal, row: MemoryRow): Promise<{ overVec: number[] | null; textVec: number[] | null }> {
+  if (cp["vectors"] === undefined) return { overVec: null, textVec: null };
+  try {
+    // The new memory's vector is the gate's, already in the cache; the old
+    // one's is computed here rather than read from box 3, which a backfill
+    // may not have reached and which may hold another model's vectors.
+    const textVec = await cp["vectors"].vector(p.title, p.content);
+    const overVec = await cp["vectors"].vector(row.title, row.body);
+    return { overVec, textVec };
+  } catch {
+    return { overVec: null, textVec: null };
+  }
+}
+
+/** The owner's names: half the store says them, so sharing one says nothing. */
+function ownerNamesOf(cp: Counterpart): string[] {
+  try {
+    return ownerNames(cp.store);
+  } catch {
+    return [];
+  }
+}
+
+/** The tags a memory carries; none when they cannot be read. */
+function tagsOfRow(cp: Counterpart, id: string): string[] {
+  try {
+    return cp.store.tagsOf(id).map((t) => t.tag);
+  } catch {
+    return [];
+  }
+}
+
+/** The tags a write sent, as plain strings. */
+function sentTags(tags: readonly string[] | null | undefined): string[] {
+  return tags === null || tags === undefined ? [] : tags.filter((t): t is string => typeof t === "string");
 }
 
 /**

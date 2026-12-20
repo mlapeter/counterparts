@@ -343,9 +343,9 @@ describe("GM1 step 1, again: pressing Allow twice", () => {
     const loc = new URL(String(resumed.headers.get("location")), r.origin);
     await finish(r, at, clientId, loc);
     const personId = r.app.accounts.personByIdentity("email", "twice@example.com")!;
-    // Not guarded: a double press saves two grants, and the first stays unused on the account page (a
-    // double-click could do the same before GM1). Pinned so a change is seen.
-    assert.equal(r.app.oauth.store.grantsOf(personId).length, 2);
+    // DIR1 (12-20): a double press used to save two grants, the first left unused on the account page; the second
+    // Allow now removes the first (it never gave anything out), so one is left. Pinned so a change is seen.
+    assert.equal(r.app.oauth.store.grantsOf(personId).length, 1);
   });
 });
 

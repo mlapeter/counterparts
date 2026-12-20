@@ -15,6 +15,7 @@ import * as oauth from "oauth4webapi";
 import { createApp } from "../src/app.js";
 import type { App, AppOptions } from "../src/app.js";
 import { memoryMailer } from "../src/egress.js";
+import { ARRIVAL_WORDS } from "../src/oauth.js";
 import { followRefresh, freePort, pressLink, rpc } from "./helpers.js";
 
 export const CALLBACK = "https://claude.ai/api/mcp/auth_callback";
@@ -201,7 +202,7 @@ export async function connect(r: Rig, opts: ConnectOptions = {}): Promise<Connec
   }
   assert.equal(res.status, 200);
   const html = await res.text();
-  res = await followRefresh(browser, await browser.form(allowPath, { csrf: csrfOf(html), decision: "allow" }));
+  res = await followAllow(browser, await browser.form(allowPath, { csrf: csrfOf(html), decision: "allow" }));
   const back = new URL(redirectUri);
   for (let i = 0; i < 5 && res.status === 303; i++) {
     loc = new URL(res.headers.get("location")!, r.origin);
@@ -218,13 +219,44 @@ export async function connect(r: Rig, opts: ConnectOptions = {}): Promise<Connec
   return { access: tokens.access_token, refresh: tokens.refresh_token!, browser, clientId: client.client_id, scope: tokens.scope, idToken: tokens.id_token };
 }
 
+/** DIR1: where the page after Allow's "Done, take me back to Claude" goes, or null when the answer isn't that page. */
+export function arrivalTarget(html: string): string | null {
+  if (!html.includes(ARRIVAL_WORDS.heading)) return null;
+  const m = /<a class="cp-button cp-arrival-done" href="([^"]+)">/.exec(html);
+  return m === null ? null : m[1]!.replaceAll("&amp;", "&");
+}
+
+/** An Allow's answer carried on as a person does: the usual hand-back's refresh, or DIR1's page and its button. */
+export async function followAllow(browser: { go(target: string, init?: RequestInit): Promise<Response> }, res: Response): Promise<Response> {
+  if (res.status === 200) {
+    const to = arrivalTarget(await res.clone().text());
+    if (to !== null) return browser.go(to);
+  }
+  return followRefresh(browser, res);
+}
+
 export const bearer = (t: string): Record<string, string> => ({ authorization: `Bearer ${t}` });
 
 /**
  * FIN1: the first tool call from a connected AI, through the real door (`/mcp`'s `tools/call`, as `status` needs no
- * session): it records the day, and /account and /dashboard/ then show the connected pages instead of the setup steps.
+ * session): it records the day. For accounts made before DIR1's day that alone ended the setup steps.
  */
-export async function firstCall(r: Rig, c: Connected): Promise<void> {
+export async function firstToolCall(r: Rig, c: Connected): Promise<void> {
   const res = await rpc(`${r.origin}/mcp`, "tools/call", { name: "status", arguments: {} }, bearer(c.access));
   assert.equal(res.status, 200);
+}
+
+/**
+ * FIN1 + DIR1 (12-20): a connected AI's first use that finishes setup, through the real door: a wake, then a
+ * `remember` that lands. It records the day (FIN1) and the first remember (`setup.done`), so /account and /dashboard/
+ * show the connected pages instead of the setup steps. The words are invented.
+ */
+export async function firstCall(r: Rig, c: Connected): Promise<void> {
+  const woke = await rpc(`${r.origin}/mcp`, "tools/call", { name: "wake", arguments: {} }, bearer(c.access));
+  assert.equal(woke.status, 200);
+  const session = (woke.body as { result?: { structuredContent?: { session?: string } } }).result?.structuredContent?.session;
+  assert.equal(typeof session, "string", "wake gave a session");
+  const kept = await rpc(`${r.origin}/mcp`, "tools/call", { name: "remember", arguments: { session, text: "Likes a walk by the river before breakfast." } }, bearer(c.access));
+  assert.equal(kept.status, 200);
+  assert.notEqual((kept.body as { result?: { isError?: boolean } }).result?.isError, true, `the remember landed: ${JSON.stringify(kept.body).slice(0, 400)}`);
 }
