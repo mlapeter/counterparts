@@ -347,6 +347,7 @@ import {
   readDimensions,
   readWriteFacts,
   doneDateAsOccurred,
+  readRelayedFrom,
   readTags,
   reminderEcho,
   quietedEcho,
@@ -2291,6 +2292,8 @@ export class McpServer {
     // A READER HOST'S WRITE (CX2): its host, and `me` kept as its own note.
     const reader = this.readerDeposit(about.mark, draft["kind"], model, feelings.inputs, facts.sent);
     const ended = noneEndsOf(args, (id) => this.counterpart.store.row(id), (id) => this.counterpart["reminderHolder"](id));
+    // RELAYS POINT HOME (S2): the original this relays, checked; a bad one is dropped and said.
+    const relayedFrom = readRelayedFrom(args, this.counterpart.store, session, notes);
     let deposit: DepositResult;
     try {
       deposit = await this.counterpart.submitJot(draft, {
@@ -2311,6 +2314,7 @@ export class McpServer {
         ...(model === undefined ? {} : { model }),
         ...(reader.host === undefined ? {} : { host: reader.host }),
         ...(reader.readerSelf === undefined ? {} : { readerSelf: reader.readerSelf }),
+        ...(relayedFrom === null ? {} : { relayedFrom }),
       });
     } catch (err) {
       // SAID AS A TOOL'S ANSWER (2026-11-01), as `session_end` says one entry's,

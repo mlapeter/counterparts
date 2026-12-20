@@ -629,6 +629,12 @@ export interface DepositContext {
    * its words never correct a belief at once (`revision.ts`).
    */
   night?: boolean;
+  /**
+   * RELAYS POINT HOME (S2): the id of the memory this one relays, read and
+   * checked at the door (the MCP door's `readRelayedFrom`). The new memory carries it
+   * and its relayer (this session) in meta, and the two are linked "same as".
+   */
+  relayedFrom?: string;
 }
 
 /**

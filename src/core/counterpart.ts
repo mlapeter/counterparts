@@ -5626,6 +5626,7 @@ export class Counterpart {
       ...(ctx.host === undefined ? {} : { host: ctx.host }),
       ...(ctx.readerSelf === undefined ? {} : { readerSelf: ctx.readerSelf }),
       ...(ctx.readerMeta === undefined ? {} : { readerMeta: ctx.readerMeta }),
+      ...(ctx.relayedFrom === undefined ? {} : { relayedFrom: ctx.relayedFrom }),
     });
   }
 

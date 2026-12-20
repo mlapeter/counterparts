@@ -362,6 +362,7 @@ export async function deposit(
       ...(ctx.host === undefined ? {} : { host: ctx.host }),
       ...(readerSelf === undefined ? {} : { readerSelf }),
       ...(readerMeta === undefined ? {} : { readerMeta }),
+      ...(ctx.relayedFrom === undefined ? {} : { relayed: { from: ctx.relayedFrom, by: ctx.session } }),
       onEvent: (name, data) => cp["emit"](name, undefined, data),
     });
   } catch (err) {
@@ -380,6 +381,15 @@ export async function deposit(
   // row costs a repeat a twin, which sleep folds; the memory stands either way.
   const claimed = settleProposal(cp.spans, result, submit);
   if (!claimed.accepted) cp["emit"]("counterpart.deposit.ledger.failed", mint.id, { source });
+  // RELAYS POINT HOME (S2): the relay and its original, linked "same as" at
+  // birth, so the night has nothing to find. Both stay; recall shows both.
+  if (ctx.relayedFrom !== undefined && !cp.observer) {
+    try {
+      cp.store.linkSame(mint.id, ctx.relayedFrom, "relay");
+    } catch (err) {
+      cp["emit"]("counterpart.deposit.relay-link.failed", mint.id, { error: errCode(err) });
+    }
+  }
   const proposal: Proposal = { ...minting2, covers: result.proposal.covers };
   // BEFORE the revision dispatch: a current-state target is superseded there,
   // and the date must leave the row while it is still the live one.

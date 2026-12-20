@@ -442,6 +442,8 @@ const OCCURRED_ON_PROPERTY = {
 } as const;
 
 const SAID_BY_PROPERTY = { type: "string", enum: ["owner", "self", "inferred"] } as const;
+/** RELAYS POINT HOME (S2, 2026-12-20): not on claude.ai's list (`CLAUDE_AI_TRIM`), where no seat relays to another. */
+const RELAYED_FROM_PROPERTY = { type: "string", description: "Relaying another session's memory: its id." } as const;
 
 /**
  * `asked`, said (2026-11-14, the closing-words review; Mike's go, words only):
@@ -733,6 +735,7 @@ const REMEMBER: ToolSpec = {
       core: CORE_DECISION_PROPERTY,
       remove: REMOVE_PROPERTY,
       settle: SETTLE_PROPERTY,
+      relayedFrom: RELAYED_FROM_PROPERTY,
     },
     // No `required` and no `additionalProperties: false` (trim PR 2): `text`
     // is not needed beside a side operation (the server refuses
@@ -1122,6 +1125,7 @@ const SESSION_END: ToolSpec = {
             feelings: FEELINGS_PROPERTY,
             unresolved: UNRESOLVED_PROPERTY,
             settlesWhen: SETTLES_WHEN_PROPERTY,
+            relayedFrom: RELAYED_FROM_PROPERTY,
           },
           // An object is the shape asked for. Not `required: ["content"]` (trim PR 2): `text`
           // is read as `content` (#818), so a client that validates must not refuse it; an
@@ -2193,7 +2197,7 @@ export const CLAUDE_AI_TRIM: Readonly<Partial<Record<ToolName, ClaudeAiTrim>>> =
       // feeling, with a level, in fewer words than MW1's trim of them; claude.ai serves them as they are.
     },
     // DIR1: delete from chat is its own tool here (`CLAUDE_AI_DELETE`), so `remember` only adds.
-    drop: ["remove"],
+    drop: ["remove", "relayedFrom"],
   },
   recall: {
     fields: {
@@ -2220,6 +2224,7 @@ export const CLAUDE_AI_TRIM: Readonly<Partial<Record<ToolName, ClaudeAiTrim>>> =
       "memories[].feelings": 'As remember\'s feelings: any feeling, "owner: nervous (mild) — what carried it" (or self:), with its level.',
       handoff: 'Optional, not a memory: where open work stands and what the next conversation should pick up ("next: X (waiting on Y)"). "" retires it.',
     },
+    drop: ["memories[].relayedFrom"],
   },
   chapter: {
     fields: {
