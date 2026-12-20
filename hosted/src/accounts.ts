@@ -744,6 +744,23 @@ export class Accounts {
     return true;
   }
 
+  /**
+   * DIR1 (2026-12-20): SETUP MARKED DONE, for the account page's steps (`pages.ts#unfinishedSetupOf`): the first
+   * `remember` that landed through `/mcp`, or the person's own "Done" on the steps. Kept as one audit row,
+   * `setup.done` with `remember` or `button` as its detail, written once: no new column, nothing about the memory.
+   * Audit rows go after `RETENTION_MS`, so the page's rule reads it only for accounts younger than that.
+   */
+  noteSetupDone(personId: string, how: "remember" | "button"): boolean {
+    if (this.setupDone(personId)) return false;
+    this.audit(personId, null, "setup.done", how);
+    return true;
+  }
+
+  /** Has this person's setup been marked done (`noteSetupDone`)? */
+  setupDone(personId: string): boolean {
+    return this.db.get("SELECT 1 AS one FROM audit WHERE person_id = ? AND action = 'setup.done' LIMIT 1", personId) !== undefined;
+  }
+
   /** The day (UTC) of this person's last tool call, or null. */
   lastSeenOn(personId: string): string | null {
     return this.db.get<{ last_seen_on: string | null }>("SELECT last_seen_on FROM people WHERE id = ?", personId)?.last_seen_on ?? null;

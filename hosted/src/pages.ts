@@ -337,6 +337,8 @@ export const SIGN_UP_CLAUDE_CODE = { lead: "Use Claude Code?", link: "Install it
  * copies (counterparts-site features/claude-ai/content.ts INSTRUCTIONS, features/start/GetStarted.tsx) follow.
  */
 const CONNECTOR_NAME = "Counterparts";
+/** DIR1 (12-20): the listing's name in Claude's connectors directory (published 12-19). */
+export const DIRECTORY_NAME = "Counterparts Memory";
 /** The one tool kept on Needs approval in claude.ai's Permissions tab, by the title claude.ai shows (`src/adapters/mcp/tools.ts`). */
 const DELETE_TOOL = "Delete a memory";
 export const SETUP_INSTRUCTIONS = `I use Counterparts (the counterparts connector) as my long-term memory, and as yours: it lets you carry who you are and what we've done from one chat to the next.
@@ -357,7 +359,7 @@ function copyBox(id: string, text: string, label: string, scroll = false): strin
 }
 
 /** A fold under a step: "Why?" for a reason, "Details" for edge cases. `html` is already escaped. */
-function why(html: string, summary: "Why?" | "Details" = "Why?"): string {
+function why(html: string, summary: "Why?" | "Details" | "Not in your search?" = "Why?"): string {
   return `<details class="cp-why"><summary>${summary}</summary>${html}</details>`;
 }
 
@@ -409,42 +411,51 @@ const COME_BACK = `<p><strong>Keep this page open:</strong> after you click <str
 /** The claude.ai steps' names, as the wizard shows them (the tests read them from here). */
 export const CLAUDE_STEP_TITLES = ["Add the connector", "Let Claude use it without asking", "Tell Claude to use it", "Say hi"] as const;
 
+/**
+ * DIR1 (12-20): claude.ai's steps 2 and 3, the ones after Allow, as one copy: the wizard's steps and the page shown after
+ * Allow (`oauth.ts#arrivalPage`) both draw them from here, so the wording never forks.
+ */
+// ONB (12-16, walks 7-10): the way from Allow to the Permissions tab (Mike's 12-11 walk, shot c08), the site's words.
+export const CLAUDE_PERMISSIONS_STEP = {
+  body: `<p>After Allow you land back on <a href="https://claude.ai/plugins"${OUT}>claude.ai/plugins</a>. Under <strong>Your plugins</strong>, click <strong>${CONNECTOR_NAME}</strong>, then open its <strong>Permissions</strong> tab.</p>
+<p>There, every tool starts at <strong>Needs approval</strong>. Set both group dropdowns, <strong>Read-only tools</strong> and <strong>Write/delete tools</strong>, to <strong>Always allow</strong>. Then set <strong>${DELETE_TOOL}</strong> back to <strong>Needs approval</strong>.</p>`,
+  fold: why(`<p class="muted">Otherwise Claude stops to ask before each tool, and usually won&rsquo;t read its memory. <strong>${DELETE_TOOL}</strong> stays on <strong>Needs approval</strong>, so nothing is deleted without you.</p>`),
+} as const;
+// ONB (Mike, 12-16): the block stays as it is, with this line to say how small a job it is.
+export const CLAUDE_INSTRUCTIONS_STEP = {
+  body: `<p>One paste; it takes about 30 seconds.</p>
+<p>In <strong>Settings &gt; Your Claude</strong>, paste this into <strong>Instructions</strong>:</p>
+${copyBox("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude", true)}
+<p>Then click <strong>Save changes</strong>. The button only appears once you have pasted.</p>`,
+  fold: why(
+    `<p class="muted">It&rsquo;s written in your voice on purpose: it&rsquo;s you telling Claude how you&rsquo;d like Counterparts used. Without it, Claude may answer from its built-in memory and never read this one. Its own memory stays on; the two work side by side. To use it in one project only, paste it into that project&rsquo;s instructions instead.</p>`,
+  ),
+} as const;
+
 /** The claude.ai steps. `mcp` is this server's connector address. */
 function setupStepsHtml(mcp: string, optionalStep = "", from = 0): string {
   return wizardHtml("setup", "In claude.ai", [
     {
       title: CLAUDE_STEP_TITLES[0],
-      body: `<p>Open <a href="https://claude.ai/plugins"${OUT}>claude.ai/plugins</a>, click <strong>Add</strong>, then <strong>Add custom connector</strong>. Paste this address, then click <strong>Continue</strong>:</p>
-${copyBox("cp-mcp", mcp, "connector address")}
-<p>claude.ai fills in the name <strong>${CONNECTOR_NAME}</strong> itself. Click <strong>Add</strong>.</p>
+      // DIR1 (12-20): Counterparts is in Claude's directory as "Counterparts Memory" since 12-19, so the step leads with
+      // it; adding it by address (a custom connector) is the fallback. Someone who follows both gets two copies of every
+      // tool. The site's /claude-ai/ and /get-started/ say the same (counterparts-site features/claude-ai/content.ts).
+      body: `<p>Open <a href="https://claude.ai/plugins"${OUT}>claude.ai/plugins</a> and search for <strong>${DIRECTORY_NAME}</strong>. Open it and click <strong>Connect</strong>.</p>
 <p>Sign in with your email if it asks, then click <strong>Allow</strong>. Then click <strong>${CONNECTOR_NAME}</strong> under <strong>Your plugins</strong>.</p>
 ${COME_BACK}
+<p class="muted">Already connected it from the directory? Skip to step 2. Add it only once: a second copy doubles every tool.</p>
 <p class="muted">On a phone? Add the connector from a computer, in claude.ai in a browser. On a Team or Enterprise plan, an owner adds it first; then you click <strong>Connect</strong>.</p>`,
       fold: why(
-        `<p class="muted">No <strong>Add</strong> button? If your claude.ai has <strong>Customize &gt; Connectors</strong> instead, click <strong>+ Add</strong> there, then <strong>Add custom connector</strong>. Keep the suggested sign-in settings. The Free plan allows one custom connector.</p>
+        `<p class="muted">Not in your search? Add it by its address instead: on <a href="https://claude.ai/plugins"${OUT}>claude.ai/plugins</a>, click <strong>Add</strong>, then <strong>Add custom connector</strong>. Paste this address, then click <strong>Continue</strong>:</p>
+${copyBox("cp-mcp", mcp, "connector address")}
+<p class="muted">claude.ai fills in the name <strong>${CONNECTOR_NAME}</strong> itself. Click <strong>Add</strong>. No <strong>Add</strong> button? If your claude.ai has <strong>Customize &gt; Connectors</strong> instead, click <strong>+ Add</strong> there, then <strong>Add custom connector</strong>. Keep the suggested sign-in settings. The Free plan allows one custom connector.</p>
 <p class="muted">Already added, and it says <strong>Sign-in expired</strong>? On <a href="https://claude.ai/plugins"${OUT}>claude.ai/plugins</a>, click <strong>Reconnect</strong> beside ${CONNECTOR_NAME} (or in <strong>Customize &gt; Connectors</strong>).</p>
 <p class="muted"><a href="${SETUP_URL}"${OUT}>The same steps, with pictures</a></p>`,
-        "Details",
+        "Not in your search?",
       ),
     },
-    {
-      title: CLAUDE_STEP_TITLES[1],
-      // ONB (12-16, walks 7-10): the way from Allow to the Permissions tab (Mike's 12-11 walk, shot c08), the site's words.
-      body: `<p>After Allow you land back on <a href="https://claude.ai/plugins"${OUT}>claude.ai/plugins</a>. Under <strong>Your plugins</strong>, click <strong>${CONNECTOR_NAME}</strong>, then open its <strong>Permissions</strong> tab.</p>
-<p>There, every tool starts at <strong>Needs approval</strong>. Set both group dropdowns, <strong>Read-only tools</strong> and <strong>Write/delete tools</strong>, to <strong>Always allow</strong>. Then set <strong>${DELETE_TOOL}</strong> back to <strong>Needs approval</strong>.</p>`,
-      fold: why(`<p class="muted">Otherwise Claude stops to ask before each tool, and usually won&rsquo;t read its memory. <strong>${DELETE_TOOL}</strong> stays on <strong>Needs approval</strong>, so nothing is deleted without you.</p>`),
-    },
-    {
-      title: CLAUDE_STEP_TITLES[2],
-      // ONB (Mike, 12-16): the block stays as it is, with this line to say how small a job it is.
-      body: `<p>One paste; it takes about 30 seconds.</p>
-<p>In <strong>Settings &gt; Your Claude</strong>, paste this into <strong>Instructions</strong>:</p>
-${copyBox("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude", true)}
-<p>Then click <strong>Save changes</strong>. The button only appears once you have pasted.</p>`,
-      fold: why(
-        `<p class="muted">It&rsquo;s written in your voice on purpose: it&rsquo;s you telling Claude how you&rsquo;d like Counterparts used. Without it, Claude may answer from its built-in memory and never read this one. Its own memory stays on; the two work side by side. To use it in one project only, paste it into that project&rsquo;s instructions instead.</p>`,
-      ),
-    },
+    { title: CLAUDE_STEP_TITLES[1], ...CLAUDE_PERMISSIONS_STEP },
+    { title: CLAUDE_STEP_TITLES[2], ...CLAUDE_INSTRUCTIONS_STEP },
     {
       title: CLAUDE_STEP_TITLES[3],
       body: `<p>Start a new chat and say hi.</p>`,
@@ -848,6 +859,8 @@ export function anyLive(connections: readonly ConnectionView[]): boolean {
  * allow in step 1, Gemini in step 4 of 6).
  */
 export const STEPS_AFTER_ALLOW: Readonly<Record<SetupHost, number>> = { setup: 1, chatgpt: 1, gemini: 4 };
+/** DIR1: under the steps while they're unfinished: the person says they're done, and the steps fold (`/account/setup-done`). */
+export const SETUP_DONE_WORDS = { lead: "Done all of these? These steps fold away once your AI first keeps something, or now:", button: "I've done these" } as const;
 /** The line at the top of /account while the setup steps are unfinished, and the dashboard's one-line banner. */
 export const FINISH_SETUP_BANNER = "A few steps left to finish setup";
 
@@ -890,11 +903,30 @@ export function alreadySignedInTarget(to: string): string {
   return m === null ? to : `${m[1]!}?from=${ALREADY_SIGNED_IN_FROM}${m[2] ?? ""}`;
 }
 
-/** The one door to `unfinishedSetup` for the account page, the dashboard and the sign-in landing: the person's own facts included. */
-export function unfinishedSetupOf(accounts: Pick<Accounts, "person" | "lastSeenOn">, personId: string, connections: readonly ConnectionView[]): ReturnType<typeof unfinishedSetup> {
+/**
+ * DIR1 (2026-12-20, the directory arrival): for accounts made from this day on, the steps stay until the first
+ * `remember` lands or the person presses "Done" on them (`Accounts#setupDone`), not until any tool call: a lone wake
+ * can come before Always allow and the instructions are done, and a directory user never saw the steps at all.
+ * Accounts made before it keep FIN1's rule (any tool call), so nobody already in use sees the steps come back; so do
+ * accounts older than the audit's retention, whose `setup.done` row may be gone.
+ */
+export const SETUP_UNTIL_REMEMBER_SINCE = Date.UTC(2026, 11, 20);
+const SETUP_DONE_KEPT_MS = 300 * 24 * 60 * 60 * 1000;
+
+/**
+ * Has this person finished setup, whatever is connected? The person's half of `unfinishedSetupOf`, also read by the page
+ * after Allow (`oauth.ts`), where the new connection has no token yet. An unknown person counts as finished (no steps).
+ */
+export function setupFinished(accounts: Pick<Accounts, "person" | "lastSeenOn" | "setupDone">, personId: string, now: number = Date.now()): boolean {
   const person = accounts.person(personId);
-  if (person === null || person.createdAt < LAST_SEEN_SINCE) return null;
-  return unfinishedSetup(connections, accounts.lastSeenOn(personId));
+  if (person === null || person.createdAt < LAST_SEEN_SINCE) return true;
+  if (person.createdAt < SETUP_UNTIL_REMEMBER_SINCE || now - person.createdAt > SETUP_DONE_KEPT_MS) return accounts.lastSeenOn(personId) !== null;
+  return accounts.setupDone(personId);
+}
+
+/** The one door to `unfinishedSetup` for the account page, the dashboard and the sign-in landing: the person's own facts included. */
+export function unfinishedSetupOf(accounts: Pick<Accounts, "person" | "lastSeenOn" | "setupDone">, personId: string, connections: readonly ConnectionView[], now: number = Date.now()): ReturnType<typeof unfinishedSetup> {
+  return setupFinished(accounts, personId, now) ? null : unfinishedSetup(connections, null);
 }
 
 /**
@@ -1710,6 +1742,8 @@ ${
       ? chatgptStepsHtml(mcp, STEPS_AFTER_ALLOW.chatgpt)
       : geminiStepsHtml(mcp, STEPS_AFTER_ALLOW.gemini)
 }
+<form method="post" action="/account/setup-done" class="cp-setup-done"><input type="hidden" name="csrf" value="${token}">
+<p class="muted">${escapeHtml(SETUP_DONE_WORDS.lead)} <button type="submit">${escapeHtml(SETUP_DONE_WORDS.button)}</button></p></form>
 <h2>Connected AIs</h2>
 ${rowsHtml}
 <details id="connect-another"><summary>Connect another AI</summary>
@@ -2067,7 +2101,7 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
       });
       return true;
     }
-    if ((p === "/account/timezone" || p === "/account/disconnect" || p === "/logout") && req.method === "POST") {
+    if ((p === "/account/timezone" || p === "/account/disconnect" || p === "/account/setup-done" || p === "/logout") && req.method === "POST") {
       const browser = parseCookies(req).get(names.browser);
       const form = await readForm(req);
       // Signing out is open to a pending delete too; the other two are not (R6).
@@ -2079,6 +2113,12 @@ ${why(`<p class="muted">${escapeHtml(ERASED_WORDS)}</p>\n<p class="muted">${esca
       if (p === "/logout") {
         signOut(req, res);
         redirect(res, "/login");
+        return true;
+      }
+      // DIR1: "I've done these" on the steps: they fold for good (`unfinishedSetupOf`), and Home is where they go next.
+      if (p === "/account/setup-done") {
+        opts.accounts.noteSetupDone(personId, "button");
+        redirect(res, "/dashboard/");
         return true;
       }
       if (p === "/account/disconnect") {

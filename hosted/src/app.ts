@@ -1155,6 +1155,8 @@ export function createApp(opts: AppOptions): App {
    * demo's "first connect" count when it is the first use ever of an account whose sign-up came from the demo. A count,
    * never a gate: nothing here can change the call.
    */
+  /** DIR1: people whose setup is already marked done in this process, so a remember reads the audit once per person. */
+  const setupNoted = new Set<string>();
   const seen = (personId: string): void => {
     let first = false;
     try {
@@ -1270,6 +1272,12 @@ export function createApp(opts: AppOptions): App {
     onWake: (personId) => void accounts.noteWake(personId),
     // The day of each person's last tool call (CN1): the counts' "used" and "active". A write once a day at most.
     onToolCall: (personId) => seen(personId),
+    // DIR1: the first remember that lands folds the account page's setup steps (one audit row, once per person).
+    onRemember: (personId) => {
+      if (setupNoted.has(personId)) return;
+      accounts.noteSetupDone(personId, "remember");
+      setupNoted.add(personId);
+    },
     onError,
     ...(opts.onEvent === undefined ? {} : { onEvent: opts.onEvent }),
     ...(opts.logForwardedFor === undefined ? {} : { logForwardedFor: opts.logForwardedFor }),

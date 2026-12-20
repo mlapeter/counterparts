@@ -34,6 +34,7 @@ import { QUOTA_CONTACT } from "./limits.js";
 import { DIRECTORY_SETUP_URL, DIRECTORY_WORDS, cameThroughSite, pluginStepUrl } from "./directory-arrival.js";
 import { foxHtml } from "./fox.js";
 import { OidcStore } from "./oauth-adapter.js";
+import { CLAUDE_INSTRUCTIONS_STEP, CLAUDE_PERMISSIONS_STEP, CLAUDE_STEP_TITLES, setupFinished } from "./pages.js";
 import type { ConnectionView, Pages } from "./pages.js";
 import { OAUTH_EVENTS } from "./errors.js";
 import { resourceMetadataUrl, resourceUrl } from "./server.js";
@@ -46,6 +47,16 @@ export const REFRESH_TTL_S = 30 * 24 * 60 * 60;
 /** No absolute cap in the beta (Q11): a grant outlives any refresh token by far. */
 export const GRANT_TTL_S = 5 * 365 * 24 * 60 * 60;
 export const CODE_TTL_S = 120;
+/** DIR1: the page after Allow (`arrivalPage`). The steps themselves are the account page's (`pages.ts`). */
+export const ARRIVAL_WORDS = {
+  heading: "Two quick things so it works well",
+  lead: "You're almost connected: the button at the bottom finishes it and takes you back to Claude. Copy the instructions now; the second step is done in claude.ai once you're back.",
+  later: "Both stay on your account page too, until Claude first keeps something.",
+  button: "Done, take me back to Claude",
+  /** On the Allow page, for someone who didn't come through the site, in place of DIR3's pointer to it. */
+  next: "After you click Allow, we'll show the two quick things left, then send you back to Claude.",
+} as const;
+
 export const INTERACTION_TTL_S = 60 * 60;
 
 /**
@@ -541,13 +552,48 @@ export function createOAuth(opts: OAuthOptions): OAuth {
    * ends goes through here: Allow, Deny, no `memory`, and the loop guard. The link is the fallback
    * for a browser that ignores the refresh; neither carries a code, a state or the app's URL.
    */
-  const handBack = async (req: IncomingMessage, res: ServerResponse, result: Parameters<Provider["interactionResult"]>[2]): Promise<void> => {
+  const handBack = async (req: IncomingMessage, res: ServerResponse, result: Parameters<Provider["interactionResult"]>[2], hold?: (to: string, nonce: string) => string): Promise<void> => {
     const to = await provider.interactionResult(req, res, result, { mergeWithLastSubmission: false });
+    if (hold !== undefined) {
+      // DIR1: the page after Allow (`arrivalPage`): no refresh; its button is the way on.
+      const nonce = randomBytes(16).toString("base64");
+      page(res, 200, { title: ARRIVAL_WORDS.heading, nonce, body: hold(to, nonce) });
+      return;
+    }
     page(res, 200, {
       title: "Back to the app",
       head: `<meta http-equiv="refresh" content="0;url=${escapeHtml(to)}">`,
       body: `<h1>Going back to the app</h1><p>If nothing happens, <a href="${escapeHtml(to)}">continue</a>.</p>`,
     });
+  };
+
+  /**
+   * THE PAGE AFTER ALLOW, BEFORE CLAUDE (DIR1, 2026-12-20; Mike's 12-15 "directory-arrival setup yes"). Someone who
+   * clicks Connect in Claude's directory goes through our sign-up and Allow and lands back in claude.ai, and never
+   * sees steps 2 and 3 (Always allow, the instructions), without which Claude often won't read its memory. So a
+   * claude.ai connect whose account hasn't finished setup (`pages.ts#setupFinished`) gets them here, in view, the
+   * account page's own words (`CLAUDE_PERMISSIONS_STEP`, `CLAUDE_INSTRUCTIONS_STEP`), with one button on.
+   * How it stays safe and still connects:
+   *   - the Allow is already saved (`interactionResult`) and the button is a plain link to the library's resume,
+   *     the same address the usual hand-back refreshes to (GM1), so `form-action 'self'` holds and no code is made
+   *     until it is pressed: the code's 120 s (`CODE_TTL_S`) starts then, and the sign-in itself waits an hour
+   *     (`INTERACTION_TTL_S`);
+   *   - closing the window without the button leaves nothing half-connected: the grant has no token, so the account
+   *     page doesn't list it as working (`grantActive`), and claude.ai shows the connect as not finished;
+   *   - Claude Code, ChatGPT, Gemini, and anyone whose setup is done get the usual hand-back, unchanged.
+   */
+  const arrivalPage = (to: string, nonce: string): string => {
+    const step = (n: number, title: string, st: { readonly body: string; readonly fold: string }): string =>
+      `<li class="cp-step"><h3 class="cp-step-h"><span class="cp-num">${String(n)}</span> ${escapeHtml(title)}</h3>\n<div class="cp-step-b">${st.body}\n${st.fold}</div></li>`;
+    return `<h1>${escapeHtml(ARRIVAL_WORDS.heading)}</h1>
+<p>${escapeHtml(ARRIVAL_WORDS.lead)}</p>
+<ol class="cp-steps">
+${step(1, CLAUDE_STEP_TITLES[2], CLAUDE_INSTRUCTIONS_STEP)}
+${step(2, CLAUDE_STEP_TITLES[1], CLAUDE_PERMISSIONS_STEP)}
+</ol>
+<p class="muted">${escapeHtml(ARRIVAL_WORDS.later)}</p>
+<p><a class="cp-button" href="${escapeHtml(to)}">${escapeHtml(ARRIVAL_WORDS.button)}</a></p>
+<script nonce="${nonce}">${COPY_SCRIPT}</script>`;
   };
 
   /**
@@ -648,9 +694,14 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       // ChatGPT or Gemini connect: as BACK1 was.
       const fromSite = cameThroughSite(accounts.attributionOf(personId));
       const newTab = 'target="_blank" rel="noopener"';
+      // DIR1 (12-20): when the page after Allow will show the steps (`arrivalPage`), this says so instead of sending them
+      // to the site's page, which starts with adding the connector they're adding now.
+      const arrivalNext = kind === "claude" && client.clientId !== CLAUDE_CODE_CLIENT_ID && !setupFinished(accounts, personId);
       const pointer =
         kind === "claude"
-          ? `<p>${escapeHtml(DIRECTORY_WORDS.instructions)} <a href="${escapeHtml(DIRECTORY_SETUP_URL)}" ${newTab}>${escapeHtml(DIRECTORY_WORDS.instructionsLink)}</a></p>\n` +
+          ? (arrivalNext
+              ? `<p>${escapeHtml(ARRIVAL_WORDS.next)}</p>\n`
+              : `<p>${escapeHtml(DIRECTORY_WORDS.instructions)} <a href="${escapeHtml(DIRECTORY_SETUP_URL)}" ${newTab}>${escapeHtml(DIRECTORY_WORDS.instructionsLink)}</a></p>\n`) +
             (opts.pluginOffered?.(personId) === true ? `<p class="muted">${escapeHtml(DIRECTORY_WORDS.plugin)} <a href="${escapeHtml(pluginStepUrl(origin))}" ${newTab}>${escapeHtml(DIRECTORY_WORDS.pluginLink)}</a></p>\n` : "")
           : "";
       const comeBack = !firstConnect ? "" : fromSite || kind !== "claude" ? `<p>After you click <strong>Allow</strong>, go back to the Counterparts page you came from for the next steps.</p>\n` : pointer;
@@ -737,7 +788,9 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     accounts.audit(personId, null, "oauth.allowed", client.clientId.slice(0, 120));
     // EM1: an AI connected: the day-two nudge ("nothing has connected") is settled for good, even if it disconnects.
     accounts.skipNudge(personId);
-    await handBack(req, res, { login: { accountId: personId }, consent: { grantId } });
+    // DIR1: a claude.ai connect (not Claude Code) whose account hasn't finished setup: the two steps first (`arrivalPage`).
+    const arrival = connectionKind(client.clientId, client.redirectUris ?? []) === "claude" && client.clientId !== CLAUDE_CODE_CLIENT_ID && !setupFinished(accounts, personId);
+    await handBack(req, res, { login: { accountId: personId }, consent: { grantId } }, arrival ? arrivalPage : undefined);
   };
 
   // ── routes ────────────────────────────────────────────────────────────────

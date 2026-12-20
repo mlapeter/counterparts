@@ -93,6 +93,11 @@ export interface HostedServerOptions {
    * the day, `accounts.ts#noteSeen`). Nothing else about the call. A throw is swallowed.
    */
   readonly onToolCall?: (personId: string) => void;
+  /**
+   * DIR1 (12-20): told the person behind each `remember` that landed (its answer not an error), for the account page's
+   * steps to fold (`accounts.ts#noteSetupDone`). Nothing about what was kept. A throw is swallowed.
+   */
+  readonly onRemember?: (personId: string) => void;
   /** The salt the store tag is keyed with. Random per process when absent. */
   readonly logSalt?: string;
   /** Per-account limits on `/mcp` (`limits.ts`). Absent ⇒ none (tests of the earlier steps). */
@@ -354,6 +359,13 @@ export function createHostedServer(opts: HostedServerOptions): Server {
               if (r.method === "tools/call") {
                 try {
                   opts.onToolCall?.(caller.personId);
+                } catch {
+                  /* a note, not a gate */
+                }
+              }
+              if (r.method === "tools/call" && r.tool === "remember" && r.ok) {
+                try {
+                  opts.onRemember?.(caller.personId);
                 } catch {
                   /* a note, not a gate */
                 }
