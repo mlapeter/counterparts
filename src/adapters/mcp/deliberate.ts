@@ -27,7 +27,7 @@ import { homedir } from "node:os";
 import type { Counterpart } from "../../core/counterpart.js";
 import { sessionsHere } from "../../core/coverage/index.js";
 import { wireChars } from "../../core/fit/index.js";
-import { HANDOFF_META_SCOPE, handoffAuthorship, isHandoffDoc, sessionWords } from "../../core/handoff/index.js";
+import { HANDOFF_META_SCOPE, handoffAuthorship, handoffTitle, isHandoffDoc, sessionWords } from "../../core/handoff/index.js";
 import { belowReach, strength } from "../../core/physics/index.js";
 import type { MemoryPhysics } from "../../core/types.js";
 import { headOf, isSelfPage, standingOf } from "../../core/recall/index.js";
@@ -152,7 +152,7 @@ export function boundById(
     const item: BoundedMemory = {
       id: m.id,
       kind: m.kind,
-      title: m.title,
+      title: shownTitle(m.title),
       journal: m.journal,
       excerpt,
       bodyChars: m.body.length,
@@ -794,7 +794,7 @@ export function expandHandle(
       {
         id,
         kind: read.physics.kind,
-        title: read.doc.title ?? null,
+        title: shownTitle(read.doc.title ?? null),
         journal: read.doc.type === "episode",
         // A summary's or a handoff's sentences about a deleted memory, left out as the wake leaves them (DEL1).
         body: shownBody(store, id, read.doc.body),
@@ -911,6 +911,16 @@ export function provenanceOf(
   if (parts === null) return null;
   return [parts.who, parts.where, parts.when].filter((p): p is string => p !== null && p.length > 0).join(", ");
 }
+
+/**
+ * A TITLE AS RECALL SHOWS IT (GAUNTLET-R4): a hosted handoff's stored title names the shared scope ("Handoff —
+ * claude-ai:"), which says no place, as `provenanceParts`' `where` no longer does; it is shown as "Handoff". The row's
+ * title is unchanged. Every other title, as it is.
+ */
+export function shownTitle(title: string | null): string | null {
+  return title === CLAUDE_AI_HANDOFF_TITLE ? "Handoff" : title;
+}
+const CLAUDE_AI_HANDOFF_TITLE = handoffTitle(CLAUDE_AI_SCOPE);
 
 /**
  * `provenanceOf` IN ITS THREE PARTS (2026-10-03, facts mode): who wrote it,

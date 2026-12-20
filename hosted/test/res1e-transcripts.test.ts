@@ -675,8 +675,8 @@ describe("RES1e: every host's tool list unchanged", () => {
     r.model.push(() => ({ text: "Noted." }));
     await post(r, "/resident/reel/turn", { k, text: "A kept line." });
     assert.ok(toolNames(r.model.requests.at(-1)!).includes("forget_conversation"), "the diary's tools were built");
-    assert.equal(sha(toolDefinitions("claude-ai")), "85af9d883266c0fc"); // GAUNTLET-R2: remember says "nothing here asks" (was 65861f8ef3f2adc6)
-    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 30841);
+    assert.equal(sha(toolDefinitions("claude-ai")), "9c64f0f3f9cf5b51"); // GAUNTLET-R4: dream and reflect say session is "a label for this chat; not a credential" (was 85af9d883266c0fc)
+    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 30835); // GAUNTLET-R4: -6 B (was 30841)
     assert.equal(sha(toolDefinitions("claude-code")), "8fabd1203ed0db4a");
     assert.equal(sha(toolDefinitions("claude-desktop")), "9ecb2986e16cdd8a");
     assert.equal(sha(toolDefinitions("codex")), "8fabd1203ed0db4a");

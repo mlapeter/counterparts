@@ -9,7 +9,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { Counterpart } from "../src/core/counterpart.js";
-import { provenanceOf, provenanceParts } from "../src/adapters/mcp/deliberate.js";
+import { provenanceOf, provenanceParts, shownTitle } from "../src/adapters/mcp/deliberate.js";
 
 let dir: string;
 let c: Counterpart;
@@ -39,5 +39,12 @@ describe("GAUNTLET-R4 A: where a memory was written", () => {
     expect(provenanceOf(c.store, folder) ?? "").toContain("~/projects/garden");
     // The row keeps its place key.
     expect(c.store.row(hosted)?.origin_scope).toBe("claude-ai:");
+  });
+
+  test("a hosted handoff's title is shown as Handoff; Desktop's and a folder's keep their place", () => {
+    expect(shownTitle("Handoff — claude-ai:")).toBe("Handoff");
+    expect(shownTitle("Handoff — claude-desktop:")).toBe("Handoff — claude-desktop:");
+    expect(shownTitle("Handoff — /home/robin/garden")).toBe("Handoff — /home/robin/garden");
+    expect(shownTitle(null)).toBeNull();
   });
 });

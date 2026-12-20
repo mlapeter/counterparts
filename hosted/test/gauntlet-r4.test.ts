@@ -121,15 +121,20 @@ describe("GAUNTLET-R4 item A: recall names no claude-ai: place", () => {
     const byId = await call(r, headers, "recall", { ids });
     assert.equal(byId.isError, false, byId.text);
     assert.ok(byId.text.includes("hive"), byId.text);
-    // Each memory's `from` (who, where, when) names no place. The handoff's stored title still carries its scope
-    // ("Handoff — claude-ai:"): a row's own words, not the place line, and left as it is here.
+    // Each memory's `from` (who, where, when) names no place, and the handoff is titled "Handoff" (its row's title,
+    // "Handoff — claude-ai:", is unchanged).
     const read = byId.structured["memories"] as { id: string; from?: string; title: string | null }[];
     assert.equal(read.length, ids.length);
-    for (const m of read) {
-      assert.ok(typeof m.from === "string" && m.from.length > 0, m.id);
-      assert.doesNotMatch(m.from!, /claude-ai/, m.id);
-    }
-    assert.doesNotMatch(JSON.stringify(read.map((m) => m.from)), /claude-ai/);
+    for (const m of read) assert.ok(typeof m.from === "string" && m.from.length > 0, m.id);
+    assert.ok(read.some((m) => m.title === "Handoff"), JSON.stringify(read));
+    assert.doesNotMatch(byId.text, /claude-ai/);
+    assert.doesNotMatch(JSON.stringify(byId.structured), /claude-ai/);
+    // The handoffs handle.
+    const handoffs = await call(r, headers, "recall", { handle: "handoffs" });
+    assert.equal(handoffs.isError, false, handoffs.text);
+    assert.ok(handoffs.text.includes("hive stand"), handoffs.text);
+    assert.doesNotMatch(handoffs.text, /claude-ai/);
+    assert.doesNotMatch(JSON.stringify(handoffs.structured), /claude-ai/);
   });
 });
 
