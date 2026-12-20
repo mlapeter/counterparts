@@ -6569,6 +6569,30 @@ export class Counterpart {
     return boundaryPart.refreshWake(this, input);
   }
 
+  /**
+   * THE FIRST WAKE OF A DAY READS TODAY (GAUNTLET-R4, 2026-12-20). A store whose wake has no budget of its own
+   * (hosted's claude.ai and ChatGPT stores: the budget is opt-in, `hosted/src/tenants.ts#wakeBudgetBytes`) delivers
+   * the bundle the last boundary published, and the day's first boundary starts only after the first wake is
+   * composed. So the day's first wake served yesterday's bundle: "Coming up" said "none due today" with a plan due
+   * today. Called before that wake is composed: when the published bundle was composed for a date before `at` (or
+   * says no date: a bundle from before this), it is rendered again for `at`, in the room it was composed in
+   * (`WakeShown.ceiling`; none, nothing is invented), as `refreshWake` renders (trigger `day`). Null when there is
+   * nothing to catch up — no bundle, already today's, no ceiling, observer — or anything throws.
+   */
+  catchUpDay(at: string): WakeRefreshReport | null {
+    if (this.observer || this.reportedBudget !== null || !isDay(at)) return null;
+    try {
+      const bundle = this.store.getMeta(BRIEFING_KEY);
+      if (bundle === undefined || bundle.length === 0) return null;
+      const shown = wakeShown(this.store);
+      if (shown === null || shown.ceiling === null) return null;
+      if (shown.hash === hashText(bundle) && shown.at !== undefined && shown.at >= at) return null;
+      return this.refreshWake({ at, trigger: "day" });
+    } catch {
+      return null;
+    }
+  }
+
   private republish(
     input: { budgetBytes?: number; at?: string },
     why: "rebrief" | "refresh",
