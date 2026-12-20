@@ -11,7 +11,13 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
+import { spawn } from "node:child_process";
+
+import { WAKE_SHOWN_KEY } from "../../src/core/self/index.js";
 import { addDays } from "../../src/core/time.js";
+import { createApp } from "../src/app.js";
+import { memoryMailer } from "../src/egress.js";
+import { workerPool } from "../src/tenants.js";
 import { eventLine } from "../src/main.js";
 import { clientWord, createHostedServer } from "../src/server.js";
 import type { Caller } from "../src/server.js";
@@ -42,11 +48,12 @@ interface Rig {
   clock: { at: number };
 }
 
-async function rig(opts: { wakeBudgetBytes?: number } = {}): Promise<Rig> {
-  const clock = { at: Date.parse("2026-12-18T15:00:00Z") };
-  const tenants = new Tenants({ root: join(tmp.root, "tenants"), embedder: null, spawner: () => ({ pid: 4242 }), storeClock: () => clock.at, ...opts });
+async function rig(opts: { wakeBudgetBytes?: number; timeZone?: string; at?: string } = {}): Promise<Rig> {
+  const { timeZone, at, ...tenantOpts } = opts;
+  const clock = { at: Date.parse(at ?? "2026-12-18T15:00:00Z") };
+  const tenants = new Tenants({ root: join(tmp.root, "tenants"), embedder: null, spawner: () => ({ pid: 4242 }), storeClock: () => clock.at, ...tenantOpts });
   closers.push(() => tenants.closeAll());
-  const caller: Caller = { personId: "person-a", storeId: storeId(), timeZone: "UTC" };
+  const caller: Caller = { personId: "person-a", storeId: storeId(), timeZone: timeZone ?? "UTC" };
   const token = randomBytes(24).toString("base64url");
   const server = createHostedServer({ tenants, publicOrigin: "https://app.counterparts.ai", authenticate: async (t) => (t === token ? caller : null) });
   const { base, close } = await listen(server);
@@ -84,7 +91,7 @@ async function caughtUp(r: Rig): Promise<number> {
 }
 
 /** Yesterday: a chat keeps a plan for today (and, when asked, `filler` other memories); the worker publishes. */
-async function yesterdayWithPlan(r: Rig, filler = 0): Promise<void> {
+async function yesterdayWithPlan(r: Rig, filler = 0, yesterday = "2026-12-18"): Promise<void> {
   const first = await call(r, "wake", {});
   const s1 = String(first.out["session"]);
   const saved = await call(r, "remember", { session: s1, text: "Robin plans to collect the bee suit from the post office.", eventDate: "2026-12-19", status: "planned" });
@@ -99,7 +106,7 @@ async function yesterdayWithPlan(r: Rig, filler = 0): Promise<void> {
     });
   }
   await publish(r);
-  await r.tenants.withTenant(r.caller.storeId, {}, async (_t, server) => assert.equal(server.counterpart.store.today(), "2026-12-18"));
+  await r.tenants.withTenant(r.caller.storeId, {}, async (_t, server) => assert.equal(server.counterpart.store.today(), yesterday));
 }
 
 describe("GAUNTLET-R4 item D: the first wake of a day reads today", () => {
@@ -134,6 +141,57 @@ describe("GAUNTLET-R4 item D: the first wake of a day reads today", () => {
     const fresh = await rig();
     await call(fresh, "wake", {});
     assert.equal(await caughtUp(fresh), 0, "nothing published yet: nothing to catch up");
+  });
+
+  test("the account's zone decides the day: in Los Angeles, 03:00 UTC is still yesterday (nothing caught up), 09:00 UTC is today", async () => {
+    // 2026-12-18 23:00 in Los Angeles is 2026-12-19 07:00 UTC; the store's day there is the 18th.
+    const r = await rig({ timeZone: "America/Los_Angeles", at: "2026-12-18T23:00:00Z" });
+    await yesterdayWithPlan(r);
+    r.clock.at = Date.parse("2026-12-19T03:00:00Z"); // 19:00 on the 18th in Los Angeles; the 19th in UTC
+    await call(r, "wake", {});
+    assert.equal(await caughtUp(r), 0, "still the 18th where the person is");
+    r.clock.at = Date.parse("2026-12-19T09:00:00Z"); // 01:00 on the 19th in Los Angeles
+    const woke = await call(r, "wake", {});
+    assert.doesNotMatch(comingUp(woke.text), /none due today/);
+    assert.equal(await caughtUp(r), 1);
+  });
+
+  test("the real worker child's bundle: it records its ceiling and its date, and the next day's first wake catches it up", { timeout: 60_000 }, async () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const start = Math.floor((Date.now() - 60 * DAY) / DAY) * DAY + 12 * 60 * 60 * 1000;
+    const clock = { at: start };
+    const exits: Promise<number | null>[] = [];
+    const pool = workerPool({
+      max: 1,
+      run: (plan, env) => {
+        const child = spawn(plan.command, [...plan.args], { stdio: "ignore", env, timeout: plan.timeoutMs });
+        exits.push(new Promise((done) => child.once("exit", (code) => done(code))));
+        return child;
+      },
+    });
+    const app = createApp({ dataRoot: join(tmp.root, "data"), publicOrigin: "http://127.0.0.1:1", mailer: memoryMailer(), embedder: null, spawner: pool, storeClock: () => clock.at });
+    closers.push(() => app.close());
+    await app.start();
+    const id = app.accounts.signUpWithIdentity({ kind: "apple", value: "invented-r4-worker" }).storeId!;
+    const day1 = new Date(start).toISOString().slice(0, 10);
+    await app.tenants.withTenant(id, { timeZone: "UTC" }, async (_t, s) => {
+      s.counterpart.store.setMeta("onboarding.meet", "done");
+    });
+    await app.tenants.withTenant(id, { timeZone: "UTC" }, (t, s) => t.serial(() => s.call("wake", {})));
+    assert.equal(exits.length, 1, "the wake started one worker child");
+    assert.equal(await exits[0], 0);
+    const shown = await app.tenants.withTenant(id, {}, async (_t, s) => JSON.parse(s.counterpart.store.getMeta(WAKE_SHOWN_KEY) ?? "null") as { ceiling: number | null; at?: string } | null);
+    assert.ok(shown !== null && typeof shown.ceiling === "number", JSON.stringify(shown));
+    assert.equal(shown.at, day1);
+    // The next day's first wake renders it again for that day, before the day's worker runs.
+    clock.at += DAY;
+    await app.tenants.withTenant(id, { timeZone: "UTC" }, (t, s) => t.serial(() => s.call("wake", {})));
+    const after = await app.tenants.withTenant(id, {}, async (_t, s) => ({
+      caught: s.events("mcp.wake.day-caught-up").length,
+      at: (JSON.parse(s.counterpart.store.getMeta(WAKE_SHOWN_KEY) ?? "null") as { at?: string } | null)?.at,
+    }));
+    assert.deepEqual(after, { caught: 1, at: addDays(day1, 1) });
+    await Promise.all(exits);
   });
 
   test("first-wake latency, a store of 400 memories (printed for the PR)", async () => {

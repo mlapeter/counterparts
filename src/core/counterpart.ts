@@ -6558,7 +6558,9 @@ export class Counterpart {
    * ceiling next runs: the turn-end worker (`runner.ts`, after the cycle) and
    * the nightly process (`night-run.ts`, after the child returns). Not at
    * SessionStart, whose wake ranks nothing and writes nothing (self CONTRACT
-   * §5 G1). Its `self.briefing` row says `refresh` and which triggers.
+   * §5 G1) — except the day's first wake on a store with no wake budget, whose
+   * bundle is yesterday's (`catchUpDay`, GAUNTLET-R4). Its `self.briefing` row
+   * says `refresh` and which triggers.
    *
    * AND WHEN ANOTHER BUILD PUBLISHED IT (2026-10-02, `version`): the first
    * turn-end after an install re-renders the wake the old version composed,

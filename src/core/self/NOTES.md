@@ -3866,3 +3866,16 @@ read found none of the 6 moved skills in any recall row still kept. So the line 
 craft rule stays in the writer's block and the reflection's ask; the story reserve's first-cut words still ride
 `beforeYouCut` the night the reserve is newly held. Whether moves to a skill are worth widening at all is the open
 question the recall finding raises.
+
+## 2026-12-20 — the first wake of a day reads today (GAUNTLET-R4 D)
+
+Hosted stores (claude.ai, ChatGPT) report no wake budget; that has been opt-in since 11-16. So `Counterpart#wake`
+delivers the published bundle as it is, and the day's first boundary runs only after the first wake. The day's first
+wake therefore carried yesterday's bundle, and "Coming up" said "none due today" with a plan due that day.
+`catchUpDay` renders the bundle again for today before that wake is composed. It reads the bundle's date from the
+`at` the publish now records on `WakeShown`; a record without one counts as behind, once. It uses the room the bundle
+was composed in, and doesn't touch the reported budget, so the assembled-wake path stays opt-in.
+
+The render is `refreshWake`'s, so it does what any refresh does: it stamps the identity rotation's lived day and closes
+the day's open hint showings. A day already sees several refreshes (a page write, a write-up, a removal), so this adds
+one more of a kind that already happens, not a new behaviour.

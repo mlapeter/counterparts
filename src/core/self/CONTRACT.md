@@ -48,7 +48,12 @@ counted by doctor, and said in the next morning share).
 - **Zero compute, zero model calls, zero network at wake**; the cost was paid by the
   previous boundary, so cold-start cost is constant in store size. [v1 §1 G1] *Since
   2026-10-10 (a working default) a delivery may ASSEMBLE its wake from reads (§5 G1): no
-  model, no network, no scan of the store, no state written.*
+  model, no network, no scan of the store, no state written.* *One exception since
+  2026-12-20 (GAUNTLET-R4, a working default): on a store whose wake has no budget (hosted's
+  remote door), the first wake of a day whose published bundle was composed for an earlier
+  date renders and publishes it again for today first (`Counterpart#catchUpDay`, the
+  `refreshWake` render, trigger `day`), so its "Coming up" reads today. Once a day per store,
+  measured at ~17 ms on 400 memories and ~90 ms on 3,000; every later wake is as above.*
 - **A composed byte budget, a declared trim order (v1: hints → craft → threads → horizon →
   identity last), and untrimmable riders.** A budget on a sub-lane is not a budget, and trim
   order *within* a lane is policy too: *truncation must never be iteration luck.* [v1 §1 G3,
