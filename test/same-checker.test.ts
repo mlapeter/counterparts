@@ -253,7 +253,7 @@ describe("newer: a later state, never a blind merge", () => {
     expect(v.verdict).toBe("apart");
     expect(v.judgeable).toBe(true);
     expect(v.decidedBy).toBe("yes-no:status-moved");
-    const on = sameVerdict({ ...pair(a, b, 0.9), judge: samples({ verdict: "newer", confidence: "high", keep: null, decidedBy: "status-moved" }) });
+    const on = sameVerdict({ ...pair(a, b, 0.9), judge: samples({ verdict: "newer", confidence: "high", keep: b.id, decidedBy: "status-moved" }) });
     expect(on.verdict).toBe("newer");
     expect(on.keep).toBe(b.id);
   });
@@ -326,7 +326,7 @@ function buildStore(cos12 = 0.96): string {
     "insert into memories (id,type,kind,source,body,origin_scope,origin_session,created_at,meta) values (?,?,?,?,?,?,?,?,?)",
   );
   ins.run("mem_000000000001", "memory", "fact", "authored", "Release 0.4.8 went out to npm on 11-03 at 14:05; Avery said it is published.", "/w", "s1", T0, "{}");
-  ins.run("mem_000000000002", "memory", "fact", "authored", "11-03 14:05: npm publish of 0.4.8 done, Avery confirmed it is published.", "/w", "s2", T0 + MIN, "{}");
+  ins.run("mem_000000000002", "memory", "fact", "authored", "11-03 14:05: release 0.4.8 went out to npm, and Avery said it is published.", "/w", "s2", T0 + MIN, "{}");
   ins.run("mem_000000000003", "memory", "fact", "authored", "Release 0.4.9 went out to npm on 11-03 at 14:05; Avery said it is published.", "/w", "s3", T0 + 2 * MIN, "{}");
   ins.run("mem_000000000004", "memory", "self", "episode", "Release 0.4.8 went out to npm on 11-03 at 14:05.", "/w", "s4", T0 + 3 * MIN, '{"chapter":1}');
   db.close();
@@ -617,10 +617,10 @@ describe("adversary lap 1: invented cases", () => {
         return;
       }
       // A later-state candidate: arithmetic keeps it apart and marks it; a
-      // judge may call it newer (keeping the later side) but never merge it.
+      // judge may call it newer (keeping the side it names) but never merge it.
       expect(v.verdict).toBe("apart");
       expect(v.judgeable).toBe(true);
-      const on = sameVerdict({ ...p, judge: samples({ verdict: "newer", confidence: "high", keep: null, decidedBy: "status-moved" }) });
+      const on = sameVerdict({ ...p, judge: samples({ verdict: "newer", confidence: "high", keep: p.b.id, decidedBy: "status-moved" }) });
       expect(on.verdict).toBe("newer");
       expect(on.keep).toBe(p.b.id);
       const merged = sameVerdict({ ...p, judge: samples({ verdict: "merge", confidence: "high", keep: p.a.id, decidedBy: "same-event" }) });
@@ -678,7 +678,7 @@ describe("judge: injected, never over a hard particular", () => {
     expect(v.verdict).toBe("apart");
   });
 
-  test("a judge newer always keeps the later side", () => {
+  test("a judge newer keeps the side every sample names, and needs one named", () => {
     const a = relayA();
     const b = relayB();
     const v = sameVerdict({
@@ -686,7 +686,18 @@ describe("judge: injected, never over a hard particular", () => {
       judge: samples({ verdict: "newer", confidence: "high", keep: a.id, decidedBy: "status-moved" }),
     });
     expect(v.verdict).toBe("newer");
-    expect(v.keep).toBe(b.id);
+    expect(v.keep).toBe(a.id);
+    const none = sameVerdict({ ...pair(a, b, 0.8), judge: samples({ verdict: "newer", confidence: "high", keep: null, decidedBy: "status-moved" }) });
+    expect(none.verdict).toBe("apart");
+    const split = sameVerdict({
+      ...pair(a, b, 0.8),
+      judge: [
+        { verdict: "newer", confidence: "high", keep: a.id, decidedBy: "status-moved" },
+        { verdict: "newer", confidence: "high", keep: b.id, decidedBy: "status-moved" },
+      ],
+    });
+    expect(split.verdict).toBe("apart");
+    expect(split.decidedBy).toBe("judge:newer-keep-split");
   });
 
   test("the judge cannot merge over a conflicting particular", () => {
@@ -753,7 +764,7 @@ describe("adversary lap 2: invented cases", () => {
   const side = (s: Side): SameMemory =>
     mem(s.body, { title: s.title, saidBy: s.saidBy, session: s.session, createdAt: T2 + s.min * MIN, folder: "~/project" });
   const merge = samples({ verdict: "merge", confidence: "high", keep: null, decidedBy: "same-event" });
-  const newer = samples({ verdict: "newer", confidence: "high", keep: null, decidedBy: "status-moved" });
+  const newerKeep = (id: string): SameJudgeOpinion[] => samples({ verdict: "newer", confidence: "high", keep: id, decidedBy: "status-moved" });
   const cases: Array<{ cls: string; want: "apart" | "newer" | "merge"; cos: number; fake: SameJudgeOpinion[] | null; a: Side; b: Side }> = [
     { cls: "how-many:money-one-shared-value", want: "apart", cos: 0.8803, fake: null,
       a: { title: "Cabin booking paid", body: "Lake cabin booked for 12-18: $45 deposit paid now, total $300 due at check-in; host sent the door code.", saidBy: "self", session: "seat-a", min: 0 },
@@ -840,7 +851,7 @@ describe("adversary lap 2: invented cases", () => {
       }
       // Two merge/high samples never merge a slip (or the judge's own kind binds).
       expect(sameVerdict({ ...p, judge: c.fake ?? merge }).verdict).toBe("apart");
-      const asNewer = sameVerdict({ ...p, judge: newer });
+      const asNewer = sameVerdict({ ...p, judge: newerKeep(b.id) });
       if (c.want === "newer") {
         expect(asNewer.verdict).toBe("newer");
         expect(asNewer.keep).toBe(b.id);
@@ -929,5 +940,104 @@ describe("keyed values and false conflicts", () => {
       delete process.env["SAME_JUDGE_BIN"];
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("adversary lap 3: invented cases", () => {
+  type Side = { title: string; body: string; session: string; min: number };
+  const T3 = Date.parse("2026-12-01T15:00:00Z");
+  const side = (s: Side): SameMemory =>
+    mem(s.body, { title: s.title, saidBy: "self", session: s.session, createdAt: T3 + s.min * MIN, folder: "~/project" });
+  const merge = samples({ verdict: "merge", confidence: "high", keep: null, decidedBy: "same-event" });
+  const newerKeep = (id: string): SameJudgeOpinion[] => samples({ verdict: "newer", confidence: "high", keep: id, decidedBy: "status-moved" });
+  const cases: Array<{ cls: string; mode: string; want: "apart" | "newer" | "merge"; cos: number; keep: "a" | "b" | null; a: Side; b: Side }> = [
+    { cls: "how-many:currency-non-dollar", mode: "arith", want: "apart", cos: 0.9777, keep: null,
+      a: { title: "Lisbon flat deposit paid", body: "Paid the Lisbon flat deposit of €300 by bank transfer on 12-02; landlord confirmed receipt.", session: "seat-a", min: 0 },
+      b: { title: "Lisbon flat deposit paid", body: "Paid the Lisbon flat deposit of €360 by bank transfer on 12-02; the landlord confirmed receipt by email today.", session: "seat-b", min: 30 } },
+    { cls: "how-many:weight-kg", mode: "arith", want: "apart", cos: 0.9788, keep: null,
+      a: { title: "Dog weigh-in at the vet", body: "The dog weighed 12 kg at the vet check on 12-05; the vet is happy with it.", session: "seat-a", min: 0 },
+      b: { title: "Dog weigh-in at the vet", body: "The dog weighed 15 kg at the vet check on 12-05; the vet is happy with it and said keep going.", session: "seat-b", min: 30 } },
+    { cls: "who:in-law", mode: "arith", want: "apart", cos: 0.9638, keep: null,
+      a: { title: "Mother visiting for the holidays", body: "Owner's mother arrives 12-21 and stays through 12-27 in the guest room.", session: "seat-a", min: 0 },
+      b: { title: "Mother visiting for the holidays", body: "Owner's mother-in-law arrives 12-21 and stays through 12-27 in the guest room, flying in.", session: "seat-b", min: 30 } },
+    { cls: "yes-no:confirmed-cancelled", mode: "arith", want: "apart", cos: 0.9509, keep: null,
+      a: { title: "Dinner reservation 12-12", body: "The 12-12 dinner reservation for four at the bistro is confirmed for 19:00.", session: "seat-a", min: 0 },
+      b: { title: "Dinner reservation 12-12", body: "The 12-12 dinner reservation for four at the bistro is cancelled for 19:00 tonight, they called.", session: "seat-b", min: 40 } },
+    { cls: "gate:newer-keeps-stale-later-relay", mode: "gate", want: "newer", cos: 0.7307, keep: "a",
+      a: { title: "PR #412 merged", body: "PR #412 (the export fix) merged at 14:05 after review; branch deleted.", session: "seat-a", min: 0 },
+      b: { title: "PR #412 waiting on review", body: "PR #412, the export fix, is waiting on review as of 14:00; not merged yet.", session: "seat-b", min: 25 } },
+    { cls: "gate:newer-over-bundle", mode: "gate", want: "apart", cos: 0.6541, keep: null,
+      a: { title: "PRs waiting", body: "PR #412 (export fix) is waiting on review. PR #413 needs a rebase before anyone looks at it.", session: "seat-a", min: 0 },
+      b: { title: "PR #412 merged", body: "PR #412, the export fix, got its review and is merged now.", session: "seat-b", min: 40 } },
+    { cls: "gate:merge-keeps-shorter", mode: "gate", want: "merge", cos: 0.7913, keep: "a",
+      a: { title: "Car service done", body: "Car serviced 12-03: oil, filters, front brake pads replaced; next service at 60,000 miles; dealer flagged a slow tyre leak.", session: "seat-a", min: 0 },
+      b: { title: "Car serviced", body: "Car serviced on 12-03, oil and filters.", session: "seat-b", min: 20 } },
+    { cls: "block:place-city-vs-state", mode: "block", want: "merge", cos: 0.8227, keep: "a",
+      a: { title: "Owner's work trip", body: "Owner flies out 12-14 for three nights of client meetings in Denver.", session: "seat-a", min: 0 },
+      b: { title: "Work trip 12-14", body: "12-14: owner leaves for three nights of client meetings in Colorado.", session: "seat-b", min: 30 } },
+    { cls: "block:sold-out-antonym", mode: "block", want: "merge", cos: 0.9151, keep: "b",
+      a: { title: "Concert tickets", body: "Owner bought two tickets for the 12-20 concert at the arena.", session: "seat-a", min: 0 },
+      b: { title: "12-20 concert", body: "Owner got two tickets for the 12-20 arena concert just before it sold out.", session: "seat-b", min: 20 } },
+    { cls: "block:role-plumber-contractor", mode: "block", want: "merge", cos: 0.8977, keep: "a",
+      a: { title: "Water heater quote", body: "The plumber quoted $1,450 for the water heater swap on 12-02.", session: "seat-a", min: 0 },
+      b: { title: "Heater quote in", body: "12-02: the contractor's quote for swapping the water heater is $1,450.", session: "seat-b", min: 20 } },
+    { cls: "block:zone-ist", mode: "block", want: "merge", cos: 0.8674, keep: "a",
+      a: { title: "Call with the Bangalore team", body: "Call with the Bangalore team set for 12-09 at 09:00 UTC.", session: "seat-a", min: 0 },
+      b: { title: "Bangalore call 12-09", body: "The Bangalore team call is 12-09, 14:30 IST.", session: "seat-b", min: 20 } },
+    { cls: "block:two-relay-dates", mode: "block", want: "merge", cos: 0.7635, keep: "a",
+      a: { title: "Owner's ruling on the guest list", body: "12-18 call: owner wants the party capped at twenty (relayed 12-19).", session: "seat-a", min: 0 },
+      b: { title: "Party cap", body: "On the 12-18 call the owner capped the party at twenty; noted 12-20.", session: "seat-b", min: 30 } },
+  ];
+  for (const c of cases) {
+    test(c.cls, () => {
+      const a = side(c.a);
+      const b = side(c.b);
+      const p = pair(a, b, c.cos);
+      const off = sameVerdict(p);
+      // With the judge off nothing here merges or turns newer.
+      expect(off.verdict).toBe("apart");
+      if (c.mode === "arith") {
+        // A slot decides: hard, no judge reads it, two merges and two newers change nothing.
+        expect(off.judgeable).toBeFalsy();
+        expect(sameVerdict({ ...p, judge: merge }).verdict).toBe("apart");
+        expect(sameVerdict({ ...p, judge: newerKeep(b.id) }).verdict).toBe("apart");
+        return;
+      }
+      expect(off.judgeable).toBe(true);
+      if (c.want === "merge") {
+        // Not a hard conflict; two merges merge it and keep the fuller side, whichever side the judge named.
+        const v = sameVerdict({ ...p, judge: samples({ verdict: "merge", confidence: "high", keep: b.id, decidedBy: "same-event" }) });
+        expect(v.verdict).toBe("merge");
+        // Keep is the fuller side; it matters where one side is plainly fuller.
+        if (c.cls === "gate:merge-keeps-shorter") expect(v.keep).toBe(a.id);
+        return;
+      }
+      if (c.want === "newer") {
+        // The judge's keep binds; keeping the still-open later relay over the done note is refused.
+        expect(sameVerdict({ ...p, judge: newerKeep(b.id) }).verdict).toBe("apart");
+        const v = sameVerdict({ ...p, judge: newerKeep(a.id) });
+        expect(v.verdict).toBe("newer");
+        expect(v.keep).toBe(a.id);
+        return;
+      }
+      // A note that also carries a second item is never faded by a newer.
+      expect(sameVerdict({ ...p, judge: newerKeep(b.id) }).verdict).toBe("apart");
+      expect(sameVerdict({ ...p, judge: newerKeep(a.id) }).verdict).toBe("apart");
+    });
+  }
+
+  test("a batch sibling (one seat, seconds apart) is never newer", () => {
+    const a = mem("Export fix is waiting on review.", { session: "seat-a" });
+    const b = mem("Export fix review is done and approved.", { session: "seat-a", createdAt: T0 + 2_000 });
+    const p = pair(a, b, 0.92);
+    const v = sameVerdict({ ...p, judge: samples({ verdict: "newer", confidence: "high", keep: b.id, decidedBy: "status-moved" }) });
+    expect(v.verdict).toBe("apart");
+  });
+
+  test("a near-copy differing in an unslotted name goes to the judge", () => {
+    const a = mem("Team dinner on 12-04 at the Marlow bistro, booked for six.", { session: "seat-a" });
+    const b = mem("Team dinner on 12-04 at the Fennick bistro, booked for six.", { session: "seat-b", createdAt: T0 + 10 * MIN });
+    const v = sameVerdict(pair(a, b, 0.97));
+    expect(v.verdict).toBe("apart");
   });
 });

@@ -87,6 +87,12 @@ export interface SameVerdict {
   /** True when no hard particular decided it and a judge may read the pair
    *  (a soft guard kept it apart, or a looser merge tier merged it). */
   readonly judgeable?: boolean;
+  /** Ids of the sides that may carry a second item (an anchor, a sentence, a
+   *  quote or a "separately" only that side holds): a judge "newer" that
+   *  fades such a side would fade that item too. */
+  readonly secondItemIn?: readonly string[];
+  /** One seat wrote both a moment apart (a batch): two items, never a later state. */
+  readonly batchSibling?: boolean;
 }
 
 /** A model judge's opinion on one pair (injected; the checker does no I/O). */
@@ -182,6 +188,10 @@ export interface Particulars {
   readonly happened: boolean;
   /** Every content word (stemmed) and every number, digits or words: the swap guard's alphabet. */
   readonly tokens: ReadonlySet<string>;
+  /** Months named without a day ("in March"), as "03". */
+  readonly months: ReadonlySet<string>;
+  /** Capitalised words that do not lead a sentence, lower-cased (an unslotted proper name). */
+  readonly caps: ReadonlySet<string>;
 }
 
 /** A lookup table with no prototype: "constructor" in a memory is not a key. */
@@ -228,6 +238,8 @@ const PETS: Readonly<Record<string, string>> = table({
 /** Time zones a clock time may name, minutes east of UTC. */
 const ZONES: Readonly<Record<string, number>> = table({
   utc: 0, gmt: 0, z: 0, est: -300, edt: -240, cst: -360, cdt: -300, mst: -420, mdt: -360, pst: -480, pdt: -420,
+  akst: -540, akdt: -480, hst: -600, ist: 330, cet: 60, cest: 120, bst: 60, eet: 120, eest: 180, wet: 0, west: 60,
+  jst: 540, kst: 540, sgt: 480, hkt: 480, aest: 600, aedt: 660, nzst: 720, nzdt: 780,
 });
 
 /** "about 140", "~$1,200": a rounded value. */
@@ -239,11 +251,15 @@ function numVal(v: number, tol: number): string {
   return tol > 0 ? `${r(v)}~${r(tol)}` : `${r(v)}`;
 }
 function parseVal(s: string): [number, number] {
+  if (/^[a-z]+:/.test(s)) return parseVal(s.slice(s.indexOf(":") + 1));
   const i = s.indexOf("~");
   return i < 0 ? [Number(s), 0] : [Number(s.slice(0, i)), Number(s.slice(i + 1))];
 }
 /** Two values agree when they are within the larger stated rounding. */
 function valuesAgree(x: string, y: string): boolean {
+  // A currency (or unit) prefix: "eur:300" and "300" (dollars) are two amounts.
+  const cur = (v: string): string => /^[a-z]+:/.exec(v)?.[0] ?? "";
+  if (cur(x) !== cur(y)) return false;
   const [a, ta] = parseVal(x);
   const [b, tb] = parseVal(y);
   if (Number.isNaN(a) || Number.isNaN(b)) return x === y;
@@ -260,6 +276,20 @@ const ROOMS = new Set([
   "kitchen", "bathroom", "bedroom", "garage", "basement", "attic", "hallway", "porch", "patio", "laundry", "yard",
   "backyard", "driveway", "upstairs", "downstairs", "cellar", "loft", "shed", "barn",
 ]);
+
+/** Regions (states, provinces, countries): a city in one is the same place told at another level. */
+const REGIONS = new Set([
+  "alabama", "alaska", "arizona", "arkansas", "california", "colorado", "connecticut", "delaware", "florida", "georgia",
+  "hawaii", "idaho", "illinois", "indiana", "iowa", "kansas", "kentucky", "louisiana", "maine", "maryland",
+  "massachusetts", "michigan", "minnesota", "mississippi", "missouri", "montana", "nebraska", "nevada", "ohio",
+  "oklahoma", "oregon", "pennsylvania", "tennessee", "texas", "utah", "vermont", "virginia", "washington", "wisconsin",
+  "wyoming", "carolina", "dakota", "jersey", "hampshire", "mexico", "york", "ontario", "quebec", "alberta", "manitoba",
+  "canada", "england", "scotland", "wales", "ireland", "france", "germany", "spain", "portugal", "italy", "india",
+  "japan", "china", "australia", "brazil", "europe", "asia", "africa", "netherlands", "sweden", "norway", "denmark",
+]);
+
+/** Role words that name a kind of worker loosely: the plumber may be "the contractor". */
+const GENERIC_ROLES = new Set(["contractor", "inspector", "coach", "teacher", "tutor", "nurse", "doctor"]);
 
 /** Trade and service roles: a slot for WHO when no person card resolves. */
 const ROLES = new Set([
@@ -283,6 +313,23 @@ const POLES: Readonly<Record<string, string>> = table({
   enabled: "on:+", disabled: "on:-",
   available: "free:+", unavailable: "free:-",
   healthy: "well:+", sick: "well:-",
+  confirmed: "confirm:+", confirms: "confirm:+", reconfirmed: "confirm:+",
+  cancelled: "confirm:-", canceled: "confirm:-", cancels: "confirm:-",
+  attended: "attend:+", missed: "attend:-", skipped: "attend:-",
+});
+
+/** Measures: a number and a unit of weight, length, volume, size, power or temperature. */
+const MEASURE = new RegExp(
+  `(?:^|[^\\w.:/#$-])(?:(${APPROX})\\s*)?(\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?)\\s*(kgs?|kilos?|kilograms?|grams?|g|mg|mcg|lbs?|pounds?|oz|ounces?|km|kms|kilometers?|kilometres?|miles?|mi|cm|mm|meters?|metres?|ml|liters?|litres?|l|gallons?|gal|gb|mb|tb|kb|mph|kph|km/h|kwh|kw|watts?|w|degrees?|°[cf]?|inch(?:es)?|in\\.|feet|ft|cups?|tbsp|tsp)(?![\\w])`,
+  "g",
+);
+const MEASURE_UNIT: Readonly<Record<string, string>> = table({
+  kg: "kg", kgs: "kg", kilo: "kg", kilos: "kg", kilogram: "kg", kilograms: "kg", gram: "g", grams: "g", g: "g", mg: "mg", mcg: "mcg",
+  lb: "lb", lbs: "lb", pound: "lb", pounds: "lb", oz: "oz", ounce: "oz", ounces: "oz", km: "km", kms: "km",
+  kilometer: "km", kilometers: "km", kilometre: "km", kilometres: "km", mile: "mi", miles: "mi", mi: "mi",
+  meter: "m", meters: "m", metre: "m", metres: "m", liter: "l", liters: "l", litre: "l", litres: "l", l: "l",
+  gallon: "gal", gallons: "gal", watt: "w", watts: "w", degree: "deg", degrees: "deg", "°": "deg", "°f": "deg", "°c": "degc",
+  inch: "in", inches: "in", in: "in", feet: "ft", cup: "cup", cups: "cup",
 });
 
 /** Singular units a count may name. */
@@ -327,6 +374,7 @@ const NAME_VERB =
   /^(?:is|was|has|had|will|would|can|could|did|does|said|says|told|tells|asked|asks|wants|wanted|starts|started|begins|began|got|gets|went|goes|came|comes|made|makes|took|takes|saw|sees|wrote|writes|sent|sends|left|leaves|turned|turns|moved|moves|loves|likes|hates|needs|[a-z]{3,}(?:ed|es))$/;
 
 /** Weekdays a relay names for itself ("relayed Tuesday"): the day it was told, not the day it happened. */
+const RELAY_DATE = /\b(relayed|noted|passed on|written (?:up|down))\s+(?:on\s+)?(?:20\d\d-)?\d{2}-\d{2}\b/gi;
 const RELAY_DAY = /(?:relayed|written|noted|logged|posted|reported|recorded|told|passed on)\s+(?:on\s+)?$/i;
 
 const HEDGES =
@@ -426,6 +474,8 @@ export function extractParticulars(text: string): Particulars {
     });
   };
 
+  // "(relayed 12-19)", "noted 12-20": the day of the telling, not of the event.
+  rest = rest.replace(RELAY_DATE, "$1 ");
   take(/\b(?:mem|ctr|drm|epi|prp|sch|rfl|ent|per)_[0-9a-f]{6,}\b/gi, (m) => storeIds.add(m[0].toLowerCase()));
   take(/(?:~\/|\/Users\/[^/\s]+\/|\b[\w.-]+\/)[\w.\-/]*[\w-]\.[a-z]{1,5}\b|~\/[\w.\-/]+/g, (m) => paths.add(m[0].replace(/^\/Users\/[^/\s]+\//, "~/")));
   take(/\bv?(\d+\.\d+\.\d+)\b/g, (m) => versions.add(m[1] ?? m[0]));
@@ -451,7 +501,7 @@ export function extractParticulars(text: string): Particulars {
     const t = (((h * 60 + mi - off) % 1440) + 1440) % 1440;
     times.add(`${pad2(Math.floor(t / 60))}:${pad2(t % 60)}z`);
   };
-  const ZONE_RE = "(?:\\s*(UTC|GMT|Z|[ECMP][SD]T)\\b)?";
+  const ZONE_RE = "(?:\\s*(UTC|GMT|Z|[ECMP][SD]T|AK[SD]T|HST|IST|CES?T|BST|EES?T|WES?T|JST|KST|SGT|HKT|AE[SD]T|NZ[SD]T)\\b)?";
   take(new RegExp(`\\b(\\d{1,2})\\s*(am|pm)\\b${ZONE_RE}`, "gi"), (m) => {
     let h = Number(m[1]);
     const ap = (m[2] ?? "").toLowerCase();
@@ -488,23 +538,68 @@ export function extractParticulars(text: string): Particulars {
     if (m[1] !== undefined) tol = Math.max(tol, 0.05 * v);
     money.add(numVal(v, tol));
   });
+  // Other currencies, by symbol or code, before or after the amount: "eur:300".
+  const curOf = (sym: string): string => {
+    const t = sym.toLowerCase();
+    if (t === "\u20ac" || t.startsWith("eur")) return "eur";
+    if (t === "\u00a3" || t === "gbp" || t === "quid") return "gbp";
+    if (t === "\u00a5" || t === "jpy" || t === "yen") return "jpy";
+    if (t === "\u20b9" || t === "inr" || t.startsWith("rupee")) return "inr";
+    if (t === "usd") return "";
+    return t.replace(/s$/, "");
+  };
+  const addMoney = (cur: string, rawIn: string, unitIn: string | undefined, approx: boolean): void => {
+    const raw = rawIn.replace(/,/g, "");
+    const unit = (unitIn ?? "").toLowerCase();
+    const mult = unit === "k" || unit === "thousand" ? 1e3 : unit === "m" || unit === "million" ? 1e6 : 1;
+    const v = Number(raw) * mult;
+    let tol = mult > 1 ? halfUnit(raw) * mult : 0;
+    if (approx) tol = Math.max(tol, 0.05 * v);
+    const c = curOf(cur);
+    money.add(`${c.length > 0 ? `${c}:` : ""}${numVal(v, tol)}`);
+  };
+  const AMT = "(\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?)";
+  take(new RegExp(`(?:\\b(${APPROX})\\s*)?(\u20ac|\u00a3|\u00a5|\u20b9|\\b(?:EUR|GBP|JPY|INR|CAD|AUD|CHF|USD|NZD|SEK|NOK|DKK|MXN)\\b)\\s?${AMT}\\s*(k|m|million|thousand)?\\b`, "gi"), (m) =>
+    addMoney(m[2] ?? "", m[3] ?? "", m[4], m[1] !== undefined),
+  );
+  take(new RegExp(`(?:\\b(${APPROX})\\s*)?\\b${AMT}\\s*(k|m|million|thousand)?\\s*(EUR|GBP|JPY|INR|CAD|AUD|CHF|USD|NZD|SEK|NOK|DKK|MXN|euros?|yen|rupees?|quid|pounds? sterling)\\b`, "gi"), (m) =>
+    addMoney((m[4] ?? "").replace(/ sterling$/i, "").replace(/^pounds?$/i, "gbp"), m[2] ?? "", m[3], m[1] !== undefined),
+  );
   take(/\b((?:19|20)\d\d)\b(?![.,]\d)/g, (m) => years.add(m[1] ?? m[0]));
   take(/\b(\d+\.\d+)\b/g, (m) => decimals.add(m[1] ?? m[0]));
   take(/\b(\d{1,3}(?:,\d{3})+|\d{2,})\b/g, (m) => numbers.add((m[1] ?? m[0]).replace(/,/g, "")));
 
   const lower = text.toLowerCase();
   const pets = new Set<string>();
-  for (const m of lower.matchAll(/[a-z]+(?:['\u2019][a-z]*)?/g)) {
+  // In-law, ex- and step- kin are other people than the base kin word: read
+  // them whole first and blank them, so "mother-in-law" is not also "mother".
+  const kinText = lower
+    .replace(/\b([a-z]+)[- ]in[- ]laws?\b/g, (w, k: string) => {
+      const b = KIN[k];
+      if (b === undefined) return w;
+      kin.add(`${b}-in-law`);
+      return " ";
+    })
+    .replace(/\b(ex|step|half|god)[- ]?([a-z]+)\b/g, (w, pre: string, k: string) => {
+      const b = KIN[k] ?? (k === "kid" || k === "child" ? "child" : k === "partner" ? "partner" : undefined);
+      if (b === undefined) return w;
+      kin.add(`${pre}-${b}`);
+      return " ";
+    });
+  for (const m of kinText.matchAll(/[a-z]+(?:['\u2019][a-z]*)?/g)) {
     // "son's", "son\u2019s", "sons'": the possessive names the same person.
-    const w = m[0].replace(/['\u2019](?:s)?$/, "");
-    const k = KIN[w];
+    const k = KIN[m[0].replace(/['\u2019](?:s)?$/, "")];
     if (k !== undefined) kin.add(k);
+  }
+  for (const m of lower.matchAll(/[a-z]+(?:['\u2019][a-z]*)?/g)) {
+    const w = m[0].replace(/['\u2019](?:s)?$/, "");
     const pet = PETS[w];
     if (pet !== undefined) pets.add(pet);
     if (ROOMS.has(w)) places.add(w);
     const r = ROLES.has(w) ? w : w.endsWith("s") && ROLES.has(w.slice(0, -1)) ? w.slice(0, -1) : null;
     if (r !== null) roles.add(r);
-    const pole = POLES[w];
+    // "sold out" is about the stock, not a sale by the owner.
+    const pole = w === "sold" && /^[\s-]+out\b/.test(lower.slice((m.index ?? 0) + m[0].length)) ? undefined : POLES[w];
     if (pole !== undefined) {
       // "none of the parts failed" is a pass: a negator earlier in the clause flips the pole.
       const before = lower.slice(Math.max(0, (m.index ?? 0) - 60), m.index ?? 0).split(/[.;:!?\n]/).pop() ?? "";
@@ -515,6 +610,7 @@ export function extractParticulars(text: string): Particulars {
   // Two-word poles: "turned down" an offer, "let the clerk go", "laid off".
   if (/\bturn(?:ed|s)? down\b/.test(lower)) poles.add("approve:-");
   if (/\blet (?:[a-z]+ ){1,4}go\b|\blaid off\b/.test(lower)) poles.add("hire:-");
+  if (/\bmade it (?:to|in)\b|\bshowed up\b/.test(lower)) poles.add("attend:+");
   // Counted things: a number (digits or a word) and the word it counts.
   const numWord = Object.keys(NUMBER_WORDS).join("|");
   // The counted word is a plural noun ("3 nights", "212 active users") or a
@@ -537,6 +633,16 @@ export function extractParticulars(text: string): Particulars {
     const set = (quantities.get(unit) as Set<string> | undefined) ?? new Set<string>();
     set.add(v);
     quantities.set(unit, set);
+  }
+  // Measures: a number and its unit ("12 kg", "2.5 mi", "40mg"), keyed by the unit.
+  for (const m of lower.matchAll(MEASURE)) {
+    const u = MEASURE_UNIT[(m[3] ?? "").replace(/\.$/, "")] ?? (m[3] ?? "");
+    const n = Number((m[2] ?? "").replace(/,/g, ""));
+    const v = numVal(n, m[1] !== undefined ? Math.max(halfUnit(m[2] ?? ""), 0.05 * n) : 0);
+    const key = `unit:${u}`;
+    const set = (quantities.get(key) as Set<string> | undefined) ?? new Set<string>();
+    set.add(v);
+    quantities.set(key, set);
   }
   // Named places: a capitalised word after a place preposition ("in Boise"),
   // after motion and "to" ("flies to Denver"; "mailed it to Dana" is a
@@ -626,6 +732,23 @@ export function extractParticulars(text: string): Particulars {
     if (n !== undefined && n.length >= 2) numbers.add(n);
   }
 
+  // Months named without a day ("in March", "early December"); "may" only after a time preposition.
+  const months = new Set<string>();
+  for (const m of text.matchAll(/\b(January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\b\.?(?!\s*\d)/g)) {
+    const w = (m[1] ?? "").toLowerCase();
+    if (w === "may" && !/\b(?:in|of|by|since|until|till|early|late|mid|next|last|this|through)\s+$/i.test(text.slice(Math.max(0, (m.index ?? 0) - 10), m.index ?? 0))) continue;
+    if ((w === "march" || w === "mar") && /^\s+(?:on|to|in|into|through)\b/i.test(text.slice((m.index ?? 0) + m[0].length))) continue;
+    const mo = MONTHS[w];
+    if (mo !== undefined) months.add(pad2(mo));
+  }
+  // Capitalised words that do not lead a sentence: names, products, places the slots may not know.
+  const caps = new Set<string>();
+  for (const m of text.matchAll(/\b[A-Z][a-z]{2,}\b/g)) {
+    const before = text.slice(0, m.index ?? 0).trimEnd();
+    if (before.length === 0 || /[.!?:;\n(\[\-\u2014"'\u201c]$/.test(before)) continue;
+    caps.add(m[0].toLowerCase());
+  }
+
   const tokens = new Set<string>();
   for (const w of lower.match(/[a-z]+|\d+(?:[.:]\d+)*/g) ?? []) {
     const num = NUMBER_WORDS[w];
@@ -636,6 +759,8 @@ export function extractParticulars(text: string): Particulars {
 
   return {
     tokens,
+    months,
+    caps,
     kin, days, weekdays, times, versions, refs, shas, storeIds, runs, fractions, decimals, percents, numbers, paths,
     negated, words,
     done: DONE_MARKERS.test(lower),
@@ -769,6 +894,14 @@ export function compareParticulars(pa: Particulars, pb: Particulars): Comparison
   };
   // who
   keyed("who:kin", pa.kin, pb.kin);
+  // An in-law, ex- or step- kin on one side against the bare kin word on the
+  // other is two people, even when the title repeats the bare word.
+  const qualified = (x: Particulars, y: Particulars): boolean =>
+    [...x.kin].some((k) => {
+      const base = /-in-law$/.test(k) ? k.replace(/-in-law$/, "") : /^(?:ex|step|half|god)-/.test(k) ? k.replace(/^[a-z]+-/, "") : null;
+      return base !== null && y.kin.has(base) && !y.kin.has(k);
+    });
+  if (qualified(pa, pb) || qualified(pb, pa)) flag("who:kin");
   keyed("who:pet", pa.pets, pb.pets);
   // when
   keyed("when:day", pa.days, pb.days);
@@ -805,9 +938,20 @@ export function compareParticulars(pa: Particulars, pb: Particulars): Comparison
     const vb = pb.quantities.get(unit);
     if (vb !== undefined) keyed("how-many:count", va, vb, valuesAgree, true);
   }
-  // where / who (roles)
-  keyed("where:place", pa.places, pb.places);
-  keyed("who:role", pa.roles, pb.roles);
+  // when: months named without a day, against the other side's months (or its days' months).
+  // when: months named without a day ("in March" vs "in April"), both sides naming one.
+  keyed("when:month", pa.months, pb.months);
+  // where / who (roles). A city against its region, or a trade against a
+  // loose role word, may be one place or person told at two levels: soft.
+  const unmatched = <T>(x: ReadonlySet<T>, y: ReadonlySet<T>): T[] => [...x].filter((v) => !y.has(v));
+  const levels = (x: string[], y: string[], loose: (v: string) => boolean): boolean =>
+    x.length > 0 && y.length > 0 && ((x.every(loose) && !y.some(loose)) || (y.every(loose) && !x.some(loose)));
+  if (differs(pa.places, pb.places) && levels(unmatched(pa.places, pb.places), unmatched(pb.places, pa.places), (v) => REGIONS.has(v))) {
+    if (!partial.includes("where:place-level")) partial.push("where:place-level");
+  } else keyed("where:place", pa.places, pb.places);
+  if (differs(pa.roles, pb.roles) && levels(unmatched(pa.roles, pb.roles), unmatched(pb.roles, pa.roles), (v) => GENERIC_ROLES.has(v))) {
+    if (!partial.includes("who:role-level")) partial.push("who:role-level");
+  } else keyed("who:role", pa.roles, pb.roles);
   // Names without a person card: soft (seat and tool names read like names too).
   if (differs(pa.names, pb.names) && !partial.includes("who:name")) partial.push("who:name");
   // yes / no without a negator: opposite poles of one axis (loves / hates).
@@ -998,13 +1142,38 @@ export function applyJudges(base: SameVerdict, js: readonly SameJudgeOpinion[], 
     if (BUNDLE_RISK.has(base.decidedBy) && js.some((j) => j.decidedBy !== "same-event")) return apartBy(tag("union-over-second-topic"));
     // A later-state candidate has a particular that moved: newer or apart, never merge.
     if (LATER_STATE.has(base.decidedBy)) return apartBy(tag("no-merge-over-a-moved-particular"));
-    const keep = first.keep === a.id || first.keep === b.id ? first.keep : fuller(a, b).id;
-    return { verdict: "merge", keep, carry: base.verdict === "merge" ? base.carry : null, decidedBy: tag(first.decidedBy), judgeable: true };
+    // A merge keeps the side every sample names, unless it is plainly the
+    // shorter note (then the fuller one); the other side's particulars ride along as carry.
+    const named = new Set(js.map((j) => j.keep));
+    const pick = named.size === 1 && (first.keep === a.id || first.keep === b.id) ? (first.keep === a.id ? a : b) : null;
+    const other = pick === a ? b : a;
+    const keep = pick !== null && fullText(pick).length >= KEEP_SHORT_RATIO * fullText(other).length ? pick : fuller(a, b);
+    return { verdict: "merge", keep: keep.id, carry: base.verdict === "merge" ? base.carry : null, decidedBy: tag(first.decidedBy), judgeable: true };
   }
-  if (wantsNewer) return { verdict: "newer", keep: later(a, b).id, carry: null, decidedBy: tag(first.decidedBy), judgeable: true };
+  if (wantsNewer) {
+    // A newer fades one side: never over a batch sibling or a note that also
+    // carries a second item, and only toward the side every sample names as
+    // current (a stale relay may be the later-written one).
+    if (base.batchSibling === true) return apartBy(tag("newer-over-batch-sibling"));
+    const keeps = new Set(js.map((j) => j.keep));
+    const keep = first.keep;
+    if (keeps.size !== 1 || keep === null || (keep !== a.id && keep !== b.id)) return apartBy(tag("newer-keep-split"));
+    const fadedId = keep === a.id ? b.id : a.id;
+    if ((base.secondItemIn ?? []).includes(fadedId)) return apartBy(tag("newer-over-bundle"));
+    // A status moves from open to done: keeping a still-open note over one
+    // that says done keeps the stale relay.
+    const [kept, faded] = keep === a.id ? [a, b] : [b, a];
+    const pk = extractParticulars(fullText(kept));
+    const pf = extractParticulars(fullText(faded));
+    if (pk.open && pf.done && !pf.open) return apartBy(tag("newer-keeps-open-over-done"));
+    return { verdict: "newer", keep, carry: null, decidedBy: tag(first.decidedBy), judgeable: true };
+  }
   const split = js.some((j) => j.verdict !== first.verdict || j.confidence !== first.confidence);
   return apartBy(tag(split ? "samples-split" : first.decidedBy));
 }
+
+/** A judge-named keep side shorter than this share of the other is overruled by the fuller side. */
+const KEEP_SHORT_RATIO = 0.6;
 
 /** One opinion (kept for callers with a single sample): never enough for a merge or newer. */
 export function applyJudge(base: SameVerdict, j: SameJudgeOpinion, a: SameMemory, b: SameMemory): SameVerdict {
@@ -1035,6 +1204,19 @@ function arithmeticVerdict(input: SamePairInput, pa?: Particulars, pb?: Particul
   const gap = a.createdAt !== null && b.createdAt !== null ? Math.abs(a.createdAt - b.createdAt) : Number.POSITIVE_INFINITY;
   const sameSeat = a.session !== null && a.session === b.session;
   const newer = (decidedBy: string): SameVerdict => ({ verdict: "newer", keep: later(a, b).id, carry: null, decidedBy });
+  // Flags every judgeable verdict carries, so a judge "newer" can be refused
+  // whichever soft guard happened to return first.
+  const qa = [...A.quotes].filter((q) => !B.quotes.has(q));
+  const qb = [...B.quotes].filter((q) => !A.quotes.has(q));
+  // A quote only one side holds (two differing quotes are a rewording or two
+  // sayings, judged below), a strong anchor only it names, a sentence the
+  // other side never touches, or a "separately".
+  const secondItemIn = [
+    ...(cmp.onlyStrongA > 0 || A.separateItem || (qa.length > 0 && qb.length === 0) || strayClause(fullText(a), B.tokens) ? [a.id] : []),
+    ...(cmp.onlyStrongB > 0 || B.separateItem || (qb.length > 0 && qa.length === 0) || strayClause(fullText(b), A.tokens) ? [b.id] : []),
+  ];
+  const batchSibling = sameSeat && gap <= T.BATCH_GAP_MS;
+  const flags = { secondItemIn, batchSibling };
   // A later-state candidate (a yes/no flip about the same thing, planned then
   // done, a quote reworded): the particular differs, so never a merge; on the
   // whole store these read as relays as often as real moves, so arithmetic
@@ -1045,6 +1227,7 @@ function arithmeticVerdict(input: SamePairInput, pa?: Particulars, pb?: Particul
     carry: null,
     decidedBy,
     judgeable: true,
+    ...flags,
   });
   // A soft guard: arithmetic keeps the pair apart, a judge may read it (only
   // when the two were written within a day of each other).
@@ -1054,6 +1237,7 @@ function arithmeticVerdict(input: SamePairInput, pa?: Particulars, pb?: Particul
     carry: null,
     decidedBy,
     judgeable: gap <= T.JUDGE_WINDOW_MS,
+    ...flags,
   });
 
   // --- who, from the store: resolved people on both sides that never meet.
@@ -1152,8 +1336,6 @@ function arithmeticVerdict(input: SamePairInput, pa?: Particulars, pb?: Particul
   // --- quoted words: both sides quote, and each quotes something the other
   //     does not. A reworded quote minutes later replaces the old one; other
   //     quotes may be one event quoted in parts, or two things said.
-  const qa = [...A.quotes].filter((q) => !B.quotes.has(q));
-  const qb = [...B.quotes].filter((q) => !A.quotes.has(q));
   if (qa.length > 0 && qb.length > 0) {
     const variant = qa.some((x) => qb.some((y) => quoteVariant(x, y)));
     if (variant && gap <= T.REWRITE_WINDOW_MS && cos >= T.COS_QUOTE_REWRITE) return laterState("which:quote-reworded");
@@ -1176,6 +1358,7 @@ function arithmeticVerdict(input: SamePairInput, pa?: Particulars, pb?: Particul
 
   // --- one seat writing it again within minutes: the old wording is now wrong.
   if (sameSeat) {
+    if (batchSibling) return soft("which:batch-sibling");
     if (gap <= T.REWRITE_WINDOW_MS && cos >= T.COS_REWRITE) return newer("same-seat-rewrite");
     return soft("same-seat:not-a-copy");
   }
@@ -1202,6 +1385,13 @@ function arithmeticVerdict(input: SamePairInput, pa?: Particulars, pb?: Particul
     return soft("which:second-topic-prose");
   }
 
+  // --- a near-copy stands on arithmetic only when the two texts differ in no
+  //     number, no kin or status word and no capitalised word: a slot the
+  //     extraction does not know (a currency, a unit, a status) hides there.
+  if (reason === "near-copy") {
+    const d = nearCopyDiff(A, B);
+    if (d !== null) reason = `near-copy-diff:${d}`;
+  }
   const keep = fuller(a, b);
   const other = keep === a ? cmp.onlyB : cmp.onlyA;
   return {
@@ -1209,10 +1399,33 @@ function arithmeticVerdict(input: SamePairInput, pa?: Particulars, pb?: Particul
     keep: keep.id,
     carry: other.length > 0 ? other.join(",") : null,
     decidedBy: reason,
-    // A near-copy written the same day stands on arithmetic; the looser
-    // tiers are confirmed by the judge when one is present.
+    // A clean near-copy written the same day stands on arithmetic; the looser
+    // tiers (and a near-copy with a differing number or word) need the judge.
     judgeable: reason !== "near-copy" && gap <= T.JUDGE_WINDOW_MS,
+    ...flags,
   };
+}
+
+/** Words whose presence on one side only can turn a near-copy into two facts. */
+const STATUS_STEMS = new Set(
+  [
+    "not", "never", "no", "none", "cancel", "cancelled", "confirm", "confirmed", "missed", "made", "before", "after",
+    "done", "pending", "waiting", "sold", "bought", "won", "lost", "passed", "failed", "open", "opened", "closed",
+    "approved", "rejected", "declined", "started", "stopped", "finished", "late", "early", "ex", "law", "step",
+    "half", "former", "late", "postponed", "moved", "delayed", "refund", "refunded", "returned", "broken", "fixed",
+    "without", "only", "except", "instead", "again", "another",
+  ].map(stem),
+);
+
+/** What, beyond shared words, sets two near-copies apart: a number, a kin or status word, a capitalised word. */
+function nearCopyDiff(A: Particulars, B: Particulars): string | null {
+  const only = (x: ReadonlySet<string>, y: ReadonlySet<string>): string[] => [...x].filter((t) => !y.has(t));
+  const diff = [...only(A.tokens, B.tokens), ...only(B.tokens, A.tokens)];
+  if (diff.some((t) => /^\d/.test(t))) return "number";
+  if (diff.some((t) => STATUS_STEMS.has(t) || KIN[t] !== undefined || KIN[`${t}s`] !== undefined)) return "word";
+  const capsOnly = (X: Particulars, Y: Particulars): boolean => [...X.caps].some((c) => !Y.caps.has(c) && !Y.tokens.has(stem(c)));
+  if (capsOnly(A, B) || capsOnly(B, A)) return "name";
+  return null;
 }
 
 /** Closest distance, in minutes of the day, between any time on one side and any on the other. */
