@@ -59,7 +59,7 @@ import { closeHints, holdsHints, HOLDS_HINT_SHOWN_EVENT, mayCloseSubject, mayEnd
 import { SAME_DATED_HINT, SAME_DATED_SHOWN_EVENT, SAME_DATED_TUNABLES, dateHintNote, dateHints, noteDateHintShown } from "../../core/date-hint.js";
 import type { OpenItemHead } from "../../core/close-hint.js";
 import { CONTRADICTION_TUNABLES, HELD_HINT, NEIGHBOURS_HINT, SLOT_HINT, RETELL_SOURCE, contentWords, retellSettleStands, retoldNote } from "../../core/reconsolidation.js";
-import type { Neighbour } from "../../core/reconsolidation.js";
+import type { AskFolders, Neighbour } from "../../core/reconsolidation.js";
 import { addDays, daySpan, localDate, todayIn } from "../../core/time.js";
 import { updatedDay } from "../../core/updated.js";
 import type { Recurrence } from "../../core/time.js";
@@ -74,7 +74,7 @@ import type { SemanticSource } from "../../core/recall/index.js";
 import { headOf } from "../../core/recall/standing.js";
 import { AUTHOR_DIMENSIONS } from "../../core/remember/index.js";
 import { CACHE_SCHEMA_VERSION, CORE_ABOUT_MARKS, SCHEMA_VERSION, StoreError, paths, schemaAhead } from "../../core/store/index.js";
-import type { AboutMark, DreamRow, FeelingInput, TraitInput } from "../../core/store/index.js";
+import type { AboutMark, DreamRow, FeelingInput, MemoryRow, TraitInput } from "../../core/store/index.js";
 import { isLocked } from "../../core/store/db.js";
 import type { Band, Kind } from "../../core/types.js";
 import { UNBOUND_SESSION, isKnownSession } from "../../core/types.js";
@@ -143,8 +143,8 @@ import type { AdapterConfig, WriterTier } from "../config.js";
 import { Lifecycle, plainContextLine } from "../lifecycle.js";
 import type { SessionInput } from "../lifecycle.js";
 import { ONE_TAG_LINE, tagLead } from "../store-id.js";
-import { NOTHING_CLOSED, memoryClosedTo } from "../../core/dream/slices.js";
-import { projectFolders } from "../../core/self/work.js";
+import { NOTHING_CLOSED, memoryClosedTo, memoryFolder } from "../../core/dream/slices.js";
+import { projectFolder, projectFolders } from "../../core/self/work.js";
 import { mayBeDoneOf } from "../../core/open-close.js";
 import { NIGHT_CHILD_ENV, NIGHT_RUN_ENV, WORKER_RUNNER_PATH } from "../spawn.js";
 import type { Spawner } from "../spawn.js";
@@ -2357,7 +2357,7 @@ export class McpServer {
       ...this.slotOf(deposit),
       ...this.retoldOf(deposit),
       ...this.stillDatedNear(deposit, dated, facts.sent.status, [], session),
-      ...this.mayCloseOf(deposit, { title: args["title"], text, status: facts.sent.status }, []),
+      ...this.mayCloseOf(deposit, { title: args["title"], text, status: facts.sent.status }, neighbours.filter((n) => n.openAsk !== undefined).map((n) => n.id)),
       ...this.answersReminder(deposit, facts.sent, neighbours),
       ...(settle === null ? {} : { settle }),
       ...(feltNow === null ? {} : { feelingsNow: feltNow }),
@@ -2888,16 +2888,51 @@ export class McpServer {
     siblings: readonly string[] = [],
     room: number = CONTRADICTION_TUNABLES.NEIGHBOURS,
     session: string | null = null,
-    openAsk: boolean = true,
+    openAsk: boolean | "elsewhere" = true,
   ): readonly Neighbour[] {
-    if (!deposit.deposited || deposit.memoryId === null || room <= 0) return [];
+    if (!deposit.deposited || deposit.memoryId === null) return [];
+    // AN ASK FROM ANOTHER FOLDER KEEPS ITS SLOT (W2, 2026-12-20): a long
+    // dump spends `NEIGHBOURS_PER_CALL` on its first entries, and an answer
+    // late in it would lose the one line its own ask can't give it.
+    if (room <= 0 && openAsk === false) return [];
     // Not the memory it updates, and not a sibling written by the same call
     // (review of #284, M1): those are this writer's own words, not existing ones.
     // A held one (2026-10-09) is already shown whole, beside its own ask, and
     // a slot the detector proposed (2026-10-11) beside its own.
     // A retelling the engine settled (C1) is settled already: not asked about again.
     const exclude = [deposit.revision?.targetId, deposit.mint?.updates, deposit.held?.over, deposit.slot?.over, deposit.retold?.over, ...siblings].filter((x): x is string => typeof x === "string");
-    return this.counterpart.writeNeighbours(deposit.memoryId, { exclude, session, ...(openAsk ? {} : { openAsk: false }) }).slice(0, room);
+    const askFolders = openAsk === false ? undefined : this.askFolders(openAsk === "elsewhere");
+    const near = this.counterpart.writeNeighbours(deposit.memoryId, { exclude, session, ...(openAsk === false ? { openAsk: false } : {}), ...(askFolders === undefined ? {} : { askFolders }) });
+    if (room <= 0) return near.slice(0, 1).filter((n) => n.openAsk !== undefined);
+    return near.slice(0, room);
+  }
+
+  /**
+   * THE FOLDER RULES FOR A WRITE'S OPEN ASK (W2, 2026-12-20). The save-time
+   * neighbours read every folder, and AS1's line rode on them unfenced; now
+   * the one flagged ask obeys the folder setting as `mayCloseOf` does
+   * (`memoryClosedTo`: off, paused or observer never pushes a title into
+   * another folder's result), and one from outside this folder's project
+   * carries its folder. `elsewhereOnly`: `session_end`, whose own ask lists
+   * this session's open items. No folder here: nothing is elsewhere.
+   */
+  private askFolders(elsewhereOnly: boolean): AskFolders {
+    const store = this.counterpart.store;
+    const on = this.folderOn();
+    const here = (this.scope ?? "").trim();
+    let projects: ReadonlySet<string> | null = null;
+    const ours = (): ReadonlySet<string> => (projects ??= new Set(projectFolders(store, here, this.counterpart.self.tunables.PROJECTS_TRAVEL, on).map(projectFolder)));
+    return {
+      ...(on === undefined ? {} : { closed: (row: MemoryRow) => memoryClosedTo(store, row, on, here === "" ? undefined : here) }),
+      elsewhere: (row: MemoryRow) => {
+        if (here === "") return null;
+        const folder = memoryFolder(store, row);
+        if (folder === null || folder.trim() === "") return null;
+        const f = projectFolder(folder);
+        return ours().has(f) ? null : f;
+      },
+      ...(elsewhereOnly ? { elsewhereOnly: true } : {}),
+    };
   }
 
   /**

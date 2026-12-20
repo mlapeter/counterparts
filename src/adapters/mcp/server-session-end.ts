@@ -428,10 +428,15 @@ export async function depositEntries(
     // the kinds that exist.
     const malformed = result.malformed ?? null;
     // Bounded per dump (M1): a long dump shares NEIGHBOURS_PER_CALL between its entries.
-    // No open-ask line here (AS1 narrowed, POLISH 12-17): it landed as the
-    // session closed, where no one acted on it, and this call's own ask
-    // already lists what is still open, with ids to close.
-    const neighbours = server["neighboursOf"](result, batch, Math.min(CONTRADICTION_TUNABLES.NEIGHBOURS, CONTRADICTION_TUNABLES.NEIGHBOURS_PER_CALL - listed), session, false);
+    // The open-ask line only for an ask from ANOTHER folder (W2, 2026-12-20).
+    // AS1 narrowed (POLISH 12-17) took it off here: it landed as the session
+    // closed, where no one acted on it, and this call's own ask already lists
+    // this session's open items, with ids to close. That list never holds
+    // another folder's ask, and the walk's stale asks were answered in
+    // another folder with no `updates`: nothing else names the ask to the
+    // one session that knows it is answered.
+    const neighbours = server["neighboursOf"](result, batch, Math.min(CONTRADICTION_TUNABLES.NEIGHBOURS, CONTRADICTION_TUNABLES.NEIGHBOURS_PER_CALL - listed), session, "elsewhere");
+    const askShown = neighbours.find((n) => n.openAsk !== undefined)?.id;
     listed += neighbours.length;
     if (result.memoryId !== null) batch.push(result.memoryId);
     outcomes.push({
@@ -465,7 +470,8 @@ export async function depositEntries(
       ...server["slotOf"](result),
       ...server["retoldOf"](result),
       ...server["stillDatedNear"](result, dated, facts.sent.status, batch, session),
-      ...server["mayCloseOf"](result, { title: draft["title"], text: draft["content"], status: facts.sent.status }, batch),
+      // Not listed twice: an ask shown as this entry's open ask is not also a may-close.
+      ...server["mayCloseOf"](result, { title: draft["title"], text: draft["content"], status: facts.sent.status }, askShown === undefined ? batch : [...batch, askShown]),
       ...server["answersReminder"](result, facts.sent, neighbours),
       // What this entry's cleaning dropped or read as something else (2026-11-13).
       ...notes.payload(factsDropped(facts)),

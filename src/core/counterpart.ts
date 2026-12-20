@@ -135,7 +135,7 @@ import {
   undo as undoContradiction,
   writeNeighbours,
 } from "./reconsolidation.js";
-import type { HeldUpdate, Neighbour, SettleInput, SettleOutcome, SlotOutcome, UndoOutcome } from "./reconsolidation.js";
+import type { AskFolders, HeldUpdate, Neighbour, SettleInput, SettleOutcome, SlotOutcome, UndoOutcome } from "./reconsolidation.js";
 import { Schemas, supportWeightText } from "./schemas/index.js";
 import {
   HANDOFF_CLEARED_EVENT,
@@ -5433,11 +5433,12 @@ export class Counterpart {
    * The nearest few live memories of one just written (`reconsolidation.ts
    * #writeNeighbours`), for the write's result — minus the memory it updates.
    */
-  writeNeighbours(id: string, opts: { exclude?: readonly string[]; session?: string | null; limit?: number; openAsk?: boolean }): Neighbour[] {
+  writeNeighbours(id: string, opts: { exclude?: readonly string[]; session?: string | null; limit?: number; openAsk?: boolean; askFolders?: AskFolders }): Neighbour[] {
     try {
       return writeNeighbours(this.store, {
         id,
         ...(opts.openAsk === undefined ? {} : { openAsk: opts.openAsk }),
+        ...(opts.askFolders === undefined ? {} : { askFolders: opts.askFolders }),
         ...(opts.limit === undefined ? {} : { limit: opts.limit }),
         ...(opts.exclude === undefined ? {} : { exclude: opts.exclude }),
         ...(opts.session === undefined ? {} : { session: opts.session }),

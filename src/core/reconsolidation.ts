@@ -2128,6 +2128,22 @@ export interface Neighbour {
   readonly reader?: string;
   /** `OPEN_ASK_NOTE` or `OPEN_ASK_DATED_NOTE` (AS1): it carries an open ask on the write's subject, so it is listed first; at most one per write. Absent: it does not. */
   readonly openAsk?: string;
+  /** The folder the open ask was written in, when that is not the writer's (W2, 2026-12-20). Only beside `openAsk`. */
+  readonly folder?: string;
+}
+
+/**
+ * WHERE AN OPEN ASK MAY BE OFFERED FROM (W2, 2026-12-20), the caller's
+ * folder rules, asked of the one row that would be flagged. Absent: every
+ * folder, unfenced (AS1 as it was).
+ */
+export interface AskFolders {
+  /** The folder setting's fence (`dream/slices.ts#memoryClosedTo`): true for a row whose folder is off, paused or observer. Never flagged. */
+  readonly closed?: (row: MemoryRow) => boolean;
+  /** The row's folder when it is not one of the writer's project folders; null when it is, or has none. */
+  readonly elsewhere?: (row: MemoryRow) => string | null;
+  /** Flag only an ask from another folder (`elsewhere` non-null): `session_end`, whose own ask lists its own. */
+  readonly elsewhereOnly?: boolean;
 }
 
 /**
@@ -2215,7 +2231,7 @@ function excerptOf(body: string, chars: number): string {
  */
 export function writeNeighbours(
   store: Store,
-  input: { id: string; exclude?: readonly string[]; limit?: number; session?: string | null; openAsk?: boolean },
+  input: { id: string; exclude?: readonly string[]; limit?: number; session?: string | null; openAsk?: boolean; askFolders?: AskFolders },
 ): Neighbour[] {
   const T = CONTRADICTION_TUNABLES;
   const row = store.row(input.id);
@@ -2258,7 +2274,7 @@ export function writeNeighbours(
   } catch {
     /* an unreadable index answers nothing */
   }
-  const scored: { id: string; score: number; row: MemoryRow; ask: boolean }[] = [];
+  const scored: { id: string; score: number; row: MemoryRow; ask: boolean; folder?: string | null }[] = [];
   const seen = new Set<string>();
   for (const id of candidates) {
     if (seen.has(id) || skip.has(id)) continue;
@@ -2283,7 +2299,8 @@ export function writeNeighbours(
     }
     if (lex < T.NEIGHBOUR_LEXICAL && (cos === null || cos < T.NEIGHBOUR_COSINE)) continue;
     const onSubject = asks !== null && (asks.line === null || similarity(text, asks.line) >= T.NEIGHBOUR_LEXICAL);
-    scored.push({ id, score: Math.max(lex, cos ?? 0), row: c, ask: onSubject && headOf(store, id) === null });
+    const ask = onSubject && headOf(store, id) === null && askFrom(c, input.askFolders);
+    scored.push({ id, score: Math.max(lex, cos ?? 0), row: c, ask, ...(ask ? { folder: askFolderOf(c, input.askFolders) } : {}) });
   }
   scored.sort((a, b) => Number(own.has(b.id)) - Number(own.has(a.id)) || b.score - a.score || (a.id < b.id ? -1 : 1));
   // One ask at most, moved to the front; the rest keep their order.
@@ -2311,9 +2328,30 @@ export function writeNeighbours(
       excerpt: excerptOf(s.row.body, T.EXCERPT_CHARS),
       ...readerLabelOf(s.row),
       ...(s.ask && s === scored[0] ? { openAsk: s.row.event_date === null ? OPEN_ASK_NOTE : OPEN_ASK_DATED_NOTE } : {}),
+      ...(s.ask && s === scored[0] && typeof s.folder === "string" ? { folder: s.folder } : {}),
     });
   }
   return out;
+}
+
+/** May this row be offered as the write's open ask under the caller's folder rules (`AskFolders`)? Never throws: an unreadable rule offers nothing. */
+function askFrom(row: MemoryRow, rules: AskFolders | undefined): boolean {
+  if (rules === undefined) return true;
+  try {
+    if (rules.closed?.(row) === true) return false;
+    return rules.elsewhereOnly !== true || (rules.elsewhere?.(row) ?? null) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** The ask's folder when it is another folder's (`AskFolders.elsewhere`), else null. */
+function askFolderOf(row: MemoryRow, rules: AskFolders | undefined): string | null {
+  try {
+    return rules?.elsewhere?.(row) ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /** A reader host's own note's label, for a line a writer is shown (option B, 2026-11-10). */
