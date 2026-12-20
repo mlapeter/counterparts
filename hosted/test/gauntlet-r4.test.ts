@@ -169,7 +169,7 @@ async function nightCall(r: NightRig, name: string, args: Record<string, unknown
 }
 
 /** A night owed today: ten lived days, the first meeting done, memories yesterday nobody has dreamed. */
-async function owed(r: NightRig): Promise<void> {
+async function owed(r: NightRig, setting: "auto" | "ask" = "auto"): Promise<void> {
   const now = r.clock.at;
   r.clock.at = now - 26 * 3600_000;
   await r.tenants.withTenant(r.caller.storeId, {}, async (_t, server) => {
@@ -181,7 +181,7 @@ async function owed(r: NightRig): Promise<void> {
       const day = c.store.livedDay();
       c.store.put({ type: "memory", kind: "fact", body, salience: { relevance: 0.5, emotional: 0, predictive: 0.5 }, physics: { birthDay: day, lastUsedDay: day } });
     }
-    assert.equal(c.dreams.setSetting("auto", { by: "owner" }).ok, true);
+    assert.equal(c.dreams.setSetting(setting, { by: "owner" }).ok, true);
   });
   r.clock.at = now;
 }
@@ -251,7 +251,7 @@ describe("GAUNTLET-R4 item B: the night needs no session id on the remote door",
     assert.doesNotMatch(all, /session: [0-9a-f]{8}-/);
   });
 
-  test("a call that names its session still binds to it, and its words name no id either; Desktop-only paths unchanged", async () => {
+  test("a call that names its session still binds to it, and its words name no id either; a named second begin is not refused", async () => {
     const r = await nightRig();
     await owed(r);
     const night = String((await nightCall(r, "wake", {})).out["session"]);
@@ -264,5 +264,58 @@ describe("GAUNTLET-R4 item B: the night needs no session id on the remote door",
     // Named, a second begin resumes as it always did (the guard is the nameless call's).
     const again = await nightCall(r, "dream", { phase: "begin", session: night });
     assert.notEqual(again.out["reason"], "dreaming-now");
+  });
+  test("a declined day holds no night: another chat's named launch keeps its id in its words, and its nameless begin files under it (review of #1062)", async () => {
+    const r = await nightRig();
+    await owed(r, "ask");
+    const a = String((await nightCall(r, "wake", {})).out["session"]);
+    // Chat A says not today, naming nothing: the day's row is declined, under A.
+    const declined = await nightCall(r, "dream", { phase: "decline" });
+    assert.equal(declined.isError, false, declined.text);
+    const row = await r.tenants.withTenant(r.caller.storeId, {}, async (_t, server) => server.counterpart.store.dreamAsk(server.counterpart.store.today()));
+    assert.deepEqual({ state: row?.state, session: row?.session }, { state: "declined", session: a });
+    // Chat B, a minute later, asks for a dream by name: `launched` leaves the declined row as it is, so B's words keep B's id.
+    r.clock.at += 60_000;
+    const b = String((await nightCall(r, "wake", {})).out["session"]);
+    const launched = await nightCall(r, "dream", { phase: "launch", session: b });
+    assert.equal(launched.isError, false, launched.text);
+    const prompt = String(launched.out["prompt"] ?? (JSON.parse(launched.text) as Record<string, unknown>)["prompt"]);
+    assert.ok(prompt.includes(`session: ${b}`), "the launch prompt names B's session: a nameless call would not come back to B");
+    // B's nameless begin: the declined day names no night, so it falls back to the most recent chat, B — never A.
+    const begun = await nightCall(r, "dream", { phase: "begin" });
+    assert.notEqual(begun.out["boundTo"], a);
+    if (!begun.isError) {
+      const dreamRow = await r.tenants.withTenant(r.caller.storeId, {}, async (_t, server) => server.counterpart.store.dream(String(begun.out["dream"]))?.session);
+      assert.equal(dreamRow, b);
+    }
+    assert.equal(begun.out["boundTo"], b);
+  });
+
+  test("in day's end's window, another chat's nameless page edit with no summary stays the session's and doesn't settle the night", async () => {
+    const r = await nightRig();
+    await owed(r);
+    const night = String((await nightCall(r, "wake", {})).out["session"]);
+    await nightCall(r, "wake", {});
+    assert.equal((await nightCall(r, "dream", { phase: "launch" })).isError, false);
+    const writer = await nightCall(r, "dream", { phase: "writer" });
+    assert.equal(writer.out["writer"], true, writer.text);
+    const about = String(writer.out["about"]);
+    // The owner, in the newer chat, asks for a page edit: no summary, no session.
+    const edit = await nightCall(r, "self_page", { body: "## Lately\nWren asked me to keep the seed list short.\n", reason: "the owner asked", ifVersion: writer.out["ifVersion"] });
+    assert.equal(edit.isError, false, edit.text);
+    const after = await r.tenants.withTenant(r.caller.storeId, {}, async (_t, server) => ({
+      by: server.counterpart.self.page()?.by,
+      runs: server.counterpart.pageWriterRuns({ about }).map((x) => x.outcome),
+      open: server.counterpart.nightClaimFor(night) !== null,
+    }));
+    assert.equal(after.by, "session");
+    assert.ok(!after.runs.includes("revised"), JSON.stringify(after.runs));
+    assert.equal(after.open, true, "the night's claim is still open for day's end");
+    // Day's end itself, with its summary, naming nothing: the night's.
+    const version = await r.tenants.withTenant(r.caller.storeId, {}, async (_t, server) => server.counterpart.self.page()?.version);
+    const page = await nightCall(r, "self_page", { body: "## Lately\nThe garden is waking up.\n", reason: "day's end", ifVersion: version, summary: "I sorted the garden notes with Wren." });
+    assert.equal(page.isError, false, page.text);
+    const runs = await r.tenants.withTenant(r.caller.storeId, {}, async (_t, server) => server.counterpart.pageWriterRuns({ about }));
+    assert.ok(runs.some((x) => x.outcome === "revised" && x.session === night), JSON.stringify(runs));
   });
 });

@@ -1055,6 +1055,16 @@ export class McpServer {
     if (this.host !== CLAUDE_AI_HOST || (name !== "dream" && name !== "reflect" && name !== "self_page")) return result;
     const session = this.session;
     if (session === null) return result;
+    // ONLY WHERE A NAMELESS CALL WOULD COME BACK HERE (review of #1062): bound by today's claim, or the session that
+    // holds it (not declined). Any other session's words keep its id: its next nameless call would file elsewhere.
+    if (this.callBoundBy !== "night-claim") {
+      try {
+        const row = this.counterpart.store.dreamAsk(this.counterpart.store.today());
+        if (row === undefined || row.state === "declined" || row.session !== session) return result;
+      } catch {
+        return result;
+      }
+    }
     const payload = withoutNightSession(result.structuredContent, session);
     if (JSON.stringify(payload) === JSON.stringify(result.structuredContent)) return result;
     return this.result(payload, result.isError === true);
@@ -1063,8 +1073,8 @@ export class McpServer {
   /**
    * THE NIGHT'S CALLS NEED NO SESSION ON THE REMOTE DOOR (GAUNTLET-R4, 2026-12-20). ChatGPT read the session id the
    * night's words spelled on every call as "access secrets", and showed a card for each. A night call that names no
-   * session — the dream's and the reflection's phases, and a page write while this day's night holds the page
-   * writer's claim — goes with the session that HOLDS TODAY'S NIGHT: the `dream_asks` row the first chat's wake
+   * session — the dream's and the reflection's phases, and day's end's page write (one with its `summary`) while this
+   * day's night holds the page writer's claim — goes with the session that HOLDS TODAY'S NIGHT: the `dream_asks` row the first chat's wake
    * claimed (`claudeAiNight` → `Dreams#claimOffer`) and its launch wrote again (`Dreams#launched`). Of two chats open,
    * the claim names the one told to run the night, never merely the newer one, which is what the most-recent
    * fallback would pick (and did: HN1's review of #740). The claim must be this host's and live, as a named id must;
@@ -1077,11 +1087,16 @@ export class McpServer {
     const night =
       (tool === "dream" && typeof phase === "string" && NIGHT_CLAIM_DREAM_PHASES.has(phase)) ||
       (tool === "reflect" && typeof phase === "string" && NIGHT_CLAIM_REFLECT_PHASES.has(phase)) ||
-      tool === "self_page";
+      // A page write is the night's only with day's end's summary (review of #1062, #271's D(a)): an owner-directed
+      // edit, with none, stays the session's own and never settles the night.
+      (tool === "self_page" && typeof args["summary"] === "string");
     if (!night) return null;
     try {
       const store = this.counterpart.store;
-      const claimed = store.dreamAsk(store.today())?.session ?? null;
+      const row = store.dreamAsk(store.today());
+      // A DECLINED DAY holds no night (review of #1062): `launched` leaves it as it is, so it names nobody's run.
+      if (row === undefined || row.state === "declined") return null;
+      const claimed = row.session ?? null;
       if (claimed === null || !isSessionId(claimed)) return null;
       const record = readSession(this.registryDir, claimed);
       if (record === null || hostOf(record) !== this.host || !isLive(record, now, this.sessionTtlMs)) return null;
