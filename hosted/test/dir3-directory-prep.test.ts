@@ -204,7 +204,7 @@ describe("DIR3 A: what a reviewer reads, through /mcp as claude.ai", () => {
     assert.equal(launched["how"], CLAUDE_AI_DREAM_LAUNCH_HOW);
     assert.doesNotMatch(String(launched["how"]), /follow|step by step/i);
     // Every fact the night needs is kept: same session, the dream's line as it came back, a telling, phase "told".
-    for (const kept of ["same session id", "exactly as it came back", "as a telling", 'phase "told"']) assert.ok(String(launched["how"]).includes(kept), kept);
+    for (const kept of ["runs here, in order.", "exactly as it came back", "as a telling", 'phase "told"']) assert.ok(String(launched["how"]).includes(kept), kept);
 
     // The night line (both settings): no "follow … yourself, step by step", no "without narrating the steps"; still night first.
     for (const setting of ["auto", "ask"] as const) {
@@ -214,19 +214,20 @@ describe("DIR3 A: what a reviewer reads, through /mcp as claude.ai", () => {
     }
     assert.ok(claudeAiNightLine({ session: "s1", setting: "auto", reflects: null, who: "the person" }).includes("Run it now, before you reply"));
     // Every call, in order, said as a fact; the ask branch runs the procedure once the person says yes.
-    assert.ok(claudeAiNightLine({ session: "s1", setting: "auto", reflects: null, who: "the person" }).includes("every call it names runs here, in order, with session: s1"));
-    assert.ok(claudeAiNightLine({ session: "s1", setting: "ask", reflects: null, who: "the person" }).includes("in order, with session: s1; run it then."));
+    assert.ok(claudeAiNightLine({ session: "s1", setting: "auto", reflects: null, who: "the person" }).includes("every call it names runs here, in order. Run"));
+    assert.ok(claudeAiNightLine({ session: "s1", setting: "ask", reflects: null, who: "the person" }).includes("in order; run it then."));
     // The reflect variant (a reflection cut off): the same shape, for the reflect tool.
     for (const setting of ["auto", "ask"] as const) {
       const line = claudeAiNightLine({ session: "s1", setting, reflects: "drm_1", who: "the person" });
       assert.doesNotMatch(line, /follow the prompt|step by step|without narrating/i);
-      assert.ok(line.includes('call the reflect tool with phase "launch", session: s1, dream: drm_1; it returns the reflection\'s procedure as text, and every call it names runs here, in order, with session: s1'), line);
+      assert.ok(line.includes('call the reflect tool with phase "launch", dream: drm_1; it returns the reflection\'s procedure as text, and every call it names runs here, in order'), line);
+      assert.doesNotMatch(line, /session/, "GAUNTLET-R4: the night line names no session");
     }
     // The reflect launch's `how`: the procedure as text, every call here in order, the told step a call.
     const reflected = ((await rpc(url, "tools/call", { name: "reflect", arguments: { phase: "launch", session } }, bearer(c.access))).body["result"] as { structuredContent: Record<string, unknown> }).structuredContent;
     assert.equal(reflected["how"], CLAUDE_AI_REFLECT_LAUNCH_HOW);
     assert.doesNotMatch(String(reflected["how"]), /follow|step by step/i);
-    for (const kept of ["every call it names runs here, in order, on the same session id", 'a share once told is marked with this tool\'s phase "told" (a call)']) assert.ok(String(reflected["how"]).includes(kept), kept);
+    for (const kept of ["every call it names runs here, in order.", 'a share once told is marked with this tool\'s phase "told" (a call)']) assert.ok(String(reflected["how"]).includes(kept), kept);
     assert.ok(String(launched["how"]).includes('a share once told is marked with the reflect tool\'s phase "told" (a call)'));
 
     // The 500 points at support, not GitHub issues.

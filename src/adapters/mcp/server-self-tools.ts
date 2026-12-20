@@ -167,6 +167,12 @@ export function dreamTool(server: McpServer, args: Record<string, unknown>): Too
       }
       case "begin": {
         if (offWithoutNight()) return refused("dreaming-off", DREAMING_OFF_REFUSAL);
+        // A NAMELESS BEGIN BESIDE A DREAM UNDER WAY (GAUNTLET-R4): bound to tonight's claim, it would take over the
+        // claim's open dream — resume it, or close one that has made no change yet — as only that run may. A second
+        // chat asked to dream while the night runs elsewhere gets this, as a named one gets `dreaming-now`.
+        if (server["callBoundBy"] === "night-claim" && dreams.busyIn(session)) {
+          return refused("dreaming-now", "Tonight's dream is under way already. If it is this conversation's, carry on with its dream id; otherwise leave it to finish.");
+        }
         const model = readSession(server["registryDir"], session)?.model;
         // THE RUN MOVED PAST THE WRITER (review of #271): an open claim this
         // session still holds is answered `nothing-to-say` here, when the
@@ -1306,6 +1312,9 @@ export function selfPageRead(server: McpServer): ToolResult {
  * session and must not start being refused for lack of one.
  */
 export function bindForPageWriter(server: McpServer, claimed: unknown): string | null {
+  // THE REMOTE DOOR'S NIGHT (GAUNTLET-R4): a page write naming no session, bound to the session holding today's
+  // night while day's end holds its claim (`server.ts#nightClaimSession`), is that night's, as if it had named it.
+  if ((typeof claimed !== "string" || claimed.length === 0) && server["callBoundBy"] === "night-claim") return server.session;
   if (typeof claimed !== "string" || claimed.length === 0) return null;
   if (server.session !== null) return server.session === claimed ? claimed : null;
   // CORROBORATE WITHOUT BINDING (S2 review, MINOR-3). The first version called

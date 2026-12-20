@@ -2162,6 +2162,12 @@ interface ClaudeAiTrim {
 
 const CLAUDE_AI_SESSION_TEXT = CLAUDE_AI_SESSION_PROPERTY.description;
 
+/**
+ * THE NIGHT'S `session`, said plainly (GAUNTLET-R4, 2026-12-20): ChatGPT took the id for a secret. A night call that
+ * leaves it out goes with the conversation running tonight's sorting (`server.ts#nightClaimSession`).
+ */
+const CLAUDE_AI_NIGHT_SESSION_TEXT = "A label for this conversation, from wake; not a credential. The night's calls can leave it out.";
+
 /** The sentence of `text` that begins with `opening`; throws when there is none (a reworded base fails loudly). */
 function sentenceOf(text: string, opening: string): string {
   const at = text.indexOf(opening);
@@ -2224,14 +2230,14 @@ export const CLAUDE_AI_TRIM: Readonly<Partial<Record<ToolName, ClaudeAiTrim>>> =
   dream: {
     fields: {
       phase: "undo only on the person's word.",
-      session: CLAUDE_AI_SESSION_TEXT,
+      session: CLAUDE_AI_NIGHT_SESSION_TEXT,
     },
     // `tags` is the Claude Code night's tagging child's alone (`server-self-tools.ts`, refused for any other session).
     enums: { phase: ["launch", "begin", "part", "propose", "journal", "writer", "decline", "setting", "undo"] },
     drop: ["tagged", "merges", "kinds"],
   },
   reflect: {
-    fields: { session: CLAUDE_AI_SESSION_TEXT },
+    fields: { session: CLAUDE_AI_NIGHT_SESSION_TEXT },
   },
 };
 

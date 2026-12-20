@@ -228,6 +228,14 @@ import { AliasMap, TOOL_RESULT_CEILING, clipWire, lineOf, noteLookups, readIndex
 import type { FitIndex, FitMechanism } from "../../core/fit/index.js";
 
 /** Recall's keys a night run's short ids may stand in (2026-10-23). */
+/**
+ * THE NIGHT'S PHASES A NAMELESS CALL ON THE REMOTE DOOR FILES UNDER TODAY'S CLAIM (`nightClaimSession`): the run's
+ * own, and the answers to the night line (decline, setting). Not `undo` (the owner's, any day) or `tags` (Claude
+ * Code's tagging child's).
+ */
+const NIGHT_CLAIM_DREAM_PHASES: ReadonlySet<string> = new Set(["launch", "begin", "part", "propose", "journal", "writer", "decline", "setting"]);
+const NIGHT_CLAIM_REFLECT_PHASES: ReadonlySet<string> = new Set(["launch", "begin", "part", "finish", "settle", "told", "close", "reopen", "join"]);
+
 const RECALL_ID_KEYS: ReadonlySet<string> = new Set(["ids", "handle"]);
 
 /** How many items the `still open` handle gives a page (2026-10-25). CAL. */
@@ -322,6 +330,7 @@ import {
   SHOWN_BEFORE_NOTE,
   deletedNote,
   claudeAiNightLine,
+  withoutNightSession,
   NO_CHAIN_NIGHT_LINE,
   CHAT_FEELINGS_LINE,
 } from "./server-words.js";
@@ -508,7 +517,7 @@ export class McpServer {
    * enough; it is cleared when the call ends.
    */
   private callSession: string | null = null;
-  private callBoundBy: "named" | "most-recent" | null = null;
+  private callBoundBy: "named" | "most-recent" | "night-claim" | null = null;
   private callRefusal: { reason: string; detail: string } | null = null;
   /**
    * DESKTOP'S CODE TAB, SERVED AS ITSELF (2026-10-01). Measured: a Code-tab
@@ -899,7 +908,7 @@ export class McpServer {
     this.callObserver = place === null ? null : place === "observer";
     if (this.callAs !== null) this.emit("mcp.session.served", this.callAs.session, { tool: name, host: DEFAULT_HOST });
     const desktopCall = this.desktop && this.callAs === null && name !== "wake" && !this.observer && place !== "off";
-    if (desktopCall) this.bindDesktopCall(args);
+    if (desktopCall) this.bindDesktopCall(args, name);
     let result: ToolResult | null = null;
     try {
       try {
@@ -913,7 +922,8 @@ export class McpServer {
       // THE NET LAST (2026-10-02): after the Desktop extras, which rebuild the
       // result, so nothing leaves past it; a part's row after the net. The
       // update notice before the net, so the net measures what leaves.
-      const served = desktopCall ? this.afterDesktopCall(name, result as ToolResult) : (result as ToolResult);
+      const bound = desktopCall ? this.afterDesktopCall(name, result as ToolResult) : (result as ToolResult);
+      const served = this.withoutNightSessionWords(name, bound);
       const out = this.withinCeiling(name, args, this.withUpdateNotice(name, served));
       this.writePart(out);
       return this.sendOnce(out);
@@ -971,7 +981,7 @@ export class McpServer {
    * `wake`; the ones that do not (`remember`, `recall`, `status`, …) run unbound, as
    * they always could. Reads only.
    */
-  private bindDesktopCall(args: Record<string, unknown>): void {
+  private bindDesktopCall(args: Record<string, unknown>, tool?: string): void {
     const now = this.nowFn();
     const claimed = args["session"];
     if (typeof claimed === "string" && claimed.length > 0) {
@@ -1018,6 +1028,12 @@ export class McpServer {
       this.callBoundBy = "named";
       return;
     }
+    const night = tool === undefined ? null : this.nightClaimSession(tool, args, now);
+    if (night !== null) {
+      this.callSession = night;
+      this.callBoundBy = "night-claim";
+      return;
+    }
     const latest = latestLiveSession(this.registryDir, this.host, now, this.sessionTtlMs);
     if (latest === null) {
       this.callRefusal = {
@@ -1028,6 +1044,54 @@ export class McpServer {
     }
     this.callSession = latest.sessionId;
     this.callBoundBy = "most-recent";
+  }
+
+  /**
+   * THE NIGHT'S TOOLS' WORDS ON THE REMOTE DOOR NAME NO SESSION ID (GAUNTLET-R4): dream, reflect and self_page
+   * answer without it (`server-words.ts#withoutNightSession`), since a night call there needs none
+   * (`nightClaimSession`). Every other host and tool, unchanged.
+   */
+  private withoutNightSessionWords(name: string, result: ToolResult): ToolResult {
+    if (this.host !== CLAUDE_AI_HOST || (name !== "dream" && name !== "reflect" && name !== "self_page")) return result;
+    const session = this.session;
+    if (session === null) return result;
+    const payload = withoutNightSession(result.structuredContent, session);
+    if (JSON.stringify(payload) === JSON.stringify(result.structuredContent)) return result;
+    return this.result(payload, result.isError === true);
+  }
+
+  /**
+   * THE NIGHT'S CALLS NEED NO SESSION ON THE REMOTE DOOR (GAUNTLET-R4, 2026-12-20). ChatGPT read the session id the
+   * night's words spelled on every call as "access secrets", and showed a card for each. A night call that names no
+   * session — the dream's and the reflection's phases, and a page write while this day's night holds the page
+   * writer's claim — goes with the session that HOLDS TODAY'S NIGHT: the `dream_asks` row the first chat's wake
+   * claimed (`claudeAiNight` → `Dreams#claimOffer`) and its launch wrote again (`Dreams#launched`). Of two chats open,
+   * the claim names the one told to run the night, never merely the newer one, which is what the most-recent
+   * fallback would pick (and did: HN1's review of #740). The claim must be this host's and live, as a named id must;
+   * otherwise the call falls through to the most-recent fallback, unchanged. The remote door only (`CLAUDE_AI_HOST`):
+   * Desktop's chats name their session as before. Null when it does not apply. Reads only; never throws.
+   */
+  private nightClaimSession(tool: string, args: Record<string, unknown>, now: number): string | null {
+    if (this.host !== CLAUDE_AI_HOST) return null;
+    const phase = args["phase"];
+    const night =
+      (tool === "dream" && typeof phase === "string" && NIGHT_CLAIM_DREAM_PHASES.has(phase)) ||
+      (tool === "reflect" && typeof phase === "string" && NIGHT_CLAIM_REFLECT_PHASES.has(phase)) ||
+      tool === "self_page";
+    if (!night) return null;
+    try {
+      const store = this.counterpart.store;
+      const claimed = store.dreamAsk(store.today())?.session ?? null;
+      if (claimed === null || !isSessionId(claimed)) return null;
+      const record = readSession(this.registryDir, claimed);
+      if (record === null || hostOf(record) !== this.host || !isLive(record, now, this.sessionTtlMs)) return null;
+      // The page is the night's only while day's end holds its claim for that session; any other page write is
+      // the chat's own amendment, bound as before (review of #271).
+      if (tool === "self_page" && this.counterpart.nightClaimFor(claimed) === null) return null;
+      return claimed;
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -4744,7 +4808,7 @@ export class McpServer {
       }
       const setting = offer.headless ? "auto" : "ask";
       this.emit("mcp.wake.dream", input.sessionId, { told: true, state: offer.state, setting, firstChat: true, reflects: offer.reflects !== null });
-      return claudeAiNightLine({ session: input.sessionId, setting, reflects: offer.reflects, who: this.counterpart.ownerDisplayName() ?? "the person" });
+      return claudeAiNightLine({ setting, reflects: offer.reflects, who: this.counterpart.ownerDisplayName() ?? "the person" });
     } catch {
       return null;
     }
