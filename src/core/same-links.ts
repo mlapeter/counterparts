@@ -50,6 +50,7 @@ import { notACandidate, sameVerdict, SAME_TUNABLES } from "./sleep/same.js";
 import type { SameJudgeOpinion, SameMemory, SamePairInput } from "./sleep/same.js";
 import type { SameLinkInput, SameLinkOutcome, SameLinkRecord } from "./sleep/links.js";
 import type { Store } from "./store/index.js";
+import { STOPWORDS } from "./recall/reference.js";
 
 export const SAME_LINK_TUNABLES = {
   /** The switch. Off: the phase runs and counts `switched-off`. */
@@ -172,6 +173,13 @@ export function wordsTurn(a: SameMemory, b: SameMemory): string | null {
   let sharedCount = 0;
   for (const [w, n] of ca) sharedCount += Math.min(n, cb.get(w) ?? 0);
   if (lcsLength(sa, sb) < sharedCount) return "words:order";
+  // A content word both sides hold, said more times on one side: the telling is
+  // quoted and then retold ("X; actually Y", "Alex owes Sam? Correction: Sam owes
+  // Alex"). A word merely repeated stops a link too; that is the safe side.
+  for (const [w, n] of ca) {
+    const m = cb.get(w);
+    if (m !== undefined && m !== n && w.length > 2 && !STOPWORDS.has(w)) return "words:retold";
+  }
   // A number on one side only (12 vs 21, 3736 vs 36): what the two disagree on.
   if (diff.some((w) => /\d/.test(w))) return "words:number";
   if (diff.some((w) => TURNING_WORDS.has(w))) return "words:turning-word";
@@ -193,7 +201,54 @@ export function relayHolds(relay: SameMemory, original: SameMemory): SameLinkDec
   if (v.verdict === "apart" && v.judgeable !== true) return { link: false, why: v.decidedBy };
   const turn = wordsTurn(original, relay);
   if (turn !== null) return { link: false, why: turn };
+  const added = relayAdds(relay, original);
+  if (added !== null) return { link: false, why: added };
   return { link: true, why: "relay" };
+}
+
+/** A relay's words beyond the original's, at most: a lead-in or a tail. */
+export const RELAY_EXTRA_WORDS = 8;
+/** Past this many cells the alignment is not read, and the relay is not linked. */
+const RELAY_ALIGN_MAX = 250_000;
+
+/**
+ * What the relay says beyond the original's words may be only a short lead-in
+ * ("Relayed by seat A:") or a short tail (", as the owner told seat A"), at most
+ * `RELAY_EXTRA_WORDS` words, never words inside the telling and never a tail that
+ * opens a sentence or clause of its own ("; it is cancelled today"). Anything
+ * more may be news: kept with `relayedFrom`, not linked, so the write's own
+ * checks read it. Null when the relay passes.
+ */
+function relayAdds(relay: SameMemory, original: SameMemory): string | null {
+  const text = `${relay.title ?? ""}\n${relay.body}`.toLowerCase();
+  const toks = [...text.matchAll(/[\p{L}\p{N}]+/gu)].map((m) => ({ w: m[0], at: m.index ?? 0, end: (m.index ?? 0) + m[0].length }));
+  const orig = `${original.title ?? ""}\n${original.body}`.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const n = toks.length;
+  const k = orig.length;
+  if (n * k > RELAY_ALIGN_MAX) return "words:too-long";
+  // Longest common subsequence, then the relay's words it matched.
+  const dp: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(k + 1).fill(0));
+  for (let i = n - 1; i >= 0; i -= 1) {
+    for (let j = k - 1; j >= 0; j -= 1) {
+      dp[i]![j] = toks[i]!.w === orig[j] ? dp[i + 1]![j + 1]! + 1 : Math.max(dp[i + 1]![j]!, dp[i]![j + 1]!);
+    }
+  }
+  const matched: number[] = [];
+  for (let i = 0, j = 0; i < n && j < k; ) {
+    if (toks[i]!.w === orig[j]) {
+      matched.push(i);
+      i += 1;
+      j += 1;
+    } else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) i += 1;
+    else j += 1;
+  }
+  if (matched.length === 0) return "words:added";
+  const first = matched[0]!;
+  const last = matched[matched.length - 1]!;
+  if (last - first + 1 !== matched.length) return "words:added";
+  if (n - matched.length > RELAY_EXTRA_WORDS) return "words:added";
+  if (last < n - 1 && /[.;!?]\s*[\p{L}\p{N}]/u.test(text.slice(toks[last]!.end))) return "words:added";
+  return null;
 }
 
 /** The checker's view of one stored memory, or null when it is gone or not live. */

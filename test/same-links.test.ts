@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { openServer, toolDefinitions } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
 import { CLAUDE_AI_HOST } from "../src/adapters/hosts.js";
-import { SAME_LINK_TUNABLES, sameLinkDecision, sameLinkSweep, wordsTurn } from "../src/core/same-links.js";
+import { SAME_LINK_TUNABLES, relayHolds, sameLinkDecision, sameLinkSweep, wordsTurn } from "../src/core/same-links.js";
 import type { SameJudgeOpinion, SameMemory } from "../src/core/sleep/same.js";
 import type { Embedder } from "../src/core/store/index.js";
 import { RELAYED_BY_META_KEY, RELAYED_FROM_META_KEY } from "../src/core/types.js";
@@ -244,6 +244,13 @@ describe("recall: a link never hides words; only a true near-copy folds", () => 
   for (const [name, x, y] of [
     ["a swap behind a lead-in", "Kim moved the zqstandup from Tuesday to Thursday.", "Relayed by seat A: Kim moved the zqstandup from Thursday to Tuesday."],
     ["if turned into or", "Call the zqbank if the transfer fails.", "Call the zqbank or the transfer fails."],
+    // Quoted, then retold: the shared words come in order, but some are said twice.
+    ["a quoted question then a correction", "Alex owes Sam 40 dollars for the zqconcert tickets.", "Alex owes Sam? Correction: Sam owes Alex 40 dollars for the zqconcert tickets."],
+    ["an earlier telling then 'actually'", "Kim moved the zqstandup from Tuesday to Thursday.", "Seat A wrote Kim moved the zqstandup from Tuesday to Thursday; actually Kim moved the zqstandup from Thursday to Tuesday."],
+    ["the old state then the new", "The zqferry leaves at 7:40 from pier two.", "The zqferry leaves at 7:40 from pier two; starting Monday the zqferry leaves from pier five."],
+    // A new clause with no word said twice: past the short lead-in or tail a relay may add.
+    ["a new clause added", "The zqferry leaves at 7:40 from pier two.", "The zqferry leaves at 7:40 from pier two; the crossing is cancelled today."],
+    ["words added inside the telling", "The zqferry leaves at 7:40 from pier two.", "The zqferry no longer leaves at 7:40 from pier two."],
   ] as const) {
     test(`${name}, sent as a relay: not linked, said`, async () => {
       const a = seat("sess_seat_a", { embed: true });
@@ -358,7 +365,7 @@ describe("three tellings of one thing", () => {
       const b = seat("sess_seat_b", { embed: true });
       const B = await remember(b, { text: "Seat A says: the zqgarden hose was fixed at the north tap on Sunday.", relayedFrom: A["id"] });
       const c = seat("sess_seat_c", { embed: true });
-      const C = await remember(c, { text: "Seat B says seat A says: the zqgarden hose was fixed at the north tap on Sunday.", relayedFrom: shape === "star" ? A["id"] : B["id"] });
+      const C = await remember(c, { text: "Relayed by B: seat A says: the zqgarden hose was fixed at the north tap on Sunday.", relayedFrom: shape === "star" ? A["id"] : B["id"] });
       const ids = [A, B, C].map((x) => String(x["id"]));
       for (const id of ids) expect(c.counterpart.store.contradictionsOf([id]).get(id) ?? []).toEqual([]);
       const seen: string[] = [];
@@ -418,6 +425,17 @@ describe("the night links, never merges", () => {
     const { linked, skipped } = await night(b, "sess_seat_b");
     expect(linked).toEqual([]);
     expect((skipped["words:order"] ?? 0) + (skipped["linked:contradiction"] ?? 0)).toBeGreaterThanOrEqual(1);
+    expect(sameOf(b, String(one["id"]))).toEqual([]);
+  });
+
+  test("a quoted question then a correction, written by two seats: not linked", async () => {
+    const a = seat("sess_seat_a", { embed: true });
+    seed(a);
+    const one = await remember(a, { text: "Alex owes Sam 40 dollars for the zqconcert tickets." });
+    const b = seat("sess_seat_b", { embed: true });
+    await remember(b, { text: "Alex owes Sam? Correction: Sam owes Alex 40 dollars for the zqconcert tickets." });
+    const { linked } = await night(b, "sess_seat_b");
+    expect(linked).toEqual([]);
     expect(sameOf(b, String(one["id"]))).toEqual([]);
   });
 
@@ -528,6 +546,17 @@ describe("the link decision (pure)", () => {
     const or1 = mem("mem_g00000000003", "Call the zqbank if the transfer fails.", "sess_x", at);
     const or2 = mem("mem_g00000000004", "Call the zqbank or the transfer fails.", "sess_y", at + 60_000);
     expect(wordsTurn(or1, or2)).toBe("words:turning-word");
+    const q1 = mem("mem_g00000000007", "Alex owes Sam 40 dollars for the zqconcert tickets.", "sess_x", at);
+    const q2 = mem("mem_g00000000008", "Alex owes Sam? Correction: Sam owes Alex 40 dollars for the zqconcert tickets.", "sess_y", at + 60_000);
+    expect(wordsTurn(q1, q2)).toBe("words:retold");
+    expect(sameLinkDecision({ a: q1, b: q2, cosine: 0.95, linkedBy: null }, null).link).toBe(false);
+    // The relay's bound: a short lead-in or tail links, a new clause or an insertion does not.
+    const f0 = mem("mem_h00000000001", "The zqferry leaves at 7:40 from pier two.", "sess_x", at);
+    const said = (body: string): string => relayHolds(mem("mem_h00000000002", body, "sess_y", at + 60_000), f0).why;
+    expect(said("From seat A, relayed: the zqferry leaves at 7:40 from pier two.")).toBe("relay");
+    expect(said("The zqferry leaves at 7:40 from pier two, as seat A was told by the owner.")).toBe("relay");
+    expect(said("The zqferry leaves at 7:40 from pier two; the crossing is cancelled today.")).toBe("words:added");
+    expect(said("The zqferry leaves at 7:40 from pier two, as seat A was told late by the owner during the evening call.")).toBe("words:added");
     // A harmless lead-in or tail passes.
     const ok1 = mem("mem_g00000000005", "Kim moved the zqstandup from Tuesday to Thursday.", "sess_x", at);
     const ok2 = mem("mem_g00000000006", "Relayed by seat A: Kim moved the zqstandup from Tuesday to Thursday, per the calendar.", "sess_y", at + 60_000);
