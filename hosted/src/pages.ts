@@ -770,8 +770,8 @@ const naming = (words: string, ai: string): string => (ai === "Claude" ? words :
 // Mike's note stays word for word for every account (it changes only with him); `aiNameOf` names the AI in the
 // delete words only. GAUNTLET-R3 (12-20, item 2): round 2 read "what Claude writes" and "asking Claude" on a new
 // ChatGPT-only account, so the note's two "Claude"s became "your AI" (as its fourth paragraph already says "you or
-// your AI"); the same note for every account, no host named. This is an edit to Mike's words: it waits on his OK,
-// and it replaces fix/beta-note-ai-name (#1055), which named the one connected AI instead.
+// your AI"); the same note for every account, no host named. An edit to Mike's words (#1061), an alternative to
+// fix/beta-note-ai-name (#1055), which names the one connected AI instead.
 const BETA_NOTE_HTML =
   BETA_NOTE_PARAGRAPHS.map((t) => `<p class="muted">${escapeHtml(t)}</p>`).join("\n") +
   `\n<p class="muted">${escapeHtml("Found a bug? Open an issue at ")}` +
