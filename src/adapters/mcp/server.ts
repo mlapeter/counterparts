@@ -5262,8 +5262,9 @@ export class McpServer {
     cover?: false | { readonly session: string },
     scope?: string,
     writeUp?: { readonly session: string; readonly happenedOn: string | null },
+    check?: { readonly since: number },
   ): Promise<{ outcomes: Record<string, unknown>[]; deposited: number; duplicates: number; entries: Record<string, unknown>[]; notes: WriteNotes[] }> {
-    return sessionEndPart.depositEntries(this, raw, session, cover, scope, writeUp);
+    return sessionEndPart.depositEntries(this, raw, session, cover, scope, writeUp, check);
   }
 
   private writeUpField(args: Record<string, unknown>, extra: Record<string, unknown>): Promise<ToolResult> {
