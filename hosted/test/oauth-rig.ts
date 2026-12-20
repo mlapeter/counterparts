@@ -258,5 +258,5 @@ export async function firstCall(r: Rig, c: Connected): Promise<void> {
   assert.equal(typeof session, "string", "wake gave a session");
   const kept = await rpc(`${r.origin}/mcp`, "tools/call", { name: "remember", arguments: { session, text: "Likes a walk by the river before breakfast." } }, bearer(c.access));
   assert.equal(kept.status, 200);
-  assert.notEqual((kept.body as { result?: { isError?: boolean } }).result?.isError, true, "the remember landed");
+  assert.notEqual((kept.body as { result?: { isError?: boolean } }).result?.isError, true, `the remember landed: ${JSON.stringify(kept.body).slice(0, 400)}`);
 }
