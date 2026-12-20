@@ -123,6 +123,7 @@ export { runTags } from "./tags.js";
 export type { TagsFn, TagsInput, TagsSweepOutcome } from "./tags.js";
 export { runInterfere } from "./interfere.js";
 export type { InterfereFn, InterfereInput, InterfereResult, InterfereSweepOutcome, InterferedRecord } from "./interfere.js";
+export type { LinksResult, SameLinkFn, SameLinkInput, SameLinkOutcome, SameLinkRecord } from "./links.js";
 export { runClose } from "./close.js";
 export type { CloseFn, CloseInput, CloseResult, CloseSweepOutcome, ClosedRecord } from "./close.js";
 

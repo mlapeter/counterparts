@@ -192,7 +192,7 @@ import type { DayWindow, FeelingWhose, SemanticSource, TimeAsk } from "../../cor
 import { STOPWORDS } from "../../core/recall/reference.js";
 import { recurringWindowAt, withTunables } from "../../core/prospective/index.js";
 import { statusOf, stemTerm, tokenize } from "../../core/store/index.js";
-import type { ContradictionRow, RecallRow } from "../../core/store/index.js";
+import type { ContradictionRow, RecallRow, SameLink } from "../../core/store/index.js";
 import { addDays, daysBetween, localDate, localTime, occurrenceBetween, parseCalendarDate, readableMonth, readableRecurrence } from "../../core/time.js";
 import type { Recurrence } from "../../core/time.js";
 import { updatedDay } from "../../core/updated.js";
@@ -973,6 +973,47 @@ function plainLine(text: string, max: number): string {
   return flat.length <= max ? flat : `${flat.slice(0, max - 1).trimEnd()}…`;
 }
 
+/**
+ * A TRUE NEAR-COPY, the one "same as" pair that folds (S2): the same words in
+ * the same order (case, punctuation and spacing aside; every word counts, two
+ * letters, "almost" and "his" included), the same title, and the same speaker,
+ * status and event date. Anything else is shown beside its partner.
+ */
+export function sameWordsExactly(
+  a: { title: string | null; body: string },
+  b: { title: string | null; body: string },
+  ra: Pick<RecallRow, "said_by" | "status" | "occurred_on"> | undefined,
+  rb: Pick<RecallRow, "said_by" | "status" | "occurred_on"> | undefined,
+): boolean {
+  const seq = (t: string | null): string => (t ?? "").toLowerCase().match(/[\p{L}\p{N}]+/gu)?.join(" ") ?? "";
+  if (ra === undefined || rb === undefined) return false;
+  if (ra.said_by !== rb.said_by || ra.status !== rb.status || ra.occurred_on !== rb.occurred_on) return false;
+  return seq(a.body).length > 0 && seq(a.body) === seq(b.body) && seq(a.title) === seq(b.title);
+}
+
+/** A result's "same as" lines (S2), each naming the other memory only when this asker may see it. */
+function withSameLinks(
+  item: FactItem,
+  links: readonly SameLink[],
+  folded: readonly string[],
+  shown: ReadonlySet<string>,
+  rowOf: (id: string) => RecallRow | undefined,
+): FactItem {
+  if (links.length === 0) return item;
+  const lines: string[] = [];
+  for (const id of folded) {
+    const r = rowOf(id);
+    if (r === undefined) continue;
+    const seat = r.origin_session === null ? "another session" : `session ${r.origin_session.slice(0, 8)}`;
+    lines.push(`also heard via ${seat}, same words · ${id}`);
+  }
+  for (const l of links) {
+    if (folded.includes(l.other) || rowOf(l.other) === undefined) continue;
+    lines.push(shown.has(l.other) ? `same as ${l.other} (both shown)` : `same as ${l.other} (open by id)`);
+  }
+  return lines.length === 0 ? item : { ...item, standing: [...item.standing, ...lines] };
+}
+
 function jaccard(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
   if (a.size === 0 || b.size === 0) return 0;
   let inter = 0;
@@ -1560,6 +1601,16 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   };
   const kept: Candidate[] = [];
   const keptLikeness: Likeness[] = [];
+  // "SAME AS" LINKS (S2, 2026-12-20): both memories stay, and a link never
+  // hides words. A matched memory linked to a result already kept is never
+  // left out as a near-duplicate: it is shown right after that result, each
+  // marked "same as". Only a true near-copy folds (`sameWordsExactly`): the
+  // same words in the same order, the same title, speaker, status and date;
+  // it is named under the result ("also heard via"), its words being there.
+  const sameOf = safe(() => store.sameLinksOf(main.map((c) => c.id)), new Map<string, SameLink[]>());
+  const keptIds = new Set<string>();
+  /** Result id -> the linked near-copies folded under it. */
+  const foldedUnder = new Map<string, string[]>();
   let duplicates = 0;
   let unreadable = 0;
   // This page and its title tail (`FACTS_TAIL_SIZE`; 2026-10-20, from the
@@ -1577,12 +1628,43 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
       continue;
     }
     const toks = likeness(doc);
+    const partner = (sameOf.get(c.id) ?? []).find((l) => keptIds.has(l.other));
+    if (partner !== undefined) {
+      const other = read(partner.other);
+      if (other !== null && sameWordsExactly(other, doc, rows.get(partner.other), rows.get(c.id))) {
+        foldedUnder.set(partner.other, [...(foldedUnder.get(partner.other) ?? []), c.id]);
+        continue;
+      }
+      kept.push(c);
+      keptLikeness.push(toks);
+      keptIds.add(c.id);
+      continue;
+    }
     if (keptLikeness.some((k) => alike(k, toks) >= FACTS_NEAR_DUPLICATE)) {
       duplicates += 1;
       continue;
     }
     kept.push(c);
     keptLikeness.push(toks);
+    keptIds.add(c.id);
+  }
+  // A linked pair sits together: each result's "same as" partners right after it.
+  if (sameOf.size > 0) {
+    const byId = new Map(kept.map((c) => [c.id, c] as const));
+    const placed = new Set<string>();
+    const ordered: Candidate[] = [];
+    for (const c of kept) {
+      if (placed.has(c.id)) continue;
+      placed.add(c.id);
+      ordered.push(c);
+      for (const l of sameOf.get(c.id) ?? []) {
+        const p = byId.get(l.other);
+        if (p === undefined || placed.has(p.id)) continue;
+        placed.add(p.id);
+        ordered.push(p);
+      }
+    }
+    kept.splice(0, kept.length, ...ordered);
   }
   const matched = kept.length + (main.length - walked);
   if (unreadable > 0) blocked("unreadable");
@@ -1602,8 +1684,15 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
    * a list never shows it (review of #323).
    */
   const canName = (id: string): boolean => !denied.has(id);
+  const shownIds = new Set(shown.map((c) => c.id));
   const memories = shown.map((c) =>
-    factItem(ctx, c, rows.get(c.id) as RecallRow, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, window, canName, fadedIds.has(c.id), dueLine(rows.get(c.id) as RecallRow, c.timeBy)),
+    withSameLinks(
+      factItem(ctx, c, rows.get(c.id) as RecallRow, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, window, canName, fadedIds.has(c.id), dueLine(rows.get(c.id) as RecallRow, c.timeBy)),
+      sameOf.get(c.id) ?? [],
+      foldedUnder.get(c.id) ?? [],
+      shownIds,
+      (id) => (canName(id) && rows.has(id) ? rows.get(id) : undefined),
+    ),
   );
   // ── the best of what came before the window (TW1, 2026-12-02) ─────────
   // A window that filters keeps its few best matches from BEFORE it in sight:
