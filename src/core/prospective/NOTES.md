@@ -819,7 +819,8 @@ repeat. Any weekly reminder hits this.
   was gated on a dated memory, so an UNDATED open item closed by `updates` + `unresolved: false` with no status took
   the old `asked` / `planned` / `proposed` (`facts.carriedOver: ["status"]`) and the old "… waits on …" title, while an
   explicit `status: "done"` carried neither. Now the drop also applies when the revised memory is an open item
-  (`counterpart-deposit.ts#closesInWordsAtOpen`), and so does the title's close (`carryTitle` asks for one). Left
+  (`counterpart-deposit.ts#closesInWordsAt`), and the title's close follows the same close, dated or open, when no
+  status is sent (`carryTitle` asks for one; before, a quiet dated plan closed in words kept its title). Left
   unset rather than set to `done`: the flag says closed, not how (done, dropped, moot), and the dated path already
   leaves it unset; `owedOf` and the open-item reads (`openItemHeads`, keyed on the flag) owe nothing from a null
   status. Kept: an undated plan that was never open, revised with the flag, keeps both (the fence above); a status

@@ -85,20 +85,68 @@ const carriedOver = (r: Record<string, unknown>): unknown[] => ((r["facts"] as R
 describe("W1: a close in words at an open item carries no plan status and no title", () => {
   for (const tool of ["remember", "session_end"] as const)
     for (const status of ["asked", "planned", "proposed"] as const)
-      test(`${tool}: "Done: …" with unresolved false and no status at an undated ${status} item`, async () => {
-        const s = server();
-        const store = s.counterpart.store;
-        const old = await openItem(s, status);
-        const r = await write(s, tool, { text: "Done: the zqvent kiln flue was repaired this morning.", updates: old, unresolved: false });
-        expect(r["stored"]).toBe(true);
-        const next = String(r["id"]);
-        expect(store.row(next)?.status ?? null).toBeNull();
-        expect(carriedOver(r)).not.toContain("status");
-        expect(r["facts"]).toMatchObject({ statusNotCarried: status });
-        expect(store.readProse(next).title ?? null).toBeNull();
-        expect(r["titleCarried"]).toBeUndefined();
-        expect(String(r["titleAsked"])).toContain("A title is asked for");
-      });
+      for (const what of ["status", "title"] as const)
+        test(`${tool}: "Done: …" with unresolved false and no status at an undated ${status} item carries no ${what}`, async () => {
+          const s = server();
+          const store = s.counterpart.store;
+          const old = await openItem(s, status);
+          const r = await write(s, tool, { text: "Done: the zqvent kiln flue was repaired this morning.", updates: old, unresolved: false });
+          expect(r["stored"]).toBe(true);
+          const next = String(r["id"]);
+          if (what === "status") {
+            expect(store.row(next)?.status ?? null).toBeNull();
+            expect(carriedOver(r)).not.toContain("status");
+            expect(r["facts"]).toMatchObject({ statusNotCarried: status });
+          } else {
+            expect(store.readProse(next).title ?? null).toBeNull();
+            expect(r["titleCarried"]).toBeUndefined();
+            expect(String(r["titleAsked"])).toContain("A title is asked for");
+          }
+        });
+
+  for (const tool of ["remember", "session_end"] as const)
+    test(`${tool}: an open item with no status, closed in words, carries no title either`, async () => {
+      const s = server();
+      const store = s.counterpart.store;
+      const old = String(
+        (await s.call("remember", { title: OLD_TITLE, text: "The zqvent kiln flue repair waits on the landlord.", unresolved: true })).structuredContent["id"],
+      );
+      const r = await write(s, tool, { text: "Done: the zqvent kiln flue was repaired.", updates: old, unresolved: false });
+      expect(r["stored"]).toBe(true);
+      expect(store.readProse(String(r["id"])).title ?? null).toBeNull();
+      expect(String(r["titleAsked"])).toContain("A title is asked for");
+    });
+
+  test("a quiet dated plan, never flagged open, closed in words: no plan status and no title", async () => {
+    const s = server();
+    const store = s.counterpart.store;
+    const old = String(
+      (
+        await s.call("remember", {
+          title: "Zqvent kiln inspection waits on the inspector",
+          text: "The zqvent kiln inspection is pencilled in for the spring.",
+          eventDate: "2027-03-10",
+          remind: "quiet",
+          status: "planned",
+        })
+      ).structuredContent["id"],
+    );
+    const r = (await s.call("remember", { text: "Done: the zqvent kiln inspection passed early.", updates: old, unresolved: false })).structuredContent;
+    expect(r["stored"]).toBe(true);
+    const next = String(r["id"]);
+    expect(store.row(next)?.status ?? null).toBeNull();
+    expect(store.readProse(next).title ?? null).toBeNull();
+    expect(String(r["titleAsked"])).toContain("A title is asked for");
+  });
+
+  test("status null sent beside the close carries no title either", async () => {
+    const s = server();
+    const store = s.counterpart.store;
+    const old = await openItem(s, "asked");
+    const r = (await s.call("remember", { text: "Done: the zqvent kiln flue was repaired.", updates: old, unresolved: false, status: null })).structuredContent;
+    expect(r["stored"]).toBe(true);
+    expect(store.readProse(String(r["id"])).title ?? null).toBeNull();
+  });
 
   for (const tool of ["remember", "session_end"] as const)
     test(`${tool}: an explicit status done close is unchanged (done, nothing carried, a title asked for)`, async () => {
