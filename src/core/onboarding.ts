@@ -775,9 +775,10 @@ export const RETENTION_LINE =
 export const WEB_RETENTION_LINE =
   "Counterparts never receives our conversations themselves: only what I save with its tools, as memories and chapters. Memories stay until they fade or are removed.";
 
-/** How a person on claude.ai stops it: the connector is theirs to remove. */
+/** How a person on the web stops it: the connector is theirs to remove. GAUNTLET-R2 (item 4): no host named, since
+ *  ChatGPT and Gemini read this too (claude.ai calls it a connector, ChatGPT a plugin). */
 export const WEB_UNINSTALL =
-  "remove the Counterparts connector in claude.ai's settings (Connectors); that stops it, and what it kept stays where it is until it is deleted";
+  "remove Counterparts from your AI app's settings (its connectors or plugins); that stops it, and what it kept stays where it is until it is deleted";
 
 /** The first dream, true to the dreaming setting: never today (`meetingDay`). Empty when dreaming is off. */
 function firstDream(dreaming: MeetContext["dreaming"], web = false): string {

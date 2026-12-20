@@ -395,7 +395,7 @@ export const CLAUDE_AI_REFLECT_LAUNCH_HOW =
 
 /** The claude.ai copy of `DESKTOP_DREAM_NOTE`. */
 export const CLAUDE_AI_DREAM_NOTE =
-  "(claude.ai: there is no terminal here, so nobody has shown them that line — say it to them yourself, once, in your own words. And there is no background Agent tool: if they say dream, follow the prompt the launch returns yourself, here.)";
+  "(There is no terminal here, so nobody has shown them that line — say it to them yourself, once, in your own words. And there is no background Agent tool: if they say dream, follow the prompt the launch returns yourself, here.)";
 
 /**
  * THE ONE LINE A FIRST-CHAT NIGHT SAYS (HN1, Mike 11-03): the person hears that
@@ -461,8 +461,12 @@ export const CHAT_FEELINGS_LINE = 'When a feeling shows in what you keep with re
  * entry is the constants above, unchanged; claude.ai's names no Code tab.
  */
 export interface ChatWords {
-  /** The host as a sentence names it: "Claude Desktop", "claude.ai". */
-  readonly label: string;
+  /** "the most recent ___", "No ___ by that id": "Claude Desktop session"; the remote door's names no host
+   *  (GAUNTLET-R2, item 4b: one claude-ai server serves ChatGPT and Gemini too), "session". */
+  readonly sessionWords: string;
+  /** Where a call with no session ran: "Claude Desktop's place (claude-desktop:)"; the remote door's names no scope
+   *  (GAUNTLET-R2, item 2). */
+  readonly placeWords: string;
   /** The place its chats share. */
   readonly place: string;
   readonly instructions: string;
@@ -475,7 +479,8 @@ export interface ChatWords {
 
 export const CHAT_WORDS: Readonly<Record<string, ChatWords>> = {
   [DESKTOP_HOST]: {
-    label: "Claude Desktop",
+    sessionWords: "Claude Desktop session",
+    placeWords: `Claude Desktop's place (${DESKTOP_SCOPE})`,
     place: DESKTOP_SCOPE,
     instructions: DESKTOP_INSTRUCTIONS,
     noSession: NO_DESKTOP_SESSION,
@@ -484,7 +489,8 @@ export const CHAT_WORDS: Readonly<Record<string, ChatWords>> = {
     codeTabClause: " — or, in a Claude Code session (Desktop's Code tab), the id your wake or Stop ask names",
   },
   [CLAUDE_AI_HOST]: {
-    label: "claude.ai",
+    sessionWords: "session",
+    placeWords: "the account's one shared place",
     place: CLAUDE_AI_SCOPE,
     instructions: CLAUDE_AI_INSTRUCTIONS,
     noSession: NO_CLAUDE_AI_SESSION,

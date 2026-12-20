@@ -156,8 +156,21 @@ describe("GAUNTLET-R2 item 4: the remote door's words name no host", () => {
     assert.doesNotMatch(NO_CLAUDE_AI_SESSION, /claude\.ai/);
     assert.doesNotMatch(claudeAiBindNote("s-1"), /claude\.ai/);
     const woke = await call(r, headers, "wake", {});
+    assert.doesNotMatch(woke.text, /claude/i, "the wake ChatGPT reads names no Claude");
     const meet = await call(r, headers, "meet", { session: woke.structured["session"] });
     assert.ok(meet.text.includes(FIRST_LINE_OPEN), "the introduction, host-neutral");
     assert.doesNotMatch(meet.text, /I'm Claude|I’m Claude/);
+    // Its only Claude is an example of another host's dialog ("in Claude Code: AskUserQuestion"); no claude.ai.
+    assert.doesNotMatch(meet.text, /claude\.ai/i);
+    assert.ok(meet.text.includes("remove Counterparts from your AI app's settings"));
+    // A wrong session id, and a nameless call that binds to the most recent session: neither names a host or the scope.
+    const wrong = await call(r, headers, "remember", { session: "00000000-0000-4000-8000-000000000000", text: "Robin repots the lemon tree every March." });
+    assert.equal(wrong.structured["sessionRefused"], "session-unknown");
+    assert.doesNotMatch(JSON.stringify(wrong.structured), /claude/i);
+    const nameless = await call(r, headers, "remember", { text: "Robin takes the early ferry on Fridays." });
+    assert.ok(String(nameless.structured["bindNote"]).includes("filed under the most recent session here"));
+    assert.doesNotMatch(JSON.stringify(nameless.structured), /claude/i);
+    const handoff = await call(r, headers, "session_end", { entries: [{ text: "Robin is learning to splice rope." }], handoff: "pick up the rope lesson" });
+    assert.doesNotMatch(JSON.stringify(handoff.structured), /claude/i);
   });
 });

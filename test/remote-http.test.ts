@@ -194,8 +194,9 @@ describe("the HTTP door, through the socket", () => {
     await rpc(http.url, "initialize", INIT);
     const noted = await tool(http.url, "remember", { session: "00000000-0000-4000-8000-000000000000", text: "A note under an id nobody minted." });
     expect(noted["sessionRefused"]).toBe("session-unknown");
-    expect(String(noted["sessionNote"])).toContain("No claude.ai session by that id is recorded.");
-    expect(String(noted["sessionNote"])).toContain("under claude.ai's place (claude-ai:)");
+    // GAUNTLET-R2: the remote door's words name no host and no scope (it serves ChatGPT and Gemini too).
+    expect(String(noted["sessionNote"])).toContain("No session by that id is recorded.");
+    expect(String(noted["sessionNote"])).toContain("under the account's one shared place.");
     expect(String(noted["sessionNote"])).not.toContain("Desktop");
   });
 

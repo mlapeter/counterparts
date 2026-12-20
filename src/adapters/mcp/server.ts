@@ -980,7 +980,7 @@ export class McpServer {
       if (this.host !== DESKTOP_HOST && (record === null || hostOf(record) !== this.host)) {
         this.callRefusal = {
           reason: "session-unknown",
-          detail: `No ${chatWordsFor(this.host).label} session by that id is recorded. Use the id \`wake\` returned for this conversation, exactly, or call \`wake\` to start one.`,
+          detail: `No ${chatWordsFor(this.host).sessionWords} by that id is recorded. Use the id \`wake\` returned for this conversation, exactly, or call \`wake\` to start one.`,
         };
         return;
       }
@@ -1097,7 +1097,7 @@ export class McpServer {
       {
         ...result.structuredContent,
         sessionRefused: why.reason,
-        sessionNote: `${why.detail} So this call ran with no session, under ${chatWordsFor(this.host).label}'s place (${chatWordsFor(this.host).place}).`,
+        sessionNote: `${why.detail} So this call ran with no session, under ${chatWordsFor(this.host).placeWords}.`,
       },
       result.isError === true,
     );
