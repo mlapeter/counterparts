@@ -672,7 +672,9 @@ export function republish(
   // A REMOVAL'S REPUBLISH (WS1) may come from a process no host told a
   // ceiling (the chat's delete, the console's removal): the ceiling the
   // published bundle was composed under is the one it is republished to.
-  const budgetBytes = input.budgetBytes ?? cp["reportedBudget"] ?? (triggers.includes("removal") ? (wakeShown(cp.store)?.ceiling ?? null) : null);
+  // So may a DAY'S CATCH-UP (GAUNTLET-R4, `Counterpart#catchUpDay`): a store whose wake has no budget of its own
+  // (hosted) renders today's bundle in the room yesterday's was composed in.
+  const budgetBytes = input.budgetBytes ?? cp["reportedBudget"] ?? (triggers.includes("removal") || triggers.includes("day") ? (wakeShown(cp.store)?.ceiling ?? null) : null);
   if (input.budgetBytes !== undefined) cp["reportedBudget"] = input.budgetBytes;
   const day = cp.store.livedDay();
   if (budgetBytes === null) {
