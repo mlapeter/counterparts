@@ -227,7 +227,7 @@ export function arrivalTarget(html: string): string | null {
 }
 
 /** An Allow's answer carried on as a person does: the usual hand-back's refresh, or DIR1's page and its button. */
-export async function followAllow(browser: Browser, res: Response): Promise<Response> {
+export async function followAllow(browser: { go(target: string, init?: RequestInit): Promise<Response> }, res: Response): Promise<Response> {
   if (res.status === 200) {
     const to = arrivalTarget(await res.clone().text());
     if (to !== null) return browser.go(to);

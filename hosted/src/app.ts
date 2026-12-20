@@ -393,6 +393,8 @@ export function createApp(opts: AppOptions): App {
   const serverDatabases = serverDatabasePaths(opts.backup?.serverDatabases);
   const publicOrigin = opts.publicOrigin.replace(/\/+$/, "");
   const accounts = new Accounts({ path: join(opts.dataRoot, "control", "accounts.sqlite"), ...(opts.now === undefined ? {} : { now: opts.now }), onboardingMail: opts.onboardingMail === true });
+  // DIR1: the first start with the "until the first remember" rule (`pages.ts#setupFinished`); later starts keep it.
+  accounts.startSetupRule();
   // ERR1: errors counted by kind, always; the emails only with the alerts' address.
   const errors = new ErrorCounts({ accounts, ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.alerts?.errorsPerHour === undefined ? {} : { perHour: opts.alerts.errorsPerHour }) });
   const onError = (where: ErrorWhere, store: string | null, err: unknown): void => {
@@ -478,7 +480,9 @@ export function createApp(opts: AppOptions): App {
           mailer: opts.mailer,
           publicOrigin,
           unsubscribeUrl: (personId, email) => unsubscribeTokens.url(publicOrigin, personId, email),
-          connected: (personId) => (oauth?.store.grantsOf(personId).length ?? 0) > 0,
+          // DIR1: a connection that works (a token), not just an Allow: someone who closed the page after Allow
+          // (`oauth.ts#arrivalPage`) has a grant and no token, and still gets the nudge.
+          connected: (personId) => oauth?.store.grantsOf(personId).some((g) => oauth?.store.grantActive(g.id) === true) ?? false,
           // DIR3: bound late, as `pluginOffered` is made with the plugin's switches below.
           pluginOffered: (personId) => pluginOffered(personId),
           onFailed: (which, storeId) => opts.onEvent?.(`mail.${which}.failed`, storeId === null ? "none" : storeTag(storeId)),

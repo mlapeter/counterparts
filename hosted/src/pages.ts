@@ -904,28 +904,29 @@ export function alreadySignedInTarget(to: string): string {
 }
 
 /**
- * DIR1 (2026-12-20, the directory arrival): for accounts made from this day on, the steps stay until the first
- * `remember` lands or the person presses "Done" on them (`Accounts#setupDone`), not until any tool call: a lone wake
- * can come before Always allow and the instructions are done, and a directory user never saw the steps at all.
- * Accounts made before it keep FIN1's rule (any tool call), so nobody already in use sees the steps come back; so do
- * accounts older than the audit's retention, whose `setup.done` row may be gone.
+ * DIR1 (2026-12-20, the directory arrival): for accounts made once this code runs on the server
+ * (`Accounts#setupRuleSince`, written at the app's first start with it), the steps stay until the first `remember`
+ * lands or the person presses "Done" on them (`Accounts#setupDone`), not until any tool call: a lone wake can come
+ * before Always allow and the instructions are done, and a directory user never saw the steps at all. Accounts made
+ * before it keep FIN1's rule (any tool call), so nobody already in use sees the steps come back; so do accounts older
+ * than the audit's retention, whose `setup.done` row may be gone.
  */
-export const SETUP_UNTIL_REMEMBER_SINCE = Date.UTC(2026, 11, 20);
 const SETUP_DONE_KEPT_MS = 300 * 24 * 60 * 60 * 1000;
 
 /**
  * Has this person finished setup, whatever is connected? The person's half of `unfinishedSetupOf`, also read by the page
  * after Allow (`oauth.ts`), where the new connection has no token yet. An unknown person counts as finished (no steps).
  */
-export function setupFinished(accounts: Pick<Accounts, "person" | "lastSeenOn" | "setupDone">, personId: string, now: number = Date.now()): boolean {
+export function setupFinished(accounts: Pick<Accounts, "person" | "lastSeenOn" | "setupDone" | "setupRuleSince">, personId: string, now: number = Date.now()): boolean {
   const person = accounts.person(personId);
   if (person === null || person.createdAt < LAST_SEEN_SINCE) return true;
-  if (person.createdAt < SETUP_UNTIL_REMEMBER_SINCE || now - person.createdAt > SETUP_DONE_KEPT_MS) return accounts.lastSeenOn(personId) !== null;
+  const since = accounts.setupRuleSince();
+  if (since === null || person.createdAt < since || now - person.createdAt > SETUP_DONE_KEPT_MS) return accounts.lastSeenOn(personId) !== null;
   return accounts.setupDone(personId);
 }
 
 /** The one door to `unfinishedSetup` for the account page, the dashboard and the sign-in landing: the person's own facts included. */
-export function unfinishedSetupOf(accounts: Pick<Accounts, "person" | "lastSeenOn" | "setupDone">, personId: string, connections: readonly ConnectionView[], now: number = Date.now()): ReturnType<typeof unfinishedSetup> {
+export function unfinishedSetupOf(accounts: Pick<Accounts, "person" | "lastSeenOn" | "setupDone" | "setupRuleSince">, personId: string, connections: readonly ConnectionView[], now: number = Date.now()): ReturnType<typeof unfinishedSetup> {
   return setupFinished(accounts, personId, now) ? null : unfinishedSetup(connections, null);
 }
 

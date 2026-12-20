@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 
 import * as oauth from "oauth4webapi";
 
+import { NUDGE_AFTER_MS } from "../src/accounts.js";
 import type { AppOptions } from "../src/app.js";
 import { funnelCommand } from "../src/funnel.js";
 import { ARRIVAL_WORDS } from "../src/oauth.js";
@@ -192,6 +193,25 @@ describe("DIR1: the page after Allow", () => {
       await connect(r, { clientId, redirectUri, browser: b, email, invite: r.app.accounts.createInvite().code });
       assert.equal(arrivalTarget(saw), null, `${email}: no arrival page`);
     }
+  });
+});
+
+describe("DIR1: the day-two nudge and the page after Allow", () => {
+  const NUDGE = "Your Counterparts memory is still empty";
+  const HOUR = 60 * 60 * 1000;
+  test("closed without the button: the nudge still comes; finished through it: settled, as any connect", async () => {
+    const clock = { t: Math.floor(Date.now() / HOUR) * HOUR + 60_000 };
+    const r = await open({ now: () => clock.t });
+    const closed = new Browser(r.origin);
+    const p1 = await signUpInsideConnect(r, closed, "left@example.com", null);
+    assert.ok(arrivalTarget(await (await pressAllow(closed, p1)).text()) !== null);
+    const done = new Browser(r.origin);
+    const p2 = await signUpInsideConnect(r, done, "back@example.com", null);
+    await finish(r, done, p2, arrivalTarget(await (await pressAllow(done, p2)).text())!);
+    assert.equal(r.app.accounts.onboardMail(r.app.accounts.personByIdentity("email", "back@example.com")!), "done", "settled at the code");
+    clock.t += NUDGE_AFTER_MS + HOUR;
+    await r.app.sendDueNudges();
+    assert.deepEqual(r.mail.sent.filter((m) => m.subject === NUDGE).map((m) => m.to), ["left@example.com"]);
   });
 });
 

@@ -150,20 +150,20 @@ describe("GAUNTLET-R1 item 2: the pages notice the connection", () => {
     assert.ok(!text(after).includes(NONE_CONNECTED_WORDS));
     assert.ok(!after.includes(CONNECTED_CHECK_SCRIPT), "only the setup page asks");
     // After the first call, Home says it is connected and nothing is kept yet, not "say hi".
-    const dash = async (): Promise<{ heading: string; hint: string | null }> => {
+    const dash = async (): Promise<{ heading: string; hint: string | null; finish: unknown }> => {
       const page = await (await b.go("/dashboard/")).text();
       const ai = /<meta name="counterparts-ai" content="([^"]+)">/.exec(page)?.[1] ?? null;
       return start.startWords({ ai, hello: false, count: 0, setup: /counterparts-setup" content="unfinished"/.test(page), called: /<meta name="counterparts-called" content="yes">/.test(page) });
     };
     assert.equal((await dash()).heading, "ChatGPT is ready to remember you", "before any call");
     await wakeAs(r, gpt.access, CHATGPT_CLIENT_INFO);
-    // DIR1 (12-20): a wake alone, nothing kept: the steps are still unfinished (Home links to them).
-    assert.equal((await dash()).heading, "ChatGPT is ready to remember you", "a wake, nothing kept");
-    // The person says they're done: Home says it is connected and nothing is kept yet, not "say hi".
-    await pressDone(b);
     const home = await dash();
     assert.equal(home.heading, "ChatGPT is connected");
     assert.equal(home.hint, "Nothing kept yet. Tell it something about you, or say “remember this”.");
+    // DIR1 (12-20): a wake alone keeps the steps open, so the finish line stays with these words.
+    assert.equal((home.finish as { href: string } | null)?.href, "/account");
+    await pressDone(b);
+    assert.equal((await dash()).finish, null, "Done folds them");
     // With memories, the count leads as before.
     assert.equal(start.startWords({ ai: "chatgpt", hello: false, count: 2, called: true }).heading, "ChatGPT remembers 2 things about you");
   });

@@ -209,7 +209,8 @@ export function dashboardRoute(opts: DashboardRouteOptions): Route {
           unfinished = unfinishedSetupOf(accounts, personId, live) !== null;
           first = ai === "none" && neverConnectedOf(accounts, personId, live);
           // GAUNTLET-R1: an AI has made a tool call (FIN1's `last_seen_on`), so "say hi" is behind them.
-          called = ai !== "none" && !unfinished && accounts.lastSeenOn(personId) !== null;
+          // DIR1 (12-20): with the steps open until the first remember, a wake can come first; it counts as a call.
+          called = ai !== "none" && accounts.lastSeenOn(personId) !== null;
         } catch {
           ai = null;
         }

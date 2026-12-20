@@ -284,6 +284,16 @@ their last tool call on a later day than they signed up, and which AI the connec
 Code, ChatGPT, Gemini, other; unknown when the connection and its event are both gone). A link asked for and never
 clicked isn't counted: those rows are erased a day after they expire.
 
+Last, where each sign-up came from (DIR1, 2026-12-20), approximate and from what control already keeps: **site** (the
+site's landing page was recorded, kept since 2026-12-07), **conn claude** (no landing, and the first Allow was
+claude.ai within an hour of the sign-up: Claude's directory, or a connector added before the account; the directory's
+upper bound), **conn other** (the same from another AI), **none** (the rest). A **connected** count includes people
+who pressed Allow and closed the page after it without its button (their `oauth.allowed` event stays; nothing works).
+
+The account page's setup steps (FIN1, DIR1) end at an account's first `remember` through `/mcp` or its "I've done
+these" button, recorded once as an `audit` row `setup.done` (detail `remember` or `button`); accounts made before the
+server first started with DIR1 (the `settings` row `setup.remember-since`) end them at the first tool call, as before.
+
 It leaves out our own and test accounts and reviewers, printing only how many. The built-in list
 (`hosted/src/funnel.ts#OUR_ADDRESSES`) has only the addresses safe in a public repo (`etienne*@counterparts.ai`, which
 covers the walk account and its `+` aliases, and anything with `cptest`). Personal ones go in `HOSTED_FUNNEL_OURS` on Railway,

@@ -494,6 +494,18 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       });
     }
   }
+  // DIR1: a code exchanged is a connect finished, so EM1's nudge is settled here too: the page after Allow
+  // (`arrivalPage`) leaves it open until its button, and a person who closes that page still gets the nudge.
+  // Idempotent (`skipNudge` touches only a nudge not yet settled). Emitted inside the library: never throw.
+  (provider.on as (name: string, listener: (ctx: unknown) => void) => unknown).call(provider, "grant.success", (ctx: unknown) => {
+    try {
+      const oidc = (ctx as { oidc?: { params?: { grant_type?: unknown }; entities?: { AuthorizationCode?: { accountId?: unknown } } } }).oidc;
+      const accountId = oidc?.params?.grant_type === "authorization_code" ? oidc.entities?.AuthorizationCode?.accountId : undefined;
+      if (typeof accountId === "string") accounts.skipNudge(accountId);
+    } catch {
+      /* a note, not a gate */
+    }
+  });
   // At 1 or more hops koa trusts X-Forwarded-Proto (`ctx.secure`, the cookies'
   // `secure` flag). `maxIpsCount` makes koa's `ctx.ip` pick the same entry as
   // clientIp; the library reads `ctx.ip` only for the device flow, which is off.
@@ -786,10 +798,12 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     if (details.session?.accountId !== undefined && details.session.accountId !== personId) await leaveLibraryLogin(details);
     const grantId = await grant.save();
     accounts.audit(personId, null, "oauth.allowed", client.clientId.slice(0, 120));
-    // EM1: an AI connected: the day-two nudge ("nothing has connected") is settled for good, even if it disconnects.
-    accounts.skipNudge(personId);
     // DIR1: a claude.ai connect (not Claude Code) whose account hasn't finished setup: the two steps first (`arrivalPage`).
     const arrival = connectionKind(client.clientId, client.redirectUris ?? []) === "claude" && client.clientId !== CLAUDE_CODE_CLIENT_ID && !setupFinished(accounts, personId);
+    // EM1: an AI connected: the day-two nudge ("nothing has connected") is settled for good, even if it disconnects.
+    // DIR1: not yet on the page after Allow, which can be closed before the connect finishes; the nudge's sweep checks
+    // for a working connection then (`app.ts`, `connected`).
+    if (!arrival) accounts.skipNudge(personId);
     await handBack(req, res, { login: { accountId: personId }, consent: { grantId } }, arrival ? arrivalPage : undefined);
   };
 
