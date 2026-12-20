@@ -178,7 +178,7 @@ describe("WK-feel: claude.ai's and ChatGPT's wake ask for feelings", () => {
     assert.equal(sha(toolDefinitions("claude-code")), "8fabd1203ed0db4a");
     assert.equal(sha(toolDefinitions("claude-desktop")), "9ecb2986e16cdd8a");
     assert.equal(sha(toolDefinitions("codex")), "8fabd1203ed0db4a");
-    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "4f62888a17e0c8c9");
+    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "eaa85e441f5d6e2c"); // GAUNTLET-R2: the same remember words (was 4f62888a17e0c8c9)
   });
 
   test("the demo's model, through /demo/turn, never sees the line (its wake is a night's own)", async () => {
