@@ -27,7 +27,7 @@ import { homedir } from "node:os";
 import type { Counterpart } from "../../core/counterpart.js";
 import { sessionsHere } from "../../core/coverage/index.js";
 import { wireChars } from "../../core/fit/index.js";
-import { HANDOFF_META_SCOPE, handoffAuthorship, isHandoffDoc, sessionWords } from "../../core/handoff/index.js";
+import { HANDOFF_META_SCOPE, handoffAuthorship, handoffTitle, isHandoffDoc, sessionWords } from "../../core/handoff/index.js";
 import { belowReach, strength } from "../../core/physics/index.js";
 import type { MemoryPhysics } from "../../core/types.js";
 import { headOf, isSelfPage, standingOf } from "../../core/recall/index.js";
@@ -38,6 +38,7 @@ import { nightKindOf, readNight } from "./nights.js";
 import type { NightSummary } from "./nights.js";
 import { localStamp } from "../../core/time.js";
 import { UNBOUND_SESSION } from "../../core/types.js";
+import { CLAUDE_AI_SCOPE } from "../hosts.js";
 import type { SemanticSource } from "../../core/recall/index.js";
 
 // ── the result's size, which is a capability of the HOST, not a preference ──
@@ -151,7 +152,7 @@ export function boundById(
     const item: BoundedMemory = {
       id: m.id,
       kind: m.kind,
-      title: m.title,
+      title: shownTitle(m.title),
       journal: m.journal,
       excerpt,
       bodyChars: m.body.length,
@@ -793,7 +794,7 @@ export function expandHandle(
       {
         id,
         kind: read.physics.kind,
-        title: read.doc.title ?? null,
+        title: shownTitle(read.doc.title ?? null),
         journal: read.doc.type === "episode",
         // A summary's or a handoff's sentences about a deleted memory, left out as the wake leaves them (DEL1).
         body: shownBody(store, id, read.doc.body),
@@ -912,6 +913,16 @@ export function provenanceOf(
 }
 
 /**
+ * A TITLE AS RECALL SHOWS IT (GAUNTLET-R4): a hosted handoff's stored title names the shared scope ("Handoff —
+ * claude-ai:"), which says no place, as `provenanceParts`' `where` no longer does; it is shown as "Handoff". The row's
+ * title is unchanged. Every other title, as it is.
+ */
+export function shownTitle(title: string | null): string | null {
+  return title === CLAUDE_AI_HANDOFF_TITLE ? "Handoff" : title;
+}
+const CLAUDE_AI_HANDOFF_TITLE = handoffTitle(CLAUDE_AI_SCOPE);
+
+/**
  * `provenanceOf` IN ITS THREE PARTS (2026-10-03, facts mode): who wrote it,
  * the directory (home as `~`), and when, in the store's zone — so a reader
  * that prints its own date line (facts mode's `learned 09-28 in ~/x`) need
@@ -955,8 +966,11 @@ export function provenanceParts(
             : (named ?? "an earlier session");
     const home = homedir();
     const scope = handoff?.scope ?? row.origin_scope;
+    // `claude-ai:` IS NO PLACE TO A READER (GAUNTLET-R4, 2026-12-20): every AI on a hosted account files there, so
+    // "in claude-ai:" told nothing, and ChatGPT read it as "Claude wrote this". The scope stays the row's place
+    // key; it is only not said. `claude-desktop:` and every folder are said as before.
     const where =
-      scope === null || scope.length === 0
+      scope === null || scope.length === 0 || scope === CLAUDE_AI_SCOPE
         ? null
         : home.length > 1 && (scope === home || scope.startsWith(`${home}/`))
           ? `~${scope.slice(home.length)}`

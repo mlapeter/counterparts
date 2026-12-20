@@ -209,6 +209,7 @@ import {
   hasFaded,
   nightlyMade,
   provenanceParts,
+  shownTitle,
 } from "./deliberate.js";
 import type { ExcerptFocus } from "./deliberate.js";
 import { isTold } from "../../core/told.js";
@@ -1840,7 +1841,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   const tail: FactTailItem[] = kept.slice(page * FACTS_PAGE_SIZE, page * FACTS_PAGE_SIZE + FACTS_TAIL_SIZE).map((c) => {
     const r = rows.get(c.id) as RecallRow;
     const doc = read(c.id) as { title: string | null; body: string };
-    const title = r.title ?? doc.title;
+    const title = shownTitle(r.title ?? doc.title);
     const journal = r.type === "episode";
     const event = journal ? null : (r.occurred_on ?? null);
     // As `factItem` reads it: changed over, and a head after it, named when it may be.
@@ -1885,7 +1886,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
       const on = due(r);
       if (on === null) continue;
       const shape = dueLine(r, "due");
-      const title = r.title !== null && r.title.trim().length > 0 ? r.title : (read(id)?.body ?? "");
+      const title = r.title !== null && r.title.trim().length > 0 ? (shownTitle(r.title) ?? r.title) : (read(id)?.body ?? "");
       found.push({ id, line: plainLine(title, FACTS_ALSO_DUE_TITLE_CHARS), due: on, ...(shape?.every === undefined ? {} : { every: shape.every }) });
     }
     // A day first, by date; a month or a range after, by its first day (review
@@ -2087,7 +2088,7 @@ function factItem(
   // one should find it here), then the latest corrected.
   wrong.sort((a, b) => b.reached - a.reached || (b.corrected ?? "").localeCompare(a.corrected ?? "") || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const correctedShown = wrong.slice(0, FACTS_CORRECTED_SHOWN).map(({ text, learned, corrected: on, id }) => ({ text, learned, corrected: on, id }));
-  const title = row.title ?? doc.title;
+  const title = shownTitle(row.title ?? doc.title);
   const block = blockOf(text);
   return {
     id: c.id,

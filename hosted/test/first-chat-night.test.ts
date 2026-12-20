@@ -139,8 +139,10 @@ describe("the first chat of the day runs the night (HN1)", () => {
     // no wake/end marker; the session line opens it).
     assert.ok(at(`Counterparts session ${session}`) < at("Counterparts: Last night's sorting is due"));
     assert.ok(first.text.trimEnd().endsWith(line), first.text.slice(-300));
-    assert.ok(at("Counterparts: Last night's sorting is due") < at(`phase "launch", session: ${session}`));
-    assert.ok(at(`phase "launch", session: ${session}`) < at("your final message is your reply to the person"));
+    assert.ok(at("Counterparts: Last night's sorting is due") < at('call the dream tool with phase "launch";'));
+    assert.ok(at('call the dream tool with phase "launch";') < at("your final message is your reply to the person"));
+    // GAUNTLET-R4: the night line names no session id.
+    assert.ok(!line.includes(session));
     assert.ok(at("your final message is your reply to the person") < at("answer what they said"));
     assert.ok(at("answer what they said") < at(CLAUDE_AI_NIGHT_SAID));
     assert.ok(CLAUDE_AI_NIGHT_SAID.startsWith("I sorted yesterday's memories"));
@@ -221,25 +223,28 @@ describe("the first chat of the day runs the night (HN1)", () => {
     assert.equal(told((await call(r, "wake", {})).text), false, "no third relaunch");
   });
 
-  test("the launch prompt names the session on propose and journal; a propose that names it lands under it with a newer chat open", async () => {
+  test("the launch prompt names no session on propose and journal; a propose, named or not, lands under the night's chat with a newer chat open", async () => {
     const r = await rig();
     await owed(r);
     const s = String((await call(r, "wake", {})).out["session"]);
     // Sent once on claude.ai (DIR3b): the prompt rides in the text alone.
     const prompt = String((JSON.parse((await call(r, "dream", { phase: "launch", session: s })).text) as Record<string, unknown>)["prompt"]);
-    assert.ok(prompt.includes(`call phase "propose" with dream: <id>, session: ${s}`), prompt);
-    assert.ok(prompt.includes(`Call phase "journal" with dream: <id>, session: ${s}`), prompt);
+    // GAUNTLET-R4: on the remote door the prompt names no session id (a night call there needs none).
+    assert.ok(prompt.includes('call phase "propose" with dream: <id> and your changes'), prompt);
+    assert.ok(prompt.includes('Call phase "journal" with dream: <id>, a short title'), prompt);
+    assert.ok(!prompt.includes(s), prompt);
     await call(r, "dream", { phase: "writer", session: s });
     const begun = await call(r, "dream", { phase: "begin", session: s });
     const dream = String(begun.out["dream"]);
     // A second chat opens meanwhile: it is now the most recent claude.ai session.
     const other = String((await call(r, "wake", {})).out["session"]);
     assert.notEqual(other, s);
-    // Unnamed, the call is filed under the newer chat, which does not own the dream: refused.
+    // Unnamed, the call is filed under the session holding today's night (GAUNTLET-R4; it was the newer chat, and
+    // refused, before): it lands under this chat's session, which owns the dream, with no bind note.
     const unnamed = await call(r, "dream", { phase: "propose", dream, changes: [] });
-    assert.equal(unnamed.isError, true);
-    assert.equal(unnamed.out["boundTo"], other);
-    assert.match(unnamed.text, /pass `session`/);
+    assert.equal(unnamed.isError, false, unnamed.text);
+    assert.equal(unnamed.out["boundTo"], undefined);
+    assert.equal(unnamed.out["bindNote"], undefined);
     // Named, it lands under this chat's session, with no bind note.
     const named = await call(r, "dream", { phase: "propose", session: s, dream, changes: [] });
     assert.equal(named.isError, false, named.text);

@@ -921,7 +921,7 @@ describe("dream and reflect name the routine on claude.ai (OL1c)", () => {
     // The result agrees with the description and the routine: follow it here, no background agent.
     expect(launched["how"]).toBe(CLAUDE_AI_DREAM_LAUNCH_HOW);
     // DIR3: it says what `prompt` is and where its calls run, not "Follow `prompt` yourself".
-    expect(String(launched["how"])).toContain("`prompt` is the night's procedure as text; every call it names runs here, in order, on the same session id");
+    expect(String(launched["how"])).toContain("`prompt` is the night's procedure as text; every call it names runs here, in order.");
     expect(String(launched["how"])).not.toMatch(/follow/i);
     expect(String(launched["how"]).toLowerCase()).not.toContain("background");
     await call("dream", { phase: "writer", session: night });
