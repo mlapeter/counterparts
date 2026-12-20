@@ -15,7 +15,8 @@ import * as oauth from "oauth4webapi";
 import { CLAUDE_AI_DREAM_LAUNCH_HOW, CLAUDE_AI_INSTRUCTIONS, CLAUDE_AI_REFLECT_LAUNCH_HOW, claudeAiNightLine } from "../../src/adapters/mcp/server-words.js";
 import type { AppOptions } from "../src/app.js";
 import { DIRECTORY_SETUP_URL, DIRECTORY_WORDS } from "../src/directory-arrival.js";
-import { welcomeMail } from "../src/email.js";
+import { WELCOME_CONNECTING, welcomeMail } from "../src/email.js";
+import { ARRIVAL_WORDS } from "../src/oauth.js";
 import { hooksEnv } from "../src/main.js";
 import { SETUP_URL } from "../src/pages.js";
 import { DOOR_WORDS } from "../src/server.js";
@@ -101,10 +102,11 @@ describe("DIR3 B1: someone who arrives from the directory", () => {
     assert.equal(DIRECTORY_SETUP_URL, SETUP_URL);
   });
 
-  test("Allow page, no site sign-up: where the instructions are (a new tab), in place of BACK1's line; no plugin line while it isn't offered", async () => {
+  test("Allow page, no site sign-up, setup not finished (DIR1): the steps follow after Allow, said in place of BACK1's line and DIR3's pointer; no plugin line while it isn't offered", async () => {
     const r = await open();
     const html = await allowPage(r, new Browser(r.origin), "dir@example.com", null);
-    assert.ok(html.includes(`${instructionsHtml}\n<button type="submit" name="decision" value="allow">Allow</button>`), html);
+    assert.ok(html.includes(`<p>${escapeHtml(ARRIVAL_WORDS.next)}</p>\n<button type="submit" name="decision" value="allow">Allow</button>`), html);
+    assert.ok(!html.includes(DIRECTORY_SETUP_URL), "not the site's page, which starts with adding the connector again");
     assert.ok(!html.includes(BACK1_LINE), "no page to go back to");
     assert.ok(!html.includes(DIRECTORY_WORDS.plugin), "no plugin: the download isn't on");
   });
@@ -112,7 +114,15 @@ describe("DIR3 B1: someone who arrives from the directory", () => {
   test("Allow page, no site sign-up, the plugin offered: its line too, to the account page's plugin step", async () => {
     const r = await open(PLUGIN_ON);
     const html = await allowPage(r, new Browser(r.origin), "dir-plugin@example.com", null);
-    assert.ok(html.includes(`${instructionsHtml}\n${pluginHtml(r.origin)}\n<button type="submit" name="decision" value="allow">Allow</button>`), html);
+    assert.ok(html.includes(`<p>${escapeHtml(ARRIVAL_WORDS.next)}</p>\n${pluginHtml(r.origin)}\n<button type="submit" name="decision" value="allow">Allow</button>`), html);
+  });
+
+  test("Allow page, no site sign-up, setup already done (a reconnect with nothing live): DIR3's pointer, as it was", async () => {
+    const r = await open();
+    await allowPage(r, new Browser(r.origin), "dir-done@example.com", null);
+    r.app.accounts.noteSetupDone(r.app.accounts.personByIdentity("email", "dir-done@example.com")!, "button");
+    const html = await allowPage(r, new Browser(r.origin), "dir-done@example.com", null);
+    assert.ok(html.includes(`${instructionsHtml}\n<button type="submit" name="decision" value="allow">Allow</button>`), html);
   });
 
   test("Allow page, a site sign-up: BACK1's line as it was, no pointer", async () => {
@@ -122,7 +132,7 @@ describe("DIR3 B1: someone who arrives from the directory", () => {
     assert.ok(!html.includes(DIRECTORY_WORDS.instructions) && !html.includes(DIRECTORY_WORDS.plugin));
   });
 
-  test("welcome: a directory sign-up (inside the OAuth sign-in) gets the instructions' and the plugin's lines; a site sign-up's is the plain welcome, byte for byte", async () => {
+  test("welcome (DIR1): a sign-up inside a claude.ai connect, from the directory or the site, is never told to connect: the two things left, the account page, the plugin line when offered", async () => {
     const r = await open(PLUGIN_ON);
     await allowPage(r, new Browser(r.origin), "dir-mail@example.com", null);
     await allowPage(r, new Browser(r.origin), "site-mail@example.com", "/claude-ai/");
@@ -133,22 +143,17 @@ describe("DIR3 B1: someone who arrives from the directory", () => {
       return m[0]!;
     };
     const stopOf = (text: string): string => /Stop them: (\S+)/.exec(text)![1]!;
-
-    const dir = of("dir-mail@example.com");
-    assert.ok(dir.text.includes(`\n\n${DIRECTORY_WORDS.instructions} ${DIRECTORY_SETUP_URL}\n\n`), dir.text);
-    assert.ok(dir.text.includes(`\n\n${DIRECTORY_WORDS.plugin} ${r.origin}/account#plugin\n\n`), dir.text);
-    // After the button, before "just reply".
-    assert.ok(dir.text.indexOf(`${r.origin}/account\n`) < dir.text.indexOf(DIRECTORY_SETUP_URL) && dir.text.indexOf(DIRECTORY_SETUP_URL) < dir.text.indexOf("just reply"));
-    assert.ok(dir.html!.includes(`href="${DIRECTORY_SETUP_URL}"`) && dir.html!.includes(`href="${r.origin}/account#plugin"`));
-    assert.deepEqual({ text: dir.text, html: dir.html }, (({ text, html }) => ({ text, html }))(welcomeMail(r.origin, stopOf(dir.text), { plugin: true })));
-    // ONB 5: the claude.ai steps are for a sign-up that hasn't added the connector; a directory sign-up has.
-    assert.ok(!dir.text.includes("Add custom connector") && !dir.text.includes("Permissions tab"));
-
-    const site = of("site-mail@example.com");
-    const before = welcomeMail(r.origin, stopOf(site.text));
-    assert.equal(site.text, before.text);
-    assert.equal(site.html, before.html);
-    assert.ok(!site.text.includes(DIRECTORY_SETUP_URL) && !site.text.includes("#plugin"));
+    for (const to of ["dir-mail@example.com", "site-mail@example.com"]) {
+      const m = of(to);
+      // The real composer's output, byte for byte.
+      assert.deepEqual({ text: m.text, html: m.html }, (({ text, html }) => ({ text, html }))(welcomeMail(r.origin, stopOf(m.text), { plugin: true })));
+      assert.ok(m.text.includes(WELCOME_CONNECTING.lead) && m.text.includes(WELCOME_CONNECTING.steps[0]) && m.text.includes(WELCOME_CONNECTING.steps[1]), m.text);
+      assert.ok(m.text.includes("Permissions tab") && m.text.includes("Always allow") && m.text.includes("paste the instructions"));
+      assert.doesNotMatch(m.text + m.html!, /one thing left|Connect your AI|Add custom connector|takes a few short steps/);
+      assert.ok(!m.text.includes(DIRECTORY_SETUP_URL), "not the site's page, which starts with adding the connector");
+      assert.ok(m.text.includes(`\n\n${DIRECTORY_WORDS.plugin} ${r.origin}/account#plugin\n\n`), m.text);
+      assert.ok(m.html!.includes(`href="${r.origin}/account"`) && m.html!.includes(WELCOME_CONNECTING.button));
+    }
   });
 
   test("a plain sign-up outside a claude.ai connect (no site, no connect): the plain welcome (claude.ai's steps since ONB 5, no directory lines)", async () => {
@@ -168,12 +173,12 @@ describe("DIR3 B1: someone who arrives from the directory", () => {
     assert.ok((await (await b.go("/account")).text()).includes(`id="plugin"`));
   });
 
-  test("welcome without the plugin on: the instructions' line only", async () => {
+  test("welcome without the plugin on (DIR1): the two things left, no plugin line", async () => {
     const r = await open();
     await allowPage(r, new Browser(r.origin), "dir-noplug@example.com", null);
     await settle();
     const m = r.mail.sent.find((x) => x.subject === WELCOME)!;
-    assert.ok(m.text.includes(DIRECTORY_SETUP_URL));
+    assert.ok(m.text.includes(WELCOME_CONNECTING.steps[0]) && m.text.includes(WELCOME_CONNECTING.steps[1]));
     assert.ok(!m.text.includes(DIRECTORY_WORDS.plugin) && !m.text.includes("#plugin"));
   });
 });

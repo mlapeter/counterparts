@@ -443,8 +443,8 @@ function setupStepsHtml(mcp: string, optionalStep = "", from = 0): string {
       body: `<p>Open <a href="https://claude.ai/plugins"${OUT}>claude.ai/plugins</a> and search for <strong>${DIRECTORY_NAME}</strong>. Open it and click <strong>Connect</strong>.</p>
 <p>Sign in with your email if it asks, then click <strong>Allow</strong>. Then click <strong>${CONNECTOR_NAME}</strong> under <strong>Your plugins</strong>.</p>
 ${COME_BACK}
-<p class="muted">Already connected it from the directory? Skip to step 2. Add it only once: a second copy doubles every tool.</p>
-<p class="muted">On a phone? Add the connector from a computer, in claude.ai in a browser. On a Team or Enterprise plan, an owner adds it first; then you click <strong>Connect</strong>.</p>`,
+<p class="muted">On a phone? Add the connector from a computer, in claude.ai in a browser. On a Team or Enterprise plan, an owner adds it first; then you click <strong>Connect</strong>.</p>
+<p class="muted">Already connected it from the directory? Skip to step 2. Add it only once: a second copy doubles every tool.</p>`,
       fold: why(
         `<p class="muted">Not in your search? Add it by its address instead: on <a href="https://claude.ai/plugins"${OUT}>claude.ai/plugins</a>, click <strong>Add</strong>, then <strong>Add custom connector</strong>. Paste this address, then click <strong>Continue</strong>:</p>
 ${copyBox("cp-mcp", mcp, "connector address")}

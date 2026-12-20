@@ -34,6 +34,16 @@
  * Gemini (`isGeminiRelay`, from the registered client's row, read here, never fetched), else "other".
  * Never the client's own name or host. A person with two is counted under both.
  *
+ * WHERE EACH SIGN-UP CAME FROM (DIR1, 2026-12-20), approximate, from what control already keeps (no new record):
+ *   - site: a landing page recorded (`people.signup_landing`, the site's `land`, kept since 2026-12-07; see
+ *     `directory-arrival.ts#cameThroughSite`);
+ *   - connect-first, claude.ai: no landing, and the person's first Allow (`oauth.allowed`) was claude.ai within
+ *     `CONNECT_FIRST_MS` of the sign-up: an account made inside a claude.ai connect, which is Claude's directory or a
+ *     connector added before the account (a custom connector from an old link): the directory's upper bound;
+ *   - connect-first, another AI: the same, from ChatGPT, Gemini, Claude Code or another app;
+ *   - no site visit recorded: the rest (an untagged /login, the site's tab storage failing, accounts made before
+ *     landings were kept, and an Allow whose account event the year's retention erased).
+ *
  * DELETED ACCOUNTS are a line of their own: `markDeleted` erases their addresses and their last tool
  * call, so they can be neither staged nor checked against the exclusions.
  *
@@ -65,6 +75,17 @@ export type Stage = "signedUp" | "opened" | "connected" | "used" | "used7d";
 export const STAGES: readonly Stage[] = ["signedUp", "opened", "connected", "used", "used7d"];
 export type Ai = "claude.ai" | "Claude Code" | "ChatGPT" | "Gemini" | "other" | "unknown";
 export const AIS: readonly Ai[] = ["claude.ai", "Claude Code", "ChatGPT", "Gemini", "other", "unknown"];
+export type Source = "site" | "connectClaudeAi" | "connectOther" | "none";
+export const SOURCES: readonly Source[] = ["site", "connectClaudeAi", "connectOther", "none"];
+const SOURCE_WORDS: Readonly<Record<Source, string>> = {
+  site: "site (a landing page recorded)",
+  connectClaudeAi: "connect-first, claude.ai (the directory, or a connector added before the account)",
+  connectOther: "connect-first, another AI",
+  none: "no site visit recorded (an untagged link, accounts before 2026-12-07, and the rest)",
+};
+const SOURCE_LABEL: Readonly<Record<Source, string>> = { site: "site", connectClaudeAi: "conn claude", connectOther: "conn other", none: "none" };
+/** DIR1: a first Allow this soon after the sign-up means the account was made inside that connect. */
+export const CONNECT_FIRST_MS = 60 * 60 * 1000;
 
 /** One counted person, as the renderer sees them: no id, no address, no name. */
 export interface FunnelPerson {
@@ -74,6 +95,8 @@ export interface FunnelPerson {
   readonly cameBack: boolean;
   /** For the connected and the used: which AIs (empty for the rest). */
   readonly ais: readonly Ai[];
+  /** DIR1: where the sign-up came from, approximately (see the header). Absent reads as "none". */
+  readonly source?: Source;
 }
 
 export interface FunnelInput {
@@ -131,6 +154,14 @@ export function renderFunnel(input: FunnelInput, now: number): string {
   lines.push(`which AI, for the ${String(linked.length)} connected or used (a person with more than one is counted under each; people with more than one: ${String(linked.filter((p) => p.ais.length > 1).length)}):`);
   for (const ai of AIS) lines.push(`  ${ai.padEnd(12)}${pad(String(linked.filter((p) => p.ais.includes(ai)).length), 4)}`);
   lines.push("  (unknown: used, but its connection is gone and its account event erased)");
+  lines.push("");
+  lines.push("where each sign-up came from (approximate; from the landing page and how soon the first Allow came):");
+  lines.push(`  ${"".padEnd(12)}${["total", "connected", "used", "used 7d"].map((c) => pad(c, 11)).join("")}`);
+  for (const src of SOURCES) {
+    const g = people.filter((p) => (p.source ?? "none") === src);
+    const reached = (stages: readonly Stage[]): number => g.filter((p) => stages.includes(p.stage)).length;
+    lines.push(`  ${SOURCE_LABEL[src].padEnd(12)}${[g.length, reached(["connected", "used", "used7d"]), reached(["used", "used7d"]), reached(["used7d"])].map((n) => pad(String(n), 11)).join("")}  ${SOURCE_WORDS[src]}`);
+  }
   return lines.join("\n");
 }
 
@@ -202,6 +233,7 @@ interface PersonRow {
   last_seen_on: string | null;
   ours: number;
   opened: number;
+  landed: number;
 }
 
 /** Read both control files and render, or a refusal in fixed words. Never makes, changes or migrates anything. */
@@ -219,11 +251,12 @@ export function funnelCommand(
         .prepare(
           `SELECT p.id, p.created_at, p.state, p.last_seen_on,
              (p.kind IS 'reviewer' OR EXISTS (SELECT 1 FROM identities i WHERE i.person_id = p.id AND i.kind = 'email' AND (${match}))) AS ours,
-             EXISTS (SELECT 1 FROM stores s WHERE s.person_id = p.id AND s.opened_at IS NOT NULL) AS opened
+             EXISTS (SELECT 1 FROM stores s WHERE s.person_id = p.id AND s.opened_at IS NOT NULL) AS opened,
+             (p.signup_landing IS NOT NULL) AS landed
            FROM people p WHERE p.kind IS NULL OR p.kind = 'reviewer'`,
         )
         .all(...likes) as PersonRow[];
-      const allowed = db.prepare("SELECT person_id, detail FROM audit WHERE action = 'oauth.allowed' AND person_id IS NOT NULL").all() as { person_id: string; detail: string | null }[];
+      const allowed = db.prepare("SELECT person_id, detail, at FROM audit WHERE action = 'oauth.allowed' AND person_id IS NOT NULL ORDER BY at").all() as { person_id: string; detail: string | null; at: number }[];
       return { people, allowed };
     })!;
     const oauth = readFile(paths.oauth, "control/oauth.sqlite", true, (db) => {
@@ -250,6 +283,9 @@ export function funnelCommand(
     for (const g of oauth?.grants ?? []) add(g.account_id, g.client_id);
     // The audit detail is the client id, cut at 120 characters (oauth.ts): every id we name is shorter.
     for (const a of control.allowed) add(a.person_id, a.detail);
+    // DIR1: each person's first Allow (the rows come oldest first), for where the sign-up came from.
+    const firstAllow = new Map<string, { at: number; client: string | null }>();
+    for (const a of control.allowed) if (!firstAllow.has(a.person_id)) firstAllow.set(a.person_id, { at: a.at, client: a.detail });
 
     const since = utcDay(now - 6 * DAY_MS);
     let excluded = 0;
@@ -268,7 +304,10 @@ export function funnelCommand(
       const connected = ids !== undefined;
       const stage: Stage = p.last_seen_on !== null ? (p.last_seen_on >= since ? "used7d" : "used") : connected ? "connected" : p.opened === 1 ? "opened" : "signedUp";
       const ais: Ai[] = connected ? [...new Set([...ids].map((c) => aiOf(c, oauth?.clients.get(c))))] : stage === "used" || stage === "used7d" ? ["unknown"] : [];
-      people.push({ week: weekStart(p.created_at), stage, cameBack: p.last_seen_on !== null && p.last_seen_on > utcDay(p.created_at), ais: AIS.filter((a) => ais.includes(a)) });
+      const first = firstAllow.get(p.id);
+      const connectFirst = first !== undefined && first.at - p.created_at <= CONNECT_FIRST_MS;
+      const source: Source = p.landed === 1 ? "site" : !connectFirst ? "none" : first.client !== null && aiOf(first.client, oauth?.clients.get(first.client)) === "claude.ai" ? "connectClaudeAi" : "connectOther";
+      people.push({ week: weekStart(p.created_at), stage, cameBack: p.last_seen_on !== null && p.last_seen_on > utcDay(p.created_at), ais: AIS.filter((a) => ais.includes(a)), source });
     }
     return { text: renderFunnel({ people, excluded: opts.includeOurs === true ? null : excluded, extraPatterns: patterns.extra, deleted, noOauthDb: oauth === null }, now) };
   } catch (err) {

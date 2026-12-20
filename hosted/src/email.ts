@@ -13,7 +13,7 @@
  * Every email keeps its plain text beside this. Pure: it builds a string and sends nothing (egress stays in
  * `egress.ts`). Everything put into HTML goes through `escapeHtml`.
  */
-import { DIRECTORY_SETUP_URL, DIRECTORY_WORDS, pluginStepUrl } from "./directory-arrival.js";
+import { DIRECTORY_WORDS, pluginStepUrl } from "./directory-arrival.js";
 import { escapeHtml as esc } from "./web.js";
 
 /** Paper's light tokens (the site's --p-*), as email clients need them: literal colours. */
@@ -268,29 +268,52 @@ function accountOf(origin: string): string {
  * ONB 5: the welcome's claude.ai steps, one paragraph each, after the button (a site or plain sign-up's welcome only).
  * DRAFT wording for Mike to read before it ships (his signed email).
  */
+/** DIR1 (12-20): claude.ai's step 2 in the welcome's words, shared by both welcomes below (no forked wording). */
+const WELCOME_PERMISSIONS = "click Counterparts under Your plugins, open its Permissions tab, set the tools to Always allow, leaving Delete a memory on Needs approval.";
 export const WELCOME_CLAUDE_STEPS = [
   "On claude.ai, it comes down to three things:",
   "First, add Counterparts as a connector at claude.ai/plugins: click Add, then Add custom connector, paste the address from your account page, and click Allow.",
-  "Then click Counterparts under Your plugins, open its Permissions tab, set the tools to Always allow, leaving Delete a memory on Needs approval.",
+  `Then ${WELCOME_PERMISSIONS}`,
   "Last, paste the instructions from your account page into Settings > Your Claude and click Save changes: one paste, about 30 seconds.",
 ] as const;
 
-export function welcomeMail(origin: string, unsubscribe: string, directory?: { readonly plugin: boolean }): { subject: string; text: string; html: string } {
-  // DIR3 (12-15): a sign-up that didn't come through the site (`directory-arrival.ts`) also gets where the
-  // instructions block is and, when it's offered to them, the plugin: one line each, after the button. That breaks
-  // WARM1's one-link note for them only; a site sign-up's welcome is as it was, byte for byte.
-  const pointer: Para[] =
-    directory === undefined
-      ? []
-      : [
-          [`${DIRECTORY_WORDS.instructions} `, { link: DIRECTORY_SETUP_URL }],
-          ...(directory.plugin ? [[`${DIRECTORY_WORDS.plugin} `, { link: pluginStepUrl(origin) }] as Para] : []),
-        ];
+/**
+ * DIR1 (12-20): the welcome for a sign-up made INSIDE a claude.ai connect (Claude's directory, or a connector added
+ * before the account): it never says to connect, since they're doing it. It gives the two things left, step 2 and step 3
+ * in the same words as the plain welcome's, and the account page, which shows them unfolded (`pages.ts#unfinishedSetupOf`).
+ * DRAFT wording for Mike (his signed email).
+ */
+export const WELCOME_CONNECTING = {
+  preheader: "Two quick things so Claude uses your memory well.",
+  lead: "Thanks for signing up for Counterparts. Your memory is ready, and you're connecting it from claude.ai. Two quick things are left so Claude uses it well:",
+  steps: [`First, ${WELCOME_PERMISSIONS}`, WELCOME_CLAUDE_STEPS[3]],
+  button: "Open your account page",
+} as const;
+
+export function welcomeMail(origin: string, unsubscribe: string, connecting?: { readonly plugin: boolean }): { subject: string; text: string; html: string } {
+  // DIR1 (12-20): a sign-up inside a claude.ai connect (`onboarding.ts`; DIR3 added its plugin line) gets the two
+  // things left in place of "connect it", which DIR3's version still said (and pointed at the site's page, which
+  // starts with adding the connector again).
+  if (connecting !== undefined) {
+    return note({
+      subject: "Welcome to Counterparts",
+      preheader: WELCOME_CONNECTING.preheader,
+      label: "Welcome to Counterparts",
+      body: [
+        ["Hi,"],
+        [WELCOME_CONNECTING.lead],
+        ...WELCOME_CONNECTING.steps.map((line): Para => [line]),
+        [{ link: accountOf(origin), button: WELCOME_CONNECTING.button }],
+        ...(connecting.plugin ? [[`${DIRECTORY_WORDS.plugin} `, { link: pluginStepUrl(origin) }] as Para] : []),
+        ["If anything gets stuck, just reply to this email."],
+      ],
+      sign: SIGN,
+      unsubscribe,
+    });
+  }
   // ONB 5 (12-16, walk7 #8, walk8 #13; Mike's call): claude.ai's three steps in plain words under the button, for a
   // sign-up that hasn't connected yet. No link and no numbers (the account page stays the note's one link, WARM1),
-  // and not the instruction block itself (it lives on the account page). A directory sign-up (`directory`) has
-  // already added the connector inside claude.ai, so its welcome keeps DIR3's two lines instead, as it was.
-  const steps: Para[] = directory === undefined ? WELCOME_CLAUDE_STEPS.map((line) => [line]) : [];
+  // and not the instruction block itself (it lives on the account page).
   return note({
     subject: "Welcome to Counterparts",
     preheader: "A few short steps to connect it to the AI you use.",
@@ -299,8 +322,7 @@ export function welcomeMail(origin: string, unsubscribe: string, directory?: { r
       ["Hi,"],
       ["Thanks for signing up for Counterparts. Your memory is ready. Connecting it to the AI you use takes a few short steps, and your account page walks you through each one, for claude.ai, ChatGPT or Gemini (beta):"],
       [{ link: accountOf(origin), button: "Connect your AI" }],
-      ...steps,
-      ...pointer,
+      ...WELCOME_CLAUDE_STEPS.map((line): Para => [line]),
       ["If anything gets stuck, just reply to this email."],
     ],
     sign: SIGN,

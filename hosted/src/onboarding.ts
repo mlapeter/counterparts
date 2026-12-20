@@ -18,7 +18,6 @@
  */
 import type { Accounts } from "./accounts.js";
 import type { Mailer } from "./egress.js";
-import { cameThroughSite } from "./directory-arrival.js";
 import { SUPPORT_REPLY_TO, nudgeMail, welcomeMail } from "./email.js";
 import { unsubscribeHeaders } from "./unsubscribe.js";
 
@@ -72,10 +71,12 @@ export function onboarding(opts: OnboardingOptions): Onboarding {
     async welcome(personId: string, how?: { readonly claudeAiConnect: boolean }): Promise<void> {
       try {
         if (!accounts.claimWelcome(personId)) return;
-        // DIR3: a sign-up made inside a claude.ai connect that didn't come through the site (a directory arrival)
-        // gets the instructions' and the plugin's lines too. Any other welcome is as it was (WARM1: AI-neutral).
-        const directory = how?.claudeAiConnect === true && !cameThroughSite(accounts.attributionOf(personId)) ? { plugin: opts.pluginOffered?.(personId) === true } : undefined;
-        if (!(await send(personId, (origin, stop) => welcomeMail(origin, stop, directory)))) failed("welcome", personId);
+        // DIR1 (12-20): a sign-up made inside a claude.ai connect is connecting already (from Claude's directory, or a
+        // site visitor who added the connector first): its welcome gives the two things left, not "connect it" (DIR3
+        // gave it only to those who didn't come through the site, with a pointer to the site's page). Any other
+        // welcome is as it was (WARM1: AI-neutral).
+        const connecting = how?.claudeAiConnect === true ? { plugin: opts.pluginOffered?.(personId) === true } : undefined;
+        if (!(await send(personId, (origin, stop) => welcomeMail(origin, stop, connecting)))) failed("welcome", personId);
       } catch {
         failed("welcome", personId);
       }
