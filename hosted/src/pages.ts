@@ -337,8 +337,11 @@ export const SIGN_UP_CLAUDE_CODE = { lead: "Use Claude Code?", link: "Install it
  * copies (counterparts-site features/claude-ai/content.ts INSTRUCTIONS, features/start/GetStarted.tsx) follow.
  */
 const CONNECTOR_NAME = "Counterparts";
-/** DIR1 (12-20): the listing's name in Claude's connectors directory (published 12-19). */
+/** DIR1 (12-20): the listing's name in Claude's connectors directory (published 12-19), and its page there (ROADMAP opened it 12-20). */
 export const DIRECTORY_NAME = "Counterparts Memory";
+export const DIRECTORY_LISTING_URL = "https://claude.ai/directory/counterparts-memory";
+/** DIR1: the fold under step 1 holding the custom connector, the same words as the site's (counterparts-site SetupPage.tsx). */
+export const BY_ADDRESS_FOLD = "Can't connect from the directory? Add it by address";
 /** The one tool kept on Needs approval in claude.ai's Permissions tab, by the title claude.ai shows (`src/adapters/mcp/tools.ts`). */
 const DELETE_TOOL = "Delete a memory";
 export const SETUP_INSTRUCTIONS = `I use Counterparts (the counterparts connector) as my long-term memory, and as yours: it lets you carry who you are and what we've done from one chat to the next.
@@ -359,7 +362,7 @@ function copyBox(id: string, text: string, label: string, scroll = false): strin
 }
 
 /** A fold under a step: "Why?" for a reason, "Details" for edge cases. `html` is already escaped. */
-function why(html: string, summary: "Why?" | "Details" | "Not in your search?" = "Why?"): string {
+function why(html: string, summary: string = "Why?"): string {
   return `<details class="cp-why"><summary>${summary}</summary>${html}</details>`;
 }
 
@@ -417,7 +420,8 @@ export const CLAUDE_STEP_TITLES = ["Add the connector", "Let Claude use it witho
  */
 // ONB (12-16, walks 7-10): the way from Allow to the Permissions tab (Mike's 12-11 walk, shot c08), the site's words.
 export const CLAUDE_PERMISSIONS_STEP = {
-  body: `<p>After Allow you land back on <a href="https://claude.ai/plugins"${OUT}>claude.ai/plugins</a>. Under <strong>Your plugins</strong>, click <strong>${CONNECTOR_NAME}</strong>, then open its <strong>Permissions</strong> tab.</p>
+  // DIR1 (12-20): "Back in claude.ai" (was "After Allow you land back on"): the page after Allow shows it before they're back.
+  body: `<p>Back in claude.ai, open <a href="https://claude.ai/plugins"${OUT}>claude.ai/plugins</a>. Under <strong>Your plugins</strong>, click <strong>${CONNECTOR_NAME}</strong>, then open its <strong>Permissions</strong> tab.</p>
 <p>There, every tool starts at <strong>Needs approval</strong>. Set both group dropdowns, <strong>Read-only tools</strong> and <strong>Write/delete tools</strong>, to <strong>Always allow</strong>. Then set <strong>${DELETE_TOOL}</strong> back to <strong>Needs approval</strong>.</p>`,
   fold: why(`<p class="muted">Otherwise Claude stops to ask before each tool, and usually won&rsquo;t read its memory. <strong>${DELETE_TOOL}</strong> stays on <strong>Needs approval</strong>, so nothing is deleted without you.</p>`),
 } as const;
@@ -440,18 +444,18 @@ function setupStepsHtml(mcp: string, optionalStep = "", from = 0): string {
       // DIR1 (12-20): Counterparts is in Claude's directory as "Counterparts Memory" since 12-19, so the step leads with
       // it; adding it by address (a custom connector) is the fallback. Someone who follows both gets two copies of every
       // tool. The site's /claude-ai/ and /get-started/ say the same (counterparts-site features/claude-ai/content.ts).
-      body: `<p>Open <a href="https://claude.ai/plugins"${OUT}>claude.ai/plugins</a> and search for <strong>${DIRECTORY_NAME}</strong>. Open it and click <strong>Connect</strong>.</p>
+      body: `<p>Open <a href="${DIRECTORY_LISTING_URL}"${OUT}>${DIRECTORY_NAME} in Claude&rsquo;s directory</a> and click <strong>Connect</strong>.</p>
 <p>Sign in with your email if it asks, then click <strong>Allow</strong>. Then click <strong>${CONNECTOR_NAME}</strong> under <strong>Your plugins</strong>.</p>
 ${COME_BACK}
 <p class="muted">On a phone? Add the connector from a computer, in claude.ai in a browser. On a Team or Enterprise plan, an owner adds it first; then you click <strong>Connect</strong>.</p>
 <p class="muted">Already connected it from the directory? Skip to step 2. Add it only once: a second copy doubles every tool.</p>`,
       fold: why(
-        `<p class="muted">Not in your search? Add it by its address instead: on <a href="https://claude.ai/plugins"${OUT}>claude.ai/plugins</a>, click <strong>Add</strong>, then <strong>Add custom connector</strong>. Paste this address, then click <strong>Continue</strong>:</p>
+        `<p class="muted">On <a href="https://claude.ai/plugins"${OUT}>claude.ai/plugins</a>, click <strong>Add</strong>, then <strong>Add custom connector</strong>. Paste this address, then click <strong>Continue</strong>:</p>
 ${copyBox("cp-mcp", mcp, "connector address")}
 <p class="muted">claude.ai fills in the name <strong>${CONNECTOR_NAME}</strong> itself. Click <strong>Add</strong>. No <strong>Add</strong> button? If your claude.ai has <strong>Customize &gt; Connectors</strong> instead, click <strong>+ Add</strong> there, then <strong>Add custom connector</strong>. Keep the suggested sign-in settings. The Free plan allows one custom connector.</p>
 <p class="muted">Already added, and it says <strong>Sign-in expired</strong>? On <a href="https://claude.ai/plugins"${OUT}>claude.ai/plugins</a>, click <strong>Reconnect</strong> beside ${CONNECTOR_NAME} (or in <strong>Customize &gt; Connectors</strong>).</p>
 <p class="muted"><a href="${SETUP_URL}"${OUT}>The same steps, with pictures</a></p>`,
-        "Not in your search?",
+        escapeHtml(BY_ADDRESS_FOLD),
       ),
     },
     { title: CLAUDE_STEP_TITLES[1], ...CLAUDE_PERMISSIONS_STEP },

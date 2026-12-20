@@ -222,7 +222,7 @@ export async function connect(r: Rig, opts: ConnectOptions = {}): Promise<Connec
 /** DIR1: where the page after Allow's "Done, take me back to Claude" goes, or null when the answer isn't that page. */
 export function arrivalTarget(html: string): string | null {
   if (!html.includes(ARRIVAL_WORDS.heading)) return null;
-  const m = /<a class="cp-button" href="([^"]+)">/.exec(html);
+  const m = /<a class="cp-button cp-arrival-done" href="([^"]+)">/.exec(html);
   return m === null ? null : m[1]!.replaceAll("&amp;", "&");
 }
 

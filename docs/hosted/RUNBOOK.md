@@ -290,6 +290,15 @@ claude.ai within an hour of the sign-up: Claude's directory, or a connector adde
 upper bound), **conn other** (the same from another AI), **none** (the rest). A **connected** count includes people
 who pressed Allow and closed the page after it without its button (their `oauth.allowed` event stays; nothing works).
 
+**Two DIR1 switches, both off by default** (Railway variables; a redeploy picks them up, and unsetting one goes back):
+- `HOSTED_ARRIVAL_PAGE=1`: after Allow, a claude.ai connect from someone who didn't come through the site and hasn't
+  finished setup sees "Two quick things so it works well" (the instructions with Copy, Always allow) and a "Done, take
+  me back to Claude" button, instead of going straight back. Turn it on only after a walk inside claude.ai's real
+  connect (the directory's Connect, sign up, Allow, the page, the button, connected). Off, the Allow page, the
+  hand-back and the day-two nudge are as before DIR1.
+- `HOSTED_WELCOME_CONNECTING=1`: a sign-up made inside a claude.ai connect gets the welcome for someone already
+  connecting (the two things left, never "connect it"). Off, the welcome is as before (DIR3's). Waits for Mike's words.
+
 The account page's setup steps (FIN1, DIR1) end at an account's first `remember` through `/mcp` or its "I've done
 these" button, recorded once as an `audit` row `setup.done` (detail `remember` or `button`); accounts made before the
 server first started with DIR1 (the `settings` row `setup.remember-since`) end them at the first tool call, as before.

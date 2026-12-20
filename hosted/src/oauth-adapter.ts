@@ -149,6 +149,15 @@ export class OidcStore {
     });
   }
 
+  /**
+   * DIR1 (12-20): a grant that never gave anything out: no code, token or other row under it (live or not yet
+   * swept), and never used at /mcp. An Allow pressed twice (a refresh, a resubmit) or a page after Allow closed before
+   * its button leaves one; the next Allow for the same app removes it (`oauth.ts`).
+   */
+  neverIssued(grantId: string): boolean {
+    return this.db.get("SELECT 1 AS one FROM oidc WHERE grant_id = ? LIMIT 1", grantId) === undefined && this.lastUsed(grantId) === null;
+  }
+
   /** Every grant of one person (account delete, suspension). */
   revokeAccount(accountId: string): void {
     for (const g of this.grantsOf(accountId)) this.revokeGrant(g.id);

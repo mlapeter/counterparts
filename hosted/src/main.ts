@@ -76,6 +76,10 @@
  *                      HOSTED_ALERT_EMAIL at once (default 20; 0: off). The daily error digest goes regardless
  *                      (these four: a malformed value turns its feature off with a warning; the start goes on)
  *   MOVE_IN            "1": the account page's "Bring your local memory" (UP1, move-in.ts). Unset: no section, no door
+ *   HOSTED_ARRIVAL_PAGE  "1": after Allow, a claude.ai connect from outside the site whose setup isn't finished sees
+ *                      steps 2 and 3 before going back (DIR1, oauth.ts#arrivalPage). Unset: straight back, as before
+ *   HOSTED_WELCOME_CONNECTING  "1": a sign-up inside a claude.ai connect gets the welcome for someone already
+ *                      connecting (DIR1, email.ts#connectingWelcomeMail). Unset: the welcome as before (DIR3's)
  *   HOSTED_HOOKS_DOOR  "1": the hooks door (/hooks/wake) and the account page's hooks keys (PLG1). Unset: both a 404
  *   HOSTED_HOOKS_PLUGIN_DOWNLOAD  "1": the account page's "Download the plugin" (the claude.ai cloud plugin with a
  *                      new hooks key inside, counted against the five; cloud-plugin.ts) for every account
@@ -1745,6 +1749,10 @@ async function main(): Promise<void> {
     version: serverVersion(env),
     // UP1: "Bring your local memory" on the account page, only when MOVE_IN=1 (Mike's word, after the security review and a drill).
     ...(env["MOVE_IN"] === "1" ? { moveIn: true } : {}),
+    // DIR1 (2026-12-20): the page after Allow for a directory arrival, and the welcome for someone already connecting.
+    // Each off unless set to 1: the page waits for a walk inside claude.ai, the welcome for Mike's words.
+    ...(env["HOSTED_ARRIVAL_PAGE"] === "1" ? { arrivalPage: true } : {}),
+    ...(env["HOSTED_WELCOME_CONNECTING"] === "1" ? { welcomeConnecting: true } : {}),
     // PLG1 (2026-12-03): the hooks keys and the hooks door, for the Claude plugin. Off unless set to 1.
     // PLG1-Q1 (2026-12-04): the cloud plugin's download with a key inside, for everyone or an allowlist, with the door only.
     ...hooks.options,

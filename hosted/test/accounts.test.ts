@@ -361,8 +361,8 @@ describe("signing up and signing in", () => {
     assert.equal(html.match(/<button type="button" class="cp-copy" data-copy="cp-(mcp|instructions|mcp-chatgpt|mcp-gemini)">/g)?.length, 4);
     // The facts, each step's one or two lines; the reasons and edge cases in a fold beside it.
     // DIR1 (12-20): Claude's directory first; adding it by address is the fold's fallback.
-    assert.ok(html.includes('Open <a href="https://claude.ai/plugins" target="_blank" rel="noopener">claude.ai/plugins</a> and search for <strong>Counterparts Memory</strong>. Open it and click <strong>Connect</strong>.'));
-    assert.ok(html.includes('on <a href="https://claude.ai/plugins" target="_blank" rel="noopener">claude.ai/plugins</a>, click <strong>Add</strong>, then <strong>Add custom connector</strong>.'));
+    assert.ok(html.includes('Open <a href="https://claude.ai/directory/counterparts-memory" target="_blank" rel="noopener">Counterparts Memory in Claude&rsquo;s directory</a> and click <strong>Connect</strong>.'));
+    assert.ok(html.includes('On <a href="https://claude.ai/plugins" target="_blank" rel="noopener">claude.ai/plugins</a>, click <strong>Add</strong>, then <strong>Add custom connector</strong>.'));
     assert.ok(html.includes("every tool starts at <strong>Needs approval</strong>. Set both group dropdowns, <strong>Read-only tools</strong> and <strong>Write/delete tools</strong>, to <strong>Always allow</strong>. Then set <strong>Delete a memory</strong> back to <strong>Needs approval</strong>."));
     assert.ok(html.includes("In <strong>Settings &gt; Your Claude</strong>, paste this into <strong>Instructions</strong>:"));
     assert.ok(html.includes("usually won&rsquo;t read its memory.") && html.includes("never read this one."));

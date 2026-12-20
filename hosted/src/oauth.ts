@@ -47,6 +47,12 @@ export const REFRESH_TTL_S = 30 * 24 * 60 * 60;
 /** No absolute cap in the beta (Q11): a grant outlives any refresh token by far. */
 export const GRANT_TTL_S = 5 * 365 * 24 * 60 * 60;
 export const CODE_TTL_S = 120;
+/**
+ * DIR1: the page after Allow's button goes through once: the first click is let through and marks it
+ * `aria-disabled`; any later click does nothing (a second resume would find the sign-in finished).
+ */
+export const ARRIVAL_ONCE_SCRIPT = `(function(){var a=document.querySelector("a.cp-arrival-done");if(!a)return;a.addEventListener("click",function(e){if(a.getAttribute("aria-disabled")==="true"){e.preventDefault();return}a.setAttribute("aria-disabled","true")})})()`;
+
 /** DIR1: the page after Allow (`arrivalPage`). The steps themselves are the account page's (`pages.ts`). */
 export const ARRIVAL_WORDS = {
   heading: "Two quick things so it works well",
@@ -91,6 +97,12 @@ export interface OAuthOptions {
   readonly onError?: (event: string, err: unknown) => void;
   /** DIR3: is the claude.ai plugin's download offered to this person (`AppOptions.hooksPluginDownload`)? Absent: no. */
   readonly pluginOffered?: (personId: string) => boolean;
+  /**
+   * DIR1 (12-20): the page after Allow (`arrivalPage`) for someone arriving from Claude's directory. Off unless set
+   * (`AppOptions.arrivalPage`, `HOSTED_ARRIVAL_PAGE=1`): ROADMAP walks it inside claude.ai's real connect first. Off,
+   * the Allow page, the hand-back and the nudge are as before it.
+   */
+  readonly arrivalPage?: boolean;
 }
 
 export interface OAuth {
@@ -594,6 +606,17 @@ export function createOAuth(opts: OAuthOptions): OAuth {
    *     page doesn't list it as working (`grantActive`), and claude.ai shows the connect as not finished;
    *   - Claude Code, ChatGPT, Gemini, and anyone whose setup is done get the usual hand-back, unchanged.
    */
+  /**
+   * Who gets it: the switch on, a claude.ai connect (not Claude Code), someone who didn't come through the site (the
+   * site's and /account's own steps are open in their tab: BACK1's line stays theirs), and setup not finished.
+   */
+  const arrives = (clientId: string, redirectUris: readonly string[], personId: string): boolean =>
+    opts.arrivalPage === true &&
+    connectionKind(clientId, redirectUris) === "claude" &&
+    clientId !== CLAUDE_CODE_CLIENT_ID &&
+    !cameThroughSite(accounts.attributionOf(personId)) &&
+    !setupFinished(accounts, personId);
+
   const arrivalPage = (to: string, nonce: string): string => {
     const step = (n: number, title: string, st: { readonly body: string; readonly fold: string }): string =>
       `<li class="cp-step"><h3 class="cp-step-h"><span class="cp-num">${String(n)}</span> ${escapeHtml(title)}</h3>\n<div class="cp-step-b">${st.body}\n${st.fold}</div></li>`;
@@ -604,8 +627,8 @@ ${step(1, CLAUDE_STEP_TITLES[2], CLAUDE_INSTRUCTIONS_STEP)}
 ${step(2, CLAUDE_STEP_TITLES[1], CLAUDE_PERMISSIONS_STEP)}
 </ol>
 <p class="muted">${escapeHtml(ARRIVAL_WORDS.later)}</p>
-<p><a class="cp-button" href="${escapeHtml(to)}">${escapeHtml(ARRIVAL_WORDS.button)}</a></p>
-<script nonce="${nonce}">${COPY_SCRIPT}</script>`;
+<p><a class="cp-button cp-arrival-done" href="${escapeHtml(to)}">${escapeHtml(ARRIVAL_WORDS.button)}</a></p>
+<script nonce="${nonce}">${COPY_SCRIPT};${ARRIVAL_ONCE_SCRIPT}</script>`;
   };
 
   /**
@@ -708,7 +731,7 @@ ${step(2, CLAUDE_STEP_TITLES[1], CLAUDE_PERMISSIONS_STEP)}
       const newTab = 'target="_blank" rel="noopener"';
       // DIR1 (12-20): when the page after Allow will show the steps (`arrivalPage`), this says so instead of sending them
       // to the site's page, which starts with adding the connector they're adding now.
-      const arrivalNext = kind === "claude" && client.clientId !== CLAUDE_CODE_CLIENT_ID && !setupFinished(accounts, personId);
+      const arrivalNext = arrives(client.clientId, client.redirectUris ?? [], personId);
       const pointer =
         kind === "claude"
           ? (arrivalNext
@@ -775,6 +798,12 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
       await handBack(req, res, { error: "access_denied", error_description: `this server offers only ${SCOPE}` });
       return;
     }
+    // DIR1 (12-20): an earlier Allow of this person for this same app that never gave anything out (Allow pressed
+    // twice, or the page after Allow closed and the connect started again) goes, so the account page doesn't list a
+    // second, "Not working" row beside the one this makes. Chosen over hiding such grants in the list: the list then
+    // tells no story the data doesn't, and nothing that worked is touched (a code given out, a token, or a use at /mcp
+    // keeps a grant). Run before this grant is saved, so it can never be this one.
+    for (const g of store.grantsOf(personId)) if (g.clientId === client.clientId && store.neverIssued(g.id)) store.revokeGrant(g.id);
     const grant = new provider.Grant({ accountId: personId, clientId: client.clientId });
     const asked = params["resource"];
     const resources = (Array.isArray(asked) ? asked : asked === undefined ? [RESOURCE] : [asked]).map(String).filter((r) => isOurResource(r, origin));
@@ -799,7 +828,7 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     const grantId = await grant.save();
     accounts.audit(personId, null, "oauth.allowed", client.clientId.slice(0, 120));
     // DIR1: a claude.ai connect (not Claude Code) whose account hasn't finished setup: the two steps first (`arrivalPage`).
-    const arrival = connectionKind(client.clientId, client.redirectUris ?? []) === "claude" && client.clientId !== CLAUDE_CODE_CLIENT_ID && !setupFinished(accounts, personId);
+    const arrival = arrives(client.clientId, client.redirectUris ?? [], personId);
     // EM1: an AI connected: the day-two nudge ("nothing has connected") is settled for good, even if it disconnects.
     // DIR1: not yet on the page after Allow, which can be closed before the connect finishes; the nudge's sweep checks
     // for a working connection then (`app.ts`, `connected`).

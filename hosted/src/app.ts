@@ -200,6 +200,10 @@ export interface AppOptions {
    * email sign-ups make while this is on are ever sent either. The hosted entry point turns it on; absent: off.
    */
   readonly onboardingMail?: boolean;
+  /** DIR1 (12-20): the page after Allow for a directory arrival (`oauth.ts#arrivalPage`). Off unless set: `HOSTED_ARRIVAL_PAGE=1`. */
+  readonly arrivalPage?: boolean;
+  /** DIR1 (12-20): the welcome for a sign-up inside a claude.ai connect (`email.ts#connectingWelcomeMail`). Off unless set: `HOSTED_WELCOME_CONNECTING=1`. */
+  readonly welcomeConnecting?: boolean;
   /**
    * PLG1 (2026-12-03): the hooks keys on the account page (`hooks-keys.ts`) and the hooks door
    * (`hooks-door.ts`), for the Claude plugin. The entry point turns it on only with `HOSTED_HOOKS_DOOR=1`. Absent: off, and a hooks key (there are none) opens nothing.
@@ -485,6 +489,7 @@ export function createApp(opts: AppOptions): App {
           connected: (personId) => oauth?.store.grantsOf(personId).some((g) => oauth?.store.grantActive(g.id) === true) ?? false,
           // DIR3: bound late, as `pluginOffered` is made with the plugin's switches below.
           pluginOffered: (personId) => pluginOffered(personId),
+          ...(opts.welcomeConnecting === true ? { connectingWelcome: true } : {}),
           onFailed: (which, storeId) => opts.onEvent?.(`mail.${which}.failed`, storeId === null ? "none" : storeTag(storeId)),
         })
       : null;
@@ -656,6 +661,7 @@ export function createApp(opts: AppOptions): App {
     accounts,
     pages,
     pluginOffered,
+    ...(opts.arrivalPage === true ? { arrivalPage: true } : {}),
     storePath: join(opts.dataRoot, "control", "oauth.sqlite"),
     ...(opts.trustProxy === undefined ? {} : { trustProxy: opts.trustProxy }),
     ...(opts.cookieKeys === undefined ? {} : { cookieKeys: opts.cookieKeys }),

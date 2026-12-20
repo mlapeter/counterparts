@@ -96,12 +96,11 @@ describe("BACK1: come back after Allow", () => {
     const b = new Browser(r.origin);
     await signInByLink(r, b, "walk@example.com", r.app.accounts.createInvite().code, "/account");
     const claude = section(await (await b.go("/account")).text(), "setup");
-    // Step 1 (DIR1, 12-20): Claude's directory first (search "Counterparts Memory", Connect), then Allow; adding it by
-    // address is the fold's fallback: paste, Continue, the name filled in, Add. No "Name it" for claude.ai; the
-    // Reconnect text still names the connector.
-    assert.ok(claude.includes("and search for <strong>Counterparts Memory</strong>. Open it and click <strong>Connect</strong>.</p>"));
+    // Step 1 (DIR1, 12-20): Claude's directory listing first (Connect), then Allow; adding it by address is the fold's
+    // fallback: paste, Continue, the name filled in, Add. No "Name it" for claude.ai; the Reconnect text still names the connector.
+    assert.ok(claude.includes('<p>Open <a href="https://claude.ai/directory/counterparts-memory" target="_blank" rel="noopener">Counterparts Memory in Claude&rsquo;s directory</a> and click <strong>Connect</strong>.</p>'));
     assert.ok(claude.indexOf("Counterparts Memory") < claude.indexOf("then click <strong>Allow</strong>"));
-    assert.ok(claude.indexOf("then click <strong>Allow</strong>") < claude.indexOf("Not in your search?"), "the custom connector is the fallback, after");
+    assert.ok(claude.indexOf("then click <strong>Allow</strong>") < claude.indexOf("Can&#39;t connect from the directory?"), "the custom connector is the fallback, after");
     assert.ok(claude.includes("then <strong>Add custom connector</strong>. Paste this address, then click <strong>Continue</strong>:</p>"));
     assert.ok(claude.includes("claude.ai fills in the name <strong>Counterparts</strong> itself. Click <strong>Add</strong>."));
     assert.doesNotMatch(claude, /Name it/);
