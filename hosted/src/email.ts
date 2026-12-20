@@ -269,7 +269,9 @@ function accountOf(origin: string): string {
  * DRAFT wording for Mike to read before it ships (his signed email).
  */
 /** DIR1 (12-20): claude.ai's steps 2 and 3 in the welcome's words, shared by both welcomes (no forked wording). */
-const WELCOME_PERMISSIONS = "click Counterparts under Your plugins, open its Permissions tab, set the tools to Always allow, leaving Delete a memory on Needs approval.";
+const WELCOME_PERMISSIONS_OF = (name: string): string => `click ${name} under Your plugins, open its Permissions tab, set the tools to Always allow, leaving Delete a memory on Needs approval.`;
+/** The plain welcome's step 1 adds it by address, so it is listed as "Counterparts"; a directory connect, "Counterparts Memory" (DIR1 walk). */
+const WELCOME_PERMISSIONS = WELCOME_PERMISSIONS_OF("Counterparts");
 const WELCOME_INSTRUCTIONS = "paste the instructions from your account page into Settings > Your Claude and click Save changes: one paste, about 30 seconds.";
 export const WELCOME_CLAUDE_STEPS = [
   "On claude.ai, it comes down to three things:",
@@ -321,7 +323,7 @@ export function welcomeMail(origin: string, unsubscribe: string, directory?: { r
 export const WELCOME_CONNECTING = {
   preheader: "Two quick things so Claude uses your memory well.",
   lead: "Thanks for signing up for Counterparts. Your memory is ready, and you're connecting it from claude.ai. Two quick things are left so Claude uses it well:",
-  steps: [`${WELCOME_INSTRUCTIONS.charAt(0).toUpperCase()}${WELCOME_INSTRUCTIONS.slice(1)}`, `Then, back in claude.ai, ${WELCOME_PERMISSIONS}`],
+  steps: [`${WELCOME_INSTRUCTIONS.charAt(0).toUpperCase()}${WELCOME_INSTRUCTIONS.slice(1)}`, `Then, back in claude.ai, ${WELCOME_PERMISSIONS_OF("Counterparts Memory")}`],
   button: "Open your account page",
 } as const;
 

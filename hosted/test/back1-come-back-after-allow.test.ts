@@ -61,7 +61,7 @@ describe("BACK1: come back after Allow", () => {
     const claude = section(html, "setup");
     assert.ok(claude.includes('<a href="https://claude.ai/plugins" target="_blank" rel="noopener">claude.ai/plugins</a>, click <strong>Add</strong>'));
     // ONB (12-16): step 1 ends by naming where Counterparts is after Allow.
-    assert.ok(claude.includes(`<p>Sign in with your email if it asks, then click <strong>Allow</strong>. Then click <strong>Counterparts</strong> under <strong>Your plugins</strong>.</p>\n${KEEP_OPEN}`));
+    assert.ok(claude.includes(`<p>Sign in with your email if it asks, then click <strong>Allow</strong>. Then click <strong>Counterparts Memory</strong> under <strong>Your plugins</strong>.</p>\n${KEEP_OPEN}`));
     assert.ok(claude.indexOf(KEEP_OPEN) < claude.indexOf("Let Claude use it without asking"), "under step 1");
     // The phone line follows the keep-open paragraph, muted, still under step 1; no Free-plan limit, no phone-app claim.
     const PHONE = '<p class="muted">On a phone? Add the connector from a computer, in claude.ai in a browser. On a Team or Enterprise plan, an owner adds it first; then you click <strong>Connect</strong>.</p>';
@@ -96,13 +96,13 @@ describe("BACK1: come back after Allow", () => {
     const b = new Browser(r.origin);
     await signInByLink(r, b, "walk@example.com", r.app.accounts.createInvite().code, "/account");
     const claude = section(await (await b.go("/account")).text(), "setup");
-    // Step 1 (DIR1, 12-20): Claude's directory listing first (Connect), then Allow; adding it by address is the fold's
+    // Step 1 (DIR1, 12-20; the walk: its button is Add): Claude's directory listing first (Add), then Allow; adding it by address is the fold's
     // fallback: paste, Continue, the name filled in, Add. No "Name it" for claude.ai; the Reconnect text still names the connector.
-    assert.ok(claude.includes('<p>Open <a href="https://claude.ai/directory/counterparts-memory" target="_blank" rel="noopener">Counterparts Memory in Claude&rsquo;s directory</a> and click <strong>Connect</strong>.</p>'));
+    assert.ok(claude.includes('<p>Open <a href="https://claude.ai/directory/counterparts-memory" target="_blank" rel="noopener">Counterparts Memory in Claude&rsquo;s directory</a> and click <strong>Add</strong>.</p>'));
     assert.ok(claude.indexOf("Counterparts Memory") < claude.indexOf("then click <strong>Allow</strong>"));
     assert.ok(claude.indexOf("then click <strong>Allow</strong>") < claude.indexOf("Can’t connect from the directory?"), "the custom connector is the fallback, after");
     assert.ok(claude.includes("then <strong>Add custom connector</strong>. Paste this address, then click <strong>Continue</strong>:</p>"));
-    assert.ok(claude.includes("claude.ai fills in the name <strong>Counterparts</strong> itself. Click <strong>Add</strong>."));
+    assert.ok(claude.includes("claude.ai fills in the name <strong>Counterparts</strong> itself, and lists it under <strong>Your plugins</strong> by that name. Click <strong>Add</strong>."));
     assert.doesNotMatch(claude, /Name it/);
     assert.ok(claude.indexOf("Continue") < claude.indexOf("fills in the name"));
     assert.ok(claude.includes("click <strong>Reconnect</strong> beside Counterparts"));
