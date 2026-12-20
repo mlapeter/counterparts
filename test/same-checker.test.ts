@@ -893,6 +893,15 @@ describe("keyed values and false conflicts", () => {
     const b = extractParticulars("Deposit $45 in, $360 due at check-in.");
     expect(compareParticulars(a, b).conflicts).toContain("how-many:money");
   });
+  test("a differing amount vetoes however many amounts are shared, and is never a later state", () => {
+    const a = mem("Lake cabin 12-18: $20 fee and $45 deposit paid, $300 due at check-in.", { session: "seat-a" });
+    const b = mem("Lake cabin 12-18: $45 deposit and $20 fee in; $360 due at check-in.", { session: "seat-b", createdAt: T0 + 20 * MIN });
+    for (const verdict of ["merge", "newer"] as const) {
+      const v = sameVerdict({ ...pair(a, b, 0.9), judge: samples({ verdict, confidence: "high", keep: null, decidedBy: verdict === "merge" ? "same-event" : "status-moved" }) });
+      expect(v.verdict).toBe("apart");
+      expect(v.decidedBy).toBe("how-many:money");
+    }
+  });
   test("an amount only one side adds is a union", () => {
     const a = extractParticulars("Deposit $45 paid, $300 due at check-in.");
     const b = extractParticulars("Deposit $45 paid.");

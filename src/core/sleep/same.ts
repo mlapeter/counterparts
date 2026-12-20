@@ -760,9 +760,11 @@ export function compareParticulars(pa: Particulars, pb: Particulars): Comparison
     if (!conflicts.includes(name)) conflicts.push(name);
   };
   const partial: string[] = [];
-  const keyed = <T>(name: string, a: ReadonlySet<T>, b: ReadonlySet<T>, eq?: (x: T, y: T) => boolean): void => {
+  // Keyed slots veto at any list length (a differing amount, count or day is
+  // never context); a caller may pass always=false to soften long lists.
+  const keyed = <T>(name: string, a: ReadonlySet<T>, b: ReadonlySet<T>, eq?: (x: T, y: T) => boolean, always = true): void => {
     const k = keyedConflict(a, b, eq);
-    if (k === "hard") flag(name);
+    if (k === "hard" || (k === "soft" && always)) flag(name);
     else if (k === "soft" && !partial.includes(name)) partial.push(name);
   };
   // who
@@ -788,7 +790,7 @@ export function compareParticulars(pa: Particulars, pb: Particulars): Comparison
   if ((pctOnly(pa) && fracOnly(pb)) || (fracOnly(pa) && pctOnly(pb))) {
     keyed("how-many:share", pa.shares, pb.shares, (x, y) => x === y || Math.abs(Number(x) - Number(y)) <= 2);
   }
-  keyed("how-many:money", pa.money, pb.money, valuesAgree);
+  keyed("how-many:money", pa.money, pb.money, valuesAgree, true);
   keyed("when:year", pa.years, pb.years);
   // Clock times: hard when a time on each side is far from every time on the
   // other; a relay's drift (or a zone shift) is soft.
@@ -801,7 +803,7 @@ export function compareParticulars(pa: Particulars, pb: Particulars): Comparison
   // many other values the two sides share; a relay's rounding ("about 140") agrees.
   for (const [unit, va] of pa.quantities) {
     const vb = pb.quantities.get(unit);
-    if (vb !== undefined) keyed("how-many:count", va, vb, valuesAgree);
+    if (vb !== undefined) keyed("how-many:count", va, vb, valuesAgree, true);
   }
   // where / who (roles)
   keyed("where:place", pa.places, pb.places);
