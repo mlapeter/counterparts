@@ -749,11 +749,11 @@ const FEEDBACK_EMAIL = "support@counterparts.ai";
  * paragraph is the bug and contact line.
  */
 const BETA_NOTE_PARAGRAPHS: readonly string[] = [
-  "Hosted Counterparts is a free beta. We store what Claude writes through Counterparts' tools (your memories, their earlier versions, a journal, dreams, reflections and a self page) and your account details: your email, time zone, connected AIs, sign-in sessions, which invite you used, if any (a reference, not the code), and a record of account events (kept for 12 months, then erased).",
+  "Hosted Counterparts is a free beta. We store what your AI writes through Counterparts' tools (your memories, their earlier versions, a journal, dreams, reflections and a self page) and your account details: your email, time zone, connected AIs, sign-in sessions, which invite you used, if any (a reference, not the code), and a record of account events (kept for 12 months, then erased).",
   "We also keep the day you last started a chat with Counterparts and the day you last used Counterparts' tools (just the dates), to tell quiet accounts from active ones and count them. If the link you signed up through carried it, we keep where you came from: a campaign tag, the referring site's address (no page or search terms) and the page you landed on. We keep no transcript of your chats.",
   "Our hosting provider encrypts its disks (AES-256 at rest), and backups of your memories that leave our server are encrypted with a key that belongs to your account. Our hosting provider also keeps short-term snapshots of its disks for its own recovery, and rotates them on its own schedule.",
   "Counterparts strips credentials (API keys, tokens, passwords) before a memory is saved. It does not remove email addresses, phone numbers or other contact details: those are kept if you or your AI save them, and you can forget any memory.",
-  "You can delete a single memory by asking Claude, and you can delete your whole account any time: it locks at once and is erased after 24 hours unless you keep it, or you can delete everything now. You can download your whole memory any time as one SQLite file (not encrypted: keep it somewhere safe).",
+  "You can delete a single memory by asking your AI, and you can delete your whole account any time: it locks at once and is erased after 24 hours unless you keep it, or you can delete everything now. You can download your whole memory any time as one SQLite file (not encrypted: keep it somewhere safe).",
 ];
 /**
  * GAUNTLET-R1 (12-19): the AI the account page's delete words name: "Claude" (as written) unless every live
@@ -768,7 +768,10 @@ export function aiNameOf(connections: readonly ConnectionView[]): "Claude" | "Ch
 /** The words with the AI's name in place of "Claude" (unchanged for Claude). */
 const naming = (words: string, ai: string): string => (ai === "Claude" ? words : words.replace(/\bClaude\b/g, ai));
 // Mike's note stays word for word for every account (it changes only with him); `aiNameOf` names the AI in the
-// delete words only. Naming it here too waits on him (fix/beta-note-ai-name).
+// delete words only. GAUNTLET-R3 (12-20, item 2): round 2 read "what Claude writes" and "asking Claude" on a new
+// ChatGPT-only account, so the note's two "Claude"s became "your AI" (as its fourth paragraph already says "you or
+// your AI"); the same note for every account, no host named. This is an edit to Mike's words: it waits on his OK,
+// and it replaces fix/beta-note-ai-name (#1055), which named the one connected AI instead.
 const BETA_NOTE_HTML =
   BETA_NOTE_PARAGRAPHS.map((t) => `<p class="muted">${escapeHtml(t)}</p>`).join("\n") +
   `\n<p class="muted">${escapeHtml("Found a bug? Open an issue at ")}` +
