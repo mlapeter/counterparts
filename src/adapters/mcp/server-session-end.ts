@@ -13,6 +13,7 @@ import {
   doneDateAsOccurred,
   readRelayedFrom,
   readTags,
+  relayDiffers,
   MEMORY_KINDS,
   reminderEcho,
   quietedEcho,
@@ -426,6 +427,7 @@ export async function depositEntries(
       outcomes.push({ stored: false, reason: "threw", detail: threwDetail(err), ...notes.payload(factsDropped(facts)) });
       continue;
     }
+    relayDiffers(result, relayOf[n] ?? null, notes);
     if (result.deposited) deposited += 1;
     if (result.reason === "duplicate-content") duplicates += 1;
     // A refusal names what to fix. `malformed` alone sent the author back to

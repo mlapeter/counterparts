@@ -65,7 +65,10 @@ export const SAME_LINK_TUNABLES = {
 };
 
 /** Arithmetic tiers a pair passed, held back only for want of a judge: read as one telling. */
-const WOULD_MERGE = /^needs-judge:(?:near-copy|close-and-shared|anchored)/;
+// Not a near-copy that differs in a number, a status word or a name (`near-copy-diff:*`):
+// that difference is what the two disagree on (a templated "Note 3736 ... item 36" vs
+// "Note 36 ..." linked by the hundred on a synthetic store).
+const WOULD_MERGE = /^needs-judge:(?:close-and-shared|anchored)/;
 /** The two soft relay vetoes, read past (the stamped day, the said-by label) when the pair would otherwise merge. */
 const RELAY_VETOES = new Set(["when:event-day-relay", "source:owner-vs-relay"]);
 const MERGE_KINDS = new Set(["same-event", "same-fact-union"]);
@@ -121,7 +124,9 @@ export function sameLinkDecision(input: Omit<SamePairInput, "judge">, judge: rea
  * almost, X over Y). Arithmetic alone never links a pair that differs in one.
  */
 const TURNING_WORDS = new Set([
-  "on", "off", "up", "down", "in", "out", "over", "under", "to", "from", "by", "of", "no", "not", "nor", "or", "if",
+  // Not "by", "from", "to", "of": a relay's own lead-in ("relayed by seat A", "from the call")
+  // carries them, and a swap of who-to-whom is the words' order, read apart.
+  "on", "off", "up", "down", "in", "out", "over", "under", "no", "not", "nor",
   "he", "she", "his", "her", "hers", "him", "they", "them", "their", "we", "us", "our", "you", "your", "i", "me", "my", "it", "its",
   "almost", "nearly", "barely", "hardly", "only", "just", "unless", "until", "except", "maybe", "probably",
 ]);
@@ -147,13 +152,33 @@ export function wordsTurn(a: SameMemory, b: SameMemory): string | null {
   for (const [w, n] of ca) if ((cb.get(w) ?? 0) !== n) diff.push(w);
   for (const [w, n] of cb) if ((ca.get(w) ?? 0) !== n && !ca.has(w)) diff.push(w);
   if (diff.length === 0) return "words:order";
+  // A number on one side only (12 vs 21, 3736 vs 36): what the two disagree on.
+  if (diff.some((w) => /\d/.test(w))) return "words:number";
   if (diff.some((w) => TURNING_WORDS.has(w))) return "words:turning-word";
   return null;
 }
 
 
+/**
+ * IS A RELAY THE SAME THING AS WHAT IT NAMES? (S2, review of #1068.) A write
+ * that sends `relayedFrom` is linked "same as" at birth only when nothing in it
+ * contradicts the original: no hard particular apart (another day, count, sum,
+ * person...), and the words' last look passes (`wordsTurn`: no reordering, no
+ * turning word, no number on one side only). Otherwise it is a correction or a
+ * later state sent as a relay: kept with `relayedFrom` as where it came from,
+ * not linked, and read by the retelling and the slot detector as any write is.
+ */
+export function relayHolds(relay: SameMemory, original: SameMemory): SameLinkDecision {
+  const v = sameVerdict({ a: original, b: relay, cosine: null, linkedBy: null, judge: null });
+  if (v.verdict === "apart" && v.judgeable !== true) return { link: false, why: v.decidedBy };
+  const turn = wordsTurn(original, relay);
+  if (turn !== null) return { link: false, why: turn };
+  return { link: true, why: "relay" };
+}
+
 /** The checker's view of one stored memory, or null when it is gone or not live. */
-function sameMemoryOf(store: Store, id: string, persons: ReadonlySet<string>): SameMemory | null {
+export function sameMemoryOf(store: Store, id: string, persons: ReadonlySet<string>, denied: ReadonlySet<string> = new Set()): SameMemory | null {
+  if (denied.has(id)) return null;
   const r = store.row(id);
   if (r === undefined || r.archived !== 0 || r.superseded_by !== null) return null;
   let meta: Record<string, unknown> = {};
@@ -217,10 +242,12 @@ export function sameLinkSweep(store: Store, input: SameLinkInput): SameLinkOutco
   const T = SAME_LINK_TUNABLES;
   const fresh = store.newMemoryIds({ sinceAt: null, sinceDay: Math.max(0, input.day - T.LOOKBACK_DAYS) });
   const persons = new Set(store.subjectsOfKind("person"));
+  // Held for removal or removed: never read, never linked.
+  const denied = new Set(store.deniedIds());
   const near = store.neighbourReader();
   const memo = new Map<string, SameMemory | null>();
   const mem = (id: string): SameMemory | null => {
-    if (!memo.has(id)) memo.set(id, sameMemoryOf(store, id, persons));
+    if (!memo.has(id)) memo.set(id, sameMemoryOf(store, id, persons, denied));
     return memo.get(id) ?? null;
   };
   const vec = new Map<string, number[] | null>();

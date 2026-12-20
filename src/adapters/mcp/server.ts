@@ -349,6 +349,7 @@ import {
   doneDateAsOccurred,
   readRelayedFrom,
   readTags,
+  relayDiffers,
   reminderEcho,
   quietedEcho,
   saidByUnread,
@@ -2323,6 +2324,7 @@ export class McpServer {
       // guard's trip into its own refusal.
       return this.refuse("remember", "threw", { detail: threwDetail(err) });
     }
+    relayDiffers(deposit, relayedFrom, notes);
     const neighbours = this.neighboursOf(deposit, [], CONTRADICTION_TUNABLES.NEIGHBOURS, session);
     this.markSeen([...neighbours.map((n) => n.id), ...(deposit.slot === undefined ? [] : [deposit.slot.over])]);
     const feltNow = nowArg === undefined ? null : this.feelingsNowOutcome(nowArg as unknown[]);

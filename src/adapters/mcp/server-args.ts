@@ -2387,11 +2387,13 @@ export function readMemoriesList(sent: unknown): { list: unknown; readAs: Record
  * and said, and the memory is kept without it; never a refusal. The relayer is
  * this session, so there is no field for it. Returns the id to link, or null.
  */
-export function readRelayedFrom(rec: Record<string, unknown>, store: Pick<Store, "row">, session: string, notes: WriteNotes): string | null {
+export function readRelayedFrom(rec: Record<string, unknown>, store: Pick<Store, "row" | "deniedIds">, session: string, notes: WriteNotes): string | null {
   const sent = rec["relayedFrom"];
   if (sent === undefined || sent === null) return null;
   const id = typeof sent === "string" ? sent.trim() : "";
-  const row = id.length === 0 ? undefined : store.row(id);
+  // A memory held for removal or removed is read as none: a relay never names it.
+  const denied = id.length > 0 && store.deniedIds().includes(id);
+  const row = id.length === 0 || denied ? undefined : store.row(id);
   if (row === undefined || row.type !== "memory") {
     notes.drop("relayedFrom", "relayed-from-unknown", sent, "relayedFrom is the id of the memory this relays; none has that id, so the memory was kept unlinked.");
     return null;
@@ -2401,4 +2403,14 @@ export function readRelayedFrom(rec: Record<string, unknown>, store: Pick<Store,
     return null;
   }
   return id;
+}
+
+/**
+ * A relay that is not the same thing as what it names (S2, review of #1068):
+ * a correction or a later state. It keeps `relayedFrom` as where it came from,
+ * but is not linked "same as", and it is said beside the memory.
+ */
+export function relayDiffers(deposit: Pick<DepositResult, "relay">, sent: string | null, notes: WriteNotes): void {
+  if (sent === null || deposit.relay === undefined || deposit.relay.linked) return;
+  notes.drop("relayedFrom", "relayed-from-differs", sent, "Kept as where it came from, but not linked as the same: it differs from the memory it names. A correction or a later state is not a relay.");
 }

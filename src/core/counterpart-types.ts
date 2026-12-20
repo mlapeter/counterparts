@@ -753,6 +753,8 @@ export interface DepositResult {
    * settle was refused.
    */
   readonly retold?: { readonly pair: string; readonly over: string; readonly title: string | null; readonly cosine: number };
+  /** A relay (`relayedFrom`, S2): linked "same as" to what it names, or not, and the rule (never memory text). */
+  readonly relay?: { readonly linked: boolean; readonly why: string };
   /**
    * What it is about, when the writer sent no mark and this revision took the
    * one of the memory it revises (2026-10-11, `Counterpart#carryAbout`).

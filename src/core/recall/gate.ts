@@ -206,6 +206,10 @@ export interface GateInput {
    *  holds them (`apply`, the arm "new") or only logs them (the arm "old").
    *  Absent: no hold, nothing logged. Never touches the loud tier. */
   readonly hold?: { readonly ids: ReadonlySet<string>; readonly apply: boolean };
+  /** "Same as" links among the candidates (S2, `Store#sameLinksOf`): a linked
+   *  pair is never each other's near-duplicate, so neither hides the other's
+   *  words. Absent: none. */
+  readonly sameAs?: ReadonlyMap<string, readonly { readonly other: string }[]>;
 }
 
 export interface GateResult {
@@ -752,7 +756,8 @@ export function gate(input: GateInput, t: RecallTunables): GateResult {
     // this loop, and a twin lost behind a held memory would leave nothing shown.
     // If it then wins the slot, the twin shows quiet beside it.
     const mayFall = (k: { c: Candidate; loud: boolean }): boolean => k.loud && hold?.apply === true && holds(k.c.id);
-    const dup = kept.some((k) => similarity(k.c, a.c) >= t.NEAR_DUPLICATE && !paired(k.c.id, a.c.id) && !mayFall(k));
+    const linked = (x: string, y: string): boolean => (input.sameAs?.get(x) ?? []).some((l) => l.other === y);
+    const dup = kept.some((k) => similarity(k.c, a.c) >= t.NEAR_DUPLICATE && !paired(k.c.id, a.c.id) && !linked(k.c.id, a.c.id) && !mayFall(k));
     if (dup) {
       record(a.c, "inhibited");
       continue;

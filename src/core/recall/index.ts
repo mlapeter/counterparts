@@ -990,6 +990,13 @@ export class Recall {
       : null;
     clock.lap("competing");
 
+    // "Same as" links among the candidates (S2): a linked pair never hides one side as a near-duplicate.
+    let sameAs: ReadonlyMap<string, readonly { readonly other: string }[]> = new Map();
+    try {
+      sameAs = this.store.sameLinksOf(candidates.map((c) => c.id));
+    } catch {
+      sameAs = new Map();
+    }
     const gated = gate(
       {
         candidates,
@@ -1004,6 +1011,7 @@ export class Recall {
         ...(habituated.size === 0 ? {} : { habituated }),
         ...(competing === null || competing.size === 0 ? {} : { competing }),
         ...(lt3dHold.size === 0 ? {} : { hold: { ids: lt3dHold, apply: lt3dArm === "new" } }),
+        ...(sameAs.size === 0 ? {} : { sameAs }),
       },
       this.tunables,
     );

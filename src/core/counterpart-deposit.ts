@@ -33,6 +33,7 @@ import { isBeliefRow } from "./recall/index.js";
 import { headOf } from "./recall/standing.js";
 import { noteCloseHintTaken } from "./close-hint.js";
 import { holdsUntilOf } from "./types.js";
+import { relayHolds, sameMemoryOf } from "./same-links.js";
 import { TUNABLES as REMEMBER_TUNABLES } from "./remember/tunables.js";
 import { namedOtherDays } from "./date-hint.js";
 import { READER_US_META_KEY, isCounterpartIdentityRow, isReaderHostRow, readerSelfOfRow, readerUsOfMeta, readerUsOfRow } from "./reader-note.js";
@@ -383,9 +384,14 @@ export async function deposit(
   if (!claimed.accepted) cp["emit"]("counterpart.deposit.ledger.failed", mint.id, { source });
   // RELAYS POINT HOME (S2): the relay and its original, linked "same as" at
   // birth, so the night has nothing to find. Both stay; recall shows both.
-  if (ctx.relayedFrom !== undefined && !cp.observer) {
+  // Only when it IS the same thing (`same-links.ts#relayHolds`): a correction
+  // or a later state sent as a relay keeps `relayedFrom` as where it came
+  // from, is not linked, and the retelling and the slot detector read it as
+  // any write (review of #1068).
+  const relay = ctx.relayedFrom === undefined ? null : relayCheck(cp, mint.id, ctx.relayedFrom);
+  if (relay !== null && relay.link && !cp.observer) {
     try {
-      cp.store.linkSame(mint.id, ctx.relayedFrom, "relay");
+      cp.store.linkSame(mint.id, relay.from, "relay");
     } catch (err) {
       cp["emit"]("counterpart.deposit.relay-link.failed", mint.id, { error: errCode(err) });
     }
@@ -487,10 +493,11 @@ export async function deposit(
     carry.from,
     reminder?.from,
     // A RELAY of the memory it names (S2) is that memory told again, linked "same as":
-    // never settled over it as a later state, by the retelling or the slot detector.
-    ctx.relayedFrom,
+    // never settled over it, or over any other telling already linked to it, as a later
+    // state, by the retelling or the slot detector.
+    ...(relay !== null && relay.link ? relay.family : []),
   ]);
-  const notLater = ctx.relayedFrom === undefined ? (ctx.siblings ?? []) : [...(ctx.siblings ?? []), ctx.relayedFrom];
+  const notLater = relay !== null && relay.link ? [...(ctx.siblings ?? []), ...relay.family] : (ctx.siblings ?? []);
   const slot = cp["proposeSlotFor"](mint.id, proposal, ctx.session, retold === null ? notLater : [...notLater, retold.over]);
   // THE WAKE IS BEHIND EVERY ACCEPTED MEMORY (2026-10-10), whatever door it
   // came through. Only `session_end` marked it before, so a `note` — the
@@ -519,6 +526,7 @@ export async function deposit(
     ...(titled.asked ? { titleAsked: true as const } : {}),
     ...(slot === null ? {} : { slot }),
     ...(retold === null ? {} : { retold }),
+    ...(relay === null ? {} : { relay: { linked: relay.link, why: relay.why } }),
     ...(plumbing === null ? {} : { ownPlumbing: { cue: plumbing.cue, dropped: plumbing.dropped, aboutRefused: plumbing.aboutRefused } }),
     ...(readerSelf === undefined ? {} : { readerSelf }),
     ...(readerUs === undefined ? {} : { readerUs }),
@@ -1847,5 +1855,25 @@ export function creditNamedIn(
     });
   } catch (err) {
     cp["emit"]("counterpart.mention.named.failed", memoryId, { door, code: errCode(err) });
+  }
+}
+
+/**
+ * A relay against the memory it names (S2): linked when it is the same thing
+ * (`same-links.ts#relayHolds`). `family`: the original and every telling
+ * already linked "same as" to it, so a third copy is never settled over a
+ * second. Never throws: a check that cannot read links nothing.
+ */
+function relayCheck(cp: Counterpart, id: string, from: string): { from: string; link: boolean; why: string; family: string[] } {
+  try {
+    const persons = new Set(cp.store.subjectsOfKind("person"));
+    const relay = sameMemoryOf(cp.store, id, persons);
+    const original = sameMemoryOf(cp.store, from, persons, new Set(cp.store.deniedIds()));
+    if (relay === null || original === null) return { from, link: false, why: "unreadable", family: [] };
+    const d = relayHolds(relay, original);
+    const family = [from, ...(cp.store.sameLinksOf([from]).get(from) ?? []).map((l) => l.other).filter((o) => o !== id)];
+    return { from, link: d.link, why: d.why, family };
+  } catch {
+    return { from, link: false, why: "unreadable", family: [] };
   }
 }

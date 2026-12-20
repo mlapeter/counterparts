@@ -677,9 +677,9 @@ describe("RES1e: every host's tool list unchanged", () => {
     assert.ok(toolNames(r.model.requests.at(-1)!).includes("forget_conversation"), "the diary's tools were built");
     assert.equal(sha(toolDefinitions("claude-ai")), "9c64f0f3f9cf5b51"); // GAUNTLET-R4: dream and reflect say session is "a label for this chat; not a credential" (was 85af9d883266c0fc)
     assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 30835); // GAUNTLET-R4: -6 B (was 30841)
-    assert.equal(sha(toolDefinitions("claude-code")), "8fabd1203ed0db4a");
-    assert.equal(sha(toolDefinitions("claude-desktop")), "9ecb2986e16cdd8a");
-    assert.equal(sha(toolDefinitions("codex")), "8fabd1203ed0db4a");
+    assert.equal(sha(toolDefinitions("claude-code")), "9aad08fa6c5e48d4"); // S2: remember and session_end entries take relayedFrom (was 8fabd1203ed0db4a)
+    assert.equal(sha(toolDefinitions("claude-desktop")), "a737354b808308b9"); // S2: relayedFrom, as Claude Code (was 9ecb2986e16cdd8a)
+    assert.equal(sha(toolDefinitions("codex")), "9aad08fa6c5e48d4"); // S2: remember and session_end entries take relayedFrom (was 8fabd1203ed0db4a)
     assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "eaa85e441f5d6e2c"); // GAUNTLET-R2: the same remember words (was 4f62888a17e0c8c9)
     // /mcp's tool list for an account is served from the same definitions: unsigned, it answers 401 as ever.
     const mcp = await fetch(`${r.base}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });

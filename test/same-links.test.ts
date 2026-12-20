@@ -18,6 +18,8 @@ import { SAME_LINK_TUNABLES, sameLinkDecision, sameLinkSweep, wordsTurn } from "
 import type { SameJudgeOpinion, SameMemory } from "../src/core/sleep/same.js";
 import type { Embedder } from "../src/core/store/index.js";
 import { RELAYED_BY_META_KEY, RELAYED_FROM_META_KEY } from "../src/core/types.js";
+import { holdForRemoval } from "../src/core/removal-hold.js";
+import { ownerRemoval } from "../src/adapters/cli/removal.js";
 import { findable } from "./store-fixture.js";
 
 const SCOPE = "/scope/same";
@@ -168,6 +170,24 @@ describe("relays point home (remember, session_end)", () => {
     expect(sameOf(a, String(own["id"]))).toEqual([]);
   });
 
+  test("a memory held for removal, or removed by the owner, is never relayed to: dropped and said, no link row", async () => {
+    const a = seat("sess_seat_a", { embed: true });
+    seed(a);
+    const held = await remember(a, { text: "The zqvault pin is in the blue folder." });
+    const gone = await remember(a, { text: "The zqlocker combo is under the desk mat." });
+    holdForRemoval(a.counterpart.store, String(held["id"]));
+    ownerRemoval(a.counterpart.store, { targetId: String(gone["id"]), actor: "owner", reason: "test", requestedAt: 0 });
+    const b = seat("sess_seat_b", { embed: true });
+    for (const id of [held["id"], gone["id"]]) {
+      const r = await remember(b, { text: `Seat A passed on a note about the zqdrawer ${String(id).slice(-4)}.`, relayedFrom: id });
+      expect(r["stored"]).toBe(true);
+      expect(JSON.stringify(r)).toContain("relayed-from-unknown");
+      expect(metaOf(b, String(r["id"]))[RELAYED_FROM_META_KEY]).toBeUndefined();
+      expect(sameOf(b, String(r["id"]))).toEqual([]);
+      expect(sameOf(b, String(id))).toEqual([]);
+    }
+  });
+
   test("claude.ai's tool list does not offer the field; Claude Code's does", () => {
     const chat = JSON.stringify(toolDefinitions(CLAUDE_AI_HOST));
     expect(chat).not.toContain("relayedFrom");
@@ -189,24 +209,47 @@ describe("recall: a link never hides words; only a true near-copy folds", () => 
     expect(lines.length).toBe(1);
   });
 
+  test("the fold keeps the original as the head, whichever ranked first", async () => {
+    const a = seat("sess_seat_a", { embed: true });
+    seed(a);
+    const orig = await remember(a, { text: "Zqtruck tyres were rotated at the garage." });
+    const b = seat("sess_seat_b", { embed: true });
+    const relay = await remember(b, { text: "zqtruck tyres were rotated at the garage", relayedFrom: orig["id"] });
+    const answer = await facts(b, "zqtruck tyres");
+    const head = answer.split("\n").find((l) => /^1\. /.test(l)) ?? "";
+    expect(head).toContain(String(orig["id"]));
+    expect(answer).toContain(`also heard via session sess_sea, same words · ${String(relay["id"])}`);
+  });
+
   for (const shape of LAP4) {
-    test(`lap 4's ${shape.name}: linked, both shown, each marked, never folded`, async () => {
+    test(`lap 4's ${shape.name} sent as a relay: not linked, said, kept with where it came from; the contradiction check still runs`, async () => {
       const a = seat("sess_seat_a", { embed: true });
       seed(a);
       const one = await remember(a, { text: shape.a });
       const b = seat("sess_seat_b", { embed: true });
       const two = await remember(b, { text: shape.b, relayedFrom: one["id"] });
       expect(two["stored"]).toBe(true);
+      expect(JSON.stringify(two)).toContain("relayed-from-differs");
+      expect(metaOf(b, String(two["id"]))[RELAYED_FROM_META_KEY]).toBe(one["id"]);
+      expect(sameOf(b, String(two["id"]))).toEqual([]);
+      // Not excluded from the write's own checks: the pair is flagged (or settled) as it would be with no relay.
+      expect((b.counterpart.store.contradictionsOf([String(one["id"])]).get(String(one["id"])) ?? []).length).toBeGreaterThan(0);
       const answer = await facts(b, shape.word);
-      // A relay is never read as a later state of what it relays (no retelling settle, no slot guess).
-      expect(b.counterpart.store.contradictionsOf([String(one["id"])]).get(String(one["id"])) ?? []).toEqual([]);
-      expect(answer).toContain(shape.a);
-      expect(answer).toContain(shape.b);
-      expect(answer).toContain(`same as ${String(one["id"])} (both shown)`);
-      expect(answer).toContain(`same as ${String(two["id"])} (both shown)`);
+      expect(answer).not.toContain("same as");
       expect(answer).not.toContain("also heard via");
     });
   }
+
+  test("a correction sent as a relay (another day) is not linked, and the later state is still read", async () => {
+    const a = seat("sess_seat_a", { embed: true });
+    seed(a);
+    const one = await remember(a, { text: "The zqdentist appointment is on Tuesday at 3pm." });
+    const b = seat("sess_seat_b", { embed: true });
+    const two = await remember(b, { text: "The zqdentist appointment is on Thursday at 3pm.", relayedFrom: one["id"] });
+    expect(JSON.stringify(two)).toContain("relayed-from-differs");
+    expect(sameOf(b, String(two["id"]))).toEqual([]);
+    expect((b.counterpart.store.contradictionsOf([String(one["id"])]).get(String(one["id"])) ?? []).length).toBeGreaterThan(0);
+  });
 });
 
 describe("recall pages: a linked pair never moves an id across pages", () => {
@@ -239,6 +282,32 @@ describe("recall pages: a linked pair never moves an id across pages", () => {
     expect(seen).toContain(String(relay["id"]));
     expect(seen.length).toBe(36);
   });
+});
+
+describe("three tellings of one thing", () => {
+  for (const shape of ["star", "chain"] as const) {
+    test(`a third relay (${shape}) is never settled over the second: all three shown, on exactly one page each`, async () => {
+      const a = seat("sess_seat_a", { embed: true });
+      seed(a);
+      const A = await remember(a, { text: "The zqgarden hose was fixed at the north tap on Sunday." });
+      const b = seat("sess_seat_b", { embed: true });
+      const B = await remember(b, { text: "Seat A says: the zqgarden hose was fixed at the north tap on Sunday.", relayedFrom: A["id"] });
+      const c = seat("sess_seat_c", { embed: true });
+      const C = await remember(c, { text: "Seat B says seat A says: the zqgarden hose was fixed at the north tap on Sunday.", relayedFrom: shape === "star" ? A["id"] : B["id"] });
+      const ids = [A, B, C].map((x) => String(x["id"]));
+      for (const id of ids) expect(c.counterpart.store.contradictionsOf([id]).get(id) ?? []).toEqual([]);
+      const seen: string[] = [];
+      for (let page = 1; page <= 5; page += 1) {
+        const out = (await c.call("recall", { question: "zqgarden hose", mode: "facts", page })).structuredContent;
+        const shown = (out["ids"] as string[] | undefined) ?? [];
+        const answer = String(out["answer"]);
+        seen.push(...answer.split("\n").filter((l) => /^\d+\. /.test(l)).map((l) => /· (mem_[0-9a-f]+) ·/.exec(l)?.[1] ?? "").filter((id) => shown.includes(id)));
+        if (page >= Number(out["pages"])) break;
+      }
+      expect(new Set(seen).size).toBe(seen.length);
+      for (const id of ids) expect(seen).toContain(id);
+    });
+  }
 });
 
 describe("the night links, never merges", () => {
@@ -363,6 +432,10 @@ describe("the link decision (pure)", () => {
       expect(d.link).toBe(false);
       expect(d.why).toMatch(/^words:/);
     }
+    const n1 = mem("mem_f00000000001", "Note 3736: lagoon onyx raven alpha delta garnet item 36.", "sess_x", at);
+    const n2 = mem("mem_f00000000002", "Note 36: lagoon onyx raven alpha delta garnet item 36.", "sess_y", at + 60_000);
+    expect(wordsTurn(n1, n2)).toBe("words:number");
+    expect(sameLinkDecision({ a: n1, b: n2, cosine: 0.97, linkedBy: null }, null).link).toBe(false);
     const x = mem("mem_e00000000001", "The boiler visit is confirmed for the morning slot.", "sess_x", at);
     const y = mem("mem_e00000000002", "The boiler visit is confirmed for the morning slot, per the plumber.", "sess_y", at + 60_000);
     expect(wordsTurn(x, y)).toBeNull();

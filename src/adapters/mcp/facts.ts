@@ -977,17 +977,20 @@ function plainLine(text: string, max: number): string {
  * A TRUE NEAR-COPY, the one "same as" pair that folds (S2): the same words in
  * the same order (case, punctuation and spacing aside; every word counts, two
  * letters, "almost" and "his" included), the same title, and the same speaker,
- * status, event date and reminder date. Anything else is shown beside its partner.
+ * status, event date and reminder date, the same kind and folder, both open or
+ * neither. Anything else is shown beside its partner.
  */
 export function sameWordsExactly(
   a: { title: string | null; body: string },
   b: { title: string | null; body: string },
-  ra: Pick<RecallRow, "said_by" | "status" | "occurred_on" | "event_date"> | undefined,
-  rb: Pick<RecallRow, "said_by" | "status" | "occurred_on" | "event_date"> | undefined,
+  ra: (Pick<RecallRow, "said_by" | "status" | "occurred_on" | "event_date" | "kind" | "origin_scope"> & { readonly open: boolean }) | undefined,
+  rb: (Pick<RecallRow, "said_by" | "status" | "occurred_on" | "event_date" | "kind" | "origin_scope"> & { readonly open: boolean }) | undefined,
 ): boolean {
   const seq = (t: string | null): string => (t ?? "").toLowerCase().match(/[\p{L}\p{N}]+/gu)?.join(" ") ?? "";
   if (ra === undefined || rb === undefined) return false;
   if (ra.said_by !== rb.said_by || ra.status !== rb.status || ra.occurred_on !== rb.occurred_on || ra.event_date !== rb.event_date) return false;
+  // Nor another kind, another folder, or one still open beside one that is not.
+  if (ra.kind !== rb.kind || ra.origin_scope !== rb.origin_scope || ra.open !== rb.open) return false;
   return seq(a.body).length > 0 && seq(a.body) === seq(b.body) && seq(a.title) === seq(b.title);
 }
 
@@ -1634,6 +1637,18 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   // it is named under the result ("also heard via"), its words being there.
   const sameOf = safe(() => store.sameLinksOf(main.map((c) => c.id)), new Map<string, SameLink[]>());
   const keptIds = new Set<string>();
+  /** What a fold compares beside the words: the row's facts and whether it is an open item. */
+  const foldFacts = (id: string): (RecallRow & { readonly open: boolean }) | undefined => {
+    const r = rows.get(id);
+    if (r === undefined) return undefined;
+    let open = false;
+    try {
+      open = (JSON.parse(store.row(id)?.meta ?? "{}") as Record<string, unknown>)["unresolved"] === true;
+    } catch {
+      open = false;
+    }
+    return { ...r, open };
+  };
   /** Result id -> the linked near-copies folded under it. */
   const foldedUnder = new Map<string, string[]>();
   let duplicates = 0;
@@ -1656,8 +1671,20 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     const partner = (sameOf.get(c.id) ?? []).find((l) => keptIds.has(l.other));
     if (partner !== undefined) {
       const other = read(partner.other);
-      if (other !== null && sameWordsExactly(other, doc, rows.get(partner.other), rows.get(c.id))) {
-        foldedUnder.set(partner.other, [...(foldedUnder.get(partner.other) ?? []), c.id]);
+      if (other !== null && sameWordsExactly(other, doc, foldFacts(partner.other), foldFacts(c.id))) {
+        // The original (the earlier written) is the head; the later telling is named under it.
+        const k = partner.other;
+        const at = (id: string): number => rows.get(id)?.created_at ?? 0;
+        const i = kept.findIndex((x) => x.id === k);
+        if (i >= 0 && at(c.id) < at(k)) {
+          kept[i] = c;
+          keptIds.delete(k);
+          keptIds.add(c.id);
+          foldedUnder.set(c.id, [k, ...(foldedUnder.get(k) ?? [])]);
+          foldedUnder.delete(k);
+        } else {
+          foldedUnder.set(k, [...(foldedUnder.get(k) ?? []), c.id]);
+        }
         continue;
       }
       kept.push(c);

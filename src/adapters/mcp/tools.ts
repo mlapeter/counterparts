@@ -443,7 +443,7 @@ const OCCURRED_ON_PROPERTY = {
 
 const SAID_BY_PROPERTY = { type: "string", enum: ["owner", "self", "inferred"] } as const;
 /** RELAYS POINT HOME (S2, 2026-12-20): not on claude.ai's list (`CLAUDE_AI_TRIM`), where no seat relays to another. */
-const RELAYED_FROM_PROPERTY = { type: "string", description: "Relaying another session's memory: its id." } as const;
+const RELAYED_FROM_PROPERTY = { type: "string", description: "Passing another session's memory on as told: its id. A correction or later state is not a relay." } as const;
 
 /**
  * `asked`, said (2026-11-14, the closing-words review; Mike's go, words only):
