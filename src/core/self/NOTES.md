@@ -3879,3 +3879,10 @@ was composed in, and doesn't touch the reported budget, so the assembled-wake pa
 The render is `refreshWake`'s, so it does what any refresh does: it stamps the identity rotation's lived day and closes
 the day's open hint showings. A day already sees several refreshes (a page write, a write-up, a removal), so this adds
 one more of a kind that already happens, not a new behaviour.
+
+Two more things the first wake now does, both through `refreshWake`'s render (review of #1063):
+- The journal-copy backfill (`journal-file.ts#backfillJournalCopies`, inside `Self.boundary()`) now also runs on the
+  day's first wake, in the door process, under its usual count and deadline bounds. Before, only the worker and
+  `counterparts rebrief` ran it.
+- A sample-seeded store whose door handle has `reportedBudget` set (the sample seeder's `rebrief` sets it) is skipped
+  while that handle stays open: `catchUpDay` leaves a store with a reported budget alone, since its wake assembles.

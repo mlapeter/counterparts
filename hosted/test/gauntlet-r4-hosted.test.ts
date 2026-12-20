@@ -194,6 +194,26 @@ describe("GAUNTLET-R4 item D: the first wake of a day reads today", () => {
     await Promise.all(exits);
   });
 
+  test("a catch-up that throws is said (counterpart.wake.day-catch-up.failed, the error's name), and the wake goes on", async () => {
+    const r = await rig();
+    await yesterdayWithPlan(r);
+    const got = await r.tenants.withTenant(r.caller.storeId, {}, async (_t, server) => {
+      const c = server.counterpart;
+      const store = c.store as unknown as { getMeta: (k: string) => string | undefined };
+      const real = store.getMeta.bind(store);
+      store.getMeta = () => {
+        throw new TypeError("invented failure");
+      };
+      try {
+        return { out: c.catchUpDay("2026-12-19"), said: c.events("counterpart.wake.day-catch-up.failed").map((e) => e.data) };
+      } finally {
+        store.getMeta = real;
+      }
+    });
+    assert.equal(got.out, null);
+    assert.deepEqual(got.said, [{ error: "TypeError" }]);
+  });
+
   test("first-wake latency, a store of 400 memories (printed for the PR)", async () => {
     const r = await rig();
     await yesterdayWithPlan(r, 400);

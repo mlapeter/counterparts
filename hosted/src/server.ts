@@ -274,7 +274,8 @@ export function createHostedServer(opts: HostedServerOptions): Server {
     }
     if (caller === null) {
       req.resume();
-      // THE DOOR'S 401s, COUNTED (GAUNTLET-R4 E, 2026-12-20): this process's count, why, and which client — never the
+      // THE DOOR'S TOKEN-CHECK 401s, COUNTED (GAUNTLET-R4 E, 2026-12-20; the locked-store and revoked 401s are not
+      // logged here): this process's count, why, and which client — never the
       // token, nor anything made from it. The client is the name the connection's `initialize` gave, when the door
       // knows the connection, else the User-Agent's product, cut to a short plain word (`clientWord`): both are
       // unauthenticated, so neither is trusted further than a log line. No store: a token that didn't check names none.

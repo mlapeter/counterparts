@@ -6590,7 +6590,9 @@ export class Counterpart {
       if (shown === null || shown.ceiling === null) return null;
       if (shown.hash === hashText(bundle) && shown.at !== undefined && shown.at >= at) return null;
       return this.refreshWake({ at, trigger: "day" });
-    } catch {
+    } catch (err) {
+      // Said, never silent (review of #1063): the wake goes on with the published bundle.
+      this.emit("counterpart.wake.day-catch-up.failed", undefined, { error: err instanceof Error && err.name.length > 0 ? err.name : "UNKNOWN" });
       return null;
     }
   }

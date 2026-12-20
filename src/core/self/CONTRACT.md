@@ -52,8 +52,11 @@ counted by doctor, and said in the next morning share).
   2026-12-20 (GAUNTLET-R4, a working default): on a store whose wake has no budget (hosted's
   remote door), the first wake of a day whose published bundle was composed for an earlier
   date renders and publishes it again for today first (`Counterpart#catchUpDay`, the
-  `refreshWake` render, trigger `day`), so its "Coming up" reads today. Once a day per store,
-  measured at ~17 ms on 400 memories and ~90 ms on 3,000; every later wake is as above.*
+  `refreshWake` render, trigger `day`), so its "Coming up" reads today. Once a day per store.
+  Its cost grows with the store, about 40 µs a memory (measured: ~17 ms more at 400 memories,
+  ~110 ms at 3,000, ~310 ms at 10,000, ~1 s at 25,000). The render is synchronous in the shared
+  door process, so a large store's first wake briefly holds up every account's calls. Every
+  later wake is as above.*
 - **A composed byte budget, a declared trim order (v1: hints → craft → threads → horizon →
   identity last), and untrimmable riders.** A budget on a sub-lane is not a budget, and trim
   order *within* a lane is policy too: *truncation must never be iteration luck.* [v1 §1 G3,
