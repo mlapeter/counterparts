@@ -32,7 +32,7 @@ import { join } from "node:path";
 import type { Particulars, SameJudgeOpinion, SameMemory } from "../src/core/sleep/same.js";
 
 /** Bump on any edit to the prompt or the parsing: old cache rows stop matching. */
-export const PROMPT_VERSION = "same-judge-v3";
+export const PROMPT_VERSION = "same-judge-v4";
 const MODEL = "haiku";
 const BATCH = 6;
 const TEXT_CAP = 1500;
@@ -230,20 +230,18 @@ function side(label: string, m: SameMemory, p: Particulars): string {
 export function buildPrompt(asks: readonly JudgeAsk[]): string {
   const head = `You judge pairs of notes from one person's AI memory store. Several AI sessions ("seats") write notes at once, so one event is often written two or more times in different words. Decide for each numbered pair whether the two notes record the same thing.
 
-First, for each pair, look for a SEPARATE ITEM: something one note carries that would be a note of its own even if the shared event had never happened: another decision, another ask or request, another finding or result about something else, another event, another topic. Most relays add details OF the shared event, and those are NOT separate items: its time, place, numbers, ids, files or links; its cause or reason; who did it, who reported, relayed or was told; what it means, the lesson drawn from it; the next step it leads to. Name the note that carries a separate item ("A" or "B"), or "none".
-
 Verdicts:
-- merge: a UNION. Both notes record the SAME single event, decision or fact, usually the same moment told by two sessions in different words, and each note may add details of that one event. Every particular both name agrees (who, when, how many, which, where, yes/no, who said it). Only possible when separate_item is "none".
+- merge: a UNION. Both notes record the SAME single event, decision or fact, usually the same moment told by two sessions in different words, and each note may add details OF that one event: its time, place, numbers, ids, files or links; its cause; who did it, reported, relayed or was told; what it means or the lesson drawn; the next step it leads to. Every particular both name agrees (who, when, how many, which, where, yes/no, who said it).
 - newer: the same thing at a later state. A status moved (asked then answered, not done then done, scheduled then happened, waiting then replied), or a value or headline wording was replaced minutes later. The earlier note is now stale.
-- apart: anything else. A BUNDLE: either note carries a separate item beyond the shared event (even when they share that event exactly) is apart. Two similar but separate events (two letters from one sender, another letter, two sessions each closing, two runs or weeks of one report, two days). A measurement vs a decision made from it. An owner's statement vs an agent's guess or reading. Different people, pets, times, numbers, amounts or places. A general rule vs one instance of it.
+- apart: anything else. A BUNDLE: either note also carries a SEPARATE item, one that would be a note of its own even if the shared event had never happened (another decision, ask, finding about something else, event or topic), is apart even when they share that event exactly. Two similar but separate events (two letters from one sender, another letter, two sessions each closing, two runs or weeks of one report, two days). A measurement vs a decision made from it. An owner's statement vs an agent's guess or reading. Different people, pets, times, numbers, amounts or places. A general rule vs one instance of it.
 
 When unsure, answer apart. Answer merge or newer only with high confidence; otherwise give confidence low.
 
-decided_by must be exactly one of: ${JUDGE_KINDS.join(", ")}. Use "bundle" whenever separate_item is not "none"; "same-event" or "same-fact-union" only for merge; "status-moved" or "wording-replaced" only for newer.
+decided_by must be exactly one of: ${JUDGE_KINDS.join(", ")}. "same-event" or "same-fact-union" only for merge; "status-moved" or "wording-replaced" only for newer.
 keep: for merge the fuller note, for newer the later note ("A" or "B"); for apart null.
 
 Answer with ONLY a JSON array, one object per pair, in order, nothing else:
-[{"pair":1,"separate_item":"A|B|none","verdict":"merge|newer|apart","confidence":"high|low","keep":"A|B|null","decided_by":"..."}]
+[{"pair":1,"verdict":"merge|newer|apart","confidence":"high|low","keep":"A|B|null","decided_by":"..."}]
 `;
   const body = asks
     .map((q, i) => {
