@@ -410,7 +410,7 @@ export async function depositEntries(
               unresolved: typeof draft["unresolved"] === "boolean" ? draft["unresolved"] : null,
               updates: typeof draft["updates"] === "string" ? draft["updates"] : null,
             },
-            { since: check.since, exclude: batch, ...(fence === undefined ? {} : { closed: fence }) },
+            { since: check.since, day: writeUp?.happenedOn ?? null, exclude: batch, ...(fence === undefined ? {} : { closed: fence }) },
           );
     if (checked !== null && "skip" in checked) {
       // Counted as landed, as a duplicate is: the store already holds what it says,
@@ -482,7 +482,10 @@ export async function depositEntries(
     // another folder's ask, and the walk's stale asks were answered in
     // another folder with no `updates`: nothing else names the ask to the
     // one session that knows it is answered.
-    const neighbours = server["neighboursOf"](result, batch, Math.min(CONTRADICTION_TUNABLES.NEIGHBOURS, CONTRADICTION_TUNABLES.NEIGHBOURS_PER_CALL - listed), session, "elsewhere");
+    // Not on a GRANTED write-up (`scope` given): `remember` is refused to that
+    // runner, so a line asking it to settle is a step it can't take, and this
+    // server's folder is the runner's, not the subject's.
+    const neighbours = server["neighboursOf"](result, batch, Math.min(CONTRADICTION_TUNABLES.NEIGHBOURS, CONTRADICTION_TUNABLES.NEIGHBOURS_PER_CALL - listed), session, scope === undefined ? "elsewhere" : false);
     const askShown = neighbours.find((n) => n.openAsk !== undefined)?.id;
     listed += neighbours.length;
     if (result.memoryId !== null) batch.push(result.memoryId);
@@ -521,7 +524,7 @@ export async function depositEntries(
       ...server["mayCloseOf"](result, { title: draft["title"], text: draft["content"], status: facts.sent.status }, askShown === undefined ? batch : [...batch, askShown]),
       ...server["answersReminder"](result, facts.sent, neighbours),
       ...(checked !== null && "maybe" in checked && result.deposited
-        ? { maySettle: { id: checked.maybe.id, ...(checked.maybe.title === null ? {} : { title: checked.maybe.title }) }, maySettleNote: writeUpMaybeNote(checked.maybe.id) }
+        ? { maySettle: { id: checked.maybe.id, ...(checked.maybe.title === null ? {} : { title: checked.maybe.title }) }, maySettleNote: writeUpMaybeNote(checked.maybe.id, scope !== undefined) }
         : {}),
       ...(settledBy !== null && result.deposited
         ? { settledBy: { id: settledBy.id, ...(settledBy.title === null ? {} : { title: settledBy.title }) }, settledByNote: writeUpSettledNote(settledBy.id) }

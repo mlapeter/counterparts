@@ -15,37 +15,45 @@
  * planned or proposed, or `unresolved: true`) or DONE, it is read against the
  * store:
  *
- *   - **settled**: an open entry, and a live memory born after the part's last
- *     word that says it was done (`status: done`) clears `SETTLED_SKIP`: the
- *     entry is minted as history, without its open status or flag (so a
- *     wrong match loses nothing: a headless write-up can't save it again),
- *     and the result names that memory;
- *   - **saved**: a live memory says nearly the same thing (`SAVED_SKIP`), and
- *     is the same kind of thing (open beside open, done beside done or
- *     no status): skipped, the result names it;
- *   - **maybe**: a newer done memory clears only `MAYBE` (the save-time
- *     neighbours' own lexical bar): the entry is minted, and the result says
- *     which memory may settle it. When unsure, mint and say so.
+ *   - **saved**: a live memory of the same kind (open beside open, done beside
+ *     done or no status) clears `SAVED_SKIP` AND tells the same thing word by
+ *     word (`reconsolidation.ts#sameTelling`, C1's own test: "at ten" is not
+ *     "at nine"): not minted, and the result names it. Open beside an open
+ *     twin is skipped too: C1 never fades an open twin because that would take
+ *     the task off Still open, and here the twin stays open;
+ *   - **settled**: an open entry, and a `done` memory that is NEWER than the
+ *     part (`newerThan`) clears `SETTLED_SKIP`, and the two name no different
+ *     days or numbers (`particularsDiffer`: the 13th's order is not the
+ *     20th's): minted as history, without its open status or flag — so a
+ *     wrong match costs the flag, never the words, which a headless write-up
+ *     could not save again — and the result names that memory;
+ *   - **maybe**: a done memory that is newer or may be (same day, no clock to
+ *     go on) clears only `MAYBE` (the save-time neighbours' lexical bar), or
+ *     clears the settled bar but fails one of its other tests: minted as sent,
+ *     and the result says which memory may settle it. When unsure, mint and
+ *     say so.
  *
  * Never checked: an entry that names `updates` (it is already a close or a
  * revision the writer chose), anything else (a plain fact is no debt), and
- * an empty session (nothing reaches here: an empty answer mints nothing).
- * Never names a memory the folder setting closes (`closed`). Reads only: no
- * model call, one token-index probe per entry.
+ * an empty answer (it mints nothing). Never names a memory the folder setting
+ * closes (`closed`). Reads only: no model call, one token-index probe per
+ * entry.
  */
+import { particularsDiffer, sameTelling } from "./reconsolidation.js";
 import { similarity } from "./remember/index.js";
 import { headOf, isHandoff } from "./recall/index.js";
 import { rowTombstoned, statusOf } from "./store/index.js";
 import type { MemoryRow, Store } from "./store/index.js";
 import { UNRESOLVED_META_KEY } from "./mint.js";
+import { SECOND_HAND_META_KEY } from "./types.js";
 
-/** Working defaults, held lightly (2026-12-20). Read at use. */
+/** Working defaults, held lightly (2026-12-20), unmeasured on a real store. Read at use. */
 export const WRITE_UP_CHECK_TUNABLES = {
   /** The switch. Off: every entry is minted as before. */
   ON: true as boolean,
   /** A newer `done` memory at or past this word overlap settles an open entry: minted as history, not open. */
   SETTLED_SKIP: 0.6 as number,
-  /** A memory at or past this overlap, the same kind of thing, is already saved: skipped. */
+  /** A memory at or past this overlap, the same kind of thing and the same telling, is already saved: skipped. */
   SAVED_SKIP: 0.85 as number,
   /** A newer `done` memory at or past this (and under `SETTLED_SKIP`) may settle it: minted, and said. `NEIGHBOUR_LEXICAL`'s value. */
   MAYBE: 0.4 as number,
@@ -64,8 +72,10 @@ export interface WriteUpCheckEntry {
 }
 
 export interface WriteUpCheckOptions {
-  /** The part's last word (UTC ms): "newer" means born after it. */
+  /** The part's last word (UTC ms). */
   readonly since: number;
+  /** The day the part was lived (`YYYY-MM-DD`, the write-up's `happenedOn`); null when unknown. */
+  readonly day: string | null;
   /** The folder setting's fence: true for a row whose folder may not be named here. */
   readonly closed?: (row: MemoryRow) => boolean;
   /** Ids never matched: this call's own earlier entries. */
@@ -95,6 +105,40 @@ function rowOpen(row: MemoryRow, meta: Readonly<Record<string, unknown>>): boole
   return status !== null && OPEN_STATUSES.has(status);
 }
 
+/** The last day a `happened_on` names (a day, a month, a year or `a..b`), as a sortable prefix. */
+function lastDayOf(happened: string): string {
+  const parts = happened.split("..");
+  return (parts[parts.length - 1] ?? happened).trim();
+}
+
+/**
+ * IS THIS MEMORY NEWER THAN THE PART? By when it HAPPENED (`occurred_on`, else
+ * a write-up's `happened_on`), not when it was
+ * written: a night's catch-up writes sessions up oldest first, minutes apart,
+ * so an older session's `done` is written after the next session's words.
+ * A first-hand memory (written live) is newer when it was written after the
+ * part's last word, unless it says it happened before the part's day. A
+ * second-hand one (another write-up) is newer only when it happened on a later
+ * day; on the same day, or with no day on either, it may be.
+ */
+function newerThan(row: MemoryRow, meta: Readonly<Record<string, unknown>>, opts: WriteUpCheckOptions): "newer" | "maybe" | "no" {
+  // When it happened: `occurred_on` (the writer's `occurredOn`), else a write-up's lived day.
+  const day = [row.occurred_on, row.happened_on].find((d): d is string => typeof d === "string" && d.trim() !== "") ?? null;
+  const happened = day === null ? null : lastDayOf(day);
+  if (meta[SECOND_HAND_META_KEY] === true) {
+    if (happened === null || opts.day === null) return (row.created_at ?? 0) > opts.since ? "maybe" : "no";
+    const theirs = happened.slice(0, Math.min(happened.length, opts.day.length));
+    const ours = opts.day.slice(0, theirs.length);
+    return theirs > ours ? "newer" : theirs === ours ? "maybe" : "no";
+  }
+  if ((row.created_at ?? 0) <= opts.since) return "no";
+  if (happened !== null && opts.day !== null) {
+    const theirs = happened.slice(0, Math.min(happened.length, opts.day.length));
+    if (theirs < opts.day.slice(0, theirs.length)) return "no";
+  }
+  return "newer";
+}
+
 /** The check for one entry (see the head of this file). Never throws: a store that won't answer checks nothing. */
 export function writeUpCheck(store: Store, entry: WriteUpCheckEntry, opts: WriteUpCheckOptions): WriteUpCheck {
   const T = WRITE_UP_CHECK_TUNABLES;
@@ -104,7 +148,9 @@ export function writeUpCheck(store: Store, entry: WriteUpCheckEntry, opts: Write
   const text = `${entry.title ?? ""}\n${entry.content}`;
   if (text.trim().length === 0) return null;
   const skip = new Set(opts.exclude ?? []);
-  let best: { settled: { row: MemoryRow; sim: number } | null; saved: { row: MemoryRow; sim: number } | null } = { settled: null, saved: null };
+  let saved: { row: MemoryRow; sim: number } | null = null;
+  let settled: { row: MemoryRow; sim: number } | null = null;
+  let maybe: { row: MemoryRow; sim: number } | null = null;
   try {
     for (const h of store.search(text, T.CANDIDATES)) {
       if (skip.has(h.id)) continue;
@@ -120,37 +166,48 @@ export function writeUpCheck(store: Store, entry: WriteUpCheckEntry, opts: Write
         continue;
       }
       if (opts.closed?.(row) === true) continue;
-      const sim = similarity(text, `${row.title ?? ""}\n${row.body}`);
+      const theirs = `${row.title ?? ""}\n${row.body}`;
+      const sim = similarity(text, theirs);
+      if (sim < T.MAYBE) continue;
       const status = statusOf(row.status);
       const open = rowOpen(row, meta);
-      const newer = (row.created_at ?? 0) > opts.since;
-      // Settled: an open entry, a newer done memory.
-      if (kind === "open" && status === "done" && newer && sim >= T.MAYBE && (best.settled === null || sim > best.settled.sim)) best = { ...best, settled: { row, sim } };
-      // Saved: the same kind of thing, nearly the same words.
+      // Saved: the same kind of thing, nearly the same words, the same telling.
       const sameKind = kind === "open" ? open : !open && (status === null || status === "done");
-      if (sameKind && sim >= T.SAVED_SKIP && (best.saved === null || sim > best.saved.sim)) best = { ...best, saved: { row, sim } };
+      if (sameKind && sim >= T.SAVED_SKIP && (saved === null || sim > saved.sim) && sameTelling(entry.content, row.body)) saved = { row, sim };
+      // Settled: an open entry, a newer done memory.
+      if (kind !== "open" || status !== "done") continue;
+      const when = newerThan(row, meta, opts);
+      if (when === "no") continue;
+      if (when === "newer" && sim >= T.SETTLED_SKIP && !particularsDiffer(text, theirs)) {
+        if (settled === null || sim > settled.sim) settled = { row, sim };
+      } else if (maybe === null || sim > maybe.sim) maybe = { row, sim };
     }
   } catch {
     return null;
   }
   const match = (row: MemoryRow): WriteUpMatch => ({ id: row.id, title: row.title });
-  if (best.saved !== null) return { skip: match(best.saved.row) };
-  if (best.settled !== null && best.settled.sim >= T.SETTLED_SKIP) return { settled: match(best.settled.row) };
-  if (best.settled !== null) return { maybe: match(best.settled.row) };
+  if (saved !== null) return { skip: match(saved.row) };
+  if (settled !== null) return { settled: match(settled.row) };
+  if (maybe !== null) return { maybe: match(maybe.row) };
   return null;
 }
 
 /** The detail beside a skipped entry. */
 export function writeUpSkippedDetail(id: string): string {
-  return `Not saved: ${id} already says nearly the same, so this would be a second copy.`;
+  return `Not saved: ${id} already says the same, so this would be a second copy.`;
 }
 
 /** The note beside an entry minted as history because a newer memory settled it. */
 export function writeUpSettledNote(id: string): string {
-  return `Saved as history, not open: ${id}, written after this session's words, already says it was done, so this would have been born waiting after its answer.`;
+  return `Saved as history, not open: ${id}, newer than this session's words, already says it was done, so this would have been born waiting after its answer.`;
 }
 
-/** The note beside an entry minted while a newer done memory may settle it. */
-export function writeUpMaybeNote(id: string): string {
-  return `Saved, but ${id}, written after this session's words, may already settle it. If it does, close this one: remember with only settle {holds: "${id}", over: this id, how: changed, why: "answered"}.`;
+/**
+ * The note beside an entry minted while a done memory may settle it.
+ * `headless`: a granted runner, to which `remember` is refused, is told no
+ * step it can't take.
+ */
+export function writeUpMaybeNote(id: string, headless: boolean): string {
+  const head = `Saved as sent, but ${id} may already settle it.`;
+  return headless ? head : `${head} If it does, close this one: remember with only settle {holds: "${id}", over: this id, how: changed, why: "answered"}.`;
 }

@@ -27,6 +27,7 @@ import type { HookInput } from "../src/adapters/claude-code/hooks.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer, ToolResult } from "../src/adapters/mcp/server.js";
 import { readSession, recordSession } from "../src/adapters/sessions.js";
+import { setScope, writeScopes } from "../src/adapters/scopes.js";
 
 const DAY = 24 * 3_600_000;
 const PIECE_GAP = 8 * 60_000;
@@ -57,16 +58,18 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-/** A session that talked in PROJ two days ago, then ended without writing anything up. */
-function endedUnwritten(id: string): void {
-  let at = Date.now() - 2 * DAY;
+const WAITING_WORDS = "I asked Dana whether the bakery takes the lemon cake order for Saturday, and I'm still waiting to hear.";
+
+/** A session that talked in PROJ (two days ago by default), then ended without writing anything up. */
+function endedUnwritten(id: string, opts: { daysAgo?: number; words?: string } = {}): void {
+  let at = Date.now() - (opts.daysAgo ?? 2) * DAY;
   const c = Counterpart.open({ dir: storeDir, now: () => at });
   const start = at;
   recordSession(storeDir, { sessionId: id, scope: PROJ, phase: "start", at: start });
   const turns: { role: "user" | "assistant"; text: string }[] = [];
   for (let i = 0; i < 6; i++) {
     at = start + i * PIECE_GAP;
-    turns.push({ role: "user", text: `Turn ${String(i)}: I asked Dana whether the bakery takes the lemon cake order for Saturday, and I'm still waiting to hear.` });
+    turns.push({ role: "user", text: `Turn ${String(i)}: ${opts.words ?? WAITING_WORDS}` });
     turns.push({ role: "assistant", text: `(${String(i)}) understood.` });
     c.captureSpans({ session: id, scope: PROJ, turns: [...turns] });
   }
@@ -88,8 +91,8 @@ function pointer(sessionId: string): string {
   }
 }
 
-function server(scope: string): McpServer {
-  const s = openServer({ dir: storeDir, scope });
+function server(scope: string, scopesFile?: string): McpServer {
+  const s = openServer({ dir: storeDir, scope, ...(scopesFile === undefined ? {} : { scopesFile }) });
   open.push(s.counterpart);
   return s;
 }
@@ -109,13 +112,15 @@ async function savedSince(memories: Record<string, unknown>[]): Promise<string[]
   return ids;
 }
 
-/** Point new-1 at old-1, fetch it, and answer with `memories`. */
-async function writeUp(memories: Record<string, unknown>[]): Promise<{ s: McpServer; out: Record<string, unknown> }> {
-  expect(pointer("new-1")).toContain("writeUp: old-1");
-  const s = server(PROJ);
-  const fetched = payload(await s.call("session_end", { session: "new-1", writeUp: "old-1" }));
+/** Point `live` at `ended`, fetch it, and answer with `memories`. */
+async function writeUp(memories: Record<string, unknown>[], opts: { live?: string; ended?: string; scopesFile?: string } = {}): Promise<{ s: McpServer; out: Record<string, unknown> }> {
+  const live = opts.live ?? "new-1";
+  const ended = opts.ended ?? "old-1";
+  expect(pointer(live)).toContain(`writeUp: ${ended}`);
+  const s = server(PROJ, opts.scopesFile);
+  const fetched = payload(await s.call("session_end", { session: live, writeUp: ended }));
   expect(fetched["reason"]).toBe("part");
-  const out = payload(await s.call("session_end", { session: "new-1", writeUp: "old-1", part: fetched["part"], memories }));
+  const out = payload(await s.call("session_end", { session: live, writeUp: ended, part: fetched["part"], memories }));
   return { s, out };
 }
 
@@ -135,6 +140,7 @@ const STALE = {
   status: "asked",
   unresolved: true,
 };
+const DONE_ENTRY = { title: DONE.title, content: DONE.text, status: "done" };
 const PLAIN = { content: "Dana's bakery is on Elm Street, two doors down from the hardware shop.", kind: "fact" };
 
 describe("W2: a write-up is checked against what was saved since", () => {
@@ -146,10 +152,10 @@ describe("W2: a write-up is checked against what was saved since", () => {
     expect(outcomes.map((o) => o["stored"])).toEqual([true, true]);
     const stale = outcomes[0] as Record<string, unknown>;
     expect((stale["settledBy"] as Record<string, unknown> | undefined)?.["id"]).toBe(done);
-    expect(String(stale["settledByNote"])).toContain(done as string);
+    expect(String(stale["settledByNote"])).toContain(String(done));
     const row = s.counterpart.store.row(stale["id"] as string);
     expect(row?.status ?? null).toBeNull();
-    expect(await stillOpenIds(s)).not.toContain(stale["id"]);
+    expect(await stillOpenIds(s)).not.toContain(String(stale["id"]));
     // The plain fact is not checked, and not touched.
     expect(outcomes[1]?.["settledBy"]).toBeUndefined();
     expect(outcomes[1]?.["skippedFor"]).toBeUndefined();
@@ -158,16 +164,85 @@ describe("W2: a write-up is checked against what was saved since", () => {
   test("an entry already saved in nearly the same words is not minted again; a part of only such entries still closes", async () => {
     endedUnwritten("old-1");
     const [saved] = await savedSince([{ title: "Lemon cake order for Saturday", text: "Dana confirmed the bakery takes the lemon cake order for Saturday, pickup at ten.", status: "done" }]);
-    const { out } = await writeUp([{ title: "Lemon cake order for Saturday", content: "Dana confirmed the bakery takes the lemon cake order for Saturday, pickup at ten on the dot.", status: "done" }]);
+    const { out } = await writeUp([{ title: "Lemon cake order for Saturday", content: "Dana confirmed that the bakery takes the lemon cake order for Saturday, pickup at ten.", status: "done" }]);
     expect(out["isError"] ?? false).toBe(false);
     expect(out["reason"]).not.toBe("nothing-landed");
     const outcomes = out["outcomes"] as Record<string, unknown>[];
     expect(outcomes[0]?.["stored"]).toBe(false);
     expect(outcomes[0]?.["reason"]).toBe("write-up-saved");
     expect((outcomes[0]?.["skippedFor"] as Record<string, unknown> | undefined)?.["id"]).toBe(saved);
-    // The last part's answer marked the ended session written up.
+    // The last part's answer marked the ended session written up: no later start is pointed at it.
     expect(out["marked"]).toBe(true);
     expect(readSession(storeDir, "old-1")).not.toBeNull();
+    expect(pointer("new-2")).not.toContain("writeUp: old-1");
+  });
+
+  test("not a copy: the same words but another time are minted (C1's same-telling test)", async () => {
+    endedUnwritten("old-1");
+    await savedSince([{ title: "Lemon cake order for Saturday", text: "Dana confirmed the bakery takes the lemon cake order for Saturday, pickup at ten.", status: "done" }]);
+    const { out } = await writeUp([{ title: "Lemon cake order for Saturday", content: "Dana confirmed the bakery takes the lemon cake order for Saturday, pickup at nine.", status: "done" }]);
+    const outcomes = out["outcomes"] as Record<string, unknown>[];
+    expect(outcomes[0]?.["stored"]).toBe(true);
+    expect(outcomes[0]?.["skippedFor"]).toBeUndefined();
+  });
+
+  test("keep apart: a newer done about another day's order is only named, and the ask stays open", async () => {
+    endedUnwritten("old-1");
+    const [done] = await savedSince([{ title: "Bakery lemon cake order answered", text: "Dana said yes: the bakery takes the lemon cake order for the 13th, pickup at ten.", status: "done" }]);
+    const { s, out } = await writeUp([
+      { title: "Waiting on the bakery about the lemon cake order", content: "Asked Dana whether the bakery takes the lemon cake order for the 20th; waiting on her answer.", status: "asked", unresolved: true },
+    ]);
+    const outcomes = out["outcomes"] as Record<string, unknown>[];
+    expect(outcomes[0]?.["settledBy"]).toBeUndefined();
+    expect((outcomes[0]?.["maySettle"] as Record<string, unknown> | undefined)?.["id"]).toBe(done);
+    expect(s.counterpart.store.row(outcomes[0]?.["id"] as string)?.status).toBe("asked");
+    expect(await stillOpenIds(s)).toContain(String(outcomes[0]?.["id"]));
+  });
+
+  test("older, not newer: a done that happened before the session's day settles nothing", async () => {
+    endedUnwritten("old-1");
+    const before = new Date(Date.now() - 4 * DAY).toISOString().slice(0, 10);
+    await savedSince([{ ...DONE, occurredOn: before }]);
+    const { s, out } = await writeUp([STALE]);
+    const outcomes = out["outcomes"] as Record<string, unknown>[];
+    expect(outcomes[0]?.["settledBy"]).toBeUndefined();
+    expect(outcomes[0]?.["maySettle"]).toBeUndefined();
+    expect(s.counterpart.store.row(outcomes[0]?.["id"] as string)?.status).toBe("asked");
+    expect(await stillOpenIds(s)).toContain(String(outcomes[0]?.["id"]));
+  });
+
+  test("written up oldest first: an older session's done, written up first, does not settle the next session's wait", async () => {
+    endedUnwritten("old-0", { daysAgo: 3, words: "Dana said yes, the bakery takes the lemon cake order for Saturday, pickup at ten." });
+    endedUnwritten("old-1");
+    const first = await writeUp([DONE_ENTRY], { live: "new-0", ended: "old-0" });
+    expect((first.out["outcomes"] as Record<string, unknown>[])[0]?.["stored"]).toBe(true);
+    const { s, out } = await writeUp([STALE], { live: "new-1", ended: "old-1" });
+    const outcomes = out["outcomes"] as Record<string, unknown>[];
+    expect(outcomes[0]?.["stored"]).toBe(true);
+    expect(outcomes[0]?.["settledBy"]).toBeUndefined();
+    expect(s.counterpart.store.row(outcomes[0]?.["id"] as string)?.status).toBe("asked");
+  });
+
+  test("an entry with updates is not checked: the writer chose its close", async () => {
+    endedUnwritten("old-1");
+    const [done] = await savedSince([DONE]);
+    const { out } = await writeUp([{ ...STALE, updates: done }]);
+    const outcomes = out["outcomes"] as Record<string, unknown>[];
+    expect(outcomes[0]?.["settledBy"]).toBeUndefined();
+    expect(outcomes[0]?.["maySettle"]).toBeUndefined();
+    expect(outcomes[0]?.["skippedFor"]).toBeUndefined();
+  });
+
+  test("the folder setting: a done in a folder set off is never named, and the entry is minted as sent", async () => {
+    endedUnwritten("old-1");
+    await savedSince([DONE]);
+    const file = join(root, "scopes.json");
+    writeScopes(file, setScope(setScope(null, PROJ, "on", { at: "2026-09-01" }), OTHER, "off", { at: "2026-09-01" }));
+    const { s, out } = await writeUp([STALE], { scopesFile: file });
+    const outcomes = out["outcomes"] as Record<string, unknown>[];
+    expect(outcomes[0]?.["settledBy"]).toBeUndefined();
+    expect(outcomes[0]?.["maySettle"]).toBeUndefined();
+    expect(s.counterpart.store.row(outcomes[0]?.["id"] as string)?.status).toBe("asked");
   });
 
   test("a less clear match is minted open, with a note naming the memory that may settle it", async () => {
@@ -180,7 +255,7 @@ describe("W2: a write-up is checked against what was saved since", () => {
     expect(outcomes[0]?.["stored"]).toBe(true);
     expect(outcomes[0]?.["settledBy"]).toBeUndefined();
     expect((outcomes[0]?.["maySettle"] as Record<string, unknown> | undefined)?.["id"]).toBe(done);
-    expect(String(outcomes[0]?.["maySettleNote"])).toContain(done as string);
+    expect(String(outcomes[0]?.["maySettleNote"])).toContain(String(done));
     expect(s.counterpart.store.row(outcomes[0]?.["id"] as string)?.status).toBe("asked");
   });
 
@@ -192,7 +267,7 @@ describe("W2: a write-up is checked against what was saved since", () => {
     expect(outcomes[0]?.["settledBy"]).toBeUndefined();
     expect(outcomes[0]?.["maySettle"]).toBeUndefined();
     expect(s.counterpart.store.row(outcomes[0]?.["id"] as string)?.status).toBe("asked");
-    expect(await stillOpenIds(s)).toContain(outcomes[0]?.["id"]);
+    expect(await stillOpenIds(s)).toContain(String(outcomes[0]?.["id"]));
   });
 
   test("control: an ordinary session_end (not a write-up) is not checked", async () => {

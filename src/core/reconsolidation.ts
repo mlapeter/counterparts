@@ -1834,6 +1834,26 @@ export function sameTelling(a: string, b: string, wordVector: (word: string) => 
 }
 
 /**
+ * DO TWO TEXTS NAME DIFFERENT DAYS OR NUMBERS? (W2, 2026-12-20, for the
+ * write-up check.) `sameTelling`'s two-sided rule, for its day-and-time and
+ * count classes only (digits count): each side has one the other lacks — the
+ * 13th and the 20th, Tuesday and Thursday — so the two are about different
+ * occurrences, however alike their other words. One side alone adding one is
+ * not a conflict. Pure.
+ */
+export function particularsDiffer(a: string, b: string): boolean {
+  const classOf = (w: string): string | undefined => (/\d/.test(w) ? "count" : CLASSES.get(w));
+  const wa = new Set(tellingWords(a));
+  const wb = new Set(tellingWords(b));
+  for (const cls of ["when", "count"]) {
+    const here = [...wa].some((w) => classOf(w) === cls && !wb.has(w));
+    const there = [...wb].some((w) => classOf(w) === cls && !wa.has(w));
+    if (here && there) return true;
+  }
+  return false;
+}
+
+/**
  * Was this pair settled by the engine as a retelling, and does that settle
  * still stand (its newest settle not undone, made by the detector)? The one
  * kind of settle a session may undo (C1): the owner's, a writer's, a dream's
