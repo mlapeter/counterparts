@@ -2228,6 +2228,12 @@ function excerptOf(body: string, chars: number): string {
  * is not read as waiting on a publish note); the sentence also counts toward
  * the row clearing the bar at all, so a long memory mostly about something
  * else is still found. Nothing is closed here.
+ *
+ * **Any folder, fenced** (W2, 2026-12-20): the candidates were always every
+ * folder's; the caller's `askFolders` now keeps an ask in a folder the folder
+ * setting closes from being flagged (it may still be listed as a plain
+ * neighbour, as before), labels one from outside the writer's project with
+ * its `folder`, and, for `session_end`, flags only such an ask.
  */
 export function writeNeighbours(
   store: Store,

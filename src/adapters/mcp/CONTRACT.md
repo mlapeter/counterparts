@@ -382,14 +382,21 @@ actually wrote (chapter), the written self page or the version a write to it pro
     owes in this project by `core/coverage/`'s rule (2026-09-30), and only for the
     session the hook POINTED this one at (`writeUpPointer`, evidence the model cannot
     write) — or, on the GRANTED path (guarantee 17), one the writing session's own record
-    lists.
+    lists. **THE WRITE-UP CHECK** (W2, 2026-12-20, `core/write-up-check.ts`, lightly held):
+    before an answer's entry that would be open (asked, planned, proposed, `unresolved`)
+    or done is minted, it is read against the store. One a live memory already says in
+    nearly the same words is not minted (`write-up-saved`, `skippedFor`); an open one a
+    `done` memory born after the part's last word clearly settles is minted as history,
+    without its open status or flag (`settledBy`); a less clear newer `done` is named
+    beside a minted entry (`maySettle`). Never an entry with `updates`; never a memory the
+    folder setting closes.
     Refused, each by name, writing nothing: `handoff-not-accepted`, `unknown-session`,
     `live-session` (this session's own id included), `other-project`,
     `already-written-up`, `owes-nothing` (with `why`: below-threshold, answered, no-text),
     `not-asked` (a fetch it was not pointed at, memories before a fetch), `wrong-part`,
     `part-already-written`, `memories-required` (present and not readable as a list),
-    `nothing-landed` (every entry of a non-empty batch refused; a duplicate counts as
-    landed), `part-not-landed` (a memory of this part threw and the same memories can come
+    `nothing-landed` (every entry of a non-empty batch refused; a duplicate, or an entry the
+    write-up check skipped as already saved, counts as landed), `part-not-landed` (a memory of this part threw and the same memories can come
     back: what landed stands and the part stays open; on a last part where one landed its
     claim took the words, so the part closes and says `notLanded`), `io-failed` (the fetch could not record the hand-over, so hands nothing),
     `claimed` (another writer holds it now), `allowance-spent` (a granted runner past
