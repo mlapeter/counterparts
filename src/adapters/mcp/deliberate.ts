@@ -38,6 +38,7 @@ import { nightKindOf, readNight } from "./nights.js";
 import type { NightSummary } from "./nights.js";
 import { localStamp } from "../../core/time.js";
 import { UNBOUND_SESSION } from "../../core/types.js";
+import { CLAUDE_AI_SCOPE } from "../hosts.js";
 import type { SemanticSource } from "../../core/recall/index.js";
 
 // ── the result's size, which is a capability of the HOST, not a preference ──
@@ -955,8 +956,11 @@ export function provenanceParts(
             : (named ?? "an earlier session");
     const home = homedir();
     const scope = handoff?.scope ?? row.origin_scope;
+    // `claude-ai:` IS NO PLACE TO A READER (GAUNTLET-R4, 2026-12-20): every AI on a hosted account files there, so
+    // "in claude-ai:" told nothing, and ChatGPT read it as "Claude wrote this". The scope stays the row's place
+    // key; it is only not said. `claude-desktop:` and every folder are said as before.
     const where =
-      scope === null || scope.length === 0
+      scope === null || scope.length === 0 || scope === CLAUDE_AI_SCOPE
         ? null
         : home.length > 1 && (scope === home || scope.startsWith(`${home}/`))
           ? `~${scope.slice(home.length)}`
