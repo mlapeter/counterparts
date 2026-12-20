@@ -291,11 +291,15 @@ upper bound), **conn other** (the same from another AI), **none** (the rest). A 
 who pressed Allow and closed the page after it without its button (their `oauth.allowed` event stays; nothing works).
 
 **Two DIR1 switches, both off by default** (Railway variables; a redeploy picks them up, and unsetting one goes back):
-- `HOSTED_ARRIVAL_PAGE=1`: after Allow, a claude.ai connect from someone who didn't come through the site and hasn't
+- `HOSTED_ARRIVAL_PAGE`: after Allow, a claude.ai connect from someone who didn't come through the site and hasn't
   finished setup sees "Two quick things so it works well" (the instructions with Copy, Always allow) and a "Done, take
-  me back to Claude" button, instead of going straight back. Turn it on only after a walk inside claude.ai's real
-  connect (the directory's Connect, sign up, Allow, the page, the button, connected). Off, the Allow page, the
-  hand-back and the day-two nudge are as before DIR1.
+  me back to Claude" button, instead of going straight back. Three values: unset (or empty, or `off`) is off; `all` is
+  everyone; anything else is a comma-separated list of email globs, matched against the signed-in person's email at
+  Allow (whole address, any case, `*` any run of characters, the style of `HOSTED_FUNNEL_OURS`), for example
+  `*gauntlet3*` for a walk account alone. Turn it on for everyone only after a walk inside claude.ai's real connect
+  (the directory's Connect, sign up, Allow, the page, the button, connected). Don't disconnect or reconnect a claude.ai
+  connector to test it: the directory dashboard counts disconnects (the close-and-reconnect path is a server test,
+  `hosted/test/dir1-arrival.test.ts`). Off, the Allow page, the hand-back and the day-two nudge are as before DIR1.
 - `HOSTED_WELCOME_CONNECTING=1`: a sign-up made inside a claude.ai connect gets the welcome for someone already
   connecting (the two things left, never "connect it"). Off, the welcome is as before (DIR3's). Waits for Mike's words.
 

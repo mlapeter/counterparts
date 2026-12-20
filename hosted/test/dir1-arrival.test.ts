@@ -22,8 +22,8 @@ import type { AppOptions } from "../src/app.js";
 import { funnelCommand } from "../src/funnel.js";
 import { DIRECTORY_SETUP_URL, DIRECTORY_WORDS } from "../src/directory-arrival.js";
 import { WELCOME_CONNECTING, connectingWelcomeMail, welcomeMail } from "../src/email.js";
-import { hooksEnv } from "../src/main.js";
-import { ARRIVAL_ONCE_SCRIPT, ARRIVAL_WORDS } from "../src/oauth.js";
+import { arrivalPageEnv, hooksEnv } from "../src/main.js";
+import { ARRIVAL_ONCE_SCRIPT, ARRIVAL_WORDS, arrivalOn } from "../src/oauth.js";
 import { CLAUDE_INSTRUCTIONS_STEP, CLAUDE_PERMISSIONS_STEP, SETUP_DONE_WORDS, SETUP_INSTRUCTIONS } from "../src/pages.js";
 import { escapeHtml } from "../src/web.js";
 import { pressLink, refreshTarget, rpc, tempRoot } from "./helpers.js";
@@ -439,5 +439,39 @@ describe("DIR1: the welcome for someone already connecting (its own switch)", ()
     assert.ok(dir.text.includes(DIRECTORY_SETUP_URL));
     const site = of("site-off@example.com");
     assert.equal(site.text, welcomeMail(r.origin, stopOf(site.text)).text);
+  });
+});
+
+describe("DIR1: the page after Allow's scope (HOSTED_ARRIVAL_PAGE)", () => {
+  test("the setting's three values: off (unset, empty, off), all, a list of email globs", () => {
+    assert.deepEqual(arrivalPageEnv(undefined), {});
+    assert.deepEqual(arrivalPageEnv(""), {});
+    assert.deepEqual(arrivalPageEnv("off"), {});
+    assert.deepEqual(arrivalPageEnv("all"), { arrivalPage: true });
+    assert.deepEqual(arrivalPageEnv(" *gauntlet3* , walker@example.com ,"), { arrivalPage: ["*gauntlet3*", "walker@example.com"] });
+    assert.equal(arrivalOn(undefined, "a@example.com"), false);
+    assert.equal(arrivalOn(true, "a@example.com"), true);
+    assert.equal(arrivalOn(["*gauntlet3*"], "Walk+Gauntlet3@Example.com"), true, "any case, anywhere in the address");
+    assert.equal(arrivalOn(["*gauntlet3*"], "someone@example.com"), false);
+    assert.equal(arrivalOn(["walker@example.com"], "walker@example.com"), true);
+    assert.equal(arrivalOn(["walker@example.com"], "xwalker@example.com"), false, "the whole address");
+    assert.equal(arrivalOn(["a.b@example.com"], "aXb@example.com"), false, "a dot is a dot");
+    assert.equal(arrivalOn(["*"], null), false);
+  });
+
+  test("a list: the walk account gets the page, everyone else today's hand-back", async () => {
+    const r = await open({ arrivalPage: ["*gauntlet3*"] });
+    const walk = new Browser(r.origin);
+    const p1 = await signUpInsideConnect(r, walk, "walk+gauntlet3@example.com", null);
+    const html1 = await (await pressAllow(walk, p1)).text();
+    assert.ok(arrivalTarget(html1) !== null, "the walk account");
+    await finish(r, walk, p1, arrivalTarget(html1)!);
+    const other = new Browser(r.origin);
+    const p2 = await signUpInsideConnect(r, other, "someone@example.com", null);
+    const allow = await (await other.go(p2.allowPath)).text();
+    assert.ok(allow.includes(DIRECTORY_SETUP_URL) && !allow.includes(ARRIVAL_WORDS.next), "today's Allow page");
+    const html2 = await (await other.form(p2.allowPath, { csrf: csrfOf(allow), decision: "allow" })).text();
+    assert.equal(arrivalTarget(html2), null);
+    await finish(r, other, p2, refreshTarget(html2)!);
   });
 });

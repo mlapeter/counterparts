@@ -102,7 +102,19 @@ export interface OAuthOptions {
    * (`AppOptions.arrivalPage`, `HOSTED_ARRIVAL_PAGE=1`): ROADMAP walks it inside claude.ai's real connect first. Off,
    * the Allow page, the hand-back and the nudge are as before it.
    */
-  readonly arrivalPage?: boolean;
+  readonly arrivalPage?: true | readonly string[];
+}
+
+/**
+ * DIR1: whether the page after Allow is on for this email: `true` for everyone, or a list of address globs (`*` any
+ * run of characters, whole address, any case; the same style as `HOSTED_FUNNEL_OURS`), so a walk account can try it
+ * alone. Absent or an empty list: nobody.
+ */
+export function arrivalOn(setting: true | readonly string[] | undefined, email: string | null): boolean {
+  if (setting === true) return true;
+  if (setting === undefined || email === null) return false;
+  const address = email.toLowerCase();
+  return setting.some((glob) => new RegExp(`^${glob.trim().toLowerCase().split("*").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`).test(address));
 }
 
 export interface OAuth {
@@ -611,7 +623,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
    * site's and /account's own steps are open in their tab: BACK1's line stays theirs), and setup not finished.
    */
   const arrives = (clientId: string, redirectUris: readonly string[], personId: string): boolean =>
-    opts.arrivalPage === true &&
+    arrivalOn(opts.arrivalPage, accounts.person(personId)?.email ?? null) &&
     connectionKind(clientId, redirectUris) === "claude" &&
     clientId !== CLAUDE_CODE_CLIENT_ID &&
     !cameThroughSite(accounts.attributionOf(personId)) &&

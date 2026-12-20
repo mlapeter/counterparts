@@ -8,7 +8,7 @@
 - **One row per connection.** Pressing Allow twice, or closing a connect and starting again, no longer leaves a second,
   "Not working" row on the account page: the next Allow for the same app removes an earlier one that never gave
   anything out. Hosted only.
-- **Two switches for the directory arrival, both off.** `HOSTED_ARRIVAL_PAGE=1` shows someone arriving from Claude's
+- **Two switches for the directory arrival, both off.** `HOSTED_ARRIVAL_PAGE` (`all`, or a list of email globs for a walk account) shows someone arriving from Claude's
   directory "Two quick things so it works well" (the instructions to paste, Always allow) after Allow, with a "Done,
   take me back to Claude" button that finishes the connect. `HOSTED_WELCOME_CONNECTING=1` gives a sign-up made inside
   a claude.ai connect a welcome with the two things left instead of "connect it". Off, both are as before. Hosted only.
