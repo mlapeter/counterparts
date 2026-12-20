@@ -237,6 +237,34 @@ describe("DIR1: the page after Allow", () => {
     assert.doesNotMatch(await (await b.go("/account")).text(), /<p class="cp-dead">/);
   });
 
+  test("the clean-up's edges: only this person's never-used claude.ai grant goes; their unused ChatGPT grant, another person's unused claude.ai grant, and one holding a code not yet exchanged stay", async () => {
+    const r = await open(ON);
+    const b = new Browser(r.origin);
+    const p = await signUpInsideConnect(r, b, "edges@example.com", null);
+    const pid = r.app.accounts.personByIdentity("email", "edges@example.com")!;
+    await signUpInsideConnect(r, new Browser(r.origin), "edges2@example.com", null);
+    const pid2 = r.app.accounts.personByIdentity("email", "edges2@example.com")!;
+    const P = r.app.oauth.provider;
+    const grantFor = async (accountId: string, clientId: string): Promise<string> => {
+      const g = new P.Grant({ accountId, clientId });
+      g.addOIDCScope("memory");
+      return g.save();
+    };
+    const gptUnused = await grantFor(pid, CHATGPT.client_id);
+    const otherPersonUnused = await grantFor(pid2, CLAUDE_AI_ID);
+    const codeHolder = await grantFor(pid, CLAUDE_AI_ID);
+    const client = await P.Client.find(CLAUDE_AI_ID);
+    await new P.AuthorizationCode({ accountId: pid, grantId: codeHolder, client, redirectUri: CALLBACK, scope: "memory", codeChallenge: "x".repeat(43), codeChallengeMethod: "S256" } as never).save();
+    const plainUnused = await grantFor(pid, CLAUDE_AI_ID);
+    await pressAllow(b, p);
+    const mine = new Set(r.app.oauth.store.grantsOf(pid).map((g) => g.id));
+    assert.ok(mine.has(gptUnused), "their unused ChatGPT grant stays");
+    assert.ok(mine.has(codeHolder), "a code given out and not yet exchanged keeps its grant");
+    assert.ok(!mine.has(plainUnused), "their plain never-used claude.ai grant goes");
+    assert.equal(mine.size, 3, "the ChatGPT one, the code holder, and the one this Allow made");
+    assert.ok(r.app.oauth.store.grantsOf(pid2).some((g) => g.id === otherPersonUnused), "another person's grant stays");
+  });
+
   test("the page closed, then connecting again: one working claude.ai row; a connection that worked is never removed", async () => {
     const r = await open(ON);
     const first = new Browser(r.origin);
@@ -330,6 +358,23 @@ describe("DIR1: /account keeps the steps until the first remember, or Done", () 
     await firstToolCall(r, c);
     assert.match(await (await c.browser.go("/account")).text(), /<h1>Your account<\/h1>/, "a status call, nothing kept, folds them");
     assert.equal(r.app.accounts.setupDone(personId), false);
+  });
+
+  test("an older account's \"I've done these\" folds the steps too (before any call)", async () => {
+    const clock = { t: Date.now() };
+    const r = await open({ now: () => clock.t });
+    clock.t -= 60_000;
+    const c = await connect(r, { clientId: CLAUDE_AI_ID, email: "older-done@example.com", invite: r.app.accounts.createInvite().code });
+    clock.t += 60_000;
+    const personId = r.app.accounts.personByIdentity("email", "older-done@example.com")!;
+    assert.ok(r.app.accounts.person(personId)!.createdAt < r.app.accounts.setupRuleSince()!, "made before the rule's start");
+    const html = await (await c.browser.go("/account")).text();
+    assert.match(html, /<h1>Finish setting up<\/h1>/);
+    assert.ok(html.includes(escapeHtml(SETUP_DONE_WORDS.lead)));
+    const form = /<form method="post" action="\/account\/setup-done"[\s\S]*?<\/form>/.exec(html)![0];
+    assert.equal((await c.browser.form("/account/setup-done", { csrf: csrfOf(form) })).status, 303);
+    assert.match(await (await c.browser.go("/account")).text(), /<h1>Your account<\/h1>/);
+    assert.equal(r.app.accounts.lastSeenOn(personId), null, "no call: the button alone folded them");
   });
 
   test("Done folds them for good; without its form's token it does nothing", async () => {
@@ -444,11 +489,17 @@ describe("DIR1: the welcome for someone already connecting (its own switch)", ()
 
 describe("DIR1: the page after Allow's scope (HOSTED_ARRIVAL_PAGE)", () => {
   test("the setting's three values: off (unset, empty, off), all, a list of email globs", () => {
-    assert.deepEqual(arrivalPageEnv(undefined), {});
-    assert.deepEqual(arrivalPageEnv(""), {});
-    assert.deepEqual(arrivalPageEnv("off"), {});
-    assert.deepEqual(arrivalPageEnv("all"), { arrivalPage: true });
-    assert.deepEqual(arrivalPageEnv(" *gauntlet3* , walker@example.com ,"), { arrivalPage: ["*gauntlet3*", "walker@example.com"] });
+    assert.deepEqual(arrivalPageEnv(undefined), { options: {}, warnings: [] });
+    assert.deepEqual(arrivalPageEnv(""), { options: {}, warnings: [] });
+    assert.deepEqual(arrivalPageEnv("off"), { options: {}, warnings: [] });
+    assert.deepEqual(arrivalPageEnv("all"), { options: { arrivalPage: true }, warnings: [] });
+    assert.deepEqual(arrivalPageEnv(" *gauntlet3* , walker@example.com ,"), { options: { arrivalPage: ["*gauntlet3*", "walker@example.com"] }, warnings: [] });
+    // "1" (the old way to say on) is a glob that matches nobody: kept, and said at boot, with no address in the words.
+    const one = arrivalPageEnv("1");
+    assert.deepEqual(one.options, { arrivalPage: ["1"] });
+    assert.equal(one.warnings.length, 1);
+    assert.match(one.warnings[0]!, /neither "@" nor "\*"/);
+    assert.equal(arrivalOn(one.options.arrivalPage, "someone@example.com"), false);
     assert.equal(arrivalOn(undefined, "a@example.com"), false);
     assert.equal(arrivalOn(true, "a@example.com"), true);
     assert.equal(arrivalOn(["*gauntlet3*"], "Walk+Gauntlet3@Example.com"), true, "any case, anywhere in the address");

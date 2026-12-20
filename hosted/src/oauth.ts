@@ -98,9 +98,10 @@ export interface OAuthOptions {
   /** DIR3: is the claude.ai plugin's download offered to this person (`AppOptions.hooksPluginDownload`)? Absent: no. */
   readonly pluginOffered?: (personId: string) => boolean;
   /**
-   * DIR1 (12-20): the page after Allow (`arrivalPage`) for someone arriving from Claude's directory. Off unless set
-   * (`AppOptions.arrivalPage`, `HOSTED_ARRIVAL_PAGE=1`): ROADMAP walks it inside claude.ai's real connect first. Off,
-   * the Allow page, the hand-back and the nudge are as before it.
+   * DIR1 (12-20): the page after Allow (`arrivalPage`) for someone arriving from Claude's directory: `true` for
+   * everyone, or a list of email globs (`arrivalOn`). Off unless set (`AppOptions.arrivalPage`; `HOSTED_ARRIVAL_PAGE`
+   * is `all` or the globs, `main.ts#arrivalPageEnv`): ROADMAP walks it inside claude.ai's real connect first. Off, the
+   * Allow page, the hand-back and the nudge are as before it.
    */
   readonly arrivalPage?: true | readonly string[];
 }

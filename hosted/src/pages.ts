@@ -864,7 +864,7 @@ export function anyLive(connections: readonly ConnectionView[]): boolean {
  */
 export const STEPS_AFTER_ALLOW: Readonly<Record<SetupHost, number>> = { setup: 1, chatgpt: 1, gemini: 4 };
 /** DIR1: under the steps while they're unfinished: the person says they're done, and the steps fold (`/account/setup-done`). */
-export const SETUP_DONE_WORDS = { lead: "Done all of these? These steps fold away once your AI first keeps something, or now:", button: "I've done these" } as const;
+export const SETUP_DONE_WORDS = { lead: "Done all of these? These steps fold away on their own once your AI starts using your memory, or now:", button: "I've done these" } as const;
 /** The line at the top of /account while the setup steps are unfinished, and the dashboard's one-line banner. */
 export const FINISH_SETUP_BANNER = "A few steps left to finish setup";
 
@@ -925,7 +925,8 @@ export function setupFinished(accounts: Pick<Accounts, "person" | "lastSeenOn" |
   const person = accounts.person(personId);
   if (person === null || person.createdAt < LAST_SEEN_SINCE) return true;
   const since = accounts.setupRuleSince();
-  if (since === null || person.createdAt < since || now - person.createdAt > SETUP_DONE_KEPT_MS) return accounts.lastSeenOn(personId) !== null;
+  // FIN1's rule (any tool call), and the person's own "I've done these" too, so the button works for them as well.
+  if (since === null || person.createdAt < since || now - person.createdAt > SETUP_DONE_KEPT_MS) return accounts.lastSeenOn(personId) !== null || accounts.setupDone(personId);
   return accounts.setupDone(personId);
 }
 
