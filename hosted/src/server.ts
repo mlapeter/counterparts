@@ -233,6 +233,7 @@ export function createHostedServer(opts: HostedServerOptions): Server {
   const clients = new ConnectionClients();
   // How many /mcp calls this process has answered 401 (GAUNTLET-R4 E), said on each one's log line.
   let unauthorizedCount = 0;
+  let noTokenCount = 0;
 
   const mcp = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     // A BROWSER CLIENT ON THE ALLOW-LIST (DIR1: MCP Inspector's web page): its preflight is answered and
@@ -277,10 +278,15 @@ export function createHostedServer(opts: HostedServerOptions): Server {
       // token, nor anything made from it. The client is the name the connection's `initialize` gave, when the door
       // knows the connection, else the User-Agent's product, cut to a short plain word (`clientWord`): both are
       // unauthenticated, so neither is trusted further than a log line. No store: a token that didn't check names none.
+      // A call with no token is how every OAuth client starts (discovery), and a scanner's every hit: those lines
+      // are thinned to the 1st, 10th, 100th… and every 1,000th. A token that didn't check is said each time.
       unauthorizedCount += 1;
-      const conn = req.headers["mcp-session-id"];
-      const known = typeof conn === "string" && conn.length > 0 ? clients.get(conn) : undefined;
-      event("door.unauthorized", "none", `n=${String(unauthorizedCount)} why=${token === null ? "no-token" : "bad-token"} client=${clientWord(known ?? req.headers["user-agent"])}`);
+      if (token === null) noTokenCount += 1;
+      if (token !== null || saidAt(noTokenCount)) {
+        const conn = req.headers["mcp-session-id"];
+        const known = typeof conn === "string" && conn.length > 0 ? clients.get(conn) : undefined;
+        event("door.unauthorized", "none", `n=${String(unauthorizedCount)} why=${token === null ? `no-token no-token-n=${String(noTokenCount)}` : "bad-token"} client=${clientWord(known ?? req.headers["user-agent"])}`);
+      }
       text(res, 401, token === null ? DOOR_WORDS.noToken : DOOR_WORDS.badToken, { ...challenge(token === null ? undefined : "invalid_token"), ...hsts });
       return;
     }
@@ -499,4 +505,9 @@ export function clientWord(raw: string | null | undefined): string {
   if (typeof raw !== "string") return "unknown";
   const word = (raw.trim().split(/[\s/]/, 1)[0] ?? "").replace(/[^\w.-]/g, "").slice(0, 40);
   return word.length === 0 ? "unknown" : word;
+}
+
+/** The no-token counts a 401 line is said at (GAUNTLET-R4 E): 1, 10, 100, 1,000, then every 1,000th. */
+function saidAt(n: number): boolean {
+  return n === 1 || n === 10 || n === 100 || (n > 0 && n % 1000 === 0);
 }

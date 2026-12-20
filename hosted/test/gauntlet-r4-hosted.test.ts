@@ -234,9 +234,14 @@ describe("GAUNTLET-R4 item E: the door's 401s, counted, with the client's name a
     assert.equal((await rpc(url, "tools/list", {}, { authorization: `Bearer ${bad}`, "mcp-session-id": conn, "user-agent": "something-else" })).status, 401);
     const door = events.filter((e) => e.name === "door.unauthorized");
     // The first sent fetch's own User-Agent (bun's or node's): its product word.
-    assert.match(String(door[0]?.detail), /^n=1 why=no-token client=[\w.-]{1,40}$/);
+    assert.match(String(door[0]?.detail), /^n=1 why=no-token no-token-n=1 client=[\w.-]{1,40}$/);
     assert.deepEqual(door.slice(1).map((e) => e.detail), ["n=2 why=bad-token client=openai-mcp", "n=3 why=bad-token client=claude-ai"]);
     for (const e of door) assert.equal(e.store, "none");
+    // No-token calls (every OAuth client's first, and a scanner's) are thinned: the 10th is said, the 2nd to 9th not.
+    for (let i = 0; i < 9; i += 1) assert.equal((await rpc(url, "tools/list", {}, {})).status, 401);
+    const thinned = events.filter((e) => e.name === "door.unauthorized").slice(3);
+    assert.equal(thinned.length, 1);
+    assert.match(String(thinned[0]?.detail), /^n=12 why=no-token no-token-n=10 client=/);
     const lines = door.map((e) => eventLine(e.name, e.store, e.detail)).join("");
     assert.match(lines, /\[hosted\] door\.unauthorized n=2 why=bad-token client=openai-mcp: a \/mcp call was answered 401/);
     // Never the token, nor any piece of it.

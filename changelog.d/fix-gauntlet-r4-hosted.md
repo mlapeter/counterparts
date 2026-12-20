@@ -6,5 +6,7 @@
 - **The door's 401s are logged.** Each /mcp call answered 401 writes one line,
   `[hosted] door.unauthorized n=<count> why=no-token|bad-token client=<name>`. The count is this process's since it
   started. The client is the name the connection's `initialize` gave, when the door knows the connection, else the
-  User-Agent's product word, cut to a short plain word. The line never carries the token or anything made from it,
-  and it carries no store, since a token that didn't check names none.
+  User-Agent's product word, cut to a short plain word. A token that didn't check is logged every time. A call with no
+  token, which is how every OAuth client starts, is logged at the 1st, 10th, 100th and then every 1,000th, with its own
+  count. The line never carries the token or anything made from it, and it carries no store, since a token that didn't
+  check names none.
