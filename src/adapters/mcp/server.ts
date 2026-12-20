@@ -2916,10 +2916,10 @@ export class McpServer {
    * carries its folder. `elsewhereOnly`: `session_end`, whose own ask lists
    * this session's open items. No folder here: nothing is elsewhere.
    */
-  private askFolders(elsewhereOnly: boolean): AskFolders {
+  private askFolders(elsewhereOnly: boolean, scope: string | null = this.scope): AskFolders {
     const store = this.counterpart.store;
     const on = this.folderOn();
-    const here = (this.scope ?? "").trim();
+    const here = (scope ?? "").trim();
     let projects: ReadonlySet<string> | null = null;
     const ours = (): ReadonlySet<string> => (projects ??= new Set(projectFolders(store, here, this.counterpart.self.tunables.PROJECTS_TRAVEL, on).map(projectFolder)));
     return {

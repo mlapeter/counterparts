@@ -1834,21 +1834,24 @@ export function sameTelling(a: string, b: string, wordVector: (word: string) => 
 }
 
 /**
- * DO TWO TEXTS NAME DIFFERENT DAYS OR NUMBERS? (W2, 2026-12-20, for the
- * write-up check.) `sameTelling`'s two-sided rule, for its day-and-time and
- * count classes only (digits count): each side has one the other lacks — the
- * 13th and the 20th, Tuesday and Thursday — so the two are about different
- * occurrences, however alike their other words. One side alone adding one is
- * not a conflict. Pure.
+ * DO TWO TEXTS NAME DIFFERENT DAYS OR NUMBERS, OR SAY OPPOSITE THINGS? (W2,
+ * 2026-12-20, for the write-up check; tightened in the review of #1066.) A
+ * day, time or number (digits count) on EITHER side that the other lacks —
+ * the 13th and the 20th, "in March" on one side only — or a different count
+ * of negations ("did NOT confirm"): the two may be about different
+ * occurrences, or say opposite things, however alike their other words. Pure.
  */
 export function particularsDiffer(a: string, b: string): boolean {
   const classOf = (w: string): string | undefined => (/\d/.test(w) ? "count" : CLASSES.get(w));
-  const wa = new Set(tellingWords(a));
-  const wb = new Set(tellingWords(b));
+  const la = tellingWords(a);
+  const lb = tellingWords(b);
+  const negations = (ws: readonly string[]): number => ws.filter((w) => NEGATION.test(w)).length;
+  if (negations(la) !== negations(lb)) return true;
+  const wa = new Set(la);
+  const wb = new Set(lb);
   for (const cls of ["when", "count"]) {
-    const here = [...wa].some((w) => classOf(w) === cls && !wb.has(w));
-    const there = [...wb].some((w) => classOf(w) === cls && !wa.has(w));
-    if (here && there) return true;
+    if ([...wa].some((w) => classOf(w) === cls && !wb.has(w))) return true;
+    if ([...wb].some((w) => classOf(w) === cls && !wa.has(w))) return true;
   }
   return false;
 }

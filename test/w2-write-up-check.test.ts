@@ -25,9 +25,12 @@ import { Counterpart } from "../src/core/counterpart.js";
 import { openAdapter } from "../src/adapters/claude-code/index.js";
 import type { HookInput } from "../src/adapters/claude-code/hooks.js";
 import { openServer } from "../src/adapters/mcp/index.js";
-import type { McpServer, ToolResult } from "../src/adapters/mcp/server.js";
+import { McpServer } from "../src/adapters/mcp/server.js";
+import type { ToolResult } from "../src/adapters/mcp/server.js";
 import { readSession, recordSession } from "../src/adapters/sessions.js";
 import { setScope, writeScopes } from "../src/adapters/scopes.js";
+import { WRITE_UP_CHECK_TUNABLES, WRITE_UP_SETTLED_BY_META } from "../src/core/write-up-check.js";
+import { particularsDiffer } from "../src/core/reconsolidation.js";
 
 const DAY = 24 * 3_600_000;
 const PIECE_GAP = 8 * 60_000;
@@ -47,7 +50,14 @@ beforeEach(() => {
   mkdirSync(OTHER, { recursive: true });
 });
 
+/** The settled arm is off by default (review of #1066); the tests of its rules switch it on. */
+const SETTLE_DEFAULT = WRITE_UP_CHECK_TUNABLES.SETTLE;
+const settleOn = (): void => {
+  WRITE_UP_CHECK_TUNABLES.SETTLE = true;
+};
+
 afterEach(() => {
+  WRITE_UP_CHECK_TUNABLES.SETTLE = SETTLE_DEFAULT;
   for (const c of open.splice(0)) {
     try {
       c.close();
@@ -131,7 +141,7 @@ async function stillOpenIds(s: McpServer): Promise<string[]> {
 
 const DONE = {
   title: "Bakery lemon cake order answered",
-  text: "Dana said yes: the bakery takes the lemon cake order for Saturday, pickup at ten.",
+  text: "Dana said yes: the bakery takes the lemon cake order for Saturday.",
   status: "done",
 };
 const STALE = {
@@ -144,7 +154,8 @@ const DONE_ENTRY = { title: DONE.title, content: DONE.text, status: "done" };
 const PLAIN = { content: "Dana's bakery is on Elm Street, two doors down from the hardware shop.", kind: "fact" };
 
 describe("W2: a write-up is checked against what was saved since", () => {
-  test("an open entry a newer done memory settles is minted as history, not open, and says which memory settled it", async () => {
+  test("SETTLE on: an open entry a newer done memory settles is minted as history, not open, and says which memory settled it", async () => {
+    settleOn();
     endedUnwritten("old-1");
     const [done] = await savedSince([DONE]);
     const { s, out } = await writeUp([STALE, PLAIN]);
@@ -155,14 +166,34 @@ describe("W2: a write-up is checked against what was saved since", () => {
     expect(String(stale["settledByNote"])).toContain(String(done));
     const row = s.counterpart.store.row(stale["id"] as string);
     expect(row?.status ?? null).toBeNull();
+    expect(s.counterpart.store.readProse(stale["id"] as string).meta[WRITE_UP_SETTLED_BY_META]).toBe(done);
     expect(await stillOpenIds(s)).not.toContain(String(stale["id"]));
     // The plain fact is not checked, and not touched.
     expect(outcomes[1]?.["settledBy"]).toBeUndefined();
     expect(outcomes[1]?.["skippedFor"]).toBeUndefined();
   });
 
-  test("an entry already saved in nearly the same words is not minted again; a part of only such entries still closes", async () => {
+  test("SETTLE off (the default): the same pair keeps its status and flag, stays on Still open, and only names the done", async () => {
     endedUnwritten("old-1");
+    const [done] = await savedSince([DONE]);
+    const { s, out } = await writeUp([STALE]);
+    const outcomes = out["outcomes"] as Record<string, unknown>[];
+    expect(outcomes[0]?.["stored"]).toBe(true);
+    expect(outcomes[0]?.["settledBy"]).toBeUndefined();
+    expect((outcomes[0]?.["maySettle"] as Record<string, unknown> | undefined)?.["id"]).toBe(done);
+    expect(s.counterpart.store.row(outcomes[0]?.["id"] as string)?.status).toBe("asked");
+    expect(await stillOpenIds(s)).toContain(String(outcomes[0]?.["id"]));
+  });
+
+  test("particulars: a day or number on one side only, or a negation, is a clash", () => {
+    expect(particularsDiffer("the order for Saturday", "the order")).toBe(true);
+    expect(particularsDiffer("the order in March", "the order")).toBe(true);
+    expect(particularsDiffer("the bakery confirmed the order", "the bakery did not confirm the order")).toBe(true);
+    expect(particularsDiffer("the bakery confirmed the order", "the bakery confirmed the order")).toBe(false);
+  });
+
+  test("an entry already saved in nearly the same words is not minted again; a part of only such entries still closes", async () => {
+    endedUnwritten("old-1", { daysAgo: 1 });
     const [saved] = await savedSince([{ title: "Lemon cake order for Saturday", text: "Dana confirmed the bakery takes the lemon cake order for Saturday, pickup at ten.", status: "done" }]);
     const { out } = await writeUp([{ title: "Lemon cake order for Saturday", content: "Dana confirmed that the bakery takes the lemon cake order for Saturday, pickup at ten.", status: "done" }]);
     expect(out["isError"] ?? false).toBe(false);
@@ -187,6 +218,7 @@ describe("W2: a write-up is checked against what was saved since", () => {
   });
 
   test("keep apart: a newer done about another day's order is only named, and the ask stays open", async () => {
+    settleOn();
     endedUnwritten("old-1");
     const [done] = await savedSince([{ title: "Bakery lemon cake order answered", text: "Dana said yes: the bakery takes the lemon cake order for the 13th, pickup at ten.", status: "done" }]);
     const { s, out } = await writeUp([
@@ -200,6 +232,7 @@ describe("W2: a write-up is checked against what was saved since", () => {
   });
 
   test("older, not newer: a done that happened before the session's day settles nothing", async () => {
+    settleOn();
     endedUnwritten("old-1");
     const before = new Date(Date.now() - 4 * DAY).toISOString().slice(0, 10);
     await savedSince([{ ...DONE, occurredOn: before }]);
@@ -212,6 +245,7 @@ describe("W2: a write-up is checked against what was saved since", () => {
   });
 
   test("written up oldest first: an older session's done, written up first, does not settle the next session's wait", async () => {
+    settleOn();
     endedUnwritten("old-0", { daysAgo: 3, words: "Dana said yes, the bakery takes the lemon cake order for Saturday, pickup at ten." });
     endedUnwritten("old-1");
     const first = await writeUp([DONE_ENTRY], { live: "new-0", ended: "old-0" });
@@ -221,6 +255,44 @@ describe("W2: a write-up is checked against what was saved since", () => {
     expect(outcomes[0]?.["stored"]).toBe(true);
     expect(outcomes[0]?.["settledBy"]).toBeUndefined();
     expect(s.counterpart.store.row(outcomes[0]?.["id"] as string)?.status).toBe("asked");
+  });
+
+  test("not a copy: an entry with a reminder date its twin lacks is minted, and only names the twin", async () => {
+    endedUnwritten("old-1", { daysAgo: 1 });
+    const [twin] = await savedSince([{ title: "Lemon cake order for Saturday", text: "Dana confirmed the bakery takes the lemon cake order for Saturday, pickup at ten.", status: "done" }]);
+    const year = String(new Date().getUTCFullYear() + 1);
+    const { out } = await writeUp([{ title: "Lemon cake order for Saturday", content: "Dana confirmed that the bakery takes the lemon cake order for Saturday, pickup at ten.", status: "done", eventDate: `${year}-03-07` }]);
+    const outcomes = out["outcomes"] as Record<string, unknown>[];
+    expect(outcomes[0]?.["stored"]).toBe(true);
+    expect(outcomes[0]?.["skippedFor"]).toBeUndefined();
+    expect((outcomes[0]?.["maySettle"] as Record<string, unknown> | undefined)?.["id"]).toBe(twin);
+  });
+
+  test("not a copy: an open twin in another folder doesn't take this folder's open item off its Still open", async () => {
+    endedUnwritten("old-1", { daysAgo: 1 });
+    await savedSince([{ title: STALE.title, text: STALE.content, status: "asked", unresolved: true }]);
+    const { s, out } = await writeUp([{ ...STALE, content: "Asked Dana whether the bakery takes the lemon cake order for Saturday; waiting on the answer." }]);
+    const outcomes = out["outcomes"] as Record<string, unknown>[];
+    expect(outcomes[0]?.["stored"]).toBe(true);
+    expect(outcomes[0]?.["skippedFor"]).toBeUndefined();
+    expect(await stillOpenIds(s)).toContain(String(outcomes[0]?.["id"]));
+  });
+
+  test("not a copy: a recurring event done again is minted, though a month-old done tells it word for word", async () => {
+    endedUnwritten("old-1", { daysAgo: 1 });
+    // The twin was written 35 days ago, through MCP on a clock set back.
+    const past = Date.now() - 35 * DAY;
+    const c = Counterpart.open({ dir: storeDir, now: () => past });
+    open.push(c);
+    recordSession(storeDir, { sessionId: "month-ago", scope: PROJ, phase: "start", at: past });
+    const m = new McpServer({ counterpart: c, session: "month-ago", scope: PROJ, registryDir: storeDir, now: () => past });
+    expect(typeof payload(await m.call("remember", { title: "Gutters cleaned", text: "The gutters on the house were cleaned and the downspouts flushed.", status: "done" }))["id"]).toBe("string");
+    c.close();
+    open.splice(open.indexOf(c), 1);
+    const { out } = await writeUp([{ title: "Gutters cleaned", content: "The gutters on the house were cleaned and the downspouts were flushed.", status: "done" }]);
+    const outcomes = out["outcomes"] as Record<string, unknown>[];
+    expect(outcomes[0]?.["skippedFor"]).toBeUndefined();
+    expect(outcomes[0]?.["stored"]).toBe(true);
   });
 
   test("an entry with updates is not checked: the writer chose its close", async () => {

@@ -5,7 +5,7 @@ import type { ChapterResult, Counterpart, DepositResult } from "../../core/count
 import { CONTRADICTION_TUNABLES, NEIGHBOURS_HINT } from "../../core/reconsolidation.js";
 import { installedVersion, isSessionId, markNothingNew, readSession, sameScope } from "../sessions.js";
 import { writeUpDoor } from "./write-up.js";
-import { writeUpCheck, writeUpMaybeNote, writeUpSettledNote, writeUpSkippedDetail } from "../../core/write-up-check.js";
+import { WRITE_UP_SETTLED_BY_META, writeUpCheck, writeUpMaybeNote, writeUpSettledNote, writeUpSkippedDetail } from "../../core/write-up-check.js";
 import { memoryClosedTo } from "../../core/dream/slices.js";
 import type { MemoryRow } from "../../core/store/index.js";
 import type { ToolResult } from "./server-options.js";
@@ -378,6 +378,8 @@ export async function depositEntries(
   // The ids this call has written so far, and how many neighbours it listed (M1).
   const batch: string[] = [];
   let listed = 0;
+  // One slot past the room per call, for a late answer's ask (review of #1066).
+  let reserved = 0;
   const model = server["sessionModel"]();
   const fence = check === undefined ? undefined : writeUpFence(server, scope ?? server.scope);
   for (const [n, draft] of entries.entries()) {
@@ -395,9 +397,9 @@ export async function depositEntries(
     }
     const sentFacts = factsOf[n] ?? { sent: {}, dropped: [], notes: [] };
     // THE WRITE-UP CHECK (W2, `core/write-up-check.ts`): an entry already saved
-    // is not minted again; one a newer memory already settled is minted as
-    // history, not open (a headless write-up can't save it again, so nothing
-    // is lost on a wrong match); one that may be settled is minted, and says so.
+    // is not minted again; one that may be settled is minted, and says so. With
+    // `SETTLE` on (off until measured), one a newer memory clearly settled is
+    // minted as history, not open.
     const checked =
       check === undefined
         ? null
@@ -409,8 +411,12 @@ export async function depositEntries(
               status: typeof sentFacts.sent.status === "string" ? sentFacts.sent.status : null,
               unresolved: typeof draft["unresolved"] === "boolean" ? draft["unresolved"] : null,
               updates: typeof draft["updates"] === "string" ? draft["updates"] : null,
+              eventDate: typeof draft["eventDate"] === "string" ? draft["eventDate"] : null,
+              settlesWhen: draft["settlesWhen"],
+              remind: typeof draft["remind"] === "string" ? draft["remind"] : null,
+              occurredOn: typeof sentFacts.sent.occurredOn === "string" ? sentFacts.sent.occurredOn : null,
             },
-            { since: check.since, day: writeUp?.happenedOn ?? null, exclude: batch, ...(fence === undefined ? {} : { closed: fence }) },
+            { since: check.since, day: writeUp?.happenedOn ?? null, exclude: batch, elsewhere: server["askFolders"](false, scope ?? server.scope).elsewhere, ...(fence === undefined ? {} : { closed: fence }) },
           );
     if (checked !== null && "skip" in checked) {
       // Counted as landed, as a duplicate is: the store already holds what it says,
@@ -468,6 +474,14 @@ export async function depositEntries(
       continue;
     }
     if (result.deposited) deposited += 1;
+    // A settled entry says by whom, on the row (`SETTLE` on only).
+    if (settledBy !== null && result.deposited && result.memoryId !== null) {
+      try {
+        server.counterpart.store.revise(result.memoryId, { meta: { [WRITE_UP_SETTLED_BY_META]: settledBy.id }, reason: "write-up-settled" });
+      } catch {
+        /* bookkeeping: the reply still names it */
+      }
+    }
     if (result.reason === "duplicate-content") duplicates += 1;
     // A refusal names what to fix. `malformed` alone sent the author back to
     // guess (IMPROVEMENTS U11: a kind outside the enum came back as a bare
@@ -485,7 +499,9 @@ export async function depositEntries(
     // Not on a GRANTED write-up (`scope` given): `remember` is refused to that
     // runner, so a line asking it to settle is a step it can't take, and this
     // server's folder is the runner's, not the subject's.
-    const neighbours = server["neighboursOf"](result, batch, Math.min(CONTRADICTION_TUNABLES.NEIGHBOURS, CONTRADICTION_TUNABLES.NEIGHBOURS_PER_CALL - listed), session, scope === undefined ? "elsewhere" : false);
+    const room = Math.min(CONTRADICTION_TUNABLES.NEIGHBOURS, CONTRADICTION_TUNABLES.NEIGHBOURS_PER_CALL - listed);
+    const neighbours = server["neighboursOf"](result, batch, room, session, scope === undefined && (room > 0 || reserved < 1) ? "elsewhere" : false);
+    if (room <= 0 && neighbours.length > 0) reserved += 1;
     const askShown = neighbours.find((n) => n.openAsk !== undefined)?.id;
     listed += neighbours.length;
     if (result.memoryId !== null) batch.push(result.memoryId);

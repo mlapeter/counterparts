@@ -18,10 +18,11 @@
  *   - **saved**: a live memory of the same kind (open beside open, done beside
  *     done or no status) clears `SAVED_SKIP` AND tells the same thing word by
  *     word (`reconsolidation.ts#sameTelling`, C1's own test: "at ten" is not
- *     "at nine"): not minted, and the result names it. Open beside an open
+ *     "at nine"), and loses nothing by the skip (`copyOf`): not minted, and
+ *     the result names it; otherwise a `maybe`. Open beside an open
  *     twin is skipped too: C1 never fades an open twin because that would take
  *     the task off Still open, and here the twin stays open;
- *   - **settled**: an open entry, and a `done` memory that is NEWER than the
+ *   - **settled** (`SETTLE`, OFF until measured; off, it is a `maybe`): an open entry, and a `done` memory that is NEWER than the
  *     part (`newerThan`) clears `SETTLED_SKIP`, and the two name no different
  *     days or numbers (`particularsDiffer`: the 13th's order is not the
  *     20th's): minted as history, without its open status or flag — so a
@@ -45,12 +46,24 @@ import { headOf, isHandoff } from "./recall/index.js";
 import { rowTombstoned, statusOf } from "./store/index.js";
 import type { MemoryRow, Store } from "./store/index.js";
 import { UNRESOLVED_META_KEY } from "./mint.js";
-import { SECOND_HAND_META_KEY } from "./types.js";
+import { SECOND_HAND_META_KEY, SETTLES_WHEN_META_KEY } from "./types.js";
 
 /** Working defaults, held lightly (2026-12-20), unmeasured on a real store. Read at use. */
 export const WRITE_UP_CHECK_TUNABLES = {
   /** The switch. Off: every entry is minted as before. */
   ON: true as boolean,
+  /**
+   * THE SETTLED ARM (review of #1066: 8 of 11 realistic pairs settled, at
+   * least 7 wrongly — a month on one side, half the task done, "did NOT
+   * confirm", another person, another booking, another question, "sent" read
+   * as "paid"; the true pair scored inside the false range, so no one bar
+   * parts them). Off: a would-be settle is a `maybe`, the entry keeps its
+   * status and flag. Stays off until a store-copy dry run with every would-be
+   * settle labelled by hand (the backlog walk's closure, test 5).
+   */
+  SETTLE: false as boolean,
+  /** A done twin is a copy only when written within this long of the part's last word. */
+  SAVED_NEAR_MS: 2 * 24 * 3_600_000 as number,
   /** A newer `done` memory at or past this word overlap settles an open entry: minted as history, not open. */
   SETTLED_SKIP: 0.6 as number,
   /** A memory at or past this overlap, the same kind of thing and the same telling, is already saved: skipped. */
@@ -69,6 +82,11 @@ export interface WriteUpCheckEntry {
   readonly status: string | null;
   readonly unresolved: boolean | null;
   readonly updates: string | null;
+  /** Fields a copy must carry the same (review of #1066): absent when not sent. */
+  readonly eventDate?: string | null;
+  readonly settlesWhen?: unknown;
+  readonly remind?: string | null;
+  readonly occurredOn?: string | null;
 }
 
 export interface WriteUpCheckOptions {
@@ -80,6 +98,8 @@ export interface WriteUpCheckOptions {
   readonly closed?: (row: MemoryRow) => boolean;
   /** Ids never matched: this call's own earlier entries. */
   readonly exclude?: readonly string[];
+  /** A row's folder when it is outside the writer's project folders, else null (`server.ts#askFolders`). An open twin elsewhere is not a copy: skipping this entry would leave this folder's Still open without it. */
+  readonly elsewhere?: (row: MemoryRow) => string | null;
 }
 
 export interface WriteUpMatch {
@@ -142,7 +162,7 @@ function newerThan(row: MemoryRow, meta: Readonly<Record<string, unknown>>, opts
 /** The check for one entry (see the head of this file). Never throws: a store that won't answer checks nothing. */
 export function writeUpCheck(store: Store, entry: WriteUpCheckEntry, opts: WriteUpCheckOptions): WriteUpCheck {
   const T = WRITE_UP_CHECK_TUNABLES;
-  if (!T.ON) return null;
+  if (!T.ON || !(opts.since > 0)) return null;
   const kind = entryKind(entry);
   if (kind === null) return null;
   const text = `${entry.title ?? ""}\n${entry.content}`;
@@ -173,12 +193,18 @@ export function writeUpCheck(store: Store, entry: WriteUpCheckEntry, opts: Write
       const open = rowOpen(row, meta);
       // Saved: the same kind of thing, nearly the same words, the same telling.
       const sameKind = kind === "open" ? open : !open && (status === null || status === "done");
-      if (sameKind && sim >= T.SAVED_SKIP && (saved === null || sim > saved.sim) && sameTelling(entry.content, row.body)) saved = { row, sim };
+      if (sameKind && sim >= T.SAVED_SKIP && sameTelling(entry.content, row.body)) {
+        // Not a copy, only named, when skipping it would lose something (review of #1066).
+        if (copyOf(row, meta, entry, kind, opts)) {
+          if (saved === null || sim > saved.sim) saved = { row, sim };
+        } else if (maybe === null || sim > maybe.sim) maybe = { row, sim };
+        continue;
+      }
       // Settled: an open entry, a newer done memory.
       if (kind !== "open" || status !== "done") continue;
       const when = newerThan(row, meta, opts);
       if (when === "no") continue;
-      if (when === "newer" && sim >= T.SETTLED_SKIP && !particularsDiffer(text, theirs)) {
+      if (T.SETTLE && when === "newer" && sim >= T.SETTLED_SKIP && !particularsDiffer(text, theirs)) {
         if (settled === null || sim > settled.sim) settled = { row, sim };
       } else if (maybe === null || sim > maybe.sim) maybe = { row, sim };
     }
@@ -192,12 +218,43 @@ export function writeUpCheck(store: Store, entry: WriteUpCheckEntry, opts: Write
   return null;
 }
 
+/** A row's day value, trimmed; null when none. */
+function dayOf(v: unknown): string | null {
+  return typeof v === "string" && v.trim() !== "" ? v.trim() : null;
+}
+
+/**
+ * IS THE TWIN A COPY THIS ENTRY MAY BE DROPPED FOR? (review of #1066.) Not when
+ * the entry carries a date, a trigger, a reminder or a happened day the twin
+ * lacks or holds otherwise (dropping it drops them); not when an open twin is
+ * another folder's (this folder's Still open would lose it); not when a done
+ * twin happened before the part's day or was written far from it (a recurring
+ * event, done again).
+ */
+function copyOf(row: MemoryRow, meta: Readonly<Record<string, unknown>>, entry: WriteUpCheckEntry, kind: "open" | "done", opts: WriteUpCheckOptions): boolean {
+  const same = (mine: unknown, theirs: unknown): boolean => mine === undefined || mine === null || JSON.stringify(mine) === JSON.stringify(theirs ?? null);
+  if (!same(dayOf(entry.eventDate), dayOf(row.event_date))) return false;
+  if (!same(entry.settlesWhen, meta[SETTLES_WHEN_META_KEY])) return false;
+  if (!same(dayOf(entry.remind), dayOf(meta["remind"]))) return false;
+  if (!same(dayOf(entry.occurredOn), dayOf(row.occurred_on))) return false;
+  if (kind === "open") return (opts.elsewhere?.(row) ?? null) === null;
+  const happened = dayOf(row.occurred_on) ?? dayOf(row.happened_on);
+  if (happened !== null && opts.day !== null) {
+    const last = lastDayOf(happened);
+    if (last < opts.day.slice(0, last.length)) return false;
+  }
+  return Math.abs((row.created_at ?? 0) - opts.since) <= WRITE_UP_CHECK_TUNABLES.SAVED_NEAR_MS;
+}
+
 /** The detail beside a skipped entry. */
 export function writeUpSkippedDetail(id: string): string {
   return `Not saved: ${id} already says the same, so this would be a second copy.`;
 }
 
-/** The note beside an entry minted as history because a newer memory settled it. */
+/** The meta key a settled entry records its settler under (`SETTLE` on). */
+export const WRITE_UP_SETTLED_BY_META = "writeUpSettledBy";
+
+/** The note beside an entry minted as history because a newer memory settled it (`SETTLE` on). */
 export function writeUpSettledNote(id: string): string {
   return `Saved as history, not open: ${id}, newer than this session's words, already says it was done, so this would have been born waiting after its answer.`;
 }
