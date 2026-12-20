@@ -341,7 +341,7 @@ const CONNECTOR_NAME = "Counterparts";
 export const DIRECTORY_NAME = "Counterparts Memory";
 export const DIRECTORY_LISTING_URL = "https://claude.ai/directory/counterparts-memory";
 /** DIR1: the fold under step 1 holding the custom connector, the same words as the site's (counterparts-site SetupPage.tsx). */
-export const BY_ADDRESS_FOLD = "Can't connect from the directory? Add it by address";
+export const BY_ADDRESS_FOLD = "Can’t connect from the directory? Add it by address";
 /** The one tool kept on Needs approval in claude.ai's Permissions tab, by the title claude.ai shows (`src/adapters/mcp/tools.ts`). */
 const DELETE_TOOL = "Delete a memory";
 export const SETUP_INSTRUCTIONS = `I use Counterparts (the counterparts connector) as my long-term memory, and as yours: it lets you carry who you are and what we've done from one chat to the next.

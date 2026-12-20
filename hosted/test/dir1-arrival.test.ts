@@ -357,7 +357,7 @@ describe("DIR1: /account keeps the steps until the first remember, or Done", () 
     const lead = setup.indexOf('<a href="https://claude.ai/directory/counterparts-memory" target="_blank" rel="noopener">Counterparts Memory in Claude&rsquo;s directory</a> and click <strong>Connect</strong>');
     const fallback = setup.indexOf("Add custom connector");
     assert.ok(lead > 0 && fallback > lead, "directory first, custom connector after");
-    assert.ok(setup.indexOf("<summary>Can&#39;t connect from the directory? Add it by address</summary>") < fallback, "the custom connector sits in the fold");
+    assert.ok(setup.indexOf("<summary>Can’t connect from the directory? Add it by address</summary>") < fallback, "the custom connector sits in the fold");
     assert.equal(setup.split("connect from the directory?").length - 1, 1, "the fold's words once");
     assert.doesNotMatch(setup, /search for/);
     assert.ok(setup.includes("Already connected it from the directory? Skip to step 2."));
