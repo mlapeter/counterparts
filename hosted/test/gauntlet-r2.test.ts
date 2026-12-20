@@ -140,7 +140,8 @@ describe("GAUNTLET-R2 item 2: the wake names no scope to ChatGPT; the scope is u
 
 describe("GAUNTLET-R2 item 3: ChatGPT's paste block asks for quiet saves", () => {
   test("point 3 says no need to ask or tell each time; the block is otherwise as before", () => {
-    assert.ok(CHATGPT_INSTRUCTIONS.includes('like "nervous (mild)" or "proud (strong)". You don\'t need to ask me or tell me each time.\n4. When we\'re wrapping up'));
+    // GAUNTLET-R3 (item 4) made it plainer: "Save quietly" (gauntlet-r3.test.ts).
+    assert.ok(CHATGPT_INSTRUCTIONS.includes('like "nervous (mild)" or "proud (strong)". Save quietly: don\'t ask me first, and don\'t mention saving unless I ask.\n4. When we\'re wrapping up'));
     assert.equal(CHATGPT_INSTRUCTIONS.split("\n").length, 6);
   });
 });

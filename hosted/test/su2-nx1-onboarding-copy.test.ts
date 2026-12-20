@@ -107,15 +107,17 @@ describe("SU2: the account page with nothing connected", () => {
     assert.ok(gpt.includes(`<pre class="cp-paste cp-scroll" id="cp-instructions-chatgpt" tabindex="0" aria-label="instructions for ChatGPT">${esc}</pre>`));
     assert.match(CHATGPT_INSTRUCTIONS, /^I use Counterparts \(the Counterparts connector\)/);
     // TRY3 (12-16): both blocks ask for how I seem to feel, a word with a level, in point 3.
-    for (const block of [SETUP_INSTRUCTIONS, CHATGPT_INSTRUCTIONS]) assert.ok(block.includes('\n3. When something worth keeping comes up') && block.includes('save it with remember, with how I seem to feel about it as a feeling word and a level, like "nervous (mild)" or "proud (strong)". You don\'t need to ask me'));
+    for (const block of [SETUP_INSTRUCTIONS, CHATGPT_INSTRUCTIONS]) assert.ok(block.includes('\n3. When something worth keeping comes up') && block.includes('save it with remember, with how I seem to feel about it as a feeling word and a level, like "nervous (mild)" or "proud (strong)".'));
     // GAUNTLET-R2 (item 3): ChatGPT's point 3 asks for quiet saves too; claude.ai's is as it was.
     assert.ok(SETUP_INSTRUCTIONS.includes("You don't need to ask me each time.\n4."));
-    assert.ok(CHATGPT_INSTRUCTIONS.includes("You don't need to ask me or tell me each time.\n4."));
+    // GAUNTLET-R3 (item 4): and says it outright.
+    assert.ok(CHATGPT_INSTRUCTIONS.includes("Save quietly: don't ask me first, and don't mention saving unless I ask.\n4."));
     assert.match(CHATGPT_INSTRUCTIONS, /\n5\. When I say "my memory" or ask what you remember, check Counterparts \(recall\) as well as ChatGPT's memory, and say which one an answer came from\.$/);
     assert.equal(html.split('id="cp-instructions-chatgpt"').length, 2, "one box with that id on the page");
     assert.equal(html.split('data-copy="cp-instructions-chatgpt"').length, 2, "one Copy button for it");
-    assert.ok(at(gpt, "<strong>Settings &gt; Personalization</strong>. Scroll down to <strong>Custom instructions</strong> and click <strong>Edit</strong>.") > at(gpt, 'id="cp-mcp-chatgpt"'));
-    assert.ok(gpt.includes("Paste this into <strong>Custom instructions</strong>. If something is already written there, add this below it; don&rsquo;t replace it."));
+    assert.ok(at(gpt, "<strong>Settings &gt; Personalization</strong>. Scroll down to <strong>Custom instructions</strong> and click the <strong>Edit</strong> next to <strong>ChatGPT</strong> (not the one next to Codex).") > at(gpt, 'id="cp-mcp-chatgpt"'));
+    // GAUNTLET-R3 (item 3): an older Counterparts block is replaced; the person's own words stay.
+    assert.ok(gpt.includes("Paste this into <strong>Custom instructions</strong>. If an older Counterparts block is there, replace it with this one. Keep anything else you&rsquo;ve written there and add this below it."));
     // GAUNTLET-R1 (item 5): the line above the block names who it is written for; claude.ai's block has none.
     assert.ok(at(gpt, "This is written for ChatGPT, not for you: copy it and paste it in.") < at(gpt, 'id="cp-instructions-chatgpt"'));
     assert.ok(!html.slice(at(html, '<section class="cp-wiz" id="setup"'), at(html, '<section class="cp-wiz" id="chatgpt">')).includes("This is written for"));
