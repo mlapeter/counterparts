@@ -486,8 +486,12 @@ export async function deposit(
     readerHeld?.over,
     carry.from,
     reminder?.from,
+    // A RELAY of the memory it names (S2) is that memory told again, linked "same as":
+    // never settled over it as a later state, by the retelling or the slot detector.
+    ctx.relayedFrom,
   ]);
-  const slot = cp["proposeSlotFor"](mint.id, proposal, ctx.session, retold === null ? (ctx.siblings ?? []) : [...(ctx.siblings ?? []), retold.over]);
+  const notLater = ctx.relayedFrom === undefined ? (ctx.siblings ?? []) : [...(ctx.siblings ?? []), ctx.relayedFrom];
+  const slot = cp["proposeSlotFor"](mint.id, proposal, ctx.session, retold === null ? notLater : [...notLater, retold.over]);
   // THE WAKE IS BEHIND EVERY ACCEPTED MEMORY (2026-10-10), whatever door it
   // came through. Only `session_end` marked it before, so a `note` — the
   // most common write mid-session — left Still open, Nearby and Arriving as

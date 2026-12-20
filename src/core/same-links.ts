@@ -1,6 +1,6 @@
 /**
- * THE NIGHT'S "SAME AS" LINKER (S2, 2026-12-20; `~/counterparts-notes` proposal
- * "link the copies, keep merging strict", GO 12-20). Lightly held.
+ * THE NIGHT'S "SAME AS" LINKER (S2, 2026-12-20: link the copies, keep merging
+ * strict). Lightly held.
  *
  * One thing told twice (a seat relays what another wrote, two seats note the
  * same moment) is LINKED, never merged: both memories stay, each points at the
@@ -264,7 +264,8 @@ export function sameLinkSweep(store: Store, input: SameLinkInput): SameLinkOutco
       const judge = T.JUDGE && input.judge !== undefined ? input.judge(a, b) : null;
       const d = sameLinkDecision({ a, b, cosine: cos, linkedBy: tied }, judge);
       if (!d.link) {
-        skip(d.why.split(":")[0] ?? "apart");
+        // The rule's kind (never memory text), e.g. "words:turning-word", "batch-sibling", "linked:contradiction".
+        skip(d.why);
         continue;
       }
       if (linked.length >= input.budget) {

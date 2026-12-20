@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { openServer, toolDefinitions } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
 import { CLAUDE_AI_HOST } from "../src/adapters/hosts.js";
-import { SAME_LINK_TUNABLES, sameLinkDecision, wordsTurn } from "../src/core/same-links.js";
+import { SAME_LINK_TUNABLES, sameLinkDecision, sameLinkSweep, wordsTurn } from "../src/core/same-links.js";
 import type { SameJudgeOpinion, SameMemory } from "../src/core/sleep/same.js";
 import type { Embedder } from "../src/core/store/index.js";
 import { RELAYED_BY_META_KEY, RELAYED_FROM_META_KEY } from "../src/core/types.js";
@@ -93,25 +93,33 @@ function sameOf(s: McpServer, id: string): string[] {
   return (s.counterpart.store.sameLinksOf([id]).get(id) ?? []).map((l) => l.other);
 }
 
-async function night(s: McpServer, session: string): Promise<{ linked: readonly { later: string; earlier: string; why: string }[] }> {
+async function night(s: McpServer, session: string): Promise<{ linked: readonly { later: string; earlier: string; why: string }[]; skipped: Readonly<Record<string, number>>; examined: number }> {
   const report = await s.counterpart.sessionEnd({ date: "2026-12-20", budgetBytes: 9_000, session });
-  return { linked: report.cycle?.linked ?? [] };
+  const phase = report.cycle?.phases.find((p) => p.phase === "links");
+  expect(phase?.status).toMatch(/^ran/);
+  return { linked: report.cycle?.linked ?? [], skipped: phase?.skipped ?? {}, examined: phase?.examined ?? 0 };
 }
 
-/** Lap 4's near-copy failure shapes, invented: each pair differs in a way the checker's tokens did not see. */
-const LAP4: readonly { name: string; a: string; b: string; word: string }[] = [
-  { name: "word order", a: "Kim moved the zqstand meeting from Tuesday to Thursday at 10:00.", b: "Kim moved the zqstand meeting from Thursday to Tuesday at 10:00.", word: "zqstand" },
-  { name: "on/off", a: "The zqbarn porch light stays on after 22:00 tonight.", b: "The zqbarn porch light stays off after 22:00 tonight.", word: "zqbarn" },
-  { name: "almost", a: "The zqimport migration of 4,000 rows is done for the archive.", b: "The zqimport migration of 4,000 rows is almost done for the archive.", word: "zqimport" },
-  { name: "his/her", a: "Sam left his zqkeys at the corner cafe at 14:00.", b: "Sam left her zqkeys at the corner cafe at 14:00.", word: "zqkeys" },
+/**
+ * Lap 4's near-copy failure shapes, invented: each pair differs in a way the
+ * checker's tokens did not see. `night`: why the night leaves it unlinked when
+ * two seats write it with no relay. The word-order pair never reaches the words'
+ * look there: the write's own retelling already settles it `changed` (master's
+ * behaviour, untouched), so the night finds it tied.
+ */
+const LAP4: readonly { name: string; a: string; b: string; word: string; night: string }[] = [
+  { name: "word order", a: "Kim moved the zqstand meeting from Tuesday to Thursday at 10:00.", b: "Kim moved the zqstand meeting from Thursday to Tuesday at 10:00.", word: "zqstand", night: "linked:contradiction" },
+  { name: "on/off", a: "The zqbarn porch light stays on after 22:00 tonight.", b: "The zqbarn porch light stays off after 22:00 tonight.", word: "zqbarn", night: "words:turning-word" },
+  { name: "almost", a: "The zqimport migration of 4,000 rows is done for the archive.", b: "The zqimport migration of 4,000 rows is almost done for the archive.", word: "zqimport", night: "words:turning-word" },
+  { name: "his/her", a: "Sam left his zqkeys at the corner cafe at 14:00.", b: "Sam left her zqkeys at the corner cafe at 14:00.", word: "zqkeys", night: "words:turning-word" },
 ];
 
 describe("relays point home (remember, session_end)", () => {
   test("a relay carries the original's id and its relayer in meta, is linked at birth, and the speaker stays as sent", async () => {
-    const a = seat("sess_seat_a");
+    const a = seat("sess_seat_a", { embed: true });
     seed(a);
     const orig = await remember(a, { text: "The zqharbor ferry leaves at 7:40 from pier two.", saidBy: "owner" });
-    const b = seat("sess_seat_b");
+    const b = seat("sess_seat_b", { embed: true });
     const relay = await remember(b, { text: "Relayed from seat A: the zqharbor ferry leaves at 7:40, pier two.", saidBy: "owner", relayedFrom: orig["id"] });
     expect(relay["stored"]).toBe(true);
     const id = String(relay["id"]);
@@ -135,10 +143,10 @@ describe("relays point home (remember, session_end)", () => {
   });
 
   test("a session_end entry relays too", async () => {
-    const a = seat("sess_seat_a");
+    const a = seat("sess_seat_a", { embed: true });
     seed(a);
     const orig = await remember(a, { text: "The zqroof inspection found two cracked tiles." });
-    const b = seat("sess_seat_b");
+    const b = seat("sess_seat_b", { embed: true });
     const out = (await b.call("session_end", { memories: [{ content: "Seat A said the zqroof inspection found two cracked tiles.", kind: "fact", relayedFrom: orig["id"] }] })).structuredContent;
     const entry = (out["outcomes"] as Record<string, unknown>[])[0] as Record<string, unknown>;
     expect(entry["stored"]).toBe(true);
@@ -147,7 +155,7 @@ describe("relays point home (remember, session_end)", () => {
   });
 
   test("an id that names nothing, or the relayer's own memory, is dropped and said; the memory is kept unlinked", async () => {
-    const a = seat("sess_seat_a");
+    const a = seat("sess_seat_a", { embed: true });
     seed(a);
     const unknown = await remember(a, { text: "The zqgate code changed this week.", relayedFrom: "mem_000000000000" });
     expect(unknown["stored"]).toBe(true);
@@ -169,10 +177,10 @@ describe("relays point home (remember, session_end)", () => {
 
 describe("recall: a link never hides words; only a true near-copy folds", () => {
   test("the same words in the same order fold: one result, the other named as also heard", async () => {
-    const a = seat("sess_seat_a");
+    const a = seat("sess_seat_a", { embed: true });
     seed(a);
     const orig = await remember(a, { text: "The zqvan oil change is booked for Friday." });
-    const b = seat("sess_seat_b");
+    const b = seat("sess_seat_b", { embed: true });
     const relay = await remember(b, { text: "the zqvan oil change is booked for friday", relayedFrom: orig["id"] });
     expect(relay["stored"]).toBe(true);
     const answer = await facts(b, "zqvan oil change");
@@ -183,13 +191,15 @@ describe("recall: a link never hides words; only a true near-copy folds", () => 
 
   for (const shape of LAP4) {
     test(`lap 4's ${shape.name}: linked, both shown, each marked, never folded`, async () => {
-      const a = seat("sess_seat_a");
+      const a = seat("sess_seat_a", { embed: true });
       seed(a);
       const one = await remember(a, { text: shape.a });
-      const b = seat("sess_seat_b");
+      const b = seat("sess_seat_b", { embed: true });
       const two = await remember(b, { text: shape.b, relayedFrom: one["id"] });
       expect(two["stored"]).toBe(true);
       const answer = await facts(b, shape.word);
+      // A relay is never read as a later state of what it relays (no retelling settle, no slot guess).
+      expect(b.counterpart.store.contradictionsOf([String(one["id"])]).get(String(one["id"])) ?? []).toEqual([]);
       expect(answer).toContain(shape.a);
       expect(answer).toContain(shape.b);
       expect(answer).toContain(`same as ${String(one["id"])} (both shown)`);
@@ -197,6 +207,38 @@ describe("recall: a link never hides words; only a true near-copy folds", () => 
       expect(answer).not.toContain("also heard via");
     });
   }
+});
+
+describe("recall pages: a linked pair never moves an id across pages", () => {
+  test("with more matches than a page, every result is shown on exactly one page, the low-ranked partner included", async () => {
+    const a = seat("sess_seat_a");
+    seed(a);
+    const W = ["amber", "birch", "cobalt", "delta", "ember", "fjord", "garnet", "harbor", "indigo", "juniper", "kestrel", "lagoon", "maple", "nectar", "onyx", "pepper", "quartz", "raven", "sorrel", "thistle", "umber", "violet", "willow", "xenon", "yarrow", "zinnia", "acorn", "bramble", "cedar", "dune", "elm", "fern", "grove", "heath"];
+    for (let i = 0; i < 34; i += 1) {
+      const x = W[i] as string;
+      const y = W[(i * 7 + 3) % W.length] as string;
+      a.counterpart.store.put({ type: "memory", kind: "fact", body: `The zqpage ledger for ${x} and ${y} accounts was checked by ${x}team after the ${y}review.` });
+    }
+    const orig = await remember(a, { text: "zqpage ledger closed." });
+    const b = seat("sess_seat_b");
+    const relay = await remember(b, {
+      text: "Seat A passed this on late in the day, after the long review of every other account and the reconciliation of the older statements, and after several unrelated checks: the zqpage ledger is closed now.",
+      relayedFrom: orig["id"],
+    });
+    const seen: string[] = [];
+    for (let page = 1; page <= 6; page += 1) {
+      const out = (await b.call("recall", { question: "zqpage ledger", mode: "facts", page })).structuredContent;
+      const ids = (out["ids"] as string[] | undefined) ?? [];
+      const answer = String(out["answer"]);
+      const bodies = answer.split("\n").filter((l) => /^\d+\. /.test(l)).map((l) => /· (mem_[0-9a-f]+) ·/.exec(l)?.[1] ?? "").filter((id) => ids.includes(id));
+      seen.push(...bodies);
+      if (page >= Number(out["pages"])) break;
+    }
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(seen).toContain(String(orig["id"]));
+    expect(seen).toContain(String(relay["id"]));
+    expect(seen.length).toBe(36);
+  });
 });
 
 describe("the night links, never merges", () => {
@@ -225,8 +267,9 @@ describe("the night links, never merges", () => {
       const one = await remember(a, { text: shape.a });
       const b = seat("sess_seat_b", { embed: true });
       const two = await remember(b, { text: shape.b });
-      const { linked } = await night(b, "sess_seat_b");
+      const { linked, skipped } = await night(b, "sess_seat_b");
       expect(linked).toEqual([]);
+      expect(skipped[shape.night]).toBe(1);
       expect(sameOf(b, String(one["id"]))).toEqual([]);
       for (const id of [one["id"], two["id"]]) expect(b.counterpart.store.row(String(id))?.archived).toBe(0);
     });
@@ -246,8 +289,10 @@ describe("the night links, never merges", () => {
       })
     ).structuredContent;
     const ids = (out["outcomes"] as Record<string, unknown>[]).map((o) => String(o["id"]));
-    const { linked } = await night(a, "sess_seat_a");
+    const { linked, skipped } = await night(a, "sess_seat_a");
     expect(linked).toEqual([]);
+    // Nominated, and refused as siblings: not merely never seen.
+    expect(skipped["batch-sibling"] ?? 0).toBeGreaterThanOrEqual(1);
     for (const id of ids) {
       if (id === "undefined") continue;
       expect(sameOf(a, id)).toEqual([]);
@@ -257,15 +302,17 @@ describe("the night links, never merges", () => {
   test("under observer the night counts and writes nothing", async () => {
     const a = seat("sess_seat_a", { embed: true });
     seed(a);
-    await remember(a, { text: "The zqfence repair quote came in at $1,450 on Monday." });
+    await remember(a, { text: "The zqfence repair visit is confirmed for Monday at 9:30." });
     const b = seat("sess_seat_b", { embed: true });
-    const two = await remember(b, { text: "The zqfence repair quote came in at $1,450 on Monday, said the contractor." });
+    const two = await remember(b, { text: "The zqfence repair visit is confirmed for Monday at 9:30, per the contractor." });
     b.counterpart.close();
     open.splice(open.indexOf(b), 1);
     const obs = seat("sess_seat_b", { embed: true, observer: true });
-    const report = await obs.counterpart.sessionEnd({ date: "2026-12-20", budgetBytes: 9_000, session: "sess_seat_b" });
-    expect(report.cycle?.linked?.length ?? 0).toBeLessThanOrEqual(1);
+    const store = obs.counterpart.store;
+    const would = sameLinkSweep(store, { day: store.livedDay(), apply: false, budget: 10 });
+    expect(would.linked.map((l) => l.later)).toEqual([String(two["id"])]);
     expect(sameOf(obs, String(two["id"]))).toEqual([]);
+    expect(store.events("store.observer.standdown").length).toBe(0);
   });
 });
 

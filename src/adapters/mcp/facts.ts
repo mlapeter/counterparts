@@ -977,18 +977,42 @@ function plainLine(text: string, max: number): string {
  * A TRUE NEAR-COPY, the one "same as" pair that folds (S2): the same words in
  * the same order (case, punctuation and spacing aside; every word counts, two
  * letters, "almost" and "his" included), the same title, and the same speaker,
- * status and event date. Anything else is shown beside its partner.
+ * status, event date and reminder date. Anything else is shown beside its partner.
  */
 export function sameWordsExactly(
   a: { title: string | null; body: string },
   b: { title: string | null; body: string },
-  ra: Pick<RecallRow, "said_by" | "status" | "occurred_on"> | undefined,
-  rb: Pick<RecallRow, "said_by" | "status" | "occurred_on"> | undefined,
+  ra: Pick<RecallRow, "said_by" | "status" | "occurred_on" | "event_date"> | undefined,
+  rb: Pick<RecallRow, "said_by" | "status" | "occurred_on" | "event_date"> | undefined,
 ): boolean {
   const seq = (t: string | null): string => (t ?? "").toLowerCase().match(/[\p{L}\p{N}]+/gu)?.join(" ") ?? "";
   if (ra === undefined || rb === undefined) return false;
-  if (ra.said_by !== rb.said_by || ra.status !== rb.status || ra.occurred_on !== rb.occurred_on) return false;
+  if (ra.said_by !== rb.said_by || ra.status !== rb.status || ra.occurred_on !== rb.occurred_on || ra.event_date !== rb.event_date) return false;
   return seq(a.body).length > 0 && seq(a.body) === seq(b.body) && seq(a.title) === seq(b.title);
+}
+
+/**
+ * A linked pair on one page sits together: each result's "same as" partners
+ * right after it (S2). Within the page only, so every page holds the same ids
+ * whatever depth the walk went to, and no id is shown on two pages.
+ */
+function sameTogether<T extends { readonly id: string }>(page: readonly T[], sameOf: ReadonlyMap<string, readonly SameLink[]>): T[] {
+  if (sameOf.size === 0) return [...page];
+  const byId = new Map(page.map((c) => [c.id, c] as const));
+  const placed = new Set<string>();
+  const ordered: T[] = [];
+  for (const c of page) {
+    if (placed.has(c.id)) continue;
+    placed.add(c.id);
+    ordered.push(c);
+    for (const l of sameOf.get(c.id) ?? []) {
+      const p = byId.get(l.other);
+      if (p === undefined || placed.has(p.id)) continue;
+      placed.add(p.id);
+      ordered.push(p);
+    }
+  }
+  return ordered;
 }
 
 /** A result's "same as" lines (S2), each naming the other memory only when this asker may see it. */
@@ -1603,9 +1627,10 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   const keptLikeness: Likeness[] = [];
   // "SAME AS" LINKS (S2, 2026-12-20): both memories stay, and a link never
   // hides words. A matched memory linked to a result already kept is never
-  // left out as a near-duplicate: it is shown right after that result, each
-  // marked "same as". Only a true near-copy folds (`sameWordsExactly`): the
-  // same words in the same order, the same title, speaker, status and date;
+  // left out as a near-duplicate: it is a result of its own, each marked
+  // "same as", and the two sit together when they fall on one page
+  // (`sameTogether`). Only a true near-copy folds (`sameWordsExactly`): the
+  // same words in the same order, the same title, speaker, status and dates;
   // it is named under the result ("also heard via"), its words being there.
   const sameOf = safe(() => store.sameLinksOf(main.map((c) => c.id)), new Map<string, SameLink[]>());
   const keptIds = new Set<string>();
@@ -1648,31 +1673,13 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     keptLikeness.push(toks);
     keptIds.add(c.id);
   }
-  // A linked pair sits together: each result's "same as" partners right after it.
-  if (sameOf.size > 0) {
-    const byId = new Map(kept.map((c) => [c.id, c] as const));
-    const placed = new Set<string>();
-    const ordered: Candidate[] = [];
-    for (const c of kept) {
-      if (placed.has(c.id)) continue;
-      placed.add(c.id);
-      ordered.push(c);
-      for (const l of sameOf.get(c.id) ?? []) {
-        const p = byId.get(l.other);
-        if (p === undefined || placed.has(p.id)) continue;
-        placed.add(p.id);
-        ordered.push(p);
-      }
-    }
-    kept.splice(0, kept.length, ...ordered);
-  }
   const matched = kept.length + (main.length - walked);
   if (unreadable > 0) blocked("unreadable");
   if (duplicates > 0) blockedBy["near-duplicate"] = duplicates;
   if (weak > 0) blockedBy["weak"] = weak;
   if (outside > 0) blockedBy["outside-window"] = outside;
 
-  const shown = kept.slice((page - 1) * FACTS_PAGE_SIZE, page * FACTS_PAGE_SIZE);
+  const shown = sameTogether(kept.slice((page - 1) * FACTS_PAGE_SIZE, page * FACTS_PAGE_SIZE), sameOf);
   const pages = Math.max(1, Math.ceil(matched / FACTS_PAGE_SIZE));
   // Faded among the matched: those kept, and those past the walk (not yet
   // checked for near-duplicates, as `matched` counts them).

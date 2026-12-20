@@ -690,8 +690,9 @@ export const DDL: readonly string[] = [
   // a merge, a citation. Reverse provenance, so a source can find what was
   // made of it without scanning every meta bag (`meaning.ts` does today).
   // Ids and a lived day only. Not foreign-keyed, like `contradictions`: the
-  // owner's removal deletes a removed memory's rows itself. Nothing writes
-  // it yet.
+  // owner's removal deletes a removed memory's rows itself. Its one writer so
+  // far is the "same as" link (S2, 2026-12-20: `how` `same:relay` or
+  // `same:night`, `Store#linkSame`); no provenance row is written yet.
   `CREATE TABLE IF NOT EXISTS derivations (
      child  TEXT NOT NULL,
      parent TEXT NOT NULL,
