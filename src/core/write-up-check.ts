@@ -1,7 +1,7 @@
 /**
  * THE WRITE-UP CHECK (W2, 2026-12-20; lightly held, loose-first).
  *
- * A write-up (`adapters/mcp/write-up.ts`) is written after the fact, from an
+ * A write-up (the write-up door on `session_end`) is written after the fact, from an
  * ended session's words, by a session that reads the transcript and not the
  * store as it stands. The 12-19 backlog walk found two ways that goes wrong:
  *
