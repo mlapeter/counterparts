@@ -1066,6 +1066,8 @@ export const SAME_TUNABLES = {
   STRAY_MAX_OVERLAP: 0.15,
   /** Notes this short state one fact: names in them are who it is about. */
   SHORT_NOTE_CHARS: 240,
+  /** A relay by another seat inside this gap may differ in its stamped day or its said-by label (soft). */
+  RELAY_WINDOW_MS: 3 * 3_600_000,
   /** Same-batch siblings: one seat writing several rows inside this gap. */
   BATCH_GAP_MS: 90_000,
 } as const;
@@ -1277,7 +1279,12 @@ function arithmeticVerdict(input: SamePairInput, pa?: Particulars, pb?: Particul
     if (differs(ra, rb)) return apart("when:relative-day");
   }
   // --- when, from the store: two recorded event days that differ.
+  // A relay written soon after by another seat may stamp the day it relayed
+  // (one day off): left to judgement; otherwise the days decide.
+  const relayClose = !sameSeat && gap <= T.RELAY_WINDOW_MS;
   if (a.eventDay !== null && b.eventDay !== null && a.eventDay.slice(0, 10) !== b.eventDay.slice(0, 10)) {
+    const off = Math.abs(Date.parse(a.eventDay.slice(0, 10)) - Date.parse(b.eventDay.slice(0, 10)));
+    if (relayClose && off <= 86_400_000) return soft("when:event-day-relay");
     return apart("when:event-day");
   }
   // --- source: on one seat, the owner's own words and an inference are two takes.
@@ -1288,6 +1295,9 @@ function arithmeticVerdict(input: SamePairInput, pa?: Particulars, pb?: Particul
   //     stay two memories, whoever wrote them down.
   const guessed = (m: SameMemory, p: Particulars): boolean => m.saidBy === "inferred" || (m.saidBy !== "owner" && p.hedged);
   if ((a.saidBy === "owner" && guessed(b, B)) || (b.saidBy === "owner" && guessed(a, A))) {
+    // Only the label says inferred (no hedge in the words), another seat, soon
+    // after: often a seat relaying what the owner said. Left to judgement.
+    if (relayClose && !A.hedged && !B.hedged) return soft("source:owner-vs-relay");
     return apart("source:owner-vs-inferred");
   }
   // --- batch siblings: one seat writing several rows a moment apart, each

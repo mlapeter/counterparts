@@ -32,9 +32,9 @@ import { join } from "node:path";
 import type { Particulars, SameJudgeOpinion, SameMemory } from "../src/core/sleep/same.js";
 
 /** Bump on any edit to the prompt or the parsing: old cache rows stop matching. */
-export const PROMPT_VERSION = "same-judge-v4";
+export const PROMPT_VERSION = "same-judge-v5";
 const MODEL = "haiku";
-const BATCH = 6;
+const BATCH = 4;
 const TEXT_CAP = 1500;
 /** Per call. SAME_JUDGE_TIMEOUT_MS overrides (tests). */
 const TIMEOUT_MS = Number(process.env["SAME_JUDGE_TIMEOUT_MS"] ?? 180_000);
@@ -100,6 +100,7 @@ export class JudgeCache {
   /** Calls made and spend this run (cached rows cost nothing now). */
   calls = 0;
   failures = 0;
+  retries = 0;
   judgedNow = 0;
   private spend = { input: 0, output: 0, cacheRead: 0, cacheCreation: 0, cost: 0 };
 
@@ -173,7 +174,7 @@ export class JudgeCache {
     }
     const pairsJudged = all.filter((r) => r.sample === 1).length;
     console.error(
-      `judge: ${pairs} pairs in, ${this.judgedNow} judged now in ${this.calls} calls (${this.failures} failed calls), ` +
+      `judge: ${pairs} pairs in, ${this.judgedNow} judged now in ${this.calls} calls (${this.failures} failed calls, ${this.retries} split retries), ` +
         `${all.length} cached opinions ${JSON.stringify(verdicts)}; this run ` +
         `in/out/cache-read/cache-create tokens ${this.spend.input}/${this.spend.output}/${this.spend.cacheRead}/${this.spend.cacheCreation}, ` +
         `$${this.spend.cost.toFixed(4)}; per cached pair: in ${Math.round(sum((r) => r.input_tokens) / n)}, ` +
@@ -233,12 +234,19 @@ export function buildPrompt(asks: readonly JudgeAsk[]): string {
 Verdicts:
 - merge: a UNION. Both notes record the SAME single event, decision or fact, usually the same moment told by two sessions in different words, and each note may add details OF that one event: its time, place, numbers, ids, files or links; its cause; who did it, reported, relayed or was told; what it means or the lesson drawn; the next step it leads to. Every particular both name agrees (who, when, how many, which, where, yes/no, who said it).
 - newer: the same thing at a later state. A status moved (asked then answered, not done then done, scheduled then happened, waiting then replied), or a value or headline wording was replaced minutes later. The earlier note is now stale.
-- apart: anything else. A BUNDLE: either note also carries a SEPARATE item, one that would be a note of its own even if the shared event had never happened (another decision, ask, finding about something else, event or topic), is apart even when they share that event exactly. Two similar but separate events (two letters from one sender, another letter, two sessions each closing, two runs or weeks of one report, two days). A measurement vs a decision made from it. An owner's statement vs an agent's guess or reading. Different people, pets, times, numbers, amounts or places. A general rule vs one instance of it.
+- apart: anything else. A BUNDLE: either note also carries a SEPARATE item, one that would be a note of its own even if the shared event had never happened (another decision, ask, finding about something else, event or topic), is apart even when they share that event exactly. Context that rides along with a relay is NOT a separate item: who was told or relayed it, what the writer did next about this same event, what else was running at that moment, a caveat, the lesson or what it means, a status line of the same work. A separate item is something new that someone would look up on its own: another decision, another ask, another finding, another event. Two similar but separate events (two letters from one sender, another letter, two sessions each closing, two runs or weeks of one report, two days). A measurement vs a decision made from it. An owner's statement vs an agent's guess or reading. Different people, pets, times, numbers, amounts or places. A general rule vs one instance of it.
+
+Invented examples (not from this store):
+- A "Release 2.1.0 published to npm 03-04 14:10; smoke install passed." / B "03-04 ~14:10: 2.1.0 is out on npm (PR #88). Relayed to the owner; the docs builder is still running beside it." -> merge, same-event (the relay, the PR and what else was running are context of the one release).
+- A "Owner said yes at 16:15 to the kitchen quote." / B "Owner 16:15: yes to the kitchen quote. He also wants the gutters cleaned before the snow and a second plumber's bid." -> apart, bundle (B carries a new ask of its own).
+- A "Trial 3 scored 41 of 50 at low heat; lesson: the timer drifts." / B "Trial 3 at low heat: 41/50, the timer drift again. Wrote it up for the owner and queued trial 4 for tonight." -> merge, same-fact-union (queuing the next trial is the writer's next step on the same work).
+- A "Dentist moved the cleaning to 03-12." / B "Dentist cleaning is now 03-12; separately the eye exam was booked for 03-20." -> apart, bundle (a second booking).
+- A "PR #90 waiting on review." (written 10:00) / B "PR #90 merged at 11:20." (written 11:30) -> newer, status-moved, keep B.
 
 When unsure, answer apart. Answer merge or newer only with high confidence; otherwise give confidence low.
 
 decided_by must be exactly one of: ${JUDGE_KINDS.join(", ")}. "same-event" or "same-fact-union" only for merge; "status-moved" or "wording-replaced" only for newer.
-keep: for merge the fuller note, for newer the later note ("A" or "B"); for apart null.
+keep: for merge the fuller note; for newer the note that holds the current state, which may be the earlier-written one when the later note relays a stale state ("A" or "B"); for apart null.
 
 Answer with ONLY a JSON array, one object per pair, in order, nothing else:
 [{"pair":1,"verdict":"merge|newer|apart","confidence":"high|low","keep":"A|B|null","decided_by":"..."}]
@@ -411,14 +419,29 @@ function shuffled<T>(xs: readonly T[], seed: number): T[] {
  */
 export async function runJudge(asks: readonly JudgeAsk[], cache: JudgeCache, sample = 1): Promise<void> {
   const order = sample === 1 ? [...asks] : shuffled(asks, 20261219 + sample);
-  const swap = sample % 2 === 0;
   for (let i = 0; i < order.length; i += BATCH) {
     const batch = order.slice(i, i + BATCH);
+    const ok = await judgeBatch(batch, cache, sample);
+    // A failed call (timeout, unreadable answer) is tried once more, split in halves.
+    if (!ok && batch.length > 1) {
+      const half = Math.ceil(batch.length / 2);
+      cache.retries += 1;
+      await judgeBatch(batch.slice(0, half), cache, sample);
+      await judgeBatch(batch.slice(half), cache, sample);
+    }
+    console.error(`judge: sample ${sample} batch ${i / BATCH + 1}/${Math.ceil(order.length / BATCH)} ${ok ? "ok" : "failed (retried split)"}`);
+  }
+}
+
+/** One call for one batch; true when every pair in it got a cached opinion. */
+async function judgeBatch(batch: readonly JudgeAsk[], cache: JudgeCache, sample: number): Promise<boolean> {
+  const swap = sample % 2 === 0;
+  {
     const shown = swap ? batch.map((q) => ({ ...q, a: q.b, b: q.a, pa: q.pb, pb: q.pa })) : batch;
     const res = await callModel(buildPrompt(shown));
     if (res === null || res.is_error === true || typeof res.result !== "string") {
       cache.failures += 1;
-      continue;
+      return false;
     }
     const u = res.usage ?? {};
     const inTok = u.input_tokens ?? 0;
@@ -430,7 +453,7 @@ export async function runJudge(asks: readonly JudgeAsk[], cache: JudgeCache, sam
     const parsed = parseAnswer(res.result, batch.length);
     if (parsed === null) {
       cache.failures += 1;
-      continue;
+      return false;
     }
     const share = (x: number): number => x / batch.length;
     shown.forEach((q, j) => {
@@ -456,6 +479,6 @@ export async function runJudge(asks: readonly JudgeAsk[], cache: JudgeCache, sam
         at: new Date().toISOString(),
       });
     });
-    console.error(`judge: sample ${sample} batch ${i / BATCH + 1}/${Math.ceil(order.length / BATCH)} ok ($${cost.toFixed(4)})`);
+    return true;
   }
 }
