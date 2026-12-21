@@ -137,6 +137,8 @@ describe("DIR1: the page after Allow", () => {
     assert.ok(html.includes(CLAUDE_INSTRUCTIONS_STEP.body) && html.includes(CLAUDE_PERMISSIONS_STEP.body));
     assert.ok(html.includes(escapeHtml(SETUP_INSTRUCTIONS)) && html.includes('data-copy="cp-instructions"'));
     assert.ok(html.includes("<strong>Always allow</strong>"));
+    // The walk (12-20): a directory connect is listed as "Counterparts Memory" under Your plugins.
+    assert.ok(html.includes("Under <strong>Your plugins</strong>, click <strong>Counterparts Memory</strong>"));
     assert.match(html, /<script nonce="[^"]+">document\.querySelectorAll\("button\[data-copy\]"\)/, "the Copy button works");
     assert.ok(answer.headers.get("content-security-policy")?.includes("form-action 'self'"));
     const to = arrivalTarget(html);
@@ -399,7 +401,7 @@ describe("DIR1: /account keeps the steps until the first remember, or Done", () 
     void p;
     const html = await (await b.go("/account")).text();
     const setup = html.slice(html.indexOf('<section class="cp-wiz" id="setup">'));
-    const lead = setup.indexOf('<a href="https://claude.ai/directory/counterparts-memory" target="_blank" rel="noopener">Counterparts Memory in Claude&rsquo;s directory</a> and click <strong>Connect</strong>');
+    const lead = setup.indexOf('<a href="https://claude.ai/directory/counterparts-memory" target="_blank" rel="noopener">Counterparts Memory in Claude&rsquo;s directory</a> and click <strong>Add</strong>');
     const fallback = setup.indexOf("Add custom connector");
     assert.ok(lead > 0 && fallback > lead, "directory first, custom connector after");
     assert.ok(setup.indexOf("<summary>Can’t connect from the directory? Add it by address</summary>") < fallback, "the custom connector sits in the fold");
@@ -470,6 +472,7 @@ describe("DIR1: the welcome for someone already connecting (its own switch)", ()
       assert.ok(!got.text.includes(DIRECTORY_SETUP_URL));
       assert.ok(got.text.includes(`\n\n${DIRECTORY_WORDS.plugin} ${r.origin}/account#plugin\n\n`));
       assert.ok(got.text.includes(WELCOME_CONNECTING.lead));
+      assert.ok(got.text.includes("click Counterparts Memory under Your plugins"), "the name a directory connect is listed by");
     }
   });
 
