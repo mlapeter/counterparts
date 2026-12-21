@@ -124,6 +124,8 @@ export interface OpenServerOptions extends Omit<McpServerOptions, "counterpart">
    *  `sharesPerWeek`, 2026-11-13, an experiment). Absent: on, no cap. */
   shares?: "on" | "off";
   sharesPerWeek?: number;
+  /** The host's "same as" links setting (`CounterpartOptions.sameLinks`, S2). Absent: on. */
+  sameLinks?: "on" | "off";
   /** The host's look-back and story reserve (`CounterpartOptions.lookBack`, A, 2026-12-04). Absent: off. */
   lookBack?: boolean;
   /** Which surface this server serves, for the starter memories' words
@@ -157,6 +159,7 @@ export function openServer(opts: OpenServerOptions = {}): McpServer {
     ...(opts.pageWriterMode === undefined ? {} : { pageWriterMode: opts.pageWriterMode }),
     ...(opts.shares === undefined ? {} : { shares: opts.shares }),
     ...(opts.sharesPerWeek === undefined ? {} : { sharesPerWeek: opts.sharesPerWeek }),
+    ...(opts.sameLinks === undefined ? {} : { sameLinks: opts.sameLinks }),
     ...(opts.lookBack === true ? { lookBack: true } : {}),
     ...(opts.toldSurface === undefined ? {} : { toldSurface: opts.toldSurface }),
     ...(opts.observer === undefined ? {} : { observer: opts.observer }),

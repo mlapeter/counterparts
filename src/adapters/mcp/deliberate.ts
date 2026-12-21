@@ -800,7 +800,7 @@ export function expandHandle(
         body: shownBody(store, id, read.doc.body),
         // Base-level strength from `physics/`, not a raw use count.
         strength: strength(read.physics, store.livedDay()),
-        ...standingField(store, id, true),
+        ...withSameAs(store, id, standingField(store, id, true), opts.closed),
         ...fromField(store, id, opts.sessionId, counterpart.spans),
       },
     ],
@@ -1013,6 +1013,20 @@ function fromField(store: Counterpart["store"], id: string, reader: string, span
 }
 
 /** A memory's standing as a result field, or nothing. Never throws. */
+/** A read by id names its "same as" memories (S2) beside its standing, those this asker may see. */
+function withSameAs(store: Counterpart["store"], id: string, field: { standing?: string }, closed?: ReadonlySet<string>): { standing?: string } {
+  try {
+    const denied = new Set(store.deniedIds());
+    // Nor one the night's reader may not be shown (`closed`): not named either.
+    const same = (store.sameLinksOf([id]).get(id) ?? []).map((l) => l.other).filter((o) => !denied.has(o) && closed?.has(o) !== true && store.row(o) !== undefined);
+    if (same.length === 0) return field;
+    const note = `same as ${same.join(", ")} (both kept; open by id)`;
+    return { standing: field.standing === undefined ? note : `${field.standing}; ${note}` };
+  } catch {
+    return field;
+  }
+}
+
 function standingField(store: Counterpart["store"], id: string, byId: boolean): { standing?: string } {
   try {
     const s = standingOf(store, id, { byId });

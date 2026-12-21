@@ -217,6 +217,7 @@ export function openAdapter(
     ...(config.timeZone === undefined ? {} : { timeZone: config.timeZone }),
     // Owner ruling D3 on #256: `pageWriter.mode: off` stops the reflection's page write too.
     ...(config.pageWriter?.mode === undefined ? {} : { pageWriterMode: config.pageWriter.mode }),
+    ...(config.sameLinks === undefined ? {} : { sameLinks: config.sameLinks }),
     ...(config.identity === undefined
       ? {}
       : { identity: { name: config.identity.name, aliases: [...(config.identity.aliases ?? [])] } }),

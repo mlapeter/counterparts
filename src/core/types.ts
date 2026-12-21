@@ -101,6 +101,15 @@ export const SECOND_HAND_META_KEY = "secondHand";
 export const WRITTEN_UP_BY_META_KEY = "writtenUpBy";
 
 /**
+ * RELAYS POINT HOME (S2, 2026-12-20): a memory written from what another
+ * session passed on carries the original's id, and the session that relayed
+ * it, in meta (no store-format change). The two are linked "same as" at birth
+ * (`Store#linkSame`). Who SAID it stays the writer's `saidBy`, as sent.
+ */
+export const RELAYED_FROM_META_KEY = "relayedFrom";
+export const RELAYED_BY_META_KEY = "relayedBy";
+
+/**
  * WHAT WOULD SETTLE AN OPEN ITEM (2026-10-27, S1; Ames's idea, lightly held):
  * a short phrase beside `unresolved: true` ("the landlord replies"), written by `mint.ts`. "Still open" shows it; the nightly reflection
  * is handed it, so it can close an item whose trigger plainly happened.

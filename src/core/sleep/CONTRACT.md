@@ -77,7 +77,13 @@ alone.
   reads a release step closes when a later memory in its folder says a higher patch of the
   same series was released (`closeThread`'s write, a `thread.night.closed` row each), at most
   `BUDGETS.close` a night, and the "may be done" list is replaced. It archives nothing. The
-  `sleep.cycle` row counts `closed`. Under observer it counts and writes nothing.)*
+  `sleep.cycle` row counts `closed`. Under observer it counts and writes nothing.)* *(2026-12-20, S2:
+  a `links` phase runs right after `dedup`, every lived day — `same-links.ts#sameLinkSweep`
+  handed in as `links.ts#SameLinkFn`: one thing told twice among the day's new memories is
+  linked "same as" (`Store#linkSame`), at most `BUDGETS.links` a night. It never merges,
+  fades, archives or settles; both memories stay, and recall shows both. The judge is off by
+  default and, on, reads only opinions handed in (no model call here). The cycle's `linked`
+  list. Under observer it counts and writes nothing.)*
 - **Degrade, don't abort** — index rebuild, embedding refresh, horizon computation, backup,
   and every prune each fail without failing the cycle. [v1 §5 G6]
 - **The claim is truncated only after results are applied AND persisted.** [v1 §5 G7, E6]

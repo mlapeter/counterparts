@@ -262,6 +262,8 @@ const REVIEWED: Record<string, unknown> = {
       "about": "d8ed8f5286"
     },
     "drop": {
+      // S2 (2026-12-20): relays point home from Claude Code and Desktop seats; claude.ai is not offered the field.
+      "relayedFrom": "b8436a17ed",
       "remove": "1c43aa196c"
     }
   },
@@ -301,7 +303,9 @@ const REVIEWED: Record<string, unknown> = {
       "memories[].feelings": "64f873d588",
       "handoff": "9d000a4c5d"
     },
-    "drop": {}
+    "drop": {
+      "memories[].relayedFrom": "b8436a17ed"
+    }
   },
   "chapter": {
     "claims": [],

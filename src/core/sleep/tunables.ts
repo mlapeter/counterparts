@@ -93,6 +93,11 @@ export const TUNABLES = {
      */
     close: 50,
     dedup: 1_000,
+    /**
+     * "Same as" links a night at most (S2, 2026-12-20). CAL, chosen not
+     * measured: a night's new memories against their nearest few.
+     */
+    links: 200,
     versions: 1,
     briefing: 1,
     /**
@@ -130,6 +135,8 @@ export const TUNABLES = {
     /** Every lived day: one read of the open items and the work memories. */
     close: 1,
     dedup: 1,
+    /** Every lived day: the day's new memories against their nearest few. */
+    links: 1,
     versions: 1,
     briefing: 1,
     log: 1,

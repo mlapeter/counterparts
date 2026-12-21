@@ -65,7 +65,7 @@ import type { ReaderSelf } from "./reader-note.js";
 import { isDay, isRecurrence, localDate } from "./time.js";
 import type { AboutMark, AboutSetter, Store } from "./store/index.js";
 import { OCCURRENCE_OF_META } from "./store/index.js";
-import { HOLDS_UNTIL_META_KEY, SECOND_HAND_META_KEY, SETTLES_WHEN_META_KEY, settlesWhenOf, WRITTEN_UP_BY_META_KEY } from "./types.js";
+import { HOLDS_UNTIL_META_KEY, RELAYED_BY_META_KEY, RELAYED_FROM_META_KEY, SECOND_HAND_META_KEY, SETTLES_WHEN_META_KEY, settlesWhenOf, WRITTEN_UP_BY_META_KEY } from "./types.js";
 import { TUNABLES as REMEMBER_TUNABLES } from "./remember/tunables.js";
 import type { Band, Salience } from "./types.js";
 
@@ -150,6 +150,8 @@ export interface MintOptions {
    * an author field.
    */
   writeUp?: { readonly session: string; readonly happenedOn: string | null };
+  /** RELAYS POINT HOME (S2): the original's id and the session that relayed it, written to meta. */
+  relayed?: { readonly from: string; readonly by: string };
   /**
    * What the memory is about, as the writer marked it — read ONLY for an
    * unclaimed memory's default floor (`physics.defaultClaimFor`, 2026-10-10).
@@ -314,6 +316,11 @@ export function mintProposal(store: Store, proposal: Proposal, opts: MintOptions
   if (opts.readerSelf !== undefined) meta[READER_SELF_META_KEY] = { host: opts.readerSelf.host, model: opts.readerSelf.model };
   for (const [k, v] of Object.entries(opts.readerMeta ?? {})) {
     if (k === READER_FEELINGS_META_KEY || k === READER_SAID_BY_META_KEY || k === READER_US_META_KEY) meta[k] = v;
+  }
+  // RELAYS POINT HOME (S2, 2026-12-20): the original, and who passed it on.
+  if (opts.relayed !== undefined) {
+    meta[RELAYED_FROM_META_KEY] = opts.relayed.from;
+    meta[RELAYED_BY_META_KEY] = opts.relayed.by;
   }
   // SECOND-HAND (2026-10-01): written up by a session that did not live it.
   const writeUp = opts.writeUp;

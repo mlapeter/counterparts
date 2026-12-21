@@ -178,9 +178,10 @@ export interface CoreSupport {
  * SUPPORT, PER CORE ELEMENT (2026-10-20). A core element is a live row with
  * `promoted_identity` (the set `counterparts core --list` shows). The
  * derivations column reads the element's own meta, what it was MADE FROM,
- * because the `derivations` table is pre-provisioned and nothing writes it
- * yet (store/operational.ts, v13); when something does, this is the place to
- * read it. A memory born from an episode records it in `origin_ref`, not in
+ * because the `derivations` table holds no provenance yet (store/operational.ts,
+ * v13; its only rows are "same as" links, `how` `same:…`, S2, which say two
+ * memories tell one thing, not what one was made from); when provenance lands
+ * there, this is the place to read it. A memory born from an episode records it in `origin_ref`, not in
  * its meta, so that counts too: a ref naming an episode (`epi_…`, its chapter
  * after `#` set aside) or a memory row. A dream's or reflection's ref
  * (`dream:…`, `reflection:…`) and a migration's are not lived episodes and

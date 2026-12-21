@@ -48,7 +48,7 @@ import {
   scopesPath,
   stanceOfMode,
 } from "../../scopes.js";
-import { loadConfig, lookBackOption, readWriterTier, shareOptions, withEmbedderDefault, writerTierOption } from "../../config.js";
+import { loadConfig, lookBackOption, readWriterTier, sameLinksOption, shareOptions, withEmbedderDefault, writerTierOption } from "../../config.js";
 import type { AdapterConfig, WriterTier } from "../../config.js";
 import { openEmbedder } from "../../claude-code/embed-client.js";
 import type { LiveEmbedder } from "../../claude-code/embed-client.js";
@@ -557,6 +557,7 @@ async function main(): Promise<void> {
     ...(pageWriterMode === undefined ? {} : { pageWriterMode }),
     // The host's morning-share setting (2026-11-13): the night's reflection finishes here.
     ...shareOptions(config),
+    ...sameLinksOption(config),
     // The look-back and the story reserve (A, 2026-12-04): the night's writer and reflection run here.
     ...lookBackOption(config),
     // The writer tier (P2, `writer-tier.ts`): the write tools' words for a smaller model, when the

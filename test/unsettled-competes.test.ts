@@ -291,6 +291,17 @@ describe("E3 — an unsettled pair competes", () => {
     expect(t.injection).toContain(`Unsettled — may be out of date, see [${newer}]`);
   });
 
+  test("S2: a pair linked \"same as\" is never each other's near-duplicate in the per-turn gate either", async () => {
+    const a = adapter();
+    const base = "Mike renewed the car registration for driving at the county office downtown on Monday morning, paying the fee with the";
+    const { older, newer } = await nearDuplicates(a, `${base} blue card.`, `${base} green card.`);
+    const ask = "when was the car registration renewed at the county office?";
+    tune(a, { UNSETTLED_COMPETES: false });
+    expect(verdictsOf(a, "probe-unlinked", ask, older, newer)).toEqual({ older: "footnoted", newer: "inhibited" });
+    a.counterpart.store.linkSame(newer, older, "night");
+    expect(verdictsOf(a, "probe-linked", ask, older, newer)).toEqual({ older: "footnoted", newer: "footnoted" });
+  });
+
   test("a WRONG near-duplicate pair (two people, one name apart) never hides the older the turn asked about", async () => {
     // The reviewer's case: Anna's renewal and Ben's read alike word for word,
     // so the detector proposes Ben's as the newer state of Anna's. A turn

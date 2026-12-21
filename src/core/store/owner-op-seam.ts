@@ -348,8 +348,8 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     } catch {
       /* a store from before v12 */
     }
-    // v13's `derivations` (its comment promised this; nothing writes the
-    // table yet) and v14's wave-2 tables: a removed memory's tags, its support
+    // v13's `derivations` (its comment promised this; its "same as" links,
+    // S2, are deleted with either side) and v14's wave-2 tables: a removed memory's tags, its support
     // rows on either side (as a belief, and as a memory counted for one), a
     // removed card's folders, and its id in every recall turn that showed it —
     // the turn row stays (it happened), the id leaves its list, as it leaves a

@@ -2378,3 +2378,39 @@ export function readMemoriesList(sent: unknown): { list: unknown; readAs: Record
   }
   return { list: sent, readAs: {} };
 }
+
+/**
+ * RELAYS POINT HOME (S2, 2026-12-20): `relayedFrom` on `remember` or a
+ * `session_end` entry names the memory this one relays — another session's,
+ * whose id the relayer was given. Read at the door: one that names no memory,
+ * or one this session wrote itself (that is a revision: `updates`), is dropped
+ * and said, and the memory is kept without it; never a refusal. The relayer is
+ * this session, so there is no field for it. Returns the id to link, or null.
+ */
+export function readRelayedFrom(rec: Record<string, unknown>, store: Pick<Store, "row" | "deniedIds">, session: string, notes: WriteNotes): string | null {
+  const sent = rec["relayedFrom"];
+  if (sent === undefined || sent === null) return null;
+  const id = typeof sent === "string" ? sent.trim() : "";
+  // A memory held for removal or removed is read as none: a relay never names it.
+  const denied = id.length > 0 && store.deniedIds().includes(id);
+  const row = id.length === 0 || denied ? undefined : store.row(id);
+  if (row === undefined || row.type !== "memory") {
+    notes.drop("relayedFrom", "relayed-from-unknown", sent, "relayedFrom is the id of the memory this relays; none has that id, so the memory was kept unlinked.");
+    return null;
+  }
+  if (row.origin_session !== null && row.origin_session === session) {
+    notes.drop("relayedFrom", "relayed-from-own", sent, "relayedFrom names another session's memory; this one is yours, so the memory was kept unlinked (to revise it, send updates).");
+    return null;
+  }
+  return id;
+}
+
+/**
+ * A relay that is not the same thing as what it names (S2, review of #1068):
+ * a correction or a later state. It keeps `relayedFrom` as where it came from,
+ * but is not linked "same as", and it is said beside the memory.
+ */
+export function relayDiffers(deposit: Pick<DepositResult, "relay">, sent: string | null, notes: WriteNotes): void {
+  if (sent === null || deposit.relay === undefined || deposit.relay.linked) return;
+  notes.drop("relayedFrom", "relayed-from-differs", sent, "Kept as where it came from, but not linked as the same: it differs from the memory it names. A correction or a later state is not a relay.");
+}

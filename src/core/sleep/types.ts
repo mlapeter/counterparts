@@ -19,6 +19,7 @@
 import { SELF_PAGE_ROLE_SPELLED, isChapterSummary } from "../store/operational.js";
 import type { Band, Kind, MemoryPhysics } from "../types.js";
 import type { InterferedRecord } from "./interfere.js";
+import type { SameLinkRecord } from "./links.js";
 import type { ClosedRecord } from "./close.js";
 import type {
   EventLogCensus,
@@ -240,6 +241,7 @@ export const PHASES = [
   "interfere",
   "close",
   "dedup",
+  "links",
   "versions",
   "briefing",
   "log",
@@ -262,6 +264,7 @@ export type PhaseReason =
   | "no-tags-fn"
   | "no-interfere-fn"
   | "no-close-fn"
+  | "no-links-fn"
   | "no-durable-event-log"
   | "failed";
 
@@ -568,6 +571,11 @@ export interface CycleReport {
    * step 1). Not exits: each stays live, its flag false.
    */
   readonly closed: readonly ClosedRecord[];
+  /**
+   * "Same as" links the links phase laid this cycle (or, under observer, would
+   * have): ids and the rule (S2, 2026-12-20). Nothing merged, faded or archived.
+   */
+  readonly linked?: readonly SameLinkRecord[];
   /** Band crossings THIS cycle, by direction (guarantee 12's input). */
   readonly bandTransitions: readonly BandTransition[];
   /**

@@ -14,7 +14,9 @@ import {
   readAbout,
   readWriteFacts,
   doneDateAsOccurred,
+  readRelayedFrom,
   readTags,
+  relayDiffers,
   MEMORY_KINDS,
   reminderEcho,
   quietedEcho,
@@ -304,6 +306,7 @@ export async function depositEntries(
   const traitsOf: TraitsRead[] = [];
   const factsOf: FactsRead[] = [];
   const tagsOf: TagsRead[] = [];
+  const relayOf: (string | null)[] = [];
   // FAIL OPEN (2026-11-13): each entry is cleaned before any reader sees it
   // (`server-args.ts#normalizeMemoryFields`). An optional field that cannot be read is dropped
   // and said on THAT entry's outcome; the entry itself is refused only for
@@ -328,6 +331,7 @@ export async function depositEntries(
       traitsOf.push({ inputs: [] });
       factsOf.push({ sent: {}, dropped: [], notes: [] });
       tagsOf.push({ dropped: [] });
+      relayOf.push(null);
       continue;
     }
     let rec: Record<string, unknown>;
@@ -370,6 +374,8 @@ export async function depositEntries(
     traitsOf.push(readTraitsLoose(rec["traits"], notes));
     factsOf.push(doneAt.facts);
     tagsOf.push(readTags(rec));
+    // RELAYS POINT HOME (S2): the original this entry relays, checked; a bad one is dropped and said.
+    relayOf.push(readRelayedFrom(rec, server.counterpart.store, session, notes));
   }
 
   const outcomes: Record<string, unknown>[] = [];
@@ -467,6 +473,7 @@ export async function depositEntries(
         about: reader.about,
         // The dump's earlier entries: never read as an earlier state of this one.
         siblings: [...batch],
+        ...(relayOf[n] === null || relayOf[n] === undefined ? {} : { relayedFrom: relayOf[n] as string }),
         ...(cover === undefined ? {} : { cover }),
         ...(model === undefined ? {} : { model }),
         ...(writeUp === undefined ? {} : { writeUp }),
@@ -478,6 +485,7 @@ export async function depositEntries(
       outcomes.push({ stored: false, reason: "threw", detail: threwDetail(err), ...notes.payload(factsDropped(facts)) });
       continue;
     }
+    relayDiffers(result, relayOf[n] ?? null, notes);
     if (result.deposited) deposited += 1;
     // A settled entry says by whom, on the row (`SETTLE` on only).
     if (settledBy !== null && result.deposited && result.memoryId !== null) {

@@ -364,6 +364,14 @@ export interface CounterpartOptions extends Stance {
    */
   shares?: "on" | "off";
   /**
+   * "SAME AS" LINKS, as the host wants them (S2, 2026-12-20): `off` and the
+   * night's `links` phase does not run, and a relay (`relayedFrom`) keeps its
+   * provenance in meta but lays no link at birth and is read by the write's own
+   * checks as any write: no link row is ever written. Absent or `on`: linked.
+   * Hosted sets `off` unless `HOSTED_SAME_LINKS=1`.
+   */
+  sameLinks?: "on" | "off";
+  /**
    * At most this many morning shares offered a week — by the reflections dated
    * in the last 7 calendar days, in the store's zone
    * (`REFLECT_TUNABLES.SHARE_WEEK_DAYS`); past it, none is offered
@@ -630,6 +638,12 @@ export interface DepositContext {
    * its words never correct a belief at once (`revision.ts`).
    */
   night?: boolean;
+  /**
+   * RELAYS POINT HOME (S2): the id of the memory this one relays, read and
+   * checked at the door (the MCP door's `readRelayedFrom`). The new memory carries it
+   * and its relayer (this session) in meta, and the two are linked "same as".
+   */
+  relayedFrom?: string;
 }
 
 /**
@@ -748,6 +762,8 @@ export interface DepositResult {
    * settle was refused.
    */
   readonly retold?: { readonly pair: string; readonly over: string; readonly title: string | null; readonly cosine: number };
+  /** A relay (`relayedFrom`, S2): linked "same as" to what it names, or not, and the rule (never memory text). */
+  readonly relay?: { readonly linked: boolean; readonly why: string };
   /**
    * What it is about, when the writer sent no mark and this revision took the
    * one of the memory it revises (2026-10-11, `Counterpart#carryAbout`).

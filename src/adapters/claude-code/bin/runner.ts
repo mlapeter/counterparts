@@ -473,6 +473,8 @@ export async function runOnce(input: {
       ? {}
       : { budgetBytes: config.injectionBudgetBytes }),
     ...(config.timeZone === undefined ? {} : { timeZone: config.timeZone }),
+    // The host's "same as" links setting (S2): the worker runs the night's links phase.
+    ...(config.sameLinks === undefined ? {} : { sameLinks: config.sameLinks }),
     ...(input.storeNow === undefined ? {} : { now: input.storeNow }),
     // The build stamps the wake it publishes, and a wake another build
     // published is re-rendered at step 3a (`version`, 2026-10-02).

@@ -347,7 +347,9 @@ import {
   readDimensions,
   readWriteFacts,
   doneDateAsOccurred,
+  readRelayedFrom,
   readTags,
+  relayDiffers,
   reminderEcho,
   quietedEcho,
   saidByUnread,
@@ -2291,6 +2293,8 @@ export class McpServer {
     // A READER HOST'S WRITE (CX2): its host, and `me` kept as its own note.
     const reader = this.readerDeposit(about.mark, draft["kind"], model, feelings.inputs, facts.sent);
     const ended = noneEndsOf(args, (id) => this.counterpart.store.row(id), (id) => this.counterpart["reminderHolder"](id));
+    // RELAYS POINT HOME (S2): the original this relays, checked; a bad one is dropped and said.
+    const relayedFrom = readRelayedFrom(args, this.counterpart.store, session, notes);
     let deposit: DepositResult;
     try {
       deposit = await this.counterpart.submitJot(draft, {
@@ -2311,6 +2315,7 @@ export class McpServer {
         ...(model === undefined ? {} : { model }),
         ...(reader.host === undefined ? {} : { host: reader.host }),
         ...(reader.readerSelf === undefined ? {} : { readerSelf: reader.readerSelf }),
+        ...(relayedFrom === null ? {} : { relayedFrom }),
       });
     } catch (err) {
       // SAID AS A TOOL'S ANSWER (2026-11-01), as `session_end` says one entry's,
@@ -2319,6 +2324,7 @@ export class McpServer {
       // guard's trip into its own refusal.
       return this.refuse("remember", "threw", { detail: threwDetail(err) });
     }
+    relayDiffers(deposit, relayedFrom, notes);
     const neighbours = this.neighboursOf(deposit, [], CONTRADICTION_TUNABLES.NEIGHBOURS, session);
     this.markSeen([...neighbours.map((n) => n.id), ...(deposit.slot === undefined ? [] : [deposit.slot.over])]);
     const feltNow = nowArg === undefined ? null : this.feelingsNowOutcome(nowArg as unknown[]);

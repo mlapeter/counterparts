@@ -42,6 +42,8 @@ import type { BirthsFn } from "./births.js";
 import { runTags } from "./tags.js";
 import type { TagsFn } from "./tags.js";
 import { runInterfere } from "./interfere.js";
+import { runLinks } from "./links.js";
+import type { SameLinkFn, SameLinkRecord } from "./links.js";
 import type { InterfereFn, InterferedRecord } from "./interfere.js";
 import { runClose } from "./close.js";
 import type { CloseFn, ClosedRecord } from "./close.js";
@@ -116,6 +118,12 @@ export interface SleepOptions {
    * `no-close-fn`, and the night closes no open item itself.
    */
   close?: CloseFn;
+  /**
+   * The night's "same as" linker (S2, 2026-12-20: `core/same-links.ts`),
+   * injected like `close`. Absent ⇒ the links phase reports `no-links-fn`,
+   * and nothing is linked.
+   */
+  links?: SameLinkFn;
   /** Injected ranking cache. Absent ⇒ the box-3 SQLite one, opened lazily. */
   strengthCache?: StrengthCache;
   /** Extra dedup candidates (embeddings). Isolated: a throw degrades to lexical. */
@@ -176,6 +184,7 @@ export function runCycle(opts: SleepOptions): CycleReport {
   const merged: MergeRecord[] = [];
   const faded: string[] = [];
   const interfered: InterferedRecord[] = [];
+  const linkedPairs: SameLinkRecord[] = [];
   const closedItems: ClosedRecord[] = [];
   const bandTransitions: BandTransition[] = [];
 
@@ -203,6 +212,7 @@ export function runCycle(opts: SleepOptions): CycleReport {
       faded: [...faded],
       interfered: [...interfered],
       closed: [...closedItems],
+      linked: [...linkedPairs],
       bandTransitions: [...bandTransitions],
       symmetry: [],
       census: census(store, day, pruned, merged, faded),
@@ -467,6 +477,16 @@ export function runCycle(opts: SleepOptions): CycleReport {
       },
     );
 
+    // ── phase 5b: "same as" links (one thing told twice; never a merge) ──
+    runPhase(
+      "links",
+      (ctx) => runLinks(ctx, opts.links),
+      (r) => {
+        linkedPairs.push(...r.linked);
+      },
+      () => (opts.links === undefined ? "no-links-fn" : null),
+    );
+
     // ── phase 6: version retention past H ─────────────────────────────────
     runPhase("versions", (ctx) => {
       const out = emptyOutcome();
@@ -572,6 +592,7 @@ export function runCycle(opts: SleepOptions): CycleReport {
       faded,
       interfered,
       closed: closedItems,
+      linked: linkedPairs,
       bandTransitions,
       symmetry,
       census: census(store, day, pruned, merged, faded),
@@ -586,6 +607,7 @@ export function runCycle(opts: SleepOptions): CycleReport {
       faded: faded.length,
       interfered: interfered.length,
       closed: closedItems.length,
+      linked: linkedPairs.length,
       bandUp: bandTransitions.filter((t) => t.direction === "up").length,
       bandDown: bandTransitions.filter((t) => t.direction === "down").length,
       failed: reports.filter((p) => p.status === "failed").length,
