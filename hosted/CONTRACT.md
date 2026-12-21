@@ -1279,6 +1279,11 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   nothing; the words go to no log, event, count or file, and an erased visitor is gone from the next load. A malformed
   row is drawn as "(couldn't draw this row)", never a 500. Read-only, no script, `no-store`, `noindex`. Test:
   `try-review-admin.test.ts`.
+- **Privacy answers come from the page's words (TRY gauntlet, 12-21).** The frame carries `DEMO_PRIVACY_FACTS`: the
+  disclosure under the chat (may be read by the team and the AI assistants that help run it; erased 14 days after the
+  last message), the clear dialog's names (`DEMO_CLEAR_WORDS`), what a share link lets its holder do, and that it never
+  guesses who sent a visitor or holds a link; it answers privacy questions from those lines only, before any starter
+  note. A word the page changes is changed here. Test: `try7-seed.test.ts`.
 
 ### Residents (RES1a, 2026-12-17: `src/residents.ts`, `src/resident-registry.ts`; core seam `McpServer#residentWake`)
 
