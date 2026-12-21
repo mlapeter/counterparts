@@ -85,7 +85,8 @@
  *     backed up as every account's are. Then the visitor is erased as "Erase this now" erases them: chat text first,
  *     the demo store, the person and its kind, the visitors row. `signup_source` is `demo` (the page sets it).
  *   - an address that HAS an account: signed in, and nothing of the demo moves or goes; the account page says so.
- *   - a press from a browser that doesn't carry the visitor's demo cookie: signed up or in all the same, nothing of
+ *   - a press from a browser that isn't the one that pressed Keep (round 2 of TRY6-D: not merely one carrying the
+ *     visitor's demo cookie, since a share link gives other browsers one): signed up or in all the same, nothing of
  *     the demo moves or goes (the #1005 review: no visitor-steered rows into a stranger's store).
  * Moved rows are marked `meta.movedFrom = "demo"`, `said_by = inferred`, no claimed salience: never the owner's own words.
  *   - a demo erased meanwhile (or erasing): a plain new account; the page says so.
@@ -100,7 +101,7 @@
  *     sends, and the page posts it in a BODY (`/demo/adopt {k}`), never a path or query, so no access log sees it.
  *   - ASKED AGAIN, IT ROTATES: a new token, and the old link stops working for NEW browsers (it can't be shown again:
  *     only its hash is kept). A browser that already joined stays joined; only "Clear this counterpart" (the erase)
- *     unlinks them all, or `demo share off`. Unlinking a browser without erasing is not built (Mike's call).
+ *     unlinks them all, or a save that moves the memories, or `demo share off`. Unlinking a browser without erasing is not built (Mike's call).
  *   - `demo share off` ENDS EVERY LINK AND EVERY JOIN: the CLI deletes every `share_links` and `devices` row as it
  *     writes the setting (`dropDemoShares`), and the server does the same at its next `/demo/*` request whenever it
  *     reads sharing off (for a setting written any other way); meanwhile `visitorOf` reads `devices` only while
@@ -374,7 +375,7 @@ export const DEMO_WORDS = {
   keeping: "You're keeping this one: finish signing up from the email we sent, and your counterpart's memories come with you.",
   keepAsked: "Keeping this one: sign up on the next page, and your counterpart's memories come with you.",
   // TRY6-D, the share link.
-  shareMade: "Anyone with this link can see this whole chat and continue it. A new link stops new devices joining; devices already joined stay until the chat is cleared or saved.",
+  shareMade: "Anyone with this link can see this whole chat and continue it. They can clear it or save it too. A new link stops new devices joining; devices already joined stay until the chat is cleared or saved.",
   noLink: "That link doesn't work any more. It may have been replaced, or the counterpart was cleared.",
   adoptAsk: "This browser has its own demo counterpart. Switch to the shared one? Your own one here is left as it is, and erased 14 days after its last message.",
   adoptLimit: "Too many tries from this network today. Try the link again tomorrow.",

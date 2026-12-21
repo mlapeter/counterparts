@@ -11,7 +11,8 @@
  *   - The limits: an unknown and a malformed token answer alike, the token is never read from the query, wrong
  *     tokens block no one (no global back-off), the per-address cap (a refused try isn't counted), the cap on joined
  *     browsers.
- *   - `demo share off` is a kill switch for joined browsers; `joined: true` tells a joined browser it's a shared chat;
+ *   - `demo share off` is a kill switch for joined browsers; `joined: true` tells a joined browser it's a shared chat,
+ *     `devicesJoined: true` tells every browser of the visitor (round 2);
  *     a switch with `replace` ends this browser's earlier join; no link while the visitor is busy.
  *   - One visitor on two browsers keeps one visitor's guards: busy (one concurrent turn), the per-visitor message
  *     limit, and spend.

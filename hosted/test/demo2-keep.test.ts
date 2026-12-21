@@ -12,6 +12,9 @@
  *   - Keep while a turn answers is refused, as erase is; no turn while a keep is pending.
  *   - Erase after Keep, before the press: a plain sign-up, nothing moved. Two links for one
  *     keep: the first press moves, the second is a plain sign-in.
+ *   - TRY6-D round 2 (a share link joins other browsers to the visitor): the keep is the browser's that pressed it,
+ *     #1005 closed in each direction (sender starts, joiner presses; joiner starts, sender presses; two starters),
+ *     a joined browser's own keep moves, and a keep that moves ends the link and every join.
  *
  * Hermetic: a temp root per test, removed after; a stub spawner; every word is invented.
  */
@@ -596,6 +599,11 @@ describe("Keep this one (DEMO D2)", () => {
     // Round 1 let the first browser finish any keep later; now only the browser that started it can.
     assert.equal((await signInAgain(r, a, "sender1@example.com")).headers.get("location"), "/account", "a plain sign-in");
     assert.equal(await memoryIn(r.app, r.app.accounts.person(senderId)!.storeId!, id), null, "still nothing moved");
+    // Nor by pressing Keep again in A into that same account (the press-again branch): the record is B's keep's, so
+    // A's own keep into an address that has an account leaves the demo, as any such keep does.
+    const again = await keepAndAsk(r, a, "sender1@example.com");
+    assert.equal((await pressLink(a, again.link)).headers.get("location"), "/account?from=demo-left");
+    assert.equal(await memoryIn(r.app, r.app.accounts.person(senderId)!.storeId!, id), null, "nothing moved by a press again");
     assert.equal(r.app.accounts.kindOf(demoId), "demo", "the demo as it was");
   });
 
