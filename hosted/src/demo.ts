@@ -13,7 +13,8 @@
  *   GET  /demo/challenge   a proof-of-work puzzle and signed time token (the bot guard)
  *   GET  /demo/state       the switch, this visitor's conversation, what it kept, its last turn's steps, every turn's
  *                          steps (`allSteps`), quiet (and `quietWhy`, QUIET1), what's left; `?debug=1` adds the raw fields (TRY3)
- *                          and (TRY7) `told`, its starter notes, apart from what it kept (the set's words before a store)
+ *                          and (TRY7) `told`, its starter notes, apart from what it kept (the set's words before a store);
+ *                          (TRY-FIRST) `firstLine`, the fixed question every first conversation opens with, for everyone
  *   POST /demo/turn        {text, proof?, website?, debug?, source?} → {reply, kept, told, steps, cameToMind, turn, help, left, quiet, quietWhy?, offerSave?}
  *   POST /demo/new         a new conversation: empty context, an opener from memory (→ {opener, kept, steps, cameToMind, left})
  *   POST /demo/erase       this visitor's store, chat text and cookie, erased now
@@ -440,7 +441,9 @@ How to keep things well:
 - Corrections: when they say something you kept is wrong or made up, change every memory it touches. Keep what's true now if it's new, then for each wrong one call remember with only settle {holds: the id of the memory that's right now, over: the wrong one's id, how: corrected, why}. If they want it gone instead, use delete_memory. You can make up to six tool calls in one message.
 - Say you changed only what a tool's answer told you it changed. If you couldn't get to all of them, say which are left.
 
-After a couple of messages they can start a new conversation. That clears this chat, so the only thing that carries over is what you kept. When a conversation opens, "What you remember coming in" below is what you carried in: greet them from it, naturally, the way a friend picks up a thread ("Back again. Did Saturday with your sister happen?"). Don't list what you know. If it is empty, this is your first meeting.
+After a couple of messages they can start a new conversation. That clears this chat, so the only thing that carries over is what you kept. "What you remember coming in" below is what you carried in. When you open a new conversation, greet them from it, naturally, the way a friend picks up a thread ("Back again. Did Saturday with your sister happen?"). Don't list what you know. If it is empty, this is your first meeting. Your first conversation with them opens with a fixed question of yours, given below: you've already said hello there, so answer what they tell you instead of greeting them again.
+
+Sometimes more than one person talks in the same chat (a couple, friends passing the phone). Tell who is speaking from what they say. Once there is more than one person, name the person in each memory you keep ("Shannon likes hiking; Sam doesn't"), so it's clear whose it is.
 
 How to answer:
 - Short: two to four sentences. Plain text: no markdown, no lists, no links, no HTML.
@@ -496,6 +499,16 @@ function holdsSaving(verdict: CheckVerdict): boolean {
   return flagged(verdict) || verdict === "failed";
 }
 
+/**
+ * THE FIRST LINE (TRY-FIRST, 2026-12-21): the /try/ page opens with the counterpart asking this, in place of its starter
+ * chips. Fixed words, no model call. Never written to the lines: the state door shows it first in the visitor's first
+ * conversation (and to a visitor with no cookie yet as `firstLine`), and that conversation's wake block tells the model
+ * it opened with it (`demoWakeBlock`'s `first`). A new conversation keeps its model-written opener ("Back again...").
+ */
+export const DEMO_FIRST_LINE = "Hi, I'm brand new and know nothing about you. Tell me one thing about your week, true or made up, and watch what I keep.";
+/** The wake block's words for the first conversation (TRY-FIRST): it already opened with the first line. */
+export const DEMO_FIRST_OPENED = `You opened this conversation by asking: "${DEMO_FIRST_LINE}" Their first message answers it. That was your hello: don't greet them or introduce yourself again, even when you offer the first meeting.`;
+
 /** The wake block's lines about saving (TRY2 review): a later conversation, and one the crisis check flagged. */
 export const DEMO_SAVING_LATER = "This isn't your first conversation with them: don't bring up saving unless they ask about it.";
 /** QUIET1: an unsure verdict holds saving until this many of their messages have passed with no further flag. */
@@ -508,9 +521,9 @@ export const DEMO_SAVING_QUIET = "Don't bring up saving in this conversation; an
  * The per-conversation block: the session the tools take, the wake, and what it may say about saving. Cached after its
  * first call (a line added mid-conversation costs one uncached call).
  */
-export function demoWakeBlock(session: string, wake: string, saving: { later?: boolean; quiet?: boolean } = {}): string {
+export function demoWakeBlock(session: string, wake: string, saving: { later?: boolean; quiet?: boolean; first?: boolean } = {}): string {
   const lines = [...(saving.quiet === true ? [DEMO_SAVING_QUIET] : saving.later === true ? [DEMO_SAVING_LATER] : [])];
-  return `Session id for this conversation: ${session}\n\n## What you remember coming in\n\n${wake.trim().length === 0 ? "(nothing yet: this is your first meeting)" : wake}${lines.length === 0 ? "" : `\n\n## About saving\n\n${lines.join("\n")}`}`;
+  return `Session id for this conversation: ${session}${saving.first === true ? `\n\n## How this conversation opened\n\n${DEMO_FIRST_OPENED}` : ""}\n\n## What you remember coming in\n\n${wake.trim().length === 0 ? "(nothing yet: this is your first meeting)" : wake}${lines.length === 0 ? "" : `\n\n## About saving\n\n${lines.join("\n")}`}`;
 }
 
 /**
@@ -2844,7 +2857,7 @@ export class Demo {
       fatal: (err) => err instanceof OverCap || err instanceof SpendClosed || err instanceof StoreLocked || err instanceof DemoGone,
       system: [
         { text: DEMO_FRAME, cache: true },
-        { text: demoWakeBlock(session, wake, { later: v.conversation > 1, quiet: this.quietNow(v) }), cache: true },
+        { text: demoWakeBlock(session, wake, { later: v.conversation > 1, quiet: this.quietNow(v), first: v.conversation === 1 }), cache: true },
         // What it kept since that wake, with ids (TRY3): the history is text only, so without this a memory kept two
         // messages ago has no id the model can name in `updates` or a settle. After the cached blocks, uncached.
         ...this.keptSinceWake(v, wake),
@@ -3094,14 +3107,16 @@ export class Demo {
   private async stateBody(req: IncomingMessage, debug = false): Promise<Record<string, unknown>> {
     const state = this.state();
     const v = this.visitorOf(req);
-    if (v === null) return { state, visitor: false, told: demoToldWords(), ...(this.shareOn() ? { share: true } : {}), ...(state === "on" ? {} : { said: state === "resting" ? DEMO_WORDS.resting : DEMO_WORDS.off }) };
-    const lines = this.lines(v);
+    if (v === null) return { state, visitor: false, firstLine: DEMO_FIRST_LINE, told: demoToldWords(), ...(this.shareOn() ? { share: true } : {}), ...(state === "on" ? {} : { said: state === "resting" ? DEMO_WORDS.resting : DEMO_WORDS.off }) };
+    // TRY-FIRST: the first conversation reads as it opened, with the fixed first line (derived here, never a stored line).
+    const lines = [...(v.conversation === 1 ? [{ role: "assistant" as const, text: DEMO_FIRST_LINE }] : []), ...this.lines(v)];
     // TRY5: the panel's states from the store first, so a reload heals a visitor whose memories changed out of its sight.
     await this.healStates(v);
     return {
       state,
       visitor: true,
       conversation: v.conversation,
+      firstLine: DEMO_FIRST_LINE,
       lines,
       kept: await this.keptFor(v, debug),
       told: await this.toldFor(v),
