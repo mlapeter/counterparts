@@ -1300,6 +1300,14 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   last message), the clear dialog's names (`DEMO_CLEAR_WORDS`), what a share link lets its holder do, and that it never
   guesses who sent a visitor or holds a link; it answers privacy questions from those lines only, before any starter
   note. A word the page changes is changed here. Test: `try7-seed.test.ts`.
+- **A forget takes the earlier versions with it (TRY gauntlet).** When a turn deletes a memory, or the reconcile finds
+  one held, every listed memory that gave way to it, down the chain (`earlierVersionsOf`: replaced, corrected, or
+  changed by an update, through any pair that names it), goes on the same 24-hour hold (`holdForRemoval`, the model's
+  own door: hidden now, erased by the timer; audited `removal.held` as the engine's hold is) and off the panel, with one "forgotten" row for the thing forgotten. An undo brings back the one deleted,
+  not its earlier versions. Test: `try11-gauntlet.test.ts`.
+- **`inView`: what each turn's prompt carried (TRY gauntlet).** `/demo/turn`, `/demo/new` and `/demo/state` (the last
+  turn's, with that `turn` beside it) answer `inView: {carriedIn, keptHere, ambient}`, memory ids read off the blocks actually sent (the wake's
+  list; the block kept since; the engine's per-turn recall), kept per turn on `came.view`. Presence, never use.
 
 ### Residents (RES1a, 2026-12-17: `src/residents.ts`, `src/resident-registry.ts`; core seam `McpServer#residentWake`)
 
