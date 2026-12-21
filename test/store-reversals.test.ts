@@ -30,7 +30,8 @@ import { desktopWriteUpAsk } from "../src/adapters/mcp/server-words.js";
 import { REMEMBER_CHANGED, SESSION_END_CHANGED, toolDefinitions } from "../src/adapters/mcp/tools.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { standingOf } from "../src/core/recall/index.js";
-import { NEIGHBOURS_HINT } from "../src/core/reconsolidation.js";
+import { NOT_INHERITED } from "../src/core/recall/standing.js";
+import { DREAM_MERGE_SOURCE, NEIGHBOURS_HINT, RETELL_SOURCE } from "../src/core/reconsolidation.js";
 import type { PutInput } from "../src/core/store/index.js";
 
 let dir: string;
@@ -109,7 +110,7 @@ describe("write: a change to something held is asked for at every write door", (
   });
 
   test("the Stop ask, Codex's ask, the chat write-up ask and the neighbours hint name a plan dropped and a problem fixed", () => {
-    const clause = "`updates` anything dated or open now done, or earlier and since changed (a plan dropped, a problem fixed)";
+    const clause = "`updates` anything dated or open now done; what changed since (a plan dropped, a problem fixed) its own entry, `updates` its id if in view";
     expect(stopAsk("s1", 2)).toContain(clause);
     expect(codexStopAsk("s1", 2, undefined)).toContain(clause);
     expect(desktopWriteUpAsk("s1")).toContain(clause);
@@ -206,5 +207,34 @@ describe("night: a resolution settled over its incident, then folded, still name
     const fold = out.results[0]?.id as string;
     const st = standingOf(c.store, fold);
     expect(st?.suffix).not.toContain("earlier:");
+  });
+  test("in the launch's order too: fold the fix first, then settle it over the incident in the same night", () => {
+    const c = brain();
+    nextDay(c);
+    nextDay(c);
+    const incident = mem(c, INCIDENT, { title: "The delivery lad slipped on the iced cellar steps" });
+    nextDay(c);
+    nextDay(c);
+    const fix = mem(c, FIX);
+    const other = mem(c, "Thu: the chimney sweep came for the parlour stove and it draws properly again.");
+    const begun = c.dreams.begin({ session: SESSION, scope: "/proj" });
+    if (!begun.ok) throw new Error(`begin refused: ${begun.reason}`);
+    const out = c.dreams.propose({
+      dream: begun.bundle.dream,
+      session: SESSION,
+      changes: [
+        { action: "gist", fold: true, kind: "fact", title: "The house this week", text: "The cellar steps are salted and railed; the stove draws.", sources: [fix, other] },
+        { action: "settle", holds: fix, over: incident, how: "changed", why: "salted and railed since the slip" },
+      ] as never,
+    });
+    if (!out.ok) throw new Error(`propose refused: ${out.reason}`);
+    expect(out.results[1]).toMatchObject({ ok: true, reason: "settled-changed" });
+    const fold = out.results[0]?.id as string;
+    expect(standingOf(c.store, incident)?.prefix).toBe(`Earlier (now [${fold}]): `);
+    expect(standingOf(c.store, fold)?.suffix).toContain(`earlier: [${incident}]`);
+  });
+
+  test("a near-copy under a part is not inherited: the names recall spells are reconsolidation's", () => {
+    expect([...NOT_INHERITED].sort()).toEqual([DREAM_MERGE_SOURCE, RETELL_SOURCE].sort());
   });
 });

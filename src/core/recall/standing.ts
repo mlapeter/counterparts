@@ -35,6 +35,14 @@ import { cosine } from "../physics/index.js";
 import type { ContradictionRow, Store } from "../store/index.js";
 import { FOLD_SOURCE } from "../types.js";
 
+/**
+ * Settles a fold does not inherit from its parts: near-copies, not earlier
+ * versions — `reconsolidation.ts#DREAM_MERGE_SOURCE` and `#RETELL_SOURCE`,
+ * spelled here because recall importing reconsolidation would cycle (as
+ * `FOLD_SOURCE` moved to `types.ts`); a test holds them equal.
+ */
+export const NOT_INHERITED: ReadonlySet<string> = new Set(["dream-merge", "retell"]);
+
 /** At most this many pointers of one kind on one memory. */
 export const STANDING_MAX_POINTERS = 2;
 
@@ -203,12 +211,14 @@ export function standingOf(
   // the fold, but the fold's own line named only its parts, so the incident
   // vanished from the turn without a trace. The fold now carries the pointer
   // its part holds: `(earlier: [incident]; folds in …)`. One read, words only.
+  // A near-copy settled under a part (a dream merge, the retelling detector)
+  // is the same memory said twice, not an earlier version: not inherited.
   if (parts.length > 0) {
     try {
       const of = store.contradictionsOf(parts);
       for (const part of parts) {
         for (const p of of.get(part) ?? []) {
-          if (p.via !== null || p.state !== "settled" || p.how !== "changed" || isFoldPair(p)) continue;
+          if (p.via !== null || p.state !== "settled" || p.how !== "changed" || isFoldPair(p) || NOT_INHERITED.has(p.source)) continue;
           if (p.holds !== part || p.over === null || p.over === id || parts.includes(p.over) || earlier.includes(p.over)) continue;
           earlier.push(p.over);
         }

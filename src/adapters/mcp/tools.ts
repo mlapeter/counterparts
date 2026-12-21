@@ -605,18 +605,18 @@ export const REMEMBER_READING =
  * A plan called off, news taken back, a problem since fixed: a short line in
  * a busy day, unremarkable on its own, and so never written; the earlier
  * memory then stands as if it still held, and a later session acts on it.
- * Both runs of the bench's week showed it: a move that "may happen" was a
- * memory, "decided against" never was; an incident was, its fix only inside
- * a day's digest. Once the change was its own memory, the hook's recall put
+ * Both runs of the bench's week showed it: a possible move was a memory,
+ * its calling-off never was; an incident was, its fix only inside a day's
+ * digest. Once the change was its own memory, the hook's recall put
  * it first on the probe's turn (checked on a copy of the bench's store).
  * Said in `remember`'s summary ("what changed since", short: the small
- * writer tier's description fits the 2,048 cut with ~25 characters to
+ * writer tier's description fits the 2,048 cut with 2 characters to
  * spare), on its `updates` field, in claude.ai's `remember` (this sentence)
  * and in `session_end`'s admission on every host.
  */
-export const REMEMBER_CHANGED = "What changed since (a plan called off, a problem fixed) is its own memory, with `updates`.";
+export const REMEMBER_CHANGED = "What changed since (a plan called off, a problem fixed) is its own memory, with `updates` and its id if in view.";
 export const SESSION_END_CHANGED =
-  "Add an entry that `updates` anything dated or open now done, or anything earlier that has since changed (a plan called off, a problem fixed).";
+  "Add an entry that `updates` anything dated or open now done. What changed since (a plan called off, a problem fixed) is its own entry, with `updates` and its id if in view.";
 /** DIR3 (O12): claude.ai's `remember` reading sentence, softer: no "word for word". */
 export const CLAUDE_AI_REMEMBER_READING =
   "From something read together: a line that struck you, quoted with who wrote it, or what you took from it, labelled a paraphrase; a striking claim you couldn't check, marked unverified; your reaction, its own memory.";
