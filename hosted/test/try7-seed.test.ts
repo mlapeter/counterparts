@@ -40,7 +40,7 @@ import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
 import { openStaticEmbedder } from "../../src/adapters/claude-code/embed-client.js";
 import { WEB_RETENTION_LINE, WEB_UNINSTALL } from "../../src/core/onboarding.js";
-import { DEMO_FRAME, DEMO_MEET_REMOVE, DEMO_MEET_RETENTION, demoMeetOffer, solveProof } from "../src/demo.js";
+import { DEMO_CLEAR_WORDS, DEMO_FRAME, DEMO_MEET_REMOVE, DEMO_MEET_RETENTION, DEMO_PRIVACY_FACTS, demoMeetOffer, solveProof } from "../src/demo.js";
 import { memoryMailer } from "../src/egress.js";
 import { storeBytes } from "../src/limits.js";
 import { ScriptedModel } from "../src/model.js";
@@ -228,8 +228,24 @@ describe("TRY7: the demo's starter notes", () => {
     assert.match(DEMO_FRAME, /You came with starter notes, in your memory: "where I am", [^\n]*"who made me"[^\n]*\. When they ask about you, who made you or this place, recall them first and answer from them\./);
     assert.doesNotMatch(DEMO_FRAME, /This is the demo at counterparts\.ai\/try\//);
     assert.match(DEMO_FRAME, /an AI built on a Claude model by Anthropic/, "what it is stays in the frame");
-    // The erase button named as the site names it.
-    assert.match(DEMO_FRAME, /"Clear this counterpart"/);
+    // The erase named as the site names it now (TRY gauntlet: "Clear conversation", then "Erase everything").
+    assert.match(DEMO_FRAME, /"Clear conversation", then "Erase everything"/);
+    assert.doesNotMatch(DEMO_FRAME, /Clear this counterpart/);
+    // TRY gauntlet (1): privacy answers come from the page's disclosure, one constant, in the frame; no stale name.
+    assert.ok(DEMO_FRAME.includes(DEMO_PRIVACY_FACTS));
+    assert.match(DEMO_PRIVACY_FACTS, /The Counterparts team, and the AI assistants that help run it, may read demo chats/);
+    assert.match(DEMO_PRIVACY_FACTS, /Both are erased 14 days after their last message/);
+    assert.match(DEMO_PRIVACY_FACTS, /"Clear conversation" under the chat, then "Erase everything"/);
+    assert.match(DEMO_PRIVACY_FACTS, /"Erase everything": that erases what you kept and every conversation here/);
+    assert.match(DEMO_PRIVACY_FACTS, /"Clear the chat", in the same place, starts a fresh chat[^\n]*the earlier chat stays stored, and may still be read, until its 14 days are up\. Only "Erase everything" erases it now\./);
+    assert.match(DEMO_PRIVACY_FACTS, /offered only after a couple of messages, and while new conversations are left for the day; otherwise the dialog offers only "Erase everything"/);
+    assert.match(DEMO_PRIVACY_FACTS, /If this page gives them a link to continue on another device, whoever has that link can see this chat and what you've kept, continue it, and erase it\./);
+    assert.match(DEMO_FRAME, /If they want a counterpart of their own, point them to saving this one to a free account/);
+    assert.doesNotMatch(DEMO_FRAME, /starts this one over from nothing/);
+    assert.match(DEMO_PRIVACY_FACTS, /you never guess/);
+    assert.match(DEMO_PRIVACY_FACTS, /come before anything your starter notes say/);
+    assert.deepEqual(DEMO_CLEAR_WORDS, { open: "Clear conversation", chat: "Clear the chat", erase: "Erase everything" });
+    for (const s of [DEMO_FRAME, DEMO_MEET_RETENTION, DEMO_MEET_REMOVE]) assert.doesNotMatch(s, /Clear this counterpart|under what I kept|"Make your own"/);
     assert.doesNotMatch(DEMO_FRAME, /Erase this now/);
     assert.match(systemText(req), /<counterparts-meet>[\s\S]*came to this demo of Counterparts/);
     assert.doesNotMatch(systemText(req), /Told, not lived/, "the seeds never ride the wake");
