@@ -9,7 +9,7 @@
  *     left in the demo's file; the demo person, its kind and its store are gone.
  *   - An address that has an account (Mike 12-15, (a)): signed in to it, nothing moves,
  *     the demo stays, and the account page says so.
- *   - Keep while a turn answers is refused, as erase is; no turn while a keep is pending.
+ *   - Keep while a turn answers is refused, as erase is; a message while a keep is pending calls it off (round 2).
  *   - Erase after Keep, before the press: a plain sign-up, nothing moved. Two links for one
  *     keep: the first press moves, the second is a plain sign-in.
  *   - TRY6-D round 2 (a share link joins other browsers to the visitor): the keep is the browser's that pressed it,
@@ -197,6 +197,18 @@ function demoTables(root: string): Record<string, number> {
   }
 }
 
+/** Count of the keep's rows in the demo's file (TRY6-D round 2). */
+function keepRows(root: string): Record<string, number> {
+  const db = openDb(join(root, "demo", "demo.sqlite"));
+  try {
+    const out: Record<string, number> = {};
+    for (const t of ["keeping", "keep_links", "keep_cancelled"]) out[t] = db.get<{ n: number }>(`SELECT count(*) AS n FROM ${t}`)!.n;
+    return out;
+  } finally {
+    db.close();
+  }
+}
+
 /** Count of TRY6-D's rows in the demo's file. */
 function shareRows(root: string): Record<string, number> {
   const db = openDb(join(root, "demo", "demo.sqlite"));
@@ -220,7 +232,8 @@ async function shareRig(): Promise<{ r: Rig; a: Browser; b: Browser; k: string; 
   const demoId = r.app.accounts.peopleOfKind("demo")[0]!.personId;
   const shared = await a.demo("/demo/share", {});
   assert.equal(shared.body["said"], DEMO_WORDS.shareMade);
-  assert.match(DEMO_WORDS.shareMade, /^Anyone with this link can see this whole chat and continue it\./);
+  assert.equal(DEMO_WORDS.shareMade, "Anyone with this link can see this whole chat and continue it.");
+  assert.equal(shared.body["saidSmall"], "Clearing or saving the chat ends the link.");
   const k = /#k=([A-Za-z0-9_-]{43})$/.exec(shared.body["url"] as string)![1]!;
   const b = new Browser(r.origin);
   assert.equal((await b.demo("/demo/adopt", { k })).status, 200);
@@ -685,6 +698,140 @@ describe("Keep this one (DEMO D2)", () => {
     assert.ok((await memoryIn(r.app, r.app.accounts.person(aId)!.storeId!, id)) !== null);
     assert.deepEqual(shareRows(r.root), { share_links: 0, devices: 0 }, "the link and the joins go with the move, not with the erase");
     assert.equal((await b.demo("/demo/state")).body["visitor"], false, "the joined browser is unlinked");
+  });
+
+  test("TRY6-D round 2: a message calls the keep off: its link's press fails closed, keyed on that link, even with a newer keep pending", async () => {
+    const r = await rig();
+    const b = new Browser(r.origin);
+    r.model.push(...keepThen("They fly kites on the beach.", "Kites!"));
+    assert.equal((await b.say("I fly kites on the beach.")).status, 200);
+    const id = ((await b.demo("/demo/state")).body["kept"] as { id: string }[])[0]!.id;
+    const demoId = r.app.accounts.peopleOfKind("demo")[0]!.personId;
+    const first = await keepAndAsk(r, b, "kites@example.com");
+    // A message with the link out: answered (no longer refused), and the keep is called off.
+    r.model.push(() => ({ text: "Still here." }));
+    assert.equal((await b.say("One more thing.")).status, 200);
+    assert.equal((await b.demo("/demo/state")).body["keeping"], false);
+    assert.deepEqual(keepRows(r.root), { keeping: 0, keep_links: 0, keep_cancelled: 1 });
+    // Save again: a new keep with its own link, pending.
+    const second = await keepAndAsk(r, b, "kites@example.com");
+    // The first link's press: cancelled, though a keep of this visitor is pending now (the check is that link's own tie).
+    const pressed = await pressLink(b, first.link);
+    assert.equal(pressed.headers.get("location"), "/account?from=demo-cancelled");
+    const page = await (await b.go("/account?from=demo-cancelled")).text();
+    assert.ok(page.includes(DEMO_KEEP_WORDS.cancelled.replace(/'/g, "&#39;")), "the account page says so");
+    const personId = r.app.accounts.sessionPerson(b.cookie("cp_session"))!;
+    assert.equal(await memoryIn(r.app, r.app.accounts.person(personId)!.storeId!, id), null, "nothing moved");
+    assert.equal(r.app.accounts.kindOf(demoId), "demo", "the demo as it was");
+    assert.equal((await b.demo("/demo/state")).body["keeping"], true, "the newer keep is untouched");
+    // The newer keep's own code still finishes it (the address has an account now, the cancelled press made it: left).
+    const done = await b.form("/login/code", { ...formFields(second.sentPage, "/login/code")!, code: second.code });
+    assert.equal(done.headers.get("location"), "/account?from=demo-left");
+  });
+
+  test("TRY6-D round 2: a message or a new conversation from ANY browser calls the keep off", async () => {
+    const { r, a, b, id, demoId } = await shareRig();
+    const one = await keepAndAsk(r, a, "anybrowser1@example.com");
+    r.model.push(() => ({ text: "Hi Shannon." }));
+    assert.equal((await b.say("Hi, it's the sister-in-law.")).status, 200, "the joined browser's message is answered");
+    assert.deepEqual(keepRows(r.root), { keeping: 0, keep_links: 0, keep_cancelled: 1 });
+    assert.equal((await pressLink(a, one.link)).headers.get("location"), "/account?from=demo-cancelled");
+    const two = await keepAndAsk(r, a, "anybrowser2@example.com");
+    r.model.push(() => ({ text: "A new conversation." }));
+    assert.equal((await b.demo("/demo/new", {})).status, 200);
+    assert.deepEqual(keepRows(r.root), { keeping: 0, keep_links: 0, keep_cancelled: 2 });
+    assert.equal((await pressLink(a, two.link)).headers.get("location"), "/account?from=demo-cancelled");
+    for (const email of ["anybrowser1@example.com", "anybrowser2@example.com"]) {
+      const pid = r.app.accounts.personByIdentity("email", email)!;
+      assert.equal(await memoryIn(r.app, r.app.accounts.person(pid)!.storeId!, id), null, "nothing moved");
+    }
+    assert.equal(r.app.accounts.kindOf(demoId), "demo");
+  });
+
+  test("TRY6-D round 2: a cancelled link's press never falls through to the later move; the later sign-in still moves them", async () => {
+    const r = await rig();
+    const b = new Browser(r.origin);
+    r.model.push(...keepThen("They brew ginger beer.", "Ginger beer!"));
+    assert.equal((await b.say("I brew ginger beer.")).status, 200);
+    const id = ((await b.demo("/demo/state")).body["kept"] as { id: string }[])[0]!.id;
+    // Pressed on a phone: the account is made, the move waits for a sign-in from this browser (keep_later).
+    const first = await keepAndAsk(r, b, "ginger@example.com");
+    const phone = new Browser(r.origin);
+    assert.equal((await pressLink(phone, first.link)).headers.get("location"), "/account?from=demo-elsewhere");
+    const personId = r.app.accounts.sessionPerson(phone.cookie("cp_session"))!;
+    // Save again into that account, then a message calls it off; that link's press, in this browser, moves nothing.
+    const second = await keepAndAsk(r, b, "ginger@example.com");
+    r.model.push(() => ({ text: "Sure." }));
+    assert.equal((await b.say("Wait, one more thing.")).status, 200);
+    assert.equal((await pressLink(b, second.link)).headers.get("location"), "/account?from=demo-cancelled");
+    assert.equal(await memoryIn(r.app, r.app.accounts.person(personId)!.storeId!, id), null, "not the later move");
+    // The later move itself was never cancelled: a plain sign-in from this browser finishes it.
+    assert.equal((await signInAgain(r, b, "ginger@example.com")).headers.get("location"), "/account?from=demo-moved");
+    assert.ok((await memoryIn(r.app, r.app.accounts.person(personId)!.storeId!, id)) !== null);
+  });
+
+  test("TRY6-D round 2: the race: a press while a turn is in flight moves nothing of that turn", async () => {
+    const scripted = new ScriptedModel();
+    let gate: () => void = () => undefined;
+    let waiting: () => void = () => undefined;
+    const reached = new Promise<void>((res) => {
+      waiting = res;
+    });
+    let n = 0;
+    const model = {
+      name: "gated",
+      async create(req: ModelRequest) {
+        n += 1;
+        if (n === 3) {
+          waiting();
+          await new Promise<void>((res) => {
+            gate = res;
+          });
+        }
+        return scripted.create(req);
+      },
+    } as unknown as ScriptedModel;
+    const r = await rig(model);
+    const b = new Browser(r.origin);
+    scripted.push(...keepThen("They sail a small dinghy.", "A dinghy!"));
+    assert.equal((await b.say("I sail a small dinghy.")).status, 200);
+    const demoId = r.app.accounts.peopleOfKind("demo")[0]!.personId;
+    const { link } = await keepAndAsk(r, b, "dinghy@example.com");
+    // The turn starts and holds in the model; it will keep a new memory.
+    scripted.push(...keepThen("They are racing the dinghy in May.", "Good luck!"));
+    const turn = b.say("I'm racing it in May.");
+    await reached;
+    const pressed = pressLink(b, link);
+    const outcome = (await pressed).headers.get("location");
+    assert.equal(outcome, "/account?from=demo-cancelled", "the turn called it off before the press read its tie");
+    gate();
+    assert.equal((await turn).status, 200);
+    const personId = r.app.accounts.sessionPerson(b.cookie("cp_session"))!;
+    const kept = ((await b.demo("/demo/state")).body["kept"] as { id: string }[]).map((k) => k.id);
+    assert.equal(kept.length, 2, "the turn's memory is the demo's");
+    for (const id of kept) assert.equal(await memoryIn(r.app, r.app.accounts.person(personId)!.storeId!, id), null, "nothing moved");
+    assert.equal(r.app.accounts.kindOf(demoId), "demo");
+  });
+
+  test("TRY6-D round 2: a press waiting on busy re-reads its tie: called off meanwhile, it moves nothing", async () => {
+    const r = await rig();
+    const b = new Browser(r.origin);
+    r.model.push(...keepThen("They knit wool socks for the winter market.", "Socks!"));
+    assert.equal((await b.say("I knit wool socks for the winter market.")).status, 200);
+    const id = ((await b.demo("/demo/state")).body["kept"] as { id: string }[])[0]!.id;
+    const demoId = r.app.accounts.peopleOfKind("demo")[0]!.personId;
+    const { link } = await keepAndAsk(r, b, "socks@example.com");
+    // Inside: the visitor busy as the press arrives; while the press waits, the keep is called off (as a turn would).
+    const demo = r.app.demo! as unknown as { busy: Set<string>; cancelKeep: (p: string) => void };
+    demo.busy.add(demoId);
+    const pressed = pressLink(b, link);
+    await new Promise((res) => setTimeout(res, 300));
+    demo.cancelKeep(demoId);
+    demo.busy.delete(demoId);
+    assert.equal((await pressed).headers.get("location"), "/account?from=demo-cancelled");
+    const personId = r.app.accounts.sessionPerson(b.cookie("cp_session"))!;
+    assert.equal(await memoryIn(r.app, r.app.accounts.person(personId)!.storeId!, id), null, "nothing moved");
+    assert.equal(r.app.accounts.kindOf(demoId), "demo");
   });
 
   test("Keep pressed again after a press elsewhere made the account: the code in the chatting browser moves them", async () => {

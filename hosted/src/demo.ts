@@ -136,7 +136,9 @@
  *     before the column (NULL) reads as round 1's rule: the cookie that made the visitor.
  *   - SAVING ENDS SHARING: once a keep moves the memories (from any browser), the link and every joined browser go
  *     (`moveTo`, before the demo's erase, so a failed erase can't leave them), and every other browser of the visitor
- *     reads `visitor: false`, a fresh demo, exactly as after "Clear this counterpart". A keep that moves nothing (an
+ *     reads `visitor: false`, a fresh demo, exactly as after "Clear this counterpart". If that erase fails, the browser
+ *     whose cookie made the visitor (possibly another person, when a joined browser saved) still reads, continues and
+ *     can save the demo until the sweep finishes the erase; only the joined browsers are unlinked at once. A keep that moves nothing (an
  *     address that has an account, or a press elsewhere) leaves the demo, its link and its joins as they were.
  *
  * THE CRISIS CHECK (plan §5, ported from the living journal's `safety.ts`): one small call
@@ -3885,7 +3887,8 @@ export class Demo {
       }
       // TRY6-D round 2: SAVING ENDS SHARING. The saved counterpart is private to whoever kept it: the link dies and
       // every browser it joined is unlinked now, before the erase (which drops them too, but may fail and be left to
-      // the sweep). Every other browser of the visitor then reads a fresh demo, as after a clear.
+      // the sweep). Every joined browser then reads a fresh demo, as after a clear; the browser that made the visitor
+      // does too once the erase is done (a failed erase leaves it the demo until the sweep, as any failed erase does).
       this.db.transaction(() => {
         this.db.run("DELETE FROM share_links WHERE person_id = ?", demoId);
         this.db.run("DELETE FROM devices WHERE person_id = ?", demoId);

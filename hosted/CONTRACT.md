@@ -1202,7 +1202,11 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
 - **"Keep this one" moves memories, never chat text (DEMO D2).** `POST /demo/keep` (refused while a turn answers, as
   erase is) sends the browser to the app's own `/login?r=demo&keep=1`: no new way in. A link that page sends from the
   keeping browser is tied to the visitor by the link's id (`LinkRequest.linkId`, `LinkUse.linkId`), so the link and
-  the code both finish it, and the sign-up carries `signup_source = demo`. No turn runs while a link for it lives. At
+  the code both finish it, and the sign-up carries `signup_source = demo`. A message or a new conversation from any
+  browser of the visitor calls the keep off (TRY6-D round 2), synchronously with `busy` before anything awaits: the keep
+  and its links go, each link's id is kept in `keep_cancelled` while it lives, and that link's press fails closed
+  (`demo-cancelled`, "This chat moved on; start Save again."), moving nothing and never reaching the later move. A press
+  that waits on `busy` reads its own link's tie again before it moves. At
   the press, after the sign-up's backup hook, and only from the browser whose demo cookie is that visitor's (any other
   browser signs up or in and moves nothing, though a keep that made the account moves at a later sign-in to exactly
   it from the chatting browser, within 14 days), a NEW account gets the panel's memories that are still live, written as
@@ -1247,7 +1251,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     visitor: while its link is out, another browser's Keep gets 409 `keep-other-browser`; with none out, the newer
     press takes it over. A NULL hash (a row from before) means the cookie that made the visitor.
   - **Saving ends sharing.** A keep that moves the memories deletes the link and every joined browser (`moveTo`, before
-    the erase), and every other browser reads `visitor: false`, as after a clear. A keep that moves nothing leaves the
+    the erase), and every other browser reads `visitor: false`, as after a clear (if that erase fails, the cookie that
+    made the visitor, possibly another person's, still reads, continues and can save the demo until the sweep erases
+    it; the joined browsers are unlinked either way). A keep that moves nothing leaves the
     share as it was. `/demo/state` says `devicesJoined: true` to every browser of a visitor a link has joined, while
     sharing is on. Test: `demo2-keep.test.ts`.
   - The erase drops the link and every joined browser.
