@@ -2542,3 +2542,14 @@ both narrow. The arm and its assignment are unchanged.
   the Stop ask's pinned ceiling goes from 970 to 1,000 characters.
 - Check in `docs/CHECK-AFTER.md` ("FR2: `lineEnough` in the ask"): about a week after the release carrying it,
   target 30% or more answered; revert the words if it doesn't move.
+
+## 2026-12-21 — a fold names its parts' earlier versions (the story bench, lightly held)
+
+The story bench's incident-and-fix probe: once a fix is settled `changed` over an incident and the fix
+is then folded into its week, `headOf(incident)` is the fold, so ambient recall hides the incident
+behind the fold (`headsWin`), but the fold's suffix named only its parts. The incident dropped out of
+the turn with no pointer to it (checked on a copy of the bench's store with the hook). `standingOf`
+now adds to a fold's `earlier:` the memories its parts hold `changed` over (not fold pairs, not its
+own parts), one `contradictionsOf` read over the parts. Words only; nothing ranked or gated moves.
+Test: `test/store-reversals.test.ts`. Check in `docs/CHECK-AFTER.md`.
+
