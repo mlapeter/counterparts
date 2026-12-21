@@ -2553,3 +2553,15 @@ now adds to a fold's `earlier:` the memories its parts hold `changed` over (not 
 own parts), one `contradictionsOf` read over the parts. Words only; nothing ranked or gated moves.
 Test: `test/store-reversals.test.ts`. Check in `docs/CHECK-AFTER.md`.
 
+
+## 2026-12-21 (later) — a resolution, not a cut (ROADMAP's review of #1074, working default; Mike to see)
+
+The review found the first round's `changed` for a fix harmful in two ways: over a day's digest it
+hid the digest's other topics (`headsWin`) and two fixes halved it twice (1 → 0.5 → 0.25). A fix is
+now a RESOLUTION: `how: "resolved"` at the doors, stored `changed` with source `resolution` and
+factor 1. `headOf`, the wake's `settledOver`, facts' earlier/CURRENT, `updated.ts` and the slot walk
+skip it, so the earlier memory stays current, unhidden and at full strength (a strongly felt one
+too); `standingOf` puts `Since then: <newest live resolver's title> [id]` in front of it and
+`(resolves [id])` after the resolver. The one label with a title: the fix has to be read beside the
+incident, and the first round's probe ignored a bare id. Fold inheritance skips resolutions and
+memories no longer live. Tests: `test/store-reversals.test.ts`.
