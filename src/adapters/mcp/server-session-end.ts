@@ -5,6 +5,9 @@ import type { ChapterResult, Counterpart, DepositResult } from "../../core/count
 import { CONTRADICTION_TUNABLES, NEIGHBOURS_HINT } from "../../core/reconsolidation.js";
 import { installedVersion, isSessionId, markNothingNew, readSession, sameScope } from "../sessions.js";
 import { writeUpDoor } from "./write-up.js";
+import { WRITE_UP_SETTLED_BY_META, writeUpCheck, writeUpMaybeNote, writeUpSettledNote, writeUpSkippedDetail } from "../../core/write-up-check.js";
+import { memoryClosedTo } from "../../core/dream/slices.js";
+import type { MemoryRow } from "../../core/store/index.js";
 import type { ToolResult } from "./server-options.js";
 import {
   readDimensions,
@@ -290,7 +293,10 @@ export async function depositEntries(
   scope?: string,
   /** A WRITE-UP's memories (2026-10-01): whose stretch they write up and the
    *  day it was lived — carried on each memory, marked second-hand. */
-  writeUp?: { readonly session: string; readonly happenedOn: string | null },): Promise<{ outcomes: Record<string, unknown>[]; deposited: number; duplicates: number; entries: Record<string, unknown>[]; notes: WriteNotes[] }> {
+  writeUp?: { readonly session: string; readonly happenedOn: string | null },
+  /** THE WRITE-UP CHECK (W2, 2026-12-20, `core/write-up-check.ts`): the part's
+   *  last word (UTC ms). Absent: nothing is checked (every caller but a write-up). */
+  check?: { readonly since: number },): Promise<{ outcomes: Record<string, unknown>[]; deposited: number; duplicates: number; entries: Record<string, unknown>[]; notes: WriteNotes[] }> {
   const entries: Record<string, unknown>[] = [];
   const feelingsOf: FeelingsRead[] = [];
   const datedOf: ReminderRead[] = [];
@@ -372,7 +378,10 @@ export async function depositEntries(
   // The ids this call has written so far, and how many neighbours it listed (M1).
   const batch: string[] = [];
   let listed = 0;
+  // One slot past the room per call, for a late answer's ask (review of #1066).
+  let reserved = 0;
   const model = server["sessionModel"]();
+  const fence = check === undefined ? undefined : writeUpFence(server, scope ?? server.scope);
   for (const [n, draft] of entries.entries()) {
     // Feelings, the date, `about` and traits that could not be read were
     // dropped and said above (2026-11-13); they no longer refuse the entry.
@@ -386,7 +395,56 @@ export async function depositEntries(
       outcomes.push({ stored: false, reason: "threw", detail: "an optional field could not be read", ...notes.payload() });
       continue;
     }
-    const facts = factsOf[n] ?? { sent: {}, dropped: [], notes: [] };
+    const sentFacts = factsOf[n] ?? { sent: {}, dropped: [], notes: [] };
+    // THE WRITE-UP CHECK (W2, `core/write-up-check.ts`): an entry already saved
+    // is not minted again; one that may be settled is minted, and says so. With
+    // `SETTLE` on (off until measured), one a newer memory clearly settled is
+    // minted as history, not open.
+    const checked =
+      check === undefined
+        ? null
+        : writeUpCheck(
+            server.counterpart.store,
+            {
+              title: typeof draft["title"] === "string" ? draft["title"] : null,
+              content: typeof draft["content"] === "string" ? draft["content"] : "",
+              status: typeof sentFacts.sent.status === "string" ? sentFacts.sent.status : null,
+              unresolved: typeof draft["unresolved"] === "boolean" ? draft["unresolved"] : null,
+              updates: typeof draft["updates"] === "string" ? draft["updates"] : null,
+              eventDate: typeof draft["eventDate"] === "string" ? draft["eventDate"] : null,
+              settlesWhen: draft["settlesWhen"],
+              remind: typeof draft["remind"] === "string" ? draft["remind"] : null,
+              occurredOn: typeof sentFacts.sent.occurredOn === "string" ? sentFacts.sent.occurredOn : null,
+              recurring: draft["recurring"],
+              about: about.mark,
+              kind: typeof draft["kind"] === "string" ? draft["kind"] : null,
+              feelings: feelings.inputs.length,
+              traits: traits.inputs.length,
+            },
+            { since: check.since, day: writeUp?.happenedOn ?? null, exclude: batch, elsewhere: server["askFolders"](false, scope ?? server.scope).elsewhere, ...(fence === undefined ? {} : { closed: fence }) },
+          );
+    if (checked !== null && "skip" in checked) {
+      // Counted as landed, as a duplicate is: the store already holds what it says,
+      // so a part whose every entry was skipped still closes (`nothing-landed`).
+      duplicates += 1;
+      outcomes.push({
+        stored: false,
+        reason: "write-up-saved",
+        skippedFor: { id: checked.skip.id, ...(checked.skip.title === null ? {} : { title: checked.skip.title }) },
+        detail: writeUpSkippedDetail(checked.skip.id),
+        ...notes.payload(factsDropped(sentFacts)),
+      });
+      continue;
+    }
+    const settledBy = checked !== null && "settled" in checked ? checked.settled : null;
+    let facts = sentFacts;
+    if (settledBy !== null) {
+      const { status: _open, ...rest } = sentFacts.sent;
+      void _open;
+      facts = { ...sentFacts, sent: rest };
+      delete draft["unresolved"];
+      delete draft["settlesWhen"];
+    }
     const tags = tagsOf[n] ?? { dropped: [] };
     // A READER HOST'S ENTRY (CX2): its host, and `me` kept as its own note.
     const reader = server["readerDeposit"](about.mark, draft["kind"], model, feelings.inputs, facts.sent);
@@ -421,6 +479,14 @@ export async function depositEntries(
       continue;
     }
     if (result.deposited) deposited += 1;
+    // A settled entry says by whom, on the row (`SETTLE` on only).
+    if (settledBy !== null && result.deposited && result.memoryId !== null) {
+      try {
+        server.counterpart.store.revise(result.memoryId, { meta: { [WRITE_UP_SETTLED_BY_META]: settledBy.id }, reason: "write-up-settled" });
+      } catch {
+        /* bookkeeping: the reply still names it */
+      }
+    }
     if (result.reason === "duplicate-content") duplicates += 1;
     // A refusal names what to fix. `malformed` alone sent the author back to
     // guess (IMPROVEMENTS U11: a kind outside the enum came back as a bare
@@ -428,10 +494,20 @@ export async function depositEntries(
     // the kinds that exist.
     const malformed = result.malformed ?? null;
     // Bounded per dump (M1): a long dump shares NEIGHBOURS_PER_CALL between its entries.
-    // No open-ask line here (AS1 narrowed, POLISH 12-17): it landed as the
-    // session closed, where no one acted on it, and this call's own ask
-    // already lists what is still open, with ids to close.
-    const neighbours = server["neighboursOf"](result, batch, Math.min(CONTRADICTION_TUNABLES.NEIGHBOURS, CONTRADICTION_TUNABLES.NEIGHBOURS_PER_CALL - listed), session, false);
+    // The open-ask line only for an ask from ANOTHER folder (W2, 2026-12-20).
+    // AS1 narrowed (POLISH 12-17) took it off here: it landed as the session
+    // closed, where no one acted on it, and this call's own ask already lists
+    // this session's open items, with ids to close. That list never holds
+    // another folder's ask, and the walk's stale asks were answered in
+    // another folder with no `updates`: nothing else names the ask to the
+    // one session that knows it is answered.
+    // Not on a GRANTED write-up (`scope` given): `remember` is refused to that
+    // runner, so a line asking it to settle is a step it can't take, and this
+    // server's folder is the runner's, not the subject's.
+    const room = Math.min(CONTRADICTION_TUNABLES.NEIGHBOURS, CONTRADICTION_TUNABLES.NEIGHBOURS_PER_CALL - listed);
+    const neighbours = server["neighboursOf"](result, batch, room, session, scope === undefined && (room > 0 || reserved < 1) ? "elsewhere" : false);
+    if (room <= 0 && neighbours.length > 0) reserved += 1;
+    const askShown = neighbours.find((n) => n.openAsk !== undefined)?.id;
     listed += neighbours.length;
     if (result.memoryId !== null) batch.push(result.memoryId);
     outcomes.push({
@@ -465,8 +541,15 @@ export async function depositEntries(
       ...server["slotOf"](result),
       ...server["retoldOf"](result),
       ...server["stillDatedNear"](result, dated, facts.sent.status, batch, session),
-      ...server["mayCloseOf"](result, { title: draft["title"], text: draft["content"], status: facts.sent.status }, batch),
+      // Not listed twice: an ask shown as this entry's open ask is not also a may-close.
+      ...server["mayCloseOf"](result, { title: draft["title"], text: draft["content"], status: facts.sent.status }, askShown === undefined ? batch : [...batch, askShown]),
       ...server["answersReminder"](result, facts.sent, neighbours),
+      ...(checked !== null && "maybe" in checked && result.deposited
+        ? { maySettle: { id: checked.maybe.id, ...(checked.maybe.title === null ? {} : { title: checked.maybe.title }) }, maySettleNote: writeUpMaybeNote(checked.maybe.id, scope !== undefined) }
+        : {}),
+      ...(settledBy !== null && result.deposited
+        ? { settledBy: { id: settledBy.id, ...(settledBy.title === null ? {} : { title: settledBy.title }) }, settledByNote: writeUpSettledNote(settledBy.id) }
+        : {}),
       // What this entry's cleaning dropped or read as something else (2026-11-13).
       ...notes.payload(factsDropped(facts)),
     });
@@ -491,8 +574,8 @@ export async function writeUpField(server: McpServer, args: Record<string, unkno
     session,
     now: server["nowFn"](),
     args,
-    deposit: async (raw, cover, scope, writeUp) => {
-      const done = await server["depositEntries"](raw, session, cover, scope, writeUp);
+    deposit: async (raw, cover, scope, writeUp, check) => {
+      const done = await server["depositEntries"](raw, session, cover, scope, writeUp, check);
       notes.push(...done.notes);
       written.push(...done.outcomes);
       return done;
@@ -884,4 +967,18 @@ function summaryAnswer(s: NonNullable<ChapterResult["summary"]>): Record<string,
     out["note"] = "The summary was turned away; the chapter's opening lines will stand in.";
   }
   return out;
+}
+
+/**
+ * THE WRITE-UP CHECK'S FENCE (W2): a memory in a folder the folder setting has
+ * off, paused or observer is never named in this result (`memoryClosedTo`, as
+ * `mayCloseOf` asks it), `here` being the folder the entries are filed under.
+ * No setting file: none closed.
+ */
+function writeUpFence(server: McpServer, here: string | null): ((row: MemoryRow) => boolean) | undefined {
+  const on = server["folderOn"]();
+  if (on === undefined) return undefined;
+  const store = server.counterpart.store;
+  const at = (here ?? "").trim();
+  return (row) => memoryClosedTo(store, row, on, at === "" ? undefined : at);
 }

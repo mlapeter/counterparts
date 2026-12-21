@@ -193,6 +193,9 @@ export interface WriteUpDoorInput {
      *  (2026-10-01): each memory carries that session and date, marked
      *  second-hand (`SessionEndDepositContext.writeUp`). */
     writeUp: { readonly session: string; readonly happenedOn: string | null },
+    /** THE WRITE-UP CHECK (W2, 2026-12-20, `core/write-up-check.ts`): "newer"
+     *  is a memory born after the part's last word (UTC ms). */
+    check: { readonly since: number },
   ) => Promise<WriteUpDeposits>;
 }
 
@@ -545,7 +548,7 @@ async function takeBack(
       : await input.deposit(raw, final ? { session: ended } : false, st.granted ? st.here : undefined, {
           session: ended,
           happenedOn,
-        });
+        }, { since: livedAt });
   if (said2 === "memories" && deposits.deposited === 0 && deposits.duplicates === 0) {
     return {
       reason: "nothing-landed",
