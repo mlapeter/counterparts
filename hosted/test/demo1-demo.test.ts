@@ -808,7 +808,7 @@ describe("the #1002 review's fix round (DEMO D1)", () => {
 
 describe("the fixed first line (TRY-FIRST)", () => {
   test("firstLine for a visitor with no cookie; the first conversation's prompt and state carry it; a new conversation's don't", async () => {
-    const r = await rig();
+    const r = await rig({ demo: { firstLineSince: 0 } });
     const v = new Visitor(r);
 
     // No cookie, no visitor row: the page still gets the line, with no model call.
@@ -862,6 +862,21 @@ describe("the fixed first line (TRY-FIRST)", () => {
     const lines2 = state2.body["lines"] as { role: string; text: string }[];
     assert.equal(lines2[0]!.text, "Back again. Did the river ride happen?");
     assert.ok(!lines2.some((l) => l.text === DEMO_FIRST_LINE));
+  });
+
+  test("a visitor whose first conversation began before the first line (DEMO_FIRST_LINE_SINCE): no line in its state or prompt", async () => {
+    const r = await rig({ demo: { firstLineSince: Date.UTC(2026, 11, 15, 13) } });
+    const v = new Visitor(r);
+    r.model.push(() => ({ text: "Hello there." }));
+    assert.equal((await v.say("Hi, I was here already.")).status, 200);
+    assert.ok(!systemText(r.model.requests.at(-1)!).includes(DEMO_FIRST_LINE));
+    r.clock.at = Date.UTC(2026, 11, 15, 14);
+    r.model.push(() => ({ text: "Still here." }));
+    await v.say("Still talking.", false);
+    assert.ok(!systemText(r.model.requests.at(-1)!).includes(DEMO_FIRST_LINE), "the visitor's start decides, not the turn's time");
+    const state = await v.go("/demo/state");
+    assert.equal(state.body["firstLine"], DEMO_FIRST_LINE);
+    assert.equal((state.body["lines"] as { text: string }[])[0]!.text, "Hi, I was here already.");
   });
 
   test("the frame tells who is speaking when several people share a chat, and greets only a new conversation", () => {

@@ -16,11 +16,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { toolDefinitions } from "../../src/adapters/mcp/tools.js";
-import { answerIds, firstStep } from "../../src/core/onboarding.js";
+import { answerIds, firstStep, offerLine } from "../../src/core/onboarding.js";
 import { TOLD_TITLE_PREFIX, toldSet } from "../../src/core/told.js";
 import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
-import { DEMO_FRAME, DEMO_MEET_FIRST_STEP, DEMO_OFFER_SAVE_TOOL, DEMO_TOLD_LINE, DEMO_TOOLS, solveProof } from "../src/demo.js";
+import { DEMO_FIRST_LINE, DEMO_FRAME, DEMO_MEET_FIRST_STEP, DEMO_MEET_FIRST_STEP_OPENED, DEMO_MEET_OFFER_OPENED, DEMO_MEET_WEEK_ASKED, DEMO_OFFER_SAVE_TOOL, MEET_OFFER_INTRO, MEET_WEEK_LINE, DEMO_TOLD_LINE, DEMO_TOOLS, solveProof } from "../src/demo.js";
 import { memoryMailer } from "../src/egress.js";
 import { ScriptedModel } from "../src/model.js";
 import type { ModelRequest } from "../src/model.js";
@@ -45,7 +45,8 @@ afterEach(async () => {
   tmp.remove();
 });
 
-async function rig(): Promise<{ app: App; origin: string; model: ScriptedModel }> {
+/** `firstLineSince`: these visitors came before the fixed first line (TRY-FIRST) unless a test says otherwise. */
+async function rig(firstLineSince = Number.POSITIVE_INFINITY): Promise<{ app: App; origin: string; model: ScriptedModel }> {
   const port = await freePort();
   const origin = `http://127.0.0.1:${String(port)}`;
   const model = new ScriptedModel();
@@ -56,7 +57,7 @@ async function rig(): Promise<{ app: App; origin: string; model: ScriptedModel }
     embedder: null,
     spawner: () => ({ pid: 4242 }),
     alerts: { to: "ops@example.test", volume: () => ({ total: 1e12, used: 1 }) },
-    demo: { model, minSolveMs: 0, safetyModel: null },
+    demo: { model, minSolveMs: 0, safetyModel: null, firstLineSince },
   });
   closers.push(() => app.close());
   await app.start();
@@ -187,6 +188,42 @@ describe("TRY8: the demo's first meeting", () => {
 });
 
 describe("TRY8: the starter notes named in the frame", () => {
+  test("TRY-FIRST: a first conversation that opened with the first line: no second introduction, no second week question", async () => {
+    const r = await rig(0);
+    const b = new Browser(r.origin);
+    // Turn 1: the wake's offer says it opened with the first line, so no introduction in the offer either.
+    let wake = "";
+    r.model.push((req) => {
+      wake = req.system.map((x) => x.text).join("\n");
+      return { text: "A blue bike, nice. Want to take about five minutes to get to know each other?" };
+    });
+    assert.equal((await b.say("I bought a blue bike this week.")).status, 200);
+    assert.ok(wake.includes(DEMO_FIRST_LINE), "the wake says how it opened");
+    assert.ok(wake.includes(DEMO_MEET_OFFER_OPENED), "the offer, with no introduction");
+    assert.ok(!wake.includes(MEET_OFFER_INTRO), "never 'introduce yourself in one warm line'");
+
+    // Turn 2: the script: step 1 says the opening question was the introduction; the week isn't asked again; the name is.
+    let script = "";
+    r.model.push(
+      () => ({ tool: { name: "meet", input: {} } }),
+      (req) => {
+        script = lastResult(req);
+        return { text: "What should I call you?" };
+      },
+    );
+    assert.equal((await b.say("Sure.")).status, 200);
+    assert.ok(script.includes(DEMO_MEET_FIRST_STEP_OPENED));
+    assert.ok(!script.includes(DEMO_MEET_FIRST_STEP.split("\n")[0]!));
+    assert.ok(script.includes(DEMO_MEET_WEEK_ASKED));
+    assert.ok(!script.includes(MEET_WEEK_LINE), "the week question is gone");
+    assert.match(script, /name: "What should I call you\?"/);
+    assert.match(script, /work: "What are you working on right now\?"/);
+  });
+
+  test("TRY-FIRST: the core offer words the demo rewrites are still there to match", () => {
+    assert.ok(offerLine("not_started", { web: true, demo: true }).includes(MEET_OFFER_INTRO));
+  });
+
   test("every demo title, from toldSet('demo'), the same bytes on every call", async () => {
     const titles = toldSet("demo").map((m) => m.title.slice(TOLD_TITLE_PREFIX.length));
     assert.equal(titles.length, 9);
