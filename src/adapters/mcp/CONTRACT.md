@@ -661,7 +661,8 @@ default) or a replace copies the old memory's feelings onto the new one, each at
 `recorded_day`), source, strength, valence, carrier and `beneath` link, and answers `feelings.carried: {from, count}`;
 the old memory keeps its rows, and the store-wide feeling reads (`feelingsLive`, `feelingsSince`, `emotionCensus`, so
 the feeling weeks, the mood, recall's feeling lane and meaning mode) count that moment once, on the newest
-(`Store#notCarriedOn`, the shape of a merge's `notMergedAway`). A `corrected` settle copies nothing: the answer lists
+(`Store#notCarriedOn`, the shape of a merge's `notMergedAway`; only while the holder itself still counts:
+not archived, not superseded). A `corrected` settle copies nothing: the answer lists
 the old feelings as strings that can be sent back (`feelings.notCarried: {from, how, feelings}`) and asks for the
 ones that still hold. `open` carries nothing. `feelings` sent, even an empty list or one the cleaning drops whole, are
 the new memory's own. Not on a reader host (CX2). `server.ts#carryFeelings`; test: `feelings-carry-revision.test.ts`.

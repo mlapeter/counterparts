@@ -5122,7 +5122,10 @@ export class Store {
    */
   private notCarriedOn(f: string, m: string): string {
     if (!this.hasTable("contradictions")) return "";
+    // The holder must still count: one archived (corrected since) or superseded since hides nothing, or the moment
+    // would vanish from every read (A to B changed and carried, then B corrected: A's own row counts again).
     return ` AND NOT EXISTS (SELECT 1 FROM contradictions c JOIN feelings g ON g.memory_id = c.holds
+          JOIN memories h ON h.id = c.holds AND h.archived = 0 AND h.superseded_by IS NULL
         WHERE c.state = 'settled' AND c.how = 'changed' AND c.over = ${m}.id
           AND g.whose = ${f}.whose AND g.emotion = ${f}.emotion AND g.created_at = ${f}.created_at)`;
   }

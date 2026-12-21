@@ -6234,21 +6234,25 @@ export class McpServer {
 }
 
 /**
- * THE SETTLE'S FEELING ASK, AFTER A CARRY (2026-12-21): a `changed` settle over a felt memory asks for a feeling-now on
- * the old one (`reconsolidation.ts#feelingInvite`), true of a settle on its own. When this same write carried those
- * feelings onto the new memory (`carryFeelings`), the old one's no longer count (`Store#notCarriedOn`), so the ask is
- * said about the new one instead. Anything else: the deposit as it was.
+ * THE SETTLE'S FEELING ASK, AFTER A CARRY OR A CORRECTION (2026-12-21): a settle over a felt memory asks for a
+ * feeling-now on the old one (`reconsolidation.ts#feelingInvite`), true of a settle on its own. When this same write
+ * carried those feelings onto the new memory (`carryFeelings`: `feelings.carried`), the old one's no longer count
+ * (`Store#notCarriedOn`), so the ask is said about the new one. When it corrected the old one instead
+ * (`feelings.notCarried`), the answer already asks for the feelings that still hold, on the new memory, so the
+ * settle's ask about the now-archived old one is left out: one ask, not two. Anything else: the deposit as it was.
  */
 function carriedNote(deposit: DepositResult, felt: Record<string, unknown>): DepositResult {
-  const carried = (felt["feelings"] as { carried?: { from?: unknown } } | undefined)?.carried;
+  const said = felt["feelings"] as { carried?: { from?: unknown }; notCarried?: { from?: unknown } } | undefined;
+  const from = said?.carried?.from ?? said?.notCarried?.from;
   const settle = deposit.revision?.settle;
-  if (carried === undefined || settle === undefined || !settle.ok || settle.note === undefined || deposit.memoryId === null) return deposit;
-  const over = String(carried.from);
+  if (from === undefined || settle === undefined || !settle.ok || settle.note === undefined || deposit.memoryId === null) return deposit;
+  const over = String(from);
   const at = settle.note.indexOf(`${over} still carries a feeling`);
   if (at < 0) return deposit;
-  const end = settle.note.indexOf("the first is kept.", at);
+  const tail = "the first is kept.";
+  const end = settle.note.indexOf(tail, at);
   if (end < 0) return deposit;
-  const said = `${over}'s feelings came with ${deposit.memoryId}, counted once there; if it sits differently now, send ${deposit.memoryId} its own feelings.`;
-  const note = `${settle.note.slice(0, at)}${said}${settle.note.slice(end + "the first is kept.".length)}`;
-  return { ...deposit, revision: { ...deposit.revision!, settle: { ...settle, note } } };
+  const instead = said?.carried !== undefined ? `${over}'s feelings came with ${deposit.memoryId}, counted once there; if it sits differently now, send ${deposit.memoryId} its own feelings.` : "";
+  const note = `${settle.note.slice(0, at)}${instead}${settle.note.slice(end + tail.length)}`.replace(/\s{2,}/g, " ").trim();
+  return { ...deposit, revision: { ...deposit.revision!, settle: note.length === 0 ? (({ note: _n, ...rest }) => rest)(settle) : { ...settle, note } } };
 }

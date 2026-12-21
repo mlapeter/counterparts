@@ -20,6 +20,7 @@ import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
 import { recordSession } from "../src/adapters/sessions.js";
 import { feelingWeeks } from "../src/core/dream/index.js";
+import { DREAM_MERGE_SOURCE, settle } from "../src/core/reconsolidation.js";
 
 let dir: string;
 const closers: (() => unknown)[] = [];
@@ -125,6 +126,8 @@ describe("feelings across a revision", () => {
     expect(said.notCarried.feelings).toHaveLength(1);
     expect(said.notCarried.feelings[0]).toMatch(/^owner: hopeful 0\.\d+$/);
     expect(said.detail).toMatch(/Send feelings with the ones that still hold/);
+    // One ask, not two: the settle's own ask for a feeling-now on the old (now archived) memory is left out.
+    expect(String((fixed["settled"] as { note?: unknown }).note ?? "")).not.toContain(`feeling-now on ${a["id"] as string}`);
     // What it lists can be sent back as it is.
     const again = await remember(s, { text: "Their piano recital is on Wednesday evening at the old chapel.", updates: fixed["id"], how: "open", feelings: said.notCarried.feelings });
     expect(feelingsOf(s, again["id"])).toEqual(["hopeful"]);
@@ -133,6 +136,37 @@ describe("feelings across a revision", () => {
     const both = await remember(s, { text: "They are training for a half marathon in May and a 10k in April.", updates: b["id"], how: "open" });
     expect(feelingsOf(s, both["id"])).toEqual([]);
     expect(both["feelings"]).toBeUndefined();
+  });
+
+  test("2b. the holder must still count: carried to B, then B corrected, the moment counts once (on A)", async () => {
+    const s = server();
+    const store = s.counterpart.store;
+    const a = await remember(s, { text: "They are knitting a scarf for their nephew.", feelings: ["owner: proud (mild)"] });
+    const b = await remember(s, { text: "They are knitting a striped scarf for their nephew.", updates: a["id"] });
+    expect(feelingsOf(s, b["id"])).toEqual(["proud"]);
+    const c = await remember(s, { text: "They are knitting a striped scarf for their niece, not their nephew.", updates: b["id"], how: "corrected" });
+    expect(settledOk(c)).toBe(true);
+    expect(store.row(b["id"] as string)?.archived).toBe(1);
+    const live = store.feelingsLive().filter((f) => f.emotion === "proud");
+    expect(live.map((f) => f.memory_id)).toEqual([a["id"] as string]);
+    expect(store.feelingsSince(0).filter((f) => f.emotion === "proud")).toHaveLength(1);
+    expect(store.emotionCensus().withFeelings).toBe(1);
+  });
+
+  test("2c. a holder merged away by a dream: its copy on the merge result is the one that counts", async () => {
+    const s = server();
+    const store = s.counterpart.store;
+    const a = await remember(s, { text: "They are knitting a scarf for their nephew.", feelings: ["owner: proud (mild)"] });
+    const b = await remember(s, { text: "They are knitting a striped scarf for their nephew.", updates: a["id"] });
+    // A merge as the dream writes one: a new memory with the original's feelings at their own moments, then a
+    // `changed` settle of source dream-merge over the original (which stays live; `notMergedAway` leaves it out).
+    const merged = store.put({ type: "memory", kind: "fact", body: "They are knitting striped scarves for the family.", salience: { relevance: 0.5 }, physics: { birthDay: 0, lastUsedDay: 0 } });
+    const rows = store.feelingsFor(b["id"] as string);
+    store.addFeelings(merged, rows.map((f) => ({ whose: f.whose, core: f.core, emotion: f.emotion, strength: f.strength })), { provenance: rows.map((f) => ({ source: f.source, createdAt: f.created_at, recordedDay: f.recorded_day ?? null })) });
+    const out = settle(store, { holds: merged, over: b["id"] as string, how: "changed", actor: "dream" }, { source: DREAM_MERGE_SOURCE });
+    expect(out.ok).toBe(true);
+    expect(store.feelingsLive().filter((f) => f.emotion === "proud").map((f) => f.memory_id)).toEqual([merged]);
+    expect(store.emotionCensus().withFeelings).toBe(1);
   });
 
   test("4. feelings sent are the new memory's own; an empty list sets none", async () => {
