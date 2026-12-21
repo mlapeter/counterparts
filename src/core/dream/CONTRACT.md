@@ -94,7 +94,9 @@ dreamer is the model (a background agent the session launches), outside this pro
   nothing and hides nothing: the earlier one shows with "Since then: <the fix>" in front
   (`types.ts#RESOLUTION_SOURCE`). A link or a later feeling is never shown beside the
   earlier memory; a settle is. The dream's settle has no relatedness guard, so the line
-  limits it to a memory about that one thing.
+  limits it to a memory about that one thing. A fix is settled over the problem itself (the
+  incident), not only over the request for it (the bench's re-live, 12-21, settled only the
+  request), and the softening line asks for the settle when a fix is why it eased.
 - **No promotion.** A dream nominates; only a core lane at consolidation promotes.
 
 ## 5. Contract

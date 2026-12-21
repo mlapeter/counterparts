@@ -609,14 +609,15 @@ export const REMEMBER_READING =
  * its calling-off never was; an incident was, its fix only inside a day's
  * digest. Once the change was its own memory, the hook's recall put
  * it first on the probe's turn (checked on a copy of the bench's store).
- * Said in `remember`'s summary ("what changed since", short: the small
- * writer tier's description fits the 2,048 cut with 2 characters to
- * spare), on its `updates` field, in claude.ai's `remember` (this sentence)
+ * Said in `remember`'s summary ("what changed since (its own memory, not a
+ * day's digest)", short: the small writer tier fits the 2,048 cut; the
+ * admission's "Leave salience unset for routine things" went to make room,
+ * the `salience` field says it), on its `updates` field, in claude.ai's `remember` (this sentence)
  * and in `session_end`'s admission on every host.
  */
-export const REMEMBER_CHANGED = "What changed since (a plan called off; a problem fixed, how: resolved) is its own memory with its own title, with `updates` and its id if in view.";
+export const REMEMBER_CHANGED = "What changed since (a plan called off; a problem fixed, how: resolved) is its own one-topic memory with its own title, not part of a day's digest, with `updates` and its id if in view.";
 export const SESSION_END_CHANGED =
-  "Add an entry that `updates` anything dated or open now done. What changed since (a plan called off; a problem fixed, how: resolved) is its own entry with its own title, with `updates` and its id if in view.";
+  "Add an entry that `updates` anything dated or open now done. What changed since (a plan called off; a problem fixed, how: resolved) is its own one-topic entry with its own title, not part of a day's digest, with `updates` and its id if in view.";
 /** DIR3 (O12): claude.ai's `remember` reading sentence, softer: no "word for word". */
 export const CLAUDE_AI_REMEMBER_READING =
   "From something read together: a line that struck you, quoted with who wrote it, or what you took from it, labelled a paraphrase; a striking claim you couldn't check, marked unverified; your reaction, its own memory.";
@@ -632,9 +633,9 @@ const REMEMBER: ToolSpec = {
   name: "remember",
   annotations: annotate("Remember", { readOnly: false }),
   summary:
-    "Save one memory now, in your own words. Nothing reads the transcript later: what you don't save here or at the end-of-session ask is lost. Save what caught your attention: something they said about themselves or you, a decision, a line that struck you and why, news and what changed since, a work event. One idea per call; keep exact words, numbers and lists when they matter.",
+    "Save one memory now, in your own words. Nothing reads the transcript later: what you don't save here or at the end-of-session ask is lost. Save what caught your attention: something they said about themselves or you, a decision, a line that struck you and why, news, what changed since (its own memory, not a day's digest), a work event. One idea per call; keep exact words, numbers and lists when they matter.",
   admission:
-    `As it happens, not saved up for the end; small things too, since unused memories fade on their own. Err toward too many. ${REMEMBER_READING} A letter to you is about the person who wrote it: kind person. Leave salience unset for routine things. Field guide: recall "manual fields".`,
+    `As it happens, not saved up for the end; small things too, since unused memories fade on their own. Err toward too many. ${REMEMBER_READING} A letter to you is about the person who wrote it: kind person. Field guide: recall "manual fields".`,
   negativeExamples: [
     "Do NOT fold several things into one call: a quote, a fact and a decision are three memories.",
     'Do NOT write a plan as done: that is status "planned".',

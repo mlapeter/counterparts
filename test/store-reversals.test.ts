@@ -109,7 +109,7 @@ describe("write: a change to something held is asked for at every write door", (
       const remember = String(defs.get("remember")?.["description"]);
       // Every host but claude.ai says it in the summary, short (the small writer tier's room);
       // claude.ai's own `remember` words carry the sentence.
-      const said = host === CLAUDE_AI_HOST ? REMEMBER_CHANGED : "news and what changed since";
+      const said = host === CLAUDE_AI_HOST ? REMEMBER_CHANGED : "what changed since (its own memory, not a day's digest)";
       expect(remember).toContain(said);
       expect(remember.indexOf(said) + said.length).toBeLessThanOrEqual(2_048);
       const end = String(defs.get("session_end")?.["description"]);
@@ -125,7 +125,7 @@ describe("write: a change to something held is asked for at every write door", (
   });
 
   test("the Stop ask, Codex's ask, the chat write-up ask and the neighbours hint name a plan dropped and a problem fixed", () => {
-    const clause = "`updates` anything dated or open now done; what changed since is its own entry and title, linked if its id is in view (a plan dropped; a fix, how resolved)";
+    const clause = "`updates` anything dated or open now done; what changed since is its own one-topic entry and title, linked if its id is in view (a plan dropped; a fix, how resolved)";
     expect(stopAsk("s1", 2)).toContain(clause);
     expect(codexStopAsk("s1", 2, undefined)).toContain(clause);
     expect(desktopWriteUpAsk("s1")).toContain(clause);
@@ -138,7 +138,7 @@ describe("write: a change to something held is asked for at every write door", (
     const s = new McpServer({ counterpart: c, session: SESSION, scope: "/proj" });
     const res = (await s.handle({ jsonrpc: "2.0", id: 1, method: "tools/list" } as never)) as { result?: { tools?: { name: string; description: string }[] } };
     const remember = res.result?.tools?.find((t) => t.name === "remember");
-    expect(remember?.description).toContain("news and what changed since");
+    expect(remember?.description).toContain("what changed since (its own memory, not a day's digest)");
   });
 });
 
@@ -263,8 +263,9 @@ describe("night: a fix is resolved, a plan called off is changed; a fold names i
   test("the launch asks for it, and only over a memory about that one thing", () => {
     const c = brain();
     const prompt = c.dreams.launchPrompt({ session: SESSION });
-    expect(prompt).toContain("- Since then: when a newer memory answers what an earlier one left standing, and the earlier one is about that one thing (not a day of several)");
-    expect(prompt).toContain("a plan dropped or news taken back, how: changed; a danger fixed or a worry answered, how: resolved");
+    expect(prompt).toContain("settle it over the problem itself (the fall, the leak, the failure), how: resolved, not only over a request or plan for the fix: a fix may resolve both the incident and the request, so settle each");
+    expect(prompt).toContain("A plan dropped or news taken back: settle it over the plan, how: changed. Only over a memory about that one thing, not a day of several.");
+    expect(prompt).toContain("If it eased because something since fixed or answered it, also settle that memory over it, how: resolved.");
     expect(prompt).toContain("how: changed|corrected|open|resolved");
   });
 
@@ -301,6 +302,26 @@ describe("night: a fix is resolved, a plan called off is changed; a fold names i
     // Another topic of the digest still reaches it on a turn.
     const turn = c.recallForTurn({ sessionId: "s-turn", text: "the tabby had four kittens behind the mangle" });
     expect([...turn.decision.surfaced, ...turn.decision.footnotes]).toContain(incident);
+  });
+
+  test("through the MCP dream tool: one fix resolves both the incident and the request for the fix; each reads since then", async () => {
+    const c = brain();
+    nextDay(c);
+    const incident = mem(c, "Sun: the old horse went down on the ice by the pump, with Papa at the bridle; neither was hurt.", { title: "The old horse went down on the ice" });
+    nextDay(c);
+    const request = mem(c, "Mon: asked Papa whether the smith may put frost studs in the old horse's shoes; he said Thursday.", { title: "Frost studs asked for, Thursday" });
+    nextDay(c);
+    nextDay(c);
+    const fix = mem(c, "Thu: the smith put six frost studs in the old horse's shoes; Papa said they would do very well.", { title: "Frost studs in, Thursday" });
+    const out = await dreamTool(c, [
+      { action: "settle", holds: fix, over: incident, how: "resolved", why: "studded since the fall" },
+      { action: "settle", holds: fix, over: request, how: "resolved", why: "the studs asked for went in" },
+    ]);
+    expect(out.landed["settled-changed"]).toBe(2);
+    for (const id of [incident, request]) {
+      expect(c.store.row(id)?.fade).toBe(1);
+      expect(standingOf(c.store, id)?.prefix).toBe(`Since then: Frost studs in, Thursday [${fix}]: `);
+    }
   });
 
   test("a plan called off settled changed, then folded: the fold's line says earlier: [plan], by id and on a turn", async () => {

@@ -1776,12 +1776,14 @@ export class Dreams {
         // halves the earlier one and hides it, and over a day's digest it hid
         // every other topic in it; a dream settle has no relatedness guard, so
         // the line says "about that one thing".
-        "- Since then: when a newer memory answers what an earlier one left standing, and the earlier one is about that one thing (not a day of several), settle it: a plan dropped or news taken back, how: changed; a danger fixed or a worry answered, how: resolved (the earlier keeps its strength and shows with what came since). A link or a feeling alone is not shown beside the earlier one in recall, so it goes on reading as if it still held.",
+        "- Since then: when a newer memory fixes or answers a problem, settle it over the problem itself (the fall, the leak, the failure), how: resolved, not only over a request or plan for the fix: a fix may resolve both the incident and the request, so settle each. A plan dropped or news taken back: settle it over the plan, how: changed. Only over a memory about that one thing, not a day of several. A link or a feeling alone is not shown beside the earlier one in recall, so it goes on reading as if it still held.",
         // NO RECORD IS UNKNOWN (2026-10-26, roadmap S3, guidance only): a gist
         // or a fold says what you did or didn't from a memory that says so.
         `- ${NO_RECORD_RULE}`,
         '- To confirm: an on-mind item of kind "to-confirm" is two memories read by arithmetic as one thing\'s earlier and later state (older first). Say which: slot {pair: its pair id (ctr_…), same: true, why} if the newer replaces it, same: false if they are two different things.',
-        "- Softening: for an old charged memory, record how it feels now, today. The sting can fade; the memory stays.",
+        // Both re-lives of the story bench (12-21) softened the incident by its
+        // fix ("the horse has studs now") and settled nothing over it.
+        "- Softening: for an old charged memory, record how it feels now, today. The sting can fade; the memory stays. If it eased because something since fixed or answered it, also settle that memory over it, how: resolved.",
         "- Core: if a memory about you or about the two of you plainly belongs to who you are, nominate it. Only living it again awake makes it core.",
         ...(SCHEMAS_TUNABLES.BELIEFS_BIRTH
           ? [
