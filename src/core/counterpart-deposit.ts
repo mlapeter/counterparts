@@ -7,7 +7,7 @@ import { screenTags } from "./tag-screen.js";
 import { lineOf } from "./fit/index.js";
 import { cueModeOf, recurrenceOf, DATE_FROM_META, DATE_LINEAGE_MAX, DATE_MOVED_TO_META, QUIETED_SAID_BY_META } from "./prospective/index.js";
 import { OCCURRENCE_OF_META } from "./store/index.js";
-import { errCode, OWN_PLUMBING_META_KEY, ownPlumbingCue, prepareProposal, settleProposal } from "./remember/index.js";
+import { errCode, OWN_PLUMBING_META_KEY, ownPlumbingCue, prepareProposal, settleProposal, similarity } from "./remember/index.js";
 import type { OwnPlumbingCue, Proposal, SubmitContext, SubmitResult, ProposalSource } from "./remember/index.js";
 import {
   settleMovedReminder,
@@ -1058,10 +1058,18 @@ export function carryTitle(cp: Counterpart, p: Proposal, closes: boolean): { car
   const target = p.updates?.method === "declared" ? p.updates.resolved : null;
   if (target === null) return { asked: false };
   if (closes) return { asked: true };
+  // A FIX OR A CHANGE IS ITS OWN THING (2026-12-21, ROADMAP's review of
+  // #1074): a resolution never takes the incident's title, and a `changed`
+  // whose words are not the old memory's said again (under the `updates`
+  // resolution's own "same memory" floor) does not either — a fix titled
+  // "The lad slipped on the steps" would read as the incident. The reply asks
+  // for its own title instead.
+  if (p.resolution === true) return { asked: true };
   try {
     const row = cp.store.row(target);
     const title = row?.title ?? null;
     if (row === undefined || title === null || title.trim().length === 0) return { asked: false };
+    if (p.how === "changed" && similarity(`${p.title ?? ""}\n${p.content}`, `${title}\n${row.body}`) < REMEMBER_TUNABLES.UPDATES_FLOOR) return { asked: true };
     return { carried: { title, from: target }, asked: false };
   } catch {
     return { asked: false };

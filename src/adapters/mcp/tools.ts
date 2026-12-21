@@ -529,13 +529,13 @@ const REMINDER_PRIVILEGES: readonly Privilege[] = [
  */
 const HOW_PROPERTY = {
   type: "string",
-  enum: ["changed", "corrected", "open"],
-  description: "With updates: changed (default), corrected (the old was wrong), open (both stand).",
+  enum: ["changed", "corrected", "open", "resolved"],
+  description: "With updates: changed (default), corrected (the old was wrong), open (both stand), resolved (this fixes or answers what it left standing; it stays as it was, shown with this beside it).",
 } as const;
 
 /** The id a memory revises, said once for both write tools. */
 const UPDATES_TEXT =
-  "Id of a memory this revises: a plan changed or called off, news taken back, a problem since fixed. To close a done one: its id with `eventDate: \"none\"` or `unresolved: false`, and a line saying it is done; a repeating reminder done this once: status \"done\", no eventDate.";
+  "Id of a memory this revises, only when that memory is about this one thing: a plan changed or called off, news taken back (how: changed), a problem since fixed (how: resolved). Give the change its own title. To close a done one: its id with `eventDate: \"none\"` or `unresolved: false`, and a line saying it is done; a repeating reminder done this once: status \"done\", no eventDate.";
 
 /** Settling two memories that already exist, on `remember` (2026-09-29). */
 const SETTLE_PROPERTY = {
@@ -544,7 +544,7 @@ const SETTLE_PROPERTY = {
     pair: { type: "string" },
     holds: { type: "string" },
     over: { type: "string" },
-    how: { type: "string", enum: ["changed", "corrected", "open"] },
+    how: { type: "string", enum: ["changed", "corrected", "open", "resolved"] },
     why: { type: "string" },
   },
   description: "Settle two existing memories, as a write's neighboursHint says. Send it alone, the reason in `why`: `text` beside it is stored as a new memory.",
@@ -614,9 +614,9 @@ export const REMEMBER_READING =
  * spare), on its `updates` field, in claude.ai's `remember` (this sentence)
  * and in `session_end`'s admission on every host.
  */
-export const REMEMBER_CHANGED = "What changed since (a plan called off, a problem fixed) is its own memory, with `updates` and its id if in view.";
+export const REMEMBER_CHANGED = "What changed since (a plan called off; a problem fixed, how: resolved) is its own memory with its own title, with `updates` and its id if in view.";
 export const SESSION_END_CHANGED =
-  "Add an entry that `updates` anything dated or open now done. What changed since (a plan called off, a problem fixed) is its own entry, with `updates` and its id if in view.";
+  "Add an entry that `updates` anything dated or open now done. What changed since (a plan called off; a problem fixed, how: resolved) is its own entry with its own title, with `updates` and its id if in view.";
 /** DIR3 (O12): claude.ai's `remember` reading sentence, softer: no "word for word". */
 export const CLAUDE_AI_REMEMBER_READING =
   "From something read together: a line that struck you, quoted with who wrote it, or what you took from it, labelled a paraphrase; a striking claim you couldn't check, marked unverified; your reaction, its own memory.";
@@ -1678,7 +1678,7 @@ const REFLECT: ToolSpec = {
       holds: { type: "string" },
       over: { type: "string" },
       why: { type: "string" },
-      how: { type: "string", enum: ["changed", "corrected", "open"] },
+      how: { type: "string", enum: ["changed", "corrected", "open", "resolved"] },
       part: { type: "number" },
       cites: { type: "array", items: { type: "string" } },
       close: { type: "array", items: { type: "string" } },

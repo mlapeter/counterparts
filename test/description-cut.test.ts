@@ -224,8 +224,8 @@ describe("tool descriptions, as a host that serves only the first 2,048 characte
       // tightened, no claim dropped, for headroom (~300) for lanes S/N's transcripts mode and check line.
       recall: { total: 3852, beforeList: 1014 }, // P1 (2026-12-10): the time claim names "through" and the lifted near-empty window (wired with transcripts: 4,082 of 4,096)
       status: { total: 240, beforeList: -1 },
-      // +112 on 2026-12-21: what changed since is its own entry (`SESSION_END_CHANGED`).
-      session_end: { total: 950, beforeList: -1 },
+      // +146 on 2026-12-21: what changed since is its own entry with its own title, a fix `resolved` (`SESSION_END_CHANGED`).
+      session_end: { total: 984, beforeList: -1 },
       chapter: { total: 531, beforeList: -1 },
       scope: { total: 414, beforeList: -1 },
       self_page: { total: 720, beforeList: -1 },

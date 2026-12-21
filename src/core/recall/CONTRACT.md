@@ -757,6 +757,21 @@ deliberate path is unchanged: facts mode already folds a chain under its head, m
 marks an earlier moment `earlier (now [id])` (Group 2b), and every other answer carries the
 label.
 
+**[M] A fold names its parts' earlier versions** (2026-12-21, the story bench, #1074): a
+fold's suffix adds to `earlier:` the live memories its parts hold `changed` over — not a
+fold's, a resolution's or a near-copy's pair (merge, retell) — so a memory settled under a
+part that was then folded does not leave the turn without a trace. Words only.
+
+**[M] A resolution is a label in front, never a filter** (2026-12-21, ROADMAP's review of
+#1074): a `changed` pair with source `resolution` (`types.ts#RESOLUTION_SOURCE`, written by
+`how: "resolved"`) cuts nothing, is not a head (`headOf` and every "not current" reader skip
+it), and hides nothing: the earlier memory shows as before with `Since then: <the newest
+live resolver's title> [id]` in front (the one label that carries a title, clipped to 80
+characters: what mended it has to be read beside it), and the resolver carries
+`(resolves [id])`. Facts mode says `since then: … (id)` / `resolves id`. A deleted or
+replaced resolver is not named. A digest resolved in one topic keeps every other topic
+reachable.
+
 ## 6c. A deliberate result says where it came from (2026-09-30)
 
 **[M]** Every row the deliberate path returns carries `from`: the session that wrote it

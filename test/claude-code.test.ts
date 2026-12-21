@@ -3144,7 +3144,8 @@ describe("the one ask names the session and BOTH tools that take it", () => {
     // 970 since 2026-12-15 (a feeling's level if more or less than ordinary, MW1).
     expect(text.split("\n").length).toBe(2);
     // 1,000 since 2026-12-18 (`lineEnough` beside each score, FR2).
-    expect(text.length).toBeLessThanOrEqual(1_000);
+    // 1,120 since 2026-12-21 (what changed since: its own entry and title, a fix `resolved`).
+    expect(text.length).toBeLessThanOrEqual(1_120);
   });
 
   test("the handoff is a FIELD on the call item 1 already names — not a third tool", () => {

@@ -584,7 +584,8 @@ describe("review of #592 — F1/F2/F5: the Stop ask's own items", () => {
     // 1,350 since 2026-12-01 (a new handoff replaces your own; retire is for others');
     // 1,440 since 2026-12-06 (the dated-obligation clause, P8 lane W, 90 characters);
     // 1,510 since 2026-12-15 (a feeling's level, MW1, 67 characters).
-    expect(ask.length).toBeLessThanOrEqual(1_510);
+    // 1,620 since 2026-12-21 (what changed since, its own entry and title, a fix `resolved`: 111 characters).
+    expect(ask.length).toBeLessThanOrEqual(1_620);
   });
 });
 

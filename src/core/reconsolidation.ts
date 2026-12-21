@@ -92,10 +92,10 @@ import { similarity } from "./remember/index.js";
 import { RECURRING_META, isStoreError, rowToPhysics, rowTombstoned, statusOf, stemTerm } from "./store/index.js";
 import { isCounterpartIdentityRow, isReaderHostRow, readerNoteLine } from "./reader-note.js";
 import type { ContradictionRow, MemoryRow, Store } from "./store/index.js";
-import { FOLD_SOURCE, SETTLE_HOWS } from "./types.js";
+import { FOLD_SOURCE, RESOLUTION_SOURCE, RESOLVED_HOW, SETTLE_HOWS } from "./types.js";
 import type { Band, MemoryPhysics, SettleHow } from "./types.js";
 
-export { FOLD_SOURCE, SETTLE_HOWS } from "./types.js";
+export { FOLD_SOURCE, RESOLUTION_SOURCE, RESOLVED_HOW, SETTLE_HOWS, isResolutionPair } from "./types.js";
 export type { SettleHow } from "./types.js";
 
 /** Who settled: the trail's `actor`. */
@@ -305,7 +305,7 @@ export const CONTRADICTION_PROPOSED_EVENT = "contradiction.proposed";
 
 /** The one line a write's result carries beside its neighbours. */
 export const NEIGHBOURS_HINT =
-  "These existing memories are close to what you just wrote. Is the new one the newer state of the same thing as one of them (a status moved on, a decision made, a plan called off, a problem fixed, the latest release or result)? Then settle it now: remember with only settle {holds: the new id, over: the old id, how: changed, why}; text beside it is stored as a separate memory. If it corrects one, how: corrected; if they disagree and you can't tell which holds, how: open. Otherwise do nothing.";
+  "These existing memories are close to what you just wrote. Is the new one the newer state of the same thing as one of them (a status moved on, a decision made, a plan called off, a problem fixed, the latest release or result)? Then settle it now: remember with only settle {holds: the new id, over: the old id, how: changed, why}; text beside it is stored as a separate memory. If it fixes or answers one, how: resolved (the old one stays as it was); if it corrects one, how: corrected; if they disagree and you can't tell which holds, how: open. Otherwise do nothing.";
 
 /**
  * The line on the one neighbour that carries an open ask on the write's
@@ -349,6 +349,7 @@ export type SettleRefusal =
   | "pair-unknown"
   | "pair-withdrawn"
   | "already-settled"
+  | "already-a-pair"
   | "holds-required"
   | "not-in-pair"
   | "same-memory"
@@ -562,8 +563,13 @@ function memoryRefusal(store: Store, id: string, moves: boolean): SettleOutcome 
  */
 export function settle(store: Store, input: SettleInput, opts: { closeFlags?: boolean; source?: string; howSent?: boolean; retarget?: Retarget } = {}): SettleOutcome {
   if (store.observer) return refuse("observer", "This session is an observer: it reads the store and writes nothing. Nothing was settled.");
-  const asked = readHow(input.how);
-  if (asked === null) return refuse("how-unknown", `how is one of ${SETTLE_HOWS.join(", ")}.`);
+  // A RESOLUTION (2026-12-21): `resolved` is a `changed` pair with source
+  // `resolution` and no cut — the older memory keeps its strength and stays
+  // current (`types.ts#RESOLUTION_SOURCE`). Nothing about the older one moves,
+  // so the guards that protect what a settle would move do not apply.
+  const resolution = typeof input.how === "string" && input.how.trim() === RESOLVED_HOW;
+  const asked = resolution ? "changed" : readHow(input.how);
+  if (asked === null) return refuse("how-unknown", `how is one of ${SETTLE_HOWS.join(", ")}, or ${RESOLVED_HOW} (a fix or answer to what the earlier one left standing).`);
   let how: SettleHow = asked;
   const day = input.day ?? store.livedDay();
 
@@ -597,6 +603,7 @@ export function settle(store: Store, input: SettleInput, opts: { closeFlags?: bo
     const blocked = readerIdentityRefusal(store, holds, over, how, input.readerHost === true);
     if (blocked !== null) return blocked;
   }
+  if (resolution) return settleResolution(store, { holds, over, pair, input, day, opts });
   const reversalNotes: string[] = [];
   // THE OWNER'S SETTLE IS HIS RULING (decided by the coordinator, 2026-10-11,
   // lightly held): only he reverses a pair he settled; anyone else is told so.
@@ -672,6 +679,48 @@ export function settle(store: Store, input: SettleInput, opts: { closeFlags?: bo
     opts.retarget === undefined ? {} : { retarget: opts.retarget },
   );
 }
+
+/**
+ * A RESOLUTION'S OWN ROAD (2026-12-21): a new pair, `changed`, source
+ * `resolution`, factor 1 — nothing cut, nothing archived, the older left in
+ * the core if it is there (`supersede` reads the source). A pair already
+ * standing between the two (a flag, a settle) is refused with what to do: its
+ * source is the flag's, so a resolution over it could not be told apart.
+ */
+function settleResolution(
+  store: Store,
+  a: { holds: string; over: string; pair: ContradictionRow | undefined; input: SettleInput; day: number; opts: { closeFlags?: boolean; howSent?: boolean; retarget?: Retarget } },
+): SettleOutcome {
+  const { holds, over, pair, input, day, opts } = a;
+  if (pair !== undefined && pair.state !== "withdrawn") {
+    return refuse(
+      "already-a-pair",
+      `${holds} and ${over} are already a pair (${pair.id}, ${pair.state}${pair.how === null ? "" : `, ${pair.how}`}). A resolution is a new pair: leave it, or settle that one as it stands.`,
+    );
+  }
+  const bad = memoryRefusal(store, over, false) ?? memoryRefusal(store, holds, false);
+  if (bad !== null) return bad;
+  return supersede(
+    store,
+    {
+      holds,
+      over,
+      how: "changed",
+      source: RESOLUTION_SOURCE,
+      actor: input.actor,
+      actorId: input.actorId ?? null,
+      why: input.why ?? null,
+      day,
+      factor: RESOLUTION_FACTOR,
+      closeFlags: false,
+      ...(opts.howSent === undefined ? {} : { howSent: opts.howSent }),
+    },
+    opts.retarget === undefined ? {} : { retarget: opts.retarget },
+  );
+}
+
+/** A resolution's cut on the older memory: none (`changedFade` makes none at 1). */
+export const RESOLUTION_FACTOR = 1;
 
 /** Was the standing settle on this pair the owner's (its newest settle not undone)? Never throws. */
 function settledByOwner(store: Store, pairId: string): boolean {
@@ -834,7 +883,7 @@ export function supersede(store: Store, input: SupersedeInput, opts: { retarget?
     const blocked = readerIdentityRefusal(store, holds, over, how, false);
     if (blocked !== null) return blocked;
   }
-  const bad = doorRefusal(store, over, { beliefMay: true }) ?? doorRefusal(store, holds) ?? (how === "open" ? null : beliefOverRefusal(store, over, input.actor));
+  const bad = doorRefusal(store, over, { beliefMay: true }) ?? doorRefusal(store, holds) ?? (how === "open" || input.source === RESOLUTION_SOURCE ? null : beliefOverRefusal(store, over, input.actor));
   if (bad !== null) return bad;
   const day = input.day ?? store.livedDay();
   const pair = input.pair;
@@ -848,7 +897,9 @@ export function supersede(store: Store, input: SupersedeInput, opts: { retarget?
   // It moves to the holder, as a write's `updates` moves it; a holder that is
   // `done` has spent it.
   let reminder: ReminderMove | null = null;
-  if (how !== "open" && store.physicsOf(over).hold?.state === "pending") {
+  // A resolution moves no reminder: the older memory stays current, its date with it.
+  const resolution = input.source === RESOLUTION_SOURCE;
+  if (how !== "open" && !resolution && store.physicsOf(over).hold?.state === "pending") {
     const h = store.row(holds) as MemoryRow;
     if (statusOf(h.status ?? null) === "done") {
       // SPENT (review of #427): left on the earlier memory, a settled-over
@@ -933,7 +984,7 @@ export function supersede(store: Store, input: SupersedeInput, opts: { retarget?
   const overRow = store.row(over) as MemoryRow;
   let leaveCore: { id: string; band: Band; lastUsedDay: number } | null = null;
   let decored: MemoryPhysics | null = null;
-  if (how !== "open" && (overRow.promoted_identity === 1 || overRow.band === "identity")) {
+  if (how !== "open" && input.source !== RESOLUTION_SOURCE && (overRow.promoted_identity === 1 || overRow.band === "identity")) {
     const lastUsedDay = Math.max(overRow.last_used_day, day);
     decored = { ...store.physicsOf(over), promotedIdentity: false, lastUsedDay };
     leaveCore = { id: over, band: band(decored, day), lastUsedDay };
@@ -943,7 +994,9 @@ export function supersede(store: Store, input: SupersedeInput, opts: { retarget?
 
   let fade: { id: string; fade: number } | null = null;
   let faded: { id: string; before: number; after: number } | null = null;
-  if (how === "changed") {
+  if (resolution) {
+    notes.push(`${over} keeps its strength and stays current: recall shows ${holds} beside it as what happened since.`);
+  } else if (how === "changed") {
     const physics = decored ?? store.physicsOf(over);
     const base = lifted.has(over) ? { ...physics, fade: lifted.get(over) as number } : physics;
     const cut = changedFade(base, day, input.factor);
@@ -1102,11 +1155,11 @@ function carryLinks(store: Store, from: string, to: string, day: number, retarge
  */
 export function settleOnWrite(
   store: Store,
-  input: { newId: string; targetId: string; how: SettleHow; actorId: string | null; day: number; howSent?: boolean; retarget?: Retarget },
+  input: { newId: string; targetId: string; how: SettleHow; actorId: string | null; day: number; howSent?: boolean; resolution?: boolean; retarget?: Retarget },
 ): SettleOutcome {
   return settle(
     store,
-    { holds: input.newId, over: input.targetId, how: input.how, actor: "session", actorId: input.actorId, day: input.day },
+    { holds: input.newId, over: input.targetId, how: input.resolution === true && input.how === "changed" ? RESOLVED_HOW : input.how, actor: "session", actorId: input.actorId, day: input.day },
     { closeFlags: true, source: "write", ...(input.howSent === undefined ? {} : { howSent: input.howSent }), ...(input.retarget === undefined ? {} : { retarget: input.retarget }) },
   );
 }
