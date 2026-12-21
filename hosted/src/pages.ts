@@ -1597,7 +1597,7 @@ ${switching}${form}`,
       const aiName = aiNameOf(connections);
       const privacy = `<h2 id="privacy">What we keep, and your choices</h2>\n${BETA_NOTE_HTML}`;
       // DEMO D2: what became of the demo a "Keep this one" sign-in was tied to (`signIn`).
-      const demoFrom = /^demo-(moved|left|elsewhere|gone|failed)$/.exec(url.searchParams.get("from") ?? "")?.[1] as KeepOutcome | undefined;
+      const demoFrom = /^demo-(moved|left|elsewhere|gone|failed|cancelled)$/.exec(url.searchParams.get("from") ?? "")?.[1] as KeepOutcome | undefined;
       const alreadyIn = url.searchParams.get("from") === ALREADY_SIGNED_IN_FROM;
       const elsewhereLine = elsewhere
         ? `<p><strong>Signed in here. To finish connecting, go back to the browser where you started.</strong></p>\n`

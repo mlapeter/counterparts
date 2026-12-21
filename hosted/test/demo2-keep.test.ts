@@ -272,11 +272,7 @@ describe("Keep this one (DEMO D2)", () => {
     assert.equal((await b.say("Actually, one more thing first.")).status, 200);
     assert.equal((await b.demo("/demo/state")).body["keeping"], false);
     const { link } = await keepAndAsk(r, b, "keeper@example.com");
-    // While the keep is pending, no turn and no new conversation (nothing writes the store as it moves).
-    const refused = await b.say("One more thing.");
-    assert.equal(refused.status, 409);
-    assert.equal(refused.body["reply"], DEMO_WORDS.keeping);
-    assert.equal((await b.demo("/demo/new", {})).status, 409);
+    // (A message now would call the keep off: TRY6-D round 2's tests below.)
     assert.equal((await b.demo("/demo/state")).body["keeping"], true);
 
     const pressed = await pressLink(b, link);
