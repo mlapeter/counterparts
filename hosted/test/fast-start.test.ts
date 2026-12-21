@@ -200,7 +200,9 @@ describe("tombstoned: the tombstone GETs, bounded", () => {
     await b.tombstoned();
     const ms = performance.now() - t0;
     assert.ok(ms >= 3 * D - 5, `at least three rounds (${ms.toFixed(0)} ms)`);
-    assert.ok(ms < 10 * D, `far under one round per store (${ms.toFixed(0)} ms; serial would be ${String(40 * D)} ms)`);
+    // A sanity bound only (a loaded runner is slow): the waves are counted exactly in the gated test above.
+    assert.ok(ms < 30 * D, `under one round per store (${ms.toFixed(0)} ms; serial would be ${String(40 * D)} ms)`);
+    assert.equal(w.state.maxInFlight, STARTUP_READS_IN_FLIGHT);
   });
 
   test("two failing GETs, the later store failing first: the error is the FIRST store's in order, as one at a time", async () => {
@@ -375,25 +377,27 @@ describe("app.start: the order around the bounded reads", () => {
     assert.ok(lastTombstone >= 0 && firstKey > lastTombstone, "every tombstone read was done before any key read began");
   });
 
-  test("a restart with 20 stores and a delay on every call: about a handful of round trips, not one or two per store", async () => {
+  test("a restart with 20 stores: the store reads come in ceil(20 / 16) waves per pass (counted, not timed)", async () => {
     const w = watched();
     const wrapper = new EnvKeyWrapper(new Map([["v1", randomBytes(32)]]), "v1");
     const first = app(w.store, wrapper);
     await first.start();
-    await people(first, 20);
+    const who = await people(first, 20);
     await first.close();
-    const D = 25;
-    w.state.delayMs = () => D;
     w.state.log.length = 0;
+    w.state.maxInFlight = 0;
     const second = app(w.store, wrapper);
-    const t0 = performance.now();
-    await second.start();
-    const ms = performance.now() - t0;
-    const calls = w.state.log.filter((l) => l.startsWith("start ")).length;
-    // 20 tombstone reads and 20 key reads, plus the control steps: one at a time that is over 40 delays (1 s);
-    // 16 at a time it is 2 + 2 waves plus the control's few.
-    assert.ok(calls >= 40, `every store read (${String(calls)} calls)`);
-    assert.ok(ms < 16 * D, `${ms.toFixed(0)} ms for ${String(calls)} calls of ${String(D)} ms each`);
+    const { result, waves } = await w.inWaves(() => second.start());
+    assert.equal(result.status, "fulfilled");
+    const ids = who.map((p) => p.storeId);
+    const tombstoneWaves = waves.filter((wave) => wave.some((c) => ids.some((id) => c === `get ${tombstoneObject(id)}`)));
+    const keyWaves = waves.filter((wave) => wave.some((c) => ids.some((id) => c === `get ${keyObject(id)}`)));
+    const perPass = Math.ceil(ids.length / STARTUP_READS_IN_FLIGHT);
+    assert.equal(tombstoneWaves.length, perPass, "one wave per 16 stores for the tombstones, not one per store");
+    assert.equal(keyWaves.length, perPass, "and the same for the key objects");
+    assert.ok(waves.length <= 2 * perPass + 8, `a handful of waves in all (${String(waves.length)}), not one or two per store`);
+    assert.ok(w.state.maxInFlight <= STARTUP_READS_IN_FLIGHT + 1, "the bound, plus at most the one serial call");
+    assert.ok(waves.flat().length >= 2 * ids.length, "every store read");
   });
 
   test("a failed tombstone GET stops the start before anything is marked, keyed or released, as before", async () => {

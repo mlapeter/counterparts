@@ -596,8 +596,10 @@ export class Backups {
 
   /**
    * `ensureStore`, with the bucket's key objects read by `remoteKey` (`ensureAll` hands in the GET it made ahead,
-   * deploy gap C; everyone else reads it here). Called at the same point as before, after the id's check, so a read
-   * that failed throws where the GET used to.
+   * deploy gap C; everyone else reads it here). For `ensureAll` the GET itself now runs BEFORE this id check (in the
+   * read-ahead); only its USE comes after it, so a bad id still throws "not a store id" first and a read that failed
+   * throws where the GET used to. The early GET of a bad id is harmless: it is a read, and the object store refuses
+   * a key with `..` or a leading `/` (`objectKey`) before any request.
    */
   private async ensureStoreFrom(storeId: string, opts: { reload?: boolean }, remoteKey: () => Promise<BucketKey>): Promise<void> {
     if (storeId !== CONTROL_KEY_ID && !STORE_ID.test(storeId)) throw new Error("not a store id");
