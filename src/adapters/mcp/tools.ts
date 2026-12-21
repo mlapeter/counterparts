@@ -2508,3 +2508,14 @@ export function toolDefinitions(desktop: boolean | string = false, shape: (spec:
     ...(spec.alwaysLoad === true && alwaysLoad ? { _meta: { [ALWAYS_LOAD_META_KEY]: true } } : {}),
   }));
 }
+
+/**
+ * SELF_PAGE'S `line` (SOURCED-PAGE, 2026-12-21, a lab): added to the schema
+ * only on a store with the switch on (`server.ts`'s tools/list), so every
+ * other store's tool list stays pinned. The call reads `line` either way.
+ */
+export function withSourcedLine(spec: ToolSpec): ToolSpec {
+  if (spec.name !== "self_page") return spec;
+  const schema = spec.inputSchema as { type: string; properties: Record<string, unknown>; required?: unknown };
+  return { ...spec, inputSchema: { ...schema, properties: { ...schema.properties, line: { type: "integer", minimum: 1, description: "Alone: opens sentence [n]'s sources whole." } } } };
+}

@@ -628,6 +628,8 @@ export const PAGE_META_TRACE = "trace";
 export interface PageClaim {
   readonly text: string;
   readonly cites: readonly string[];
+  /** When a writer cited it (SOURCED-PAGE, `traceFor`'s `now`), carried while kept word for word; absent on a trace from before. */
+  readonly at?: number;
 }
 
 /** The trace as read, only ever the one written with the text standing. */
@@ -642,14 +644,21 @@ export interface PageTrace {
 export interface StoredTrace {
   readonly of: string;
   readonly cites: readonly string[];
-  readonly claims: readonly { readonly of: string; readonly cites: readonly string[] }[] | null;
+  readonly claims: readonly StoredClaim[] | null;
+}
+
+/** One claim as stored: its sentence's key, its ids, and (SOURCED-PAGE) when a writer cited it. */
+export interface StoredClaim {
+  readonly of: string;
+  readonly cites: readonly string[];
+  readonly at?: number;
 }
 
 /** What a writer sent: the whole page's ids, and passages (a sentence or a few, as on the page) with theirs. */
 export interface TraceInput {
   readonly cites: readonly string[];
   /** `text`: the words as on the page; `of`: a sentence's key instead (a restore carries the keys it stored). */
-  readonly claims?: readonly { readonly text?: string; readonly of?: string; readonly cites: readonly string[] }[] | null;
+  readonly claims?: readonly { readonly text?: string; readonly of?: string; readonly cites: readonly string[]; readonly at?: number }[] | null;
 }
 
 /** Sentences inside one flat run of words, by the rule `firstSentence` uses. */
@@ -767,6 +776,57 @@ export function cutSentences(body: string, drop: (sentence: string) => boolean):
   return { body: tidy.join("\n"), cut };
 }
 
+/**
+ * A MARK AFTER A SENTENCE (SOURCED-PAGE, 2026-12-21), by the page's own
+ * reading, as `cutSentences` reads it: each sentence `mark` gives a suffix to
+ * is written with it, and a block that gains one is written again on one line
+ * (its list or quote mark and its indent kept); a block that gains none is left
+ * exactly as it was. For the wake's rendering only, never stored. Pure.
+ */
+export function markSentences(body: string, mark: (sentence: string) => string | null): { body: string; marked: number } {
+  const lines = body.split("\n");
+  const out: string[] = [];
+  let marked = 0;
+  let fenced = false;
+  let i = 0;
+  const plain = (raw: string): boolean => raw.trim().length > 0 && !FENCE.test(raw) && !HEADING.test(raw.trimEnd());
+  const entry = (raw: string): boolean => LIST_ENTRY.test(raw.trim().replace(/^>\s?/u, ""));
+  while (i < lines.length) {
+    const raw = lines[i] as string;
+    if (FENCE.test(raw)) {
+      fenced = !fenced;
+      out.push(raw);
+      i += 1;
+      continue;
+    }
+    if (fenced || !plain(raw)) {
+      out.push(raw);
+      i += 1;
+      continue;
+    }
+    let j = i + 1;
+    while (j < lines.length && plain(lines[j] as string) && !entry(lines[j] as string)) j += 1;
+    const block = lines.slice(i, j);
+    const first = (block[0] as string).trim();
+    const quote = /^>\s?/u.test(first) ? "> " : "";
+    const listMark = LIST_ENTRY.exec(first.replace(/^>\s?/u, ""))?.[0].trim() ?? "";
+    const indent = /^\s*/.exec(block[0] as string)?.[0] ?? "";
+    const sentences = pageClaims(block.join("\n"));
+    let any = false;
+    const written = sentences.map((x) => {
+      const m = mark(x);
+      if (m === null || m.length === 0) return x;
+      any = true;
+      marked += 1;
+      return `${x}${m}`;
+    });
+    if (any) out.push(`${indent}${quote}${listMark === "" ? "" : `${listMark} `}${written.join(" ")}`);
+    else out.push(...block);
+    i = j;
+  }
+  return marked === 0 ? { body, marked } : { body: out.join("\n"), marked };
+}
+
 /** A claim's words as matched: emphasis, code marks and curly quotes aside, spacing and case folded. */
 function claimNorm(text: string): string {
   return text
@@ -800,6 +860,7 @@ export const CLAIM_PREFIX_MIN_CHARS = 24;
 export function traceFor(
   body: string,
   input: TraceInput,
+  now?: number,
 ): { trace: StoredTrace; claims: number; cited: number; unmatched: number } {
   const sentences = pageClaims(body);
   const keys = sentences.map(claimKey);
@@ -809,6 +870,8 @@ export function traceFor(
     return { trace: { of: hashText(body), cites: whole, claims: null }, claims: sentences.length, cited: 0, unmatched: 0 };
   }
   const behind = new Map<number, Set<string>>();
+  // A stamp sent with a claim (a restore, a cut, a held page kept) is kept: those cite nothing anew.
+  const stamped = new Map<number, number>();
   let unmatched = 0;
   for (const c of input.claims) {
     const hit: number[] = [];
@@ -836,12 +899,19 @@ export function traceFor(
       const set = behind.get(i) ?? new Set<string>();
       for (const id of c.cites) set.add(id);
       behind.set(i, set);
+      if (typeof c.at === "number" && Number.isFinite(c.at)) stamped.set(i, Math.min(stamped.get(i) ?? c.at, c.at));
     }
   }
   const claims = [...behind.entries()]
     .filter(([, set]) => set.size > 0)
     .sort((a, b) => a[0] - b[0])
-    .map(([i, set]) => ({ of: keys[i] as string, cites: [...set] }));
+    // WHEN IT TOOK ITS CITE (SOURCED-PAGE, 2026-12-21): stamped only when the
+    // door passes `now` (the switch on), so a trace written with it off is
+    // the trace it always was.
+    .map(([i, set]): StoredClaim => {
+      const at = stamped.get(i) ?? now;
+      return { of: keys[i] as string, cites: [...set], ...(at === undefined ? {} : { at }) };
+    });
   for (const c of claims) for (const id of c.cites) if (!whole.includes(id)) whole.push(id);
   return { trace: { of: hashText(body), cites: whole, claims }, claims: sentences.length, cited: claims.length, unmatched };
 }
@@ -856,7 +926,10 @@ export function storedTraceOf(meta: Record<string, unknown>, body: string): Stor
   const claims = Array.isArray(rec["claims"])
     ? (rec["claims"] as unknown[])
         .filter((c): c is Record<string, unknown> => typeof c === "object" && c !== null && typeof (c as Record<string, unknown>)["of"] === "string")
-        .map((c) => ({ of: c["of"] as string, cites: ids(c["cites"]) }))
+        .map((c): StoredClaim => {
+          const at = c["at"];
+          return { of: c["of"] as string, cites: ids(c["cites"]), ...(typeof at === "number" && Number.isFinite(at) ? { at } : {}) };
+        })
     : null;
   return { of: rec["of"], cites: ids(rec["cites"]), claims };
 }
@@ -866,8 +939,14 @@ export function traceOf(meta: Record<string, unknown>, body: string): PageTrace 
   const stored = storedTraceOf(meta, body);
   if (stored === null) return null;
   if (stored.claims === null) return { cites: stored.cites, claims: null };
-  const byKey = new Map(stored.claims.map((c) => [c.of, c.cites]));
-  return { cites: stored.cites, claims: pageClaims(body).map((text) => ({ text, cites: byKey.get(claimKey(text)) ?? [] })) };
+  const byKey = new Map(stored.claims.map((c) => [c.of, c]));
+  return {
+    cites: stored.cites,
+    claims: pageClaims(body).map((text) => {
+      const c = byKey.get(claimKey(text));
+      return { text, cites: c?.cites ?? [], ...(c?.at === undefined ? {} : { at: c.at }) };
+    }),
+  };
 }
 
 // ── the page split by section (lane N1 part 2, 2026-10-23, `self.PAGE_SPLIT`) ──
@@ -1041,22 +1120,23 @@ function withCore(bs: readonly LaneBlock[], core: LaneBlock): LaneBlock[] {
  */
 export function carryTrace(body: string, next: StoredTrace | null, prev: StoredTrace | null): { trace: StoredTrace | null; carried: number } {
   if (prev === null || prev.claims === null || prev.claims.length === 0) return { trace: next, carried: 0 };
-  const before = new Map(prev.claims.map((c) => [c.of, c.cites]));
-  const own = new Map((next?.claims ?? []).map((c) => [c.of, c.cites]));
-  const claims: { of: string; cites: readonly string[] }[] = [];
+  const before = new Map(prev.claims.map((c) => [c.of, c]));
+  const own = new Map((next?.claims ?? []).map((c) => [c.of, c]));
+  const claims: StoredClaim[] = [];
   const seen = new Set<string>();
   let carried = 0;
   for (const key of pageClaims(body).map(claimKey)) {
     if (seen.has(key)) continue;
     seen.add(key);
     const mine = own.get(key);
-    if (mine !== undefined && mine.length > 0) {
-      claims.push({ of: key, cites: mine });
+    if (mine !== undefined && mine.cites.length > 0) {
+      claims.push(mine);
       continue;
     }
+    // Carried with when it took its cite (SOURCED-PAGE): a kept sentence was not cited again.
     const theirs = before.get(key);
-    if (theirs !== undefined && theirs.length > 0) {
-      claims.push({ of: key, cites: theirs });
+    if (theirs !== undefined && theirs.cites.length > 0) {
+      claims.push(theirs);
       carried += 1;
     }
   }
