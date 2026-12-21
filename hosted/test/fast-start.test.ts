@@ -14,6 +14,7 @@
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
@@ -23,6 +24,7 @@ import { Backups, CONTROL_KEY_ID, STARTUP_READS_IN_FLIGHT, keyObject, readsInOrd
 import { memoryMailer, memoryObjectStore } from "../src/egress.js";
 import type { ObjectStore } from "../src/egress.js";
 import { EnvKeyWrapper, KeyStore } from "../src/keys.js";
+import { tenantDir } from "../src/tenants.js";
 import { RECOVERY, storeId, tempRoot } from "./helpers.js";
 
 let tmp: { root: string; remove: () => void };
@@ -364,11 +366,34 @@ describe("app.start: the order around the bounded reads", () => {
     assert.equal(second.accounts.person(gone.personId)!.state, "deleted");
     assert.equal(second.accounts.liveStoreIds().includes(gone.storeId), false, "never live again, so never opened or served");
     assert.equal(second.keys!.wrapped(gone.storeId), null, "its key erased, none made");
+    assert.equal(existsSync(tenantDir(second.tenants.root, gone.storeId)), false, "its files are gone before the server could listen");
+    for (const p of who) if (p !== gone) assert.ok(existsSync(tenantDir(second.tenants.root, p.storeId)));
     for (const p of who) if (p !== gone) assert.equal(second.accounts.person(p.personId)!.state, "active");
     assert.ok(w.state.maxInFlight <= STARTUP_READS_IN_FLIGHT + 1, "the bound, plus at most the one serial call");
     const lastTombstone = w.state.log.map((l, i) => (l.startsWith("end get deleted/") ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
     const firstKey = w.state.log.findIndex((l) => l.startsWith("start get keys/"));
     assert.ok(lastTombstone >= 0 && firstKey > lastTombstone, "every tombstone read was done before any key read began");
+  });
+
+  test("a restart with 20 stores and a delay on every call: about a handful of round trips, not one or two per store", async () => {
+    const w = watched();
+    const wrapper = new EnvKeyWrapper(new Map([["v1", randomBytes(32)]]), "v1");
+    const first = app(w.store, wrapper);
+    await first.start();
+    await people(first, 20);
+    await first.close();
+    const D = 25;
+    w.state.delayMs = () => D;
+    w.state.log.length = 0;
+    const second = app(w.store, wrapper);
+    const t0 = performance.now();
+    await second.start();
+    const ms = performance.now() - t0;
+    const calls = w.state.log.filter((l) => l.startsWith("start ")).length;
+    // 20 tombstone reads and 20 key reads, plus the control steps: one at a time that is over 40 delays (1 s);
+    // 16 at a time it is 2 + 2 waves plus the control's few.
+    assert.ok(calls >= 40, `every store read (${String(calls)} calls)`);
+    assert.ok(ms < 16 * D, `${ms.toFixed(0)} ms for ${String(calls)} calls of ${String(D)} ms each`);
   });
 
   test("a failed tombstone GET stops the start before anything is marked, keyed or released, as before", async () => {

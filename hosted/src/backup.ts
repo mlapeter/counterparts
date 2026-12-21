@@ -144,7 +144,7 @@ export const replicaPrefix = (storeId: string): string => `tenants/${storeId}/`;
 /**
  * HOW MANY OF START-UP'S PER-STORE READS ARE IN FLIGHT AT ONCE (deploy gap C, 2026-12-21): the tombstone GET of
  * `tombstoned` and the key-object GETs of `ensureAll`. One at a time, they made the boot grow by a round trip or two per
- * account (~5.5 s at ~39 stores, every deploy). 16 is a fixed bound, not one per store: R2 states no limit on object
+ * account (seconds at a few dozen stores, on every deploy). 16 is a fixed bound, not one per store: R2 states no limit on object
  * reads through its S3 API (its stated limits are one write a second to the same key, which a read doesn't touch, bucket
  * management, the r2.dev endpoint and the account's REST API, none of them these calls), and 16 keeps the boot's own
  * sockets and memory small and fixed. Only READS run together: every write stays in the one serial pass it was in.
