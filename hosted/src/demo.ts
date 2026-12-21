@@ -79,7 +79,10 @@
  * BROWSER OF THE VISITOR CALLS THE KEEP OFF (TRY6-D round 2, replacing "hold every turn until the link expires"): in
  * the turn's synchronous prologue, with `busy`, before anything awaits, `cancelKeep` deletes the keep and every link
  * tied to it and records each link's id in `keep_cancelled`, so that link's press later fails closed ("cancelled":
- * "This chat moved on; start Save again."), moves nothing, and never falls through to the later move (`keepLater`). A
+ * "This chat moved on; start Save again."), moves nothing, and never falls through to the later move (`keepLater`).
+ * The later move itself goes too unless the message is from the browser that started it, and a browser JOINING by a
+ * share link cancels every pending save, the later move included (Mike: a joined browser's turns never move into the
+ * starter's account without a fresh Save). A
  * turn and the new-conversation door are the only writers of a visitor's store besides the erase and the move itself
  * (no work runs after a turn releases `busy`), so nothing writes the store between a tied link and its press. A link the sign-up page sends from that
  * browser is tied to the visitor (`keep_links`, by the link's id, so the emailed link and the typed code both finish
@@ -3299,7 +3302,7 @@ export class Demo {
     this.busy.add(v.person_id);
     // TRY6-D round 2: a message from any browser calls off a pending keep, link out or not, in this same synchronous
     // step as `busy` (no await between): a press of its link from here on fails closed and moves nothing.
-    this.cancelKeep(v.person_id);
+    this.cancelKeep(v.person_id, req);
     this.turnKept.set(v.person_id, []);
     // The turn's wall time (TRY-REVIEW): a monotonic clock, not `now` (a test's clock stands still).
     const started = performance.now();
@@ -3460,7 +3463,7 @@ export class Demo {
     if (v.day_news >= this.caps.newPerDay) return this.json(req, res, 429, { error: "limit", reply: DEMO_WORDS.newLimit, left: this.left(v) });
     this.busy.add(v.person_id);
     // TRY6-D round 2: as a message does, a new conversation calls off a pending keep, synchronously with `busy`.
-    this.cancelKeep(v.person_id);
+    this.cancelKeep(v.person_id, req);
     try {
       // A new conversation: a new number, and a new session and wake (made by the opener's ask).
       this.db.run("UPDATE visitors SET conversation = conversation + 1, session = NULL, wake = NULL, day_news = day_news + 1 WHERE person_id = ?", v.person_id);
@@ -3635,6 +3638,9 @@ export class Demo {
       if (own !== null && was !== null) this.db.run("DELETE FROM devices WHERE cookie_hash = ?", sha256hex(was));
       this.db.run("INSERT INTO devices (cookie_hash, person_id, at) VALUES (?, ?, ?)", sha256hex(cookieToken), target.person_id, this.now());
     });
+    // TRY6-D round 2 (Mike): a browser joining calls off every pending save of this visitor, the later move included, so
+    // nothing the new browser says moves into the starter's account without a fresh Save.
+    this.cancelKeep(target.person_id, null);
     this.count("adopted");
     // A browser that had its own visitor: that one is left to the sweep (14 days after its last message), as any
     // visitor whose cookie was lost is.
@@ -3662,21 +3668,29 @@ export class Demo {
   }
 
   /**
-   * TRY6-D round 2: CALL A PENDING KEEP OFF (a message or a new conversation, from any browser; `turn` and
-   * `newConversation` call it synchronously with `busy.add`). The keep and every link tied to it go; each link's id is
-   * remembered in `keep_cancelled` for as long as the link lives, so its press fails closed (`finishKeep`: "cancelled")
-   * and never falls through to the later move. `keep_later` stays: "pressed elsewhere, kept talking, signed in later
-   * from the chatting browser" still moves them.
+   * TRY6-D round 2: CALL A PENDING KEEP OFF (Mike: a joined browser's turns never move into the starter's account
+   * without a fresh Save). Called synchronously with `busy.add` by `turn` and `newConversation` (`by` the asking
+   * request), and by a successful `adopt` (`by` null: a browser joined). The keep and every link tied to it go; each
+   * link's id is remembered in `keep_cancelled` for as long as the link lives, so its press fails closed (`finishKeep`:
+   * "cancelled") and never falls through to the later move. The later move (`keep_later`, "pressed elsewhere, kept
+   * talking, signed in later") goes too, unless `by` is the browser that started it (its cookie hash; a NULL row: the
+   * cookie that made the visitor): a join always ends it, and so does a message or a new conversation from any other
+   * browser, since what that browser says after the press would move with it.
    */
-  private cancelKeep(personId: string): void {
+  private cancelKeep(personId: string, by: IncomingMessage | null): void {
     const links = this.db.all<{ link_id: string; until: number }>("SELECT link_id, until FROM keep_links WHERE person_id = ?", personId);
-    if (links.length === 0 && this.db.get<{ n: number }>("SELECT 1 AS n FROM keeping WHERE person_id = ?", personId) === undefined) return;
+    const keeping = this.db.get<{ n: number }>("SELECT 1 AS n FROM keeping WHERE person_id = ?", personId) !== undefined;
+    const later = this.db.get<{ cookie_hash: string | null }>("SELECT cookie_hash FROM keep_later WHERE person_id = ?", personId);
+    const dropLater = later !== undefined && (by === null || !this.sameStarter(by, personId, later.cookie_hash));
+    if (links.length === 0 && !keeping && !dropLater) return;
     this.db.transaction(() => {
       for (const l of links) this.db.run("INSERT INTO keep_cancelled (link_id, person_id, until) VALUES (?, ?, ?) ON CONFLICT (link_id) DO NOTHING", l.link_id, personId, l.until);
       this.db.run("DELETE FROM keep_links WHERE person_id = ?", personId);
       this.db.run("DELETE FROM keeping WHERE person_id = ?", personId);
+      if (dropLater) this.db.run("DELETE FROM keep_later WHERE person_id = ?", personId);
     });
     if (links.length > 0) this.count("keep-cancelled");
+    if (dropLater) this.count("keep-later-cancelled");
   }
 
   /** Was this sign-in link tied to a keep that a message then called off (`cancelKeep`)? */
@@ -3806,7 +3820,8 @@ export class Demo {
       useUp();
       // Signed up all the same; the demo is left as it was (and free to talk again). The account this keep made is
       // remembered for the demo's 14 days: a later sign-in to exactly it, from the browser that started this keep (its
-      // cookie hash carried over), finishes the move. One record per visitor: a second "elsewhere" press (another
+      // cookie hash carried over), finishes the move, unless a browser joins meanwhile or another browser sends a
+      // message (`cancelKeep`: then nothing moves without a fresh Save). One record per visitor: a second "elsewhere" press (another
       // browser's keep, later) overwrites it, so the first keep's later sign-in then moves nothing (it fails closed).
       this.db.run(
         "INSERT INTO keep_later (person_id, account_id, until, cookie_hash) VALUES (?, ?, ?, ?) ON CONFLICT (person_id) DO UPDATE SET account_id = excluded.account_id, until = excluded.until, cookie_hash = excluded.cookie_hash",
@@ -3841,7 +3856,8 @@ export class Demo {
    * THE MOVE FINISHED LATER (#1005 round 3): a keep pressed in another browser made this account. Signed in to
    * exactly that account, from the browser that started that keep (round 2: its cookie hash, `keep_later.cookie_hash`;
    * NULL, the cookie that made the visitor), within 14 days: the move, as at a press. Never into an account the keep
-   * didn't make, and never from another browser of the visitor. A visitor busy answering a turn waits for the next sign-in.
+   * didn't make, and never from another browser of the visitor; never after a join or another browser's message
+   * (`cancelKeep` deleted the record). A visitor busy answering a turn waits for the next sign-in.
    */
   private async keepLater(req: IncomingMessage, personId: string): Promise<KeepOutcome | null> {
     const v = this.visitorOf(req);

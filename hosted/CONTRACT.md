@@ -1206,7 +1206,10 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   browser of the visitor calls the keep off (TRY6-D round 2), synchronously with `busy` before anything awaits: the keep
   and its links go, each link's id is kept in `keep_cancelled` while it lives, and that link's press fails closed
   (`demo-cancelled`, "This chat moved on; start Save again."), moving nothing and never reaching the later move. A press
-  that waits on `busy` reads its own link's tie again before it moves. At
+  that waits on `busy` reads its own link's tie again before it moves. The later move (`keep_later`) goes too, unless
+  the message is from the browser that started it; and a browser joining by a share link cancels every pending save,
+  the later move included (Mike: a joined browser's turns never move into the starter's account without a fresh
+  Save). At
   the press, after the sign-up's backup hook, and only from the browser whose demo cookie is that visitor's (any other
   browser signs up or in and moves nothing, though a keep that made the account moves at a later sign-in to exactly
   it from the chatting browser, within 14 days), a NEW account gets the panel's memories that are still live, written as

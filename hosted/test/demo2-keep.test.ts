@@ -834,6 +834,60 @@ describe("Keep this one (DEMO D2)", () => {
     assert.equal(r.app.accounts.kindOf(demoId), "demo");
   });
 
+  test("TRY6-D round 2 (Mike): a browser joining after an elsewhere press ends the later move: the starter's sign-in moves nothing", async () => {
+    const r = await rig();
+    r.app.accounts.setDemoSwitch({ share: true });
+    const a = new Browser(r.origin);
+    r.model.push(...keepThen("They grow tomatoes on the roof.", "Tomatoes!"));
+    assert.equal((await a.say("I grow tomatoes on the roof.")).status, 200);
+    const id = ((await a.demo("/demo/state")).body["kept"] as { id: string }[])[0]!.id;
+    const { link } = await keepAndAsk(r, a, "roof@example.com");
+    const phone = new Browser(r.origin);
+    assert.equal((await pressLink(phone, link)).headers.get("location"), "/account?from=demo-elsewhere");
+    const personId = r.app.accounts.sessionPerson(phone.cookie("cp_session"))!;
+    const k = /#k=([A-Za-z0-9_-]{43})$/.exec((await a.demo("/demo/share", {})).body["url"] as string)![1]!;
+    const b = new Browser(r.origin);
+    assert.equal((await b.demo("/demo/adopt", { k })).status, 200);
+    assert.deepEqual(demoTables(r.root)["keep_later"], 0, "the join ended the later move");
+    assert.equal((await signInAgain(r, a, "roof@example.com")).headers.get("location"), "/account", "a plain sign-in");
+    assert.equal(await memoryIn(r.app, r.app.accounts.person(personId)!.storeId!, id), null, "nothing moved");
+  });
+
+  test("TRY6-D round 2 (Mike): the joined browser's message after the starter's elsewhere press ends the later move", async () => {
+    const { r, a, b, id } = await shareRig();
+    const { link } = await keepAndAsk(r, a, "joinedtalks@example.com");
+    const phone = new Browser(r.origin);
+    assert.equal((await pressLink(phone, link)).headers.get("location"), "/account?from=demo-elsewhere");
+    const personId = r.app.accounts.sessionPerson(phone.cookie("cp_session"))!;
+    r.model.push(() => ({ text: "Hello Shannon." }));
+    assert.equal((await b.say("Hi, Shannon here.")).status, 200);
+    assert.equal((await signInAgain(r, a, "joinedtalks@example.com")).headers.get("location"), "/account", "a plain sign-in");
+    assert.equal(await memoryIn(r.app, r.app.accounts.person(personId)!.storeId!, id), null, "nothing moved");
+  });
+
+  test("TRY6-D round 2 (Mike): the starter's own message keeps the later move: its sign-in still moves them", async () => {
+    const { r, a, id } = await shareRig();
+    const { link } = await keepAndAsk(r, a, "startertalks@example.com");
+    const phone = new Browser(r.origin);
+    assert.equal((await pressLink(phone, link)).headers.get("location"), "/account?from=demo-elsewhere");
+    const personId = r.app.accounts.sessionPerson(phone.cookie("cp_session"))!;
+    r.model.push(() => ({ text: "Go on." }));
+    assert.equal((await a.say("One more thing from me.")).status, 200);
+    assert.equal((await signInAgain(r, a, "startertalks@example.com")).headers.get("location"), "/account?from=demo-moved");
+    assert.ok((await memoryIn(r.app, r.app.accounts.person(personId)!.storeId!, id)) !== null);
+  });
+
+  test("TRY6-D round 2 (Mike): a browser joining while a save's link is out: that link's press answers cancelled", async () => {
+    const { r, a, k, id, demoId } = await shareRig();
+    const { link } = await keepAndAsk(r, a, "joinwhileout@example.com");
+    const c = new Browser(r.origin);
+    assert.equal((await c.demo("/demo/adopt", { k })).status, 200);
+    assert.equal((await pressLink(a, link)).headers.get("location"), "/account?from=demo-cancelled");
+    const personId = r.app.accounts.sessionPerson(a.cookie("cp_session"))!;
+    assert.equal(await memoryIn(r.app, r.app.accounts.person(personId)!.storeId!, id), null, "nothing moved");
+    assert.equal(r.app.accounts.kindOf(demoId), "demo");
+  });
+
   test("Keep pressed again after a press elsewhere made the account: the code in the chatting browser moves them", async () => {
     const r = await rig();
     const b = new Browser(r.origin);
