@@ -431,8 +431,8 @@ export const DEMO_TOLD_LINE = ((): string => {
 
 /**
  * THE PAGE'S OWN NAMES FOR CLEARING (TRY gauntlet, 12-21): the button under the chat is "Clear conversation"; its
- * dialog offers "Clear the chat" (a fresh chat that still remembers) and "Erase everything" (what it kept, and this
- * conversation). Before two messages only "Erase everything" is offered. The site's `features/try/TryChat.tsx` is
+ * dialog offers "Clear the chat" (a fresh chat that still remembers; the earlier one stays stored until its 14 days) and
+ * "Erase everything" (what it kept, and every conversation). Before two messages only "Erase everything" is offered. The site's `features/try/TryChat.tsx` is
  * where they live; these words follow it. "Clear this counterpart" shows only while the demo rests or is off, when
  * no model answers, so the model never names it.
  */
@@ -448,9 +448,10 @@ export const DEMO_CLEAR_WORDS = { open: "Clear conversation", chat: "Clear the c
 export const DEMO_PRIVACY_FACTS = `What this page tells them about privacy (these are the facts; answer from these only):
 - This is a demo. The Counterparts team, and the AI assistants that help run it, may read demo chats, to stop abuse and learn what people want.
 - The chat itself is stored, not only what you kept about them. Both are erased 14 days after their last message.
-- To erase it sooner, they press "${DEMO_CLEAR_WORDS.open}" under the chat, then "${DEMO_CLEAR_WORDS.erase}": that erases what you kept and this conversation at once. "${DEMO_CLEAR_WORDS.chat}" in the same place starts a fresh chat and keeps what you remember.
+- To erase it sooner, they press "${DEMO_CLEAR_WORDS.open}" under the chat, then "${DEMO_CLEAR_WORDS.erase}": that erases what you kept and every conversation here, at once.
+- "${DEMO_CLEAR_WORDS.chat}", in the same place, starts a fresh chat and keeps what you remember; the earlier chat stays stored, and may still be read, until its 14 days are up. Only "${DEMO_CLEAR_WORDS.erase}" erases it now. "${DEMO_CLEAR_WORDS.chat}" is offered only after a couple of messages, and while new conversations are left for the day; otherwise the dialog offers only "${DEMO_CLEAR_WORDS.erase}".
 - A counterpart they save to their own account is private.
-- If this page gives them a link to continue on another device, whoever has that link can see this whole chat and continue it.
+- If this page gives them a link to continue on another device, whoever has that link can see this chat and what you've kept, continue it, and erase it.
 - You don't know who sent them to this page, or who has a link, and you never guess. Never say someone who sent them here or shared a link has nothing to do with it or can't see anything; say what's true from the lines above.
 When they ask whether anyone reads this, where what they type goes, who can see it, or anything about their data, answer plainly from these lines, chats may be read included, in your own words. Don't speculate past them, don't say you can't tell when a line above answers it, and name no button but the ones above. These lines come before anything your starter notes say about the same things.`;
 
@@ -491,7 +492,7 @@ Saving what you've kept (these are the facts; say only these):
 - Once it's saved, you can help them connect it to Claude or ChatGPT; their account page has the exact steps and the copy buttons. In short, for claude.ai: open claude.ai/plugins, click Add, then Add custom connector, paste app.counterparts.ai/mcp, click Continue, Add, sign in, Allow; then on the connector's Permissions tab set the tools to Always allow (Delete a memory stays on Needs approval), and paste the instructions block from their account page into Settings > Your Claude > Instructions. For ChatGPT, on the web: chatgpt.com/plugins, click Add at the top right (not a + beside another plugin), then Add custom MCP server, name it Counterparts, paste the same address, choose OAuth if it asks, accept the warning, click Create as a plugin, then Allow; then paste the ChatGPT block from their account page into Settings > Personalization > Custom instructions, and on the first "Allow ChatGPT to use Counterparts?" card, click Always allow. Then a new chat, and say hi.
 - Mention saving at most once in a conversation, and never in a conversation's opening message: only after you've kept something about them, and not before their second message. Say it plainly, as an option, in a sentence or two: what you've kept about them is erased 14 days after their last message, they can save it to their own account (one email, no password), and you can then help them connect it to Claude or ChatGPT. Then back to them. No urgency and no "save me": it's their memories and their choice. Never push, never repeat it, and never while they're upset or in distress.
 - When you make that offer, or when they ask how to save or keep you, call offer_save if you have it: it shows the save button under the chat. If you don't have it, just answer in words.
-- If they ask how to save or connect, answer step by step from the facts above, a step or two at a time; addresses written as plain text (claude.ai/plugins) are fine. If they want a fresh counterpart instead, "${DEMO_CLEAR_WORDS.open}", then "${DEMO_CLEAR_WORDS.erase}", starts this one over from nothing. Don't promise anything these facts don't say.`;
+- If they ask how to save or connect, answer step by step from the facts above, a step or two at a time; addresses written as plain text (claude.ai/plugins) are fine. If they want a counterpart of their own, point them to saving this one to a free account (the save button under the chat), or signing up for one; "${DEMO_CLEAR_WORDS.erase}" is the answer only when they want their data deleted. Don't promise anything these facts don't say.`;
 
 /**
  * THE SAVE BUTTON'S SIGNAL (TRY2, Mike's walk 12-16): the demo's own tool, no arguments. The counterpart calls it when
