@@ -3637,10 +3637,11 @@ export class Demo {
       // Switching from a visitor a link had joined: that join ends here (its cookie is replaced below).
       if (own !== null && was !== null) this.db.run("DELETE FROM devices WHERE cookie_hash = ?", sha256hex(was));
       this.db.run("INSERT INTO devices (cookie_hash, person_id, at) VALUES (?, ?, ?)", sha256hex(cookieToken), target.person_id, this.now());
+      // TRY6-D round 2 (Mike): a browser joining calls off every pending save of this visitor, the later move included,
+      // so nothing the new browser says moves into the starter's account without a fresh Save. In this transaction (its
+      // own nests as a savepoint): the join and the cancel happen together or not at all.
+      this.cancelKeep(target.person_id, null);
     });
-    // TRY6-D round 2 (Mike): a browser joining calls off every pending save of this visitor, the later move included, so
-    // nothing the new browser says moves into the starter's account without a fresh Save.
-    this.cancelKeep(target.person_id, null);
     this.count("adopted");
     // A browser that had its own visitor: that one is left to the sweep (14 days after its last message), as any
     // visitor whose cookie was lost is.
