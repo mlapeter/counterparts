@@ -65,6 +65,8 @@ import type { SaysSoHook, StandDownFault } from "../standdown.js";
 import { readTranscript } from "../transcript.js";
 import { BINARY, entryScript, scriptArgs } from "../../runtime.js";
 import { usePrivateUmask } from "../../private-umask.js";
+import { Counterpart } from "../../../core/counterpart.js";
+import { outwardDraft } from "../../../core/self/pre-send.js";
 import { tightenInstallBase } from "../../private-base.js";
 import type { Binary } from "../../runtime.js";
 import { noteNpmLive, npmWiringForGate } from "../../npm-live.js";
@@ -674,6 +676,42 @@ function refusalReason(sentence: string): string {
   return sentence.startsWith(opener) ? sentence.slice(opener.length) : sentence;
 }
 
+/** The host's name for the event before a tool runs: the pre-send check's (`preSendOutput`). */
+export const HOST_PRE_TOOL_USE = "PreToolUse";
+
+/**
+ * THE PRE-SEND CHECK (SOURCED-PAGE lab, fidelity arm c; `core/self/pre-send.ts`).
+ * Wired only on opt-in (`install.ts#preSendHooks`), and off unless the store's
+ * lab switch is on. What it prints is the PreToolUse `additionalContext`, or
+ * null for nothing.
+ *
+ * NEVER BLOCKS: no permission decision is ever printed, and `main` leaves the
+ * exit code 0 on every path (2 would block the tool). Cheap first: a call
+ * that is not outward returns before anything is read. Then the same
+ * refusals and folder rules as every event: a refused or unreadable named
+ * configuration, an `off` or `paused` folder, and the plugin, say nothing.
+ * The store is opened as an observer: this reads and writes nothing.
+ */
+export function preSendOutput(payload: Record<string, unknown>, choice: ConfigChoice): string | null {
+  const draft = outwardDraft(String(payload["tool_name"] ?? ""), payload["tool_input"]);
+  if (draft === null || runningAsPlugin(process.env)) return null;
+  if ((namedConfigRefusal(choice) ?? implicitConfigRefusal(choice)) !== null) return null;
+  const { verdict: eventVerdict, read } = hookScopeVerdict(choice.path, eventDirectory(payload));
+  if (stanceOfMode(eventVerdict.mode) === "off") return null;
+  const { config, reason } = hostConfig(choice.path);
+  if (namedUnreadableRefusal(choice, reason) !== null || config.dataDir === undefined) return null;
+  const verdict = mostRestrictiveVerdict(lookupScope(read.registry, sessionScope(config.dataDir, payload)), eventVerdict);
+  if (stanceOfMode(verdict.mode) === "off") return null;
+  const c = Counterpart.open({ dir: config.dataDir, observer: true, ...(config.timeZone === undefined ? {} : { timeZone: config.timeZone }) });
+  try {
+    const found = c.self.preSend(draft);
+    if (found === null) return null;
+    return JSON.stringify({ hookSpecificOutput: { hookEventName: HOST_PRE_TOOL_USE, additionalContext: found.text } });
+  } finally {
+    c.close();
+  }
+}
+
 async function main(): Promise<void> {
   let payload: Record<string, unknown> = {};
   try {
@@ -681,6 +719,16 @@ async function main(): Promise<void> {
     if (text.trim().length > 0) payload = JSON.parse(text) as Record<string, unknown>;
   } catch {
     /* an unreadable payload is a quiet hook, never a failed session */
+  }
+  if (payload["hook_event_name"] === HOST_PRE_TOOL_USE) {
+    try {
+      const out = preSendOutput(payload, hookConfigChoice());
+      if (out !== null) process.stdout.write(out);
+    } catch (err) {
+      process.stderr.write(`[counterparts] pre-send check skipped: ${err instanceof Error ? err.message : String(err)}\n`);
+    }
+    process.exitCode = 0;
+    return;
   }
   const name = HOST_HOOKS[String(payload["hook_event_name"] ?? "")];
   if (name === undefined || !HOOKS.includes(name)) return;

@@ -213,6 +213,8 @@ import { recordSetDowns, setDownsTouched } from "./set-down.js";
 import { PAGE_CORE_HEADING, claimKey, coreBytes, coreClaims, cutSentences, pageClaims } from "./page.js";
 import { pendingKeys } from "./mentions.js";
 import { markedPage, pageSources, scanChanged, sourcedPageOn, sourcedWriterLines, sourcesOfLine, stripSourcedMarks } from "./sourced.js";
+import { preSendCheck } from "./pre-send.js";
+import type { PreSendResult } from "./pre-send.js";
 import type { LineSources, SourcedMarks } from "./sourced.js";
 import type { SetDownNamed, SetDownRecord, SetDownTouched } from "./set-down.js";
 import { STORY_RESERVE, STORY_RESERVE_BASE_KEY, STORY_RESERVE_BASE_LINES_KEY, STORY_RESERVE_BASE_ON_KEY, STORY_RESERVE_ENTERED_MAX, STORY_RESERVE_EVENT, STORY_RESERVE_LAST_ON_KEY, STORY_RESERVE_STALE_DAYS, calendarDaysBetween, nominatedIds, storyHeadStart, storyReserveRoom } from "./stories.js";
@@ -2209,6 +2211,19 @@ export class Self {
   sourcedWriterLines(opts: { core?: boolean } = {}): string[] {
     if (!this.sourcedOn()) return [];
     return sourcedWriterLines(this.store, this.page(), opts);
+  }
+
+  /**
+   * THE PRE-SEND CHECK (`pre-send.ts`): what memory says for the factual
+   * claims in words about to go out, as the text a PreToolUse hook adds.
+   * Null with the switch off, or when there is nothing to say. Reads only.
+   */
+  preSend(draft: string): PreSendResult | null {
+    if (!this.sourcedOn()) return null;
+    return preSendCheck(this.store, this.page(), draft, {
+      dayOf: (ms) => calendarDate(ms, this.dayZone()),
+      hidden: pendingKeys(this.store).page,
+    });
   }
 
   /** Sentence n of the page with its sources, whole (`self_page` `line`); null when there is none. */

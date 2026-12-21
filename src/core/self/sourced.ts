@@ -32,10 +32,14 @@
  *
  * Mark, never refuse: nothing here refuses a write.
  *
- * THE SEAM FOR THE PRE-SEND CHECK (fidelity arm c, step 2, not built):
- * `sourcesOfLine` is what a hook would call for a page sentence an outgoing
- * message uses. Finding candidate sources for an uncited line would reuse
- * `mentionMatcher` in the other direction.
+ * THE PRE-SEND CHECK (fidelity arm c, step 2) calls `sourcesOfLine` for a
+ * page sentence an outgoing message uses, and finds candidate sources for an
+ * uncited one with `mentionMatcher` in the other direction (`pre-send.ts`).
+ *
+ * THE MATCHER'S THRESHOLDS HERE ARE LOOSER THAN DEL1'S (`MARK_MATCH`): a
+ * wrong hit adds a mark and never cuts, so a word held by up to 2% of the
+ * store counts as distinctive and two shared words make a match. DEL1's
+ * delete path keeps its own.
  */
 import type { Store } from "../store/index.js";
 import type { ChangedRow } from "../store/reads-history.js";
@@ -72,6 +76,15 @@ export const SOURCED_TUNABLES = {
    * (handoffs, journal rebuilds). A judgment call, held lightly.
    */
   ARCHIVE_NOT_A_CHANGE: ["pruned", "removed-by-owner", "deleted-mention", "handoff-cleared", "episode-regrown", "summary-duplicate"] as readonly string[],
+  /**
+   * THE WORD MATCHER FOR MARKS (and the pre-send check's candidates): a word
+   * held by at most 2% of the store is distinctive, and two shared make a
+   * match. Measured on a 14.8k-memory copy, 2026-12-21: DEL1's own thresholds
+   * matched 0 of 5 uncited lines to their true source; these matched 3 of 5
+   * and flagged about 5 page sentences in a week of real moves. Marks only: a
+   * wrong hit adds a mark, never a cut, so DEL1's delete path keeps its own.
+   */
+  MARK_MATCH: { rareShare: 0.02, keyShared: 2 } as { readonly rareShare: number; readonly keyShared: number },
 };
 
 /** Is the switch on for this store? The meta key first; else the tunable (off by default). Never throws. */
@@ -116,6 +129,8 @@ export interface SourceChange {
   readonly head: string | null;
   /** The head's title in one line, or the cited memory's own when there is no head. */
   readonly title: string;
+  /** Found by the words of an uncited sentence (`scanChanged`), not by a cite: ranked after the cited ones. */
+  readonly byWords?: boolean;
 }
 
 /**
@@ -305,6 +320,7 @@ export function scanChanged(store: Store, page: SelfPage | null, now: number): n
     const reached = moved.length >= SOURCED_TUNABLES.SCAN_MAX ? Math.max(...moved.map((m) => m.at)) : now;
     const denied = new Set(store.deniedIds());
     const sentences = pageClaims(page.body);
+    const size = moved.length === 0 ? 0 : store.countMemories({ type: "memory", archived: false });
     const citing = new Map<string, readonly string[]>();
     for (const c of page.trace?.claims ?? []) citing.set(claimKey(c.text), c.cites);
     const items = readChangedItems(store);
@@ -326,7 +342,7 @@ export function scanChanged(store: Store, page: SelfPage | null, now: number): n
       }
       const doc = wordsBefore(store, c);
       if (doc === null) continue;
-      const hit = mentionMatcher(store, c.id, doc, page.body);
+      const hit = mentionMatcher(store, c.id, doc, page.body, { ...SOURCED_TUNABLES.MARK_MATCH, size });
       const keys = [...new Set(sentences.filter((s) => hit(s) && !(citing.get(claimKey(s)) ?? []).includes(c.id)).map(claimKey))];
       if (keys.length === 0) continue;
       const head = c.kind === "revised" ? c.id : c.head === null ? null : (liveHead(store, c.head) ?? c.head);
@@ -397,9 +413,10 @@ export function pageSources(store: Store, page: SelfPage): SentenceSource[] {
         if (!r.keys.includes(key) || denied.has(r.id) || (r.head !== null && denied.has(r.head))) continue;
         if (claim?.at !== undefined && claim.at > r.at) continue; // cited again since
         if (changed.some((c) => c.cited === r.id)) continue;
-        changed.push({ cited: r.id, kind: r.kind, at: r.at, head: r.head, title: titleOf(store, r.head ?? r.id) });
+        changed.push({ cited: r.id, kind: r.kind, at: r.at, head: r.head, title: titleOf(store, r.head ?? r.id), byWords: true });
       }
-      changed.sort((a, b) => b.at - a.at);
+      // A cited source's move first, then the latest: a word match is the looser evidence.
+      changed.sort((a, b) => Number(a.byWords === true) - Number(b.byWords === true) || b.at - a.at);
       out.push({ n: i + 1, text, key, cites, factual: isFactual(text), changed });
     });
     return out;
@@ -463,9 +480,11 @@ function changedMark(n: number, title: string): string {
  */
 export function markedPage(shown: string, sources: readonly SentenceSource[]): SourcedMarks {
   const byKey = new Map(sources.map((s) => [s.key, s]));
+  // Under CHANGED_MAX, a cited source's move outranks a word match, so a loose hit never displaces a true mark.
+  const byWords = (s: SentenceSource): number => Number(s.changed[0]?.byWords === true);
   const latest = sources
     .filter((s) => s.changed.length > 0)
-    .sort((a, b) => (b.changed[0]?.at ?? 0) - (a.changed[0]?.at ?? 0))
+    .sort((a, b) => byWords(a) - byWords(b) || (b.changed[0]?.at ?? 0) - (a.changed[0]?.at ?? 0))
     .slice(0, SOURCED_TUNABLES.CHANGED_MAX);
   const changedKeys = new Set(latest.map((s) => s.key));
   let cited = 0;
@@ -551,10 +570,9 @@ export interface LineSources {
  * with where each stands now and, for one that moved after the sentence cited
  * it, what stands in its place (whole too). An uncited sentence opens what a
  * recorded move found in it. Null when the page has no sentence n. Reads only.
- * This is the seam a pre-send check would call (step 2).
+ * The pre-send check's seam (`pre-send.ts`), which passes `all` once for many lines.
  */
-export function sourcesOfLine(store: Store, page: SelfPage, n: number, dayOf: (ms: number) => string): LineSources | null {
-  const all = pageSources(store, page);
+export function sourcesOfLine(store: Store, page: SelfPage, n: number, dayOf: (ms: number) => string, all: readonly SentenceSource[] = pageSources(store, page)): LineSources | null {
   const s = all.find((x) => x.n === n) ?? null;
   if (s === null) return null;
   const changes = new Map(s.changed.map((c) => [c.cited, c]));

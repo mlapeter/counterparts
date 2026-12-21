@@ -62,6 +62,7 @@ import { CONFIG_ENV, CONFIG_FLAG, defaultConfigPath } from "../config-path.js";
 import { entryScript, hostInvocation, hostPath, parseScriptInvocation, readsHostUserConfig, runtimeOf, runtimePresent, shellTokens, windowsHookWord } from "../runtime.js";
 import type { RuntimeKind } from "../runtime.js";
 import { pluginInstall, readOurHook, sidebarPluginRecorded } from "../host-wiring.js";
+import { preSendMatcher } from "../../core/self/pre-send.js";
 import type { PluginInstallRead } from "../host-wiring.js";
 // `preRowsMarkersIn` reads FILENAMES and opens nothing, which is the only
 // reason a module that promises never to open a parked store may call it —
@@ -460,13 +461,32 @@ function embedderBlockIn(configPath: string): Record<string, unknown> | null {
 }
 
 /** The hooks block to paste into `~/.claude/settings.json` — the manual fallback
- *  prints it; `connect` (`wire.ts`) merges the same entries itself. */
-export function settingsBlock(hookCommand = runCommand(HOOK_SCRIPT)): string {
+ *  prints it; `connect` (`wire.ts`) merges the same entries itself. `preSend`
+ *  adds the lab's pre-send entry (`preSendHooks`); without it the block is
+ *  what it always was. */
+export function settingsBlock(hookCommand = runCommand(HOOK_SCRIPT), opts: { preSend?: boolean } = {}): string {
   const hooks: Record<string, unknown> = {};
   for (const event of HOST_EVENTS) {
     hooks[event] = [{ hooks: [{ type: "command", command: hookCommand }] }];
   }
+  if (opts.preSend === true) Object.assign(hooks, preSendHooks(hookCommand));
   return JSON.stringify({ hooks, [DENY_KEY]: [{ serverUrl: HOSTED_DENY_URL }] }, null, 2);
+}
+
+/** The host event the pre-send check rides. Not one of `HOST_EVENTS`: it is wired only on opt-in. */
+export const PRE_SEND_EVENT = "PreToolUse";
+
+/**
+ * THE PRE-SEND CHECK'S WIRING (SOURCED-PAGE lab, fidelity arm c), opt-in and
+ * Claude Code only: one PreToolUse entry whose matcher names the outward
+ * tools (`core/self/pre-send.ts#PRE_SEND_TUNABLES`, the tunable list), run by
+ * the same hook executable. It never blocks, and says nothing unless the
+ * store's lab switch (`self.sourced_page`) is on. Not in `HOST_EVENTS`, so
+ * `connect`, `doctor` and the default block are unchanged; a lab writes it
+ * into the settings it runs with.
+ */
+export function preSendHooks(hookCommand = runCommand(HOOK_SCRIPT)): Record<string, unknown> {
+  return { [PRE_SEND_EVENT]: [{ matcher: preSendMatcher(), hooks: [{ type: "command", command: hookCommand }] }] };
 }
 
 /**
