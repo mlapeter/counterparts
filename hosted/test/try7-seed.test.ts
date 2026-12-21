@@ -239,7 +239,7 @@ describe("TRY7: the demo's starter notes", () => {
     assert.match(DEMO_PRIVACY_FACTS, /"Erase everything": that erases what you kept and every conversation here/);
     assert.match(DEMO_PRIVACY_FACTS, /"Clear the chat", in the same place, starts a fresh chat[^\n]*the earlier chat stays stored, and may still be read, until its 14 days are up\. Only "Erase everything" erases it now\./);
     assert.match(DEMO_PRIVACY_FACTS, /offered only after a couple of messages, and while new conversations are left for the day; otherwise the dialog offers only "Erase everything"/);
-    assert.match(DEMO_PRIVACY_FACTS, /If this page gives them a link to continue on another device, whoever has that link can see this chat and what you've kept, continue it, and erase it\./);
+    assert.match(DEMO_PRIVACY_FACTS, /If this page gives them a link to continue on another device, whoever has that link can see this chat and what you've kept, continue it, save it, or erase it\./);
     assert.match(DEMO_FRAME, /If they want a counterpart of their own, point them to saving this one to a free account/);
     assert.doesNotMatch(DEMO_FRAME, /starts this one over from nothing/);
     assert.match(DEMO_PRIVACY_FACTS, /you never guess/);

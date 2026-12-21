@@ -1202,7 +1202,14 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
 - **"Keep this one" moves memories, never chat text (DEMO D2).** `POST /demo/keep` (refused while a turn answers, as
   erase is) sends the browser to the app's own `/login?r=demo&keep=1`: no new way in. A link that page sends from the
   keeping browser is tied to the visitor by the link's id (`LinkRequest.linkId`, `LinkUse.linkId`), so the link and
-  the code both finish it, and the sign-up carries `signup_source = demo`. No turn runs while a link for it lives. At
+  the code both finish it, and the sign-up carries `signup_source = demo`. A message or a new conversation from any
+  browser of the visitor calls the keep off (TRY6-D round 2), synchronously with `busy` before anything awaits: the keep
+  and its links go, each link's id is kept in `keep_cancelled` while it lives, and that link's press fails closed
+  (`demo-cancelled`, "This chat moved on; start Save again."), moving nothing and never reaching the later move. A press
+  that waits on `busy` reads its own link's tie again before it moves. The later move (`keep_later`) goes too, unless
+  the message is from the browser that started it; and a browser joining by a share link cancels every pending save,
+  the later move included (Mike: a joined browser's turns never move into the starter's account without a fresh
+  Save). At
   the press, after the sign-up's backup hook, and only from the browser whose demo cookie is that visitor's (any other
   browser signs up or in and moves nothing, though a keep that made the account moves at a later sign-in to exactly
   it from the chatting browser, within 14 days), a NEW account gets the panel's memories that are still live, written as
@@ -1224,7 +1231,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   - `POST /demo/share` makes a 256-bit random token at the first ask, not with the visitor, and keeps only its
     SHA-256 (`share_links` in `demo/demo.sqlite`). It answers `https://counterparts.ai/try/#k=<token>`, with the token
     in the fragment. Asking again rotates the token, so the old link stops new browsers joining; browsers already
-    joined stay until the erase. It is refused while the visitor is busy (a turn or an erase).
+    joined stay until the erase or a save. It is refused while the visitor is busy (a turn or an erase).
   - `POST /demo/adopt {k}` takes the token in the body only, never a path or query. It looks the token up by hash,
     and an unknown token and a malformed one answer alike. A match gives this browser a cookie of its own (`devices`,
     hashed), so the first browser keeps working.
@@ -1240,9 +1247,18 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     sharing off, for a setting written any other way. Meanwhile `visitorOf` reads `devices` only while sharing is on.
     Turning sharing on again revives nothing. Unlinking one browser without erasing isn't built; that's Mike's call.
   - Every guard keys on the visitor, so busy, the per-visitor limits and erase hold across browsers.
-  - **Keep only from the first browser.** "Keep this one" reads the cookie that made the visitor and never a joined one:
-    its press, its pending check and its later move. Otherwise a link would make a stranger's press "the browser that
-    chatted" (#1005). A joined browser's Keep gets 409 `keep-first-browser`. Test: `demo2-keep.test.ts`.
+  - **Keep from any browser, finished only by the one that started it (round 2).** Pressing Keep stores the asking
+    cookie's SHA-256 beside the keep (`keeping.cookie_hash`). The sign-up page's pending check, the press's "the
+    browser that chatted" (#1005) and the later move (`keep_later.cookie_hash`) all read that hash, never "any cookie
+    of this visitor", so a press or a later sign-in in any other browser of the visitor moves nothing. One keep per
+    visitor: while its link is out, another browser's Keep gets 409 `keep-other-browser`; with none out, the newer
+    press takes it over. A NULL hash (a row from before) means the cookie that made the visitor.
+  - **Saving ends sharing.** A keep that moves the memories deletes the link and every joined browser (`moveTo`, before
+    the erase), and every other browser reads `visitor: false`, as after a clear (if that erase fails, the cookie that
+    made the visitor, possibly another person's, still reads, continues and can save the demo until the sweep erases
+    it; the joined browsers are unlinked either way). A keep that moves nothing leaves the
+    share as it was. `/demo/state` says `devicesJoined: true` to every browser of a visitor a link has joined, while
+    sharing is on. Test: `demo2-keep.test.ts`.
   - The erase drops the link and every joined browser.
   - The token is never in a log, event, count, email, error or debug field.
 

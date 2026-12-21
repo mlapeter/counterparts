@@ -75,8 +75,16 @@
  * KEEP THIS ONE (DEMO D2, Mike 12-15: "Keep" is in v0; an address that has an account signs in and the demo's
  * memories stay behind). No new way in: `POST /demo/keep` only marks the visitor as keeping (refused, like erase,
  * while a turn answers) and sends the browser to the app's sign-up page, `/login?r=demo&keep=1`. Once that page has
- * sent a link for it (within `DEMO_KEEP_ASK_MS`), and for as long as the link lives, the visitor's turns and new
- * conversations are refused, so nothing writes their store when it moves; a turn before then calls the keep off. A link the sign-up page sends from that
+ * sent a link for it (within `DEMO_KEEP_ASK_MS`), the keep waits for its press. A MESSAGE OR A NEW CONVERSATION FROM ANY
+ * BROWSER OF THE VISITOR CALLS THE KEEP OFF (TRY6-D round 2, replacing "hold every turn until the link expires"): in
+ * the turn's synchronous prologue, with `busy`, before anything awaits, `cancelKeep` deletes the keep and every link
+ * tied to it and records each link's id in `keep_cancelled`, so that link's press later fails closed ("cancelled":
+ * "This chat moved on; start Save again."), moves nothing, and never falls through to the later move (`keepLater`).
+ * The later move itself goes too unless the message is from the browser that started it, and a browser JOINING by a
+ * share link cancels every pending save, the later move included (Mike: a joined browser's turns never move into the
+ * starter's account without a fresh Save). A
+ * turn and the new-conversation door are the only writers of a visitor's store besides the erase and the move itself
+ * (no work runs after a turn releases `busy`), so nothing writes the store between a tied link and its press. A link the sign-up page sends from that
  * browser is tied to the visitor (`keep_links`, by the link's id, so the emailed link and the typed code both finish
  * it, in any browser). At the press, `finishKeep`:
  *   - a NEW account (`created`): the memories the panel lists that are still live in the demo store are copied into
@@ -85,7 +93,8 @@
  *     backed up as every account's are. Then the visitor is erased as "Erase this now" erases them: chat text first,
  *     the demo store, the person and its kind, the visitors row. `signup_source` is `demo` (the page sets it).
  *   - an address that HAS an account: signed in, and nothing of the demo moves or goes; the account page says so.
- *   - a press from a browser that doesn't carry the visitor's demo cookie: signed up or in all the same, nothing of
+ *   - a press from a browser that isn't the one that pressed Keep (round 2 of TRY6-D: not merely one carrying the
+ *     visitor's demo cookie, since a share link gives other browsers one): signed up or in all the same, nothing of
  *     the demo moves or goes (the #1005 review: no visitor-steered rows into a stranger's store).
  * Moved rows are marked `meta.movedFrom = "demo"`, `said_by = inferred`, no claimed salience: never the owner's own words.
  *   - a demo erased meanwhile (or erasing): a plain new account; the page says so.
@@ -100,7 +109,7 @@
  *     sends, and the page posts it in a BODY (`/demo/adopt {k}`), never a path or query, so no access log sees it.
  *   - ASKED AGAIN, IT ROTATES: a new token, and the old link stops working for NEW browsers (it can't be shown again:
  *     only its hash is kept). A browser that already joined stays joined; only "Clear this counterpart" (the erase)
- *     unlinks them all, or `demo share off`. Unlinking a browser without erasing is not built (Mike's call).
+ *     unlinks them all, or a save that moves the memories, or `demo share off`. Unlinking a browser without erasing is not built (Mike's call).
  *   - `demo share off` ENDS EVERY LINK AND EVERY JOIN: the CLI deletes every `share_links` and `devices` row as it
  *     writes the setting (`dropDemoShares`), and the server does the same at its next `/demo/*` request whenever it
  *     reads sharing off (for a setting written any other way); meanwhile `visitorOf` reads `devices` only while
@@ -114,13 +123,26 @@
  *     (whoever sent the link can read the chat). A browser with a demo counterpart of its OWN is asked first (409
  *     `own-visitor`), and joins only with `replace: true`; its own one is then left to the 14-day erase, unreachable
  *     from here (its cookie replaced; a joined browser's old `devices` row goes). `/demo/state` says `joined: true` to
- *     a browser a link joined, so the page can say it's a shared chat.
+ *     a browser a link joined, so the page can say it's a shared chat, and `devicesJoined: true` to EVERY browser of a
+ *     visitor some link has joined (round 2), so the page can drop "about you" from what it calls the kept panel.
  *   - ONE VISITOR, TWO BROWSERS: everything keys on the visitor (`visitorOf`), so busy, the per-visitor message and
  *     new-conversation limits and erase are the visitor's, whichever browser asks; the per-address caps count each
  *     address. The erase drops the link and every joined browser with the chat text.
- *   - SAVE ONLY FROM THE FIRST BROWSER: "Keep this one" (its press, its pending check, its later move) reads the cookie
- *     that made the visitor, never a joined one, so a link can't make a stranger's press "the browser that chatted"
- *     (#1005). A joined browser's Keep is refused (409 `keep-first-browser`).
+ *   - SAVE FROM ANY BROWSER, FINISHED ONLY BY THE ONE THAT STARTED IT (round 2; round 1 allowed only the first). A
+ *     press of Keep records the asking cookie's hash beside the keep (`keeping.cookie_hash`), and everything after
+ *     reads it, never "any cookie of this visitor": the sign-up page's pending check (so only that browser's sign-up
+ *     link is tied to the keep), the press's "the browser that chatted" (#1005), and the later move (`keep_later`
+ *     carries the same hash). So a link can't make a stranger's press count: whoever starts the keep, a press in any
+ *     other browser of the visitor is "elsewhere" and moves nothing, and that browser can never finish it later. One
+ *     keep per visitor: while a link is out for it, another browser's Keep is refused (409 `keep-other-browser`); with
+ *     none out yet, the newer press takes it over (the earlier browser's sign-up is then tied to nothing). A row from
+ *     before the column (NULL) reads as round 1's rule: the cookie that made the visitor.
+ *   - SAVING ENDS SHARING: once a keep moves the memories (from any browser), the link and every joined browser go
+ *     (`moveTo`, before the demo's erase, so a failed erase can't leave them), and every other browser of the visitor
+ *     reads `visitor: false`, a fresh demo, exactly as after "Clear this counterpart". If that erase fails, the browser
+ *     whose cookie made the visitor (possibly another person, when a joined browser saved) still reads, continues and
+ *     can save the demo until the sweep finishes the erase; only the joined browsers are unlinked at once. A keep that moves nothing (an
+ *     address that has an account, or a press elsewhere) leaves the demo, its link and its joins as they were.
  *
  * THE CRISIS CHECK (plan §5, ported from the living journal's `safety.ts`): one small call
  * per message, raced against 3 seconds beside the turn; RISK returns the help lines with
@@ -360,22 +382,23 @@ export const DEMO_WORDS = {
   full: "Today's demo places are taken. Come back tomorrow, or make your own counterpart now.",
   tooLong: "That's longer than the demo takes. Try something shorter.",
   noVisitor: "There's no demo conversation here yet. Say something first.",
-  keeping: "You're keeping this one: finish signing up from the email we sent, and your counterpart's memories come with you.",
   keepAsked: "Keeping this one: sign up on the next page, and your counterpart's memories come with you.",
   // TRY6-D, the share link.
-  shareMade: "Anyone with this link can read and continue this chat, and clear it. A new link stops new devices joining; devices already joined stay until you clear.",
+  shareMade: "Anyone with this link can see this chat and what it kept, continue it, or erase it.",
+  /** `/demo/share`'s second, smaller line (`saidSmall`), shown under `shareMade`. */
+  shareEnds: "Erasing or saving ends the link.",
   noLink: "That link doesn't work any more. It may have been replaced, or the counterpart was cleared.",
   adoptAsk: "This browser has its own demo counterpart. Switch to the shared one? Your own one here is left as it is, and erased 14 days after its last message.",
   adoptLimit: "Too many tries from this network today. Try the link again tomorrow.",
   devices: "This counterpart is already open on as many devices as the demo allows.",
-  keepFirstBrowser: "Save it from the browser you started this chat in: a counterpart opened from a link can't be saved here.",
+  keepOtherBrowser: "This counterpart is being saved from another browser. Finish there, or wait until that sign-up link runs out.",
 } as const;
 
 /** How long a "Keep this one" waits for the sign-up page to send a link; then as long as that link lives. */
 export const DEMO_KEEP_ASK_MS = 30 * 60 * 1000;
 
 /** What became of the demo a "Keep this one" sign-in was tied to (`Demo#finishKeep`). */
-export type KeepOutcome = "moved" | "left" | "elsewhere" | "gone" | "failed";
+export type KeepOutcome = "moved" | "left" | "elsewhere" | "gone" | "failed" | "cancelled";
 
 /** The account page's line for each (`pages.ts`, `/account?from=demo-<outcome>`). */
 export const DEMO_KEEP_WORDS: Readonly<Record<KeepOutcome, string>> = {
@@ -384,6 +407,7 @@ export const DEMO_KEEP_WORDS: Readonly<Record<KeepOutcome, string>> = {
   elsewhere: "Your demo's memories stayed in the demo: they only move in the browser you chatted in. Sign in from that browser within 14 days to bring them.",
   gone: "The demo was erased before you finished, so your account starts fresh.",
   failed: "Your account is ready, but the demo's memories didn't come across. The demo is still there for 14 days after your last message.",
+  cancelled: "This chat moved on; start Save again.",
 };
 
 /** The "check your email" page's line in the keeping browser (the same for every address). */
@@ -451,7 +475,7 @@ export const DEMO_PRIVACY_FACTS = `What this page tells them about privacy (thes
 - To erase it sooner, they press "${DEMO_CLEAR_WORDS.open}" under the chat, then "${DEMO_CLEAR_WORDS.erase}": that erases what you kept and every conversation here, at once.
 - "${DEMO_CLEAR_WORDS.chat}", in the same place, starts a fresh chat and keeps what you remember; the earlier chat stays stored, and may still be read, until its 14 days are up. Only "${DEMO_CLEAR_WORDS.erase}" erases it now. "${DEMO_CLEAR_WORDS.chat}" is offered only after a couple of messages, and while new conversations are left for the day; otherwise the dialog offers only "${DEMO_CLEAR_WORDS.erase}".
 - A counterpart they save to their own account is private.
-- If this page gives them a link to continue on another device, whoever has that link can see this chat and what you've kept, continue it, and erase it.
+- If this page gives them a link to continue on another device, whoever has that link can see this chat and what you've kept, continue it, save it, or erase it.
 - You don't know who sent them to this page, or who has a link, and you never guess. Never say someone who sent them here or shared a link has nothing to do with it or can't see anything; say what's true from the lines above.
 When they ask whether anyone reads this, where what they type goes, who can see it, or anything about their data, answer plainly from these lines, chats may be read included, in your own words. Don't speculate past them, don't say you can't tell when a line above answers it, and name no button but the ones above. These lines come before anything your starter notes say about the same things.`;
 
@@ -760,6 +784,11 @@ CREATE TABLE IF NOT EXISTS devices (
   at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS devices_person ON devices(person_id);
+CREATE TABLE IF NOT EXISTS keep_cancelled (
+  link_id TEXT PRIMARY KEY,
+  person_id TEXT NOT NULL,
+  until INTEGER NOT NULL
+);
 `;
 
 /**
@@ -773,6 +802,10 @@ const DEMO_COLUMNS: readonly { table: string; column: string; type: string; back
   { table: "lines", column: "ms", type: "INTEGER" },
   { table: "lines", column: "outcome", type: "TEXT" },
   { table: "lines", column: "verdict", type: "TEXT" },
+  // TRY6-D round 2: the SHA-256 of the cookie (an identity or a joined browser's) that started the keep, so only that
+  // browser finishes it (`keepStarter`). NULL on a row from before: the cookie that made the visitor, as before.
+  { table: "keeping", column: "cookie_hash", type: "TEXT" },
+  { table: "keep_later", column: "cookie_hash", type: "TEXT" },
   // QUIET1 (12-19): what held a conversation quiet, and at which of their messages (`quietOf`). A row made before
   // these columns is read as its lines say: 'risk' where an assistant line of that conversation carries a risk verdict
   // (recorded since 12-17), otherwise 'unsure' (those rows came from builds whose false positives, TRY9's "please
@@ -2097,14 +2130,14 @@ export class Demo {
   }
 
   /** The visitor this request's cookie names, live (their store active), or null. */
-  private visitorOf(req: IncomingMessage, joined = true): VisitorRow | null {
+  private visitorOf(req: IncomingMessage): VisitorRow | null {
     const token = this.cookieToken(req);
     if (token === null) return null;
     const hash = sha256hex(token);
     // The cookie that made the visitor (an identity), or one a share link gave another browser (TRY6-D, `devices`).
-    // Keep reads only the first (`joined` false): see `keep`.
+    // Keep reads the cookie itself as well, beside the visitor: see `keep`.
     // A joined cookie works only while sharing is on: `demo share off` is a kill switch for every joined browser.
-    const personId = this.deps.accounts.personByIdentity("demo", hash) ?? (joined && this.shareOn() ? (this.db.get<{ person_id: string }>("SELECT person_id FROM devices WHERE cookie_hash = ?", hash)?.person_id ?? null) : null);
+    const personId = this.deps.accounts.personByIdentity("demo", hash) ?? (this.shareOn() ? (this.db.get<{ person_id: string }>("SELECT person_id FROM devices WHERE cookie_hash = ?", hash)?.person_id ?? null) : null);
     if (personId === null) return null;
     return this.liveVisitor(personId);
   }
@@ -3201,7 +3234,7 @@ export class Demo {
       left: this.left(v),
       keeping: this.keepingNow(v.person_id),
       // TRY6-D: only while the share link is on (off, the body is as before): whether a link of theirs lives now.
-      ...(this.shareOn() ? { share: true, shared: this.shareExists(v.person_id), ...(this.joinedHere(req) ? { joined: true } : {}) } : {}),
+      ...(this.shareOn() ? { share: true, shared: this.shareExists(v.person_id), devicesJoined: this.devicesJoined(v.person_id), ...(this.joinedHere(req) ? { joined: true } : {}) } : {}),
       ...(state === "on" ? {} : { said: state === "resting" ? DEMO_WORDS.resting : DEMO_WORDS.off }),
     };
   }
@@ -3264,10 +3297,12 @@ export class Demo {
       hold = null;
     };
     if (this.busy.has(v.person_id)) return release(), this.json(req, res, 429, { error: "busy", reply: DEMO_WORDS.busy });
-    if (this.keepFrozen(v.person_id)) return release(), this.json(req, res, 409, { error: "keeping", reply: DEMO_WORDS.keeping });
     if (v.day_messages >= this.caps.messagesPerDay) return release(), this.count(DEMO_COUNT.limit), this.noteStatus(v, "limit"), this.json(req, res, 429, { error: "limit", reply: DEMO_WORDS.limitVisitor, left: this.left(v) });
     if (!this.ipMessages.take(ip)) return release(), this.count(DEMO_COUNT.limitAddress), this.noteStatus(v, "limit-address"), this.json(req, res, 429, { error: "limit-address", reply: DEMO_WORDS.limitAddress });
     this.busy.add(v.person_id);
+    // TRY6-D round 2: a message from any browser calls off a pending keep, link out or not, in this same synchronous
+    // step as `busy` (no await between): a press of its link from here on fails closed and moves nothing.
+    this.cancelKeep(v.person_id, req);
     this.turnKept.set(v.person_id, []);
     // The turn's wall time (TRY-REVIEW): a monotonic clock, not `now` (a test's clock stands still).
     const started = performance.now();
@@ -3425,9 +3460,10 @@ export class Demo {
     const v = this.visitorOf(req);
     if (v === null) return this.json(req, res, 404, { error: "no-visitor", reply: DEMO_WORDS.noVisitor });
     if (this.busy.has(v.person_id)) return this.json(req, res, 429, { error: "busy", reply: DEMO_WORDS.busy });
-    if (this.keepFrozen(v.person_id)) return this.json(req, res, 409, { error: "keeping", reply: DEMO_WORDS.keeping });
     if (v.day_news >= this.caps.newPerDay) return this.json(req, res, 429, { error: "limit", reply: DEMO_WORDS.newLimit, left: this.left(v) });
     this.busy.add(v.person_id);
+    // TRY6-D round 2: as a message does, a new conversation calls off a pending keep, synchronously with `busy`.
+    this.cancelKeep(v.person_id, req);
     try {
       // A new conversation: a new number, and a new session and wake (made by the opener's ask).
       this.db.run("UPDATE visitors SET conversation = conversation + 1, session = NULL, wake = NULL, day_news = day_news + 1 WHERE person_id = ?", v.person_id);
@@ -3509,6 +3545,7 @@ export class Demo {
       this.db.run("DELETE FROM keeping WHERE person_id = ?", personId);
       this.db.run("DELETE FROM keep_links WHERE person_id = ?", personId);
       this.db.run("DELETE FROM keep_later WHERE person_id = ?", personId);
+      this.db.run("DELETE FROM keep_cancelled WHERE person_id = ?", personId);
       // TRY6-D: the share link dies and every browser it joined is unlinked, before the store goes.
       this.db.run("DELETE FROM share_links WHERE person_id = ?", personId);
       this.db.run("DELETE FROM devices WHERE person_id = ?", personId);
@@ -3555,7 +3592,12 @@ export class Demo {
       this.now(),
     );
     this.count("share-links");
-    this.json(req, res, 200, { url: `${origin}/try/#k=${token}`, said: DEMO_WORDS.shareMade });
+    this.json(req, res, 200, { url: `${origin}/try/#k=${token}`, said: DEMO_WORDS.shareMade, saidSmall: DEMO_WORDS.shareEnds });
+  }
+
+  /** Has a link joined any browser to this visitor (round 2: every browser of it is told, not only the joined one)? */
+  private devicesJoined(personId: string): boolean {
+    return this.db.get<{ n: number }>("SELECT 1 AS n FROM devices WHERE person_id = ? LIMIT 1", personId) !== undefined;
   }
 
   /** Did a share link join this browser (its cookie is a `devices` one, not the identity that made the visitor)? */
@@ -3595,6 +3637,10 @@ export class Demo {
       // Switching from a visitor a link had joined: that join ends here (its cookie is replaced below).
       if (own !== null && was !== null) this.db.run("DELETE FROM devices WHERE cookie_hash = ?", sha256hex(was));
       this.db.run("INSERT INTO devices (cookie_hash, person_id, at) VALUES (?, ?, ?)", sha256hex(cookieToken), target.person_id, this.now());
+      // TRY6-D round 2 (Mike): a browser joining calls off every pending save of this visitor, the later move included,
+      // so nothing the new browser says moves into the starter's account without a fresh Save. In this transaction (its
+      // own nests as a savepoint): the join and the cancel happen together or not at all.
+      this.cancelKeep(target.person_id, null);
     });
     this.count("adopted");
     // A browser that had its own visitor: that one is left to the sweep (14 days after its last message), as any
@@ -3617,42 +3663,108 @@ export class Demo {
     return this.db.get<{ n: number }>("SELECT 1 AS n FROM keeping WHERE person_id = ? AND until > ?", personId, this.now()) !== undefined;
   }
 
+  /** Is a sign-up link out for this visitor's live keep (tied, and still alive)? */
+  private keepLinkOut(personId: string): boolean {
+    return this.keepingNow(personId) && this.db.get<{ n: number }>("SELECT 1 AS n FROM keep_links WHERE person_id = ? AND until > ?", personId, this.now()) !== undefined;
+  }
+
   /**
-   * Is this visitor held still for a keep? Only once a link is out for it: then nothing may write the store before the
-   * press moves it. A keep with no link sent yet (they pressed Keep and came back to talk) is called off here instead,
-   * so a visitor is never held for nothing.
+   * TRY6-D round 2: CALL A PENDING KEEP OFF (Mike: a joined browser's turns never move into the starter's account
+   * without a fresh Save). Called synchronously with `busy.add` by `turn` and `newConversation` (`by` the asking
+   * request), and by a successful `adopt` (`by` null: a browser joined). The keep and every link tied to it go; each
+   * link's id is remembered in `keep_cancelled` for as long as the link lives, so its press fails closed (`finishKeep`:
+   * "cancelled") and never falls through to the later move. The later move (`keep_later`, "pressed elsewhere, kept
+   * talking, signed in later") goes too, unless `by` is the browser that started it (its cookie hash; a NULL row: the
+   * cookie that made the visitor): a join always ends it, and so does a message or a new conversation from any other
+   * browser, since what that browser says after the press would move with it.
    */
-  private keepFrozen(personId: string): boolean {
-    if (!this.keepingNow(personId)) return false;
-    if (this.db.get<{ n: number }>("SELECT 1 AS n FROM keep_links WHERE person_id = ? AND until > ?", personId, this.now()) !== undefined) return true;
-    this.db.run("DELETE FROM keeping WHERE person_id = ?", personId);
-    return false;
+  private cancelKeep(personId: string, by: IncomingMessage | null): void {
+    const links = this.db.all<{ link_id: string; until: number }>("SELECT link_id, until FROM keep_links WHERE person_id = ?", personId);
+    const keeping = this.db.get<{ n: number }>("SELECT 1 AS n FROM keeping WHERE person_id = ?", personId) !== undefined;
+    const later = this.db.get<{ cookie_hash: string | null }>("SELECT cookie_hash FROM keep_later WHERE person_id = ?", personId);
+    const dropLater = later !== undefined && (by === null || !this.sameStarter(by, personId, later.cookie_hash));
+    if (links.length === 0 && !keeping && !dropLater) return;
+    this.db.transaction(() => {
+      for (const l of links) this.db.run("INSERT INTO keep_cancelled (link_id, person_id, until) VALUES (?, ?, ?) ON CONFLICT (link_id) DO NOTHING", l.link_id, personId, l.until);
+      this.db.run("DELETE FROM keep_links WHERE person_id = ?", personId);
+      this.db.run("DELETE FROM keeping WHERE person_id = ?", personId);
+      if (dropLater) this.db.run("DELETE FROM keep_later WHERE person_id = ?", personId);
+    });
+    if (links.length > 0) this.count("keep-cancelled");
+    if (dropLater) this.count("keep-later-cancelled");
+  }
+
+  /** Was this sign-in link tied to a keep that a message then called off (`cancelKeep`)? */
+  private keepCancelled(linkId: string): boolean {
+    return this.db.get<{ n: number }>("SELECT 1 AS n FROM keep_cancelled WHERE link_id = ?", linkId) !== undefined;
+  }
+
+  /** Is this sign-in link still tied to a keep (`keep_links`, by its own id)? */
+  private keepTied(linkId: string): boolean {
+    return this.db.get<{ n: number }>("SELECT 1 AS n FROM keep_links WHERE link_id = ?", linkId) !== undefined;
   }
 
   /** `POST /demo/keep`: refused while a turn answers (as erase is); else marked, and where to sign up. Works resting or off too. */
   private keep(req: IncomingMessage, res: ServerResponse): void {
     const v = this.visitorOf(req);
     if (v === null) return this.json(req, res, 404, { error: "no-visitor", reply: DEMO_WORDS.noVisitor });
-    // TRY6-D: SAVE ONLY FROM THE BROWSER THAT STARTED IT. A browser a share link joined is anyone the link reached, so
-    // its press must never count as "the browser that chatted" (#1005): a visitor could otherwise send a stranger the
-    // link, keep with the stranger's address, and on the stranger's press move rows they steered into the stranger's
-    // new account. Keep, its pending check and its later move read the first browser's cookie only.
-    if (this.visitorOf(req, false) === null) return this.json(req, res, 409, { error: "keep-first-browser", reply: DEMO_WORDS.keepFirstBrowser });
     if (this.busy.has(v.person_id)) return this.json(req, res, 409, { error: "busy", reply: DEMO_WORDS.busy });
-    this.db.run("INSERT INTO keeping (person_id, until) VALUES (?, ?) ON CONFLICT (person_id) DO UPDATE SET until = max(until, excluded.until)", v.person_id, this.now() + DEMO_KEEP_ASK_MS);
+    // TRY6-D round 2: THE KEEP IS THE ASKING BROWSER'S. A browser a share link joined is anyone the link reached, so
+    // "the browser that chatted" (#1005) is the one that pressed Keep, by its own cookie, never any cookie of the
+    // visitor: else one browser could start a keep with a stranger's address and the stranger's press, in another
+    // browser of the visitor, would move rows the first steered into the stranger's new account. One keep per visitor:
+    // while a sign-up link is out for another browser's keep, this one is refused; with none out, it takes over.
+    const hash = sha256hex(this.cookieToken(req)!);
+    const was = this.keepStarter(v.person_id);
+    const other = was !== undefined && !this.sameStarter(req, v.person_id, was.hash);
+    if (other && this.keepLinkOut(v.person_id)) return this.json(req, res, 409, { error: "keep-other-browser", reply: DEMO_WORDS.keepOtherBrowser });
+    this.db.transaction(() => {
+      // A takeover: any link the earlier browser's keep tied (expired ones only, by the check above) is not this keep's.
+      if (other) this.db.run("DELETE FROM keep_links WHERE person_id = ?", v.person_id);
+      this.db.run(
+        "INSERT INTO keeping (person_id, until, cookie_hash) VALUES (?, ?, ?) ON CONFLICT (person_id) DO UPDATE SET until = max(until, excluded.until), cookie_hash = excluded.cookie_hash",
+        v.person_id,
+        this.now() + DEMO_KEEP_ASK_MS,
+        hash,
+      );
+    });
     this.count("keep-asked");
     this.json(req, res, 200, { keeping: true, url: `${this.deps.publicOrigin}/login?r=demo&keep=1`, reply: DEMO_WORDS.keepAsked });
   }
 
-  /** The visitor this request's demo cookie names, when they pressed "Keep this one" and it is still pending; else null. */
+  /** The live keep's starter (`cookie_hash`, NULL on a round-1 row), or undefined when no keep is live. */
+  private keepStarter(personId: string): { hash: string | null } | undefined {
+    const row = this.db.get<{ cookie_hash: string | null }>("SELECT cookie_hash FROM keeping WHERE person_id = ? AND until > ?", personId, this.now());
+    return row === undefined ? undefined : { hash: row.cookie_hash };
+  }
+
+  /**
+   * Is this request's cookie the one a keep row names (`cookie_hash`)? A NULL (a row written before round 2) names the
+   * cookie that made the visitor, round 1's rule, so a keep pending across the deploy still finishes where it started.
+   */
+  private sameStarter(req: IncomingMessage, personId: string, hash: string | null): boolean {
+    const token = this.cookieToken(req);
+    if (token === null) return false;
+    const mine = sha256hex(token);
+    return hash !== null ? hash === mine : this.deps.accounts.personByIdentity("demo", mine) === personId;
+  }
+
+  /**
+   * The visitor this request's demo cookie names, when THIS browser pressed "Keep this one" and it is still pending;
+   * else null. Another browser of the same visitor (the first one, or one a link joined) is not pending here.
+   */
   keepPending(req: IncomingMessage): string | null {
-    const v = this.visitorOf(req, false);
-    return v !== null && this.keepingNow(v.person_id) ? v.person_id : null;
+    const v = this.visitorOf(req);
+    if (v === null) return null;
+    const starter = this.keepStarter(v.person_id);
+    return starter !== undefined && this.sameStarter(req, v.person_id, starter.hash) ? v.person_id : null;
   }
 
   /** A sign-up link was sent for this visitor's keep: tied to it until the link dies, and the keep held as long. */
   bindKeep(personId: string, linkId: string, until: number): void {
     this.db.transaction(() => {
+      // Only to a keep still pending (a message may have called it off since the page read it).
+      if (!this.keepingNow(personId)) return;
       this.db.run("INSERT INTO keep_links (link_id, person_id, until) VALUES (?, ?, ?) ON CONFLICT (link_id) DO NOTHING", linkId, personId, until);
       this.db.run("UPDATE keeping SET until = max(until, ?) WHERE person_id = ?", until, personId);
     });
@@ -3664,61 +3776,95 @@ export class Demo {
    */
   async finishKeep(req: IncomingMessage, linkId: string, personId: string, created: boolean): Promise<KeepOutcome | null> {
     const tie = this.db.get<{ person_id: string }>("SELECT person_id FROM keep_links WHERE link_id = ?", linkId);
-    if (tie === undefined) return this.keepLater(req, personId);
+    if (tie === undefined) {
+      // TRY6-D round 2: a link whose keep a message called off FAILS CLOSED, keyed on this very link's id: never the
+      // later move below (that would let a cancelled link's press finish a keep the chat has moved on from).
+      if (this.keepCancelled(linkId)) {
+        if (created) this.count(DEMO_COUNT.signupFromKeep);
+        this.count("keep-cancelled-press");
+        return "cancelled";
+      }
+      return this.keepLater(req, personId);
+    }
     const demoId = tie.person_id;
     // THE PRESS MUST COME FROM THE BROWSER THAT CHATTED (#1005 security review): its demo cookie names this visitor.
     // Otherwise a visitor could type a stranger's address and, on that stranger's press, put rows the visitor steered
     // ("the owner said ...") into the stranger's store: a lasting prompt injection. Read before the keep rows go.
+    // Round 2: "the browser that chatted" is the one that STARTED this keep (its cookie, `keeping.cookie_hash`), not
+    // any browser of the visitor, since a share link can join a stranger's.
     const here = this.keepPending(req) === demoId;
-    this.db.transaction(() => {
-      this.db.run("DELETE FROM keep_links WHERE person_id = ?", demoId);
-      this.db.run("DELETE FROM keeping WHERE person_id = ?", demoId);
-    });
+    const starter = this.db.get<{ cookie_hash: string | null }>("SELECT cookie_hash FROM keeping WHERE person_id = ?", demoId)?.cookie_hash ?? null;
+    // The keep is used up whatever happens (every link tied to it). On the paths that move, only after the wait for
+    // `busy` and the re-check of this link's tie (`moveIfStillTied`), synchronously with the move.
+    const useUp = (): void =>
+      this.db.transaction(() => {
+        this.db.run("DELETE FROM keep_links WHERE person_id = ?", demoId);
+        this.db.run("DELETE FROM keeping WHERE person_id = ?", demoId);
+      });
     // TRY-REVIEW part 4: the chain's sign-up step, a new account made by a link tied to a keep (whatever came of the move).
     if (created) this.count(DEMO_COUNT.signupFromKeep);
-    if (!created && here && this.db.get<{ account_id: string }>("SELECT account_id FROM keep_later WHERE person_id = ? AND until > ?", demoId, this.now())?.account_id === personId) {
+    const later = here ? this.db.get<{ account_id: string; cookie_hash: string | null }>("SELECT account_id, cookie_hash FROM keep_later WHERE person_id = ? AND until > ?", demoId, this.now()) : undefined;
+    if (!created && later !== undefined && later.account_id === personId && this.sameStarter(req, demoId, later.cookie_hash)) {
       // Keep pressed again after a press elsewhere made this very account: the move, as the later sign-in would do it.
-      for (let i = 0; i < 20 && this.busy.has(demoId); i++) await new Promise((r) => setTimeout(r, 100));
-      // Still answering: keep the record, so the next sign-in from this browser can still move them.
-      if (this.busy.has(demoId)) return "gone";
-      this.db.run("DELETE FROM keep_later WHERE person_id = ?", demoId);
-      this.count("keep-later");
-      return this.moveTo(demoId, personId);
+      return this.moveIfStillTied(linkId, demoId, personId, useUp, () => {
+        this.db.run("DELETE FROM keep_later WHERE person_id = ?", demoId);
+        this.count("keep-later");
+      });
     }
     if (!created) {
       // Mike 12-15 (a): an address that has an account signs in, and the demo's memories stay behind.
+      useUp();
       this.count("keep-left");
       return "left";
     }
     if (!here) {
+      useUp();
       // Signed up all the same; the demo is left as it was (and free to talk again). The account this keep made is
-      // remembered for the demo's 14 days: a later sign-in to exactly it, from the chatting browser, finishes the move.
+      // remembered for the demo's 14 days: a later sign-in to exactly it, from the browser that started this keep (its
+      // cookie hash carried over), finishes the move, unless a browser joins meanwhile or another browser sends a
+      // message (`cancelKeep`: then nothing moves without a fresh Save). One record per visitor: a second "elsewhere" press (another
+      // browser's keep, later) overwrites it, so the first keep's later sign-in then moves nothing (it fails closed).
       this.db.run(
-        "INSERT INTO keep_later (person_id, account_id, until) VALUES (?, ?, ?) ON CONFLICT (person_id) DO UPDATE SET account_id = excluded.account_id, until = excluded.until",
+        "INSERT INTO keep_later (person_id, account_id, until, cookie_hash) VALUES (?, ?, ?, ?) ON CONFLICT (person_id) DO UPDATE SET account_id = excluded.account_id, until = excluded.until, cookie_hash = excluded.cookie_hash",
         demoId,
         personId,
         this.now() + DEMO_KEEP_MS,
+        starter,
       );
       this.count("keep-elsewhere");
       return "elsewhere";
     }
-    // No turn starts while a keep is pending, so a busy visitor here is one being erased (by "Erase this now" or the
-    // sweep). A moment's wait, then it is gone.
+    return this.moveIfStillTied(linkId, demoId, personId, useUp);
+  }
+
+  /**
+   * The press's move, once the visitor isn't busy (an erase, or a turn that began after the press read its tie). Every
+   * await is BEFORE the decision: after the wait, this link's tie is read again (a turn's `cancelKeep` deletes it; an
+   * erase does too), and the keep is used up and the move begun (`moveTo` holds `busy` before its first await) in the
+   * same synchronous step, so a turn in flight never has its rows moved. Untied by then: "cancelled" if a message
+   * called it off, else "gone". Still busy after a moment: "gone", the keep used up, `keep_later` left for a later sign-in.
+   */
+  private async moveIfStillTied(linkId: string, demoId: string, personId: string, useUp: () => void, before?: () => void): Promise<KeepOutcome> {
     for (let i = 0; i < 20 && this.busy.has(demoId); i++) await new Promise((r) => setTimeout(r, 100));
+    if (!this.keepTied(linkId)) return this.keepCancelled(linkId) ? (this.count("keep-cancelled-press"), "cancelled") : "gone";
+    useUp();
     if (this.busy.has(demoId)) return "gone";
+    before?.();
     return this.moveTo(demoId, personId);
   }
 
   /**
    * THE MOVE FINISHED LATER (#1005 round 3): a keep pressed in another browser made this account. Signed in to
-   * exactly that account, from the browser whose demo cookie is that visitor's, within 14 days: the move, as at a
-   * press. Never into an account the keep didn't make. A visitor busy answering a turn waits for the next sign-in.
+   * exactly that account, from the browser that started that keep (round 2: its cookie hash, `keep_later.cookie_hash`;
+   * NULL, the cookie that made the visitor), within 14 days: the move, as at a press. Never into an account the keep
+   * didn't make, and never from another browser of the visitor; never after a join or another browser's message
+   * (`cancelKeep` deleted the record). A visitor busy answering a turn waits for the next sign-in.
    */
   private async keepLater(req: IncomingMessage, personId: string): Promise<KeepOutcome | null> {
-    const v = this.visitorOf(req, false);
+    const v = this.visitorOf(req);
     if (v === null) return null;
-    const later = this.db.get<{ account_id: string }>("SELECT account_id FROM keep_later WHERE person_id = ? AND until > ?", v.person_id, this.now());
-    if (later === undefined || later.account_id !== personId || this.busy.has(v.person_id)) return null;
+    const later = this.db.get<{ account_id: string; cookie_hash: string | null }>("SELECT account_id, cookie_hash FROM keep_later WHERE person_id = ? AND until > ?", v.person_id, this.now());
+    if (later === undefined || later.account_id !== personId || !this.sameStarter(req, v.person_id, later.cookie_hash) || this.busy.has(v.person_id)) return null;
     this.db.run("DELETE FROM keep_later WHERE person_id = ?", v.person_id);
     this.count("keep-later");
     return this.moveTo(v.person_id, personId);
@@ -3756,6 +3902,14 @@ export class Demo {
         this.report(err);
         return "failed";
       }
+      // TRY6-D round 2: SAVING ENDS SHARING. The saved counterpart is private to whoever kept it: the link dies and
+      // every browser it joined is unlinked now, before the erase (which drops them too, but may fail and be left to
+      // the sweep). Every joined browser then reads a fresh demo, as after a clear; the browser that made the visitor
+      // does too once the erase is done (a failed erase leaves it the demo until the sweep, as any failed erase does).
+      this.db.transaction(() => {
+        this.db.run("DELETE FROM share_links WHERE person_id = ?", demoId);
+        this.db.run("DELETE FROM devices WHERE person_id = ?", demoId);
+      });
       // Every row landed: the move is done. An erase that fails after is left to the sweep (its last message dated
       // long ago, so the next tick takes it); the chat text goes first either way.
       try {
@@ -3881,6 +4035,7 @@ export class Demo {
         this.db.run("DELETE FROM keeping WHERE until <= ? OR person_id NOT IN (SELECT person_id FROM visitors)", this.now());
         this.db.run("DELETE FROM keep_links WHERE until <= ? OR person_id NOT IN (SELECT person_id FROM visitors)", this.now());
         this.db.run("DELETE FROM keep_later WHERE until <= ? OR person_id NOT IN (SELECT person_id FROM visitors)", this.now());
+        this.db.run("DELETE FROM keep_cancelled WHERE until <= ? OR person_id NOT IN (SELECT person_id FROM visitors)", this.now());
         // TRY6-D: a link or a joined browser whose visitor is gone.
         this.db.run("DELETE FROM share_links WHERE person_id NOT IN (SELECT person_id FROM visitors)");
         this.db.run("DELETE FROM devices WHERE person_id NOT IN (SELECT person_id FROM visitors)");
