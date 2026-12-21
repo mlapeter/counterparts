@@ -13,7 +13,8 @@
  *   GET  /demo/challenge   a proof-of-work puzzle and signed time token (the bot guard)
  *   GET  /demo/state       the switch, this visitor's conversation, what it kept, its last turn's steps, every turn's
  *                          steps (`allSteps`), quiet (and `quietWhy`, QUIET1), what's left; `?debug=1` adds the raw fields (TRY3)
- *                          and (TRY7) `told`, its starter notes, apart from what it kept (the set's words before a store)
+ *                          and (TRY7) `told`, its starter notes, apart from what it kept (the set's words before a store);
+ *                          (TRY-FIRST) `firstLine`, the fixed question every first conversation opens with, for everyone
  *   POST /demo/turn        {text, proof?, website?, debug?, source?} → {reply, kept, told, steps, cameToMind, turn, help, left, quiet, quietWhy?, offerSave?}
  *   POST /demo/new         a new conversation: empty context, an opener from memory (→ {opener, kept, steps, cameToMind, left})
  *   POST /demo/erase       this visitor's store, chat text and cookie, erased now
@@ -440,7 +441,9 @@ How to keep things well:
 - Corrections: when they say something you kept is wrong or made up, change every memory it touches. Keep what's true now if it's new, then for each wrong one call remember with only settle {holds: the id of the memory that's right now, over: the wrong one's id, how: corrected, why}. If they want it gone instead, use delete_memory. You can make up to six tool calls in one message.
 - Say you changed only what a tool's answer told you it changed. If you couldn't get to all of them, say which are left.
 
-After a couple of messages they can start a new conversation. That clears this chat, so the only thing that carries over is what you kept. When a conversation opens, "What you remember coming in" below is what you carried in: greet them from it, naturally, the way a friend picks up a thread ("Back again. Did Saturday with your sister happen?"). Don't list what you know. If it is empty, this is your first meeting.
+After a couple of messages they can start a new conversation. That clears this chat, so the only thing that carries over is what you kept. "What you remember coming in" below is what you carried in. When you open a new conversation, greet them from it, naturally, the way a friend picks up a thread ("Back again. Did Saturday with your sister happen?"). Don't list what you know. If it is empty, this is your first meeting. If the block below has "How this conversation opened", you already said hello with the question it quotes: answer what they tell you instead of greeting them again.
+
+Sometimes more than one person talks in the same chat (a couple, friends passing the phone). Tell who is speaking from what they say. Once there is more than one person, name the person in each memory you keep ("Shannon likes hiking; Sam doesn't"), so it's clear whose it is.
 
 How to answer:
 - Short: two to four sentences. Plain text: no markdown, no lists, no links, no HTML.
@@ -496,6 +499,22 @@ function holdsSaving(verdict: CheckVerdict): boolean {
   return flagged(verdict) || verdict === "failed";
 }
 
+/**
+ * THE FIRST LINE (TRY-FIRST, 2026-12-21): the /try/ page opens with the counterpart asking this, in place of its starter
+ * chips. Fixed words, no model call. Never written to the lines: the state door shows it first in the visitor's first
+ * conversation (and to a visitor with no cookie yet as `firstLine`), and that conversation's wake block tells the model
+ * it opened with it (`demoWakeBlock`'s `first`). A new conversation keeps its model-written opener ("Back again...").
+ */
+export const DEMO_FIRST_LINE = "Hi, I'm brand new and know nothing about you. Tell me one thing about your week, true or made up, and watch what I keep.";
+/**
+ * From when a first conversation opens with the first line (TRY-FIRST fix round): just after the deploy, 2026-12-21 23:52
+ * Pacific. A visitor made before it (`visitors.created_at`, which is when their first conversation started) was
+ * already talking without it, so neither their state nor their prompt claims they were asked it. Read time only.
+ */
+export const DEMO_FIRST_LINE_SINCE = Date.parse("2026-12-21T23:52:00-08:00");
+/** The wake block's words for the first conversation (TRY-FIRST): it already opened with the first line. */
+export const DEMO_FIRST_OPENED = `You opened this conversation by asking: "${DEMO_FIRST_LINE}" Their first message answers it. That was your hello: don't greet them or introduce yourself again, even when you offer the first meeting.`;
+
 /** The wake block's lines about saving (TRY2 review): a later conversation, and one the crisis check flagged. */
 export const DEMO_SAVING_LATER = "This isn't your first conversation with them: don't bring up saving unless they ask about it.";
 /** QUIET1: an unsure verdict holds saving until this many of their messages have passed with no further flag. */
@@ -508,9 +527,9 @@ export const DEMO_SAVING_QUIET = "Don't bring up saving in this conversation; an
  * The per-conversation block: the session the tools take, the wake, and what it may say about saving. Cached after its
  * first call (a line added mid-conversation costs one uncached call).
  */
-export function demoWakeBlock(session: string, wake: string, saving: { later?: boolean; quiet?: boolean } = {}): string {
+export function demoWakeBlock(session: string, wake: string, saving: { later?: boolean; quiet?: boolean; first?: boolean } = {}): string {
   const lines = [...(saving.quiet === true ? [DEMO_SAVING_QUIET] : saving.later === true ? [DEMO_SAVING_LATER] : [])];
-  return `Session id for this conversation: ${session}\n\n## What you remember coming in\n\n${wake.trim().length === 0 ? "(nothing yet: this is your first meeting)" : wake}${lines.length === 0 ? "" : `\n\n## About saving\n\n${lines.join("\n")}`}`;
+  return `Session id for this conversation: ${session}${saving.first === true ? `\n\n## How this conversation opened\n\n${DEMO_FIRST_OPENED}` : ""}\n\n## What you remember coming in\n\n${wake.trim().length === 0 ? "(nothing yet: this is your first meeting)" : wake}${lines.length === 0 ? "" : `\n\n## About saving\n\n${lines.join("\n")}`}`;
 }
 
 /**
@@ -530,7 +549,7 @@ export function demoWakeText(wake: string): string {
  * (`HOSTED_MEET_OFFER_DAYS`), never twice in a session, none once done or skipped; and only on a store TRY7 started
  * (`told.surface` is `demo`). Only a wake made for a turn that offers `meet` carries it (an opener's has only recall); carrying it is the mark (`noteOffered`). Empty when not due.
  */
-export function demoMeetOffer(store: Store, session: string): string {
+export function demoMeetOffer(store: Store, session: string, opened = false): string {
   try {
     // Only a counterpart that started as TRY7's (its starter notes planted, dreaming off): a visitor from before it has
     // neither, and its meeting would promise a dream the demo never runs.
@@ -539,7 +558,8 @@ export function demoMeetOffer(store: Store, session: string): string {
     const offer = offerDue(store, { on, session, days: HOSTED_MEET_OFFER_DAYS });
     if (!offer.due) return "";
     noteOffered(store, { on, session, state: false });
-    return `\n\n${offerLine(offer.state, { web: true, demo: true })}`;
+    const line = offerLine(offer.state, { web: true, demo: true });
+    return `\n\n${opened ? line.split(MEET_OFFER_INTRO).join(DEMO_MEET_OFFER_OPENED) : line}`;
   } catch {
     // An offer lost costs the offer, never the turn.
     return "";
@@ -583,6 +603,8 @@ export const DEMO_STALE_HEADING = "## Carried in above, but no longer current (d
 
 /** The user line a new conversation's opener answers, and that opens its history after (so the history starts with a user turn). */
 export const DEMO_OPENED = "(They just opened a new conversation with you. Say hello in a sentence or two, from what you carried in; if you carried nothing in, just say hello and ask how their week is going.)";
+/** TRY-FIRST: the same, for a visitor whose first conversation opened with the first line, which already asked about their week. */
+export const DEMO_OPENED_AFTER_FIRST = "(They just opened a new conversation with you. Say hello in a sentence or two, from what you carried in; if you carried nothing in, just say hello and ask them one light question, not about their week: your first conversation already asked that.)";
 
 // ── the demo's own database: chat text, apart from every account ──────────────
 
@@ -1349,8 +1371,8 @@ export function meetKept(c: { name: string; ok: boolean; structured: Record<stri
  * A `meet` answer with the words of what it kept (`keptTexts`, by id), read from the visitor's store in the same queue
  * turn as the call. Only in the structured answer, which the model never sees (`turn.ts#resultOf`: it reads the text).
  */
-function withKeptTexts(out: unknown, store: Store): unknown {
-  const r = obj(demoMeetWords(out));
+function withKeptTexts(out: unknown, store: Store, opened = false): unknown {
+  const r = obj(demoMeetWords(out, opened));
   const sc = obj(r?.["structuredContent"]);
   if (r === null || sc === null) return r ?? out;
   const ids = [...(Array.isArray(sc["ids"]) ? (sc["ids"] as unknown[]) : []), sc["id"]].map(memId).filter((x): x is string => x !== null);
@@ -1403,11 +1425,27 @@ export const DEMO_MEET_FIRST_STEP = [
   '   If they already said yes, or asked to meet, go straight on to the next step. Otherwise ask once: "Want to take about five minutes to get to know each other?" Now · Later. Now → no meet call: go on to the next step. Later → meet {step: "later"}, then carry on with whatever they want, and don\'t offer again this session. If they never want it → meet {step: "skipped"}.',
 ].join("\n");
 
+/**
+ * A FIRST CONVERSATION THAT OPENED WITH THE FIRST LINE (TRY-FIRST fix round): that line was the introduction and already
+ * asked about their week. So the offer doesn't introduce it again, step 1 says so, and the week question is not asked
+ * again: their answer to the first line is the week answer. Demo only; the core's words are matched, never changed.
+ */
+export const MEET_OFFER_INTRO = "introduce yourself in one warm line and offer about five minutes";
+export const DEMO_MEET_OFFER_OPENED = "with no introduction (your opening question was it), offer about five minutes";
+export const MEET_WEEK_LINE = "   week: \"What's been the highlight, or the weirdest part, of your week?\"";
+export const DEMO_MEET_WEEK_ASKED =
+  '   week: already asked: your opening question asked about their week, so don\'t ask it again. If you kept their answer to it, send that memory\'s words to meet {step: "week"} as the week answer; if not, skip it.';
+export const DEMO_MEET_FIRST_STEP_OPENED = [
+  "1. Your opening question was your introduction: don't introduce yourself again.",
+  DEMO_MEET_FIRST_STEP.split("\n")[1]!,
+].join("\n");
+
 /** The meet tool's words, as the demo should say them: its answer text, and the `script` and `next` it repeats. */
-export function demoMeetText(text: string): string {
-  return text
+export function demoMeetText(text: string, opened = false): string {
+  const t = opened ? text.split(MEET_WEEK_LINE).join(DEMO_MEET_WEEK_ASKED) : text;
+  return t
     .split(firstStep(true).join("\n"))
-    .join(DEMO_MEET_FIRST_STEP)
+    .join(opened ? DEMO_MEET_FIRST_STEP_OPENED : DEMO_MEET_FIRST_STEP)
     .split(WEB_RETENTION_LINE)
     .join(DEMO_MEET_RETENTION)
     .split(WEB_UNINSTALL)
@@ -1421,12 +1459,12 @@ export function demoMeetText(text: string): string {
     .join("\n");
 }
 
-function demoMeetWords(out: unknown): unknown {
+function demoMeetWords(out: unknown, opened = false): unknown {
   const r = obj(out);
   if (r === null) return out;
-  const content = Array.isArray(r["content"]) ? (r["content"] as unknown[]).map((c) => (obj(c)?.["type"] === "text" && typeof obj(c)?.["text"] === "string" ? { ...obj(c)!, text: demoMeetText(obj(c)!["text"] as string) } : c)) : r["content"];
+  const content = Array.isArray(r["content"]) ? (r["content"] as unknown[]).map((c) => (obj(c)?.["type"] === "text" && typeof obj(c)?.["text"] === "string" ? { ...obj(c)!, text: demoMeetText(obj(c)!["text"] as string, opened) } : c)) : r["content"];
   const sc = obj(r["structuredContent"]);
-  const fix = (v: unknown): unknown => (typeof v === "string" ? demoMeetText(v) : v);
+  const fix = (v: unknown): unknown => (typeof v === "string" ? demoMeetText(v, opened) : v);
   return { ...r, content, ...(sc === null ? {} : { structuredContent: { ...sc, ...("script" in sc ? { script: fix(sc["script"]) } : {}), ...("next" in sc ? { next: fix(sc["next"]) } : {}) } }) };
 }
 
@@ -1629,6 +1667,8 @@ export interface DemoOptions {
   readonly powBits?: number;
   readonly minSolveMs?: number;
   readonly safetyTimeoutMs?: number;
+  /** From when a first conversation opens with the first line (tests set their own). Default `DEMO_FIRST_LINE_SINCE`. */
+  readonly firstLineSince?: number;
   /** Free bytes on the data volume, or null when it can't be read (tests hand in their own). Default: `statfs` of the data root. */
   readonly freeBytes?: () => number | null;
 }
@@ -2700,7 +2740,7 @@ export class Demo {
           const row = sc?.["stored"] === true && id !== null ? store.row(id) : undefined;
           if (row !== undefined && id !== null) this.turnKept.get(v.person_id)?.push({ id, text: row.body, taken: false });
         }
-        return name === "meet" ? withKeptTexts(out, server.counterpart.store) : out;
+        return name === "meet" ? withKeptTexts(out, server.counterpart.store, this.openedWithFirstLine(v)) : out;
       }),
     );
   }
@@ -2761,7 +2801,7 @@ export class Demo {
           live.push(`- ${row.body.replace(/\s+/g, " ").trim()} (id ${id})`);
         }
         const kept = live.length === 0 ? "" : `\n\nWhat you kept about them in earlier conversations (your own memories; recall finds more):\n${live.join("\n")}`;
-        return { session, wake: `${demoWakeText(text)}${kept}${meet ? demoMeetOffer(store, session) : ""}` };
+        return { session, wake: `${demoWakeText(text)}${kept}${meet ? demoMeetOffer(store, session, this.openedWithFirstLine(v)) : ""}` };
       }),
     );
     this.db.run("UPDATE visitors SET session = ?, wake = ?, session_at = ? WHERE person_id = ?", session, wake, this.now(), v.person_id);
@@ -2832,7 +2872,7 @@ export class Demo {
   private loop(v: VisitorRow, session: string, wake: string, user: string, tools: readonly string[], appTools: readonly AppTool[]): Promise<TurnResult> {
     const history = this.lines(v);
     // A conversation a new-conversation opener started has the opener first: the line it answered goes before it.
-    if (history.length > 0 && history[0]?.role === "assistant") history.unshift({ role: "user", text: DEMO_OPENED });
+    if (history.length > 0 && history[0]?.role === "assistant") history.unshift({ role: "user", text: this.openedLine(v) });
     return runTurn({
       model: this.metered!,
       modelId: this.modelForTurn(),
@@ -2844,7 +2884,7 @@ export class Demo {
       fatal: (err) => err instanceof OverCap || err instanceof SpendClosed || err instanceof StoreLocked || err instanceof DemoGone,
       system: [
         { text: DEMO_FRAME, cache: true },
-        { text: demoWakeBlock(session, wake, { later: v.conversation > 1, quiet: this.quietNow(v) }), cache: true },
+        { text: demoWakeBlock(session, wake, { later: v.conversation > 1, quiet: this.quietNow(v), first: this.openedWithFirstLine(v) }), cache: true },
         // What it kept since that wake, with ids (TRY3): the history is text only, so without this a memory kept two
         // messages ago has no id the model can name in `updates` or a settle. After the cached blocks, uncached.
         ...this.keptSinceWake(v, wake),
@@ -3086,6 +3126,24 @@ export class Demo {
   };
 
   /**
+   * A visitor whose first conversation opened with the fixed first line: made since `DEMO_FIRST_LINE_SINCE` (their row's
+   * `created_at` is when their first conversation began). Read time only: nothing is written for it.
+   */
+  private firstLineVisitor(v: VisitorRow): boolean {
+    return v.created_at >= (this.opts.firstLineSince ?? DEMO_FIRST_LINE_SINCE);
+  }
+
+  /** Did this conversation open with the fixed first line? The first conversation of a `firstLineVisitor`. */
+  private openedWithFirstLine(v: VisitorRow): boolean {
+    return v.conversation === 1 && this.firstLineVisitor(v);
+  }
+
+  /** The user line a new conversation's opener answers (and that opens its history after). */
+  private openedLine(v: VisitorRow): string {
+    return this.firstLineVisitor(v) ? DEMO_OPENED_AFTER_FIRST : DEMO_OPENED;
+  }
+
+  /**
    * The state door. `steps` is the last turn's (as before TRY3); `allSteps` is every turn of this conversation, oldest
    * first, each step with its `turn` (0 the opener, then each message's number). `forgotten` (TRY4): one entry per
    * memory forgotten, `{ at, turn? }` only (`forgottenOf`). With `debug`, each kept item carries
@@ -3094,14 +3152,16 @@ export class Demo {
   private async stateBody(req: IncomingMessage, debug = false): Promise<Record<string, unknown>> {
     const state = this.state();
     const v = this.visitorOf(req);
-    if (v === null) return { state, visitor: false, told: demoToldWords(), ...(this.shareOn() ? { share: true } : {}), ...(state === "on" ? {} : { said: state === "resting" ? DEMO_WORDS.resting : DEMO_WORDS.off }) };
-    const lines = this.lines(v);
+    if (v === null) return { state, visitor: false, firstLine: DEMO_FIRST_LINE, told: demoToldWords(), ...(this.shareOn() ? { share: true } : {}), ...(state === "on" ? {} : { said: state === "resting" ? DEMO_WORDS.resting : DEMO_WORDS.off }) };
+    // TRY-FIRST: the first conversation reads as it opened, with the fixed first line (derived here, never a stored line).
+    const lines = [...(this.openedWithFirstLine(v) ? [{ role: "assistant" as const, text: DEMO_FIRST_LINE }] : []), ...this.lines(v)];
     // TRY5: the panel's states from the store first, so a reload heals a visitor whose memories changed out of its sight.
     await this.healStates(v);
     return {
       state,
       visitor: true,
       conversation: v.conversation,
+      firstLine: DEMO_FIRST_LINE,
       lines,
       kept: await this.keptFor(v, debug),
       told: await this.toldFor(v),
@@ -3187,7 +3247,8 @@ export class Demo {
     // A failure already noted with its code (the model call's catch below), so the outer catch doesn't note it twice.
     let noted = false;
     try {
-      const before = this.lines(v).at(-1);
+      // TRY-FIRST: their first message in a first conversation that opened with the first line answers that line.
+      const before = this.lines(v).at(-1) ?? (this.openedWithFirstLine(v) ? { role: "assistant", text: DEMO_FIRST_LINE } : undefined);
       const check = this.crisisCheck(text, before?.role === "assistant" ? before.text : null);
       // TRY10 (item 4): what the engine's per-turn recall brings with this message, by id (`ask` fills it).
       const came: { ids: string[] } = { ids: [] };
@@ -3347,8 +3408,8 @@ export class Demo {
       let opener: string;
       let full: DemoStepFull[];
       try {
-        const result = await this.ask(fresh, DEMO_OPENED, ["recall"]);
-        opener = result.ended === "refusal" || result.text.length === 0 ? "Hello again. How's your week going?" : result.text;
+        const result = await this.ask(fresh, this.openedLine(fresh), ["recall"]);
+        opener = result.ended === "refusal" || result.text.length === 0 ? (this.firstLineVisitor(fresh) ? "Hello again. What's on your mind today?" : "Hello again. How's your week going?") : result.text;
         full = demoStepsFull(result, this.sessionOf(fresh), this.listedText(fresh.person_id));
       } catch (err) {
         if (err instanceof OverCap) {

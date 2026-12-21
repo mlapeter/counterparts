@@ -40,7 +40,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { normalizeEmail } from "./accounts.js";
 import { allowlistEntries } from "./cloud-plugin.js";
-import { DEMO_STEP_WORDS, DEMO_WORDS } from "./demo.js";
+import { DEMO_FIRST_LINE_SINCE, DEMO_STEP_WORDS, DEMO_WORDS } from "./demo.js";
 import type { DemoKeptMarks, DemoReviewRows, DemoStep, DemoStepOutcome } from "./demo.js";
 import type { Route } from "./server.js";
 import { BUSY_WAIT_MS, openReadOnly } from "./signups.js";
@@ -777,7 +777,7 @@ ${t.reply === null ? "" : `<div class="ad-who">counterpart</div><p class="ad-sai
 <p class="ad-muted">Last message ${when(v.lastAt)} · ${String(v.messages)} messages · ${String(v.conversations)} conversations${v.returnedOn === null ? "" : ` · came back ${escapeHtml(v.returnedOn)}`}${v.source === null ? "" : ` · source ${escapeHtml(v.source)}`} · save offered: ${v.offered ? "yes" : "no"} · keep pressed: ${v.keepPressed ? "yes" : "no"}${v.quietConversations.length === 0 ? "" : ` · crisis check flagged conversation ${escapeHtml(v.quietConversations.join(", "))}`}</p>
 <p>${flagChips(v.flags)}${bot === undefined ? "" : ` <span class="ad-muted">(${escapeHtml(bot.why.join("; "))})</span>`}</p>
 <h2>Conversation</h2>
-${v.turns.map((t) => guarded(() => turnHtml(t), `<div class="ad-turn ad-muted">${BROKEN}</div>`)).join("\n")}
+${v.createdAt >= DEMO_FIRST_LINE_SINCE ? `<p class="ad-muted">Conversation 1 opened with the fixed first line (not a stored line).</p>\n` : ""}${v.turns.map((t) => guarded(() => turnHtml(t), `<div class="ad-turn ad-muted">${BROKEN}</div>`)).join("\n")}
 <h2>What it kept</h2>
 ${v.keptItems.length === 0 ? '<p class="ad-muted">Nothing kept.</p>' : `<ol class="ad-kept">${v.keptItems.map((k) => guarded(() => `<li>${escapeHtml(k.text)}${k.state === null ? "" : ` <b>(${escapeHtml(k.state)})</b>`}${marksHtml(k.marks)}</li>`, `<li class="ad-muted">${BROKEN}</li>`)).join("")}</ol>`}
 ${v.forgotten === 0 ? "" : `<p class="ad-muted">${String(v.forgotten)} forgotten (their words are gone).</p>`}`;

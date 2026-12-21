@@ -27,7 +27,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { openDb } from "../../src/core/store/db.js";
 import { createApp } from "../src/app.js";
 import type { App, AppOptions } from "../src/app.js";
-import { DEMO_CAPS, DEMO_FALLBACK_MODEL, addressBucket, DEMO_PRIMARY_MODEL, DEMO_WORDS, solveProof } from "../src/demo.js";
+import { DEMO_CAPS, DEMO_FALLBACK_MODEL, DEMO_FIRST_LINE, DEMO_FIRST_OPENED, DEMO_FRAME, DEMO_OPENED, DEMO_OPENED_AFTER_FIRST, addressBucket, DEMO_PRIMARY_MODEL, DEMO_WORDS, solveProof } from "../src/demo.js";
 import type { DemoOptions } from "../src/demo.js";
 import { memoryMailer, memoryObjectStore } from "../src/egress.js";
 import { funnelCommand } from "../src/funnel.js";
@@ -803,6 +803,115 @@ describe("the #1002 review's fix round (DEMO D1)", () => {
     const authorize = await fetch(`${r.base}/oauth/authorize?client_id=nobody&response_type=code&redirect_uri=https%3A%2F%2Fexample.test%2Fcb&code_challenge=abc&code_challenge_method=S256`, { headers, redirect: "manual" });
     assert.notEqual(authorize.status, 200);
     assert.doesNotMatch(await authorize.text(), /Allow/);
+  });
+});
+
+describe("the fixed first line (TRY-FIRST)", () => {
+  test("firstLine for a visitor with no cookie; the first conversation's prompt and state carry it; a new conversation's don't", async () => {
+    const r = await rig({ demo: { firstLineSince: 0 } });
+    const v = new Visitor(r);
+
+    // No cookie, no visitor row: the page still gets the line, with no model call.
+    const before = await v.go("/demo/state");
+    assert.equal(before.status, 200);
+    assert.equal(before.body["visitor"], false);
+    assert.equal(before.body["firstLine"], DEMO_FIRST_LINE);
+    assert.equal(r.model.requests.length, 0, "the first line costs no model call");
+
+    // The first message answers it: the prompt says it opened with the line; the history is only their message.
+    r.model.push(() => ({ text: "A new bike, nice. Where's the first ride?" }));
+    const first = await v.say("I bought a blue bike on Tuesday.");
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    const req1 = r.model.requests[0]!;
+    assert.ok(systemText(req1).includes(DEMO_FIRST_OPENED), "the first turn's prompt carries the first line");
+    assert.ok(systemText(req1).includes(DEMO_FIRST_LINE));
+    assert.ok(req1.system.every((s) => s.cache));
+    assert.equal(req1.messages.length, 1, "nothing invented in the history: their message is the first turn");
+
+    // Reload: the conversation reads as it opened, the line first as the counterpart's; never written to the lines.
+    const state1 = await v.go("/demo/state");
+    assert.equal(state1.body["firstLine"], DEMO_FIRST_LINE);
+    assert.equal(state1.body["conversation"], 1);
+    assert.deepEqual((state1.body["lines"] as { role: string; text: string }[]).map((l) => [l.role, l.text]), [
+      ["assistant", DEMO_FIRST_LINE],
+      ["user", "I bought a blue bike on Tuesday."],
+      ["assistant", "A new bike, nice. Where's the first ride?"],
+    ]);
+    const db = openDb(join(tmp.root, "data", "demo", "demo.sqlite"));
+    assert.equal(db.get<{ n: number }>("SELECT count(*) AS n FROM lines WHERE text = ?", DEMO_FIRST_LINE)?.n, 0, "the first line is never stored");
+    db.close();
+
+    // A second message in the first conversation: still told, and its history is the real lines only.
+    r.model.push(() => ({ text: "The river path sounds good." }));
+    await v.say("Along the river.", false);
+    const req2 = r.model.requests.at(-1)!;
+    assert.ok(systemText(req2).includes(DEMO_FIRST_OPENED));
+    assert.equal(req2.messages.length, 3);
+
+    // A new conversation: the model's own opener, and no first line in its prompt or its state.
+    r.model.push(() => ({ text: "Back again. Did the river ride happen?" }));
+    const fresh = await v.go("/demo/new", { method: "POST", body: {} });
+    assert.equal(fresh.status, 200, JSON.stringify(fresh.body));
+    assert.ok(!systemText(r.model.requests.at(-1)!).includes(DEMO_FIRST_LINE), "the opener's prompt doesn't carry it");
+    r.model.push(() => ({ text: "Lovely." }));
+    await v.say("It did.", false);
+    assert.ok(!systemText(r.model.requests.at(-1)!).includes(DEMO_FIRST_LINE), "a later conversation's turn doesn't carry it");
+    const state2 = await v.go("/demo/state");
+    assert.equal(state2.body["conversation"], 2);
+    assert.equal(state2.body["firstLine"], DEMO_FIRST_LINE, "the field is there for everyone");
+    const lines2 = state2.body["lines"] as { role: string; text: string }[];
+    assert.equal(lines2[0]!.text, "Back again. Did the river ride happen?");
+    assert.ok(!lines2.some((l) => l.text === DEMO_FIRST_LINE));
+  });
+
+  test("a visitor whose first conversation began before the first line (DEMO_FIRST_LINE_SINCE): no line in its state or prompt", async () => {
+    const r = await rig({ demo: { firstLineSince: Date.UTC(2026, 11, 15, 13) } });
+    const v = new Visitor(r);
+    r.model.push(() => ({ text: "Hello there." }));
+    assert.equal((await v.say("Hi, I was here already.")).status, 200);
+    assert.ok(!systemText(r.model.requests.at(-1)!).includes(DEMO_FIRST_LINE));
+    r.clock.at = Date.UTC(2026, 11, 15, 14);
+    r.model.push(() => ({ text: "Still here." }));
+    await v.say("Still talking.", false);
+    assert.ok(!systemText(r.model.requests.at(-1)!).includes(DEMO_FIRST_LINE), "the visitor's start decides, not the turn's time");
+    const state = await v.go("/demo/state");
+    assert.equal(state.body["firstLine"], DEMO_FIRST_LINE);
+    assert.equal((state.body["lines"] as { text: string }[])[0]!.text, "Hi, I was here already.");
+  });
+
+  test("the gate both ways: the crisis check's line before, and a later conversation's opener ask", async () => {
+    for (const since of [0, Number.POSITIVE_INFINITY]) {
+      const gated = since === 0;
+      const asked: ModelRequest[] = [];
+      const model = {
+        name: "check-aware",
+        async create(req: ModelRequest) {
+          asked.push(req);
+          const check = req.maxTokens === 16 && req.tools.length === 0;
+          return { content: [{ type: "text", text: check ? "NO" : "Hello.", citations: null }] as never, stopReason: "end_turn", usage: { input: 50, output: 2, cacheRead: 0, cacheWrite: 0, calls: 1 } };
+        },
+      };
+      const r = await rig({ model: model as unknown as ScriptedModel, demo: { safetyModel: "claude-haiku-5-5", firstLineSince: since } });
+      const v = new Visitor(r);
+      assert.equal((await v.say("Tuesday I fixed the sink.")).status, 200);
+      const check = JSON.stringify(asked.find((q) => q.maxTokens === 16)!.messages);
+      assert.equal(check.includes(DEMO_FIRST_LINE), gated, `the check reads the first line as the line before only when gated (${String(since)})`);
+      const turn = asked.find((q) => q.maxTokens !== 16)!;
+      assert.equal(systemText(turn).includes(DEMO_FIRST_OPENED), gated);
+      const state = await v.go("/demo/state");
+      assert.equal((state.body["lines"] as { text: string }[])[0]!.text === DEMO_FIRST_LINE, gated);
+      asked.length = 0;
+      assert.equal((await v.go("/demo/new", { method: "POST", body: {} })).status, 200);
+      const opener = asked.find((q) => q.maxTokens !== 16)!;
+      assert.equal(opener.messages[0]!.content, gated ? DEMO_OPENED_AFTER_FIRST : DEMO_OPENED);
+      assert.ok(!systemText(opener).includes(DEMO_FIRST_LINE));
+    }
+  });
+
+  test("the frame tells who is speaking when several people share a chat, and greets only a new conversation", () => {
+    assert.match(DEMO_FRAME, /Tell who is speaking from what they say\. Once there is more than one person, name the person in each memory you keep/);
+    assert.match(DEMO_FRAME, /When you open a new conversation, greet them from it/);
+    assert.ok(!DEMO_FRAME.includes(DEMO_FIRST_LINE), "the frame stays the same bytes for every conversation");
   });
 });
 
