@@ -3232,7 +3232,9 @@ export class Demo {
       cameToMind: this.lastCameToMind(v),
       ...this.quietBody(v),
       left: this.left(v),
-      keeping: this.keepingNow(v.person_id),
+      // A pending keep is the browser's that pressed it (TRY6-D): `keeping` only there; any other browser of the visitor
+      // is told `keepingElsewhere` (its own sign-up wouldn't be tied to it, so it must not read "almost saved").
+      ...this.keepingFor(req, v.person_id),
       // TRY6-D: only while the share link is on (off, the body is as before): whether a link of theirs lives now.
       ...(this.shareOn() ? { share: true, shared: this.shareExists(v.person_id), devicesJoined: this.devicesJoined(v.person_id), ...(this.joinedHere(req) ? { joined: true } : {}) } : {}),
       ...(state === "on" ? {} : { said: state === "resting" ? DEMO_WORDS.resting : DEMO_WORDS.off }),
@@ -3730,6 +3732,17 @@ export class Demo {
     });
     this.count("keep-asked");
     this.json(req, res, 200, { keeping: true, url: `${this.deps.publicOrigin}/login?r=demo&keep=1`, reply: DEMO_WORDS.keepAsked });
+  }
+
+  /**
+   * `/demo/state`'s keep fields for this browser: `keeping` true only in the browser that pressed Keep (its cookie hash;
+   * a round-1 NULL row: the cookie that made the visitor), and `keepingElsewhere: true` only while another browser of
+   * the visitor has one pending. A single browser reads `keeping` as before.
+   */
+  private keepingFor(req: IncomingMessage, personId: string): { keeping: boolean; keepingElsewhere?: true } {
+    const starter = this.keepStarter(personId);
+    if (starter === undefined) return { keeping: false };
+    return this.sameStarter(req, personId, starter.hash) ? { keeping: true } : { keeping: false, keepingElsewhere: true };
   }
 
   /** The live keep's starter (`cookie_hash`, NULL on a round-1 row), or undefined when no keep is live. */

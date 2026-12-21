@@ -888,6 +888,44 @@ describe("Keep this one (DEMO D2)", () => {
     assert.equal(r.app.accounts.kindOf(demoId), "demo");
   });
 
+  test("TRY6-D: keeping is per browser: the one that pressed Keep reads keeping, the others keepingElsewhere; a message clears both", async () => {
+    const { r, a, b } = await shareRig();
+    for (const x of [a, b]) {
+      const st = (await x.demo("/demo/state")).body;
+      assert.equal(st["keeping"], false);
+      assert.equal("keepingElsewhere" in st, false, "nothing pending: no keepingElsewhere");
+    }
+    await keepAndAsk(r, b, "perbrowser@example.com");
+    const sb = (await b.demo("/demo/state")).body;
+    assert.equal(sb["keeping"], true, "the browser that pressed Keep");
+    assert.equal("keepingElsewhere" in sb, false);
+    const sa = (await a.demo("/demo/state")).body;
+    assert.equal(sa["keeping"], false, "not A's keep: no 'almost saved' here");
+    assert.equal(sa["keepingElsewhere"], true);
+    // A's message calls the keep off: neither browser is keeping now.
+    r.model.push(() => ({ text: "Go on." }));
+    assert.equal((await a.say("Actually, one more thing.")).status, 200);
+    for (const x of [a, b]) {
+      const st = (await x.demo("/demo/state")).body;
+      assert.equal(st["keeping"], false);
+      assert.equal("keepingElsewhere" in st, false);
+    }
+  });
+
+  test("TRY6-D: a single browser's keeping is as before (sharing off)", async () => {
+    const r = await rig();
+    const b = new Browser(r.origin);
+    r.model.push(...keepThen("They collect old maps.", "Maps!"));
+    assert.equal((await b.say("I collect old maps.")).status, 200);
+    let st = (await b.demo("/demo/state")).body;
+    assert.equal(st["keeping"], false);
+    assert.equal("keepingElsewhere" in st, false);
+    await keepAndAsk(r, b, "maps@example.com");
+    st = (await b.demo("/demo/state")).body;
+    assert.equal(st["keeping"], true);
+    assert.equal("keepingElsewhere" in st, false);
+  });
+
   test("Keep pressed again after a press elsewhere made the account: the code in the chatting browser moves them", async () => {
     const r = await rig();
     const b = new Browser(r.origin);
