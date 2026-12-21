@@ -27,7 +27,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { openDb } from "../../src/core/store/db.js";
 import { createApp } from "../src/app.js";
 import type { App, AppOptions } from "../src/app.js";
-import { DEMO_CAPS, DEMO_FALLBACK_MODEL, DEMO_FIRST_LINE, DEMO_FIRST_OPENED, DEMO_FRAME, addressBucket, DEMO_PRIMARY_MODEL, DEMO_WORDS, solveProof } from "../src/demo.js";
+import { DEMO_CAPS, DEMO_FALLBACK_MODEL, DEMO_FIRST_LINE, DEMO_FIRST_OPENED, DEMO_FRAME, DEMO_OPENED, DEMO_OPENED_AFTER_FIRST, addressBucket, DEMO_PRIMARY_MODEL, DEMO_WORDS, solveProof } from "../src/demo.js";
 import type { DemoOptions } from "../src/demo.js";
 import { memoryMailer, memoryObjectStore } from "../src/egress.js";
 import { funnelCommand } from "../src/funnel.js";
@@ -877,6 +877,35 @@ describe("the fixed first line (TRY-FIRST)", () => {
     const state = await v.go("/demo/state");
     assert.equal(state.body["firstLine"], DEMO_FIRST_LINE);
     assert.equal((state.body["lines"] as { text: string }[])[0]!.text, "Hi, I was here already.");
+  });
+
+  test("the gate both ways: the crisis check's line before, and a later conversation's opener ask", async () => {
+    for (const since of [0, Number.POSITIVE_INFINITY]) {
+      const gated = since === 0;
+      const asked: ModelRequest[] = [];
+      const model = {
+        name: "check-aware",
+        async create(req: ModelRequest) {
+          asked.push(req);
+          const check = req.maxTokens === 16 && req.tools.length === 0;
+          return { content: [{ type: "text", text: check ? "NO" : "Hello.", citations: null }] as never, stopReason: "end_turn", usage: { input: 50, output: 2, cacheRead: 0, cacheWrite: 0, calls: 1 } };
+        },
+      };
+      const r = await rig({ model: model as unknown as ScriptedModel, demo: { safetyModel: "claude-haiku-5-5", firstLineSince: since } });
+      const v = new Visitor(r);
+      assert.equal((await v.say("Tuesday I fixed the sink.")).status, 200);
+      const check = JSON.stringify(asked.find((q) => q.maxTokens === 16)!.messages);
+      assert.equal(check.includes(DEMO_FIRST_LINE), gated, `the check reads the first line as the line before only when gated (${String(since)})`);
+      const turn = asked.find((q) => q.maxTokens !== 16)!;
+      assert.equal(systemText(turn).includes(DEMO_FIRST_OPENED), gated);
+      const state = await v.go("/demo/state");
+      assert.equal((state.body["lines"] as { text: string }[])[0]!.text === DEMO_FIRST_LINE, gated);
+      asked.length = 0;
+      assert.equal((await v.go("/demo/new", { method: "POST", body: {} })).status, 200);
+      const opener = asked.find((q) => q.maxTokens !== 16)!;
+      assert.equal(opener.messages[0]!.content, gated ? DEMO_OPENED_AFTER_FIRST : DEMO_OPENED);
+      assert.ok(!systemText(opener).includes(DEMO_FIRST_LINE));
+    }
   });
 
   test("the frame tells who is speaking when several people share a chat, and greets only a new conversation", () => {

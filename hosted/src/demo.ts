@@ -603,6 +603,8 @@ export const DEMO_STALE_HEADING = "## Carried in above, but no longer current (d
 
 /** The user line a new conversation's opener answers, and that opens its history after (so the history starts with a user turn). */
 export const DEMO_OPENED = "(They just opened a new conversation with you. Say hello in a sentence or two, from what you carried in; if you carried nothing in, just say hello and ask how their week is going.)";
+/** TRY-FIRST: the same, for a visitor whose first conversation opened with the first line, which already asked about their week. */
+export const DEMO_OPENED_AFTER_FIRST = "(They just opened a new conversation with you. Say hello in a sentence or two, from what you carried in; if you carried nothing in, just say hello and ask them one light question, not about their week: your first conversation already asked that.)";
 
 // ── the demo's own database: chat text, apart from every account ──────────────
 
@@ -2870,7 +2872,7 @@ export class Demo {
   private loop(v: VisitorRow, session: string, wake: string, user: string, tools: readonly string[], appTools: readonly AppTool[]): Promise<TurnResult> {
     const history = this.lines(v);
     // A conversation a new-conversation opener started has the opener first: the line it answered goes before it.
-    if (history.length > 0 && history[0]?.role === "assistant") history.unshift({ role: "user", text: DEMO_OPENED });
+    if (history.length > 0 && history[0]?.role === "assistant") history.unshift({ role: "user", text: this.openedLine(v) });
     return runTurn({
       model: this.metered!,
       modelId: this.modelForTurn(),
@@ -3123,9 +3125,22 @@ export class Demo {
     }
   };
 
-  /** Did this conversation open with the fixed first line? A first conversation begun since `DEMO_FIRST_LINE_SINCE`. */
+  /**
+   * A visitor whose first conversation opened with the fixed first line: made since `DEMO_FIRST_LINE_SINCE` (their row's
+   * `created_at` is when their first conversation began). Read time only: nothing is written for it.
+   */
+  private firstLineVisitor(v: VisitorRow): boolean {
+    return v.created_at >= (this.opts.firstLineSince ?? DEMO_FIRST_LINE_SINCE);
+  }
+
+  /** Did this conversation open with the fixed first line? The first conversation of a `firstLineVisitor`. */
   private openedWithFirstLine(v: VisitorRow): boolean {
-    return v.conversation === 1 && v.created_at >= (this.opts.firstLineSince ?? DEMO_FIRST_LINE_SINCE);
+    return v.conversation === 1 && this.firstLineVisitor(v);
+  }
+
+  /** The user line a new conversation's opener answers (and that opens its history after). */
+  private openedLine(v: VisitorRow): string {
+    return this.firstLineVisitor(v) ? DEMO_OPENED_AFTER_FIRST : DEMO_OPENED;
   }
 
   /**
@@ -3232,7 +3247,8 @@ export class Demo {
     // A failure already noted with its code (the model call's catch below), so the outer catch doesn't note it twice.
     let noted = false;
     try {
-      const before = this.lines(v).at(-1);
+      // TRY-FIRST: their first message in a first conversation that opened with the first line answers that line.
+      const before = this.lines(v).at(-1) ?? (this.openedWithFirstLine(v) ? { role: "assistant", text: DEMO_FIRST_LINE } : undefined);
       const check = this.crisisCheck(text, before?.role === "assistant" ? before.text : null);
       // TRY10 (item 4): what the engine's per-turn recall brings with this message, by id (`ask` fills it).
       const came: { ids: string[] } = { ids: [] };
@@ -3392,8 +3408,8 @@ export class Demo {
       let opener: string;
       let full: DemoStepFull[];
       try {
-        const result = await this.ask(fresh, DEMO_OPENED, ["recall"]);
-        opener = result.ended === "refusal" || result.text.length === 0 ? "Hello again. How's your week going?" : result.text;
+        const result = await this.ask(fresh, this.openedLine(fresh), ["recall"]);
+        opener = result.ended === "refusal" || result.text.length === 0 ? (this.firstLineVisitor(fresh) ? "Hello again. What's on your mind today?" : "Hello again. How's your week going?") : result.text;
         full = demoStepsFull(result, this.sessionOf(fresh), this.listedText(fresh.person_id));
       } catch (err) {
         if (err instanceof OverCap) {
