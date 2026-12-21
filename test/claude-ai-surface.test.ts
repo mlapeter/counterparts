@@ -512,10 +512,12 @@ describe("4. the tool words for chat", () => {
     // feelings point at remember's, which paid for it); 30,839 B on 2026-12-15 (MW1 review: "(strong)" there, "(mild)" on feelingsNow);
     // 30,859 B on 2026-12-16 (TRY3, Mike: "emotion is probably one of the most important aspects": remember's feelings ask
     // for any feeling, theirs or yours, always with a level, every host alike; claude.ai's MW1 trim of them retired).
+    // 31,157 B on 2026-12-21 (the story bench's reversals: what changed since is its own memory, on remember,
+    // session_end and the updates field).
     // A ceiling at the size, so the words do not quietly grow back.
     // 30,918 B on 2026-12-21 (feelings across a revision: remember's `updates` says leaving feelings out carries them, a
     // correction asks again; the writer must know, or it resends or loses them).
-    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(30_918);
+    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(31_157);
     // Every other host's list keeps what is claude.ai's alone to lose: remember's `remove`, the tagging child.
     for (const host of [false, DESKTOP_HOST] as const) {
       const json = JSON.stringify(toolDefinitions(host));

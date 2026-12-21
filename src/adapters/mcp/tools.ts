@@ -535,7 +535,7 @@ const HOW_PROPERTY = {
 
 /** The id a memory revises, said once for both write tools. */
 const UPDATES_TEXT =
-  "Id of a memory this revises. To close a done one: its id with `eventDate: \"none\"` or `unresolved: false`, and a line saying it is done; a repeating reminder done this once: status \"done\", no eventDate.";
+  "Id of a memory this revises: a plan changed or called off, news taken back, a problem since fixed. To close a done one: its id with `eventDate: \"none\"` or `unresolved: false`, and a line saying it is done; a repeating reminder done this once: status \"done\", no eventDate.";
 
 /** Settling two memories that already exist, on `remember` (2026-09-29). */
 const SETTLE_PROPERTY = {
@@ -600,6 +600,23 @@ const OWN_PLUMBING_NEGATIVE = "Do NOT save refused calls unless the person raise
  */
 export const REMEMBER_READING =
   "Reading: the lines that struck you word for word, with who wrote them; past the main point, what surprised you or what they'd care about, each its own memory. What you took from it in your own words is worth keeping, labelled a paraphrase: not being word for word is no reason to drop it. A striking claim you couldn't check is kept, marked unverified. Your reaction is its own memory.";
+/**
+ * WHAT CHANGED IS ITS OWN MEMORY (2026-12-21, the story bench's reversals).
+ * A plan called off, news taken back, a problem since fixed: a short line in
+ * a busy day, unremarkable on its own, and so never written; the earlier
+ * memory then stands as if it still held, and a later session acts on it.
+ * Both runs of the bench's week showed it: a move that "may happen" was a
+ * memory, "decided against" never was; an incident was, its fix only inside
+ * a day's digest. Once the change was its own memory, the hook's recall put
+ * it first on the probe's turn (checked on a copy of the bench's store).
+ * Said in `remember`'s summary ("what changed since", short: the small
+ * writer tier's description fits the 2,048 cut with ~25 characters to
+ * spare), on its `updates` field, in claude.ai's `remember` (this sentence)
+ * and in `session_end`'s admission on every host.
+ */
+export const REMEMBER_CHANGED = "What changed since (a plan called off, a problem fixed) is its own memory, with `updates`.";
+export const SESSION_END_CHANGED =
+  "Add an entry that `updates` anything dated or open now done, or anything earlier that has since changed (a plan called off, a problem fixed).";
 /** DIR3 (O12): claude.ai's `remember` reading sentence, softer: no "word for word". */
 export const CLAUDE_AI_REMEMBER_READING =
   "From something read together: a line that struck you, quoted with who wrote it, or what you took from it, labelled a paraphrase; a striking claim you couldn't check, marked unverified; your reaction, its own memory.";
@@ -615,7 +632,7 @@ const REMEMBER: ToolSpec = {
   name: "remember",
   annotations: annotate("Remember", { readOnly: false }),
   summary:
-    "Save one memory now, in your own words. Nothing reads the transcript later: what you don't save here or at the end-of-session ask is lost. Save what caught your attention: something they said about themselves or you, a decision, a line that struck you and why, news, a work event. One idea per call; keep exact words, numbers and lists when they matter.",
+    "Save one memory now, in your own words. Nothing reads the transcript later: what you don't save here or at the end-of-session ask is lost. Save what caught your attention: something they said about themselves or you, a decision, a line that struck you and why, news and what changed since, a work event. One idea per call; keep exact words, numbers and lists when they matter.",
   admission:
     `As it happens, not saved up for the end; small things too, since unused memories fade on their own. Err toward too many. ${REMEMBER_READING} A letter to you is about the person who wrote it: kind person. Leave salience unset for routine things. Field guide: recall "manual fields".`,
   negativeExamples: [
@@ -1005,7 +1022,7 @@ const SESSION_END: ToolSpec = {
   annotations: annotate("End session", { readOnly: false }),
   summary:
     "Hand back what caught your attention since you last wrote, one memory per entry, in your own words: what you read and why it struck you, what they said about themselves or you, what happened or was decided, routine work events in a line each. With remember, the only road from conversation to memory; chapter is the ask's other half.",
-  admission: `When the end-of-session ask arrives. Err toward too many. ${SESSION_END_READING} Add an entry that \`updates\` anything dated or open now done.`,
+  admission: `When the end-of-session ask arrives. Err toward too many. ${SESSION_END_READING} ${SESSION_END_CHANGED}`,
   negativeExamples: [
     "Do NOT fold several things into one entry, or retell the session turn by turn.",
     "Do NOT pass any session id but the one the ask named.",
@@ -1970,7 +1987,7 @@ export const CLAUDE_AI_WORDS: Readonly<
     // DIR1: "Err toward too many" said as what it rests on (unused memories fade), not as a push.
     // DIR3 (O12): the every-host "Reading:" sentence said softer here, without "word for word".
     // GAUNTLET-R2 (item 4b): "nothing here", not "nothing on claude.ai": hosted serves this one list to every AI on the account.
-    admission: `As it comes up, not saved for the end: nothing here asks at the end of a conversation. Small things too: unused memories fade on their own. ${CLAUDE_AI_REMEMBER_READING} Leave salience unset for routine things.`,
+    admission: `As it comes up, not saved for the end: nothing here asks at the end of a conversation. Small things too: unused memories fade on their own. ${CLAUDE_AI_REMEMBER_READING} ${REMEMBER_CHANGED} Leave salience unset for routine things.`,
     negativeExamples: [
       "Each call holds one idea: a quote, a fact and a decision are three memories.",
       'A plan not yet done is status "planned".',
@@ -1998,7 +2015,7 @@ export const CLAUDE_AI_WORDS: Readonly<
     summary:
       "Save several memories at once: what caught your attention since you last wrote, one idea per entry, in your own words. A tool result asks for this once a conversation has gone on a while; `chapter` is the other half.",
     admission:
-      `When a tool result asks for a write-up. ${SESSION_END_READING} Add an entry that \`updates\` anything dated or open now done.`,
+      `When a tool result asks for a write-up. ${SESSION_END_READING} ${SESSION_END_CHANGED}`,
     // There is no end-of-session ask here; `session` says where the id comes from (DIR3: facts, not orders).
     negativeExamples: ["Each entry holds one idea; a turn-by-turn retelling is not a memory.", "A refused call is worth keeping when the person raised it."],
   },

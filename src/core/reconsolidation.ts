@@ -305,7 +305,7 @@ export const CONTRADICTION_PROPOSED_EVENT = "contradiction.proposed";
 
 /** The one line a write's result carries beside its neighbours. */
 export const NEIGHBOURS_HINT =
-  "These existing memories are close to what you just wrote. Is the new one the newer state of the same thing as one of them (a status moved on, a decision made, the latest release or result)? Then settle it now: remember with only settle {holds: the new id, over: the old id, how: changed, why}; text beside it is stored as a separate memory. If it corrects one, how: corrected; if they disagree and you can't tell which holds, how: open. Otherwise do nothing.";
+  "These existing memories are close to what you just wrote. Is the new one the newer state of the same thing as one of them (a status moved on, a decision made, a plan called off, a problem fixed, the latest release or result)? Then settle it now: remember with only settle {holds: the new id, over: the old id, how: changed, why}; text beside it is stored as a separate memory. If it corrects one, how: corrected; if they disagree and you can't tell which holds, how: open. Otherwise do nothing.";
 
 /**
  * The line on the one neighbour that carries an open ask on the write's

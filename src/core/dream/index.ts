@@ -1767,6 +1767,12 @@ export class Dreams {
         '- The day\'s replay: the bundle\'s "today" lists what the day used or found useful, strongest first. A "reward" one (drawn on, or rated "changed what I did or said") is the plainest "replay me". "todayPairs" were used together: replay both, and link them if they belong together.',
         "- Folding: when several memories are parts of one event or one stretch of work (a day's merges, a release, one book), fold them: a gist with fold: true, citing them, that says the standing outcome they add up to — what holds now, not the session retold (that is the chapter's job). Give it its kind: self, person or entity when it is about someone. Never list a ruling (something the person said is always or never so) or a lesson (what was learned to do or avoid) as a fold's source: mention it in the fold's text instead, so it stays its own memory and keeps holding. The parts stay, folded in, and fade (readings, and strongly felt memories about you or someone, keep their own weight).",
         "- REM mixing: let loosely related memories touch. If a real pattern shows, write it as a gist in your own words, citing its sources. If two memories disagree, flag the pair; settle it only when the reason is plain (the waking self usually settles).",
+        // SINCE THEN (2026-12-21, the story bench's "a vivid incident outranks
+        // its later fix"): the night had the incident and its fix side by side,
+        // linked them and wrote the fix into a later feeling on the incident —
+        // none of which recall shows beside the incident, so a session acted on
+        // it as if it still held. A resolution is a plain reason (dream/CONTRACT.md §4).
+        "- Since then: when a newer memory mends, answers or calls off what an earlier one left standing (a danger fixed, a plan dropped, a worry answered, news taken back), settle {holds: the newer, over: the earlier, how: changed, why}. A link or a feeling alone is not shown beside the earlier one in recall, so it goes on reading as if it still held.",
         // NO RECORD IS UNKNOWN (2026-10-26, roadmap S3, guidance only): a gist
         // or a fold says what you did or didn't from a memory that says so.
         `- ${NO_RECORD_RULE}`,

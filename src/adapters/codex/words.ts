@@ -93,7 +93,7 @@ export function codexVoiceRule(model: string | undefined): string {
  */
 export function codexStopAsk(sessionId: string, chapter: number, model: string | undefined): string {
   return [
-    `${CODEX_STOP_OPENER_WORDS} 1) hand back what caught your attention since you last wrote, one idea each — what you read, what they said, what happened — with the counterparts session_end tool, session: ${sessionId}. ${codexVoiceRule(model)} \`handoff\` only if work here is unfinished; \`updates\` anything dated or open now done; ${DATED_ASK_CLAUSE}.`,
+    `${CODEX_STOP_OPENER_WORDS} 1) hand back what caught your attention since you last wrote, one idea each — what you read, what they said, what happened — with the counterparts session_end tool, session: ${sessionId}. ${codexVoiceRule(model)} \`handoff\` only if work here is unfinished; \`updates\` anything dated or open now done, or earlier and since changed (a plan dropped, a problem fixed); ${DATED_ASK_CLAUSE}.`,
     `2) Write chapter ${String(chapter)} with the counterparts chapter tool, session: ${sessionId} — your own account of this session, as ${reader(model)} in Codex.`,
   ].join("\n");
 }

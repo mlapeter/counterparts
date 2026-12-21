@@ -85,7 +85,12 @@ dreamer is the model (a background agent the session launches), outside this pro
 - **Settling is mostly not the dream's** (2026-09-29, held lightly). A dream flags a pair
   (an unsettled row in `contradictions`); the pair is raised awake next session, and to
   the owner when it is about him. A dream MAY settle a pair it was shown when the reason
-  is plain (`settle`, `why` required), and the trail names the dream.
+  is plain (`settle`, `why` required), and the trail names the dream. A newer memory
+  that mends, answers or calls off what an earlier one left standing (a fix after an
+  incident, a plan dropped, news taken back) is such a reason: the launch asks for
+  `changed` there (2026-12-21, the story bench, where the night linked an incident to its
+  fix and recall showed only the incident). A link or a later feeling is never shown
+  beside the earlier memory; a settle is.
 - **No promotion.** A dream nominates; only a core lane at consolidation promotes.
 
 ## 5. Contract

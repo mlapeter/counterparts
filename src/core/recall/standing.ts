@@ -196,6 +196,27 @@ export function standingOf(
       unsettled.push(p.b);
     }
   }
+  // A FOLD SPEAKS FOR ITS PARTS' EARLIER VERSIONS (2026-12-21, the story
+  // bench's incident and its fix). A part settled `changed` over an earlier
+  // memory (a fix over the incident) is then folded: the earlier one reads
+  // "earlier (now [fold])" by `headOf`, and ambient recall hides it behind
+  // the fold, but the fold's own line named only its parts, so the incident
+  // vanished from the turn without a trace. The fold now carries the pointer
+  // its part holds: `(earlier: [incident]; folds in …)`. One read, words only.
+  if (parts.length > 0) {
+    try {
+      const of = store.contradictionsOf(parts);
+      for (const part of parts) {
+        for (const p of of.get(part) ?? []) {
+          if (p.via !== null || p.state !== "settled" || p.how !== "changed" || isFoldPair(p)) continue;
+          if (p.holds !== part || p.over === null || p.over === id || parts.includes(p.over) || earlier.includes(p.over)) continue;
+          earlier.push(p.over);
+        }
+      }
+    } catch {
+      /* the fold's own pairs still speak */
+    }
+  }
   const rank = opts.rank;
   for (const list of [earlier, parts]) {
     if (rank === undefined || list.length < 2) continue;
