@@ -11,3 +11,6 @@
   one thing left standing, the dream settles them: `resolved` for a fix, `changed` for a plan dropped. When a
   change is then folded into a summary of its week, that summary's line names the earlier memory, so it no longer
   drops out of view without a trace.
+- **Going back to 0.4.8 after this release** loses nothing, but older builds read a resolution as an ordinary
+  `changed` pair. They label the earlier memory "Earlier (now …)" and hide it in ambient recall beside the fix. Its
+  strength is not cut, and it reads as before once this release is back.

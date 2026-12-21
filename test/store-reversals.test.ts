@@ -33,6 +33,7 @@ import { headOf, standingOf } from "../src/core/recall/index.js";
 import { NOT_INHERITED } from "../src/core/recall/standing.js";
 import { DREAM_MERGE_SOURCE, NEIGHBOURS_HINT, RESOLUTION_SOURCE, RETELL_SOURCE } from "../src/core/reconsolidation.js";
 import type { PutInput } from "../src/core/store/index.js";
+import { UNRESOLVED_META_KEY } from "../src/core/mint.js";
 
 let dir: string;
 const open: Counterpart[] = [];
@@ -79,6 +80,17 @@ function mem(c: Counterpart, body: string, over: Partial<PutInput> = {}): string
     physics: { birthDay: day, lastUsedDay: day },
     ...over,
   } as PutInput);
+}
+/** A night through the MCP `dream` tool, the door the dreamer uses: begin, then propose these changes. */
+async function dreamTool(c: Counterpart, changes: Record<string, unknown>[]): Promise<{ landed: Record<string, number>; fold: string | undefined }> {
+  const s = new McpServer({ counterpart: c, session: SESSION, scope: "/proj" });
+  const begin = await s.call("dream", { phase: "begin", session: SESSION });
+  if (begin.isError === true) throw new Error("begin refused");
+  const dream = begin.structuredContent["dream"] as string;
+  const p = await s.call("dream", { phase: "propose", session: SESSION, dream, changes });
+  if (p.isError === true || p.structuredContent["landed"] === undefined) throw new Error(`propose refused: ${JSON.stringify(p.structuredContent).slice(0, 300)}`);
+  const made = (p.structuredContent["made"] as { action: string; id: string }[] | undefined) ?? [];
+  return { landed: p.structuredContent["landed"] as Record<string, number>, fold: made.find((m) => m.action === "gist")?.id };
 }
 function payload(r: { content: readonly { text?: string }[] }): Record<string, unknown> {
   return JSON.parse(r.content[0]?.text ?? "{}") as Record<string, unknown>;
@@ -204,6 +216,36 @@ describe("through remember: a plan called off is `changed`; a fix is `resolved`"
     expect(prefix).toStartWith(`Since then: Cellar steps: tread and lamp [${second}], [${first}]`);
   });
 
+  test("a resolution closes the reminder it resolves: the date is spent, not carried onto the fix", async () => {
+    const c = brain();
+    nextDay(c);
+    const s = new McpServer({ counterpart: c, session: SESSION, scope: "/proj" });
+    const ahead = date(dateN + 5);
+    const dated = payload(await s.call("remember", { text: "The cellar steps are icy: get them salted before the coal comes.", title: "Salt the cellar steps", eventDate: ahead, remind: "plain" }));
+    const datedId = String(dated["id"]);
+    expect(c.store.row(datedId)?.event_date).toBe(ahead);
+    nextDay(c);
+    const fix = payload(await s.call("remember", { text: FIX, title: "Cellar steps salted and railed", updates: datedId, how: "resolved" }));
+    const fixId = String(fix["id"]);
+    expect(c.store.row(fixId)?.event_date ?? null).toBeNull();
+    expect(c.store.readProse(fixId).meta["remind"] ?? null).toBeNull();
+  });
+
+  test("a resolution closes the open item it resolves: the thread does not move on to the fix, open", async () => {
+    const c = brain();
+    nextDay(c);
+    const s = new McpServer({ counterpart: c, session: SESSION, scope: "/proj" });
+    const open = String(payload(await s.call("remember", { text: "Still to sort: the cellar steps ice over every frost and someone will fall.", title: "The icy cellar steps", unresolved: true }))["id"]);
+    expect(c.store.readProse(open).meta[UNRESOLVED_META_KEY]).toBe(true);
+    nextDay(c);
+    const fixId = String(payload(await s.call("remember", { text: FIX, title: "Cellar steps salted and railed", updates: open, how: "resolved" }))["id"]);
+    expect(c.store.readProse(fixId).meta[UNRESOLVED_META_KEY] ?? false).not.toBe(true);
+    expect(c.store.readProse(open).meta[UNRESOLVED_META_KEY] ?? false).not.toBe(true);
+    // Still current and whole: a resolution, not a cut.
+    expect(c.store.row(open)?.fade).toBe(1);
+    expect(standingOf(c.store, open)?.prefix).toStartWith("Since then: Cellar steps salted and railed");
+  });
+
   test("a deleted fix is not named", async () => {
     const c = brain();
     nextDay(c);
@@ -261,7 +303,7 @@ describe("night: a fix is resolved, a plan called off is changed; a fold names i
     expect([...turn.decision.surfaced, ...turn.decision.footnotes]).toContain(incident);
   });
 
-  test("a plan called off settled changed, then folded: the fold's line says earlier: [plan], by id and on a turn", () => {
+  test("a plan called off settled changed, then folded: the fold's line says earlier: [plan], by id and on a turn", async () => {
     const c = brain();
     nextDay(c);
     nextDay(c);
@@ -270,19 +312,13 @@ describe("night: a fix is resolved, a plan called off is changed; a fold names i
     nextDay(c);
     const off = mem(c, CALLED_OFF, { title: "The county fair trip is off" });
     const other = mem(c, "Thu: the wheelwright will look at the cracked cart axle on Monday.");
-    const begun = c.dreams.begin({ session: SESSION, scope: "/proj" });
-    if (!begun.ok) throw new Error(`begin refused: ${begun.reason}`);
-    const out = c.dreams.propose({
-      dream: begun.bundle.dream,
-      session: SESSION,
-      changes: [
+    const out = await dreamTool(c, [
         { action: "settle", holds: off, over: plan, how: "changed", why: "the trip was called off" },
         { action: "gist", fold: true, kind: "fact", title: "The household this week: what holds now", text: "No fair this Saturday; the cart axle waits for the wheelwright.", sources: [off, other] },
-      ] as never,
-    });
-    if (!out.ok) throw new Error(`propose refused: ${out.reason}`);
-    expect(out.results[1]).toMatchObject({ ok: true, reason: "folded" });
-    const fold = out.results[1]?.id as string;
+      ]);
+    expect(out.landed["folded"]).toBe(1);
+    expect(out.landed["settled-changed"]).toBe(1);
+    const fold = out.fold as string;
     expect(standingOf(c.store, plan)?.prefix).toBe(`Earlier (now [${fold}]): `);
     const st = standingOf(c.store, fold);
     expect(st?.suffix).toContain(`earlier: [${plan}]`);
@@ -295,24 +331,17 @@ describe("night: a fix is resolved, a plan called off is changed; a fold names i
     expect(standingOf(c.store, fold)?.suffix ?? "").not.toContain(plan);
   });
 
-  test("a part's own fold pointers, and a pointer to the fold itself, are not repeated as earlier", () => {
+  test("a part's own fold pointers, and a pointer to the fold itself, are not repeated as earlier", async () => {
     const c = brain();
     nextDay(c);
     const a = mem(c, "Mon: the garden gate latch was mended with a new spring.");
     const b = mem(c, "Mon: the hedge was trimmed along the lane side.");
-    const begun = c.dreams.begin({ session: SESSION, scope: "/proj" });
-    if (!begun.ok) throw new Error(`begin refused: ${begun.reason}`);
-    const out = c.dreams.propose({
-      dream: begun.bundle.dream,
-      session: SESSION,
-      changes: [{ action: "gist", fold: true, kind: "fact", title: "The garden on Monday", text: "The gate latch is mended and the hedge trimmed.", sources: [a, b] }] as never,
-    });
-    if (!out.ok) throw new Error(`propose refused: ${out.reason}`);
-    const fold = out.results[0]?.id as string;
+    const out = await dreamTool(c, [{ action: "gist", fold: true, kind: "fact", title: "The garden on Monday", text: "The gate latch is mended and the hedge trimmed.", sources: [a, b] }]);
+    const fold = out.fold as string;
     const st = standingOf(c.store, fold);
     expect(st?.suffix).not.toContain("earlier:");
   });
-  test("in the launch's order too: fold the fix first, then settle it over the incident in the same night", () => {
+  test("in the launch's order too: fold the fix first, then settle it over the incident in the same night", async () => {
     const c = brain();
     nextDay(c);
     nextDay(c);
@@ -321,19 +350,12 @@ describe("night: a fix is resolved, a plan called off is changed; a fold names i
     nextDay(c);
     const fix = mem(c, CALLED_OFF);
     const other = mem(c, "Thu: the wheelwright will look at the cracked cart axle on Monday.");
-    const begun = c.dreams.begin({ session: SESSION, scope: "/proj" });
-    if (!begun.ok) throw new Error(`begin refused: ${begun.reason}`);
-    const out = c.dreams.propose({
-      dream: begun.bundle.dream,
-      session: SESSION,
-      changes: [
+    const out = await dreamTool(c, [
         { action: "gist", fold: true, kind: "fact", title: "The household this week", text: "No fair this Saturday; the axle waits.", sources: [fix, other] },
         { action: "settle", holds: fix, over: incident, how: "changed", why: "the trip was called off" },
-      ] as never,
-    });
-    if (!out.ok) throw new Error(`propose refused: ${out.reason}`);
-    expect(out.results[1]).toMatchObject({ ok: true, reason: "settled-changed" });
-    const fold = out.results[0]?.id as string;
+      ]);
+    expect(out.landed["settled-changed"]).toBe(1);
+    const fold = out.fold as string;
     expect(standingOf(c.store, incident)?.prefix).toBe(`Earlier (now [${fold}]): `);
     expect(standingOf(c.store, fold)?.suffix).toContain(`earlier: [${incident}]`);
   });
