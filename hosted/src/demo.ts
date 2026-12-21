@@ -384,9 +384,9 @@ export const DEMO_WORDS = {
   noVisitor: "There's no demo conversation here yet. Say something first.",
   keepAsked: "Keeping this one: sign up on the next page, and your counterpart's memories come with you.",
   // TRY6-D, the share link.
-  shareMade: "Anyone with this link can see this whole chat and continue it.",
+  shareMade: "Anyone with this link can see this chat and what it kept, continue it, or erase it.",
   /** `/demo/share`'s second, smaller line (`saidSmall`), shown under `shareMade`. */
-  shareEnds: "Clearing or saving the chat ends the link.",
+  shareEnds: "Erasing or saving ends the link.",
   noLink: "That link doesn't work any more. It may have been replaced, or the counterpart was cleared.",
   adoptAsk: "This browser has its own demo counterpart. Switch to the shared one? Your own one here is left as it is, and erased 14 days after its last message.",
   adoptLimit: "Too many tries from this network today. Try the link again tomorrow.",

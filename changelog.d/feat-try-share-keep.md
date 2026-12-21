@@ -5,5 +5,5 @@
   calls a pending keep off instead of being refused; that sign-up link then moves nothing and the account page says
   "This chat moved on; start Save again." Once a keep moves the memories, the link dies and every other browser of
   that chat is unlinked and starts on a fresh demo. `/demo/state` adds `devicesJoined` (every browser, while sharing
-  is on); the share panel says "Anyone with this link can see this whole chat and continue it.", with
-  `saidSmall` "Clearing or saving the chat ends the link." Hosted only.
+  is on); the share panel says "Anyone with this link can see this chat and what it kept, continue it, or erase it.", with
+  `saidSmall` "Erasing or saving ends the link." Hosted only.
