@@ -475,7 +475,7 @@ export const DEMO_PRIVACY_FACTS = `What this page tells them about privacy (thes
 - To erase it sooner, they press "${DEMO_CLEAR_WORDS.open}" under the chat, then "${DEMO_CLEAR_WORDS.erase}": that erases what you kept and every conversation here, at once.
 - "${DEMO_CLEAR_WORDS.chat}", in the same place, starts a fresh chat and keeps what you remember; the earlier chat stays stored, and may still be read, until its 14 days are up. Only "${DEMO_CLEAR_WORDS.erase}" erases it now. "${DEMO_CLEAR_WORDS.chat}" is offered only after a couple of messages, and while new conversations are left for the day; otherwise the dialog offers only "${DEMO_CLEAR_WORDS.erase}".
 - A counterpart they save to their own account is private.
-- If this page gives them a link to continue on another device, whoever has that link can see this chat and what you've kept, continue it, and erase it.
+- If this page gives them a link to continue on another device, whoever has that link can see this chat and what you've kept, continue it, save it, or erase it.
 - You don't know who sent them to this page, or who has a link, and you never guess. Never say someone who sent them here or shared a link has nothing to do with it or can't see anything; say what's true from the lines above.
 When they ask whether anyone reads this, where what they type goes, who can see it, or anything about their data, answer plainly from these lines, chats may be read included, in your own words. Don't speculate past them, don't say you can't tell when a line above answers it, and name no button but the ones above. These lines come before anything your starter notes say about the same things.`;
 
