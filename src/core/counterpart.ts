@@ -73,6 +73,7 @@ import {
   saveSessionSemantic,
   RATED_MAX_PER_CALL,
   RATED_ROW_IDS_MAX,
+  ledLines,
   rateableSet,
   ratedCoverage,
   readRatings,
@@ -4670,6 +4671,29 @@ export class Counterpart {
   }
 
   /**
+   * A summary's line may lead with the folded memory that matched
+   * (`recall/fold-lead.ts`), so its first id is the part's while the showing on
+   * record is the summary's. A rating given by the part's id is that line's,
+   * unless the summary is rated by its own id in the same call, or the part was
+   * itself shown or opened.
+   */
+  private ratedByPart(sessionId: string, entries: readonly unknown[], shown: ReadonlyMap<string, unknown>): readonly unknown[] {
+    const idOf = (e: unknown): string | null => {
+      const raw = e !== null && typeof e === "object" ? (e as { id?: unknown }).id : undefined;
+      return typeof raw === "string" ? raw.trim() : null;
+    };
+    const sent = new Set(entries.map(idOf));
+    if (![...sent].some((id) => id !== null && id.length > 0 && !shown.has(id))) return entries;
+    const led = ledLines(this.store, sessionId, RECALL_DECISION_EVENT);
+    if (led.size === 0) return entries;
+    return entries.map((e) => {
+      const id = idOf(e);
+      const line = id === null || shown.has(id) ? undefined : led.get(id);
+      return line === undefined || !shown.has(line) || sent.has(line) ? e : { ...(e as object), id: line };
+    });
+  }
+
+  /**
    * THE `rated` FIELD (2026-10-14; Mike's call, lightly held): the session
    * scores the memories it was shown, 0–3, on `session_end` —
    * `recall/rated.ts` holds the anchors, the lanes and the validation. One
@@ -4744,7 +4768,7 @@ export class Counterpart {
     for (const [id, c] of Object.entries(state.credited)) {
       if (c.tier === "engaged" && c.day === day && c.turn === state.turn) drewOn.add(id);
     }
-    const { rated, refused, replaced } = readRatings(entries, shown, drewOn);
+    const { rated, refused, replaced } = readRatings(this.ratedByPart(sessionId, entries, shown), shown, drewOn);
     let floor = 0;
     /**
      * Co-use pairs this session already linked ON THIS TURN (review of #525):

@@ -757,6 +757,17 @@ deliberate path is unchanged: facts mode already folds a chain under its head, m
 marks an earlier moment `earlier (now [id])` (Group 2b), and every other answer carries the
 label.
 
+**[M] A summary's line leads with the folded memory that matched** (2026-12-22, `fold-lead.ts`;
+switch `FOLD_LEAD`). When the head standing in is a dream fold and the turn's words reached one of
+its parts, the line reads `<part's title> [part], in: <summary> [summary]`, in place of the bare
+`folds in [ids]`. Only a part the head rule alone held back (its verdict is `inhibited`: it cleared
+dedup, floor, bar, echo, project and LT3-D's hold), not removed or held for removal, not below
+reach, not closed by the folder setting; and only one with no change, correction or doubt of its
+own over it, under a summary that is itself current. Otherwise the line is as it was, so an
+out-of-date title still never shows without what replaced it. The showing on record is the
+summary's (`part` on its decision row names the part, by id); a rating given by the part's id is
+read as that line's (`Counterpart#ratedByPart`).
+
 ## 6c. A deliberate result says where it came from (2026-09-30)
 
 **[M]** Every row the deliberate path returns carries `from`: the session that wrote it

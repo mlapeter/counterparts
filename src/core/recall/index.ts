@@ -56,6 +56,8 @@ import { armOf } from "./arms.js";
 import type { TurnArms } from "./arms.js";
 import type { BeliefLine } from "./render.js";
 import { headOf, standingOf, unsettledCompetition } from "./standing.js";
+import { foldLeads } from "./fold-lead.js";
+import type { FoldLead } from "./fold-lead.js";
 import type { RenderResult, Resolve, Resolved } from "./render.js";
 import { StepClock } from "./steps.js";
 import { withTunables } from "./tunables.js";
@@ -171,6 +173,7 @@ export * from "./prefs.js";
 export * from "./prime.js";
 export * from "./render.js";
 export * from "./session.js";
+export { ledLines } from "./fold-lead.js";
 export { SEE_ALSO_NAMES_READ, namedIds, recallableRow, seeAlso } from "./activate.js";
 export { STEP_NAMES, StepClock } from "./steps.js";
 export type { StepName } from "./steps.js";
@@ -1063,10 +1066,25 @@ export class Recall {
     // The turn's verdicts from here on: a brought-along candidate's own
     // (below its bar, say) is replaced by its see-also one; one no channel
     // reached is added.
-    const verdicts: CandidateVerdict[] = along.length === 0 ? gated.verdicts : [
+    const judged: CandidateVerdict[] = along.length === 0 ? gated.verdicts : [
       ...gated.verdicts.map((v) => along.find((x) => x.id === v.id)?.verdict ?? v),
       ...along.filter((x) => !gated.verdicts.some((v) => v.id === x.id)).map((x) => x.verdict),
     ];
+
+    // A SUMMARY'S LINE LEADS WITH THE FOLDED MEMORY THAT MATCHED (2026-12-22,
+    // `fold-lead.ts`): which part, by the summary's id. Its verdict says so by id.
+    const leads = this.tunables.FOLD_LEAD
+      ? foldLeads({
+          store: this.store,
+          day,
+          shown: [...gated.surfaced, ...gated.footnotes].map((c) => c.id),
+          candidates,
+          verdicts: gated.verdicts,
+          ...(turn.namedClosed === undefined ? {} : { closed: turn.namedClosed }),
+        })
+      : new Map<string, FoldLead>();
+    clock.lap("settledOver");
+    const verdicts = leads.size === 0 ? judged : judged.map((v) => (leads.has(v.id) ? { ...v, part: (leads.get(v.id) as FoldLead).id } : v));
 
     const docs = new Map<string, ProseDoc>();
     for (const c of candidates) docs.set(c.id, c.doc);
@@ -1084,7 +1102,7 @@ export class Recall {
         let s: { prefix: string; suffix: string } | null = null;
         try {
           // Its `(earlier: …)` pointers, the best-reached this turn first.
-          s = standingOf(this.store, id, { rank: (e) => byId.get(e)?.activation });
+          s = standingOf(this.store, id, { rank: (e) => byId.get(e)?.activation, led: leads.has(id) });
         } catch {
           s = null;
         }
@@ -1135,7 +1153,10 @@ export class Recall {
       const who = readerOf(id);
       const r = who === null ? base : { ...base, reader: who };
       const st = standing(id);
-      const withStanding = st === null ? r : { ...r, standing: { prefix: st.prefix, suffix: st.suffix } };
+      const led = leads.get(id);
+      const partNote = led === undefined ? null : readerOf(led.id);
+      const lead = led === undefined ? {} : { lead: { id: led.id, title: resolveDoc(docs.get(led.id), led.id).title, titleBytes: this.tunables.FOLD_LEAD_TITLE_BYTES, after: `${led.suffix}${partNote === null ? "" : ` (${partNote})`}` } };
+      const withStanding = { ...r, ...lead, ...(st === null ? {} : { standing: { prefix: st.prefix, suffix: st.suffix } }) };
       if (alongIds.has(id)) return { ...withStanding, seeAlso: true, titleBytes: this.tunables.SEE_ALSO_TITLE_BYTES };
       return linked.has(id) ? { ...withStanding, linked: true } : withStanding;
     };

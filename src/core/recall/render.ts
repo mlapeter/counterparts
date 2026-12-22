@@ -174,6 +174,13 @@ export interface Resolved {
    */
   readonly standing?: { readonly prefix: string; readonly suffix: string };
   /**
+   * THE FOLDED MEMORY THIS SUMMARY'S LINE LEADS WITH (2026-12-22,
+   * `fold-lead.ts`): the one the turn matched, by title and id, `in:` the
+   * summary. In front of everything else, its title clipped on its own.
+   * `after`: its own pointers, as its line alone would carry. Absent: none.
+   */
+  readonly lead?: { readonly id: string; readonly title: string; readonly titleBytes: number; readonly after: string };
+  /**
    * A reader host's own note (CX2, `core/reader-note.ts`): "gpt-x in Codex's own
    * note about itself and the owner — not about us". After the text, outside the
    * clip, like the standing's pointer. Absent: an ordinary memory.
@@ -268,7 +275,8 @@ export function clip(text: string, maxBytes: number): string {
  * belongs.
  */
 function label(r: Resolved): string {
-  return `${r.linked === true ? `${FRAMING.linked} ` : ""}${r.seeAlso === true ? `${FRAMING.seeAlso} ` : ""}${r.journal === true ? `${FRAMING.journal} ` : ""}${r.standing?.prefix ?? ""}`;
+  const lead = r.lead === undefined ? "" : `${clip(r.lead.title, r.lead.titleBytes)} [${r.lead.id}]${r.lead.after}, in: `;
+  return `${lead}${r.linked === true ? `${FRAMING.linked} ` : ""}${r.seeAlso === true ? `${FRAMING.seeAlso} ` : ""}${r.journal === true ? `${FRAMING.journal} ` : ""}${r.standing?.prefix ?? ""}`;
 }
 
 /** The standing's pointer, after the text and outside the clip, like the label. */

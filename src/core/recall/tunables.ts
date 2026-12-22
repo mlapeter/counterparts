@@ -248,6 +248,13 @@ export interface RecallTunables {
    *  memory, however many paths reach it. Counted when it binds. CAL. */
   HOP_CEILING: number;
 
+  /** Does a summary's line lead with the folded memory that matched
+   *  (`fold-lead.ts`, 2026-12-22)? Off: the line names its parts by bare id after it, as before. */
+  FOLD_LEAD: boolean;
+  /** Bytes of the folded memory's title at the front of a summary's line (clipped as a
+   *  title is). As tight as see-also's: it shares the line with the summary's own. CAL. */
+  FOLD_LEAD_TITLE_BYTES: number;
+
   // ── see-also from named ids (PP1, 2026-10-29, an experiment) ─────────────
   // Trying a memory that names another's id bringing it along (`activate.ts#seeAlso`),
   // to see the 10-25 ping/pong miss close and stay closed. Revert by setting
@@ -868,6 +875,9 @@ export const TUNABLES: RecallTunables = {
   LINK_POINTER_MIN_FRACTION: 0.05,
   SPREAD_SEEDS: 24,
   HOP_CEILING: 1,
+
+  FOLD_LEAD: true,
+  FOLD_LEAD_TITLE_BYTES: 100,
 
   // true -> false (PP1 revert, 2026-12-15, ROADMAP): the bar (see-also'd rated at
   // least as well as plain footnotes) missed a fourth time, days 69-85: 0.52 mean
