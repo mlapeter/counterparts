@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.10 — 2026-12-22
+
+If you have the Claude Code plugin or the sidebar, please update: in Claude Code, `/plugin` → Marketplaces → counterparts → Update marketplace, then restart Claude Code. Updating npm, or only the sidebar, doesn't update the plugin. No store-format change.
 
 - **The Claude Code plugin's hook commands are written as one string.** Claude Code runs them
   through the shell, on macOS, Linux and Windows, and a plugin folder with a space in its path
