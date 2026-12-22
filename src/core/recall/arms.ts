@@ -64,7 +64,8 @@ export const ARMS: readonly ArmSpec[] = [
     name: "lt3p-prefs",
     // After OQ4's last day (12-14), so it never hides OQ4's header mid-read (Mike, 12-01 08:11).
     start: "2026-12-15",
-    end: "2026-12-29",
+    // 12-29 at first; Mike extended it 2026-12-22, so the narrowed pick (#1042) gets two weeks of its own.
+    end: "2027-01-12",
     description:
       "LT3-P: old = an owner preference about him or us the turn cues shown as a title, as today (the pick logged), new = shown in full with its id, once per session, at most 3 a turn. recall/prefs.ts; docs/CHECK-AFTER.md, LT3-P.",
   },

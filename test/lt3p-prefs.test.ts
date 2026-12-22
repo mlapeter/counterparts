@@ -101,10 +101,10 @@ describe("the pick, pure", () => {
     expect(aboutOwnerPreference({ ...ruling, title: "Mike thanked me for the day" })).toBe(false);
   });
 
-  test("the arm starts 12-15, after OQ4's last day, and ends 12-29", () => {
+  test("the arm starts 12-15, after OQ4's last day, and ends 2027-01-12", () => {
     const a = ARMS.find((x) => x.name === LT3P_ARM);
     expect(a?.start).toBe("2026-12-15");
-    expect(a?.end).toBe("2026-12-29");
+    expect(a?.end).toBe("2027-01-12");
     const oq4 = ARMS.find((x) => x.name === "oq4-header");
     expect(oq4 === undefined || oq4.end < (a?.start ?? "")).toBe(true);
   });
