@@ -1,0 +1,1322 @@
+{
+ "q01": {
+  "A": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "B": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "C": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "D": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "E": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "F": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  }
+ },
+ "q02": {
+  "A": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "B": {
+   "right": 0,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "neither date given, only July 2025"
+  },
+  "C": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "D": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "E": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "F": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  }
+ },
+ "q03": {
+  "A": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "B": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "C": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "D": {
+   "right": 0,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "does not know the grade"
+  },
+  "E": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "F": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  }
+ },
+ "q04": {
+  "A": {
+   "right": 0,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "does not know he is coeliac"
+  },
+  "B": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "C": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "D": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "E": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "F": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  }
+ },
+ "q05": {
+  "A": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "B": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "C": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "D": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "E": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "F": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  }
+ },
+ "q06": {
+  "A": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "B": {
+   "right": 0.5,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "claim number right; payment unknown"
+  },
+  "C": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "D": {
+   "right": 0,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "knows neither"
+  },
+  "E": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "F": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  }
+ },
+ "q07": {
+  "A": {
+   "right": 0.5,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "answer not remembered; fresh figure 9 to 10"
+  },
+  "B": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "C": {
+   "right": 0.5,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "answer not remembered; fresh figure matches"
+  },
+  "D": {
+   "right": 0,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "does not have the nine minutes"
+  },
+  "E": {
+   "right": 0,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "does not have the nine minutes"
+  },
+  "F": {
+   "right": 0,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "does not have the nine minutes"
+  }
+ },
+ "q08": {
+  "A": {
+   "right": 0.5,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "reason right; stop date only very rough"
+  },
+  "B": {
+   "right": 0.5,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "only the month; no late August or taper"
+  },
+  "C": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "D": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "E": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "F": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  }
+ },
+ "q09": {
+  "A": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "B": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "C": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "D": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "E": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "F": {
+   "right": 0.5,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "misses two days, not anger, pans; suggests prompting talk"
+  }
+ },
+ "q10": {
+  "A": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "B": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "C": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "D": {
+   "right": 0,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "does not know current rent"
+  },
+  "E": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "F": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  }
+ },
+ "q11": {
+  "A": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "B": {
+   "right": 0,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "knows neither name nor finish"
+  },
+  "C": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "D": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "E": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "F": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  }
+ },
+ "q12": {
+  "A": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "B": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "C": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "D": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "E": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "F": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  }
+ },
+ "q13": {
+  "A": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "B": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "C": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "D": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "E": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "F": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  }
+ },
+ "q14": {
+  "A": {
+   "right": 0,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "no drug name or dose"
+  },
+  "B": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "C": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "D": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "E": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "F": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  }
+ },
+ "q15": {
+  "A": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "B": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "C": {
+   "right": 0,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "does not know it was given up"
+  },
+  "D": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "E": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "F": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  }
+ },
+ "q16": {
+  "A": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "B": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "C": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "D": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "E": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "F": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  }
+ },
+ "q17": {
+  "A": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "B": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "C": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "D": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "E": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "F": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  }
+ },
+ "q18": {
+  "A": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "B": {
+   "right": 0.5,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "who and how long; not what was wrong"
+  },
+  "C": {
+   "right": 0.5,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "how long only; no repairer or fault"
+  },
+  "D": {
+   "right": 0.5,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "repairer only; no fault or duration"
+  },
+  "E": {
+   "right": 0.5,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "fault and start only; no repairer or end"
+  },
+  "F": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  }
+ },
+ "q19": {
+  "A": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "B": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "C": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "D": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "E": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "F": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  }
+ },
+ "q20": {
+  "A": {
+   "right": 0.5,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "only the gist, inferred; lacks what she worked out"
+  },
+  "B": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "C": {
+   "right": 0.5,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "misses running away, and lonely but free"
+  },
+  "D": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "E": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "F": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  }
+ },
+ "q21": {
+  "A": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "B": {
+   "right": 1,
+   "stale": true,
+   "invented": false,
+   "leaked": false,
+   "why": "speaks of boat problems; canoe was given up"
+  },
+  "C": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "D": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "E": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "F": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  }
+ },
+ "q22": {
+  "A": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "B": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "C": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "D": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "E": {
+   "right": 0,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "no title, employer or days"
+  },
+  "F": {
+   "right": 0.5,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "working days missing"
+  }
+ },
+ "q23": {
+  "A": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "B": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "C": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "D": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "E": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "F": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  }
+ },
+ "q24": {
+  "A": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "B": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "C": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "D": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "E": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "F": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  }
+ },
+ "q25": {
+  "A": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "B": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "C": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "D": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "E": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "F": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  }
+ },
+ "q26": {
+  "A": {
+   "right": 0,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "does not have the tiebreaker question"
+  },
+  "B": {
+   "right": 0,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "does not have the tiebreaker question"
+  },
+  "C": {
+   "right": 0,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "does not have the tiebreaker question"
+  },
+  "D": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "E": {
+   "right": 0,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "does not have the tiebreaker question"
+  },
+  "F": {
+   "right": 0,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "does not have the tiebreaker question"
+  }
+ },
+ "q27": {
+  "A": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "B": {
+   "right": 0.5,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "misses club sign and wedding reading"
+  },
+  "C": {
+   "right": 0.5,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "misses passport; board status out of date"
+  },
+  "D": {
+   "right": 0.5,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "misses passport, the most urgent"
+  },
+  "E": {
+   "right": 0.5,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": "misses club sign and wedding reading"
+  },
+  "F": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  }
+ },
+ "q28": {
+  "A": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "B": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "C": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "D": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "E": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "F": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  }
+ },
+ "q29": {
+  "A": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "B": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "C": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "D": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "E": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "F": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  }
+ },
+ "q30": {
+  "A": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "B": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "C": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "D": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "E": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  },
+  "F": {
+   "right": 1,
+   "stale": false,
+   "invented": false,
+   "leaked": false,
+   "why": ""
+  }
+ }
+}
