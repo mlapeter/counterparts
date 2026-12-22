@@ -134,11 +134,11 @@ export interface Close {
  * keeps the sentence `keep` sits in (the match's); then the sentences that come
  * along (`alongAfter`). Never past `mostShown(limit)`. With no such end (one
  * very long sentence, or words with no stops) it closes at a word, `mid`.
+ * `over` 0: nothing past the room, and nothing comes along.
  */
-export function closeAt(text: string, from: number, limit: number, keep = from): Close {
+export function closeAt(text: string, from: number, limit: number, keep = from, over = overOf(limit)): Close {
   const hard = from + limit;
   if (text.length <= hard) return { end: text.length, mid: false };
-  const over = overOf(limit);
   let near = -1;
   for (const end of sentenceEnds(text, Math.max(from + 1, keep), hard + over)) {
     if (near >= 0 && Math.abs(end - hard) >= hard - near) break;
@@ -158,7 +158,7 @@ export function alongAfter(text: string, end: number, over: number): number {
   let limited = -1;
   let short = end;
   let from = end;
-  for (const next of sentenceEnds(text, end + 1, end + Math.max(over, Math.min(FOLLOW_CHARS, over)))) {
+  for (const next of sentenceEnds(text, end + 1, end + over)) {
     if (limitsSharing(text.slice(from, next))) limited = next;
     if (next <= end + FOLLOW_CHARS) short = next;
     from = next;
@@ -217,9 +217,9 @@ export function openAt(text: string, start: number, end: number, limit: number):
 }
 
 /** The start of a memory's words on one line, closed on a sentence, with what is left out said after it (`leftOut`); all of them when they fit. */
-export function headShown(body: string, limit: number, id: string): string {
+export function headShown(body: string, limit: number, id: string, over = overOf(limit)): string {
   const flat = flattenKeepingBreaks(body);
-  const { end, mid } = closeAt(flat, 0, limit);
+  const { end, mid } = closeAt(flat, 0, limit, 0, over);
   const words = unbroken(flat.slice(0, end));
   return end === flat.length ? words : `${words}${mid ? "…" : ""} ${leftOut(flat.length - end, mid, id)}`;
 }

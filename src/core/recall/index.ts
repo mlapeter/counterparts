@@ -1084,8 +1084,7 @@ export class Recall {
     };
     const resolve: Resolve = (id) => {
       const doc = docs.get(id);
-      const base0 = resolveDoc(doc, id);
-      const base = promoted.has(id) && doc !== undefined ? { ...base0, body: doc.body } : base0;
+      const base = resolveDoc(doc, id);
       const who = readerOf(id);
       const r = who === null ? base : { ...base, reader: who };
       const led = leads.get(id);
@@ -2111,7 +2110,7 @@ function resolveDoc(doc: ProseDoc | undefined, id: string): Resolved {
   if (doc === undefined) return { title: id, gist: id };
   const firstLine = doc.body.split("\n").find((l) => l.trim().length > 0) ?? "";
   const paragraph = doc.body.split(/\n\s*\n/).find((p) => p.trim().length > 0) ?? doc.body;
-  return { title: doc.title ?? firstLine, gist: paragraph, journal: doc.type === "episode" };
+  return { title: doc.title ?? firstLine, gist: paragraph, body: doc.body, journal: doc.type === "episode" };
 }
 
 export type { Kind, CandidateVerdict, Verdict, Background, GateState, UseTier, CreditOutcome };

@@ -22,6 +22,8 @@
  * sentinel (§9 OUTPUTS).
  */
 
+import { flattenKeepingBreaks, headShown, overOf, unbroken } from "../excerpt.js";
+
 /**
  * THE OQ4 PROBE, STEP 0 → STEP 1 → STEP 2. The "quietly available / ignorable"
  * header was v1's deliberate, never-measured probe of whether footnotes are
@@ -195,7 +197,12 @@ export interface Resolved {
    * clip, like the standing's pointer. Absent: an ordinary memory.
    */
   readonly reader?: string;
-  /** LT3-P: the memory's whole text, for a preference shown in full. Absent: its gist. */
+  /**
+   * The memory's whole text: what a preference shown in full shows, and what a
+   * loud line's `gist` (its first paragraph) is the start of, so the line can
+   * finish a sentence, bring a condition along and say what it leaves out
+   * (`excerpt.ts`). Absent: its gist is all there is.
+   */
   readonly body?: string;
 }
 
@@ -292,6 +299,31 @@ function after(r: Resolved): string {
   return `${r.standing?.suffix ?? ""}${r.reader === undefined ? "" : ` (${r.reader})`}`;
 }
 
+/**
+ * A memory's own words in a line: whole when they fit `maxBytes`, else closed
+ * on a sentence, with what is left out said and the id (`excerpt.ts`). A loud
+ * line (`paragraph`) starts from the first paragraph alone. `tight`: nothing
+ * past the room, for a render short of bytes.
+ */
+function wordsShown(r: Resolved, id: string, maxBytes: number, paragraph: boolean, tight: boolean): string {
+  const body = r.body ?? r.gist;
+  const fits = charsWithin(body, maxBytes);
+  const room = paragraph ? Math.min(fits, unbroken(flattenKeepingBreaks(r.gist)).length) : fits;
+  return headShown(body, room, id, tight ? 0 : overOf(fits));
+}
+
+/** How many characters of `text`, on one line, `maxBytes` holds; `maxBytes` when it holds them all. */
+function charsWithin(text: string, maxBytes: number): number {
+  let bytes = 0;
+  let chars = 0;
+  for (const ch of unbroken(flattenKeepingBreaks(text))) {
+    bytes += byteLength(ch);
+    if (bytes > maxBytes) return chars;
+    chars += ch.length;
+  }
+  return maxBytes;
+}
+
 function openMarker(turn: number): string {
   return `<!-- counterparts:recall t=${turn} -->`;
 }
@@ -324,6 +356,7 @@ function compose(
   affect: boolean,
   beliefs: readonly BeliefLine[] = [],
   preferences: readonly string[] = [],
+  tight = false,
 ): Composition {
   const lines: string[] = [openMarker(input.turn)];
   if (affect) lines.push(FRAMING.affect);
@@ -331,7 +364,7 @@ function compose(
     lines.push("", FRAMING.surfacedHeader);
     for (const id of surfaced) {
       const r = resolve(id);
-      lines.push(`- ${label(r)}${clip(r.gist, input.gistBytes)}${after(r)}`);
+      lines.push(`- ${label(r)}${wordsShown(r, id, input.gistBytes, true, tight)}${after(r)}`);
     }
   }
   // LT3-P: the owner's preferences in full, ids shown so they can be rated.
@@ -339,7 +372,7 @@ function compose(
     lines.push("", FRAMING.preferencesHeader);
     for (const id of preferences) {
       const r = resolve(id);
-      lines.push(`- ${label(r)}${clip(r.body ?? r.gist, input.preferenceBytes ?? input.gistBytes)} [${id}]${after(r)}`);
+      lines.push(`- ${label(r)}${wordsShown(r, id, input.preferenceBytes ?? input.gistBytes, false, tight)} [${id}]${after(r)}`);
     }
   }
   if (footnotes.length > 0) {
@@ -413,8 +446,11 @@ export function render(input: RenderInput, resolveLine: Resolve): RenderResult {
     };
   }
 
+  // Short of bytes, the words past a line's room go first of all: finishing a
+  // sentence never costs another memory its line.
+  let tight = false;
   for (;;) {
-    const c = compose(input, resolve, surfaced, footnotes, affect, beliefs, preferences);
+    const c = compose(input, resolve, surfaced, footnotes, affect, beliefs, preferences, tight);
     if (c.bytes <= input.budgetBytes) {
       return {
         text: c.text,
@@ -431,6 +467,10 @@ export function render(input: RenderInput, resolveLine: Resolve): RenderResult {
         sentinel: c.sentinel,
         pressure: c.bytes >= input.budgetBytes * input.pressureRatio,
       };
+    }
+    if (!tight && surfaced.length + preferences.length > 0) {
+      tight = true;
+      continue;
     }
     let cut = false;
     // The leads first, weakest line first: the render is then what it was without them.

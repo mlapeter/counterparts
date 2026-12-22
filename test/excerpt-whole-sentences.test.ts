@@ -18,6 +18,8 @@ import { RECALL_RESULT_CHARS } from "../src/adapters/mcp/deliberate.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { FOLLOW_CHARS, alongAfter, closeAt, flattenKeepingBreaks, limitsSharing, mostShown, openAt, overOf, sentenceEnds, unbroken } from "../src/core/excerpt.js";
+import { render } from "../src/core/recall/render.js";
+import type { Resolved } from "../src/core/recall/render.js";
 import { findable } from "./store-fixture.js";
 
 const NOW = Date.parse("2026-10-03T22:00:00Z");
@@ -132,6 +134,47 @@ describe("the memories shown beside a save", () => {
     const mine = near.find((n) => n.id === id);
     expect(mine?.excerpt).toContain("and that Sam must not be told.");
     expect(mine?.excerpt).toMatch(new RegExp(`\\. \\[\\d+ more characters not shown: open ${id}\\]$`));
+  });
+});
+
+describe("the lines that come to mind each turn", () => {
+  const line = (body: string, over: Partial<{ budgetBytes: number; footnotes: string[] }> = {}): { text: string; footnotes: string[]; trimmed: number } => {
+    const gist = body.split(/\n\s*\n/)[0] ?? body;
+    const r = render(
+      { turn: 1, affectFlag: false, surfaced: ["mem_a"], footnotes: over.footnotes ?? [], budgetBytes: over.budgetBytes ?? 2048, gistBytes: 240, titleBytes: 150, pressureRatio: 0.9 },
+      (id): Resolved => (id === "mem_a" ? { title: "Priya", gist, body } : { title: `The ${id} errand`, gist: "" }),
+    );
+    return { text: r.text.split("\n").find((l) => l.startsWith("- ")) ?? "", footnotes: r.footnotes, trimmed: r.trimmed.length };
+  };
+
+  test("a sentence across the line's end is finished", () => {
+    const { text } = line(`${pad("rye", 180)}${TOLD}, and please don't tell Sam. ${pad("dusk", 400)}`);
+    expect(text).toContain(`${TOLD}, and please don't tell Sam.`);
+    expect(text).toMatch(/\[\d+ more characters not shown: open mem_a\]$/);
+  });
+
+  test("a condition in the paragraph after comes along; an ordinary paragraph after doesn't, and is said", () => {
+    expect(line(`${TOLD}.\n\nThis is between us.\n\n${pad("dusk", 400)}`).text).toStartWith(`- ${TOLD}. This is between us. `);
+    expect(line(`${TOLD}.\n\nThe loaves went into the oven on time that day, all but the last of them, which nobody had shaped at all.`).text).toMatch(new RegExp(`^- ${TOLD}\\. \\[\\d+ more characters not shown: open mem_a\\]$`));
+  });
+
+  test("a memory shown whole says nothing more", () => {
+    expect(line(`${TOLD}.`).text).toBe(`- ${TOLD}.`);
+  });
+
+  test("short of bytes, the words past the line's room go before any footnote does", () => {
+    const body = `${pad("rye", 180)}${TOLD}, and please don't tell Sam. ${pad("dusk", 400)}`;
+    const footnotes = ["mem_b", "mem_c", "mem_d"];
+    const wide = line(body, { footnotes });
+    const full = render(
+      { turn: 1, affectFlag: false, surfaced: ["mem_a"], footnotes, budgetBytes: 2048, gistBytes: 240, titleBytes: 150, pressureRatio: 0.9 },
+      (id): Resolved => (id === "mem_a" ? { title: "Priya", gist: body, body } : { title: `The ${id} errand`, gist: "" }),
+    ).bytes;
+    const tight = line(body, { footnotes, budgetBytes: full - 1 });
+    expect(tight.footnotes).toEqual(footnotes);
+    expect(tight.trimmed).toBe(0);
+    expect(tight.text.length).toBeLessThan(wide.text.length);
+    expect(tight.text).toContain("not shown: open mem_a]");
   });
 });
 
