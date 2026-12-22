@@ -2565,3 +2565,42 @@ both narrow. The arm and its assignment are unchanged.
   "new" is the shipped default is armed; the pattern is kept and tested on made-up changes
   (`test/session-arms.test.ts`).
 - Old rows naming `oq4-header` still read; `probe-oq4` prints a by-arm table for live arms only.
+
+## 2026-12-22 — a summary's line leads with the folded memory that matched (lightly held)
+
+**Why it was as it was.** 10-11 (`8b2da4a9`): earlier versions had been shown 55 times after a later
+memory settled over them, 51 without it, so the head stands in for what it settled over. A fold is
+written through the same door as a change, so its parts got the same rule. 11-14 (`cb3f09b8`,
+`2683d2f6`): a fold's part is not out of date, so its label became "folded into", on purpose words
+only. What was left: the turn matches a fact by its title, and is shown a summary titled by its week,
+with the fact as one bare id among several.
+
+**What changed.** The words again, not the rule: the summary still stands in, and its line names the
+part in front. `fold-lead.ts` reads the gate's verdict rather than asking its questions again.
+
+- **Title only from the render.** The verdict and the durable row carry `part`, an id; an erased
+  memory's title is nowhere to outlive it.
+- **The other parts' ids are left off that line.** They were bare ids, and opening the summary names
+  them. A line with no lead keeps them.
+- **The part is not recorded as shown.** The summary is, as before, so dedup, habituation and coverage
+  count one line once. Its id is the first on the line, though, so a rating or a `drewOn` by it goes to the line,
+  unless the memory tools already gave the session that part (opened, found by a question, or listed as a
+  neighbour of a save): then both read it as itself, so an open is its one use.
+- **LT3-P's pick has no lead, in either arm.** Its full showing is recorded apart (`lt3p.full`), where
+  `ledLines` doesn't look; and the arms are compared on opens of the pick, which a lead in the "old"
+  arm would draw to the part.
+- **The leads give way first.** Before anything else is cut, weakest line first, and each line goes back
+  to its old words. `part` is on the row only for a lead that was rendered.
+- **What no record shows.** 11-14 also told the night to keep rulings and lessons out of folds, because
+  a fold says what holds NOW: the week's own outcome can overtake a part with nothing recorded over it.
+  A lead then puts that part's title in front, with the summary after it. Read by hand in the check.
+- **A part below reach isn't named.** A fold halves its parts, so a routine one often is. It would
+  not have shown by itself either.
+- **The folder setting is stricter here than for a memory the words reach alone**, which it does not
+  stop at a prompt: this follows see-also, as the title is carried in by another memory's line.
+
+**Cost.** Session start and prompt hooks replayed over 29 questions on store copies, no model: a
+turn's block went from 616 to 658 bytes at the default 2,048 budget (629 to 674 at 9,000): +43 on
+average, +163 at most, no footnote lost, largest block 1,108 bytes. 36 of 41 summary lines gained a
+title (37 of 42 at 9,000); in the other five the words reached the summary itself and no part enough.
+Test: `test/fold-lead.test.ts`. Check: `docs/CHECK-AFTER.md`.

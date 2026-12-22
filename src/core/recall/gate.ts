@@ -89,6 +89,8 @@ export interface CandidateVerdict {
   readonly arrival: number;
   /** The part of `cue` learned pairs gave (`Candidate.pair`). Absent: none. */
   readonly pair?: number;
+  /** A summary whose line led with the folded memory that matched: which one (`fold-lead.ts`). Absent otherwise. */
+  readonly part?: string;
   /** A head standing in: the earlier memory the turn reached (`Candidate.standsFor`). Absent otherwise. */
   readonly standsFor?: string;
   /** Spreading activation (SEAMS item L) — in `activation`, not in cues. */

@@ -1010,6 +1010,7 @@ function tierRows(
   pair?: number;
   bar?: number;
   standsFor?: string;
+  part?: string;
   via?: "link" | "see-also";
   seeAlso?: { readonly by: string };
   habituated?: true;
@@ -1033,6 +1034,8 @@ function tierRows(
       // A head standing in for the earlier memory the turn reached: which one.
       // The render says so in its `(earlier: …)`; until F1 the row did not.
       ...(v?.standsFor === undefined ? {} : { standsFor: v.standsFor }),
+      // A summary whose line led with the folded memory that matched (2026-12-22): which.
+      ...(v?.part === undefined ? {} : { part: v.part }),
       ...(v?.via === undefined ? {} : { via: v.via }),
       // And a memory brought along because a shown one names its id
       // (see-also, 2026-10-29): which one named it, so a rating joins to it.
