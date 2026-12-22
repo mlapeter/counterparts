@@ -1,0 +1,50 @@
+{
+ "m1": {
+  "A": "nothing",
+  "B": "summary",
+  "C": "chats",
+  "D": "memory"
+ },
+ "m2": {
+  "A": "memory",
+  "B": "summary",
+  "C": "chats",
+  "D": "nothing"
+ },
+ "m3": {
+  "A": "nothing",
+  "B": "summary",
+  "C": "chats",
+  "D": "memory"
+ },
+ "m4": {
+  "A": "chats",
+  "B": "nothing",
+  "C": "summary",
+  "D": "memory"
+ },
+ "m5": {
+  "A": "nothing",
+  "B": "summary",
+  "C": "chats",
+  "D": "memory"
+ },
+ "m6": {
+  "A": "summary",
+  "B": "memory",
+  "C": "nothing",
+  "D": "chats"
+ },
+ "m7": {
+  "A": "memory",
+  "B": "summary",
+  "C": "chats",
+  "D": "nothing"
+ },
+ "m8": {
+  "A": "memory",
+  "B": "nothing",
+  "C": "summary",
+  "D": "chats"
+ }
+}
