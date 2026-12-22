@@ -521,7 +521,7 @@ export const CHATGPT_REPLACE_OLDER = "If an older Counterparts block is there, r
 export const CHATGPT_ALLOW_STEP = {
   title: "Let ChatGPT use it without asking",
   body: "When ChatGPT first saves something, it may show a card: <strong>&ldquo;Allow ChatGPT to use Counterparts?&rdquo;</strong> Click <strong>Always allow</strong>.",
-  why: "Otherwise ChatGPT may stop to ask again and again. ChatGPT may ask before an app saves something, and the card lists what it&rsquo;s about to save. It&rsquo;s going into your own memory, for you. Always allow covers all of Counterparts&rsquo; tools, Delete a memory too, so ChatGPT won&rsquo;t ask before deleting one either; a deleted memory can be brought back for 24 hours. You can change this later in <strong>Settings &gt; Integrations &gt; Plugins &gt; Counterparts</strong>, under <strong>Permission</strong>.",
+  why: "Otherwise ChatGPT may stop to ask again and again. ChatGPT may ask before an app saves something, and the card lists what it&rsquo;s about to save. It&rsquo;s going into your own memory, for you. Always allow covers all of Counterparts&rsquo; tools, Delete a memory too, so ChatGPT shows no card before deleting a memory, though it may ask you in the chat. A deleted memory can be brought back for 24 hours. You can change this later in <strong>Settings &gt; Integrations &gt; Plugins &gt; Counterparts</strong>, under <strong>Permission</strong>.",
 } as const;
 
 function chatgptStepsHtml(mcp: string, from = 0): string {
