@@ -181,6 +181,8 @@ export const PAGE_STYLE = [
   "button[value=allow]:hover,form[action=\"/login\"] button:hover,form[action=\"/login/link\"] button:hover,form[action=\"/login/code\"] button:hover,form[action=\"/account/keep\"] button:hover{color:var(--accent-ink);filter:brightness(1.08)}",
   // The sign-in pages' one button fills the card's width (LP1).
   "form[action=\"/login\"] button,form[action=\"/login/link\"] button,form[action=\"/login/code\"] button{width:100%;margin:.5rem 0 0}",
+  // The code's box while connecting an AI (12-22): under a line, below the email's button, which stays the page's one primary.
+  ".cp-code{margin-top:1.5rem;padding-top:1.25rem;border-top:1px solid var(--line)}.cp-code label{margin-bottom:.25rem}form[action=\"/login\"] .cp-code button{background:transparent;border-color:var(--field);color:var(--ink)}form[action=\"/login\"] .cp-code button:hover{border-color:var(--accent);color:var(--link);filter:none}",
   // WALK3 (1): check-your-email's "Send again" is quiet (the code's button is the page's one primary), "Wrong address?" beside it.
   "form.cp-again{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1rem}form.cp-again[action=\"/login\"] button{width:auto;margin:0;background:transparent;border-color:var(--field);color:var(--ink)}form.cp-again[action=\"/login\"] button:hover{border-color:var(--accent);color:var(--link);filter:none}",
   "form[action=\"/account/delete\"] button{color:var(--danger);border-color:var(--danger)}",

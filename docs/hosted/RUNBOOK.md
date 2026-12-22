@@ -532,7 +532,7 @@ extend `deniedMcpServers`. It already lists `*.trycloudflare.com`, `claude.ai co
 
 **Two accounts, not one.** The sample is seeded at an account's first connection, with dates relative to that
 day, and whatever is done there stays. So make one account for your own every-tool run below, and a second, never
-connected, for the directory's reviewer, when a reviewer asks for it. Each needs an address you control (delete emails go to it) that
+connected, for the directory's reviewer, when a reviewer asks for it (or its form does, below). Each needs an address you control (delete emails go to it) that
 no person uses; `REVIEWER_EMAIL` below is a placeholder for it.
 
 ```sh
@@ -543,14 +543,19 @@ node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts reviewer REVIEWER
 It prints a code (`cpr_…`) once, on stdout. It makes a new account even with spots closed, and a reviewer account
 never counts against the public spots. It refuses an address that already has one. Its memory fills with sample data (a made-up "Sam") at its first connection.
 
-**Don't put credentials in the portal** (the directory's docs, read 2026-12-01: community listings need no test
-account; if the listing goes to Verified review, a reviewer emails to ask for test access). Send this by email
-when asked:
+**Where the sign-in goes depends on the directory.** Each gets its own reviewer account.
 
-    Sign in at https://app.counterparts.ai/login (Claude's connector flow sends you there): email
-    REVIEWER_EMAIL; open "Have an invite code?" (it shows on that page when you
-    come through the connector; otherwise use https://app.counterparts.ai/login?invite=1) and paste the code; "Email me a link" then signs you in
-    at once, with no email. The account holds sample data only.
+- **Anthropic's (Claude): never put credentials in its portal** (its docs, read 2026-12-01: community listings need no
+  test account; if the listing goes to Verified review, a reviewer emails to ask for test access). Send the text below
+  by email when asked.
+- **OpenAI's (ChatGPT): its submission form asks for the reviewer's sign-in.** Enter it in the form's own review
+  details, and never in the uploaded package.
+
+The text, for either:
+
+    Sign in at https://app.counterparts.ai/login?invite=1 (connecting the app sends you to the same page): type
+    REVIEWER_EMAIL under Email, paste the code under "Password or invite code", and press Continue. That signs you
+    in at once, with no email to wait for. The account holds sample data only.
 
 When the review ends: `... main.ts reviewer revoke REVIEWER_EMAIL`. That ends everything at once: the codes, the
 web sessions and every connected app (the next call is refused). Expiry (`--days`) does the same within about ten

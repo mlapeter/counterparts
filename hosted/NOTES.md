@@ -1645,3 +1645,15 @@ before EM1 deploys.
 - **Still to measure (H5):** how long a deleted row really takes to leave R2. The 24-hour bound is Litestream's
   config (12 h snapshots, 12 h retention) plus its enforcement lag, which its docs don't state. A drill on a test
   bucket should time it once, as LS1 timed L0 retention.
+
+## The code's box on the sign-in page (2026-12-22)
+
+- **Why it was folded.** WARM2 hid the invite field, since most people have no code. The review of #916 brought it back
+  mid-connect as a closed fold, because a directory reviewer arrives that way with a code.
+- **Why it isn't now.** A reviewer had to open a fold about invites and then press "Email me a link" to be signed in
+  with no email. The box is in view, named "Password or invite code", with its own "Continue".
+- **Why "Email me a link" stays, first and primary.** One button reading "Continue" under both boxes says nothing about
+  the email that is coming, and puts a password box between a newcomer and the button. Email, then its button, then a
+  line, then the box: someone with no code is done before reaching it.
+- **One form, two buttons.** Neither button has a name, so the server reads the same post from both, and from Enter.
+  An empty box with "Continue" sends the link, as before. Plain `/login` has no box and is unchanged.
