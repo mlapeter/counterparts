@@ -24,7 +24,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { canonicalScopePath, scopesPath } from "../src/adapters/scopes.js";
-import { PROMPT_MARK_WINDOW_MS, matchMarks, vouchedStarts } from "../src/adapters/lifecycle.js";
+import { PROMPT_MARK_STAMP_MS, PROMPT_MARK_WINDOW_MS, matchMarks, vouchedStarts } from "../src/adapters/lifecycle.js";
 import { AGENT_FOOTER, HANDBACK_PREAMBLE, PEER_FOOTER, PEER_LEAD_IN, taskNotification } from "./host-frames-fixture.js";
 
 setDefaultTimeout(120_000);
@@ -70,6 +70,15 @@ function setMode(dir: string, mode: "on" | "off" | "paused" | "observer"): void 
     scopes[k] = { mode: m, since: new Date().toISOString(), ...(m === "paused" ? { resumeTo: "on" } : {}) };
   }
   writeFileSync(scopesPath(configPath), `${JSON.stringify({ version: 1, scopes }, null, 2)}\n`, "utf8");
+}
+
+/** Set one directory's mode, leaving every other entry's `since` as it was (`setMode` restamps them all). */
+function setModeOnly(dir: string, mode: "on" | "paused"): void {
+  modes.set(canonicalScopePath(dir), mode);
+  const file = scopesPath(configPath);
+  const was = JSON.parse(readFileSync(file, "utf8")) as { version: number; scopes: Record<string, unknown> };
+  was.scopes[canonicalScopePath(dir)] = { mode, since: new Date().toISOString(), ...(mode === "paused" ? { resumeTo: "on" } : {}) };
+  writeFileSync(file, `${JSON.stringify(was, null, 2)}\n`, "utf8");
 }
 
 beforeEach(() => modes.clear());
@@ -752,6 +761,66 @@ describe("the same words again, with no reply between (2026-12-22)", () => {
       expect(refused()).toBe(1);
     });
   }
+
+  // Starts with a stamp and no send time: a slash echo, and a queued prompt without `sentAtMs`.
+  const queued = (text: string, at?: number): Record<string, unknown> => ({ ...typed(text, at), promptSource: "queued" });
+  for (const [name, said, entry] of [
+    ["a slash command", "/deploy", (at: number) => slash("deploy", at)],
+    ["a queued prompt", "go on", (at: number) => queued("go on", at)],
+  ] as const) {
+    test(`markers expire: ${name} stamped ten minutes after its marker is refused, with its reply`, () => {
+      start("x1");
+      type("x1", "KEPT-FIRST turn");
+      runHook("UserPromptSubmit", "x1", { prompt: said });
+      setMode(project, "paused");
+      runHook("UserPromptSubmit", "x1", { prompt: said });
+      append(entry(Date.now() + 600_000), reply("SECRET-PAUSED"));
+      setMode(project, "on");
+      runHook("Stop", "x1");
+      expect(grepStore("SECRET-PAUSED")).toBe(0);
+      expect(grepStore("KEPT-FIRST")).toBeGreaterThan(0);
+      expect(refused()).toBe(1);
+    });
+
+    test(`markers expire: ${name} stamped after a minute of slow hooks is kept`, () => {
+      start("x2");
+      runHook("UserPromptSubmit", "x2", { prompt: said });
+      append(entry(Date.now() + 60_000), reply("KEPT-SLOW"));
+      runHook("Stop", "x2");
+      expect(grepStore("KEPT-SLOW")).toBeGreaterThan(0);
+      expect(refused()).toBe(0);
+    });
+  }
+
+  test("a subfolder with its own setting, paused and turned on again: its later time is the one read", () => {
+    const sub = join(project, "sub");
+    mkdirSync(sub, { recursive: true });
+    start("x3");
+    type("x3", "KEPT-FIRST turn");
+    setModeOnly(sub, "paused");
+    runHook("UserPromptSubmit", "x3", { prompt: "continue", cwd: sub });
+    append(typed("continue"));
+    sleep(20);
+    setModeOnly(sub, "on");
+    runHook("UserPromptSubmit", "x3", { prompt: "continue", cwd: sub });
+    append(reply("SECRET-LATE"), typed("continue"), reply("KEPT-SECOND"));
+    runHook("Stop", "x3", { cwd: sub });
+    expect(grepStore("SECRET-LATE")).toBe(0);
+    expect(grepStore("KEPT-FIRST")).toBeGreaterThan(0);
+    expect(grepStore("KEPT-SECOND")).toBeGreaterThan(0);
+    expect(refused()).toBe(1);
+  });
+
+  test("the matcher: a start with only a stamp is held to the longer limit, one with a send time to the short", () => {
+    const at = 10_000;
+    const one = (prompt: { at?: number; sentAt?: number }) => [{ prompt: { key: "yes", ...prompt } }];
+    const marks = [{ key: "yes", from: 0, at }];
+    expect(vouchedStarts(one({ at: at + PROMPT_MARK_STAMP_MS }), marks).size).toBe(1);
+    expect([...matchMarks(one({ at: at + PROMPT_MARK_STAMP_MS + 1 }), marks).late]).toEqual([0]);
+    expect(vouchedStarts(one({ at: at + 1, sentAt: at + PROMPT_MARK_WINDOW_MS + 1 }), marks).size).toBe(0);
+    // Queued a long while, but sent on time: its send time decides.
+    expect(vouchedStarts(one({ at: at + 600_000, sentAt: at }), marks).size).toBe(1);
+  });
 
   test("twice within the window: the marker still goes to the first, and the second is refused", () => {
     start("w6");

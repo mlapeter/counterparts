@@ -54,6 +54,7 @@ import {
   emptyRegistry,
   lookupScope,
   mostRestrictiveVerdict,
+  onSince,
   ownEntry,
   parseRegistry,
   readScopes,
@@ -1206,6 +1207,20 @@ describe("the rule that combines two verdicts", () => {
     }
   });
 
+  test("two ON directories: the later of the two times goes with the verdict", () => {
+    const on = (since: string) => ({ mode: "on" as const, matched: "/p", entry: { mode: "on" as const, since } });
+    const early = on("2026-12-01T00:00:00.000Z");
+    const late = on("2026-12-02T00:00:00.000Z");
+    const unset = { mode: "unset" as const, matched: null, entry: null };
+    const at = Date.parse(late.entry.since);
+    expect(onSince(mostRestrictiveVerdict(early, late))).toBe(at);
+    expect(onSince(mostRestrictiveVerdict(late, early))).toBe(at);
+    expect(onSince(mostRestrictiveVerdict(unset, late))).toBe(at);
+    expect(onSince(mostRestrictiveVerdict(late, unset))).toBe(at);
+    expect(onSince(mostRestrictiveVerdict(mostRestrictiveVerdict(early, late), early))).toBe(at);
+    expect(onSince(unset)).toBeNaN();
+  });
+
   test("a tie goes to the SESSION's verdict, so its entry is the one named", () => {
     for (const session of MODES) {
       for (const event of MODES) {
@@ -1214,7 +1229,9 @@ describe("the rule that combines two verdicts", () => {
         // Object identity, not the mode: `unset` and `on` tie while being
         // different modes, and the WHOLE verdict has to survive so the
         // directory the owner is told about is the one that decided.
-        expect(mostRestrictiveVerdict(primary, verdict(event))).toBe(primary);
+        const { laterOn: _, ...rest } = mostRestrictiveVerdict(primary, verdict(event));
+        expect(rest).toEqual(primary);
+        expect(rest.entry).toBe(primary.entry);
       }
     }
   });

@@ -638,7 +638,7 @@ function sentAtOf(entry: Record<string, unknown>, stamped: number): number | und
   // before the prompt hooks run (measured, even beside a 6 s sibling hook). A
   // slash command's echo is stamped AFTER every prompt hook has finished
   // (measured: +6.0 s behind a 6 s sibling), a queued prompt when it is sent:
-  // neither is, and they get no window (fix round of #974, S2).
+  // neither is: they get the longer limit by their stamp (`PROMPT_MARK_STAMP_MS`).
   if (entry["promptSource"] !== "typed") return undefined;
   return Number.isFinite(stamped) ? stamped : undefined;
 }

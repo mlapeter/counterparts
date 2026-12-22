@@ -218,6 +218,16 @@ export interface ScopeVerdict {
   /** The registry key that matched — the ancestor, when it is one. */
   readonly matched: string | null;
   readonly entry: ScopeEntry | null;
+  /**
+   * Set by `mostRestrictiveVerdict` when another ON directory of the same event
+   * was turned on later than this verdict's own entry: that time, epoch ms.
+   */
+  readonly laterOn?: number;
+}
+
+/** When memory was last turned on for this event, epoch ms; NaN when nothing says. */
+export function onSince(verdict: ScopeVerdict): number {
+  return verdict.laterOn ?? (verdict.entry === null ? Number.NaN : Date.parse(verdict.entry.since));
 }
 
 /** `<config dir>/scopes.json` — beside the file `config-path.ts` resolved. */
@@ -508,10 +518,15 @@ export function stanceOfMode(mode: EffectiveMode): ScopeStance {
  * `effectiveStance` uses. `primary` is the SESSION's verdict and wins every tie,
  * because a tie is two directories of equal stance and the session's own is the
  * one whose entry should be named in the record — and the one the first-launch
- * question (`unset`) is about.
+ * question (`unset`) is about. When both are ON, the later of the two times
+ * goes with it (`laterOn`): memory was on for the event only once both were.
  */
 export function mostRestrictiveVerdict(primary: ScopeVerdict, other: ScopeVerdict): ScopeVerdict {
-  return rankOf(other.mode) > rankOf(primary.mode) ? other : primary;
+  if (rankOf(other.mode) > rankOf(primary.mode)) return other;
+  if (stanceOfMode(primary.mode) !== "on") return primary;
+  const own = onSince(primary);
+  const theirs = onSince(other);
+  return Number.isFinite(theirs) && !(own >= theirs) ? { ...primary, laterOn: theirs } : primary;
 }
 
 /** How restrictive an effective mode is, on the one order every rule here uses. */

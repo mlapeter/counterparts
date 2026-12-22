@@ -1528,6 +1528,52 @@ describe("PC1: a pause holds in Codex's capture", () => {
     expect(grep("SECRET-LATE")).toBe(0);
   });
 
+  for (const [name, after, kept] of [["ten minutes", 600_000, false], ["a minute", 60_000, true]] as const) {
+    test(`markers expire: a prompt stamped ${name} after its marker is ${kept ? "kept" : "refused, with its reply"}`, async () => {
+      const stamped = (l: Line, at: number): Line => ({ ...l, timestamp: new Date(at).toISOString() });
+      const path = writeRollout("cx-exp", rolloutLines("cx-exp", []).slice(0, -1).map((l) => stamped(l, Date.now())));
+      setMode("on");
+      await hook(base("SessionStart", "cx-exp", path, { source: "startup" }));
+      await hook(base("UserPromptSubmit", "cx-exp", path, { prompt: "continue", turn_id: "t1" }));
+      if (!kept) {
+        setMode("paused");
+        await hook(base("UserPromptSubmit", "cx-exp", path, { prompt: "continue", turn_id: "t2" }));
+      }
+      const at = Date.now() + after;
+      const lines = [stamped(msg("user", "continue", ["user.text"], { type: "user" }, 0), at), stamped(msg("assistant", "REPLY-CX", ["unknown"], null, 0), at + 1)];
+      writeFileSync(path, `${readFileSync(path, "utf8")}${lines.map((l) => JSON.stringify(l)).join("\n")}\n`);
+      setMode("on");
+      await hook(base("Stop", "cx-exp", path, { turn_id: "t2", stop_hook_active: false }));
+      expect(grep("REPLY-CX") > 0).toBe(kept);
+    });
+  }
+
+  test("a subfolder with its own setting, paused and turned on again: its later time is the one read", async () => {
+    const sub = join(project, "sub");
+    mkdirSync(sub, { recursive: true });
+    const early = new Date(Date.now() - 3_600_000).toISOString();
+    const setSub = (mode: "on" | "paused"): void =>
+      writeFileSync(join(root, "cp", "scopes.json"), JSON.stringify({ version: 1, scopes: { [project]: { mode: "on", since: early }, [sub]: { mode, since: new Date().toISOString() } } }));
+    const line = (role: "user" | "assistant", said: string): Line =>
+      ({ ...(role === "user" ? msg("user", said, ["user.text"], { type: "user" }, 0) : msg("assistant", said, ["unknown"], null, 0)), timestamp: new Date().toISOString() });
+    const path = writeRollout("cx-sub", rolloutLines("cx-sub", []).slice(0, -1).map((l) => ({ ...l, timestamp: new Date().toISOString() })));
+    const add = (...lines: Line[]): void => {
+      writeFileSync(path, `${readFileSync(path, "utf8")}${lines.map((l) => JSON.stringify(l)).join("\n")}\n`);
+    };
+    setMode("on");
+    await hook(base("SessionStart", "cx-sub", path, { source: "startup" }));
+    setSub("paused");
+    expect((await hook(base("UserPromptSubmit", "cx-sub", path, { prompt: "continue", turn_id: "t1", cwd: sub }))).outcome).toBe("scope-off");
+    add(line("user", "continue"));
+    Bun.sleepSync(20);
+    setSub("on");
+    await hook(base("UserPromptSubmit", "cx-sub", path, { prompt: "continue", turn_id: "t2", cwd: sub }));
+    add(line("assistant", "SECRET-LATE"), line("user", "continue"), line("assistant", "KEPT-SECOND"));
+    await hook(base("Stop", "cx-sub", path, { turn_id: "t2", stop_hook_active: false, cwd: sub }));
+    expect(grep("SECRET-LATE")).toBe(0);
+    expect(grep("KEPT-SECOND")).toBeGreaterThan(0);
+  });
+
   test("PC2b: the first Stop ask after a resume says memory was paused, once", async () => {
     // Stamped when written, as the host does, so the paused prompt falls before the resume's `since`.
     const head = rolloutLines("cx-pc2", []).slice(0, -1).map((l) => ({ ...l, timestamp: new Date().toISOString() }));

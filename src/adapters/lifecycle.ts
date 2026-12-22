@@ -89,6 +89,7 @@ import {
   SCOPE_UNREADABLE_EVENT,
   foldersOn,
   lookupScope,
+  onSince,
   readScopes,
   scopesPath,
   stanceOfMode,
@@ -160,6 +161,14 @@ export interface HostTurn extends CapturedTurn {
 export const PROMPT_MARK_WINDOW_MS = 5_000;
 
 /**
+ * HOW LONG A MARKER LASTS for a start with only a stamp, no send time (a slash
+ * command's echo, a Codex prompt, a queued prompt with no `sentAtMs`)
+ * (2026-12-22). Wider than the window above because an echo is stamped only
+ * after every prompt hook has finished (measured: 6.0 s behind a 6 s sibling).
+ */
+export const PROMPT_MARK_STAMP_MS = 120_000;
+
+/**
  * How near a marker must be to a refused prompt's send time for that prompt to
  * count as typed while on (its words and the hook's differed), not paused: four
  * times the measured spread (−246 ms..+22 ms). A real pause takes a command, so
@@ -207,7 +216,8 @@ function readPauseNote(raw: string | undefined): PauseNote | null {
  * after its `from` WITH ITS KEY, passing over prompts with other words only
  * when they carry a send time (one without ends the search, as in PC1), and
  * vouches for it only when that is a start sent no later than
- * `PROMPT_MARK_WINDOW_MS` after the marker (when both times are known); an
+ * `PROMPT_MARK_WINDOW_MS` after the marker, or, with no send time, stamped no
+ * later than `PROMPT_MARK_STAMP_MS` after it (when the times are known); an
  * absorbed prompt it binds to vouches for nothing later.
  *
  * PC2 matches by key rather than taking the first prompt of any words: a
@@ -257,9 +267,12 @@ export function matchMarks(
       }
       if (t?.prompt !== undefined) {
         // Having passed anything over, the match must prove itself by time.
-        // A repeat's marker (`notePrompt`) asks the same of a start with only a stamp.
-        const stamp = sent ?? (mark.repeat === true ? (t.prompt.at ?? Number.POSITIVE_INFINITY) : undefined);
-        const inWindow = !(passed && sent === undefined) && (stamp === undefined || mark.at === undefined || stamp <= mark.at + PROMPT_MARK_WINDOW_MS);
+        // A start with only a stamp gets the longer limit, except from a
+        // repeat's marker (`notePrompt`), which holds it to the short one.
+        const repeat = mark.repeat === true;
+        const time = sent ?? t.prompt.at ?? (repeat ? Number.POSITIVE_INFINITY : undefined);
+        const limit = sent !== undefined || repeat ? PROMPT_MARK_WINDOW_MS : PROMPT_MARK_STAMP_MS;
+        const inWindow = !(passed && sent === undefined) && (time === undefined || mark.at === undefined || time <= mark.at + limit);
         if (inWindow) vouched.add(i);
         else late.add(i);
       }
@@ -1727,11 +1740,10 @@ export class Lifecycle implements HostLifecycle {
    * same words — `from` is that prompt's own index.
    *
    * SAME WORDS ARE NOT ENOUGH (2026-12-22): "continue", cut off before any
-   * reply, "continue" again also ends the list that way. The marker went to the
-   * first and the second was refused; and when the first was typed while
-   * paused, the marker vouched for IT. So the earlier one must also have been
-   * sent within `PROMPT_MARK_WINDOW_MS` of now, and since this folder was last
-   * turned on. Otherwise the marker is for the prompt still to land, `repeat`.
+   * reply, "continue" again also ends the list that way, and the second is the
+   * one this marker is for. So the earlier one must also have been
+   * sent within `PROMPT_MARK_WINDOW_MS` of now, and since memory was last turned
+   * on for this event's folders (`scopes.ts#onSince`). Otherwise the marker is for the prompt still to land, `repeat`.
    * PC1 bound by words and place alone because nobody had measured when the
    * host stamps an entry; PC2 did, and put the window in the matcher only.
    * In doubt nothing new is kept: an earlier one with no time gets no marker,
@@ -1765,8 +1777,7 @@ export class Lifecycle implements HostLifecycle {
           const start = turns[last]?.prompt;
           const sent = start?.sentAt ?? start?.at;
           if (start !== undefined && sent === undefined) return;
-          const onSince = this.scope.entry === null ? Number.NaN : Date.parse(this.scope.entry.since);
-          const old = sent !== undefined && (this.counterpart.spans.now() - sent > PROMPT_MARK_WINDOW_MS || sent < onSince);
+          const old = sent !== undefined && (this.counterpart.spans.now() - sent > PROMPT_MARK_WINDOW_MS || sent < onSince(this.scope));
           if (old) repeat = true;
           else from = last;
         }
@@ -1870,7 +1881,7 @@ export class Lifecycle implements HostLifecycle {
     const out = new Set<number>();
     try {
       if (session.length === 0 || stanceOfMode(this.scope.mode) !== "on") return out;
-      const since = this.scope.entry === null ? Number.NaN : Date.parse(this.scope.entry.since);
+      const since = onSince(this.scope);
       if (!Number.isFinite(since)) return out;
       // A prompt with a send time and SOME marker beside it was typed while on
       // (its words and the hook's differed): no pause. Then only an explicit
