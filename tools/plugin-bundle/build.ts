@@ -192,6 +192,23 @@ export const LISTING = {
 } as const;
 export const EXTRA_KEYWORDS = ["long-term memory", "recall", "context", "local", "sidebar", "sessions", "privacy"] as const;
 
+/** Shell scripts keep LF line ends in every checkout and install. */
+export const ATTRIBUTES = ".gitattributes";
+
+/** Claude Code installs a plugin with git, which on Windows may give text
+ *  files CRLF line ends. Git Bash reads a script with those, other shells do
+ *  not, so none ships that way: a bundle that holds a shell script carries `.gitattributes` (returned, to copy), and one
+ *  that would not cover it is refused. */
+export function attributesFor(repo: string, files: readonly string[], problems: string[]): string[] {
+  const scripts = files.filter((f) => f.endsWith(".sh"));
+  if (scripts.length === 0) return [];
+  if (!isFile(repo, ATTRIBUTES) || !/^\*\.sh text eol=lf$/m.test(readFileSync(join(repo, ATTRIBUTES), "utf8"))) {
+    problems.push(`${ATTRIBUTES} has no "*.sh text eol=lf" line, and the bundle holds ${scripts.join(", ")}`);
+    return [];
+  }
+  return [ATTRIBUTES];
+}
+
 /** The full flavor's launcher, as plugin.json, hooks.json and the commands name it. */
 export const LAUNCHER = "${CLAUDE_PLUGIN_ROOT}/src/adapters/plugin-run.sh";
 
@@ -323,8 +340,19 @@ interface Command {
 }
 
 /** `sh <launcher> <mode> …rest` as the entry run by its own path:
- *  `${CLAUDE_PLUGIN_ROOT}/<entry>.js …rest`. Anything else is left as it is. */
+ *  `${CLAUDE_PLUGIN_ROOT}/<entry>.js …rest`. The launcher may be written as
+ *  one string (a hook, `sh "<launcher>" <mode>`), which comes out as one
+ *  string, or as `sh` and `args` (the MCP server). Anything else is left as it is. */
 export function shebangCommand<T extends Command>(c: T, problems: string[], where: string): T {
+  const line = `sh "${LAUNCHER}" `;
+  if (c.args === undefined && c.command.startsWith(line)) {
+    const [mode = "", ...rest] = c.command.slice(line.length).trim().split(/\s+/);
+    if (!(mode in DIRECTORY_ENTRIES)) {
+      problems.push(`${where} runs the launcher in a mode with no entry: ${mode}`);
+      return c;
+    }
+    return { ...c, command: [`"\${CLAUDE_PLUGIN_ROOT}/${DIRECTORY_ENTRIES[mode as keyof typeof DIRECTORY_ENTRIES]}"`, ...rest].join(" ") };
+  }
   const args = c.args ?? [];
   if (c.command !== "sh" || args[0] !== LAUNCHER) return c;
   const mode = args[1] as keyof typeof DIRECTORY_ENTRIES;
@@ -996,7 +1024,8 @@ export function planBundle(repo: string = REPO, flavor: Flavor = "full"): Plan {
   const placed: Record<string, string> = { [ICON_PATH]: ICON_SOURCE };
   const executable: string[] = [];
   let bundledInfo: Plan["bundled"];
-  let copied = [...traced.files.filter((f) => f !== ".claude-plugin/plugin.json"), "LICENSE"].sort();
+  const carried = traced.files.filter((f) => f !== ".claude-plugin/plugin.json");
+  let copied = [...carried, "LICENSE", ...attributesFor(repo, carried, problems)].sort();
 
   if (flavor === "core") {
     generated["hooks/hooks.json"] = roots.hooks;

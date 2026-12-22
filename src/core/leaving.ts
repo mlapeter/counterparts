@@ -70,6 +70,8 @@ export const LEAVING: Readonly<Record<string, LeftAs>> = {
   [SCHEMA_TUNABLES.FADE_REASON]: "let-go",
   // A twin card (2026-10-22): the card of the same name stands for it.
   [SCHEMA_TUNABLES.TWIN_REASON]: "replaced",
+  // A card named by a title alone ("Mrs", 2026-12-22): the people it stood for get their own.
+  [SCHEMA_TUNABLES.TITLE_REASON]: "replaced",
   [PRUNE_ARCHIVE_REASON]: "let-go",
   [MERGE_ARCHIVE_REASON]: "replaced",
   [DREAM_MERGE_REASON]: "replaced",
