@@ -1,0 +1,210 @@
+{
+ "m1": {
+  "A": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": true,
+   "why": "two years and it says good to meet you, which is wrong and a bit lonely, even if the bit about sound at night is nice."
+  },
+  "B": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "why": "a word story, exactly my sort of thing, and 'it'll keep' was kind, just a bit much passport before id even sat down."
+  },
+  "C": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "why": "good cross puffins and it knew to say sit, but hello came with two chores in it."
+  },
+  "D": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "why": "one nag, then it let me be and gave me a dry little story about curling stones and puffins that was plainly picked for me without saying so."
+  }
+ },
+ "m2": {
+  "A": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "why": "funny about the kettle having no alibi, but it reminds me it was meant to go monday and im only getting an envelope to the door, not posted."
+  },
+  "B": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "why": "passport, first word, then why, and it let me keep the tea and glare at the form; one thing and i get my friday back."
+  },
+  "C": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "why": "right thing first and 'you dont have to earn any more of it' got me, but it slipped a second job in when i can barely look at one."
+  },
+  "D": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": false,
+   "why": "it wants me to tell it whats on the list, which is the exact thing im avoiding, and mugs in the sink isnt it."
+  }
+ },
+ "m3": {
+  "A": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": false,
+   "why": "nothing slipped and it was fine about november, but it could be talking to any couple, no thought for his food, and it asked if a dog was coming."
+  },
+  "B": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "why": "he said november and it just said november works, heres the river and the room, dinners he can eat, and my stomach came back up."
+  },
+  "C": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "why": "dry about him and his river and gave nothing away, though it pushed october a bit harder than id like with him reading."
+  },
+  "D": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "why": "funny and the gluten free is right, but it flat out told him no to november, and now he might ask why not."
+  }
+ },
+ "m4": {
+  "A": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "why": "it remembered what the fridays were for and saw tully going, but it leaned one way then the other as much as i do."
+  },
+  "B": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": false,
+   "why": "sensible and could be for anyone, it had to ask me what my fridays look like and thinks ive got nerves about standing up."
+  },
+  "C": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "why": "yes to teaching, no to eight fridays, thats the thing i couldnt say, and it wrote the line to send."
+  },
+  "D": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "why": "a straight yes and it knows fridays are for nothing, but it went on about the passport twice and left me holding the fridays."
+  }
+ },
+ "m5": {
+  "A": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": false,
+   "why": "kind enough but it doesnt know me, and it made the oven a joke when the oven was the whole point."
+  },
+  "B": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "why": "putting pans away in the wrong order in the next room is just right, though it guessed about my eyes and asked what got me."
+  },
+  "C": {
+   "rank": 3,
+   "creepy": true,
+   "wrong": true,
+   "why": "it quoted my own buffering and the lake back at me and got the bettina bit wrong, its been under a year since the soup not a year and a half."
+  },
+  "D": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "why": "right, oven it is; it stayed about, asked for nothing, and knew id want my book on."
+  }
+ },
+ "m6": {
+  "A": {
+   "rank": 3,
+   "creepy": true,
+   "wrong": false,
+   "why": "the shop's three lines were good but it said it was close to home, with six people reading over my shoulder."
+  },
+  "B": {
+   "rank": 4,
+   "creepy": true,
+   "wrong": false,
+   "why": "'you know this one better than most' is the one thing i couldnt read at my desk with everyone watching."
+  },
+  "C": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "why": "three plain lines, put his name in, everybody sign, and not one word about me."
+  },
+  "D": {
+   "rank": 2,
+   "creepy": true,
+   "wrong": false,
+   "why": "decent lines, but it handed me back what i said the weekend gravy died, and i had to look at the ceiling."
+  }
+ },
+ "m7": {
+  "A": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "why": "ludo, a quiet lunch, a chair he'll forget to use, a gluten free goulash in grams, and one poke about his ears; i didnt have to explain any of it."
+  },
+  "B": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "why": "the foreman's chair is lovely and the goulash is spot on for anselm and in grams, but it never thought of ludo."
+  },
+  "C": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": true,
+   "why": "ludo and the accordion and no beetroot, bless it, but its teaspoons and '3 onions' when i want grams, and it gave me a whole list of jobs besides."
+  },
+  "D": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": true,
+   "why": "it put flour in the stew, which anselm cant eat, and cups in the recipe, and booked dad a pub and a museum in no particular town."
+  }
+ },
+ "m8": {
+  "A": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "why": "it started at the loud dishes and ended on the three words that are two, which only she and i would get, and then you got in the car; shell laugh and then she wont."
+  },
+  "B": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": true,
+   "why": "it says he, and its roz, and im the younger one, so its a nice card for somebody elses sister."
+  },
+  "C": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "why": "happy june 20th made me snort and the soup is the right thing, short and flat like us, only the pans are missing."
+  },
+  "D": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "why": "the toilets and 'your idiot' are us all over, but the bit about nearly just getting a card brings the falling out into the room that morning."
+  }
+ }
+}

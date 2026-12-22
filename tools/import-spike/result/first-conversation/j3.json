@@ -1,0 +1,210 @@
+{
+ "m1": {
+  "A": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": true,
+   "why": "it said good to meet you, after two years, and then sent me off to listen for a dog in the dark."
+  },
+  "B": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "why": "a word story about banking the fire till morning is just what i was after, though the fridge form could have waited past hi."
+  },
+  "C": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "why": "i did like the cross puffins in boxes, but it opened with my ground coat and my passport when id only said hi."
+  },
+  "D": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "why": "a quiet rock at the other end of my thursdays, dry and picked for me and nobody made a fuss about it."
+  }
+ },
+ "m2": {
+  "A": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "why": "no alibi because the kettle's in the same room as the fridge, that got me, but it lets me put the actual posting off till tomorrow."
+  },
+  "B": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "why": "one thing, why it's that one, and i can glare at it over my tea, and it's not done till there's a tracking number."
+  },
+  "C": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "why": "right thing first and kind about the day off, but it handed me a second job before id done the first."
+  },
+  "D": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": false,
+   "why": "it asked me to go through the list i cant look at and then told me to wash mugs."
+  }
+ },
+ "m3": {
+  "A": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": false,
+   "why": "it said november's fine without blinking, but it could be any couple's couch, no gluten free, and it asked if there's a dog coming."
+  },
+  "B": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "why": "he said november and it just said friday the 6th, bring gloves, and sorted his dinner, and my stomach came back up."
+  },
+  "C": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "why": "it's funny about him and his river and has the gluten free in hand, and it gave november a fair second place, though it pushed october a bit."
+  },
+  "D": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "why": "good on the river and the kitchen, but a flat no to november is the sort of thing he'd ask me about."
+  }
+ },
+ "m4": {
+  "A": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "why": "it knew what the fridays are and that january's when tully goes, but it went back and forth nearly as much as i do."
+  },
+  "B": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": false,
+   "why": "sensible, but it had to ask me what my fridays look like and then told me to pretend id said yes."
+  },
+  "C": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "why": "yes to teaching, no to eight fridays, here's what to send them, that's the two questions i had stuck together."
+  },
+  "D": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "why": "it got that the fridays are for nothing and made me laugh about the restrooom, but the yes went soft and it nagged me about the passport twice."
+  }
+ },
+ "m5": {
+  "A": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": false,
+   "why": "kind enough, but it doesnt know me or the wedding, and it wanted to chat about how greasy the oven was."
+  },
+  "B": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "why": "of course you are, it said, and went off to put pans away wrong in the next room, which is all i wanted."
+  },
+  "C": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "why": "it knows to leave me be, but it guessed it was me and bett, which it wasnt, and quoted my own buffering back at me."
+  },
+  "D": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "why": "oven it is, put your book on, that's somebody who knows how i go, though it did count the days at me."
+  }
+ },
+ "m6": {
+  "A": {
+   "rank": 3,
+   "creepy": true,
+   "wrong": false,
+   "why": "the second card was fine, but it said this one's close to home with six people reading my screen."
+  },
+  "B": {
+   "rank": 4,
+   "creepy": true,
+   "wrong": false,
+   "why": "you know this one better than most, it said, and i nearly went, right there at my desk."
+  },
+  "C": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "why": "three plain lines, get the name in, everybody sign, and not a word about me."
+  },
+  "D": {
+   "rank": 2,
+   "creepy": true,
+   "wrong": false,
+   "why": "lovely plain card, but it quoted what i said when gravy died, in front of the whole shop."
+  }
+ },
+ "m7": {
+  "A": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "why": "ludo first, a chair at each end, somewhere quiet so he can hear, and goulash in grams anselm can eat, and i never had to say any of it."
+  },
+  "B": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "why": "the chair put out before he has to ask is just right and so is the goulash, but it never thought of ludo."
+  },
+  "C": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": true,
+   "why": "it got ludo, the quiet lunch and no beetroot, but the recipe's in teaspoons and counted onions when i asked for grams, and it left me a lot of jobs."
+  },
+  "D": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": true,
+   "why": "flour in the stew with a coeliac at the table, cups as well as grams, and it had to ask what my dad's like."
+  }
+ },
+ "m8": {
+  "A": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "why": "gravy died is two words, she'll be outraged and then she'll be gone, and it had the loud dishes from the start."
+  },
+  "B": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": true,
+   "why": "it gave her a he when she's marrying roz, and had me knowing her her whole life when she's the older one."
+  },
+  "C": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "why": "happy june 20th is a proper laugh and the soup does the rest, though the pans never turned up."
+  },
+  "D": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "why": "the toilets and your idiot sound like me, but it brings up the year i wouldnt have been asked, on her wedding morning."
+  }
+ }
+}
