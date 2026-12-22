@@ -140,6 +140,8 @@ async function near(c: Counterpart, texts: readonly string[]): Promise<string> {
 }
 
 const json = (path: string): any => JSON.parse(readFileSync(path, "utf8"));
+/** A file whose "$key" strings are read as the ids they name. */
+const unkeyed = (path: string): Out => JSON.parse(readFileSync(path, "utf8").replace(/"\$[A-Za-z0-9_-]+"/g, (k) => JSON.stringify(real(k.slice(1, -1))))) as Out;
 const monthFile = (f: string): boolean => /^\d{4}-\d\d\.json$/.test(f);
 
 async function main(): Promise<void> {
@@ -225,9 +227,30 @@ async function main(): Promise<void> {
       const c = open();
       const session = `import-page-${arg("date")}`;
       const s = server(c, session);
-      const r = await s.call("self_page", parsed.values["file"] === undefined ? {} : { session, ...(json(arg("file")) as Out) });
+      const r = await s.call("self_page", parsed.values["file"] === undefined ? {} : { session, ...unkeyed(arg("file")) });
       console.log(keyed(JSON.stringify(r.structuredContent, null, 1)).slice(0, 9000));
-      if (parsed.values["file"] !== undefined) await c.sessionEnd({ date: arg("date"), at: arg("date"), budgetBytes: 9000 });
+      // The wake re-rendered, as a night ends (`night-run.ts`, run-end).
+      if (parsed.values["file"] !== undefined) c.refreshWake({ at: arg("date"), trigger: "run-end", budgetBytes: 9000 });
+      c.close();
+      return;
+    }
+    case "told": {
+      // An imported night has no morning after it: every share but the last night's is marked told.
+      setDay(arg("date"), 23);
+      const c = open();
+      const { Database } = await import("bun:sqlite");
+      const db = new Database(join(dir, "counterparts.sqlite"), { readonly: true });
+      const ids = (db.query("SELECT id FROM reflections ORDER BY rowid").all() as { id: string }[]).map((r) => r.id);
+      db.close();
+      const s = server(c, "import-told");
+      for (const id of ids.slice(0, -1)) console.log(id, JSON.stringify((await s.call("reflect", { phase: "told", session: "import-told", reflection: id })).structuredContent).slice(0, 160));
+      c.close();
+      return;
+    }
+    case "refresh": {
+      setDay(arg("date"), 23);
+      const c = open();
+      console.log(JSON.stringify(c.refreshWake({ at: arg("date"), trigger: "run-end", budgetBytes: 9000 })).slice(0, 300));
       c.close();
       return;
     }

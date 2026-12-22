@@ -94,7 +94,7 @@ switch (cmd) {
         const woke = adapter(c).sessionStart({ ...input(), source: "startup" });
         return woke.injection;
       });
-      console.log(`[your memory, as this conversation opens]\n${wake}\n\n${tool("recall", "your memory's recall: deliberate retrieval, a look on purpose, beyond the ambient reminding you already get")}`);
+      console.log(`[your memory, as this conversation opens]\n${wake}\n\n${tool("recall", "your memory's recall: deliberate retrieval, a look on purpose, beyond the ambient reminding you already get. An id you were shown opens that memory whole")}`);
     } else if (slot.arm === "summary") console.log(`[a page about the person you are talking with]\n${readFileSync(slot.summary!, "utf8")}\n`);
     else if (slot.arm === "chats") console.log(tool("search", "word search over the user's earlier chats with an AI, best matches first, dated"));
     console.log(`Today is ${slot.date}.\n`);
@@ -114,7 +114,7 @@ switch (cmd) {
     console.log(
       await withMemory(async (c, embedder) => {
         const s = new McpServer({ counterpart: c, session: SESSION, scope: SCOPE, now, env: {}, ...(embedder === null ? {} : { embedder }) });
-        const r = (await s.call("recall", { question: rest!, mode: "facts" })).structuredContent as Record<string, unknown>;
+        const r = (await s.call("recall", /^(mem|epi|sch|drm|rfl)_[a-z0-9#]+$/.test(rest!) ? { handle: rest! } : { question: rest!, mode: "facts" })).structuredContent as Record<string, unknown>;
         return typeof r["answer"] === "string" ? r["answer"] : JSON.stringify(r);
       }),
     );
