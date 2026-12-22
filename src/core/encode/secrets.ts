@@ -1413,7 +1413,7 @@ export function redactedTo(text: string, max: number): string {
 }
 
 /** The values the scan takes out of `text`, as they were written there: what stands where each mark does. */
-export function takenOut(text: string): string[] {
+export function takenOut(text: string) {
   const { fired, redacted } = scanSecrets(text);
   if (!fired) return [];
   const between = redacted.split(new RegExp(REDACTION_RE.source, REDACTION_RE.flags));
