@@ -1040,8 +1040,11 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   mid-sentence, 812 more characters: open it]`; the id is on the head line (a turn's loud line,
   which shows none, names it).
   Why: a confidence was passed on every time an excerpt cut off its condition, and "…"
-  was not read as a warning. A condition further off than that is NOT shown, and nothing
-  says that there is one: only how much is missing.
+  was not read as a warning. In a facts answer the first sentence left out that `LIMIT` knows is shown
+  after the note, at every step (`focusWithRequest`; past 240 characters, the part around the limit), and a memory with
+  under 300 characters left is shown whole when the answer fits that way (`FACTS_FILL_CHARS`).
+  A condition `LIMIT` doesn't know, further off, is NOT shown, and nothing says that there
+  is one: only how much is missing.
   When that sentence only repeats the title (the head line shows it), the window has the
   room alone, "…" in front. A memory with no title has its first 80 characters on the head line,
   and the kept head part may say them again: on purpose — the excerpt is read as one piece,

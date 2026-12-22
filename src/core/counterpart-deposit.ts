@@ -847,7 +847,7 @@ export async function guardUpdate(cp: Counterpart, p: Proposal, ctx: DepositCont
     how,
   });
   if (read.related) return null;
-  return { over: target, ...heldView(row), how, by: read.by, cosine: read.cosine, shared: read.shared.length };
+  return { over: target, ...heldView(cp.store, row), how, by: read.by, cosine: read.cosine, shared: read.shared.length };
 }
 
 /**
@@ -897,7 +897,7 @@ async function guardOpenClose(cp: Counterpart, p: Proposal, ctx: DepositContext)
     close: true,
   });
   if (read.related) return null;
-  return { over: target, ...heldView(row), how: "open", by: read.by, cosine: read.cosine, shared: read.shared.length };
+  return { over: target, ...heldView(cp.store, row), how: "open", by: read.by, cosine: read.cosine, shared: read.shared.length };
 }
 
 /** The two memories' vectors, both or neither. Never throws. */

@@ -97,9 +97,9 @@ describe("LC1: a result whole up to 700, through MCP recall", () => {
     expect(answer).not.toContain("read any whole with ids");
   });
 
-  test("a 900-character memory is cut near 700, on a sentence, and says so", async () => {
+  test("a 1,200-character memory is cut near 700, on a sentence, and says so", async () => {
     const c = brain();
-    const text = prose("Zqfern notes: the shade house leaked again.", "fern", 900);
+    const text = prose("Zqfern notes: the shade house leaked again.", "fern", 1_200);
     const id = c.store.put({ type: "memory", kind: "fact", title: "Zqfern shade house", body: text });
     const { answer } = await facts(server(c), "zqfern shade house");
     const excerpt = excerptOf(answer, id);
