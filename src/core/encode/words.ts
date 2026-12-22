@@ -28,13 +28,135 @@ export function escapeRegExp(s: string): string {
 }
 
 /**
+ * TITLES SAID IN FRONT OF A PERSON'S NAME (2026-12-22), usually written with a
+ * full stop: "Mrs. Tamsley", "Prof. Dr. Lang". The people among
+ * `core/time.ts#ABBREV_BEFORE`'s short forms (spelled here: that file is a leaf
+ * hosts copy, and so is this).
+ */
+const TITLES = ["Mrs", "Mr", "Ms", "Dr", "Prof"];
+const TITLE = `(?:${TITLES.join("|")})`;
+/** Between a title and what follows: a space or two, a non-breaking one; not a new line. */
+const GAP = "[^\\S\\n]{1,3}";
+const LEAD = new RegExp(`^(?:${TITLE}(?:\\.?${GAP}|\\.?$))+`, "iu");
+const BARE = new RegExp(`^${TITLE}(?:\\.?${GAP}${TITLE})*\\.?$`, "u");
+const BARE_ANY_CASE = new RegExp(BARE.source, "iu");
+
+/** Capitalized words that start a sentence after a title's full stop ("the eye Dr. She said"), never a surname there. */
+const OPENERS =
+  "I|He|She|It|We|You|They|His|Her|Its|My|Our|Your|Their|The|A|An|This|That|These|Those|There|Here|Then|When|While|Where|Why|What|Who|How|After|Before|But|And|Or|So|If|In|On|At|As|By|For|From|With|To|Of|Not|No|Yes|Now|Today|Tomorrow|Yesterday|Later|Also|Still|Once|Since|Because|Maybe|Just|Both|All|Some|Everyone|Nobody|Is|Was|Were|Are|Did|Do|Does|Has|Had|Have";
+const OPENER = `(?:${OPENERS})(?![\\p{L}\\p{N}_-])`;
+
+/** What makes a title a noun ("the Dr.", "my Prof."), so its full stop ends the sentence. */
+const AS_NOUN = `(?<=(?<![\\p{L}])(?:[Tt]he|[Aa]n?|[Mm]y|[Oo]ur|[Yy]our|[Hh]is|[Hh]er|[Tt]heir)${GAP})`;
+/** After a title: more titles or initials, then a capital that isn't a sentence's opener. "Mr. and Mrs. Tamsley" is Mr. Tamsley too. */
+const FOLLOWED = `\\.?${GAP}(?:(?:and|&)${GAP}(?=${TITLE}))?(?:${TITLE}\\.?${GAP})*(?!(?<=\\.${GAP})${OPENER})\\p{Lu}`;
+const TITLED_NAME = new RegExp(`^(?:${TITLE}\\.?${GAP})+(?:\\p{Lu}\\.[^\\S\\n]{0,3})*(?=\\p{Lu}\\p{Ll})(?!(?<=\\.${GAP})${OPENER})`, "u");
+const NOUN_BEFORE = new RegExp(`${AS_NOUN}$`, "u");
+const NOUN_PHRASE_BEFORE = new RegExp(`${AS_NOUN}(?:\\p{Ll}+${GAP})?$`, "u");
+
+/** A title with no name after it ("Mrs", "Prof. Dr."). As written, capital first, so "MS" and "DR" stay whatever they are; `anyCase` for a tag. */
+export function isBareTitle(name: string, anyCase = false): boolean {
+  return (anyCase ? BARE_ANY_CASE : BARE).test(name.trim());
+}
+
+/** A name with its titles' full stops and wide spaces taken out ("Prof. Dr. Lang" → "Prof Dr Lang"), so the spellings are one name; anything else as it is. */
+export function foldTitleStop(name: string): string {
+  return name.replace(LEAD, (lead) => lead.replace(/\.?\s+/gu, " ").replace(/\.$/u, ""));
+}
+
+/**
+ * The titles and initials that open a name at the start of `text`, when a
+ * surname comes right after them ("Dr. J. " of "Dr. J. Patel came"), else null.
+ * `before`: the text up to there, for "the Dr. Corvin came later", where the
+ * full stop ends a sentence.
+ */
+export function titleLead(text: string, before: string): string | null {
+  const m = TITLED_NAME.exec(text);
+  if (m === null) return null;
+  return /^\p{L}+\./u.test(text) && NOUN_BEFORE.test(before) ? null : m[0];
+}
+
+/** True when a title said by itself after `before` is a noun and names nobody, a word between or not: "the Dr", "my eye Dr". */
+export function nounBefore(before: string): boolean {
+  return NOUN_PHRASE_BEFORE.test(before);
+}
+
+/** Any-case letters without the `i` flag, under which `\p{Lu}` matches everything. */
+function anyCase(word: string): string {
+  return [...word].map((ch) => `[${ch.toUpperCase()}${ch.toLowerCase()}]`).join("");
+}
+
+/**
+ * `term` as a pattern and the flags it runs under. Its letters, except:
+ * a title's full stop is optional ("Mrs Tamsley" and "Mrs. Tamsley" are one
+ * name), and A TITLE BY ITSELF matches only where no name follows it: someone
+ * called just "Prof" is not in "Prof. Lang", and a card called "Mrs" is not
+ * every Mrs.
+ */
+function termPattern(term: string, flags: string): { source: string; flags: string } {
+  const t = term.trim();
+  const lead = LEAD.exec(t)?.[0] ?? "";
+  // By its own spelling: "MS" and a typed "prof" are plain words.
+  const bare = isBareTitle(t);
+  if (lead.length === 0 || (lead.length === t.length && !bare)) return { source: escapeRegExp(t), flags };
+  const words = lead.match(/\p{L}+/gu) ?? [];
+  if (!bare) {
+    return { source: `${words.map((w) => `${w}\\.?${GAP}`).join("")}${escapeRegExp(t.slice(lead.length))}`, flags };
+  }
+  const spell = words.map((w) => (flags.includes("i") ? anyCase(w) : w)).join(`\\.?${GAP}`);
+  return { source: `(?:${AS_NOUN}${spell}(?=\\.${GAP})|${spell}(?!${FOLLOWED}))`, flags: flags.replace("i", "") };
+}
+
+/**
+ * True when a name's last word is a title ("Mrs", "Poor Mrs", "Dear Mr",
+ * "Prof. Dr"): it stops short of whoever it is about. `anyCase` for a tag.
+ */
+export function endsInTitle(name: string, anyCase = false): boolean {
+  return isBareTitle(name.trim().split(/\s+/u).at(-1) ?? "", anyCase);
+}
+
+/** A name with words before its title ("Poor Mrs. Tamsley"), from the title on ("Mrs. Tamsley"); null for any other. */
+export function fromItsTitle(name: string): string | null {
+  const words = name.trim().split(/\s+/u);
+  const at = words.findIndex((w) => isBareTitle(w));
+  return at < 1 || endsInTitle(name) ? null : words.slice(at).join(" ");
+}
+
+/** True when the text says `name`, which ends in a title, with a person's name after it ("Prof. Lang" for "Prof", "poor Mrs. Tamsley" for "Poor Mrs"). */
+export function saysTitledName(text: string, name: string): boolean {
+  const { front, last } = upToTitle(name);
+  if (last === "") return false;
+  return new RegExp(`(?<!${WORD_CHAR})(?!${AS_NOUN}${last}\\.${GAP})${front}${last}(?=${FOLLOWED})`, "u").test(text);
+}
+
+/**
+ * The evidence that `name`, which ends in a title, isn't what someone is
+ * called: the text says it before a person's name and never by itself. "Ate
+ * with Prof, and Prof. Lang paid" is no evidence, and a card "Prof" links it
+ * (`nameRegex`): so what a new card links can never be what retires it.
+ */
+export function saysOnlyTitled(text: string, name: string): boolean {
+  if (!saysTitledName(text, name)) return false;
+  if (isBareTitle(name)) return !occursAsName(text, name);
+  const { front, last } = upToTitle(name);
+  return !new RegExp(`(?<!${WORD_CHAR})${front}${last}(?!${FOLLOWED})(?:['’]s?)?(?!${WORD_CHAR})`, "u").test(text);
+}
+
+/** A name that ends in a title, as patterns: what is before its last word, in any case, and that word. */
+function upToTitle(name: string): { front: string; last: string } {
+  const words = name.match(/[\p{L}\p{N}_'’-]+/gu) ?? [];
+  const last = words.pop() ?? "";
+  return { front: words.map((w) => `${anyCase(w)}\\.?${GAP}`).join(""), last };
+}
+
+/**
  * A regex matching `term` as a whole word. Case-insensitive, deliberately and
  * without an option: an option is how two callers drift apart, and "verbatim in
  * the source" is a claim about the WORDS, not about the shift key (NOTES.md).
  */
 export function wholeWordRegex(term: string, flags = "iu"): RegExp {
-  const t = escapeRegExp(term.trim());
-  return new RegExp(`(?<!${WORD_CHAR})${t}(?!${WORD_CHAR})`, flags);
+  const p = termPattern(term, flags);
+  return new RegExp(`(?<!${WORD_CHAR})${p.source}(?!${WORD_CHAR})`, p.flags);
 }
 
 /**
@@ -47,8 +169,8 @@ export function wholeWordRegex(term: string, flags = "iu"): RegExp {
  * encoder's preselection keep the strict rule.
  */
 export function nameRegex(term: string, flags = "iu"): RegExp {
-  const t = escapeRegExp(term.trim());
-  return new RegExp(`(?<!${WORD_CHAR})${t}(?:['’]s?)?(?!${WORD_CHAR})`, flags);
+  const p = termPattern(term, flags);
+  return new RegExp(`(?<!${WORD_CHAR})${p.source}(?:['’]s?)?(?!${WORD_CHAR})`, p.flags);
 }
 
 /** True when `term` occurs in `haystack` as a name (`nameRegex`). Empty terms never match. */

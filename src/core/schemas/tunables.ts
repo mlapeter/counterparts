@@ -48,6 +48,13 @@ export const TUNABLES = {
   TWIN_REASON: "card-twin" as const,
 
   /**
+   * A card named by a title alone ("Mrs", "Dr"), retired by the night's births
+   * phase (`Schemas#retireTitleCards`, 2026-12-22). Not `FADE_REASON`: a faded
+   * card comes back at the next mention, and "Mrs" is in every "Mrs. Someone".
+   */
+  TITLE_REASON: "card-title" as const,
+
+  /**
    * How gently an entity card fades (owner, 2026-09-24: "don't fade people away
    * too quickly"). A card fades only when physics says the row is prunable AND
    * these floors have passed too. Experimental defaults, not measured; NOTES §14.

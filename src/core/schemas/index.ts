@@ -51,7 +51,7 @@ import type { MemoryPhysics, SupportRoute } from "../physics/index.js";
 import { isReaderHostRow } from "../reader-note.js";
 import { gateAliases } from "../encode/aliases.js";
 import { containsSecret, redactSecrets } from "../encode/secrets.js";
-import { nameRegex, occursAsWholeWord } from "../encode/words.js";
+import { endsInTitle, fromItsTitle, nameRegex, occursAsName, occursAsWholeWord, saysOnlyTitled, saysTitledName } from "../encode/words.js";
 import { Store, hashText } from "../store/index.js";
 // The WALKING read — not a `Store` method on purpose (`store/walk-seam.ts`): it
 // skips the archived-read telemetry AND the deny-list, and this module is one of
@@ -97,6 +97,7 @@ import type {
   NameBirthReport,
   TopicBirthReport,
   TwinMerge,
+  TitleCardReport,
   TwinMergeReport,
   PlacementOutcome,
   PlacementReason,
@@ -146,6 +147,8 @@ export const PUBLIC_SURFACE = [
   "fadeSweep",
   // 2026-10-22 (wave 2 follow-ups): the twin cards #578 stopped, merged once.
   "mergeTwinCards",
+  // 2026-12-22: the cards named by a title alone ("Mrs"), archived.
+  "retireTitleCards",
   // 2026-10-11 (Group 3 part D): the night's name tally offers names to `mention`.
   "birthsFromNames",
   // store v14 (2026-10-21): the card my beliefs about me and us attach to (lane C).
@@ -2112,6 +2115,129 @@ export class Schemas {
     return this.finishTwins(this.twinPlan() ?? merged, day, false, { groups: found, skipped });
   }
 
+  /**
+   * THE CARDS NAMED BY A TITLE ALONE, RETIRED (2026-12-22; `names.ts`). Until
+   * then the tally read the full stop in "Mrs. Tamsley" as a sentence's end, so
+   * a store that says it often has one live card called "Mrs", linked to
+   * everything about every Mrs, and no card for any of them: the near-name rule
+   * refused "Mrs. Tamsley" beside it. "Mrs" now matches only where no name
+   * follows it (`encode/words.ts`), so such a card stops taking those links;
+   * here it is archived under `TITLE_REASON`, before the tally that gives each
+   * person their own card. Its links stay as rows, as a faded or twin card's
+   * do, and no memory is touched.
+   *
+   * BY EVIDENCE: only when most of the live memories linked to it say the title
+   * only in front of a name. Someone called just "Prof" keeps their card.
+   *
+   * THE SAME FOR WHAT STOPS AT A TITLE ("Poor Mrs", from "poor Mrs. Tamsley"),
+   * and for a person's card with a word before the title ("Poor Mrs Tamsley"),
+   * which would keep "Mrs. Tamsley" from being born beside it (`strayTitle`).
+   *
+   * Every night, not once: another process on an older build may make one.
+   * Left live, counted: a nickname, a protected card, the identity core, one
+   * the owner gave another name, one holding beliefs or folders. A dry run writes nothing.
+   */
+  retireTitleCards(day: number, opts: { dryRun?: boolean } = {}): TitleCardReport {
+    const dryRun = opts.dryRun === true;
+    const retired: string[] = [];
+    const kept: Record<string, number> = {};
+    this.adopt();
+    // Read at most once, whatever the number of cards that ask.
+    let read: { text: string; lower: string; day: number }[] | undefined;
+    const texts = () => {
+      if (read === undefined) {
+        const denied = new Set(this.store.deniedIds());
+        read = this.store.liveMemoryTexts().filter((m) => !denied.has(m.id)).map((m) => {
+          const text = `${m.title ?? ""}\n${m.body}`;
+          return { text, lower: text.toLowerCase(), day: m.day };
+        });
+      }
+      return read;
+    };
+    for (const [id, rec] of [...this.meta]) {
+      const name = rec.name ?? "";
+      if (rec.role !== "entity" || (!endsInTitle(name) && fromItsTitle(name) === null)) continue;
+      const row = this.store.row(id);
+      if (row === undefined || row.archived === 1 || this.removed(id, row)) continue;
+      this.catchUp();
+      const why =
+        row.protected === 1 || row.kind === "self"
+          ? "protected"
+          : !this.strayTitle(id, name, texts)
+            ? "nickname"
+            : (rec.aliases ?? []).some((a) => !endsInTitle(a))
+              ? "has-aliases"
+              : this.liveElementIds(id).length > 0
+                ? "has-beliefs"
+                : this.store.foldersOfProject(id).length > 0
+                  ? "has-folders"
+                  : null;
+      if (why !== null) {
+        kept[why] = (kept[why] ?? 0) + 1;
+        continue;
+      }
+      if (!dryRun) {
+        try {
+          this.store.archive(id, TUNABLES.TITLE_REASON);
+        } catch {
+          continue; // removed since, or the write failed: the next night asks again
+        }
+        this.index.unregister(id);
+        this.emit("schema.title.retired", id, { day });
+      }
+      retired.push(id);
+    }
+    return { dryRun, retired, kept };
+  }
+
+  /**
+   * The evidence that a card's name isn't one. For a name that ends in a title:
+   * most of the live memories linked to it say it only in front of a name (none
+   * linked: no). For one with words before the title: the person is said without
+   * them ("Mrs. Tamsley") as often as a birth asks for, so one "Mr Vale, the
+   * son" doesn't cost "Old Mr Vale" his card, and "Alder Dr Cafe" stays.
+   */
+  private strayTitle(cardId: string, name: string, texts: () => readonly { text: string; lower: string; day: number }[]): boolean {
+    const person = fromItsTitle(name);
+    if (person !== null) {
+      const whole = nameRegex(name, "giu");
+      const surname = (person.split(/\s+/u).at(-1) as string).toLowerCase();
+      const days = new Set<number>();
+      let alone = 0;
+      for (const m of texts()) {
+        if (!m.lower.includes(surname) || !occursAsName(m.text.replace(whole, " "), person)) continue;
+        alone += 1;
+        days.add(m.day);
+        if (alone >= TUNABLES.BIRTH_TALLY.MIN_MEMORIES && days.size >= TUNABLES.BIRTH_TALLY.MIN_DAYS) return true;
+      }
+      return false;
+    }
+    let said = 0;
+    let titled = 0;
+    for (const m of this.store.memoriesNaming(cardId)) {
+      const row = this.store.row(m);
+      if (row === undefined) continue;
+      said += 1;
+      if (saysOnlyTitled(`${row.title ?? ""}\n${row.body}`, name)) titled += 1;
+    }
+    return 2 * titled > said;
+  }
+
+  /**
+   * A tag that is a title ("mrs", which an old card of that name left on its
+   * memories) is a person's when most of the memories carrying it say the title
+   * before a name. "ms" on memories about the illness is a word like any other.
+   */
+  private titleTag(tag: string, memories: readonly string[]): boolean {
+    if (!endsInTitle(tag, true)) return false;
+    const title = tag.trim().replace(/\p{L}+(?=\.?$)/u, (w) => `${w.charAt(0).toUpperCase()}${w.slice(1).toLowerCase()}`);
+    const titled = memories.filter((id) => {
+      const row = this.store.row(id);
+      return row !== undefined && saysTitledName(`${row.title ?? ""}\n${row.body}`, title);
+    });
+    return 2 * titled.length > memories.length;
+  }
+
   /** The twin pass's plan on record, or null before it ran. An unreadable record is an empty plan (it ran). */
   private twinPlan(): TwinMerge[] | null {
     const raw = this.store.getMeta(TWINS_MERGED_KEY);
@@ -2388,7 +2514,7 @@ export class Schemas {
       // Any of its words: a later merge can move the canonical word, and the same cluster is one topic.
       if (t.words.some((w) => topics.has(w))) return false;
       if (isStopTag(t.tag)) return refuse("stays-a-tag");
-      if (t.words.some((w) => this.index.lookup(w).length > 0 || this.faded.lookup(w).length > 0)) return refuse("a-name-already");
+      if (t.words.some((w) => this.titleTag(w, t.memories) || this.index.lookup(w).length > 0 || this.faded.lookup(w).length > 0)) return refuse("a-name-already");
       return true;
     });
     const born: string[] = [];
@@ -2718,9 +2844,9 @@ export class Schemas {
    * distinct live memories they are on, or null when the scan itself threw.
    */
   private linkNamingMemoriesOf(cardIds: readonly string[]): { links: number; memories: number } | null {
-    // Each term with its lower-cased words: the whole-name regex is slow
+    // Each term with its longest word, lower-cased: the whole-name regex is slow
     // (~0.6 ms a test on the owner's corpus), so it runs only on a text that
-    // holds the term's letters at all — a cheap superset check.
+    // holds that word's letters at all — a cheap superset check.
     const cards: { id: string; terms: { re: RegExp; lower: string }[] }[] = [];
     for (const cardId of cardIds) {
       const terms = this.index.termsFor(cardId);
@@ -2731,7 +2857,8 @@ export class Schemas {
           const live = this.liveHolders(t);
           return live.length === 1 && live[0] === cardId;
         })
-        .map((t) => ({ re: nameRegex(t), lower: t.trim().toLowerCase() }));
+        // Its longest word: a title before it may be written with a full stop or without.
+        .map((t) => ({ re: nameRegex(t), lower: t.trim().toLowerCase().split(/\s+/u).reduce((a, b) => (b.length > a.length ? b : a)).replace(/\.$/u, "") }));
       if (kept.length > 0) cards.push({ id: cardId, terms: kept });
     }
     if (cards.length === 0) return { links: 0, memories: 0 };
