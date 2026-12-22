@@ -22,6 +22,8 @@
  * sentinel (§9 OUTPUTS).
  */
 
+import { MORE, flattenKeepingBreaks, headShown, overOf, unbroken } from "../excerpt.js";
+
 /**
  * THE OQ4 PROBE, STEP 0 → STEP 1 → STEP 2. The "quietly available / ignorable"
  * header was v1's deliberate, never-measured probe of whether footnotes are
@@ -155,6 +157,8 @@ export function beliefLine(b: { id: string; subject: string; statement: string; 
 export interface Resolved {
   readonly title: string;
   readonly gist: string;
+  /** `title` is the first line of a memory that has none and says more after it. */
+  readonly untitled?: true;
   /** True when the row is a journal entry (`ProseDoc.type === "episode"`), which
    *  renders with `FRAMING.journal` in front of it. Absent reads as false, so a
    *  resolver that predates the label marks nothing. */
@@ -195,7 +199,12 @@ export interface Resolved {
    * clip, like the standing's pointer. Absent: an ordinary memory.
    */
   readonly reader?: string;
-  /** LT3-P: the memory's whole text, for a preference shown in full. Absent: its gist. */
+  /**
+   * The memory's whole text: what a preference shown in full shows, and what a
+   * loud line's `gist` (its first paragraph) is the start of, so the line can
+   * finish a sentence, bring a condition along and say what it leaves out
+   * (`excerpt.ts`). Absent: its gist is all there is.
+   */
   readonly body?: string;
 }
 
@@ -276,6 +285,25 @@ export function clip(text: string, maxBytes: number): string {
 }
 
 /**
+ * A footnote's title, inside `maxBytes`: cut at a word and marked `MORE`, and
+ * marked too when it is the first line of a memory that says more (`more`).
+ */
+export function clipTitle(text: string, maxBytes: number, more = false): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  if (byteLength(flat) <= maxBytes && !more) return flat;
+  if (byteLength(`${flat} (more)`) <= maxBytes) return `${flat} (more)`;
+  const room = Math.max(0, maxBytes - byteLength(MORE));
+  let out = "";
+  for (const ch of flat) {
+    if (byteLength(out + ch) > room) break;
+    out += ch;
+  }
+  const space = out.lastIndexOf(" ");
+  const midWord = !/^\s/u.test(flat.slice(out.length));
+  return `${(midWord && space > out.length * 0.6 ? out.slice(0, space) : out).trimEnd()}${MORE}`;
+}
+
+/**
  * The one-word prefix, OUTSIDE the clip. The label is what tells a reader the
  * line is not a memory, so it can never be the part that the byte budget eats:
  * clipping runs on the content and the label is added afterwards. A line that
@@ -290,6 +318,30 @@ function label(r: Resolved): string {
 /** The standing's pointer, after the text and outside the clip, like the label. */
 function after(r: Resolved): string {
   return `${r.standing?.suffix ?? ""}${r.reader === undefined ? "" : ` (${r.reader})`}`;
+}
+
+/**
+ * A memory's own words in a line: whole when they fit `maxBytes`, else closed
+ * on a sentence, with what is left out said and the id (`excerpt.ts`). A loud
+ * line (`paragraph`) starts from the first paragraph alone.
+ */
+function wordsShown(r: Resolved, id: string, maxBytes: number, paragraph: boolean): string {
+  const body = r.body ?? r.gist;
+  const fits = charsWithin(body, maxBytes);
+  const room = paragraph ? Math.min(fits, unbroken(flattenKeepingBreaks(r.gist.slice(0, maxBytes * 4))).length) : fits;
+  return headShown(body, room, overOf(fits), id);
+}
+
+/** How many characters of `text`, on one line, `maxBytes` holds; `maxBytes` when it holds them all. */
+function charsWithin(text: string, maxBytes: number): number {
+  let bytes = 0;
+  let chars = 0;
+  for (const ch of unbroken(flattenKeepingBreaks(text.slice(0, maxBytes * 4)))) {
+    bytes += byteLength(ch);
+    if (bytes > maxBytes) return chars;
+    chars += ch.length;
+  }
+  return maxBytes;
 }
 
 function openMarker(turn: number): string {
@@ -324,6 +376,7 @@ function compose(
   affect: boolean,
   beliefs: readonly BeliefLine[] = [],
   preferences: readonly string[] = [],
+  plain = false,
 ): Composition {
   const lines: string[] = [openMarker(input.turn)];
   if (affect) lines.push(FRAMING.affect);
@@ -331,7 +384,7 @@ function compose(
     lines.push("", FRAMING.surfacedHeader);
     for (const id of surfaced) {
       const r = resolve(id);
-      lines.push(`- ${label(r)}${clip(r.gist, input.gistBytes)}${after(r)}`);
+      lines.push(`- ${label(r)}${plain ? clip(r.gist, input.gistBytes) : wordsShown(r, id, input.gistBytes, true)}${after(r)}`);
     }
   }
   // LT3-P: the owner's preferences in full, ids shown so they can be rated.
@@ -339,7 +392,7 @@ function compose(
     lines.push("", FRAMING.preferencesHeader);
     for (const id of preferences) {
       const r = resolve(id);
-      lines.push(`- ${label(r)}${clip(r.body ?? r.gist, input.preferenceBytes ?? input.gistBytes)} [${id}]${after(r)}`);
+      lines.push(`- ${label(r)}${plain ? clip(r.body ?? r.gist, input.preferenceBytes ?? input.gistBytes) : wordsShown(r, id, input.preferenceBytes ?? input.gistBytes, false)} [${id}]${after(r)}`);
     }
   }
   if (footnotes.length > 0) {
@@ -348,7 +401,7 @@ function compose(
     for (const id of footnotes) {
       const r = resolve(id);
       const titleBytes = r.titleBytes === undefined ? input.titleBytes : Math.min(input.titleBytes, r.titleBytes);
-      lines.push(`- ${label(r)}${clip(r.title, titleBytes)} [${id}]${after(r)}`);
+      lines.push(`- ${label(r)}${plain ? clip(r.title, titleBytes) : clipTitle(r.title, titleBytes, r.untitled === true)} [${id}]${after(r)}`);
     }
   }
   // THE BELIEFS SLOT (lane E), after the footnotes, in its own labelled block.
@@ -413,8 +466,12 @@ export function render(input: RenderInput, resolveLine: Resolve): RenderResult {
     };
   }
 
+  // Short of bytes, the finished sentences and the notes of what is left out go
+  // first, all at once: the block is then the plain one, each line clipped at its
+  // own bytes, and is trimmed as that one always was. So they cost no line.
+  let plain = false;
   for (;;) {
-    const c = compose(input, resolve, surfaced, footnotes, affect, beliefs, preferences);
+    const c = compose(input, resolve, surfaced, footnotes, affect, beliefs, preferences, plain);
     if (c.bytes <= input.budgetBytes) {
       return {
         text: c.text,
@@ -431,6 +488,10 @@ export function render(input: RenderInput, resolveLine: Resolve): RenderResult {
         sentinel: c.sentinel,
         pressure: c.bytes >= input.budgetBytes * input.pressureRatio,
       };
+    }
+    if (!plain) {
+      plain = true;
+      continue;
     }
     let cut = false;
     // The leads first, weakest line first: the render is then what it was without them.

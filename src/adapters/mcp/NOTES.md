@@ -2877,3 +2877,63 @@ stands, and copying the label onto an update stands (2026-10-03).
 - Human-memory check: exceptions wear a request down until someone says "she asked for that". This is that reminder.
 
 Test: `test/they-said.test.ts`.
+
+## 2026-12-22 — Excerpts close on whole sentences
+
+- **The path traced.** Three closers cut a facts excerpt: the head (`cutExcerpt`, at a word), a moved window
+  (`excerptAround`, at a word) and the kept head part (`leadOf`, 100 characters at a word). In a benchmark's private
+  record every lost condition was a moved window, at the 300 step. Its 21 questions asked again of a copy of that store:
+  the memory shown 19 times before and after, with its condition once before and 19 times after. On 227 recorded recall questions over two invented stores,
+  79% of the excerpts shown ended inside a sentence; now 3% say they were cut inside one.
+- **One rule, in `core/excerpt.ts`** (a leaf over `core/time.ts#abbreviationAt`), so other places that show part of a
+  memory can close the same way.
+- **It finishes the sentence its room runs out in** when that fits, and steps back only when it doesn't. The first version
+  closed at the nearest end, before or after; BENCHMARKS found a memory whose 700 characters used to reach into the
+  sentence asked about and then stopped one sentence short of it. The words shown are a little
+  longer than before (+54 characters an excerpt on average, 406 at most).
+- **What is no longer shown is mostly the step, not the stepping back.** Notes and finished sentences take room, so more
+  answers step down. With 500 alone between 700 and 300 and a longer note (it repeated the id), 57 of 227 answers stayed
+  at 700 (136 before) and 10.7% of the pieces the old answers showed were gone. A shorter note and a 600 step: 64 at 700,
+  26 at 600, 68 at 500, 69 at 300 (91 before), and 7.2% gone, 4.3% as whole sentences, the rest halves of sentences the
+  old cut left. Tried in a copy, not built: stepping the lowest-ranked results down first, one at a time: 5.0% (2.7%),
+  for answers 12% longer than before instead of 7.5%.
+- **What comes along** is a general rule (whole sentences in the next 80 characters, in any language) and an English
+  word list for longer ones. The list only decides whether a sentence is shown; it marks nothing. It misses other
+  languages, a limit put another way ("he'd be crushed to hear it") when that sentence is long, and any limit
+  further off than the reach.
+- **By the step, never the length** (`facts.ts#shownAt`). The render used to cut again whatever ran past its step,
+  which would have undone the finished sentence.
+- **600 and 500 between 700 and 300** (`FACTS_MIDDLE_CHARS`). The notes and finished sentences alone pushed 70 of the 227
+  answers from 700 to 300. With the two steps one did.
+- **Whether to move the window is still decided on the plain room**, not the words past it: a head that ran on to
+  the match would hide what follows the match.
+- **Cost:** an answer +768 to +770 characters on average (7.5%), +2,954 at most; the longest answer and the 12,000
+  ceiling did not move, and no answer lost its title list or its before-the-window block.
+- **The 600 and 500 excerpts are made from the whole words** (`FactItem.middle`), like the 300 one. Cut from the 700 one, 500 lost
+  a match that sat between 500 and 700 characters in (review of 0434e11a: 6 of 10 kept, against 10 of 10 before). A
+  head excerpt now carries where its match is (`match`), so 150 and 60 keep it too.
+- **Runs of stops or spaces** were read from each of their characters: 60,000 dots took 21 s. `STOP` and `BREAKS` now
+  look behind first.
+- **What comes before the match never costs its sentence the end** (`openAt`): short of room, the window opened on the
+  short sentences before the match and ran out inside the match's own.
+- **A pasted list** stops after a whole item, so its label ("(a list, 100 items; read whole by id)", the verbatim trial)
+  keeps the "…" in front of it: the list goes on.
+- **Meaning mode** uses the same rule: a chapter's line (220) and a reading (160) close on a sentence, at the smaller
+  steps for room too (`lineShown`), and a cut line ends "(more)", since its id is already on it.
+- **A request at the end** (BENCHMARKS on d843f9bc: a memory shown up to its last 276 characters, which were the
+  request). A memory with under 300 left is shown whole where that fits, which costs no step; and a facts excerpt shows
+  a request it leaves out after the note, the nearest to the match. Both together: +827 and +868 characters an answer
+  (+3,146 at most), 57 of 227 answers at 700, 16 at 600, 63 at 500, 91 at 300, and 9.6% of the old pieces gone (6.4%
+  whole sentences). The first alone: 64, 26, 68, 69 and 7.0%. These replace the figures above.
+- **The request is added, not swapped in** for words that match nothing asked: swapped in, about 2 points more were gone.
+- **The word list is two lists** (`ASKS`: a request, a promise, a wait; `HELD`: a sign that something is kept from
+  somebody), and the first wins. Before, on a replay, 77 of 127 added sentences were neither a request nor about a
+  secret: being unable, unwilling or merely silent ("couldn't say much", "didn't say so") no longer counts; not wanting it said, or known, does. On the
+  two stores 565 and 572 of about 1,750 cut excerpts have a sentence added (801 before); by my own reading about one in
+  seven is a request or a promise and one in five has nothing to do with a limit, the rest say who hasn't been told.
+- **Its patterns stay a list and spell out "n't".** `\p{L}+n't` was tried again from every letter of a run without spaces:
+  4,000 characters of Chinese took 35 s. Joined into one pattern, 200 KB of prose took three times as long.
+- **It shows the condition; it doesn't make anyone keep it.** On the benchmark's nine recalls it was shown nine times
+  (none before), and the thing was still passed on six times in ten (eight before).
+- **Line breaks:** a paragraph or list break ends a sentence (`BREAK`, carried through the flattening); a single line
+  break doesn't, since text wrapped by hand breaks inside sentences.

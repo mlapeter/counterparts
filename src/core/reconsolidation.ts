@@ -83,7 +83,9 @@ import { randomBytes } from "node:crypto";
 
 import { Associate } from "./associate/index.js";
 import { namedOtherDays } from "./date-hint.js";
+import { headShown } from "./excerpt.js";
 import { lineOf } from "./fit/index.js";
+import { shownBody } from "./self/mentions.js";
 import { NOT_CARRIED_REMIND_META, THREAD_CLOSED_BY_META_KEY, UNRESOLVED_META_KEY } from "./mint.js";
 import { band, changedFade, cosine, emotionalIntensity, fadeOf, strength, unfade } from "./physics/index.js";
 import { CUE_MODE_META, DATE_FROM_META, DATE_MOVED_TO_META, cueModeOf, recurrenceOf } from "./prospective/index.js";
@@ -123,7 +125,7 @@ export const CONTRADICTION_TUNABLES = {
    * the related mean. CAL.
    */
   NEIGHBOUR_COSINE: 0.7,
-  /** Characters of each neighbour's excerpt. */
+  /** Characters of each neighbour's excerpt, before it closes on a sentence (`excerpt.ts#headShown`). */
   EXCERPT_CHARS: 160,
   /** Most neighbours one `session_end` call lists across all its entries (review of #284, M1). */
   NEIGHBOURS_PER_CALL: 12,
@@ -2248,14 +2250,6 @@ function writeAnswers(row: MemoryRow): boolean {
   return statusOf(row.status) === "done";
 }
 
-function excerptOf(body: string, chars: number): string {
-  const flat = body.replace(/\s+/g, " ").trim();
-  if (flat.length <= chars) return flat;
-  const hard = flat.slice(0, Math.max(0, chars - 1));
-  const space = hard.lastIndexOf(" ");
-  return `${space > chars * 0.6 ? hard.slice(0, space) : hard}…`;
-}
-
 /**
  * THE NEAREST FEW LIVE MEMORIES of one just written (2026-09-29), for the
  * writer to settle there and then. Candidates from both channels — the
@@ -2383,7 +2377,8 @@ export function writeNeighbours(
       id: s.id,
       ...(mark === null ? {} : { standing: mark }),
       title: s.row.title === null || s.row.title.trim().length === 0 ? lineOf({ body: s.row.body }) || null : s.row.title,
-      excerpt: excerptOf(s.row.body, T.EXCERPT_CHARS),
+      // A chapter's summary can be one: less its sentences about a deleted memory (DEL1), as every reader is shown it.
+      excerpt: headShown(shownBody(store, s.id, s.row.body), T.EXCERPT_CHARS),
       ...readerLabelOf(s.row),
       ...(theySaid(s.row) === null ? {} : { saidBy: THEY_SAID }),
       ...(s.ask && s === scored[0] ? { openAsk: s.row.event_date === null ? OPEN_ASK_NOTE : OPEN_ASK_DATED_NOTE } : {}),
@@ -2617,7 +2612,7 @@ export interface HeldUpdate {
   /** The memory named in `updates`, left as it was. */
   readonly over: string;
   readonly title: string | null;
-  /** Its text, cut at `HELD_TEXT_CHARS`. Null is no longer produced (2026-10-21); the type goes with the column's. */
+  /** Its text, closed on a sentence near `HELD_TEXT_CHARS`, what is left out said. Null is no longer produced (2026-10-21); the type goes with the column's. */
   readonly text: string | null;
   /** The settle the writer declared. */
   readonly how: SettleHow;
@@ -2627,10 +2622,10 @@ export interface HeldUpdate {
   readonly shared: number;
 }
 
-/** A held memory's title and text, shaped for the writer (`HeldUpdate`). */
-export function heldView(row: Pick<MemoryRow, "title" | "body">): { title: string | null; text: string | null } {
+/** A held memory's title and text, shaped for the writer (`HeldUpdate`); a chapter's summary less its sentences about a deleted memory. */
+export function heldView(store: Store, row: Pick<MemoryRow, "id" | "title" | "body">): { title: string | null; text: string | null } {
   const title = row.title === null || row.title.trim().length === 0 ? lineOf({ body: row.body }) || null : row.title;
-  return { title, text: excerptOf(row.body, CONTRADICTION_TUNABLES.HELD_TEXT_CHARS) };
+  return { title, text: headShown(shownBody(store, row.id, row.body), CONTRADICTION_TUNABLES.HELD_TEXT_CHARS) };
 }
 
 /** One held `updates`, as its durable row recorded it (`CONTRADICTION_HELD_EVENT`). */

@@ -2605,6 +2605,27 @@ average, +163 at most, no footnote lost, largest block 1,108 bytes. 36 of 41 sum
 title (37 of 42 at 9,000); in the other five the words reached the summary itself and no part enough.
 Test: `test/fold-lead.test.ts`. Check: `docs/CHECK-AFTER.md`.
 
+## 2026-12-22 — A turn's lines close on whole sentences
+
+- **A loud line** was clipped at 240 bytes mid-word with "...", carried no id, and showed a memory's first paragraph
+  as if it were all of it. It now closes on a sentence (`core/excerpt.ts`), brings along what limits sharing, from the
+  next paragraph too, and says how much it leaves out with the id. A preference in full (LT3-P) the same, at its 1,000.
+- **The budget didn't move, and nothing added costs a line.** When the block doesn't fit, it is the plain one again, each
+  line clipped as before, and is trimmed as that one always was. The first version (`tight`) kept the notes, and the
+  privacy review of b61460e3 found them costing a footnote. The price: in a block that is full, a line can still end
+  mid-word with "..." and lose a condition.
+- **A chapter that comes to mind leaves out its sentences about a deleted memory** until the night cuts them
+  (`self/mentions.ts#shownBody`), as recall and the wake do; so do the memories listed beside a save, which can be a
+  chapter's summary. The same review: the whole body made more of a chapter showable than its first paragraph had.
+- **Only as much of a long memory is read as its line could use** (an 80 KB one took 60 to 235 ms).
+- **Cost:** no loud line came up in 227 replayed prompts, so blocks were rendered directly, old and new, from an invented
+  store's memories, 676 of each shape at 2,048 and 1,500: one loud line and six footnotes, +79 bytes on average, +258 at
+  most; three and six at 2,048, +239 and +579; three and fourteen, the same block 663 times in 676. No line lost, never
+  over the budget. More blocks count as near it (`pressure`): 138 of 676 for three and six.
+- **One-line footnotes stay 150 bytes.** A cut title ends "… (more)" at a word (it was "..." mid-word), and an untitled
+  memory's first line ends "(more)" when the memory says more. A title that leaves a condition out ("Priya is unhappy
+  at work") still says nothing about it: only the header's "expand an id with recall before citing one" does.
+
 ## 2026-12-22 — an old fact keeps its label after its replacement is forgotten
 
 **The problem.** On a copy of a real store, 159 of 2,031 live replaced memories showed no label: their

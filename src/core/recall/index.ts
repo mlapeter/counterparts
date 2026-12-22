@@ -60,6 +60,7 @@ import type { RenderResult, Resolve, Resolved } from "./render.js";
 import { StepClock } from "./steps.js";
 import { withTunables } from "./tunables.js";
 import type { RecallTunables } from "./tunables.js";
+import { pendingKeys, shownBody } from "../self/mentions.js";
 import { TOLD_SOURCE } from "../told.js";
 import { OWN_PLUMBING_META_KEY } from "../remember/own-plumbing.js";
 
@@ -1043,8 +1044,15 @@ export class Recall {
     clock.lap("settledOver");
 
     const docs = new Map<string, ProseDoc>();
-    for (const c of candidates) docs.set(c.id, c.doc);
-    for (const x of along) docs.set(x.id, x.doc);
+    // A journal's sentences about a deleted memory, left out until the night cuts
+    // them, as recall and the wake leave them (DEL2, `self/mentions.ts#shownBody`).
+    const pending = pendingKeys(this.store);
+    const shown = (id: string, doc: ProseDoc): ProseDoc => {
+      const body = shownBody(this.store, id, doc.body, pending);
+      return body === doc.body ? doc : { ...doc, body };
+    };
+    for (const c of candidates) docs.set(c.id, shown(c.id, c.doc));
+    for (const x of along) docs.set(x.id, shown(x.id, x.doc));
     // Quiet pointers render with their one-word label (`FRAMING.linked`).
     const linked = new Set(candidates.filter((c) => c.linkOnly === true).map((c) => c.id));
     const lifted = new Set(candidates.filter((c) => c.lifted === true).map((c) => c.id));
@@ -1084,8 +1092,7 @@ export class Recall {
     };
     const resolve: Resolve = (id) => {
       const doc = docs.get(id);
-      const base0 = resolveDoc(doc, id);
-      const base = promoted.has(id) && doc !== undefined ? { ...base0, body: doc.body } : base0;
+      const base = resolveDoc(doc, id);
       const who = readerOf(id);
       const r = who === null ? base : { ...base, reader: who };
       const led = leads.get(id);
@@ -2111,7 +2118,8 @@ function resolveDoc(doc: ProseDoc | undefined, id: string): Resolved {
   if (doc === undefined) return { title: id, gist: id };
   const firstLine = doc.body.split("\n").find((l) => l.trim().length > 0) ?? "";
   const paragraph = doc.body.split(/\n\s*\n/).find((p) => p.trim().length > 0) ?? doc.body;
-  return { title: doc.title ?? firstLine, gist: paragraph, journal: doc.type === "episode" };
+  const untitled = (doc.title ?? null) === null && doc.body.trim().length > firstLine.trim().length;
+  return { title: doc.title ?? firstLine, ...(untitled ? { untitled: true as const } : {}), gist: paragraph, body: doc.body, journal: doc.type === "episode" };
 }
 
 export type { Kind, CandidateVerdict, Verdict, Background, GateState, UseTier, CreditOutcome };

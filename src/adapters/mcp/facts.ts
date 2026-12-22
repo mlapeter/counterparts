@@ -204,13 +204,15 @@ import {
   RECALL_RESULT_CHARS,
   cutExcerpt,
   refocus,
-  focusExcerpt,
+  focusWithRequest,
   hasFaded,
   nightlyMade,
   provenanceParts,
+  requestLeftOut,
   shownTitle,
 } from "./deliberate.js";
-import type { ExcerptFocus } from "./deliberate.js";
+import type { ExcerptFocus, FocusedExcerpt } from "./deliberate.js";
+import { REQUEST_CHARS, flattenKeepingBreaks, leftOut, mostShown, unbroken } from "../../core/excerpt.js";
 import { isTold } from "../../core/told.js";
 import { MENTION_CUT_REVISE_REASON, pendingKeys, shownBody } from "../../core/self/mentions.js";
 import { TITLE_CUT_REASON, TITLE_RESTORE_REASON } from "../../core/self/deleted-titles.js";
@@ -286,6 +288,21 @@ export const FACTS_TAIL_TITLE_CHARS = 80;
  * step back and none loses a block.
  */
 export const FACTS_WHOLE_CHARS = 700;
+
+/**
+ * THE STEPS BETWEEN 700 AND 300 (2026-12-22). Finishing sentences and saying
+ * what is left out makes an answer longer, and on real questions that alone
+ * pushed three in ten from 700 straight to 300. These hold most of them, inside
+ * the same `RECALL_RESULT_CHARS`.
+ */
+export const FACTS_MIDDLE_CHARS: readonly number[] = [600, 500];
+
+/**
+ * A memory that would leave out fewer characters than this is shown whole,
+ * while the answer fits that way (2026-12-22): the note costs most of a
+ * sentence itself, and a memory's end is where a condition often is.
+ */
+export const FACTS_FILL_CHARS = 300;
 
 /**
  * How many reminders "also due in this window" lists, by date, before saying
@@ -504,6 +521,20 @@ export interface CorrectedVersion {
   readonly id: string;
 }
 
+/** A result's words cut for a smaller room, each with its own place kept (`deliberate.ts#focusExcerpt`). */
+export interface ItemCut {
+  readonly body: string;
+  readonly focus?: ExcerptFocus;
+  readonly match?: { readonly start: number; readonly end: number };
+  readonly mid?: true;
+  /** A request to keep it to oneself, from the words left out: shown after the note of them (`deliberate.ts#focusWithRequest`). */
+  readonly asked?: string;
+}
+
+function cutOf(e: FocusedExcerpt & { readonly asked?: string }): ItemCut {
+  return { body: unbroken(e.text), ...(e.focus === undefined ? {} : { focus: e.focus }), ...(e.match === undefined ? {} : { match: e.match }), ...(e.mid === true ? { mid: true as const } : {}), ...(e.asked === undefined ? {} : { asked: unbroken(e.asked) }) };
+}
+
 export interface FactItem {
   readonly id: string;
   /** Below reach (`deliberate.ts#hasFaded`): ranked with the rest, body shown, labeled faded. */
@@ -529,7 +560,19 @@ export interface FactItem {
    * back from `FACTS_WHOLE_CHARS` shows what a 300 excerpt shows, focused on
    * the question's part as QX1 focuses it, not a cut of the longer one.
    */
-  readonly short?: { readonly body: string; readonly focus?: ExcerptFocus };
+  readonly short?: ItemCut;
+  /** The same at each of `FACTS_MIDDLE_CHARS` (600, 500) that `body` runs past, by its step. */
+  readonly middle?: Readonly<Record<number, ItemCut>>;
+  /** Where the question's heaviest word is in `body`, when `body` is the head of longer words: a smaller cut keeps it. */
+  readonly match?: { readonly start: number; readonly end: number };
+  /** `body` opens, breaks off or closes inside a sentence (`core/excerpt.ts`); said when it is shown (`leftOut`). */
+  readonly mid?: true;
+  /** The request `body` leaves out (`ItemCut.asked`). */
+  readonly asked?: string;
+  /** All the words, when `body` leaves out few enough that they may be shown instead (`FACTS_FILL_CHARS`). */
+  readonly full?: string;
+  /** How long the words `body` is an excerpt of are (a chapter's own, not its journal's), so what is left out can be counted. */
+  readonly wordChars: number;
   /**
    * A match the open end's before-block added past TW1's picks (HR2, A2):
    * shown at `RECALL_EXCERPT_CHARS`, and left out before any result steps
@@ -2104,13 +2147,15 @@ function factItem(
       chapter = { n: best + 1, of: all.length };
     }
   }
-  const flat = text.replace(/^[ \t]*#{1,6}[ \t]+/gm, "").replace(/\s+/g, " ").trim();
+  const flat = flattenKeepingBreaks(text.replace(/^[ \t]*#{1,6}[ \t]+/gm, ""));
   // The part the question's words reach, when that is past the head (QX1).
   // Whole up to `FACTS_WHOLE_CHARS`, a journal chapter 300 (LC1); the 300
   // excerpt kept beside a longer one for an answer short of room.
-  const excerpt = focusExcerpt(flat, weights, journal ? RECALL_EXCERPT_CHARS : FACTS_WHOLE_CHARS, row.title ?? doc.title);
-  const body = excerpt.text;
-  const short = body.length > RECALL_EXCERPT_CHARS ? focusExcerpt(flat, weights, RECALL_EXCERPT_CHARS, row.title ?? doc.title) : null;
+  const excerpt = focusWithRequest(flat, weights, journal ? RECALL_EXCERPT_CHARS : FACTS_WHOLE_CHARS, row.title ?? doc.title);
+  const body = unbroken(excerpt.text);
+  const short = !journal && body.length > RECALL_EXCERPT_CHARS ? focusWithRequest(flat, weights, RECALL_EXCERPT_CHARS, row.title ?? doc.title) : null;
+  // And those between them: made from the whole words like the others, never cut from the 700, which may hold its match past 600.
+  const middle = journal ? [] : FACTS_MIDDLE_CHARS.filter((n) => flat.length > n).map((n) => [n, cutOf(focusWithRequest(flat, weights, n, row.title ?? doc.title))] as const);
   const parts = provenanceParts(store, c.id, ctx.sessionId, ctx.counterpart.spans);
   const learned = learnedOf(row, zone);
   const lastWritten = journal && row.updated_at !== null ? localDate(row.updated_at, zone) : null;
@@ -2229,7 +2274,13 @@ function factItem(
     ...(chapter === undefined ? {} : { chapter }),
     body,
     ...(excerpt.focus === undefined ? {} : { focus: excerpt.focus }),
-    ...(short === null ? {} : { short: short.focus === undefined ? { body: short.text } : { body: short.text, focus: short.focus } }),
+    ...(excerpt.mid === true ? { mid: true as const } : {}),
+    ...(excerpt.match === undefined || excerpt.text.length === flat.length ? {} : { match: excerpt.match }),
+    ...(excerpt.asked === undefined ? {} : { asked: unbroken(excerpt.asked) }),
+    ...(flat.length > excerpt.text.length && flat.length <= mostShown(FACTS_WHOLE_CHARS) + FACTS_FILL_CHARS + REQUEST_CHARS ? { full: unbroken(flat) } : {}),
+    ...(short === null ? {} : { short: cutOf(short) }),
+    ...(middle.length === 0 ? {} : { middle: Object.fromEntries(middle) }),
+    wordChars: flat.length,
     bodyChars: doc.body.length,
     whole: body.length === flat.length && chapter === undefined,
     ...(block === null ? {} : { block }),
@@ -2418,7 +2469,7 @@ function sameWords(a: string, b: string): boolean {
  * who said it and when, earlier and corrected versions, then the words — left
  * out when the head line already said them whole (`sameWords`).
  */
-function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: number, time: string | undefined, window: DayWindow | null): string[] {
+function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: number, fill: boolean, time: string | undefined, window: DayWindow | null): string[] {
   const out: string[] = [];
   const mark = m.journal ? "[journal] " : "";
   const ch = m.chapter === undefined ? "" : ` (chapter ${String(m.chapter.n)} of ${String(m.chapter.of)})`;
@@ -2482,16 +2533,40 @@ function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: nu
   // The head line stays — rank, id and ways ride on it. A title that is only
   // the start of the words keeps them.
   if (!m.journal && m.whole && m.block === undefined && sameWords(m.line, m.body)) return out;
-  // A focused excerpt cut shorter stays on its span (QX1). Stepped back to
-  // 300 or below, the 300 excerpt is the start (LC1), as it was before 700.
-  const from = m.short !== undefined && excerptChars <= RECALL_EXCERPT_CHARS ? m.short : m;
-  const words = from.body.length <= excerptChars ? from.body : from.focus === undefined ? cutExcerpt(from.body, excerptChars) : refocus(from.body, from.focus, excerptChars);
+  const { words, cut, mid, asked } = shownAt(m, excerptChars, fill);
   // The verbatim trial (2026-10-11): a list or a table kept word for word is
   // flattened into the excerpt; saying it is there tells a reader the rest is
   // worth the read by id.
-  const block = m.block !== undefined && (!m.whole || words !== m.body) ? ` (${m.block}; read whole by id)` : "";
-  out.push(`   ${words}${block}`);
+  const block = m.block !== undefined && words !== m.full && (!m.whole || words !== m.body) ? ` (${m.block}; read whole by id)` : "";
+  // What is left out, said in words (2026-12-22; the id is on the head line): "…" by
+  // itself was passed over, and half a confidence passed on. At 0 no words
+  // are shown at all, and the foot says how to read them.
+  const left = cut > 0 && excerptChars > 0 ? ` ${leftOut(cut, mid)}` : "";
+  // A list closed after a whole item still goes on: "…" says so in front of its label.
+  const on = block.length > 0 && cut > 0 && !words.endsWith("…") ? "…" : "";
+  out.push(`   ${words}${on}${block}${left}${asked === undefined ? "" : ` ${asked}`}`);
   return out;
+}
+
+/**
+ * A result's words at one step of the answer's room, how many of its characters
+ * they leave out, and whether they stop inside a sentence. At 700, 600, 500
+ * and 300 the excerpt made for that room (LC1); below that, the 300 one cut again around
+ * its match (QX1). By the step, never by the length: an excerpt
+ * runs past its step to finish a sentence. `fill`: a memory with little left is
+ * shown whole. `asked`: a request the words shown leave out.
+ */
+function shownAt(m: FactItem, excerptChars: number, fill: boolean): { readonly words: string; readonly cut: number; readonly mid: boolean; readonly asked?: string } {
+  const from: ItemCut = (excerptChars <= RECALL_EXCERPT_CHARS ? m.short : m.middle?.[excerptChars]) ?? m;
+  const at: FocusedExcerpt = excerptChars >= RECALL_EXCERPT_CHARS ? { text: from.body, ...(from.mid === true ? { mid: true } : {}) } : refocus(from.body, from.focus, excerptChars, from.mid === true, from.match);
+  if (at.text.length === m.wordChars && at.mid !== true) return { words: at.text, cut: 0, mid: false };
+  // Its own marks aren't the memory's words.
+  const marks = (from.focus === undefined ? 0 : 3) + (at.text.endsWith("…") ? 1 : 0);
+  // Below 300 the words are cut from the 300 ones: a request those held, or came with, is still said.
+  const asked = excerptChars < 20 ? null : ((excerptChars < RECALL_EXCERPT_CHARS ? requestLeftOut(at.text, from.body, (at.focus ?? at.match)?.start) : null) ?? (from.asked === undefined || at.text.includes(from.asked) ? null : from.asked));
+  const cut = Math.max(1, m.wordChars - at.text.length + marks - (asked === null ? 0 : asked.length));
+  if (fill && excerptChars > 0 && m.full !== undefined && cut < FACTS_FILL_CHARS) return { words: m.full, cut: 0, mid: false };
+  return { words: at.text, cut, mid: at.mid === true, ...(asked === null ? {} : { asked }) };
 }
 
 /** List items and table rows: a line led by a bullet or a number, or a line between pipes. */
@@ -2590,6 +2665,7 @@ export function renderFactsShown(r: FactsResult): {
   const steps: readonly (readonly [number, boolean, boolean, boolean, boolean])[] = [
     [FACTS_WHOLE_CHARS, true, true, true, true],
     [FACTS_WHOLE_CHARS, true, true, true, false],
+    ...FACTS_MIDDLE_CHARS.map((n) => [n, true, true, true, false] as const),
     [RECALL_EXCERPT_CHARS, true, true, true, false],
     [RECALL_EXCERPT_CHARS, true, false, true, false],
     [RECALL_EXCERPT_CHARS, true, false, false, false],
@@ -2603,7 +2679,9 @@ export function renderFactsShown(r: FactsResult): {
   for (const [excerpt, withTail, withAlso, withBefore, withEdge] of steps) {
     // Without anything the open end added, the second step is the first again.
     if (!withEdge && !edges && excerpt === FACTS_WHOLE_CHARS) continue;
-    const text = renderAt(r, r.today, excerpt, withTail, withAlso, withBefore, withEdge);
+    // Memories with little left shown whole, where that fits; it costs no step.
+    const filled = renderAt(r, r.today, excerpt, true, withTail, withAlso, withBefore, withEdge);
+    const text = filled.length <= RECALL_RESULT_CHARS ? filled : renderAt(r, r.today, excerpt, false, withTail, withAlso, withBefore, withEdge);
     if (text.length <= RECALL_RESULT_CHARS || excerpt === 0) {
       const shown = withBefore ? items.filter((m) => withEdge || m.edge !== true) : [];
       return {
@@ -2670,7 +2748,7 @@ function alsoDueLines(r: FactsResult, today: string): string[] {
  *      you said · done · happened 2034-05-06
  *      …
  */
-function beforeLines(r: FactsResult, today: string, excerpt: number, withEdge = true): string[] {
+function beforeLines(r: FactsResult, today: string, excerpt: number, fill: boolean, withEdge = true): string[] {
   const b = (r.fromBefore?.items ?? []).filter((m) => withEdge || m.edge !== true);
   if (b.length === 0) return [];
   const of = Math.max(b.length, r.fromBefore?.of ?? 0);
@@ -2685,11 +2763,11 @@ function beforeLines(r: FactsResult, today: string, excerpt: number, withEdge = 
         : `outside the window, from before it (the best ${String(b.length)} of ${String(of)}; not in the time asked):`,
   ];
   // What the open end added past TW1's picks is shown at 300 (HR2, after LC1).
-  for (const m of b) out.push(...itemLines(m, "-", today, m.edge === true ? Math.min(excerpt, RECALL_EXCERPT_CHARS) : excerpt, undefined, null));
+  for (const m of b) out.push(...itemLines(m, "-", today, m.edge === true ? Math.min(excerpt, RECALL_EXCERPT_CHARS) : excerpt, fill, undefined, null));
   return out;
 }
 
-function renderAt(r: FactsResult, today: string, excerpt: number, withTail = true, withAlso = true, withBefore = true, withEdge = true): string {
+function renderAt(r: FactsResult, today: string, excerpt: number, fill: boolean, withTail = true, withAlso = true, withBefore = true, withEdge = true): string {
   const lines: string[] = [];
   const first = (r.page - 1) * FACTS_PAGE_SIZE;
   const shown = r.memories.length;
@@ -2752,7 +2830,7 @@ function renderAt(r: FactsResult, today: string, excerpt: number, withTail = tru
     lines.push(`${String(r.duplicates)} near-duplicate${r.duplicates === 1 ? "" : "s"} of a result shown left out`);
   }
   const also = withAlso ? alsoDueLines(r, today) : [];
-  const earlier = withBefore ? beforeLines(r, today, excerpt, withEdge) : [];
+  const earlier = withBefore ? beforeLines(r, today, excerpt, fill, withEdge) : [];
   if (r.matched === 0 && earlier.length === 0) {
     lines.push("");
     lines.push("Nothing matched. Try the words the memory itself would use, a person or project it names, or a wider time.");
@@ -2776,7 +2854,7 @@ function renderAt(r: FactsResult, today: string, excerpt: number, withTail = tru
       lines.push("", `${insideIds.size === 0 ? "nothing" : "nothing more"} inside the time asked; outside it, ranked by match:`);
     }
     lines.push("");
-    lines.push(...itemLines(m, first + i + 1, today, excerpt, times.get(m.id), asked));
+    lines.push(...itemLines(m, first + i + 1, today, excerpt, fill, times.get(m.id), asked));
   });
   if (earlier.length > 0) lines.push("", ...earlier);
   const tail = withTail ? tailLines(r, today) : [];
@@ -2788,8 +2866,8 @@ function renderAt(r: FactsResult, today: string, excerpt: number, withTail = tru
   lines.push("");
   const foot: string[] = [];
   // A memory whole at 700 but stepped back for room is cut, and says so (LC1).
-  const cut = (m: FactItem): boolean => !m.whole || m.body.length > excerpt;
-  const cutBefore = (m: FactItem): boolean => !m.whole || m.body.length > (m.edge === true ? Math.min(excerpt, RECALL_EXCERPT_CHARS) : excerpt);
+  const cut = (m: FactItem): boolean => m.chapter !== undefined || shownAt(m, excerpt, fill).cut > 0;
+  const cutBefore = (m: FactItem): boolean => m.chapter !== undefined || shownAt(m, m.edge === true ? Math.min(excerpt, RECALL_EXCERPT_CHARS) : excerpt, fill).cut > 0;
   if (r.memories.some(cut) || tail.length > 0 || shownBefore.some(cutBefore)) foot.push(`read any whole with ids: [...] (up to ${String(RECALL_MAX_IDS)})`);
   if (r.page < r.pages) foot.push(`page: ${String(r.page + 1)} for the next`);
   if (foot.length > 0) lines.push(`${foot.join(" · ")}.`);

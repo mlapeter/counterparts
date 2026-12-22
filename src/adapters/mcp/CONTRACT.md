@@ -1029,17 +1029,32 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   the ranking weighs it. A window moves the excerpt only when it scores strictly more
   than the head AND holds a term the head lacks weighing at least half the question's
   heaviest term (`EXCERPT_MOVE_SHARE`; variant B — a gain of common words is not
-  enough). Otherwise — a tie, no term, no match — the head, byte for byte. A moved
+  enough). Otherwise — a tie, no term, no match — the head. A moved
   excerpt KEEPS the head (variant B, from the OM-3 re-run, where windows that dropped a
   head's date or main fact broke answers): the body's first sentence, or its first 100
-  characters at a word, then " … ", then the window in the room left, all within the
-  excerpt's room (700, or 300 for a chapter and for an answer stepped back).
+  characters at a word when it runs past 200, then " … ", then the window in the room left
+  (700; 600, 500, then 300, for an answer stepped back; 300 for a chapter).
+  **WHOLE SENTENCES** (2026-12-22, `core/excerpt.ts`): head and window finish the
+  sentence their room runs out in, or, when that doesn't fit, close at the last sentence end
+  before it that keeps the match; then the whole sentences in the next 80 characters come along, and a longer
+  one within the same reach that limits sharing (`ASKS` and `HELD`, an English word list). The window
+  opens on a sentence too, never on a clause after ";" or ":", and earlier for a short
+  sentence or a limit on sharing before it. Past the room by half of it at most (200 at
+  most), twice: `mostShown`. With no sentence end in reach it is cut at a word. Whatever
+  is left out is said after the words, counted: `[812 more characters: open it]`, or `[cut
+  mid-sentence, 812 more characters: open it]`; the id is on the head line (a turn's loud line,
+  which shows none, names it).
+  Why: a confidence was passed on every time an excerpt cut off its condition, and "…"
+  was not read as a warning. In a facts answer the sentence left out that the word list
+  knows, nearest the match, a request or a promise first, is shown after the note, at every step (`focusWithRequest`; past 240 characters, the part around the limit), and a memory with
+  under 300 characters left is shown whole when the answer fits that way (`FACTS_FILL_CHARS`).
+  A condition the list doesn't know, further off, is NOT shown, and nothing says that there
+  is one: only how much is missing.
   When that sentence only repeats the title (the head line shows it), the window has the
   room alone, "…" in front. A memory with no title has its first 80 characters on the head line,
   and the kept head part may say them again: on purpose — the excerpt is read as one piece,
   and the head line is cut at 80 where the head part runs to its sentence's end. "Heaviest"
-  is taken over all the question's terms, not only those the body holds. The window opens at the sentence its match sits in when
-  that fits; a cut end is marked "…". Among qualifying windows a tie goes to the
+  is taken over all the question's terms, not only those the body holds. Among qualifying windows a tie goes to the
   earliest. Cut shorter for room it stays on the window's heaviest term: at 150 the head
   part is cut to 50 characters at a word, at 60 it is dropped (review of #900). A journal
   chapter's excerpt moves the same way, inside the chapter the question reached, its
@@ -1072,7 +1087,7 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   opening it by id credits as any open. The durable `mcp.recall` row carries it apart, as
   `tail` (count) and `tailIds` (bounded), so a later open can be joined to it. About
   2–2.3 KB with titles cut at 80 (`FACTS_TAIL_TITLE_CHARS`, LC1 2026-12-10; was 48). When
-  the answer runs out of room, every excerpt steps back from 700 to the 300 excerpt first
+  the answer runs out of room, every excerpt steps back from 700 to 600, then 500 (2026-12-22), then to the 300 excerpt, first
   (LC1: the one QX1 would focus at 300, `FactItem.short`), then "also due", the matches
   from before the window and this tail go, before any excerpt is cut below 300
   (then excerpts 300 → 150 → 60 → 0; review of #544 — it went after the cut to 60 before). Only deliberate facts answers change — ambient footnotes and meaning mode
