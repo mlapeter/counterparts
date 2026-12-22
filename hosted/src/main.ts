@@ -108,6 +108,7 @@ import { fileURLToPath } from "node:url";
 
 import { withEmbedderDefault } from "../../src/adapters/config.js";
 import { openDb } from "../../src/core/store/db.js";
+import { DATABASE_FILE } from "../../src/core/store/paths.js";
 import { openEmbedder } from "../../src/adapters/claude-code/embed-client.js";
 import { isEntryPoint } from "../../src/adapters/mcp/bin/serve.js";
 import { livePathRefusal } from "../../src/adapters/remote/bin/serve-http.js";
@@ -118,7 +119,7 @@ import type { AppBackupOptions, AppOptions, ControlVolume, HooksLogEvent } from 
 import { allowlistEntries, cloudPluginPresent } from "./cloud-plugin.js";
 import { errorLine } from "./server.js";
 import type { HostedCallRecord } from "./server.js";
-import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, LitestreamSidecar, litestreamRunner, replicaPrefix, SERVER_DATABASES_META, serverDatabasePaths, serverPathInside, TENANT_DATABASES_BASE, tenantDatabasePaths, tenantDatabasePrefix, tombstoneObject } from "./backup.js";
+import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, keyObjectId, LitestreamSidecar, litestreamRunner, replicaPrefix, SERVER_DATABASES_META, serverDatabasePaths, serverPathInside, TENANT_DATABASES_BASE, tenantDatabasePaths, tenantDatabasePrefix, tombstoneObject } from "./backup.js";
 import type { KeylessReason, LitestreamRun, UploadsEvent } from "./backup.js";
 import { DEMO_CALL_TIMEOUT_MS, DEMO_SITE_ORIGIN, DEMO_SWITCH_SHARE, dropDemoShares } from "./demo.js";
 import { adminEnv, adminIdCommand } from "./admin-demo.js";
@@ -131,7 +132,7 @@ import { funnelCommand } from "./funnel.js";
 import { demoDigestCommand } from "./demo-counts.js";
 import { AnthropicModel } from "./model.js";
 import { mailCommand } from "./mail.js";
-import { signupsCommand } from "./signups.js";
+import { openReadOnly, signupsCommand } from "./signups.js";
 import { litestreamOpsCommand } from "./litestream-ops.js";
 import { STORE_ID, Tenants, storeTag } from "./tenants.js";
 import type { SharedEmbedder } from "./tenants.js";
@@ -955,22 +956,84 @@ export function backupTraces(dataRoot: string): boolean {
  * NEW_BUCKET.
  */
 function volumeLived(dataRoot: string): "no" | "yes" | "unreadable" {
+  const people = accountRows(dataRoot);
+  if (people === null) return "unreadable";
+  const root = join(dataRoot, "tenants");
+  return people > 0 || (existsSync(root) && readdirSync(root).some((id) => STORE_ID.test(id))) ? "yes" : "no";
+}
+
+/**
+ * People and stores in the accounts database, any state; 0 when the file is missing or empty; null when it can't be read.
+ * READ-ONLY, so the look changes nothing the start (or a person helping) finds after it. An empty file is never opened:
+ * SQLite deletes the `-wal` beside one, which may be the last copy of the accounts. A read-only open can fail where
+ * the server's own wouldn't (a `-wal` left without its `-shm`), so that one is tried before "can't be read".
+ */
+function accountRows(dataRoot: string): number | null {
   const path = join(dataRoot, "control", "accounts.sqlite");
-  let people = 0;
-  if (existsSync(path)) {
+  if (!existsSync(path) || statSync(path).size === 0) return 0;
+  const TABLES = "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('people', 'stores')";
+  const ROWS = "SELECT (SELECT COUNT(*) FROM people) + (SELECT COUNT(*) FROM stores) AS n";
+  try {
+    const db = openReadOnly(path, !existsSync(`${path}-wal`));
+    const n = (sql: string): number => {
+      const st = db.prepare(sql);
+      try {
+        return (st.all() as { n: number }[])[0]?.n ?? 0;
+      } finally {
+        (st as { finalize?: () => void }).finalize?.(); // bun: one left to the collector keeps the closed file open
+      }
+    };
+    try {
+      return n(TABLES) < 2 ? 0 : n(ROWS);
+    } finally {
+      db.close();
+    }
+  } catch {
     try {
       const db = openDb(path, { wal: true });
       try {
-        people = db.get<{ n: number }>("SELECT (SELECT COUNT(*) FROM people) + (SELECT COUNT(*) FROM stores) AS n")?.n ?? 0;
+        return (db.get<{ n: number }>(TABLES)?.n ?? 0) < 2 ? 0 : (db.get<{ n: number }>(ROWS)?.n ?? 0);
       } finally {
         db.close();
       }
     } catch {
-      return "unreadable";
+      return null;
     }
   }
-  const root = join(dataRoot, "tenants");
-  return people > 0 || (existsSync(root) && readdirSync(root).some((id) => STORE_ID.test(id))) ? "yes" : "no";
+}
+
+/**
+ * AN EMPTY ACCOUNTS DATABASE WHERE THERE SHOULD BE ONE (2026-12-22): the file is missing, empty or holds nobody, and
+ * people's stores are on this volume, their keys are in the bucket, or a -wal with something in it was left behind. Started, the server would run with no accounts,
+ * and the sidecar would stream that over the real ones' backup. The refusal, or null.
+ *
+ *   - Anyone in the database (any state): null, and the bucket is never asked. A server with accounts can't be stopped
+ *     by this.
+ *   - The control key or the control replicas in the bucket are NOT evidence: a new server puts both there at its first
+ *     start, before anyone signs up.
+ *   - The bucket doesn't answer: refused, since an empty database can't be told from a lost one. Such a start fails
+ *     anyway (INTERFACE-GAPS §9), and the next one asks again.
+ *   - A file that can't be read is not this case: the start fails opening it.
+ */
+export async function emptyAccountsRefusal(dataRoot: string, backup: AppBackupOptions | null): Promise<string | null> {
+  if (accountRows(dataRoot) !== 0) return null;
+  const file = join(dataRoot, "control", "accounts.sqlite");
+  const wal = existsSync(`${file}-wal`) && (!existsSync(file) || statSync(file).size === 0) && statSync(`${file}-wal`).size > 0;
+  const tenants = join(dataRoot, "tenants");
+  const here = existsSync(tenants) ? readdirSync(tenants).filter((id) => STORE_ID.test(id) && existsSync(join(tenants, id, "store", DATABASE_FILE))).length : 0;
+  let evidence = here > 0 ? `this volume has the memory of ${String(here)} account${here === 1 ? "" : "s"}` : null;
+  // SQLite writes the file before its first -wal, so this one belonged to a file that was emptied; opening the empty file deletes it.
+  if (evidence === null && wal) evidence = "a -wal with something in it is beside it, which may be the last copy of the accounts";
+  if (evidence === null && backup !== null) {
+    try {
+      const kept = new Set((await backup.objects.list("keys/")).map((k) => keyObjectId(k)?.id).filter((id) => id !== undefined && STORE_ID.test(id))).size;
+      if (kept > 0) evidence = `the bucket has the backup keys of ${String(kept)} account${kept === 1 ? "" : "s"}`;
+    } catch {
+      return "refused: the accounts database (control/accounts.sqlite) is empty, and the bucket didn't answer, so whether this server had accounts can't be told. Nothing was changed. Deploy again once the bucket answers.";
+    }
+  }
+  if (evidence === null) return null;
+  return `refused: the accounts database (control/accounts.sqlite) is missing or empty, but ${evidence}. The server refuses to start on an empty accounts database when there should be one: its backup would be replaced by the empty one. Nothing was changed. How to bring the accounts back: docs/hosted/RUNBOOK.md, If a start refuses, "The accounts database is missing or empty".`;
 }
 
 /** `keys.sqlite`'s backup facts (R7), read only when the file is here. */
@@ -1004,8 +1067,20 @@ function volumeFacts(dataRoot: string, backup: AppBackupOptions): { turnedOn: bo
  *     (or is new). With no control database here, restore them (a runner) or
  *     refuse, saying how. With one here (made by an `invite`, a `BACKUPS=off`
  *     run, …), always refuse: it isn't the real one, and it would replace it.
+ *
+ * And, whichever of these let it go on: an accounts database that is empty
+ * where there should be one is refused (`emptyAccountsRefusal`).
  */
 export async function prepareVolume(dataRoot: string, backup: AppBackupOptions, run: LitestreamRun | null, opts: { newBucket?: string | undefined } = {}): Promise<Prepared> {
+  const prepared = await prepareControl(dataRoot, backup, run, opts);
+  if (prepared.refusal !== undefined) return prepared;
+  // Last, so a control database restored just now is looked at too.
+  const empty = await emptyAccountsRefusal(dataRoot, backup);
+  if (empty === null) return prepared;
+  return { refusal: prepared.restored === undefined ? empty : `${empty} (It was restored from the bucket just now, so the bucket's newest copy is empty too.)` };
+}
+
+async function prepareControl(dataRoot: string, backup: AppBackupOptions, run: LitestreamRun | null, opts: { newBucket?: string | undefined }): Promise<Prepared> {
   const v = await controlVolume(dataRoot, backup);
   const newBucket = opts.newBucket === undefined || opts.newBucket === "" ? undefined : opts.newBucket;
   if (!v.bucketKey) return emptyBucket(dataRoot, backup, v, newBucket);
@@ -1357,6 +1432,13 @@ async function main(): Promise<void> {
         return;
       }
       if (prepared.note !== undefined) process.stderr.write(`[hosted] ${prepared.note}\n`);
+    } else {
+      const empty = await emptyAccountsRefusal(read.dataRoot, null);
+      if (empty !== null) {
+        process.stderr.write(`[hosted] ${empty}\n`);
+        process.exitCode = 1;
+        return;
+      }
     }
     if (command === "import") {
       // UP1: a big local memory moved in by the operator, the server stopped (`hold`), as `restore` runs.
@@ -1710,6 +1792,14 @@ async function main(): Promise<void> {
     if (prepared.restored !== undefined) process.stderr.write(`[hosted] restored the control databases: ${prepared.restored}\n`);
     if (prepared.note !== undefined) process.stderr.write(`[hosted] ${prepared.note}\n`);
     firstBackup = prepared.firstBackup === true;
+  } else {
+    // BACKUPS=off: no backup to replace, but the stores here would belong to nobody.
+    const empty = await emptyAccountsRefusal(read.dataRoot, null);
+    if (empty !== null) {
+      process.stderr.write(`[hosted] ${empty}\n`);
+      process.exitCode = 1;
+      return;
+    }
   }
   const mailer = mailerFrom(env);
   if (typeof mailer === "string") {

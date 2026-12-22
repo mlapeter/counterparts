@@ -251,7 +251,7 @@ export interface Spawned {
   readonly up: boolean;
   /** Its stderr so far. */
   stderr(): string;
-  /** SIGTERM (when still running), then its whole stderr once it has exited. */
+  /** SIGTERM (when still running), then its whole stderr once it has exited. Safe to call again. */
   stop(): Promise<string>;
 }
 
@@ -298,17 +298,16 @@ export async function spawnServe(env: Record<string, string>, ms = 30_000): Prom
       resolveUp(serving());
     });
   });
-  return {
-    up,
-    stderr: () => err,
-    stop: async () => {
-      if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
-      const t = setTimeout(() => killGroup("SIGKILL"), 20_000);
-      await exited;
-      clearTimeout(t);
-      return settle();
-    },
+  const stop = async (): Promise<string> => {
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+    const t = setTimeout(() => killGroup("SIGKILL"), 20_000);
+    await exited;
+    clearTimeout(t);
+    return settle();
   };
+  // Once: a second stop never signals a process group whose number may be another's by then.
+  let stopped: Promise<string> | null = null;
+  return { up, stderr: () => err, stop: () => (stopped ??= stop()) };
 }
 
 /** The hidden fields of the first `<form method="post" action="<action>">` on a page, as served. */
