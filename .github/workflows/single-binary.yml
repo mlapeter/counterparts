@@ -34,6 +34,12 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces the run of the old one, as in tests.yml
+# and windows.yml: without it, old runs queued for the few macOS runners.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   binary:
     name: ${{ matrix.platform }}
