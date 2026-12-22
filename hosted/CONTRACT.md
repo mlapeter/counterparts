@@ -728,8 +728,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       doesn't fix that), never point a restart policy or a load balancer at it.
     - **`/livez`** (2026-12-22) is what the platform's healthcheck asks, since Railway keeps asking after the deploy
       and restarts a server that keeps failing. It is `/readyz` without `backups`: `503` only when start-up hasn't
-      finished, or the control or key database stops answering through the handle held open. Red means a restart could
-      help, so a damaged or missing file and stale backups never turn it red. `hold` answers it too.
+      finished, or the control or key database stops answering through the handle held open. Stale
+      backups never turn it red, nor does a control database file gone or damaged while the handle still answers. A
+      damaged `keys.sqlite` does: its handle reads the file each time. `hold` answers it too.
 34. **`/mcp` limits, per account, loose to start** (`limits.ts`):
     - `tools/call`: 120 a minute and 1,500 an hour;
     - 8 POSTs in flight at once;

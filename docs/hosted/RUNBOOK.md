@@ -473,8 +473,8 @@ and restarted under the restart policy (docs.railway.com/deployments/healthcheck
 30 seconds. There is no switch for it except removing the healthcheck.
 
 - **`/livez` is for Railway.** `503` when start-up hasn't finished, or the server's open control or key database stops
-  answering. It says nothing about what a restart can't fix: a damaged or missing database file, or backups (a
-  restart doesn't bring R2 back, and a start needs R2, so a restart during an R2 outage would take a working server
+  answering. It leaves out what a restart can't fix: a control database file damaged or gone while the server
+  still answers, and backups (a restart doesn't bring R2 back, and a start needs R2, so a restart during an R2 outage would take a working server
   down).
 - **`/readyz` is for people and the alarm.** The same checks, plus the backups.
 - **`/healthz`** says only that the process answers. The image's own healthcheck uses it.

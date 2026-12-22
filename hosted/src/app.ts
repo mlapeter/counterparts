@@ -1165,9 +1165,9 @@ export function createApp(opts: AppOptions): App {
   const report = (checks: Record<string, string>): Readiness => ({ ready: Object.values(checks).every((v) => v === "ok" || v === "off"), checks });
   /**
    * `/livez`: Railway asks it all the time and restarts the server when it keeps failing (docs/hosted/RUNBOOK.md, "The
-   * healthcheck"), so it is red only for what a restart can help: this process not answering, or its database handles
-   * not working. A database file damaged or gone is not looked for: the process may still answer, and the start after
-   * a restart wouldn't. Backups are left out for the same reason: a restart doesn't bring R2 back, and a start needs R2.
+   * healthcheck"), so it is red only when this process doesn't answer, or its database handles or keys don't work.
+   * A database file damaged or gone is not looked for: the process may still answer, and the start after a restart
+   * wouldn't. Backups are left out for the same reason: a restart doesn't bring R2 back, and a start needs R2.
    */
   const liveness = (): Readiness => report(ownChecks());
   const readiness = async (): Promise<Readiness> => {
