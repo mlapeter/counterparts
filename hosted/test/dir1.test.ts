@@ -186,13 +186,15 @@ describe("the reviewer's test account (item 7)", () => {
       const b = new Browser(r.origin);
       const form = await (await b.go("/login")).text();
       const res = await b.form("/login", { csrf: csrfOf(form), email, invite, tz: "UTC", next: "/account" });
-      return { status: res.status, body: (await res.text()).replace(/name="(csrf|email)" value="[^"]*"/g, "").replace(/nonce="[^"]+"/g, "").replace(/<strong>[^<@]+@[^<]+<\/strong>/g, "ADDRESS").replace(/<input type="hidden" name="invite" value="[^"]*">\n/g, "").replace(/&amp;invite=1/g, ""), cookie: res.headers.getSetCookie().some((c) => c.includes("session")) };
+      return { status: res.status, body: (await res.text()).replace(/name="(csrf|email)" value="[^"]*"/g, "").replace(/nonce="[^"]+"/g, "").replace(/<strong>[^<@]+@[^<]+<\/strong>/g, "ADDRESS"), cookie: res.headers.getSetCookie().some((c) => c.includes("session")) };
     };
     const wrong = await page("reviewer@example.com", "cpr_not-the-code");
     const none = await page("reviewer@example.com", "");
     const stranger = await page("stranger@example.com", "cpr_not-the-code");
     assert.equal(wrong.status, 200);
-    assert.equal(wrong.body, none.body);
+    // The one line a code that didn't match adds (12-22), and the code's box on the way back; else the page none gets.
+    assert.match(wrong.body, /<p>If you were given a password, it didn't match\. <a href="[^"]+">Go back<\/a> and check it\.<\/p>\n/);
+    assert.equal(wrong.body.replace(/<p>If you were given a password[^\n]*\n/, "").replace(/&amp;invite=1/g, ""), none.body);
     assert.equal(wrong.body, stranger.body);
     assert.equal(wrong.cookie, false);
     // The right code: a redirect with a session, and nothing mailed for it.

@@ -7,7 +7,7 @@
  *     came back too);
  *   - the bucket's key is never overwritten by a new one;
  *   - a store that lived and lost its files waits for a restore;
- *   - `/readyz`;
+ *   - `/readyz` and `/livez`;
  *   - `/mcp`'s per-account limits;
  *   - the DCR sweep;
  *   - (R5) a store that served with no key anywhere gets one at start-up, only
@@ -21,9 +21,9 @@
  * drill is `hosted/drill/drill.sh` (docs/hosted/RUNBOOK.md, "The drill").
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -42,8 +42,8 @@ import { recoverKeys } from "../src/keyops.js";
 import { controlAside, controlAsideAtStart, eventLine, newBucketValue, overrideGuard, prepareVolume, restoreCommand, startOverCommand, storeTag, uploadsLine } from "../src/main.js";
 import { RESTORED_MARKER, tenantDir } from "../src/tenants.js";
 import { scriptArgs } from "../../src/adapters/runtime.js";
-import { followRefresh, MAIN, RECOVERY, freePort, pressLink, rpc, s3StandIn as sharedS3StandIn, spawnServe, tempRoot, testRecovery, tool } from "./helpers.js";
-import type { S3StandIn, Stored } from "./helpers.js";
+import { followRefresh, MAIN, RECOVERY, freePort, pressLink, rpc, s3StandIn as sharedS3StandIn, spawnServe as sharedSpawnServe, tempRoot, testRecovery, tool } from "./helpers.js";
+import type { S3StandIn, Spawned, Stored } from "./helpers.js";
 
 const CALLBACK = "https://claude.ai/api/mcp/auth_callback";
 const insecure = { [oauth.allowInsecureRequests]: true } as const;
@@ -64,6 +64,13 @@ afterEach(async () => {
   }
   tmp.remove();
 });
+
+/** A served process, stopped after its test whatever happened in it: one left running keeps this file's process from ending. */
+async function spawnServe(env: Record<string, string>): Promise<Spawned> {
+  const run = await sharedSpawnServe(env);
+  closers.push(() => run.stop());
+  return run;
+}
 
 // ── a local S3 that enforces SSE-C (helpers.ts; https too, for a spawned serve) ──
 
@@ -116,6 +123,15 @@ class Browser {
     return this.go(target, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() });
   }
 }
+/** The link in the first email after the `before` already sent. Waited for: a served process's mail is read from its log, which can arrive after its answer. */
+async function mailedLink(mail: { readonly sent: readonly { text: string }[] }, before: number, ms = 15_000): Promise<string> {
+  for (const until = Date.now() + ms; ; ) {
+    const link = /https?:\/\/\S+/.exec(mail.sent[before]?.text ?? "")?.[0];
+    if (link !== undefined) return link;
+    if (Date.now() > until) throw new Error(`no email with a link within ${String(ms)} ms`);
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
 const csrfOf = (html: string): string => /name="csrf" value="([^"]+)"/.exec(html)?.[1] ?? "";
 
 interface Rig {
@@ -143,8 +159,9 @@ async function connect(r: Rig, email: string): Promise<{ access: string; storeId
   if (res.status === 303) {
     const form = await (await browser.go(`/login?next=${encodeURIComponent(allowPath)}`)).text();
     const { code } = r.app.accounts.createInvite();
+    const before = r.mail.sent.length;
     await browser.form("/login", { csrf: csrfOf(form), email, invite: code, tz: "America/Denver", next: allowPath });
-    await pressLink(browser, /https?:\/\/\S+/.exec(r.mail.sent.at(-1)!.text)![0]);
+    await pressLink(browser, await mailedLink(r.mail, before));
     res = await browser.go(allowPath);
   }
   res = await followRefresh(browser, await browser.form(allowPath, { csrf: csrfOf(await res.text()), decision: "allow" }));
@@ -607,6 +624,152 @@ describe("/readyz", () => {
     await r.app.lookAtUploads();
     assert.deepEqual(await backupsWord(r.origin), { status: 503, word: "stale" });
     assert.deepEqual(events, [{ state: "stale", minutes: 31, reason: "no-rise" }]);
+  });
+});
+
+// ── /livez ───────────────────────────────────────────────────────────────────
+
+describe("/livez, the healthcheck the platform restarts the server on", () => {
+  const ask = async (origin: string, path: string): Promise<{ status: number; body: { live?: boolean; checks: Record<string, string> } }> => {
+    const res = await fetch(`${origin}${path}`);
+    return { status: res.status, body: (await res.json()) as { live?: boolean; checks: Record<string, string> } };
+  };
+  const LIVE = { live: true, checks: { started: "ok", control: "ok" } };
+  /** A server with backups on. */
+  async function backed(o: { now?: () => number; start?: boolean } = {}): Promise<{ r: Rig; s3: S3StandIn; sidecar: LitestreamSidecar; dataRoot: string }> {
+    const s3 = await s3StandIn();
+    const dataRoot = join(tmp.root, "volume");
+    const sidecar = sidecarFor(dataRoot, standinBinary());
+    return { r: await rig({ dataRoot, backup: backupOptions(s3, new Map([["v1", randomBytes(32)]]), sidecar), ...o }), s3, sidecar, dataRoot };
+  }
+
+  test("503 before start-up, 200 after; stale backups, then a stopped sidecar, leave it 200 while /readyz says 503", async () => {
+    let t = Date.now();
+    const { r, sidecar } = await backed({ now: () => t, start: false });
+    assert.deepEqual(await ask(r.origin, "/livez"), { status: 503, body: { live: false, checks: { started: "starting", control: "ok" } } });
+    await r.app.start();
+    assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
+    assert.equal((await fetch(`${r.origin}/livez`, { method: "HEAD" })).status, 200);
+    t += 31 * 60 * 1000;
+    const stale = await ask(r.origin, "/readyz");
+    assert.deepEqual([stale.status, stale.body.checks["backups"]], [503, "stale"]);
+    assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
+    await sidecar.stop();
+    const down = await ask(r.origin, "/readyz");
+    assert.deepEqual([down.status, down.body.checks["backups"]], [503, "down"]);
+    assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
+  });
+
+  test("a control database that no longer answers: both are 503", async () => {
+    const r = await rig();
+    r.app.accounts.close();
+    for (const path of ["/livez", "/readyz"]) {
+      const res = await ask(r.origin, path);
+      assert.deepEqual([path, res.status, res.body.checks["control"]], [path, 503, "down"]);
+    }
+  });
+
+  test("a damaged key file: /readyz says keys down, /livez stays 200, since the next start would refuse", async () => {
+    const { r, dataRoot } = await backed();
+    const path = join(dataRoot, "keys", "keys.sqlite");
+    // Everything folded in from the -wal first: a good copy of a page there would still be read.
+    const db = openDb(path);
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    db.close();
+    writeFileSync(path, Buffer.alloc(statSync(path).size, 7));
+    const ready = await ask(r.origin, "/readyz");
+    assert.deepEqual([ready.status, ready.body.checks["keys"]], [503, "down"]);
+    assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
+  });
+
+  test("a control database file gone under a running server leaves /livez 200: a restart couldn't bring it back", async () => {
+    const { r, dataRoot } = await backed();
+    const file = join(dataRoot, "control", "accounts.sqlite");
+    renameSync(file, `${file}.moved`);
+    assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
+    renameSync(`${file}.moved`, file);
+  });
+
+  test("slow but alive: 200 while another connection holds the write lock, and 200, late, after the process was busy", async () => {
+    const { r, dataRoot } = await backed();
+    // The start's own look writes a heartbeat: let it finish, or its wait for this lock (5 s, on this same thread) holds up the ROLLBACK.
+    await r.app.lookAtUploads();
+    const held = openDb(join(dataRoot, "control", "accounts.sqlite"));
+    held.exec("BEGIN IMMEDIATE");
+    try {
+      assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
+    } finally {
+      held.exec("ROLLBACK");
+      held.close();
+    }
+    const asked = ask(r.origin, "/livez");
+    const until = Date.now() + 1500;
+    while (Date.now() < until);
+    assert.deepEqual(await asked, { status: 200, body: LIVE });
+  });
+});
+
+// ── the runbook's copy block ("Down from outside") ──────────────────────────
+
+describe("the runbook's block that copies the control and key files, run by sh as written", () => {
+  const runbook = readFileSync(fileURLToPath(new URL("../../docs/hosted/RUNBOOK.md", import.meta.url)), "utf8");
+  const block = /\*\*Copy the files\*\*[\s\S]*?```sh\n([\s\S]*?)```/.exec(runbook)?.[1] ?? "";
+  const NAMES = ["control/accounts", "control/oauth", "keys/keys"];
+  /** Three databases, each with rows in the file and more in the -wal, held open as the server holds them. `big` puts the megabytes in the file or in the -wal. */
+  const volume = (big: "file" | "wal"): string => {
+    const root = join(tmp.root, "data");
+    for (const d of ["control", "keys"]) mkdirSync(join(root, d), { recursive: true });
+    writeFileSync(join(root, "keys", "volume.kek"), "k");
+    for (const name of NAMES) {
+      const db = openDb(join(root, `${name}.sqlite`), { wal: true });
+      closers.push(() => db.close());
+      db.exec("PRAGMA wal_autocheckpoint = 0; CREATE TABLE t (a TEXT)");
+      const rows = (n: number): void => {
+        for (let i = 0; i < n; i++) db.run("INSERT INTO t (a) VALUES (?)", "x".repeat(4000));
+      };
+      rows(big === "file" ? 600 : 1);
+      db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      rows(big === "file" ? 1 : 600);
+    }
+    return root;
+  };
+  // `ulimit -f` stands in for a full disk: a copy past it fails half-way. No waits between tries.
+  const paste = (root: string, before = ""): string => {
+    const r = spawnSync("/bin/sh", ["-c", `sleep() { :; }; ${before}` + block.replaceAll("/data", root)], { encoding: "utf8", timeout: 50_000 });
+    return r.stdout;
+  };
+  const copied = (out: string): string[] => out.split("\n").filter((l) => /^(copied|NOT SURE|MISSING|NOT COPIED|STOPPED)/.test(l));
+
+  test("every file with its -wal: the copies hold every row; the key is said; the last line deletes the folder", () => {
+    const root = volume("wal");
+    const out = paste(root);
+    assert.deepEqual(copied(out), ["copied keys/volume.kek", ...NAMES.map((n) => `copied ${n}`)]);
+    const saved = /Within a day: rm -r (\S+)/.exec(out)![1]!;
+    for (const name of NAMES) {
+      const db = openDb(join(saved, `${name}.sqlite`));
+      assert.equal(db.get<{ n: number }>("SELECT COUNT(*) AS n FROM t")?.n, 601);
+      db.close();
+    }
+  });
+
+  for (const big of ["file", "wal"] as const) {
+    test(`a copy cut short (the ${big === "file" ? "database" : "-wal"} past the size limit) is never called copied`, () => {
+      assert.deepEqual(copied(paste(volume(big), "ulimit -f 1000; ")), ["copied keys/volume.kek", ...NAMES.map((n) => `NOT SURE ${n}`)]);
+    });
+  }
+
+  test("a missing file and a missing volume.kek are said; too little room copies nothing", () => {
+    const root = volume("file");
+    rmSync(join(root, "keys", "volume.kek"));
+    renameSync(join(root, "control", "oauth.sqlite"), join(root, "control", "gone"));
+    const out = copied(paste(root));
+    assert.match(out[0]!, /^NOT COPIED keys\/volume\.kek/);
+    assert.deepEqual(out.slice(1), ["copied control/accounts", "MISSING control/oauth", "copied keys/keys"]);
+    assert.equal(existsSync(join(root, readdirSync(root).find((n) => n.startsWith("saved-"))!, "control", "oauth.sqlite-wal")), true, "the -wal left behind is kept");
+    const saves = (): number => readdirSync(root).filter((n) => n.startsWith("saved-")).length;
+    const before = saves();
+    assert.deepEqual(copied(paste(root, "df() { printf 'h\\nfs 9 9 1000 9%% /\\n'; }; ")), ["STOPPED: too little room on /data, nothing copied".replace("/data", root)]);
+    assert.equal(saves(), before);
   });
 });
 
@@ -1675,6 +1838,195 @@ describe("R5: a store that served with no key anywhere gets one at start-up, onl
   });
 });
 
+// ── an empty accounts database where there should be one (2026-12-22) ────────
+
+/** `main.ts <command>` as a process, NOT blocking this one (the stand-ins answer from here). */
+const command = (env: Record<string, string>, ...args: string[]): Promise<{ status: number | null; stdout: string; stderr: string }> =>
+  new Promise((resolve) => {
+    const child = spawn(process.execPath, [...scriptArgs(MAIN), ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (d: Buffer) => (stdout += d.toString("utf8")));
+    child.stderr.on("data", (d: Buffer) => (stderr += d.toString("utf8")));
+    child.once("close", (status) => resolve({ status, stdout, stderr }));
+  });
+
+describe("an accounts database that is missing or empty where there should be one: the start refuses", () => {
+  const EMPTY = /\[hosted\] refused: the accounts database \(control\/accounts\.sqlite\) is missing or empty, but this volume has the memory of 1 account\. The server refuses to start on an empty accounts database when there should be one/;
+  const accountsAt = (dataRoot: string): string => join(dataRoot, "control", "accounts.sqlite");
+  const door = (port: number): string => `http://127.0.0.1:${String(port)}/mcp`;
+  const works = async (port: number, access: string): Promise<void> =>
+    assert.equal((await rpc(door(port), "tools/call", { name: "wake", arguments: {} }, bearer(access))).status, 200);
+  /** Every object's name and bytes: a refused start leaves all of them as they were. */
+  const bucketOf = (s3: S3StandIn): string[] => [...s3.objects].map(([k, o]) => `${k} ${createHash("sha256").update(o.body).digest("hex")}`).sort();
+  const removeAccounts = (dataRoot: string): void => {
+    for (const end of ["", "-wal", "-shm"]) rmSync(`${accountsAt(dataRoot)}${end}`, { force: true });
+  };
+  const nobody = (dataRoot: string): void => {
+    removeAccounts(dataRoot);
+    new Accounts({ path: accountsAt(dataRoot) }).close();
+  };
+  /** Refused, before anything was streamed or changed. */
+  const refused = async (env: Record<string, string>, s3: S3StandIn, why: RegExp): Promise<void> => {
+    const before = bucketOf(s3);
+    const run = await spawnServe(env);
+    const said = await run.stop();
+    assert.equal(run.up, false, said);
+    assert.match(said, why);
+    assert.deepEqual(bucketOf(s3), before, "nothing reached the bucket");
+  };
+  const fresh = async (): Promise<{ s3: S3StandIn; bin: string; ring: Map<string, Buffer>; dataRoot: string; port: number }> => {
+    const s3 = await s3StandIn({ tls: true });
+    return { s3, bin: standinBinary(s3.ca), ring: new Map([["v1", randomBytes(32)]]), dataRoot: join(tmp.root, "fresh"), port: await freePort() };
+  };
+
+  test("emptied to 0 bytes: refused, the file and the -wal beside it untouched, and `reviewer` too; the runbook's way back brings the person back", async () => {
+    const lived = await livedStore({ tls: true });
+    const file = accountsAt(lived.dataRoot);
+    removeAccounts(lived.dataRoot);
+    writeFileSync(file, "");
+    // SQLite deletes a -wal beside an empty file when it opens it: here it may be the last copy.
+    writeFileSync(`${file}-wal`, "the last copy");
+    await refused(serveEnv(lived), lived.s3, EMPTY);
+    // An operator's command would put the first person in it, and the next start would go on.
+    const made = await command(serveEnv(lived), "reviewer", "reviewer@example.com");
+    assert.equal(made.status, 1);
+    assert.match(made.stderr, EMPTY);
+    // RESTORE_ON_BOOT keeps a file that is here, so it alone doesn't help.
+    await refused(serveEnv(lived, { RESTORE_ON_BOOT: "1" }), lived.s3, EMPTY);
+    assert.equal(statSync(file).size, 0);
+    assert.equal(readFileSync(`${file}-wal`, "utf8"), "the last copy");
+    const aside = join(lived.dataRoot, "saved-accounts");
+    mkdirSync(aside);
+    for (const end of ["", "-wal"]) renameSync(`${file}${end}`, join(aside, `accounts.sqlite${end}`));
+    const back = await command(serveEnv(lived), "restore", "control");
+    assert.match(back.stdout, /control: 1 restored, 1 already here, 0 with no backup/, back.stderr);
+    const up = await spawnServe(serveEnv(lived));
+    assert.ok(up.up, up.stderr());
+    await works(lived.port, lived.who.access);
+    await up.stop();
+  });
+
+  test("its tables here but nobody in them (what an older server left at such a start): refused", async () => {
+    const lived = await livedStore({ tls: true });
+    nobody(lived.dataRoot);
+    await refused(serveEnv(lived), lived.s3, EMPTY);
+  });
+
+  test("missing: refused with the restore's own words; a restore cut short, the same; RESTORE_ON_BOOT finishes it and the server starts", async () => {
+    const lived = await livedStore({ tls: true });
+    removeAccounts(lived.dataRoot);
+    await refused(serveEnv(lived), lived.s3, /1 of the control databases are missing from this volume, .*RESTORE_ON_BOOT=1/);
+    writeFileSync(`${accountsAt(lived.dataRoot)}.restoring`, "half");
+    await refused(serveEnv(lived), lived.s3, /1 of the control databases are missing/);
+    const back = await spawnServe(serveEnv(lived, { RESTORE_ON_BOOT: "1" }));
+    assert.ok(back.up, back.stderr());
+    await works(lived.port, lived.who.access);
+    await back.stop();
+  });
+
+  test("the restored copy is empty too: refused, saying so", async () => {
+    const lived = await livedStore({ tls: true });
+    removeAccounts(lived.dataRoot);
+    const emptyCopy = (args: string[]): Promise<{ code: number; stdout: string; stderr: string }> => {
+      new Accounts({ path: args[args.indexOf("-o") + 1]! }).close();
+      return Promise.resolve({ code: 0, stdout: "", stderr: "" });
+    };
+    const p = await prepareVolume(lived.dataRoot, backupOptions(lived.s3, lived.ring, null), emptyCopy);
+    assert.match(String(p.refusal), /is missing or empty, but this volume has the memory of 1 account.*the bucket's newest copy is empty too/);
+  });
+
+  test("a new server starts, and starts again with nobody on it yet, and from an accounts file a cut-short first start left empty", async () => {
+    const o = await fresh();
+    mkdirSync(join(o.dataRoot, "control"), { recursive: true });
+    writeFileSync(accountsAt(o.dataRoot), "");
+    for (const which of ["first", "second"]) {
+      const run = await spawnServe(serveEnv(o));
+      assert.ok(run.up, `${which}: ${run.stderr()}`);
+      // The control key and the control replicas are in the bucket from here on, with nobody signed up.
+      await replicated(o.s3.objects, ["control/accounts.sqlite/"]);
+      await run.stop();
+    }
+  });
+
+  test("an empty file with something in its -wal, no store and a bucket with nothing: refused, the -wal untouched", async () => {
+    const o = await fresh();
+    mkdirSync(join(o.dataRoot, "control"), { recursive: true });
+    const wal = `${accountsAt(o.dataRoot)}-wal`;
+    writeFileSync(accountsAt(o.dataRoot), "");
+    writeFileSync(wal, "the last copy");
+    await refused(serveEnv(o), o.s3, /is missing or empty, but a -wal with something in it is beside it/);
+    rmSync(accountsAt(o.dataRoot));
+    await refused(serveEnv(o), o.s3, /is missing or empty, but a -wal with something in it is beside it/);
+    assert.equal(readFileSync(wal, "utf8"), "the last copy");
+    assert.equal(o.s3.objects.size, 0);
+  });
+
+  test("a real first start: an empty volume and an empty bucket, the first sign-up and memory, a restart; the person and the memory are there", async () => {
+    const o = await fresh();
+    assert.equal(existsSync(o.dataRoot), false);
+    assert.equal(o.s3.objects.size, 0);
+    const first = await spawnServe(serveEnv(o));
+    assert.ok(first.up, first.stderr());
+    const origin = `http://127.0.0.1:${String(o.port)}`;
+    // Sign-up as a person does it, over HTTP; the invite and the reading of who signed up go through the file, as the operator's commands do.
+    const accounts = new Accounts({ path: accountsAt(o.dataRoot) });
+    closers.push(() => accounts.close());
+    const mail = {
+      get sent(): { text: string }[] {
+        return [...first.stderr().matchAll(/\(MAIL=log\) an email for \S+, "[^"]*":\n([\s\S]*?\n)(?=\[hosted\]|$)/g)].map((m) => ({ text: m[1]! })); // whole lines only
+      },
+    };
+    const who = await connect({ origin, app: { accounts }, mail } as unknown as Rig, "first@example.com");
+    accounts.close();
+    const woke = await tool(door(o.port), "wake", {}, bearer(who.access));
+    await tool(door(o.port), "remember", { session: String(woke["session"]), text: "First: the kettle is on the left shelf." }, bearer(who.access));
+    await replicatedText(o.s3.objects, replicaPrefix(who.storeId), "the kettle is on the left shelf");
+    await first.stop();
+    const second = await spawnServe(serveEnv(o));
+    assert.ok(second.up, second.stderr());
+    assert.match(JSON.stringify(await tool(door(o.port), "recall", { question: "where is the kettle", mode: "facts" }, bearer(who.access))), /left shelf/);
+    assert.doesNotMatch(await second.stop(), /refused|backup\.keyless/);
+  });
+
+  test("the bucket alone is evidence (the stores gone from the volume too); the bucket not answering: an empty one refuses, a server with accounts starts", async () => {
+    const lived = await livedStore({ tls: true });
+    const listFails = (q: { method: string; prefix: string | null }): number | null => (q.method === "GET" && q.prefix === "keys/" ? 500 : null);
+    // The one request this check makes fails: a server with accounts never makes it.
+    lived.s3.fault = listFails;
+    const up = await spawnServe(serveEnv(lived));
+    assert.ok(up.up, up.stderr());
+    await works(lived.port, lived.who.access);
+    await up.stop();
+    nobody(lived.dataRoot);
+    rmSync(join(lived.dataRoot, "tenants"), { recursive: true });
+    await refused(serveEnv(lived), lived.s3, /refused: the accounts database \(control\/accounts\.sqlite\) is empty, and the bucket didn't answer/);
+    // Nothing answers at all: no start either, as before this check (INTERFACE-GAPS §9).
+    lived.s3.fault = () => 500;
+    await refused(serveEnv(lived), lived.s3, /did not start/);
+    lived.s3.fault = null;
+    await refused(serveEnv(lived), lived.s3, /is missing or empty, but the bucket has the backup keys of 1 account\./);
+  });
+
+  test("BACKUPS=off: a server with accounts starts again; its accounts file gone, it refuses", async () => {
+    const dataRoot = join(tmp.root, "off");
+    const off = (await rig({ dataRoot })) as Rig & { port: number; close: () => Promise<void> };
+    const who = await connect(off, "off@example.com");
+    await tool(`${off.origin}/mcp`, "wake", {}, bearer(who.access));
+    await off.close();
+    const env = { ...serveEnv({ ...(await fresh()), dataRoot, port: off.port }), BACKUPS: "off" };
+    for (const k of Object.keys(env)) if (/^(R2_|HOSTED_KEKS|HOSTED_RECOVERY|LITESTREAM)/.test(k)) delete (env as Record<string, string>)[k];
+    const up = await spawnServe(env);
+    assert.ok(up.up, up.stderr());
+    await up.stop();
+    removeAccounts(dataRoot);
+    const run = await spawnServe(env);
+    assert.equal(run.up, false);
+    assert.match(await run.stop(), EMPTY);
+    assert.equal(existsSync(accountsAt(dataRoot)), false, "none was made");
+  });
+});
+
 // ── R7: a volume that lived, beside a bucket with no control key ─────────────
 //
 // Through `main.ts serve` as its own process, against the https stand-in. A
@@ -1689,16 +2041,6 @@ describe("R7: a volume that lived refuses a bucket with no control key, unless N
     const s3 = await s3StandIn({ tls: true });
     return { s3, bin: standinBinary(s3.ca, `litestream-${randomBytes(4).toString("hex")}`) };
   };
-  /** `main.ts <command>` as a process, NOT blocking this one (the stand-ins answer from here). */
-  const command = (env: Record<string, string>, ...args: string[]): Promise<{ status: number | null; stdout: string; stderr: string }> =>
-    new Promise((resolve) => {
-      const child = spawn(process.execPath, [...scriptArgs(MAIN), ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
-      let stdout = "";
-      let stderr = "";
-      child.stdout.on("data", (d: Buffer) => (stdout += d.toString("utf8")));
-      child.stderr.on("data", (d: Buffer) => (stderr += d.toString("utf8")));
-      child.once("close", (status) => resolve({ status, stdout, stderr }));
-    });
   const keylessLine = (id: string, reason: string): RegExp => new RegExp(`backup\\.keyless storeTag=${storeTag(id)} reason=${reason}:`);
   const mintedLine = (id: string): RegExp => new RegExp(`backup\\.key\\.minted storeTag=${storeTag(id)}`);
 

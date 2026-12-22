@@ -36,6 +36,7 @@ import { createHostedServer } from "./server.js";
 import { hooksDoor } from "./hooks-door.js";
 import { cloudPluginPresent, cloudPluginZip, pluginAllowlist } from "./cloud-plugin.js";
 import type { HooksLimitsOptions } from "./hooks-door.js";
+import { openaiChallengeRoute } from "./openai-challenge.js";
 import { Csrf, notFoundRoute } from "./web.js";
 import type { ErrorWhere, HostedCallRecord } from "./server.js";
 import { STORE_ID, Tenants, startDemoStore, startNewStore, startResidentStore, storeTag, tenantDir } from "./tenants.js";
@@ -192,6 +193,8 @@ export interface AppOptions {
   readonly wakeBudgetBytes?: TenantsOptions["wakeBudgetBytes"];
   /** CN1 (2026-11-17): the bearer token for `GET /ops/counts` (`counts.ts`; `HOSTED_COUNTS_TOKEN`). Absent or empty: that path is a 404. */
   readonly countsToken?: string;
+  /** The token `GET /.well-known/openai-apps-challenge` answers (`openai-challenge.ts`; `HOSTED_OPENAI_APPS_CHALLENGE`). Absent or blank: that path is a 404. */
+  readonly openaiChallenge?: string;
   /** AL1 (2026-11-17): the operator's alerts (`alerts.ts`; `HOSTED_ALERT_EMAIL`, `HOSTED_STORAGE_ALERT_BYTES`). Absent: none are checked or sent. */
   readonly alerts?: AlertsConfig;
   /** ERR1 (2026-12-03): the server's version, named in the error emails (`main.ts`: package version and commit). */
@@ -333,6 +336,8 @@ export interface App {
   start(opts?: StartOptions): Promise<StartReport>;
   /** `/readyz`'s report. */
   readiness(): Promise<Readiness>;
+  /** `/livez`'s report: what the platform's healthcheck restarts the server on. Never backups or keys. */
+  liveness(): Readiness;
   /**
    * One look of the upload watch now (its timer does this every `uploadsEveryMs`); a no-op without a sidecar.
    * Resolves once a look has finished, its event sent. A look already out on its LIST is joined, not doubled:
@@ -1138,7 +1143,8 @@ export function createApp(opts: AppOptions): App {
     ...(opts.now === undefined ? {} : { now: opts.now }),
   });
 
-  const readiness = async (): Promise<Readiness> => {
+  /** The checks `/livez` and `/readyz` share: start-up, and the control databases through the handles held open. */
+  const coreChecks = (): Record<string, string> => {
     const checks: Record<string, string> = { started: started ? "ok" : "starting" };
     try {
       accounts.ping();
@@ -1147,6 +1153,21 @@ export function createApp(opts: AppOptions): App {
     } catch {
       checks["control"] = "down";
     }
+    return checks;
+  };
+  const report = (checks: Record<string, string>): Readiness => ({ ready: Object.values(checks).every((v) => v === "ok" || v === "off"), checks });
+  /**
+   * `/livez`: Railway asks it all the time and restarts the server when it keeps failing (docs/hosted/RUNBOOK.md, "The
+   * healthcheck"), so it is red only when this process doesn't answer or its control databases' handles don't work.
+   * Left out, because a restart would make each worse:
+   *   - backups: a restart doesn't bring R2 back, and a start needs R2;
+   *   - the keys: with `keys.sqlite` damaged, people already signed in keep working, and the next start refuses;
+   *   - a control database file damaged or gone: the process may still answer, and the next start wouldn't.
+   * `/readyz` says the first two, for people and the alarm.
+   */
+  const liveness = (): Readiness => report(coreChecks());
+  const readiness = async (): Promise<Readiness> => {
+    const checks = coreChecks();
     if (keys === null) checks["keys"] = "off";
     else {
       try {
@@ -1160,7 +1181,7 @@ export function createApp(opts: AppOptions): App {
     const sidecar = opts.backup?.sidecar ?? null;
     // "stale": the sidecar runs, and no upload has been seen landing in R2 for `uploadsStaleMs` (`UploadWatch`; cached, no R2 call here).
     checks["backups"] = sidecar === null ? "off" : sidecar.up?.() === false ? "down" : uploads?.state() === "stale" ? "stale" : "ok";
-    return { ready: Object.values(checks).every((v) => v === "ok" || v === "off"), checks };
+    return report(checks);
   };
 
   /**
@@ -1276,9 +1297,10 @@ export function createApp(opts: AppOptions): App {
     publicOrigin,
     authenticate: o.authenticate,
     // THE DASHBOARD (HD2): the local dashboard's page and views, read-only, for the signed-in owner.
-    routes: [faviconRoute(), ...(hooks === null ? [] : [hooks]), ...(demo === null ? [] : [demo.route]), ...(residentChat === null ? [] : [residentChat.route]), adminDemoRoute({ personOf: (req) => pages.personOf(req), isAdmin: adminAllowlist(opts.adminAccounts, (personId) => accounts.person(personId)?.email ?? null), demo, publicOrigin, ...(opts.now === undefined ? {} : { now: opts.now }) }), countsRoute({ accounts, token: opts.countsToken, ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.demo === undefined ? {} : { demo: (at: number) => demoCountsBlock(accounts.dayCounts, accounts.spend, at) }) }), unsubscribeRoute({ accounts, tokens: unsubscribeTokens }), o.route, pages.route, dashboardRoute({ pages, accounts, tenants, connections: (personId: string): Promise<ConnectionView[]> => oauth?.connections.list(personId) ?? Promise.resolve([]), onError: (storeId, err) => onError("route", storeId === null ? null : storeTag(storeId), err) }), notFoundRoute],
+    routes: [faviconRoute(), openaiChallengeRoute(opts.openaiChallenge), ...(hooks === null ? [] : [hooks]), ...(demo === null ? [] : [demo.route]), ...(residentChat === null ? [] : [residentChat.route]), adminDemoRoute({ personOf: (req) => pages.personOf(req), isAdmin: adminAllowlist(opts.adminAccounts, (personId) => accounts.person(personId)?.email ?? null), demo, publicOrigin, ...(opts.now === undefined ? {} : { now: opts.now }) }), countsRoute({ accounts, token: opts.countsToken, ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.demo === undefined ? {} : { demo: (at: number) => demoCountsBlock(accounts.dayCounts, accounts.spend, at) }) }), unsubscribeRoute({ accounts, tokens: unsubscribeTokens }), o.route, pages.route, dashboardRoute({ pages, accounts, tenants, connections: (personId: string): Promise<ConnectionView[]> => oauth?.connections.list(personId) ?? Promise.resolve([]), onError: (storeId, err) => onError("route", storeId === null ? null : storeTag(storeId), err) }), notFoundRoute],
     limits,
     readiness,
+    liveness,
     ...(opts.allowedOrigins === undefined ? {} : { allowedOrigins: opts.allowedOrigins }),
     ...(opts.onCall === undefined ? {} : { onCall: opts.onCall }),
     // The day of each person's last wake (LW1): a read, and a write once a day at most.
@@ -1468,6 +1490,7 @@ export function createApp(opts: AppOptions): App {
       return { restored, restoreFailed, keyless, minted, needsRestore, waitingEmpty, clientsSwept, tombstoned, leftovers, asideSwept, legacyKeys };
     },
     readiness,
+    liveness,
     storeWaiting: (storeId) => accounts.wasOpened(storeId) && !existsSync(join(tenantDir(tenants.root, storeId), "store", DATABASE_FILE)),
     nothingToRestore,
     lookAtUploads: async () => {

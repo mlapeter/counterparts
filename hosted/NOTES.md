@@ -411,6 +411,24 @@ Each has a test in `test/ops.test.ts`'s R7 block, through a spawned serve with `
 - **The hosted-bun flake** ("restore by hand", `ops.test.ts`): it waited for any object under the store's prefix, which
   `wake` had already put. It now waits for the remembered words in the replica's bytes (`replicatedText`).
 
+### An empty accounts database (2026-12-22)
+
+The rules above ask whether the control FILES are here (`existsSync`, since #653), not what is in them: they were
+written for a lost volume and a wrong bucket. An `accounts.sqlite` emptied to 0 bytes therefore passed as whole, the
+start made its tables again, and the sidecar could stream it as the newest copy. The check is on the rows, last in
+`prepareVolume` (CONTRACT §31).
+
+- **HIGH 2 above still holds:** a volume with nobody on it starts, whatever a first start left, unless there is a store
+  on it or a store's key in the bucket.
+- **Changed from A3 above:** beside a bucket with no control key, an `accounts.sqlite` of 0 bytes or without its tables
+  used to get the "isn't a database this server can read" refusal. It now reads as nobody: the start goes on when
+  nothing says there were accounts, and is refused when a store is here, its key is in the bucket, or a non-empty
+  `-wal` is beside the empty file (opening the file would delete it). A damaged file is
+  still "can't read".
+- **Not caught:** an account that never opened its memory leaves neither, so a server with only such accounts reads as
+  new. Nor is an emptied `oauth.sqlite` (people sign in again), or a file emptied while the server runs, until the next
+  start.
+
 ### R7's rider: a refusal inside a batch keeps the answers made (the #659 re-check, LOW)
 
 - **A batch's refusal replaced the whole answer, including messages that had run.** `[remember, recall]` with a
@@ -1556,8 +1574,8 @@ before EM1 deploys.
 - **The move checks itself.** Every row must be in the account's store before the demo is erased; if one is
   missing the page says "didn't come across" and the demo stays (no retry: the address now has an account).
 - **Rows, not the file.** The move writes each still-live panel memory as a new row (`putMany`, same id, `isolate`)
-  into the account's store: its words, title, dates, salience and the writer's marks; not its session, meta or
-  feelings. Copying the store file would carry what else a demo store holds (its sessions, recall's traces). The
+  into the account's store: its words, title, dates (a yearly one stays yearly), feelings and the writer's
+  marks; not its session, its other meta or the writer's scores of salience. Copying the store file would carry what else a demo store holds (its sessions, recall's traces). The
   moved rows are embedded by the account's worker as any new row is.
 - **Only the chatting browser moves them (#1005 security review).** A visitor can steer the demo's model into
   writing "the owner said ..." rows; moved into a stranger's store, those would be a lasting prompt injection. So the
@@ -1569,8 +1587,18 @@ before EM1 deploys.
   keep (`keep_later`, the demo's 14 days). A later sign-in to exactly that account, from the browser whose demo
   cookie is that visitor's, does the move with the same markings and erases the demo. Never into an account the keep
   didn't make; a sign-in to any other account moves nothing.
-- **Moved rows never read as the owner's words.** `said_by = inferred`, no claimed salience, `meta.movedFrom = "demo"`.
+- **Moved rows never read as the owner's words.** `said_by = inferred`, `meta.movedFrom = "demo"`.
   `source` is kept as the demo's writer set it.
+- **Importance is defaulted, not dropped (2026-12-22).** Until then nothing
+  stood in for it: `putMany` writes a row as given, past `mint.ts` and the default it gives an unclaimed memory, so a
+  moved row's strength was a third of its novelty. A corrected note is a near-copy of its old version, so it landed at 0%
+  and would have been put away on lived day 14. Now each gets `defaultClaimFor` what it is about, marked
+  `meta.claimedDefault` as at the ordinary door. The other scores start at their defaults.
+- **Feelings come too, with their own moments** (2026-12-22; before, "How it feels" was empty after a Save). Each is no
+  stronger than its word's default, so a "strong" one reads as ordinary, and a note about "me" brings none.
+  `demo.ts#carryFeelings`.
+- **Later, not carried yet:** daily, weekly and monthly repeats (such a date comes as the one date), `remind`, `unresolved`, `settlesWhen`, tags, and the link to an earlier version. A carried
+  date without `remind` reads quiet.
 - **An erase that fails after the copy** still reads "moved": the visitor's last message is dated to 0, so the next
   sweep finishes the erase.
 - **A crash between the copy and the erase** leaves the memories in both: the account has them, and the demo is
@@ -1645,3 +1673,20 @@ before EM1 deploys.
 - **Still to measure (H5):** how long a deleted row really takes to leave R2. The 24-hour bound is Litestream's
   config (12 h snapshots, 12 h retention) plus its enforcement lag, which its docs don't state. A drill on a test
   bucket should time it once, as LS1 timed L0 retention.
+
+## The code's box on the sign-in page (2026-12-22)
+
+- **Why it was folded.** WARM2 hid the invite field, since most people have no code. The review of #916 brought it back
+  mid-connect as a closed fold, because a directory reviewer arrives that way with a code.
+- **Why it isn't now.** A reviewer had to open a fold about invites and then press "Email me a link" to be signed in
+  with no email. The box is in view, named "Password or invite code", with its own "Continue".
+- **Why "Email me a link" stays, first and primary.** One button reading "Continue" under both boxes says nothing about
+  the email that is coming, and puts a password box between a newcomer and the button. Email, then its button, then a
+  line, then the box: someone with no code is done before reaching it.
+- **One form, two buttons.** Neither button has a name, so the server reads the same post from both, and from Enter.
+  An empty box with "Continue" sends the link, as before. Plain `/login` has no box and is unchanged.
+- **A code that didn't match.** "Check your email" adds "If you were given a password, it didn't match. Go back and check
+  it.", the same for any address and any miss (unknown, expired, used up, another account's). A live invite gets no
+  line. That does tell a live invite from a dead one, but only to someone holding the code, which is random and long.
+- **What was typed isn't written back.** Send again carries the box's text only when it's a live invite: a box named
+  "Password" will sometimes hold a real one.
