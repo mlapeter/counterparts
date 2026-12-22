@@ -671,7 +671,7 @@ describe("the person reads one line, the model reads two (decision 1)", () => {
     expect(engine.some((c) => c.startsWith("An entry that claims no salience gets a default floor by what it is about"))).toBe(true);
     // On the fields themselves, which the host serves whole:
     const item = ["properties", "memories", "items", "properties"];
-    expect(fieldDescription("session_end", ...item, "updates")).toContain("Id of a memory this revises");
+    expect(fieldDescription("session_end", ...item, "updates")).toContain("Id of a one-topic memory this revises");
     // The scale, framed by attention (2026-10-10, Group 1c; the whole of it is the manual's since trim PR 2).
     expect(fieldDescription("session_end", ...item, "salience")).toContain("how much it caught you; unset for routine");
     expect(fieldDescription("session_end", "properties", "memories")).toContain(

@@ -291,7 +291,7 @@ export async function deposit(
     (carry.occurrence !== undefined && carry.occurrence.movedTo === undefined) ||
     ctx.facts?.status === "done" ||
     (closesInWords && (ctx.facts?.status === undefined || ctx.facts.status === null));
-  const titled = carryTitle(cp, withFacts, closes);
+  const titled = carryTitle(cp, withFacts, closes, carry.occurrence?.movedTo !== undefined);
   const titledProposal: Proposal = titled.carried === undefined ? withFacts : { ...withFacts, title: titled.carried.title };
   // v14, lane B: its tags, a revision's carried over when none were sent.
   const tags = carryTags(cp, carry.proposal, ctx.tags);
@@ -1053,7 +1053,7 @@ export function carryAbout(cp: Counterpart, p: Proposal, sent: string | null | u
  * open, so nothing is carried and the reply asks for a title. A sent title
  * always wins. The old title passed the gate when stored.
  */
-export function carryTitle(cp: Counterpart, p: Proposal, closes: boolean): { carried?: { title: string; from: string }; asked: boolean } {
+export function carryTitle(cp: Counterpart, p: Proposal, closes: boolean, movedOnce = false): { carried?: { title: string; from: string }; asked: boolean } {
   if (p.title !== null && p.title.trim().length > 0) return { asked: false };
   const target = p.updates?.method === "declared" ? p.updates.resolved : null;
   if (target === null) return { asked: false };
@@ -1063,13 +1063,14 @@ export function carryTitle(cp: Counterpart, p: Proposal, closes: boolean): { car
   // whose words are not the old memory's said again (under the `updates`
   // resolution's own "same memory" floor) does not either — a fix titled
   // "The lad slipped on the steps" would read as the incident. The reply asks
-  // for its own title instead.
+  // for its own title instead. A repeat moved this once (`movedOnce`) is the
+  // reminder itself on another day, whatever its words: it keeps the title.
   if (p.resolution === true) return { asked: true };
   try {
     const row = cp.store.row(target);
     const title = row?.title ?? null;
     if (row === undefined || title === null || title.trim().length === 0) return { asked: false };
-    if (p.how === "changed" && similarity(`${p.title ?? ""}\n${p.content}`, `${title}\n${row.body}`) < REMEMBER_TUNABLES.UPDATES_FLOOR) return { asked: true };
+    if (!movedOnce && p.how === "changed" && similarity(`${p.title ?? ""}\n${p.content}`, `${title}\n${row.body}`) < REMEMBER_TUNABLES.UPDATES_FLOOR) return { asked: true };
     return { carried: { title, from: target }, asked: false };
   } catch {
     return { asked: false };
