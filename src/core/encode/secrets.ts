@@ -285,7 +285,7 @@ function accessCode(token: string): boolean {
 /**
  * A DATE OR A RANGE OF YEARS, not a code: "2026-12-19", "12-19-2026", "19-12-2026",
  * "2024-2025", "2024-25". A bare year after a code word is still taken, as SX1 did
- * ("the garage door code is 1975"): four digits there are more often a code than a year.
+ * (a garage code of 1975, say): four digits there are more often a code than a year.
  */
 function dateShaped(token: string): boolean {
   const t = token.replace(/^#|[#*]$/g, "");
@@ -607,7 +607,7 @@ function proseValue(text: string, start: number, name: string, connector: string
   const accessName = ACCESS_CODE_NAME.test(lower);
   const digitsOnly = /^pin/.test(lower) || combo || accessName;
   const seed = /^(?:seed|recovery|mnemonic|backup|secret)[ -]|^mnemonic$/.test(lower);
-  // "are" / "were" (REDACT2) is only for codes: "my backup codes are 1234-5678 2345-6789".
+  // "are" / "were" (REDACT2) is only for codes: "my backup codes are" and then the list.
   if (/^(?:are|were)\b/.test(kind) && !accessName) return null;
   // After a value on the NEXT line, a bare name, a dash, an arrow, a cell, a comma, a question
   // or `pass:`, only a value that looks like a secret on its own.
@@ -670,8 +670,8 @@ function proseValue(text: string, start: number, name: string, connector: string
     if (accessName && dateShaped(first)) return null;
     // A year with a noun after it is not a PIN: "PIN 2024 rollout".
     if (/^(?:19|20)\d\d$/.test(first) && /^\p{Ll}+$/u.test(next) && !/^(?:for|to|on|at|in|is|was|and|or)$/.test(next)) return null;
-    // Backup codes come several at once ("backup codes: 1234 5678, 9012", or one a line): every code
-    // in the run, after a plural "codes" or a bullet only. "door code 4821, 1500 people" takes one code.
+    // Backup codes come several at once (on one line, with spaces or commas, or one a line): every code
+    // in the run, after a plural "codes" or a bullet only. A single "door code" takes one code, not the count after it.
     if (!accessName || crossLine || !(plural || skipped > 0)) return one;
     return [one[0], codeRun(text, one[1], codeShape(first))];
   }
