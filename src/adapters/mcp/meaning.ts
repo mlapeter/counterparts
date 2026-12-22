@@ -73,7 +73,7 @@ import { chaptersOf } from "../../core/handoff/last-here.js";
 import { UNRESOLVED_META_KEY } from "../../core/mint.js";
 import { softenedFeeling, strength } from "../../core/physics/index.js";
 import type { MemoryPhysics } from "../../core/physics/index.js";
-import { askedNames, earlierMark, feelingTokens, foldedOver, headOf, isFeelingFrameWord, readFeelingAsk, semanticTuning, stampCores } from "../../core/recall/index.js";
+import { askedNames, earlierMark, feelingTokens, isFeelingFrameWord, labelHead, readFeelingAsk, semanticTuning, stampCores } from "../../core/recall/index.js";
 import type { FeelingWhose, SemanticSource } from "../../core/recall/index.js";
 import { chapterAddress, chapterAt, chapterTimesOf, findIdentityCore, identityCoreName } from "../../core/self/index.js";
 import type { ChapterTimes } from "../../core/self/index.js";
@@ -954,12 +954,12 @@ function showEntry(
     shown = [...shown, ...extra];
   }
   // AN EARLIER VERSION SAYS SO (2026-10-11, Group 2b): its head, by the rule
-  // every other surface reads (`recall/standing.ts#headOf`).
+  // every other surface reads (`recall/standing.ts#labelHead`).
   shown = shown.map((m) => {
-    const head = safe(() => headOf(store, m.id), null);
-    if (head === null) return m;
-    const folded = safe(() => foldedOver(store, m.id, head), false);
-    return { ...m, standing: earlierMark(opts.usable(head) === null ? "a later version" : head, folded) };
+    const after = safe(() => labelHead(store, m.id), null);
+    if (after === null) return m;
+    if (after.faded) return { ...m, standing: earlierMark(after.id, false, true) };
+    return { ...m, standing: earlierMark(after.held === true || opts.usable(after.id) === null ? "a later version" : after.id, after.folded) };
   });
   const ids = [...new Set([...span.map((r) => r.id), ...e.moments.map((h) => h.row.id)])];
   const fs = [...safe(() => store.feelingsOn(ids), new Map<string, (FeelingRow & { birth_day: number })[]>()).values()].flat();

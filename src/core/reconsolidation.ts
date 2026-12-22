@@ -89,7 +89,7 @@ import { shownBody } from "./self/mentions.js";
 import { NOT_CARRIED_REMIND_META, THREAD_CLOSED_BY_META_KEY, UNRESOLVED_META_KEY } from "./mint.js";
 import { band, changedFade, cosine, emotionalIntensity, fadeOf, strength, unfade } from "./physics/index.js";
 import { CUE_MODE_META, DATE_FROM_META, DATE_MOVED_TO_META, cueModeOf, recurrenceOf } from "./prospective/index.js";
-import { earlierMark, foldedOver, headOf, isBeliefRow, isHandoff } from "./recall/index.js";
+import { earlierMarkOf, headOf, isBeliefRow, isHandoff } from "./recall/index.js";
 import { similarity } from "./remember/index.js";
 import { RECURRING_META, isStoreError, rowToPhysics, rowTombstoned, saidByOf, statusOf, stemTerm } from "./store/index.js";
 import { isCounterpartIdentityRow, isReaderHostRow, readerNoteLine } from "./reader-note.js";
@@ -2372,9 +2372,10 @@ export function writeNeighbours(
       const h = store.row(head);
       if (h === undefined) continue;
     }
+    const mark = earlierMarkOf(store, s.id);
     out.push({
       id: s.id,
-      ...(head === null ? {} : { standing: earlierMark(head, foldedOver(store, s.id, head)) }),
+      ...(mark === null ? {} : { standing: mark }),
       title: s.row.title === null || s.row.title.trim().length === 0 ? lineOf({ body: s.row.body }) || null : s.row.title,
       // A chapter's summary can be one: less its sentences about a deleted memory (DEL1), as every reader is shown it.
       excerpt: headShown(shownBody(store, s.id, s.row.body), T.EXCERPT_CHARS),
