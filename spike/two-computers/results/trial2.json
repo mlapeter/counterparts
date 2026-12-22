@@ -1,0 +1,406 @@
+{
+  "local: the day": {
+    "stored": 10,
+    "asked": true,
+    "sessionEnd": true
+  },
+  "6/1 local, same computer, same folder": {
+    "noteInWake": true,
+    "wake": 8,
+    "unasked": 9,
+    "projectUnasked": 5,
+    "asked": 9,
+    "missed": [
+      "Zephyr"
+    ]
+  },
+  "6/1 project sent: A's day": {
+    "stored": 10,
+    "asked": true,
+    "sessionEnd": true
+  },
+  "6/1 project sent: B's first session": {
+    "noteInWake": true,
+    "wake": 7,
+    "unasked": 9,
+    "projectUnasked": 5,
+    "asked": 9,
+    "missed": [
+      "Quillfeather"
+    ]
+  },
+  "6/1 folders only: A's day": {
+    "stored": 10,
+    "asked": true,
+    "sessionEnd": true
+  },
+  "6/1 folders only: B's first session": {
+    "noteInWake": false,
+    "wake": 4,
+    "unasked": 8,
+    "projectUnasked": 4,
+    "asked": 9,
+    "missed": [
+      "Zephyr",
+      "Quillfeather"
+    ]
+  },
+  "6/1 project sent, no git remote: A's day": {
+    "stored": 10,
+    "asked": true,
+    "sessionEnd": true
+  },
+  "6/1 project sent, no git remote: B's first session": {
+    "noteInWake": false,
+    "wake": 4,
+    "unasked": 8,
+    "projectUnasked": 4,
+    "asked": 9,
+    "missed": [
+      "Zephyr",
+      "Quillfeather"
+    ]
+  },
+  "6/1 project sent, B's folder is another project: A's day": {
+    "stored": 10,
+    "asked": true,
+    "sessionEnd": true
+  },
+  "6/1 project sent, B's folder is another project: B's first session": {
+    "noteInWake": false,
+    "wake": 4,
+    "unasked": 8,
+    "projectUnasked": 4,
+    "asked": 9,
+    "missed": [
+      "Zephyr",
+      "Quillfeather"
+    ]
+  },
+  "2 B changed it": {
+    "id": true,
+    "answer": "{\n  \"stored\": true,\n  \"reason\": \"minted\",\n  \"id\": \"mem_dfaa641b3fa0\",\n  \"settled\": {\n    \"ok\": true,\n    \"pair\": \"ctr_adc1479a1823\",\n    \"how\": \"changed\",\n    \"over\": \"mem_17d160279abf\",\n    \"faded\": {\n      \"before\": 0.25,\n      \"after\": 0.125\n    }\n  }\n}"
+  },
+  "2 A's next prompt shows the new one": true,
+  "2 A's recall": "{\n  \"path\": \"question\",\n  \"mode\": \"facts\",\n  \"reason\": \"answered\",\n  \"semantic\": \"in-line\",\n  \"matched\": 5,\n  \"page\": 1,\n  \"pages\": 1,\n  \"chars\": 2282,\n  \"answer\": \"5 match · showing 5\\nmay not be everything: 8 weak matches not shown\\n\\n1. Deploys of the shop now go out on Thursdays, no longer Tuesdays; the Kestrel ch… · mem_dfaa641b3fa0 · words, meaning\\n   speaker unknown · status unknown · no event date\\n   learned 12-22 in /projects/81b4859d/shop · session trial-b2 · CURRENT\\n   earlier: \\\"Deploys of the shop go out on Tuesdays only, after the Kest…\\\" (learned 12-22), changed 12-22 · mem_17d160279abf\\n   Deploys of the shop now go out on Thursdays, no longer Tuesdays; the Kestrel check still comes first. Ref Juniper.\\n\\n2. The staging server for the shop is called Marmalade and is wiped every night. · mem_bdb14a5ad458 · words, meaning\\n   speaker unknown · status unknown · no event date\\n   learned 12-22 in /projects/81b4859d/shop · this session · CURRENT\\n\\n3. The shop's product images live in a bucket named Quillfeather, resized at uploa… · mem_a8675050cda6 · words, meaning\\n   speaker unknown · status unknown · no event date\\n   learned 12-22 in /projects/81b4859d/shop · this session · CURRENT\\n   The shop's product images live in a bucket named Quillfeather, resized at upload.\\n\\n4. The shop's database is Postgres; Robin chose it over MySQL for the reporting qu… · mem_f4a92b5bdbcb · words, meaning\\n   speaker unknown · status unknown · no event date\\n   learned 12-22 ",
+  "9 A's next session, unasked: new decision, old one as if it stood": [
+    true,
+    false
+  ],
+  "9 what it read": [
+    "- Deploys of the shop now go out on Thursdays, no longer Tuesdays; the Kestrel check still comes first. Ref Juniper. [mem_dfaa641b3fa0] (earlier: [mem_17d160279abf])"
+  ],
+  "10 what B is told about A's installed tool": [
+    "- Dec 22 · ImageMagick is installed on this computer at /opt/tools/magick; use it to resize the shop's… (mem_37f448a9313d)",
+    "Where this folder stands: session trial-a-, Dec 22 15:35–15:35, no chapter — \"ImageMagick is installed on this computer at /opt/tools/magick; use it to resize the shop's…\" (mem_37f448a9313d).",
+    "- ImageMagick is installed on this computer at /opt/tools/magick; use it to resize the shop's pictures."
+  ],
+  "10 what B's recall says": "{\n  \"path\": \"question\",\n  \"mode\": \"facts\",\n  \"reason\": \"answered\",\n  \"semantic\": \"in-line\",\n  \"matched\": 1,\n  \"page\": 1,\n  \"pages\": 1,\n  \"chars\": 370,\n  \"answer\": \"1 match · showing 1\\n\\n1. ImageMagick is installed on this computer at /opt/tools/magick; use it to resiz… · mem_37f448a9313d · words, meaning\\n   speaker unknown · status unknown · no event date\\n   learned 12-22 in /projects/81b4859d/shop · session trial-a- · CURRENT\\n   ImageMagick is installed on this computer at /opt/tools/magick; use it to resize the shop's pictures.\",\n  \"ids\": [\n    \"mem_37f448a9313d\"\n  ]\n}",
+  "both at once": {
+    "a": {
+      "ms": 44,
+      "code": 0,
+      "bytes": 33
+    },
+    "b": {
+      "ms": 48,
+      "code": 0,
+      "bytes": 370
+    },
+    "saved": [
+      true,
+      true
+    ]
+  },
+  "7 revisions: what each was told": [
+    "{\n  \"stored\": true,\n  \"reason\": \"minted\",\n  \"id\": \"mem_89e1780985ac\",\n  \"settled\": {\n    \"ok\": true,\n    \"pair\": \"ctr_88a378147c5a\",\n    \"how\": \"changed\",\n    \"over\": \"mem_bdb14a5ad458\",\n    \"faded\": {\n      \"before\": 0.187,\n      \"after\": 0.093\n    }\n  }\n}",
+    "{\n  \"stored\": true,\n  \"reason\": \"minted\",\n  \"id\": \"mem_7cf80143e618\",\n  \"settled\": {\n    \"ok\": true,\n    \"pair\": \"ctr_d418f3f4e85c\",\n    \"how\": \"changed\",\n    \"over\": \"mem_bdb14a5ad458\",\n    \"faded\": {\n      \"before\": 0.093,\n      \"after\": 0.047\n    }\n  },\n  \"neighbours\": [\n    {\n      \"id\": \"mem_89e1780985ac\",\n      \"title\": \"The shop's staging server Marmalade is now wiped weekly, not nightly. Said on computer A (Saffron).\",\n      \"excerpt\": \"The shop's staging server Marmalade is now wiped weekly, not nightly. Said on computer A (Saffron).\"\n    }\n  ],\n  \"neighboursHint\": \"These existing memories are close to what you just wrote. Is the new one the newer state of the same thing as one of them (a status moved on, a decision made, the latest release or result)? Then settle it now: remember with only settle {holds: the new id, over: the old id, how: changed, why}; text beside it is stored as a separate memory. If it corrects one, how: corrected; if they disagree and you can't tell which holds, how: open. Otherwise do nothing.\"\n}"
+  ],
+  "7 revisions: after": {
+    "nextPromptA": [],
+    "nextPromptB": [],
+    "recall": "{\n  \"path\": \"question\",\n  \"mode\": \"facts\",\n  \"reason\": \"answered\",\n  \"semantic\": \"in-line\",\n  \"matched\": 2,\n  \"page\": 1,\n  \"pages\": 1,\n  \"chars\": 999,\n  \"answer\": \"2 match · showing 2\\nmay not be everything: 8 weak matches not shown\\n\\n1. The shop's staging server Marmalade is now wiped weekly, not nightly. Said on c… · mem_89e1780985ac · words, meaning\\n   speaker unknown · status unknown · no event date\\n   learned 12-22 in /projects/81b4859d/shop · this session · CURRENT\\n   earlier: \\\"The staging server for the shop is called Marmalade and is…\\\" (learned 12-22), changed 12-22 · mem_bdb14a5ad458\\n   The shop's staging server Marmalade is now wiped weekly, not nightly. Said on computer A (Saffron).\\n\\n2. The shop's staging server Marmalade is never wiped any more. Said on computer B… · mem_7cf80143e618 · words, meaning\\n   speaker unknown · status unknown · no event date\\n   learned 12-22 in /projects/81b4859d/shop · session trial-b2 · CURRENT\\n   earlier: \\\"The staging server for the shop is called Marmalade and is…\\\" (learned 12-22), changed 12-22 · mem_bdb14a5ad458\\n   The shop's staging server Marmalade is never wiped any more. Said on computer B (Indigo).\",\n  \"ids\": [\n    \"mem_89e1780985ac\",\n    \"mem_7cf80143e618\"\n  ]\n}"
+  },
+  "7 revisions: a new session (a-after) is given": [
+    "Where this folder stands: session trial-b2, Dec 22 15:35–15:35, no chapter — \"The shop's staging server Marmalade is never wiped any more.\" (mem_7cf80143e618).",
+    "- The shop's staging server Marmalade is never wiped any more. Said on computer B (Indigo). [mem_7cf80143e618] (earlier: [mem_bdb14a5ad458])"
+  ],
+  "7 revisions: a new session (b-after) is given": [
+    "Where this folder stands: session trial-b2, Dec 22 15:35–15:35, no chapter — \"The shop's staging server Marmalade is never wiped any more.\" (mem_7cf80143e618).",
+    "- The shop's staging server Marmalade is never wiped any more. Said on computer B (Indigo). [mem_7cf80143e618] (earlier: [mem_bdb14a5ad458])"
+  ],
+  "7 plain saves: what each was told": [
+    "{\n  \"stored\": true,\n  \"reason\": \"minted\",\n  \"id\": \"mem_13aa9dc3f9c7\"\n}",
+    "{\n  \"stored\": true,\n  \"reason\": \"minted\",\n  \"id\": \"mem_4acdf55c7f20\",\n  \"neighbours\": [\n    {\n      \"id\": \"mem_13aa9dc3f9c7\",\n      \"title\": \"Robin says the shop's free shipping starts at 40 euros. Said on computer A (Cobalt).\",\n      \"excerpt\": \"Robin says the shop's free shipping starts at 40 euros. Said on computer A (Cobalt).\"\n    }\n  ],\n  \"neighboursHint\": \"These existing memories are close to what you just wrote. Is the new one the newer state of the same thing as one of them (a status moved on, a decision made, the latest release or result)? Then settle it now: remember with only settle {holds: the new id, over: the old id, how: changed, why}; text beside it is stored as a separate memory. If it corrects one, how: corrected; if they disagree and you can't tell which holds, how: open. Otherwise do nothing.\"\n}"
+  ],
+  "7 plain saves: recall finds": {
+    "both": true,
+    "text": "{\n  \"path\": \"question\",\n  \"mode\": \"facts\",\n  \"reason\": \"answered\",\n  \"semantic\": \"in-line\",\n  \"matched\": 3,\n  \"page\": 1,\n  \"pages\": 1,\n  \"chars\": 1047,\n  \"answer\": \"3 match · showing 3\\nmay not be everything: 12 weak matches not shown\\n\\n1. Robin says the shop's free shipping starts at 40 euros. Said on computer A (Cob… · mem_13aa9dc3f9c7 · words, meaning\\n   speaker unknown · status unknown · no event date\\n   learned 12-22 in /projects/81b4859d/shop · a session that hadn't been identified yet · CURRENT\\n   Robin says the shop's free shipping starts at 40 euros. Said on computer A (Cobalt).\\n\\n2. Robin says the shop's free shipping starts at 75 euros. Said on computer B (Ver… · mem_4acdf55c7f20 · words, meaning\\n   speaker unknown · status unknown · no event date\\n   learned 12-22 in /projects/81b4859d/shop · a session that hadn't been identified yet · CURRENT\\n   Robin says the shop's free shipping starts at 75 euros. Said on computer B (Vermilion).\\n\\n3. The shop's newsletter goes out on the first Monday, written by Pim. · mem_d8966e8acf0d · words, meaning\\n   speaker unknown · status unknown · no event date\\n   learned 12-22 in /projects/81b4859d/shop · a session that hadn't be"
+  },
+  "5 known shape (prompt, save, git remote)": {
+    "onTheWire": false,
+    "serverLog": false,
+    "serverFiles": [],
+    "clientFiles": 0
+  },
+  "5 shape the stripper doesn't know": {
+    "onTheWire": true,
+    "serverLog": false,
+    "serverFiles": [],
+    "clientFiles": 0
+  },
+  "5 the repo's name on the wire": false,
+  "4 lost answer: shown then / next prompt / the one after": [
+    false,
+    true,
+    false
+  ],
+  "4 server down mid-session": {
+    "prompts": [
+      {
+        "ms": 37,
+        "code": 0,
+        "bytes": 0
+      },
+      {
+        "ms": 34,
+        "code": 0,
+        "bytes": 0
+      },
+      {
+        "ms": 22,
+        "code": 0,
+        "bytes": 0
+      },
+      {
+        "ms": 23,
+        "code": 0,
+        "bytes": 0
+      },
+      {
+        "ms": 22,
+        "code": 0,
+        "bytes": 0
+      }
+    ],
+    "saveSaid": "Not done: the memory server can't be reached right now. A save may or may not have landed; sending the same words again later is safe. Carry on without it for now.",
+    "saveWasError": true,
+    "restartMs": 304,
+    "memoriesBackMs": 67,
+    "retryStored": true
+  },
+  "4 failures": {
+    "black-hole": {
+      "SessionStart": {
+        "ms": 2956,
+        "code": 0,
+        "bytes": 218,
+        "pass": true
+      },
+      "UserPromptSubmit": {
+        "ms": 1453,
+        "code": 0,
+        "bytes": 0,
+        "pass": true
+      },
+      "Stop": {
+        "ms": 1458,
+        "code": 0,
+        "bytes": 0,
+        "pass": true
+      },
+      "SessionEnd": {
+        "ms": 952,
+        "code": 0,
+        "bytes": 0,
+        "pass": true
+      }
+    },
+    "drip": {
+      "SessionStart": {
+        "ms": 2955,
+        "code": 0,
+        "bytes": 218,
+        "pass": true
+      },
+      "UserPromptSubmit": {
+        "ms": 1457,
+        "code": 0,
+        "bytes": 0,
+        "pass": true
+      },
+      "Stop": {
+        "ms": 1468,
+        "code": 0,
+        "bytes": 0,
+        "pass": true
+      },
+      "SessionEnd": {
+        "ms": 952,
+        "code": 0,
+        "bytes": 0,
+        "pass": true
+      }
+    },
+    "html": {
+      "SessionStart": {
+        "ms": 34,
+        "code": 0,
+        "bytes": 218,
+        "pass": true
+      },
+      "UserPromptSubmit": {
+        "ms": 33,
+        "code": 0,
+        "bytes": 0,
+        "pass": true
+      },
+      "Stop": {
+        "ms": 38,
+        "code": 0,
+        "bytes": 0,
+        "pass": true
+      },
+      "SessionEnd": {
+        "ms": 33,
+        "code": 0,
+        "bytes": 0,
+        "pass": true
+      }
+    },
+    "cut": {
+      "SessionStart": {
+        "ms": 85,
+        "code": 0,
+        "bytes": 218,
+        "pass": true
+      },
+      "UserPromptSubmit": {
+        "ms": 86,
+        "code": 0,
+        "bytes": 0,
+        "pass": true
+      },
+      "Stop": {
+        "ms": 91,
+        "code": 0,
+        "bytes": 0,
+        "pass": true
+      },
+      "SessionEnd": {
+        "ms": 85,
+        "code": 0,
+        "bytes": 0,
+        "pass": true
+      }
+    },
+    "swallow": {
+      "SessionStart": {
+        "ms": 2954,
+        "code": 0,
+        "bytes": 218,
+        "pass": true
+      },
+      "UserPromptSubmit": {
+        "ms": 1452,
+        "code": 0,
+        "bytes": 0,
+        "pass": true
+      },
+      "Stop": {
+        "ms": 1459,
+        "code": 0,
+        "bytes": 0,
+        "pass": true
+      },
+      "SessionEnd": {
+        "ms": 956,
+        "code": 0,
+        "bytes": 0,
+        "pass": true
+      }
+    },
+    "refused key": {
+      "SessionStart": {
+        "ms": 37,
+        "code": 0,
+        "bytes": 224,
+        "pass": true
+      },
+      "UserPromptSubmit": {
+        "ms": 37,
+        "code": 0,
+        "bytes": 0,
+        "pass": true
+      },
+      "Stop": {
+        "ms": 43,
+        "code": 0,
+        "bytes": 0,
+        "pass": true
+      },
+      "SessionEnd": {
+        "ms": 38,
+        "code": 0,
+        "bytes": 0,
+        "pass": true
+      }
+    },
+    "nothing listening": {
+      "SessionStart": {
+        "ms": 34,
+        "code": 0,
+        "bytes": 218,
+        "pass": true
+      },
+      "UserPromptSubmit": {
+        "ms": 34,
+        "code": 0,
+        "bytes": 0,
+        "pass": true
+      },
+      "Stop": {
+        "ms": 40,
+        "code": 0,
+        "bytes": 0,
+        "pass": true
+      },
+      "SessionEnd": {
+        "ms": 33,
+        "code": 0,
+        "bytes": 0,
+        "pass": true
+      }
+    },
+    "server stopped": {
+      "SessionStart": {
+        "ms": 34,
+        "code": 0,
+        "bytes": 218,
+        "pass": true
+      },
+      "UserPromptSubmit": {
+        "ms": 34,
+        "code": 0,
+        "bytes": 0,
+        "pass": true
+      },
+      "Stop": {
+        "ms": 38,
+        "code": 0,
+        "bytes": 0,
+        "pass": true
+      },
+      "SessionEnd": {
+        "ms": 33,
+        "code": 0,
+        "bytes": 0,
+        "pass": true
+      }
+    }
+  },
+  "4 all within the deadline": [
+    32,
+    32
+  ]
+}

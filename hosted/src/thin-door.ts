@@ -10,13 +10,13 @@
  * two numbers (typed turns, bytes of talk). Never the transcript or the reply. A hooks key opens it.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { basename } from "node:path";
 
 import { ClaudeCodeAdapter, deliverTurn } from "../../src/adapters/claude-code/index.js";
 import type { HookInput, HookName, HookResult, HostTurn } from "../../src/adapters/claude-code/index.js";
 import { McpServer } from "../../src/adapters/mcp/index.js";
 import type { Request as RpcRequest } from "../../src/adapters/mcp/protocol.js";
 import { isLive, readSession } from "../../src/adapters/sessions.js";
-import { joinProject } from "../../src/core/counterpart-projects.js";
 import type { Store } from "../../src/core/store/index.js";
 import type { Accounts } from "./accounts.js";
 import type { HooksKeyCaller } from "./hooks-keys.js";
@@ -40,6 +40,8 @@ const EVENTS: Readonly<Record<string, HookName>> = {
 export interface ThinDoorOptions {
   readonly accounts: Accounts;
   readonly tenants: Tenants;
+  /** Calls a minute per computer (the trial's timing loop needs more than a person would). */
+  readonly perMinute?: number;
   /** One line per request: path, event, status, ms. Never a body. */
   readonly log?: (line: string) => void;
 }
@@ -49,25 +51,24 @@ type GateRows = ReturnType<Store["gateRecords"]>;
 const str = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.length > 0 && v.length <= max ? v : undefined);
 
 /**
- * WHICH FOLDER THIS IS, across computers. The same project (by its hash) at another path joins the first path's
- * project (`folder_projects`, which the store already has). A path another project already holds is another
- * computer's: it gets a name of its own, so two projects are never one. With no hash: the path, as local does.
+ * WHICH FOLDER THIS IS, across computers: ONE PLACE PER PROJECT, whatever path each computer keeps it at, named after
+ * the folder it was first seen in. With no project hash (no git remote): the path itself, as the local install does.
+ *
+ * The first run joined the two paths with `folder_projects` instead. That carried the work and the recall bar, but not
+ * the note one session leaves the next, which is found by exact folder.
  */
 export function placeOf(store: Store, folder: string, project: string | undefined): string {
-  if (project === undefined) return folder;
-  const byFolder = `thin.folder:${folder}`;
-  const held = store.getMeta(byFolder);
-  if (held === undefined) store.setMeta(byFolder, project);
-  const place = held === undefined || held === project ? folder : `${folder}#${project.slice(0, 8)}`;
-  const byProject = `thin.project:${project}`;
-  const first = store.getMeta(byProject);
-  if (first === undefined) store.setMeta(byProject, place);
-  else if (first !== place && store.projectOfFolder(place) === null) joinProject(store, { folder: place, project: first, by: "night" });
+  if (project === undefined || !/^[0-9a-f]{40}$/.test(project)) return folder;
+  const key = `thin.project:${project}`;
+  const held = store.getMeta(key);
+  if (held !== undefined) return held;
+  const place = `/projects/${project.slice(0, 8)}/${basename(folder)}`;
+  store.setMeta(key, place);
   return place;
 }
 
 export function thinDoor(opts: ThinDoorOptions): Route {
-  const minute = new RateLimit(PER_MINUTE, 60_000, () => Date.now());
+  const minute = new RateLimit(opts.perMinute ?? PER_MINUTE, 60_000, () => Date.now());
   const flying = new Map<string, number>();
   /** Per session: the last turn answered, and what the session had been shown before it. */
   const turns = new Map<string, { id: string; before: GateRows }>();

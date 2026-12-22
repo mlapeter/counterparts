@@ -26,6 +26,9 @@ const FACTS: { save: Record<string, unknown>; mark: string; ask: string }[] = [
   { save: { text: "The shop's product images live in a bucket named Quillfeather, resized at upload." }, mark: "Quillfeather", ask: "Where do the shop's product images live?" },
 ];
 
+/** The ones about the project, not the person. */
+const PROJECT = FACTS.filter((f) => f.save["about"] === undefined).map((f) => f.mark);
+
 const TALK = "We looked at this together and settled what to do next, with the reasons written down for later. ".repeat(12);
 
 async function lesson(pc: Computer, folder: string, label: string): Promise<{ session: Session; stored: number; asked: boolean }> {
@@ -42,7 +45,7 @@ async function lesson(pc: Computer, folder: string, label: string): Promise<{ se
 }
 
 /** A new session: what comes up unasked under a prompt about each fact (or in the wake), and what asking finds. */
-async function exam(pc: Computer, folder: string, label: string): Promise<{ wake: number; unasked: number; asked: number; missed: string[] }> {
+async function exam(pc: Computer, folder: string, label: string): Promise<{ noteInWake: boolean; wake: number; unasked: number; projectUnasked: number; asked: number; missed: string[] }> {
   let unasked = 0;
   let asked = 0;
   let wake = 0;
@@ -58,7 +61,7 @@ async function exam(pc: Computer, folder: string, label: string): Promise<{ wake
     if ((await s.tools.call("recall", { question: f.ask, mode: "facts" })).text.includes(f.mark)) asked += 1;
   }
   await s.end();
-  return { wake, unasked, asked, missed };
+  return { noteInWake: woke.out.includes("step two of five"), wake, unasked, projectUnasked: PROJECT.filter((m) => !missed.includes(m)).length, asked, missed };
 }
 
 /** Every file under `dir` whose bytes hold `needle`. */
@@ -78,50 +81,54 @@ const forgive = (pc: Computer): void => {
 };
 const brief = (r: Ran): Record<string, unknown> => ({ ms: Math.round(r.ms), code: r.code, bytes: r.out.length });
 
+const REMOTE = "git@github.com:invented-shop-co/shopfront.git";
+const SAME_REPO = "https://github.com/Invented-Shop-Co/shopfront";
+const AT_A = "Users/robin/code/shop";
+const AT_B = "home/rsmith/work/shop-app";
+
+/** A whole first day in a folder, closed properly: ten facts, the save at the end, a note for the next session. */
+async function day(pc: Computer, folder: string, label: string): Promise<{ stored: number; asked: boolean; sessionEnd: boolean }> {
+  const l = await lesson(pc, folder, label);
+  const end = await l.session.tools.call("session_end", { session: l.session.id, memories: [{ content: "Robin and I agreed to move the shop's checkout to the new Tamarind payment form." }], handoff: "next: finish the Tamarind payment form, step two of five" });
+  await l.session.hook("Stop", { stop_hook_active: true });
+  await l.session.end();
+  await sleep(4_000);
+  return { stored: l.stored, asked: l.asked, sessionEnd: !end.error };
+}
+
+// ── 6 first, then 1: B's very first session, at another path. A clean account for each way. ─────────────────
+const lone = new Rig();
+const lc = lone.local("lesson");
+const shopL = lone.repo(lc, AT_A, REMOTE);
+note("local: the day", await day(lc, shopL, "local"));
+note("6/1 local, same computer, same folder", await exam(lc, shopL, "local-next"));
+for (const [way, remoteA, remoteB, sendProject] of [
+  ["project sent", REMOTE, SAME_REPO, true],
+  ["folders only", REMOTE, SAME_REPO, false],
+  ["project sent, no git remote", null, null, true],
+  ["project sent, B's folder is another project", REMOTE, "git@github.com:invented-other/garden.git", true],
+] as [string, string | null, string | null, boolean][]) {
+  const r = new Rig();
+  try {
+    await r.up();
+    const [ca, cb] = [r.computer("a", { sendProject }), r.computer("b", { sendProject })];
+    note(`6/1 ${way}: A's day`, await day(ca, r.repo(ca, AT_A, remoteA), "a"));
+    note(`6/1 ${way}: B's first session`, await exam(cb, r.repo(cb, AT_B, remoteB), "b"));
+  } finally {
+    await r.down();
+    r.proxy.stop();
+  }
+}
+
 const rig = new Rig();
 console.log(`root ${rig.root}`);
 try {
   await rig.up();
   const a = rig.computer("a");
   const b = rig.computer("b");
-  const remote = "git@github.com:invented-shop-co/shopfront.git";
-  const shopA = rig.repo(a, "code/shop", remote);
-  const shopB = rig.repo(b, "work/shop-app", "https://github.com/Invented-Shop-Co/shopfront");
-
-  // ── 1. A learns, B knows; and the same lesson on today's local install ────────────────────────────────
+  const shopA = rig.repo(a, AT_A, REMOTE);
+  const shopB = rig.repo(b, AT_B, SAME_REPO);
   const learned = await lesson(a, shopA, "a");
-  const handoff = await learned.session.tools.call("session_end", { session: learned.session.id, memories: [{ content: "Robin and I agreed to move the shop's checkout to the new Tamarind payment form." }], handoff: "next: finish the Tamarind payment form, step two of five" });
-  await learned.session.hook("Stop", { stop_hook_active: true });
-  await sleep(4_000);
-  note("1 A stored / asked to save at the end / session_end took", [learned.stored, learned.asked, !handoff.error]);
-  const lc = rig.local("lesson");
-  const shopL = rig.repo(lc, "code/shop", remote);
-  const ll = await lesson(lc, shopL, "local");
-  await ll.session.tools.call("session_end", { session: ll.session.id, memories: [{ content: "Robin and I agreed to move the shop's checkout to the new Tamarind payment form." }], handoff: "next: finish the Tamarind payment form, step two of five" });
-  await ll.session.hook("Stop", { stop_hook_active: true });
-  await sleep(4_000);
-  await ll.session.end();
-  note("1 local: next session, same computer", await exam(lc, shopL, "local-next"));
-  const examB = await exam(b, shopB, "b");
-  note("1 two computers: B's next session", examB);
-
-  // ── 6. the same project at another path ───────────────────────────────────────────────────────────────
-  const where = async (pc: Computer, folder: string, label: string): Promise<Record<string, unknown>> => {
-    const s = new Session(pc, folder, label);
-    const woke = await s.start();
-    const line = woke.out.split(/\\n|\n/).find((l) => l.includes("Tamarind")) ?? null;
-    let up = 0;
-    for (const f of FACTS) if ((await s.prompt(f.ask)).out.includes(f.mark)) up += 1;
-    await s.end();
-    return { noteInWake: woke.out.includes("step two of five"), line: line?.slice(0, 260) ?? null, factsBroughtUp: up };
-  };
-  note("6 B at another path, project sent", await where(b, shopB, "b-project"));
-  const plainB = rig.computer("b", { sendProject: false });
-  note("6 B at another path, folders only", await where(plainB, rig.repo(plainB, "work/other-checkout", remote), "b-folders"));
-  rig.computer("b");
-  // Two different projects at one path: B's own "code/shop" is another remote entirely, placed at A's exact path.
-  note("6 a different project at A's exact path (B's key)", await where({ ...b }, rig.repo(a, "code/shop", "git@github.com:invented-other/garden.git"), "b-samepath"));
-  rig.repo(a, "code/shop", remote);
 
   // ── 2. B changes a fact; A, still open, sees it ───────────────────────────────────────────────────────
   const sa = learned.session;
@@ -139,7 +146,22 @@ try {
   const aRecall = await sa.tools.call("recall", { question: "Which day do deploys of the shop go out?", mode: "facts" });
   note("2 B changed it", { id: deployId !== null, answer: changed.text.slice(0, 300) });
   note("2 A's next prompt shows the new one", aTurn.out.includes("Juniper"));
-  note("2 A's recall: new found, new before old", [aRecall.text.includes("Juniper"), aRecall.text.indexOf("Juniper") < (aRecall.text.indexOf("Tuesdays only") + 1 || Infinity)]);
+  note("2 A's recall", aRecall.text.slice(0, 1500));
+  // 9: and the day after, on A.
+  const next = new Session(a, shopA, "a-next");
+  const nextWake = await next.start();
+  const nextTurn = await next.prompt("Can we deploy the shop today?");
+  note("9 A's next session, unasked: new decision, old one as if it stood", [(nextWake.out + nextTurn.out).includes("Juniper"), /Tuesdays only/.test(nextWake.out + nextTurn.out)]);
+  note("9 what it read", nextTurn.out.split("\n").filter((l) => /eploys/.test(l)));
+  // 10: true of A only.
+  await next.tools.call("remember", { text: "ImageMagick is installed on this computer at /opt/tools/magick; use it to resize the shop's pictures." });
+  await next.end();
+  const far = new Session(b, shopB, "b-far");
+  const farWake = await far.start();
+  const farTurn = await far.prompt("Resize the shop's pictures with ImageMagick.");
+  note("10 what B is told about A's installed tool", (farWake.out + "\n" + farTurn.out).split("\n").filter((l) => l.includes("magick")));
+  note("10 what B's recall says", (await far.tools.call("recall", { question: "Is ImageMagick installed?", mode: "facts" })).text.slice(0, 900));
+  await far.end();
 
   // ── both at once ──────────────────────────────────────────────────────────────────────────────────────
   const both = await Promise.all([sa.prompt("How do we handle refunds?"), sb.prompt("How do we handle refunds?"), sa.tools.call("remember", { text: "The shop's newsletter goes out on the first Monday, written by Pim." }), sb.tools.call("remember", { text: "The shop's phone line closes at five, says Aurelio." })]);
@@ -158,6 +180,12 @@ try {
     return { nextPromptA: ["Saffron", "Indigo"].filter((w) => ta.out.includes(w)), nextPromptB: ["Saffron", "Indigo"].filter((w) => tb.out.includes(w)), recall: r.slice(0, 1600) };
   };
   note("7 revisions: after", await seen("How often is the staging server Marmalade wiped?"));
+  for (const [pc, folder, label] of [[a, shopA, "a-after"], [b, shopB, "b-after"]] as const) {
+    const s = new Session(pc, folder, label);
+    const all = (await s.start()).out + (await s.prompt("How often is the shop's staging server wiped?")).out;
+    note(`7 revisions: a new session (${label}) is given`, all.split("\n").filter((l) => l.includes("Marmalade")));
+    await s.end();
+  }
   const plain = await Promise.all([
     sa.tools.call("remember", { text: "Robin says the shop's free shipping starts at 40 euros. Said on computer A (Cobalt)." }),
     sb.tools.call("remember", { text: "Robin says the shop's free shipping starts at 75 euros. Said on computer B (Vermilion)." }),
@@ -239,14 +267,17 @@ try {
   const upAt = performance.now();
   let back: number | null = null;
   while (performance.now() - upAt < 45_000) {
-    if ((await sa.prompt("Where do the shop's product images live?")).out.includes("mem_")) {
+    // A new session each time: one that has already been shown a memory isn't shown it again.
+    const s = new Session(a, shopA, "a-back");
+    s.tools.close();
+    if ((await s.prompt("Where do the shop's product images live?")).out.includes("Quillfeather")) {
       back = Math.round(performance.now() - upAt);
       break;
     }
     await sleep(1_000);
   }
   const retry = await sa.tools.call("remember", { text: "The shop's summer sale starts on the 9th of June, says Bartholomew." });
-  note("4 server down mid-session", { prompts: dead, saveSaid: deadSave.text, restartMs: Math.round(upAt - backAt), memoriesBackMs: back, retryStored: retry.data["stored"] ?? retry.text.slice(0, 200) });
+  note("4 server down mid-session", { prompts: dead, saveSaid: deadSave.text, saveWasError: deadSave.error, restartMs: Math.round(upAt - backAt), memoriesBackMs: back, retryStored: retry.data["stored"] ?? retry.text.slice(0, 200) });
   note("4 failures", failures);
   const all = Object.values(failures).flatMap((r) => Object.values(r as Record<string, { pass: boolean }>));
   note("4 all within the deadline", [all.filter((r) => r.pass).length, all.length]);

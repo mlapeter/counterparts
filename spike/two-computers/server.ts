@@ -30,7 +30,7 @@ const app = createApp({
   cimdFetch: async () => new Response("no", { status: 404 }),
   onCall: (r) => log(callLine(r)),
   onError: (where, store, err) => log(errorLine(where, store, err)),
-  spikeRoutes: (d) => [thinDoor({ ...d, log })],
+  spikeRoutes: (d) => [thinDoor({ ...d, log, perMinute: 10_000 })],
 });
 await app.start();
 await new Promise<void>((r) => app.server.listen(port, "127.0.0.1", () => r()));
