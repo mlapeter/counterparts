@@ -175,9 +175,9 @@ describe("an input that isn't Claude Code's gets nothing", () => {
    * THE TOP-LEVEL KEYS CLAUDE CODE REALLY SENDS, by event: names only, captured
    * from 2.1.356 (terminal) and 2.1.354 (the desktop app's own copy), 2026-12-22,
    * the same in both. If Claude Code ever sent both names, memory would stop
-   * saving with no sign, so REFRESH THIS AT EACH RELEASE (docs/RELEASING.md);
-   * `tools/plugin-loop/run.sh` is the live half: it fails if a turn that real
-   * Claude Code runs is not saved.
+   * saving with no sign, so REFRESH THIS AT EACH RELEASE from
+   * `tools/door/hook-keys.mjs`, which asks the installed Claude Code and fails
+   * if it does (docs/RELEASING.md).
    */
   const CLAUDE_CODE_KEYS: Record<string, string> = {
     SessionStart: "session_id transcript_path cwd hook_event_name source model prompt_id context_tokens estimated_cache_write_usd prompt_cache_likely_expired seconds_since_last_response",

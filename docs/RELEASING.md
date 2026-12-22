@@ -91,9 +91,9 @@ In the same commit, or a second one:
 **What Claude Code sends our hooks, refreshed each release** (2026-12-22). The hooks answer
 only Claude Code's own input, told by two field names it never sends
 (`bin/hook.ts#fromClaudeCode`). `test/plugin-hook-command.test.ts` holds the top-level key
-names of each event, with the versions they were captured from: capture them again from the
-current Claude Code (names only) and update the list. `tools/plugin-loop/run.sh` is the live
-half: a turn real Claude Code runs must be saved.
+names of each event, with the versions they were captured from. Run
+`node tools/door/hook-keys.mjs <dir outside home>`: it captures them from the installed
+Claude Code (no login), and fails if a hook of ours would stay silent. Then update the list.
 
 **In CI, on the exact release commit.** Pushing `release/<version>` runs
 `.github/workflows/tests.yml` on that commit. A push is what gets the commit itself: the run
