@@ -21,6 +21,7 @@
  * were, the folder still allowed. Lightly held; `PROJECT_JOIN_ASK` off
  * stops it. Kept apart from `reflect.ts`, as `core-ask.ts` is.
  */
+import { endsInTitle } from "../encode/words.js";
 import { folderName, projectFolder } from "../self/index.js";
 import type { Store } from "../store/index.js";
 import { DREAM_TUNABLES } from "./tunables.js";
@@ -95,7 +96,8 @@ export function proposeJoin(
       if (r.subject !== null) {
         // By NAME: two cards of one name ("Apple", "Apple") are one thing here.
         const name = (names.get(r.subject) ?? names.set(r.subject, said(store.row(r.subject)?.title ?? "")).get(r.subject)) as string;
-        if (name.length === 0) continue;
+        // A retired card named by a title alone ("Mrs") was many people, not a thing two folders share.
+        if (name.length === 0 || (endsInTitle(name) && store.row(r.subject)?.archived === 1)) continue;
         const held = subjects.get(f) ?? subjects.set(f, new Map()).get(f) as Map<string, number>;
         const key = name.toLowerCase();
         held.set(key, (held.get(key) ?? 0) + 1);
