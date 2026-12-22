@@ -88,6 +88,7 @@ import {
   SCOPE_REFUSED_EVENT,
   SCOPE_UNREADABLE_EVENT,
   foldersOn,
+  lastPause,
   lookupScope,
   onSince,
   readScopes,
@@ -221,8 +222,8 @@ function readPauseNote(raw: string | undefined): PauseNote | null {
  * later than `PROMPT_MARK_STAMP_MS` after it), when the times are known; an
  * absorbed prompt it binds to vouches for nothing later.
  *
- * A marker is never for a prompt sent before memory was turned on for it
- * (`on`, the time the hook read): it passes over that one (2026-12-22). Only
+ * A marker is never for a prompt sent inside the folder's latest pause
+ * (`pause`, as the hook read it): it passes over that one (2026-12-22). Only
  * where the prompt has a send time.
  *
  * PC2 matches by key rather than taking the first prompt of any words: a
@@ -234,7 +235,7 @@ function readPauseNote(raw: string | undefined): PauseNote | null {
  */
 export function vouchedStarts(
   turns: readonly Pick<HostTurn, "prompt" | "absorbed">[],
-  marks: readonly { readonly key: string; readonly from: number; readonly at?: number; readonly repeat?: true; readonly on?: number }[],
+  marks: readonly { readonly key: string; readonly from: number; readonly at?: number; readonly repeat?: true; readonly pause?: { readonly from: number; readonly to: number } }[],
 ): Set<number> {
   return matchMarks(turns, marks).vouched;
 }
@@ -247,7 +248,7 @@ export function vouchedStarts(
  */
 export function matchMarks(
   turns: readonly Pick<HostTurn, "prompt" | "absorbed">[],
-  marks: readonly { readonly key: string; readonly from: number; readonly at?: number; readonly repeat?: true; readonly on?: number }[],
+  marks: readonly { readonly key: string; readonly from: number; readonly at?: number; readonly repeat?: true; readonly pause?: { readonly from: number; readonly to: number } }[],
 ): { vouched: Set<number>; late: Set<number> } {
   const bindable: number[] = [];
   turns.forEach((t, i) => {
@@ -270,7 +271,7 @@ export function matchMarks(
         passed = true;
         continue;
       }
-      if (sent !== undefined && mark.on !== undefined && sent < mark.on) {
+      if (sent !== undefined && mark.pause !== undefined && sent >= mark.pause.from && sent < mark.pause.to) {
         passed = true;
         continue;
       }
@@ -1753,8 +1754,8 @@ export class Lifecycle implements HostLifecycle {
    * SAME WORDS ARE NOT ENOUGH (2026-12-22): "continue", cut off before any
    * reply, "continue" again also ends the list that way, and the second is the
    * one this marker is for. So the earlier one must also have been
-   * sent within `PROMPT_MARK_WINDOW_MS` of now, and since memory was last turned
-   * on for this event's folders (`scopes.ts#onSince`). Otherwise the marker is for the prompt still to land, `repeat`.
+   * sent within `PROMPT_MARK_WINDOW_MS` of now, and not inside this event's
+   * latest pause (`scopes.ts#lastPause`). Otherwise the marker is for the prompt still to land, `repeat`.
    * PC1 bound by words and place alone because nobody had measured when the
    * host stamps an entry; PC2 did, and put the window in the matcher only.
    * In doubt nothing new is kept: an earlier one with no time gets no marker,
@@ -1770,7 +1771,8 @@ export class Lifecycle implements HostLifecycle {
     try {
       const turns = input.turns ?? [];
       const key = promptKey(text);
-      const on = onSince(this.scope);
+      const now = this.counterpart.spans.now();
+      const pause = lastPause(this.scope, now);
       let from = turns.length;
       let repeat = false;
       let last = -1;
@@ -1789,12 +1791,12 @@ export class Lifecycle implements HostLifecycle {
           const start = turns[last]?.prompt;
           const sent = start?.sentAt ?? start?.at;
           if (start !== undefined && sent === undefined) return;
-          const old = sent !== undefined && (this.counterpart.spans.now() - sent > PROMPT_MARK_WINDOW_MS || sent < on);
+          const old = sent !== undefined && (now - sent > PROMPT_MARK_WINDOW_MS || (pause !== undefined && sent >= pause.from && sent < pause.to));
           if (old) repeat = true;
           else from = last;
         }
       }
-      this.counterpart.spans.markPrompt({ session: input.sessionId, scope: input.scope, key, from, ...(repeat ? { repeat: true as const } : {}), ...(Number.isFinite(on) ? { on } : {}) });
+      this.counterpart.spans.markPrompt({ session: input.sessionId, scope: input.scope, key, from, ...(repeat ? { repeat: true as const } : {}), ...(pause === undefined ? {} : { pause }) });
     } catch {
       /* a marker that could not be written refuses that prompt's stretch later: the safe direction */
     }

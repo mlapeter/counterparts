@@ -3450,8 +3450,8 @@ entry against when the hook runs had never been measured. PC2 measured it the sa
 +22 ms) and put the 5 s window in the matcher, which looks only for prompts sent too long AFTER a
 marker; nobody went back to this step.
 
-**Now** the earlier copy takes the marker only if it was sent in the last 5 s and since memory
-was last turned on. Decisions, each held lightly:
+**Now** the earlier copy takes the marker only if it was sent in the last 5 s and not inside the
+folder's latest pause. Decisions, each held lightly:
 
 - **A stamp is enough to say "older".** A slash echo and a Codex prompt have no send time, only a
   stamp, written when or after it was sent (measured for the echo, assumed for Codex), so one stamped
@@ -3464,13 +3464,19 @@ was last turned on. Decisions, each held lightly:
   125.4 s), a queued prompt when it leaves the queue (2.1.331 and older write no `sentAtMs`).
 - **The queue's `enqueue` line is not used as a send time.** Over 16 queued prompts that have both, it
   came 0.8 to 13.8 s after `sentAtMs`, past the 5 s window, and many such lines carry no words to match.
-- **Sent before memory was on.** The marker carries when memory was last turned on (`on`), and passes
-  over a prompt whose send time is earlier. It is compared with the time that marker's hook read, so a
-  later pause changes nothing. Where there is no send time, the old rule. This errs on refusing: a
-  prompt sent while on whose hook ran only after a pause and a resume is refused, because the registry
-  keeps the resume and not when the pause began. One whose hook ran when it was typed is kept.
-- **Two folders, the later time.** The session's folder and the event's are both looked up; when both are
-  on, the later `since` is read (`scopes.ts#onSince`), here and for the pause note.
+- **The pause itself, from and to.** `setScope` keeps it on the folder's entry (`ScopeEntry.pause`): leaving
+  `on` (paused, off or observer) starts one, coming back ends it, any other write carries it. It goes by the
+  setting that governs, a parent's included. The marker carries the finished pair its hook read, and passes
+  over a prompt sent inside it. A folder never paused has none, so without a pause nothing is refused; a
+  prompt sent before the pause is kept. The first cut used "when memory was last turned on" instead, which
+  moves whenever an on folder is set on again. Where there is no send time, the old rule.
+- **A pair that makes no sense counts as none**: ending before it starts, or later than the hook's clock
+  (a clock set back). An entry paused before pairs were kept uses its own `since` as the start; an older
+  build reads the file as before and drops the pairs when it writes the file.
+- **Only the latest pause is kept.** What that misses: a prompt sent inside an earlier pause whose hook ran
+  only after a later one had ended too. With two folders, the pause that ended last is read, so one sent
+  inside the other folder's is missed the same way. A list was left out until it is seen to matter.
+- **The pause note still reads `onSince`**, when the folders were last set on, the later of the two.
 - **No time at all: no marker.** Which copy it is can't be told, so both rest on markers of their own.
 - **An absorbed prompt keeps the old rule** (no time is read for it): it takes the marker and vouches
   for nothing, so the same words typed right after it with nothing between are still refused.
@@ -3478,6 +3484,6 @@ was last turned on. Decisions, each held lightly:
 **Left open.** (1) Twice inside 5 s while on: the second is still refused, as before. (2) A prompt the
 host wrote before its hook, with the hook more than 5 s late, is now refused; entries are stamped before
 the hook, but when they reach the file was not measured. (3) A slash command repeated while another
-prompt hook, or its own shell, takes over 5 s is refused (its echo is stamped after both). (4) A folder's
-time comes from the entry that decides for it, a parent's too; an entry removed by hand takes its time with it.
+prompt hook, or its own shell, takes over 5 s is refused (its echo is stamped after both). (4) A pause
+lives on the entry that decided; one removed by hand takes its pause with it.
 Tests: `test/pause-gaps-pc2.test.ts`, `test/codex.test.ts`.

@@ -569,12 +569,13 @@ row, saying which source answered, existed until the keys were removed — §1a.
     on "yes"'s marker, nor a marker whose own prompt never reached the file; PC2). A start with no
     send time has no window here: its stamp may come any time later (a slash command's own shell, a long
     queue). Codex's is held to its stamp, `PROMPT_MARK_STAMP_MS` (2 minutes) after the marker. **A marker
-    is never for a prompt sent before memory was turned on (2026-12-22)**: it carries that time (`on`) and
-    passes over a prompt whose own send time is earlier. A prompt sent while on whose hook ran only
-    after a later pause and resume is refused too: when a pause began is not recorded. **The
+    is never for a prompt sent inside the folder's latest pause (2026-12-22)**: it carries that pause
+    (`pause`, from and to, as its hook read it from the folder setting: `scopes.ts#lastPause`; of the
+    session's folder and the event's, the one that ended last) and passes over a prompt whose own send
+    time lies inside. With no pause recorded, or no send time, nothing changes. **The
     same words sent twice with no reply between (2026-12-22)**: the marker goes to the earlier
-    copy only if that one was sent in the last 5 s and since memory was last turned on
-    (its send time, else its stamp; of the session's folder and the event's, the later: `scopes.ts#onSince`); otherwise to the copy still to land, marked `repeat`, which
+    copy only if that one was sent in the last 5 s and not inside that pause
+    (its send time, else its stamp); otherwise to the copy still to land, marked `repeat`, which
     vouches only for a prompt whose own time is known and inside the window. An earlier copy with
     no time at all gets no marker. A
     window refusal is counted apart (`refusedLate`). Everything else is replaced by empty

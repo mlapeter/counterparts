@@ -52,6 +52,7 @@ import {
   describeScopeTrouble,
   effectiveStance,
   emptyRegistry,
+  lastPause,
   lookupScope,
   mostRestrictiveVerdict,
   onSince,
@@ -300,6 +301,45 @@ describe("the scope registry", () => {
     expect(lookupScope(reg, join(work, "a", "b", "c")).matched).toBe(
       lookupScope(reg, join(work, "a", "b")).matched,
     );
+  });
+
+  test("the latest pause is kept with the setting, judged by the entry that governs", () => {
+    const parent = join(work, "a");
+    const child = join(parent, "b");
+    const at = (n: number): { at: string } => ({ at: `2026-12-0${String(n)}T00:00:00.000Z` });
+    const pauseOf = (reg: ReturnType<typeof setScope>, dir: string) => lookupScope(reg, dir).entry?.pause;
+    const day = (n: number): string => at(n).at;
+    // Unset is on: a first setting of on has no pause, and neither has on over on.
+    let reg = setScope(setScope(null, parent, "on", at(1)), parent, "on", at(2));
+    expect(pauseOf(reg, parent)).toBeUndefined();
+    // Off, observer and paused are one stretch, begun at the first of them.
+    reg = setScope(setScope(setScope(reg, parent, "paused", at(3)), parent, "observer", at(4)), parent, "off", at(5));
+    expect(pauseOf(reg, parent)).toEqual({ from: day(3) });
+    // A child turned on under a parent that is off ends it for the child alone.
+    const own = setScope(reg, child, "on", at(6));
+    expect(pauseOf(own, child)).toEqual({ from: day(3), to: day(6) });
+    expect(pauseOf(own, parent)).toEqual({ from: day(3) });
+    // Back on, set on again, and a child given its own: carried unchanged. A new pause replaces it.
+    reg = setScope(setScope(setScope(reg, parent, "on", at(6)), parent, "on", at(7)), child, "on", at(8));
+    expect([pauseOf(reg, parent), pauseOf(reg, child)]).toEqual([{ from: day(3), to: day(6) }, { from: day(3), to: day(6) }]);
+    expect(pauseOf(setScope(reg, child, "paused", at(9)), child)).toEqual({ from: day(9) });
+    // An entry from before pauses were recorded: its own time.
+    const old = { version: 1, scopes: { [canonicalScopePath(parent)]: { mode: "paused" as const, since: day(2) } } };
+    expect(pauseOf(setScope(old, parent, "on", at(3)), parent)).toEqual({ from: day(2), to: day(3) });
+  });
+
+  test("a pause that will not read costs only itself, and one that will is read back as written", () => {
+    const file = join(work, "pauses.json");
+    for (const [pause, back] of [
+      [{ from: "t1", to: "t2" }, { from: "t1", to: "t2" }],
+      [{ from: "t1" }, { from: "t1" }],
+      ...[null, 7, "t1", [], {}, { to: "t2" }, { from: 7 }, { from: "t1", to: 7 }].map((bad) => [bad, undefined]),
+    ]) {
+      writeFileSync(file, JSON.stringify({ version: 1, scopes: { [work]: { mode: "on", since: "t", pause } } }));
+      const read = readScopes(file);
+      expect([read.error, read.refused]).toEqual([null, []]);
+      expect(lookupScope(read.registry, work).entry).toEqual({ mode: "on", since: "t", ...(back === undefined ? {} : { pause: back as { from: string } }) });
+    }
   });
 
   test("the match is SEGMENT-AWARE: /a/b never governs /a/bc", () => {
@@ -1221,6 +1261,24 @@ describe("the rule that combines two verdicts", () => {
     expect(onSince(unset)).toBeNaN();
   });
 
+  test("the latest pause: two folders, one that makes no sense, and none", () => {
+    const now = Date.parse("2026-12-10T00:00:00.000Z");
+    const day = (n: number): string => new Date(Date.UTC(2026, 11, n)).toISOString();
+    const on = (from?: number, to?: number): ScopeVerdict => ({
+      mode: "on",
+      matched: "/p",
+      entry: { mode: "on", since: day(1), ...(from === undefined ? {} : { pause: { from: day(from), ...(to === undefined ? {} : { to: day(to) }) } }) },
+    });
+    const early = { from: Date.parse(day(2)), to: Date.parse(day(3)) };
+    const late = { from: Date.parse(day(4)), to: Date.parse(day(5)) };
+    expect(lastPause(on(2, 3), now)).toEqual(early);
+    for (const v of [on(), on(2), on(3, 2), on(2, 2), on(9, 11)]) expect(lastPause(v, now)).toBeUndefined();
+    // Any order, any number of folders; one that makes no sense hides none that does.
+    expect(lastPause(mostRestrictiveVerdict(on(2, 3), on(4, 5)), now)).toEqual(late);
+    expect(lastPause(mostRestrictiveVerdict(mostRestrictiveVerdict(on(), on(4, 5)), on(2, 3)), now)).toEqual(late);
+    expect(lastPause(mostRestrictiveVerdict(on(2, 3), mostRestrictiveVerdict(on(9, 11), on(4, 5))), now)).toEqual(late);
+  });
+
   test("a tie goes to the SESSION's verdict, so its entry is the one named", () => {
     for (const session of MODES) {
       for (const event of MODES) {
@@ -1229,7 +1287,7 @@ describe("the rule that combines two verdicts", () => {
         // Object identity, not the mode: `unset` and `on` tie while being
         // different modes, and the WHOLE verdict has to survive so the
         // directory the owner is told about is the one that decided.
-        const { laterOn: _, ...rest } = mostRestrictiveVerdict(primary, verdict(event));
+        const { alsoOn: _, ...rest } = mostRestrictiveVerdict(primary, verdict(event));
         expect(rest).toEqual(primary);
         expect(rest.entry).toBe(primary.entry);
       }

@@ -29,6 +29,7 @@ import { CODEX_HOST } from "../src/adapters/hosts.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import { CODEX_INSTRUCTIONS } from "../src/adapters/mcp/server.js";
 import { launchOptions } from "../src/adapters/mcp/bin/serve.js";
+import { readScopes, setScope, writeScopes } from "../src/adapters/scopes.js";
 import { canonicalScope, readSession } from "../src/adapters/sessions.js";
 import type { Spawner } from "../src/adapters/spawn.js";
 import { Counterpart } from "../src/core/counterpart.js";
@@ -1465,11 +1466,9 @@ describe("PC1: a pause holds in Codex's capture", () => {
     walk(store);
     return hits;
   };
-  const setMode = (mode: "on" | "paused"): void => {
-    writeFileSync(
-      join(root, "cp", "scopes.json"),
-      JSON.stringify({ version: 1, scopes: { [project]: { mode, since: new Date().toISOString(), ...(mode === "paused" ? { resumeTo: "on" } : {}) } } }),
-    );
+  const setMode = (mode: "on" | "paused", dir = project): void => {
+    const file = join(root, "cp", "scopes.json");
+    writeScopes(file, setScope(readScopes(file).registry, dir, mode, { at: new Date().toISOString() }));
   };
 
   test("typed while paused, captured at the Stop after the resume: refused; on turns kept", async () => {
@@ -1548,12 +1547,9 @@ describe("PC1: a pause holds in Codex's capture", () => {
     });
   }
 
-  test("a subfolder with its own setting, paused and turned on again: its later time is the one read", async () => {
+  test("a subfolder with its own setting, paused and turned on again: its pause is the one read", async () => {
     const sub = join(project, "sub");
     mkdirSync(sub, { recursive: true });
-    const early = new Date(Date.now() - 3_600_000).toISOString();
-    const setSub = (mode: "on" | "paused"): void =>
-      writeFileSync(join(root, "cp", "scopes.json"), JSON.stringify({ version: 1, scopes: { [project]: { mode: "on", since: early }, [sub]: { mode, since: new Date().toISOString() } } }));
     const line = (role: "user" | "assistant", said: string): Line =>
       ({ ...(role === "user" ? msg("user", said, ["user.text"], { type: "user" }, 0) : msg("assistant", said, ["unknown"], null, 0)), timestamp: new Date().toISOString() });
     const path = writeRollout("cx-sub", rolloutLines("cx-sub", []).slice(0, -1).map((l) => ({ ...l, timestamp: new Date().toISOString() })));
@@ -1562,11 +1558,11 @@ describe("PC1: a pause holds in Codex's capture", () => {
     };
     setMode("on");
     await hook(base("SessionStart", "cx-sub", path, { source: "startup" }));
-    setSub("paused");
+    setMode("paused", sub);
     expect((await hook(base("UserPromptSubmit", "cx-sub", path, { prompt: "continue", turn_id: "t1", cwd: sub }))).outcome).toBe("scope-off");
     add(line("user", "continue"));
     Bun.sleepSync(20);
-    setSub("on");
+    setMode("on", sub);
     await hook(base("UserPromptSubmit", "cx-sub", path, { prompt: "continue", turn_id: "t2", cwd: sub }));
     add(line("assistant", "SECRET-LATE"), line("user", "continue"), line("assistant", "KEPT-SECOND"));
     await hook(base("Stop", "cx-sub", path, { turn_id: "t2", stop_hook_active: false, cwd: sub }));

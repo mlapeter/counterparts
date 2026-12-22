@@ -174,6 +174,12 @@ export interface ScopeEntry {
   readonly since: string;
   /** Free text, the owner's own. Never read by anything that decides. */
   readonly note?: string;
+  /**
+   * The latest stretch this folder was not `on` (paused, off or observer), ISO
+   * times (2026-12-22): `from` alone while it lasts, both once it is over.
+   * Absent: none, or none recorded. Only `setScope` writes it.
+   */
+  readonly pause?: { readonly from: string; readonly to?: string };
 }
 
 export interface ScopeRegistry {
@@ -218,16 +224,26 @@ export interface ScopeVerdict {
   /** The registry key that matched — the ancestor, when it is one. */
   readonly matched: string | null;
   readonly entry: ScopeEntry | null;
-  /**
-   * Set by `mostRestrictiveVerdict` when another ON directory of the same event
-   * was turned on later than this verdict's own entry: that time, epoch ms.
-   */
-  readonly laterOn?: number;
+  /** The entries deciding for the event's other ON directories (`mostRestrictiveVerdict`). */
+  readonly alsoOn?: readonly ScopeEntry[];
 }
 
-/** When memory was last turned on for this event, epoch ms; NaN when nothing says. */
+/** When this event's folders were last set on, the later one, epoch ms; NaN when nothing says. */
 export function onSince(verdict: ScopeVerdict): number {
-  return verdict.laterOn ?? (verdict.entry === null ? Number.NaN : Date.parse(verdict.entry.since));
+  const times = [verdict.entry, ...(verdict.alsoOn ?? [])].map((e) => Date.parse(e?.since ?? "")).filter(Number.isFinite);
+  return times.length === 0 ? Number.NaN : Math.max(...times);
+}
+
+/**
+ * The latest finished pause of this event's folders, epoch ms: the one that
+ * ended last. A pair that makes no sense (ends before it starts, or later than
+ * `now`) counts as none.
+ */
+export function lastPause(verdict: ScopeVerdict, now: number): { from: number; to: number } | undefined {
+  return [verdict.entry, ...(verdict.alsoOn ?? [])]
+    .map((e) => ({ from: Date.parse(e?.pause?.from ?? ""), to: Date.parse(e?.pause?.to ?? "") }))
+    .filter((p) => p.from < p.to && p.to <= now)
+    .sort((a, b) => b.to - a.to)[0];
 }
 
 /** `<config dir>/scopes.json` — beside the file `config-path.ts` resolved. */
@@ -343,9 +359,17 @@ export function parseRegistry(raw: unknown): {
       since,
       ...(resumeTo === undefined ? {} : { resumeTo }),
       ...(note === undefined ? {} : { note }),
+      ...readPause(entry["pause"]),
     };
   }
   return { registry: { version: SCOPES_VERSION, scopes }, error: null, refused };
+}
+
+/** An entry's `pause`, or nothing: one that is malformed never costs the setting beside it. */
+function readPause(raw: unknown): Pick<ScopeEntry, "pause"> {
+  const { from, to } = (raw ?? {}) as { from?: unknown; to?: unknown };
+  if (typeof from !== "string" || (to !== undefined && typeof to !== "string")) return {};
+  return { pause: { from, ...(to === undefined ? {} : { to }) } };
 }
 
 /**
@@ -518,15 +542,14 @@ export function stanceOfMode(mode: EffectiveMode): ScopeStance {
  * `effectiveStance` uses. `primary` is the SESSION's verdict and wins every tie,
  * because a tie is two directories of equal stance and the session's own is the
  * one whose entry should be named in the record — and the one the first-launch
- * question (`unset`) is about. When both are ON, the later of the two times
- * goes with it (`laterOn`): memory was on for the event only once both were.
+ * question (`unset`) is about. When both are ON, the other's entries go with
+ * it (`alsoOn`): memory was on for the event only while both were.
  */
 export function mostRestrictiveVerdict(primary: ScopeVerdict, other: ScopeVerdict): ScopeVerdict {
   if (rankOf(other.mode) > rankOf(primary.mode)) return other;
   if (stanceOfMode(primary.mode) !== "on") return primary;
-  const own = onSince(primary);
-  const theirs = onSince(other);
-  return Number.isFinite(theirs) && !(own >= theirs) ? { ...primary, laterOn: theirs } : primary;
+  const also = [...(primary.alsoOn ?? []), ...(other.entry === null ? [] : [other.entry]), ...(other.alsoOn ?? [])];
+  return also.length === 0 ? primary : { ...primary, alsoOn: also };
 }
 
 /** How restrictive an effective mode is, on the one order every rule here uses. */
@@ -611,6 +634,10 @@ export function resumeTarget(entry: ScopeEntry | null): ResumeMode {
  * `--pause` remembers what it interrupted (`resumeTo`), which is the whole
  * difference between pausing and turning off: an afternoon that is not recorded
  * does not change what the directory thinks it is.
+ *
+ * It also keeps the latest pause (`ScopeEntry.pause`), judged by the setting
+ * that governed this directory until now, a parent's included. Leaving `on`
+ * starts one, coming back ends it, and any other write carries it unchanged.
  */
 export function setScope(
   registry: ScopeRegistry | null,
@@ -628,9 +655,16 @@ export function setScope(
         ? prior.mode
         : resumeTarget(prior ?? null)
       : undefined);
+  const governing = lookupScope(base, dir);
+  const wasOn = stanceOfMode(governing.mode) === "on";
+  const isOn = stanceOfMode(mode) === "on";
+  // An entry from before pauses were recorded: its own time is the best there is.
+  const from = governing.entry?.pause?.from ?? governing.entry?.since ?? opts.at;
+  const pause = wasOn ? (isOn ? governing.entry?.pause : { from: opts.at }) : isOn ? { from, to: opts.at } : { from };
   const entry: ScopeEntry = {
     mode,
     since: opts.at,
+    ...(pause === undefined ? {} : { pause }),
     ...(resumeTo === undefined ? {} : { resumeTo }),
     // A note is REPLACED when one is given and CARRIED when one is not: the
     // reason a directory is off outlives the flag that paused it.

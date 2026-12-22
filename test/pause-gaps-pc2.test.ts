@@ -23,7 +23,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirS
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
-import { canonicalScopePath, scopesPath } from "../src/adapters/scopes.js";
+import { type ScopeMode, canonicalScopePath, readScopes, scopesPath, setScope, writeScopes } from "../src/adapters/scopes.js";
 import { PROMPT_MARK_STAMP_MS, PROMPT_MARK_WINDOW_MS, matchMarks, vouchedStarts } from "../src/adapters/lifecycle.js";
 import { AGENT_FOOTER, HANDBACK_PREAMBLE, PEER_FOOTER, PEER_LEAD_IN, taskNotification } from "./host-frames-fixture.js";
 
@@ -61,27 +61,11 @@ afterEach(() => {
 
 // ── the registry ─────────────────────────────────────────────────────────────
 
-const modes = new Map<string, string>();
-
-function setMode(dir: string, mode: "on" | "off" | "paused" | "observer"): void {
-  modes.set(canonicalScopePath(dir), mode);
-  const scopes: Record<string, unknown> = {};
-  for (const [k, m] of modes) {
-    scopes[k] = { mode: m, since: new Date().toISOString(), ...(m === "paused" ? { resumeTo: "on" } : {}) };
-  }
-  writeFileSync(scopesPath(configPath), `${JSON.stringify({ version: 1, scopes }, null, 2)}\n`, "utf8");
-}
-
-/** Set one directory's mode, leaving every other entry's `since` as it was (`setMode` restamps them all). */
-function setModeOnly(dir: string, mode: "on" | "paused"): void {
-  modes.set(canonicalScopePath(dir), mode);
+/** Set one folder's mode through the one writer every door uses, over what the file holds. */
+function setMode(dir: string, mode: ScopeMode, at = Date.now()): void {
   const file = scopesPath(configPath);
-  const was = JSON.parse(readFileSync(file, "utf8")) as { version: number; scopes: Record<string, unknown> };
-  was.scopes[canonicalScopePath(dir)] = { mode, since: new Date().toISOString(), ...(mode === "paused" ? { resumeTo: "on" } : {}) };
-  writeFileSync(file, `${JSON.stringify(was, null, 2)}\n`, "utf8");
+  writeScopes(file, setScope(readScopes(file).registry, dir, mode, { at: new Date(at).toISOString() }));
 }
-
-beforeEach(() => modes.clear());
 
 // ── the transcript, shaped like the host's ──────────────────────────────────
 
@@ -280,9 +264,9 @@ function arrive(session: string, m: HostMessage, replyText: string): void {
 
 const CLI = resolve(import.meta.dir, "../src/adapters/cli/bin/counterparts.ts");
 
-/** The person's own door: `counterparts scope <project> --pause|--resume --config <temp>`. */
-function scopeCli(flag: "--pause" | "--resume"): void {
-  const r = spawnSync(process.execPath, ["run", CLI, "scope", project, flag, "--config", configPath], {
+/** The person's own door: `counterparts scope <dir> --pause|--resume|--on --config <temp>`. */
+function scopeCli(flag: "--pause" | "--resume" | "--on", dir = project): void {
+  const r = spawnSync(process.execPath, ["run", CLI, "scope", dir, flag, "--config", configPath], {
     encoding: "utf8",
     env: { PATH: emptyBin, HOME: home, USERPROFILE: home, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" },
     timeout: 60_000,
@@ -590,7 +574,6 @@ describe("PC2b: after a resume, the first Stop ask says memory was paused", () =
   test("through the real door: an unset folder paused and resumed with `counterparts scope`", () => {
     // No registry entry for the folder: unset, which is on.
     rmSync(scopesPath(configPath), { force: true });
-    modes.clear();
     runHook("SessionStart", "n4");
     type("n4", "XRAY-ON before the pause");
     runHook("Stop", "n4");
@@ -784,26 +767,50 @@ describe("the same words again, with no reply between (2026-12-22)", () => {
   /** A queued prompt with its own send time, stamped when it leaves the queue. */
   const queuedAt = (text: string, sentAtMs: number): Record<string, unknown> => ({ ...queued(text), sentAtMs });
 
-  test("a prompt sent before memory was last turned on is refused, whenever its marker was written; the next one is kept", () => {
-    start("q1");
-    type("q1", "KEPT-FIRST turn");
-    setMode(project, "paused");
-    const sent = Date.now();
-    sleep(20);
-    setMode(project, "on");
-    runHook("UserPromptSubmit", "q1", { prompt: "go on" });
-    append(queuedAt("go on", sent), reply("SECRET-QUEUED"));
-    type("q1", "KEPT-NEXT turn");
-    runHook("Stop", "q1");
-    expect(grepStore("SECRET-QUEUED")).toBe(0);
-    expect(grepStore("KEPT-FIRST")).toBeGreaterThan(0);
-    expect(grepStore("KEPT-NEXT")).toBeGreaterThan(0);
-    expect(refused()).toBe(1);
-  });
+  /** The starts that can carry a send time of their own, by how the host tags them. */
+  const waiting: readonly (readonly [string, string, (sentAtMs: number) => Record<string, unknown>])[] = [
+    ["typed words", "go on", (at) => queuedAt("go on", at)],
+    ["a slash command", "/deploy", (at) => ({ ...slash("deploy"), promptSource: "queued", sentAtMs: at })],
+    ["an `sdk` prompt", "go on", (at) => ({ ...typed("go on"), promptSource: "sdk", origin: undefined, sentAtMs: at })],
+  ];
+  for (const [name, said, entry] of waiting) {
+    test(`${name}, sent while paused, its marker written only after the resume: refused; the next one is kept`, () => {
+      start("q1");
+      type("q1", "KEPT-FIRST turn");
+      setMode(project, "paused");
+      sleep(5);
+      const sent = Date.now();
+      sleep(20);
+      setMode(project, "on");
+      runHook("UserPromptSubmit", "q1", { prompt: said });
+      append(entry(sent), reply("SECRET-QUEUED"));
+      type("q1", "KEPT-NEXT turn");
+      runHook("Stop", "q1");
+      expect(grepStore("SECRET-QUEUED")).toBe(0);
+      expect(grepStore("KEPT-FIRST")).toBeGreaterThan(0);
+      expect(grepStore("KEPT-NEXT")).toBeGreaterThan(0);
+      expect(refused()).toBe(1);
+    });
 
-  test("the same across two pauses: the time memory was turned on is the one its own marker read", () => {
+    test(`${name}, sent while on, its marker written only after a pause and a resume: kept`, () => {
+      start("q4");
+      const sent = Date.now();
+      sleep(5);
+      setMode(project, "paused");
+      sleep(20);
+      setMode(project, "on");
+      runHook("UserPromptSubmit", "q4", { prompt: said });
+      append(entry(sent), reply("KEPT-QUEUED"));
+      runHook("Stop", "q4");
+      expect(grepStore("KEPT-QUEUED")).toBeGreaterThan(0);
+      expect(refused()).toBe(0);
+    });
+  }
+
+  test("a later pause does not change it: the pause that counts is the one its own marker read", () => {
     start("q2");
     setMode(project, "paused");
+    sleep(5);
     const sent = Date.now();
     sleep(20);
     setMode(project, "on");
@@ -829,29 +836,117 @@ describe("the same words again, with no reply between (2026-12-22)", () => {
     expect(refused()).toBe(0);
   });
 
-  test("sent while on, its marker written only after a pause and a resume: refused (when a pause began is not recorded)", () => {
-    start("q4");
-    const sent = Date.now();
+  // No pause: a write that leaves the folder on changes nothing for the turn it lands in.
+  const onToOn: readonly (readonly [string, () => void])[] = [
+    ["`--on` over an on folder", () => scopeCli("--on")],
+    ["`/` set on, over a folder with no setting", () => (rmSync(scopesPath(configPath)), scopeCli("--on", "/"))],
+    ["a subfolder on through its parent, given its own", () => (rmSync(scopesPath(configPath)), setMode(work, "on", Date.now() - 3_600_000), scopeCli("--on"))],
+    [
+      "a first meeting's two writes",
+      () => {
+        rmSync(scopesPath(configPath));
+        const at = Date.now();
+        setMode("/", "off", at);
+        setMode(project, "on", at);
+      },
+    ],
+  ];
+  for (const [name, write] of onToOn) {
+    test(`set on while already on, mid-turn (${name}): the turn is kept`, () => {
+      start("o1");
+      const first = typed("ordinary words");
+      write();
+      runHook("UserPromptSubmit", "o1", { prompt: "ordinary words" });
+      const sent = Date.parse(first["timestamp"] as string);
+      append(first, reply("KEPT-ORDINARY"));
+      runHook("UserPromptSubmit", "o1", { prompt: "go on" });
+      append(queuedAt("go on", sent), reply("KEPT-QUEUED"));
+      runHook("Stop", "o1");
+      expect(grepStore("KEPT-ORDINARY")).toBeGreaterThan(0);
+      expect(grepStore("KEPT-QUEUED")).toBeGreaterThan(0);
+      expect(refused()).toBe(0);
+    });
+  }
+
+  test("set on again after a resume: the pause is still the one before", () => {
+    start("o2");
     setMode(project, "paused");
+    sleep(5);
+    const sent = Date.now();
     sleep(20);
     setMode(project, "on");
-    runHook("UserPromptSubmit", "q4", { prompt: "go on" });
-    append(queuedAt("go on", sent), reply("LOST-QUEUED"));
-    runHook("Stop", "q4");
-    expect(grepStore("LOST-QUEUED")).toBe(0);
+    scopeCli("--on");
+    runHook("UserPromptSubmit", "o2", { prompt: "go on" });
+    append(queuedAt("go on", sent), reply("SECRET-QUEUED"));
+    runHook("Stop", "o2");
+    expect(grepStore("SECRET-QUEUED")).toBe(0);
     expect(refused()).toBe(1);
   });
 
-  test("a subfolder with its own setting, paused and turned on again: its later time is the one read", () => {
+  for (const [name, ahead] of [
+    ["a folder set on at a time still ahead", () => setMode(project, "on", Date.now() + 3_600_000)],
+    ["a pause that ended at a time still ahead", () => (setMode(project, "paused", Date.now() - 1_000), setMode(project, "on", Date.now() + 3_600_000))],
+    ["a pause that ends before it starts", () => (setMode(project, "paused", Date.now() + 3_600_000), setMode(project, "on"))],
+  ] as const) {
+    test(`the clock set back (${name}): every turn is kept`, () => {
+      start("c1");
+      ahead();
+      type("c1", "KEPT-ONE turn");
+      type("c1", "KEPT-TWO turn");
+      runHook("Stop", "c1");
+      expect(grepStore("KEPT-ONE")).toBeGreaterThan(0);
+      expect(grepStore("KEPT-TWO")).toBeGreaterThan(0);
+      expect(refused()).toBe(0);
+    });
+  }
+
+  test("a pause that lasted across the session's end and its return: what was sent inside is refused, what came after is kept", () => {
+    start("e1");
+    type("e1", "KEPT-FIRST turn");
+    runHook("Stop", "e1");
+    setMode(project, "paused");
+    runHook("SessionEnd", "e1");
+    sleep(5);
+    runHook("SessionStart", "e1");
+    const sent = Date.now();
+    sleep(20);
+    setMode(project, "on");
+    runHook("UserPromptSubmit", "e1", { prompt: "go on" });
+    append(queuedAt("go on", sent), reply("SECRET-QUEUED"));
+    type("e1", "KEPT-NEXT turn");
+    runHook("Stop", "e1");
+    expect(grepStore("SECRET-QUEUED")).toBe(0);
+    expect(grepStore("KEPT-FIRST")).toBeGreaterThan(0);
+    expect(grepStore("KEPT-NEXT")).toBeGreaterThan(0);
+  });
+
+  test("a settings file from before pauses were recorded: on, nothing is refused; paused then, its own time is the start", () => {
+    start("f1"); // writes an entry with no `pause`
+    type("f1", "KEPT-OLD turn");
+    const scopes = { [canonicalScopePath(project)]: { mode: "paused", since: new Date().toISOString(), resumeTo: "on" } };
+    writeFileSync(scopesPath(configPath), JSON.stringify({ version: 1, scopes }), "utf8");
+    sleep(5);
+    const sent = Date.now();
+    sleep(20);
+    scopeCli("--resume");
+    runHook("UserPromptSubmit", "f1", { prompt: "go on" });
+    append(queuedAt("go on", sent), reply("SECRET-QUEUED"));
+    runHook("Stop", "f1");
+    expect(grepStore("KEPT-OLD")).toBeGreaterThan(0);
+    expect(grepStore("SECRET-QUEUED")).toBe(0);
+    expect(refused()).toBe(1);
+  });
+
+  test("a subfolder with its own setting, paused and turned on again: its pause is the one read", () => {
     const sub = join(project, "sub");
     mkdirSync(sub, { recursive: true });
     start("x3");
     type("x3", "KEPT-FIRST turn");
-    setModeOnly(sub, "paused");
+    setMode(sub, "paused");
     runHook("UserPromptSubmit", "x3", { prompt: "continue", cwd: sub });
     append(typed("continue"));
     sleep(20);
-    setModeOnly(sub, "on");
+    setMode(sub, "on");
     runHook("UserPromptSubmit", "x3", { prompt: "continue", cwd: sub });
     append(reply("SECRET-LATE"), typed("continue"), reply("KEPT-SECOND"));
     runHook("Stop", "x3", { cwd: sub });
@@ -871,11 +966,12 @@ describe("the same words again, with no reply between (2026-12-22)", () => {
     expect(vouchedStarts(one({ at: at + 1, sentAt: at + PROMPT_MARK_WINDOW_MS + 1 }), marks).size).toBe(0);
     // Queued a long while, but sent on time: its send time decides.
     expect(vouchedStarts(one({ at: at + 600_000, sentAt: at }), marks).size).toBe(1);
-    // Sent before memory was on: passed over for the next with the same words; with no send time, as before.
-    const two = [...one({ sentAt: 5_000 }), ...one({ sentAt: at })];
-    expect([...vouchedStarts(two, [{ key: "yes", from: 0, at, on: 8_000 }])]).toEqual([1]);
-    expect(matchMarks(one({ sentAt: 5_000 }), [{ key: "yes", from: 0, at, on: 8_000 }])).toEqual({ vouched: new Set(), late: new Set() });
-    expect(vouchedStarts(one({ at: 5_000 }), [{ key: "yes", from: 0, at, on: 8_000 }]).size).toBe(1);
+    // Sent inside the pause: passed over for the next with the same words. Before it, at its end, or with no send time: as before.
+    const pause = { from: 4_000, to: 8_000 };
+    const mark = { key: "yes", from: 0, at, pause };
+    expect([...vouchedStarts([...one({ sentAt: 5_000 }), ...one({ sentAt: at })], [mark])]).toEqual([1]);
+    expect(matchMarks(one({ sentAt: pause.from }), [mark])).toEqual({ vouched: new Set(), late: new Set() });
+    for (const start of [{ sentAt: pause.from - 1 }, { sentAt: pause.to }, { at: 5_000 }]) expect(vouchedStarts(one(start), [mark]).size).toBe(1);
   });
 
   test("twice within the window: the marker still goes to the first, and the second is refused", () => {
