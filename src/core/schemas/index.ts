@@ -2118,10 +2118,10 @@ export class Schemas {
 
   /**
    * THE CARDS NAMED BY A TITLE ALONE, RETIRED (2026-12-22; `names.ts`). Until
-   * then the tally read the full stop in "Mrs. Fisher" as a sentence's end, so
+   * then the tally read the full stop in "Mrs. Tamsley" as a sentence's end, so
    * a store that says it often has one live card called "Mrs", linked to
    * everything about every Mrs, and no card for any of them: the near-name rule
-   * refused "Mrs. Fisher" beside it. Such a card has stopped taking links
+   * refused "Mrs. Tamsley" beside it. Such a card has stopped taking links
    * (`AliasIndex.register`); here it is archived under `TITLE_REASON`, before
    * the tally that gives each person their own card. Its links stay as rows,
    * as a faded or twin card's do, and no memory is touched.

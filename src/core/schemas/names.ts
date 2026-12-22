@@ -34,8 +34,8 @@
  *   capitalized mid-sentence and never written lower-case, and they are time
  *   words, which recall reads its own way.
  * - **A title is part of the name after it** (2026-12-22). The full stop in
- *   "Mrs. Fisher" used to end the sentence, so the tally saw "Mrs" and a
- *   sentence starting with "Fisher": one card called "Mrs" for every such
+ *   "Mrs. Tamsley" used to end the sentence, so the tally saw "Mrs" and a
+ *   sentence starting with "Tamsley": one card called "Mrs" for every such
  *   person, and none for any of them. A title that starts its run joins the
  *   capitalized word after its stop, and a title by itself is never a name.
  *   Not joined, because the stop does end a sentence there: a title that ends

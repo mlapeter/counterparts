@@ -29,7 +29,7 @@ export function escapeRegExp(s: string): string {
 
 /**
  * TITLES SAID IN FRONT OF A PERSON'S NAME (2026-12-22), usually written with a
- * full stop: "Mrs. Fisher". The people among `core/time.ts#ABBREV_BEFORE`'s
+ * full stop: "Mrs. Tamsley". The people among `core/time.ts#ABBREV_BEFORE`'s
  * short forms (spelled here: that file is a leaf hosts copy, and so is this).
  * As written, capital first, so "MS" and "DR" stay whatever they are.
  */
@@ -43,12 +43,12 @@ export function isBareTitle(name: string): boolean {
   return BARE_TITLE.test(name.trim());
 }
 
-/** A titled name without its title's full stop ("Mrs. Fisher" → "Mrs Fisher"), so the two spellings are one name; anything else as it is. */
+/** A titled name without its title's full stop ("Mrs. Tamsley" → "Mrs Tamsley"), so the two spellings are one name; anything else as it is. */
 export function foldTitleStop(name: string): string {
   return name.replace(TITLED, "$1 ");
 }
 
-/** `term` as a pattern: its letters, a title's full stop optional ("Mrs Fisher" and "Mrs. Fisher" are one name). */
+/** `term` as a pattern: its letters, a title's full stop optional ("Mrs Tamsley" and "Mrs. Tamsley" are one name). */
 function termPattern(term: string): string {
   return escapeRegExp(term.trim()).replace(TITLED_TERM, "$1\\.? ");
 }

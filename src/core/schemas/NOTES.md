@@ -993,11 +993,11 @@ statement's feelings and meta subqueries, which `take` never read. The `changeMa
 the denied, tombstoned and walked bookkeeping is unchanged; `take` is typed on the narrow row. Equivalence against the
 old loop: `test/store-cold-open.test.ts`; store NOTES has the numbers.
 
-## 2026-12-22 — "Mrs. Fisher" is one name (lightly held)
+## 2026-12-22 — "Mrs. Tamsley" is one name (lightly held)
 
 `names.ts` read the full stop in "Mrs." as a sentence's end, so the night's tally proposed "Mrs" and
-never "Fisher": one card for every Mrs, none for any of them, and the near-name rule then refused
-"Mrs. Fisher" beside it. No reason for it was found; the same slip was fixed for dated sentences on
+never "Tamsley": one card for every Mrs, none for any of them, and the near-name rule then refused
+"Mrs. Tamsley" beside it. No reason for it was found; the same slip was fixed for dated sentences on
 11-16 (`core/time.ts#ABBREV_BEFORE`). That list also holds streets, "vs" and initials, so the titles
 are spelled again in `encode/words.ts`.
 
@@ -1012,6 +1012,6 @@ are spelled again in `encode/words.ts`.
   patterns) leave a bare title out. The tag it left ("mrs") stays on its memories and is never a topic.
 - **An older build on the same store** could make "Mrs" again only while no "Mrs. Someone" card is
   live (they are near names to it); the next night here retires it.
-- **A surname's own card still blocks.** With "Fisher" live, "Mrs. Fisher" is refused as a near
-  name, as "Rowan Hale" is beside "Rowan"; the "Fisher" card links those memories already.
+- **A surname's own card still blocks.** With "Tamsley" live, "Mrs. Tamsley" is refused as a near
+  name, as "Rowan Hale" is beside "Rowan"; the "Tamsley" card links those memories already.
 - **Not covered:** "St.", "Rev.", "Capt." and titles after a name. Test: `test/titled-names.test.ts`.
