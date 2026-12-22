@@ -96,8 +96,8 @@ export function proposeJoin(
       if (r.subject !== null) {
         // By NAME: two cards of one name ("Apple", "Apple") are one thing here.
         const name = (names.get(r.subject) ?? names.set(r.subject, said(store.row(r.subject)?.title ?? "")).get(r.subject)) as string;
-        // A card named by a title alone ("Mrs") is many people, not a thing two folders share.
-        if (name.length === 0 || isBareTitle(name)) continue;
+        // A retired card named by a title alone ("Mrs") was many people, not a thing two folders share.
+        if (name.length === 0 || (isBareTitle(name) && store.row(r.subject)?.archived === 1)) continue;
         const held = subjects.get(f) ?? subjects.set(f, new Map()).get(f) as Map<string, number>;
         const key = name.toLowerCase();
         held.set(key, (held.get(key) ?? 0) + 1);

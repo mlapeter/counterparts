@@ -51,7 +51,7 @@ import type { MemoryPhysics, SupportRoute } from "../physics/index.js";
 import { isReaderHostRow } from "../reader-note.js";
 import { gateAliases } from "../encode/aliases.js";
 import { containsSecret, redactSecrets } from "../encode/secrets.js";
-import { isBareTitle, nameRegex, occursAsWholeWord } from "../encode/words.js";
+import { isBareTitle, nameRegex, occursAsWholeWord, saysTitledName } from "../encode/words.js";
 import { Store, hashText } from "../store/index.js";
 // The WALKING read — not a `Store` method on purpose (`store/walk-seam.ts`): it
 // skips the archived-read telemetry AND the deny-list, and this module is one of
@@ -602,7 +602,6 @@ export class Schemas {
     if (name.length < TUNABLES.NAME_MIN_CHARS) return refuse("name-empty");
     // A credential must never become an entity the store indexes (encode's ops rule).
     if (containsSecret(name)) return refuse("name-is-secret");
-    if (isBareTitle(name)) return refuse("name-is-title");
     // The ONE whole-word rule, the same call preselection makes (SEAMS §7).
     if (!occursAsWholeWord(input.source, name)) return refuse("name-not-in-source");
 
@@ -2121,14 +2120,18 @@ export class Schemas {
    * then the tally read the full stop in "Mrs. Tamsley" as a sentence's end, so
    * a store that says it often has one live card called "Mrs", linked to
    * everything about every Mrs, and no card for any of them: the near-name rule
-   * refused "Mrs. Tamsley" beside it. Such a card has stopped taking links
-   * (`AliasIndex.register`); here it is archived under `TITLE_REASON`, before
-   * the tally that gives each person their own card. Its links stay as rows,
-   * as a faded or twin card's do, and no memory is touched.
+   * refused "Mrs. Tamsley" beside it. "Mrs" now matches only where no name
+   * follows it (`encode/words.ts`), so such a card stops taking those links;
+   * here it is archived under `TITLE_REASON`, before the tally that gives each
+   * person their own card. Its links stay as rows, as a faded or twin card's
+   * do, and no memory is touched.
+   *
+   * BY EVIDENCE: only when most of the live memories linked to it say the title
+   * in front of a name. Someone called just "Prof" keeps their card.
    *
    * Every night, not once: another process on an older build may make one.
-   * Left live, counted: a protected card, the identity core, one the owner gave
-   * another name, one holding beliefs or folders. A dry run writes nothing.
+   * Left live, counted: a nickname, a protected card, the identity core, one
+   * the owner gave another name, one holding beliefs or folders. A dry run writes nothing.
    */
   retireTitleCards(day: number, opts: { dryRun?: boolean } = {}): TitleCardReport {
     const dryRun = opts.dryRun === true;
@@ -2143,13 +2146,15 @@ export class Schemas {
       const why =
         row.protected === 1 || row.kind === "self"
           ? "protected"
-          : (rec.aliases ?? []).some((a) => !isBareTitle(a))
-            ? "has-aliases"
-            : this.liveElementIds(id).length > 0
-              ? "has-beliefs"
-              : this.store.foldersOfProject(id).length > 0
-                ? "has-folders"
-                : null;
+          : !this.mostlyBeforeNames(id, rec.name ?? "")
+            ? "nickname"
+            : (rec.aliases ?? []).some((a) => !isBareTitle(a))
+              ? "has-aliases"
+              : this.liveElementIds(id).length > 0
+                ? "has-beliefs"
+                : this.store.foldersOfProject(id).length > 0
+                  ? "has-folders"
+                  : null;
       if (why !== null) {
         kept[why] = (kept[why] ?? 0) + 1;
         continue;
@@ -2166,6 +2171,19 @@ export class Schemas {
       retired.push(id);
     }
     return { dryRun, retired, kept };
+  }
+
+  /** Most of the live memories linked to the card say its title in front of a name. None linked: no. */
+  private mostlyBeforeNames(cardId: string, title: string): boolean {
+    let said = 0;
+    let titled = 0;
+    for (const m of this.store.memoriesNaming(cardId)) {
+      const row = this.store.row(m);
+      if (row === undefined) continue;
+      said += 1;
+      if (saysTitledName(`${row.title ?? ""}\n${row.body}`, title)) titled += 1;
+    }
+    return 2 * titled > said;
   }
 
   /** The twin pass's plan on record, or null before it ran. An unreadable record is an empty plan (it ran). */
@@ -2439,14 +2457,13 @@ export class Schemas {
       refused[reason] = (refused[reason] ?? 0) + 1;
       return false;
     };
-    // The tag a title card left on its memories ("mrs") is no topic either.
-    const titles = new Set([...this.meta.values()].filter((r) => r.role === "entity" && isBareTitle(r.name ?? "")).map((r) => handleKey(r.name ?? "")));
     const offered = tallyTags(this.store).filter((t) => {
       if (!clearsTopicBar(t)) return false;
       // Any of its words: a later merge can move the canonical word, and the same cluster is one topic.
       if (t.words.some((w) => topics.has(w))) return false;
       if (isStopTag(t.tag)) return refuse("stays-a-tag");
-      if (t.words.some((w) => this.index.lookup(w).length > 0 || this.faded.lookup(w).length > 0 || titles.has(w))) return refuse("a-name-already");
+      // A title ("mrs", which an old card of that name left on its memories) is a person's, card or not.
+      if (t.words.some((w) => isBareTitle(w, true) || this.index.lookup(w).length > 0 || this.faded.lookup(w).length > 0)) return refuse("a-name-already");
       return true;
     });
     const born: string[] = [];
@@ -2776,9 +2793,9 @@ export class Schemas {
    * distinct live memories they are on, or null when the scan itself threw.
    */
   private linkNamingMemoriesOf(cardIds: readonly string[]): { links: number; memories: number } | null {
-    // Each term with its lower-cased words: the whole-name regex is slow
+    // Each term with its longest word, lower-cased: the whole-name regex is slow
     // (~0.6 ms a test on the owner's corpus), so it runs only on a text that
-    // holds the term's letters at all — a cheap superset check.
+    // holds that word's letters at all — a cheap superset check.
     const cards: { id: string; terms: { re: RegExp; lower: string }[] }[] = [];
     for (const cardId of cardIds) {
       const terms = this.index.termsFor(cardId);
@@ -2789,7 +2806,8 @@ export class Schemas {
           const live = this.liveHolders(t);
           return live.length === 1 && live[0] === cardId;
         })
-        .map((t) => ({ re: nameRegex(t), lower: t.trim().toLowerCase() }));
+        // Its longest word: a title before it may be written with a full stop or without.
+        .map((t) => ({ re: nameRegex(t), lower: t.trim().toLowerCase().split(/\s+/u).reduce((a, b) => (b.length > a.length ? b : a)).replace(/\.$/u, "") }));
       if (kept.length > 0) cards.push({ id: cardId, terms: kept });
     }
     if (cards.length === 0) return { links: 0, memories: 0 };

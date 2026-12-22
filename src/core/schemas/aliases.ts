@@ -81,16 +81,12 @@ export class AliasIndex {
   private readonly byKey = new Map<string, Set<string>>();
   private readonly byId = new Map<string, Registered>();
 
-  /**
-   * Idempotent: re-registering an id replaces its terms wholesale. A title by
-   * itself ("Mrs") is not a handle (2026-12-22): it names whoever comes after
-   * it, so a card called that links nothing and is credited with nothing.
-   */
+  /** Idempotent: re-registering an id replaces its terms wholesale. */
   register(id: string, name: string, aliases: readonly string[] = []): void {
     this.unregister(id);
-    const terms: Registered = { name: isBareTitle(name) ? "" : name, aliases: aliases.filter((a) => !isBareTitle(a)) };
+    const terms: Registered = { name, aliases: [...aliases] };
     this.byId.set(id, terms);
-    for (const term of [terms.name, ...terms.aliases]) {
+    for (const term of [name, ...terms.aliases]) {
       const key = handleKey(term);
       if (key.length === 0) continue;
       const set = this.byKey.get(key) ?? new Set<string>();

@@ -185,12 +185,14 @@ name/alias resolution; birth and death telemetry.
    `counterparts dream --undo-twins`). A group of three or more, or a pair whose links,
    aliases, beliefs, folders, protection or kinds differ, is left alone and counted.
    **Since 2026-12-22, a title is part of the name after it** (`names.ts`, `encode/words.ts`):
-   "Mrs. Tamsley" is one name, matched with or without the full stop; "Mrs", "Mr", "Ms", "Dr"
-   and "Prof" by themselves are never a name (`mention` refuses `name-is-title`), never a handle
-   (`AliasIndex.register` leaves them out, so such a card takes no links and no credit) and never
-   a near collision. Cards already called by one are archived by the `births` phase before the
-   tally (`Schemas#retireTitleCards`, `TITLE_REASON` `card-title`), links kept as rows; one that
-   is protected, has another name, or holds beliefs or folders is left live and counted.
+   "Mrs. Tamsley" and "Prof. Dr. Lang" are one name each, matched with or without the full stop.
+   The titles are Mr, Mrs, Ms, Dr and Prof. **A title alone matches only where no name follows
+   it**, and is a name only as a nickname: the tally offers "Prof" when no more than half the
+   memories that say it put a name after it. By the same evidence, on a card's own links, the
+   `births` phase archives an old card called only by a title before the tally
+   (`Schemas#retireTitleCards`, `TITLE_REASON` `card-title`), links kept as rows; a nickname's,
+   and one that is protected, has another name, or holds beliefs or folders, is left live and
+   counted. A bare title is never a near collision, and a tag that is one is never a topic.
    A card's kind of SUBJECT is the night's to judge, not its birth kind's (`store/`
    CONTRACT; `tags.ts#repairBirthKindSubjects`).
 4. **[M] Exact and near name collisions refuse, loudly**, and the refusal is a distinct

@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { factsRecall } from "../src/adapters/mcp/facts.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
-import { foldTitleStop, isBareTitle, occursAsName, occursAsWholeWord } from "../src/core/encode/words.js";
+import { foldTitleStop, isBareTitle, occursAsName, occursAsWholeWord, saysTitledName } from "../src/core/encode/words.js";
 import { TUNABLES, collision, handleKey } from "../src/core/schemas/index.js";
 import { tallyNames } from "../src/core/schemas/names.js";
 
@@ -111,7 +111,6 @@ describe("the real path: remember, a night, a question by name", () => {
     // Before any night: a new memory is not linked to it, nor is it credited.
     const other = await remember(c, "Posted the parcel for Mrs. Okafor on the way home.");
     expect(c.store.memoriesNaming(mrs)).not.toContain(other);
-    expect(c.schemas.aliasMap().get("mrs")).toBeUndefined();
     // A dry run (an observer's) says what it would do and does nothing.
     expect(c.schemas.retireTitleCards(1, { dryRun: true }).retired.slice().sort()).toEqual([mrs, dr].sort());
     expect(c.store.row(mrs)?.archived).toBe(0);
@@ -168,7 +167,88 @@ describe("the real path: remember, a night, a question by name", () => {
     expect(live(c)).toEqual(["Alder Dr"]);
   });
 
-  test("one with another name, or protected, is left live, counted, and still takes no links by its title", async () => {
+  test("a protected one is left live, counted, and takes no links from the people it is not", async () => {
+    const c = brain();
+    const { tamsley } = await village(c);
+    const kept = oldCard(c, "Mrs", tamsley);
+    c.store.updatePhysics(kept, { protected: true });
+    c.close();
+    open.splice(0);
+    const d = brain();
+    expect(d.schemas.retireTitleCards(1).kept).toEqual({ protected: 1 });
+    await night(d);
+    expect(d.store.row(kept)).toMatchObject({ archived: 0, protected: 1 });
+    expect(live(d)).toEqual(["Dr. Patel", "Mrs", "Mrs. Tamsley"]);
+    expect(d.store.memoriesNaming(kept)).not.toContain(await remember(d, "Said hello to Mrs. Okafor."));
+  });
+
+  test("someone called just \"Prof\": born by the night, kept by the next ones, and still taking links", async () => {
+    const c = brain();
+    const prof = [await remember(c, "Lunch with Prof on the terrace, and a long talk about tides."), await remember(c, "The old barometer is Prof's, on loan.")];
+    nextDay(c);
+    prof.push(await remember(c, "Ask Prof about the boat before Friday."));
+    await night(c);
+    expect(live(c)).toEqual(["Prof"]);
+    expect(c.store.memoriesNaming(cardOf(c, "Prof"))).toEqual([...prof].sort());
+    // A Prof. Lang turns up, said as often: a card of their own, and neither takes the other's.
+    const lang: string[] = [];
+    for (const line of ["Prof. Lang marked the essays.", "Rang Prof. Lang about the grant.", "Paid back Prof. Lang for the train."]) {
+      nextDay(c);
+      lang.push(await remember(c, line));
+    }
+    await night(c);
+    expect(live(c)).toEqual(["Prof", "Prof. Lang"]);
+    nextDay(c);
+    const later = await remember(c, "Prof has the spare key now.");
+    await night(c);
+    expect(c.store.memoriesNaming(cardOf(c, "Prof"))).toEqual([...prof, later].sort());
+    expect(c.store.memoriesNaming(cardOf(c, "Prof. Lang"))).toEqual([...lang].sort());
+  });
+
+  test("a mixed old card goes by what most of its memories say", async () => {
+    for (const [mine, theirs, left] of [[3, 2, 0], [2, 3, 1]] as const) {
+      const c = Counterpart.open({ dir: join(root, `mixed-${String(mine)}`), now: () => clock, budgetBytes: 9_000 });
+      open.push(c);
+      const ids: string[] = [];
+      for (let i = 0; i < mine; i++) ids.push(await remember(c, `Walked the dog with Prof, lap ${String(i)} of the lake.`));
+      for (let i = 0; i < theirs; i++) ids.push(await remember(c, `Prof. Lang posted chapter ${String(i)} of the notes.`));
+      const card = oldCard(c, "Prof", ids);
+      c.close();
+      open.pop();
+      const d = Counterpart.open({ dir: join(root, `mixed-${String(mine)}`), now: () => clock, budgetBytes: 9_000 });
+      open.push(d);
+      const out = d.schemas.retireTitleCards(1);
+      expect([out.retired.length, out.kept]).toEqual([left, left === 1 ? {} : { nickname: 1 }]);
+      expect(d.store.row(card)?.archived).toBe(left);
+    }
+  });
+
+  test("two twin cards of a titled name become one, and its look-back finds both spellings", async () => {
+    const c = brain();
+    const said = [await remember(c, "Tea with Mrs. Tamsley on the porch."), await remember(c, "Mrs Tamsley sent the ladder back.")];
+    const one = oldCard(c, "Mrs. Tamsley", []);
+    oldCard(c, "Mrs. Tamsley", []);
+    c.close();
+    open.splice(0);
+    const d = brain();
+    d.schemas.mergeTwinCards(1);
+    expect(live(d)).toEqual(["Mrs. Tamsley"]);
+    expect(d.store.memoriesNaming(one)).toEqual([...said].sort());
+  });
+
+  test("another card's alias \"Prof\" links that person's memories, not Prof. Lang's", async () => {
+    const c = brain();
+    const card = c.store.put({ type: "schema", kind: "entity", title: "Ines", body: "Ines", meta: { role: "entity", name: "Ines", aliases: ["Prof"] } });
+    c.close();
+    open.splice(0);
+    const d = brain();
+    const hers = await remember(d, "Prof brought the maps back.");
+    const his = await remember(d, "Prof. Lang brought the slides.");
+    expect(d.store.memoriesNaming(card)).toContain(hers);
+    expect(d.store.memoriesNaming(card)).not.toContain(his);
+  });
+
+  test("one with another name is left live, counted, and still takes no links from the people it is not", async () => {
     const c = brain();
     const { tamsley } = await village(c);
     const named = oldCard(c, "Mrs", tamsley, ["the lady next door"]);
@@ -203,7 +283,24 @@ describe("where the full stop does end the sentence", () => {
     ])).toEqual([]);
   });
 
-  test("a title alone is never a name; two people with one surname are two", () => {
+  test("a sentence's opener after \"Dr.\" is not a surname", () => {
+    expect(tally(["Went to the eye Dr. She said to rest.", "Back at the eye Dr. She was kind.", "Rang the eye Dr. Then lunch.", "Paid the eye Dr. She waved."])).toEqual([]);
+  });
+
+  test("stacked titles, initials, and a wide or non-breaking space are part of the name", () => {
+    expect(tally(["Met Prof. Dr. Lang.", "Rang Prof. Dr. Lang.", "Thanked Prof. Dr. Lang.", "Met Prof. Dr. Weber.", "Rang Prof. Dr. Weber.", "Thanked Prof. Dr. Weber."])).toEqual(["Prof. Dr. Lang", "Prof. Dr. Weber"]);
+    expect(tally(["Met Dr. J. Patel.", "Rang Dr. J. Patel.", "Thanked Dr. J. Patel."])).toEqual(["Dr. J. Patel"]);
+    expect(tally(["Met Dr.  Patel.", "Rang Dr.\u00a0Patel.", "Thanked Dr. Patel."])).toEqual(["Dr. Patel"]);
+  });
+
+  test("a title alone is a name only as a nickname: not when most of what says it puts a name after it", () => {
+    const nick = ["Lunch with Prof.", "Ask Prof again.", "Rang Prof at noon."];
+    expect(tally(nick)).toEqual(["Prof"]);
+    expect(tally([...nick, "Met Prof. Lang.", "Rang Prof. Weber."])).toEqual(["Prof"]);
+    expect(tally([...nick, "Met Prof. Lang.", "Rang Prof. Weber.", "Paid Prof. Moss.", "Wrote to Prof. Vale."])).toEqual([]);
+  });
+
+  test("a title said as a noun is not a name; two people with one surname are two", () => {
     expect(tally(["Yes, Mrs. No, Mrs. it is not.", "Ask the Mrs about it.", "So said Mrs. and that was that."])).toEqual([]);
     const both = ["Saw Mr. and Mrs. Tamsley at the fair.", "Paid Mr. Tamsley for the wood.", "Wrote to Mrs. Tamsley.", "Rang Mr. Tamsley, then Mrs. Tamsley.", "Lunch with Mr. Tamsley."];
     expect(tally(both)).toEqual(["Mr. Tamsley", "Mrs. Tamsley"]);
@@ -223,6 +320,17 @@ describe("where the full stop does end the sentence", () => {
     expect(occursAsWholeWord("Mrs. Tamsleys came", "Mrs. Tamsley")).toBe(false);
     expect(occursAsName("Mr. Tamsley came", "Mrs. Tamsley")).toBe(false);
     expect([foldTitleStop("Dr. Patel"), foldTitleStop("Alder Dr. Patel")]).toEqual(["Dr Patel", "Alder Dr. Patel"]);
-    expect(["Mrs", "Dr.", "MS", "DR", "Drew"].map(isBareTitle)).toEqual([true, true, false, false, false]);
+    expect(["Mrs", "Dr.", "MS", "DR", "Drew", "Prof. Dr.", "Prof. Lang"].map((n) => isBareTitle(n))).toEqual([true, true, false, false, false, true, false]);
+    expect(["mrs", "prof", "drew"].map((n) => isBareTitle(n, true))).toEqual([true, true, false]);
+    // Wide and non-breaking spaces after a title, stacked titles, initials.
+    for (const text of ["saw Dr.  Patel", "saw Dr.\u00a0Patel", "saw Dr\u00a0Patel's", "saw Dr Patel"]) expect(occursAsName(text, "Dr. Patel")).toBe(true);
+    expect(handleKey("Prof. Dr. Lang")).toBe(handleKey("Prof Dr  Lang"));
+    // A title alone is not in a name that starts with it; it is where none follows.
+    const alone = ["Prof came", "ask prof.", "Prof's car", "Prof. She left", "rang the Prof. Corvin came", "Prof. and Ana came"];
+    const inName = ["Prof. Lang came", "Prof Lang", "Prof. Dr. Lang", "Prof. J. Lang", "Prof. O'Dell", "Prof. and Dr. Lang came"];
+    expect(alone.filter((t) => !occursAsName(t, "Prof"))).toEqual([]);
+    expect(inName.filter((t) => occursAsName(t, "Prof"))).toEqual([]);
+    expect(inName.filter((t) => !saysTitledName(t, "Prof"))).toEqual([]);
+    expect(alone.filter((t) => saysTitledName(t, "Prof"))).toEqual([]);
   });
 });

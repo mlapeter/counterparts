@@ -74,7 +74,6 @@ export type BirthReason =
   | "kind-not-allowed"
   | "name-empty"
   | "name-is-secret"
-  | "name-is-title"
   | "name-not-in-source"
   | "ambiguous-existing-name"
   | "collision-exact-different-kind"
@@ -483,7 +482,7 @@ export interface TitleCardReport {
   readonly dryRun: boolean;
   /** The cards archived (or, on a dry run, that would be). */
   readonly retired: readonly string[];
-  /** Cards named by a title alone and left live, by why (`protected`, `has-aliases`, `has-beliefs`, `has-folders`). They link nothing either way. */
+  /** Cards named by a title alone and left live, by why (`nickname`, `protected`, `has-aliases`, `has-beliefs`, `has-folders`). */
   readonly kept: Readonly<Record<string, number>>;
 }
 

@@ -1002,16 +1002,28 @@ never "Tamsley": one card for every Mrs, none for any of them, and the near-name
 are spelled again in `encode/words.ts`.
 
 - **Joined only where the title opens the name.** "on Alder Dr. Corvin drove" stays two sentences,
-  and so does "I rang the Dr. Corvin came". "Asked Dr. Patel" is read past its first word, a capital
-  by grammar. A card's links go by the matcher, which can't tell "Alder Dr. Patel came" from "Dr. Patel came".
+  and so do "I rang the Dr. Corvin came" and "the eye Dr. She said" (`OPENERS`). "Asked Dr. Patel" is
+  read past its first word, a capital by grammar; so "Alder Dr. Corvin is repaving" at the START of a
+  sentence still reads as a Dr. Corvin. A card's links go by the matcher, which can't tell "Alder Dr.
+  Patel came" from "Dr. Patel came".
 - **The full stop is optional** in the one matcher and in `handleKey`, so both spellings are one card,
-  named as first said.
-- **Retired, not faded.** A faded card comes back at the next mention, and "Mrs" is in every one. The
-  reason is its own, `card-title`. No new column or version: `archived_reason` is free text.
+  named as first said. Stacked titles, initials ("Dr. J. Patel", a different name from "Dr. Patel"), and a
+  wide or non-breaking space after a title are read too.
+- **A nickname keeps its card.** Someone called just "Prof" is told from an old card called "Mrs" by
+  evidence, not by the word: a bare title matches only where no name follows, and a card is retired
+  only when most of its live linked memories put a name after the title. So an alias "Prof" works too.
+- **Retired, not faded.** A faded card comes back at the next mention. The reason is its own,
+  `card-title`. No new column or version: `archived_reason` is free text.
 - **Links stay.** Readers that don't look at the card's state (`dream/project-ask.ts`, meaning mode's
-  patterns) leave a bare title out. The tag it left ("mrs") stays on its memories and is never a topic.
+  patterns) leave a retired one out. The tag it left ("mrs") stays on its memories and is never a topic.
+- **The tally looks in the memories holding a name's RAREST word.** By its first, each of 300 people
+  called "Mrs." was looked for in every memory that says one: 15,000 synthetic memories, half with a titled
+  name, took 3.1 s against 0.3 s before titles; now about 0.45 s.
+- **The look-back's cheap check** (`linkNamingMemoriesOf`) asks for a term's longest word, not its whole
+  spelling, or a memory saying "Mrs Tamsley" was missed for "Mrs. Tamsley".
 - **An older build on the same store** could make "Mrs" again only while no "Mrs. Someone" card is
   live (they are near names to it); the next night here retires it.
 - **A surname's own card still blocks.** With "Tamsley" live, "Mrs. Tamsley" is refused as a near
-  name, as "Rowan Hale" is beside "Rowan"; the "Tamsley" card links those memories already.
+  name, as "Rowan Hale" is beside "Rowan"; the "Tamsley" card links those memories already. If the owner
+  removes that card, the titled one can be born, as a longer name can today.
 - **Not covered:** "St.", "Rev.", "Capt." and titles after a name. Test: `test/titled-names.test.ts`.

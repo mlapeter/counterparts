@@ -1335,6 +1335,7 @@ const PRIVATE_HELPERS = new Set([
   "adopt",
   "unseenCards",
   "heldUnseen",
+  "mostlyBeforeNames",
   "relinkUnlinked",
   // The twin pass's plan read back, its carrying out (or finishing), and the
   // keepers' look-back in one pass — the birth's own linking, for several
