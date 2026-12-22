@@ -28,13 +28,38 @@ export function escapeRegExp(s: string): string {
 }
 
 /**
+ * TITLES SAID IN FRONT OF A PERSON'S NAME (2026-12-22), usually written with a
+ * full stop: "Mrs. Fisher". The people among `core/time.ts#ABBREV_BEFORE`'s
+ * short forms (spelled here: that file is a leaf hosts copy, and so is this).
+ * As written, capital first, so "MS" and "DR" stay whatever they are.
+ */
+const TITLES = "Mrs|Mr|Ms|Dr|Prof";
+const BARE_TITLE = new RegExp(`^(?:${TITLES})\\.?$`, "u");
+const TITLED = new RegExp(`^(${TITLES})\\. (?=\\S)`, "iu");
+const TITLED_TERM = new RegExp(`^(${TITLES})(?:\\\\\\.)? (?=\\S)`, "iu");
+
+/** A title with no name after it ("Mrs", "Dr."): never a person's name by itself. */
+export function isBareTitle(name: string): boolean {
+  return BARE_TITLE.test(name.trim());
+}
+
+/** A titled name without its title's full stop ("Mrs. Fisher" → "Mrs Fisher"), so the two spellings are one name; anything else as it is. */
+export function foldTitleStop(name: string): string {
+  return name.replace(TITLED, "$1 ");
+}
+
+/** `term` as a pattern: its letters, a title's full stop optional ("Mrs Fisher" and "Mrs. Fisher" are one name). */
+function termPattern(term: string): string {
+  return escapeRegExp(term.trim()).replace(TITLED_TERM, "$1\\.? ");
+}
+
+/**
  * A regex matching `term` as a whole word. Case-insensitive, deliberately and
  * without an option: an option is how two callers drift apart, and "verbatim in
  * the source" is a claim about the WORDS, not about the shift key (NOTES.md).
  */
 export function wholeWordRegex(term: string, flags = "iu"): RegExp {
-  const t = escapeRegExp(term.trim());
-  return new RegExp(`(?<!${WORD_CHAR})${t}(?!${WORD_CHAR})`, flags);
+  return new RegExp(`(?<!${WORD_CHAR})${termPattern(term)}(?!${WORD_CHAR})`, flags);
 }
 
 /**
@@ -47,8 +72,7 @@ export function wholeWordRegex(term: string, flags = "iu"): RegExp {
  * encoder's preselection keep the strict rule.
  */
 export function nameRegex(term: string, flags = "iu"): RegExp {
-  const t = escapeRegExp(term.trim());
-  return new RegExp(`(?<!${WORD_CHAR})${t}(?:['’]s?)?(?!${WORD_CHAR})`, flags);
+  return new RegExp(`(?<!${WORD_CHAR})${termPattern(term)}(?:['’]s?)?(?!${WORD_CHAR})`, flags);
 }
 
 /** True when `term` occurs in `haystack` as a name (`nameRegex`). Empty terms never match. */

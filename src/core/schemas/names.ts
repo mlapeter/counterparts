@@ -33,6 +33,14 @@
  * - **Not a weekday or a month** (or their short forms) — those are
  *   capitalized mid-sentence and never written lower-case, and they are time
  *   words, which recall reads its own way.
+ * - **A title is part of the name after it** (2026-12-22). The full stop in
+ *   "Mrs. Fisher" used to end the sentence, so the tally saw "Mrs" and a
+ *   sentence starting with "Fisher": one card called "Mrs" for every such
+ *   person, and none for any of them. A title that starts its run joins the
+ *   capitalized word after its stop, and a title by itself is never a name.
+ *   Not joined, because the stop does end a sentence there: a title that ends
+ *   a run ("She lives on Alder Dr. Corvin drove her."), or one said as a noun
+ *   ("I rang the Dr. Corvin came later.").
  * - **The whole name, not a piece of it.** A name inside a longer reported
  *   name that at least half its memories say as part of the longer one
  *   ("Kettle" inside "Copper Kettle", "Lights" inside "Harbour Lights") is the longer
@@ -44,7 +52,7 @@
  * the caller's (`Schemas#birthsFromNames`).
  */
 
-import { nameRegex, unpossessed } from "../encode/words.js";
+import { foldTitleStop, isBareTitle, nameRegex, unpossessed } from "../encode/words.js";
 
 /** One live memory, as the tally reads it. */
 export interface TalliedText {
@@ -131,6 +139,11 @@ function inCode(text: string, at: number, n: number): boolean {
   return CODE_BEFORE.test(text[at - 1] ?? "") || CODE_AFTER.test(text.slice(at + n, at + n + 2));
 }
 
+/** A name straight after a title, its full stop or not. */
+const NAME_AFTER = /^\.? \p{Lu}\p{Ll}/u;
+/** What makes a title a noun ("the Dr.", "my Prof."), so its full stop ends the sentence. */
+const TITLE_AS_NOUN = /(?:^|[^\p{L}])(?:the|an?|my|our|your|his|her|their)\s+$/iu;
+
 /** The capitalized runs of one text (a title or a body), in order. */
 function runsOf(text: string): Run[] {
   const runs: Run[] = [];
@@ -149,8 +162,22 @@ function runsOf(text: string): Run[] {
     // not possessive ("Han's Garden" is two names, not one).
     const prev = words[words.length - 1];
     const adjacent = prev !== undefined && at === lastEnd + 1 && text[lastEnd] === " " && unpossessed(prev) === prev;
+    // "Mrs." starting a run, one space, then the name.
+    const titled =
+      prev !== undefined && words.length === 1 && isBareTitle(prev) && at === lastEnd + 2 && text.startsWith(". ", lastEnd) &&
+      !TITLE_AS_NOUN.test(text.slice(Math.max(0, lastEnd - prev.length - 12), lastEnd - prev.length));
+    // "Asked Dr. Patel": the sentence's first word is a capital by grammar, so
+    // the title starts the name, not the word before it.
+    const opensName =
+      adjacent && initial && words.length === 1 && isBareTitle(token) && NAME_AFTER.test(text.slice(at + token.length, at + token.length + 4));
     if (!capitalized) {
       flush();
+    } else if (opensName) {
+      flush();
+      words = [token];
+      initial = false;
+    } else if (titled) {
+      words = [`${prev}.`, token];
     } else if (adjacent) {
       words.push(token);
     } else {
@@ -173,7 +200,7 @@ function nameOf(words: readonly string[]): string {
 /** True when the text writes a (longer) name in another case, in prose. */
 function writesOtherCase(text: string, name: string): boolean {
   for (const m of text.matchAll(new RegExp(nameRegex(name, "iu").source, "giu"))) {
-    if (unpossessed(m[0]) === name || inCode(text, m.index, m[0].length)) continue;
+    if (foldTitleStop(unpossessed(m[0])) === foldTitleStop(name) || inCode(text, m.index, m[0].length)) continue;
     return true;
   }
   return false;
@@ -217,15 +244,18 @@ export function tallyNames(texts: readonly TalliedText[], opts: TallyOptions): N
     const runs = new Set<string>();
     for (const part of [t.title ?? "", t.body]) {
       for (const run of runsOf(part)) {
-        if (run.words.length > MAX_WORDS) continue;
+        // A title is not one of the words counted.
+        const title = isBareTitle(run.words[0] as string);
+        if (run.words.length > MAX_WORDS + (title ? 1 : 0)) continue;
         // Every contiguous piece counts, so a sentence-initial "Yesterday Wren"
         // still counts for "Wren"; only the whole run, mid-sentence, proposes.
         for (let i = 0; i < run.words.length; i += 1) {
           for (let j = i + 1; j <= run.words.length; j += 1) {
             const name = nameOf(run.words.slice(i, j));
-            runs.add(name);
-            if (i === 0 && j === run.words.length && !run.initial && !proposed.has(name.toLowerCase())) {
-              proposed.set(name.toLowerCase(), name);
+            runs.add(foldTitleStop(name));
+            const key = foldTitleStop(name).toLowerCase();
+            if (i === 0 && j === run.words.length && !run.initial && !isBareTitle(name) && !proposed.has(key)) {
+              proposed.set(key, name);
             }
           }
         }
@@ -247,12 +277,12 @@ export function tallyNames(texts: readonly TalliedText[], opts: TallyOptions): N
   let lowerCase = 0;
   for (const name of proposed.values()) {
     if (name.split(" ").some((w) => TIME_WORDS.has(w.toLowerCase()))) continue;
-    const caps = capMemories.get(name);
+    const caps = capMemories.get(foldTitleStop(name));
     if (caps === undefined || caps.size < opts.minMemories) continue;
     if (new Set([...caps].map((i) => (texts[i] as TalliedText).day)).size < opts.minDays) continue;
     if (opts.skip?.(name) === true) continue;
     const anyCase = nameRegex(name, "iu");
-    const lower = name.toLowerCase();
+    const lower = foldTitleStop(name).toLowerCase();
     const first = lower.split(" ")[0] as string;
     const oneWord = first === lower;
     const memories: string[] = [];
@@ -290,7 +320,7 @@ export function tallyNames(texts: readonly TalliedText[], opts: TallyOptions): N
           long !== short &&
           2 * long.memories.length >= short.memories.length &&
           long.name.split(" ").length > short.name.split(" ").length &&
-          ` ${long.name.toLowerCase()} `.includes(` ${short.name.toLowerCase()} `),
+          ` ${foldTitleStop(long.name).toLowerCase()} `.includes(` ${foldTitleStop(short.name).toLowerCase()} `),
       ),
   );
   names.sort((a, b) => b.memories.length - a.memories.length || b.days - a.days || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));

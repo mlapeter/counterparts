@@ -992,3 +992,26 @@ instead of `schemaIds()` plus a `row(id)` per id: 73 ms of a cold open's SQL and
 statement's feelings and meta subqueries, which `take` never read. The `changeMark` is still taken before the read;
 the denied, tombstoned and walked bookkeeping is unchanged; `take` is typed on the narrow row. Equivalence against the
 old loop: `test/store-cold-open.test.ts`; store NOTES has the numbers.
+
+## 2026-12-22 — "Mrs. Fisher" is one name (lightly held)
+
+`names.ts` read the full stop in "Mrs." as a sentence's end, so the night's tally proposed "Mrs" and
+never "Fisher": one card for every Mrs, none for any of them, and the near-name rule then refused
+"Mrs. Fisher" beside it. No reason for it was found; the same slip was fixed for dated sentences on
+11-16 (`core/time.ts#ABBREV_BEFORE`). That list also holds streets, "vs" and initials, so the titles
+are spelled again in `encode/words.ts`.
+
+- **Joined only where the title opens the name.** "on Alder Dr. Corvin drove" stays two sentences,
+  and so does "I rang the Dr. Corvin came". "Asked Dr. Patel" is read past its first word, a capital
+  by grammar. A card's links go by the matcher, which can't tell "Alder Dr. Patel came" from "Dr. Patel came".
+- **The full stop is optional** in the one matcher and in `handleKey`, so both spellings are one card,
+  named as first said.
+- **Retired, not faded.** A faded card comes back at the next mention, and "Mrs" is in every one. The
+  reason is its own, `card-title`. No new column or version: `archived_reason` is free text.
+- **Links stay.** Readers that don't look at the card's state (`dream/project-ask.ts`, meaning mode's
+  patterns) leave a bare title out. The tag it left ("mrs") stays on its memories and is never a topic.
+- **An older build on the same store** could make "Mrs" again only while no "Mrs. Someone" card is
+  live (they are near names to it); the next night here retires it.
+- **A surname's own card still blocks.** With "Fisher" live, "Mrs. Fisher" is refused as a near
+  name, as "Rowan Hale" is beside "Rowan"; the "Fisher" card links those memories already.
+- **Not covered:** "St.", "Rev.", "Capt." and titles after a name. Test: `test/titled-names.test.ts`.

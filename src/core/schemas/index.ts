@@ -51,7 +51,7 @@ import type { MemoryPhysics, SupportRoute } from "../physics/index.js";
 import { isReaderHostRow } from "../reader-note.js";
 import { gateAliases } from "../encode/aliases.js";
 import { containsSecret, redactSecrets } from "../encode/secrets.js";
-import { nameRegex, occursAsWholeWord } from "../encode/words.js";
+import { isBareTitle, nameRegex, occursAsWholeWord } from "../encode/words.js";
 import { Store, hashText } from "../store/index.js";
 // The WALKING read — not a `Store` method on purpose (`store/walk-seam.ts`): it
 // skips the archived-read telemetry AND the deny-list, and this module is one of
@@ -97,6 +97,7 @@ import type {
   NameBirthReport,
   TopicBirthReport,
   TwinMerge,
+  TitleCardReport,
   TwinMergeReport,
   PlacementOutcome,
   PlacementReason,
@@ -146,6 +147,8 @@ export const PUBLIC_SURFACE = [
   "fadeSweep",
   // 2026-10-22 (wave 2 follow-ups): the twin cards #578 stopped, merged once.
   "mergeTwinCards",
+  // 2026-12-22: the cards named by a title alone ("Mrs"), archived.
+  "retireTitleCards",
   // 2026-10-11 (Group 3 part D): the night's name tally offers names to `mention`.
   "birthsFromNames",
   // store v14 (2026-10-21): the card my beliefs about me and us attach to (lane C).
@@ -599,6 +602,7 @@ export class Schemas {
     if (name.length < TUNABLES.NAME_MIN_CHARS) return refuse("name-empty");
     // A credential must never become an entity the store indexes (encode's ops rule).
     if (containsSecret(name)) return refuse("name-is-secret");
+    if (isBareTitle(name)) return refuse("name-is-title");
     // The ONE whole-word rule, the same call preselection makes (SEAMS §7).
     if (!occursAsWholeWord(input.source, name)) return refuse("name-not-in-source");
 
@@ -2112,6 +2116,58 @@ export class Schemas {
     return this.finishTwins(this.twinPlan() ?? merged, day, false, { groups: found, skipped });
   }
 
+  /**
+   * THE CARDS NAMED BY A TITLE ALONE, RETIRED (2026-12-22; `names.ts`). Until
+   * then the tally read the full stop in "Mrs. Fisher" as a sentence's end, so
+   * a store that says it often has one live card called "Mrs", linked to
+   * everything about every Mrs, and no card for any of them: the near-name rule
+   * refused "Mrs. Fisher" beside it. Such a card has stopped taking links
+   * (`AliasIndex.register`); here it is archived under `TITLE_REASON`, before
+   * the tally that gives each person their own card. Its links stay as rows,
+   * as a faded or twin card's do, and no memory is touched.
+   *
+   * Every night, not once: another process on an older build may make one.
+   * Left live, counted: a protected card, the identity core, one the owner gave
+   * another name, one holding beliefs or folders. A dry run writes nothing.
+   */
+  retireTitleCards(day: number, opts: { dryRun?: boolean } = {}): TitleCardReport {
+    const dryRun = opts.dryRun === true;
+    const retired: string[] = [];
+    const kept: Record<string, number> = {};
+    this.adopt();
+    for (const [id, rec] of [...this.meta]) {
+      if (rec.role !== "entity" || !isBareTitle(rec.name ?? "")) continue;
+      const row = this.store.row(id);
+      if (row === undefined || row.archived === 1 || this.removed(id, row)) continue;
+      this.catchUp();
+      const why =
+        row.protected === 1 || row.kind === "self"
+          ? "protected"
+          : (rec.aliases ?? []).some((a) => !isBareTitle(a))
+            ? "has-aliases"
+            : this.liveElementIds(id).length > 0
+              ? "has-beliefs"
+              : this.store.foldersOfProject(id).length > 0
+                ? "has-folders"
+                : null;
+      if (why !== null) {
+        kept[why] = (kept[why] ?? 0) + 1;
+        continue;
+      }
+      if (!dryRun) {
+        try {
+          this.store.archive(id, TUNABLES.TITLE_REASON);
+        } catch {
+          continue; // removed since, or the write failed: the next night asks again
+        }
+        this.index.unregister(id);
+        this.emit("schema.title.retired", id, { day });
+      }
+      retired.push(id);
+    }
+    return { dryRun, retired, kept };
+  }
+
   /** The twin pass's plan on record, or null before it ran. An unreadable record is an empty plan (it ran). */
   private twinPlan(): TwinMerge[] | null {
     const raw = this.store.getMeta(TWINS_MERGED_KEY);
@@ -2383,12 +2439,14 @@ export class Schemas {
       refused[reason] = (refused[reason] ?? 0) + 1;
       return false;
     };
+    // The tag a title card left on its memories ("mrs") is no topic either.
+    const titles = new Set([...this.meta.values()].filter((r) => r.role === "entity" && isBareTitle(r.name ?? "")).map((r) => handleKey(r.name ?? "")));
     const offered = tallyTags(this.store).filter((t) => {
       if (!clearsTopicBar(t)) return false;
       // Any of its words: a later merge can move the canonical word, and the same cluster is one topic.
       if (t.words.some((w) => topics.has(w))) return false;
       if (isStopTag(t.tag)) return refuse("stays-a-tag");
-      if (t.words.some((w) => this.index.lookup(w).length > 0 || this.faded.lookup(w).length > 0)) return refuse("a-name-already");
+      if (t.words.some((w) => this.index.lookup(w).length > 0 || this.faded.lookup(w).length > 0 || titles.has(w))) return refuse("a-name-already");
       return true;
     });
     const born: string[] = [];

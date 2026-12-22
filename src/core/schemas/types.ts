@@ -74,6 +74,7 @@ export type BirthReason =
   | "kind-not-allowed"
   | "name-empty"
   | "name-is-secret"
+  | "name-is-title"
   | "name-not-in-source"
   | "ambiguous-existing-name"
   | "collision-exact-different-kind"
@@ -475,6 +476,15 @@ export interface TwinMergeReport {
   readonly skipped: Readonly<Record<string, number>>;
   /** Memories naming a keeper that it linked once its twin was gone (written while the twins lived, they were linked to neither). */
   readonly linked: number;
+}
+
+/** What `Schemas#retireTitleCards` did (2026-12-22). */
+export interface TitleCardReport {
+  readonly dryRun: boolean;
+  /** The cards archived (or, on a dry run, that would be). */
+  readonly retired: readonly string[];
+  /** Cards named by a title alone and left live, by why (`protected`, `has-aliases`, `has-beliefs`, `has-folders`). They link nothing either way. */
+  readonly kept: Readonly<Record<string, number>>;
 }
 
 export interface NameBirthOptions {
