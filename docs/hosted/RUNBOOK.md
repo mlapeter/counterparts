@@ -107,6 +107,7 @@ the volume, and what leaves for R2 is sealed to a recovery key whose private hal
    | `RAILWAY_DOCKERFILE_PATH` | `hosted/Dockerfile` (step 1) |
    | `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` | `60`, so Litestream's last sync finishes before a redeploy kills the old container (unverified; check Railway's current name for it) |
    | `HOSTED_COUNTS_TOKEN` | optional: the bearer token for `GET /ops/counts` ("The counts endpoint" below). `openssl rand -hex 32`; 24+ characters, no spaces. Unset: that path is a 404 |
+   | `HOSTED_OPENAI_APPS_CHALLENGE` | optional: the token OpenAI gives when you verify the domain for ChatGPT's directory, answered at `/.well-known/openai-apps-challenge`. One token, no spaces. Unset or blank: that path is a 404 |
    | `HOSTED_FUNNEL_OURS` | optional: our own addresses the `funnel` command leaves out, comma-separated, `*` for any run of characters (Mike's and Katie's; the public ones are built in). Read by `funnel` and `mail`. Unset: only the built-in ones are left out, and `funnel` says so |
    | `HOSTED_ALERT_EMAIL` | optional: your address for the alerts ("Alerts to you" below). Unset: no alert is sent |
    | `HOSTED_STORAGE_ALERT_BYTES` | optional: the first storage alert at this many used bytes instead of 70% of the volume. Leave unset |
@@ -117,7 +118,7 @@ the volume, and what leaves for R2 is sealed to a recovery key whose private hal
    | `HOSTED_HOOKS_PLUGIN_DOWNLOAD` | optional (for everyone since PL2): `1` puts "Download the plugin" on every account page (the claude.ai cloud plugin, zipped with a new hooks key inside, counted against the five). **Does nothing without `HOSTED_HOOKS_DOOR=1`**; the start logs a warning if it's set without it |
    | `HOSTED_HOOKS_PLUGIN_DOWNLOAD_ONLY` | optional: the same download for these accounts only, comma-separated emails (any case) or person ids, e.g. `you@example.com`. Set alone, or beside the one above (the list wins). Everyone else: no button, the form a 404. Also needs `HOSTED_HOOKS_DOOR=1`. A list naming no valid account offers it to nobody, with a warning |
 
-   A malformed value in `HOSTED_COUNTS_TOKEN`, `HOSTED_ALERT_EMAIL`, `HOSTED_STORAGE_ALERT_BYTES` or `HOSTED_HOOKS_PLUGIN_DOWNLOAD_ONLY` never stops the server: the start logs `[hosted] warning: …` naming the
+   A malformed value in `HOSTED_COUNTS_TOKEN`, `HOSTED_OPENAI_APPS_CHALLENGE`, `HOSTED_ALERT_EMAIL`, `HOSTED_STORAGE_ALERT_BYTES` or `HOSTED_HOOKS_PLUGIN_DOWNLOAD_ONLY` never stops the server: the start logs `[hosted] warning: …` naming the
    variable, and that feature stays off. After setting them, look for that line in the deploy log.
 
    Don't set `PORT`: Railway sets it. Don't set `MAIL`, `BACKUPS`, `RESTORE_ON_BOOT` or `NEW_BUCKET`. Don't set
@@ -637,7 +638,7 @@ extend `deniedMcpServers`. It already lists `*.trycloudflare.com`, `claude.ai co
 
 **Two accounts, not one.** The sample is seeded at an account's first connection, with dates relative to that
 day, and whatever is done there stays. So make one account for your own every-tool run below, and a second, never
-connected, for the directory's reviewer, when a reviewer asks for it. Each needs an address you control (delete emails go to it) that
+connected, for the directory's reviewer, when a reviewer asks for it (or its form does, below). Each needs an address you control (delete emails go to it) that
 no person uses; `REVIEWER_EMAIL` below is a placeholder for it.
 
 ```sh
@@ -648,14 +649,19 @@ node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts reviewer REVIEWER
 It prints a code (`cpr_…`) once, on stdout. It makes a new account even with spots closed, and a reviewer account
 never counts against the public spots. It refuses an address that already has one. Its memory fills with sample data (a made-up "Sam") at its first connection.
 
-**Don't put credentials in the portal** (the directory's docs, read 2026-12-01: community listings need no test
-account; if the listing goes to Verified review, a reviewer emails to ask for test access). Send this by email
-when asked:
+**Where the reviewer's sign-in goes depends on the directory.**
 
-    Sign in at https://app.counterparts.ai/login (Claude's connector flow sends you there): email
-    REVIEWER_EMAIL; open "Have an invite code?" (it shows on that page when you
-    come through the connector; otherwise use https://app.counterparts.ai/login?invite=1) and paste the code; "Email me a link" then signs you in
-    at once, with no email. The account holds sample data only.
+- **Anthropic's (Claude): never put credentials in its portal** (its docs, read 2026-12-01: community listings need no
+  test account; if the listing goes to Verified review, a reviewer emails to ask for test access). Send the text below
+  by email when asked.
+- **OpenAI's (ChatGPT): its submission form asks for the reviewer's sign-in.** Enter it in the form's own review
+  details, and never in the uploaded package.
+
+The text, for either:
+
+    Connect the app: it opens our sign-in page (on its own, that page is https://app.counterparts.ai/login?invite=1).
+    Type REVIEWER_EMAIL under Email, paste the code under "Password or invite code", and press Continue, not "Email
+    me a link". That signs you in at once, with no email to wait for. The account holds sample data only.
 
 When the review ends: `... main.ts reviewer revoke REVIEWER_EMAIL`. That ends everything at once: the codes, the
 web sessions and every connected app (the next call is refused). Expiry (`--days`) does the same within about ten

@@ -36,6 +36,7 @@ import { createHostedServer } from "./server.js";
 import { hooksDoor } from "./hooks-door.js";
 import { cloudPluginPresent, cloudPluginZip, pluginAllowlist } from "./cloud-plugin.js";
 import type { HooksLimitsOptions } from "./hooks-door.js";
+import { openaiChallengeRoute } from "./openai-challenge.js";
 import { Csrf, notFoundRoute } from "./web.js";
 import type { ErrorWhere, HostedCallRecord } from "./server.js";
 import { STORE_ID, Tenants, startDemoStore, startNewStore, startResidentStore, storeTag, tenantDir } from "./tenants.js";
@@ -192,6 +193,8 @@ export interface AppOptions {
   readonly wakeBudgetBytes?: TenantsOptions["wakeBudgetBytes"];
   /** CN1 (2026-11-17): the bearer token for `GET /ops/counts` (`counts.ts`; `HOSTED_COUNTS_TOKEN`). Absent or empty: that path is a 404. */
   readonly countsToken?: string;
+  /** The token `GET /.well-known/openai-apps-challenge` answers (`openai-challenge.ts`; `HOSTED_OPENAI_APPS_CHALLENGE`). Absent or blank: that path is a 404. */
+  readonly openaiChallenge?: string;
   /** AL1 (2026-11-17): the operator's alerts (`alerts.ts`; `HOSTED_ALERT_EMAIL`, `HOSTED_STORAGE_ALERT_BYTES`). Absent: none are checked or sent. */
   readonly alerts?: AlertsConfig;
   /** ERR1 (2026-12-03): the server's version, named in the error emails (`main.ts`: package version and commit). */
@@ -1294,7 +1297,7 @@ export function createApp(opts: AppOptions): App {
     publicOrigin,
     authenticate: o.authenticate,
     // THE DASHBOARD (HD2): the local dashboard's page and views, read-only, for the signed-in owner.
-    routes: [faviconRoute(), ...(hooks === null ? [] : [hooks]), ...(demo === null ? [] : [demo.route]), ...(residentChat === null ? [] : [residentChat.route]), adminDemoRoute({ personOf: (req) => pages.personOf(req), isAdmin: adminAllowlist(opts.adminAccounts, (personId) => accounts.person(personId)?.email ?? null), demo, publicOrigin, ...(opts.now === undefined ? {} : { now: opts.now }) }), countsRoute({ accounts, token: opts.countsToken, ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.demo === undefined ? {} : { demo: (at: number) => demoCountsBlock(accounts.dayCounts, accounts.spend, at) }) }), unsubscribeRoute({ accounts, tokens: unsubscribeTokens }), o.route, pages.route, dashboardRoute({ pages, accounts, tenants, connections: (personId: string): Promise<ConnectionView[]> => oauth?.connections.list(personId) ?? Promise.resolve([]), onError: (storeId, err) => onError("route", storeId === null ? null : storeTag(storeId), err) }), notFoundRoute],
+    routes: [faviconRoute(), openaiChallengeRoute(opts.openaiChallenge), ...(hooks === null ? [] : [hooks]), ...(demo === null ? [] : [demo.route]), ...(residentChat === null ? [] : [residentChat.route]), adminDemoRoute({ personOf: (req) => pages.personOf(req), isAdmin: adminAllowlist(opts.adminAccounts, (personId) => accounts.person(personId)?.email ?? null), demo, publicOrigin, ...(opts.now === undefined ? {} : { now: opts.now }) }), countsRoute({ accounts, token: opts.countsToken, ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.demo === undefined ? {} : { demo: (at: number) => demoCountsBlock(accounts.dayCounts, accounts.spend, at) }) }), unsubscribeRoute({ accounts, tokens: unsubscribeTokens }), o.route, pages.route, dashboardRoute({ pages, accounts, tenants, connections: (personId: string): Promise<ConnectionView[]> => oauth?.connections.list(personId) ?? Promise.resolve([]), onError: (storeId, err) => onError("route", storeId === null ? null : storeTag(storeId), err) }), notFoundRoute],
     limits,
     readiness,
     liveness,
