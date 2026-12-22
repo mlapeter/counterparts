@@ -186,6 +186,30 @@ export function desktopBindNote(session: string): string {
 export const NO_DESKTOP_SESSION =
   "No Claude Desktop session is live. Call the `wake` tool first: it starts this chat's session and returns its id. (In a Claude Code session — Desktop's Code tab — do not call wake: pass the session id your wake or Stop ask names.)";
 
+/** A secret family as a person says it; one not here is "a key or token". */
+const REMOVED_WORDS: Readonly<Record<string, string>> = {
+  "card-number": "a card number",
+  ssn: "a Social Security number",
+  password: "a password or code",
+  "assigned-credential": "a password or key",
+  "url-credentials": "a password",
+  "private-key-block": "a private key",
+  "private-key-header": "a private key",
+};
+
+/**
+ * WHAT `remember` SAYS WHEN THE FILTER TOOK SOMETHING OUT (2026-12-22): one short
+ * sentence naming the kind, never the value. Before this it said nothing, for a
+ * password either.
+ */
+export function removedLine(families: readonly string[], stored: boolean): string {
+  const kinds = [...new Set(families.map((f) => REMOVED_WORDS[f] ?? "a key or token"))];
+  const list = kinds.length < 2 ? (kinds[0] ?? "") : `${kinds.slice(0, -1).join(", ")} and ${kinds[kinds.length - 1]!}`;
+  return stored
+    ? `${list.charAt(0).toUpperCase()}${list.slice(1)} ${kinds.length < 2 ? "was" : "were"} removed before saving; the rest was kept.`
+    : `Nothing was saved: it held ${list}. Send it again without ${kinds.length < 2 ? "it" : "them"}.`;
+}
+
 /**
  * The ratings clause (2026-10-14; Mike's call) — the same words
  * the Claude Code Stop ask carries (`claude-code/hooks.ts#RATE_CLAUSE`; the

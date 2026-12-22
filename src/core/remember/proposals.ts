@@ -706,7 +706,9 @@ export async function prepareProposal(
   }
 
   const draft = parsed.draft;
-  const contentHash = hashText(normalize(draft.content));
+  // Over the REDACTED text: this hash is kept in the ledger and on events. Text with
+  // no secret hashes as it always has, so an old row still finds its repeat.
+  const contentHash = hashText(normalize(buffer.hashable(draft.content)));
   const priors = buffer.proposalRecords<ProposalRecord>(ctx.scope);
   if (priors.some((p) => p.accepted && p.contentHash === contentHash && (ctx.repeats?.(p) ?? true))) {
     // Two identical deposits cover different spans, so their SPAN hashes differ and

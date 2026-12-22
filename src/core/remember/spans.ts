@@ -467,6 +467,15 @@ export class SpanBuffer {
   }
 
   /**
+   * The text a hash may be taken of (2026-12-22): the scan's output. A hash of a
+   * sentence with a Social Security number in it is the number, to anyone who
+   * holds the redacted sentence and tries the billion there are (encode NOTES 6).
+   */
+  hashable(text: string): string {
+    return this.redactFn === undefined ? text : this.redactFn(text).redacted;
+  }
+
+  /**
    * A turn boundary: append what is new since this session's cursor, then advance.
    *
    * Synchronous by construction — a boundary is an appender, not a thinker, and a

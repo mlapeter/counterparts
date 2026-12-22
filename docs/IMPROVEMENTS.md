@@ -5243,6 +5243,8 @@ The limits and their reasons are `WAKE_SHAPE_LIMITS` in `src/core/self/tunables.
 - Decided by the P8 lane S2 builder, 2026-12-07, lightly held: card numbers and SSNs are redacted in the transcript
   index only, not by memory's shared gate (`redactSecrets`); the widened key and token phrasings are in the shared
   gate, as lane S's were. Why: a new family in the shared gate changes what every memory write keeps, a wider call.
+  Superseded 2026-12-22: the shared gate has `card-number` and `ssn` families of its own (`encode/numbers.ts`,
+  encode NOTES 22), narrower than the index's, which stay.
 - Decided in the fix round of #965, 2026-12-07: retention is the file rule alone. A Claude Code session's rows go when
   its file does; none of Claude Code's settings are read (managed, user, project, local, Desktop all covered, none
   parsed). `transcripts.maxDays` is removed (no day count of ours, Mike 12-07). The delete command names no number.

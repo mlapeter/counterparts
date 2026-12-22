@@ -18,7 +18,7 @@
  */
 
 /** `[start, end)` in the text. */
-export type Range = readonly [number, number];
+export type Range = [number, number];
 
 const BACK = 96;
 const AHEAD = 160;
@@ -105,28 +105,41 @@ function luhn(digits: string): boolean {
  * from 4 is also a European barcode, and eighteen a chat service's message id.
  */
 const NETWORKS: readonly { from: number; to: number; lengths: readonly number[]; usual: readonly number[] }[] = [
-  { from: 4, to: 4, lengths: [13, 16, 19], usual: [16] }, // Visa
-  { from: 51, to: 55, lengths: [16], usual: [16] }, // Mastercard
-  { from: 2221, to: 2720, lengths: [16], usual: [16] }, // Mastercard
-  { from: 34, to: 34, lengths: [15], usual: [15] }, // American Express
+  // Visa
+  { from: 4, to: 4, lengths: [13, 16, 19], usual: [16] },
+  // Mastercard
+  { from: 51, to: 55, lengths: [16], usual: [16] },
+  // Mastercard
+  { from: 2221, to: 2720, lengths: [16], usual: [16] },
+  // American Express
+  { from: 34, to: 34, lengths: [15], usual: [15] },
   { from: 37, to: 37, lengths: [15], usual: [15] },
-  { from: 6011, to: 6011, lengths: [16, 17, 18, 19], usual: [16] }, // Discover
+  // Discover
+  { from: 6011, to: 6011, lengths: [16, 17, 18, 19], usual: [16] },
   { from: 644, to: 649, lengths: [16, 17, 18, 19], usual: [16] },
   { from: 65, to: 65, lengths: [16, 17, 18, 19], usual: [16] },
-  { from: 62, to: 62, lengths: [16, 17, 18, 19], usual: [16, 19] }, // UnionPay
-  { from: 3528, to: 3589, lengths: [16, 17, 18, 19], usual: [16] }, // JCB
-  { from: 300, to: 305, lengths: [14, 16, 17, 18, 19], usual: [14] }, // Diners Club
+  // UnionPay
+  { from: 62, to: 62, lengths: [16, 17, 18, 19], usual: [16, 19] },
+  // JCB
+  { from: 3528, to: 3589, lengths: [16, 17, 18, 19], usual: [16] },
+  // Diners Club
+  { from: 300, to: 305, lengths: [14, 16, 17, 18, 19], usual: [14] },
   { from: 3095, to: 3095, lengths: [14, 16, 17, 18, 19], usual: [14] },
   { from: 36, to: 36, lengths: [14, 16, 17, 18, 19], usual: [14] },
   { from: 38, to: 39, lengths: [14, 16, 17, 18, 19], usual: [14] },
-  ...[5018, 5020, 5038, 5893, 6304, 6759, 6761, 6762, 6763].map((p) => ({ from: p, to: p, lengths: [13, 14, 15, 16, 17, 18, 19], usual: [16] })), // Maestro
-  { from: 2200, to: 2204, lengths: [16, 17, 18, 19], usual: [16] }, // Mir
-  { from: 508, to: 508, lengths: [16], usual: [16] }, // RuPay
+  // Maestro
+  ...[5018, 5020, 5038, 5893, 6304, 6759, 6761, 6762, 6763].map((p) => ({ from: p, to: p, lengths: [13, 14, 15, 16, 17, 18, 19], usual: [16] })),
+  // Mir
+  { from: 2200, to: 2204, lengths: [16, 17, 18, 19], usual: [16] },
+  // RuPay
+  { from: 508, to: 508, lengths: [16], usual: [16] },
   { from: 607, to: 608, lengths: [16], usual: [16] },
   { from: 81, to: 82, lengths: [16], usual: [16] },
-  { from: 506099, to: 506198, lengths: [16, 18, 19], usual: [16] }, // Verve
+  // Verve
+  { from: 506099, to: 506198, lengths: [16, 18, 19], usual: [16] },
   { from: 507865, to: 507964, lengths: [16, 18, 19], usual: [16] },
-  { from: 9792, to: 9792, lengths: [16], usual: [16] }, // Troy
+  // Troy
+  { from: 9792, to: 9792, lengths: [16], usual: [16] },
 ];
 
 /** Is this a card number by prefix, length and Luhn? "usual" needs no card word beside it. */

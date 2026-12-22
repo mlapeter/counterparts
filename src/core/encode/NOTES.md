@@ -258,6 +258,35 @@ line 13: decisions are defaults).
       table cell or a comma may connect. A plain-word value is no longer carried to its other
       copies ("my password is" a weekday took every copy of the weekday): only a secret-shaped one.
 
+22. **Card numbers and SSNs are two families of the same gate** (2026-12-22, `numbers.ts`).
+    They were stored word for word; only the transcript index took them out.
+    - **The whole run is read, not a match in it.** A run is digit groups joined by one space or
+      one dash. A 22-digit tracking number printed in fours holds a sixteen-digit window, and one
+      window in ten passes Luhn, so a card must start and end where the run lets it.
+    - **Prefix, length and Luhn, always all three.** The length is what keeps an IMEI (fifteen
+      digits with a Luhn digit of its own, from 35, 01, 86 or 99): only American Express is fifteen,
+      from 34 and 37. The usual lengths in a printed grouping or unbroken need nothing more.
+      Thirteen, seventeen and eighteen digits, an unbroken nineteen that is not UnionPay's, and any other
+      grouping need a card word near: thirteen from 4 is also a barcode, eighteen a message id.
+    - **The words beside it can only save a number.** "tracking", "IMEI", "order number", "#" … straight
+      before it, or "is my tracking number" after, keep it. "The order: <card>" in printed groups is a
+      payment and goes. A letter, "_", "+" or a decimal point against it keeps it too.
+    - **SSN**: 3-2-4 with one separator throughout and a number the SSA could issue; nine digits only
+      beside "SSN", "social security" or "social". ITINs (9xx) are out, by the brief.
+    - **First in the table**, or a PIN or code family took one group of a card and left the other
+      twelve digits. A clause word may now be one of these two marks, so a PIN said after a card still goes.
+    - **Measured** (`test/number-corpus.ts`, made up; 30 kinds of other number, 2,000 sentences each way).
+      Named by its own words: 129 of 60,000 cut, all in lists of four 4-digit numbers (3%) and random
+      digits nothing names. With no word at all: 2,071 of 60,000, of which 1,764 are bare 3-2-4 part
+      numbers, the very shape of an SSN; 16 random digits 2 to 3%, an IMEISV 6%, a 15-digit FedEx number
+      under 0.1%. Missed: 0 of 5,000 cards and 0 of 10,000 SSNs in the usual shapes.
+    - **Left**: a card split by dots, tabs or a line break; a card under an "order number" label; digits
+      in words; a table whose header, not its row, says SSN; the last four alone.
+    - **A title refuses the memory**, as for any secret in a name: a false alarm there costs the write,
+      loudly, not a word.
+    - **The content ledger hashes the redacted words** (`remember/proposals.ts`), entry 6's rule: the
+      original's hash beside the redacted sentence is nine digits anyone can try.
+
 ## Calibration status (scar §2.8, guarantee 13)
 
 Every threshold in `tunables.ts` carries the v1 measurement it inherits and a

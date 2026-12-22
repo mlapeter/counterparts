@@ -395,8 +395,9 @@ const PROSE_BEFORE = "(?<![\\p{L}\\p{N}_])";
 const PROSE_AFTER = "(?![\\p{L}\\p{N}_])";
 /** is / was, in five languages (and a typo), as a whole word. */
 const PROSE_VERB = "(?:is|iz|was|are|were|es|est|ist|war|é|era)(?![\\p{L}\\p{N}])";
-/** A word of the clause before the connector: never the connector itself. */
-const PROSE_WORD = `(?!${PROSE_VERB})[^\\s.,;:!?"'\`“”‘’|[\\]]{1,40}`;
+/** A word of the clause before the connector: never the connector itself. A card or an SSN already taken out
+ *  counts as one, so "my pin for the card <card> is <digits>" still gives up the PIN. */
+const PROSE_WORD = `(?:\\[REDACTED:(?:card-number|ssn)\\]|(?!${PROSE_VERB})[^\\s.,;:!?"'\`“”‘’|[\\]]{1,40})`;
 /** "for the wifi", "to my laptop", "for wifi at moms house": a preposition and up to four words, on one line. */
 const PROSE_FOR = `[ \\t]+(?:for|to|on|of|at|in|with|from)[ \\t]+(?:${PROSE_WORD}[ \\t]+){0,3}${PROSE_WORD}`;
 /** "I use", "we set", "I gave you" (and then, optionally, "for gmail"). */

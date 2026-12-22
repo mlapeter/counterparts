@@ -1,0 +1,318 @@
+/**
+ * CARD NUMBERS AND SOCIAL SECURITY NUMBERS (2026-12-22): the two families, what
+ * they must leave alone, and every local door that writes text.
+ *
+ * Invented values only: the card networks' published test numbers, and SSNs made
+ * up here. The false-alarm rates are MEASURED on a made-up set
+ * (`number-corpus.ts`); the ceilings below are those measurements with a little room.
+ *
+ * The hosted shape of the doors is `hosted/test/card-ssn.test.ts`.
+ * Hermetic: a fresh temp dir per test, removed after.
+ */
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { openAdapter } from "../src/adapters/claude-code/index.js";
+import { toHookInput } from "../src/adapters/claude-code/bin/hook.js";
+import { McpServer } from "../src/adapters/mcp/index.js";
+import { recordSession } from "../src/adapters/sessions.js";
+import { Counterpart } from "../src/core/counterpart.js";
+import { redactSecrets, scanSecrets } from "../src/core/encode/index.js";
+import { FALSE_ALARMS, cardCases, falseAlarmCases, ssnCases } from "./number-corpus.js";
+
+const V = "4111 1111 1111 1111";
+const C = "4111111111111111";
+const S = "123-45-6789";
+const CARD = "[REDACTED:card-number]";
+const SSN = "[REDACTED:ssn]";
+const ours = (text: string): boolean => scanSecrets(text).findings.some((f) => f.family === "card-number" || f.family === "ssn");
+
+describe("what goes", () => {
+  test("every published test number, in the shapes people write", () => {
+    const published = ["4111111111111111", "4242424242424242", "5555555555554444", "5105105105105100", "2223003122003222", "378282246310005", "371449635398431", "6011111111111117", "6011000990139424", "3530111333300000", "3566002020360505", "30569309025904", "38520000023237", "6200000000000005"];
+    for (const n of published) {
+      expect({ n, out: redactSecrets(`Sam read out ${n} on the phone.`) }).toEqual({ n, out: `Sam read out ${CARD} on the phone.` });
+    }
+    for (const [text, out] of [
+      [`${V} 12/27 123`, `${CARD} 12/27 123`],
+      ["4111-1111-1111-1111", CARD],
+      ["3782 822463 10005", CARD],
+      [`exp 12/27 ${V}`, `exp 12/27 ${CARD}`],
+      [`${V} 5555 5555 5555 4444`, `${CARD} ${CARD}`],
+      [`${C},5555555555554444`, `${CARD},${CARD}`],
+      [`visa${C}`, `visa${CARD}`],
+      [`{"cardNumber":"${C}"}`, `{"cardNumber":"${CARD}"}`],
+      [`the order: ${V}`, `the order: ${CARD}`],
+      // A length or a grouping cards rarely have, with a card word beside it.
+      ["my old visa 4222222222222", `my old visa ${CARD}`],
+      ["card 41111111 11111111", `card ${CARD}`],
+    ] as const) {
+      expect({ text, out: redactSecrets(text) }).toEqual({ text, out });
+    }
+  });
+
+  test("a PIN or code family never takes one group of a card and leaves the rest", () => {
+    expect(redactSecrets(`the safe code is ${V}`)).toBe(`the safe code is ${CARD}`);
+    expect(redactSecrets(`my pin for the card ${V} is 4821`)).toBe(`my pin for the card ${CARD} is [REDACTED:password]`);
+    expect(redactSecrets(`my pin for visa ${C} is 4821`)).toBe(`my pin for visa ${CARD} is [REDACTED:password]`);
+  });
+
+  test("an SSN: 3-2-4 anywhere, nine digits only when the words say so", () => {
+    for (const [text, out] of [
+      [`It's ${S}.`, `It's ${SSN}.`],
+      ["Sam wrote 123 45 6789 on the form.", `Sam wrote ${SSN} on the form.`],
+      ["my SSN is 123456789, again 123456789", `my SSN is ${SSN}, again ${SSN}`],
+      ["My wife's social is 123456789", `My wife's social is ${SSN}`],
+      ["123456789 is her social security number", `${SSN} is her social security number`],
+      ["social security number:\n123456789", `social security number:\n${SSN}`],
+      ["SSNs: 123456789, 234567890", `SSNs: ${SSN}, ${SSN}`],
+      ["ssn 123-456789", `ssn ${SSN}`],
+    ] as const) {
+      expect({ text, out: redactSecrets(text) }).toEqual({ text, out });
+    }
+  });
+
+  test("measured: none of 3,000 cards and 4,000 SSNs is missed, whole or in part", () => {
+    for (const c of [...cardCases(3000), ...ssnCases(2000, true), ...ssnCases(2000, false)]) {
+      const out = redactSecrets(c.text);
+      if (out.includes(c.value) || /\d{5}|\d{4}[ -]\d{4}/.test(out)) throw new Error(`missed: ${c.text} -> ${out}`);
+    }
+  });
+
+  test("a second pass finds nothing", () => {
+    const once = redactSecrets(`${V}, ${C} and SSN ${S}`);
+    expect(scanSecrets(once)).toMatchObject({ redacted: once, fired: false });
+  });
+});
+
+describe("what stays", () => {
+  test("word for word", () => {
+    for (const text of [
+      "000-12-3456", "666-12-3456", "912-34-5678", "123-00-4567", "123-45-0000", "SSN 912345678",
+      "Ticket 123456789", "a social media post, 123456789", "call 1-123-45-6789", "123-45-6789-01", "part number 123-45-6789",
+      "021000021 is the social security office's routing number",
+      "4111 1111 1111 1112", "4111 1111 1111 1111 1111 1111", `${C}n`, `abc${C}`, `mem_${C}`, `0.${C}`, "/orders/4111111111111111/edit",
+      `tracking ${V}`, `order # ${V}`, `Order ${C} shipped`, `${C} is my tracking number`, `IMEISV ${C}`,
+      "9400 1111 1111 1111 1111 11", "1Z 411 111 11 1111 1111", "DE89 3704 0044 0532 0130 00",
+    ]) {
+      expect({ text, out: redactSecrets(text) }).toEqual({ text, out: text });
+    }
+  });
+
+  // The kinds that can be cut, with the ceiling (per cent) named by its words, and bare.
+  const CEILING: Record<string, readonly [number, number]> = {
+    "order number": [0, 0.6],
+    "FedEx tracking": [0, 0.3],
+    "other carrier, 16 digits": [0, 4],
+    "invoice number": [0, 1],
+    IMEISV: [0, 8],
+    "chat message id": [0, 0.3],
+    // Four readings in a row look exactly like a printed card; three in a hundred also pass Luhn.
+    "four 4-digit numbers": [4.5, 4.5],
+    // A bare 3-2-4 IS the shape of an SSN; only its label saves it.
+    "part number 3-2-4": [0, 100],
+    "random 13 to 19 digits": [1, 1],
+    "random 16 digits": [4, 4],
+  };
+  test("measured on 60,000 sentences: every other kind of number is never cut", () => {
+    for (const kind of FALSE_ALARMS) {
+      for (const [i, bare] of [false, true].entries()) {
+        const cut = falseAlarmCases(kind, 1000, bare).filter(ours);
+        const ceiling = (CEILING[kind.name] ?? [0, 0])[i]!;
+        if (cut.length / 10 > ceiling) throw new Error(`${kind.name}${bare ? " (bare)" : ""}: ${String(cut.length)} of 1000 cut, e.g. ${cut[0]!}`);
+      }
+    }
+  }, 30_000);
+
+  test("the scan stays linear on digit-rich text", () => {
+    for (const unit of ["1 ", "12-", "4111 ", "4", "123-45-6789 ", "ssn 1 "]) {
+      const time = (kb: number): number => {
+        const text = unit.repeat(Math.ceil((kb * 1024) / unit.length));
+        const t0 = performance.now();
+        scanSecrets(text);
+        return performance.now() - t0;
+      };
+      time(16);
+      expect(time(256)).toBeLessThan(5000); // quadratic would be minutes
+    }
+  }, 60_000);
+});
+
+// ── the doors ────────────────────────────────────────────────────────────────
+
+const SCOPE = "/scope/card-ssn";
+const SESSION = "s-card-ssn";
+const NEEDLES = [V, C, S, "4111-1111-1111-1111", "123456789", "123 45 6789"];
+const SAID = `Sam booked the cabin. The card is ${V} and the SSN on the form is ${S}, both for the deposit.`;
+
+let root: string;
+let dir: string;
+let open: Counterpart[];
+
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "counterparts-card-ssn-")));
+  dir = join(root, "store");
+  open = [];
+});
+afterEach(() => {
+  for (const c of open) {
+    try {
+      c.close();
+    } catch {
+      /* already closed */
+    }
+  }
+  rmSync(root, { recursive: true, force: true });
+});
+
+/** Every file under the test's folder, WAL and indexes too, that holds any form of either number. */
+function survivors(): string[] {
+  const out: string[] = [];
+  const walk = (d: string): void => {
+    for (const name of readdirSync(d)) {
+      const p = join(d, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else {
+        const bytes = readFileSync(p);
+        for (const n of NEEDLES) if (bytes.includes(Buffer.from(n))) out.push(`${p}: ${n}`);
+      }
+    }
+  };
+  if (existsSync(dir)) walk(dir);
+  return out;
+}
+
+function brain(): { c: Counterpart; call: (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>; events: unknown[] } {
+  const events: unknown[] = [];
+  const c = Counterpart.open({ dir, identity: { name: "Sam" }, onEvent: (e) => events.push(e) });
+  open.push(c);
+  recordSession(dir, { sessionId: SESSION, scope: SCOPE, phase: "start" });
+  const s = new McpServer({ counterpart: c, scope: SCOPE, registryDir: dir });
+  const call = async (name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    const res = await s.handle({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+    // Everything a caller gets back, the text form included.
+    const wire = JSON.stringify(res);
+    for (const n of NEEDLES) expect(wire).not.toContain(n);
+    return (res as { result?: { structuredContent?: Record<string, unknown> } }).result?.structuredContent ?? {};
+  };
+  return { c, call, events };
+}
+
+describe("remember, over MCP", () => {
+  test("keeps the sentence, says what it removed, and nothing on disk or in an event holds a number", async () => {
+    const { c, call, events } = brain();
+    const out = await call("remember", {
+      text: SAID,
+      title: "Sam's cabin deposit",
+      feelings: [{ emotion: "worry", strength: 0.4, carried_by: `reading out ${V}`, whose: "owner" }],
+    });
+    expect(out["stored"]).toBe(true);
+    expect(out["removed"]).toBe("A card number and a Social Security number were removed before saving; the rest was kept.");
+    expect(c.store.readProse(out["id"] as string).body).toContain(`The card is ${CARD} and the SSN on the form is ${SSN}`);
+    const wire = JSON.stringify(events);
+    for (const n of NEEDLES) expect(wire).not.toContain(n);
+    c.close();
+    expect(survivors()).toEqual([]);
+  });
+
+  test("says it for a password and a key too, and says nothing when nothing was removed", async () => {
+    const { call } = brain();
+    const one = await call("remember", { text: "Sam set up the cabin router today; the wifi password is sunflower42 for guests." });
+    expect(one["removed"]).toBe("A password or code was removed before saving; the rest was kept.");
+    const two = await call("remember", { text: "Sam rotated the maps key today: AIzaSyD-1234567890abcdefghijklmnopqrstuv is the new one." });
+    expect(two["removed"]).toBe("A key or token was removed before saving; the rest was kept.");
+    const none = await call("remember", { text: "Sam likes the cabin's porch in the early morning." });
+    expect("removed" in none).toBe(false);
+    // Only the reason beside a feeling held one.
+    const side = await call("remember", { text: "Sam paid the cabin deposit over the phone this morning.", feelings: [{ emotion: "relief", strength: 0.4, carried_by: `the card ${V} went through`, whose: "owner" }] });
+    expect(side["removed"]).toBe("A card number was removed before saving; the rest was kept.");
+  });
+
+  test("a memory that was only the number, or has one in its title, is refused in a sentence", async () => {
+    const { c, call } = brain();
+    const only = await call("remember", { text: V });
+    expect(only).toMatchObject({ stored: false, removed: "Nothing was saved: it held a card number. Send it again without it." });
+    const titled = await call("remember", { text: "Sam keeps the cabin paperwork in the blue folder.", title: `SSN ${S}` });
+    expect(titled).toMatchObject({ stored: false, removed: "Nothing was saved: it held a Social Security number. Send it again without it." });
+    c.close();
+    expect(survivors()).toEqual([]);
+  });
+
+  test("no hash of the original words is kept: the ledger's is of the redacted ones", async () => {
+    const { c, call, events } = brain();
+    expect((await call("remember", { text: SAID }))["stored"]).toBe(true);
+    // Said again word for word, it is still a repeat.
+    expect((await call("remember", { text: SAID }))["reason"]).toBe("duplicate-content");
+    const wire = JSON.stringify(events);
+    c.close();
+    const raw = [SAID, SAID.replace(/\s+/g, " ").trim(), SAID.toLowerCase()].map((t) => createHash("sha256").update(t, "utf8").digest("hex").slice(0, 16));
+    const files: Buffer[] = [];
+    const walk = (d: string): void => {
+      for (const n of readdirSync(d)) {
+        const p = join(d, n);
+        if (statSync(p).isDirectory()) walk(p);
+        else files.push(readFileSync(p));
+      }
+    };
+    walk(dir);
+    for (const h of raw) {
+      expect(wire).not.toContain(h);
+      expect(files.some((b) => b.includes(Buffer.from(h)))).toBe(false);
+    }
+  });
+});
+
+describe("the other local doors", () => {
+  test("session_end with its handoff, a chapter, the self page, a dream and a reflection", async () => {
+    const { c, call } = brain();
+    const marked = (): string => JSON.stringify(c.store.eventLog({ limit: 500 }));
+    const end = await call("session_end", { session: SESSION, memories: [{ content: SAID, kind: "fact" }], handoff: `Next: send the deposit form. ${SAID}` });
+    expect(JSON.stringify(end)).toContain('"stored":true');
+    expect(end["handoff"]).toMatchObject({ written: true, redacted: true });
+    const chapter = await call("chapter", { session: SESSION, text: `We worked through the cabin booking together today. ${SAID}`, title: "The cabin booking" });
+    expect(chapter["reason"] ?? "").not.toMatch(/refused/);
+    const page = await call("self_page", { body: `I help Sam plan trips and keep the paperwork straight. ${SAID}`, reason: "a first page" });
+    expect(JSON.stringify(page)).not.toContain('"written":false');
+
+    const begun = await call("dream", { phase: "begin", session: SESSION });
+    const dream = begun["dream"] as string;
+    expect(typeof dream).toBe("string");
+    await call("dream", { phase: "journal", session: SESSION, dream, text: `I dreamed of a long counter. ${SAID}` });
+    const rb = await call("reflect", { phase: "begin", session: SESSION, dream });
+    const reflection = rb["reflection"] as string;
+    expect(typeof reflection).toBe("string");
+    await call("reflect", { phase: "finish", session: SESSION, reflection, entry: `A full day with Sam. ${SAID}` });
+
+    expect(c.self.page()?.body).toContain(CARD);
+    expect(marked()).not.toContain(V);
+    c.close();
+    expect(survivors()).toEqual([]);
+    // Each door's words did land, with the marks in place of the numbers.
+    const bytes = Buffer.concat(readdirSync(dir).filter((n) => statSync(join(dir, n)).isFile()).map((n) => readFileSync(join(dir, n))));
+    for (const words of ["Next: send the deposit form.", "We worked through the cabin booking", "I help Sam plan trips", "I dreamed of a long counter.", "A full day with Sam."]) {
+      expect({ words, at: bytes.includes(Buffer.from(words)) }).toEqual({ words, at: true });
+    }
+  }, 60_000);
+
+  test("capture at Stop: both sides of the conversation", () => {
+    const transcript = join(root, "transcript.jsonl");
+    const entries = [
+      { type: "user", message: { role: "user", content: SAID } },
+      { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: `Noted: card ${C}, SSN ${S}.` }] } },
+    ];
+    writeFileSync(transcript, `${entries.map((e) => JSON.stringify(e)).join("\n")}\n`, "utf8");
+    const a = openAdapter({ dataDir: dir }, { command: "/bin/true", args: ["runner"], spawner: () => ({ pid: 4242 }), scope: { mode: "on", matched: SCOPE, entry: null } });
+    open.push(a.counterpart);
+    recordSession(a.counterpart.store.dir, { sessionId: SESSION, scope: SCOPE, phase: "start" });
+    const input = toHookInput({ session_id: SESSION, hook_event_name: "Stop", transcript_path: transcript }, { scope: SCOPE });
+    const result = a.hook("stop", input);
+    expect(result.spansAppended).toBeGreaterThan(0);
+    const counted = a.counterpart.events("remember.span.redacted");
+    expect(counted.map((e) => [e.data?.["card-number"], e.data?.["ssn"]])).toEqual([[1, 1], [1, 1]]);
+    a.counterpart.close();
+    expect(survivors()).toEqual([]);
+  });
+});

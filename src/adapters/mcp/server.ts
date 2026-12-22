@@ -311,6 +311,7 @@ import {
   startPromptFor,
   desktopWriteUpAsk,
   STORE_BUSY_REFUSAL,
+  removedLine,
   threwDetail,
   schemaUnreadableRefusal,
   newerStoreRefusal,
@@ -350,6 +351,7 @@ import {
   readRelayedFrom,
   readTags,
   relayDiffers,
+  sideFamilies,
   reminderEcho,
   quietedEcho,
   saidByUnread,
@@ -2088,7 +2090,7 @@ export class McpServer {
       readNoneWords(clean);
     }
     const done = await this.rememberRouted(clean, notes);
-    const out = this.withWriteNotes(done, notes);
+    const out = this.withRemoved(this.withWriteNotes(done, notes), clean, notes);
     this.noteWrite("remember", out, [notes]);
     return out;
   }
@@ -2325,6 +2327,7 @@ export class McpServer {
       return this.refuse("remember", "threw", { detail: threwDetail(err) });
     }
     relayDiffers(deposit, relayedFrom, notes);
+    for (const family of deposit.redacted ?? []) notes.removed.add(family);
     const neighbours = this.neighboursOf(deposit, [], CONTRADICTION_TUNABLES.NEIGHBOURS, session);
     this.markSeen([...neighbours.map((n) => n.id), ...(deposit.slot === undefined ? [] : [deposit.slot.over])]);
     const feltNow = nowArg === undefined ? null : this.feelingsNowOutcome(nowArg as unknown[]);
@@ -5883,6 +5886,19 @@ export class McpServer {
     const extra = notes.payload(factDrops);
     if (Object.keys(extra).length === 0) return result;
     return this.result({ ...body, ...extra }, result.isError === true);
+  }
+
+  /**
+   * SAID WHEN THE FILTER TOOK SOMETHING OUT (2026-12-22): `removed`, one sentence
+   * naming the kind (`server-words.ts#removedLine`), so nobody finds out later that
+   * the memory is missing it. It said nothing before, for a password either.
+   */
+  private withRemoved(result: ToolResult, args: Record<string, unknown>, notes: WriteNotes): ToolResult {
+    // The text itself refused for what it held: that is the whole news.
+    const refused = notes.removed.size > 0 && result.structuredContent["stored"] !== true;
+    const families = refused ? [...notes.removed] : [...new Set([...notes.removed, ...sideFamilies(args)])];
+    if (families.length === 0) return result;
+    return this.result({ ...result.structuredContent, removed: removedLine(families, !refused) }, result.isError === true);
   }
 
   /**
