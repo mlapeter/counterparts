@@ -62,6 +62,7 @@ import { DEMO_COUNT, DEMO_POT, demoCountsBlock } from "./demo-counts.js";
 import { seedSample } from "./sample.js";
 import type { LimitReason } from "./limits.js";
 import type { Readiness } from "./server.js";
+import type { Route } from "./server.js";
 import type { ObjectStore } from "./egress.js";
 import { KeyStore, csrfKey } from "./keys.js";
 import { onboarding } from "./onboarding.js";
@@ -214,6 +215,8 @@ export interface AppOptions {
    * (`hooks-door.ts`), for the Claude plugin. The entry point turns it on only with `HOSTED_HOOKS_DOOR=1`. Absent: off, and a hooks key (there are none) opens nothing.
    */
   readonly hooksDoor?: boolean;
+  /** SPIKE (two computers, never merged): routes tried first, built from the app's own accounts and stores. */
+  readonly spikeRoutes?: (d: { accounts: Accounts; tenants: Tenants }) => readonly Route[];
   /** The hooks door's own rate budget (`hooks-door.ts`), apart from `/mcp`'s; each absent number is that file's default. */
   readonly hooksLimits?: HooksLimitsOptions;
   /** The hooks door's monotonic clock for deadlines (tests make a compose look slow); `performance.now` when absent. */
@@ -1297,7 +1300,7 @@ export function createApp(opts: AppOptions): App {
     publicOrigin,
     authenticate: o.authenticate,
     // THE DASHBOARD (HD2): the local dashboard's page and views, read-only, for the signed-in owner.
-    routes: [faviconRoute(), openaiChallengeRoute(opts.openaiChallenge), ...(hooks === null ? [] : [hooks]), ...(demo === null ? [] : [demo.route]), ...(residentChat === null ? [] : [residentChat.route]), adminDemoRoute({ personOf: (req) => pages.personOf(req), isAdmin: adminAllowlist(opts.adminAccounts, (personId) => accounts.person(personId)?.email ?? null), demo, publicOrigin, ...(opts.now === undefined ? {} : { now: opts.now }) }), countsRoute({ accounts, token: opts.countsToken, ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.demo === undefined ? {} : { demo: (at: number) => demoCountsBlock(accounts.dayCounts, accounts.spend, at) }) }), unsubscribeRoute({ accounts, tokens: unsubscribeTokens }), o.route, pages.route, dashboardRoute({ pages, accounts, tenants, connections: (personId: string): Promise<ConnectionView[]> => oauth?.connections.list(personId) ?? Promise.resolve([]), onError: (storeId, err) => onError("route", storeId === null ? null : storeTag(storeId), err) }), notFoundRoute],
+    routes: [...(opts.spikeRoutes?.({ accounts, tenants }) ?? []), faviconRoute(), openaiChallengeRoute(opts.openaiChallenge), ...(hooks === null ? [] : [hooks]), ...(demo === null ? [] : [demo.route]), ...(residentChat === null ? [] : [residentChat.route]), adminDemoRoute({ personOf: (req) => pages.personOf(req), isAdmin: adminAllowlist(opts.adminAccounts, (personId) => accounts.person(personId)?.email ?? null), demo, publicOrigin, ...(opts.now === undefined ? {} : { now: opts.now }) }), countsRoute({ accounts, token: opts.countsToken, ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.demo === undefined ? {} : { demo: (at: number) => demoCountsBlock(accounts.dayCounts, accounts.spend, at) }) }), unsubscribeRoute({ accounts, tokens: unsubscribeTokens }), o.route, pages.route, dashboardRoute({ pages, accounts, tenants, connections: (personId: string): Promise<ConnectionView[]> => oauth?.connections.list(personId) ?? Promise.resolve([]), onError: (storeId, err) => onError("route", storeId === null ? null : storeTag(storeId), err) }), notFoundRoute],
     limits,
     readiness,
     liveness,
