@@ -98,10 +98,11 @@ function pastSpace(text: string, at: number): number {
 const PASS_ON = "(?:tell(?:ing)?|told|say(?:ing)?|mention(?:ed|ing)?|repeat(?:ed|ing)?|shar(?:e|ed|ing)|pass(?:ed|ing)? (?:it|this|that|them)|spread|let (?:on|slip)|bring (?:it|this|that) up|find(?:ing)? out|hear(?:s|d|ing)? (?:of|it|this|that))";
 // Spelled out, not "\\p{L}+n't": that was tried again from every letter of a run without spaces (4,000 characters of Chinese took 35 s).
 const NOT = "(?:(?:do|does|did|ca|wo|should|must|have|has|had|would|could|is|are|was|were|need|ought|might)n['’]?t|not|never|cannot|nobody|no one)";
-// Being silent, or unable or unwilling to speak, is no limit on anybody: "she couldn't say a word", "he would not tell us", "I didn't tell him".
+// Being silent, or unable or unwilling to speak, is no limit on anybody: "she couldn't say much", "he would not tell us", "I didn't tell him".
 const NOT_SILENT = "(?:(?:wo|should|must|have|has|had|is|are|was|were|need|ought|might)n['’]?t|(?<!\\b(?:could|would|can|do|does|did) )(?:not|never)|nobody|no one)";
 const IT = "(?:it|this|that|them|all of (?:it|this|that))(?: one)?";
 const QUIET = "(?:quiet|private|secret|between|from|under wraps)";
+const CANT = "(?:can['’]?t|cannot|can not)";
 const WONT = "(?:['’]d not| (?:wouldn['’]t|would not|won['’]t|will not|would never))";
 const SELF = "to (?:your|my|him|her|them|our)sel(?:f|ves)";
 
@@ -113,7 +114,18 @@ const ASKS = [
   `\\b(?:(?:must|should|need|ought|may)(?:n['’]?t| not| never)|you (?:can['’]t|cannot|won['’]t)|you['’]ll not)\\b[^.!?]{0,40}\\b${PASS_ON}\\b`,
   // "I wouldn't tell him yet": advice to wait, apart from "she wouldn't tell us".
   `\\bI (?:wouldn['’]t|would not)\\b[^.!?]{0,20}\\b${PASS_ON}\\b[^.!?]{0,40}\\b(?:yet|until|till|if I were you)\\b`,
-  `\\b${NOT} (?:want|let|like)\\b[^.!?]{1,40}\\b(?:know|see)\\b|\\b(?:must|should|need|may)(?:n['’]t| not) (?:ever )?know\\b|\\bnot to know\\b`,
+  // Not wanted said or known: "I don't want it repeated", "she'd rather you didn't mention it", "he wouldn't have Tom told". Wanting, not being unable.
+  `\\b${NOT} (?:want|wish|like)\\b[^.!?]{1,40}\\b${PASS_ON}\\b|\\b${NOT} (?:(?:want|wish|like)(?! to\\b)|let)\\b[^.!?]{1,40}\\b(?:know|see|hear|learn)\\b`,
+  `\\brather (?:\\p{L}{1,20} ){1,2}(?:did not|didn['’]?t|not|never)\\b[^.!?]{0,40}\\b(?:${PASS_ON}|know|hear)\\b`,
+  `(?:\\bwould not|\\bwouldn['’]?t|\\bwill not|\\bwon['’]?t|['’]d not) have (?!been\\b|ever\\b|just\\b|to\\b)(?:\\p{L}{1,20} ){1,3}(?:told|know|hear|mentioned|repeated)\\b`,
+  `\\b(?:must|should|need|may)(?:n['’]t| not) (?:ever )?know\\b|\\bnot to know\\b`,
+  // "He asked that we don't tell", "make sure she doesn't find out", "could you not say", "let's not mention it", "better not tell".
+  `\\bask(?:ed|s)\\b[^.!?]{0,20}\\b(?:(?:I|we|you|they) (?:do not|don['’]?t|not|never)|nobody|no one)\\b[^.!?]{0,20}\\b(?:tell|say|mention|repeat|share)\\b`,
+  `\\bmake sure\\b[^.!?]{0,30}\\b(?:does not|doesn['’]?t|do not|don['’]?t|never|nobody|no one)\\b[^.!?]{0,20}\\b(?:finds? out|hears?|knows?|learns?)\\b`,
+  "\\b(?:(?:can|could|will|would) you (?:please )?not|let['’]?s not|better not) (?:please )?(?:tell|say|mention|repeat|share)\\b|\\bnot to be (?:told|said|mentioned|repeated|shared|passed on)\\b",
+  // Not being able to yet: "we can't tell Tom yet", not "I can't tell yet whether it rose".
+  `\\b${CANT} (?:(?:tell|mention|share) (?!yet\\b|if\\b|whether\\b|how\\b|wh\\p{L}{1,4}\\b|the difference\\b)|(?:say|repeat) (?:anything|it|this|that|so)\\b)[^.!?]{0,40}\\b(?:yet|until|till)\\b|\\b${CANT} know (?:about|of|yet|until)\\b`,
+  "(?<!\\b(?:I|we|he|she|they|you|also|would|could|did) )\\b(?:tell (?:no one|nobody)|say nothing (?:to|of|about|until|yet))\\b|\\bhold(?:ing)? off (?:on )?(?:telling|saying|mentioning|sharing)\\b",
   "\\bbetween (?:us|you and me|the two of us|ourselves)\\b|\\bjust for you\\b",
   "\\bin (?:strict |the strictest )?confidence\\b|\\bconfidential(?:ly)?\\b|\\boff the record\\b",
   `\\bkeep (?:${IT} ${QUIET}|quiet|secret|private|between)\\b|\\bkeep ${IT} ${SELF}\\b`,
@@ -133,7 +145,7 @@ const HELD = [
   `\\b${NOT_SILENT}\\b(?![^.!?]{0,60}\\bsay(?:ing)?\\b)[^.!?]{0,60}\\b${PASS_ON}\\b`,
   "\\b(?:nobody|no one|only (?:you|I|we)|just (?:you|us))\\b[^.!?]{0,20}\\bknows?\\b|\\b(?:has|have) no idea\\b",
   "\\bconfided\\b|\\bsecret(?:ly)?\\b|\\bhush[- ]hush\\b|\\bnot a word\\b|\\ba surprise for\\b",
-  // With what is kept: "she keeps to herself" is a shy person.
+  // With what is kept: "he keeps to himself" is a shy person.
   `\\bke(?:eps|pt|eping) (?:${IT} ${QUIET}|quiet|secret|private|between|${IT} ${SELF})\\b`,
 ].map((p) => new RegExp(p, "iu"));
 

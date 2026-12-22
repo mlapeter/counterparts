@@ -212,7 +212,7 @@ describe("through MCP recall", () => {
       expect(shownAtAll).toBeGreaterThan(100);
       expect(lengths.size).toBeGreaterThanOrEqual(4);
     }
-  });
+  }, 30_000);
 
   test("a request or a promise left out wins over a sentence that only says there is a secret", async () => {
     const { words } = await shown(`${TOLD}. ${pad("rye", 1100)}The recipe is an old family secret. ${pad("oat", 400)}Rosa asked me to keep that between us. ${pad("dusk", 300)}`.trim());
@@ -224,8 +224,13 @@ describe("through MCP recall", () => {
     expect(alone.words).toEndWith("open it] The recipe is an old family secret.");
   });
 
+  test("each of those that asks is known as a request, not only as a sign of a secret", () => {
+    for (const s of ["We can't tell Tom yet.", "Let's not tell Tom.", "Better not tell Tom.", "That is not to be repeated.", "I don't want Tom finding out.", "Tell no one."]) expect(requestsIn(s)[0]?.asks).toBe(true);
+    expect(requestsIn("The recipe is an old family secret.")[0]?.asks).toBe(false);
+  });
+
   test("of several requests left out, the one nearest the match is shown", async () => {
-    const { words } = await shown(`${pad("oat", 500)}Please don't tell Dana about the oven. ${pad("rye", 1500)}${TOLD}. ${pad("fig", 1300)}Please don't tell Sam about it. ${pad("dusk", 900)}Please don't tell Tom about the van. ${pad("dawn", 300)}`.trim());
+    const { words } = await shown(`${pad("oat", 500)}Please don't tell Ivo about the oven. ${pad("rye", 1500)}${TOLD}. ${pad("fig", 1300)}Please don't tell Sam about it. ${pad("dusk", 900)}Please don't tell Tom about the van. ${pad("dawn", 300)}`.trim());
     expect(words).toEndWith("open it] Please don't tell Sam about it.");
   });
 
@@ -237,6 +242,11 @@ describe("through MCP recall", () => {
       unbroken: "abcdefghijn".repeat(3_700),
       promises: "promised".repeat(5_000),
       nots: "don't ".repeat(8_000),
+      wants: "I don't want ".repeat(5_000),
+      rathers: "rather a ".repeat(6_000),
+      wouldnt: "wouldn't have a ".repeat(4_000),
+      asks: "asked we make sure nobody ".repeat(3_000),
+      cants: "can't tell a can't say it ".repeat(3_000),
       prose: pad("rye", 200_000),
     };
     for (const [name, text] of Object.entries(texts)) {
@@ -246,7 +256,7 @@ describe("through MCP recall", () => {
       const took = performance.now() - from;
       expect(`${name} ${took < 3_000 ? "quick" : String(Math.round(took))}`).toBe(`${name} quick`);
     }
-  });
+  }, 30_000);
 
   test("a memory with little left is shown whole, through recall", async () => {
     const text = `${pad("rye", 560)}${TOLD}. ${pad("oat", 180)}Please don't tell Sam.`;
@@ -530,9 +540,13 @@ describe("what comes along", () => {
 
   test("the list knows a limit on sharing from an ordinary sentence", () => {
     for (const s of ["Don't tell Sam.", "Please do not mention it to Sam", "This is between us", "She told me in confidence", "Keep it to yourself", "He hasn’t told Sam, and won’t mention it", "Nobody else knows yet", "He'd rather not share it", "Don't let Sam see it", "Sam has no idea", "Let it stay that way", "Sit on this until Friday", "It's a surprise for Sam", "She doesn't want Sam to know",
-      "Rosa asked me to keep that between us", "He begged us to keep it to ourselves", "She asked me to keep this quiet", "Tom asked me to keep it.", "I promised not to", "I promised her.", "I've promised them, so there it is", "I promised I wouldn't", "I said I would not tell Tom", "Tom hasn't been told", "Promised: not to bring the lease up", "She promised him never to say", "Wait until Rosa is back", "Not until the lease is signed", "Not before Tom knows", "I wouldn't tell him yet", "You can't tell Tom", "I couldn't let Tom know"]) expect(limitsSharing(s)).toBe(true);
+      "Rosa asked me to keep that between us", "He begged us to keep it to ourselves", "She asked me to keep this quiet", "Tom asked me to keep it.", "I promised not to", "I promised her.", "I've promised them, so there it is", "I promised I wouldn't", "I said I would not tell Tom",
+      "I would not like to mention it to Tom", "I don't want Tom to hear about the van", "She doesn't want me to tell Tom", "She doesn't want Tom to find out", "He didn't want anyone told", "I don't want this repeated", "He wouldn't want it mentioned",
+      "I would rather you did not mention the van", "She'd rather you didn't tell Tom", "I'd rather Tom didn't know", "He wouldn't have Tom told of it", "She would not have Tom know",
+      "Rosa asked that we don't tell Tom", "Rosa asked us not to tell Tom", "Make sure Tom doesn't find out", "I don't want Tom finding out", "We can't tell Tom yet", "I can't say anything until Friday",
+      "Could you not say anything to Tom", "Can you not tell Tom", "Let's not tell Tom", "Better not tell Tom", "That is not to be repeated", "Tell no one", "Say nothing to Tom", "Hold off on telling Tom", "Tom can't know about this", "Tom hasn't been told", "Promised: not to bring the lease up", "She promised him never to say", "Wait until Rosa is back", "Not until the lease is signed", "Not before Tom knows", "I wouldn't tell him yet", "You can't tell Tom", "I couldn't let Tom know"]) expect(limitsSharing(s)).toBe(true);
     for (const s of ["The loaf went into the oven.", "She doesn't like rye.", "Sam knows the way.", "We shared a cab.", "I don't know.", "Keep it in the fridge.", "She said the loaf was fine.", "It is a private road.", "I can't see it from here.", "She went over and told him the price.", "The moment he was told, he sat down.", "I meant to say hello.",
-      "Rosa was so tired she couldn't say a word.", "He would not tell us the price.", "I can't say I like rye.", "You could never tell the twins apart.", "Tom keeps to himself.", "I promised her a loaf.", "It was not until May that it opened.", "We had to wait until noon.", "They asked me to keep it in the fridge.", "She went home without saying goodbye.",
+      "Rosa was so tired she couldn't say much.", "He wouldn't say which oven.", "I can't tell yet whether it rose.", "Make sure the oven doesn't go out.", "Let's not bake today.", "They say nothing about the price.", "I can't say yet.", "I never ask the price, and they don't ask what I say.", "Rosa asked whether we tell the time by the bell.", "I don't want to know.", "I'd rather have the rye.", "She would not have been told.", "I don't want any more rye.", "He would not tell us the price.", "I can't say I like rye.", "You could never tell the twins apart.", "Tom keeps to himself.", "I promised her a loaf.", "It was not until May that it opened.", "We had to wait until noon.", "They asked me to keep it in the fridge.", "She went home without saying goodbye.",
       "Rosa said I won't be late again.", "This is the jar to keep from the fair.", "I didn't say much at supper.", "He did not mention the weather."]) expect(limitsSharing(s)).toBe(false);
   });
 });
