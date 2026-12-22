@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { factsRecall } from "../src/adapters/mcp/facts.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
-import { foldTitleStop, isBareTitle, occursAsName, occursAsWholeWord, saysTitledName } from "../src/core/encode/words.js";
+import { foldTitleStop, isBareTitle, nameRegex, occursAsName, occursAsWholeWord, saysTitledName } from "../src/core/encode/words.js";
 import { TUNABLES, collision, handleKey } from "../src/core/schemas/index.js";
 import { tallyNames } from "../src/core/schemas/names.js";
 
@@ -322,6 +322,10 @@ describe("where the full stop does end the sentence", () => {
     expect([foldTitleStop("Dr. Patel"), foldTitleStop("Alder Dr. Patel")]).toEqual(["Dr Patel", "Alder Dr. Patel"]);
     expect(["Mrs", "Dr.", "MS", "DR", "Drew", "Prof. Dr.", "Prof. Lang"].map((n) => isBareTitle(n))).toEqual([true, true, false, false, false, true, false]);
     expect(["mrs", "prof", "drew"].map((n) => isBareTitle(n, true))).toEqual([true, true, false]);
+    // By its own spelling: "MS" is a word like any other, and so is a typed "prof".
+    expect([occursAsName("MS Word crashed", "MS"), occursAsWholeWord("she has MS.", "MS"), nameRegex("prof", "gu").test("ask prof about it")]).toEqual([true, true, true]);
+    // An opener is one only after a full stop.
+    expect([occursAsName("saw Dr. She left", "Dr"), occursAsName("saw Dr She again", "Dr")]).toEqual([true, false]);
     // Wide and non-breaking spaces after a title, stacked titles, initials.
     for (const text of ["saw Dr.  Patel", "saw Dr.\u00a0Patel", "saw Dr\u00a0Patel's", "saw Dr Patel"]) expect(occursAsName(text, "Dr. Patel")).toBe(true);
     expect(handleKey("Prof. Dr. Lang")).toBe(handleKey("Prof Dr  Lang"));

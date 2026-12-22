@@ -49,8 +49,8 @@ const OPENER = `(?:${OPENERS})(?![\\p{L}\\p{N}_-])`;
 /** What makes a title a noun ("the Dr.", "my Prof."), so its full stop ends the sentence. */
 const AS_NOUN = `(?<=(?<![\\p{L}])(?:[Tt]he|[Aa]n?|[Mm]y|[Oo]ur|[Yy]our|[Hh]is|[Hh]er|[Tt]heir)${GAP})`;
 /** After a title: more titles or initials, then a capital that isn't a sentence's opener. "Mr. and Mrs. Tamsley" is Mr. Tamsley too. */
-const FOLLOWED = `\\.?${GAP}(?:(?:and|&)${GAP}(?=${TITLE}))?(?:${TITLE}\\.?${GAP})*(?!${OPENER})\\p{Lu}`;
-const TITLED_NAME = new RegExp(`^(?:${TITLE}\\.?${GAP})+(?:\\p{Lu}\\.[^\\S\\n]{0,3})*(?=\\p{Lu}\\p{Ll})(?!${OPENER})`, "u");
+const FOLLOWED = `\\.?${GAP}(?:(?:and|&)${GAP}(?=${TITLE}))?(?:${TITLE}\\.?${GAP})*(?!(?<=\\.${GAP})${OPENER})\\p{Lu}`;
+const TITLED_NAME = new RegExp(`^(?:${TITLE}\\.?${GAP})+(?:\\p{Lu}\\.[^\\S\\n]{0,3})*(?=\\p{Lu}\\p{Ll})(?!(?<=\\.${GAP})${OPENER})`, "u");
 const NOUN_BEFORE = new RegExp(`${AS_NOUN}$`, "u");
 const NOUN_PHRASE_BEFORE = new RegExp(`${AS_NOUN}(?:\\p{Ll}+${GAP})?$`, "u");
 
@@ -96,9 +96,11 @@ function anyCase(word: string): string {
 function termPattern(term: string, flags: string): { source: string; flags: string } {
   const t = term.trim();
   const lead = LEAD.exec(t)?.[0] ?? "";
-  if (lead.length === 0) return { source: escapeRegExp(t), flags };
+  // By its own spelling: "MS" and a typed "prof" are plain words.
+  const bare = isBareTitle(t);
+  if (lead.length === 0 || (lead.length === t.length && !bare)) return { source: escapeRegExp(t), flags };
   const words = lead.match(/\p{L}+/gu) ?? [];
-  if (lead.length < t.length || !isBareTitle(t, flags.includes("i"))) {
+  if (!bare) {
     return { source: `${words.map((w) => `${w}\\.?${GAP}`).join("")}${escapeRegExp(t.slice(lead.length))}`, flags };
   }
   const spell = words.map((w) => (flags.includes("i") ? anyCase(w) : w)).join(`\\.?${GAP}`);
