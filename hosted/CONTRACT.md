@@ -657,6 +657,16 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       and memories outside the 24 h purge. `overrides/` is never touched.
 
     The restore CLI never restores a tombstoned store.
+31a2. **A server never starts without Litestream, and never stops for it** (2026-12-22; `backup.ts#LitestreamSidecar`,
+    `Backups#release`). "Can't be started" is a missing program, one it may not run, or no memory or process for it.
+    - Every start with backups on refuses (`did not start: Litestream couldn't be started (<code>)`), before it
+      listens: a first start, a restart and a `RESTORE_ON_BOOT` start alike. `migrate-keys`' control re-key stops too.
+      `BACKUPS=off` starts no Litestream.
+    - A server already running stays up. A failed launch is an exit: the same back-off (1 s, doubling to a minute, by
+      the last hour's count), one timer however many reloads ask. `/readyz` says `backups: down` until it runs. The log
+      has one `sidecar.launch.failed code=<code>` when it begins or the code changes, and `sidecar.start` when it's over.
+    - Meanwhile a new store's key goes to the bucket as always (we put it, not Litestream), and the configuration is
+      rewritten; the next launch reads it as it is then.
 31b. **No sidecar until start-up's restores are done** (`Backups.hold`/`release`): a pending delete finished at
     start-up writes the configuration but starts nothing.
 31c. **Account events and a deleted account's tombstone are kept 365 days, then erased** (AR1, Mike 2026-11-10;

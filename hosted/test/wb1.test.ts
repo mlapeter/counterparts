@@ -25,8 +25,8 @@ import { EnvKeyWrapper, KeyStore, RecoverySealer, VOLUME_KEK_FILE, VolumeKeyWrap
 import { migrateKeys, recoverKeys, refuseWhileServing } from "../src/keyops.js";
 import { backupFromEnv, prepareVolume } from "../src/main.js";
 import { storeTag, tenantDir } from "../src/tenants.js";
-import { MAIN, RECOVERY, freePort, s3StandIn, spawnServe, tempRoot, testRecovery } from "./helpers.js";
-import type { S3StandIn } from "./helpers.js";
+import { MAIN, RECOVERY, freePort, s3StandIn, spawnServe as sharedSpawnServe, tempRoot, testRecovery } from "./helpers.js";
+import type { S3StandIn, Spawned } from "./helpers.js";
 
 const STANDIN = fileURLToPath(new URL("./fixtures/litestream-standin.mjs", import.meta.url));
 const CREDS = { id: "test-generated-id", secret: randomBytes(20).toString("hex") };
@@ -46,6 +46,13 @@ afterEach(async () => {
   }
   tmp.remove();
 });
+
+/** A served process, stopped after its test whatever happened in it: one left running keeps this file's process from ending. */
+async function spawnServe(env: Record<string, string>): Promise<Spawned> {
+  const run = await sharedSpawnServe(env);
+  closers.push(() => run.stop());
+  return run;
+}
 
 async function bucket(): Promise<S3StandIn> {
   const s3 = await s3StandIn({ tls: { dir: tmp.root } });
