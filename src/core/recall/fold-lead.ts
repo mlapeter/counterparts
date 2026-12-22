@@ -10,9 +10,9 @@
  * NEVER A TITLE THE TURN WOULD NOT HAVE SHOWN ALONE. The gate's own verdict is
  * the test: `inhibited` is recorded only for a candidate that cleared the
  * session's dedup, the floor, its bar and the echo and project skips, so the
- * one thing that stopped this part was the summary standing for it. LT3-D's
- * hold, the deny-list (removed, or held for removal) and the host's folder
- * setting are asked here as well, as see-also asks them.
+ * one thing that stopped this part was the summary standing for it. The
+ * deny-list (removed, or held for removal) and the host's folder setting are
+ * asked here as well, as see-also asks them.
  *
  * NEVER AN OUT-OF-DATE TITLE (the 10-11 rule, kept). Only a part whose every
  * settle is a fold's, whose newest fold is this very summary, and which carries
@@ -87,8 +87,6 @@ export function foldLeads(input: {
   readonly verdicts: readonly CandidateVerdict[];
   /** Closed by the host's folder setting (`Turn.namedClosed`). */
   readonly closed?: (id: string) => boolean;
-  /** LT3-D's hold, on its arm: the gate asks it of a quiet memory only, so a loud one is asked here. */
-  readonly held?: ReadonlySet<string>;
 }): Map<string, FoldLead> {
   const out = new Map<string, FoldLead>();
   const { store } = input;
@@ -96,7 +94,7 @@ export function foldLeads(input: {
     const shown = new Set(input.shown);
     const inhibited = new Set(input.verdicts.filter((v) => v.verdict === "inhibited").map((v) => v.id));
     const parts = input.candidates
-      .filter((c) => c.head !== undefined && shown.has(c.head) && c.linkOnly !== true && inhibited.has(c.id) && input.held?.has(c.id) !== true)
+      .filter((c) => c.head !== undefined && shown.has(c.head) && c.linkOnly !== true && inhibited.has(c.id))
       .sort((a, b) => b.activation - a.activation || (a.id < b.id ? -1 : 1));
     if (parts.length === 0) return out;
     const denied = new Set(store.deniedIds());

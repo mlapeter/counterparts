@@ -21,7 +21,6 @@ import { McpServer } from "../src/adapters/mcp/index.js";
 import { scopesPath, setScope, writeScopes } from "../src/adapters/scopes.js";
 import type { ScopeMode } from "../src/adapters/scopes.js";
 import { TUNABLES as RECALL } from "../src/core/recall/index.js";
-import { foldLeads } from "../src/core/recall/fold-lead.js";
 import { LT3P_ARM } from "../src/core/recall/index.js";
 import { hashArm } from "../src/core/recall/arms.js";
 import { byteLength, render } from "../src/core/recall/render.js";
@@ -498,20 +497,6 @@ describe("never what the turn would not show by itself", () => {
     expect(leadOf(a, "sess-one-off", fold)).toBe(walnuts);
     expect(t.injection).not.toContain("The shed roof is patched");
     expect(prompt(a, "sess-one-off-2", "Is the tar paper on the shed roof still good?").injection).not.toContain("The shed roof is patched");
-  });
-
-  test("held back by LT3-D: not named, though the gate only records the hold for a quiet one", async () => {
-    const a = adapter();
-    const w = await week(a);
-    const input = {
-      store: a.counterpart.store,
-      day: a.counterpart.store.livedDay(),
-      shown: [w.fold],
-      candidates: [{ id: w.walnuts, head: w.fold, activation: 2 }] as never,
-      verdicts: [{ id: w.walnuts, verdict: "inhibited" }] as never,
-    };
-    expect(foldLeads(input).get(w.fold)?.id).toBe(w.walnuts);
-    expect(foldLeads({ ...input, held: new Set([w.walnuts]) }).size).toBe(0);
   });
 
   test("a part the fold halved below reach: hidden alone, so the line is as before", async () => {

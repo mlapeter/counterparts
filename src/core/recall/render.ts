@@ -40,9 +40,9 @@
  * stands on its own: no benchmark scores this wording. Baseline, from
  * `counterparts probe-oq4` on the owner's store at 0.4.0: 3.0% of footnotes
  * expanded in the same session; boundary hit rate footnotes 1.9%, loud 4.1%.
- * Reverse to step 1 if the expand rate rises with no rise in ratings of 2-3, or
- * if a model cites a footnote from its title without expanding it
- * (docs/CHECK-AFTER.md holds the dated read).
+ * Read 2026-12-15 by session arm: expands rose a little and ratings of 2-3 with
+ * them, every interval crossing zero. Step 2 stays, for every session
+ * (docs/CHECK-AFTER.md).
  *
  * Every earlier step's string is kept beside the live one, so a step reverses
  * with a one-line ruling and text written under an older header (transcripts,
@@ -225,9 +225,6 @@ export interface RenderInput {
   readonly gistBytes: number;
   readonly titleBytes: number;
   readonly pressureRatio: number;
-  /** The footnote block's header; absent: `FRAMING.footnoteHeader`. A session
-   *  arm (`arms.ts`, "oq4-header") hands step 1's here on its old arm. */
-  readonly footnoteHeader?: string;
 }
 
 export interface TrimEvent {
@@ -346,7 +343,7 @@ function compose(
     }
   }
   if (footnotes.length > 0) {
-    lines.push("", input.footnoteHeader ?? FRAMING.footnoteHeader);
+    lines.push("", FRAMING.footnoteHeader);
     // Pointers with short titles, NEVER bodies (§9 OUTPUTS).
     for (const id of footnotes) {
       const r = resolve(id);
