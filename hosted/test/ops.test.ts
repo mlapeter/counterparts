@@ -7,7 +7,7 @@
  *     came back too);
  *   - the bucket's key is never overwritten by a new one;
  *   - a store that lived and lost its files waits for a restore;
- *   - `/readyz`;
+ *   - `/readyz` and `/livez`;
  *   - `/mcp`'s per-account limits;
  *   - the DCR sweep;
  *   - (R5) a store that served with no key anywhere gets one at start-up, only
@@ -21,9 +21,9 @@
  * drill is `hosted/drill/drill.sh` (docs/hosted/RUNBOOK.md, "The drill").
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -607,6 +607,152 @@ describe("/readyz", () => {
     await r.app.lookAtUploads();
     assert.deepEqual(await backupsWord(r.origin), { status: 503, word: "stale" });
     assert.deepEqual(events, [{ state: "stale", minutes: 31, reason: "no-rise" }]);
+  });
+});
+
+// ── /livez ───────────────────────────────────────────────────────────────────
+
+describe("/livez, the healthcheck the platform restarts the server on", () => {
+  const ask = async (origin: string, path: string): Promise<{ status: number; body: { live?: boolean; checks: Record<string, string> } }> => {
+    const res = await fetch(`${origin}${path}`);
+    return { status: res.status, body: (await res.json()) as { live?: boolean; checks: Record<string, string> } };
+  };
+  const LIVE = { live: true, checks: { started: "ok", control: "ok" } };
+  /** A server with backups on. */
+  async function backed(o: { now?: () => number; start?: boolean } = {}): Promise<{ r: Rig; s3: S3StandIn; sidecar: LitestreamSidecar; dataRoot: string }> {
+    const s3 = await s3StandIn();
+    const dataRoot = join(tmp.root, "volume");
+    const sidecar = sidecarFor(dataRoot, standinBinary());
+    return { r: await rig({ dataRoot, backup: backupOptions(s3, new Map([["v1", randomBytes(32)]]), sidecar), ...o }), s3, sidecar, dataRoot };
+  }
+
+  test("503 before start-up, 200 after; stale backups, then a stopped sidecar, leave it 200 while /readyz says 503", async () => {
+    let t = Date.now();
+    const { r, sidecar } = await backed({ now: () => t, start: false });
+    assert.deepEqual(await ask(r.origin, "/livez"), { status: 503, body: { live: false, checks: { started: "starting", control: "ok" } } });
+    await r.app.start();
+    assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
+    assert.equal((await fetch(`${r.origin}/livez`, { method: "HEAD" })).status, 200);
+    t += 31 * 60 * 1000;
+    const stale = await ask(r.origin, "/readyz");
+    assert.deepEqual([stale.status, stale.body.checks["backups"]], [503, "stale"]);
+    assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
+    await sidecar.stop();
+    const down = await ask(r.origin, "/readyz");
+    assert.deepEqual([down.status, down.body.checks["backups"]], [503, "down"]);
+    assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
+  });
+
+  test("a control database that no longer answers: both are 503", async () => {
+    const r = await rig();
+    r.app.accounts.close();
+    for (const path of ["/livez", "/readyz"]) {
+      const res = await ask(r.origin, path);
+      assert.deepEqual([path, res.status, res.body.checks["control"]], [path, 503, "down"]);
+    }
+  });
+
+  test("a damaged key file: /readyz says keys down, /livez stays 200, since the next start would refuse", async () => {
+    const { r, dataRoot } = await backed();
+    const path = join(dataRoot, "keys", "keys.sqlite");
+    // Everything folded in from the -wal first: a good copy of a page there would still be read.
+    const db = openDb(path);
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    db.close();
+    writeFileSync(path, Buffer.alloc(statSync(path).size, 7));
+    const ready = await ask(r.origin, "/readyz");
+    assert.deepEqual([ready.status, ready.body.checks["keys"]], [503, "down"]);
+    assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
+  });
+
+  test("a control database file gone under a running server leaves /livez 200: a restart couldn't bring it back", async () => {
+    const { r, dataRoot } = await backed();
+    const file = join(dataRoot, "control", "accounts.sqlite");
+    renameSync(file, `${file}.moved`);
+    assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
+    renameSync(`${file}.moved`, file);
+  });
+
+  test("slow but alive: 200 while another connection holds the write lock, and 200, late, after the process was busy", async () => {
+    const { r, dataRoot } = await backed();
+    // The start's own look writes a heartbeat: let it finish, or its wait for this lock (5 s, on this same thread) holds up the ROLLBACK.
+    await r.app.lookAtUploads();
+    const held = openDb(join(dataRoot, "control", "accounts.sqlite"));
+    held.exec("BEGIN IMMEDIATE");
+    try {
+      assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
+    } finally {
+      held.exec("ROLLBACK");
+      held.close();
+    }
+    const asked = ask(r.origin, "/livez");
+    const until = Date.now() + 1500;
+    while (Date.now() < until);
+    assert.deepEqual(await asked, { status: 200, body: LIVE });
+  });
+});
+
+// ── the runbook's copy block ("Down from outside") ──────────────────────────
+
+describe("the runbook's block that copies the control and key files, run by sh as written", () => {
+  const runbook = readFileSync(fileURLToPath(new URL("../../docs/hosted/RUNBOOK.md", import.meta.url)), "utf8");
+  const block = /\*\*Copy the files\*\*[\s\S]*?```sh\n([\s\S]*?)```/.exec(runbook)?.[1] ?? "";
+  const NAMES = ["control/accounts", "control/oauth", "keys/keys"];
+  /** Three databases, each with rows in the file and more in the -wal, held open as the server holds them. `big` puts the megabytes in the file or in the -wal. */
+  const volume = (big: "file" | "wal"): string => {
+    const root = join(tmp.root, "data");
+    for (const d of ["control", "keys"]) mkdirSync(join(root, d), { recursive: true });
+    writeFileSync(join(root, "keys", "volume.kek"), "k");
+    for (const name of NAMES) {
+      const db = openDb(join(root, `${name}.sqlite`), { wal: true });
+      closers.push(() => db.close());
+      db.exec("PRAGMA wal_autocheckpoint = 0; CREATE TABLE t (a TEXT)");
+      const rows = (n: number): void => {
+        for (let i = 0; i < n; i++) db.run("INSERT INTO t (a) VALUES (?)", "x".repeat(4000));
+      };
+      rows(big === "file" ? 600 : 1);
+      db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      rows(big === "file" ? 1 : 600);
+    }
+    return root;
+  };
+  // `ulimit -f` stands in for a full disk: a copy past it fails half-way. No waits between tries.
+  const paste = (root: string, before = ""): string => {
+    const r = spawnSync("/bin/sh", ["-c", `sleep() { :; }; ${before}` + block.replaceAll("/data", root)], { encoding: "utf8", timeout: 50_000 });
+    return r.stdout;
+  };
+  const copied = (out: string): string[] => out.split("\n").filter((l) => /^(copied|NOT SURE|MISSING|NOT COPIED|STOPPED)/.test(l));
+
+  test("every file with its -wal: the copies hold every row; the key is said; the last line deletes the folder", () => {
+    const root = volume("wal");
+    const out = paste(root);
+    assert.deepEqual(copied(out), ["copied keys/volume.kek", ...NAMES.map((n) => `copied ${n}`)]);
+    const saved = /Within a day: rm -r (\S+)/.exec(out)![1]!;
+    for (const name of NAMES) {
+      const db = openDb(join(saved, `${name}.sqlite`));
+      assert.equal(db.get<{ n: number }>("SELECT COUNT(*) AS n FROM t")?.n, 601);
+      db.close();
+    }
+  });
+
+  for (const big of ["file", "wal"] as const) {
+    test(`a copy cut short (the ${big === "file" ? "database" : "-wal"} past the size limit) is never called copied`, () => {
+      assert.deepEqual(copied(paste(volume(big), "ulimit -f 1000; ")), ["copied keys/volume.kek", ...NAMES.map((n) => `NOT SURE ${n}`)]);
+    });
+  }
+
+  test("a missing file and a missing volume.kek are said; too little room copies nothing", () => {
+    const root = volume("file");
+    rmSync(join(root, "keys", "volume.kek"));
+    renameSync(join(root, "control", "oauth.sqlite"), join(root, "control", "gone"));
+    const out = copied(paste(root));
+    assert.match(out[0]!, /^NOT COPIED keys\/volume\.kek/);
+    assert.deepEqual(out.slice(1), ["copied control/accounts", "MISSING control/oauth", "copied keys/keys"]);
+    assert.equal(existsSync(join(root, readdirSync(root).find((n) => n.startsWith("saved-"))!, "control", "oauth.sqlite-wal")), true, "the -wal left behind is kept");
+    const saves = (): number => readdirSync(root).filter((n) => n.startsWith("saved-")).length;
+    const before = saves();
+    assert.deepEqual(copied(paste(root, "df() { printf 'h\\nfs 9 9 1000 9%% /\\n'; }; ")), ["STOPPED: too little room on /data, nothing copied".replace("/data", root)]);
+    assert.equal(saves(), before);
   });
 });
 

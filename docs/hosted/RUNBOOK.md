@@ -63,7 +63,7 @@ the volume, and what leaves for R2 is sealed to a recovery key whose private hal
      Settings → Build then shows "Dockerfile, set via variable". The root directory stays the repo root.
      VERIFIED 2026-10-29.
    - Settings → Deploy:
-     - healthcheck path `/readyz`;
+     - healthcheck path `/livez`, never `/readyz` ("The healthcheck", below);
      - **one replica**: the rate limits live in memory, and the stores must have one writer.
    - Railway turns on **auto-deploy on every push to master**. Since 2026-11-04 (Mike) the service deploys from a
      branch of its own instead: Settings → Source, the branch is `hosted-live`, which the release process moves
@@ -180,7 +180,8 @@ the domain on Cloudflare.
      accounts database refused the write). Litestream's own `level=ERROR` lines say why. A restart doesn't fix it;
      the token or R2 does. `[hosted] backup.uploads.ok after=<n>` says it landed again.
    - A fresh boot can't read `stale` before 30 minutes (the clock starts with the sidecar), so a deploy passes the
-     healthcheck. Railway calls `/readyz` at deploy time only, so a later `503` restarts nothing.
+     healthcheck even while that is still `/readyz`. After the deploy Railway keeps checking, and restarts the
+     server when the check keeps failing: that is why the healthcheck path is `/livez` ("The healthcheck", below).
    - The body never holds an id or a key. If it ever does, that's a bug.
 3. **The proxy's hops** (INTERFACE-GAPS §4). Find your own IP (`curl -s https://ifconfig.me`), then run the
    `/readyz` curl again. The log shows `[hosted] /readyz X-Forwarded-For: …`. `TRUST_PROXY` is the number of
@@ -464,10 +465,115 @@ limit). If bots show up in the counts (`demo`), lower the caps or turn it off; T
 `BACKUPS=off`, `HOSTED_DEMO_ORIGINS=http://localhost:3000` (the site's dev origin) and a key in
 `DEMO_ANTHROPIC_API_KEY`; that run spends from the same workspace.
 
+### The healthcheck: `/livez`, not `/readyz` (2026-12-22)
+
+Railway keeps calling the healthcheck path after a deploy. A server that fails it repeatedly is marked Unresponsive
+and restarted under the restart policy (docs.railway.com/deployments/healthchecks, "Continuous healthchecks", read
+2026-12-22). The docs don't say how often it checks or how many failures it takes; one user reported a check every
+30 seconds. There is no switch for it except removing the healthcheck.
+
+- **`/livez` is for Railway.** `503` when start-up hasn't finished, or a control database stops answering. It leaves out
+  what a restart would make worse: damaged keys (people signed in keep working, but the next start refuses), a control
+  database file damaged or gone while the server still answers, and backups (a restart doesn't bring R2 back, and a start needs R2, so a restart during an R2 outage would
+  take a working server down).
+- **`/readyz` is for people and the alarm.** The same checks, plus the keys and the backups.
+- **`/healthz`** says only that the process answers. The image's own healthcheck uses it.
+
+**Moving the setting from `/readyz` to `/livez`, once.** It is a dashboard setting. This service has no config file in
+the repo, and Railway's `railway.json` / `railway.toml` are closed to new services and stop being read on 2027-01-01.
+The order matters: a deploy whose path answers `404` fails its healthcheck.
+
+1. Deploy the code that has `/livez`. Check `curl -s https://app.counterparts.ai/livez` says `"live":true`.
+2. Settings → Deploy → Healthcheck Path: `/livez`. Railway stages the change.
+3. Press Deploy on the staged change. It redeploys the service, about 20 seconds down, so pick a quiet moment.
+   (Holding Alt while pressing Deploy saves it without a redeploy. The running deployment then probably keeps
+   checking `/readyz` until the next one; unverified.)
+4. Check that the new deployment's details name `/livez`, and curl both paths.
+
+Between steps 1 and 3 Railway still watches `/readyz`, as it did before: backups stale for 30 minutes could get the
+server restarted. A fresh start has 30 minutes before it can read `stale`, so do step 3 within that time.
+
+**Before going back to code without `/livez`, set the path back to `/readyz` first.** Railway's docs say a rollback
+restores the image and the variables. They don't mention the healthcheck path.
+
 ### Down from outside (PING1, 2026-12-15)
 
-The alerts above come from the server, so they go quiet when it's down. `.github/workflows/uptime.yml` looks
-from outside: every 15 minutes GitHub curls `/readyz` and the run fails unless every check is `ok` (five tries,
+**Woken by the alarm? Do this.**
+
+**1. Is it really down?** `curl -s -m 20 https://app.counterparts.ai/readyz`
+
+- **Every check says `ok`:** it came back by itself. Save the evidence (step 2), then go back to bed.
+- **It answers JSON with only `backups` not `ok`:** the app is up. Don't restart, it won't help. It can
+  wait for morning: search this page for `backups: "stale"`.
+- **It answers JSON with `control` or `keys` as `down`:** **don't restart, even if people are locked out.** The next
+  start may refuse, and the running server may hold the only good copy. Copy the volume's files first ("Copy the
+  files", just below step 4), then get help.
+- **An error page, a 502 or no answer:** it's down. Go on.
+
+**2. Save the evidence, two minutes at most.** In Railway, open the project, then the service `counterparts`, and take
+a screenshot of each. If one is slow to find, skip it.
+
+1. Deployments: the active deployment's status, and an exit code or stop reason if it shows one.
+2. Its deploy log: the last lines and their time.
+3. Its HTTP log: the first failed request and its time.
+4. Metrics: where the memory and CPU lines stop.
+
+**3. Restart it.** Not Redeploy, not Rollback. One way is enough:
+
+- **Command line**, from `~/counterparts`: `railway restart --service counterparts --yes`. This worked on 2026-12-22.
+- **Dashboard:** open the active deployment, press `Cmd+K`, type `restart` and choose the restart. If the deployment
+  says Crashed, it has its own Restart button. (From Railway's docs; not tried here.)
+
+**4. Did it work?** Give it a minute. On 2026-12-22 it took about 15 seconds.
+
+- The `/readyz` curl says `"ready":true`.
+- `railway logs --service counterparts --lines 50` has a new `[hosted] serving …` line.
+
+**Still down after three minutes?** Look in the log for `[hosted] did not start:`. If it names the bucket or R2, check
+Cloudflare's status page: the server can't start while R2 is down, so wait for R2, then restart once more. Otherwise
+don't keep restarting. Check status.railway.com (it leaves out small incidents), and ask for help at
+station.railway.com. Posts there are public: no keys, and no log lines about people.
+
+**Copy the files** (only for `control` or `keys` down). `railway ssh --service counterparts`, then paste this whole
+block. It changes nothing the server uses, and it never leaves the volume. **The folder it makes opens every store's
+backup**, and holds everyone's addresses: never download or post it.
+
+```sh
+( umask 077; df -h /data
+need=$(( $(du -sk /data/control | cut -f1) + $(du -sk /data/keys | cut -f1) )); free=$(df -Pk /data | awk 'NR==2 {print $4}')
+[ "$free" -gt $(( need * 2 + 102400 )) ] || { echo "STOPPED: too little room on /data, nothing copied"; exit 1; }
+d=/data/saved-$(date -u +%Y%m%dT%H%M%SZ); mkdir -p "$d/control" "$d/keys" || exit 1
+cp -p /data/keys/volume.kek "$d/keys/" && cmp /data/keys/volume.kek "$d/keys/volume.kek" && echo "copied keys/volume.kek" ||
+  echo "NOT COPIED keys/volume.kek: without it the copied keys can't be opened"
+for f in control/accounts control/oauth keys/keys; do said="NOT SURE $f"; for try in 1 2 3 4 5; do
+  [ -e "/data/$f.sqlite" ] || said="MISSING $f"
+  rm -f "$d/$f.sqlite" "$d/$f.sqlite-wal"
+  cp -p "/data/$f.sqlite" "$d/$f.sqlite" &&
+    { [ ! -e "/data/$f.sqlite-wal" ] || cp -p "/data/$f.sqlite-wal" "$d/$f.sqlite-wal"; } &&
+    cmp "/data/$f.sqlite" "$d/$f.sqlite" && said="copied $f" && break
+  sleep 1
+done >/dev/null 2>&1; echo "$said"
+  [ -e "/data/$f.sqlite" ] || cp -p "/data/$f.sqlite-wal" "$d/$f.sqlite-wal" 2>/dev/null
+done
+ls -l /proc/[0-9]*/fd/* 2>/dev/null | grep -E 'sqlite.*deleted'; ls -l "$d"/*
+echo "Within a day: rm -r $d" )
+```
+
+- It should say `copied` four times (a damaged file copies too). `MISSING` means the file is gone from the volume
+  (its `-wal` is still copied when there is one).
+  `NOT SURE` means a copy failed or the file kept changing: don't rely on that copy. Paste the block once more, which
+  makes a second folder.
+- **`STOPPED`** means the volume is nearly full. Don't delete anything to make room: get help.
+- Why it's safe on a running server: it only reads. The database is copied before its `-wal`, then compared again. If
+  it changed in between, the pair might not fit together, so both are copied again.
+- **A line with `(deleted)`** means a file is gone from the volume but the running server still has it. A restart would
+  lose it for good. The path in that line (`/proc/…/fd/…`) is how to copy it out: keep it for whoever helps.
+- Get help: the coordinator, with what it printed.
+- **Delete the folder within a day.** Nothing else deletes it. Set a reminder on your phone now, with the `rm -r` line
+  the block printed last.
+
+**How the check works.** The alerts above come from the server, so they go quiet when it's down.
+`.github/workflows/uptime.yml` looks from outside: every 15 minutes GitHub curls `/readyz` and the run fails unless every check is `ok` (five tries,
 45 seconds apart; stale backups fail it, and so does `off`, which the server itself counts as ready). GitHub emails
 a failed scheduled run to whoever last changed that file's schedule, so if someone else edits the cron line, the
 emails go to them. Once, check it reaches you: GitHub Settings > Notifications > Actions has email on for failed
@@ -644,10 +750,10 @@ with the echo off and drops it when it is done. Never a variable, never a file o
 
 1. Attach the new, empty volume at `/data`, with the same variables and the same bucket.
 2. **Hold the server**: Settings → Deploy → Custom Start Command
-   `node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts hold`, and deploy. `hold` answers `/readyz` and
-   nothing else (everyone else gets "Down for maintenance"), opens nothing on the volume, and keeps the container up
+   `node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts hold`, and deploy. `hold` answers `/livez`, `/readyz` and
+   `/healthz`, and nothing else (everyone else gets "Down for maintenance"), opens nothing on the volume, and keeps the container up
    so `railway ssh` reaches it. The log says `holding on port 8080 …`. (Unverified on Railway: that the deploy
-   passes its healthcheck on hold's `/readyz` and `railway ssh` reaches it. The local drill proves the commands.)
+   passes its healthcheck on hold's `/livez` and `railway ssh` reaches it. The local drill proves the commands.)
 3. `railway ssh`, then:
 
    ```sh
@@ -1061,7 +1167,7 @@ the family**: the stores that exist at the migration keep their keys (below), an
    otherwise leave no working copy of any key in the bucket. It also refuses beside a running server.)
 5. **Run it with the server stopped, in `hold`**: Settings → Deploy → Custom Start Command
    `node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts hold`, and deploy (as Restore, step 2: `hold`
-   answers `/readyz`, so the deploy passes the healthcheck; it opens nothing on the volume and writes no running
+   answers `/livez` and `/readyz`, so the deploy passes the healthcheck and Railway's later checks; it opens nothing on the volume and writes no running
    server's mark, so `migrate-keys` doesn't refuse beside it; the log says `holding on port 8080 …`; the app shows
    "Down for maintenance" until step 6's deploy). Then `railway ssh`, and
    `node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts migrate-keys --recovery-fingerprint <fingerprint>`.
@@ -1083,7 +1189,7 @@ the family**: the stores that exist at the migration keep their keys (below), an
 
    **The other way, a start command that exits**, only if `railway ssh` can't reach `hold`: the `migrate-keys` line
    above (or the `--abort-control-rekey` one) as the Custom Start Command, deploy once, read the log, then clear it.
-   It never listens, so that deploy can't pass the `/readyz` healthcheck: expect it shown as failed even when the log
+   It never listens, so that deploy can't pass the healthcheck: expect it shown as failed even when the log
    ends `done`, and no process serving (the app down) until the start command is cleared and the service deployed
    again. With the restart policy ON_FAILURE an exit 0 isn't restarted; a refusal (exit 1) is, up to 10 times, which
    is harmless (each run refuses or says `done` again) but says to clear the start command. If the serving container
@@ -1308,14 +1414,14 @@ In-App; the usage email alert is $25, with a hard limit of $150 (left as is); th
      form, a 10 s timeout, and it shows the status code your endpoint answered (CONFIRMED, same page).
    - Plan requirement NOT CONFIRMED.
 
-What none of this sees: a container that runs and answers wrongly. Railway's healthcheck runs at deploy time only
-("Railway does not monitor the healthcheck endpoint after the deployment has gone live",
-docs.railway.com/reference/healthchecks), so `backups: "stale"` and its log line reach no one until someone curls
-`/readyz` or reads the log. An outside uptime checker would close that; it is not set up, on purpose.
+What none of this sees: a container that runs and answers wrongly. Railway's healthcheck goes on after the deploy, but
+it asks `/livez`, which leaves backups and keys out on purpose ("The healthcheck", above). `backups: "stale"` reaches someone
+through the outside check of `/readyz` ("Down from outside", above), whose runs can come hours apart, or when someone
+curls `/readyz` or reads the log.
 
 ### Daily check during the beta
 
-Nothing outside watches `backups: "stale"`, so the coordinator's morning read (which already reads the night's log)
+The outside check can be hours late, so the coordinator's morning read (which already reads the night's log)
 does it:
 
 1. `curl -s https://app.counterparts.ai/readyz`: every check `"ok"`.
