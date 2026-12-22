@@ -181,7 +181,6 @@ import {
   earlierMark,
   everydayFactor,
   labelHead,
-  foldedOverIn,
   isFoldPair,
   informativeness,
   localKey,
@@ -1984,7 +1983,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
       ...(dueOn === null ? {} : { due: true as const }),
       journal,
       faded: fadedIds.has(c.id),
-      ...(head === null ? {} : { now: canName(head) ? head : "a later version", ...(after?.faded === true ? { nowFaded: true as const } : foldedOverIn(pairs, c.id, head) ? { folded: true as const } : {}) }),
+      ...(head === null ? {} : { now: canName(head) ? head : "a later version", ...(after?.faded === true ? { nowFaded: true as const } : after?.folded === true ? { folded: true as const } : {}) }),
     };
   });
 
@@ -2194,7 +2193,7 @@ function factItem(
     if (after !== null) {
       now = canName(after.id) ? after.id : "a later version";
       nowFaded = after.faded;
-      folded = !nowFaded && foldedOverIn(pairs, c.id, after.id);
+      folded = after.folded;
     }
   }
   // Matched earlier memories first, the best match first (2026-11-14: two

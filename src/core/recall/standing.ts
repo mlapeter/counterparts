@@ -216,10 +216,9 @@ export function standingOf(
   // neighbours and the dream's bundles name too (review of #408): on A→B→C, A
   // reads "now [C]", not "now [B]". `labelHead` finds it, past a forgotten or
   // corrected one in the middle, and decides whether it is earlier at all. One
-  // held for deletion is not named (`deniedIds`).
+  // held for deletion is not named (`held`).
   const after = changedOver ? labelHead(store, id) : null;
-  const head = after === null || denies(store, after.id) ? null : after.id;
-  const now: string[] = head === null ? [] : [head];
+  const now: string[] = after === null || after.held === true ? [] : [after.id];
   const front: string[] = [];
   const back: string[] = [];
   const said: string[] = [];
@@ -236,7 +235,7 @@ export function standingOf(
   }
   if (now.length > 0) {
     // A dream fold's part is part of the fold, not replaced by it (`foldedOver`).
-    if (foldedOverIn(pairs, id, head)) {
+    if (after?.folded === true) {
       front.push(`Folded into ${ids(now)}`);
       said.push(`folded into ${now.slice(0, STANDING_MAX_POINTERS).join(", ")}`);
     } else if (after?.faded === true) {
@@ -427,15 +426,25 @@ export interface LabelHead {
   readonly id: string;
   /** Nothing live holds now: `id` is the last replacement forgotten. It still opens by id. */
   readonly faded: boolean;
+  /** `id` is a dream fold and this memory one of its parts: said `folded into` (`foldedOver`'s rule). */
+  readonly folded: boolean;
+  /** Every newer one is held for removal: say no more than "a later version", never `id`. */
+  readonly held?: true;
 }
 
-/** Is `id` removed, or held for removal? One that cannot be read is not named. */
-function denies(store: Partial<Pick<Store, "deniedIds">>, id: string): boolean {
-  try {
-    return store.deniedIds?.().includes(id) === true;
-  } catch {
-    return true;
-  }
+/** Is an id removed, or held for removal? One read, when first asked; unreadable means yes. */
+function deniedBy(store: Partial<Pick<Store, "deniedIds">>): (id: string) => boolean {
+  let denied: ReadonlySet<string> | null | undefined;
+  return (id) => {
+    if (denied === undefined) {
+      try {
+        denied = new Set(store.deniedIds?.() ?? []);
+      } catch {
+        denied = null;
+      }
+    }
+    return denied === null || denied.has(id);
+  };
 }
 
 /**
@@ -445,54 +454,62 @@ function denies(store: Partial<Pick<Store, "deniedIds">>, id: string): boolean {
  * This walk goes on through:
  *   - a holder that was FORGOTTEN (`FORGOTTEN_REASONS`), by its own settles;
  *   - a holder that was itself CORRECTED: it was wrong, so the label names what
- *     corrected it and never the wrong one.
+ *     corrected it and never the wrong one;
+ *   - a holder HELD for removal: never named, so the one before or after it is.
  * It answers the live end; else the last forgotten one, `faded`; else null.
- * Anything else that left (removed or held for removal by the person, undone, a
- * twin) ends the walk as it ends `headOf`'s, and is never named. A fold's part
- * or a near-copy (`SAME_SAID_SOURCES`) whose newer one was forgotten still
- * holds, so it gets no `faded` label.
+ * Anything else that left (removed, undone, a twin) ends the walk as it ends
+ * `headOf`'s. Two things leave the memory standing, with no label:
+ *   - only a fold or a near-copy (`SAME_SAID_SOURCES`) stood over it, and that
+ *     one is gone: it said the same thing, and what happened to it since (a
+ *     correction may be about another part) says nothing about this one;
+ *   - the chain comes back to it, with nothing live on the way.
  *
  * LABELS ONLY. What recall swaps, folds, skips or closes still asks `headOf`:
- * nothing is hidden behind a memory found past a forgotten one. Where `headOf`
- * finds a head this finds one too, the same or a later one. Bounded as
+ * nothing is hidden behind a memory found past a forgotten one. Bounded as
  * `headOf` is; never throws.
  */
 export function labelHead(store: StandingStore, id: string): LabelHead | null {
   try {
+    const denied = deniedBy(store);
     const seen = new Set<string>([id]);
     const start = store.row(id);
     if (start === undefined) return null;
     let end: string | null = null;
     let gone: string | null = null;
+    let held: string | null = null;
     // A settle that really replaced something has been crossed on the way.
     let replaced = false;
-    const over = (x: string): string | null => {
-      const p = newestOver(store, x);
+    // The newest settle over `x`, by a memory that may be named when there is one.
+    const over = (x: string): ContradictionRow | undefined => {
+      const pairs = store.contradictionsOf([x]).get(x) ?? [];
+      const p = newestOverIn(pairs.filter((q) => q.holds === null || !denied(q.holds)), x) ?? newestOverIn(pairs, x);
       if (p !== undefined && !SAME_SAID_SOURCES.has(p.source)) replaced = true;
-      return p?.holds ?? null;
+      return p;
     };
-    let next: string | null = start.superseded_by ?? over(id);
+    const first = start.superseded_by === null ? over(id) : undefined;
+    let next: string | null = start.superseded_by ?? first?.holds ?? null;
     for (let steps = 0; next !== null && steps < HEAD_MAX_STEPS; steps++) {
+      if (next === id && end === null) return null;
       if (seen.has(next)) break;
       seen.add(next);
       const r = store.row(next);
       if (r === undefined) break;
       if (liveRow(store, next)) {
-        end = next;
-        next = over(next);
-        continue;
-      }
-      if (r.superseded_by !== null) {
+        if (denied(next)) held = next;
+        else end = next;
+      } else if (r.superseded_by !== null) {
         next = r.superseded_by;
         continue;
+      } else {
+        const forgotten = FORGOTTEN_REASONS.has(r.archived_reason ?? "");
+        if (!replaced || (!forgotten && r.archived_reason !== CORRECTED_ARCHIVE_REASON)) break;
+        if (forgotten && !denied(next)) gone = next;
       }
-      const forgotten = FORGOTTEN_REASONS.has(r.archived_reason ?? "");
-      if ((!forgotten && r.archived_reason !== CORRECTED_ARCHIVE_REASON) || denies(store, next)) break;
-      if (forgotten && replaced) gone = next;
-      next = over(next);
+      next = over(next)?.holds ?? null;
     }
-    if (end !== null) return end === id ? null : { id: end, faded: false };
-    return gone === null ? null : { id: gone, faded: true };
+    if (end !== null) return end === id ? null : { id: end, faded: false, folded: first !== undefined && isFoldPair(first) && first.holds === end };
+    if (gone !== null) return { id: gone, faded: true, folded: false };
+    return held === null ? null : { id: held, faded: false, folded: false, held: true };
   } catch {
     return null;
   }
@@ -512,5 +529,5 @@ export function earlierMark(head: string, folded = false, faded = false): string
 /** `id`'s mark, or null when it stands, or when what holds now is held for deletion. Never throws. */
 export function earlierMarkOf(store: StandingStore, id: string): string | null {
   const h = labelHead(store, id);
-  return h === null || denies(store, h.id) ? null : earlierMark(h.id, foldedOver(store, id, h.id), h.faded);
+  return h === null || h.held === true ? null : earlierMark(h.id, h.folded, h.faded);
 }

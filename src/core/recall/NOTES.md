@@ -2621,7 +2621,12 @@ vanished with its holder too. Hiding still follows #311; only the label changed.
   replacement carries the thread on, and none says the old memory holds after all. If one ever does,
   the label still points at the memory that says so.
 - **Held for deletion.** The label used to print the id of a replacement deleted in chat until it was
-  erased (24 hours). It now says nothing, as after the erase. Facts mode keeps "a later version".
+  erased (24 hours). It now names the one before it, or one after it that still stands, or nothing.
+  Facts mode keeps "a later version" when there is no other.
+- **A fold corrected or forgotten** (review of #1091): its parts read as before the fold. The correction
+  is of the fold's words, and may be about another part.
+- **Changed back** (same review): when the chain returns to the memory with nothing live on the way, it
+  is current.
 - **Beside a fold's lead** (`fold-lead.ts`): a summary whose own replacement has faded now says so,
   and then leads with no part, by that file's rule.
 

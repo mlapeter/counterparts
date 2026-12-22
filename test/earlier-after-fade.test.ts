@@ -126,6 +126,26 @@ const old = (a: Adapter): Promise<string> =>
   remember(a, { title: OLD, text: "The quokkaberry jam is kept in the pantry, on the top shelf, behind the flour.", salience: 1, feelings: [{ whose: "owner", emotion: "joy", strength: 1, carried_by: "the jam" }] });
 const routine = (a: Adapter, title: string, text: string, extra: Record<string, unknown> = {}): Promise<string> => remember(a, { title, text, salience: 0, ...extra });
 
+/** Asked in chat: opened, then deleted, which holds it. */
+async function hold(a: Adapter, id: string): Promise<void> {
+  const s = server(a);
+  await s.call("recall", { ids: [id] });
+  await s.call("remember", { remove: { id } });
+  expect(a.counterpart.store.holdState(id)).not.toBeNull();
+}
+
+/** `x` shows, on the prompt hook and in facts, as an ordinary current memory. */
+async function unlabelled(a: Adapter, session: string, x: string): Promise<void> {
+  expect(standingOf(a.counterpart.store, x)?.prefix ?? "").toBe("");
+  expect(earlierMarkOf(a.counterpart.store, x)).toBeNull();
+  const t = prompt(a, session, ASK);
+  expect([...t.surfaced, ...t.footnotes]).toContain(x);
+  expect(lineWith(t.injection, OLD)).not.toMatch(/Earlier \((now|its)/);
+  const f = await facts(a, ASK);
+  expect(f).toContain("CURRENT");
+  expect(f).not.toContain("earlier — ");
+}
+
 const faded = (id: string): string => `Earlier (its replacement [${id}] has faded): `;
 
 describe("the replacement was forgotten", () => {
@@ -134,11 +154,11 @@ describe("the replacement was forgotten", () => {
     const x = await old(a);
     const p = await routine(a, MIDDLE, "Everything in jars was carried out to the garage.", { updates: x, how: "changed" });
     const n = await remember(a, { title: LATEST, text: "All preserves are down in the cellar.", salience: 1, updates: p, how: "changed" });
-    expect(labelHead(a.counterpart.store, x)).toEqual({ id: n, faded: false });
+    expect(labelHead(a.counterpart.store, x)).toEqual({ id: n, faded: false, folded: false });
     forget(a, p);
     const store = a.counterpart.store;
     expect(headOf(store, x)).toBeNull();
-    expect(labelHead(store, x)).toEqual({ id: n, faded: false });
+    expect(labelHead(store, x)).toEqual({ id: n, faded: false, folded: false });
     const t = prompt(a, "sess-middle", ASK);
     expect([...t.surfaced, ...t.footnotes]).toContain(x);
     expect(t.injection).toContain(`Earlier (now [${n}]): `);
@@ -189,20 +209,12 @@ describe("the replacement was corrected", () => {
     const p = await remember(a, { title: MIDDLE, text: "Everything in jars was carried out to the garage.", updates: x, how: "changed" });
     const n = await routine(a, LATEST, "All preserves are down in the cellar.", { updates: p, how: "corrected" });
     forget(a, n);
-    expect(labelHead(a.counterpart.store, x)).toEqual({ id: n, faded: true });
+    expect(labelHead(a.counterpart.store, x)).toEqual({ id: n, faded: true, folded: false });
     expect(standingOf(a.counterpart.store, x)?.prefix).toBe(faded(n));
   });
 });
 
 describe("the person deleted the replacement", () => {
-  /** Asked in chat: opened, then deleted, which holds it. */
-  async function hold(a: Adapter, id: string): Promise<void> {
-    const s = server(a);
-    await s.call("recall", { ids: [id] });
-    await s.call("remember", { remove: { id } });
-    expect(a.counterpart.store.holdState(id)).not.toBeNull();
-  }
-
   /** Nothing any surface says about `x` names `gone`. */
   async function unnamed(a: Adapter, session: string, x: string, gone: string, title: string): Promise<void> {
     const t = prompt(a, session, ASK);
@@ -269,6 +281,22 @@ describe("a fold", () => {
     expect(standingOf(a.counterpart.store, x)).toBeNull();
   });
 
+  test("the summary corrected about another part: this part keeps no label", async () => {
+    const a = adapter();
+    const { x, fold } = await folded(a);
+    await remember(a, { title: "The shed roof still leaks at one corner", text: "The shed roof leaks by the gutter; the patch did not hold.", updates: fold, how: "corrected" });
+    expect(a.counterpart.store.row(fold)?.archived_reason).toBe(CORRECTED_REASON);
+    await unlabelled(a, "sess-fold-corrected", x);
+  });
+
+  test("the summary changed, then forgotten: this part keeps no label", async () => {
+    const a = adapter();
+    const { x, fold } = await folded(a);
+    await remember(a, { title: "The shed got a tin roof", text: "The shed roof is tin now.", salience: 1, updates: fold, how: "changed" });
+    a.counterpart.store.archive(fold, PRUNE_ARCHIVE_REASON);
+    await unlabelled(a, "sess-fold-changed", x);
+  });
+
   test("the summary changed by a memory since forgotten: the line leads with no part, and says the summary is earlier", async () => {
     const a = adapter();
     const { fold } = await folded(a);
@@ -282,6 +310,71 @@ describe("a fold", () => {
   });
 });
 
+describe("back to the first one", () => {
+  test("changed twice, then changed back, the two between forgotten: current again, no label", async () => {
+    const a = adapter();
+    const x = await old(a);
+    const p = await routine(a, MIDDLE, "Everything in jars was carried out to the garage.", { updates: x, how: "changed" });
+    const n = await routine(a, LATEST, "All preserves are down in the cellar.", { updates: p, how: "changed" });
+    const back = await server(a).call("remember", { settle: { holds: x, over: n, how: "changed", why: "the jars came back upstairs" } });
+    expect(back.isError).not.toBe(true);
+    forget(a, p, n);
+    await unlabelled(a, "sess-back", x);
+  });
+});
+
+describe("the newest is held for deletion", () => {
+  /** The label on the old memory names `named`, and nothing said names `gone`. */
+  async function names(a: Adapter, session: string, x: string, label: string, gone: string): Promise<void> {
+    const t = prompt(a, session, ASK);
+    expect(lineWith(t.injection, label)).not.toBe("");
+    const said = [t.injection, await facts(a, ASK), standingOf(a.counterpart.store, x)?.note ?? "", earlierMarkOf(a.counterpart.store, x) ?? ""].join("\n");
+    expect(standingOf(a.counterpart.store, x)?.prefix).toBe(label);
+    expect(said).not.toContain(gone);
+    expect(said).not.toContain(LATEST);
+  }
+  const second = { title: LATEST, text: "All preserves are down in the cellar.", salience: 1, how: "changed" };
+
+  test("the one before it is live: that one is named", async () => {
+    const a = adapter();
+    const x = await old(a);
+    const p = await remember(a, { title: MIDDLE, text: "Everything in jars was carried out to the garage.", salience: 1, updates: x, how: "changed" });
+    const n = await remember(a, { ...second, updates: p });
+    await hold(a, n);
+    await names(a, "sess-held-end", x, `Earlier (now [${p}]): `, n);
+  });
+
+  test("the one before it is forgotten: named as faded", async () => {
+    const a = adapter();
+    const x = await old(a);
+    const p = await routine(a, MIDDLE, "Everything in jars was carried out to the garage.", { updates: x, how: "changed" });
+    const n = await remember(a, { ...second, updates: p });
+    forget(a, p);
+    await hold(a, n);
+    await names(a, "sess-held-faded", x, faded(p), n);
+  });
+
+  test("two replaced the same one, the newer held: the other is named", async () => {
+    const a = adapter();
+    const x = await old(a);
+    const p = await remember(a, { title: MIDDLE, text: "Everything in jars was carried out to the garage.", salience: 1, updates: x, how: "changed" });
+    const n = await remember(a, { ...second, updates: x });
+    await hold(a, n);
+    await names(a, "sess-held-fork", x, `Earlier (now [${p}]): `, n);
+  });
+
+  test("the middle one held: the one after it is still named", async () => {
+    const a = adapter();
+    const x = await old(a);
+    const p = await remember(a, { title: MIDDLE, text: "Everything in jars was carried out to the garage.", salience: 1, updates: x, how: "changed" });
+    const n = await remember(a, { ...second, updates: p });
+    await hold(a, p);
+    expect(standingOf(a.counterpart.store, x)?.prefix).toBe(`Earlier (now [${n}]): `);
+    // The newest one's own "(earlier: …)" pointer is another label's; this one names only what holds.
+    expect(lineWith(prompt(a, "sess-held-middle", ASK).injection, LATEST)).toContain(n);
+  });
+});
+
 describe("the walk", () => {
   function chain(store: Store, count: number): string[] {
     const ids = Array.from({ length: count }, (_, i) => store.put({ type: "memory", kind: "fact", body: `Link number ${String(i)} of a long chain.` }));
@@ -289,13 +382,13 @@ describe("the walk", () => {
     return ids;
   }
 
-  test("a loop through forgotten ones ends, and names none of its own", () => {
+  test("a loop that comes back with nothing live on the way: the memory is current, no label", () => {
     const store = adapter().counterpart.store;
     const [x, p, q] = chain(store, 3) as [string, string, string];
     settle(store, { holds: x, over: q, how: "changed", actor: "owner" });
     store.archive(p, PRUNE_ARCHIVE_REASON);
     store.archive(q, PRUNE_ARCHIVE_REASON);
-    expect(labelHead(store, x)).toEqual({ id: q, faded: true });
+    expect(labelHead(store, x)).toBeNull();
   });
 
   test("a chain longer than the limit stops there, with a bounded number of reads", () => {
@@ -307,7 +400,7 @@ describe("the walk", () => {
       row: (id: string) => ((reads += 1), store.row(id)),
       contradictionsOf: (list: readonly string[]) => ((reads += 1), store.contradictionsOf(list)),
     };
-    expect(labelHead(counted, ids[0] as string)).toEqual({ id: ids[HEAD_MAX_STEPS] as string, faded: true });
+    expect(labelHead(counted, ids[0] as string)).toEqual({ id: ids[HEAD_MAX_STEPS] as string, faded: true, folded: false });
     expect(reads).toBeLessThanOrEqual(4 * HEAD_MAX_STEPS + 2);
   });
 

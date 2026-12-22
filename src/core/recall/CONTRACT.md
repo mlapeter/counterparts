@@ -747,10 +747,11 @@ did not settle it.
 held; `standing.ts#labelHead`). `headOf` stops at an archived holder; the label goes on past one
 that was forgotten (archived `pruned` or `faded-by-decay`) or was itself corrected, to the live
 end: `Earlier (now [id])`. With no live end it reads `Earlier (its replacement [id] has faded)`,
-naming the last forgotten one, which still opens by id. A corrected one is never named. One
-the person deleted, or that is held for deletion, ends the walk and is never named; so does one that left for
-any other reason. A fold's part, and the older of a near-copy (a dream merge, a retelling), get no
-"has faded": the newer one said the same thing, so losing it makes nothing out of date.
+naming the last forgotten one, which still opens by id. A corrected one is never named. One held for deletion is
+never named: the one before it is, or a later one that still stands. One erased, or gone for any other reason, ends
+the walk. A chain that comes back to the memory with nothing live on the way leaves it current, with no label. A fold's part, and the older of a near-copy (a dream merge, a retelling), get no
+"has faded": the newer one said the same thing, so losing it makes nothing out of date. And with only such a one
+over it, the walk stops where that one was forgotten or corrected: a correction may be about another part.
 **Labels only:** what recall hides, folds, swaps or closes still asks `headOf`, whose answers are
 unchanged. Every place that prints the label uses this one: footnotes and the loud line, facts,
 meaning, a read by id, a write's neighbours, the dream's and reflection's bundles, the wake's lines.
