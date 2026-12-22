@@ -2337,7 +2337,7 @@ export class McpServer {
     // so a retry does not run into `already-settled`.
     const settle = settleArg === undefined ? null : this.settleOutcome(settleArg as Record<string, unknown>);
     // FEELINGS ACROSS A REVISION (2026-12-21): read before the answer, so a carry can say so in the settle's own note.
-    const felt = args["feelings"] === undefined && !this.readerHost() ? this.carryFeelings(deposit) : this.recordFeelings(deposit, reader.feelings, model);
+    const felt = args["feelings"] === undefined && !this.readerHost() ? this.carryFeelings(deposit, args["how"] === "resolved") : this.recordFeelings(deposit, reader.feelings, model);
     const answered = carriedNote(deposit, felt);
     return this.depositResult("remember", answered, {
       // FEELINGS CARRY ACROSS A REVISION (TRY gauntlet, 12-21): a revision that sends no `feelings` at all keeps the
@@ -2362,7 +2362,7 @@ export class McpServer {
       ...this.sameDatedOf(deposit, dated, [], session),
       ...factsEcho(deposit, facts),
       ...tagsEcho(deposit, tags),
-      ...this.settledOf(answered, args["how"] !== undefined),
+      ...this.settledOf(answered, args["how"] !== undefined, args["how"] === "resolved"),
       ...this.changesHintOf(deposit, text, args["updates"]),
       ...threadOf(deposit),
       ...holdsEcho(this.counterpart.store, deposit),
@@ -2827,7 +2827,7 @@ export class McpServer {
    * it was not applied and which path ran instead. Nothing when nothing was
    * declared.
    */
-  private settledOf(deposit: DepositResult, sentHow: boolean): Record<string, unknown> {
+  private settledOf(deposit: DepositResult, sentHow: boolean, resolution = false): Record<string, unknown> {
     // HELD (2026-10-09, the update guard): the memory named in `updates`
     // looked unrelated, so nothing was settled or linked. Its own words come
     // back with the ask the neighbours carry, and the two ids to settle with.
@@ -2852,6 +2852,8 @@ export class McpServer {
     const o = r.settle;
     if (o !== undefined) {
       if (!o.ok) return { settled: { ok: false, reason: o.reason, detail: o.detail } };
+      // WHAT `updates` IS FOR (2026-12-22, the claude.ai trim): said here, on a `changed` settle, not in the field's words.
+      const note = o.how === "changed" && !resolution ? [o.note, CHANGED_SETTLE_NOTE].filter((n) => n !== undefined).join(" ") : o.note;
       return {
         settled: {
           ok: true,
@@ -2861,7 +2863,7 @@ export class McpServer {
           ...(o.faded === null ? {} : { faded: { before: o.faded.before, after: o.faded.after } }),
           ...(o.archived === null ? {} : { archived: o.archived }),
           ...(o.closed.length === 0 ? {} : { closedFlags: o.closed }),
-          ...(o.note === undefined ? {} : { note: o.note }),
+          ...(note === undefined ? {} : { note }),
         },
       };
     }
@@ -5530,11 +5532,12 @@ export class McpServer {
    *     `changed` one stays live, so the store-wide reads count the moment once, on the newest (`notCarriedOn`).
    *   corrected: nothing is copied (the old one was wrong, and so may its feelings be); the answer lists them, as
    *     resendable strings, and asks the writer to send those that still hold.
-   *   open: both stand; nothing.
+   *   open, and resolved (the older stays current, the fix beside it): both stand; nothing.
    * A throw costs the carry, never the memory, and says so.
    */
-  private carryFeelings(deposit: DepositResult): Record<string, unknown> {
-    if (!deposit.deposited || deposit.memoryId === null) return {};
+  private carryFeelings(deposit: DepositResult, resolution = false): Record<string, unknown> {
+    // A resolution (`how: "resolved"`) leaves the older memory current beside it, as open does: its feelings stay its own.
+    if (resolution || !deposit.deposited || deposit.memoryId === null) return {};
     const r = deposit.revision;
     const settle = r?.settle;
     const how = settle !== undefined && settle.ok ? settle.how : r !== undefined && r.verdict === "replace" && r.successorId === deposit.memoryId ? "replace" : null;
@@ -6253,6 +6256,14 @@ export class McpServer {
     return this.initialized;
   }
 }
+
+/**
+ * A `changed` SETTLE ON A WRITE (2026-12-22): `updates` only over a memory about this one thing, and
+ * `resolved` when the write fixes or answers it rather than replacing it (the old one then stays current).
+ * Moved here from the `updates` field's words to keep claude.ai's tool list small.
+ */
+export const CHANGED_SETTLE_NOTE =
+  "Settle only over a memory about this one thing, not a day of several. If this fixes or answers it rather than replacing it, the word is how: resolved (the old one stays).";
 
 /**
  * THE SETTLE'S FEELING ASK, AFTER A CARRY OR A CORRECTION (2026-12-21): a settle over a felt memory asks for a

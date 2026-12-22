@@ -530,12 +530,12 @@ const REMINDER_PRIVILEGES: readonly Privilege[] = [
 const HOW_PROPERTY = {
   type: "string",
   enum: ["changed", "corrected", "open", "resolved"],
-  description: "With updates: changed (default), corrected (the old was wrong), open (both stand), resolved (this fixes or answers what it left standing; it stays as it was, shown with this beside it).",
+  description: "With updates: changed (default), corrected (the old was wrong), open (both stand), resolved (a fix: the old stays).",
 } as const;
 
 /** The id a memory revises, said once for both write tools. */
 const UPDATES_TEXT =
-  "Id of a memory this revises, only when that memory is about this one thing: a plan changed or called off, news taken back (how: changed), a problem since fixed (how: resolved). Give the change its own title. To close a done one: its id with `eventDate: \"none\"` or `unresolved: false`, and a line saying it is done; a repeating reminder done this once: status \"done\", no eventDate.";
+  "Id of a memory this revises. To close a done one: its id with `eventDate: \"none\"` or `unresolved: false`, and a line saying it is done; a repeating reminder done this once: status \"done\", no eventDate.";
 
 /** Settling two memories that already exist, on `remember` (2026-09-29). */
 const SETTLE_PROPERTY = {
@@ -612,10 +612,13 @@ export const REMEMBER_READING =
  * Said in `remember`'s summary ("what changed since (its own memory, not a
  * day's digest)", short: the small writer tier fits the 2,048 cut; the
  * admission's "Leave salience unset for routine things" went to make room,
- * the `salience` field says it), on its `updates` field, in claude.ai's `remember` (this sentence)
- * and in `session_end`'s admission on every host.
+ * the `salience` field says it), in claude.ai's `remember` (this sentence) and in `session_end`'s
+ * admission on every host but claude.ai. THE CLAUDE.AI TRIM (2026-12-22, its tool list's byte budget):
+ * there the sentence is the one write door, short; `session_end` and `updates` keep master's words,
+ * and the rest (settle only over a one-topic memory; `resolved` for a fix) is said in remember's
+ * answer when a write settles `changed` (`server.ts#settledOf`), and in `how`'s enum.
  */
-export const REMEMBER_CHANGED = "What changed since (a plan called off; a problem fixed, how: resolved) is its own one-topic memory with its own title, not part of a day's digest, with `updates` and its id if in view.";
+export const REMEMBER_CHANGED = "What changed since (a plan called off, a problem fixed) is its own memory, with its own title.";
 export const SESSION_END_CHANGED =
   "Add an entry that `updates` anything dated or open now done. What changed since (a plan called off; a problem fixed, how: resolved) is its own one-topic entry with its own title, not part of a day's digest, with `updates` and its id if in view.";
 /** DIR3 (O12): claude.ai's `remember` reading sentence, softer: no "word for word". */
@@ -2016,7 +2019,7 @@ export const CLAUDE_AI_WORDS: Readonly<
     summary:
       "Save several memories at once: what caught your attention since you last wrote, one idea per entry, in your own words. A tool result asks for this once a conversation has gone on a while; `chapter` is the other half.",
     admission:
-      `When a tool result asks for a write-up. ${SESSION_END_READING} ${SESSION_END_CHANGED}`,
+      `When a tool result asks for a write-up. ${SESSION_END_READING} Add an entry that \`updates\` anything dated or open now done.`,
     // There is no end-of-session ask here; `session` says where the id comes from (DIR3: facts, not orders).
     negativeExamples: ["Each entry holds one idea; a turn-by-turn retelling is not a memory.", "A refused call is worth keeping when the person raised it."],
   },

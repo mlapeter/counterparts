@@ -174,11 +174,11 @@ describe("WK-feel: claude.ai's and ChatGPT's wake ask for feelings", () => {
     for (const [host, w] of Object.entries(got)) assert.ok(!w.includes(CHAT_FEELINGS_LINE), `${host}: no line`);
     const shas = Object.fromEntries(Object.entries(got).map(([k, v]) => [k, sha(v)]));
     assert.deepEqual(shas, MASTER_WAKES);
-    assert.equal(sha(toolDefinitions("claude-ai")), "5bc1e9b85f475a5f"); // #1076: remember's updates say leaving out feelings carries them (was 9c64f0f3f9cf5b51)
-    assert.equal(sha(toolDefinitions("claude-code")), "08fcd6ebedadb8f5"); // #1076: remember's updates say leaving out feelings carries them (was 9aad08fa6c5e48d4)
-    assert.equal(sha(toolDefinitions("claude-desktop")), "830f734b60e92f8e"); // #1076: remember's updates say leaving out feelings carries them (was a737354b808308b9)
-    assert.equal(sha(toolDefinitions("codex")), "08fcd6ebedadb8f5"); // #1076: remember's updates say leaving out feelings carries them (was 9aad08fa6c5e48d4)
-    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "a7615868c9a9045d"); // #1076: remember's updates say leaving out feelings carries them (was eaa85e441f5d6e2c)
+    assert.equal(sha(toolDefinitions("claude-ai")), "c9fbb8ea2de492cb"); // REVERSALS (12-22, after #1076): remember's one line that what changed since is its own memory; how takes resolved (was 5bc1e9b85f475a5f)
+    assert.equal(sha(toolDefinitions("claude-code")), "71e9f7ce7e7b3e31"); // REVERSALS (12-22, after #1076): remember summary, session_end, how takes resolved, proposed glossed (was 08fcd6ebedadb8f5)
+    assert.equal(sha(toolDefinitions("claude-desktop")), "202ce12024711879"); // REVERSALS (12-22, after #1076): as Claude Code (was 830f734b60e92f8e)
+    assert.equal(sha(toolDefinitions("codex")), "71e9f7ce7e7b3e31"); // REVERSALS (12-22, after #1076): remember summary, session_end, how takes resolved, proposed glossed (was 08fcd6ebedadb8f5)
+    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "b1a6364318138fe5"); // REVERSALS (12-22, after #1076): the same remember words (was a7615868c9a9045d)
   });
 
   test("the demo's model, through /demo/turn, never sees the line (its wake is a night's own)", async () => {

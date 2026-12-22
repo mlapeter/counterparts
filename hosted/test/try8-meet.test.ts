@@ -274,11 +274,11 @@ describe("TRY8: every host's tool list unchanged", () => {
   test("claude.ai, Claude Code, Desktop, Codex and the demo", () => {
     // GAUNTLET-R2 (item 4b): remember's admission says "nothing here asks", not "nothing on claude.ai asks" (-8 bytes);
     // was 65861f8ef3f2adc6 / 30849.
-    assert.equal(sha(toolDefinitions("claude-ai")), "5bc1e9b85f475a5f"); // #1076: remember's updates say leaving out feelings carries them (was 9c64f0f3f9cf5b51)
-    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 30908); // #1076: +73 B, remember's updates say leaving out feelings carries them (was 30835)
-    assert.equal(sha(toolDefinitions("claude-code")), "08fcd6ebedadb8f5"); // #1076: remember's updates say leaving out feelings carries them (was 9aad08fa6c5e48d4)
-    assert.equal(sha(toolDefinitions("claude-desktop")), "830f734b60e92f8e"); // #1076: remember's updates say leaving out feelings carries them (was a737354b808308b9)
-    assert.equal(sha(toolDefinitions("codex")), "08fcd6ebedadb8f5"); // #1076: remember's updates say leaving out feelings carries them (was 9aad08fa6c5e48d4)
-    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "a7615868c9a9045d"); // #1076: remember's updates say leaving out feelings carries them (was eaa85e441f5d6e2c)
+    assert.equal(sha(toolDefinitions("claude-ai")), "c9fbb8ea2de492cb"); // REVERSALS (12-22, after #1076): remember's one line that what changed since is its own memory; how takes resolved (was 5bc1e9b85f475a5f)
+    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 31237); // REVERSALS (12-22, after #1076): +329 B over 30908 (the write line 95, how resolved 110, proposed glossed 124)
+    assert.equal(sha(toolDefinitions("claude-code")), "71e9f7ce7e7b3e31"); // REVERSALS (12-22, after #1076): remember summary, session_end, how takes resolved, proposed glossed (was 08fcd6ebedadb8f5)
+    assert.equal(sha(toolDefinitions("claude-desktop")), "202ce12024711879"); // REVERSALS (12-22, after #1076): as Claude Code (was 830f734b60e92f8e)
+    assert.equal(sha(toolDefinitions("codex")), "71e9f7ce7e7b3e31"); // REVERSALS (12-22, after #1076): remember summary, session_end, how takes resolved, proposed glossed (was 08fcd6ebedadb8f5)
+    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "b1a6364318138fe5"); // REVERSALS (12-22, after #1076): the same remember words (was a7615868c9a9045d)
   });
 });

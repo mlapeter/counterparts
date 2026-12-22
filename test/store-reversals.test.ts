@@ -26,6 +26,7 @@ import { stopAsk } from "../src/adapters/claude-code/hooks.js";
 import { codexStopAsk } from "../src/adapters/codex/words.js";
 import { CLAUDE_AI_HOST } from "../src/adapters/hosts.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
+import { CHANGED_SETTLE_NOTE } from "../src/adapters/mcp/server.js";
 import { desktopWriteUpAsk } from "../src/adapters/mcp/server-words.js";
 import { REMEMBER_CHANGED, SESSION_END_CHANGED, toolDefinitions } from "../src/adapters/mcp/tools.js";
 import { Counterpart } from "../src/core/counterpart.js";
@@ -114,16 +115,31 @@ describe("write: a change to something held is asked for at every write door", (
       const said = host === CLAUDE_AI_HOST ? REMEMBER_CHANGED : "what changed since (its own memory, not a day's digest)";
       expect(remember).toContain(said);
       expect(remember.indexOf(said) + said.length).toBeLessThanOrEqual(2_048);
+      // session_end: every host but claude.ai, whose tool list keeps master's words (the claude.ai trim, 12-22).
       const end = String(defs.get("session_end")?.["description"]);
-      expect(end).toContain(SESSION_END_CHANGED);
-      expect(end.indexOf(SESSION_END_CHANGED) + SESSION_END_CHANGED.length).toBeLessThanOrEqual(2_048);
-      // The field says what it is for, not only how to close a done one.
-      const props = (defs.get("remember")?.["inputSchema"] as { properties: Record<string, { description?: string }> }).properties;
-      expect(props["updates"]?.description).toContain("only when that memory is about this one thing");
-      expect(props["updates"]?.description).toContain("a problem since fixed (how: resolved)");
-      expect(props["updates"]?.description).toContain("Give the change its own title.");
-      expect(props["how"]?.description).toContain("resolved (this fixes or answers");
+      if (host === CLAUDE_AI_HOST) expect(end).not.toContain(SESSION_END_CHANGED);
+      else {
+        expect(end).toContain(SESSION_END_CHANGED);
+        expect(end.indexOf(SESSION_END_CHANGED) + SESSION_END_CHANGED.length).toBeLessThanOrEqual(2_048);
+      }
+      // The `how` field names a fix; what `updates` is for is said in the answer (below), not the field.
+      const props = (defs.get("remember")?.["inputSchema"] as { properties: Record<string, { description?: string; enum?: string[] }> }).properties;
+      expect(props["how"]?.enum).toContain("resolved");
+      expect(props["how"]?.description).toContain("resolved (a fix: the old stays)");
     }
+  });
+
+  test("a write that settles `changed` is told to settle only over a one-topic memory, and offered `resolved`; a resolution is not", async () => {
+    const c = brain();
+    const s = new McpServer({ counterpart: c, session: SESSION, scope: "/proj" });
+    const plan = String(payload(await s.call("remember", { text: "Wren and Mae plan to take the harbour cottage from the spring.", title: "Wren and Mae: the harbour cottage" }))["id"]);
+    const off = payload(await s.call("remember", { text: "Wren and Mae have given up the harbour cottage; they stay in the lane.", title: "Wren and Mae: the harbour cottage called off", updates: plan }));
+    expect((off["settled"] as { ok?: unknown; how?: unknown }).ok).toBe(true);
+    expect(String((off["settled"] as { note?: unknown }).note)).toContain(CHANGED_SETTLE_NOTE);
+    const incident = String(payload(await s.call("remember", { text: INCIDENT, title: "Tue: the lad slipped on the iced cellar steps; stove; kittens" }))["id"]);
+    const fix = payload(await s.call("remember", { text: FIX, title: "Cellar steps salted and railed", updates: incident, how: "resolved" }));
+    expect((fix["settled"] as { ok?: unknown }).ok).toBe(true);
+    expect(String((fix["settled"] as { note?: unknown }).note ?? "")).not.toContain(CHANGED_SETTLE_NOTE);
   });
 
   test("the Stop ask, Codex's ask, the chat write-up ask and the neighbours hint name a plan dropped and a problem fixed", () => {
@@ -177,6 +193,11 @@ describe("through remember: a plan called off is `changed`; a fix is `resolved`"
     const fix = payload(await s.call("remember", { text: FIX, updates: incidentId, how: "resolved" }));
     expect(fix["stored"]).toBe(true);
     const fixId = String(fix["id"]);
+    // Both stand, so the incident's feelings stay its own (#1076's carry is for a change): none came to the fix,
+    // and the incident's still count in the store-wide reads.
+    expect(fix["feelings"]).toBeUndefined();
+    expect(c.store.feelingsFor(fixId)).toHaveLength(0);
+    expect(c.store.feelingsLive().map((f) => f.memory_id)).toContain(incidentId);
     // A strongly felt incident keeps its strength; it is not earlier and has no head.
     expect(c.store.row(incidentId)?.fade).toBe(before);
     expect(c.store.row(incidentId)?.fade).toBe(1);
