@@ -210,7 +210,8 @@ describe("a card's arc", () => {
     expect(shown[4]?.kind).toBe("session");
     expect(shown[4]?.moments.map((m) => m.id)).toEqual([s.m7]);
     // The line: the chapter's first sentence naming Han.
-    expect(shown[0]?.line).toBe("Met Han today.");
+    // The first sentence, and the short ones beside it (2026-12-22, `core/excerpt.ts`).
+    expect(shown[0]?.line).toBe("Met Han today. Han is quiet but sharp. Oskar pushed back on the checklist and it got tense.");
     expect(shown[0]?.title).toBe("First week with Han");
     // Feelings side by side, never merged: mine and Mike's.
     expect(shown[0]?.feelings.self.map((f) => f.word)).toEqual(["uneasy", "curious"]);

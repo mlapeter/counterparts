@@ -175,6 +175,9 @@ function wordEnd(text: string, from: number, limit: number, keep: number): numbe
   return space >= keep && space > from + limit * 0.6 ? space : end;
 }
 
+/** What a line too narrow for a whole sentence, or for a note, ends with: words follow. Inside the line's width. */
+export const MORE = "… (more)";
+
 export interface Open {
   readonly start: number;
   /** The words open in the middle of a sentence. */

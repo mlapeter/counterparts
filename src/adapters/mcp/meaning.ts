@@ -64,6 +64,7 @@
  * one prose read per subject memory (the `unresolved` flag). No scan of
  * every memory's prose.
  */
+import { MORE, closeAt, headShown, overOf, sentenceEnds } from "../../core/excerpt.js";
 import type { Counterpart } from "../../core/counterpart.js";
 import { endsInTitle, nameRegex, wholeWordRegex } from "../../core/encode/words.js";
 import { OTHER_EMOTION, wheelEntry } from "../../core/feelings-wheel.js";
@@ -1066,7 +1067,7 @@ function readingsFor(
       by: r.source === "dreamed" ? ("dreamed" as const) : ("reflected" as const),
       date: r.created_at === null ? r.learned_on : localDay(r.created_at, zone) ?? r.learned_on,
       title: clip(oneLine(r.title ?? firstLine(r.body)), TITLE_CHARS),
-      excerpt: clip(oneLine(r.body), 160),
+      excerpt: headShown(r.body, 160, r.id),
     }));
 }
 
@@ -1282,7 +1283,7 @@ export function renderMeaning(r: MeaningResult): string {
 
   if (r.arc.length > 0) {
     out.push("");
-    out.push("ARC (time order; a chapter opens by its episode id, a moment by its mem_ id)");
+    out.push("ARC (time order; a line of each, not all it says: a chapter opens by its episode id, a moment by its mem_ id)");
     for (const l of r.arc) {
       if (l.fold) {
         const span = l.from === null ? "" : l.to === null || l.to === l.from ? `, ${short(l.from)}` : `, ${short(l.from)} → ${short(l.to)}`;
@@ -1769,12 +1770,26 @@ function momentOf(r: MemoryRow, zone: string | undefined): MeaningMoment {
   };
 }
 
-/** A chapter's line: the first sentence a matcher finds, else its first; headings and markup off. */
+/**
+ * A chapter's line: the first sentence a matcher finds, else its first, whole
+ * where it can be, with what comes along after it (`excerpt.ts`); headings and
+ * markup off.
+ */
 function lineOf(text: string, matchers: readonly RegExp[], max: number): string {
   const flat = oneLine(text.replace(/^#{1,6}[^\n]*$/gm, " ").replace(/[*_`>]+/g, ""));
-  const sentences = flat.split(/(?<=[.!?])\s+/).filter((s) => s.trim().length > 0);
-  const hit = sentences.find((s) => matchers.some((re) => re.test(s)));
-  return clip(hit ?? sentences[0] ?? flat, max);
+  let from = 0;
+  let at: { from: number; end: number } | null = null;
+  for (const end of sentenceEnds(flat, 1, flat.length)) {
+    if (end <= from) continue;
+    const hit = matchers.some((re) => re.test(flat.slice(from, end)));
+    if (at === null || hit) at = { from, end };
+    if (hit) break;
+    from = end;
+  }
+  if (at === null) return clip(flat, max);
+  while (/\s/u.test(flat[at.from] ?? "")) at.from += 1;
+  const { end, mid } = closeAt(flat, at.from, Math.min(max, at.end - at.from), at.from, overOf(max));
+  return `${flat.slice(at.from, end)}${mid ? MORE : ""}`;
 }
 
 function parseMeta(meta: string): Record<string, unknown> {
@@ -1813,7 +1828,10 @@ function oneLine(s: string): string {
 }
 
 function clip(s: string, max: number): string {
-  return s.length <= max ? s : `${s.slice(0, Math.max(0, max - 1)).trimEnd()}…`;
+  if (s.length <= max) return s;
+  const words = s.slice(0, Math.max(0, max - MORE.length));
+  const space = words.lastIndexOf(" ");
+  return `${(space > words.length * 0.6 ? words.slice(0, space) : words).trimEnd()}${MORE}`;
 }
 
 function plural(n: number, one: string, many = `${one}s`): string {

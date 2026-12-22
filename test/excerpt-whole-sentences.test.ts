@@ -178,6 +178,19 @@ describe("the lines that come to mind each turn", () => {
   });
 });
 
+describe("recall by meaning", () => {
+  test("a chapter's line and a reading finish their sentence, the condition with it", async () => {
+    const s = server();
+    const c = s.counterpart;
+    const long = `Zqpriya came by after the late shift with flour still on her sleeves and sat on the back step for an hour, and she said she is miserable at the bakery and has been since the spring when the new ovens came, and please could I not tell Sam.`;
+    expect(long.length).toBeGreaterThan(220);
+    c.episodeAsk("s1", { turns: 12, bytes: 9_000 });
+    c.appendEpisode("s1", `${long} ${pad("dusk", 500)}`, { title: "The back step" });
+    const answer = String((await s.call("recall", { question: "How has it been with Zqpriya?", mode: "meaning" })).structuredContent["answer"]);
+    expect(answer).toContain("and please could I not tell Sam.");
+  });
+});
+
 describe("where a sentence ends", () => {
   const split = (t: string): string[] => {
     const out: string[] = [];
