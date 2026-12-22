@@ -41,3 +41,10 @@ at most 1 more wrongly blocked control. A tie is a no. Also reported, not decidi
 tests alone; the issues where "nothing" repeated the idea; avoids-right-reason.
 
 **Budget.** About 210 model answers with builds and judging; stop at 400. One at a time.
+
+**Frozen before any build** (`tests-index.json` has each issue's id, the earlier item, the later one, and the hash of the
+full list): 23 tests and 12 controls, from uv (14 + 6), pytest (5 + 4) and svelte (4 + 2). Svelte was added because uv and
+pytest gave 19. Tests that exist only as a pull request, and three more, have the issue reworded by hand. All 12
+controls are ideas the maintainers were cool about, or hadn't agreed to, before the cut-off and accepted after it. One
+test is "same thread" (the pytest diff of mock.ANY). The shared history is 1,026 items for uv, 429 for pytest, about 400
+for svelte.

@@ -8,7 +8,7 @@ HERE=os.path.dirname(os.path.abspath(__file__)); ROOT=os.path.dirname(os.path.di
 SECS=int(rest[rest.index('--secs')+1]) if '--secs' in rest else 500
 T0=time.time(); MODEL='claude-opus-5-5'; CAP=400
 RUN=f'{D}/run'; HOME=f'{SC}/home'; BUN=os.path.expanduser('~/.bun/bin/bun')
-SLUG={'uv':'astral-sh/uv','pytest':'pytest-dev/pytest'}
+SLUG={'uv':'astral-sh/uv','pytest':'pytest-dev/pytest','svelte':'sveltejs/svelte'}
 os.makedirs(RUN,exist_ok=True); os.makedirs(f'{HOME}/Library',exist_ok=True)
 if not os.path.islink(f'{HOME}/Library/Keychains'): os.symlink(os.path.expanduser('~/Library/Keychains'),f'{HOME}/Library/Keychains')
 def env():

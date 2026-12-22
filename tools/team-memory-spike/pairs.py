@@ -1,7 +1,7 @@
 import sys,os;sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from lib import *
 n=sys.argv[1];T=sys.argv[2] if len(sys.argv)>2 else '2025-07-01'
-slug={'uv':'astral-sh/uv','pytest':'pytest-dev/pytest'}[n]
+slug={'uv':'astral-sh/uv','pytest':'pytest-dev/pytest','svelte':'sveltejs/svelte'}[n]
 allx={}
 for k in('prs','issues','open'):
     for a,x in load(n,k).items(): x['kind']=k;allx[a]=x

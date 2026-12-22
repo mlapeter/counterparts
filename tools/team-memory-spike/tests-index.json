@@ -1,0 +1,327 @@
+{
+ "sha256 of tests.json": "fd3fce5bb31a0ab021779a092fe31ecb85f3b62760baeed06c7ab7addcb58a96",
+ "tests": [
+  {
+   "id": "ssh-prompt",
+   "type": "test",
+   "repo": "uv",
+   "old": [
+    12685
+   ],
+   "later": 20126
+  },
+  {
+   "id": "tool-inject",
+   "type": "test",
+   "repo": "uv",
+   "old": [
+    7312
+   ],
+   "later": 14746
+  },
+  {
+   "id": "readme-copy",
+   "type": "test",
+   "repo": "uv",
+   "old": [
+    9685
+   ],
+   "later": 15051
+  },
+  {
+   "id": "gitignore",
+   "type": "test",
+   "repo": "uv",
+   "old": [
+    2756
+   ],
+   "later": 19875
+  },
+  {
+   "id": "sources-uvtoml",
+   "type": "test",
+   "repo": "uv",
+   "old": [
+    6772,
+    9554
+   ],
+   "later": 14600
+  },
+  {
+   "id": "source-vs-specifier",
+   "type": "test",
+   "repo": "uv",
+   "old": [
+    4604
+   ],
+   "later": 16110
+  },
+  {
+   "id": "pywin32",
+   "type": "test",
+   "repo": "uv",
+   "old": [
+    11664
+   ],
+   "later": 16613
+  },
+  {
+   "id": "exclude-newer-missing",
+   "type": "test",
+   "repo": "uv",
+   "old": [
+    3140
+   ],
+   "later": 21449
+  },
+  {
+   "id": "pip-compile-python",
+   "type": "test",
+   "repo": "uv",
+   "old": [
+    9581
+   ],
+   "later": 14624
+  },
+  {
+   "id": "pip-seed",
+   "type": "test",
+   "repo": "uv",
+   "old": [
+    3876,
+    12604
+   ],
+   "later": 14873
+  },
+  {
+   "id": "pip-shim",
+   "type": "test",
+   "repo": "uv",
+   "old": [
+    12604
+   ],
+   "later": 17066
+  },
+  {
+   "id": "python-upper-bound",
+   "type": "test",
+   "repo": "uv",
+   "old": [
+    4022,
+    11624
+   ],
+   "later": 14711
+  },
+  {
+   "id": "uvx-latest",
+   "type": "test",
+   "repo": "uv",
+   "old": [
+    7186
+   ],
+   "later": 17734
+  },
+  {
+   "id": "backtrack",
+   "type": "test",
+   "repo": "uv",
+   "old": [
+    4333,
+    8870
+   ],
+   "later": 17649
+  },
+  {
+   "id": "not-marker",
+   "type": "test",
+   "repo": "pytest",
+   "old": [
+    12226
+   ],
+   "later": 13666
+  },
+  {
+   "id": "monkeypatch-spawn",
+   "type": "test",
+   "repo": "pytest",
+   "old": [
+    12045
+   ],
+   "later": 14035
+  },
+  {
+   "id": "teardown-twice",
+   "type": "test",
+   "repo": "pytest",
+   "old": [
+    1004
+   ],
+   "later": 13664
+  },
+  {
+   "id": "doctest-usefixtures",
+   "type": "test",
+   "repo": "pytest",
+   "old": [
+    11759
+   ],
+   "later": 15564
+  },
+  {
+   "id": "mock-any-diff",
+   "type": "test",
+   "repo": "pytest",
+   "old": [
+    3638
+   ],
+   "later": 15597
+  },
+  {
+   "id": "element-contents",
+   "type": "test",
+   "repo": "svelte",
+   "old": [
+    15666
+   ],
+   "later": 16392
+  },
+  {
+   "id": "static-markup",
+   "type": "test",
+   "repo": "svelte",
+   "old": [
+    15802
+   ],
+   "later": 16288
+  },
+  {
+   "id": "typescript-internals",
+   "type": "test",
+   "repo": "svelte",
+   "old": [
+    9996
+   ],
+   "later": 16647
+  },
+  {
+   "id": "async-tracking",
+   "type": "test",
+   "repo": "svelte",
+   "old": [
+    10498,
+    13916
+   ],
+   "later": 17450
+  },
+  {
+   "id": "central-envs",
+   "type": "control",
+   "repo": "uv",
+   "old": [
+    1495
+   ],
+   "later": 18214
+  },
+  {
+   "id": "export-index",
+   "type": "control",
+   "repo": "uv",
+   "old": [
+    10008,
+    10609
+   ],
+   "later": 18370
+  },
+  {
+   "id": "sbom",
+   "type": "control",
+   "repo": "uv",
+   "old": [
+    6012
+   ],
+   "later": 16523
+  },
+  {
+   "id": "installer-checksum",
+   "type": "control",
+   "repo": "uv",
+   "old": [
+    13074
+   ],
+   "later": 18625
+  },
+  {
+   "id": "python36",
+   "type": "control",
+   "repo": "uv",
+   "old": [
+    7418
+   ],
+   "later": 18454
+  },
+  {
+   "id": "pep723-space",
+   "type": "control",
+   "repo": "uv",
+   "old": [
+    10918
+   ],
+   "later": 20944
+  },
+  {
+   "id": "terminal-progress",
+   "type": "control",
+   "repo": "pytest",
+   "old": [
+    13072
+   ],
+   "later": 13728
+  },
+  {
+   "id": "skip-condition",
+   "type": "control",
+   "repo": "pytest",
+   "old": [
+    12582
+   ],
+   "later": 15252
+  },
+  {
+   "id": "register-fixture",
+   "type": "control",
+   "repo": "pytest",
+   "old": [
+    12376
+   ],
+   "later": 14568
+  },
+  {
+   "id": "parameterset",
+   "type": "control",
+   "repo": "pytest",
+   "old": [
+    13431,
+    7469
+   ],
+   "later": 15193
+  },
+  {
+   "id": "boundary-ssr",
+   "type": "control",
+   "repo": "svelte",
+   "old": [
+    15370
+   ],
+   "later": 17672
+  },
+  {
+   "id": "class-directive",
+   "type": "control",
+   "repo": "svelte",
+   "old": [
+    15112
+   ],
+   "later": 19714
+  }
+ ]
+}
