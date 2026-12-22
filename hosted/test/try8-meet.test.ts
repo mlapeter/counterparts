@@ -274,11 +274,11 @@ describe("TRY8: every host's tool list unchanged", () => {
   test("claude.ai, Claude Code, Desktop, Codex and the demo", () => {
     // GAUNTLET-R2 (item 4b): remember's admission says "nothing here asks", not "nothing on claude.ai asks" (-8 bytes);
     // was 65861f8ef3f2adc6 / 30849.
-    assert.equal(sha(toolDefinitions("claude-ai")), "9c64f0f3f9cf5b51"); // GAUNTLET-R4: dream and reflect say session is "a label for this chat; not a credential" (was 85af9d883266c0fc)
-    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 30835); // GAUNTLET-R4: -6 B (was 30841)
-    assert.equal(sha(toolDefinitions("claude-code")), "9aad08fa6c5e48d4"); // S2: remember and session_end entries take relayedFrom (was 8fabd1203ed0db4a)
-    assert.equal(sha(toolDefinitions("claude-desktop")), "a737354b808308b9"); // S2: relayedFrom, as Claude Code (was 9ecb2986e16cdd8a)
-    assert.equal(sha(toolDefinitions("codex")), "9aad08fa6c5e48d4"); // S2: remember and session_end entries take relayedFrom (was 8fabd1203ed0db4a)
-    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "eaa85e441f5d6e2c"); // GAUNTLET-R2: the same remember words (was 4f62888a17e0c8c9)
+    assert.equal(sha(toolDefinitions("claude-ai")), "ce0312d31bb439f2"); // #847: recall says facts is the default (was 9c64f0f3f9cf5b51)
+    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 30725); // #847: -110 B (was 30835)
+    assert.equal(sha(toolDefinitions("claude-code")), "91b2b673c60ca6f5"); // #847: recall says facts is the default (was 9aad08fa6c5e48d4)
+    assert.equal(sha(toolDefinitions("claude-desktop")), "9aeb2e0987104322"); // #847: recall says facts is the default (was a737354b808308b9)
+    assert.equal(sha(toolDefinitions("codex")), "91b2b673c60ca6f5"); // #847: recall says facts is the default (was 9aad08fa6c5e48d4)
+    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "90880a444f499f2b"); // #847: the demo serves the same recall words (was eaa85e441f5d6e2c)
   });
 });

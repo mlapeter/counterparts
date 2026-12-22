@@ -1107,14 +1107,15 @@ describe("through the tool", () => {
     expect(block(long).at(-1)?.trim()).toBe(longText);
   });
 
-  test("a question without a mode is refused and taught the two; ids take none", async () => {
+  test("a question without a mode is a facts search and says so; ids take none", async () => {
     const c = brain();
     seed(c);
     const id = c.store.put({ type: "memory", kind: "fact", body: "The zqtool answer." });
     const s = server(c);
-    const refused = body(await s.call("recall", { question: "zqtool" }));
-    expect(refused["reason"]).toBe("mode-required");
-    expect(String(refused["modes"])).toContain('"facts"');
+    const bare = body(await s.call("recall", { question: "zqtool" }));
+    expect(bare["mode"]).toBe("facts");
+    expect(bare["ids"]).toEqual([id]);
+    expect(String(bare["modeDefaulted"])).toContain('"meaning"');
     expect(body(await s.call("recall", { question: "zqtool", mode: "vibes" }))["reason"]).toBe("mode-unknown");
     const facts = body(await s.call("recall", { question: "zqtool", mode: "facts" }));
     expect(facts["mode"]).toBe("facts");
