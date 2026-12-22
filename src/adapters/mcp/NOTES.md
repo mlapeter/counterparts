@@ -2864,8 +2864,12 @@ stands, and copying the label onto an update stands (2026-10-03).
 
 - The line first read "keep both (open)". A session can't do that after the fact: the update has settled the pair, and
   `settle` answers `already-settled`. So it names what works: `settle {holds: theirs, over: the new one, how: changed}`.
-  After a `corrected` there is no way back for a session, so it asks for the words again; the same text word for word
-  is refused as a duplicate even though the first is archived, and the line says that too.
+  Turning it round does not bring back an archived memory, a date the update moved or spent, or an open item it
+  closed, so there the line asks for their words again with `updates` at the new one. The same text word for word is
+  refused as a duplicate, archived or not, and the line says to add to it.
+- Known limit: a guess that copied the label is marked "they said" too. The row does not record that it was copied,
+  so the words say "marked as". Recording it would be the fix, if the read below shows it matters.
+- A standing rule saved with status `asked` gets no line when a `done` guess replaces it.
 - It was first left out beside every `done` memory. In real-model runs the model marked its own guess `done` in 9 of
   10, so the line showed once in 10. It is left out now only when the old one was an ask, a plan or a proposal.
 - Human-memory check: exceptions wear a request down until someone says "she asked for that". This is that reminder.

@@ -288,7 +288,7 @@ dreamer is the model (a background agent the session launches), outside this pro
   important whole. A bundle longer than one tool result — measured as the MCP server sends
   it — comes in parts (phase `part`). A merge or a gist records the fidelity it was made
   from (`detail.fidelity`: whole, excerpt, line — or whole, looked up since).
-- **Whose words** (2026-12-22, lightly held): a memory the person said is marked "they said" in the
+- **Whose words** (2026-12-22, lightly held): a memory marked as the person's words says "they said" in the
   bundle, so the prompt's own rule (never list a ruling) can be followed. Nothing is refused by it.
 - **Lean bundles — an experiment, started 2026-10-23 (Mike's go; `LEAN_BUNDLE`, on).** The
   dream's and the reflection's bundles go out as plain lines under a legend said once —

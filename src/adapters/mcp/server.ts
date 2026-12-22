@@ -58,7 +58,7 @@ import { MCP_OVERSIZE_EVENT, MCP_PART_EVENT, MCP_RECALL_EVENT, MCP_WRITE_EVENT, 
 import { closeHints, holdsHints, HOLDS_HINT_SHOWN_EVENT, mayCloseSubject, mayEndHolds, noteCloseHintsShown } from "../../core/close-hint.js";
 import { SAME_DATED_HINT, SAME_DATED_SHOWN_EVENT, SAME_DATED_TUNABLES, dateHintNote, dateHints, noteDateHintShown } from "../../core/date-hint.js";
 import type { OpenItemHead } from "../../core/close-hint.js";
-import { CONTRADICTION_TUNABLES, HELD_HINT, NEIGHBOURS_HINT, SLOT_HINT, RETELL_SOURCE, contentWords, retellSettleStands, retoldNote, theirsBehindNote, theySaid } from "../../core/reconsolidation.js";
+import { CONTRADICTION_TUNABLES, HELD_HINT, NEIGHBOURS_HINT, SLOT_HINT, RETELL_SOURCE, THEY_SAID, contentWords, retellSettleStands, retoldNote, theirsBehindNote, theySaid, turnRefused } from "../../core/reconsolidation.js";
 import type { AskFolders, Neighbour } from "../../core/reconsolidation.js";
 import { addDays, daySpan, localDate, todayIn } from "../../core/time.js";
 import { updatedDay } from "../../core/updated.js";
@@ -2852,7 +2852,7 @@ export class McpServer {
           ...(o.archived === null ? {} : { archived: o.archived }),
           ...(o.closed.length === 0 ? {} : { closedFlags: o.closed }),
           ...(o.note === undefined ? {} : { note: o.note }),
-          ...(noSettle || o.over === null ? {} : this.theirsBehind(deposit, o.how, o.over)),
+          ...(noSettle || o.over === null ? {} : this.theirsBehind(deposit, o.how, o.over, o.pair)),
         },
       };
     }
@@ -2893,7 +2893,7 @@ export class McpServer {
    * memory settles over an ask, a plan or a proposal: they asked, and it is
    * finished. A standing rule stays told: a writer often marks its own guess `done`.
    */
-  private theirsBehind(deposit: DepositResult, how: string, over: string): { theirs?: string } {
+  private theirsBehind(deposit: DepositResult, how: string, over: string, pair: string): { theirs?: string } {
     if ((how !== "changed" && how !== "corrected") || deposit.memoryId === null) return {};
     const store = this.counterpart.store;
     if (theySaid(store.row(over)) === null) return {};
@@ -2901,7 +2901,10 @@ export class McpServer {
     const was = statusOf(store.row(over)?.status ?? null);
     if (now?.status === "done" && was !== null && PLAN_STATUSES.includes(was)) return {};
     if (theySaid(now) !== null && deposit.facts?.inherited.includes("saidBy") !== true) return {};
-    return { theirs: theirsBehindNote(how, over, deposit.memoryId) };
+    const holds = deposit.memoryId;
+    const took = how === "corrected" || deposit.reminder !== undefined || deposit.thread?.closed === true;
+    const way = turnRefused(store, holds, over) ? "ask" : took ? "again" : "back";
+    return { theirs: theirsBehindNote(way, { over, holds, pair }) };
   }
 
   /**
@@ -3216,7 +3219,7 @@ export class McpServer {
     if (s === undefined) return {};
     const row = this.counterpart.store.row(s.over);
     const title = row === undefined ? null : (row.title ?? lineOf({ body: row.body }));
-    return { slot: { pair: s.pair, over: s.over, ...(title === null ? {} : { title }), rule: s.rule }, slotHint: this.settleHint(SLOT_HINT) };
+    return { slot: { pair: s.pair, over: s.over, ...(title === null ? {} : { title }), ...(theySaid(row) === null ? {} : { saidBy: THEY_SAID }), rule: s.rule }, slotHint: this.settleHint(SLOT_HINT) };
   }
 
   /**

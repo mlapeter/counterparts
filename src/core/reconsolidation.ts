@@ -308,26 +308,42 @@ export const NEIGHBOURS_HINT =
   "These existing memories are close to what you just wrote. Is the new one the newer state of the same thing as one of them (a status moved on, a decision made, the latest release or result)? Then settle it now: remember with only settle {holds: the new id, over: the old id, how: changed, why}; text beside it is stored as a separate memory. If it corrects one, how: corrected; if they disagree and you can't tell which holds, how: open. Otherwise do nothing.";
 
 /**
- * WHOSE WORDS THEY ARE (2026-12-22; words, not a gate), on a memory the person
- * said: in a write's neighbours and in the dream's list. Read off `said_by`.
+ * WHOSE WORDS THEY ARE (2026-12-22; words, not a gate), on a memory marked
+ * as the person's: in a write's neighbours and in the dream's list. Read off `said_by`.
  */
 export const THEY_SAID = "they said";
 
-/** `THEY_SAID` when the row holds the person's own words, else null. */
+/** `THEY_SAID` when the row is marked as the person's words (a copied label counts: the row can't tell), else null. */
 export function theySaid(row: Pick<MemoryRow, "said_by"> | undefined): typeof THEY_SAID | null {
   return saidByOf(row?.said_by ?? null) === "owner" ? THEY_SAID : null;
 }
 
 /**
  * The line after a save that put the person's words behind something not said
- * to be theirs. A standing settle is not a session's to reopen (`settle`:
- * `already-settled`), so it names what a session can do: turn a `changed`
- * round, or save a `corrected` one's words again.
+ * to be theirs. It names only what a session can do (a standing settle is not
+ * one's to reopen: `settle`, `already-settled`):
+ *   - `back`: turn a plain `changed` round;
+ *   - `again`: say their words again over the new one, where turning it round
+ *     would not bring back what the update took (the old one archived, its
+ *     date moved or spent, its open item closed);
+ *   - `ask`: the settle guard would refuse the turn (`slotExempt`), so it is
+ *     the person's to undo.
+ * "Marked as": a label can be copied from an older memory, and the row does
+ * not say which.
  */
-export function theirsBehindNote(how: "changed" | "corrected", over: string, holds: string): string {
-  return how === "changed"
-    ? `${over} was something they said. If they didn't change it themselves, put it back: remember with only settle {holds: "${over}", over: "${holds}", how: "changed", why}.`
-    : `${over} was something they said, and it is now out of recall. If they didn't take it back themselves, save it again as a memory of its own, without updates, adding that it still stands (the same text word for word is refused as a duplicate).`;
+export function theirsBehindNote(way: "back" | "again" | "ask", ids: { readonly over: string; readonly holds: string; readonly pair: string }): string {
+  const { over, holds, pair } = ids;
+  const lead = `${over} is marked as something they said. If they didn't change it themselves, `;
+  if (way === "back") return `${lead}put it back: remember with only settle {holds: "${over}", over: "${holds}", how: "changed", why}.`;
+  if (way === "ask") return `${lead}tell them: undoing it is theirs (counterparts settle --undo ${pair}).`;
+  return `${lead}save what they said again with updates: "${holds}" and saidBy: "owner", with its date if it had one and unresolved: true if it was open. Add that it still stands: the same text word for word is refused.`;
+}
+
+/** Would a session's turn of "`holds` over `over`" be refused by the reading/world guard (`isReversal`)? */
+export function turnRefused(store: Pick<Store, "row">, holds: string, over: string): boolean {
+  const h = store.row(holds);
+  const o = store.row(over);
+  return h !== undefined && o !== undefined && slotExempt(h) && !slotExempt(o);
 }
 
 /**
@@ -2172,7 +2188,7 @@ export interface Neighbour {
   readonly excerpt: string;
   /** A reader host's own note, labelled (option B, `reader-note.ts#readerNoteLine`). Absent: an ordinary memory. */
   readonly reader?: string;
-  /** `THEY_SAID`: the person's own words. Absent: not said to be theirs. */
+  /** `THEY_SAID`: marked as the person's words. Absent: not said to be theirs. */
   readonly saidBy?: typeof THEY_SAID;
   /** `OPEN_ASK_NOTE` or `OPEN_ASK_DATED_NOTE` (AS1): it carries an open ask on the write's subject, so it is listed first; at most one per write. Absent: it does not. */
   readonly openAsk?: string;

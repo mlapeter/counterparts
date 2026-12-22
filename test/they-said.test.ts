@@ -128,7 +128,7 @@ describe("after a save", () => {
       later();
       const now = await save(a, { ...GUESS, updates: rule, ...(saidBy === undefined ? {} : { saidBy }) });
       expect(now.settled).toMatchObject({ ok: true, how: "changed" });
-      expect(now.settled?.theirs).toContain(`${rule} was something they said.`);
+      expect(now.settled?.theirs).toContain(`${rule} is marked as something they said.`);
       expect(now.settled?.theirs).toContain(`settle {holds: "${rule}", over: "${now.id}", how: "changed", why}`);
       expect(a.counterpart.store.row(rule)?.fade).not.toBe(fade as number);
       // Reopening the settled pair is refused, which is why the line doesn't ask for it.
@@ -139,18 +139,50 @@ describe("after a save", () => {
     });
   }
 
-  test("corrected: told it is out of recall, and saying it again brings it back", async () => {
+  test("corrected: following the line brings their words back over the guess", async () => {
     const a = filled();
     const rule = await remember(a, HERE, RULE);
     later();
     const now = await save(a, { ...GUESS, updates: rule, saidBy: "inferred", how: "corrected" });
-    expect(now.settled?.theirs).toContain("out of recall");
+    expect(now.settled?.theirs).toContain(`save what they said again with updates: "${now.id}" and saidBy: "owner"`);
     expect(a.counterpart.store.row(rule)?.archived).toBe(1);
     // The same text word for word is refused, archived or not, so the line says to add to it.
-    expect((await writer(a, HERE).call("remember", RULE)).structuredContent["reason"]).toBe("duplicate-content");
-    const again = await save(a, { ...RULE, text: `${RULE.text} It still stands.` });
-    expect(a.counterpart.store.row(again.id)?.archived).toBe(0);
+    expect((await writer(a, HERE).call("remember", { ...RULE, updates: now.id })).structuredContent["reason"]).toBe("duplicate-content");
+    const again = await save(a, { ...RULE, text: `${RULE.text} It still stands.`, updates: now.id });
+    expect(again.settled).toMatchObject({ ok: true, how: "changed", over: now.id });
+    expect(again.settled?.theirs).toBeUndefined();
+    expect(a.counterpart.store.row(again.id)).toMatchObject({ archived: 0, said_by: "owner" });
     expect(prompt(a, "s-turn", ASK).injection).toContain(RULE.title);
+  });
+
+  for (const status of [undefined, "done"] as const) {
+    test(`their dated memory, updated by a guess${status === undefined ? "" : " marked done"}: following the line keeps the date on their words`, async () => {
+      const a = adapter();
+      const rule = await remember(a, HERE, { ...RULE, eventDate: "2026-11-20" });
+      const now = await save(a, { ...GUESS, updates: rule, saidBy: "inferred", ...(status === undefined ? {} : { status }) });
+      expect(now.settled?.theirs).toContain("with its date");
+      const again = await save(a, { ...RULE, text: `${RULE.text} It still stands.`, updates: now.id, eventDate: "2026-11-20" });
+      expect(again.settled).toMatchObject({ ok: true, over: now.id });
+      expect(a.counterpart.store.row(again.id)?.event_date).toBe("2026-11-20");
+      expect(a.counterpart.store.row(now.id)?.event_date ?? null).toBeNull();
+    });
+  }
+
+  test("their open item, closed by a guess: following the line opens it again", async () => {
+    const a = adapter();
+    const rule = await remember(a, HERE, { ...RULE, unresolved: true });
+    const now = await save(a, { ...GUESS, updates: rule, saidBy: "inferred", status: "done", unresolved: false });
+    expect(now.settled?.theirs).toContain("unresolved: true if it was open");
+    const again = await save(a, { ...RULE, text: `${RULE.text} It still stands.`, updates: now.id, unresolved: true });
+    expect(a.counterpart.store.readProse(again.id).meta["unresolved"]).toBe(true);
+  });
+
+  test("where a session's turn would be refused, it says to tell them", async () => {
+    const a = adapter();
+    const rule = await remember(a, HERE, RULE);
+    const now = await save(a, { ...GUESS, updates: rule, saidBy: "inferred", about: "world" });
+    expect(await settle(a, { holds: rule, over: now.id, how: "changed", why: "theirs" })).toMatchObject({ ok: false, reason: "already-settled" });
+    expect(now.settled?.theirs).toMatch(/tell them: undoing it is theirs \(counterparts settle --undo ctr_/u);
   });
 
   test("quiet when an ask is done, or the new one is theirs, is open, or the old one wasn't theirs", async () => {
@@ -217,10 +249,11 @@ describe("the lists", () => {
             : { action: "settle", holds: guess, over: rule, how: "changed", why: "later practice" };
       const out = (await s.call("dream", { phase: "propose", session: NIGHT, dream: String(began.structuredContent["dream"]), changes: [change] })).structuredContent;
       expect(out["refused"] ?? []).toEqual([]);
+      expect(Object.values(out["landed"] as Record<string, number>).reduce((x, y) => x + y, 0)).toBe(1);
     });
   }
 
   test("the dream's legend says what the mark means", () => {
-    expect(DREAM_LEAN_LEGEND).toContain(`${THEY_SAID} (the person's own words)`);
+    expect(DREAM_LEAN_LEGEND).toContain(`${THEY_SAID} (marked as the person's words)`);
   });
 });
