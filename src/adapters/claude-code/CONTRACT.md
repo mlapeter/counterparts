@@ -596,7 +596,8 @@ row, saying which source answered, existed until the keys were removed — §1a.
     later. **An absorbed prompt typed inside a pause (2026-12-22)** is refused even in a kept
     stretch, with all that follows it up to the next prompt typed outside one
     (`lifecycle.ts#pausedRides`: by its line's stamp, against the pauses of the session's folder
-    and of the one it was typed in, and those the markers carry). With no stamp it rides. **The pause is enforced in capture and asked of the model (PC2b):** a
+    and of the one it was absorbed in, and those the markers carry), unless a marker of its own
+    was written before that pause ended. With no stamp it rides. **The pause is enforced in capture and asked of the model (PC2b):** a
     boundary that refuses prompts sent before the folder's current on-setting began
     (the registry's `since`), with no marker of their own beside them, leaves the session
     one note (`adapter.pause-note.<session>` meta row, widened by a second pause before

@@ -3502,9 +3502,19 @@ shapes only): every one has a `timestamp` and a `cwd`. The stamp is earlier than
 line in all 82 where that could be compared (1 s to 516 s, half over 7 s), and an `enqueue` line stands within 0.1
 to 4.1 s of it. So it is the time of typing, not of absorption. No stamp: the prompt rides with what stands before it.
 
-**Which pauses are asked:** the session's folder's and the one the prompt was typed in, finished or still running,
+**The line's `cwd` is where the message was absorbed,** which is not always where it was typed (2 of 2 real lines
+where the folder changed between).
+
+**Which pauses are asked:** the session's folder's and that of the folder on the line, finished or still running,
 from the folder settings as they are read then; and those the session's markers carry, so an earlier pause is still
 known once a prompt was sent after it.
+
+**Its own marker comes first.** A marker is written only while memory is on, so a message that has one (its key, from
+1 s before to 5 s after its time) is not refused by a pause that ended after the marker was written. One marker
+counts for one message, the nearest in time, so the same words typed twice need two.
+
+**What doesn't end the part that isn't kept:** a host message, or a line with no time. Only a prompt with a time
+outside a pause, or with its own marker, or a new turn.
 
 **What it costs.** The rest of that turn's reply goes too, on-topic or not: which part answers what can't be told.
 It is counted in `refusedPrompts`, and the pause note covers it.
@@ -3512,5 +3522,5 @@ It is counted in `refusedPrompts`, and the pause note covers it.
 **Its limits.** (1) The setting keeps only its latest pause; an earlier one is known only through a marker. (2) After
 the next prompt sent while on, replies are kept whatever they say. (3) Host messages absorbed mid-turn (a hand-back,
 a notification) still ride with their turn. (4) A marker's pause names no folder, so one from another folder the
-session moved to is held against this one's absorbed prompts of that time: the refusing side.
+session moved to is held against this one's absorbed prompts of that time, unless they have their own marker.
 Tests: `test/pause-gaps-pc2.test.ts`, `test/transcript-s3.test.ts`.

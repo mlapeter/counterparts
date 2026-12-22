@@ -251,10 +251,14 @@ export function lastPause(verdict: ScopeVerdict, now: number): Pause | undefined
     .sort((a, b) => b.to - a.to)[0];
 }
 
-/** Each folder's `lastPause`, by one read of the registry at `file`. No file, or one that will not read: none. */
+/** Each folder's `lastPause`, by one read of the registry at `file`, each looked up once. No file, or one that will not read: none. */
 export function pausesIn(file: string | undefined, now: number): (folder: string) => Pause | undefined {
   const registry = file === undefined ? null : readScopes(file).registry;
-  return (folder) => lastPause(lookupScope(registry, folder), now);
+  const asked = new Map<string, Pause | undefined>();
+  return (folder) => {
+    if (!asked.has(folder)) asked.set(folder, lastPause(lookupScope(registry, folder), now));
+    return asked.get(folder);
+  };
 }
 
 /** `<config dir>/scopes.json` — beside the file `config-path.ts` resolved. */
