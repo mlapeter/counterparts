@@ -25,6 +25,7 @@
  * (store §16 G9), so `hashText(secret)` would be the leak wearing a disguise.
  */
 
+import { cardNumberAt, ssnAt } from "./numbers.js";
 import type { SecretFinding } from "./types.js";
 
 export const REDACTION_MARK = "[REDACTED:";
@@ -766,6 +767,26 @@ function shapedToken(text: string, start: number): [number, number] | null {
  * every path is mechanized (§5 G12).
  */
 export const SECRET_FAMILIES: readonly SecretPattern[] = [
+  // TWO NUMBERS THAT ARE NOT CREDENTIALS (2026-12-22): a payment card number and a
+  // US Social Security number. The anchor is the start of any group of digits;
+  // `numbers.ts` reads the whole run it stands in and the words beside it. FIRST, so a
+  // code or PIN family below never takes one group of a card and leaves the other three.
+  {
+    family: "card-number",
+    re: /(?<!\d)\d/g,
+    value: 0,
+    extent: (m, text) => cardNumberAt(text, m.index),
+    propagate: true,
+    why: "A payment card number: issuer prefix, length and Luhn, and nothing beside it that says it is another number.",
+  },
+  {
+    family: "ssn",
+    re: /(?<!\d)\d/g,
+    value: 0,
+    extent: (m, text) => ssnAt(text, m.index),
+    propagate: true,
+    why: "A US Social Security number: 3-2-4 with a valid area, group and serial, or nine digits the words beside them name.",
+  },
   {
     family: "private-key-block",
     re: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
