@@ -855,6 +855,7 @@ describe("the same words again, with no reply between (2026-12-22)", () => {
     test(`set on while already on, mid-turn (${name}): the turn is kept`, () => {
       start("o1");
       const first = typed("ordinary words");
+      sleep(5);
       write();
       runHook("UserPromptSubmit", "o1", { prompt: "ordinary words" });
       const sent = Date.parse(first["timestamp"] as string);
