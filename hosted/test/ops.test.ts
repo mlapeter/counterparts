@@ -662,6 +662,8 @@ describe("/livez, the healthcheck the platform restarts the server on", () => {
 
   test("slow but alive: 200 while another connection holds the write lock, and 200, late, after the process was busy", async () => {
     const { r, dataRoot } = await backed();
+    // The start's own look writes a heartbeat: let it finish, or its wait for this lock (5 s, on this same thread) holds up the ROLLBACK.
+    await r.app.lookAtUploads();
     const held = openDb(join(dataRoot, "control", "accounts.sqlite"));
     held.exec("BEGIN IMMEDIATE");
     try {
