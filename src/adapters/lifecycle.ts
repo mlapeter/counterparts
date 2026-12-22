@@ -90,10 +90,12 @@ import {
   foldersOn,
   lastPause,
   lookupScope,
+  pausesIn,
   onSince,
   readScopes,
   scopesPath,
   stanceOfMode,
+  type Pause,
 } from "./scopes.js";
 import type { ScopeVerdict } from "./scopes.js";
 import {
@@ -143,9 +145,10 @@ export interface HostTurn extends CapturedTurn {
    * PRESENT ON THE FIRST TURN OF A PROMPT ABSORBED MID-TURN (PC1): not a
    * start, but the prompt hook fires for it, so a marker written for it binds
    * here (the first typed-or-absorbed prompt at or after its `from`) and
-   * vouches for nothing later.
+   * vouches for nothing later. `sentAt` is when it was typed (`pausedRides`);
+   * `cwd`, the folder the turn was in when it was absorbed.
    */
-  readonly absorbed?: { readonly key: string };
+  readonly absorbed?: { readonly key: string; readonly sentAt?: number; readonly cwd?: string };
 }
 
 /**
@@ -291,6 +294,59 @@ export function matchMarks(
   }
   for (const i of vouched) late.delete(i);
   return { vouched, late };
+}
+
+/** How long before an absorbed prompt's time its own marker may stand (measured for starts: 246 ms the other way, 22 ms this). */
+const OWN_MARK_BEFORE_MS = 1_000;
+
+/**
+ * WHAT A PAUSED PROMPT TAKES OUT OF A TURN THAT WAS ON (2026-12-22): a prompt
+ * absorbed mid-turn and typed inside a pause, and all that follows it, up to
+ * the next prompt typed outside one, absorbed or a start. What the turn said
+ * before it stays. Each such turn's index, against the absorbed prompt's.
+ *
+ * The pauses asked: the session's folder's (`home`), that of the folder it was
+ * absorbed in (its line's `cwd`, not always the one it was typed in), and those
+ * the session's markers carry, which may be older than the one the setting
+ * still holds. An absorbed prompt with no time decides nothing: it
+ * rides with what stands before it. Pure.
+ *
+ * Its own marker says memory was on where it was typed, so it is never refused
+ * by a pause that ended after that marker was written. A marker is one
+ * message's: the nearest in time with its key, `OWN_MARK_BEFORE_MS` before it to
+ * `PROMPT_MARK_WINDOW_MS` after, and never one that stood before the marker's
+ * `from`.
+ */
+export function pausedRides(
+  turns: readonly Pick<HostTurn, "prompt" | "absorbed">[],
+  marks: readonly { readonly key?: string; readonly from?: number; readonly at?: number; readonly pause?: Pause }[],
+  pauseOf: (folder: string) => Pause | undefined,
+  home: string | null,
+): Map<number, number> {
+  const out = new Map<number, number>();
+  const known = [...marks.map((m) => m.pause), home === null ? undefined : pauseOf(home)];
+  const sentBy = new Map<string, { i: number; sent: number }[]>();
+  turns.forEach(({ prompt, absorbed }, i) => {
+    const p = prompt ?? absorbed;
+    if (p?.sentAt !== undefined) sentBy.set(p.key, [...(sentBy.get(p.key) ?? []), { i, sent: p.sentAt }]);
+  });
+  const own = new Map<number, number>();
+  for (const { key = "", from = 0, at = Number.NaN } of marks) {
+    const near = (sentBy.get(key) ?? []).filter(({ i, sent }) => from <= i && at >= sent - OWN_MARK_BEFORE_MS && at <= sent + PROMPT_MARK_WINDOW_MS);
+    const best = near.sort((a, b) => Math.abs(at - a.sent) - Math.abs(at - b.sent))[0]?.i;
+    if (best !== undefined) own.set(best, Math.min(at, own.get(best) ?? at));
+  }
+  let by = -1;
+  turns.forEach((t, i) => {
+    const { sentAt: sent, cwd } = t.absorbed ?? {};
+    if (t.prompt !== undefined) by = -1;
+    else if (sent !== undefined) {
+      const asked = cwd === undefined || cwd === home ? known : [...known, pauseOf(cwd)];
+      by = asked.some((p) => p !== undefined && sent >= p.from && sent < p.to && !((own.get(i) ?? p.to) < p.to)) ? i : -1;
+    }
+    if (by >= 0) out.set(i, by);
+  });
+  return out;
 }
 
 /**
@@ -1759,7 +1815,7 @@ export class Lifecycle implements HostLifecycle {
    * PC1 bound by words and place alone because nobody had measured when the
    * host stamps an entry; PC2 did, and put the window in the matcher only.
    * In doubt nothing new is kept: an earlier one with no time gets no marker,
-   * and an absorbed one (no time either) takes it and vouches for nothing.
+   * and an absorbed one (its time is not asked here) takes it and vouches for nothing.
    *
    * No marker for an empty prompt or the nightly run (which captures nothing).
    * Never throws into the host.
@@ -1814,6 +1870,9 @@ export class Lifecycle implements HostLifecycle {
    *   - an on-marker vouches for it: its key matches, and this prompt is the
    *     first typed prompt at or after the marker's `from`.
    *
+   * and it does not follow a prompt absorbed into the turn that was typed
+   * inside a pause (`pausedRides`).
+   *
    * Anything else is REFUSED: replaced by an empty `tool` placeholder (which
    * `enters()` refuses) so the list keeps its length, the cursor passes it,
    * and it is never captured later. A prompt typed while paused is the owner
@@ -1825,7 +1884,7 @@ export class Lifecycle implements HostLifecycle {
   ): { turns: readonly HostTurn[]; refused: Set<number>; refusedPrompts: number; refusedLate?: number; failed?: true } {
     const none = { turns, refused: new Set<number>(), refusedPrompts: 0 };
     if (this.observer || input.sessionId.length === 0 || turns.length === 0) return none;
-    if (!turns.some((t) => t.prompt !== undefined)) return none;
+    if (!turns.some((t) => t.prompt !== undefined || t.absorbed?.sentAt !== undefined)) return none;
     try {
       const spans = this.counterpart.spans;
       const cursor = spans.cursor(input.scope, input.sessionId);
@@ -1839,6 +1898,7 @@ export class Lifecycle implements HostLifecycle {
       // Throws on a marker file that will not read: the gate fails closed below.
       const marks = spans.promptMarks(input.scope, input.sessionId);
       const { vouched, late } = matchMarks(turns, marks);
+      const rides = pausedRides(turns, marks, pausesIn(this.configPath ? scopesPath(this.configPath) : undefined, spans.now()), input.scope);
       const refused = new Set<number>();
       const refusedStarts = new Set<number>();
       let governing = -1;
@@ -1849,21 +1909,20 @@ export class Lifecycle implements HostLifecycle {
       const out: HostTurn[] = [...turns];
       for (let i = Math.max(0, cursor); i < turns.length; i++) {
         if (turns[i]?.prompt !== undefined) governing = i;
-        if (governing < 0) continue;
         const start = turns[governing]?.prompt;
-        if (start === undefined) continue;
-        if (start.at !== undefined && start.at < since) continue;
-        if (vouched.has(governing)) continue;
+        const kept = start === undefined || (start.at !== undefined && start.at < since) || vouched.has(governing);
+        const by = kept ? rides.get(i) : governing;
+        if (by === undefined) continue;
         refused.add(i);
         // Counted once: at the boundary whose slice holds the prompt itself.
-        if (governing >= cursor) refusedStarts.add(governing);
+        if (by >= cursor) refusedStarts.add(by);
         out[i] = { role: "user", text: "", source: "tool" };
       }
       if (refused.size === 0) return none;
       this.emit(PROMPT_REFUSED_EVENT, { prompts: refusedStarts.size, turns: refused.size });
       // Paused is decided by time against the resume, whatever the matcher said;
       // a refusal both late and paused counts as paused (round 2 of #974).
-      const paused = this.notePausedStretch(input.sessionId, [...refusedStarts].map((i) => ({ i, p: turns[i]?.prompt })), marks);
+      const paused = this.notePausedStretch(input.sessionId, [...refusedStarts].map((i) => ({ i, p: turns[i]?.prompt ?? turns[i]?.absorbed })), marks);
       const refusedLate = [...refusedStarts].filter((i) => late.has(i) && !paused.has(i)).length;
       return { turns: out, refused, refusedPrompts: refusedStarts.size, ...(refusedLate === 0 ? {} : { refusedLate }) };
     } catch {

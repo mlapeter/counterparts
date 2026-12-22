@@ -593,7 +593,11 @@ row, saying which source answered, existed until the keys were removed — §1a.
     and host messages absorbed mid-turn (`queued_command`) and a notification written to
     the file only (no `turnOrigin`) are not starts: they ride with the stretch they land
     in; a marker written for an absorbed prompt binds to it and vouches for nothing
-    later. **The pause is enforced in capture and asked of the model (PC2b):** a
+    later. **An absorbed prompt typed inside a pause (2026-12-22)** is refused even in a kept
+    stretch, with all that follows it up to the next prompt typed outside one
+    (`lifecycle.ts#pausedRides`: by its line's stamp, against the pauses of the session's folder
+    and of the one it was absorbed in, and those the markers carry), unless a marker of its own
+    was written before that pause ended. With no stamp it rides. **The pause is enforced in capture and asked of the model (PC2b):** a
     boundary that refuses prompts sent before the folder's current on-setting began
     (the registry's `since`), with no marker of their own beside them, leaves the session
     one note (`adapter.pause-note.<session>` meta row, widened by a second pause before
@@ -1246,7 +1250,7 @@ opens `~/.claude/projects`, for the npm install only. Guarantees:
   UserPromptSubmit writes a marker only while the folder is on, so a prompt typed while paused, off
   or observer is refused whenever its Stop lands (the straddle, Mike 12-07); a `!` line is a start
   no marker vouches for (`NEVER_VOUCHED`), refused with what rides with it; a prompt absorbed
-  mid-turn rides with its turn. A turn the host starts on its own while idle is a start that needs
+  mid-turn rides with its turn, unless it was typed inside a pause (22a). A turn the host starts on its own while idle is a start that needs
   its own marker, as in capture (PC2). What no typed prompt governs, and every session from before the store's first marker
   (`spans/prompt-marks-since.json`), has no marker and is refused: search of Claude Code's files
   covers sessions from the release that writes markers on, which the notice and doctor say. A
