@@ -473,9 +473,9 @@ and restarted under the restart policy (docs.railway.com/deployments/healthcheck
 30 seconds. There is no switch for it except removing the healthcheck.
 
 - **`/livez` is for Railway.** `503` when start-up hasn't finished, or the server's open control or key database stops
-  answering. It leaves out what a restart can't fix: a control database file damaged or gone while the server
-  still answers, and backups (a restart doesn't bring R2 back, and a start needs R2, so a restart during an R2 outage would take a working server
-  down).
+  answering. It leaves out what a restart can't fix: a control database file damaged or gone while the server still
+  answers, and backups (a restart doesn't bring R2 back, and a start needs R2, so a restart during an R2 outage would
+  take a working server down).
 - **`/readyz` is for people and the alarm.** The same checks, plus the backups.
 - **`/healthz`** says only that the process answers. The image's own healthcheck uses it.
 
@@ -498,8 +498,41 @@ restores the image and the variables. They don't mention the healthcheck path.
 
 ### Down from outside (PING1, 2026-12-15)
 
-The alerts above come from the server, so they go quiet when it's down. `.github/workflows/uptime.yml` looks
-from outside: every 15 minutes GitHub curls `/readyz` and the run fails unless every check is `ok` (five tries,
+**Woken by the alarm? Do this.**
+
+**1. Is it really down?** `curl -s -m 20 https://app.counterparts.ai/readyz`
+
+- **It answers JSON with only `backups` not `ok`:** the app is up. Don't restart, it won't help. It can
+  wait for morning: search this page for `backups: "stale"`.
+- **It answers JSON with `control` or `keys` as `down`:** don't restart yet. Look at the log first.
+- **An error page, a 502 or no answer:** it's down. Go on.
+
+**2. Save the evidence, two minutes at most.** In Railway, open the project, then the service `counterparts`, and take
+a screenshot of each. If one is slow to find, skip it.
+
+1. Deployments: the active deployment's status, and an exit code or stop reason if it shows one.
+2. Its deploy log: the last lines and their time.
+3. Its HTTP log: the first failed request and its time.
+4. Metrics: where the memory and CPU lines stop.
+
+**3. Restart it.** Not Redeploy, not Rollback. One way is enough:
+
+- **Command line**, from `~/counterparts`: `railway restart --service counterparts --yes`. This worked on 2026-12-22.
+- **Dashboard:** open the active deployment, press `Cmd+K`, type `restart` and choose the restart. If the deployment
+  says Crashed, it has its own Restart button. (From Railway's docs; not tried here.)
+
+**4. Did it work?** Give it a minute. On 2026-12-22 it took about 15 seconds.
+
+- The `/readyz` curl says `"ready":true`.
+- `railway logs --service counterparts --lines 50` has a new `[hosted] serving …` line.
+
+**Still down after three minutes?** Look in the log for `[hosted] did not start:`. If it names the bucket or R2, check
+Cloudflare's status page: the server can't start while R2 is down, so wait for R2, then restart once more. Otherwise
+don't keep restarting. Check status.railway.com (it leaves out small incidents), and ask for help at
+station.railway.com. Posts there are public: no keys, and no log lines about people.
+
+**How the check works.** The alerts above come from the server, so they go quiet when it's down.
+`.github/workflows/uptime.yml` looks from outside: every 15 minutes GitHub curls `/readyz` and the run fails unless every check is `ok` (five tries,
 45 seconds apart; stale backups fail it, and so does `off`, which the server itself counts as ready). GitHub emails
 a failed scheduled run to whoever last changed that file's schedule, so if someone else edits the cron line, the
 emails go to them. Once, check it reaches you: GitHub Settings > Notifications > Actions has email on for failed
