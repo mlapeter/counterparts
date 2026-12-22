@@ -152,11 +152,11 @@ describe("the production default: spots never set", () => {
     assert.deepEqual(await spots.json(), { left: 100, open: true });
     const login = await (await new Browser(r.base).go("/login")).text();
     assert.doesNotMatch(login, /full|waiting list|waitlist/i);
-    // The invite field is not shown (WARM2); /login?invite=1 shows it, open (a reviewer's code, DIR1).
-    assert.doesNotMatch(login, /Have an invite code\?/);
+    // The invite field is not shown (WARM2); /login?invite=1 shows it (a reviewer's code, DIR1).
+    assert.doesNotMatch(login, /invite code/i);
     assert.doesNotMatch(login, /name="invite"/);
     const withField = await (await new Browser(r.base).go("/login?invite=1")).text();
-    assert.match(withField, /<details open><summary>Have an invite code\?/);
+    assert.match(withField, /<label>Password or invite code/);
     assert.match(withField, /name="invite"/);
 
     const stranger = await signUp(r, "stranger@example.com");
@@ -423,7 +423,10 @@ describe("EC1: the hourly email cap", () => {
     assert.equal(r.mail.sent.length, 4);
     const typo = await askLink(r, new Browser(r.base), "typo@example.com", "cpi_not-a-real-code");
     assert.equal(typo.link, null, "a mistyped code past the cap gets no email");
-    assert.equal(words(typo.body), words(over.body));
+    // The same page, plus the one line any code that didn't match adds (12-22).
+    const missed = "If you were given a password, it didn't match. Go back and check it. ";
+    assert.ok(words(typo.body).includes(missed));
+    assert.equal(words(typo.body).replace(missed, ""), words(over.body));
     assert.equal(r.mail.sent.length, 4);
     r.setNow(T + 60 * 60 * 1000);
     assert.equal(r.accounts.emailCap().thisHour, 0, "a new hour, a new count");

@@ -219,6 +219,51 @@ describe("WALK3 1: Check your email", () => {
     assert.ok(r.app.accounts.auditOf(person).some((a) => a.action === "signup" && a.detail === inviteId));
   });
 
+  test("a code that didn't match: one line, the same for every address and every kind of miss, and it is never written back (12-22)", async () => {
+    const r = await open();
+    const reviewer = r.app.accounts.createReviewer({ email: "reviewer@example.com", days: 30 });
+    assert.ok(!("refusal" in reviewer));
+    const { code: spent } = r.app.accounts.createInvite({ maxUses: 1 });
+    await signInByLink(r, new Browser(r.origin), "member@example.com", spent, "/account");
+    const { code: live } = r.app.accounts.createInvite({ maxUses: 5 });
+    const allow = "/oauth/allow/abc";
+    const ask = async (email: string, invite: string): Promise<string> => {
+      const b = new Browser(r.origin);
+      const form = await (await b.go(`/login?next=${encodeURIComponent(allow)}`)).text();
+      const res = await b.form("/login", { csrf: csrfOf(form), email, invite, tz: "UTC", next: allow });
+      assert.equal(res.status, 200, `${email} ${invite}`);
+      return res.text();
+    };
+    const line = `<p>If you were given a password, it didn't match. <a href="/login?next=${encodeURIComponent(allow)}&amp;invite=1">Go back</a> and check it.</p>`;
+    const same = (h: string): string => h.replace(/nonce="[^"]+"/g, "").replace(/name="(csrf|email)" value="[^"]*"/g, "").replace(/<strong>[^<@]+@[^<]+<\/strong>/g, "ADDRESS");
+    // A mistyped password for a reviewer, a member and a stranger; the reviewer's real code beside another address; a
+    // used-up invite; a password of their own with markup in it.
+    const misses: [string, string][] = [["reviewer@example.com", "cpr_mistyped"], ["member@example.com", "cpr_mistyped"], ["stranger@example.com", "cpr_mistyped"], ["stranger@example.com", reviewer.code], ["stranger2@example.com", spent], ["stranger2@example.com", 'my"own<b>password']];
+    let first: string | null = null;
+    for (const [email, code] of misses) {
+      const html = await ask(email, code);
+      assert.equal(html.split(line).length, 2, `${email} ${code}: the line, once`);
+      assert.ok(!html.includes(code) && !html.includes("own&lt;b&gt;password"), `${code} isn't written back`);
+      const fields = againFields(html)!;
+      assert.equal(fields["invite"], undefined);
+      first ??= same(html);
+      assert.equal(same(html), first, `${email} ${code}: the same page`);
+    }
+    // No line for a live invite (which rides on Send again), nor for an empty or blank box.
+    const invited = await ask("invited@example.com", ` ${live} `);
+    assert.doesNotMatch(invited, /given a password/);
+    assert.equal(againFields(invited)!["invite"], live);
+    for (const blank of ["", "  "]) assert.doesNotMatch(await ask("plain@example.com", blank), /given a password/);
+    // Go back opens the form with the code's box; the right code then signs in, with no email.
+    const b = new Browser(r.origin);
+    const form = await (await b.go(`/login?next=${encodeURIComponent(allow)}&invite=1`)).text();
+    assert.match(form, /name="invite"/);
+    const mails = r.mail.sent.length;
+    const right = await b.form("/login", { csrf: csrfOf(form), email: "reviewer@example.com", invite: reviewer.code, tz: "UTC", next: allow });
+    assert.equal(right.headers.get("location"), allow);
+    assert.equal(r.mail.sent.length, mails);
+  });
+
   test("mid-connect (next is an Allow page): Wrong address keeps the Allow page", async () => {
     const r = await open();
     const me = new Browser(r.origin);

@@ -47,7 +47,7 @@ import { AliasMap, FIT_TUNABLES, clipWire, fidelityOf, fit, leanNumber, lineOf, 
 import type { Fidelity, FitCandidate, Placed } from "../fit/index.js";
 import { belowReach, curveSal, emotionalIntensity, strength } from "../physics/index.js";
 import type { MemoryPhysics } from "../physics/index.js";
-import { SEE_ALSO_NAMES_READ, earlierMark, foldedOver, headOf, isHandoff, isSelfPage, namedIds, recallableRow } from "../recall/index.js";
+import { SEE_ALSO_NAMES_READ, earlierMarkOf, headOf, isHandoff, isSelfPage, namedIds, recallableRow } from "../recall/index.js";
 import { namesOwner, ownerNames } from "../sleep/index.js";
 import {
   CARRIED_BY_MAX_CHARS,
@@ -170,7 +170,7 @@ export type DreamRole = "new" | "neighbour" | "mixing" | "lookback" | "on-mind" 
  */
 export interface DreamItem {
   readonly id: string;
-  /** `earlier (now mem_…)` when a later memory settled over it (`recall/standing.ts#headOf`, 2026-10-11). */
+  /** `earlier (now mem_…)` when a later memory settled over it (`recall/standing.ts#earlierMarkOf`, 2026-10-11). */
   readonly standing?: string;
   /** A reader host's own note, labelled (option B, `reader-note.ts#readerNoteLine`): never mine, never a source. */
   readonly reader?: string;
@@ -3550,11 +3550,11 @@ export class Dreams {
     }
     // SETTLED OVER (2026-10-11): marked, not left out — the dream may still
     // link or feel it, and the mark keeps it from gisting the old rule as now.
-    const head = headOf(this.store, row.id);
+    const mark = earlierMarkOf(this.store, row.id);
     const reader = readerWrittenLine(row);
     return {
       id: row.id,
-      ...(head === null ? {} : { standing: earlierMark(head, foldedOver(this.store, row.id, head)) }),
+      ...(mark === null ? {} : { standing: mark }),
       ...(reader === null ? {} : { reader }),
       ...(theySaid(row) === null ? {} : { saidBy: THEY_SAID }),
       kind: row.kind,

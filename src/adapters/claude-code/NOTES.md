@@ -3438,3 +3438,52 @@ as the host refusing an unknown name in `NIGHT_DENIED_TOOLS`. Measured here agai
   json flag was not given a plain retry of its own: a host that refused it would end the
   catch-up as a quick failure, said on its row (STDERR's `unknown option`). Both measured
   builds take it; how old it is was not checked.
+
+## 2026-12-22 — the same words again, with no reply between
+
+**The problem.** `Lifecycle#notePrompt` took a typed prompt with this prompt's words at the end of the
+list to BE this prompt, already written by the host. "continue", cut off, "continue" again: the marker
+went to the first and the second turn was refused.
+
+**Why there was no time limit.** PC1 (12-07) bound by words and place because when the host stamps an
+entry against when the hook runs had never been measured. PC2 measured it the same day (−246 ms to
++22 ms) and put the 5 s window in the matcher, which looks only for prompts sent too long AFTER a
+marker; nobody went back to this step.
+
+**Now** the earlier copy takes the marker only if it was sent in the last 5 s and not inside the
+folder's latest pause. Decisions, each held lightly:
+
+- **A stamp is enough to say "older".** A slash echo and a Codex prompt have no send time, only a
+  stamp, written when or after it was sent (measured for the echo, assumed for Codex), so one stamped
+  over 5 s ago was sent at least that long ago.
+- **`repeat` on the marker.** It holds a start with no send time to the 5 s window by its stamp, so a
+  repeat's marker is for that repeat only. An older build ignores the field.
+- **A limit for Codex only** (`PROMPT_MARK_STAMP_MS`, 2 minutes, by the entry's stamp). Claude Code's
+  starts with no send time have none, because their stamp may come long after the sending: a slash
+  echo is written after every prompt hook AND the command's own inline shell (measured on 2.1.356:
+  125.4 s), a queued prompt when it leaves the queue (2.1.331 and older write no `sentAtMs`).
+- **The queue's `enqueue` line is not used as a send time.** Over 16 queued prompts that have both, it
+  came 0.8 to 13.8 s after `sentAtMs`, past the 5 s window, and many such lines carry no words to match.
+- **The pause itself, from and to.** `setScope` keeps it on the folder's entry (`ScopeEntry.pause`): leaving
+  `on` (paused, off or observer) starts one, coming back ends it, any other write carries it. It goes by the
+  setting that governs, a parent's included. The marker carries the finished pair its hook read, and passes
+  over a prompt sent inside it. A folder never paused has none, so without a pause nothing is refused; a
+  prompt sent before the pause is kept. The first cut used "when memory was last turned on" instead, which
+  moves whenever an on folder is set on again. Where there is no send time, the old rule.
+- **A pair that makes no sense counts as none**: ending before it starts, or later than the hook's clock
+  (a clock set back). An entry paused before pairs were kept uses its own `since` as the start; an older
+  build reads the file as before and drops the pairs when it writes the file.
+- **Only the latest pause is kept.** What that misses: a prompt sent inside an earlier pause whose hook ran
+  only after a later one had ended too. With two folders, the pause that ended last is read, so one sent
+  inside the other folder's is missed the same way. A list was left out until it is seen to matter.
+- **The pause note still reads `onSince`**, when the folders were last set on, the later of the two.
+- **No time at all: no marker.** Which copy it is can't be told, so both rest on markers of their own.
+- **An absorbed prompt keeps the old rule** (no time is read for it): it takes the marker and vouches
+  for nothing, so the same words typed right after it with nothing between are still refused.
+
+**Left open.** (1) Twice inside 5 s while on: the second is still refused, as before. (2) A prompt the
+host wrote before its hook, with the hook more than 5 s late, is now refused; entries are stamped before
+the hook, but when they reach the file was not measured. (3) A slash command repeated while another
+prompt hook, or its own shell, takes over 5 s is refused (its echo is stamped after both). (4) A pause
+lives on the entry that decided; one removed by hand takes its pause with it.
+Tests: `test/pause-gaps-pc2.test.ts`, `test/codex.test.ts`.

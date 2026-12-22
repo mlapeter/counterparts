@@ -295,13 +295,26 @@ describe("WARM2 review of #916", () => {
     assert.match(AUTO_CONTINUE_SCRIPT, /addEventListener\("pageshow",function\(e\)\{if\(e\.persisted&&b\)b\.hidden=false\}\)/);
   });
 
-  test("F3: mid-connect (`next` an /oauth/ page) the sign-in page shows the invite fold, closed; plain /login doesn't; ?invite=1 opens it", async () => {
+  test("F3: mid-connect (`next` an /oauth/ page) the sign-in page shows the code's box in view, below the email's own button; plain /login doesn't; ?invite=1 does", async () => {
     const r = await open();
     const b = new Browser(r.origin);
     const mid = await (await b.go("/login?next=%2Foauth%2Fallow%2Fabc")).text();
-    assert.match(mid, /<details><summary>Have an invite code\? \(only if someone gave you one\)<\/summary>\n<label>Invite code/);
-    assert.doesNotMatch(await (await b.go("/login")).text(), /Have an invite code/);
-    assert.match(await (await b.go("/login?invite=1")).text(), /<details open><summary>Have an invite code\?/);
+    // In this order: the email, its button, then the box with its own button; nothing folded, nothing required but the email.
+    const shown = /<label>Email<br><input type="email" name="email" required autocomplete="email"><\/label><br>\n<button type="submit">Email me a link<\/button>\n<div class="cp-code">\n<label>Password or invite code <span class="muted">\(only if someone gave you one\)<\/span><br><input type="text" name="invite" autocomplete="off"><\/label>\n<button type="submit">Continue<\/button>\n<\/div>\n<\/form>/;
+    assert.match(mid, shown);
+    assert.doesNotMatch(mid, /<details/);
+    const plain = await (await b.go("/login")).text();
+    assert.match(plain, /<button type="submit">Email me a link<\/button>\n<\/form>/);
+    assert.doesNotMatch(plain, /invite code|>Continue</);
+    assert.match(await (await b.go("/login?invite=1")).text(), shown);
+    // Mid-connect with the box left empty, as most people do, and with a mistyped email: the link is sent; the box stays.
+    const post = (email: string): Promise<Response> => b.form("/login", { csrf: csrfOf(mid), email, invite: "", tz: "UTC", next: "/oauth/allow/abc" });
+    assert.match(await (await post("new@example.com")).text(), /<h1>Check your email<\/h1>/);
+    const bad = await post("new@");
+    assert.equal(bad.status, 400);
+    const again = await bad.text();
+    assert.match(again, /That doesn&#39;t look like an email address/);
+    assert.match(again, /<label>Password or invite code/);
   });
 
   test("(6): the OAuth error's 'See the setup steps' lands, for a connected person, in a closed 'Connect another AI' fold holding them", async () => {
