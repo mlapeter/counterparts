@@ -1601,3 +1601,22 @@ longest once on. Intake, not retention.
   match work prompts, opened ~1% of the time).
 
 Test: `test/look-back.test.ts`.
+
+## 2026-12-22 — a condition stays beside its fact (lightly held)
+
+A person can put a condition on a fact: "don't tell X", "only until March", "unless Y asks". A fold could keep
+the fact and drop the condition, and the fold is what recall shows first. Counted read-only, by one reader, on
+one real store and one test store: most conditions were kept, a few were dropped, all of them in folds and none in
+merges. The launch prompt now says so in its own bullet after "Folding" (`KEEP_CONDITION_RULE`).
+The writing tools say nothing new: in a small model check, first writes kept every condition without being told.
+
+- Beside the fact, in the same sentence: recall can show part of a long memory, so a condition at the end could go
+  unseen.
+- Keeping the words is the default; leaving the memory out of the change is only for words that can't fit, so
+  personal things still get folded. The 2026-11-14 rule (rulings are never a fold's source) is unchanged: a fact
+  taken from one still says its condition.
+- An ended condition may go, only when a memory shows it ended. Unclear keeps the words.
+- Words only. Nothing is marked, hidden or withheld: this is not the confidential mark removed on 2026-10-21
+  (`docs/IMPROVEMENTS.md`). Folds already written are not rewritten.
+
+Test: `test/keep-condition.test.ts`.

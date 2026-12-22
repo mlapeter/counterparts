@@ -1,0 +1,1 @@
+- **Nightly summaries keep the conditions you put on something,** like "don't tell X", beside the fact they belong to.

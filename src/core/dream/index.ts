@@ -203,6 +203,18 @@ export type DreamEntry = ShownEntry;
  */
 export type DreamChapter = ShownChapter;
 
+/**
+ * A CONDITION STAYS BESIDE ITS FACT (2026-12-22, lightly held; NOTES, same
+ * date). A summary that stands in for its sources could say a fact and drop
+ * what the person asked about it, and recall shows the summary. Words only:
+ * nothing is hidden or withheld, nothing checks a sentence against them, and
+ * folds already written stay as they are. Said to the dream beside "Folding".
+ * The same sentence, because recall can show part of a long memory. Revert:
+ * drop it from `launchPrompt`.
+ */
+export const KEEP_CONDITION_RULE =
+  `Conditions: when a memory states a condition someone put on a fact ("don't tell X", "only until March", "unless Y asks"), any merge, fold or gist that says the fact says the condition too, in the same sentence, in their own words where you can. Leave a condition out only when a memory itself shows it has ended: its date is before tonight's date (at the top of the bundle), or they said it's fine now. If that is unclear, keep it. Only if their words can't fit, leave that memory and its fact out of the change. Never add a condition no memory states.`;
+
 /** THE QUEUE, as the bundle states it (2026-09-28). */
 export interface DreamQueue {
   /** Undreamed memories in the queue tonight (within reach, shown to no dream that stands). */
@@ -1766,6 +1778,8 @@ export class Dreams {
         "- Deep-sleep replay: file what happened, link what belongs together, merge near-copies into one memory in better words, and replay what matters (each replay strengthens it a little).",
         '- The day\'s replay: the bundle\'s "today" lists what the day used or found useful, strongest first. A "reward" one (drawn on, or rated "changed what I did or said") is the plainest "replay me". "todayPairs" were used together: replay both, and link them if they belong together.',
         "- Folding: when several memories are parts of one event or one stretch of work (a day's merges, a release, one book), fold them: a gist with fold: true, citing them, that says the standing outcome they add up to — what holds now, not the session retold (that is the chapter's job). Give it its kind: self, person or entity when it is about someone. Never list a ruling (something the person said is always or never so) or a lesson (what was learned to do or avoid) as a fold's source: mention it in the fold's text instead, so it stays its own memory and keeps holding. The parts stay, folded in, and fade (readings, and strongly felt memories about you or someone, keep their own weight).",
+        // A CONDITION STAYS BESIDE ITS FACT (2026-12-22, guidance only).
+        `- ${KEEP_CONDITION_RULE}`,
         "- REM mixing: let loosely related memories touch. If a real pattern shows, write it as a gist in your own words, citing its sources. If two memories disagree, flag the pair; settle it only when the reason is plain (the waking self usually settles).",
         // NO RECORD IS UNKNOWN (2026-10-26, roadmap S3, guidance only): a gist
         // or a fold says what you did or didn't from a memory that says so.

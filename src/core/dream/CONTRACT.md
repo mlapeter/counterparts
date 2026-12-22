@@ -387,7 +387,9 @@ dreamer is the model (a background agent the session launches), outside this pro
   line, `Names: mem_…, mem_…`, each as the memory that holds now, at most `SEE_ALSO_NAMES_READ`
   (4) named in all counting the writer's own words, never a source, never one recall couldn't
   show, never one closed to the night; on the change's row as `names`, and `namesPast` when more
-  didn't fit. A plain gist doesn't: its sources stay as they were), `contradiction`
+  didn't fit. A plain gist doesn't: its sources stay as they were. A condition someone put on a fact is
+  asked to stay beside that fact in a merge, fold or gist, until a memory shows it ended: words in the launch
+  prompt, `KEEP_CONDITION_RULE`, 2026-12-22, checked by nothing), `contradiction`
   (an unsettled pair in `contradictions`; a pair already standing is left as it is),
   `settle` (2026-09-29: two memories it was shown, `holds` / `over` / `how` / `why`,
   through `reconsolidation.ts#settle`; undone with the dream unless settled since),
