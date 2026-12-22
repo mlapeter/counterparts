@@ -64,6 +64,8 @@ import type { LimitReason } from "./limits.js";
 import type { Readiness } from "./server.js";
 import type { ObjectStore } from "./egress.js";
 import { KeyStore, csrfKey } from "./keys.js";
+import { openReadOnly } from "./signups.js";
+import { isLocked } from "../../src/core/store/db.js";
 import { onboarding } from "./onboarding.js";
 import { MOVE_IN_WORDS, MoveIn } from "./move-in.js";
 import { UnsubscribeTokens, unsubscribeRoute } from "./unsubscribe.js";
@@ -147,8 +149,10 @@ export interface AppOptions {
    * `leftover`, `forget`), and `retention.waiting` with how many tombstones
    * wait (when that count changes). UP1's move-in by `storeTag`, with a
    * `detail`: a refusal's word, a failure's `stage=<step> error=<class>`.
+   * `/readyz`'s fresh look (`readyz.look.failed`): the check's name, and the
+   * error's code as `detail`.
    */
-  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "store.waiting-empty" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent | DemoEvent | ResidentEvent, store: string, detail?: string) => void;
+  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "store.waiting-empty" | "readyz.look.failed" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent | DemoEvent | ResidentEvent, store: string, detail?: string) => void;
   /** The clock for accounts (a pending delete's deadline, sessions, links), the pages, the limits and the sweeps. */
   readonly now?: () => number;
   /** How often the server finishes deletes while it runs: erases that were cut short, pending deletes now due, and a chat's deletes whose 24-hour hold has passed (HD1). Ten minutes by default. */
@@ -1166,6 +1170,50 @@ export function createApp(opts: AppOptions): App {
    * `/readyz` says the first two, for people and the alarm.
    */
   const liveness = (): Readiness => report(coreChecks());
+  /** The error code each file's last fresh look failed with, so a lasting failure is one log line, not one per ask. */
+  const lookFailed = new Map<string, string>();
+  /** node:sqlite puts SQLite's number in `errcode` (its `code` is always ERR_SQLITE_ERROR); bun puts its name in `code`. */
+  const sqliteCode = (err: unknown): string => {
+    const e = err as { code?: unknown; errcode?: unknown } | null | undefined;
+    const code = String(e?.errcode ?? e?.code ?? "");
+    return /^\w{1,40}$/.test(code) ? code : "unknown";
+  };
+  /**
+   * Can this database file still be opened and read? Opened anew, read-only, because the handles held open keep
+   * answering from memory after the file is gone or damaged. It reads the schema and one table's root, so damage
+   * elsewhere, or in a page the -wal still has a good copy of, isn't seen. `exec`, not `prepare`: under bun a statement
+   * left to the collector keeps the closed file open.
+   * Through SQLite, never `fs`: SQLite keeps a descriptor whose close would drop this process's locks on the file, and
+   * `fs` wouldn't. A locked file is a busy moment, not a failure.
+   * A failure is logged when it starts or its code changes: the check's name and the code, never the message (it can
+   * hold a path).
+   */
+  const fileReads = (check: "control" | "keys", dir: string, name: string, table: string): boolean => {
+    try {
+      const db = openReadOnly(join(opts.dataRoot, dir, name), false);
+      try {
+        // A missing table throws, so an emptied file doesn't pass.
+        db.exec(`SELECT 1 FROM ${table} LIMIT 1`);
+      } finally {
+        db.close();
+      }
+      lookFailed.delete(name);
+      return true;
+    } catch (err) {
+      if (isLocked(err)) return true;
+      const code = sqliteCode(err);
+      if (lookFailed.get(name) !== code) {
+        lookFailed.set(name, code);
+        try {
+          opts.onEvent?.("readyz.look.failed", check, `code=${code}`);
+        } catch {
+          /* a log, not a gate */
+        }
+      }
+      return false;
+    }
+  };
+  // `/readyz` alerts people and must restart nothing: the platform's healthcheck has to ask `/livez` (RUNBOOK).
   const readiness = async (): Promise<Readiness> => {
     const checks = coreChecks();
     if (keys === null) checks["keys"] = "off";
@@ -1178,6 +1226,8 @@ export function createApp(opts: AppOptions): App {
         checks["keys"] = "down";
       }
     }
+    if (!fileReads("control", "control", "accounts.sqlite", "people") || !fileReads("control", "control", "oauth.sqlite", "oidc")) checks["control"] = "down";
+    if (keys !== null && !fileReads("keys", "keys", "keys.sqlite", "store_keys")) checks["keys"] = "down";
     const sidecar = opts.backup?.sidecar ?? null;
     // "stale": the sidecar runs, and no upload has been seen landing in R2 for `uploadsStaleMs` (`UploadWatch`; cached, no R2 call here).
     checks["backups"] = sidecar === null ? "off" : sidecar.up?.() === false ? "down" : uploads?.state() === "stale" ? "stale" : "ok";

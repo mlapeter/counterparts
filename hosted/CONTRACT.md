@@ -726,10 +726,13 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       `App.nothingToRestore(storeId, rel?)` answers the same for a product's own door (replica objects only, one
       LIST; with `rel`, one of its `tenantDatabases`). With backups off it answers FALSE and the start says nothing:
       with no bucket to look in it can't tell, and "can't tell" never reads as "nothing to lose".
-33. **`/readyz`** answers `200` only when start-up finished, the control databases answer, the key ring opened every
-    key, and (with backups on) the sidecar is up or reloading AND uploads are landing. Otherwise it answers `503`.
+33. **`/readyz`** answers `200` only when start-up finished, the control databases answer, their files and
+    `keys.sqlite` can still be opened and read (a fresh, read-only look), the key ring opened every key, and (with
+    backups on) the sidecar is up or reloading AND uploads are landing. Otherwise it answers `503`.
     The body is the check names and their words (`ok`, `off`, `down`, `starting`, `stale`): no id, no key, no
     message. `/healthz` stays liveness only.
+    - A fresh look that fails logs `[hosted] error readyz.look.failed check=<control|keys> code=<SQLite's>` once,
+      when it starts or its code changes: never the message, which can hold a path.
     - `backups: stale` (G3, 2026-11-04; `backup.ts#UploadWatch`): every 10 minutes the server LISTs
       `control/accounts.sqlite/` for its highest LTX TXID, then writes one row of `accounts.sqlite` (`heartbeat`,
       no person in it) for the next look to find. No rise for 30 minutes is `stale`. A start's grace: the clock

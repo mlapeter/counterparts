@@ -477,7 +477,11 @@ and restarted under the restart policy (docs.railway.com/deployments/healthcheck
   what a restart would make worse: damaged keys (people signed in keep working, but the next start refuses), a control
   database file damaged or gone while the server still answers, and backups (a restart doesn't bring R2 back, and a start needs R2, so a restart during an R2 outage would
   take a working server down).
-- **`/readyz` is for people and the alarm.** The same checks, plus the keys and the backups.
+- **`/readyz` is for people and the alarm.** The same checks, plus the keys, the backups, and a fresh look at the
+  control and key database files: `down` when one is missing or can't be read (some damage inside a file isn't seen).
+  A restart fixes neither, so don't restart: copy the files first ("Copy the files", in "Down from outside"). The log
+  says it once: `readyz.look.failed check=<control|keys> code=<SQLite's number>` (14: can't be opened, usually gone; 11
+  or 26: damaged; 1: a table is missing, so the file was emptied; 10: the disk).
 - **`/healthz`** says only that the process answers. The image's own healthcheck uses it.
 
 **Moving the setting from `/readyz` to `/livez`, once.** It is a dashboard setting. This service has no config file in

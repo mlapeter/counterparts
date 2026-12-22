@@ -744,6 +744,8 @@ export function eventLine(name: string, store: string, detail?: string): string 
   // (`too-big`, `staged-500 child`), a failure's `stage=<step> error=<class>` (a code or an error's name).
   const said = detail === undefined || !/^[\w .:=-]{1,120}$/.test(detail) ? "" : ` ${detail}`;
   if (name === "store.import.failed") return `[hosted] ${name} storeTag=${store}${said}: a move-in (UP1) failed at this step and answered 500, the person's online memory as it was; but stage=resume is the store's return to the sidecar after the files moved (the answer stood; its backup restarts at the next start). The audit has it\n`;
+  // `/readyz`'s fresh look at a database file: which check (`control`, `keys`) and the error's code, nothing else.
+  if (name === "readyz.look.failed") return `[hosted] error ${name} check=${store}${said}\n`;
   if (name === "store.import.refused") return `[hosted] ${name} storeTag=${store}${said}\n`;
   if (name === "store.imported") return `[hosted] ${name} storeTag=${store}: a local memory moved in (UP1); the audit has its counts\n`;
   // AL1: which alert (`spots-80`, `storage`), never an address.
