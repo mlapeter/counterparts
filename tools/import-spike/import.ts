@@ -9,6 +9,9 @@
  *     write  --file 2025-03.json     a month's memories, day by day, one night (no model) after each
  *     dream-begin --date D           the month's dream: prints the bundle for whoever sits in the seat
  *     dream-do --date D --dream ID --file f.json      {changes:[...], title, text}
+ *     reflect-begin --date D         the reflection after it: what the counterpart is handed to look back on
+ *     reflect-do --date D --reflection ID --file f.json   {title, entry, cites, page:{text,cites,...}, ...}
+ *     page --date D [--file f.json]  the self page as it stands, or {body, reason, ifVersion, cites} to rewrite it
  *     replay --files DIR --ticks chats|calendar       rebuild a store from saved months, without dreams
  *     ask    --date D --q "..."      what recall hands over for a question
  *     wake   --date D
@@ -28,7 +31,7 @@ import { McpServer } from "../../src/adapters/mcp/index.js";
 import { Counterpart } from "../../src/core/counterpart.js";
 import { localDate, readExport } from "./reader.js";
 
-const NAMES = ["dir", "export", "tz", "month", "file", "files", "date", "dream", "q", "ticks", "owner"] as const;
+const NAMES = ["dir", "export", "tz", "month", "file", "files", "date", "dream", "reflection", "q", "ticks", "owner"] as const;
 const parsed = parseArgs({ allowPositionals: true, options: Object.fromEntries(NAMES.map((k) => [k, { type: "string" as const }])) });
 const cmd = parsed.positionals[0] ?? "";
 const arg = (k: (typeof NAMES)[number]): string => {
@@ -61,7 +64,7 @@ const server = (c: Counterpart, session: string, env: Record<string, string> = {
 
 type Out = Record<string, any>;
 interface Entry { key?: string; updates?: string; content: string; [k: string]: unknown }
-interface MonthFile { days: { date: string; session: string; memories: Entry[]; drewOn?: string[] }[] }
+interface MonthFile { days: { date: string; session: string; memories: Entry[]; chapter?: { title: string; text: string; summary?: string }; drewOn?: string[] }[] }
 
 const keysPath = `${dir}.keys.json`;
 const keys: Record<string, string> = existsSync(keysPath) ? (JSON.parse(readFileSync(keysPath, "utf8")) as Record<string, string>) : {};
@@ -100,6 +103,10 @@ async function write(file: MonthFile, calendar: boolean, from: string | null): P
           written++;
           if (key !== undefined) keys[key] = id;
         }
+      }
+      if (day.chapter !== undefined) {
+        const r = await s.call("chapter", { session: day.session, about: "us", ...day.chapter });
+        if (r.isError === true || (r.structuredContent as Out)["ok"] === false) refused.push(`${day.date} chapter: ${JSON.stringify(r.structuredContent).slice(0, 400)}`);
       }
       if (day.drewOn !== undefined && day.drewOn.length > 0) c.creditDrewOn(day.session, day.drewOn.map(real), { at: day.date });
       if (file.days.filter((d) => d.date === day.date).at(-1) === day) await night(c, day.date);
@@ -191,6 +198,36 @@ async function main(): Promise<void> {
         console.log(JSON.stringify(p).slice(0, 3000));
         console.log(JSON.stringify(await dream({ phase: "journal", dream: arg("dream"), title: f["title"], text: f["text"] })).slice(0, 600));
       }
+      c.close();
+      return;
+    }
+    case "reflect-begin":
+    case "reflect-do": {
+      const date = arg("date");
+      setDay(date, 23);
+      const c = open();
+      const session = `import-dream-${date}`;
+      const s = server(c, session, { COUNTERPARTS_NIGHT_CHILD: "reflection" });
+      const reflect = async (a: Out): Promise<Out> => (await s.call("reflect", { session, ...a })).structuredContent as Out;
+      if (cmd === "reflect-begin") {
+        const r = await reflect({ phase: "begin", ...(parsed.values["dream"] === undefined ? {} : { dream: arg("dream") }) });
+        console.log(`${String(r["how"] ?? JSON.stringify(r))}\nREFLECTION ID: ${String(r["reflection"])}\nQUESTIONS: ${JSON.stringify(r["questions"], null, 1)}\n${String(r["bundle"] ?? "")}`);
+        for (let p = 2; p <= (r["parts"]?.of ?? 1); p++) console.log((await reflect({ phase: "part", reflection: r["reflection"], part: p }))["bundle"]);
+      } else {
+        console.log(JSON.stringify(await reflect({ phase: "finish", reflection: arg("reflection"), ...(json(arg("file")) as Out) })).slice(0, 3000));
+        await c.sessionEnd({ date, at: date, budgetBytes: 9000 });
+      }
+      c.close();
+      return;
+    }
+    case "page": {
+      setDay(arg("date"), 22);
+      const c = open();
+      const session = `import-page-${arg("date")}`;
+      const s = server(c, session);
+      const r = await s.call("self_page", parsed.values["file"] === undefined ? {} : { session, ...(json(arg("file")) as Out) });
+      console.log(keyed(JSON.stringify(r.structuredContent, null, 1)).slice(0, 9000));
+      if (parsed.values["file"] !== undefined) await c.sessionEnd({ date: arg("date"), at: arg("date"), budgetBytes: 9000 });
       c.close();
       return;
     }
