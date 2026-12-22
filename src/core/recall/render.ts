@@ -321,8 +321,8 @@ function wordsShown(r: Resolved, id: string, maxBytes: number, paragraph: boolea
   if (tight && byteLength(whole) <= maxBytes) return whole;
   const start = paragraph ? unbroken(flattenKeepingBreaks(r.gist)).length : fits;
   // Tight, the note of what is left out comes out of the room too: the line is no longer than it ever was.
-  if (tight) return headShown(body, Math.max(1, Math.min(start, fits - byteLength(leftOut(whole.length, true, id)) - 4)), id, 0);
-  return headShown(body, Math.min(fits, start), id, overOf(fits));
+  if (tight) return headShown(body, Math.max(1, Math.min(start, fits - byteLength(leftOut(whole.length, true, id)) - 4)), 0, id);
+  return headShown(body, Math.min(fits, start), overOf(fits), id);
 }
 
 /** How many characters of `text`, on one line, `maxBytes` holds; `maxBytes` when it holds them all. */

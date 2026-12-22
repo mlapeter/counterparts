@@ -2613,8 +2613,8 @@ Test: `test/fold-lead.test.ts`. Check: `docs/CHECK-AFTER.md`.
 - **The budget didn't move.** Short of bytes, the words past a line's room go first (`tight`), before a lead, a belief
   or a footnote, and the note of what is left out (about 55 bytes) fits inside the line's old 240.
 - **Cost:** no loud line came up in 227 replayed prompts, so whole turns were rendered directly from an invented
-  store's memories, 716 of each shape: one loud line and six footnotes, +85 bytes on average, +268 at most; three and
-  six, +248 and +551; three and fourteen (a full turn), -3 and +207, with 7 footnotes lost and 608 gained in about
+  store's memories, 716 of each shape: one loud line and six footnotes, +78 bytes on average, +258 at most; three and
+  six, +235 and +531; three and fourteen (a full turn), -3 and +197, with 5 footnotes lost and 687 gained in about
   10,000. Never over the 2,048 budget.
 - **One-line footnotes stay 150 bytes.** A cut title ends "… (more)" at a word (it was "..." mid-word), and an untitled
   memory's first line ends "(more)" when the memory says more. A title that leaves a condition out ("Priya is unhappy

@@ -99,7 +99,7 @@ function excerptOf(answer: string, id: string): string {
 }
 
 /** What a cut excerpt says is left out, after its words (`excerpt.ts#leftOut`). */
-const NOTICE = / \[[^\][]* not shown: open [^\][]+\]$/;
+const NOTICE = / \[[^\][]* more characters: open it\]$/;
 
 /** The head: the body from its start, closed on a whole sentence. */
 function isHead(excerpt: string, text: string): void {
@@ -128,7 +128,7 @@ describe("QX1: the facts excerpt opens on the part the question reaches", () => 
     expect(excerpt.startsWith(`${OPENING_LEAD} … `)).toBe(true);
     expect(excerpt.endsWith(".")).toBe(true);
     // The kept head part breaks off inside its long first sentence, and the answer says so, with the id.
-    expect(answer).toMatch(new RegExp(`\\[cut mid-sentence, \\d+ characters not shown: open ${id}\\]`));
+    expect(answer).toMatch(new RegExp(`\\[cut mid-sentence, \\d+ more characters: open it\\]`));
     expect(excerpt.length).toBeLessThanOrEqual(mostShown(FACTS_WHOLE_CHARS));
     // The window opens on a sentence when one starts within reach.
     expect(excerpt.slice(OPENING_LEAD.length)).toMatch(/^ … [A-Z]/);

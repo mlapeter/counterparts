@@ -290,12 +290,12 @@ export const FACTS_TAIL_TITLE_CHARS = 80;
 export const FACTS_WHOLE_CHARS = 700;
 
 /**
- * THE STEP BETWEEN 700 AND 300 (2026-12-22). Finishing sentences and saying
- * what is left out makes an answer about 700 characters longer, and on real
- * questions that alone pushed three in ten from 700 straight to 300. At 500 most
- * of them fit, inside the same `RECALL_RESULT_CHARS`.
+ * THE STEPS BETWEEN 700 AND 300 (2026-12-22). Finishing sentences and saying
+ * what is left out makes an answer longer, and on real questions that alone
+ * pushed three in ten from 700 straight to 300. These hold most of them, inside
+ * the same `RECALL_RESULT_CHARS`.
  */
-export const FACTS_MIDDLE_CHARS = 500;
+export const FACTS_MIDDLE_CHARS: readonly number[] = [600, 500];
 
 /**
  * How many reminders "also due in this window" lists, by date, before saying
@@ -552,8 +552,8 @@ export interface FactItem {
    * the question's part as QX1 focuses it, not a cut of the longer one.
    */
   readonly short?: ItemCut;
-  /** The same at `FACTS_MIDDLE_CHARS` (500), the step before 300; set when `body` runs past 500. */
-  readonly middle?: ItemCut;
+  /** The same at each of `FACTS_MIDDLE_CHARS` (600, 500) that `body` runs past, by its step. */
+  readonly middle?: Readonly<Record<number, ItemCut>>;
   /** Where the question's heaviest word is in `body`, when `body` is the head of longer words: a smaller cut keeps it. */
   readonly match?: { readonly start: number; readonly end: number };
   /** `body` opens, breaks off or closes inside a sentence (`core/excerpt.ts`); said when it is shown (`leftOut`). */
@@ -2136,8 +2136,8 @@ function factItem(
   const excerpt = focusExcerpt(flat, weights, journal ? RECALL_EXCERPT_CHARS : FACTS_WHOLE_CHARS, row.title ?? doc.title);
   const body = unbroken(excerpt.text);
   const short = !journal && body.length > RECALL_EXCERPT_CHARS ? focusExcerpt(flat, weights, RECALL_EXCERPT_CHARS, row.title ?? doc.title) : null;
-  // And the 500 one between them: made from the whole words like the others, never cut from the 700, which may hold its match past 500.
-  const middle = !journal && body.length > FACTS_MIDDLE_CHARS ? focusExcerpt(flat, weights, FACTS_MIDDLE_CHARS, row.title ?? doc.title) : null;
+  // And those between them: made from the whole words like the others, never cut from the 700, which may hold its match past 600.
+  const middle = journal ? [] : FACTS_MIDDLE_CHARS.filter((n) => flat.length > n).map((n) => [n, cutOf(focusExcerpt(flat, weights, n, row.title ?? doc.title))] as const);
   const parts = provenanceParts(store, c.id, ctx.sessionId, ctx.counterpart.spans);
   const learned = learnedOf(row, zone);
   const lastWritten = journal && row.updated_at !== null ? localDate(row.updated_at, zone) : null;
@@ -2257,7 +2257,7 @@ function factItem(
     ...(excerpt.mid === true ? { mid: true as const } : {}),
     ...(excerpt.match === undefined || excerpt.text.length === flat.length ? {} : { match: excerpt.match }),
     ...(short === null ? {} : { short: cutOf(short) }),
-    ...(middle === null ? {} : { middle: cutOf(middle) }),
+    ...(middle.length === 0 ? {} : { middle: Object.fromEntries(middle) }),
     wordChars: flat.length,
     bodyChars: doc.body.length,
     whole: body.length === flat.length && chapter === undefined,
@@ -2516,10 +2516,10 @@ function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: nu
   // flattened into the excerpt; saying it is there tells a reader the rest is
   // worth the read by id.
   const block = m.block !== undefined && (!m.whole || words !== m.body) ? ` (${m.block}; read whole by id)` : "";
-  // What is left out, said in words with the id to open (2026-12-22): "…" by
+  // What is left out, said in words (2026-12-22; the id is on the head line): "…" by
   // itself was passed over, and half a confidence passed on. At 0 no words
   // are shown at all, and the foot says how to read them.
-  const left = cut > 0 && excerptChars > 0 ? ` ${leftOut(cut, mid, m.chapter === undefined ? m.id : `${m.id}#${String(m.chapter.n)}`)}` : "";
+  const left = cut > 0 && excerptChars > 0 ? ` ${leftOut(cut, mid)}` : "";
   // A list closed after a whole item still goes on: "…" says so in front of its label.
   const on = block.length > 0 && cut > 0 && !words.endsWith("…") ? "…" : "";
   out.push(`   ${words}${on}${block}${left}`);
@@ -2528,13 +2528,13 @@ function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: nu
 
 /**
  * A result's words at one step of the answer's room, how many of its characters
- * they leave out, and whether they stop inside a sentence. At 700, 500 and 300
- * the excerpt made for that room (LC1); below that, the 300 one cut again around
+ * they leave out, and whether they stop inside a sentence. At 700, 600, 500
+ * and 300 the excerpt made for that room (LC1); below that, the 300 one cut again around
  * its match (QX1). By the step, never by the length: an excerpt
  * runs past its step to finish a sentence.
  */
 function shownAt(m: FactItem, excerptChars: number): { readonly words: string; readonly cut: number; readonly mid: boolean } {
-  const from: ItemCut = (excerptChars <= RECALL_EXCERPT_CHARS ? m.short : excerptChars <= FACTS_MIDDLE_CHARS ? m.middle : undefined) ?? m;
+  const from: ItemCut = (excerptChars <= RECALL_EXCERPT_CHARS ? m.short : m.middle?.[excerptChars]) ?? m;
   const at: FocusedExcerpt = excerptChars >= RECALL_EXCERPT_CHARS ? { text: from.body, ...(from.mid === true ? { mid: true } : {}) } : refocus(from.body, from.focus, excerptChars, from.mid === true, from.match);
   if (at.text.length === m.wordChars && at.mid !== true) return { words: at.text, cut: 0, mid: false };
   // Its own marks aren't the memory's words.
@@ -2638,7 +2638,7 @@ export function renderFactsShown(r: FactsResult): {
   const steps: readonly (readonly [number, boolean, boolean, boolean, boolean])[] = [
     [FACTS_WHOLE_CHARS, true, true, true, true],
     [FACTS_WHOLE_CHARS, true, true, true, false],
-    [FACTS_MIDDLE_CHARS, true, true, true, false],
+    ...FACTS_MIDDLE_CHARS.map((n) => [n, true, true, true, false] as const),
     [RECALL_EXCERPT_CHARS, true, true, true, false],
     [RECALL_EXCERPT_CHARS, true, false, true, false],
     [RECALL_EXCERPT_CHARS, true, false, false, false],

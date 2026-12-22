@@ -256,7 +256,7 @@ export function openAt(text: string, start: number, end: number, limit: number):
 }
 
 /** The start of a memory's words on one line, closed on a sentence, with what is left out said after it (`leftOut`); all of them when they fit. */
-export function headShown(body: string, limit: number, id: string, over = overOf(limit)): string {
+export function headShown(body: string, limit: number, over = overOf(limit), id: string | null = null): string {
   const flat = flattenKeepingBreaks(body);
   const { end, mid } = closeAt(flat, 0, limit, 0, over);
   const words = unbroken(flat.slice(0, end));
@@ -265,10 +265,10 @@ export function headShown(body: string, limit: number, id: string, over = overOf
 
 /**
  * WHAT A CUT EXCERPT SAYS AFTER ITS WORDS: how much is left out, that it stops
- * inside a sentence when it does, and the id to open. "…" alone was read as
- * punctuation.
+ * inside a sentence when it does, and to open it: by its id where the line
+ * around it doesn't show one (`id`). "…" alone was read as punctuation.
  */
-export function leftOut(chars: number, mid: boolean, id: string): string {
+export function leftOut(chars: number, mid: boolean, id: string | null = null): string {
   const n = String(Math.max(1, chars));
-  return mid ? `[cut mid-sentence, ${n} characters not shown: open ${id}]` : `[${n} more characters not shown: open ${id}]`;
+  return `[${mid ? "cut mid-sentence, " : ""}${n} more characters: open ${id ?? "it"}]`;
 }

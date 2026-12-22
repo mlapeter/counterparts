@@ -2347,7 +2347,7 @@ export function writeNeighbours(
       id: s.id,
       ...(head === null ? {} : { standing: earlierMark(head, foldedOver(store, s.id, head)) }),
       title: s.row.title === null || s.row.title.trim().length === 0 ? lineOf({ body: s.row.body }) || null : s.row.title,
-      excerpt: headShown(s.row.body, T.EXCERPT_CHARS, s.id),
+      excerpt: headShown(s.row.body, T.EXCERPT_CHARS),
       ...readerLabelOf(s.row),
       ...(s.ask && s === scored[0] ? { openAsk: s.row.event_date === null ? OPEN_ASK_NOTE : OPEN_ASK_DATED_NOTE } : {}),
       ...(s.ask && s === scored[0] && typeof s.folder === "string" ? { folder: s.folder } : {}),
@@ -2593,7 +2593,7 @@ export interface HeldUpdate {
 /** A held memory's title and text, shaped for the writer (`HeldUpdate`). */
 export function heldView(row: Pick<MemoryRow, "id" | "title" | "body">): { title: string | null; text: string | null } {
   const title = row.title === null || row.title.trim().length === 0 ? lineOf({ body: row.body }) || null : row.title;
-  return { title, text: headShown(row.body, CONTRADICTION_TUNABLES.HELD_TEXT_CHARS, row.id) };
+  return { title, text: headShown(row.body, CONTRADICTION_TUNABLES.HELD_TEXT_CHARS) };
 }
 
 /** One held `updates`, as its durable row recorded it (`CONTRADICTION_HELD_EVENT`). */

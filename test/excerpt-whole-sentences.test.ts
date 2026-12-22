@@ -64,9 +64,9 @@ async function shown(text: string, question = ASKED): Promise<{ id: string; word
 
 describe("through MCP recall", () => {
   test("the condition in the same sentence, across the excerpt's end: the sentence is finished", async () => {
-    const { id, words } = await shown(`${pad("rye", 640)}${TOLD}, and she asked me please not to tell Sam about it yet. ${pad("dusk", 700)}`);
+    const { words } = await shown(`${pad("rye", 640)}${TOLD}, and she asked me please not to tell Sam about it yet. ${pad("dusk", 700)}`);
     expect(words).toContain(`${TOLD}, and she asked me please not to tell Sam about it yet.`);
-    expect(words).toMatch(new RegExp(`\\. \\[\\d+ more characters not shown: open ${id}\\]$`));
+    expect(words).toMatch(new RegExp(`\\. \\[\\d+ more characters: open it\\]$`));
   });
 
   test("the condition as its own short sentence, just past the end: it comes along", async () => {
@@ -86,12 +86,11 @@ describe("through MCP recall", () => {
     expect(words).toContain(`… Please don't tell Sam any of this. ${TOLD}.`);
   });
 
-  test("the condition far from the match is not shown, and the answer says how much isn't, with the id", async () => {
+  test("the condition far from the match is not shown, and the answer says how much isn't", async () => {
     const text = `${TOLD}. ${pad("rye", 1500)}Please don't tell Sam about it. ${pad("dusk", 300)}`.trim();
-    const { id, words } = await shown(text);
+    const { words } = await shown(text);
     expect(words).not.toContain("tell Sam");
-    const n = Number(/\[(\d+) more characters not shown: open (\S+)\]$/.exec(words)?.[1]);
-    expect(words).toContain(`open ${id}]`);
+    const n = Number(/\[(\d+) more characters: open it\]$/.exec(words)?.[1]);
     expect(n).toBe(text.length - words.replace(/ \[\d+ more.*$/, "").length);
   });
 
@@ -104,7 +103,7 @@ describe("through MCP recall", () => {
     const answer = String((await s.call("recall", { question: "Is Zqpriya miserable?", mode: "facts" })).structuredContent["answer"]);
     expect(answer).toContain(said);
     expect(answer).toContain("A slow morning at home. … ");
-    expect(answer).toMatch(/\[\d+ more characters not shown: open epi_[0-9a-f]+\]/);
+    expect(answer).toMatch(/\[\d+ more characters: open it\]/);
   });
 
   test("a page stepped back to 300 keeps every match's condition", async () => {
@@ -117,7 +116,7 @@ describe("through MCP recall", () => {
     expect(r.memories.length).toBe(10);
     // As many more of the same as it takes to run out of room for 500 each, and not for 300.
     const page = { ...r, memories: [...r.memories, ...r.memories, ...r.memories.slice(0, 1)] };
-    const shownWords = renderFacts(page).split("\n").filter((l) => l.includes("not shown: open"));
+    const shownWords = renderFacts(page).split("\n").filter((l) => l.includes("more characters: open it]"));
     expect(shownWords.length).toBe(21);
     for (const l of shownWords) {
       expect(l).toContain("and that Sam is not to be told.");
@@ -141,7 +140,7 @@ describe("through MCP recall", () => {
     const steps = new Set<number>();
     for (let n = 10; n <= 60; n++) {
       const page = { ...r, tail: [], memories: Array.from({ length: n }, (_, k) => r.memories[k % 10] as (typeof r.memories)[number]) };
-      const lines = renderFacts(page).split("\n").filter((l) => l.includes("not shown: open"));
+      const lines = renderFacts(page).split("\n").filter((l) => l.includes("more characters: open it]"));
       if (lines.length === 0) break;
       expect(lines.length).toBe(n);
       for (const l of lines) expect(l).toContain("Zqpriya is miserable, so not a word to Sam.");
@@ -153,8 +152,8 @@ describe("through MCP recall", () => {
   });
 
   test("a sentence too long to finish is cut at a word, and says it is", async () => {
-    const { id, words } = await shown(`${TOLD}, ${"and the ovens and the early shifts and the queue ".repeat(40)}and please don't tell Sam.`);
-    expect(words).toMatch(new RegExp(`\\S… \\[cut mid-sentence, \\d+ characters not shown: open ${id}\\]$`));
+    const { words } = await shown(`${TOLD}, ${"and the ovens and the early shifts and the queue ".repeat(40)}and please don't tell Sam.`);
+    expect(words).toMatch(new RegExp(`\\S… \\[cut mid-sentence, \\d+ more characters: open it\\]$`));
     expect(words.length).toBeLessThan(mostShown(700));
   });
 
@@ -174,7 +173,7 @@ describe("through MCP recall", () => {
   test("a list is cut between its items", async () => {
     const items = Array.from({ length: 30 }, (_, k) => `- the errand number ${String(k)} for the bakery van`);
     const { words } = await shown(`${TOLD}\n\n${items.join("\n")}`);
-    expect(words).toMatch(/bakery van… \(a list, 30 items; read whole by id\) \[\d+ more characters not shown: open /);
+    expect(words).toMatch(/bakery van… \(a list, 30 items; read whole by id\) \[\d+ more characters: open it/);
   });
 
   test("a full page of long memories stays under the answer's ceiling, each on a whole sentence", async () => {
@@ -188,7 +187,7 @@ describe("through MCP recall", () => {
     }
     const answer = String((await s.call("recall", { question: ASKED, mode: "facts" })).structuredContent["answer"]);
     expect(answer.length).toBeLessThanOrEqual(RECALL_RESULT_CHARS);
-    const notes = answer.match(/\[\d+ more characters not shown: open mem_[0-9a-f]+\]/g) ?? [];
+    const notes = answer.match(/\[\d+ more characters: open it\]/g) ?? [];
     expect(notes.length).toBe(10);
     expect(answer).not.toMatch(/…( \[|\n)/);
   });
@@ -205,7 +204,7 @@ describe("the memories shown beside a save", () => {
     const near = (await s.call("remember", { title: "Priya at the bakery, again", text: `${"Ana rang. "}${first.replace("Tuesday", "Friday")}` })).structuredContent["neighbours"] as { id: string; excerpt: string }[];
     const mine = near.find((n) => n.id === id);
     expect(mine?.excerpt).toContain("and that Sam must not be told.");
-    expect(mine?.excerpt).toMatch(new RegExp(`\\. \\[\\d+ more characters not shown: open ${id}\\]$`));
+    expect(mine?.excerpt).toMatch(new RegExp(`\\. \\[\\d+ more characters: open it\\]$`));
   });
 });
 
@@ -222,12 +221,12 @@ describe("the lines that come to mind each turn", () => {
   test("a sentence across the line's end is finished", () => {
     const { text } = line(`${pad("rye", 180)}${TOLD}, and please don't tell Sam. ${pad("dusk", 400)}`);
     expect(text).toContain(`${TOLD}, and please don't tell Sam.`);
-    expect(text).toMatch(/\[\d+ more characters not shown: open mem_a\]$/);
+    expect(text).toMatch(/\[\d+ more characters: open mem_a\]$/);
   });
 
   test("a condition in the paragraph after comes along; an ordinary paragraph after doesn't, and is said", () => {
     expect(line(`${TOLD}.\n\nThis is between us.\n\n${pad("dusk", 400)}`).text).toStartWith(`- ${TOLD}. This is between us. `);
-    expect(line(`${TOLD}.\n\nThe loaves went into the oven on time that day, all but the last of them, which nobody had shaped at all.`).text).toMatch(new RegExp(`^- ${TOLD}\\. \\[\\d+ more characters not shown: open mem_a\\]$`));
+    expect(line(`${TOLD}.\n\nThe loaves went into the oven on time that day, all but the last of them, which nobody had shaped at all.`).text).toMatch(new RegExp(`^- ${TOLD}\\. \\[\\d+ more characters: open mem_a\\]$`));
   });
 
   test("a memory shown whole says nothing more", () => {
@@ -246,7 +245,7 @@ describe("the lines that come to mind each turn", () => {
     expect(tight.footnotes).toEqual(footnotes);
     expect(tight.trimmed).toBe(0);
     expect(tight.text.length).toBeLessThan(wide.text.length);
-    expect(tight.text).toContain("not shown: open mem_a]");
+    expect(tight.text).toContain("more characters: open mem_a]");
     // The note is inside the line's old 240 bytes, so the line is no wider than it was.
     expect(byteLength(tight.text) - 2).toBeLessThanOrEqual(240);
   });

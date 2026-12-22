@@ -81,7 +81,7 @@ function excerptOf(answer: string, id: string): string {
   expect(at).toBeGreaterThanOrEqual(0);
   const end = lines.findIndex((l, i) => i > at && (l === "" || /^(\d+\.|-) /.test(l)));
   const block = lines.slice(at + 1, end < 0 ? undefined : end);
-  return (block[block.length - 1] ?? "").replace(/^ {3}/, "").replace(/ \[\d+ more characters not shown: open [^\][]+\]$/, "");
+  return (block[block.length - 1] ?? "").replace(/^ {3}/, "").replace(/ \[\d+ more characters: open it\]$/, "");
 }
 
 describe("LC1: a result whole up to 700, through MCP recall", () => {
@@ -107,7 +107,7 @@ describe("LC1: a result whole up to 700, through MCP recall", () => {
     expect(excerpt.length).toBeLessThanOrEqual(mostShown(FACTS_WHOLE_CHARS));
     expect(excerpt.length).toBeGreaterThan(FACTS_WHOLE_CHARS * 0.9);
     expect(excerpt.endsWith("as planned.")).toBe(true);
-    expect(answer).toContain(` [${String(text.length - excerpt.length)} more characters not shown: open ${id}]`);
+    expect(answer).toContain(` [${String(text.length - excerpt.length)} more characters: open it]`);
     expect(answer).toContain("read any whole with ids");
   });
 
@@ -152,12 +152,12 @@ describe("LC1: past the ceiling, excerpts step back before any block goes", () =
     expect(answer).toContain("next 20, titles only (open any by id):");
     for (const id of before) expect(ids).toContain(id);
     expect(ids.length).toBe(13);
-    // Every excerpt stepped back to 500 (it was 300 before there was a step between), and each says it is cut.
+    // Every excerpt stepped back to 600 or 500 (it was 300 before there were steps between), and each says it is cut.
     for (const id of ids) {
       const e = excerptOf(answer, id);
-      expect(e.length).toBeLessThanOrEqual(FACTS_MIDDLE_CHARS + 100);
+      expect(e.length).toBeLessThanOrEqual((FACTS_MIDDLE_CHARS[0] ?? 0) + 100);
       expect(e.length).toBeGreaterThan(RECALL_EXCERPT_CHARS);
-      expect(answer).toContain(`more characters not shown: open ${id}]`);
+      expect(answer).toContain(`more characters: open it]`);
     }
     expect(answer).toContain("read any whole with ids");
   });
@@ -189,7 +189,7 @@ describe("LC1: past the ceiling, excerpts step back before any block goes", () =
     expect(answer).toContain("also due in this window");
     expect(answer).toContain("titles only (open any by id):");
     expect(ids.length).toBe(10);
-    for (const id of ids) expect(excerptOf(answer, id).length).toBeLessThanOrEqual(FACTS_MIDDLE_CHARS + 100);
+    for (const id of ids) expect(excerptOf(answer, id).length).toBeLessThanOrEqual((FACTS_MIDDLE_CHARS[0] ?? 0) + 100);
   });
 });
 
