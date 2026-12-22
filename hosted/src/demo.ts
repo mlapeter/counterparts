@@ -53,6 +53,10 @@
  * 14 days after their last message (the sweep, on the app's timer), or at once by "Erase
  * this now". So a real account's "keeps no transcript" stays true.
  *
+ * NO SECRET IN IT (12-22): what this file writes, and what a tool call hands the engine, goes through the engine's scan
+ * first (`secretsIn`, `withoutSecrets`), and the page shows a few plain words in the value's place. A value named in the
+ * visitor's message is taken out of everything else that turn writes. The values live in memory for that turn only.
+ *
  * WHAT THE MEMORY DID (TRY2 H1, 12-16; TRY3 the same day): `steps`, one per tool call the turn answered, `{tool, ok,
  * summary}` in fixed templates (`demoStepsFull`), plus `replaced` (the older memory's id, when the engine settled it: an
  * update, or a settle that faded or corrected it), `settled` (what became of it) and `note` (fixed words for an update
@@ -156,6 +160,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 
 import { CLAUDE_CODE_BUDGET_BYTES } from "../../src/adapters/config.js";
+import { REDACTION_RE, scanSecrets } from "../../src/core/encode/secrets.js";
 import { openDb } from "../../src/core/store/db.js";
 import type { Db } from "../../src/core/store/db.js";
 import { RECURRING_META, recurrenceOfRow } from "../../src/core/store/index.js";
@@ -1270,7 +1275,7 @@ export function keptMarks(store: Store, id: string, changedFrom: string | null, 
   let changed: { was: string } | undefined;
   if (changedFrom !== null) {
     const was = store.row(changedFrom);
-    if (was !== undefined && was.archived === 0 && !store.isHeld(changedFrom)) changed = { was: oneLine(was.body, MARK_WAS_CHARS) };
+    if (was !== undefined && was.archived === 0 && !store.isHeld(changedFrom)) changed = { was: oneLine(withoutSecrets(was.body), MARK_WAS_CHARS) };
   }
   return {
     salience: round2(sal(phys.salience)),
@@ -1337,6 +1342,118 @@ export function settledOver(c: { name: string; ok: boolean; input: Record<string
 }
 
 type Call = TurnResult["calls"][number];
+
+/** What stands in a chat line, a kept item or a step where a secret was: a few plain words, by the engine's family. */
+const REMOVED_WORDS: ReadonlyMap<string, string> = new Map([
+  ["card-number", "[card number removed]"],
+  ["ssn", "[Social Security number removed]"],
+  ["password", "[password removed]"],
+]);
+const REMOVED_OTHER = "[secret removed]";
+
+/** The values the scan took out of a visitor's message, each with the engine's mark for its kind. In memory, for one turn. */
+type SecretValues = ReadonlyMap<string, string>;
+const NO_VALUES: SecretValues = new Map();
+/** Stock values of examples and default settings: the scan takes one out where it is named, and it is an ordinary word elsewhere. */
+const STOCK_VALUES: ReadonlySet<string> = new Set(
+  "password passwd passphrase passcode pass pwd secret token key credentials postgres postgresql mysql mariadb mongo mongodb redis rabbitmq oracle root admin administrator user username test testing tester example sample demo dummy default changeme change-me guest public private local localhost server service database your-password yourpassword mypassword none null true false undefined xxxx 1234 12345 123456".split(" "),
+);
+/** Tool arguments that are a choice, a date or an id, never free text. */
+const CODE_ARGS: ReadonlySet<string> = new Set(["about", "kind", "how", "remind", "recurring", "saidBy", "status", "decision", "mode", "step", "eventDate", "occurredOn", "updates", "id", "ids", "pair", "holds", "over", "session", "part", "page"]);
+
+/** What stood where each mark of `redacted` stands in `text`: read from the front and from the back, so two marks close together miss nothing. */
+function valuesBetween(text: string, redacted: string): [value: string, mark: string][] {
+  const kept = redacted.split(REDACTION_RE);
+  const marks = redacted.match(REDACTION_RE) ?? [];
+  const out: [string, string][] = [];
+  let at = kept[0]!.length;
+  for (let i = 0; i < marks.length; i += 1) {
+    const next = i === marks.length - 1 ? text.length - kept[i + 1]!.length : text.indexOf(kept[i + 1]!, at + 1);
+    if (next <= at) break;
+    out.push([text.slice(at, next), marks[i]!]);
+    at = next + kept[i + 1]!.length;
+  }
+  let end = text.length - kept[marks.length]!.length;
+  for (let i = marks.length - 1; i >= 0; i -= 1) {
+    const from = i === 0 ? kept[0]!.length : text.lastIndexOf(kept[i]!, end - 1 - kept[i]!.length) + kept[i]!.length;
+    if (from >= end || (i > 0 && from < kept[i]!.length)) break;
+    out.push([text.slice(from, end), marks[i]!]);
+    end = from - kept[i]!.length;
+  }
+  return out;
+}
+
+/**
+ * The secrets in a visitor's message: scanned by itself, and right after each line `before` it (theirs and the
+ * reply), since "What's the password?" is often answered with the value alone.
+ *
+ * A value is then taken out wherever it stands alone (`withoutSecrets`). Under three characters, or three letters, it
+ * is left to the scan: "42" or "abc" says nothing without the words that name it, and taking it out everywhere would
+ * spoil ordinary lines. An everyday word used as a password is taken out all the same, for that one turn, but not a
+ * stock value (`STOCK_VALUES`) or a URL's own username.
+ */
+export function secretsIn(text: string, before: readonly string[] = []): SecretValues {
+  const values = new Map<string, string>();
+  for (const line of ["", ...before]) {
+    const head = line.length === 0 ? "" : `${line.slice(-DEMO_BEFORE_CHARS)}\n`;
+    // An answer's lead ("it's ...") goes first, or the scan reads it as the value.
+    const said = line.length === 0 ? text : text.replace(/^\s*(?:it['’]?s|it is|that['’]?s|that is|this is)\s+/i, "");
+    const redacted = scanSecrets(`${head}${said}`, "raw").redacted;
+    // Something in the line itself changed: it says nothing sure about the message.
+    if (!redacted.startsWith(head)) continue;
+    for (const [value, mark] of valuesBetween(said, redacted.slice(head.length))) {
+      const bare = value.trim().replace(/^["'`]+|["'`]+$/g, "");
+      // With and without the mark that ends a sentence: "hunter2!" may be said again as "hunter2".
+      for (const x of [bare, bare.replace(/[.,;:!?]+$/, "")]) if (!STOCK_VALUES.has(x.toLowerCase()) && !said.includes(`//${x}:${x}@`) && (x.length > 3 || (x.length === 3 && /\d/.test(x)))) values.set(x, mark);
+    }
+  }
+  return values;
+}
+/** How much of the line before is read with a message: enough for the question it ends on. */
+const DEMO_BEFORE_CHARS = 200;
+
+/** `text` with each of `values` replaced by its mark where it stands alone: 1024 in "10245", "10.24" or "1024-12-01" is another number. */
+function withoutValues(text: string, values: SecretValues): string {
+  let out = text;
+  // Longest first, so a value that holds another goes whole.
+  for (const [value, mark] of [...values].sort((a, b) => b[0].length - a[0].length)) {
+    const plain = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const [head, tail] = /^\d+$/.test(value) ? ["(?<!\\d[.,:/-])", "(?![.,:/-]\\d)"] : ["", ""];
+    out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${head}${plain}(?![\\p{L}\\p{N}])${tail}`, "gu"), () => mark);
+  }
+  return out;
+}
+
+/**
+ * A text without secrets: the turn's own `values` (`secretsIn`), then whatever the engine's scan knows
+ * (`encode/secrets.ts`), as a few plain words. Always before a cut, so no half of one is left.
+ */
+export function withoutSecrets(text: string, values: SecretValues = NO_VALUES): string {
+  return scanSecrets(withoutValues(text, values), "raw").redacted.replace(REDACTION_RE, (mark) => REMOVED_WORDS.get(mark.slice("[REDACTED:".length, -1)) ?? REMOVED_OTHER);
+}
+
+/** A tool call's arguments without the turn's `values`, before the engine reads them (its own scan runs there). Free text only. */
+function argsWithoutValues(v: unknown, values: SecretValues): unknown {
+  if (values.size === 0) return v;
+  if (typeof v === "string") return /^[a-z]{2,5}_[0-9a-z]+$/.test(v.trim()) ? v : withoutValues(v, values);
+  if (Array.isArray(v)) return v.map((x) => argsWithoutValues(x, values));
+  const o = obj(v);
+  return o === null ? v : Object.fromEntries(Object.entries(o).map(([k, x]) => [k, CODE_ARGS.has(k) ? x : argsWithoutValues(x, values)]));
+}
+
+/** The words of a turn's calls that the panel, the steps or the log write down, without secrets; ids and codes untouched. */
+function callsWithoutSecrets(calls: readonly Call[], values: SecretValues): Call[] {
+  const clean = (v: unknown): unknown => (typeof v === "string" ? withoutSecrets(v, values) : v);
+  const over = (o: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> => ({ ...o, ...Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, clean(o[k])])) });
+  return calls.map((c) => {
+    const texts = obj(c.structured?.["keptTexts"]);
+    return {
+      ...c,
+      input: over(c.input, ["text", "question", "query"]),
+      structured: c.structured === null ? null : { ...over(c.structured, ["title"]), ...(texts === null ? {} : { keptTexts: over(texts, Object.keys(texts)) }) },
+    };
+  });
+}
 
 /** A memory id as the engine writes one. */
 const MEM_ID = /^mem_[0-9a-z]{4,40}$/;
@@ -2224,7 +2341,7 @@ export class Demo {
     return this.db.all<{ role: string; text: string }>("SELECT role, text FROM lines WHERE person_id = ? AND conversation = ? ORDER BY n", v.person_id, v.conversation).map((r) => ({ role: r.role === "assistant" ? "assistant" : "user", text: r.text }));
   }
 
-  /** A line of the chat; an answered turn's assistant line carries its codes (TRY-REVIEW: `ms`, `outcome`, `verdict`). */
+  /** A line of the chat, already `withoutSecrets`; an answered turn's assistant line carries its codes (TRY-REVIEW: `ms`, `outcome`, `verdict`). */
   private addLine(v: VisitorRow, role: "user" | "assistant", text: string, codes: { ms: number; outcome: DemoTurnOutcome; verdict: DemoVerdictCode } | null = null): number {
     const n = (this.db.get<{ n: number | null }>("SELECT max(n) AS n FROM lines WHERE person_id = ? AND conversation = ?", v.person_id, v.conversation)?.n ?? 0) + 1;
     this.db.run("INSERT INTO lines (person_id, conversation, n, role, text, at, ms, outcome, verdict) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", v.person_id, v.conversation, n, role, text, this.now(), codes?.ms ?? null, codes?.outcome ?? null, codes?.verdict ?? null);
@@ -2508,7 +2625,7 @@ export class Demo {
       this.db.transaction(() => {
         for (const id of read.gone) this.forgetKept(v.person_id, id, { conversation: v.conversation, turn });
         for (const b of read.back) {
-          this.db.run("INSERT OR IGNORE INTO kept (person_id, memory_id, text, at) VALUES (?, ?, ?, ?)", v.person_id, b.id, b.text.slice(0, 1000), this.now());
+          this.db.run("INSERT OR IGNORE INTO kept (person_id, memory_id, text, at) VALUES (?, ?, ?, ?)", v.person_id, b.id, withoutSecrets(b.text).slice(0, 1000), this.now());
           // Brought back: no longer a forgotten row (TRY4).
           this.db.run("DELETE FROM forgotten WHERE person_id = ? AND memory_id = ?", v.person_id, b.id);
         }
@@ -2550,10 +2667,10 @@ export class Demo {
    * the log as a finished turn's would, under the number of the message that was being answered. Never throws: a
    * failure here is reported, and the turn's own error stands.
    */
-  private async keepWhatHappened(v: VisitorRow, calls: readonly TurnResult["calls"][number][]): Promise<void> {
+  private async keepWhatHappened(v: VisitorRow, values: SecretValues, calls: readonly TurnResult["calls"][number][]): Promise<void> {
     if (calls.length === 0) return;
     try {
-      const result: TurnResult = { text: "", calls, usage: NO_USAGE, ended: "threw" };
+      const result: TurnResult = { text: "", calls: callsWithoutSecrets(calls, values), usage: NO_USAGE, ended: "threw" };
       const turn = this.nextTurn(v, 1);
       this.noteKept(v, result, turn);
       await this.refreshMarks(v, result, turn);
@@ -2902,14 +3019,14 @@ export class Demo {
           live.push(`- ${row.body.replace(/\s+/g, " ").trim()} (id ${id})`);
         }
         const kept = live.length === 0 ? "" : `\n\nWhat you kept about them in earlier conversations (your own memories; recall finds more):\n${live.join("\n")}`;
-        return { session, wake: `${demoWakeText(text)}${kept}${meet ? demoMeetOffer(store, session, this.openedWithFirstLine(v)) : ""}` };
+        return { session, wake: withoutSecrets(`${demoWakeText(text)}${kept}${meet ? demoMeetOffer(store, session, this.openedWithFirstLine(v)) : ""}`) };
       }),
     );
     this.db.run("UPDATE visitors SET session = ?, wake = ?, session_at = ? WHERE person_id = ?", session, wake, this.now(), v.person_id);
     return { session, wake };
   }
 
-  private async ask(v: VisitorRow, user: string, tools: readonly string[], appTools: readonly AppTool[] = [], came?: { ids: string[] }): Promise<TurnResult> {
+  private async ask(v: VisitorRow, user: string, tools: readonly string[], appTools: readonly AppTool[] = [], came?: { ids: string[] }, secrets: SecretValues = NO_VALUES): Promise<TurnResult> {
     // TRY5: the panel's states from the store before the model sees them (what a new conversation carries in, the
     // block of memories kept since the wake), so a tab that never reloaded isn't one turn behind the store.
     await this.healStates(v);
@@ -2919,9 +3036,9 @@ export class Demo {
     const { session, wake } = await this.woken(v, offered.includes("meet"));
     // TRY10 (item 4): a visitor's message gets the engine's own per-turn recall, as Claude Code's prompt hook gives it
     // (`came`: a turn, never an opener). Only the model's copy of the message carries it; the lines keep their words.
-    const ambient = came === undefined ? null : await this.ambient(v, session, user);
+    const ambient = came === undefined ? null : await this.ambient(v, session, withoutSecrets(user, secrets));
     if (came !== undefined && ambient !== null) came.ids.push(...ambient.ids);
-    const result = await this.loop(v, session, wake, ambient === null || ambient.block.length === 0 ? user : `${user}${ambient.block}`, offered, appTools);
+    const result = await this.loop(v, session, wake, ambient === null || ambient.block.length === 0 ? user : `${user}${ambient.block}`, offered, appTools, secrets);
     // The engine keeps a session live from its last tool call; so does the frame.
     if (result.calls.length > 0) this.db.run("UPDATE visitors SET session_at = ? WHERE person_id = ?", this.now(), v.person_id);
     // TRY7 review: once a meet call is made (the meeting read, answered or put off), the cached wake stops offering it.
@@ -2970,7 +3087,7 @@ export class Demo {
     }
   }
 
-  private loop(v: VisitorRow, session: string, wake: string, user: string, tools: readonly string[], appTools: readonly AppTool[]): Promise<TurnResult> {
+  private loop(v: VisitorRow, session: string, wake: string, user: string, tools: readonly string[], appTools: readonly AppTool[], secrets: SecretValues): Promise<TurnResult> {
     const history = this.lines(v);
     // A conversation a new-conversation opener started has the opener first: the line it answered goes before it.
     if (history.length > 0 && history[0]?.role === "assistant") history.unshift({ role: "user", text: this.openedLine(v) });
@@ -2980,7 +3097,7 @@ export class Demo {
       effort: "low",
       tools,
       appTools,
-      call: (name, args) => this.engine(v, name, args),
+      call: (name, args) => this.engine(v, name, argsWithoutValues(args, secrets) as typeof args),
       session,
       fatal: (err) => err instanceof OverCap || err instanceof SpendClosed || err instanceof StoreLocked || err instanceof DemoGone,
       system: [
@@ -3352,6 +3469,8 @@ export class Demo {
     try {
       // TRY-FIRST: their first message in a first conversation that opened with the first line answers that line.
       const before = this.lines(v).at(-1) ?? (this.openedWithFirstLine(v) ? { role: "assistant", text: DEMO_FIRST_LINE } : undefined);
+      // The values to keep out of all this turn writes, read with the line before and their own last one.
+      const secrets = secretsIn(text, [before?.text ?? "", this.lines(v).filter((l) => l.role === "user").at(-1)?.text ?? ""].filter((l) => l.length > 0));
       const check = this.crisisCheck(text, before?.role === "assistant" ? before.text : null);
       // TRY10 (item 4): what the engine's per-turn recall brings with this message, by id (`ask` fills it).
       const came: { ids: string[] } = { ids: [] };
@@ -3364,8 +3483,10 @@ export class Demo {
         // TRY10 (item 2): the tool's answer waits for this turn's crisis check (already running beside the model; its
         // own clock, `DEMO_SAFETY_TIMEOUT_MS`), so it never says the button shows on a turn the check flags and drops it.
         // Only a turn that calls offer_save waits; the answer and `offerSave` below read the same verdict.
-        result = await this.ask(v, text, DEMO_TOOLS, offerable ? [{ def: DEMO_OFFER_SAVE_TOOL, run: async () => (holdsSaving(await check) ? DEMO_OFFER_SAVE_HELD : DEMO_OFFER_SAVE_ANSWER) }] : [], came);
-        reply = result.ended === "refusal" ? DEMO_WORDS.refusal : result.text.length === 0 ? DEMO_WORDS.empty : result.text;
+        result = await this.ask(v, text, DEMO_TOOLS, offerable ? [{ def: DEMO_OFFER_SAVE_TOOL, run: async () => (holdsSaving(await check) ? DEMO_OFFER_SAVE_HELD : DEMO_OFFER_SAVE_ANSWER) }] : [], came, secrets);
+        // Without secrets from here on: what is written, and what this answer shows (a reload says the same words).
+        result = { ...result, calls: callsWithoutSecrets(result.calls, secrets) };
+        reply = result.ended === "refusal" ? DEMO_WORDS.refusal : result.text.length === 0 ? DEMO_WORDS.empty : withoutSecrets(result.text, secrets);
         if (result.ended === "refusal") this.count("refusals");
         else if (result.text.length === 0) this.count(DEMO_COUNT.empty);
       } catch (err) {
@@ -3376,7 +3497,7 @@ export class Demo {
         if (holdsSaving(failedVerdict) && !(err instanceof DemoGone)) this.noteQuiet(v, failedVerdict === "risk" ? "risk" : "unsure", false);
         // What the turn did before it failed (a delete, a settle) is noted all the same (TRY3 review): a forgotten
         // memory's words must not wait on a model call that never came back.
-        if (!(err instanceof DemoGone) && !(err instanceof StoreLocked)) await this.keepWhatHappened(v, callsBeforeThrow(err));
+        if (!(err instanceof DemoGone) && !(err instanceof StoreLocked)) await this.keepWhatHappened(v, secrets, callsBeforeThrow(err));
         if (err instanceof OverCap) {
           this.capped();
           this.noteStatus(v, "rest", took(), verdictCode(failedVerdict));
@@ -3411,7 +3532,7 @@ export class Demo {
       // The chat text, apart from every account (D6); the counts.
       const at = this.now();
       const today = utcDay(at);
-      this.addLine(v, "user", text);
+      this.addLine(v, "user", withoutSecrets(text, secrets));
       const replyLine = this.addLine(v, "assistant", reply, { ms, outcome: result.ended === "refusal" ? "refusal" : result.text.length === 0 ? "empty" : "ok", verdict: verdictCode(verdict) });
       // From the next turn on, no word about saving in this conversation unless they ask (the wake says so), for the
       // whole conversation after a risk, for three clean messages after an unsure (`quietOf`, QUIET1). After the line
@@ -3512,7 +3633,8 @@ export class Demo {
       let opener: string;
       let full: DemoStepFull[];
       try {
-        const result = await this.ask(fresh, this.openedLine(fresh), ["recall"]);
+        const asked = await this.ask(fresh, this.openedLine(fresh), ["recall"]);
+        const result = { ...asked, text: withoutSecrets(asked.text), calls: callsWithoutSecrets(asked.calls, NO_VALUES) };
         opener = result.ended === "refusal" || result.text.length === 0 ? (this.firstLineVisitor(fresh) ? "Hello again. What's on your mind today?" : "Hello again. How's your week going?") : result.text;
         full = demoStepsFull(result, this.sessionOf(fresh), this.listedText(fresh.person_id));
       } catch (err) {
