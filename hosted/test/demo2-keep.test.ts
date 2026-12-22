@@ -24,7 +24,13 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
+import { openStaticEmbedder } from "../../src/adapters/claude-code/embed-client.js";
+import { defaultClaimFor, promotionEligibility, strength } from "../../src/core/physics/index.js";
+import { coreContextFor } from "../../src/core/sleep/consolidate.js";
 import { openDb } from "../../src/core/store/db.js";
+import { defaultStrength } from "../../src/core/store/feelings.js";
+import { recurrenceOfRow } from "../../src/core/store/index.js";
+import { rowToPhysics } from "../../src/core/store/operational.js";
 import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
 import { DEMO_KEEP_MAIL_WORDS, DEMO_KEEP_SENT_WORDS, DEMO_KEEP_WORDS, DEMO_WORDS, solveProof } from "../src/demo.js";
@@ -36,6 +42,8 @@ import { tenantDir } from "../src/tenants.js";
 import { RECOVERY, formFields, freePort, pressLink, tempRoot } from "./helpers.js";
 
 const SITE = "https://counterparts.ai";
+/** What a note about the owner is born with when nobody said how much it matters. */
+const OWNER_DEFAULT = defaultClaimFor({ about: "owner", saidBy: "inferred" }).claim;
 /** Words only the chat holds (the visitor's message and the reply): never in an account. */
 const CHAT_SAID = "plumsentinel";
 const CHAT_REPLIED = "copperlantern";
@@ -64,7 +72,7 @@ interface Rig {
   root: string;
 }
 
-async function rig(model: ScriptedModel = new ScriptedModel()): Promise<Rig> {
+async function rig(model: ScriptedModel = new ScriptedModel(), opts: { embedder?: boolean } = {}): Promise<Rig> {
   const port = await freePort();
   const origin = `http://127.0.0.1:${String(port)}`;
   const mail = memoryMailer();
@@ -72,7 +80,7 @@ async function rig(model: ScriptedModel = new ScriptedModel()): Promise<Rig> {
     dataRoot: join(tmp.root, "data"),
     publicOrigin: origin,
     mailer: mail,
-    embedder: null,
+    embedder: opts.embedder === true ? openStaticEmbedder({ env: {} }) : null,
     spawner: () => ({ pid: 4242 }),
     alerts: { to: "ops@example.test", volume: () => ({ total: 1e12, used: 1 }) },
     demo: { model, minSolveMs: 0, safetyModel: null },
@@ -319,7 +327,9 @@ describe("Keep this one (DEMO D2)", () => {
       }),
     );
     assert.equal(marks.saidBy, "inferred");
-    assert.equal(marks.claimed, null);
+    // The engine's default for a note about the owner, not a score of the demo writer's.
+    assert.equal(marks.claimed, OWNER_DEFAULT);
+    assert.equal(marks.meta["claimedDefault"], true);
     assert.equal(marks.meta["movedFrom"], "demo");
     // The account page says what happened.
     const page = await (await b.go("/account?from=demo-moved")).text();
@@ -909,7 +919,7 @@ describe("Keep this one (DEMO D2)", () => {
         return m === undefined ? null : { body: m.body, saidBy: m.said_by, claimed: m.claimed, movedFrom: (JSON.parse(m.meta) as Record<string, unknown>)["movedFrom"] };
       }),
     );
-    assert.deepEqual(row, { body: "They paint ceramic tiles.", saidBy: "inferred", claimed: null, movedFrom: "demo" });
+    assert.deepEqual(row, { body: "They paint ceramic tiles.", saidBy: "inferred", claimed: OWNER_DEFAULT, movedFrom: "demo" });
     assert.equal(r.app.accounts.peopleOfKind("demo").length, 0);
     assert.deepEqual(demoTables(r.root), { visitors: 0, lines: 0, kept: 0, keeping: 0, keep_links: 0, keep_later: 0 });
   });
@@ -943,5 +953,144 @@ describe("Keep this one (DEMO D2)", () => {
     assert.equal((await b.demo("/demo/keep", {})).status, 404);
     const foreign = await b.go("/demo/keep", { method: "POST", headers: { origin: "https://elsewhere.example", "content-type": "application/json" }, body: "{}" });
     assert.equal(foreign.status, 403);
+  });
+});
+
+/** One moved (or kept) note as its store has it. */
+interface Seen {
+  body: string;
+  about: string | null;
+  saidBy: string | null;
+  scores: [number | null, number, number, number];
+  meta: Record<string, unknown>;
+  recurring: string | null;
+  strength: number;
+  feelings: { whose: string; core: string; word: string; strength: number; at: number; beneath: string | null }[];
+}
+async function notesIn(app: App, storeId: string): Promise<Map<string, Seen>> {
+  return app.tenants.withTenant(storeId, {}, (t, server) =>
+    t.serial(async () => {
+      const store = server.counterpart.store;
+      const out = new Map<string, Seen>();
+      for (const id of store.list()) {
+        const row = store.row(id)!;
+        if (row.type !== "memory" || row.source === "told") continue;
+        const felt = store.feelingsFor(id);
+        const word = (f: (typeof felt)[number]): string => f.other_word ?? f.emotion;
+        out.set(id, {
+          body: row.body,
+          about: row.about ?? null,
+          saidBy: row.said_by ?? null,
+          scores: [row.claimed, row.relevance, row.emotional, row.predictive],
+          meta: JSON.parse(row.meta) as Record<string, unknown>,
+          recurring: recurrenceOfRow(row),
+          strength: strength(rowToPhysics(row, store.today()), store.livedDay()),
+          feelings: felt.map((f) => {
+            const under = felt.find((x) => x.id === f.beneath_id);
+            return { whose: f.whose, core: f.core, word: word(f), strength: f.strength, at: f.created_at, beneath: under === undefined ? null : word(under) };
+          }),
+        });
+      }
+      return out;
+    }),
+  );
+}
+
+/** Say one thing for which the scripted writer keeps `notes` (at most six tool calls in a turn). */
+async function keepNotes(r: Rig, b: Browser, notes: readonly Record<string, unknown>[]): Promise<void> {
+  r.model.push(...notes.map((input) => () => ({ tool: { name: "remember", input } })), () => ({ text: "Mm." }));
+  const said = await b.say("Something made up for this test.");
+  assert.equal(said.status, 200, JSON.stringify(said.body));
+}
+
+/** The demo's own notes just before a Save, and the account's just after it. */
+async function saveDemo(r: Rig, b: Browser): Promise<{ before: Map<string, Seen>; after: Map<string, Seen>; storeId: string }> {
+  const accounts = r.app.accounts;
+  const before = await notesIn(r.app, accounts.person(accounts.peopleOfKind("demo")[0]!.personId)!.storeId!);
+  const { link } = await keepAndAsk(r, b, "keeper@example.com");
+  assert.equal((await pressLink(b, link)).headers.get("location"), "/account?from=demo-moved");
+  const storeId = accounts.person(accounts.sessionPerson(b.cookie("cp_session"))!)!.storeId!;
+  return { before, after: await notesIn(r.app, storeId), storeId };
+}
+
+describe("a saved note keeps its feelings and a normal strength (the real embedder)", () => {
+  test("what was felt comes with its moment, a corrected note doesn't land at 0, a yearly date stays yearly", async () => {
+    const r = await rig(undefined, { embedder: true });
+    const b = new Browser(r.origin);
+    await keepNotes(r, b, [
+      { text: "Their daughter Nell turns 6 on Saturday and they are baking the birthday cake themselves.", about: "owner", salience: 0.9, feelings: ["owner: loving (strong)"] },
+      { text: "Their sourdough starter went flat on Monday.", about: "owner", salience: 0.3, feelings: [{ whose: "owner", emotion: "hopeful" }, { whose: "owner", emotion: "stressed", level: "mild", beneath: 0 }] },
+      { text: "Their brother Tam's birthday is March 9.", about: "owner", eventDate: "2027-03-09", recurring: "yearly" },
+      { text: "They water the balcony ferns in the morning.", about: "owner", eventDate: "2027-03-01", recurring: "daily" },
+      { text: "Their pottery class meets on Tuesdays.", about: "owner", eventDate: "2027-03-02", recurring: "weekly" },
+      { text: "They send the shop's invoices each month.", about: "owner", eventDate: "2027-03-03", recurring: "monthly" },
+    ]);
+    const old = ((await b.demo("/demo/state")).body["kept"] as { id: string; text: string }[]).find((k) => /turns 6/.test(k.text))!.id;
+    await keepNotes(r, b, [{ text: "Their daughter Nell turns 7 on Saturday and they are baking the birthday cake themselves.", about: "owner", salience: 0.9, feelings: ["owner: loving (strong)"], updates: old }]);
+    const { before, after } = await saveDemo(r, b);
+
+    assert.equal(after.size, 6, "every live note, not the corrected one's old version");
+    assert.equal(after.has(old), false);
+    for (const [id, now] of after) {
+      const was = before.get(id)!;
+      assert.equal(now.body, was.body);
+      assert.equal(now.saidBy, "inferred");
+      // The visitor's 0.9 (and 0.3) stay behind: the default for what it's about, marked so.
+      assert.deepEqual(now.scores, [OWNER_DEFAULT, 0, 0, 0]);
+      assert.equal(now.meta["claimedDefault"], true);
+      assert.ok(now.strength >= OWNER_DEFAULT, `${now.body}: ${String(now.strength)}`);
+      assert.deepEqual(now.feelings.map((f) => [f.whose, f.word, f.at, f.beneath]), was.feelings.map((f) => [f.whose, f.word, f.at, f.beneath]));
+      for (const [i, f] of now.feelings.entries()) assert.ok(f.strength > 0 && f.strength <= was.feelings[i]!.strength);
+    }
+    const note = (re: RegExp): Seen => [...after.values()].find((n) => re.test(n.body))!;
+    assert.equal(note(/turns 7/).feelings.length, 1, "the corrected note's own feeling");
+    assert.equal(note(/starter/).feelings.find((f) => f.word === "stressed")!.beneath, "hopeful");
+    assert.equal(note(/Tam/).recurring, "yearly");
+    for (const [re, was] of [[/ferns/, "daily"], [/pottery/, "weekly"], [/invoices/, "monthly"]] as const) {
+      assert.equal([...before.values()].find((n) => re.test(n.body))!.recurring, was, "it repeated in the demo");
+      assert.equal(note(re).recurring, null, `${was} stays behind`);
+    }
+  });
+
+  test("saved notes start at the defaults whatever the demo scored", async () => {
+    const r = await rig(undefined, { embedder: true });
+    const b = new Browser(r.origin);
+    const loud = (text: string, about: string | null, kind: string): Record<string, unknown> => ({
+      text,
+      ...(about === null ? {} : { about }),
+      kind,
+      salience: 1,
+      relevance: 1,
+      predictive: 1,
+      emotional: 1,
+      feelings: [{ whose: "self", emotion: "recognized", strength: 1 }, { whose: "owner", emotion: "loving", strength: 1 }],
+    });
+    await keepNotes(r, b, [
+      loud("The lighthouse visitor and I keep every promise we make.", "us", "self"),
+      loud("I never doubt anyone who brings me oranges.", "me", "self"),
+      loud("Copper kettles tell me who I am.", null, "self"),
+      loud("They collect maps of old tram lines.", "owner", "fact"),
+    ]);
+    const { before, after, storeId } = await saveDemo(r, b);
+    assert.equal(after.size, 4);
+    assert.ok([...before.values()].every((n) => n.scores[2] === 1 && n.feelings.length === 2), "the demo really held the extremes");
+    for (const n of after.values()) {
+      assert.deepEqual(n.scores, [defaultClaimFor({ about: n.about as "me" | null, saidBy: "inferred", kind: n.about === "owner" ? "fact" : "self" }).claim, 0, 0, 0]);
+      assert.equal(n.feelings.length, n.about === "me" ? 0 : 2, "a note about me brings no feelings");
+      for (const f of n.feelings) assert.equal(f.strength, defaultStrength(f.core, f.word, null), f.word);
+    }
+    const entered = await r.app.tenants.withTenant(storeId, {}, (t, server) =>
+      t.serial(async () => {
+        const store = server.counterpart.store;
+        const day = store.livedDay() + 3;
+        store.setMeta("livedDay", String(day));
+        return [...after.keys()].filter((id) => {
+          store.reinforce(id, day, "referenced", { cued: true, session: "s1" });
+          const row = store.row(id)!;
+          return promotionEligibility(rowToPhysics(row, store.today()), coreContextFor(store, row, day)).eligible;
+        });
+      }),
+    );
+    assert.deepEqual(entered, []);
   });
 });
