@@ -289,6 +289,8 @@ describe("night: a fix is resolved, a plan called off is changed; a fold names i
     expect(prompt).toContain("A plan dropped or news taken back: settle it over the plan, how: changed. Only over a memory about that one thing, not a day of several.");
     expect(prompt).toContain("If it eased because something since fixed or answered it, also settle that memory over it, how: resolved.");
     expect(prompt).toContain("how: changed|corrected|open|resolved");
+    // A week's fold dropped a pending piece of news in four of four bench runs (12-21), and its part faded behind it.
+    expect(prompt).toContain("What holds now keeps what is still pending in its parts: a plan not yet carried out, news of what may happen (with who said it), a question still open");
   });
 
   test("through the MCP dream tool: a fix resolved over a digest, then folded: the digest keeps its strength and its other topics, and says since then", async () => {
