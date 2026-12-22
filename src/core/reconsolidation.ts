@@ -381,6 +381,8 @@ export type SettleOutcome =
       readonly archived: string | null;
       /** Unsettled pairs this settle closed through itself. */
       readonly closed: readonly string[];
+      /** The pair is a resolution (`isResolutionPair` reads it beside `how`): the older one stays current. Absent otherwise. */
+      readonly source?: typeof RESOLUTION_SOURCE;
       readonly note?: string;
     }
   | { readonly ok: false; readonly reason: SettleRefusal; readonly detail: string };
@@ -1101,6 +1103,7 @@ export function supersede(store: Store, input: SupersedeInput, opts: { retarget?
     faded,
     archived: archive?.id ?? null,
     closed: closes,
+    ...(resolution ? { source: RESOLUTION_SOURCE } : {}),
     ...(notes.length > 0 ? { note: notes.join(" ") } : {}),
   };
 }

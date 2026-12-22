@@ -514,11 +514,12 @@ describe("4. the tool words for chat", () => {
     // for any feeling, theirs or yours, always with a level, every host alike; claude.ai's MW1 trim of them retired).
     // 30,918 B on 2026-12-21 (feelings across a revision: remember's `updates` says leaving feelings out carries them, a
     // correction asks again; the writer must know, or it resends or loses them).
-    // 31,247 B on 2026-12-22 (the story bench's reversals, trimmed to the claude.ai budget: remember's one line that what
-    // changed since is its own memory, +95; `how` takes resolved, "a fix: the old stays", +110; proposed glossed as news of
-    // what may happen, +124. session_end and `updates` keep their words here; the rest is said in remember's answer).
+    // 31,333 B on 2026-12-22 (the story bench's reversals, inside the claude.ai budget: remember's one line that what
+    // changed since is its own memory, linked with `updates`, +98; `how` takes resolved, "a fix: the old stays", +110;
+    // proposed glossed as news of what may happen, +124; `updates` says on both write tools, before the write, "about only
+    // this; for a fix, how: resolved", +86, and its feelings line that only `changed` carries them, -3).
     // A ceiling at the size, so the words do not quietly grow back.
-    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(31_247);
+    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(31_333);
     // Every other host's list keeps what is claude.ai's alone to lose: remember's `remove`, the tagging child.
     for (const host of [false, DESKTOP_HOST] as const) {
       const json = JSON.stringify(toolDefinitions(host));

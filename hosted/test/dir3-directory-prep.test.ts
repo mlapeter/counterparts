@@ -196,8 +196,8 @@ describe("DIR3 A: what a reviewer reads, through /mcp as claude.ai", () => {
     assert.deepEqual(destructive, ["delete_memory", "dream", "reflect", "scope", "self_page"]);
     // The dated ceiling (`test/claude-ai-surface.test.ts`): 31,591 B on master before DIR3; 30,839 B after MW1; 30,859 B after TRY3's feelings ask.
     // 30,918 B since 2026-12-21: remember's `updates` says leaving feelings out carries them (claude-ai-surface.test.ts's ceiling).
-    // 31,247 B since 2026-12-22: REVERSALS, trimmed (what changed since is its own memory; how takes resolved; proposed glossed).
-    assert.ok(Buffer.byteLength(JSON.stringify({ tools }), "utf8") <= 31_247);
+    // 31,333 B since 2026-12-22: REVERSALS (what changed since is its own memory; how takes resolved; `updates` says what to settle over; proposed glossed).
+    assert.ok(Buffer.byteLength(JSON.stringify({ tools }), "utf8") <= 31_333);
 
     // A dream launch's `how`: what `prompt` is and what the hand-back carries, not "Follow `prompt` yourself".
     const session = String(((await rpc(url, "tools/call", { name: "wake", arguments: {} }, bearer(c.access))).body["result"] as { structuredContent: Record<string, unknown> }).structuredContent["session"]);

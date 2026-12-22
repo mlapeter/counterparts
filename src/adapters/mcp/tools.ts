@@ -535,7 +535,7 @@ const HOW_PROPERTY = {
 
 /** The id a memory revises, said once for both write tools. */
 const UPDATES_TEXT =
-  "Id of a memory this revises. To close a done one: its id with `eventDate: \"none\"` or `unresolved: false`, and a line saying it is done; a repeating reminder done this once: status \"done\", no eventDate.";
+  "Id of a memory this revises, about only this; for a fix, how: resolved. To close a done one: its id with `eventDate: \"none\"` or `unresolved: false`, and a line saying it is done; a repeating reminder done this once: status \"done\", no eventDate.";
 
 /** Settling two memories that already exist, on `remember` (2026-09-29). */
 const SETTLE_PROPERTY = {
@@ -614,11 +614,11 @@ export const REMEMBER_READING =
  * admission's "Leave salience unset for routine things" went to make room,
  * the `salience` field says it), in claude.ai's `remember` (this sentence) and in `session_end`'s
  * admission on every host but claude.ai. THE CLAUDE.AI TRIM (2026-12-22, its tool list's byte budget):
- * there the sentence is the one write door, short; `session_end` and `updates` keep master's words,
- * and the rest (settle only over a one-topic memory; `resolved` for a fix) is said in remember's
- * answer when a write settles `changed` (`server.ts#settledOf`), and in `how`'s enum.
+ * there the sentence is the one write door, short, and `session_end` keeps master's words. What to
+ * settle over (a memory about only this; `resolved` for a fix) is in `updates`' own words on every
+ * host, before the write: said in the answer, it came when the pair was made and could not be undone.
  */
-export const REMEMBER_CHANGED = "What changed since (a plan called off, a problem fixed) is its own memory, with its own title.";
+export const REMEMBER_CHANGED = "What changed since (a plan called off, a fix) is its own memory and title, linked with `updates`.";
 export const SESSION_END_CHANGED =
   "Add an entry that `updates` anything dated or open now done. What changed since (a plan called off; a problem fixed, how: resolved) is its own one-topic entry with its own title, not part of a day's digest, with `updates` and its id if in view.";
 /** DIR3 (O12): claude.ai's `remember` reading sentence, softer: no "word for word". */
@@ -733,7 +733,7 @@ const REMEMBER: ToolSpec = {
       kind: KIND_PROPERTY,
       salience: { type: "number", minimum: 0, maximum: 1, description: SALIENCE_TEXT },
       // `remember` alone carries feelings across a revision (`server.ts#carryFeelings`); session_end's entries don't.
-      updates: { type: "string", description: `${UPDATES_TEXT} Leave out feelings to carry its feelings over (a correction asks again).` },
+      updates: { type: "string", description: `${UPDATES_TEXT} With changed, its feelings carry if none sent (corrected asks again).` },
       how: HOW_PROPERTY,
       eventDate: EVENT_DATE_PROPERTY,
       remind: REMIND_PROPERTY,

@@ -26,7 +26,6 @@ import { stopAsk } from "../src/adapters/claude-code/hooks.js";
 import { codexStopAsk } from "../src/adapters/codex/words.js";
 import { CLAUDE_AI_HOST } from "../src/adapters/hosts.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
-import { CHANGED_SETTLE_NOTE } from "../src/adapters/mcp/server.js";
 import { desktopWriteUpAsk } from "../src/adapters/mcp/server-words.js";
 import { REMEMBER_CHANGED, SESSION_END_CHANGED, toolDefinitions } from "../src/adapters/mcp/tools.js";
 import { Counterpart } from "../src/core/counterpart.js";
@@ -122,25 +121,63 @@ describe("write: a change to something held is asked for at every write door", (
         expect(end).toContain(SESSION_END_CHANGED);
         expect(end.indexOf(SESSION_END_CHANGED) + SESSION_END_CHANGED.length).toBeLessThanOrEqual(2_048);
       }
-      // The `how` field names a fix; what `updates` is for is said in the answer (below), not the field.
+      // The `how` field names a fix; what `updates` is for is said in its own words (below).
       const props = (defs.get("remember")?.["inputSchema"] as { properties: Record<string, { description?: string; enum?: string[] }> }).properties;
       expect(props["how"]?.enum).toContain("resolved");
       expect(props["how"]?.description).toContain("resolved (a fix: the old stays)");
     }
   });
 
-  test("a write that settles `changed` is told to settle only over a one-topic memory, and offered `resolved`; a resolution is not", async () => {
-    const c = brain();
-    const s = new McpServer({ counterpart: c, session: SESSION, scope: "/proj" });
-    const plan = String(payload(await s.call("remember", { text: "Wren and Mae plan to take the harbour cottage from the spring.", title: "Wren and Mae: the harbour cottage" }))["id"]);
-    const off = payload(await s.call("remember", { text: "Wren and Mae have given up the harbour cottage; they stay in the lane.", title: "Wren and Mae: the harbour cottage called off", updates: plan }));
-    expect((off["settled"] as { ok?: unknown; how?: unknown }).ok).toBe(true);
-    expect(String((off["settled"] as { note?: unknown }).note)).toContain(CHANGED_SETTLE_NOTE);
-    const incident = String(payload(await s.call("remember", { text: INCIDENT, title: "Tue: the lad slipped on the iced cellar steps; stove; kittens" }))["id"]);
-    const fix = payload(await s.call("remember", { text: FIX, title: "Cellar steps salted and railed", updates: incident, how: "resolved" }));
-    expect((fix["settled"] as { ok?: unknown }).ok).toBe(true);
-    expect(String((fix["settled"] as { note?: unknown }).note ?? "")).not.toContain(CHANGED_SETTLE_NOTE);
+  test("`updates` says before the write what to settle over, and that a fix is `resolved`, on every host and both write doors", () => {
+    for (const host of [false, true, CLAUDE_AI_HOST] as const) {
+      const defs = new Map(toolDefinitions(host).map((t) => [String(t["name"]), JSON.stringify(t["inputSchema"])]));
+      for (const door of ["remember", "session_end"]) expect(defs.get(door)).toContain("Id of a memory this revises, about only this; for a fix, how: resolved.");
+      // Feelings carry on a `changed` alone: a resolution and an open leave them where they are.
+      expect(defs.get("remember")).toContain("With changed, its feelings carry if none sent");
+    }
   });
+
+  // The answer comes after the pair is made: it cannot be made again as `resolved`, undone here, or resent, so it gives
+  // no advice about that; and the entry sent `resolved` reads as a resolution at every door (review of 53711468).
+  const ADVICE = /how: resolved|about this one thing/;
+  const settledOn = (r: Record<string, unknown>): { ok?: unknown; how?: unknown; source?: unknown; note?: unknown } => (r["settled"] ?? {}) as { ok?: unknown };
+
+  for (const door of ["remember", "session_end"] as const) {
+    const write = async (s: McpServer, m: Record<string, unknown>): Promise<Record<string, unknown>> => {
+      if (door === "remember") return payload(await s.call("remember", m));
+      const { text, ...rest } = m;
+      return (payload(await s.call("session_end", { session: SESSION, memories: [{ content: text, ...rest }] }))["outcomes"] as Record<string, unknown>[])[0]!;
+    };
+
+    test(`${door}: the answer to a fix says it is a resolution, with no word of a change`, async () => {
+      const c = brain();
+      const s = new McpServer({ counterpart: c, session: SESSION, scope: "/proj" });
+      const incident = String(payload(await s.call("remember", { text: INCIDENT, title: "Tue: the lad slipped on the iced cellar steps; stove; kittens" }))["id"]);
+      // A synonym the door reads as `resolved`: the pair says what it is, not the word sent.
+      const fix = settledOn(await write(s, { text: FIX, title: "Cellar steps salted and railed", updates: incident, how: "mended" }));
+      expect(fix.ok).toBe(true);
+      expect(String(fix.note)).toContain("keeps its strength and stays current");
+      expect(String(fix.note)).not.toMatch(ADVICE);
+      expect(fix.source).toBe(RESOLUTION_SOURCE);
+    });
+
+    test(`${door}: a change's answer, and a plain close's, give no advice that can no longer be followed`, async () => {
+      const c = brain();
+      const s = new McpServer({ counterpart: c, session: SESSION, scope: "/proj" });
+      const plan = String(payload(await s.call("remember", { text: "Wren and Mae plan to take the harbour cottage from the spring.", title: "Wren and Mae: the harbour cottage" }))["id"]);
+      const off = settledOn(await write(s, { text: "Wren and Mae have given up the harbour cottage; they stay in the lane.", title: "Wren and Mae: the harbour cottage called off", updates: plan }));
+      expect(off.ok).toBe(true);
+      expect(off.source).toBeUndefined();
+      expect(String(off.note ?? "")).not.toMatch(ADVICE);
+      for (const [i, close] of [{ status: "done" }, { eventDate: "none" }, { unresolved: false }].entries()) {
+        const thing = ["the chimney sweep", "the coal merchant", "the piano tuner"][i]!;
+        const older = String(payload(await s.call("remember", { text: `Write to ${thing} about the spring visit.`, title: `Write to ${thing}`, ...("eventDate" in close ? { eventDate: date(9) } : { unresolved: true }) }))["id"]);
+        const done = settledOn(await write(s, { text: `Wrote to ${thing} about the spring visit; done.`, title: `Wrote to ${thing}`, updates: older, ...close }));
+        expect(done.ok).toBe(true);
+        expect(String(done.note ?? "")).not.toMatch(ADVICE);
+      }
+    });
+  }
 
   test("the Stop ask, Codex's ask, the chat write-up ask and the neighbours hint name a plan dropped and a problem fixed", () => {
     const clause = "`updates` anything dated or open now done; what changed since is its own one-topic entry and title, linked if its id is in view (a plan dropped; a fix, how resolved)";

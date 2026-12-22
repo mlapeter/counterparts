@@ -274,11 +274,11 @@ describe("TRY8: every host's tool list unchanged", () => {
   test("claude.ai, Claude Code, Desktop, Codex and the demo", () => {
     // GAUNTLET-R2 (item 4b): remember's admission says "nothing here asks", not "nothing on claude.ai asks" (-8 bytes);
     // was 65861f8ef3f2adc6 / 30849.
-    assert.equal(sha(toolDefinitions("claude-ai")), "c9fbb8ea2de492cb"); // REVERSALS (12-22, after #1076): remember's one line that what changed since is its own memory; how takes resolved (was 5bc1e9b85f475a5f)
-    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 31237); // REVERSALS (12-22, after #1076): +329 B over 30908 (the write line 95, how resolved 110, proposed glossed 124)
-    assert.equal(sha(toolDefinitions("claude-code")), "71e9f7ce7e7b3e31"); // REVERSALS (12-22, after #1076): remember summary, session_end, how takes resolved, proposed glossed (was 08fcd6ebedadb8f5)
-    assert.equal(sha(toolDefinitions("claude-desktop")), "202ce12024711879"); // REVERSALS (12-22, after #1076): as Claude Code (was 830f734b60e92f8e)
-    assert.equal(sha(toolDefinitions("codex")), "71e9f7ce7e7b3e31"); // REVERSALS (12-22, after #1076): remember summary, session_end, how takes resolved, proposed glossed (was 08fcd6ebedadb8f5)
-    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "b1a6364318138fe5"); // REVERSALS (12-22, after #1076): the same remember words (was a7615868c9a9045d)
+    assert.equal(sha(toolDefinitions("claude-ai")), "e4d41910523b5a1a"); // REVERSALS (12-22, after #1076): remember's one line that what changed since is its own memory; how takes resolved; `updates` says what to settle over, before the write (was 5bc1e9b85f475a5f)
+    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 31323); // REVERSALS (12-22, after #1076): +415 B over 30908 (the write line 98, how resolved 110, proposed glossed 124, `updates` on both write tools 86, its feelings line -3)
+    assert.equal(sha(toolDefinitions("claude-code")), "f518febbaddc2136"); // REVERSALS (12-22, after #1076): remember summary, session_end, how takes resolved; `updates` says what to settle over, before the write, proposed glossed (was 08fcd6ebedadb8f5)
+    assert.equal(sha(toolDefinitions("claude-desktop")), "1791f397264465bc"); // REVERSALS (12-22, after #1076): as Claude Code (was 830f734b60e92f8e)
+    assert.equal(sha(toolDefinitions("codex")), "f518febbaddc2136"); // REVERSALS (12-22, after #1076): remember summary, session_end, how takes resolved; `updates` says what to settle over, before the write, proposed glossed (was 08fcd6ebedadb8f5)
+    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "8ff6befa645a110b"); // REVERSALS (12-22, after #1076): the same remember words (was a7615868c9a9045d)
   });
 });
