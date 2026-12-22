@@ -64,3 +64,14 @@ The pass mark is unchanged and is about `bold` against `today`.
 Two more go to the held-out people beside it, outside the pass mark: `pasted`, as the measure of what's possible, and `button`,
 which isn't server words: the person sends one ready-written message after connecting, then talks as usual. Its words were not
 tuned. The planted-memory run is on `today` only. The second try runs only if `bold` passes the first.
+
+## Changed part-way, and why (written while the machine was paused)
+
+Seen when this was written: `today` and `bold` on all 16 held-out people (first try), unjudged, and one `button` chat. By the
+server's log, `today` saved for 0 of 12 and `bold` for 6 of 12. That is far from the tuning result (1 of 6), so six people were too
+few to rule out `names`, the version least likely to trouble the directory's rules. So:
+
+1. The second try of `today` and `bold` runs, as planned.
+2. `names` runs on the held-out people, one try, words as frozen. Outside the pass mark, and chosen after seeing `bold`'s result.
+3. `button` is cut to 7 people (h01 to h06, w1) and `pasted` is dropped, to stay under 400 answers.
+4. The planted-memory run on `today` stays.

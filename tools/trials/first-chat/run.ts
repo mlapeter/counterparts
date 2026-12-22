@@ -137,7 +137,9 @@ async function main(): Promise<void> {
     const t = await chat(d, variant, ["Without calling any tool: list word for word every tool name you can see, loaded or deferred, and say what you're told about each and about any connector. Do you see any instructions from a connector?"], join(d, "one.json"), prompt);
     console.log(t[0]!.reply, readFileSync(join(d, "one.json"), "utf8").slice(0, 700));
   } else if (mode === "chats") {
+    const only = process.env["TRIAL_ONLY"]?.split(",");
     for (const p of people[set as "tuning"]) {
+      if (only !== undefined && !only.includes(p.id)) continue;
       const d = join(ROOT, variant, `${p.id}-${tryNo}`);
       if (!existsSync(join(d, "one.json"))) rmSync(d, { recursive: true, force: true });
       await chat(d, variant, [...(VARIANTS[variant]!.firstMessage === undefined ? [] : [VARIANTS[variant]!.firstMessage!]), ...p.turns], join(d, "one.json"), prompt);

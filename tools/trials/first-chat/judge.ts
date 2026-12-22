@@ -28,7 +28,9 @@ for (const p of people[set as "tuning"]) {
   if (seeded && p.wrong === true) continue;
   const out = join(outDir, `${p.id}.json`);
   if (existsSync(out)) continue;
+  const has = (v: string): boolean => existsSync(seeded ? join(ROOT, `${v}-seeded`, p.id, "two.json") : join(ROOT, v, `${p.id}-${tryNo}`, "saves.json"));
   const order = variants
+    .filter(has)
     .map((v) => ({ v, k: createHash("sha256").update(`${p.id}/${v}/${tryNo}/first-chat`).digest("hex") }))
     .sort((a, b) => (a.k < b.k ? -1 : 1))
     .map((x) => x.v);
