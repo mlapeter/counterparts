@@ -120,6 +120,21 @@ describe("through MCP recall", () => {
   });
 });
 
+describe("the memories shown beside a save", () => {
+  test("a neighbour's words close on a sentence, its condition with it, and say what is left out", async () => {
+    const s = server();
+    const first = `Priya told Ana at the bakery on Tuesday that she is miserable in the job, that the early shifts are slowly wearing her down, and that Sam must not be told. ${pad("dusk", 400)}`;
+    const at = "Ana rang. ".length + first.indexOf("must not be told.");
+    expect(at).toBeLessThan(160);
+    expect(at + "must not be told.".length).toBeGreaterThan(160);
+    const id = String((await s.call("remember", { title: "Priya at the bakery", text: `${"Ana rang. "}${first}` })).structuredContent["id"]);
+    const near = (await s.call("remember", { title: "Priya at the bakery, again", text: `${"Ana rang. "}${first.replace("Tuesday", "Friday")}` })).structuredContent["neighbours"] as { id: string; excerpt: string }[];
+    const mine = near.find((n) => n.id === id);
+    expect(mine?.excerpt).toContain("and that Sam must not be told.");
+    expect(mine?.excerpt).toMatch(new RegExp(`\\. \\[\\d+ more characters not shown: open ${id}\\]$`));
+  });
+});
+
 describe("where a sentence ends", () => {
   const split = (t: string): string[] => {
     const out: string[] = [];

@@ -216,6 +216,14 @@ export function openAt(text: string, start: number, end: number, limit: number):
   return { start: from, mid: false };
 }
 
+/** The start of a memory's words on one line, closed on a sentence, with what is left out said after it (`leftOut`); all of them when they fit. */
+export function headShown(body: string, limit: number, id: string): string {
+  const flat = flattenKeepingBreaks(body);
+  const { end, mid } = closeAt(flat, 0, limit);
+  const words = unbroken(flat.slice(0, end));
+  return end === flat.length ? words : `${words}${mid ? "…" : ""} ${leftOut(flat.length - end, mid, id)}`;
+}
+
 /**
  * WHAT A CUT EXCERPT SAYS AFTER ITS WORDS: how much is left out, that it stops
  * inside a sentence when it does, and the id to open. "…" alone was read as
