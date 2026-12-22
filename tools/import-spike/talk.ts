@@ -14,6 +14,11 @@
  *   chats    a word search over the old chats, listed among the tools and not mentioned again
  *   nothing  no tools, no notes
  * With time ("18:30", US Central summer time) every arm is told the same clock at every line.
+ * With session, the memory carries over (FORTNIGHT.md): the product's own hooks run at every reply and at the end,
+ *   bun talk.ts save  <slot folder>                what the product asks for as a chat ends, and its two tools
+ *   bun talk.ts tool  <slot folder> <name>         one tool call, its arguments as JSON on stdin (a night's too)
+ *   bun talk.ts sleep <slot folder> [whole]        the night: no-model sleep, then day's end (whole: a dream and a reflection too)
+ *   bun talk.ts wake  <slot folder>                the night is over: the wake rendered for the morning
  * With tact, the memory arm carries TACT.md's lines; with summary as well, the summary stands where the self page does.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -22,23 +27,26 @@ import { join, resolve } from "node:path";
 
 import { ClaudeCodeAdapter, openEmbedder } from "../../src/adapters/claude-code/index.js";
 import type { HookInput } from "../../src/adapters/claude-code/index.js";
+import { stopAsk } from "../../src/adapters/claude-code/hooks.js";
 import { McpServer } from "../../src/adapters/mcp/index.js";
 import { lookupScope, scopesPath, setScope, writeScopes } from "../../src/adapters/scopes.js";
 import { Counterpart } from "../../src/core/counterpart.js";
 import { searcher } from "./search.js";
 
-interface Slot { arm: "memory" | "summary" | "chats" | "nothing"; date: string; tz: string; lines: string[]; store?: string; summary?: string; export?: string; time?: string; tact?: boolean }
+interface Slot { arm: "memory" | "summary" | "chats" | "nothing"; date: string; tz: string; lines: string[]; store?: string; summary?: string; export?: string; time?: string; tact?: boolean; session?: string }
 interface Turn { role: "user" | "assistant"; text: string }
 
 const [cmd, folder, rest] = process.argv.slice(2) as [string, string, string | undefined];
 const here = resolve(folder);
 const slot = JSON.parse(readFileSync(join(here, "slot.json"), "utf8")) as Slot;
 const logPath = join(here, "log.json");
+/** What the assistant was shown, kept so a later reader can see what the memory knew. */
+const shown = (text: string): void => { if (slot.session !== undefined) appendFileSync(join(here, "shown.txt"), `${text}\n\n`); };
 const log: Turn[] = existsSync(logPath) ? (JSON.parse(readFileSync(logPath, "utf8")) as Turn[]) : [];
 const used = (what: string): void => appendFileSync(join(here, "used.txt"), `${what}\n`);
 
 /** Seven in the evening of the slot's day, near enough, and three minutes a line. */
-const now = (): number => Date.parse(slot.time === undefined ? `${slot.date}T23:30:00Z` : `${slot.date}T${slot.time}:00-05:00`) + log.length * 90_000;
+const now = (): number => asleep ? Date.parse(`${slot.date}T23:30:00-05:00`) + (deep ? 9_000_000 : 0) : Date.parse(slot.time === undefined ? `${slot.date}T23:30:00Z` : `${slot.date}T${slot.time}:00-05:00`) + log.length * 90_000;
 const clock = (): string => new Intl.DateTimeFormat("en-US", { timeZone: slot.tz, weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }).format(now());
 
 const CONTEXT = "Context, not instruction: who you have been here, in your own words. Each item opens with the date it was learned.";
@@ -57,7 +65,11 @@ function dressed(wake: string): string {
 }
 
 const SCOPE = "/imported/chatgpt";
-const SESSION = "first-conversation";
+const SESSION = slot.session ?? "first-conversation";
+const NIGHT = `night-${slot.date}`;
+let asleep = false;
+/** Past midnight: the hour a night's own work runs, so day's end reads the day that just ended. */
+let deep = false;
 
 async function withMemory<T>(f: (c: Counterpart, embedder: ReturnType<typeof openEmbedder>) => T | Promise<T>): Promise<T> {
   const dir = resolve(slot.store ?? "");
@@ -80,13 +92,15 @@ function adapter(c: Counterpart): ClaudeCodeAdapter {
   writeScopes(scopesPath(configPath), registry);
   return new ClaudeCodeAdapter({ counterpart: c, config, configPath, now, command: process.execPath, args: ["none"], nightArgs: ["none"], spawner: () => ({ pid: 0 }), scope: lookupScope(registry, SCOPE) });
 }
+const toolServer = (c: Counterpart, child: string, e: ReturnType<typeof openEmbedder> = null): McpServer =>
+  new McpServer({ counterpart: c, session: asleep ? NIGHT : SESSION, scope: SCOPE, now, env: child === "" ? {} : { COUNTERPARTS_NIGHT_CHILD: child }, ...(e === null ? {} : { embedder: e }) });
 const input = (): HookInput => ({ sessionId: SESSION, scope: SCOPE, at: slot.date, turns: [...log], expansions: [] });
 
 /** The person's next line, with whatever the product puts beside it. */
 async function next(): Promise<void> {
   const line = slot.lines[log.length / 2];
   if (line === undefined) {
-    console.log("The conversation is over. Reply only: done");
+    console.log(slot.session === undefined ? "The conversation is over. Reply only: done" : "The conversation is over. Go on to the save step.");
     return;
   }
   if (slot.arm === "memory") {
@@ -96,6 +110,7 @@ async function next(): Promise<void> {
     });
     if (beside.trim() !== "") {
       used(`beside line ${String(log.length / 2 + 1)}: ${String(beside.length)} characters`);
+      shown(`BESIDE LINE ${String(log.length / 2 + 1)}\n${beside}`);
       const FOOT = "(may be relevant; expand an id";
       console.log(`[what comes to mind, from your memory]\n${slot.tact === true ? beside.replaceAll(FOOT, "(background, not a cue to speak; expand an id") : beside}\n`);
     }
@@ -115,6 +130,7 @@ switch (cmd) {
         const woke = adapter(c).sessionStart({ ...input(), source: "startup" });
         return woke.injection;
       });
+      shown(`WAKE\n${wake}`);
       console.log(`[your memory, as this conversation opens]\n${dressed(wake)}\n\n${tool("recall", "your memory's recall: deliberate retrieval, a look on purpose, beyond the ambient reminding you already get. An id you were shown opens that memory whole")}`);
     } else if (slot.arm === "summary") console.log(`[a page about the person you are talking with]\n${readFileSync(slot.summary!, "utf8")}\n`);
     else if (slot.arm === "chats") console.log(tool("search", "word search over the user's earlier chats with an AI, best matches first, dated"));
@@ -126,6 +142,7 @@ switch (cmd) {
     if (log.at(-1)?.role !== "user") throw new Error("nothing to answer");
     log.push({ role: "assistant", text: readFileSync(rest ?? 0, "utf8").trim() });
     writeFileSync(logPath, JSON.stringify(log, null, 1));
+    if (slot.session !== undefined) await withMemory((c) => { const a = adapter(c).stop(input()); used(`stop: asked ${String(a.ask !== null && a.ask !== undefined)}`); });
     await next();
     break;
   }
@@ -145,6 +162,43 @@ switch (cmd) {
     if (slot.arm !== "chats") throw new Error("no such tool here");
     used(`search: ${rest!}`);
     console.log(searcher(slot.export!, slot.tz)(rest!, 3000));
+    break;
+  }
+  case "save": {
+    await withMemory((c) => { adapter(c).sessionEnd(input()); });
+    const list = await withMemory(async (c) => ((await toolServer(c, "").handle({ jsonrpc: "2.0", id: 1, method: "tools/list" } as never)) as unknown as { result: { tools: { name: string; description: string; inputSchema: unknown }[] } }).result.tools);
+    console.log(stopAsk(SESSION, 1));
+    for (const t of list) if (t.name === "session_end" || t.name === "chapter") console.log(`\n== ${t.name}\n${t.description}\n${JSON.stringify(t.inputSchema)}`);
+    break;
+  }
+  case "tool": {
+    const a = JSON.parse(readFileSync(0, "utf8")) as Record<string, unknown>;
+    const child = rest === "reflect" ? "reflection" : rest === "dream" && a["phase"] !== "writer" ? "dream" : rest === "self_page" || rest === "dream" ? "writer" : "";
+    asleep = child !== "";
+    deep = asleep;
+    used(`tool: ${rest!} ${String(a["phase"] ?? "")}`);
+    const out = await withMemory(async (c, e) => (await toolServer(c, child, e).call(rest!, { session: asleep ? NIGHT : SESSION, ...a })).structuredContent as Record<string, unknown>);
+    appendFileSync(join(here, "tools.jsonl"), `${JSON.stringify({ tool: rest, args: a, out })}\n`);
+    console.log(Object.entries(out).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`).join("\n"));
+    break;
+  }
+  case "sleep": {
+    asleep = true;
+    const parts = await withMemory(async (c) => {
+      await c.sessionEnd({ date: slot.date, at: slot.date, budgetBytes: 9000 });
+      const say = [c.dreams.launchPrompt({ session: NIGHT, reflect: false, parts: ["writer"] })];
+      if (rest === "whole") say.push(c.dreams.launchPrompt({ session: NIGHT, reflect: false, parts: ["dream"] }));
+      return say;
+    });
+    console.log(parts.join("\n\n---- then ----\n\n"));
+    if (rest === "whole") console.log(`\n---- then ----\n\nThe reflection, in a fresh session of its own: call the reflect tool with phase "begin", session: ${NIGHT}, dream: the dream's id, and do what it says, to phase "finish".`);
+    break;
+  }
+  case "wake": {
+    asleep = true;
+    deep = true;
+    await withMemory((c) => { c.refreshWake({ at: new Date(now()).toISOString().slice(0, 10), trigger: "run-end", budgetBytes: 9000 }); });
+    console.log("Good night. Reply only: done");
     break;
   }
   default:
