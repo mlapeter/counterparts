@@ -21,6 +21,8 @@ const surname = (r: Rng): string => r.pick(C) + r.pick(D);
 interface Topic {
   id: string; dom: Domain; thing: string; ref: string; folder: string; bursts: [number, number][]; end: number;
   people: string[]; values: Map<number, { key: string; value: string }>; lastNote: string | null; share: number;
+  /** Words only this thread uses: a street, a product, a nickname. */
+  own: string[];
 }
 const START = Date.UTC(2031, 0, 6);
 const iso = (day: number): string => new Date(START + day * 86_400_000).toISOString().slice(0, 10);
@@ -32,7 +34,7 @@ export function generate(index: number, weeks: number): Life {
   // How this person differs from the next.
   const p = {
     perWeek: r.int(2, 7), sessions: 1 + r.next() * 1.6, turns: r.int(4, 13), saves: 0.7 + r.next() * 2.3,
-    change: 0.03 + r.next() * 0.2, filler: 0.12 + r.next() * 0.3, vague: r.next() * 0.7, oneoff: 0.03 + r.next() * 0.15,
+    change: 0.03 + r.next() * 0.2, filler: 0.12 + r.next() * 0.3, vague: r.next() * 0.5, oneoff: 0.03 + r.next() * 0.15,
     ask: 0.08 + r.next() * 0.2, cite: r.next() * 0.25, tidy: r.next(), topics: r.int(4, 11),
   };
   const cast = Array.from({ length: r.int(4, 9) }, () => name(r));
@@ -60,6 +62,7 @@ export function generate(index: number, weeks: number): Life {
       id: `t${String(i)}`, dom, thing, ref: dom.work ? `${owner} ${thing}` : thing, bursts, end: (bursts[bursts.length - 1] as [number, number])[1],
       folder: dom.work ? (p.tidy > 0.5 ? `${root}/${dom.id}-${owner.toLowerCase()}` : `${root}/work`) : `${root}/home`,
       people: r.sample(cast, r.int(1, 3)), values: new Map(), lastNote: null, share: 0.3 + r.next(),
+      own: Array.from({ length: r.int(3, 7) }, () => r.pick([`${surname(r)} Street`, `the ${surname(r)} ${r.pick(["sheet", "folder", "unit", "list", "form", "kit"])}`, `${name(r)}${r.pick(["tek", "co", "ware", "son"])}`])),
     });
   }
   const prefs = r.sample(PREFS, r.int(1, 4)).map((x) => ({ x, key: "", from: r.int(0, Math.max(3, Math.floor(days / 3))) }));
@@ -116,13 +119,15 @@ export function generate(index: number, weeks: number): Life {
           events.push({ t: "turn", text: r.pick(q.x[2]).replaceAll("{P}", who).replaceAll("{n}", noun).replaceAll("{T}", T.ref), topic: T.id, wants: [q.key] });
           continue;
         }
-        events.push({ t: "turn", topic: T.id, wants: [], text: r.pick([
+        const own = r.pick(T.own);
+        const tail = r.chance(0.45) ? r.pick([`. ${own} came up again`, `, it's the ${own.replace(/^the /, "")} one`, `. this is for the ${T.ref}`, `, and check it against ${own}`, `. ${who} is waiting on ${own}`]) : "";
+        events.push({ t: "turn", topic: T.id, wants: [], text: `${r.pick([
           `can you look at the ${noun} for the ${ref === "it" ? T.thing : ref}`, `${who} sent the ${noun} back, says the ${noun2} is wrong`,
           `what should go in the ${noun}`, `the ${noun} is late again and ${who} wants an answer today`, `let's do the ${noun} next, then the ${noun2}`,
           `here's the ${noun}, tidy it up`, `I spoke to ${who} about the ${noun}`, `is the ${noun} better before or after the ${noun2}`,
           `start a ${noun} for the ${ref === "it" ? T.thing : ref}`, `not sure about the ${noun2}, ${who} thinks we should drop it`,
           `make the ${noun} half as long`, `list what's still open on the ${ref === "it" ? T.thing : ref}`,
-        ]) });
+        ])}${tail}` });
         // What gets written down.
         const due = prefs.find((q) => q.key === "" && q.from <= day);
         if (due !== undefined && r.chance(0.2)) {
@@ -152,7 +157,7 @@ export function generate(index: number, weeks: number): Life {
         } else {
           const cite = T.lastNote !== null && !born.has(T.lastNote) && r.chance(p.cite) ? ` Follows {{${T.lastNote}}}.` : "";
           const doing = r.pick([`Finished the ${noun}`, `${cap(noun)} sent to ${who}`, `Started on the ${noun}`, `${who} unhappy with the ${noun}`, `${cap(noun)} and ${noun2} sorted`, `Waiting on ${who} for the ${noun}`, `Reworked the ${noun}`, `Chased ${who} about the ${noun}`]);
-          const key = add({ ...base, title: `${doing}, ${r.chance(0.6) ? T.ref : T.thing}`, body: `${doing} for the ${T.ref}. ${r.pick([`${cap(noun2)} is next.`, `${who} will look at the ${noun2} this week.`, `Took longer than it should have.`, `The ${noun2} still needs a decision.`, `Nothing blocking.`])}${cite}`, saidBy: "self", deadAfter: iso(day + r.int(3, 14)), ...(r.chance(p.tidy) ? { tags: [T.dom.id, T.thing] } : {}) });
+          const key = add({ ...base, title: `${doing}, ${r.chance(0.6) ? T.ref : T.thing}`, body: `${doing} for the ${T.ref}. ${r.pick([`${cap(noun2)} is next.`, `${who} will look at the ${noun2} this week.`, `Took longer than it should have.`, `The ${noun2} still needs a decision.`, `Nothing blocking.`])}${r.chance(0.6) ? ` ${cap(own)} is part of it.` : ""}${cite}`, saidBy: "self", deadAfter: iso(day + r.int(3, 14)), ...(r.chance(p.tidy) ? { tags: [T.dom.id, T.thing] } : {}) });
           events.push({ t: "save", fact: key }); born.add(key); if (r.chance(0.5)) T.lastNote = key;
         }
       }

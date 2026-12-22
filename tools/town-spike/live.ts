@@ -31,6 +31,8 @@ export interface Shown {
   readonly via: string | null;
   /** Rated 0 or 1 in 2+ earlier sessions and never useful: what LT3-D would hold. */
   readonly holdable: boolean;
+  /** Work written in this folder, or in another one; null when it is not work. */
+  readonly work: "home" | "crossing" | null;
 }
 export interface TurnLine {
   readonly day: number;
@@ -85,6 +87,7 @@ export async function live(life: Life, opts: LiveOptions): Promise<LifeResult> {
   const byKey = new Map(life.facts.map((f) => [f.key, f] as const));
   const idOf = new Map<string, string>();
   const factOf = new Map<string, Fact>();
+  const folderOf = new Map<string, string>();
   /** key -> the key that replaced it, once the replacing one is saved. */
   const replacedBy = new Map<string, string>();
   const turns: TurnLine[] = [];
@@ -127,7 +130,7 @@ export async function live(life: Life, opts: LiveOptions): Promise<LifeResult> {
             );
             if (out.deposited && out.memoryId !== null) {
               c.store.setAbout(out.memoryId, f.about, { by: "writer" });
-              idOf.set(f.key, out.memoryId); factOf.set(out.memoryId, f); saves++;
+              idOf.set(f.key, out.memoryId); factOf.set(out.memoryId, f); folderOf.set(out.memoryId, ses.folder); saves++;
               if (links) declared++;
             } else refused[out.reason] = (refused[out.reason] ?? 0) + 1;
             if (f.replaces !== undefined) replacedBy.set(f.replaces, f.key);
@@ -157,7 +160,7 @@ export async function live(life: Life, opts: LiveOptions): Promise<LifeResult> {
             const near = olderOfWanted.has(f.key) || (ev.topic !== null && f.topic === ev.topic);
             const truth: Truth = wants.has(f.key) ? "right" : stale && near ? (/Earlier \(now/.test(line) ? "stale-labelled" : "stale") : near ? "related" : "noise";
             const x = luck(life.id, session, id, "score");
-            const score = truth === "right" ? (x < 0.45 ? 3 : x < 0.92 ? 2 : 1) : truth === "noise" ? (x < 0.78 ? 0 : 1) : truth === "related" ? (x < 0.15 ? 0 : x < 0.78 ? 1 : 2) : x < 0.4 ? 0 : 1;
+            const score = truth === "right" ? (x < 0.45 ? 3 : x < 0.92 ? 2 : 1) : truth === "noise" ? (x < 0.78 ? 0 : 1) : truth === "related" ? (x < 0.12 ? 0 : x < 0.65 ? 1 : 2) : x < 0.4 ? 0 : 1;
             const prior = scores.get(id);
             if (prior === undefined || score > prior) scores.set(id, score);
             if (seen.get(id) !== "right") seen.set(id, truth);
@@ -165,6 +168,7 @@ export async function live(life: Life, opts: LiveOptions): Promise<LifeResult> {
             shown.push({
               truth, score, loud, dead: truth !== "right" && f.deadAfter !== undefined && day.date > f.deadAfter,
               primedBy: v?.primed?.by ?? null, lifted: v?.primed?.lifted === true, via: v?.via ?? null,
+              work: f.about !== "work" ? null : folderOf.get(id) === ses.folder ? "home" : "crossing",
               holdable: !loud && holdable(low.get(id) ?? [], useful.get(id), lived, f),
             });
           }

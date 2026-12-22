@@ -39,7 +39,7 @@ export const STATS: Record<string, Stat> = {
 };
 /** One number, fixed before any tuning: per 100 turns, +1 a needed fact in view, -0.25 a noise item, -1 an outdated fact shown as current. */
 export function score(ls: readonly Line[]): number { return (100 * (sum(ls, (l) => l.got) - 0.25 * sum(ls, (l) => l.noise) - sum(ls, (l) => l.stale))) / Math.max(1, sum(ls, (l) => l.turns)); }
-export const mean = (k: "all" | "plain" | "tag" | "train" | "trainLifted" | "link" | "unprimed" | "seeAlso" | "holdable") => (ls: readonly Line[]): { n: number; zero: number; useful: number; mean: number } => {
+export const mean = (k: "all" | "plain" | "tag" | "train" | "trainLifted" | "link" | "unprimed" | "seeAlso" | "holdable" | "workHome" | "workCrossing") => (ls: readonly Line[]): { n: number; zero: number; useful: number; mean: number } => {
   const t = (f: keyof Tally): number => sum(ls, (l) => l[k][f]);
   const n = t("n");
   return { n, zero: t("zero") / Math.max(1, n), useful: t("useful") / Math.max(1, n), mean: t("sum") / Math.max(1, n) };
@@ -59,7 +59,7 @@ if (import.meta.main) {
   const ls = await runTown(opt("work", ""), { gen: Number(opt("gen", "1")) as 1 | 2, from: Number(opt("from", "0")), to: Number(opt("to", "50")), weeks: Number(opt("weeks", "13")), sets: args.flatMap((a, i) => (a === "--set" ? [args[i + 1] as string] : [])), hold: args.includes("--hold") });
   console.log(`people ${String(ls.length)}  wall ${((Date.now() - t0) / 1000).toFixed(0)}s  cpu-s per person ${(sum(ls, (l) => l.seconds) / ls.length).toFixed(2)} (max ${Math.max(...ls.map((l) => l.seconds)).toFixed(1)})  turns/person ${(sum(ls, (l) => l.turns) / ls.length).toFixed(0)}  saves/person ${(sum(ls, (l) => l.saves) / ls.length).toFixed(0)}`);
   for (const [k, f] of Object.entries(STATS)) console.log(k.padEnd(14), f(ls).toFixed(3));
-  for (const k of ["all", "unprimed", "tag", "link", "train", "trainLifted", "seeAlso", "holdable"] as const) { const m = mean(k)(ls); console.log(k.padEnd(12), `n ${String(m.n)} zero ${(100 * m.zero).toFixed(1)}% useful ${(100 * m.useful).toFixed(1)}% mean ${m.mean.toFixed(2)}`); }
+  for (const k of ["all", "unprimed", "tag", "link", "train", "trainLifted", "seeAlso"] as const) { const m = mean(k)(ls); console.log(k.padEnd(12), `n ${String(m.n)} zero ${(100 * m.zero).toFixed(1)}% useful ${(100 * m.useful).toFixed(1)}% mean ${m.mean.toFixed(2)}`); }
   console.log("ms/turn first 30% of days", (sum(ls, (l) => l.msFirst) / ls.length).toFixed(1), "last 30%", (sum(ls, (l) => l.msLast) / ls.length).toFixed(1));
   console.log("split s", Object.fromEntries((["recall", "save", "rate", "night"] as const).map((k) => [k, (sum(ls, (l) => l.split[k]) / 1000).toFixed(0)])));
   console.log("counts", Object.fromEntries(Object.keys((ls[0] as Line).counts).map((k) => [k, sum(ls, (l) => l.counts[k] as number)])), "declared", sum(ls, (l) => l.declared), "replaced", sum(ls, (l) => l.replaced), "refused", sum(ls, (l) => l.refused), "wants", sum(ls, (l) => l.needed), "changedTurns", sum(ls, (l) => l.changedTurns), "loud", sum(ls, (l) => l.loud), "loudRight", sum(ls, (l) => l.loudRight));

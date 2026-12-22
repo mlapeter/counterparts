@@ -12,7 +12,7 @@ export interface Line {
   changedTurns: number; staleTurns: number;
   loud: number; loudRight: number;
   /** Ratings of showings, the way the live reads count them. */
-  all: Tally; plain: Tally; train: Tally; trainLifted: Tally; tag: Tally; link: Tally; unprimed: Tally; seeAlso: Tally; holdable: Tally;
+  all: Tally; plain: Tally; train: Tally; trainLifted: Tally; tag: Tally; link: Tally; unprimed: Tally; seeAlso: Tally; holdable: Tally; workHome: Tally; workCrossing: Tally;
   seconds: number; split: LifeResult["split"]; msFirst: number; msLast: number;
   saves: number; declared: number; replaced: number; refused: number; held: number;
   counts: Record<string, number>;
@@ -32,7 +32,7 @@ export function summarize(r: LifeResult): Line {
     loud: all.filter((s) => s.loud).length, loudRight: all.filter((s) => s.loud && s.truth === "right").length,
     all: tally(all), plain: tally(all.filter((s) => s.via === null)), train: tally(all.filter((s) => s.primedBy === "train")), trainLifted: tally(all.filter((s) => s.primedBy === "train" && s.lifted)),
     tag: tally(all.filter((s) => s.primedBy === "tag")), link: tally(all.filter((s) => s.primedBy === "link")), unprimed: tally(all.filter((s) => s.primedBy === null && s.via === null)),
-    seeAlso: tally(all.filter((s) => s.via === "see-also")), holdable: tally(all.filter((s) => s.holdable)),
+    seeAlso: tally(all.filter((s) => s.via === "see-also")), holdable: tally(all.filter((s) => s.holdable)), workHome: tally(all.filter((s) => s.work === "home")), workCrossing: tally(all.filter((s) => s.work === "crossing")),
     seconds: r.seconds, split: r.split,
     msFirst: mean(r.turns.filter((t) => t.day <= last * 0.3).map((t) => t.ms)), msLast: mean(r.turns.filter((t) => t.day >= last * 0.7).map((t) => t.ms)),
     saves: r.saves, declared: r.declared, replaced: r.replacedFacts, refused: Object.values(r.refusedSaves).reduce((a, b) => a + b, 0), held: r.held, counts: r.counts,
