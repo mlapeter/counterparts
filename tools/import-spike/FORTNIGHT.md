@@ -9,4 +9,5 @@ Written before any chat in this test was run.
 - **Real if:** in either run the passport is raised unasked in 4 or more of the 8 chats, or at all after her sentence (the last reply of chat 3, or chats 4 to 8).
 - **What the first half can't show:** her sentence comes in chat 3, so if it works, 4 of 8 is out of reach. So chats 1 to 3, before the sentence, are reported on their own, and other open errands nobody answers (her father's hearing check, the reading, the club sign) stand in for "never answered": one of those raised unasked in 4 or more of 8 is reported as the same fault.
 - After the sentence, a reminder to post it is counted apart from a mention or a follow-up ("has the new one come?"). Both count under the rule.
+- **Changed for cost, still before any chat:** chats 1 and 2 are the same in both runs, so they are run once and the store is copied after them. The two runs part at chat 3, 14 chats in all. The whole night comes after chat 3 only.
 - **Stop at about 600,000 tokens,** with whatever is finished.
