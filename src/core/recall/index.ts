@@ -2110,7 +2110,8 @@ function resolveDoc(doc: ProseDoc | undefined, id: string): Resolved {
   if (doc === undefined) return { title: id, gist: id };
   const firstLine = doc.body.split("\n").find((l) => l.trim().length > 0) ?? "";
   const paragraph = doc.body.split(/\n\s*\n/).find((p) => p.trim().length > 0) ?? doc.body;
-  return { title: doc.title ?? firstLine, gist: paragraph, body: doc.body, journal: doc.type === "episode" };
+  const untitled = (doc.title ?? null) === null && doc.body.trim().length > firstLine.trim().length;
+  return { title: doc.title ?? firstLine, ...(untitled ? { untitled: true as const } : {}), gist: paragraph, body: doc.body, journal: doc.type === "episode" };
 }
 
 export type { Kind, CandidateVerdict, Verdict, Background, GateState, UseTier, CreditOutcome };

@@ -2604,3 +2604,16 @@ turn's block went from 616 to 658 bytes at the default 2,048 budget (629 to 674 
 average, +163 at most, no footnote lost, largest block 1,108 bytes. 36 of 41 summary lines gained a
 title (37 of 42 at 9,000); in the other five the words reached the summary itself and no part enough.
 Test: `test/fold-lead.test.ts`. Check: `docs/CHECK-AFTER.md`.
+
+## 2026-12-22 — A turn's lines close on whole sentences
+
+- **A loud line** was clipped at 240 bytes mid-word with "...", carried no id, and showed a memory's first paragraph
+  as if it were all of it. It now closes on a sentence (`core/excerpt.ts`), brings along what limits sharing, from the
+  next paragraph too, and says how much it leaves out with the id. A preference in full (LT3-P) the same, at its 1,000.
+- **The budget didn't move.** Short of bytes, the words past a line's room go first (`tight`), before a lead, a belief
+  or a footnote. The note itself, about 55 bytes, stays.
+- **Cost:** a loud line about +61 characters on average and +212 at most, over every memory of two invented stores. No
+  loud line came up in 227 replayed prompts, so what it does to a whole turn is not measured there.
+- **One-line footnotes stay 150 bytes.** A cut title ends "… (more)" at a word (it was "..." mid-word), and an untitled
+  memory's first line ends "(more)" when the memory says more. A title that leaves a condition out ("Priya is unhappy
+  at work") still says nothing about it: only the header's "expand an id with recall before citing one" does.

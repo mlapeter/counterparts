@@ -59,6 +59,7 @@
  *
  * Pure: the caller hands in the row's facts.
  */
+import { MORE } from "../excerpt.js";
 import type { Kind, MemoryPhysics } from "../types.js";
 import { belowReach, strength } from "../physics/index.js";
 import { CRAFT_BORN_META } from "../store/index.js";
@@ -306,13 +307,13 @@ function scopesFor(scope: string): string[] {
   return bare.length > 0 && bare !== trimmed ? [trimmed, bare] : [trimmed];
 }
 
-/** `text` cut to at most `n` characters at a word, with an ellipsis when cut. */
+/** `text` cut to at most `n` characters at a word, saying more follows when cut (`MORE`, inside `n`). */
 export function excerptOf(text: string, n: number): string {
   const flat = flatten(text);
   if (flat.length <= n) return flat;
-  const head = flat.slice(0, Math.max(1, n));
+  const head = flat.slice(0, Math.max(1, n - MORE.length));
   const space = head.lastIndexOf(" ");
-  return `${(space > n / 2 ? head.slice(0, space) : head).replace(/[\s,;:.—-]+$/, "")}…`;
+  return `${(space > head.length / 2 ? head.slice(0, space) : head).replace(/[\s,;:.—-]+$/, "")}${MORE}`;
 }
 
 /**

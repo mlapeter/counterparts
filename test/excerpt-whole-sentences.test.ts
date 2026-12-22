@@ -19,7 +19,7 @@ import { McpServer } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { FOLLOW_CHARS, alongAfter, closeAt, flattenKeepingBreaks, limitsSharing, mostShown, openAt, overOf, sentenceEnds, unbroken } from "../src/core/excerpt.js";
 import { titleOfRow } from "../src/core/counterpart-wake-shape.js";
-import { render } from "../src/core/recall/render.js";
+import { byteLength, clip, render } from "../src/core/recall/render.js";
 import type { Resolved } from "../src/core/recall/render.js";
 import { findable } from "./store-fixture.js";
 
@@ -201,6 +201,19 @@ describe("a wake line for a memory with no title", () => {
   });
   test("one too long for the line says more follows", () => {
     expect(line(`${TOLD}, ${"and the early shifts ".repeat(20)}and please don't tell Sam.`)).toEndWith("… (more)");
+  });
+});
+
+describe("a one-line footnote", () => {
+  test("a cut one says more follows, at a word, inside the same bytes", () => {
+    const cut = clip(`${TOLD}, mostly because of the hours, and she would really rather that Sam did not hear about any of it from us before Sunday`, 150);
+    expect(byteLength(cut)).toBeLessThanOrEqual(150);
+    expect(cut).toMatch(/[a-z]… \(more\)$/);
+  });
+  test("the first line of a memory with no title says there is more; a title doesn't", () => {
+    const note = (r: Resolved): string => render({ turn: 1, affectFlag: false, surfaced: [], footnotes: ["mem_a"], budgetBytes: 2048, gistBytes: 240, titleBytes: 150, pressureRatio: 0.9 }, () => r).text;
+    expect(note({ title: `${TOLD}.`, untitled: true, gist: "" })).toContain(`- ${TOLD}. (more) [mem_a]`);
+    expect(note({ title: TOLD, gist: "" })).toContain(`- ${TOLD} [mem_a]`);
   });
 });
 

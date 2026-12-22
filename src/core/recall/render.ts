@@ -22,7 +22,7 @@
  * sentinel (§9 OUTPUTS).
  */
 
-import { flattenKeepingBreaks, headShown, overOf, unbroken } from "../excerpt.js";
+import { MORE, flattenKeepingBreaks, headShown, overOf, unbroken } from "../excerpt.js";
 
 /**
  * THE OQ4 PROBE, STEP 0 → STEP 1 → STEP 2. The "quietly available / ignorable"
@@ -157,6 +157,8 @@ export function beliefLine(b: { id: string; subject: string; statement: string; 
 export interface Resolved {
   readonly title: string;
   readonly gist: string;
+  /** `title` is the first line of a memory that has none and says more after it. */
+  readonly untitled?: true;
   /** True when the row is a journal entry (`ProseDoc.type === "episode"`), which
    *  renders with `FRAMING.journal` in front of it. Absent reads as false, so a
    *  resolver that predates the label marks nothing. */
@@ -268,18 +270,25 @@ export function byteLength(s: string): number {
   return encoder.encode(s).length;
 }
 
-/** Truncate to a byte budget on a character boundary, marking the elision. */
-export function clip(text: string, maxBytes: number): string {
+/**
+ * One line kept to a byte budget, for a title or a statement: cut at a word and
+ * marked `MORE`, inside the budget. `more`: the words are the start of longer
+ * ones, so the line says so even when they fit.
+ */
+export function clip(text: string, maxBytes: number, more = false): string {
   const flat = text.replace(/\s+/g, " ").trim();
-  if (byteLength(flat) <= maxBytes) return flat;
-  const ell = "...";
-  const room = Math.max(0, maxBytes - byteLength(ell));
+  const fits = byteLength(flat) <= maxBytes;
+  if (fits && !more) return flat;
+  if (byteLength(`${flat} (more)`) <= maxBytes) return `${flat} (more)`;
+  const room = Math.max(0, maxBytes - byteLength(MORE));
   let out = "";
   for (const ch of flat) {
     if (byteLength(out + ch) > room) break;
     out += ch;
   }
-  return `${out.trimEnd()}${ell}`;
+  const space = out.lastIndexOf(" ");
+  const midWord = !/^\s/u.test(flat.slice(out.length));
+  return `${(midWord && space > out.length * 0.6 ? out.slice(0, space) : out).trimEnd()}${MORE}`;
 }
 
 /**
@@ -381,7 +390,7 @@ function compose(
     for (const id of footnotes) {
       const r = resolve(id);
       const titleBytes = r.titleBytes === undefined ? input.titleBytes : Math.min(input.titleBytes, r.titleBytes);
-      lines.push(`- ${label(r)}${clip(r.title, titleBytes)} [${id}]${after(r)}`);
+      lines.push(`- ${label(r)}${clip(r.title, titleBytes, r.untitled === true)} [${id}]${after(r)}`);
     }
   }
   // THE BELIEFS SLOT (lane E), after the footnotes, in its own labelled block.
