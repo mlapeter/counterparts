@@ -477,6 +477,15 @@ export interface TwinMergeReport {
   readonly linked: number;
 }
 
+/** What `Schemas#retireTitleCards` did (2026-12-22). */
+export interface TitleCardReport {
+  readonly dryRun: boolean;
+  /** The cards archived (or, on a dry run, that would be). */
+  readonly retired: readonly string[];
+  /** Cards named by a title alone and left live, by why (`nickname`, `protected`, `has-aliases`, `has-beliefs`, `has-folders`). */
+  readonly kept: Readonly<Record<string, number>>;
+}
+
 export interface NameBirthOptions {
   /** Offer every name, write nothing. The observer's report. */
   dryRun?: boolean;

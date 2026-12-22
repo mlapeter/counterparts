@@ -992,3 +992,52 @@ instead of `schemaIds()` plus a `row(id)` per id: 73 ms of a cold open's SQL and
 statement's feelings and meta subqueries, which `take` never read. The `changeMark` is still taken before the read;
 the denied, tombstoned and walked bookkeeping is unchanged; `take` is typed on the narrow row. Equivalence against the
 old loop: `test/store-cold-open.test.ts`; store NOTES has the numbers.
+
+## 2026-12-22 — "Mrs. Tamsley" is one name (lightly held)
+
+`names.ts` read the full stop in "Mrs." as a sentence's end, so the night's tally proposed "Mrs" and
+never "Tamsley": one card for every Mrs, none for any of them, and the near-name rule then refused
+"Mrs. Tamsley" beside it. No reason for it was found; the same slip was fixed for dated sentences on
+11-16 (`core/time.ts#ABBREV_BEFORE`). That list also holds streets, "vs" and initials, so the titles
+are spelled again in `encode/words.ts`.
+
+- **A name never stops at a title, and a word before one isn't the person's.** "Poor Mrs. Tamsley" says
+  "Mrs. Tamsley"; "Poor Mrs", "Dear Mr", "Old Dr", "Prof. Dr" and a street's "Alder Dr" are no names. An
+  old card that stops at a title goes by the evidence below; one like "Poor Mrs Tamsley" is retired when
+  the person is said without the word in as many memories and days as a birth asks for (one "Mr Vale, the
+  son" is not enough to lose "Old Mr Vale"), or it would keep "Mrs Tamsley" from being born beside it.
+- **"Dr." is a street's too.** After a capitalized word mid-sentence it doesn't open a name: "on Alder Dr. Corvin drove" stays two sentences,
+  and so do "I rang the Dr. Corvin came" and "the eye Dr. She said" (`OPENERS`). "Asked Dr. Patel" is
+  read past its first word, a capital by grammar; so "Alder Dr. Corvin is repaving" at the START of a
+  sentence still reads as a Dr. Corvin. A card's links go by the matcher, which can't tell "Alder Dr.
+  Patel came" from "Dr. Patel came".
+- **The full stop is optional** in the one matcher and in `handleKey`, so both spellings are one card,
+  named as first said. Stacked titles, initials ("Dr. J. Patel", a different name from "Dr. Patel"), and a
+  wide or non-breaking space after a title are read too.
+- **A nickname keeps its card.** Someone called just "Prof" is told from an old card called "Mrs" by
+  evidence, not by the word: a bare title matches only where no name follows, and a card is retired
+  only when most of its live linked memories put a name after the title and never say it alone. A memory
+  saying both ("ate with Prof, and Prof. Lang paid") is linked to a "Prof" card, so when it also counted
+  against one, the card was retired and born again every other night. An alias "Prof" works too.
+- **Retired, not faded.** A faded card comes back at the next mention. The reason is its own,
+  `card-title`. No new column or version: `archived_reason` is free text.
+- **Links stay.** Readers that don't look at the card's state (`dream/project-ask.ts`, meaning mode's
+  patterns) leave a retired one out. The tag it left ("mrs") stays on its memories, and is no topic while
+  most of them say the title before a name; "ms" on memories about the illness can be one.
+- **The first night can fill the birth budget** (10 a night, most-named first): on two test stores,
+  16 and 18 names waited, for one more night. A store with many titled people clears about
+  10 a night, and a new name said only a few times waits behind the more-named ones; its card then links
+  everything already written, so what is late is the card, not the memories.
+- **The tally looks in the memories holding a name's RAREST word.** By its first, each of 300 people
+  called "Mrs." was looked for in every memory that says one: 15,000 synthetic memories, half with a titled
+  name, took 3.1 s against 0.3 s before titles; now about 0.45 s.
+- **The look-back's cheap check** (`linkNamingMemoriesOf`) asks for a term's longest word, not its whole
+  spelling, or a memory saying "Mrs Tamsley" was missed for "Mrs. Tamsley".
+- **An older build on the same store** could make "Mrs" again only while no "Mrs. Someone" card is
+  live (they are near names to it); the next night here retires it.
+- **A surname's own card still blocks.** With "Tamsley" live, "Mrs. Tamsley" is refused as a near
+  name, as "Rowan Hale" is beside "Rowan"; the "Tamsley" card links those memories already. If the owner
+  removes that card, the titled one can be born, as a longer name can today.
+- **Not covered:** "St.", "Rev.", "Capt." and titles after a name. "Old Prof" as a new nickname gets no card.
+  Places with "Dr" in the middle ("Alder Dr Cafe", "Alder Dr Garage") can share one. Surnames that start
+  with a small letter ("Mrs. van Dyke", "Mrs. de Wit") still share one called "Mrs", as before. Test: `test/titled-names.test.ts`.

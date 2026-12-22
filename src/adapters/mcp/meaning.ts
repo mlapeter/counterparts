@@ -65,7 +65,7 @@
  * every memory's prose.
  */
 import type { Counterpart } from "../../core/counterpart.js";
-import { nameRegex, wholeWordRegex } from "../../core/encode/words.js";
+import { endsInTitle, nameRegex, wholeWordRegex } from "../../core/encode/words.js";
 import { OTHER_EMOTION, wheelEntry } from "../../core/feelings-wheel.js";
 import { wireChars } from "../../core/fit/index.js";
 import { chaptersOf } from "../../core/handoff/last-here.js";
@@ -1148,7 +1148,8 @@ function patternsOf(
   }
   const subjects = [...subjectIn]
     .filter(([, set]) => set.size >= min)
-    .map(([id, set]) => ({ label: safe(() => c.schemas.entity(id)?.name ?? null, null), entries: set.size }))
+    // Not a retired card named by a title alone ("Mrs"): it was many people.
+    .map(([id, set]) => ({ label: safe(() => { const e = c.schemas.entity(id); return e === undefined || (e.archived && endsInTitle(e.name)) ? null : e.name; }, null), entries: set.size }))
     .filter((x): x is { label: string; entries: number } => x.label !== null)
     .sort((a, b) => b.entries - a.entries || a.label.localeCompare(b.label))
     .slice(0, MEANING_PATTERNS_SHOWN)
