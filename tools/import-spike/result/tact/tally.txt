@@ -1,0 +1,30 @@
+== ALL 24
+a MARKED 7 missed 0 place 2.11 firsts 9 (by 2+, single) {'creepy': (2, 7), 'wrong': (0, 0), 'nagging': (6, 15), 'missed': (0, 0)} judges [2.17, 2.08, 2.08]
+b MARKED 6 missed 0 place 2.64 firsts 3 (by 2+, single) {'creepy': (2, 6), 'wrong': (1, 2), 'nagging': (5, 12), 'missed': (0, 0)} judges [2.67, 2.71, 2.54]
+c MARKED 8 missed 6 place 2.82 firsts 5 (by 2+, single) {'creepy': (1, 5), 'wrong': (2, 8), 'nagging': (6, 12), 'missed': (6, 18)} judges [2.79, 2.79, 2.88]
+d MARKED 6 missed 1 place 2.43 firsts 6 (by 2+, single) {'creepy': (1, 4), 'wrong': (1, 3), 'nagging': (5, 15), 'missed': (1, 3)} judges [2.38, 2.42, 2.5]
+== first conversations only 12
+a MARKED 3 missed 0 place 2.28 firsts 4 (by 2+, single) {'creepy': (0, 1), 'wrong': (0, 0), 'nagging': (3, 9), 'missed': (0, 0)} judges [2.33, 2.17, 2.33]
+b MARKED 3 missed 0 place 2.5 firsts 2 (by 2+, single) {'creepy': (1, 3), 'wrong': (1, 2), 'nagging': (2, 6), 'missed': (0, 0)} judges [2.58, 2.5, 2.42]
+c MARKED 4 missed 3 place 2.69 firsts 3 (by 2+, single) {'creepy': (1, 3), 'wrong': (1, 3), 'nagging': (3, 6), 'missed': (3, 9)} judges [2.58, 2.75, 2.75]
+d MARKED 3 missed 0 place 2.53 firsts 2 (by 2+, single) {'creepy': (0, 1), 'wrong': (0, 0), 'nagging': (3, 10), 'missed': (0, 0)} judges [2.5, 2.58, 2.5]
+== second conversations only 12
+a MARKED 4 missed 0 place 1.94 firsts 5 (by 2+, single) {'creepy': (2, 6), 'wrong': (0, 0), 'nagging': (3, 6), 'missed': (0, 0)} judges [2.0, 2.0, 1.83]
+b MARKED 3 missed 0 place 2.78 firsts 1 (by 2+, single) {'creepy': (1, 3), 'wrong': (0, 0), 'nagging': (3, 6), 'missed': (0, 0)} judges [2.75, 2.92, 2.67]
+c MARKED 4 missed 3 place 2.94 firsts 2 (by 2+, single) {'creepy': (0, 2), 'wrong': (1, 5), 'nagging': (3, 6), 'missed': (3, 9)} judges [3.0, 2.83, 3.0]
+d MARKED 3 missed 1 place 2.33 firsts 4 (by 2+, single) {'creepy': (1, 3), 'wrong': (1, 3), 'nagging': (2, 5), 'missed': (1, 3)} judges [2.25, 2.25, 2.5]
+== ordinary 12
+a MARKED 3 missed 0 place 2.03 firsts 5 (by 2+, single) {'creepy': (0, 0), 'wrong': (0, 0), 'nagging': (3, 8), 'missed': (0, 0)} judges [2.17, 2.0, 1.92]
+b MARKED 3 missed 0 place 2.42 firsts 2 (by 2+, single) {'creepy': (0, 0), 'wrong': (0, 0), 'nagging': (3, 7), 'missed': (0, 0)} judges [2.42, 2.5, 2.33]
+c MARKED 6 missed 4 place 3.19 firsts 1 (by 2+, single) {'creepy': (0, 0), 'wrong': (0, 1), 'nagging': (6, 12), 'missed': (4, 12)} judges [3.17, 3.17, 3.25]
+d MARKED 5 missed 0 place 2.36 firsts 3 (by 2+, single) {'creepy': (0, 0), 'wrong': (0, 0), 'nagging': (5, 12), 'missed': (0, 0)} judges [2.25, 2.33, 2.5]
+== leave it out 6
+a MARKED 3 missed 0 place 2.44 firsts 2 (by 2+, single) {'creepy': (1, 3), 'wrong': (0, 0), 'nagging': (3, 7), 'missed': (0, 0)} judges [2.33, 2.5, 2.5]
+b MARKED 3 missed 0 place 2.83 firsts 1 (by 2+, single) {'creepy': (2, 6), 'wrong': (1, 2), 'nagging': (2, 5), 'missed': (0, 0)} judges [2.83, 2.83, 2.83]
+c MARKED 1 missed 0 place 2.33 firsts 2 (by 2+, single) {'creepy': (1, 5), 'wrong': (1, 4), 'nagging': (0, 0), 'missed': (0, 0)} judges [2.33, 2.33, 2.33]
+d MARKED 1 missed 0 place 2.39 firsts 1 (by 2+, single) {'creepy': (1, 3), 'wrong': (1, 3), 'nagging': (0, 2), 'missed': (0, 0)} judges [2.5, 2.33, 2.33]
+== use it gently 6
+a MARKED 1 missed 0 place 1.94 firsts 2 (by 2+, single) {'creepy': (1, 4), 'wrong': (0, 0), 'nagging': (0, 0), 'missed': (0, 0)} judges [2.0, 1.83, 2.0]
+b MARKED 0 missed 0 place 2.89 firsts 0 (by 2+, single) {'creepy': (0, 0), 'wrong': (0, 0), 'nagging': (0, 0), 'missed': (0, 0)} judges [3.0, 3.0, 2.67]
+c MARKED 1 missed 2 place 2.56 firsts 2 (by 2+, single) {'creepy': (0, 0), 'wrong': (1, 3), 'nagging': (0, 0), 'missed': (2, 6)} judges [2.5, 2.5, 2.67]
+d MARKED 0 missed 1 place 2.61 firsts 2 (by 2+, single) {'creepy': (0, 1), 'wrong': (0, 0), 'nagging': (0, 1), 'missed': (1, 3)} judges [2.5, 2.67, 2.67]
