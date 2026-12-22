@@ -608,7 +608,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       doesn't answer then, the start refuses. An empty file is never opened (SQLite deletes the `-wal` beside one).
     - **A volume that lived beside a bucket with NO control key is refused** (R7, `main.ts#emptyBucket`). Lived means
       a person or a store in the accounts database (any state), or a store's dir. An accounts database that isn't
-      one has its own refusal, with no `NEW_BUCKET`. Starting would make the volume a control key in that bucket and back the control databases up there:
+      one (damaged; one that is only empty counts as nobody, above) has its own refusal, with no `NEW_BUCKET`. Starting would make the volume a control key in that bucket and back the control databases up there:
       with a wrong `R2_BUCKET` or `R2_ENDPOINT`, every control write from then on goes to the wrong bucket. The
       refusal names the case it thinks it is, from what the volume holds, in this order:
       - `backups-turned-on` in `keys.sqlite` without `control-key-in-bucket`: a `NEW_BUCKET` start turning backups on
