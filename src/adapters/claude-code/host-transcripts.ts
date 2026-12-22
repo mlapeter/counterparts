@@ -322,7 +322,7 @@ export function claudeCodeTranscripts(opts: {
    * not read, so nothing is read (fail closed). Absent: every turn is kept (a
    * caller with no store).
    */
-  readonly promptMarks?: (session: string) => readonly { readonly key: string; readonly from: number; readonly at?: number }[] | null;
+  readonly promptMarks?: (session: string) => readonly { readonly key: string; readonly from: number; readonly at?: number; readonly repeat?: true }[] | null;
 }): TranscriptSource {
   let files: Map<string, FileInfo> | null = null;
   const heads = new Map<string, Head>();

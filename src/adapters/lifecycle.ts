@@ -219,7 +219,7 @@ function readPauseNote(raw: string | undefined): PauseNote | null {
  */
 export function vouchedStarts(
   turns: readonly Pick<HostTurn, "prompt" | "absorbed">[],
-  marks: readonly { readonly key: string; readonly from: number; readonly at?: number }[],
+  marks: readonly { readonly key: string; readonly from: number; readonly at?: number; readonly repeat?: true }[],
 ): Set<number> {
   return matchMarks(turns, marks).vouched;
 }
@@ -232,7 +232,7 @@ export function vouchedStarts(
  */
 export function matchMarks(
   turns: readonly Pick<HostTurn, "prompt" | "absorbed">[],
-  marks: readonly { readonly key: string; readonly from: number; readonly at?: number }[],
+  marks: readonly { readonly key: string; readonly from: number; readonly at?: number; readonly repeat?: true }[],
 ): { vouched: Set<number>; late: Set<number> } {
   const bindable: number[] = [];
   turns.forEach((t, i) => {
@@ -257,7 +257,9 @@ export function matchMarks(
       }
       if (t?.prompt !== undefined) {
         // Having passed anything over, the match must prove itself by time.
-        const inWindow = sent === undefined ? !passed : mark.at === undefined || sent <= mark.at + PROMPT_MARK_WINDOW_MS;
+        // A repeat's marker (`notePrompt`) asks the same of a start with only a stamp.
+        const stamp = sent ?? (mark.repeat === true ? (t.prompt.at ?? Number.POSITIVE_INFINITY) : undefined);
+        const inWindow = !(passed && sent === undefined) && (stamp === undefined || mark.at === undefined || stamp <= mark.at + PROMPT_MARK_WINDOW_MS);
         if (inWindow) vouched.add(i);
         else late.add(i);
       }
@@ -1724,6 +1726,17 @@ export class Lifecycle implements HostLifecycle {
    * ends before it); if it has — the list ends in a typed prompt with these
    * same words — `from` is that prompt's own index.
    *
+   * SAME WORDS ARE NOT ENOUGH (2026-12-22): "continue", cut off before any
+   * reply, "continue" again also ends the list that way. The marker went to the
+   * first and the second was refused; and when the first was typed while
+   * paused, the marker vouched for IT. So the earlier one must also have been
+   * sent within `PROMPT_MARK_WINDOW_MS` of now, and since this folder was last
+   * turned on. Otherwise the marker is for the prompt still to land, `repeat`.
+   * PC1 bound by words and place alone because nobody had measured when the
+   * host stamps an entry; PC2 did, and put the window in the matcher only.
+   * In doubt nothing new is kept: an earlier one with no time gets no marker,
+   * and an absorbed one (no time either) takes it and vouches for nothing.
+   *
    * No marker for an empty prompt or the nightly run (which captures nothing).
    * Never throws into the host.
    */
@@ -1735,6 +1748,7 @@ export class Lifecycle implements HostLifecycle {
       const turns = input.turns ?? [];
       const key = promptKey(text);
       let from = turns.length;
+      let repeat = false;
       let last = -1;
       // The newest typed OR absorbed prompt: if the host already wrote this one,
       // the marker binds to it, not to a later prompt with the same words.
@@ -1747,9 +1761,17 @@ export class Lifecycle implements HostLifecycle {
       if (last >= 0 && (turns[last]?.prompt?.key ?? turns[last]?.absorbed?.key) === key) {
         const entry = turns[last]?.entry;
         const tailIsIt = turns.slice(last + 1).every((t) => entry !== undefined && t.entry === entry);
-        if (tailIsIt) from = last;
+        if (tailIsIt) {
+          const start = turns[last]?.prompt;
+          const sent = start?.sentAt ?? start?.at;
+          if (start !== undefined && sent === undefined) return;
+          const onSince = this.scope.entry === null ? Number.NaN : Date.parse(this.scope.entry.since);
+          const old = sent !== undefined && (this.counterpart.spans.now() - sent > PROMPT_MARK_WINDOW_MS || sent < onSince);
+          if (old) repeat = true;
+          else from = last;
+        }
       }
-      this.counterpart.spans.markPrompt({ session: input.sessionId, scope: input.scope, key, from });
+      this.counterpart.spans.markPrompt({ session: input.sessionId, scope: input.scope, key, from, ...(repeat ? { repeat: true as const } : {}) });
     } catch {
       /* a marker that could not be written refuses that prompt's stretch later: the safe direction */
     }
