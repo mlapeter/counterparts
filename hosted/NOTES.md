@@ -411,6 +411,19 @@ Each has a test in `test/ops.test.ts`'s R7 block, through a spawned serve with `
 - **The hosted-bun flake** ("restore by hand", `ops.test.ts`): it waited for any object under the store's prefix, which
   `wake` had already put. It now waits for the remembered words in the replica's bytes (`replicatedText`).
 
+### An empty accounts database (2026-12-22)
+
+The rules above ask whether the control FILES are here (`existsSync`, since #653), not what is in them: they were
+written for a lost volume and a wrong bucket. An `accounts.sqlite` emptied to 0 bytes therefore passed as whole, the
+start made its tables again, and the sidecar could stream it as the newest copy. The check is on the rows, last in
+`prepareVolume` (CONTRACT §31).
+
+- **HIGH 2 above still holds:** a volume with nobody on it starts, whatever a first start left, unless there is a store
+  on it or a store's key in the bucket.
+- **Not caught:** an account that never opened its memory leaves neither, so a server with only such accounts reads as
+  new. Nor is an emptied `oauth.sqlite` (people sign in again), or a file emptied while the server runs, until the next
+  start.
+
 ### R7's rider: a refusal inside a batch keeps the answers made (the #659 re-check, LOW)
 
 - **A batch's refusal replaced the whole answer, including messages that had run.** `[remember, recall]` with a

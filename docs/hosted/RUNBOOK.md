@@ -792,6 +792,34 @@ Deploy → Custom Start Command, deploy once, read the log, then **clear it**. T
 - **"this private key (fingerprint …) isn't the recovery key the bucket's keys are sealed to (…)"**, from
   `recover-keys`: a mistyped or other copy. **Compare fingerprints first** (`recovery-fingerprint` on each copy,
   against the one written beside them and the one serve logs). Nothing was written.
+- **"the accounts database (control/accounts.sqlite) is missing or empty, but …"**: The accounts database is missing or
+  empty. The server had accounts (people's stores are on this volume, or their keys are in the bucket), so it refuses
+  to start: the empty database would replace the real one's backup. The backup is still as it was. Bring it back:
+
+  1. Hold the server ("The whole volume is gone", step 2) and `railway ssh`.
+  2. Move the empty file and what is beside it out of the way. Don't open or delete them: the `-wal` may hold the
+     newest accounts.
+
+     ```sh
+     mkdir -p /data/saved-accounts && mv /data/control/accounts.sqlite* /data/saved-accounts/
+     ```
+
+  3. Restore it from the bucket. It should say `control: 1 restored, 1 already here, 0 with no backup`.
+
+     ```sh
+     node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts restore control
+     ```
+
+  4. Check that people are in it: `node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts signups`.
+     **Nobody?** The bucket's newest copy is empty too. Keep holding and tell the coordinator the same day: only a
+     restore to a time before the loss helps, within the 12 h snapshot retention ("point in time, by hand", steps 1
+     and 2, with `/data/control/accounts.sqlite` as the database).
+  5. Clear the start command and deploy. Once people can sign in, delete `/data/saved-accounts` (it can hold addresses).
+
+  `RESTORE_ON_BOOT=1` alone doesn't help when the file is there but empty: a file in place is kept. **Meant to start
+  over with nobody?** Then use a new, empty volume and a new, empty bucket.
+- **"the accounts database … is empty, and the bucket didn't answer"**: the server can't tell a new volume from a lost
+  database. Nothing was changed. Deploy again once R2 answers; a server with accounts in its database never gets this.
 - **"N of the control databases are missing"**: a control restore was cut short. `RESTORE_ON_BOOT=1` restores the
   missing one alone.
 - **"…the bucket R2_ENDPOINT and R2_BUCKET name ("<host>/<bucket>") has no control key"** (R7): this volume has

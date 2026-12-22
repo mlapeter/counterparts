@@ -599,6 +599,13 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     Starting anyway would make empty control databases and replicate them over the real ones. The same rule stands in
     front of every control restore (`restoreControl`: the CLI's `restore control` and `--all` too). The control key is
     adopted only when no control file here is kept.
+    - **An accounts database that is missing or empty where there should be one is refused** (2026-12-22,
+      `main.ts#emptyAccountsRefusal`; last in `prepareVolume`, so after a restore and before anything opens the
+      database or the sidecar starts; with `BACKUPS=off` too). Empty means no person and no store row, any state.
+      "Should be one" means a store's database on this volume, or a store's key object in the bucket; the control key
+      and the control replicas don't count, since a new server has both before anyone signs up. The bucket is asked
+      only when the database is empty and no store is on the volume, so this can't stop a server with accounts; if it
+      doesn't answer then, the start refuses. An empty file is never opened (SQLite deletes the `-wal` beside one).
     - **A volume that lived beside a bucket with NO control key is refused** (R7, `main.ts#emptyBucket`). Lived means
       a person or a store in the accounts database (any state), or a store's dir. An accounts database that isn't
       one has its own refusal, with no `NEW_BUCKET`. Starting would make the volume a control key in that bucket and back the control databases up there:
