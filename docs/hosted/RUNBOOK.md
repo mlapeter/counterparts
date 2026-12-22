@@ -539,28 +539,42 @@ don't keep restarting. Check status.railway.com (it leaves out small incidents),
 station.railway.com. Posts there are public: no keys, and no log lines about people.
 
 **Copy the files** (only for `control` or `keys` down). `railway ssh --service counterparts`, then paste this whole
-block. It changes nothing the server uses, and it never leaves the volume.
+block. It changes nothing the server uses, and it never leaves the volume. **The folder it makes opens every store's
+backup**, and holds everyone's addresses: never download or post it.
 
 ```sh
-umask 077; d=/data/saved-$(date -u +%Y%m%dT%H%M%SZ); mkdir -p "$d/control" "$d/keys"
-cp -p /data/keys/volume.kek "$d/keys/"
+( umask 077; df -h /data
+need=$(( $(du -sk /data/control | cut -f1) + $(du -sk /data/keys | cut -f1) )); free=$(df -Pk /data | awk 'NR==2 {print $4}')
+[ "$free" -gt $(( need * 2 + 102400 )) ] || { echo "STOPPED: too little room on /data, nothing copied"; exit 1; }
+d=/data/saved-$(date -u +%Y%m%dT%H%M%SZ); mkdir -p "$d/control" "$d/keys" || exit 1
+cp -p /data/keys/volume.kek "$d/keys/" && cmp /data/keys/volume.kek "$d/keys/volume.kek" && echo "copied keys/volume.kek" ||
+  echo "NOT COPIED keys/volume.kek: without it the copied keys can't be opened"
 for f in control/accounts control/oauth keys/keys; do said="NOT SURE $f"; for try in 1 2 3 4 5; do
   [ -e "/data/$f.sqlite" ] || said="MISSING $f"
-  cp -p "/data/$f.sqlite" "$d/$f.sqlite"; rm -f "$d/$f.sqlite-wal"
-  [ ! -e "/data/$f.sqlite-wal" ] || cp -p "/data/$f.sqlite-wal" "$d/$f.sqlite-wal"
-  cmp -s "/data/$f.sqlite" "$d/$f.sqlite" && said="copied $f" && break; sleep 1
-done 2>/dev/null; echo "$said"; done
+  rm -f "$d/$f.sqlite" "$d/$f.sqlite-wal"
+  cp -p "/data/$f.sqlite" "$d/$f.sqlite" &&
+    { [ ! -e "/data/$f.sqlite-wal" ] || cp -p "/data/$f.sqlite-wal" "$d/$f.sqlite-wal"; } &&
+    cmp "/data/$f.sqlite" "$d/$f.sqlite" && said="copied $f" && break
+  sleep 1
+done >/dev/null 2>&1; echo "$said"
+  [ -e "/data/$f.sqlite" ] || cp -p "/data/$f.sqlite-wal" "$d/$f.sqlite-wal" 2>/dev/null
+done
 ls -l /proc/[0-9]*/fd/* 2>/dev/null | grep -E 'sqlite.*deleted'; ls -l "$d"/*
+echo "Within a day: rm -r $d" )
 ```
 
-- It should say `copied` three times (a damaged file copies too). `MISSING` means the file is gone from the volume.
-  `NOT SURE` means it couldn't be read, or kept changing: paste the block once more, which makes a second copy.
+- It should say `copied` four times (a damaged file copies too). `MISSING` means the file is gone from the volume
+  (its `-wal` is still copied when there is one).
+  `NOT SURE` means a copy failed or the file kept changing: don't rely on that copy. Paste the block once more, which
+  makes a second folder.
+- **`STOPPED`** means the volume is nearly full. Don't delete anything to make room: get help.
 - Why it's safe on a running server: it only reads. The database is copied before its `-wal`, then compared again. If
   it changed in between, the pair might not fit together, so both are copied again.
 - **A line with `(deleted)`** means a file is gone from the volume but the running server still has it. A restart would
   lose it for good. The path in that line (`/proc/…/fd/…`) is how to copy it out: keep it for whoever helps.
-- Get help: the coordinator, with what it printed. The copies hold everyone's addresses and the keys, so never
-  download or post them. Delete the `saved-…` folder when it's over.
+- Get help: the coordinator, with what it printed.
+- **Delete the folder within a day.** Nothing else deletes it. Set a reminder on your phone now, with the `rm -r` line
+  the block printed last.
 
 **How the check works.** The alerts above come from the server, so they go quiet when it's down.
 `.github/workflows/uptime.yml` looks from outside: every 15 minutes GitHub curls `/readyz` and the run fails unless every check is `ok` (five tries,
