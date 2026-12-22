@@ -1222,3 +1222,7 @@ store's nights stay quiet in the log-sweep tests).
   durable. The versions phase now sets `versionsPruned` and `gate` on its outcome (`types.ts#GateSweep`: absent,
   `{ pruned, cutoffDay }`, or `{ error }`), `runPhase` copies them like `reconciled`, and `recordSleepCycle` puts them
   on the versions entry only. The events stay. A sweep that throws is still swallowed; the phase stands.
+
+## 2026-12-22 — the secrets scan is the one import from `encode/`
+
+- `core-standing.ts` imports `../encode/secrets.js`: `keepCore` and `retireCore` are the one point every door passes. It is pure text rules, no model and nothing of `self/`; `test/sleep.test.ts` allows that file alone and holds it to `./numbers.js` (which imports nothing) and types.

@@ -1366,7 +1366,10 @@ describe("structural guarantees", () => {
     const files = readdirSync(SLEEP_SRC).filter((f) => f.endsWith(".ts"));
     // `../time.js` since 2026-09-25: the one conversion module (docs/time.md),
     // a leaf with no imports of its own, for `todayDate`.
-    const allowed = /^(node:(fs|path)|\.\.\/types\.js|\.\.\/time\.js|\.\.\/physics\/[\w.-]+\.js|\.\.\/store\/[\w.-]+\.js|\.\/[\w.-]+\.js)$/;
+    // `../encode/secrets.js` since 2026-12-22, and nothing else of `encode/`: `keepCore` and `retireCore` scan the
+    // words they keep, at the one point every door passes. The rule keeps the night from `self/` and from model
+    // calls; the scan is pure text rules, held to that below.
+    const allowed = /^(node:(fs|path)|\.\.\/types\.js|\.\.\/time\.js|\.\.\/encode\/secrets\.js|\.\.\/physics\/[\w.-]+\.js|\.\.\/store\/[\w.-]+\.js|\.\/[\w.-]+\.js)$/;
     const seen: string[] = [];
     for (const f of files) {
       const src = readFileSync(join(SLEEP_SRC, f), "utf8");
@@ -1378,6 +1381,13 @@ describe("structural guarantees", () => {
     }
     expect(seen.length).toBeGreaterThan(5);
     expect(seen.some((s) => s.includes("/self/"))).toBe(false);
+
+    // The scan stays a leaf: its number shapes, which import nothing, and types that are gone at run time.
+    const importsOf = (f: string): string[] =>
+      [...readFileSync(join(SLEEP_SRC, "..", "encode", f), "utf8").matchAll(/\bfrom\s+["']([^"'\s]+)["']|^\s*import\s*["'].*|\b(?:import|require)\s*\(.*/gm)].map((m) => m[1] ?? m[0]);
+    expect(importsOf("secrets.ts")).toEqual(["./numbers.js", "./types.js"]);
+    expect(readFileSync(join(SLEEP_SRC, "..", "encode", "secrets.ts"), "utf8")).toContain('import type { SecretFinding } from "./types.js"');
+    expect(importsOf("numbers.ts")).toEqual([]);
   });
 
   test("the watchdog/lease invariant REFUSES a wedged runner that could outlive its lock", () => {
