@@ -2542,3 +2542,26 @@ both narrow. The arm and its assignment are unchanged.
   the Stop ask's pinned ceiling goes from 970 to 1,000 characters.
 - Check in `docs/CHECK-AFTER.md` ("FR2: `lineEnough` in the ask"): about a week after the release carrying it,
   target 30% or more answered; revert the words if it doesn't move.
+
+## 2026-12-21 — a fold names its parts' earlier versions (the story bench, lightly held)
+
+The story bench's incident-and-fix probe: once a fix is settled `changed` over an incident and the fix
+is then folded into its week, `headOf(incident)` is the fold, so ambient recall hides the incident
+behind the fold (`headsWin`), but the fold's suffix named only its parts. The incident dropped out of
+the turn with no pointer to it (checked on a copy of the bench's store with the hook). `standingOf`
+now adds to a fold's `earlier:` the memories its parts hold `changed` over (not fold pairs, not its
+own parts), one `contradictionsOf` read over the parts. Words only; nothing ranked or gated moves.
+Test: `test/store-reversals.test.ts`. Check in `docs/CHECK-AFTER.md`.
+
+
+## 2026-12-21 (later) — a resolution, not a cut (ROADMAP's review of #1074, working default; Mike to see)
+
+The review found the first round's `changed` for a fix harmful in two ways: over a day's digest it
+hid the digest's other topics (`headsWin`) and two fixes halved it twice (1 → 0.5 → 0.25). A fix is
+now a RESOLUTION: `how: "resolved"` at the doors, stored `changed` with source `resolution` and
+factor 1. `headOf`, the wake's `settledOver`, facts' earlier/CURRENT, `updated.ts` and the slot walk
+skip it, so the earlier memory stays current, unhidden and at full strength (a strongly felt one
+too); `standingOf` puts `Since then: <newest live resolver's title> [id]` in front of it and
+`(resolves [id])` after the resolver. The one label with a title: the fix has to be read beside the
+incident, and the first round's probe ignored a bare id. Fold inheritance skips resolutions and
+memories no longer live. Tests: `test/store-reversals.test.ts`.

@@ -33,7 +33,15 @@
  */
 import { cosine } from "../physics/index.js";
 import type { ContradictionRow, Store } from "../store/index.js";
-import { FOLD_SOURCE } from "../types.js";
+import { FOLD_SOURCE, isResolutionPair } from "../types.js";
+
+/**
+ * Settles a fold does not inherit from its parts: near-copies, not earlier
+ * versions — `reconsolidation.ts#DREAM_MERGE_SOURCE` and `#RETELL_SOURCE`,
+ * spelled here because recall importing reconsolidation would cycle (as
+ * `FOLD_SOURCE` moved to `types.ts`); a test holds them equal.
+ */
+export const NOT_INHERITED: ReadonlySet<string> = new Set(["dream-merge", "retell"]);
 
 /** At most this many pointers of one kind on one memory. */
 export const STANDING_MAX_POINTERS = 2;
@@ -52,6 +60,14 @@ type StandingStore = Pick<Store, "row" | "contradictionsOf">;
 function live(store: StandingStore, id: string): boolean {
   const r = store.row(id);
   return r !== undefined && r.archived === 0 && r.superseded_by === null && !(r.body === "" && r.content_hash === "");
+}
+
+/** Characters of a resolution's title in the "Since then:" label. */
+export const SINCE_TITLE_CHARS = 80;
+
+function sinceTitle(text: string): string {
+  const one = text.replace(/\s+/g, " ").trim();
+  return one.length <= SINCE_TITLE_CHARS ? one : `${one.slice(0, SINCE_TITLE_CHARS - 1).trimEnd()}…`;
 }
 
 function ids(list: readonly string[]): string {
@@ -180,10 +196,17 @@ export function standingOf(
   const corrects: string[] = [];
   const disagrees: string[] = [];
   const unsettled: string[] = [];
+  const since: string[] = [];
+  const resolves: string[] = [];
   for (const p of pairs) {
     const other = p.a === id ? p.b : p.a;
     if (p.state === "settled") {
-      if (p.how === "changed") {
+      if (isResolutionPair(p)) {
+        // A RESOLUTION (2026-12-21): this one stays current; what came since is named in front of it.
+        if (p.over === id && p.holds !== null) {
+          if (live(store, p.holds)) since.push(p.holds);
+        } else if (p.holds === id && p.over !== null && live(store, p.over)) resolves.push(p.over);
+      } else if (p.how === "changed") {
         if (p.over === id && p.holds !== null) changedOver = true;
         else if (p.holds === id && p.over !== null) (isFoldPair(p) ? parts : earlier).push(p.over);
       } else if (p.how === "corrected") {
@@ -194,6 +217,31 @@ export function standingOf(
       }
     } else if (unsettledIn(store, id, [p])) {
       unsettled.push(p.b);
+    }
+  }
+  // A FOLD SPEAKS FOR ITS PARTS' EARLIER VERSIONS (2026-12-21, the story
+  // bench's incident and its fix). A part settled `changed` over an earlier
+  // memory (a fix over the incident) is then folded: the earlier one reads
+  // "earlier (now [fold])" by `headOf`, and ambient recall hides it behind
+  // the fold, but the fold's own line named only its parts, so the incident
+  // vanished from the turn without a trace. The fold now carries the pointer
+  // its part holds: `(earlier: [incident]; folds in …)`. One read, words only.
+  // A near-copy settled under a part (a dream merge, the retelling detector)
+  // is the same memory said twice, not an earlier version: not inherited.
+  if (parts.length > 0) {
+    try {
+      const of = store.contradictionsOf(parts);
+      for (const part of parts) {
+        for (const p of of.get(part) ?? []) {
+          if (p.via !== null || p.state !== "settled" || p.how !== "changed" || isFoldPair(p) || isResolutionPair(p) || NOT_INHERITED.has(p.source)) continue;
+          if (p.holds !== part || p.over === null || p.over === id || parts.includes(p.over) || earlier.includes(p.over)) continue;
+          // A memory deleted or replaced since is not named (review of #1074).
+          if (!live(store, p.over)) continue;
+          earlier.push(p.over);
+        }
+      }
+    } catch {
+      /* the fold's own pairs still speak */
     }
   }
   const rank = opts.rank;
@@ -225,6 +273,17 @@ export function standingOf(
       said.push(`replaced by ${row.superseded_by}`);
     }
   }
+  if (since.length > 0) {
+    // "Since then: <the newest's title> [id]" — a title, unlike the other
+    // labels' bare ids (2026-12-21, ROADMAP's review of #1074): the incident
+    // shows, and what mended it has to be read beside it, not looked up.
+    const newest = since[0] as string;
+    const r = store.row(newest);
+    const title = sinceTitle(r === undefined ? "" : (r.title ?? r.body));
+    const more = since.length > 1 ? `, ${ids(since.slice(1))}` : "";
+    front.push(`Since then: ${title} [${newest}]${more}`);
+    said.push(`since then: ${title} (${since.slice(0, STANDING_MAX_POINTERS).join(", ")})`);
+  }
   if (correctedBy.length > 0) {
     front.push(`Corrected by ${ids(correctedBy)}`);
     said.push(`corrected by ${correctedBy.slice(0, STANDING_MAX_POINTERS).join(", ")}`);
@@ -250,6 +309,10 @@ export function standingOf(
   if (parts.length > 0) {
     back.push(`folds in ${ids(parts)}`);
     said.push(`folds in ${parts.slice(0, STANDING_MAX_POINTERS).join(", ")}`);
+  }
+  if (resolves.length > 0) {
+    back.push(`resolves ${ids(resolves)}`);
+    said.push(`resolves ${resolves.slice(0, STANDING_MAX_POINTERS).join(", ")}`);
   }
   if (corrects.length > 0) {
     back.push(`corrects ${ids(corrects)}`);
@@ -320,7 +383,7 @@ export function pairOrder(a: Pick<ContradictionRow, "flagged_day" | "created_at"
 function newestOverIn(pairs: readonly ContradictionRow[], id: string): ContradictionRow | undefined {
   const mine = [...pairs]
     .reverse()
-    .filter((p) => p.state === "settled" && p.via === null && p.over === id && p.holds !== null && (p.how === "changed" || p.how === "corrected"))
+    .filter((p) => p.state === "settled" && p.via === null && p.over === id && p.holds !== null && (p.how === "changed" || p.how === "corrected") && !isResolutionPair(p))
     .sort(pairOrder);
   return mine[mine.length - 1];
 }

@@ -904,7 +904,7 @@ const DROP_NOTES: Readonly<Record<string, string>> = {
   "not-true-or-false": "unresolved is true or false.",
   "not-a-number": "A number from 0 to 1.",
   "kind-unknown": "kind is one of self, person, entity, skill, place, fact.",
-  "how-unknown": "how is changed, corrected or open.",
+  "how-unknown": "how is changed, corrected, open or resolved.",
   "remind-unknown": 'remind is "plain" or "quiet".',
   "emotion-missing": 'Each feeling needs its word: "self: relieved — what carried it".',
   "not-text": "Text only; the feeling or trait was kept without it.",
@@ -987,6 +987,8 @@ const HOW_SYNONYMS: Readonly<Record<string, string>> = {
   change: "changed", update: "changed", updated: "changed", revised: "changed", revise: "changed", replace: "changed", replaced: "changed", supersede: "changed", superseded: "changed",
   correct: "corrected", correction: "corrected", fix: "corrected", fixed: "corrected", wrong: "corrected", mistaken: "corrected",
   disagree: "open", conflict: "open", contradiction: "open", contradicts: "open", unresolved: "open", both: "open", tension: "open",
+  // A resolution (2026-12-21): "fix"/"fixed" stay `corrected` (a wrong memory fixed), not a problem mended.
+  resolve: "resolved", resolves: "resolved", resolution: "resolved", mended: "resolved", answered: "resolved", "since then": "resolved",
 };
 
 const REMIND_SYNONYMS: Readonly<Record<string, "plain" | "quiet">> = {
@@ -1249,7 +1251,7 @@ export async function normalizeMemoryFields(
     delete rec["updates"];
   }
   if (rec["updates"] === null) delete rec["updates"];
-  readEnum(rec, "how", ["changed", "corrected", "open"], HOW_SYNONYMS, notes);
+  readEnum(rec, "how", ["changed", "corrected", "open", "resolved"], HOW_SYNONYMS, notes);
 
   // HOW MUCH IT MATTERS: a number 0-1, a numeric string read, out of range clamped.
   readRanged(rec, "salience", 0, 1, notes);
@@ -2269,7 +2271,7 @@ export function isKind(v: unknown): v is string {
 
 /** A `how` intake takes. */
 export function isHow(v: unknown): v is string {
-  return v === "changed" || v === "corrected" || v === "open";
+  return v === "changed" || v === "corrected" || v === "open" || v === "resolved";
 }
 
 /** Which field a reminder refusal names. */

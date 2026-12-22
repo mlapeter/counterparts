@@ -54,6 +54,7 @@
  * Telemetry is content-by-reference throughout: ids, counts, tiers, reasons.
  * No body text, no question text, no note text ever reaches an event.
  */
+import { changesHint } from "../../core/came-up.js";
 import { MCP_OVERSIZE_EVENT, MCP_PART_EVENT, MCP_RECALL_EVENT, MCP_WRITE_EVENT, boundedIds } from "../../core/counterpart.js";
 import { closeHints, holdsHints, HOLDS_HINT_SHOWN_EVENT, mayCloseSubject, mayEndHolds, noteCloseHintsShown } from "../../core/close-hint.js";
 import { SAME_DATED_HINT, SAME_DATED_SHOWN_EVENT, SAME_DATED_TUNABLES, dateHintNote, dateHints, noteDateHintShown } from "../../core/date-hint.js";
@@ -2087,6 +2088,9 @@ export class McpServer {
       clean = { ...args };
       readNoneWords(clean);
     }
+    // Feelings SENT, even none or none readable, are this memory's own (TRY gauntlet): only a call that sent no
+    // `feelings` at all carries a revised memory's (`carryFeelings`), so the cleaning's drop must not read as unsent.
+    if (args["feelings"] !== undefined && args["feelings"] !== null && clean["feelings"] === undefined) clean["feelings"] = [];
     const done = await this.rememberRouted(clean, notes);
     const out = this.withWriteNotes(done, notes);
     this.noteWrite("remember", out, [notes]);
@@ -2332,8 +2336,13 @@ export class McpServer {
     // NOTHING landed — a refused note beside a settle that landed is not one,
     // so a retry does not run into `already-settled`.
     const settle = settleArg === undefined ? null : this.settleOutcome(settleArg as Record<string, unknown>);
-    return this.depositResult("remember", deposit, {
-      ...this.recordFeelings(deposit, reader.feelings, model),
+    // FEELINGS ACROSS A REVISION (2026-12-21): read before the answer, so a carry can say so in the settle's own note.
+    const felt = args["feelings"] === undefined && !this.readerHost() ? this.carryFeelings(deposit) : this.recordFeelings(deposit, reader.feelings, model);
+    const answered = carriedNote(deposit, felt);
+    return this.depositResult("remember", answered, {
+      // FEELINGS CARRY ACROSS A REVISION (TRY gauntlet, 12-21): a revision that sends no `feelings` at all keeps the
+      // ones the memory it replaced had; any `feelings` sent, even none, are the new memory's own.
+      ...felt,
       ...this.readerOwnNote(reader),
       ...this.readerHeldNote(deposit),
       ...(this.readerSelfAbout(deposit) ?? this.recordAbout(deposit, reader.about)),
@@ -2353,7 +2362,8 @@ export class McpServer {
       ...this.sameDatedOf(deposit, dated, [], session),
       ...factsEcho(deposit, facts),
       ...tagsEcho(deposit, tags),
-      ...this.settledOf(deposit, args["how"] !== undefined),
+      ...this.settledOf(answered, args["how"] !== undefined),
+      ...this.changesHintOf(deposit, text, args["updates"]),
       ...threadOf(deposit),
       ...holdsEcho(this.counterpart.store, deposit),
       ...ownPlumbingEcho(deposit),
@@ -2847,6 +2857,8 @@ export class McpServer {
           ok: true,
           pair: o.pair,
           how: o.how,
+          // A resolution, off the pair itself (never the caller's `how`): every door that answers a settle says it.
+          ...(o.source === undefined ? {} : { source: o.source }),
           ...(o.how === "open" ? { with: r.targetId } : { over: o.over }),
           ...(o.faded === null ? {} : { faded: { before: o.faded.before, after: o.faded.after } }),
           ...(o.archived === null ? {} : { archived: o.archived }),
@@ -3152,6 +3164,25 @@ export class McpServer {
    * that one still answers for weekday words ("remind me Friday"). Each entry
    * shown one is counted. Empty when none.
    */
+  /**
+   * A LONG WRITE'S CHANGES HINT (2026-12-21, `core/came-up.ts#changesHint`):
+   * on a stored memory long enough to hold several things, sent with no
+   * `updates`. Never fails the write.
+   */
+  private changesHintOf(deposit: DepositResult, text: unknown, updates: unknown): Record<string, unknown> {
+    if (deposit.memoryId === null || deposit.memoryId === undefined || typeof text !== "string") return {};
+    try {
+      const store = this.counterpart.store;
+      const on = this.folderOn();
+      const here = (this.scope ?? "").trim();
+      // The folder fence, as the close hints take it (review of #1074).
+      const closed = on === undefined ? undefined : (row: MemoryRow) => memoryClosedTo(store, row, on, here === "" ? undefined : here);
+      return changesHint(store, this.session ?? "", deposit.memoryId, text, typeof updates === "string" && updates.trim().length > 0, closed) ?? {};
+    } catch {
+      return {};
+    }
+  }
+
   private dateHintOf(deposit: DepositResult, dated: ReminderRead, title: unknown, text: unknown, sentStatus: unknown): Record<string, unknown> {
     const older = undatedReminderWarning(deposit, dated, title, text);
     if ("refused" in dated || !deposit.deposited || deposit.memoryId === null) return older;
@@ -5491,6 +5522,75 @@ export class McpServer {
   // ── result shapes ──────────────────────────────────────────────────────────
 
   /**
+   * FEELINGS ACROSS A REVISION (2026-12-21; physics NOTES "Not carried across a revision ... Named, not solved").
+   * Feelings belong to a memory id and a revision mints a new id, so an update written with no `feelings` left the
+   * newest version without the feeling the older ones had (a date corrected, the eagerness about it gone). Only when
+   * the call sent no `feelings` key at all, and by how the old memory was settled:
+   *   changed (the default) and a replace: its feelings are copied onto the new memory as they were (whose, word,
+   *     strength, valence, what carried it, which sits beneath which) at their own moment (`createdAt`,
+   *     `recordedDay`: softening keeps its clock, as a dream's merge carries them). The old memory keeps its rows; a
+   *     `changed` one stays live, so the store-wide reads count the moment once, on the newest (`notCarriedOn`).
+   *   corrected: nothing is copied (the old one was wrong, and so may its feelings be); the answer lists them, as
+   *     resendable strings, and asks the writer to send those that still hold.
+   *   open, and resolved (the older stays current, the fix beside it): both stand; nothing.
+   * A throw costs the carry, never the memory, and says so.
+   */
+  private carryFeelings(deposit: DepositResult): Record<string, unknown> {
+    if (!deposit.deposited || deposit.memoryId === null) return {};
+    const r = deposit.revision;
+    const settle = r?.settle;
+    // A resolution, read off the pair, leaves the older memory current beside it, as open does: its feelings stay its own.
+    if (settle !== undefined && settle.ok && settle.source !== undefined) return {};
+    const how = settle !== undefined && settle.ok ? settle.how : r !== undefined && r.verdict === "replace" && r.successorId === deposit.memoryId ? "replace" : null;
+    const from = settle !== undefined && settle.ok ? settle.over : how === "replace" ? (r?.targetId ?? null) : null;
+    if (how === null || how === "open" || from === null || from === deposit.memoryId) return {};
+    const store = this.counterpart.store;
+    try {
+      const rows = store.feelingsFor(from);
+      if (rows.length === 0 || store.feelingsFor(deposit.memoryId).length > 0) return {};
+      if (how === "corrected") {
+        const said = rows.map((f) => `${f.whose}: ${f.other_word ?? f.emotion} ${String(Math.round(f.strength * 100) / 100)}`);
+        return {
+          feelings: {
+            stored: 0,
+            notCarried: { from, how, feelings: said },
+            detail: `This corrects ${from}, so its feelings did not come with it: ${said.join("; ")}. Send feelings with the ones that still hold.`,
+          },
+        };
+      }
+      const index = new Map(rows.map((f, i) => [f.id, i]));
+      const inputs: FeelingInput[] = rows.map((f) => {
+        const under = f.beneath_id === null ? undefined : index.get(f.beneath_id);
+        return {
+          whose: f.whose,
+          core: f.core,
+          emotion: f.emotion,
+          ...(f.other_word === null ? {} : { otherWord: f.other_word }),
+          strength: f.strength,
+          ...(f.valence === null || f.valence === undefined ? {} : { valence: f.valence }),
+          ...(f.carried_by.length === 0 ? {} : { carriedBy: f.carried_by }),
+          ...(under === undefined ? {} : { beneath: under }),
+        };
+      });
+      const added = store.addFeelings(deposit.memoryId, inputs, {
+        provenance: rows.map((f) => ({ source: f.source, recordedLater: f.recorded_later, createdAt: f.created_at, recordedDay: f.recorded_day ?? null })),
+        // The writer's model, when every one carried had the same (the store records one per call).
+        ...(rows.every((f) => f.model === rows[0]!.model) && typeof rows[0]!.model === "string" ? { model: rows[0]!.model } : {}),
+      });
+      const n = added.ids.length;
+      return {
+        feelings: {
+          stored: n,
+          carried: { from, count: n },
+          detail: `No feelings were sent, so the ${String(n)} feeling${n === 1 ? "" : "s"} of the memory it updates came with it. Send feelings to set this memory's own instead.`,
+        },
+      };
+    } catch (err) {
+      return { feelings: { stored: 0, reason: "carry-failed", detail: `The memory was stored; the feelings of the memory it updates did not come with it (${err instanceof Error ? err.message : String(err)}).` } };
+    }
+  }
+
+  /**
    * The feelings half of a deposit (schema v7): written onto the memory that
    * just minted, and answered as `feelings: { stored, other? }` — `other`
    * listing each emotion kept as `other` with the wheel keys nearest it, so the
@@ -6158,3 +6258,26 @@ export class McpServer {
   }
 }
 
+/**
+ * THE SETTLE'S FEELING ASK, AFTER A CARRY OR A CORRECTION (2026-12-21): a settle over a felt memory asks for a
+ * feeling-now on the old one (`reconsolidation.ts#feelingInvite`), true of a settle on its own. When this same write
+ * carried those feelings onto the new memory (`carryFeelings`: `feelings.carried`), the old one's no longer count
+ * (`Store#notCarriedOn`), so the ask is said about the new one. When it corrected the old one instead
+ * (`feelings.notCarried`), the answer already asks for the feelings that still hold, on the new memory, so the
+ * settle's ask about the now-archived old one is left out: one ask, not two. Anything else: the deposit as it was.
+ */
+function carriedNote(deposit: DepositResult, felt: Record<string, unknown>): DepositResult {
+  const said = felt["feelings"] as { carried?: { from?: unknown }; notCarried?: { from?: unknown } } | undefined;
+  const from = said?.carried?.from ?? said?.notCarried?.from;
+  const settle = deposit.revision?.settle;
+  if (from === undefined || settle === undefined || !settle.ok || settle.note === undefined || deposit.memoryId === null) return deposit;
+  const over = String(from);
+  const at = settle.note.indexOf(`${over} still carries a feeling`);
+  if (at < 0) return deposit;
+  const tail = "the first is kept.";
+  const end = settle.note.indexOf(tail, at);
+  if (end < 0) return deposit;
+  const instead = said?.carried !== undefined ? `${over}'s feelings came with ${deposit.memoryId}, counted once there; if it sits differently now, send ${deposit.memoryId} its own feelings.` : "";
+  const note = `${settle.note.slice(0, at)}${instead}${settle.note.slice(end + tail.length)}`.replace(/\s{2,}/g, " ").trim();
+  return { ...deposit, revision: { ...deposit.revision!, settle: note.length === 0 ? (({ note: _n, ...rest }) => rest)(settle) : { ...settle, note } } };
+}

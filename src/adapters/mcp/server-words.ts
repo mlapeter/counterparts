@@ -195,7 +195,7 @@ export const RATE_ASK_CLAUSE = "`rated` 0–3 each footnote shown since you last
 
 /** The write-up ask a Desktop tool result carries once the session is due one. */
 export function desktopWriteUpAsk(session: string): string {
-  return `Counterparts: this chat has gone on a while since it was last written up. At a natural pause, hand back what caught your attention, one idea each, with session_end (session: ${session}; memories: [] only if nothing held your attention; \`updates\` anything dated or open now done; ${RATE_ASK_CLAUSE}; ${DATED_ASK_CLAUSE}; ${LEVEL_ASK_CLAUSE}), and add a chapter with the chapter tool (session: ${session}) if the chat was about something. ${PRONOUN_RULE}`;
+  return `Counterparts: this chat has gone on a while since it was last written up. At a natural pause, hand back what caught your attention, one idea each, with session_end (session: ${session}; memories: [] only if nothing held your attention; \`updates\` anything dated or open now done; what changed since is its own one-topic entry and title, linked if its id is in view (a plan dropped; a fix, how resolved); ${RATE_ASK_CLAUSE}; ${DATED_ASK_CLAUSE}; ${LEVEL_ASK_CLAUSE}), and add a chapter with the chapter tool (session: ${session}) if the chat was about something. ${PRONOUN_RULE}`;
 }
 
 /** The kind enum, for a refusal that names it (session_end). Derived from
@@ -338,9 +338,13 @@ export function mayCloseAskedNote(owner: string | null): string {
 export const ANSWERS_HINT =
   "This looks like it answers the reminder in `answers`, which is due now. If it does, close it: remember with updates: its id, status: done, and a short text (\"Done for this week\"). A repeating one closes for this time only and comes back on its next date; eventDate: \"none\" would end it. If it is something else, leave it.";
 
-/** Beside a write that closed a dated memory and sent no title (2026-10-14). */
+/**
+ * Beside a revision that sent no title and did not get the old one (2026-10-14; said for a change that closes nothing
+ * too since 2026-12-22, #1074). It names the NEW memory's id: sent at the old one again, a "done" takes its plan
+ * status back and the old one fades twice. In slightly different words, because the same text is refused as a duplicate.
+ */
 export const TITLE_ASKED_NOTE =
-  "No title was given, and the old memory's was not carried over: this closes it, and the old title would read as still open. A title is asked for: give a memory that closes something its own short one (\"Taxes filed\").";
+  "No title was given, and the old memory's was not carried over: it may no longer fit what this says. A title is asked for: send this again with updates: this new memory's id, the point said in slightly different words, and a short title naming what it is about (\"Taxes filed\", \"Dentist, now at eleven\").";
 
 /**
  * CLAUDE.AI'S `instructions` (2026-10-26, the claude.ai trial): Desktop's one

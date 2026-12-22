@@ -211,8 +211,8 @@ describe("the small tier's lengths", () => {
     const lengths = Object.fromEntries(
       TOOLS.map((t) => smallWriterSpec(t)).filter((s, i) => s !== TOOLS[i]).map((s) => [s.name, renderDescription(s).length]),
     );
-    // remember 1,211 + 812, session_end 838 + 812 (the checklist and its blank line); chapter's description is unchanged.
-    expect(lengths).toEqual({ remember: 2023, session_end: 1650, chapter: 531 });
+    // remember 1,227 + 812, session_end 1,022 + 812 (the checklist and its blank line); chapter's description is unchanged.
+    expect(lengths).toEqual({ remember: 2039, session_end: 1834, chapter: 531 });
     for (const n of Object.values(lengths)) expect(n).toBeLessThanOrEqual(2_048);
   });
 });

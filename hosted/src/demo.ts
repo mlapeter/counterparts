@@ -159,6 +159,7 @@ import type { Db } from "../../src/core/store/db.js";
 import type { Store } from "../../src/core/store/index.js";
 import type { PutInput } from "../../src/core/store/shapes.js";
 import { CORRECTED_REASON } from "../../src/core/reconsolidation.js";
+import { isResolutionPair } from "../../src/core/types.js";
 import { HOSTED_MEET_OFFER_DAYS, MEET_LINE_OPEN, WEB_RETENTION_LINE, WEB_UNINSTALL, FROM_ONBOARDING, answerIds, contentCovered, firstStep, isAnswerStep, noteOffered, offerDue, offerLine } from "../../src/core/onboarding.js";
 import { DEMO_SHARED_TITLES, TOLD_BODY_PREFIX, TOLD_SURFACE_KEY, TOLD_TITLE_PREFIX, isTold, plantCarried, toldSet, toldToCarry } from "../../src/core/told.js";
 import type { ToldMemory } from "../../src/core/told.js";
@@ -1287,13 +1288,14 @@ export function storeKeptState(store: Store, id: string, listed: (id: string) =>
 
 /**
  * The earlier memory a remember really updated: `input.updates`, only when the engine's answer says it settled exactly
- * that one (`settled.ok`, `settled.over`). Null for an update it didn't make.
+ * that one (`settled.ok`, `settled.over`). Null for an update it didn't make, and for a resolution (2026-12-22, #1074): a
+ * fix stands beside its incident, which stays current, so nothing was replaced.
  */
 export function settledOver(c: { name: string; ok: boolean; input: Record<string, unknown>; structured: Record<string, unknown> | null }): string | null {
   if (c.name !== "remember" || !c.ok) return null;
   const updates = c.input["updates"];
-  const settled = c.structured?.["settled"] as { ok?: unknown; over?: unknown } | null | undefined;
-  return typeof updates === "string" && settled !== null && typeof settled === "object" && settled.ok === true && settled.over === updates ? updates : null;
+  const settled = c.structured?.["settled"] as { ok?: unknown; over?: unknown; how?: unknown; source?: unknown } | null | undefined;
+  return typeof updates === "string" && settled !== null && typeof settled === "object" && settled.ok === true && settled.over === updates && !resolutionAnswer(settled) ? updates : null;
 }
 
 type Call = TurnResult["calls"][number];
@@ -1307,6 +1309,11 @@ const memId = (v: unknown): string | null => (typeof v === "string" && MEM_ID.te
 const code = (v: unknown): string | undefined => (typeof v === "string" && CODE.test(v) ? v : undefined);
 const obj = (v: unknown): Record<string, unknown> | null => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 
+/** Did the engine's answer (`settled`, `settle`) make a resolution? Its `how` and `source` are the pair's own. */
+function resolutionAnswer(o: { readonly how?: unknown; readonly source?: unknown }): boolean {
+  return isResolutionPair({ how: typeof o.how === "string" ? o.how : null, source: typeof o.source === "string" ? o.source : "" });
+}
+
 /**
  * The settle a remember carried (`settle`, alone or beside text), when the engine's answer says it landed (TRY3): how,
  * and the two memories as the engine named them (`open` names none). Null when there was none or it was refused.
@@ -1316,13 +1323,13 @@ function settleOverOf(c: Call): string | null {
   return memId(obj(c.input["settle"])?.["over"]);
 }
 
-export function settleDone(c: Call): { how: "changed" | "corrected" | "open"; holds: string | null; over: string | null } | null {
+export function settleDone(c: Call): { how: "changed" | "corrected" | "open" | "resolved"; holds: string | null; over: string | null } | null {
   if (c.name !== "remember") return null;
   const o = obj(c.structured?.["settle"]);
   if (o === null || o["ok"] !== true) return null;
   const how = o["how"];
   if (how !== "changed" && how !== "corrected" && how !== "open") return null;
-  return { how, holds: memId(o["holds"]), over: memId(o["over"]) };
+  return { how: resolutionAnswer(o) ? "resolved" : how, holds: memId(o["holds"]), over: memId(o["over"]) };
 }
 
 /**
@@ -1550,6 +1557,7 @@ function keptAlso(c: Call, listed: (id: string) => string | null, stateOf: (id: 
     const done = settleDone(c);
     if (done === null) return { note: settleWords(st["reason"], settleUpToDate(st["reason"], settleOverOf(c), obj(c.input["settle"])?.["how"], stateOf)) };
     if (done.how === "open") return { settled: "open" };
+    if (done.how === "resolved") return {};
     const settled: DemoSettled = done.how === "corrected" ? "corrected" : obj(st["faded"]) !== null ? "faded" : "replaced";
     return done.over !== null && listed(done.over) !== null ? { replaced: done.over, settled } : { settled };
   }
@@ -1609,6 +1617,11 @@ export function demoStepsFull(
         else if (done.how === "open") push({ tool: "remember", ok: true, summary: "kept both memories: it can't tell yet which one holds", settled: "open" });
         else {
           const was = done.over === null ? null : listed(done.over);
+          // A resolution changed nothing about the older one: no `replaced`, no `settled`.
+          if (done.how === "resolved") {
+            push({ tool: "remember", ok: true, summary: `since resolved: ${was === null ? "a memory" : oneLine(was, 200)}` }, was === null ? null : done.over);
+            continue;
+          }
           // A `changed` that had nothing to cut still makes it the earlier one: "updated", not "faded".
           const cut = obj(obj(s["settle"])?.["faded"]) !== null;
           const settled: DemoSettled = done.how === "corrected" ? "corrected" : cut ? "faded" : "replaced";
@@ -2977,7 +2990,7 @@ export class Demo {
         // A settle, alone or beside text (TRY3): what the engine says it did to the memory it is over.
         const done = settleDone(c);
         const cut = obj(obj(c.structured?.["settle"])?.["faded"]) !== null;
-        if (done !== null && done.how !== "open" && done.over !== null) this.markKept(v.person_id, done.over, done.how === "corrected" ? "corrected" : cut ? "faded" : "replaced", done.holds);
+        if (done !== null && done.how !== "open" && done.how !== "resolved" && done.over !== null) this.markKept(v.person_id, done.over, done.how === "corrected" ? "corrected" : cut ? "faded" : "replaced", done.holds);
       } else if (c.name === "meet") {
         // TRY7: the first meeting's answers, listed as any kept memory.
         for (const k of meetKept(c)) this.db.run("INSERT INTO kept (person_id, memory_id, text, at) VALUES (?, ?, ?, ?) ON CONFLICT (person_id, memory_id) DO UPDATE SET text = excluded.text", v.person_id, k.id, k.text.slice(0, 1000), this.now());

@@ -196,7 +196,7 @@ import type { ContradictionRow, RecallRow, SameLink } from "../../core/store/ind
 import { addDays, daysBetween, localDate, localTime, occurrenceBetween, parseCalendarDate, readableMonth, readableRecurrence } from "../../core/time.js";
 import type { Recurrence } from "../../core/time.js";
 import { updatedDay } from "../../core/updated.js";
-import { holdsUntilOf, UNBOUND_SESSION } from "../../core/types.js";
+import { holdsUntilOf, isResolutionPair, UNBOUND_SESSION } from "../../core/types.js";
 import { holdsMayHaveEnded } from "../../core/close-hint.js";
 import { holdsUntilDate } from "../../core/remember/proposals.js";
 import {
@@ -1270,7 +1270,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   );
   const nowOf = new Map<string, string>();
   for (const p of pairs) {
-    if (p.state === "settled" && p.how === "changed" && p.over !== null && p.holds !== null) nowOf.set(p.over, p.holds);
+    if (p.state === "settled" && p.how === "changed" && p.over !== null && p.holds !== null && !isResolutionPair(p)) nowOf.set(p.over, p.holds);
   }
   const due =
     ahead === null ? undefined : (r: RecallRow): string | null => (nowOf.has(r.id) ? null : dueIn(r, ahead, today, repeats(), closedOccurrence, happened));
@@ -1968,7 +1968,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     const journal = r.type === "episode";
     const event = journal ? null : (r.occurred_on ?? null);
     // As `factItem` reads it: changed over, and a head after it, named when it may be.
-    const over = pairs.some((p) => p.state === "settled" && p.how === "changed" && p.over === c.id && p.holds !== null);
+    const over = pairs.some((p) => p.state === "settled" && p.how === "changed" && p.over === c.id && p.holds !== null && !isResolutionPair(p));
     const head = over ? headOf(store, c.id) : null;
     // Taken by its reminder date: that date, said as one (`due 10-15`), not when it was learned.
     const dueOn = c.timeBy === "due" ? (dueLine(r, c.timeBy)?.date ?? null) : null;
@@ -2144,7 +2144,7 @@ function factItem(
   for (const p of pairs) {
     if (p.a !== c.id && p.b !== c.id) continue;
     const other = p.a === c.id ? p.b : p.a;
-    if (p.state === "settled" && p.how === "changed" && p.holds === c.id && p.over !== null) {
+    if (p.state === "settled" && p.how === "changed" && p.holds === c.id && p.over !== null && !isResolutionPair(p)) {
       const o = store.row(p.over);
       if (o === undefined || !canName(p.over)) continue;
       earlier.push({
@@ -2154,7 +2154,7 @@ function factItem(
         id: p.over,
         ...(isFoldPair(p) ? { folded: true as const } : {}),
       });
-    } else if (p.state === "settled" && p.how === "changed" && p.over === c.id && p.holds !== null) {
+    } else if (p.state === "settled" && p.how === "changed" && p.over === c.id && p.holds !== null && !isResolutionPair(p)) {
       changedOver = true;
     } else if (p.state === "settled" && p.how === "corrected" && p.holds === c.id) {
       corrected += 1;
@@ -2171,6 +2171,12 @@ function factItem(
         id: over,
         reached: [...asked].filter((t) => held.has(t)).length,
       });
+    } else if (p.state === "settled" && isResolutionPair(p) && p.over === c.id && p.holds !== null) {
+      // A RESOLUTION (2026-12-21): what happened since, named in front of the words; this one stays current.
+      const h = store.row(p.holds);
+      if (h !== undefined && h.archived === 0 && h.superseded_by === null && h.body.length > 0 && canName(p.holds)) standing.push(`since then: ${plainLine(h.title ?? h.body, 60)} (${p.holds})`);
+    } else if (p.state === "settled" && isResolutionPair(p) && p.holds === c.id && p.over !== null) {
+      if (canName(p.over)) standing.push(`resolves ${p.over}`);
     } else if (p.state === "settled" && p.how === "open") {
       if (canName(other)) standing.push(`disagrees with ${other}`);
     } else if (p.state === "unsettled" && p.a === c.id) {

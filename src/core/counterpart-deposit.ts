@@ -7,7 +7,7 @@ import { screenTags } from "./tag-screen.js";
 import { lineOf } from "./fit/index.js";
 import { cueModeOf, recurrenceOf, DATE_FROM_META, DATE_LINEAGE_MAX, DATE_MOVED_TO_META, QUIETED_SAID_BY_META } from "./prospective/index.js";
 import { OCCURRENCE_OF_META } from "./store/index.js";
-import { errCode, OWN_PLUMBING_META_KEY, ownPlumbingCue, prepareProposal, settleProposal } from "./remember/index.js";
+import { errCode, OWN_PLUMBING_META_KEY, ownPlumbingCue, prepareProposal, settleProposal, similarity } from "./remember/index.js";
 import type { OwnPlumbingCue, Proposal, SubmitContext, SubmitResult, ProposalSource } from "./remember/index.js";
 import {
   settleMovedReminder,
@@ -291,7 +291,7 @@ export async function deposit(
     (carry.occurrence !== undefined && carry.occurrence.movedTo === undefined) ||
     ctx.facts?.status === "done" ||
     (closesInWords && (ctx.facts?.status === undefined || ctx.facts.status === null));
-  const titled = carryTitle(cp, withFacts, closes);
+  const titled = carryTitle(cp, withFacts, closes, carry.occurrence?.movedTo !== undefined || movesReminder(cp, carry));
   const titledProposal: Proposal = titled.carried === undefined ? withFacts : { ...withFacts, title: titled.carried.title };
   // v14, lane B: its tags, a revision's carried over when none were sent.
   const tags = carryTags(cp, carry.proposal, ctx.tags);
@@ -1042,6 +1042,20 @@ export function carryAbout(cp: Counterpart, p: Proposal, sent: string | null | u
 }
 
 /**
+ * DOES THIS REVISION MOVE THE DATED MEMORY IT REVISES (2026-12-22, review of
+ * #1074)? A date was sent, and it is another day than the one held, or it
+ * came with a repeat (the whole series restated). The same day sent again is
+ * no move: "the trip is off" with the plan's own date is a plan called off.
+ */
+function movesReminder(cp: Counterpart, carry: ReminderCarryPlan): boolean {
+  const { from, proposal: p } = carry;
+  const intent = p.dateIntent;
+  if (from === null || p.eventDate === null || intent?.eventDate !== "set") return false;
+  if (intent.recurring !== null && intent.recurring !== "cleared") return true;
+  return cp.store.row(from)?.event_date !== p.eventDate;
+}
+
+/**
  * A REVISION'S TITLE WHEN ITS WRITER SENT NONE (2026-10-14, Group 1 check-in,
  * lightly held): 5 of 7 untitled live memories since 10-05 were revisions
  * that carried `about`, `saidBy`, `status` and the date but not the title.
@@ -1053,15 +1067,25 @@ export function carryAbout(cp: Counterpart, p: Proposal, sent: string | null | u
  * open, so nothing is carried and the reply asks for a title. A sent title
  * always wins. The old title passed the gate when stored.
  */
-export function carryTitle(cp: Counterpart, p: Proposal, closes: boolean): { carried?: { title: string; from: string }; asked: boolean } {
+export function carryTitle(cp: Counterpart, p: Proposal, closes: boolean, moved = false): { carried?: { title: string; from: string }; asked: boolean } {
   if (p.title !== null && p.title.trim().length > 0) return { asked: false };
   const target = p.updates?.method === "declared" ? p.updates.resolved : null;
   if (target === null) return { asked: false };
   if (closes) return { asked: true };
+  // A FIX OR A CHANGE IS ITS OWN THING (2026-12-21, ROADMAP's review of
+  // #1074): a resolution never takes the incident's title, and a `changed`
+  // whose words are not the old memory's said again (under the `updates`
+  // resolution's own "same memory" floor) does not either — a fix titled
+  // "The lad slipped on the steps" would read as the incident. The reply asks
+  // for its own title instead. A reminder MOVED (a repeat this once, a one-off,
+  // or a whole series) is the same reminder on another day, whatever its
+  // words: it keeps the title, or "coming up" would name it by the new sentence.
+  if (p.resolution === true) return { asked: true };
   try {
     const row = cp.store.row(target);
     const title = row?.title ?? null;
     if (row === undefined || title === null || title.trim().length === 0) return { asked: false };
+    if (!moved && p.how === "changed" && similarity(`${p.title ?? ""}\n${p.content}`, `${title}\n${row.body}`) < REMEMBER_TUNABLES.UPDATES_FLOOR) return { asked: true };
     return { carried: { title, from: target }, asked: false };
   } catch {
     return { asked: false };
@@ -1207,7 +1231,10 @@ export function carrySettles(cp: Counterpart, p: Proposal): string | null {
  */
 export function carryThread(cp: Counterpart, p: Proposal, sentStatus: MemoryStatus | null, occurrence: boolean): { proposal: Proposal; inherited: "open" | "done" | "dateless" } | null {
   if (p.threadSaid === true || occurrence) return null;
-  const closes: "done" | "dateless" | null = sentStatus === "done" ? "done" : p.dateIntent?.eventDate === "cleared" ? "dateless" : null;
+  // A RESOLUTION CLOSES (2026-12-21, ROADMAP's delta review of #1074): a fix
+  // or an answer sent with `how: "resolved"` is the close of the item it
+  // resolves, as a `done` is; the thread does not move on to the fix, open.
+  const closes: "done" | "dateless" | null = sentStatus === "done" || p.resolution === true ? "done" : p.dateIntent?.eventDate === "cleared" ? "dateless" : null;
   if (p.how === "open" && closes === null) return null;
   const named = p.updates?.method === "declared" ? p.updates.resolved : null;
   if (named === null) return null;
@@ -1458,7 +1485,9 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
   const first = parseCalendarDate(priorDate)?.first ?? null;
   // A `done` sent with it is done early, not a guess: no "if it still stands".
   const droppedAhead = intent.eventDate === "absent" && closedInWords && sentStatus !== "done" && priorRule === null && first !== null && first > today;
-  const spent = intent.eventDate === "absent" && (sentStatus === "done" || closedInWords);
+  // A resolution spends it as a `done` does (2026-12-21, ROADMAP's delta
+  // review of #1074): the fix does not take the incident's date to fire on.
+  const spent = intent.eventDate === "absent" && (sentStatus === "done" || closedInWords || p.resolution === true);
   // AN `open` WRITE CARRIES NO DATE ONTO ITSELF (DB4, 2026-12-11, OM22 review
   // §4b): a disagreement keeps both rows live, so the date stays on the memory
   // it disputes ("I never took that course" held the course's start date; 10

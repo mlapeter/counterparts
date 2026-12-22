@@ -8,7 +8,7 @@
  * `core/reconsolidation.ts`'s — this file only reads and prints. Reading works
  * under observer; the two changes refuse there.
  */
-import { SLOT_SOURCE, heldPairs } from "../../core/reconsolidation.js";
+import { SLOT_SOURCE, heldPairs, isResolutionPair } from "../../core/reconsolidation.js";
 import type { HeldPair } from "../../core/reconsolidation.js";
 import type { Counterpart } from "../../core/counterpart.js";
 import type { ContradictionRow, SettleRow } from "../../core/store/index.js";
@@ -33,6 +33,7 @@ export function settleLine(counterpart: Counterpart, pair: ContradictionRow): st
   const by = last === undefined ? "" : ` — ${who(last)}, lived day ${String(last.day)}${last.why === null ? "" : `: "${last.why}"`}`;
   if (pair.via !== null) return `${pair.id}  closed through ${pair.via}${by}`;
   if (pair.how === "open") return `${pair.id}  open: ${pair.a} and ${pair.b} disagree${by}`;
+  if (isResolutionPair(pair)) return `${pair.id}  resolved: ${pair.holds ?? "?"} resolves ${pair.over ?? "?"}, both stand${by}`;
   return `${pair.id}  ${pair.how ?? "settled"}: ${pair.holds ?? "?"} holds over ${pair.over ?? "?"}${by}`;
 }
 

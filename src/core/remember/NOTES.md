@@ -676,7 +676,8 @@ takes the title of the memory it revises (`counterpart-deposit.ts#carryTitle`; r
 or any `status: done`, widened in the review of #493; an open item closed by
 `unresolved: false` with no status sent, W1 2026-12-20): the old title would read as still
 open, so nothing is carried and the reply says a title was not given and is asked for
-(`titleAsked`). A sent title wins. A confidential memory's title is never carried, for any
+(`titleAsked`). Since #1074 (2026-12-22) a resolution, and a change in new words that does not move a reminder,
+carry none either, so the reply says the old title may no longer fit and how to send one. A sent title wins. A confidential memory's title is never carried, for any
 session: the new memory is not confidential.
 
 ## 2026-10-21 — confidential memories removed (deposit and sweep)

@@ -464,7 +464,7 @@ const TITLE_QUOTE_TEXT = "Name whose words a quoted title is.";
 const STATUS_PROPERTY = {
   type: "string",
   enum: ["done", "planned", "proposed", "asked"],
-  description: "asked: a question or request of yours, waiting on them, not one they asked you. One ask per memory.",
+  description: "asked: a question or request of yours, waiting on them, not one they asked you. One ask per memory. proposed: suggested, or news of what may happen, not settled.",
 } as const;
 
 const KIND_PROPERTY = { type: "string", enum: ["self", "person", "entity", "skill", "place", "fact"] } as const;
@@ -529,13 +529,13 @@ const REMINDER_PRIVILEGES: readonly Privilege[] = [
  */
 const HOW_PROPERTY = {
   type: "string",
-  enum: ["changed", "corrected", "open"],
-  description: "With updates: changed (default), corrected (the old was wrong), open (both stand).",
+  enum: ["changed", "corrected", "open", "resolved"],
+  description: "With updates: changed (default), corrected (the old was wrong), open (both stand), resolved (a fix: the old stays).",
 } as const;
 
 /** The id a memory revises, said once for both write tools. */
 const UPDATES_TEXT =
-  "Id of a memory this revises. To close a done one: its id with `eventDate: \"none\"` or `unresolved: false`, and a line saying it is done; a repeating reminder done this once: status \"done\", no eventDate.";
+  "Id of a one-topic memory this revises; a problem fixed, how: resolved. To close a done one: its id with `eventDate: \"none\"` or `unresolved: false`, and a line saying it is done; a repeating reminder done this once: status \"done\", no eventDate.";
 
 /** Settling two memories that already exist, on `remember` (2026-09-29). */
 const SETTLE_PROPERTY = {
@@ -544,7 +544,7 @@ const SETTLE_PROPERTY = {
     pair: { type: "string" },
     holds: { type: "string" },
     over: { type: "string" },
-    how: { type: "string", enum: ["changed", "corrected", "open"] },
+    how: { type: "string", enum: ["changed", "corrected", "open", "resolved"] },
     why: { type: "string" },
   },
   description: "Settle two existing memories, as a write's neighboursHint says. Send it alone, the reason in `why`: `text` beside it is stored as a new memory.",
@@ -600,6 +600,27 @@ const OWN_PLUMBING_NEGATIVE = "Do NOT save refused calls unless the person raise
  */
 export const REMEMBER_READING =
   "Reading: the lines that struck you word for word, with who wrote them; past the main point, what surprised you or what they'd care about, each its own memory. What you took from it in your own words is worth keeping, labelled a paraphrase: not being word for word is no reason to drop it. A striking claim you couldn't check is kept, marked unverified. Your reaction is its own memory.";
+/**
+ * WHAT CHANGED IS ITS OWN MEMORY (2026-12-21, the story bench's reversals).
+ * A plan called off, news taken back, a problem since fixed: a short line in
+ * a busy day, unremarkable on its own, and so never written; the earlier
+ * memory then stands as if it still held, and a later session acts on it.
+ * Both runs of the bench's week showed it: a possible move was a memory,
+ * its calling-off never was; an incident was, its fix only inside a day's
+ * digest. Once the change was its own memory, the hook's recall put
+ * it first on the probe's turn (checked on a copy of the bench's store).
+ * Said in `remember`'s summary ("what changed since (its own memory, not a
+ * day's digest)", short: the small writer tier fits the 2,048 cut; the
+ * admission's "Leave salience unset for routine things" went to make room,
+ * the `salience` field says it), in claude.ai's `remember` (this sentence) and in `session_end`'s
+ * admission on every host but claude.ai. THE CLAUDE.AI TRIM (2026-12-22, its tool list's byte budget):
+ * there the sentence is the one write door, short, and `session_end` keeps master's words. What to
+ * settle over (a one-topic memory; `resolved` for a problem fixed) is in `updates`' own words on every
+ * host, before the write: said in the answer, it came when the pair was made and could not be undone.
+ */
+export const REMEMBER_CHANGED = "What changed since (a plan called off, a fix) is its own memory and title, linked with `updates`.";
+export const SESSION_END_CHANGED =
+  "Add an entry that `updates` anything dated or open now done. What changed since (a plan called off; a problem fixed, how: resolved) is its own one-topic entry with its own title, not part of a day's digest, with `updates` and its id if in view.";
 /** DIR3 (O12): claude.ai's `remember` reading sentence, softer: no "word for word". */
 export const CLAUDE_AI_REMEMBER_READING =
   "From something read together: a line that struck you, quoted with who wrote it, or what you took from it, labelled a paraphrase; a striking claim you couldn't check, marked unverified; your reaction, its own memory.";
@@ -615,9 +636,9 @@ const REMEMBER: ToolSpec = {
   name: "remember",
   annotations: annotate("Remember", { readOnly: false }),
   summary:
-    "Save one memory now, in your own words. Nothing reads the transcript later: what you don't save here or at the end-of-session ask is lost. Save what caught your attention: something they said about themselves or you, a decision, a line that struck you and why, news, a work event. One idea per call; keep exact words, numbers and lists when they matter.",
+    "Save one memory now, in your own words. Nothing reads the transcript later: what you don't save here or at the end-of-session ask is lost. Save what caught your attention: something they said about themselves or you, a decision, a line that struck you and why, news, what changed since (its own memory, not a day's digest), a work event. One idea per call; keep exact words, numbers and lists when they matter.",
   admission:
-    `As it happens, not saved up for the end; small things too, since unused memories fade on their own. Err toward too many. ${REMEMBER_READING} A letter to you is about the person who wrote it: kind person. Leave salience unset for routine things. Field guide: recall "manual fields".`,
+    `As it happens, not saved up for the end; small things too, since unused memories fade on their own. Err toward too many. ${REMEMBER_READING} A letter to you is about the person who wrote it: kind person. Field guide: recall "manual fields".`,
   negativeExamples: [
     "Do NOT fold several things into one call: a quote, a fact and a decision are three memories.",
     'Do NOT write a plan as done: that is status "planned".',
@@ -711,7 +732,8 @@ const REMEMBER: ToolSpec = {
       about: ABOUT_PROPERTY,
       kind: KIND_PROPERTY,
       salience: { type: "number", minimum: 0, maximum: 1, description: SALIENCE_TEXT },
-      updates: { type: "string", description: UPDATES_TEXT },
+      // `remember` alone carries feelings across a revision (`server.ts#carryFeelings`); session_end's entries don't.
+      updates: { type: "string", description: `${UPDATES_TEXT} With changed, its feelings carry if none sent (corrected asks again).` },
       how: HOW_PROPERTY,
       eventDate: EVENT_DATE_PROPERTY,
       remind: REMIND_PROPERTY,
@@ -1004,7 +1026,7 @@ const SESSION_END: ToolSpec = {
   annotations: annotate("End session", { readOnly: false }),
   summary:
     "Hand back what caught your attention since you last wrote, one memory per entry, in your own words: what you read and why it struck you, what they said about themselves or you, what happened or was decided, routine work events in a line each. With remember, the only road from conversation to memory; chapter is the ask's other half.",
-  admission: `When the end-of-session ask arrives. Err toward too many. ${SESSION_END_READING} Add an entry that \`updates\` anything dated or open now done.`,
+  admission: `When the end-of-session ask arrives. Err toward too many. ${SESSION_END_READING} ${SESSION_END_CHANGED}`,
   negativeExamples: [
     "Do NOT fold several things into one entry, or retell the session turn by turn.",
     "Do NOT pass any session id but the one the ask named.",
@@ -1660,7 +1682,7 @@ const REFLECT: ToolSpec = {
       holds: { type: "string" },
       over: { type: "string" },
       why: { type: "string" },
-      how: { type: "string", enum: ["changed", "corrected", "open"] },
+      how: { type: "string", enum: ["changed", "corrected", "open", "resolved"] },
       part: { type: "number" },
       cites: { type: "array", items: { type: "string" } },
       close: { type: "array", items: { type: "string" } },
@@ -1969,7 +1991,7 @@ export const CLAUDE_AI_WORDS: Readonly<
     // DIR1: "Err toward too many" said as what it rests on (unused memories fade), not as a push.
     // DIR3 (O12): the every-host "Reading:" sentence said softer here, without "word for word".
     // GAUNTLET-R2 (item 4b): "nothing here", not "nothing on claude.ai": hosted serves this one list to every AI on the account.
-    admission: `As it comes up, not saved for the end: nothing here asks at the end of a conversation. Small things too: unused memories fade on their own. ${CLAUDE_AI_REMEMBER_READING} Leave salience unset for routine things.`,
+    admission: `As it comes up, not saved for the end: nothing here asks at the end of a conversation. Small things too: unused memories fade on their own. ${CLAUDE_AI_REMEMBER_READING} ${REMEMBER_CHANGED} Leave salience unset for routine things.`,
     negativeExamples: [
       "Each call holds one idea: a quote, a fact and a decision are three memories.",
       'A plan not yet done is status "planned".',

@@ -39,6 +39,9 @@
  *   (The parallel run's primacy stand-down — `parallel.enabled` and
  *   `primacy.ts` — was removed 2026-10-12; the parallel run ended 2026-09-21.)
  */
+import { cameUpAgain } from "../../core/came-up.js";
+import { memoryClosedTo } from "../../core/dream/slices.js";
+import type { MemoryRow } from "../../core/store/index.js";
 import {
   CHECKOUT_EVENT,
   ENVELOPE_GAVE_WAY_EVENT,
@@ -623,12 +626,41 @@ export function openHereLine(open: readonly { readonly id: string; readonly titl
   return `${head}${items.join("; ")}.`;
 }
 
-export function stopAsk(sessionId: string, chapter: number, open: readonly { readonly id: string; readonly title: string }[] = []): string {
+/**
+ * CAME UP AGAIN (2026-12-21, `core/came-up.ts`): earlier open plans and
+ * proposals this session's people, places and things cue, at most three, for
+ * the writer to say whether one changed or got settled. A line only when
+ * there is one; bounded like the open-items line.
+ */
+export function cameUpLine(items: readonly { readonly id: string; readonly title: string }[]): string | null {
+  if (items.length === 0) return null;
+  const clip = (t: string): string => {
+    const one = t.replace(/\s+/g, " ").trim();
+    return one.length <= OPEN_TITLE_CHARS ? one : `${one.slice(0, OPEN_TITLE_CHARS - 1).trimEnd()}…`;
+  };
+  const head = "Came up again, from before — if one changed or got settled since, write that as its own entry linked to it: ";
+  const parts: string[] = [];
+  for (const o of items) {
+    const item = `"${clip(o.title)}" (${o.id})`;
+    if (parts.length > 0 && head.length + [...parts, item].join("; ").length + 1 > OPEN_LINE_MAX_CHARS) break;
+    parts.push(item);
+  }
+  return `${head}${parts.join("; ")}.`;
+}
+
+export function stopAsk(
+  sessionId: string,
+  chapter: number,
+  open: readonly { readonly id: string; readonly title: string }[] = [],
+  cameUp: readonly { readonly id: string; readonly title: string }[] = [],
+): string {
   const here = openHereLine(open);
+  const again = cameUpLine(cameUp);
   return [
-    `${STOP_ASK_OPENER} 1) hand back what caught your attention since you last wrote, one idea each — what you read, what they said, what happened — with the counterparts session_end tool, session: ${sessionId}. \`handoff\` only if work here is unfinished (replaces yours); \`retireHandoff\` others now done, or yours if no \`handoff\`; \`updates\` anything dated or open now done; ${OPEN_MEANS}; ${RATE_CLAUSE}; ${DATED_ASK_CLAUSE}; ${LEVEL_ASK_CLAUSE}. ${PRONOUN_RULE}`,
+    `${STOP_ASK_OPENER} 1) hand back what caught your attention since you last wrote, one idea each — what you read, what they said, what happened — with the counterparts session_end tool, session: ${sessionId}. \`handoff\` only if work here is unfinished (replaces yours); \`retireHandoff\` others now done, or yours if no \`handoff\`; \`updates\` anything dated or open now done; what changed since is its own one-topic entry and title, linked if its id is in view (a plan dropped; a fix, how resolved); ${OPEN_MEANS}; ${RATE_CLAUSE}; ${DATED_ASK_CLAUSE}; ${LEVEL_ASK_CLAUSE}. ${PRONOUN_RULE}`,
     `2) Write chapter ${String(chapter)} with the counterparts chapter tool, session: ${sessionId}.`,
     ...(here === null ? [] : [here]),
+    ...(again === null ? [] : [again]),
   ].join("\n");
 }
 
@@ -1896,7 +1928,8 @@ export class ClaudeCodeAdapter extends Lifecycle {
     // invitation the model has no way to accept on this host — and the
     // chapter number is the STORE's, one past what was written.
     if (chapter === null) return null;
-    const ask = stopAsk(input.sessionId, chapter, this.openHere(input.sessionId));
+    const open = this.openHere(input.sessionId);
+    const ask = stopAsk(input.sessionId, chapter, open, this.cameUp(input.sessionId, input.scope, open));
     // PC2b: the first ask after a resume says memory was paused, once. Taken
     // only when an ask goes out, so it waits for one and never moves the pacer.
     const paused = this.takePauseNote(input.sessionId);
@@ -1964,6 +1997,19 @@ export class ClaudeCodeAdapter extends Lifecycle {
    * `openHereLine`): what the store says it wrote or touched, the flag
    * confirmed on the prose. Never fails the Stop: none on any error.
    */
+  private cameUp(sessionId: string, scope: string | undefined, open: readonly { id: string }[]): { id: string; title: string }[] {
+    try {
+      const store = this.counterpart.store;
+      const on = this.writeUpFolders();
+      const here = (scope ?? "").trim();
+      // The folder fence, as the close hints take it (review of #1074).
+      const closed = on === undefined ? undefined : (row: MemoryRow) => memoryClosedTo(store, row, on, here === "" ? undefined : here);
+      return cameUpAgain(store, sessionId, { exclude: new Set(open.map((o) => o.id)), ...(closed === undefined ? {} : { closed }) });
+    } catch {
+      return [];
+    }
+  }
+
   private openHere(sessionId: string): { id: string; title: string }[] {
     const max = TUNABLES.STOP_OPEN_MAX;
     if (!(max > 0)) return [];

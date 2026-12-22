@@ -51,6 +51,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { McpServer } from "../../src/adapters/mcp/server.js";
 import type { MemoryRow } from "../../src/core/store/operational.js";
 import type { Store } from "../../src/core/store/index.js";
+import { isResolutionPair } from "../../src/core/types.js";
 import type { Accounts } from "./accounts.js";
 import { demoSteps, keptMarks, recallDelivered, storeKeptState } from "./demo.js";
 import type { DemoKeptMarks, DemoKeptState, DemoStep } from "./demo.js";
@@ -249,10 +250,13 @@ export type ResidentChatMemory = {
   readonly housekeeping?: true;
 } & DemoKeptMarks;
 
-/** The memory this one changed (a settled `changed` pair it holds, over another), or null; never one it forgot (`denied`). */
+/**
+ * The memory this one changed (a settled `changed` pair it holds, over another), or null; never one it forgot (`denied`).
+ * Not a resolution (2026-12-21, #1074): a fix did not change its incident, it resolves it, and the incident stays current.
+ */
 function changedFromOf(store: Store, id: string, denied: ReadonlySet<string>): string | null {
   const pairs = store.contradictionsOf([id]).get(id) ?? [];
-  const over = pairs.find((p) => p.state === "settled" && p.how === "changed" && p.holds === id && typeof p.over === "string" && p.over !== id)?.over ?? null;
+  const over = pairs.find((p) => p.state === "settled" && p.how === "changed" && !isResolutionPair(p) && p.holds === id && typeof p.over === "string" && p.over !== id)?.over ?? null;
   return over === null || denied.has(over) ? null : over;
 }
 

@@ -206,7 +206,9 @@ describe("tool descriptions, as a host that serves only the first 2,048 characte
       // +282 on 2026-12-01 (reading wording experiment, `REMEMBER_READING`): past the
       // main point, what surprised you; a paraphrase kept, labelled; an unchecked claim
       // kept, marked unverified. session_end +191 for its own sentence (`SESSION_END_READING`).
-      remember: { total: 1211, beforeList: -1 },
+      // +16 on 2026-12-21 (the story bench's reversals): "what changed since (its own memory, not a day's digest)" in the
+      // summary; "Leave salience unset for routine things" left the admission (the `salience` field says it).
+      remember: { total: 1227, beforeList: -1 },
       // −760 on 2026-11-13 (loaded up front on Claude Code, `ToolSpec.alwaysLoad`):
       // the claims tightened to fit the 4,096 cut, the journal claim an engine
       // row (each answer glosses a chapter itself). The head is untouched.
@@ -223,7 +225,8 @@ describe("tool descriptions, as a host that serves only the first 2,048 characte
       // tightened, no claim dropped, for headroom (~300) for lanes S/N's transcripts mode and check line.
       recall: { total: 3852, beforeList: 1014 }, // P1 (2026-12-10): the time claim names "through" and the lifted near-empty window (wired with transcripts: 4,082 of 4,096)
       status: { total: 240, beforeList: -1 },
-      session_end: { total: 838, beforeList: -1 },
+      // +184 on 2026-12-21: what changed since is its own entry with its own title, a fix `resolved` (`SESSION_END_CHANGED`).
+      session_end: { total: 1022, beforeList: -1 },
       chapter: { total: 531, beforeList: -1 },
       scope: { total: 414, beforeList: -1 },
       self_page: { total: 720, beforeList: -1 },

@@ -585,8 +585,9 @@ describe("the person reads one line, the model reads two (decision 1)", () => {
     // The dated-obligation clause since 2026-12-06 (P8 lane W, `core/date-hint.ts#DATED_ASK_CLAUSE`).
     // A feeling's level since 2026-12-15 (MW1, `core/store/feelings.ts#LEVEL_ASK_CLAUSE`); every feeling's since 12-16 (TRY3).
     // `lineEnough` beside each score since 2026-12-18 (FR2: 12% of ratings answered it).
+    // "what changed since … its own entry" since 2026-12-21 (the story bench: a reversal and a fix never written).
     expect(stopAsk("SID", 3)).toBe(
-      "Counterparts, before this session closes: 1) hand back what caught your attention since you last wrote, one idea each — what you read, what they said, what happened — with the counterparts session_end tool, session: SID. `handoff` only if work here is unfinished (replaces yours); `retireHandoff` others now done, or yours if no `handoff`; `updates` anything dated or open now done; `unresolved` only when something is blocked (a decision you need from them, a promise, a dated check), plus `settlesWhen` if you can name what closes it; `rated` 0–3 each footnote shown since you last wrote, each with `lineEnough` true/false, and each `drewOn` id; a dated thing they must do: its own dated entry, if after today and not done (3 at most); each feeling with its level, ordinary included: \"moved (strong)\". Until they say their pronouns, use their name or \"they\".\n" +
+      "Counterparts, before this session closes: 1) hand back what caught your attention since you last wrote, one idea each — what you read, what they said, what happened — with the counterparts session_end tool, session: SID. `handoff` only if work here is unfinished (replaces yours); `retireHandoff` others now done, or yours if no `handoff`; `updates` anything dated or open now done; what changed since is its own one-topic entry and title, linked if its id is in view (a plan dropped; a fix, how resolved); `unresolved` only when something is blocked (a decision you need from them, a promise, a dated check), plus `settlesWhen` if you can name what closes it; `rated` 0–3 each footnote shown since you last wrote, each with `lineEnough` true/false, and each `drewOn` id; a dated thing they must do: its own dated entry, if after today and not done (3 at most); each feeling with its level, ordinary included: \"moved (strong)\". Until they say their pronouns, use their name or \"they\".\n" +
         "2) Write chapter 3 with the counterparts chapter tool, session: SID.",
     );
   });
@@ -634,8 +635,9 @@ describe("the person reads one line, the model reads two (decision 1)", () => {
     // 900 since 2026-12-06: the dated-obligation clause, last in the list (P8 lane W, ~90 characters).
     // 970 since 2026-12-15: a feeling's level if more or less than ordinary (MW1, 67 characters).
     // 1,000 since 2026-12-18: `lineEnough` beside each score (FR2, 35 characters).
-    expect(text.length).toBeLessThanOrEqual(1_000);
-    expect(stopAsk(UUID, 1234).length).toBeLessThanOrEqual(1_000);
+    // 1,130 since 2026-12-21: what changed since is its own one-topic entry and title, a fix `resolved`, linked if its id is in view (the story bench's reversals, 120 characters).
+    expect(text.length).toBeLessThanOrEqual(1_130);
+    expect(stopAsk(UUID, 1234).length).toBeLessThanOrEqual(1_130);
   });
 
   test("the chapter number is the store's, on every chapter including the first", () => {
@@ -669,7 +671,7 @@ describe("the person reads one line, the model reads two (decision 1)", () => {
     expect(engine.some((c) => c.startsWith("An entry that claims no salience gets a default floor by what it is about"))).toBe(true);
     // On the fields themselves, which the host serves whole:
     const item = ["properties", "memories", "items", "properties"];
-    expect(fieldDescription("session_end", ...item, "updates")).toContain("Id of a memory this revises");
+    expect(fieldDescription("session_end", ...item, "updates")).toContain("Id of a one-topic memory this revises");
     // The scale, framed by attention (2026-10-10, Group 1c; the whole of it is the manual's since trim PR 2).
     expect(fieldDescription("session_end", ...item, "salience")).toContain("how much it caught you; unset for routine");
     expect(fieldDescription("session_end", "properties", "memories")).toContain(
