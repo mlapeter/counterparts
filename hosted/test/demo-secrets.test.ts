@@ -204,6 +204,18 @@ describe("the demo's secret filter", () => {
     assert.deepEqual([kept.text, kept.kind], ["They take the early ferry to the lake house.", "fact"]);
   });
 
+  test("several values in one message, each taken whole", () => {
+    const two = secretsIn("The passphrase is correct horse battery staple and the gate code is 7304");
+    assert.deepEqual([...two.keys()].sort(), ["7304", "correct horse battery staple"]);
+    const back = withoutSecrets("So correct horse battery staple, and 7304.", two);
+    assert.equal(back, "So [password removed], and [password removed].");
+  });
+
+  (KNOWS_NUMBERS ? test : test.skip)("two spaced card numbers side by side, then one of them again", () => {
+    const cards = secretsIn(`Cards ${CARD} 5555 5555 5555 4444`);
+    assert.equal(withoutSecrets(`You use ${CARD} most.`, cards), "You use [card number removed] most.");
+  });
+
   test("a line of dividers stays whole in the message, the reply and a kept note", async () => {
     const r = await rig();
     const v = new Visitor(r);
