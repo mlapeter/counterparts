@@ -10,28 +10,32 @@
  * Hermetic: every test makes its own temp store and removes it.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { openAdapter } from "../src/adapters/claude-code/index.js";
+import { toHookInput } from "../src/adapters/claude-code/bin/hook.js";
 import { RECALL_RESULT_CHARS } from "../src/adapters/mcp/deliberate.js";
 import { factsRecall, renderFacts } from "../src/adapters/mcp/facts.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { FOLLOW_CHARS, alongAfter, closeAt, flattenKeepingBreaks, limitsSharing, lineShown, mostShown, openAt, overOf, sentenceEnds, unbroken } from "../src/core/excerpt.js";
-import { titleOfRow } from "../src/core/counterpart-wake-shape.js";
-import { byteLength, clip, render } from "../src/core/recall/render.js";
+import { TUNABLES as RECALL } from "../src/core/recall/index.js";
+import { FRAMING, byteLength, clip, clipTitle, render } from "../src/core/recall/render.js";
 import type { Resolved } from "../src/core/recall/render.js";
 import { findable } from "./store-fixture.js";
 
 const NOW = Date.parse("2026-10-03T22:00:00Z");
 let dir: string;
 const open: Counterpart[] = [];
+const restore: (() => void)[] = [];
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "counterparts-excerpt-"));
 });
 afterEach(() => {
+  for (const r of restore.splice(0)) r();
   for (const c of open.splice(0)) c.close();
   rmSync(dir, { recursive: true, force: true });
 });
@@ -233,21 +237,110 @@ describe("the lines that come to mind each turn", () => {
     expect(line(`${TOLD}.`).text).toBe(`- ${TOLD}.`);
   });
 
-  test("short of bytes, the words past the line's room go before any footnote does", () => {
-    const body = `${pad("rye", 180)}${TOLD}, and please don't tell Sam. ${pad("dusk", 400)}`;
-    const footnotes = ["mem_b", "mem_c", "mem_d"];
-    const wide = line(body, { footnotes });
-    const full = render(
-      { turn: 1, affectFlag: false, surfaced: ["mem_a"], footnotes, budgetBytes: 2048, gistBytes: 240, titleBytes: 150, pressureRatio: 0.9 },
-      (id): Resolved => (id === "mem_a" ? { title: "Priya", gist: body, body } : { title: `The ${id} errand`, gist: "" }),
-    ).bytes;
-    const tight = line(body, { footnotes, budgetBytes: full - 1 });
-    expect(tight.footnotes).toEqual(footnotes);
-    expect(tight.trimmed).toBe(0);
-    expect(tight.text.length).toBeLessThan(wide.text.length);
-    expect(tight.text).toContain("more characters: open mem_a]");
-    // The note is inside the line's old 240 bytes, so the line is no wider than it was.
-    expect(byteLength(tight.text) - 2).toBeLessThanOrEqual(240);
+  test("short of bytes, the block is the plain one, byte for byte: nothing added costs a line", () => {
+    const loud = `${pad("rye", 180)}${TOLD}, and please don't tell Sam.`;
+    const long = "The errand that ran on past the end of its line because nobody had thought to give it a title that was short, not even once in the whole of that week";
+    // Whole paragraph short, more after it; one paragraph past the line; a preference; titled, untitled and long footnotes.
+    const rows: Record<string, Resolved> = {
+      mem_a: { title: "Priya", gist: loud, body: `${loud}\n\n${pad("dusk", 400)}` },
+      mem_b: { title: "Oven", gist: "The oven is warm.", body: `The oven is warm.\n\n${pad("malt", 300)}` },
+      mem_p: { title: "Tea", gist: pad("tea", 500), body: `${pad("tea", 500)}\n\n${pad("cup", 900)}` },
+      mem_c: { title: "The spelt order went out", untitled: true, gist: "" },
+      mem_d: { title: long, untitled: true, gist: "" },
+      mem_e: { title: "A short title", gist: "" },
+    };
+    const input = { turn: 1, affectFlag: false, surfaced: ["mem_a", "mem_b"], preferences: ["mem_p"], preferenceBytes: 1_000, footnotes: ["mem_c", "mem_d", "mem_e"], gistBytes: 240, titleBytes: 150, pressureRatio: 0.9 };
+    // The plain block: each line's words clipped beforehand, so there is nothing to add to them.
+    const plain = (id: string): Resolved => {
+      const r = rows[id] as Resolved;
+      return { title: clip(r.title, 150), gist: clip(r.gist, 240), ...(id === "mem_p" ? { body: clip(r.body ?? "", 1_000) } : {}) };
+    };
+    for (const surfaced of [input.surfaced, []]) {
+      for (const preferences of [input.preferences, []]) {
+        const at = { ...input, surfaced, preferences };
+        const old = render({ ...at, budgetBytes: 100_000 }, plain);
+        const wide = render({ ...at, budgetBytes: 100_000 }, (id) => rows[id] as Resolved);
+        expect(wide.bytes).toBeGreaterThan(old.bytes);
+        for (const budgetBytes of [old.bytes, wide.bytes - 1, 2_048, 1_500, 700, 400]) {
+          const got = render({ ...at, budgetBytes }, (id) => rows[id] as Resolved);
+          expect(got.bytes).toBeLessThanOrEqual(budgetBytes);
+          if (budgetBytes >= wide.bytes) expect(got.text).toBe(wide.text);
+          else expect(got).toEqual(render({ ...at, budgetBytes }, plain));
+        }
+      }
+    }
+  });
+
+  test("a very long memory is read only as far as the line could use", () => {
+    const t = performance.now();
+    const { text } = line(`${TOLD}, and please don't tell Sam. ${pad("dusk", 200_000)}`);
+    expect(text).toContain("and please don't tell Sam.");
+    expect(Number(/\[(\d+) more characters/.exec(text)?.[1])).toBeGreaterThan(199_000);
+    expect(performance.now() - t).toBeLessThan(500);
+  });
+
+  test("a chapter that comes to mind leaves out its sentence about a deleted memory, through remove and the prompt hook", async () => {
+    const config = join(dir, "config.json");
+    writeFileSync(config, "{}");
+    // A young store's chapter is a footnote at most: the loud floor is lowered here, and nothing else.
+    const tunables = RECALL as { FLOOR_STRONG_DEFAULT_UNITS: number };
+    const floor = tunables.FLOOR_STRONG_DEFAULT_UNITS;
+    tunables.FLOOR_STRONG_DEFAULT_UNITS = 2;
+    restore.push(() => {
+      tunables.FLOOR_STRONG_DEFAULT_UNITS = floor;
+    });
+    const a = openAdapter(
+      { dataDir: join(dir, "store"), injectionBudgetBytes: 9_000, timeZone: "America/Denver" },
+      { command: "/bin/true", args: ["runner"], spawner: () => ({ pid: 1 }), embedder: null, configPath: config },
+    );
+    open.push(a.counterpart);
+    const c = a.counterpart;
+    // Enough memories that a delete looks for its mentions by their words (`MIN_WORD_STORE`, 100).
+    for (let i = 0; i < 140; i++) c.store.put({ type: "memory", kind: "fact", body: `Errand zf${String(i)}: post the zg${String(i)} parcel before noon.` });
+    const s = new McpServer({ counterpart: c, session: "aaaaaaaa-1111-2222-3333-444444444444", scope: "/scope/one", registryDir: dir });
+    // The kind of sentence a line brings along from past its first paragraph.
+    const said = "Not a word to Sam: Zqpriya wants the vrelnox mill.";
+    const victim = String((await s.call("remember", { title: "Zqpriya's vrelnox plan", text: said })).structuredContent["id"]);
+    c.episodeAsk("s1", { turns: 12, bytes: 9_000 });
+    c.appendEpisode("s1", `${said} Zqpriya brought marzipan, quinces, saffron and a trowel.\n\nWe planted quinces by the allotment wall with Zqpriya.`, { title: "Quinces at the allotment", summary: `${said} Zqpriya brought marzipan, quinces, saffron and a trowel to the allotment.` });
+    const came = (session: string): string => {
+      const input = toHookInput(
+        { session_id: session, hook_event_name: "UserPromptSubmit", cwd: "/scope/one", prompt: "Zqpriya marzipan quinces saffron trowel allotment" },
+        { scope: "/scope/one", timeZone: "America/Denver", env: { CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CODE_SESSION_ATTENDED: "1" }, dataDir: join(dir, "store") },
+      );
+      const text = a.userPromptSubmit(input).injection;
+      const from = text.indexOf(FRAMING.surfacedHeader);
+      expect(from).toBeGreaterThanOrEqual(0);
+      return text.slice(from);
+    };
+    // Not vacuous: it comes to mind as a loud line, the sentence in it.
+    expect(came("sess-before")).toContain("vrelnox mill");
+    // Shown here first, as a delete asks.
+    await s.call("recall", { ids: [victim] });
+    const gone = await s.call("remember", { remove: { id: victim } });
+    expect(gone.isError).not.toBe(true);
+    const after = came("sess-after");
+    expect(after).toContain("marzipan");
+    expect(after).not.toContain("vrelnox");
+  });
+
+  test("a memory listed beside a save, a chapter's summary, leaves it out too", async () => {
+    const s = server();
+    const c = s.counterpart;
+    for (let i = 0; i < 140; i++) c.store.put({ type: "memory", kind: "fact", body: `Errand zf${String(i)}: post the zg${String(i)} parcel before noon.` });
+    const said = "Not a word to Sam: Zqpriya wants the vrelnox mill.";
+    const victim = String((await s.call("remember", { title: "Zqpriya's vrelnox plan", text: said })).structuredContent["id"]);
+    c.episodeAsk("s1", { turns: 12, bytes: 9_000 });
+    c.appendEpisode("s1", pad("rye", 300), { title: "Quinces at the allotment", summary: `${said} Zqpriya brought marzipan, quinces, saffron and a trowel to the allotment.` });
+    const beside = async (): Promise<string> => JSON.stringify((await s.call("remember", { text: "Zqpriya brought marzipan, quinces, saffron and a trowel to the allotment again." })).structuredContent["neighbours"] ?? []);
+    // Not vacuous.
+    expect(await beside()).toContain("vrelnox mill");
+    await s.call("recall", { ids: [victim] });
+    expect((await s.call("remember", { remove: { id: victim } })).isError).not.toBe(true);
+    const next = await s.call("remember", { text: "Zqpriya brought marzipan, quinces, saffron and a trowel to the allotment, a third time." });
+    const listed = JSON.stringify(next.structuredContent["neighbours"] ?? []);
+    expect(listed).toContain("marzipan");
+    expect(listed).not.toContain("vrelnox");
   });
 });
 
@@ -270,21 +363,9 @@ describe("recall by meaning", () => {
   });
 });
 
-describe("a wake line for a memory with no title", () => {
-  const line = (body: string): string => titleOfRow({ title: null, body });
-  test("its first sentence, and the limit on sharing right after it", () => {
-    expect(line(`${TOLD}. Please don't tell Sam. She starts at five.`)).toBe(`${TOLD}. Please don't tell Sam.`);
-    expect(line(`${TOLD}.\nPlease don't tell Sam.`)).toBe(`${TOLD}. Please don't tell Sam.`);
-    expect(line(`${TOLD}. She starts at five.`)).toBe(`${TOLD}.`);
-  });
-  test("one too long for the line says more follows", () => {
-    expect(line(`${TOLD}, ${"and the early shifts ".repeat(20)}and please don't tell Sam.`)).toEndWith("… (more)");
-  });
-});
-
 describe("a one-line footnote", () => {
   test("a cut one says more follows, at a word, inside the same bytes", () => {
-    const cut = clip(`${TOLD}, mostly because of the hours, and she would really rather that Sam did not hear about any of it from us before Sunday`, 150);
+    const cut = clipTitle(`${TOLD}, mostly because of the hours, and she would really rather that Sam did not hear about any of it from us before Sunday`, 150);
     expect(byteLength(cut)).toBeLessThanOrEqual(150);
     expect(cut).toMatch(/[a-z]… \(more\)$/);
   });

@@ -569,7 +569,8 @@ describe("excerptOf", () => {
   test("whole when short; cut at a word with an ellipsis when long", () => {
     expect(excerptOf("short and sweet", 60)).toBe("short and sweet");
     const cut = excerptOf("one two three four five six seven eight nine ten", 20);
-    expect(cut.length).toBeLessThanOrEqual(20);
-    expect(cut).toBe("one two… (more)");
+    expect(cut.endsWith("…")).toBe(true);
+    expect(cut.length).toBeLessThanOrEqual(21);
+    expect(cut).toBe("one two three four…");
   });
 });

@@ -85,6 +85,7 @@ import { Associate } from "./associate/index.js";
 import { namedOtherDays } from "./date-hint.js";
 import { headShown } from "./excerpt.js";
 import { lineOf } from "./fit/index.js";
+import { shownBody } from "./self/mentions.js";
 import { NOT_CARRIED_REMIND_META, THREAD_CLOSED_BY_META_KEY, UNRESOLVED_META_KEY } from "./mint.js";
 import { band, changedFade, cosine, emotionalIntensity, fadeOf, strength, unfade } from "./physics/index.js";
 import { CUE_MODE_META, DATE_FROM_META, DATE_MOVED_TO_META, cueModeOf, recurrenceOf } from "./prospective/index.js";
@@ -2347,7 +2348,8 @@ export function writeNeighbours(
       id: s.id,
       ...(head === null ? {} : { standing: earlierMark(head, foldedOver(store, s.id, head)) }),
       title: s.row.title === null || s.row.title.trim().length === 0 ? lineOf({ body: s.row.body }) || null : s.row.title,
-      excerpt: headShown(s.row.body, T.EXCERPT_CHARS),
+      // A chapter's summary can be one: less its sentences about a deleted memory (DEL1), as every reader is shown it.
+      excerpt: headShown(shownBody(store, s.id, s.row.body), T.EXCERPT_CHARS),
       ...readerLabelOf(s.row),
       ...(s.ask && s === scored[0] ? { openAsk: s.row.event_date === null ? OPEN_ASK_NOTE : OPEN_ASK_DATED_NOTE } : {}),
       ...(s.ask && s === scored[0] && typeof s.folder === "string" ? { folder: s.folder } : {}),
