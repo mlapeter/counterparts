@@ -54,6 +54,7 @@
  * Telemetry is content-by-reference throughout: ids, counts, tiers, reasons.
  * No body text, no question text, no note text ever reaches an event.
  */
+import { changesHint } from "../../core/came-up.js";
 import { MCP_OVERSIZE_EVENT, MCP_PART_EVENT, MCP_RECALL_EVENT, MCP_WRITE_EVENT, boundedIds } from "../../core/counterpart.js";
 import { closeHints, holdsHints, HOLDS_HINT_SHOWN_EVENT, mayCloseSubject, mayEndHolds, noteCloseHintsShown } from "../../core/close-hint.js";
 import { SAME_DATED_HINT, SAME_DATED_SHOWN_EVENT, SAME_DATED_TUNABLES, dateHintNote, dateHints, noteDateHintShown } from "../../core/date-hint.js";
@@ -2362,6 +2363,7 @@ export class McpServer {
       ...factsEcho(deposit, facts),
       ...tagsEcho(deposit, tags),
       ...this.settledOf(answered, args["how"] !== undefined),
+      ...this.changesHintOf(deposit, text, args["updates"]),
       ...threadOf(deposit),
       ...holdsEcho(this.counterpart.store, deposit),
       ...ownPlumbingEcho(deposit),
@@ -3160,6 +3162,20 @@ export class McpServer {
    * that one still answers for weekday words ("remind me Friday"). Each entry
    * shown one is counted. Empty when none.
    */
+  /**
+   * A LONG WRITE'S CHANGES HINT (2026-12-21, `core/came-up.ts#changesHint`):
+   * on a stored memory long enough to hold several things, sent with no
+   * `updates`. Never fails the write.
+   */
+  private changesHintOf(deposit: DepositResult, text: unknown, updates: unknown): Record<string, unknown> {
+    if (deposit.memoryId === null || deposit.memoryId === undefined || typeof text !== "string") return {};
+    try {
+      return changesHint(this.counterpart.store, this.session ?? "", deposit.memoryId, text, typeof updates === "string" && updates.trim().length > 0) ?? {};
+    } catch {
+      return {};
+    }
+  }
+
   private dateHintOf(deposit: DepositResult, dated: ReminderRead, title: unknown, text: unknown, sentStatus: unknown): Record<string, unknown> {
     const older = undatedReminderWarning(deposit, dated, title, text);
     if ("refused" in dated || !deposit.deposited || deposit.memoryId === null) return older;

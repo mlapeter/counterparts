@@ -259,6 +259,28 @@ describe("through remember: a plan called off is `changed`; a fix is `resolved`"
   });
 });
 
+describe("write: a long write's answer asks for a change in it to be its own memory", () => {
+  test("a day's digest gets the hint, with the earlier open plan its people cue; a short write and one sent with updates do not", async () => {
+    const c = brain();
+    nextDay(c);
+    const card = c.schemas.mention({ name: "Wren", kind: "person", source: "Wren", chunkRef: "card-wren", aliases: [], day: c.store.livedDay() });
+    if (!card.ok) throw new Error("no card");
+    const earlier = new McpServer({ counterpart: c, session: "s-before", scope: "/proj" });
+    const plan = String(payload(await earlier.call("remember", { text: "Wren may move her pottery stall to the harbour market in spring.", title: "Wren's stall may move", status: "proposed" }))["id"]);
+    nextDay(c);
+    const s = new McpServer({ counterpart: c, session: SESSION, scope: "/proj" });
+    const digest =
+      "Fri: baking-day; the loaves came out hollow-sounding and right. Wren came by with a jug of milk and said she has given up the harbour idea for now, which was a relief to her mother. The post was a day late again. In the evening the wind got up and rattled the casement, and the kitten cried in the yard until someone let it in. Mamma's cold is better, and she sat up for supper and asked for the newspaper to be read aloud.";
+    const long = payload(await s.call("remember", { text: digest, title: "Fri: baking-day and the post" }));
+    expect(String(long["changesHint"])).toContain("write that change as its own memory too");
+    expect(JSON.stringify(long["cued"] ?? [])).toContain(plan);
+    const short = payload(await s.call("remember", { text: "The kiln fires at cone six for the stoneware glaze.", title: "Kiln" }));
+    expect(short["changesHint"]).toBeUndefined();
+    const linked = payload(await s.call("remember", { text: digest.replace("Fri:", "Sat:"), title: "Sat: the same again", updates: plan, how: "changed" }));
+    expect(linked["changesHint"]).toBeUndefined();
+  });
+});
+
 describe("night: a fix is resolved, a plan called off is changed; a fold names its parts' earlier versions", () => {
   test("the launch asks for it, and only over a memory about that one thing", () => {
     const c = brain();

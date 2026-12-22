@@ -28,12 +28,17 @@ export const CAME_UP_TUNABLES = {
 };
 
 /** The open plans and proposals from earlier sessions that this session's subjects cue, best first. */
-export function cameUpAgain(store: Store, session: string, opts: { exclude?: ReadonlySet<string>; max?: number } = {}): { id: string; title: string }[] {
+export function cameUpAgain(
+  store: Store,
+  session: string,
+  opts: { exclude?: ReadonlySet<string>; max?: number; from?: readonly string[] } = {},
+): { id: string; title: string }[] {
   const T = CAME_UP_TUNABLES;
   const max = opts.max ?? T.MAX;
   if (session.length === 0 || !(max > 0)) return [];
   try {
-    const mine = store.memoriesOfSession(session).map((m) => m.id);
+    // `from`: the memories whose subjects cue (a write's own, at `remember`); else all this session wrote.
+    const mine = opts.from !== undefined ? [...opts.from] : store.memoriesOfSession(session).map((m) => m.id);
     if (mine.length === 0) return [];
     const own = new Set(mine);
     const named = new Map<string, string[]>();
@@ -79,4 +84,23 @@ export function cameUpAgain(store: Store, session: string, opts: { exclude?: Rea
   } catch {
     return [];
   }
+}
+
+/** A write this long holds several things (a day's digest); its answer asks for a change in it to be its own memory. CAL. */
+export const CHANGES_HINT_CHARS = 400;
+
+/**
+ * THE ANSWER TO A LONG WRITE (2026-12-21, the story bench): a day's digest is
+ * where a one-line change gets buried (both bench re-lives put "decided
+ * against" inside one, or nowhere). Said in the answer, not the tool's words,
+ * so it costs nothing on a turn that writes nothing long; with the earlier
+ * open plans its subjects cue (`cameUpAgain`, at most two).
+ */
+export function changesHint(store: Store, session: string, id: string, text: string, updatesSent: boolean): { changesHint: string; cued?: { id: string; title: string }[] } | null {
+  if (updatesSent || text.length < CHANGES_HINT_CHARS) return null;
+  const cued = cameUpAgain(store, session.length === 0 ? "-" : session, { from: [id], max: 2, exclude: new Set([id]) });
+  const words =
+    "This holds several things. If one of them changes something you knew before (a plan called off, news taken back, a problem fixed), write that change as its own memory too, with updates: the earlier one's id" +
+    (cued.length > 0 ? " — perhaps one of these, from before and still open." : " if you know it.");
+  return { changesHint: words, ...(cued.length > 0 ? { cued } : {}) };
 }
