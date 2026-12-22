@@ -1412,15 +1412,45 @@ export function redactedTo(text: string, max: number): string {
   return at !== -1 && whole.startsWith(REDACTION_MARK, at) && !cut.includes("]", at) ? cut.slice(0, at) : cut;
 }
 
+/** The values the scan takes out of `text`, as they were written there: what stands where each mark does. */
+export function takenOut(text: string): string[] {
+  const { fired, redacted } = scanSecrets(text);
+  if (!fired) return [];
+  const between = redacted.split(new RegExp(REDACTION_RE.source, REDACTION_RE.flags));
+  const values: string[] = [];
+  let at = between[0]!.length;
+  between.slice(1).forEach((piece, n) => {
+    const to = n === between.length - 2 ? text.length - piece.length : text.indexOf(piece, at + 1);
+    if (to < at) return;
+    values.push(text.slice(at, to).trim());
+    at = to + piece.length;
+  });
+  return values.filter((v) => v.length >= 4);
+}
+
+/** `words` with a mark for each of `values` in it, whatever its case, or for nine digits or more in another grouping. */
+export function withoutValues(words: string, values: readonly string[]) {
+  let out = words;
+  for (const v of values) {
+    const exact = v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${exact}(?![\\p{L}\\p{N}])`, "giu"), () => TAKEN);
+    const digits = v.replace(/\D/g, "");
+    if (digits.length >= 9 && /^[\d .–—-]+$/.test(v)) out = out.replace(/\d[\d .–—-]{7,}\d/g, (run) => (run.replace(/\D/g, "") === digits ? TAKEN : run));
+  }
+  return out;
+}
+const TAKEN = `${REDACTION_MARK}value]`;
+
+const TITLE_JOINS = new Set("vs versus from to and or of for the an is was in on at by with as my our your his her their its not than then no number numbers num card cards ssn ssns".split(" "));
 /**
  * A title without its secrets (2026-12-22): taken out rather than marked, since a
- * title is a name and a line in every list. Empty when no words are left. A title
- * with none in it comes back as it was sent.
+ * title is a name and a line in every list. A value the scan takes out of the `text` it
+ * names goes too, though it looks like one only there. Empty when only joining words are
+ * left. A title with none in it comes back as it was sent.
  */
-const TITLE_JOINS = new Set("vs versus from to and or of for the an is was in on at by with as my our your his her their its not than then no number numbers num card cards ssn ssns".split(" "));
-export function redactTitle(title: string) {
-  const scan = scanSecrets(title, "handle");
-  if (!scan.fired) return title;
+export function redactTitle(title: string, text = "") {
+  const scan = scanSecrets(title === "" ? "" : withoutValues(title, takenOut(text)), "handle");
+  if (!scan.fired && scan.redacted === title) return title;
   const rest = stripRedactions(scan.redacted)
     .replace(/[([{"'`]\s*[)\]}"'`]/g, " ")
     .replace(/\s+/g, " ")

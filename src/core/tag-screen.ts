@@ -14,7 +14,8 @@
  * (`beside`) is a secret too, though it looks like one only there. A blank one is skipped silently. Not stemmed: the stored word
  * is the word as sent; stems are the night's merge key.
  */
-import { containsSecret, scanSecrets } from "./encode/index.js";
+import { containsSecret } from "./encode/index.js";
+import { takenOut, withoutValues } from "./encode/secrets.js";
 import { normalizeTag } from "./store/index.js";
 
 /** Loose limits (lightly held): a tag is a few words, and a memory has a few. */
@@ -27,29 +28,16 @@ export interface ScreenedTags {
   readonly dropped: readonly string[];
 }
 
-/** Is `tag` a value the scan takes out of `text`, in the same or another grouping of its digits? */
-function takenOutOf(text: string, tag: string): boolean {
-  if (text === "" || tag.trim() === "") return false;
-  const scan = scanSecrets(text);
-  if (!scan.fired) return false;
-  const words = (t: string): string[] => t.toLowerCase().split(/\s+/);
-  const kept = new Set(words(scan.redacted).map(bare));
-  if (words(tag).map(bare).some((w) => w.length >= 4 && !kept.has(w) && words(text).some((t) => bare(t) === w))) return true;
-  const digits = (t: string): string => t.replace(/\D/g, "");
-  const d = digits(tag);
-  return d.length >= 9 && digits(text).includes(d) && !digits(scan.redacted).includes(d);
-}
-const bare = (w: string): string => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
-
 export function screenTags(items: readonly unknown[], beside = ""): ScreenedTags {
   const kept: string[] = [];
   const dropped: string[] = [];
+  const values = beside === "" ? [] : takenOut(beside);
   for (const item of items) {
     if (typeof item !== "string") {
       dropped.push("a tag that was not text");
       continue;
     }
-    if (containsSecret(item) || takenOutOf(beside, item)) {
+    if (containsSecret(item) || withoutValues(item, values) !== item) {
       dropped.push("a tag that looked like a secret");
       continue;
     }

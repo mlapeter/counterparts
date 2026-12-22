@@ -1765,7 +1765,7 @@ export class Reflections {
 
     // ── (a) the entry ──────────────────────────────────────────────────────
     const priorTitle = typeof prior["title"] === "string" ? prior["title"] : null;
-    const title = redactTitle((input.title ?? "").trim()).slice(0, T.MAX_TITLE_CHARS) || priorTitle || firstLine(entryText) || date;
+    const title = redactTitle((input.title ?? "").trim(), sentEntry).slice(0, T.MAX_TITLE_CHARS) || priorTitle || firstLine(entryText) || date;
     if ((input.title ?? "").trim().length > T.MAX_TITLE_CHARS) {
       entryNote = [entryNote, `The title was kept to its first ${String(T.MAX_TITLE_CHARS)} characters.`].filter((x) => x !== undefined).join(" ");
     }

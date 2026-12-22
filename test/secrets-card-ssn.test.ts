@@ -67,6 +67,9 @@ describe("what goes", () => {
       ["4111\u20141111\u20141111\u20141111", CARD],
       ["4111  1111  1111  1111", CARD],
       ["4111.1111.1111.1111", CARD],
+      ...["charge my business card", "my business card is", "Put it on my business card,"].flatMap((w) => [[`${w} ${V} exp 12/28 cvv 123`, `${w} ${CARD} exp 12/28 cvv 123`], [`${w} ${C}`, `${w} ${CARD}`]] as const),
+      ...["card details:", "card info", "the card I use is", "| Card |"].map((w) => [`${w} 4222222222222`, `${w} ${CARD}`] as const),
+      [`https://pay.example.com/?number=${C}&exp=1228`, `https://pay.example.com/?number=${CARD}&exp=1228`],
       // The card is what is named, whatever it is for.
       [`credit card for the hotel booking is ${C}`, `credit card for the hotel booking is ${CARD}`],
       [`card for the package is ${V}`, `card for the package is ${CARD}`],
@@ -97,6 +100,7 @@ describe("what goes", () => {
       // The nearer label wins, and "on file" is not one.
       [`Policy holder's SSN: ${S}`, `Policy holder's SSN: ${SSN}`],
       [`the SSN for the policy is ${S}`, `the SSN for the policy is ${SSN}`],
+      ...["my Social Security account number is", "Social Security claim number", "my social security file:", "for the marriage license:", "his W-2 file for the lodge:", "for my loan:", "background check for the job:", "in case they ask:"].map((w) => [`${w} ${S}`, `${w} ${SSN}`] as const),
       [`on file: ${S}`, `on file: ${SSN}`],
       [`5 \u2014 ${S}`, `5 \u2014 ${SSN}`],
       [`Sam Lee,${S},555 Lake Rd`, `Sam Lee,${SSN},555 Lake Rd`],
@@ -134,7 +138,7 @@ describe("what stays", () => {
   test("word for word", () => {
     for (const text of [
       // Its own label, whatever stands between; a card nobody pays with; a link's key or path; a barcode in a row that takes Visa.
-      ...["Policy", "Case", "Permit", "claim", "Reservation", "docket", "Lot", "Account", "licence", "Member", "the roof claim number with the insurer is"].map((w) => `${w} 123-45-6789`),
+      ...["Policy", "Case", "Permit number", "claim", "Reservation", "docket", "Lot", "Account no.", "licence #", "loan number", "Member", "the roof claim number with the insurer is"].map((w) => `${w} 123-45-6789`),
       "123-45-6789 is the claim number",
       "On the business card: 435 289 4391 938 925 8900", `my loyalty card number is ${C}`, "| 4222222222222 | 12.99 | Visa |", "Birthday card, 4222222222222, 3 in stock",
       `https://parts.example.com/p?item=${C}`, `the card is at https://parts.example.com/c/${C}`, `https://parts.example.com/cards/${C}/edit`,
@@ -326,6 +330,26 @@ describe("remember, over MCP", () => {
     c.close();
     expect(survivors()).toEqual([]);
   });
+
+  test("a title that repeats a value taken out of its text loses it: a memory's, a chapter's, a dream's, a reflection's", async () => {
+    const { c, call } = brain();
+    const text = `The barn password is ${PASS} now, and it works on both doors.`;
+    const one = await call("remember", { text, title: `Barn door: ${PASS.toUpperCase()}` });
+    const two = await call("remember", { text: "My SSN is 123 45 6789 for the ferry form at the lake.", title: "123456789" });
+    expect(c.store.row(one["id"] as string)?.title).toBe("Barn door");
+    expect(c.store.row(two["id"] as string)?.title ?? null).toBeNull();
+    const end = await call("session_end", { session: SESSION, memories: [{ content: `The shed password is ${PASS} now.`, title: `Shed, ${PASS}` }] });
+    expect(end).toMatchObject({ deposited: 1 });
+    await call("chapter", { session: SESSION, text: `We worked through the barn doors together today. ${text}`, title: `Barn day ${PASS}` });
+    const dream = (await call("dream", { phase: "begin", session: SESSION }))["dream"];
+    await call("dream", { phase: "journal", session: SESSION, dream, title: `Doors ${PASS}`, text: `I dreamed of a long counter. ${text}` });
+    const reflection = (await call("reflect", { phase: "begin", session: SESSION, dream }))["reflection"];
+    await call("reflect", { phase: "finish", session: SESSION, reflection, title: `A day ${PASS}`, entry: `A full day with Sam. ${text}` });
+    expect(c.store.dreams({ limit: 1 })[0]?.title).toBe("Doors");
+    c.close();
+    const found = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((n) => statSync(join(dir, n)).isFile() && readFileSync(join(dir, n)).toString("latin1").toLowerCase().includes(PASS));
+    expect(found).toEqual([]);
+  }, 60_000);
 
   test("a card or SSN in a title is taken out of it, and the memory is kept", async () => {
     const { c, call, events } = brain();

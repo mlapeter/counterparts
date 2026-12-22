@@ -2278,7 +2278,7 @@ export class Dreams {
           type: "memory",
           kind: best.r.kind,
           body: withNames(words.text, names.kept),
-          ...(redactTitle((change.title ?? "").trim()) !== "" ? { title: redactTitle((change.title ?? "").trim()).slice(0, DREAM_TUNABLES.MAX_TITLE_CHARS) } : {}),
+          ...(redactTitle((change.title ?? "").trim(), change.text ?? "") !== "" ? { title: redactTitle((change.title ?? "").trim(), change.text ?? "").slice(0, DREAM_TUNABLES.MAX_TITLE_CHARS) } : {}),
           salience: { ...best.p.salience },
           physics: {
             birthDay: Math.min(...phys.map((p) => p.birthDay)),
@@ -2428,7 +2428,7 @@ export class Dreams {
         // v12: the three fields, loose-first — what cannot be read is dropped and said.
         const facts = gistFacts(change);
         const cap = PHYSICS.DREAMED_CLAIM_CEILING;
-        const title = redactTitle((change.title ?? "").trim()).slice(0, DREAM_TUNABLES.MAX_TITLE_CHARS);
+        const title = redactTitle((change.title ?? "").trim(), change.text ?? "").slice(0, DREAM_TUNABLES.MAX_TITLE_CHARS);
         // A FOLD STARTS AT ITS SOURCES' STRENGTH (2026-10-11, Group 3 part B;
         // review 11 C4, D4): the strongest part's, read before any of them
         // fades, at most `FOLD_CLAIM_CEILING` and never below an insight's
@@ -2708,7 +2708,7 @@ export class Dreams {
     const dream = open.dream;
     const words = this.words(input.text, dream, false, DREAM_TUNABLES.MAX_JOURNAL_CHARS);
     if (!words.ok) return { ok: false, reason: words.reason, detail: `The journal was not written — ${words.detail} Send it again.` };
-    const title = redactTitle((input.title ?? "").trim()).slice(0, DREAM_TUNABLES.MAX_TITLE_CHARS) || firstLine(words.text);
+    const title = redactTitle((input.title ?? "").trim(), input.text).slice(0, DREAM_TUNABLES.MAX_TITLE_CHARS) || firstLine(words.text);
     this.store.updateDream(dream.id, { state: "journaled", title, journal: words.text });
     const counts = this.counts(dream.id);
     this.record(DREAM_JOURNALED_EVENT, dream.id, { chars: words.text.length, ...counts });

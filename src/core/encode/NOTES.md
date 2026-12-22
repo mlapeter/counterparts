@@ -301,8 +301,10 @@ line 13: decisions are defaults).
     - **A card word names its own number.** An odd grouping, a rare length and a number in a link or a path
       need it straight before or after (`namedCard`); "business card", "loyalty card" and the like are not
       card words, and a link's own key ("?card=") is. An SSN's nearer label wins over "policy", "claim" and
-      the rest (`NOT_SSN`), which save a dashed number they name.
-    - **A tag that repeats what was taken out of the text is dropped** (`tag-screen.ts`).
+      the rest (`NOT_SSN`), which save a dashed number they name; "loan", "license", "job", "file", "account", "permit"
+      and "registration" only with "number", "no." or "#", since they often say what it is for.
+    - **A tag that repeats what was taken out of the text is dropped** (`tag-screen.ts`), and a title loses it
+      (`redactTitle` reads the text it names).
 
 ## Calibration status (scar §2.8, guarantee 13)
 

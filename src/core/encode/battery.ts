@@ -273,7 +273,7 @@ export function gateProposal(input: GateInput, opts: BatteryOptions = {}): Batte
     unresolved: p.unresolved ?? false,
     records,
   };
-  const title = p.title === undefined ? "" : redactTitle(p.title);
+  const title = p.title === undefined ? "" : redactTitle(p.title, p.content);
   if (title !== "") accepted.title = title;
   if (p.scope !== undefined) accepted.scope = p.scope;
 

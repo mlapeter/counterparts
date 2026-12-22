@@ -189,7 +189,7 @@ const LABEL_FILL =
   "(?:[ \\t_]*(?:numbers?|no\\.|no|num|nbr|nr|ids?|codes?|label|ref|reference|is|was|are|says|shows|[:=#\"'`(>-]|['’]s|(?:for|of|on)[ \\t]+(?:[\\p{L}'’]{1,20}[ \\t]+){0,3}[\\p{L}'’]{1,20}))";
 /** Words that name another kind of number, whatever its grouping. */
 const OTHER_NOUN =
-  "(?:business|loyalty|library|membership|insurance|health|sim)[ -]card|tracking|imei(?:sv)?|meid|iccid|serial|s/n|isbn|issn|ean|upc|gtin|barcode|routing|iban|sku|waybill|shipment|parcel|package|fedex|ups|usps|dhl|commit|sha|session|timestamp|phone|telephone|tel|mobile|cell|fax|whatsapp|fingerprint|checksum|part|model|catalog";
+  "(?:loyalty|library|membership|insurance|health|sim)[ -]card|tracking|imei(?:sv)?|meid|iccid|serial|s/n|isbn|issn|ean|upc|gtin|barcode|routing|iban|sku|waybill|shipment|parcel|package|fedex|ups|usps|dhl|commit|sha|session|timestamp|phone|telephone|tel|mobile|cell|fax|whatsapp|fingerprint|checksum|part|model|catalog";
 /** Words that name another number only when it is unbroken, or when they say "number" or "#": "the order: <card>" can be a payment. */
 const OTHER_NOUN_WEAK = "order|invoice|confirmation|booking|reservation|case|ticket|reference|ref|po|transaction|claim|policy|ids?";
 const NUMBER_WORD = "[ \\t_]*(?:numbers?|no\\.|no|num|nbr|nr|ids?|#)";
@@ -211,20 +211,21 @@ const LABEL_AFTER = new RegExp(
  * (the line above, for a value on its own line), or an expiry or a card word straight after.
  * What an odd grouping, a rare length and a number inside a link or a path need.
  */
-const CARD_BEFORE = new RegExp(`(?:(?<![\\p{L}\\p{N}])${CARD_NAMES}(?![\\p{L}\\p{N}])|卡|カード)(?:${LABEL_FILL}|[ \\t]*[,*?/\\\\.]){0,5}[ \\t]*$`, "iu");
+const CARD_BEFORE = new RegExp(`(?:(?<![\\p{L}\\p{N}])${CARD_NAMES}(?![\\p{L}\\p{N}])|卡|カード)(?:${LABEL_FILL}|[ \\t]*[,*?/\\\\.|]|[ \\t]+(?:details?|info|I use)){0,5}[ \\t]*$`, "iu");
 const CARD_AFTER = new RegExp(`^[ \\t,;|(/-]*(?:exp(?!\\p{L})|expiry|expires|cvv|cvc|valid|(?:0?[1-9]|1[0-2])/\\d\\d(?!\\d)|(?:is|was)?[ \\t]*(?:(?:my|our|your|his|her|their|the)[ \\t]+)?${CARD_NAMES}(?!\\p{L}))`, "iu");
 function namedCard(text: string, start: number, end: number): boolean {
   const own = lineBefore(text, start, 80);
   const before = own.trim() === "" ? text.slice(Math.max(0, start - 80), start).replace(/[\r\n]+/g, " ") : own;
   // Inside a link or a path, only its own key or folder: "?card=", not a card said before the link.
   const token = /[^\s"'<>()]*$/.exec(before)?.[0] ?? "";
-  if (/:[/]{2}|[?&/].*[=/]/.test(token)) return LINK_KEY.test(token);
+  if (/:[/]{2}|[?&/].*[=/]/.test(token)) return LINK_KEY.test(token) || /[?&](?:exp\w*|cvv2?|cvc2?)=/i.test(token + (/^\S*/.exec(lineAfter(text, end, 80))?.[0] ?? ""));
   return CARD_BEFORE.test(before) || CARD_AFTER.test(lineAfter(text, end, 40));
 }
-const LINK_KEY = /[?&/_.-](?:(?:credit|debit)[_-]?)?(?:card|cc|visa|pan)(?:[_-]?(?:number|num|no))?[=]$/i;
+const LINK_KEY = /(?:card|visa|(?<![a-z])(?:cc|pan))(?:[[\]_-]|%5[BD]|number|num|no)*=$/i;
 
 /** For a Social Security number: the same, less "id" (an employee id often is one). */
-const NOT_SSN = `${OTHER_NOUN}|order|invoice|confirmation|booking|ticket|policy|case|claim|reservation|permit|docket|lot|accounts?|acct|licen[cs]e|(?<!on )file|member(?:ship)?|batch|receipt|reference|ref|po|job|project|contract|quote|registration|stock|loan|catalogue|certificate|transaction|patent`;
+/** Words that name another number; the last few often say only what the number is for ("for my loan:"), so they need "number", "no." or "#". */
+const NOT_SSN = `${OTHER_NOUN}|order|invoice|confirmation|booking|ticket|policy|(?<!in )case|claim|reservation|docket|lot|member(?:ship)?|batch|receipt|reference|ref|po|project|contract|quote|stock|catalogue|(?:loan|licen[cs]e|job|file|accounts?|acct|permit|registration)(?=${NUMBER_WORD})|certificate|transaction|patent`;
 const LABELLED_NOT_SSN = new RegExp(`(?<!\\p{L})(?:${NOT_SSN})(?:${LABEL_FILL}|[ \\t]+(?:with|from|at|in|to|by)[ \\t]+(?:[\\p{L}'’]{1,20}[ \\t]+){0,3}[\\p{L}'’]{1,20}){0,4}[ \\t]*$`, "iu");
 /** "<number> is the claim number", "<number> (policy)". */
 const NOT_SSN_AFTER = new RegExp(`^[ \\t]*(?:is|was|\\()[ \\t]*(?:(?:the|my|our|your|his|her|their|an?)[ \\t]+)?(?:[\\p{L}]{1,20}[ \\t]+)?(?:${NOT_SSN})(?!\\p{L})`, "iu");
@@ -378,7 +379,7 @@ export function cardNumberAt(text: string, at: number): Range | null {
 const SSN_DIGITS = /^(?!000|666|9)\d{3}(?!00)\d{2}(?!0000)\d{4}$/;
 const SSN_NAME = "(?:ssns?|s\\.s\\.n\\.?|ss(?=[ \\t]*#|[ \\t]+(?:numbers?|no|num)(?!\\p{L}))|soc(?:ial)?\\.?[ \\t_-]*sec(?:urity)?\\.?(?:numbers?|num|no)?|social)";
 const SSN_FILL =
-  "(?:[ \\t_]*(?:numbers?|no\\.|no|num|nbr|card|is|was|are|and|on[ \\t]+file|\\d{3}[ -]?\\d{2}[ -]?\\d{4}(?!\\d)|[:=#\"'`(|,*?-]|['’]s|(?:for|of|on)[ \\t]+(?:[\\p{L}'’]{1,20}[ \\t]+){0,3}[\\p{L}'’]{1,20}))";
+  "(?:[ \\t_]*(?:numbers?|no\\.|no|num|nbr|card|is|was|are|and|on[ \\t]+file|account|claim|file|\\d{3}[ -]?\\d{2}[ -]?\\d{4}(?!\\d)|[:=#\"'`(|,*?-]|['’]s|(?:for|of|on)[ \\t]+(?:[\\p{L}'’]{1,20}[ \\t]+){0,3}[\\p{L}'’]{1,20}))";
 const SSN_BEFORE = new RegExp(`(?<!\\p{L})${SSN_NAME}(?!\\p{L})${SSN_FILL}{0,8}[ \\t]*$`, "iu");
 const SSN_AFTER = new RegExp(
   `^[ \\t]*(?:[(,-]|is|was)?[ \\t]*(?:(?:my|his|her|their|the|our|your)[ \\t]+)?(?:[\\p{L}]{1,20}['’]s?[ \\t]+)?${SSN_NAME}(?!\\p{L}|[ \\t]+(?:office|administration|benefits?|media|post|page))`,
