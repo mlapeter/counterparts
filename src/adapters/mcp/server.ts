@@ -73,7 +73,7 @@ import { loadGateState } from "../../core/recall/index.js";
 import type { SemanticSource } from "../../core/recall/index.js";
 import { headOf } from "../../core/recall/standing.js";
 import { AUTHOR_DIMENSIONS } from "../../core/remember/index.js";
-import { CACHE_SCHEMA_VERSION, CORE_ABOUT_MARKS, SCHEMA_VERSION, StoreError, paths, schemaAhead } from "../../core/store/index.js";
+import { CACHE_SCHEMA_VERSION, CORE_ABOUT_MARKS, PLAN_STATUSES, SCHEMA_VERSION, StoreError, paths, schemaAhead, statusOf } from "../../core/store/index.js";
 import type { AboutMark, DreamRow, FeelingInput, MemoryRow, TraitInput } from "../../core/store/index.js";
 import { isLocked } from "../../core/store/db.js";
 import type { Band, Kind } from "../../core/types.js";
@@ -2889,15 +2889,17 @@ export class McpServer {
    * THE PERSON'S WORDS, NOW BEHIND SOMETHING NOT SAID TO BE THEIRS (2026-12-22;
    * a line, not a gate): the write that did it is told, with the way back.
    * A label only copied from the old memory (`facts.inherited`) says nothing
-   * about who said the new words, so it is told too. Not beside a memory that
-   * is `done`: they asked, and it is finished.
+   * about who said the new words, so it is told too. Not when a `done`
+   * memory settles over an ask, a plan or a proposal: they asked, and it is
+   * finished. A standing rule stays told: a writer often marks its own guess `done`.
    */
   private theirsBehind(deposit: DepositResult, how: string, over: string): { theirs?: string } {
     if ((how !== "changed" && how !== "corrected") || deposit.memoryId === null) return {};
     const store = this.counterpart.store;
     if (theySaid(store.row(over)) === null) return {};
     const now = store.row(deposit.memoryId);
-    if (now?.status === "done") return {};
+    const was = statusOf(store.row(over)?.status ?? null);
+    if (now?.status === "done" && was !== null && PLAN_STATUSES.includes(was)) return {};
     if (theySaid(now) !== null && deposit.facts?.inherited.includes("saidBy") !== true) return {};
     return { theirs: theirsBehindNote(how, over, deposit.memoryId) };
   }

@@ -153,7 +153,7 @@ describe("after a save", () => {
     expect(prompt(a, "s-turn", ASK).injection).toContain(RULE.title);
   });
 
-  test("quiet when the new one is done, is theirs, is open, or the old one wasn't theirs", async () => {
+  test("quiet when an ask is done, or the new one is theirs, is open, or the old one wasn't theirs", async () => {
     const quiet = async (rule: Record<string, unknown>, over: Record<string, unknown>): Promise<void> => {
       const a = adapter({ dataDir: mkdtempSync(join(root, "s-")) });
       const id = await remember(a, HERE, rule);
@@ -161,10 +161,17 @@ describe("after a save", () => {
       expect(now.settled?.ok).toBe(true);
       expect(now.settled?.theirs).toBeUndefined();
     };
-    await quiet(RULE, { saidBy: "self", status: "done" });
+    await quiet({ ...RULE, status: "asked" }, { saidBy: "self", status: "done" });
     await quiet(RULE, { saidBy: "owner" });
     await quiet(RULE, { saidBy: "self", how: "open" });
     await quiet({ ...RULE, saidBy: "inferred" }, { saidBy: "self" });
+  });
+
+  test("a standing rule is still told when the guess over it is marked done", async () => {
+    const a = adapter();
+    const rule = await remember(a, HERE, RULE);
+    const now = await save(a, { ...GUESS, updates: rule, saidBy: "inferred", status: "done" });
+    expect(now.settled?.theirs).toContain(rule);
   });
 
   test("the end-of-session save says it too", async () => {

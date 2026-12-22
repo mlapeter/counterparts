@@ -576,6 +576,14 @@ writing one (a `text` sent beside it is stored as its own memory too); `reflect`
 takes a `settle` action. Every settle is `core/reconsolidation.ts#settle`'s, recorded with
 who, how, why and when; an observer writes nothing and says so.
 
+**Whose words they were** (2026-12-22, lightly held; words, not a gate). A close memory the
+person said carries `saidBy: "they said"`. When an `updates` settles (`changed`, `corrected`)
+over the person's words and the new memory isn't said to be theirs, or only copied the label,
+`settled.theirs` says so with a way back a session can take: turn a `changed` round, or save a
+`corrected` one's words again. Not when a `done` memory settles over an ask, a plan or a
+proposal, nor on a granted write-up, which can't settle. Not on a settle sent by itself, a
+belief, a core memory or a current-state fact.
+
 **[M] A held `updates` answers in the same field** (2026-10-09, the update guard,
 `schemas/CONTRACT.md` §5 1b). A `changed` or `corrected` at a memory that looks unrelated
 comes back as `settled: {ok: false, held: true, reason: "looks-unrelated", how, holds,

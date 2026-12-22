@@ -2855,3 +2855,19 @@ block and the reflection still say it). Its CHECK-AFTER rule said drop it if not
 of refusals, and nothing did (`docs/CHECK-AFTER.md`, D-CRAFT). `beforeYouCut` stays for the story reserve's
 `STORY_RESERVE_FIRST_CUT` (A, review of #946), under the same gate (day's end, own form, past-room) and only the night
 the reserve is newly held (`firstCutAtRefusal`, was `firstCutToo`); otherwise the field is absent.
+
+## 2026-12-22 — whose words they were (lightly held)
+
+An `updates` could put the counterpart's guess over what the person said, and nobody was told. Now the save says so
+(`theirsBehind`), and the lists mark theirs. No gate on who may settle: the 2026-09-29 choice of a record with an undo
+stands, and copying the label onto an update stands (2026-10-03).
+
+- The line first read "keep both (open)". A session can't do that after the fact: the update has settled the pair, and
+  `settle` answers `already-settled`. So it names what works: `settle {holds: theirs, over: the new one, how: changed}`.
+  After a `corrected` there is no way back for a session, so it asks for the words again; the same text word for word
+  is refused as a duplicate even though the first is archived, and the line says that too.
+- It was first left out beside every `done` memory. In real-model runs the model marked its own guess `done` in 9 of
+  10, so the line showed once in 10. It is left out now only when the old one was an ask, a plan or a proposal.
+- Human-memory check: exceptions wear a request down until someone says "she asked for that". This is that reminder.
+
+Test: `test/they-said.test.ts`.

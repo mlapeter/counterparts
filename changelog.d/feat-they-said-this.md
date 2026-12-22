@@ -1,0 +1,1 @@
+- **When a saved memory replaces something you said, your counterpart is told those were your words,** with a way to put them back. The night sees which memories are your words too.
