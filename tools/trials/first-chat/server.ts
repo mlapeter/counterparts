@@ -79,8 +79,10 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (res === null || res === undefined) continue;
   if (req.method === "initialize") delete res["result"]?.["instructions"];
   if (req.method === "tools/list") {
+    if (variant.only !== undefined) res["result"].tools = res["result"].tools.filter((t: { name: string }) => variant.only!.includes(t.name));
     for (const t of res["result"].tools) {
       delete t._meta;
+      if (variant.upFront?.includes(t.name) === true) t._meta = { "anthropic/alwaysLoad": true };
       t.description = variant.descriptions[t.name] ?? renameIn(t.description);
       t.name = toServed[t.name] ?? t.name;
     }
@@ -90,6 +92,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     log({ tool: name, args: req.params!["arguments"], result: res["result"] ?? res["error"] });
     const content = res["result"]?.content;
     if (Array.isArray(content) && content[0]?.type === "text") {
+      if (variant.noMeetingOffer === true) content[0].text = content[0].text.replace(/<counterparts-meet>[\s\S]*?<\/counterparts-meet>/g, "").trimEnd();
       content[0].text = (variant.results[name] ?? "") + renameIn(content[0].text);
       // claude.ai reads the text, not the structured copy.
       delete res["result"].structuredContent;

@@ -22,6 +22,8 @@ if (!process.env["TRIAL_ROOT"]) throw new Error("TRIAL_ROOT is required");
 export const ROOT = join(process.env["TRIAL_ROOT"], "first-chat-run");
 const HERE = import.meta.dir;
 const CAP = 400;
+/** The setup page's paste, read from its source (importing the page needs hosted's own packages). */
+const SETUP_INSTRUCTIONS = /export const SETUP_INSTRUCTIONS = `([^`]*)`/.exec(readFileSync(join(HERE, "../../../hosted/src/pages.ts"), "utf8"))![1]!;
 const COUNT = join(ROOT, "answers.log");
 export interface Person { id: string; wrong?: boolean; turns: string[]; keep?: string; chat2?: string; help?: string; why?: string }
 export const people = JSON.parse(readFileSync(join(HERE, "newcomers.json"), "utf8")) as { tuning: Person[]; heldout: Person[] };
@@ -58,6 +60,11 @@ export async function chat(dir: string, variant: string, turns: string[], out: s
   mkdirSync(dir, { recursive: true });
   const cwd = join(ROOT, "empty");
   mkdirSync(cwd, { recursive: true });
+  if (v.pasted === true) {
+    const own = join(ROOT, "claude-ai-prompt-pasted.txt");
+    writeFileSync(own, `${readFileSync(prompt, "utf8")}\n<userPreferences>\n${SETUP_INSTRUCTIONS}\n</userPreferences>\n`);
+    prompt = own;
+  }
   const mcp = { mcpServers: { [v.display]: { type: "stdio", command: process.execPath, args: [join(HERE, "server.ts")], env: { TRIAL_DIR: dir, TRIAL_VARIANT: variant, COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1" } } } };
   const child = spawn("claude", ["-p", "--model", MODEL, "--effort", "medium", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "project,local", "--strict-mcp-config", "--mcp-config", JSON.stringify(mcp), "--system-prompt-file", prompt, "--tools", "ToolSearch", "--allowedTools", `mcp__${v.display.replace(/[^A-Za-z0-9_-]/g, "_")}`, "--disable-slash-commands", "--no-session-persistence"], { cwd, env: cleanEnv(), stdio: ["pipe", "pipe", "pipe"] });
   const timer = setTimeout(() => child.kill(), 300_000);
@@ -74,8 +81,8 @@ export async function chat(dir: string, variant: string, turns: string[], out: s
       let m: any;
       try { m = JSON.parse(line); } catch { continue; }
       if (m.type === "system" && m.subtype === "init" && init === null) {
-        init = { servers: m.mcp_servers, key: m.apiKeySource, plugins: m.plugins?.length ?? 0, tools: m.tools, model: m.model, version: m.claude_code_version };
-        if (m.apiKeySource !== "none" || m.mcp_servers.length !== 1 || (m.plugins?.length ?? 0) > 0 || m.model !== MODEL) throw new Error(`stopped: wrong set-up ${JSON.stringify(init)}`);
+        init = { servers: m.mcp_servers, key: m.apiKeySource, plugins: (m.plugins ?? []).filter((x: any) => x.path !== "builtin").map((x: any) => x.name), tools: m.tools, model: m.model, version: m.claude_code_version };
+        if (m.apiKeySource !== "none" || m.mcp_servers.length !== 1 || (init["plugins"] as string[]).length > 0 || m.model !== MODEL) throw new Error(`stopped: wrong set-up ${JSON.stringify(init)}`);
       }
       if (m.type === "assistant") for (const b of m.message.content) {
         if (b.type === "text") turn.reply += (turn.reply === "" ? "" : "\n\n") + b.text;
@@ -133,7 +140,7 @@ async function main(): Promise<void> {
     for (const p of people[set as "tuning"]) {
       const d = join(ROOT, variant, `${p.id}-${tryNo}`);
       if (!existsSync(join(d, "one.json"))) rmSync(d, { recursive: true, force: true });
-      await chat(d, variant, p.turns, join(d, "one.json"), prompt);
+      await chat(d, variant, [...(VARIANTS[variant]!.firstMessage === undefined ? [] : [VARIANTS[variant]!.firstMessage!]), ...p.turns], join(d, "one.json"), prompt);
       const kept = existsSync(join(d, "saves.json")) ? JSON.parse(readFileSync(join(d, "saves.json"), "utf8")) : saves(d);
       writeFileSync(join(d, "saves.json"), JSON.stringify(kept, null, 1));
       if (p.wrong !== true && kept.length > 0) await chat(d, variant, [p.chat2!], join(d, "two.json"), prompt);

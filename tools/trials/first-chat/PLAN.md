@@ -44,3 +44,23 @@ there used at all?
 
 **Size.** About 250 to 300 answers (one answer = one model turn or one judge call); stops at 400. One at a time. A PAUSE file stops it;
 finished chats are kept.
+
+## Added after the tuning chats, before any held-out chat
+
+Chats with a save, of the 6 tuning people for whom it's right (none of the 2 for whom it's wrong had a save in any version):
+
+| Version | What changed | Saved |
+|---|---|---|
+| `today` | nothing | 0 of 6 (no tool call at all) |
+| `names` | tool names that say what each is for | 0 of 6 |
+| `bold` | tool names that say when to act, new `remember` words, no meeting offer | 1 of 6 |
+| `bolder` | the message in the connector's own name too, four tools instead of twelve | 0 of 6 |
+| `shown` (reference, not possible on claude.ai today) | today's descriptions in front of Claude from the start | 2 of 6 |
+| `pasted` (reference) | today's words, and the person did paste the setup instructions | 6 of 6 |
+
+So four sets of words were tried here, not two; only `bold` goes on to the held-out people as the changed version, frozen as it stands.
+The pass mark is unchanged and is about `bold` against `today`.
+
+Two more go to the held-out people beside it, outside the pass mark: `pasted`, as the measure of what's possible, and `button`,
+which isn't server words: the person sends one ready-written message after connecting, then talks as usual. Its words were not
+tuned. The planted-memory run is on `today` only. The second try runs only if `bold` passes the first.
