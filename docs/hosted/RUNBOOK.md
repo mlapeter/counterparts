@@ -472,11 +472,11 @@ and restarted under the restart policy (docs.railway.com/deployments/healthcheck
 2026-12-22). The docs don't say how often it checks or how many failures it takes; one user reported a check every
 30 seconds. There is no switch for it except removing the healthcheck.
 
-- **`/livez` is for Railway.** `503` when start-up hasn't finished, or the server's open control or key database stops
-  answering. It leaves out what a restart can't fix: a control database file damaged or gone while the server still
-  answers, and backups (a restart doesn't bring R2 back, and a start needs R2, so a restart during an R2 outage would
+- **`/livez` is for Railway.** `503` when start-up hasn't finished, or a control database stops answering. It leaves out
+  what a restart would make worse: damaged keys (people signed in keep working, but the next start refuses), a control
+  database file damaged or gone while the server still answers, and backups (a restart doesn't bring R2 back, and a start needs R2, so a restart during an R2 outage would
   take a working server down).
-- **`/readyz` is for people and the alarm.** The same checks, plus the backups.
+- **`/readyz` is for people and the alarm.** The same checks, plus the keys and the backups.
 - **`/healthz`** says only that the process answers. The image's own healthcheck uses it.
 
 **Moving the setting from `/readyz` to `/livez`, once.** It is a dashboard setting. This service has no config file in
@@ -502,9 +502,12 @@ restores the image and the variables. They don't mention the healthcheck path.
 
 **1. Is it really down?** `curl -s -m 20 https://app.counterparts.ai/readyz`
 
+- **Every check says `ok`:** it came back by itself. Save the evidence (step 2), then go back to bed.
 - **It answers JSON with only `backups` not `ok`:** the app is up. Don't restart, it won't help. It can
   wait for morning: search this page for `backups: "stale"`.
-- **It answers JSON with `control` or `keys` as `down`:** don't restart yet. Look at the log first.
+- **It answers JSON with `control` or `keys` as `down`:** **don't restart, even if people are locked out.** The next
+  start may refuse, and the running server may hold the only good copy. Copy the volume's files first ("Copy the
+  files", just below step 4), then get help.
 - **An error page, a 502 or no answer:** it's down. Go on.
 
 **2. Save the evidence, two minutes at most.** In Railway, open the project, then the service `counterparts`, and take
@@ -530,6 +533,30 @@ a screenshot of each. If one is slow to find, skip it.
 Cloudflare's status page: the server can't start while R2 is down, so wait for R2, then restart once more. Otherwise
 don't keep restarting. Check status.railway.com (it leaves out small incidents), and ask for help at
 station.railway.com. Posts there are public: no keys, and no log lines about people.
+
+**Copy the files** (only for `control` or `keys` down). `railway ssh --service counterparts`, then paste this whole
+block. It changes nothing the server uses, and it never leaves the volume.
+
+```sh
+umask 077; d=/data/saved-$(date -u +%Y%m%dT%H%M%SZ); mkdir -p "$d/control" "$d/keys"
+cp -p /data/keys/volume.kek "$d/keys/"
+for f in control/accounts control/oauth keys/keys; do said="NOT SURE $f"; for try in 1 2 3 4 5; do
+  [ -e "/data/$f.sqlite" ] || said="MISSING $f"
+  cp -p "/data/$f.sqlite" "$d/$f.sqlite"; rm -f "$d/$f.sqlite-wal"
+  [ ! -e "/data/$f.sqlite-wal" ] || cp -p "/data/$f.sqlite-wal" "$d/$f.sqlite-wal"
+  cmp -s "/data/$f.sqlite" "$d/$f.sqlite" && said="copied $f" && break; sleep 1
+done 2>/dev/null; echo "$said"; done
+ls -l /proc/[0-9]*/fd/* 2>/dev/null | grep -E 'sqlite.*deleted'; ls -l "$d"/*
+```
+
+- It should say `copied` three times (a damaged file copies too). `MISSING` means the file is gone from the volume.
+  `NOT SURE` means it couldn't be read, or kept changing: paste the block once more, which makes a second copy.
+- Why it's safe on a running server: it only reads. The database is copied before its `-wal`, then compared again. If
+  it changed in between, the pair might not fit together, so both are copied again.
+- **A line with `(deleted)`** means a file is gone from the volume but the running server still has it. A restart would
+  lose it for good. The path in that line (`/proc/…/fd/…`) is how to copy it out: keep it for whoever helps.
+- Get help: the coordinator, with what it printed. The copies hold everyone's addresses and the keys, so never
+  download or post them. Delete the `saved-…` folder when it's over.
 
 **How the check works.** The alerts above come from the server, so they go quiet when it's down.
 `.github/workflows/uptime.yml` looks from outside: every 15 minutes GitHub curls `/readyz` and the run fails unless every check is `ok` (five tries,
@@ -1374,7 +1401,7 @@ In-App; the usage email alert is $25, with a hard limit of $150 (left as is); th
    - Plan requirement NOT CONFIRMED.
 
 What none of this sees: a container that runs and answers wrongly. Railway's healthcheck goes on after the deploy, but
-it asks `/livez`, which leaves backups out on purpose ("The healthcheck", above). `backups: "stale"` reaches someone
+it asks `/livez`, which leaves backups and keys out on purpose ("The healthcheck", above). `backups: "stale"` reaches someone
 through the outside check of `/readyz` ("Down from outside", above), whose runs can come hours apart, or when someone
 curls `/readyz` or reads the log.
 

@@ -23,7 +23,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -617,7 +617,7 @@ describe("/livez, the healthcheck the platform restarts the server on", () => {
     const res = await fetch(`${origin}${path}`);
     return { status: res.status, body: (await res.json()) as { live?: boolean; checks: Record<string, string> } };
   };
-  const LIVE = { live: true, checks: { started: "ok", control: "ok", keys: "ok" } };
+  const LIVE = { live: true, checks: { started: "ok", control: "ok" } };
   /** A server with backups on. */
   async function backed(o: { now?: () => number; start?: boolean } = {}): Promise<{ r: Rig; s3: S3StandIn; sidecar: LitestreamSidecar; dataRoot: string }> {
     const s3 = await s3StandIn();
@@ -629,7 +629,7 @@ describe("/livez, the healthcheck the platform restarts the server on", () => {
   test("503 before start-up, 200 after; stale backups, then a stopped sidecar, leave it 200 while /readyz says 503", async () => {
     let t = Date.now();
     const { r, sidecar } = await backed({ now: () => t, start: false });
-    assert.deepEqual(await ask(r.origin, "/livez"), { status: 503, body: { live: false, checks: { started: "starting", control: "ok", keys: "starting" } } });
+    assert.deepEqual(await ask(r.origin, "/livez"), { status: 503, body: { live: false, checks: { started: "starting", control: "ok" } } });
     await r.app.start();
     assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
     assert.equal((await fetch(`${r.origin}/livez`, { method: "HEAD" })).status, 200);
@@ -650,6 +650,19 @@ describe("/livez, the healthcheck the platform restarts the server on", () => {
       const res = await ask(r.origin, path);
       assert.deepEqual([path, res.status, res.body.checks["control"]], [path, 503, "down"]);
     }
+  });
+
+  test("a damaged key file: /readyz says keys down, /livez stays 200, since the next start would refuse", async () => {
+    const { r, dataRoot } = await backed();
+    const path = join(dataRoot, "keys", "keys.sqlite");
+    // Everything folded in from the -wal first: a good copy of a page there would still be read.
+    const db = openDb(path);
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    db.close();
+    writeFileSync(path, Buffer.alloc(statSync(path).size, 7));
+    const ready = await ask(r.origin, "/readyz");
+    assert.deepEqual([ready.status, ready.body.checks["keys"]], [503, "down"]);
+    assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
   });
 
   test("a control database file gone under a running server leaves /livez 200: a restart couldn't bring it back", async () => {

@@ -333,7 +333,7 @@ export interface App {
   start(opts?: StartOptions): Promise<StartReport>;
   /** `/readyz`'s report. */
   readiness(): Promise<Readiness>;
-  /** `/livez`'s report: what the platform's healthcheck restarts the server on. Never backups. */
+  /** `/livez`'s report: what the platform's healthcheck restarts the server on. Never backups or keys. */
   liveness(): Readiness;
   /**
    * One look of the upload watch now (its timer does this every `uploadsEveryMs`); a no-op without a sidecar.
@@ -1140,8 +1140,8 @@ export function createApp(opts: AppOptions): App {
     ...(opts.now === undefined ? {} : { now: opts.now }),
   });
 
-  /** The checks `/livez` and `/readyz` share: start-up, and the control and key databases through the handles held open. */
-  const ownChecks = (): Record<string, string> => {
+  /** The checks `/livez` and `/readyz` share: start-up, and the control databases through the handles held open. */
+  const coreChecks = (): Record<string, string> => {
     const checks: Record<string, string> = { started: started ? "ok" : "starting" };
     try {
       accounts.ping();
@@ -1150,6 +1150,21 @@ export function createApp(opts: AppOptions): App {
     } catch {
       checks["control"] = "down";
     }
+    return checks;
+  };
+  const report = (checks: Record<string, string>): Readiness => ({ ready: Object.values(checks).every((v) => v === "ok" || v === "off"), checks });
+  /**
+   * `/livez`: Railway asks it all the time and restarts the server when it keeps failing (docs/hosted/RUNBOOK.md, "The
+   * healthcheck"), so it is red only when this process doesn't answer or its control databases' handles don't work.
+   * Left out, because a restart would make each worse:
+   *   - backups: a restart doesn't bring R2 back, and a start needs R2;
+   *   - the keys: with `keys.sqlite` damaged, people already signed in keep working, and the next start refuses;
+   *   - a control database file damaged or gone: the process may still answer, and the next start wouldn't.
+   * `/readyz` says the first two, for people and the alarm.
+   */
+  const liveness = (): Readiness => report(coreChecks());
+  const readiness = async (): Promise<Readiness> => {
+    const checks = coreChecks();
     if (keys === null) checks["keys"] = "off";
     else {
       try {
@@ -1160,18 +1175,6 @@ export function createApp(opts: AppOptions): App {
         checks["keys"] = "down";
       }
     }
-    return checks;
-  };
-  const report = (checks: Record<string, string>): Readiness => ({ ready: Object.values(checks).every((v) => v === "ok" || v === "off"), checks });
-  /**
-   * `/livez`: Railway asks it all the time and restarts the server when it keeps failing (docs/hosted/RUNBOOK.md, "The
-   * healthcheck"), so it is red only when this process doesn't answer, or its database handles or keys don't work.
-   * A database file damaged or gone is not looked for: the process may still answer, and the start after a restart
-   * wouldn't. Backups are left out for the same reason: a restart doesn't bring R2 back, and a start needs R2.
-   */
-  const liveness = (): Readiness => report(ownChecks());
-  const readiness = async (): Promise<Readiness> => {
-    const checks = ownChecks();
     const sidecar = opts.backup?.sidecar ?? null;
     // "stale": the sidecar runs, and no upload has been seen landing in R2 for `uploadsStaleMs` (`UploadWatch`; cached, no R2 call here).
     checks["backups"] = sidecar === null ? "off" : sidecar.up?.() === false ? "down" : uploads?.state() === "stale" ? "stale" : "ok";
