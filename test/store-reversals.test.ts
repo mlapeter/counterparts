@@ -304,6 +304,38 @@ describe("night: a fix is resolved, a plan called off is changed; a fold names i
     expect([...turn.decision.surfaced, ...turn.decision.footnotes]).toContain(incident);
   });
 
+  test("through the MCP dream tool: a fix whose words share nothing with the incident still arrives beside it, cued by a person they share; a routine memory about them is not cued", async () => {
+    const c = brain();
+    nextDay(c);
+    const jem = c.schemas.mention({ name: "Jem", kind: "person", source: "Jem", chunkRef: "card-jem", aliases: [], day: c.store.livedDay() });
+    if (!jem.ok || jem.id === null) throw new Error("no card");
+    const s = new McpServer({ counterpart: c, session: SESSION, scope: "/proj" });
+    const incident = String(payload(await s.call("remember", { text: "Sunday: the old cob went down on the ice by the pump and Jem caught the bridle just in time.", title: "The cob went down on the ice", feelings: ["frightened (strong)"] }))["id"]);
+    const routine = String(payload(await s.call("remember", { text: "Jem swept the yard and stacked the kindling by the back door.", title: "Jem swept the yard", salience: 0.2 }))["id"]);
+    // Some unrelated memories, so the shared person is a rare cue.
+    for (let i = 0; i < 6; i++) await s.call("remember", { text: `Filler ${String(i)}: the parish bell was rung at noon for the market, as every Tuesday.`, title: `Market bell ${String(i)}` });
+    const first = await s.call("dream", { phase: "begin", session: SESSION });
+    const d1 = first.structuredContent["dream"] as string;
+    await s.call("dream", { phase: "propose", session: SESSION, dream: d1, changes: [] });
+    await s.call("dream", { phase: "journal", session: SESSION, dream: d1, title: "t", text: "A quiet night." });
+    nextDay(c);
+    nextDay(c);
+    const fix = String(payload(await s.call("remember", { text: "Thursday: Jem brought back frost nails from the farrier and they were all fitted by noon.", title: "Frost nails fitted" }))["id"]);
+    expect(c.store.subjectsOf(fix)).toContain(jem.id);
+    const begin = await s.call("dream", { phase: "begin", session: SESSION });
+    expect(begin.isError ?? false).toBe(false);
+    const bundle = String(begin.structuredContent["bundle"] ?? JSON.stringify(begin.structuredContent));
+    const freshLine = bundle.split("\n").find((l) => l.includes(" · cued: ")) ?? "";
+    expect(freshLine).not.toBe("");
+    expect(bundle).toContain("The cob went down on the ice");
+    // The bundle object says which: the incident is cued beside the fix, the routine one is not.
+    const b = c.dreams.begin({ session: SESSION, scope: "/proj" });
+    if (!b.ok) throw new Error(b.reason);
+    const entry = b.bundle.fresh.find((f) => f.id === fix);
+    expect(entry?.cued ?? []).toContain(incident);
+    expect(entry?.cued ?? []).not.toContain(routine);
+  });
+
   test("through the MCP dream tool: one fix resolves both the incident and the request for the fix; each reads since then", async () => {
     const c = brain();
     nextDay(c);

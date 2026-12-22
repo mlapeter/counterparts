@@ -246,7 +246,7 @@ export interface DreamBundle {
   /** Every memory shown, once, by id — in this part. Later parts carry the rest. */
   readonly memories: Readonly<Record<string, DreamItem>>;
   /** Tonight's new memories, most important first, each with its nearest older neighbours. */
-  readonly fresh: readonly { id: string; neighbours: readonly string[] }[];
+  readonly fresh: readonly { id: string; neighbours: readonly string[]; cued?: readonly string[] }[];
   readonly mixing: readonly string[];
   readonly lookback: readonly string[];
   /**
@@ -1776,7 +1776,7 @@ export class Dreams {
         // halves the earlier one and hides it, and over a day's digest it hid
         // every other topic in it; a dream settle has no relatedness guard, so
         // the line says "about that one thing".
-        "- Since then: when a newer memory fixes or answers a problem, settle it over the problem itself (the fall, the leak, the failure), how: resolved, not only over a request or plan for the fix: a fix may resolve both the incident and the request, so settle each. A plan dropped or news taken back: settle it over the plan, how: changed. Only over a memory about that one thing, not a day of several. A link or a feeling alone is not shown beside the earlier one in recall, so it goes on reading as if it still held.",
+        "- Since then: when a newer memory fixes or answers a problem (look at its cued memories: older felt ones about the same people or things), settle it over the problem itself (the fall, the leak, the failure), how: resolved, not only over a request or plan for the fix: a fix may resolve both the incident and the request, so settle each. A plan dropped or news taken back: settle it over the plan, how: changed. Only over a memory about that one thing, not a day of several. A link or a feeling alone is not shown beside the earlier one in recall, so it goes on reading as if it still held.",
         // NO RECORD IS UNKNOWN (2026-10-26, roadmap S3, guidance only): a gist
         // or a fold says what you did or didn't from a memory that says so.
         `- ${NO_RECORD_RULE}`,
@@ -3237,11 +3237,25 @@ export class Dreams {
     // (`m14 ← m3 m7`, about five characters an id), escaped once.
     let listUsed = 0;
     const listCost = (neighbours: readonly string[], fid: string): number => (lean ? 8 + 6 * neighbours.length : 2 * JSON.stringify({ id: fid, neighbours }).length);
-    const freshOut: { id: string; neighbours: string[] }[] = [];
+    const freshOut: { id: string; neighbours: string[]; cued?: string[] }[] = [];
     const loose: string[] = [];
     // One reader for the whole night: stored neighbours, and the embedding
     // table read at most once for any that have none (Lane 0, scale C1).
     const neighbourOf = this.store.neighbourReader();
+    // How many memories name a subject, read once a night per subject (cued older memories).
+    const namedBy = new Map<string, string[]>();
+    const subjectCount = (sid: string): string[] => {
+      let ms = namedBy.get(sid);
+      if (ms === undefined) {
+        try {
+          ms = this.store.memoriesNaming(sid);
+        } catch {
+          ms = [];
+        }
+        namedBy.set(sid, ms);
+      }
+      return ms;
+    };
     for (const { id: fid } of ranked) {
       const own = lineCost(fid);
       if (freshOut.length > 0 && freshUsed + own > freshRoom) continue;
@@ -3268,10 +3282,20 @@ export class Dreams {
       if (freshOut.length > 0 && (freshUsed + cost > freshRoom || listUsed + listed > T.FRESH_LIST_CHARS)) continue;
       freshUsed += cost;
       listUsed += listed;
+      // CUED OLDER MEMORIES (2026-12-21): only when the room still takes them.
+      let cued = this.cuedOlder(fid, self, new Set([fid, ...neighbours]), queued, see, subjectCount);
+      const cuedCost = cued.filter((n) => !role.has(n) && !neighbours.includes(n)).reduce((sum, n) => sum + lineCost(n), 0);
+      const cuedListed = 6 * cued.length + 8;
+      if (cued.length > 0 && (freshUsed + cuedCost > freshRoom || listUsed + cuedListed > T.FRESH_LIST_CHARS)) cued = [];
+      if (cued.length > 0) {
+        freshUsed += cuedCost;
+        listUsed += cuedListed;
+      }
       role.set(fid, "new");
       for (const n of neighbours) if (!role.has(n)) role.set(n, "neighbour");
+      for (const n of cued) if (!role.has(n)) role.set(n, "neighbour");
       loose.push(...near);
-      freshOut.push({ id: fid, neighbours });
+      freshOut.push({ id: fid, neighbours, ...(cued.length > 0 ? { cued } : {}) });
     }
     // REM MIXING: a few loosely related older memories, picked at random from
     // the loose band of the new memories' neighbourhoods.
@@ -3377,7 +3401,12 @@ export class Dreams {
       const v = see(p.id) as { row: MemoryRow };
       memories[p.id] = this.item(v.row, day, role.get(p.id) ?? "neighbour", p);
     }
-    const fresh = freshOut.filter((f) => !left.has(f.id)).map((f) => ({ id: f.id, neighbours: f.neighbours.filter((n) => !left.has(n)) }));
+    const fresh = freshOut
+      .filter((f) => !left.has(f.id))
+      .map((f) => {
+        const cued = (f.cued ?? []).filter((n) => !left.has(n));
+        return { id: f.id, neighbours: f.neighbours.filter((n) => !left.has(n)), ...(cued.length > 0 ? { cued } : {}) };
+      });
     const tonight = fresh.length;
     // HOW FAR DOWN THE QUEUE TONIGHT REACHED (F1, 2026-10-30): the priority of
     // the last memory taken, in the order they were taken (a carried fold's
@@ -3517,6 +3546,51 @@ export class Dreams {
     // A CHAPTER'S LINE IS ITS SUMMARY when the session wrote one (2026-10-15).
     // LEAN (2026-10-23): each entry by its summary, its address a lookup away.
     return fitEpisodes(summarized(this.store, episodes), { room, owner, day, lineBytes: T.LINE_BYTES, entryChars: T.ENTRY_CHARS, reads: extent, unread, ...(summaries ? { summaries: true } : {}) });
+  }
+
+  /**
+   * CUED OLDER MEMORIES (2026-12-21, the story bench; ROADMAP's design A): the
+   * older memories that share a rarely named subject (a person, place or
+   * thing) with `fid`, ranked by the shared subjects' rarity times how
+   * strongly the older one is felt — the way a new event about someone brings
+   * back the vivid memories about them, which is where a fix meets the
+   * incident it mends when their words share nothing. At most `CUED`, none
+   * already beside it, none newer, queued or not showable. Never throws.
+   */
+  private cuedOlder(
+    fid: string,
+    self: MemoryRow,
+    skip: ReadonlySet<string>,
+    queued: ReadonlySet<string>,
+    see: (mid: string) => { row: MemoryRow } | null,
+    namedBy: (sid: string) => string[],
+  ): string[] {
+    const T = DREAM_TUNABLES;
+    if (!(T.CUED > 0)) return [];
+    try {
+      const total = Math.max(1, this.store.countMemories({ type: "memory" }));
+      const weight = new Map<string, number>();
+      for (const sid of this.store.subjectsOf(fid)) {
+        const ms = namedBy(sid);
+        if (ms.length < 2 || ms.length > T.CUED_SUBJECT_MAX) continue;
+        const idf = Math.log(Math.max(total, ms.length + 1) / ms.length);
+        for (const m of ms) if (!skip.has(m) && !queued.has(m)) weight.set(m, (weight.get(m) ?? 0) + idf);
+      }
+      const scored: { id: string; score: number }[] = [];
+      for (const [m, w] of weight) {
+        const v = see(m);
+        if (v === null || v.row.type !== "memory" || v.row.birth_day > self.birth_day) continue;
+        const charge = emotionalIntensity(this.store.physicsOf(m));
+        if (charge < T.CUED_MIN_CHARGE) continue;
+        scored.push({ id: m, score: w * charge });
+      }
+      return scored
+        .sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : 1))
+        .slice(0, T.CUED)
+        .map((x) => x.id);
+    } catch {
+      return [];
+    }
   }
 
   /**
@@ -4139,8 +4213,11 @@ function leanDreamLines(b: DreamBundle, aliases: AliasMap): string[] {
   out.push(`## self page${b.selfPageChars === null ? "" : ` (${String(b.selfPageChars)} characters whole)`}`, b.selfPage ?? "none");
   out.push(`## wake${b.wakeChars === null ? "" : ` (${String(b.wakeChars)} characters whole)`}`, b.wake ?? "none");
   out.push(`owner: ${b.owner.names.length === 0 ? "none named" : b.owner.names.join(", ")} · memories about them: ${b.owner.memories.length === 0 ? "none" : b.owner.memories.map(s).join(" ")}`);
-  out.push("## fresh: tonight's new, most important first (← its nearest older neighbours)");
-  for (const f of b.fresh) out.push(f.neighbours.length === 0 ? s(f.id) : `${s(f.id)} ← ${f.neighbours.map(s).join(" ")}`);
+  out.push("## fresh: tonight's new, most important first (← its nearest older neighbours; · cued: older felt memories about the same people, places or things, which it may answer or mend)");
+  for (const f of b.fresh) {
+    const near = f.neighbours.length === 0 ? s(f.id) : `${s(f.id)} ← ${f.neighbours.map(s).join(" ")}`;
+    out.push(f.cued === undefined || f.cued.length === 0 ? near : `${near} · cued: ${f.cued.map(s).join(" ")}`);
+  }
   out.push(`mixing (loosely related): ${b.mixing.length === 0 ? "none" : b.mixing.map(s).join(" ")}`);
   out.push(`lookback (felt most, about a week back): ${b.lookback.length === 0 ? "none" : b.lookback.map(s).join(" ")}`);
   out.push(`today (what the day used — reward: drawn on or rated 3; used; useful: rated 2): ${b.today.length === 0 ? "none" : b.today.map((t) => `${s(t.id)} ${t.mark}`).join(" · ")}`);
@@ -4172,6 +4249,7 @@ export function dreamBundleIds(b: DreamBundle): string[] {
   const out: string[] = [];
   for (const f of b.fresh) out.push(f.id);
   for (const f of b.fresh) out.push(...f.neighbours);
+  for (const f of b.fresh) out.push(...(f.cued ?? []));
   out.push(...b.mixing, ...b.lookback, ...b.today.map((t) => t.id));
   for (const m of b.onMind) out.push(...m.ids);
   out.push(...Object.keys(b.memories));

@@ -161,7 +161,8 @@ describe("1. open means someone owes an answer", () => {
       return (entry ? props["memories"]?.items?.properties["status"] : props["status"])?.description;
     };
     for (const d of [statusOf("remember", false), statusOf("session_end", true)]) {
-      expect(d).toBe("asked: a question or request of yours, waiting on them, not one they asked you. One ask per memory.");
+      // "proposed: …" since 2026-12-21 (news of what may happen is a proposal, so `came-up.ts` can cue it later).
+      expect(d).toBe("asked: a question or request of yours, waiting on them, not one they asked you. One ask per memory. proposed: suggested, or news of what may happen, not settled.");
     }
     // How to close one is said on `updates`.
     const updates = (toolSpec("remember")?.inputSchema as { properties: Record<string, { description: string }> }).properties["updates"];
@@ -770,5 +771,38 @@ describe("re-review of #592 — G2 and the nits", () => {
     const night = c.reflections.begin({ session: "s-night" });
     if (!night.ok) throw new Error(night.reason);
     expect(night.bundle.noLongerCarried).toBeUndefined();
+  });
+});
+
+describe("came up again (2026-12-21, core/came-up.ts): an earlier open plan the session's people cue is named in the Stop ask", () => {
+  test("a proposal from an earlier session naming someone this session wrote about is named; a done one, an unnamed one and the common subject are not", async () => {
+    const s1 = server("s-earlier");
+    const c = s1.counterpart;
+    toDay(s1, 1);
+    for (const name of ["Wren", "Tobin"]) {
+      const out = c.schemas.mention({ name, kind: "person", source: name, chunkRef: `card-${name}`, aliases: [], day: c.store.livedDay() });
+      expect(out.ok).toBe(true);
+    }
+    const plan = await remember(s1, { text: "Wren may move her pottery stall to the harbour market next spring.", title: "Wren's stall may move to the harbour", status: "proposed" });
+    const done = await remember(s1, { text: "Wren repainted the stall sign last week.", title: "Wren's new stall sign", status: "done" });
+    const other = await remember(s1, { text: "Tobin is planning a walking trip along the coast in May.", title: "Tobin's coast walk", status: "planned" });
+    expect(c.store.subjectsOf(plan).length).toBeGreaterThan(0);
+    toDay(s1, 3);
+    const s2 = as(c, "s-later");
+    await remember(s2, { text: "Saw Wren at the bakery; she had flour on her sleeves and was in a hurry.", title: "Wren at the bakery" });
+    shut(c);
+    const ask = stopAt("s-later");
+    expect(ask).toContain("Came up again, from before");
+    expect(ask).toContain(`"Wren's stall may move to the harbour" (${plan})`);
+    expect(ask).not.toContain(done);
+    expect(ask).not.toContain(other);
+  });
+
+  test("nothing earlier is cued: no line", async () => {
+    const s = server("s-alone");
+    toDay(s, 1);
+    await remember(s, { text: "The kiln fires at cone six for the stoneware glaze." });
+    shut(s.counterpart);
+    expect(stopAt("s-alone")).not.toContain("Came up again");
   });
 });

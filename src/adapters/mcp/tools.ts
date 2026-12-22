@@ -464,7 +464,7 @@ const TITLE_QUOTE_TEXT = "Name whose words a quoted title is.";
 const STATUS_PROPERTY = {
   type: "string",
   enum: ["done", "planned", "proposed", "asked"],
-  description: "asked: a question or request of yours, waiting on them, not one they asked you. One ask per memory.",
+  description: "asked: a question or request of yours, waiting on them, not one they asked you. One ask per memory. proposed: suggested, or news of what may happen, not settled.",
 } as const;
 
 const KIND_PROPERTY = { type: "string", enum: ["self", "person", "entity", "skill", "place", "fact"] } as const;
