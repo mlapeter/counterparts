@@ -16,12 +16,16 @@ import { join, resolve } from "node:path";
 import { toHookInput } from "../src/adapters/claude-code/bin/hook.js";
 import { ownerRemoval } from "../src/adapters/cli/removal.js";
 import { openAdapter } from "../src/adapters/claude-code/index.js";
+import type { AdapterConfig } from "../src/adapters/config.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { scopesPath, setScope, writeScopes } from "../src/adapters/scopes.js";
 import type { ScopeMode } from "../src/adapters/scopes.js";
 import { TUNABLES as RECALL } from "../src/core/recall/index.js";
 import { foldLeads } from "../src/core/recall/fold-lead.js";
+import { LT3P_ARM } from "../src/core/recall/index.js";
+import { hashArm } from "../src/core/recall/arms.js";
 import { byteLength, render } from "../src/core/recall/render.js";
+import type { Resolved } from "../src/core/recall/render.js";
 import { settle } from "../src/core/reconsolidation.js";
 import { findable } from "./store-fixture.js";
 
@@ -60,9 +64,9 @@ afterEach(() => {
 
 type Adapter = ReturnType<typeof openAdapter>;
 
-function adapter(): Adapter {
+function adapter(extra: Partial<AdapterConfig> = {}): Adapter {
   const a = openAdapter(
-    { dataDir: join(root, "store"), injectionBudgetBytes: 9_000, timeZone: ZONE },
+    { dataDir: join(root, "store"), injectionBudgetBytes: 9_000, timeZone: ZONE, ...extra },
     { command: "/bin/true", args: ["runner"], spawner: () => ({ pid: 1 }), embedder: null, configPath: config },
   );
   closers.push(a.counterpart);
@@ -203,7 +207,7 @@ describe("a folded memory that matched leads its summary's line", () => {
   });
 
   test("a loud line and a preference in full read the same way; a long title is clipped on its own", () => {
-    const lead = { id: "mem_00000000000a", title: "n".repeat(400), titleBytes: 60, after: "" };
+    const lead = { id: "mem_00000000000a", title: "n".repeat(400), titleBytes: 60, after: "", plain: null };
     const r = render(
       { turn: 1, affectFlag: false, surfaced: ["mem_00000000000b"], footnotes: [], preferences: ["mem_00000000000c"], budgetBytes: 4_000, gistBytes: 240, titleBytes: 150, pressureRatio: 0.9 },
       () => ({ title: "the week", gist: "the week's words", lead }),
@@ -243,6 +247,136 @@ test("a memory drawn on, named by the id in front, credits that line", async () 
   expect([...r.credited, ...r.refused.map((x) => x.id)]).toEqual([w.fold]);
   // Never shown at all: refused, as ever.
   expect(a.counterpart.creditDrewOn("sess-drew", [w.shed]).refused).toEqual([{ id: w.shed, reason: "not-shown" }]);
+});
+
+describe("an id read the same way by `rated` and `drewOn`", () => {
+  const ME = "c9c9c9c9-0000-4000-8000-000000000003";
+  /** Shown today, saved on an earlier day: a memory born today takes no credit. */
+  async function shownLater(a: Adapter): Promise<{ walnuts: string; shed: string; fold: string; s: McpServer; uses: (id: string) => number }> {
+    const w = await week(a);
+    setSystemTime(new Date("2026-10-31T15:00:00.000Z"));
+    a.counterpart.store.advanceClock("2026-10-31");
+    expect(lineWith(prompt(a, ME, ASK).injection, w.fold)).toContain(`[${w.walnuts}], in: `);
+    const s = new McpServer({ counterpart: a.counterpart, session: ME, scope: HERE, registryDir: root });
+    return { ...w, s, uses: (id) => a.counterpart.store.row(id)?.uses ?? -1 };
+  }
+
+  test("opened, then drawn on: one use on the memory opened, none on the summary", async () => {
+    const a = adapter();
+    const w = await shownLater(a);
+    const before = [w.uses(w.walnuts), w.uses(w.fold)];
+    expect((await w.s.call("recall", { ids: [w.walnuts] })).isError).not.toBe(true);
+    const out = (await w.s.call("session_end", { session: ME, memories: [], drewOn: [w.walnuts] })).structuredContent;
+    expect(out["drewOn"]).toMatchObject({ credited: [] });
+    // The boundary's credit pass, which is what an open counts through.
+    a.counterpart.creditReferences(ME, { assistantTurns: [], expansions: [w.walnuts] });
+    expect([w.uses(w.walnuts), w.uses(w.fold)]).toEqual([(before[0] as number) + 1, before[1] as number]);
+    // Said again after a restart, which forgets what the tools handed over: still itself.
+    expect(a.counterpart.creditDrewOn(ME, [w.walnuts]).credited).toEqual([]);
+    expect(w.uses(w.fold)).toBe(before[1] as number);
+  });
+
+  test("opened, then rated: the memory opened, in its own lane", async () => {
+    const a = adapter();
+    const w = await shownLater(a);
+    await w.s.call("recall", { ids: [w.walnuts] });
+    const out = (await w.s.call("session_end", { session: ME, memories: [], rated: [{ id: w.walnuts, score: 3 }] })).structuredContent;
+    expect(out["rated"]).toMatchObject({ rated: 1 });
+    const row = JSON.parse(a.counterpart.store.eventLog({ name: "recall.rated", ref: ME, order: "desc", limit: 1 })[0]?.payload ?? "{}") as { ratings: unknown[] };
+    expect(row.ratings).toMatchObject([{ id: w.walnuts, lane: "opened", score: 3 }]);
+    // The read in CHECK-AFTER joins it to its line through the decision row's `part`.
+    expect(leadOf(a, ME, w.fold)).toBe(w.walnuts);
+  });
+
+  test("not opened: both read it as the line's, and the summary has the one use", async () => {
+    const a = adapter();
+    const w = await shownLater(a);
+    const before = [w.uses(w.walnuts), w.uses(w.fold)];
+    const out = (await w.s.call("session_end", { session: ME, memories: [], drewOn: [w.walnuts], rated: [{ id: w.walnuts, score: 3 }] })).structuredContent;
+    expect(out["drewOn"]).toEqual({ credited: [w.fold] });
+    expect(out["rated"]).toMatchObject({ rated: 1 });
+    expect([w.uses(w.walnuts), w.uses(w.fold)]).toEqual([before[0] as number, (before[1] as number) + 1]);
+  });
+});
+
+describe("the bytes", () => {
+  test("the leads go before anything else is cut, weakest first, and then the render is what it was without them", () => {
+    const ids = ["mem_00000000000a", "mem_00000000000b", "mem_00000000000c"];
+    const plain = (id: string): Resolved => ({ title: `week ${id} ${"n".repeat(60)}`, gist: "", standing: { prefix: "", suffix: " (folds in [x])" } });
+    const led = (id: string): Resolved => ({
+      title: plain(id).title,
+      gist: "",
+      lead: { id: `p${id}`, title: "t".repeat(90), titleBytes: 100, after: "", plain: { prefix: "", suffix: " (folds in [x])" } },
+    });
+    const at = (budgetBytes: number, f: (id: string) => Resolved) =>
+      render({ turn: 1, affectFlag: false, surfaced: [], footnotes: ids, beliefs: [{ id: "bel", text: "a belief" }], budgetBytes, gistBytes: 240, titleBytes: 150, pressureRatio: 0.9 }, f);
+    const all = at(9_000, led);
+    expect(all.led).toEqual(ids);
+    const one = at(all.bytes - 1, led);
+    expect(one.trimmed).toEqual([{ lane: "lead", id: ids[2] as string }]);
+    expect([one.led, one.footnotes, one.beliefs]).toEqual([ids.slice(0, 2), ids, ["bel"]]);
+    // From there down: the same words, whatever the budget.
+    for (let b = at(9_000, plain).bytes; b > 150; b -= 40) expect(at(b, led).text).toBe(at(b, plain).text);
+  });
+
+  test("through the hook at the default 2,048: five long summaries (a night's most) keep every footnote, and the row names only the parts shown", async () => {
+    const a = adapter({ injectionBudgetBytes: 2_048 });
+    const store = findable(a.counterpart.store);
+    for (let i = 0; i < 200; i++) store.put({ type: "memory", kind: "fact", body: `Unrelated record ${String(i)} about item${String(i)} and widget${String(i)}.` });
+    const long = "with the whole of what was said about it that afternoon in the garden, start to end";
+    const folds: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const parts: string[] = [];
+      for (const thing of ["walnuts", "ladder"]) parts.push(await remember(a, HERE, { title: `Tamsin and the ${thing}, round ${String(i)}, ${long}`, text: `Tamsin asked about ${thing} number ${String(i)} for the cake.`, salience: 0.7 }));
+      const { s, dream } = await begin(a);
+      folds.push((await propose(a, s, dream, { action: "gist", fold: true, sources: parts, title: `Week ${String(i)} at the allotment, ${long}, and the rest of that week's small jobs`, text: `Week ${String(i)}: small jobs and errands.` })).id);
+    }
+    const on = prompt(a, "sess-tight", ASK);
+    const row = decisionRow(a, "sess-tight");
+    (RECALL as { FOLD_LEAD: boolean }).FOLD_LEAD = false;
+    const off = prompt(adapter({ injectionBudgetBytes: 2_048 }), "sess-tight-off", ASK);
+    expect(byteLength(on.injection)).toBeLessThanOrEqual(2_048);
+    expect([...on.surfaced, ...on.footnotes]).toEqual([...off.surfaced, ...off.footnotes]);
+    const lines = [...row.surfaced, ...row.footnotes].filter((f) => folds.includes(f.id));
+    const led = lines.filter((f) => f.part !== undefined);
+    // Some leads gave way to the bytes, and each that stayed is on its line.
+    expect(lines.length).toBeGreaterThan(led.length);
+    expect(on.injection.split(", in: ")).toHaveLength(led.length + 1);
+    for (const f of led) expect(on.injection).toContain(`[${f.part as string}], in: `);
+  });
+});
+
+describe("LT3-P's pick, through the hook: its line is as it was, in both arms", () => {
+  for (const arm of ["new", "old"] as const) {
+    test(arm, async () => {
+      const a = adapter({ sessionArms: true });
+      const store = findable(a.counterpart.store);
+      for (let i = 0; i < 200; i++) store.put({ type: "memory", kind: "fact", body: `Unrelated record ${String(i)} about item${String(i)} and widget${String(i)}.` });
+      const said = { saidBy: "owner", about: "us", salience: 0.7 };
+      const walnuts = await remember(a, HERE, { title: WALNUTS, text: "Tamsin can't have walnuts in anything: her throat itches for an hour.", ...said });
+      const shed = await remember(a, HERE, { title: "The shed roof is patched", text: "The shed roof was patched with tar paper and kept the rain out.", ...said });
+      const { s, dream } = await begin(a);
+      const fold = (await propose(a, s, dream, { action: "gist", fold: true, saidBy: "owner", sources: [walnuts, shed], title: WEEK, text: "The shed roof holds, and Tamsin keeps clear of walnuts." })).id;
+      setSystemTime(new Date("2026-12-16T15:00:00.000Z"));
+      let me = "";
+      for (let i = 0; me === ""; i++) if (hashArm(LT3P_ARM, `sess-${String(i)}`) === arm) me = `sess-${String(i)}`;
+      const t = prompt(a, me, ASK);
+      const row = decisionRow(a, me) as Row & { lt3p?: { picks: string[]; full: string[] } };
+      expect(row.lt3p?.picks).toEqual([fold]);
+      expect(row.lt3p?.full).toEqual(arm === "new" ? [fold] : []);
+      expect(t.injection).not.toContain(WALNUTS);
+      expect(leadOf(a, me, fold)).toBeUndefined();
+      expect(lineWith(t.injection, fold)).toContain("(folds in [");
+      // The id its line carries is the one a session can rate.
+      expect(a.counterpart.rateShown(me, [{ id: fold, score: 3 }]).rated.map((x) => x.id)).toEqual([fold]);
+      const on = t.injection;
+      (RECALL as { FOLD_LEAD: boolean }).FOLD_LEAD = false;
+      const other = adapter({ sessionArms: true });
+      let me2 = "";
+      for (let i = 0; me2 === ""; i++) if (hashArm(LT3P_ARM, `again-${String(i)}`) === arm) me2 = `again-${String(i)}`;
+      expect(prompt(other, me2, ASK).injection).toBe(on);
+    });
+  }
 });
 
 describe("never out of date", () => {
@@ -321,6 +455,25 @@ describe("never what the turn would not show by itself", () => {
     const t = prompt(a, "sess-shut", ASK);
     expect(t.injection).not.toContain(WALNUTS);
     expect(leadOf(a, "sess-shut", w.fold)).toBeUndefined();
+  });
+
+  test("a summary of two folders with one off: only the open folder's memory can lead", async () => {
+    const a = adapter();
+    setting({ [HERE]: "on", [SHUT]: "on" });
+    const store = findable(a.counterpart.store);
+    for (let i = 0; i < 200; i++) store.put({ type: "memory", kind: "fact", body: `Unrelated record ${String(i)} about item${String(i)} and widget${String(i)}.` });
+    const walnuts = await remember(a, HERE, { title: WALNUTS, text: "Tamsin can't have walnuts in anything: her throat itches for an hour.", salience: 0.7 });
+    const shed = await remember(a, SHUT, { title: "The shed roof is patched", text: "The shed roof was patched with tar paper and kept the rain out.", salience: 0.7 });
+    const { s, dream } = await begin(a);
+    const fold = (await propose(a, s, dream, { action: "gist", fold: true, sources: [walnuts, shed], title: WEEK, text: "The shed roof holds, and Tamsin keeps clear of walnuts." })).id;
+    const both = "Do walnuts make Tamsin's throat itch for an hour, and is the shed roof patched?";
+    prompt(a, "sess-both", both);
+    expect(leadOf(a, "sess-both", fold)).toBe(shed);
+    setting({ [HERE]: "on", [SHUT]: "off" });
+    const t = prompt(a, "sess-one-off", both);
+    expect(leadOf(a, "sess-one-off", fold)).toBe(walnuts);
+    expect(t.injection).not.toContain("The shed roof is patched");
+    expect(prompt(a, "sess-one-off-2", "Is the tar paper on the shed roof still good?").injection).not.toContain("The shed roof is patched");
   });
 
   test("held back by LT3-D: not named, though the gate only records the hold for a quiet one", async () => {

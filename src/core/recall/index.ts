@@ -1071,61 +1071,6 @@ export class Recall {
       ...along.filter((x) => !gated.verdicts.some((v) => v.id === x.id)).map((x) => x.verdict),
     ];
 
-    // A SUMMARY'S LINE LEADS WITH THE FOLDED MEMORY THAT MATCHED (2026-12-22,
-    // `fold-lead.ts`): which part, by the summary's id. Its verdict says so by id.
-    const leads = this.tunables.FOLD_LEAD
-      ? foldLeads({
-          store: this.store,
-          day,
-          shown: [...gated.surfaced, ...gated.footnotes].map((c) => c.id),
-          candidates,
-          verdicts: gated.verdicts,
-          ...(turn.namedClosed === undefined ? {} : { closed: turn.namedClosed }),
-          ...(lt3dArm === "new" ? { held: lt3dHold } : {}),
-        })
-      : new Map<string, FoldLead>();
-    clock.lap("settledOver");
-    const verdicts = leads.size === 0 ? judged : judged.map((v) => (leads.has(v.id) ? { ...v, part: (leads.get(v.id) as FoldLead).id } : v));
-
-    const docs = new Map<string, ProseDoc>();
-    for (const c of candidates) docs.set(c.id, c.doc);
-    for (const x of along) docs.set(x.id, x.doc);
-    // Quiet pointers render with their one-word label (`FRAMING.linked`).
-    const linked = new Set(candidates.filter((c) => c.linkOnly === true).map((c) => c.id));
-    const lifted = new Set(candidates.filter((c) => c.lifted === true).map((c) => c.id));
-    // A memory's standing in a contradiction (2026-09-29): read once per id per
-    // build — the trim loop composes more than once.
-    const standings = new Map<string, { prefix: string; suffix: string } | null>();
-    const standing = (id: string): { prefix: string; suffix: string } | null => {
-      if (!standings.has(id)) {
-        // The render so far is the render's; the lookup is the settled pairs' (LT2).
-        clock.lap("render");
-        let s: { prefix: string; suffix: string } | null = null;
-        try {
-          // Its `(earlier: …)` pointers, the best-reached this turn first.
-          s = standingOf(this.store, id, { rank: (e) => byId.get(e)?.activation, led: leads.has(id) });
-        } catch {
-          s = null;
-        }
-        standings.set(id, s);
-        clock.lap("settledOver");
-      }
-      return standings.get(id) ?? null;
-    };
-    // A reader host's own note says whose it is (CX2, `reader-note.ts`), once per id per build.
-    const readers = new Map<string, string | null>();
-    const readerOf = (id: string): string | null => {
-      if (!readers.has(id)) {
-        let line: string | null = null;
-        try {
-          line = readerNoteLine(this.store.row(id));
-        } catch {
-          line = null;
-        }
-        readers.set(id, line);
-      }
-      return readers.get(id) ?? null;
-    };
     // LT3-P (2026-12-01, an experiment, `prefs.ts`): the owner preferences the
     // turn cued into the quiet tier, on a session with an arm for it — never
     // `armOf`, whose default "new" would promote on every store. "new" shows
@@ -1147,16 +1092,74 @@ export class Recall {
             this.tunables.LT3P_MAX_PER_TURN,
           );
     const promoted = lt3pArm === "new" && lt3p !== null ? new Set(lt3p.picks) : new Set<string>();
+
+    // A SUMMARY'S LINE LEADS WITH THE FOLDED MEMORY THAT MATCHED (2026-12-22,
+    // `fold-lead.ts`): which part, by the summary's id. Never on a memory LT3-P
+    // picked, in either arm: its full showing stays as it was, and an open of the
+    // pick (the read the arms are compared on) isn't drawn off to the part.
+    const leads = this.tunables.FOLD_LEAD
+      ? foldLeads({
+          store: this.store,
+          day,
+          shown: [...gated.surfaced, ...gated.footnotes].map((c) => c.id).filter((id) => lt3p === null || !lt3p.picks.includes(id)),
+          candidates,
+          verdicts: gated.verdicts,
+          ...(turn.namedClosed === undefined ? {} : { closed: turn.namedClosed }),
+          ...(lt3dArm === "new" ? { held: lt3dHold } : {}),
+        })
+      : new Map<string, FoldLead>();
+    clock.lap("settledOver");
+
+    const docs = new Map<string, ProseDoc>();
+    for (const c of candidates) docs.set(c.id, c.doc);
+    for (const x of along) docs.set(x.id, x.doc);
+    // Quiet pointers render with their one-word label (`FRAMING.linked`).
+    const linked = new Set(candidates.filter((c) => c.linkOnly === true).map((c) => c.id));
+    const lifted = new Set(candidates.filter((c) => c.lifted === true).map((c) => c.id));
+    // A memory's standing in a contradiction (2026-09-29): read once per id per
+    // build — the trim loop composes more than once.
+    const standings = new Map<string, { prefix: string; suffix: string } | null>();
+    const standing = (id: string, led = false): { prefix: string; suffix: string } | null => {
+      const key = led ? `led ${id}` : id;
+      if (!standings.has(key)) {
+        // The render so far is the render's; the lookup is the settled pairs' (LT2).
+        clock.lap("render");
+        let s: { prefix: string; suffix: string } | null = null;
+        try {
+          // Its `(earlier: …)` pointers, the best-reached this turn first.
+          s = standingOf(this.store, id, { rank: (e) => byId.get(e)?.activation, led });
+        } catch {
+          s = null;
+        }
+        standings.set(key, s);
+        clock.lap("settledOver");
+      }
+      return standings.get(key) ?? null;
+    };
+    // A reader host's own note says whose it is (CX2, `reader-note.ts`), once per id per build.
+    const readers = new Map<string, string | null>();
+    const readerOf = (id: string): string | null => {
+      if (!readers.has(id)) {
+        let line: string | null = null;
+        try {
+          line = readerNoteLine(this.store.row(id));
+        } catch {
+          line = null;
+        }
+        readers.set(id, line);
+      }
+      return readers.get(id) ?? null;
+    };
     const resolve: Resolve = (id) => {
       const doc = docs.get(id);
       const base0 = resolveDoc(doc, id);
       const base = promoted.has(id) && doc !== undefined ? { ...base0, body: doc.body } : base0;
       const who = readerOf(id);
       const r = who === null ? base : { ...base, reader: who };
-      const st = standing(id);
       const led = leads.get(id);
+      const st = standing(id, led !== undefined);
       const partNote = led === undefined ? null : readerOf(led.id);
-      const lead = led === undefined ? {} : { lead: { id: led.id, title: resolveDoc(docs.get(led.id), led.id).title, titleBytes: this.tunables.FOLD_LEAD_TITLE_BYTES, after: `${led.suffix}${partNote === null ? "" : ` (${partNote})`}` } };
+      const lead = led === undefined ? {} : { lead: { id: led.id, title: resolveDoc(docs.get(led.id), led.id).title, titleBytes: this.tunables.FOLD_LEAD_TITLE_BYTES, after: `${led.suffix}${partNote === null ? "" : ` (${partNote})`}`, plain: standing(id) } };
       const withStanding = { ...r, ...lead, ...(st === null ? {} : { standing: { prefix: st.prefix, suffix: st.suffix } }) };
       if (alongIds.has(id)) return { ...withStanding, seeAlso: true, titleBytes: this.tunables.SEE_ALSO_TITLE_BYTES };
       return linked.has(id) ? { ...withStanding, linked: true } : withStanding;
@@ -1180,6 +1183,9 @@ export class Recall {
       resolve,
     );
     clock.lap("render");
+    // Which part each line led with, by id, as rendered (a lead cut for bytes is not one).
+    const led = new Set(rendered.led);
+    const verdicts = led.size === 0 ? judged : judged.map((v) => (led.has(v.id) ? { ...v, part: (leads.get(v.id) as FoldLead).id } : v));
 
     const nothingAdmitted =
       gated.surfaced.length === 0 && gated.footnotes.length === 0 && !gated.affectFlag;

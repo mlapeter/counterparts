@@ -764,9 +764,12 @@ its parts, the line reads `<part's title> [part], in: <summary> [summary]`, in p
 dedup, floor, bar, echo, project and LT3-D's hold), not removed or held for removal, not below
 reach, not closed by the folder setting; and only one with no change, correction or doubt of its
 own over it, under a summary that is itself current. Otherwise the line is as it was, so an
-out-of-date title still never shows without what replaced it. The showing on record is the
+out-of-date title still never shows without what replaced it. Never on LT3-P's pick, in either arm.
+Under byte pressure the leads go first (lane `lead`), before any belief, preference or footnote, and
+the line is then as it was. The showing on record is the
 summary's (`part` on its decision row names the part, by id); a rating given by the part's id is
-read as that line's, and so is a `drewOn` (`Counterpart#linesOf`).
+read as that line's, and so is a `drewOn`, unless this session opened that
+part, which is then read as itself by both (`Counterpart#linesOf`).
 
 ## 6c. A deliberate result says where it came from (2026-09-30)
 

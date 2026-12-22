@@ -4551,7 +4551,7 @@ export class Counterpart {
     }
   }
 
-  creditDrewOn(sessionId: string, named: readonly string[], opts: { at?: string } = {}): DrewOnResult {
+  creditDrewOn(sessionId: string, named: readonly string[], opts: { at?: string; opened?: Iterable<string> } = {}): DrewOnResult {
     const day = this.store.livedDay();
     const ids = [...new Set(named.map((id) => id.trim()).filter((id) => id.length > 0))];
     const credited: string[] = [];
@@ -4578,7 +4578,7 @@ export class Counterpart {
     let slots =
       DREW_ON_MAX_PER_BOUNDARY -
       Object.values(state.credited).filter((c) => c.tier === "engaged" && c.day === day && c.turn === state.turn).length;
-    for (const id of new Set(ids.map(this.linesOf(sessionId, ids, shown)))) {
+    for (const id of new Set(ids.map(this.linesOf(sessionId, ids, shown, opts.opened)))) {
       const refuse = (reason: string): void => {
         refused.push({ id, reason });
       };
@@ -4674,15 +4674,17 @@ export class Counterpart {
    * A summary's line may lead with the folded memory that matched
    * (`recall/fold-lead.ts`), so its first id is the part's while the showing on
    * record is the summary's. A part's id named back (`rated`, `drewOn`) means
-   * that line: this gives the id to read each as. An id shown or opened itself
-   * stays, and so does a part whose summary is named by its own id in the same call.
+   * that line: this gives the id to read each as. An id shown, credited or
+   * opened itself (`opened`: what the adapter's tools handed the session) stays, and so does a part whose summary is named by its own id in the same call.
    */
-  private linesOf(sessionId: string, named: readonly string[], shown: { has(id: string): boolean }): (id: string) => string {
+  private linesOf(sessionId: string, named: readonly string[], shown: { has(id: string): boolean }, opened: Iterable<string> = []): (id: string) => string {
     if (!named.some((id) => id.length > 0 && !shown.has(id))) return (id) => id;
     const led = ledLines(this.store, sessionId, RECALL_DECISION_EVENT);
     const own = new Set(named);
+    // Opened, and credited for it at an earlier boundary: known after a restart too.
+    const itself = new Set([...opened, ...Object.keys(this.recall.gateState(sessionId).credited)]);
     return (id) => {
-      const line = shown.has(id) ? undefined : led.get(id);
+      const line = shown.has(id) || itself.has(id) ? undefined : led.get(id);
       return line === undefined || !shown.has(line) || own.has(line) ? id : line;
     };
   }

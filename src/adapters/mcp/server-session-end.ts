@@ -648,7 +648,7 @@ export function drewOnField(server: McpServer, raw: unknown, via: "session_end" 
   try {
     // The calendar day, so a dated memory drawn on stops coming back as a
     // footnote this window (`Prospective#actedOn`, 2026-10-11).
-    out = server.counterpart.creditDrewOn(session, raw as string[], { at: server["today"]() });
+    out = server.counterpart.creditDrewOn(session, raw as string[], { at: server["today"](), opened: handedTo(server, session) });
   } catch (err) {
     return { credited: [], reason: "threw", detail: String((err as Error).message ?? err) };
   }
@@ -689,6 +689,12 @@ export function drewOnField(server: McpServer, raw: unknown, via: "session_end" 
   };
 }
 
+/** What this server's tools handed the session, by id (`seenBySession`): `rated` and `drewOn` read an id by the same set. */
+function handedTo(server: McpServer, session: string): Set<string> {
+  const seen = server["seenBySession"];
+  return new Set<string>([...(seen.get(server["seenKey"]()) ?? []), ...(seen.get(session) ?? [])]);
+}
+
 /**
  * THE `rated` FIELD on `session_end` (2026-10-14; Mike's call, lightly held;
  * since 2026-10-19 an experiment counts the scores as use — `rateShown`): the
@@ -721,8 +727,7 @@ export function ratedField(server: McpServer, raw: unknown, drewOnOutcome: Recor
   }
   const session = server.session as string;
   try {
-    const seen = server["seenBySession"];
-    const opened = new Set<string>([...(seen.get(server["seenKey"]()) ?? []), ...(seen.get(session) ?? [])]);
+    const opened = handedTo(server, session);
     const credited = drewOnOutcome?.["credited"];
     const drewOn = Array.isArray(credited) ? credited.filter((x): x is string => typeof x === "string") : [];
     const out = server.counterpart.rateShown(session, raw, { opened, drewOn, at: server["today"]() });

@@ -109,7 +109,7 @@ export const FRAMING = {
   preferencesHeader: "Standing preferences this touches (in full; rate like footnotes):",
 } as const;
 
-export type Lane = "belief" | "preference" | "footnote" | "surfaced" | "affect";
+export type Lane = "lead" | "belief" | "preference" | "footnote" | "surfaced" | "affect";
 
 /**
  * The explicit trim order: cheapest-to-lose first. The beliefs slot is an
@@ -117,6 +117,8 @@ export type Lane = "belief" | "preference" | "footnote" | "surfaced" | "affect";
  * first, weakest belief first, and never takes a footnote's room. Footnotes are
  * pointers and go weakest-first; surfaced gists are rare and expensive to have
  * earned; the affect flag is one content-free line and is the last thing standing.
+ * Before any of them go the leads (lane `lead`, `fold-lead.ts`): a line's extra
+ * words never cost another memory its line.
  */
 export const TRIM_ORDER: readonly Lane[] = ["belief", "footnote", "surfaced", "affect"];
 
@@ -177,9 +179,16 @@ export interface Resolved {
    * THE FOLDED MEMORY THIS SUMMARY'S LINE LEADS WITH (2026-12-22,
    * `fold-lead.ts`): the one the turn matched, by title and id, `in:` the
    * summary. In front of everything else, its title clipped on its own.
-   * `after`: its own pointers, as its line alone would carry. Absent: none.
+   * `after`: its own pointers, as its line alone would carry. `plain`: the
+   * line's standing without the lead, for when the bytes don't fit it. Absent: none.
    */
-  readonly lead?: { readonly id: string; readonly title: string; readonly titleBytes: number; readonly after: string };
+  readonly lead?: {
+    readonly id: string;
+    readonly title: string;
+    readonly titleBytes: number;
+    readonly after: string;
+    readonly plain: { readonly prefix: string; readonly suffix: string } | null;
+  };
   /**
    * A reader host's own note (CX2, `core/reader-note.ts`): "gpt-x in Codex's own
    * note about itself and the owner — not about us". After the text, outside the
@@ -239,6 +248,8 @@ export interface RenderResult {
   /** What the beliefs slot cost: its header, lines and blank line, in bytes; 0 when none. */
   readonly beliefBytes: number;
   readonly affectFlag: boolean;
+  /** The lines that led with a folded memory (`Resolved.lead`), by the summary's id. */
+  readonly led: string[];
   readonly trimmed: TrimEvent[];
   /** The tail line, or null on a quiet turn. */
   readonly sentinel: string | null;
@@ -371,13 +382,21 @@ function compose(
  * never emitted, and a truncated one is not a smaller injection but a corrupted
  * one.
  */
-export function render(input: RenderInput, resolve: Resolve): RenderResult {
+export function render(input: RenderInput, resolveLine: Resolve): RenderResult {
   const surfaced = [...input.surfaced];
   const footnotes = [...input.footnotes];
   const beliefs = [...(input.beliefs ?? [])];
   const preferences = [...(input.preferences ?? [])];
   let affect = input.affectFlag;
   const trimmed: TrimEvent[] = [];
+  // The lines still leading with a folded memory, weakest last (footnotes, then loud).
+  const leading = [...surfaced, ...preferences, ...footnotes].filter((id) => resolveLine(id).lead !== undefined);
+  const resolve: Resolve = (id) => {
+    const r = resolveLine(id);
+    if (r.lead === undefined || leading.includes(id)) return r;
+    const { lead, standing: _, ...plain } = r;
+    return lead.plain === null ? plain : { ...plain, standing: lead.plain };
+  };
 
   if (surfaced.length === 0 && footnotes.length === 0 && beliefs.length === 0 && preferences.length === 0 && !affect) {
     return {
@@ -390,6 +409,7 @@ export function render(input: RenderInput, resolve: Resolve): RenderResult {
       preferences: [],
       beliefBytes: 0,
       affectFlag: false,
+      led: [],
       trimmed,
       sentinel: null,
       pressure: false,
@@ -409,12 +429,19 @@ export function render(input: RenderInput, resolve: Resolve): RenderResult {
         preferences,
         beliefBytes: c.beliefBytes,
         affectFlag: affect,
+        led: leading,
         trimmed,
         sentinel: c.sentinel,
         pressure: c.bytes >= input.budgetBytes * input.pressureRatio,
       };
     }
     let cut = false;
+    // The leads first, weakest line first: the render is then what it was without them.
+    const lead = leading.pop();
+    if (lead !== undefined) {
+      trimmed.push({ lane: "lead", id: lead });
+      continue;
+    }
     // LT3-P: after the beliefs slot, before any footnote, a full preference
     // gives way to its title, at the head of the footnotes (it was cued first).
     if (beliefs.length === 0 && preferences.length > 0) {
@@ -458,6 +485,7 @@ export function render(input: RenderInput, resolve: Resolve): RenderResult {
         preferences: [],
         beliefBytes: 0,
         affectFlag: false,
+        led: [],
         trimmed,
         sentinel: null,
         pressure: true,

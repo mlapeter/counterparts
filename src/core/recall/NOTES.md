@@ -2560,7 +2560,16 @@ part in front. `fold-lead.ts` reads the gate's verdict rather than asking its qu
 - **The other parts' ids are left off that line.** They were bare ids, and opening the summary names
   them. A line with no lead keeps them.
 - **The part is not recorded as shown.** The summary is, as before, so dedup, habituation and coverage
-  count one line once. Its id is the first on the line, though, so a rating or a `drewOn` by it goes to the line.
+  count one line once. Its id is the first on the line, though, so a rating or a `drewOn` by it goes to the line,
+  unless the session opened the part: then both read it as itself, and the open is its one use.
+- **LT3-P's pick has no lead, in either arm.** Its full showing is recorded apart (`lt3p.full`), where
+  `ledLines` doesn't look; and the arms are compared on opens of the pick, which a lead in the "old"
+  arm would draw to the part.
+- **The leads give way first.** Before anything else is cut, weakest line first, and each line goes back
+  to its old words. `part` is on the row only for a lead that was rendered.
+- **What no record shows.** 11-14 also told the night to keep rulings and lessons out of folds, because
+  a fold says what holds NOW: the week's own outcome can overtake a part with nothing recorded over it.
+  A lead then puts that part's title in front, with the summary after it. Read by hand in the check.
 - **A part below reach isn't named.** A fold halves its parts, so a routine one often is. It would
   not have shown by itself either.
 - **The folder setting is stricter here than for a memory the words reach alone**, which it does not
