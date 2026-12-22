@@ -466,6 +466,11 @@ export class SpanBuffer {
     return out.redacted;
   }
 
+  /** The scan's output (2026-12-22): what a hash is taken of (encode NOTES 6), and an item's `settlesWhen`. */
+  redactedText(text: string): string {
+    return this.redactFn === undefined ? text : this.redactFn(text).redacted;
+  }
+
   /**
    * A turn boundary: append what is new since this session's cursor, then advance.
    *

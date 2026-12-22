@@ -19,7 +19,7 @@ import { gateAliases } from "./aliases.js";
 import { emotionClassifierRecord, gateEmotion } from "./emotion.js";
 import { contentFloor } from "./floor.js";
 import { hedgePrecision } from "./precision.js";
-import { scanSecrets } from "./secrets.js";
+import { NUMBER_FAMILIES, redactTitle, scanSecrets } from "./secrets.js";
 import { tagSalience } from "./salience.js";
 import type { NoveltyResult } from "./salience.js";
 import { EncodeError } from "./types.js";
@@ -86,12 +86,14 @@ export function gateProposal(input: GateInput, opts: BatteryOptions = {}): Batte
   // ── 1. secrets ────────────────────────────────────────────────────────────
   // Handles first: the ops rule (§3). A credential must never become an entity
   // the store indexes, so a secret in a NAME rejects the whole operation rather
-  // than being quietly redacted into a nonsense handle.
+  // than being quietly redacted into a nonsense handle. A card or Social Security
+  // number in the TITLE is the exception (2026-12-22): it can be a false alarm, so
+  // it is taken out of the title (`redactTitle`) and the memory is kept.
   let secretInName = false;
   for (const handle of p.handles ?? []) {
     const scan = scanSecrets(handle, "handle");
     if (scan.fired) {
-      secretInName = true;
+      if (handle !== p.title || !scan.findings.every((f) => NUMBER_FAMILIES.has(f.family))) secretInName = true;
       secretFindings.push(...scan.findings);
     }
   }
@@ -271,7 +273,8 @@ export function gateProposal(input: GateInput, opts: BatteryOptions = {}): Batte
     unresolved: p.unresolved ?? false,
     records,
   };
-  if (p.title !== undefined) accepted.title = p.title;
+  const title = p.title === undefined ? "" : redactTitle(p.title, p.content);
+  if (title !== "") accepted.title = title;
   if (p.scope !== undefined) accepted.scope = p.scope;
 
   events.push({

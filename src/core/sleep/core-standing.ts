@@ -22,6 +22,7 @@
  * column: actions and reasons are TEXT values of `core_events` (v8).
  */
 
+import { redactSecrets } from "../encode/secrets.js";
 import { band } from "../physics/index.js";
 import type { Store } from "../store/index.js";
 import type { MemoryRow } from "../store/operational.js";
@@ -145,7 +146,8 @@ export function retiredByReflection(store: Pick<Store, "coreEvents">, id: string
  */
 export function keepCore(store: Store, input: { id: string; why: string; actor: CoreDecisionActor; day?: number; dreamId?: string | null }): CoreDecision {
   if (store.observer) return { ok: false, reason: "observer" };
-  const why = input.why.trim();
+  // Scanned here, for every door.
+  const why = redactSecrets(input.why).trim();
   if (why.length === 0) return { ok: false, reason: "reason-required" };
   const row = store.row(input.id);
   if (row === undefined) return { ok: false, reason: "unknown-id" };
@@ -182,7 +184,7 @@ export function keepCore(store: Store, input: { id: string; why: string; actor: 
  */
 export function retireCore(store: Store, input: { id: string; reason: string; actor: CoreDecisionActor; day?: number; dreamId?: string | null }): CoreDecision {
   if (store.observer) return { ok: false, reason: "observer" };
-  const reason = input.reason.trim();
+  const reason = redactSecrets(input.reason).trim();
   if (reason.length === 0) return { ok: false, reason: "reason-required" };
   const row = store.row(input.id);
   if (row === undefined) return { ok: false, reason: "unknown-id" };

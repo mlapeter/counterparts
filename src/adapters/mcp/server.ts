@@ -63,6 +63,7 @@ import type { AskFolders, Neighbour } from "../../core/reconsolidation.js";
 import { addDays, daySpan, localDate, todayIn } from "../../core/time.js";
 import { updatedDay } from "../../core/updated.js";
 import type { Recurrence } from "../../core/time.js";
+import { redactSecrets } from "../../core/encode/index.js";
 import type { Counterpart, DepositResult, SentFacts } from "../../core/counterpart.js";
 import { LAST_EXCHANGE_HANDLE, lastExchangeAnswer } from "../../core/handoff/last-exchange.js";
 import { HANDOFFS_HERE_HANDLE } from "../../core/handoff/index.js";
@@ -350,6 +351,7 @@ import {
   readRelayedFrom,
   readTags,
   relayDiffers,
+  removedOf,
   reminderEcho,
   quietedEcho,
   saidByUnread,
@@ -1762,7 +1764,7 @@ export class McpServer {
         // used to drop `""` as though it had not been given, so the console
         // cleared a note and this tool silently kept it — the same two words
         // meaning different things depending on which door you used.
-        ...(typeof args["note"] === "string" ? { note: args["note"] } : {}),
+        ...(typeof args["note"] === "string" ? { note: redactSecrets(args["note"]) } : {}),
       });
     const next = apply(read?.registry ?? null);
     try {
@@ -2088,7 +2090,7 @@ export class McpServer {
       readNoneWords(clean);
     }
     const done = await this.rememberRouted(clean, notes);
-    const out = this.withWriteNotes(done, notes);
+    const out = this.withRemoved(this.withWriteNotes(done, notes), clean, notes);
     this.noteWrite("remember", out, [notes]);
     return out;
   }
@@ -2325,6 +2327,7 @@ export class McpServer {
       return this.refuse("remember", "threw", { detail: threwDetail(err) });
     }
     relayDiffers(deposit, relayedFrom, notes);
+    for (const family of deposit.redacted ?? []) notes.removed.add(family);
     const neighbours = this.neighboursOf(deposit, [], CONTRADICTION_TUNABLES.NEIGHBOURS, session);
     this.markSeen([...neighbours.map((n) => n.id), ...(deposit.slot === undefined ? [] : [deposit.slot.over])]);
     const feltNow = nowArg === undefined ? null : this.feelingsNowOutcome(nowArg as unknown[]);
@@ -5883,6 +5886,13 @@ export class McpServer {
     const extra = notes.payload(factDrops);
     if (Object.keys(extra).length === 0) return result;
     return this.result({ ...body, ...extra }, result.isError === true);
+  }
+
+  /** The answer with its `removed` sentence, when there is one (`server-args.ts#removedOf`). */
+  private withRemoved(result: ToolResult, args: Record<string, unknown>, notes: WriteNotes): ToolResult {
+    const body = result.structuredContent;
+    const said = removedOf(args, body["stored"] === true, body["gate"], notes.removed);
+    return said.removed === undefined ? result : this.result({ ...body, ...said }, result.isError === true);
   }
 
   /**

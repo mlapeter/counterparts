@@ -58,7 +58,7 @@ import {
   summaryOf,
   summaryTitle,
 } from "./summaries.js";
-import { scanSecrets } from "../encode/secrets.js";
+import { redactSecrets, redactTitle, scanSecrets } from "../encode/secrets.js";
 import {
   IDENTITY_CORE_ROLE,
   byteLength,
@@ -2613,6 +2613,8 @@ export class Self {
    * console writes `owner`, and `writer` is S2's.
    */
   revisePage(body: string, opts: PageWriteOptions): PageRevision {
+    // The reason is kept with every version and on the log: scanned too (2026-12-22).
+    opts = { ...opts, reason: redactSecrets(opts.reason) };
     const day = opts.day ?? this.store.livedDay();
     // THE PAGE'S OWN "LAST REVISED" LINE IS LEFT OUT (2026-10-09), before the
     // caps and the gate see it: the wake dates the page, and a stored page that
@@ -2818,7 +2820,7 @@ export class Self {
               // (2026-10-20), so a page kept at the run's end keeps it.
               ...(opts.trace === undefined ? {} : { trace: traceFor(storedAs(text), opts.trace).trace }),
               // What it named as set down (PG1), kept with it for the run's end.
-              ...(opts.setDown === undefined || opts.setDown.length === 0 ? {} : { setDown: opts.setDown.map((n) => ({ line: n.line, why: n.why, ...(n.skill === undefined ? {} : { skill: n.skill }) })) }),
+              ...(opts.setDown === undefined || opts.setDown.length === 0 ? {} : { setDown: opts.setDown.map((n) => ({ line: redactSecrets(n.line), why: redactSecrets(n.why), ...(n.skill === undefined ? {} : { skill: n.skill }) })) }),
             },
           },
         });
@@ -3246,6 +3248,7 @@ export class Self {
    * a session's judgement in the moment earns that.
    */
   clearPage(opts: { reason: string; day?: number }): PageRevision {
+    opts = { ...opts, reason: redactSecrets(opts.reason) };
     const day = opts.day ?? this.store.livedDay();
     const none = {
       id: null,
@@ -4052,6 +4055,12 @@ export class Self {
     // and a credential in one landed durably before this gate existed (found by
     // the composition root's caller-universality test, fixed the same day). The
     // gate's text — possibly redacted — is what gets written, never the draft.
+    // The title is scanned by itself (2026-12-22), whole, before the line below may cut it.
+    if (opts.title !== undefined) {
+      const { title, ...rest } = opts;
+      const kept = redactTitle(title);
+      opts = kept === "" && title.trim() !== "" ? rest : { ...rest, title: kept };
+    }
     // A CHAPTER TITLE IS A LINE (OM27-A, P3(a)): on the episode's first
     // chapter, the one whose title is kept, a title that is the chapter
     // written into its heading moves whole to the head of the text, before

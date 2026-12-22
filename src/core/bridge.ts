@@ -103,7 +103,7 @@ export function batteryGate(vectors?: VectorSource): GateFn {
     // A refused proposal is not a memory, so it is not a vector either — and it
     // is emphatically not something to send to a third party on the way out.
     if (!verdict.ok) return verdict;
-    const vec = await vectors.vector(input.title, verdict.content);
+    const vec = await vectors.vector(verdict.title ?? null, verdict.content);
     const novelty = computeNovelty(vec, vec === null ? [] : vectors.context(vec));
     return { ...verdict, novelty: novelty.novelty };
   };
@@ -152,6 +152,7 @@ function verdictFor(
     return {
       ok: true,
       content: g.content,
+      title: g.title ?? null,
       aliases: g.aliases,
       // THE RECORDS TRAVEL NOW (replay INTERFACE-GAPS §2a). They used to be
       // dropped here on both arms, which left the authored door with two facts

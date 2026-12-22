@@ -696,6 +696,9 @@ export interface DepositResult {
   readonly mint: MintResult | null;
   /** The battery's own name for its refusal, when the battery refused. */
   readonly gate: string | null;
+  /** The secret families the gate took out of this deposit (`encode/secrets.ts`),
+   *  accepted or refused. Names only, never a value. Absent when it took nothing. */
+  readonly redacted?: readonly string[];
   /** Span hashes this deposit took off the sweep's input pile. */
   readonly covers: readonly string[];
   /** Intake's own name for a malformed draft (`KIND_UNKNOWN`, `CONTENT_EMPTY`,

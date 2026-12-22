@@ -120,6 +120,7 @@ import type {
   UpdatesResolution,
 } from "./remember/index.js";
 import { redactSecrets, scanSecrets } from "./encode/index.js";
+import { redactTitle } from "./encode/secrets.js";
 import { TUNABLES as SCHEMAS_TUNABLES } from "./schemas/tunables.js";
 import { similarity as textSimilarity } from "./remember/updates.js";
 import { OWN_PLUMBING_META_KEY } from "./remember/own-plumbing.js";
@@ -5714,7 +5715,10 @@ export class Counterpart {
     // The GATE's text, never the draft — the same rule ingestion follows.
     const body = verdict.text !== undefined && verdict.text.length > 0 ? verdict.text : text;
     const { scope } = opts;
-    const written = this.self.appendChapter(sessionId, body, opts);
+    // A value taken out of the text goes from the title too; only here is the text still whole. A title left empty is not sent.
+    const { title, ...untitled } = opts;
+    const kept = title === undefined ? "" : redactTitle(title, text);
+    const written = this.self.appendChapter(sessionId, body, kept === "" && (title ?? "").trim() !== "" ? untitled : opts.title === undefined ? opts : { ...opts, title: kept });
     // A CHAPTER WRITES THE SESSION'S STRETCH UP (2026-09-30): a claim naming
     // the episode and the chapter, with no proposal behind it, in the one file
     // the coverage ledger reads — in the project it was written in only.

@@ -69,8 +69,9 @@ export function logText(text: string, opts: { readonly typed?: boolean } = {}): 
  * digits, spaces or dashes between, Luhn-checked) and a US Social Security
  * number (`ddd-dd-dddd` with a valid area, group and serial, or nine digits
  * right after "SSN" / "social security"). Applied by the index after
- * `redactSecrets`, so the log's copy holds neither; memory's own gate is
- * unchanged by this (a wider change for another lane). Pure.
+ * `redactSecrets`, so the log's copy holds neither; memory's own gate has
+ * its own, narrower families for both since 2026-12-22 (`encode/numbers.ts`): a
+ * wrong cut there costs a memory a word, here only a search copy. Pure.
  */
 export function redactLogExtras(text: string): string {
   return text.replace(CARD, (m) => (luhn(m.replace(/\D/g, "")) ? "[REDACTED:card-number]" : m)).replace(SSN, "[REDACTED:ssn]").replace(SSN_NAMED, (_m, head: string) => `${head}[REDACTED:ssn]`);

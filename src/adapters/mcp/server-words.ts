@@ -186,6 +186,32 @@ export function desktopBindNote(session: string): string {
 export const NO_DESKTOP_SESSION =
   "No Claude Desktop session is live. Call the `wake` tool first: it starts this chat's session and returns its id. (In a Claude Code session — Desktop's Code tab — do not call wake: pass the session id your wake or Stop ask names.)";
 
+/** A secret family as a person says it; one not here is "a key or token". */
+const REMOVED_WORDS: ReadonlyMap<string, string> = new Map([
+  ["card-number", "a card number"],
+  ["ssn", "a Social Security number"],
+  ["password", "a password or code"],
+  ["assigned-credential", "a password or key"],
+  ["url-credentials", "a password"],
+  ["private-key-block", "a private key"],
+  ["private-key-header", "a private key"],
+]);
+
+/**
+ * WHAT `remember` SAYS WHEN THE FILTER TOOK SOMETHING OUT (2026-12-22): one short
+ * sentence naming the kind, never the value. `kept`: a memory landed without it. `title` and `too-little`: why
+ * none did. `beside`: no memory was written, and it stood in the words of a side
+ * operation (a settle's or a re-mark's why, a feeling now).
+ */
+export function removedLine(families: readonly string[], outcome: "kept" | "title" | "too-little" | "beside"): string {
+  const kinds = [...new Set(families.map((f) => REMOVED_WORDS.get(f) ?? "a key or token"))];
+  const list = kinds.length < 2 ? (kinds[0] ?? "") : `${kinds.slice(0, -1).join(", ")} and ${kinds[kinds.length - 1]!}`;
+  if (outcome === "title") return `Nothing was saved: the title held ${list}. Send it again with another title.`;
+  if (outcome === "too-little") return `Nothing was saved: without ${list} there was too little left to keep.`;
+  const said = `${list.charAt(0).toUpperCase()}${list.slice(1)} ${kinds.length < 2 ? "was" : "were"} removed before saving`;
+  return outcome === "kept" ? `${said}; the rest was kept.` : `${said}.`;
+}
+
 /**
  * The ratings clause (2026-10-14; Mike's call) — the same words
  * the Claude Code Stop ask carries (`claude-code/hooks.ts#RATE_CLAUSE`; the

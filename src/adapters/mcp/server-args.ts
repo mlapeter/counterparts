@@ -25,11 +25,12 @@ import {
 } from "../../core/store/index.js";
 import type { AboutMark, FeelingInput, FeelingLevel, MemoryStatus, SaidBy, Store, TraitInput } from "../../core/store/index.js";
 import { FEELING_LEVELS } from "../../core/store/index.js";
+import { redactSecrets, scanSecrets } from "../../core/encode/index.js";
 import type { Kind } from "../../core/types.js";
 import { holdsUntilOf } from "../../core/types.js";
 import { holdsUntilDate } from "../../core/remember/proposals.js";
 import { TUNABLES as REMEMBER_TUNABLES } from "../../core/remember/tunables.js";
-import { HOLDS_UNTIL_NOTE } from "./server-words.js";
+import { HOLDS_UNTIL_NOTE, removedLine } from "./server-words.js";
 import type { DeliberateResult } from "./deliberate.js";
 import type { QuestionEmbedder } from "./server-options.js";
 
@@ -597,7 +598,7 @@ export function readWriteFacts(rec: Record<string, unknown>, today: string): Fac
   const sent: { occurredOn?: string | null; saidBy?: SaidBy | null; status?: MemoryStatus | null } = {};
   const dropped: { field: string; note: string }[] = [];
   const notes: string[] = [];
-  const said = (v: unknown): string => (typeof v === "string" ? `"${v.slice(0, 64)}"` : "(not text)");
+  const said = (v: unknown): string => (typeof v === "string" ? `"${redactSecrets(v).slice(0, 64)}"` : "(not text)");
   const date = rec["occurredOn"];
   if (date === null) sent.occurredOn = null;
   else if (date !== undefined) {
@@ -729,7 +730,7 @@ export function readTags(rec: Record<string, unknown>): TagsRead {
   if (raw === undefined) return { dropped: [] };
   if (raw === null || (Array.isArray(raw) && raw.length === 0)) return { sent: null, dropped: [] };
   const items: unknown[] = typeof raw === "string" ? raw.split(",") : Array.isArray(raw) ? raw : [raw];
-  const { kept, dropped } = screenTags(items);
+  const { kept, dropped } = screenTags(items, [rec["text"], rec["content"]].filter((t) => typeof t === "string").join("\n"));
   return kept.length === 0 ? { dropped: [...dropped] } : { sent: [...kept], dropped: [...dropped] };
 }
 
@@ -924,6 +925,8 @@ export class WriteNotes {
   readonly readAs: ReadAsField[] = [];
   /** Feeling words nothing placed on a core (word only, lower-case). */
   readonly unplaced: string[] = [];
+  /** The secret families the core took out of this write (`DepositResult.redacted`, `sideFamilies`). Names only. */
+  readonly removed = new Set<string>();
 
   drop(field: string, reason: string, sent?: unknown, note?: string): void {
     // Every drop says what to resend (review of #818): its own note, else its reason's.
@@ -956,7 +959,43 @@ export function shown(v: unknown): string {
       s = String(v);
     }
   }
+  s = redactSecrets(s);
   return s.length <= SENT_MAX_CHARS ? s : `${s.slice(0, SENT_MAX_CHARS - 1)}…`;
+}
+
+/**
+ * What the core's scan takes out of the words beside a memory's text: a feeling's,
+ * a trait's, a belief's, what would settle it, and the reason of a settle, a re-mark
+ * or a core decision. Each is redacted where it is written; this only reads the same words for their
+ * families, so the answer can say so. Fields no scan reaches are not here.
+ */
+export function sideFamilies(args: Record<string, unknown>, stored: boolean): string[] {
+  const words: string[] = [];
+  const take = (v: unknown): void => {
+    if (typeof v === "string") words.push(v);
+    else if (Array.isArray(v)) v.forEach(take);
+    else if (v !== null && typeof v === "object") Object.values(v).forEach(take);
+  };
+  // These ride on a memory that landed, and are written nowhere without one.
+  for (const key of [...(stored ? ["feelings", "traits", "belief", "settlesWhen"] : []), "feelingsNow"]) take(args[key]);
+  for (const key of ["settle", "remark", "core"]) {
+    for (const v of [args[key]].flat()) if (v !== null && typeof v === "object") take((v as Record<string, unknown>)["why"]);
+  }
+  return [...new Set(words.flatMap((w) => scanSecrets(w).findings.map((f) => f.family)))];
+}
+
+/**
+ * SAID WHEN THE FILTER TOOK SOMETHING OUT (2026-12-22): `removed`, one sentence
+ * naming the kind (`server-words.ts#removedLine`).
+ * `fromMemory`: what the core took out of the memory itself.
+ */
+export function removedOf(args: Record<string, unknown>, stored: boolean, gate: unknown, fromMemory: Iterable<string>): { removed?: string } {
+  const memory = [...fromMemory];
+  // The text itself refused after something was taken out: that is the whole news.
+  const refused = !stored && memory.length > 0;
+  const families = refused ? memory : [...new Set([...memory, ...sideFamilies(args, stored)])];
+  if (families.length === 0) return {};
+  return { removed: removedLine(families, stored ? "kept" : !refused ? "beside" : gate === "secret-in-name" ? "title" : "too-little") };
 }
 
 /** Places a feeling word by meaning (step 3), or null. Absent when there is no embedder. */

@@ -176,6 +176,9 @@ const SPECIMENS: { family: string; text: string; marker: string }[] = [
     text: "the api key is " + "Zq8vN3kR7tYp2LmW9xHc" + "4BfD6gJs1QaE5uTo0iXy",
     marker: "Zq8vN3kR7tYp2LmW9xHc" + "4BfD6gJs1QaE5uTo0iXy",
   },
+  // A card network's published test number, and an invented SSN.
+  { family: "card-number", text: "4111 1111 1111 1111", marker: "4111 1111" },
+  { family: "ssn", text: "123-45-6789", marker: "45-6789" },
 ];
 
 const REAL_SPAN =

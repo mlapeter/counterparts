@@ -7,6 +7,7 @@ import { installedVersion, isSessionId, markNothingNew, readSession, sameScope }
 import { writeUpDoor } from "./write-up.js";
 import { WRITE_UP_SETTLED_BY_META, writeUpCheck, writeUpMaybeNote, writeUpSettledNote, writeUpSkippedDetail } from "../../core/write-up-check.js";
 import { memoryClosedTo } from "../../core/dream/slices.js";
+import { redactSecrets } from "../../core/encode/index.js";
 import type { MemoryRow } from "../../core/store/index.js";
 import type { ToolResult } from "./server-options.js";
 import {
@@ -41,6 +42,7 @@ import {
   noneEndedEcho,
   noneEndsOf,
   readNoneWords,
+  removedOf,
   readAboutLoose,
   readMemoriesList,
   readFeelingsLoose,
@@ -523,6 +525,7 @@ export async function depositEntries(
       reason: result.reason,
       ...(result.memoryId === null ? {} : { id: result.memoryId }),
       ...(result.gate === null ? {} : { gate: result.gate }),
+      ...removedOf(Object(raw[n]) as Record<string, unknown>, result.deposited, result.gate, result.redacted ?? []),
       ...(malformed === null ? {} : { malformed }),
       ...(malformed === "KIND_UNKNOWN" ? { kinds: [...MEMORY_KINDS] } : {}),
       // Review of #822: an entry with no words (often a close — `{updates, unresolved: false}`
@@ -669,7 +672,7 @@ export function drewOnField(server: McpServer, raw: unknown, via: "session_end" 
       ids: out.credited.slice(0, 64),
       how: out.credited.slice(0, 64).map(() => "drewOn"),
       idsTotal: out.credited.length,
-      refusedIds: out.refused.slice(0, 64).map((r) => r.id),
+      refusedIds: out.refused.slice(0, 64).map((r) => redactSecrets(r.id)),
       capped: out.capped.slice(0, 64),
       // Pairs of named memories sent to be linked as one co-use (Group 4 item 1).
       linked: out.linked,
