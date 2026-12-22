@@ -88,7 +88,7 @@ import type { CheckoutReading } from "./doctor.js";
 import { staleWindowsLine as staleWindowsSaid } from "./stale-windows.js";
 import { upperFirst, windowStep } from "../update-words.js";
 import { heldWakeLine } from "../../core/removal-hold.js";
-import { UPDATE_ROOM_MARGIN, updateLineInputHere, updateNoticeLine, urgentUpdateLine } from "../update-check.js";
+import { UPDATE_ROOM_MARGIN, updateLineInputHere, pluginUpdateLine, updateNoticeLine, urgentUpdateLine } from "../update-check.js";
 import { projectSlug } from "../transcripts-switch.js";
 import { CHECK_LOG_WAKE_LINE, TRANSCRIPTS_NOTICE, TRANSCRIPTS_NOTICE_KEY, TRANSCRIPTS_OFF_KEY, hostTranscripts, transcriptIndexExists } from "../transcripts-switch.js";
 import { nightRowTimeoutMs, planNightRunner } from "./night-run.js";
@@ -831,6 +831,8 @@ export class ClaudeCodeAdapter extends Lifecycle {
         const bytes = woke.bytes + Buffer.byteLength(`${this.nowLine()}\n${lines.join("\n")}\n${plain.context}`, "utf8");
         return bytes <= TUNABLES.HOST_OUTPUT_CHARS - UPDATE_ROOM_MARGIN;
       };
+      // The urgent place also carries the plugin line, for an npm install whose
+      // Claude Code plugin is behind (`update-check.ts#pluginUpdateLine`).
       const urgent = resumed || !watched ? null : this.updateLine(input, "urgent", { fits: fitsUnder([stale, meaning]) });
       const maintenance = [stale, urgent, meaning].filter((l) => l !== null).length;
       const update =
@@ -2194,7 +2196,7 @@ export class ClaudeCodeAdapter extends Lifecycle {
         ...(opts.fits === undefined ? {} : { fits: opts.fits }),
         ...(opts.urgentSaid === true ? { urgentSaid: true } : {}),
       };
-      const line = which === "urgent" ? urgentUpdateLine(lineInput) : updateNoticeLine(lineInput);
+      const line = which === "urgent" ? (urgentUpdateLine(lineInput) ?? pluginUpdateLine(lineInput)) : updateNoticeLine(lineInput);
       if (line !== null) this.emit("adapter.update.notice", { which });
       return line;
     } catch (err) {

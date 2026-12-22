@@ -30,6 +30,9 @@ import { recordServerLaunch } from "../src/adapters/sessions.js";
 import { Store } from "../src/core/store/index.js";
 import { MEANING_OFF_LEAD, doctorFindings, openAdapter } from "../src/adapters/claude-code/index.js";
 import type { DoctorInput } from "../src/adapters/claude-code/doctor.js";
+import { hostFindings } from "../src/adapters/claude-code/doctor-host.js";
+import type { HostReading } from "../src/adapters/claude-code/doctor-host.js";
+import { oldestPluginRecorded } from "../src/adapters/host-wiring.js";
 import { runOnce } from "../src/adapters/claude-code/bin/runner.js";
 import type { AdapterConfig } from "../src/adapters/config.js";
 import { loadConfig } from "../src/adapters/config.js";
@@ -43,6 +46,7 @@ import {
   LATEST_BODY_CAP,
   LATEST_URL,
   NONESSENTIAL_TRAFFIC_ENV,
+  PLUGIN_FLOOR,
   RELEASE_DATE,
   STOP_HINT,
   UPDATE_CHECK_ENV,
@@ -50,12 +54,14 @@ import {
   UPDATE_OFF_KEY,
   UPDATE_URGENT_LEAD,
   fetchLatest,
+  pluginUpdateLine,
   readLatest,
   readUpdateState,
   updateNoticeLine,
   updatesPath,
+  versionBelow,
 } from "../src/adapters/update-check.js";
-import type { FetchLike } from "../src/adapters/update-check.js";
+import type { FetchLike, UpdateLineInput } from "../src/adapters/update-check.js";
 
 const REPO = resolve(import.meta.dir, "..");
 const INSTALLED = installedVersion() ?? SERVER_VERSION;
@@ -648,6 +654,15 @@ describe("end to end through the hook process: the published switch, where peopl
     expect(lines[0]).toContain("counterparts@latest");
   }, 120_000);
 
+  test("an older plugin Claude Code records in this home: the hook's wake says it from the floor's own release on", () => {
+    const plugins = join(root, "home", ".claude", "plugins");
+    mkdirSync(plugins, { recursive: true });
+    writeFileSync(join(plugins, "installed_plugins.json"), JSON.stringify({ version: 2, plugins: { "counterparts@counterparts": [{ scope: "user", version: "0.3.54-bb40761080ef" }] } }));
+    const said = (text: string): number => text.split("\n").filter((l) => l.includes("Please update the Counterparts plugin too (0.3.54")).length;
+    expect(said(hookWake({}))).toBe(versionBelow(INSTALLED, PLUGIN_FLOOR) ? 0 : 1);
+    expect(said(hookWake({}))).toBe(0);
+  }, 120_000);
+
   test('"updateCheck": false in the file the hook reads: silent', () => {
     expect(updateLines(hookWake({ updateCheck: false }))).toEqual([]);
   }, 120_000);
@@ -713,6 +728,93 @@ describe("the auto-update offer (plugin, our marketplace), once", () => {
 });
 
 // ── "stop reminding me about updates" ───────────────────────────────────────
+
+describe("the plugin beside an npm install, below its floor", () => {
+  const CORE = "counterparts@counterparts";
+  const record = (plugins: Record<string, unknown>): void => {
+    mkdirSync(join(root, "home", ".claude", "plugins"), { recursive: true });
+    writeFileSync(join(root, "home", ".claude", "plugins", "installed_plugins.json"), JSON.stringify({ version: 2, plugins }));
+  };
+  const at = (version: string, projectPath?: string) => [{ scope: projectPath === undefined ? "user" : "project", version, ...(projectPath === undefined ? {} : { projectPath }) }];
+  const oldest = () => oldestPluginRecorded({ home: join(root, "home"), env: {}, cwd: project });
+  /** The line for a copy at `installed`, whatever version this checkout is. */
+  function say(over: Partial<UpdateLineInput> = {}): string | null {
+    const store = Store.open({ dir });
+    try {
+      return pluginUpdateLine({
+        store, configPath, config: { dataDir: dir }, env: {}, home: join(root, "home"), route: "npm", installed: PLUGIN_FLOOR,
+        released: RELEASE_DATE, today: "2026-12-23", transpiled: false, plugin: oldest(), ...over,
+      });
+    } finally {
+      store.close();
+    }
+  }
+
+  test("a core the sidebar brought, versioned x.y.z-<sha>: said once a day, three days, then never", () => {
+    record({ "counterparts-sidebar@counterparts": at("0.4.5"), [CORE]: at("0.3.54-bb40761080ef") });
+    const line = say();
+    expect(line).toBe(
+      `${UPDATE_URGENT_LEAD} "Please update the Counterparts plugin too (0.3.54 → ${PLUGIN_FLOOR}, a fix): /plugin → Marketplaces → counterparts → Update marketplace, then restart Claude Code."`,
+    );
+    expect(say()).toBeNull();
+    expect(say({ today: "2026-12-24" })).toBe(line);
+    expect(say({ today: "2027-01-02" })).toBe(line);
+    expect(say({ today: "2027-01-03" })).toBeNull();
+  });
+
+  test("at the floor or past it, or with no plugin, nothing: a later release asks nothing", () => {
+    record({ [CORE]: at(`${PLUGIN_FLOOR}-bb40761080ef`) });
+    expect(say({ installed: "0.9.0" })).toBeNull();
+    record({ [CORE]: at("0.5.0") });
+    expect(say({ installed: "0.9.0" })).toBeNull();
+    record({ "counterparts-sidebar@counterparts": at("0.3.1") });
+    expect(say()).toBeNull();
+    // A copy that is itself below the floor has its own update to say first.
+    record({ [CORE]: at("0.3.54") });
+    expect(say({ installed: "0.4.9" })).toBeNull();
+  });
+
+  test("the oldest record counts, with its own marketplace; another folder's project install does not", () => {
+    record({ [CORE]: at(PLUGIN_FLOOR), "counterparts@claude-community": at("0.4.2") });
+    expect(say()).toContain("(0.4.2 → ");
+    expect(say({ today: "2026-12-24" })).toContain("Marketplaces → claude-community → Update marketplace");
+    record({ [CORE]: at("0.3.1", join(root, "elsewhere")) });
+    expect(oldest()).toBeNull();
+    record({ [CORE]: at("not a version") });
+    expect(oldest()).toBeNull();
+  });
+
+  test("quiet under observer, on the meeting's day, for a person who said stop, on the plugin's own route, and with no room; none of these spends a day", () => {
+    record({ [CORE]: at("0.4.9") });
+    expect(say({ config: { dataDir: dir, observer: true } })).toBeNull();
+    expect(say({ meetingDay: true })).toBeNull();
+    expect(say({ config: { dataDir: dir, updateCheck: false } })).toBeNull();
+    expect(say({ env: { [UPDATE_CHECK_ENV]: "off" } })).toBeNull();
+    expect(say({ route: "plugin" })).toBeNull();
+    expect(say({ transpiled: true })).toBeNull();
+    expect(say({ fits: () => false })).toBeNull();
+    const s = Store.open({ dir });
+    s.setMeta(UPDATE_OFF_KEY, "off");
+    s.close();
+    const quieted = say();
+    const s2 = Store.open({ dir });
+    s2.setMeta(UPDATE_OFF_KEY, "on");
+    s2.close();
+    expect([quieted, say() === null]).toEqual([null, false]);
+  });
+
+  test("doctor: the Claude Code line is amber and names the step, until the plugin moves; the wake's switch does not hide it", () => {
+    const reading: HostReading = {
+      settingsRead: [], settingsUnreadable: [], expected: ["Stop"], events: ["Stop"], stale: [], mcp: true, mcpFile: "~/.claude.json", mcpName: "counterparts", mcpUnreadable: false,
+    };
+    const [old] = hostFindings({ ...reading, oldestPlugin: { id: CORE, version: "0.3.54" } }, PLUGIN_FLOOR);
+    expect([old?.severity, old?.data["pluginBehind"]]).toEqual(["amber", "0.3.54"]);
+    expect(old?.detail).toContain("is at 0.3.54, older than");
+    expect(old?.fix).toBe("Update the plugin: /plugin → Marketplaces → counterparts → Update marketplace, then restart Claude Code.");
+    const [level] = hostFindings({ ...reading, oldestPlugin: { id: CORE, version: PLUGIN_FLOOR } }, "0.9.0");
+    expect([level?.severity, level?.fix]).toEqual(["green", ""]);
+  });
+});
 
 describe("telling your Claude to stop is enough", () => {
   test("scope with updates off: no request, the next wake is silent, doctor says so; on brings it back", async () => {

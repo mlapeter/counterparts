@@ -1303,7 +1303,8 @@ describe("plugin-run.sh", () => {
 // run, no stand-down, no line of its own, and the same bytes either way.
 
 describe("the npm install's hook and server never take themselves for the plugin", () => {
-  const OTHER_COPY = (): string => join(home, ".claude", "plugins", "cache", "counterparts", "counterparts", "0.3.12");
+  // A version past the plugin's floor (`update-check.ts#PLUGIN_FLOOR`), so no line here is about an older plugin.
+  const OTHER_COPY = (): string => join(home, ".claude", "plugins", "cache", "counterparts", "counterparts", "9.0.0");
 
   /** The npm wiring's environment: no plugin variables, no explicit-dir guard. */
   function npmEnv(extra: Record<string, string> = {}): Record<string, string> {
@@ -1340,7 +1341,7 @@ describe("the npm install's hook and server never take themselves for the plugin
     mkdirSync(OTHER_COPY(), { recursive: true });
     writeFileSync(
       join(home, ".claude", "plugins", "installed_plugins.json"),
-      JSON.stringify({ version: 2, plugins: { "counterparts@counterparts": [{ scope: "user", installPath: OTHER_COPY(), version: "0.3.12" }] } }),
+      JSON.stringify({ version: 2, plugins: { "counterparts@counterparts": [{ scope: "user", installPath: OTHER_COPY(), version: "9.0.0" }] } }),
     );
   }
 
@@ -1461,7 +1462,7 @@ describe("doctor's Claude Code line knows the plugin", () => {
       join(home, ".claude", "plugins", "installed_plugins.json"),
       JSON.stringify({
         version: 2,
-        plugins: { [ID]: [{ scope: "user", installPath: join(home, "cache", "0.3.12"), version: "0.3.12" }] },
+        plugins: { [ID]: [{ scope: "user", installPath: join(home, "cache", "9.0.0"), version: "9.0.0" }] },
       }),
     );
     if (enabled !== undefined) {
@@ -1498,8 +1499,8 @@ describe("doctor's Claude Code line knows the plugin", () => {
     recordPlugin();
     expect(pluginInstall({ home, env: {}, cwd: project })).toEqual({
       id: ID,
-      installPath: join(home, "cache", "0.3.12"),
-      version: "0.3.12",
+      installPath: join(home, "cache", "9.0.0"),
+      version: "9.0.0",
       scope: "user",
       projectPath: null,
       enabled: true,
@@ -1516,7 +1517,7 @@ describe("doctor's Claude Code line knows the plugin", () => {
     recordPlugin();
     const f = hostFinding(readHost(home, project, {}));
     expect(f.severity).toBe("green");
-    expect(f.detail).toContain("connected as the Claude Code plugin (counterparts@counterparts 0.3.12)");
+    expect(f.detail).toContain("connected as the Claude Code plugin (counterparts@counterparts 9.0.0)");
     expect(f.fix).toBe("");
   });
 
@@ -1585,7 +1586,7 @@ describe("doctor's Claude Code line knows the plugin", () => {
       JSON.stringify({ mcpServers: { counterparts: { type: "stdio", command: process.execPath, args: ["run", MCP_SCRIPT] } } }),
     );
     recordPlugin(true);
-    const at = join(home, "cache", "0.3.12", "src", "adapters", flavorFile);
+    const at = join(home, "cache", "9.0.0", "src", "adapters", flavorFile);
     mkdirSync(dirname(at), { recursive: true });
     writeFileSync(at, "");
     const host = readHost(home, project, {});
@@ -1612,8 +1613,8 @@ describe("doctor's Claude Code line knows the plugin", () => {
   });
 
   test("npm's doctor beside a directory flavor that reads the marker: stands down once the marker holds, both run until then", () => {
-    mkdirSync(join(home, "cache", "0.3.12", "src", "adapters"), { recursive: true });
-    writeFileSync(join(home, "cache", "0.3.12", "src", "adapters", "npm-live.js"), "");
+    mkdirSync(join(home, "cache", "9.0.0", "src", "adapters"), { recursive: true });
+    writeFileSync(join(home, "cache", "9.0.0", "src", "adapters", "npm-live.js"), "");
     let f = npmBesidePlugin("runtime.js");
     expect(f.detail).toContain("has no word from this install yet, so both are running");
     // The npm side's write (a hook, `connect`): from now on the plugin stands down.
@@ -1684,7 +1685,7 @@ describe("doctor's Claude Code line knows the plugin", () => {
   test("pluginInstall reads the flavor from installPath", () => {
     recordPlugin();
     expect(pluginInstall({ home, env: {}, cwd: null })?.standsDown).toBeNull();
-    const dir = join(home, "cache", "0.3.12", "src", "adapters");
+    const dir = join(home, "cache", "9.0.0", "src", "adapters");
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "runtime.js"), "");
     expect(pluginInstall({ home, env: {}, cwd: null })?.standsDown).toBe(false);
@@ -1705,7 +1706,7 @@ describe("doctor's Claude Code line knows the plugin", () => {
     expect(host.mcpUnreadable).toBe(false);
     const f = hostFinding(host);
     expect(f.severity).toBe("green");
-    expect(f.detail).toContain("connected as the Claude Code plugin (counterparts@counterparts 0.3.12)");
+    expect(f.detail).toContain("connected as the Claude Code plugin (counterparts@counterparts 9.0.0)");
   });
 
   test("the directory build beside the npm wiring: amber, says both run, names no ~/.claude.json and offers no registration", () => {
