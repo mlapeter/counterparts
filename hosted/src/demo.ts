@@ -1248,15 +1248,15 @@ const memId = (v: unknown): string | null => (typeof v === "string" && MEM_ID.te
 const code = (v: unknown): string | undefined => (typeof v === "string" && CODE.test(v) ? v : undefined);
 const obj = (v: unknown): Record<string, unknown> | null => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 
-/**
- * The settle a remember carried (`settle`, alone or beside text), when the engine's answer says it landed (TRY3): how,
- * and the two memories as the engine named them (`open` names none). Null when there was none or it was refused.
- */
 /** Did the engine's answer (`settled`, `settle`) make a resolution? Its `how` and `source` are the pair's own. */
 function resolutionAnswer(o: { readonly how?: unknown; readonly source?: unknown }): boolean {
   return isResolutionPair({ how: typeof o.how === "string" ? o.how : null, source: typeof o.source === "string" ? o.source : "" });
 }
 
+/**
+ * The settle a remember carried (`settle`, alone or beside text), when the engine's answer says it landed (TRY3): how,
+ * and the two memories as the engine named them (`open` names none). Null when there was none or it was refused.
+ */
 /** The memory a settle named as the one it is over (the model's input), whatever the engine did with it. */
 function settleOverOf(c: Call): string | null {
   return memId(obj(c.input["settle"])?.["over"]);
