@@ -617,9 +617,9 @@ describe("/livez, the healthcheck the platform restarts the server on", () => {
     const res = await fetch(`${origin}${path}`);
     return { status: res.status, body: (await res.json()) as { live?: boolean; checks: Record<string, string> } };
   };
-  const LIVE = { live: true, checks: { started: "ok", control: "ok", keys: "ok" } };
+  const LIVE = { live: true, checks: { started: "ok", control: "ok" } };
   /** A server with backups on. */
-  async function backed(o: { now?: () => number; start?: boolean } = {}): Promise<{ r: Rig; s3: S3StandIn; sidecar: LitestreamSidecar; dataRoot: string }> {
+  async function backed(o: { now?: () => number; start?: boolean; onEvent?: NonNullable<Parameters<typeof createApp>[0]["onEvent"]> } = {}): Promise<{ r: Rig; s3: S3StandIn; sidecar: LitestreamSidecar; dataRoot: string }> {
     const s3 = await s3StandIn();
     const dataRoot = join(tmp.root, "volume");
     const sidecar = sidecarFor(dataRoot, standinBinary());
@@ -629,7 +629,7 @@ describe("/livez, the healthcheck the platform restarts the server on", () => {
   test("503 before start-up, 200 after; stale backups, then a stopped sidecar, leave it 200 while /readyz says 503", async () => {
     let t = Date.now();
     const { r, sidecar } = await backed({ now: () => t, start: false });
-    assert.deepEqual(await ask(r.origin, "/livez"), { status: 503, body: { live: false, checks: { started: "starting", control: "ok", keys: "starting" } } });
+    assert.deepEqual(await ask(r.origin, "/livez"), { status: 503, body: { live: false, checks: { started: "starting", control: "ok" } } });
     await r.app.start();
     assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
     assert.equal((await fetch(`${r.origin}/livez`, { method: "HEAD" })).status, 200);
@@ -654,8 +654,9 @@ describe("/livez, the healthcheck the platform restarts the server on", () => {
 
   for (const [file, check] of [["control/accounts.sqlite", "control"], ["control/oauth.sqlite", "control"], ["keys/keys.sqlite", "keys"]] as const) {
     for (const how of ["gone", "damaged"] as const) {
-      test(`${file} ${how} under a running server: /readyz is 503${how === "gone" ? " and makes no file" : ""}${check === "control" ? "; /livez stays 200" : ""}`, async () => {
-        const { r, dataRoot } = await backed();
+      test(`${file} ${how} under a running server: /readyz is 503${how === "gone" ? " and makes no file" : ""}, one log line with the check and the code; /livez stays 200`, async () => {
+        const lines: string[] = [];
+        const { r, dataRoot } = await backed({ onEvent: (name, store, detail) => void (name.startsWith("readyz.") && lines.push(eventLine(name, store, detail))) });
         assert.equal((await ask(r.origin, "/readyz")).status, 200);
         const path = join(dataRoot, file);
         if (how === "gone") renameSync(path, `${path}.moved`);
@@ -669,8 +670,11 @@ describe("/livez, the healthcheck the platform restarts the server on", () => {
         const ready = await ask(r.origin, "/readyz");
         assert.deepEqual([ready.status, ready.body.checks[check]], [503, "down"]);
         if (how === "gone") assert.equal(existsSync(path), false);
-        // The key ring's handle reads its own file on each ask, so what /livez says then is up to that SQLite.
-        if (check === "control") assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
+        await ask(r.origin, "/readyz");
+        assert.equal(lines.length, 1, "asked twice, said once");
+        // The code's own form is the driver's: SQLite's name under bun, its number under Node.
+        assert.match(lines[0]!, new RegExp(`^\\[hosted\\] error readyz\\.look\\.failed check=${check} code=(SQLITE_[A-Z_]+|\\d+)\\n$`));
+        assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
       });
     }
   }

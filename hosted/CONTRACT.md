@@ -719,6 +719,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     backups on) the sidecar is up or reloading AND uploads are landing. Otherwise it answers `503`.
     The body is the check names and their words (`ok`, `off`, `down`, `starting`, `stale`): no id, no key, no
     message. `/healthz` stays liveness only.
+    - A fresh look that fails logs `[hosted] error readyz.look.failed check=<control|keys> code=<SQLite's>` once,
+      when it starts or its code changes: never the message, which can hold a path.
     - `backups: stale` (G3, 2026-11-04; `backup.ts#UploadWatch`): every 10 minutes the server LISTs
       `control/accounts.sqlite/` for its highest LTX TXID, then writes one row of `accounts.sqlite` (`heartbeat`,
       no person in it) for the next look to find. No rise for 30 minutes is `stale`. A start's grace: the clock
@@ -728,10 +730,10 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       `[hosted] backup.uploads.ok after=<n>`. Since `/readyz` answers `503` while backups are stale (and a restart
       doesn't fix that), never point a restart policy or a load balancer at it.
     - **`/livez`** (2026-12-22) is what the platform's healthcheck asks, since Railway keeps asking after the deploy
-      and restarts a server that keeps failing. It is `/readyz` without `backups`: `503` only when start-up hasn't
-      finished, or the control or key database stops answering through the handle held open. Stale
-      backups never turn it red, nor does a control database file gone or damaged while the handle still answers. A
-      damaged `keys.sqlite` does: its handle reads the file each time. `hold` answers it too.
+      and restarts a server that keeps failing. It is `/readyz` without `backups` and `keys`: `503` only when start-up
+      hasn't finished, or a control database stops answering through the handle held open. Stale
+      backups and damaged keys never turn it red: a restart would turn a mostly working server into one that doesn't
+      start. Nor does a control database file gone or damaged while the handle still answers. `hold` answers it too.
 34. **`/mcp` limits, per account, loose to start** (`limits.ts`):
     - `tools/call`: 120 a minute and 1,500 an hour;
     - 8 POSTs in flight at once;

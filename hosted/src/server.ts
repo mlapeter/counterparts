@@ -113,7 +113,7 @@ export interface HostedServerOptions {
   readonly onError?: (where: ErrorWhere, store: string | null, err: unknown) => void;
   /** `/readyz`: names of checks and their states only, never an id or a secret. Absent ⇒ `/readyz` answers like `/healthz`. */
   readonly readiness?: () => Promise<Readiness>;
-  /** `/livez`, the platform's healthcheck (`app.ts`): a red answer gets the server restarted. `/readyz` without backups. Absent ⇒ answers like `/healthz`. */
+  /** `/livez`, the platform's healthcheck (`app.ts`): a red answer gets the server restarted. `/readyz` without backups and keys. Absent ⇒ answers like `/healthz`. */
   readonly liveness?: () => Readiness;
   /** First deploy only (`LOG_FORWARDED_FOR=1`): told the raw `X-Forwarded-For` of each `/readyz` request, to check the proxy's hops (INTERFACE-GAPS §4). */
   readonly logForwardedFor?: (raw: string) => void;
