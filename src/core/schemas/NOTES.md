@@ -1004,7 +1004,8 @@ are spelled again in `encode/words.ts`.
 - **A name never stops at a title, and a word before one isn't the person's.** "Poor Mrs. Tamsley" says
   "Mrs. Tamsley"; "Poor Mrs", "Dear Mr", "Old Dr", "Prof. Dr" and a street's "Alder Dr" are no names. An
   old card that stops at a title goes by the evidence below; one like "Poor Mrs Tamsley" is retired when
-  the person is also said without the word, or it would keep "Mrs Tamsley" from being born beside it.
+  the person is said without the word in as many memories and days as a birth asks for (one "Mr Vale, the
+  son" is not enough to lose "Old Mr Vale"), or it would keep "Mrs Tamsley" from being born beside it.
 - **"Dr." is a street's too.** After a capitalized word mid-sentence it doesn't open a name: "on Alder Dr. Corvin drove" stays two sentences,
   and so do "I rang the Dr. Corvin came" and "the eye Dr. She said" (`OPENERS`). "Asked Dr. Patel" is
   read past its first word, a capital by grammar; so "Alder Dr. Corvin is repaving" at the START of a
@@ -1015,13 +1016,16 @@ are spelled again in `encode/words.ts`.
   wide or non-breaking space after a title are read too.
 - **A nickname keeps its card.** Someone called just "Prof" is told from an old card called "Mrs" by
   evidence, not by the word: a bare title matches only where no name follows, and a card is retired
-  only when most of its live linked memories put a name after the title. So an alias "Prof" works too.
+  only when most of its live linked memories put a name after the title and never say it alone. A memory
+  saying both ("ate with Prof, and Prof. Lang paid") is linked to a "Prof" card, so when it also counted
+  against one, the card was retired and born again every other night. An alias "Prof" works too.
 - **Retired, not faded.** A faded card comes back at the next mention. The reason is its own,
   `card-title`. No new column or version: `archived_reason` is free text.
 - **Links stay.** Readers that don't look at the card's state (`dream/project-ask.ts`, meaning mode's
-  patterns) leave a retired one out. The tag it left ("mrs") stays on its memories and is never a topic.
-- **The first night can fill the birth budget** (10 a night, most-named first): on two copies of a store of
-  about 700 memories, 16 and 18 names waited, for one more night. A store with many titled people clears about
+  patterns) leave a retired one out. The tag it left ("mrs") stays on its memories, and is no topic while
+  most of them say the title before a name; "ms" on memories about the illness can be one.
+- **The first night can fill the birth budget** (10 a night, most-named first): on two test stores,
+  16 and 18 names waited, for one more night. A store with many titled people clears about
   10 a night, and a new name said only a few times waits behind the more-named ones; its card then links
   everything already written, so what is late is the card, not the memories.
 - **The tally looks in the memories holding a name's RAREST word.** By its first, each of 300 people
@@ -1034,4 +1038,6 @@ are spelled again in `encode/words.ts`.
 - **A surname's own card still blocks.** With "Tamsley" live, "Mrs. Tamsley" is refused as a near
   name, as "Rowan Hale" is beside "Rowan"; the "Tamsley" card links those memories already. If the owner
   removes that card, the titled one can be born, as a longer name can today.
-- **Not covered:** "St.", "Rev.", "Capt." and titles after a name. Test: `test/titled-names.test.ts`.
+- **Not covered:** "St.", "Rev.", "Capt." and titles after a name. "Old Prof" as a new nickname gets no card.
+  Places with "Dr" in the middle ("Alder Dr Cafe", "Alder Dr Garage") can share one. Surnames that start
+  with a small letter ("Mrs. van Dyke", "Mrs. de Wit") still share one called "Mrs", as before. Test: `test/titled-names.test.ts`.

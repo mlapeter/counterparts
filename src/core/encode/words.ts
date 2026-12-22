@@ -124,11 +124,29 @@ export function fromItsTitle(name: string): string | null {
 
 /** True when the text says `name`, which ends in a title, with a person's name after it ("Prof. Lang" for "Prof", "poor Mrs. Tamsley" for "Poor Mrs"). */
 export function saysTitledName(text: string, name: string): boolean {
-  const words = name.match(/[\p{L}\p{N}_'’-]+/gu) ?? [];
-  const last = words.pop();
-  if (last === undefined) return false;
-  const front = words.map((w) => `${anyCase(w)}\\.?${GAP}`).join("");
+  const { front, last } = upToTitle(name);
+  if (last === "") return false;
   return new RegExp(`(?<!${WORD_CHAR})(?!${AS_NOUN}${last}\\.${GAP})${front}${last}(?=${FOLLOWED})`, "u").test(text);
+}
+
+/**
+ * The evidence that `name`, which ends in a title, isn't what someone is
+ * called: the text says it before a person's name and never by itself. "Ate
+ * with Prof, and Prof. Lang paid" is no evidence, and a card "Prof" links it
+ * (`nameRegex`): so what a new card links can never be what retires it.
+ */
+export function saysOnlyTitled(text: string, name: string): boolean {
+  if (!saysTitledName(text, name)) return false;
+  if (isBareTitle(name)) return !occursAsName(text, name);
+  const { front, last } = upToTitle(name);
+  return !new RegExp(`(?<!${WORD_CHAR})${front}${last}(?!${FOLLOWED})(?:['’]s?)?(?!${WORD_CHAR})`, "u").test(text);
+}
+
+/** A name that ends in a title, as patterns: what is before its last word, in any case, and that word. */
+function upToTitle(name: string): { front: string; last: string } {
+  const words = name.match(/[\p{L}\p{N}_'’-]+/gu) ?? [];
+  const last = words.pop() ?? "";
+  return { front: words.map((w) => `${anyCase(w)}\\.?${GAP}`).join(""), last };
 }
 
 /**

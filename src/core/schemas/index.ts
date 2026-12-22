@@ -51,7 +51,7 @@ import type { MemoryPhysics, SupportRoute } from "../physics/index.js";
 import { isReaderHostRow } from "../reader-note.js";
 import { gateAliases } from "../encode/aliases.js";
 import { containsSecret, redactSecrets } from "../encode/secrets.js";
-import { endsInTitle, fromItsTitle, nameRegex, occursAsName, occursAsWholeWord, saysTitledName } from "../encode/words.js";
+import { endsInTitle, fromItsTitle, nameRegex, occursAsName, occursAsWholeWord, saysOnlyTitled, saysTitledName } from "../encode/words.js";
 import { Store, hashText } from "../store/index.js";
 // The WALKING read — not a `Store` method on purpose (`store/walk-seam.ts`): it
 // skips the archived-read telemetry AND the deny-list, and this module is one of
@@ -2127,7 +2127,7 @@ export class Schemas {
    * do, and no memory is touched.
    *
    * BY EVIDENCE: only when most of the live memories linked to it say the title
-   * in front of a name. Someone called just "Prof" keeps their card.
+   * only in front of a name. Someone called just "Prof" keeps their card.
    *
    * THE SAME FOR WHAT STOPS AT A TITLE ("Poor Mrs", from "poor Mrs. Tamsley"),
    * and for a person's card with a word before the title ("Poor Mrs Tamsley"),
@@ -2142,6 +2142,18 @@ export class Schemas {
     const retired: string[] = [];
     const kept: Record<string, number> = {};
     this.adopt();
+    // Read at most once, whatever the number of cards that ask.
+    let read: { text: string; lower: string; day: number }[] | undefined;
+    const texts = () => {
+      if (read === undefined) {
+        const denied = new Set(this.store.deniedIds());
+        read = this.store.liveMemoryTexts().filter((m) => !denied.has(m.id)).map((m) => {
+          const text = `${m.title ?? ""}\n${m.body}`;
+          return { text, lower: text.toLowerCase(), day: m.day };
+        });
+      }
+      return read;
+    };
     for (const [id, rec] of [...this.meta]) {
       const name = rec.name ?? "";
       if (rec.role !== "entity" || (!endsInTitle(name) && fromItsTitle(name) === null)) continue;
@@ -2151,7 +2163,7 @@ export class Schemas {
       const why =
         row.protected === 1 || row.kind === "self"
           ? "protected"
-          : !this.strayTitle(id, name)
+          : !this.strayTitle(id, name, texts)
             ? "nickname"
             : (rec.aliases ?? []).some((a) => !endsInTitle(a))
               ? "has-aliases"
@@ -2180,15 +2192,25 @@ export class Schemas {
 
   /**
    * The evidence that a card's name isn't one. For a name that ends in a title:
-   * most of the live memories linked to it say it in front of a name (none
-   * linked: no). For one with words before the title: the person is also said
-   * without them ("Mrs. Tamsley"), so "Alder Dr Cafe" stays, as nobody says "Dr Cafe".
+   * most of the live memories linked to it say it only in front of a name (none
+   * linked: no). For one with words before the title: the person is said without
+   * them ("Mrs. Tamsley") as often as a birth asks for, so one "Mr Vale, the
+   * son" doesn't cost "Old Mr Vale" his card, and "Alder Dr Cafe" stays.
    */
-  private strayTitle(cardId: string, name: string): boolean {
+  private strayTitle(cardId: string, name: string, texts: () => readonly { text: string; lower: string; day: number }[]): boolean {
     const person = fromItsTitle(name);
     if (person !== null) {
       const whole = nameRegex(name, "giu");
-      return this.store.liveMemoryTexts().some((m) => occursAsName(`${m.title ?? ""}\n${m.body}`.replace(whole, " "), person));
+      const surname = (person.split(/\s+/u).at(-1) as string).toLowerCase();
+      const days = new Set<number>();
+      let alone = 0;
+      for (const m of texts()) {
+        if (!m.lower.includes(surname) || !occursAsName(m.text.replace(whole, " "), person)) continue;
+        alone += 1;
+        days.add(m.day);
+        if (alone >= TUNABLES.BIRTH_TALLY.MIN_MEMORIES && days.size >= TUNABLES.BIRTH_TALLY.MIN_DAYS) return true;
+      }
+      return false;
     }
     let said = 0;
     let titled = 0;
@@ -2196,9 +2218,24 @@ export class Schemas {
       const row = this.store.row(m);
       if (row === undefined) continue;
       said += 1;
-      if (saysTitledName(`${row.title ?? ""}\n${row.body}`, name)) titled += 1;
+      if (saysOnlyTitled(`${row.title ?? ""}\n${row.body}`, name)) titled += 1;
     }
     return 2 * titled > said;
+  }
+
+  /**
+   * A tag that is a title ("mrs", which an old card of that name left on its
+   * memories) is a person's when most of the memories carrying it say the title
+   * before a name. "ms" on memories about the illness is a word like any other.
+   */
+  private titleTag(tag: string, memories: readonly string[]): boolean {
+    if (!endsInTitle(tag, true)) return false;
+    const title = tag.trim().replace(/\p{L}+(?=\.?$)/u, (w) => `${w.charAt(0).toUpperCase()}${w.slice(1).toLowerCase()}`);
+    const titled = memories.filter((id) => {
+      const row = this.store.row(id);
+      return row !== undefined && saysTitledName(`${row.title ?? ""}\n${row.body}`, title);
+    });
+    return 2 * titled.length > memories.length;
   }
 
   /** The twin pass's plan on record, or null before it ran. An unreadable record is an empty plan (it ran). */
@@ -2477,8 +2514,7 @@ export class Schemas {
       // Any of its words: a later merge can move the canonical word, and the same cluster is one topic.
       if (t.words.some((w) => topics.has(w))) return false;
       if (isStopTag(t.tag)) return refuse("stays-a-tag");
-      // A title ("mrs", which an old card of that name left on its memories) is a person's, card or not.
-      if (t.words.some((w) => endsInTitle(w, true) || this.index.lookup(w).length > 0 || this.faded.lookup(w).length > 0)) return refuse("a-name-already");
+      if (t.words.some((w) => this.titleTag(w, t.memories) || this.index.lookup(w).length > 0 || this.faded.lookup(w).length > 0)) return refuse("a-name-already");
       return true;
     });
     const born: string[] = [];

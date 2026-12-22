@@ -45,7 +45,7 @@
  *   Tamsley". And nothing that stops AT a title is a name ("Poor Mrs", "Alder Dr").
  * - **A title alone is a name only as a nickname** ("ask Prof"): by its uses
  *   with no name after it, and not when most memories that say the title say
- *   it in front of a name.
+ *   it only in front of a name.
  * - **The whole name, not a piece of it.** A name inside a longer reported
  *   name that at least half its memories say as part of the longer one
  *   ("Kettle" inside "Copper Kettle", "Lights" inside "Harbour Lights") is the longer
@@ -57,7 +57,7 @@
  * the caller's (`Schemas#birthsFromNames`).
  */
 
-import { endsInTitle, foldTitleStop, isBareTitle, nameRegex, nounBefore, saysTitledName, titleLead, unpossessed } from "../encode/words.js";
+import { endsInTitle, foldTitleStop, isBareTitle, nameRegex, nounBefore, saysOnlyTitled, titleLead, unpossessed } from "../encode/words.js";
 
 /** One live memory, as the tally reads it. */
 export interface TalliedText {
@@ -319,10 +319,10 @@ export function tallyNames(texts: readonly TalliedText[], opts: TallyOptions): N
       .map((w) => byWord.get(unpossessed(w)) ?? byWord.get(w))
       .filter((list) => list !== undefined)
       .reduce<readonly number[] | undefined>((a, b) => (a === undefined || b.length < a.length ? b : a), undefined);
-    // A nickname, unless most of what says the title says it before a name.
+    // A nickname, unless most of what says the title says it only before a name.
     if (bare) {
       const all = [...(holding ?? [])];
-      if (2 * all.filter((i) => saysTitledName(joined[i] as string, name)).length > all.length) continue;
+      if (2 * all.filter((i) => saysOnlyTitled(joined[i] as string, name)).length > all.length) continue;
     }
     const memories: string[] = [];
     const days = new Set<number>();

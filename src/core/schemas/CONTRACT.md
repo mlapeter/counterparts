@@ -189,11 +189,11 @@ name/alias resolution; birth and death telemetry.
    The titles are Mr, Mrs, Ms, Dr and Prof. No name ends in a title ("Poor Mrs"), and a word before
    the title isn't part of the person ("Poor Mrs. Tamsley" is "Mrs. Tamsley"). **A title alone matches only where no name follows
    it**, and is a name only as a nickname: the tally offers "Prof" when no more than half the
-   memories that say it put a name after it. By the same evidence, on a card's own links, the
+   memories that say it only ever put a name after it. By the same evidence, on a card's own links, the
    `births` phase archives an old card called only by a title before the tally
    (`Schemas#retireTitleCards`, `TITLE_REASON` `card-title`), links kept as rows; a nickname's,
    and one that is protected, has another name, or holds beliefs or folders, is left live and
-   counted. A bare title is never a near collision, and a tag that is one is never a topic.
+   counted. A bare title is never a near collision, and a tag that is one is no topic when most of its memories say it before a name.
    A card's kind of SUBJECT is the night's to judge, not its birth kind's (`store/`
    CONTRACT; `tags.ts#repairBirthKindSubjects`).
 4. **[M] Exact and near name collisions refuse, loudly**, and the refusal is a distinct

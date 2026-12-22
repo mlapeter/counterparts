@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { factsRecall } from "../src/adapters/mcp/facts.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
-import { foldTitleStop, isBareTitle, nameRegex, occursAsName, occursAsWholeWord, saysTitledName } from "../src/core/encode/words.js";
+import { foldTitleStop, isBareTitle, nameRegex, occursAsName, occursAsWholeWord, saysOnlyTitled, saysTitledName } from "../src/core/encode/words.js";
 import { TUNABLES, collision, handleKey } from "../src/core/schemas/index.js";
 import { tallyNames } from "../src/core/schemas/names.js";
 
@@ -205,6 +205,68 @@ describe("the real path: remember, a night, a question by name", () => {
     expect(c.store.memoriesNaming(cardOf(c, "Prof. Lang"))).toEqual([...lang].sort());
   });
 
+  test("both forms in one memory, over ten nights: the nickname's card is never retired and born again", async () => {
+    const c = brain();
+    for (let i = 0; i < 4; i += 1) {
+      if (i === 2) nextDay(c);
+      await remember(c, `Walked the dog with Prof, lap ${String(i)} of the lake.`);
+      await remember(c, `I ate with Prof, and Prof. Lang paid for lunch number ${String(i)}.`);
+    }
+    const ids = new Set<string>();
+    for (let n = 1; n <= 10; n += 1) {
+      await night(c);
+      ids.add(cardOf(c, "Prof"));
+      nextDay(c);
+      await remember(c, n % 2 === 1 ? `I sat with Prof, and Prof. Lang read page ${String(n)}.` : `Played chess with Prof, game ${String(n)}.`);
+    }
+    expect([...ids]).toEqual([cardOf(c, "Prof")]);
+    expect(cardOf(c, "Prof")).not.toBe("");
+    expect(c.schemas.entities().filter((e) => e.archived)).toEqual([]);
+    // Prof. Lang is said as often, and has a card too.
+    expect(live(c)).toEqual(["Prof", "Prof. Lang"]);
+  });
+
+  test("the tag \"ms\" on memories about the illness becomes a topic", async () => {
+    const c = brain();
+    const lines = ["The MS clinic moved to the third floor.", "Read a long piece on MS and sleep.", "Heat makes ms symptoms worse.", "The new MS tablets go with food.", "Ms. Okafor runs the MS group on Mondays.", "Swimming helps with MS fatigue."];
+    for (const [i, line] of lines.entries()) {
+      await remember(c, line, { tags: ["ms", "health"], session: i % 2 === 0 ? SESSION : "bbbbbbbb-1111-2222-3333-444444444444" });
+      if (i % 2 === 1) nextDay(c);
+    }
+    await night(c);
+    expect([...c.store.topicCards().keys()].sort()).toEqual(["health", "ms"]);
+  });
+
+  test("\"Old Mr Vale\" keeps his card until \"Mr Vale\" is said as often as a birth asks", async () => {
+    const c = brain();
+    const old = [await remember(c, "Old Mr Vale mends clocks."), await remember(c, "Tea with Old Mr Vale by the fire."), await remember(c, "Mr Vale, the son, called about the van.")];
+    const card = oldCard(c, "Old Mr Vale", old.slice(0, 2));
+    c.close();
+    open.splice(0);
+    const d = brain();
+    expect(d.schemas.retireTitleCards(1)).toMatchObject({ retired: [], kept: { nickname: 1 } });
+    // Three memories on one day are still not enough; a second day is.
+    await remember(d, "Mr Vale fixed the gate.");
+    await remember(d, "Paid Mr Vale for the gate.");
+    expect(d.schemas.retireTitleCards(1).retired).toEqual([]);
+    nextDay(d);
+    await remember(d, "Mr Vale sent a receipt.");
+    expect(d.schemas.retireTitleCards(2).retired).toEqual([card]);
+  });
+
+  test("the store is read once, however many cards have a word before a title", async () => {
+    const c = brain();
+    for (const who of ["Vale", "Tamsley", "Patel"]) oldCard(c, `Old Mr ${who}`, [await remember(c, `Old Mr ${who} came by for the ladder today.`)]);
+    c.close();
+    open.splice(0);
+    const d = brain();
+    const read = d.store.liveMemoryTexts.bind(d.store);
+    let reads = 0;
+    d.store.liveMemoryTexts = () => ((reads += 1), read());
+    expect(d.schemas.retireTitleCards(1).kept).toEqual({ nickname: 3 });
+    expect(reads).toBe(1);
+  });
+
   test("a mixed old card goes by what most of its memories say", async () => {
     for (const [mine, theirs, left] of [[3, 2, 0], [2, 3, 1]] as const) {
       const c = Counterpart.open({ dir: join(root, `mixed-${String(mine)}`), now: () => clock, budgetBytes: 9_000 });
@@ -267,7 +329,9 @@ describe("the real path: remember, a night, a question by name", () => {
   test("old cards that stop at a title, or put a word before it, are retired; one everyone uses as a name is kept", async () => {
     const c = brain();
     const mrs = [await remember(c, "Poor Mrs. Tamsley lost her umbrella."), await remember(c, "We felt for poor Mrs. Tamsley again.")];
-    const vale = [await remember(c, "Dear Mr Vale wrote about bees."), await remember(c, "A parcel for Mr Vale came.")];
+    const vale = [await remember(c, "Dear Mr Vale wrote about bees."), await remember(c, "A parcel for Mr Vale came."), await remember(c, "Mr Vale keeps bees behind the mill.")];
+    nextDay(c);
+    vale.push(await remember(c, "Rang Mr Vale about the parcel."));
     const prof = [await remember(c, "Lunch with Old Prof by the canal."), await remember(c, "Old Prof has the oars.")];
     const cafe = [await remember(c, "Breakfast at Alder Dr Cafe was cold."), await remember(c, "The Alder Dr Cafe sign fell down.")];
     const stray = [oldCard(c, "Poor Mrs", mrs), oldCard(c, "Dear Mr Vale", vale.slice(0, 1))];
@@ -385,5 +449,9 @@ describe("where the full stop does end the sentence", () => {
     expect(inName.filter((t) => occursAsName(t, "Prof"))).toEqual([]);
     expect(inName.filter((t) => !saysTitledName(t, "Prof"))).toEqual([]);
     expect(alone.filter((t) => saysTitledName(t, "Prof"))).toEqual([]);
+    // Said both ways, it is no evidence that the title isn't a name.
+    expect(inName.filter((t) => !saysOnlyTitled(t, "Prof"))).toEqual([]);
+    expect(["Prof. Lang met Prof", "Prof's friend Prof. Lang"].filter((t) => saysOnlyTitled(t, "Prof"))).toEqual([]);
+    expect(["poor Mrs. Tamsley came", "poor Mrs. Tamsley, poor Mrs"].map((t) => saysOnlyTitled(t, "Poor Mrs"))).toEqual([true, false]);
   });
 });
