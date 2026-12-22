@@ -733,17 +733,27 @@ is recallable, ranked or gated moves. The deliberate path carries the same as a
 `standing` field, and by id a replaced row says `replaced by [id]`.
 
 **[M] "Earlier (now [id])" names the end of the chain** (review of #408, 2026-10-11): the
-id is `headOf`'s, the same memory a write's neighbours and the dream's bundles name with
+id is `labelHead`'s (below), the same memory a write's neighbours and the dream's bundles name with
 `earlier (now mem_…)` — on A→B→C, A reads `now [C]`. (A dream fold's part, when the fold's
 pair is the newest over it, reads `Folded into [id]` / `folded into mem_…` instead, and the
-fold names its parts `folds in [ids]`: words only, 2026-11-14, `foldedOver`.) And `headOf` decides whether it is
-earlier at all (the wake's `settledOver` rule): a memory whose holder is gone with nothing
-live after it carries no `Earlier`. Since 2026-10-11 (Group 3 part B; random-06, lightly
+fold names its parts `folds in [ids]`: words only, 2026-11-14, `foldedOver`.) Since 2026-10-11 (Group 3 part B; random-06, lightly
 held) a settle speaks only about the pair it names: a newer pair in which a memory holds no
 longer re-affirms it over the pair that put it under another. To make B current again over
 C, settle B over C: the owner's or a session's settle reorders the standing pair it names
 (the old settle undone, its trail kept; review of #432) — a session's only when the owner
 did not settle it.
+
+**[M] Forgetting a replacement does not make the old memory current** (2026-12-22, lightly
+held; `standing.ts#labelHead`). `headOf` stops at an archived holder; the label goes on past one
+that was forgotten (archived `pruned` or `faded-by-decay`) or was itself corrected, to the live
+end: `Earlier (now [id])`. With no live end it reads `Earlier (its replacement [id] has faded)`,
+naming the last forgotten one, which still opens by id. A corrected one is never named. One
+the person deleted, or that is held for deletion, ends the walk and is never named; so does one that left for
+any other reason. A fold's part, and the older of a near-copy (a dream merge, a retelling), get no
+"has faded": the newer one said the same thing, so losing it makes nothing out of date.
+**Labels only:** what recall hides, folds, swaps or closes still asks `headOf`, whose answers are
+unchanged. Every place that prints the label uses this one: footnotes and the loud line, facts,
+meaning, a read by id, a write's neighbours, the dream's and reflection's bundles, the wake's lines.
 
 **[M] The chain head wins ambient recall** (2026-10-11, Group 2; review 04 change 1, MOD
 #3) — the one place the label's rule became a filter. A turn candidate with a `headOf`

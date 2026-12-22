@@ -584,7 +584,8 @@ over, title, text, detail}` — the old memory's own title and text, the two ids
 among the neighbours. Nothing else about the reply changes: the memory is stored.
 
 **[M] A neighbour a later memory settled over is marked** (2026-10-11): `standing:
-"earlier (now mem_…)"`, before its title (`recall/standing.ts#headOf`, `earlierMark`) — or
+"earlier (now mem_…)"`, before its title (`recall/standing.ts#earlierMarkOf`), or
+"earlier (its replacement mem_… has faded)" when what replaced it was forgotten (2026-12-22) — or
 left out when the memory that holds now is already in view.
 
 **[M] Open items a write looks like it settles are listed** (SO1 step 1b, 2026-11-07,
