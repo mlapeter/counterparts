@@ -21,6 +21,7 @@
  *   | the pair                       | this memory is… | shown as                                   |
  *   |----------------------------------|-----------------|--------------------------------------------|
  *   | settled `changed`                | over            | `Earlier (now [head]):` in front (headOf)  |
+ *   |   …its replacement forgotten     | over            | `Earlier (its replacement [id] has faded):` |
  *   |                                  | holds           | `(earlier: [over])` after                  |
  *   | settled `corrected`              | over (by id)    | `Corrected by [holds]:` in front           |
  *   |                                  | holds           | `(corrects [over])` after                  |
@@ -47,7 +48,7 @@ export interface Standing {
   readonly note: string;
 }
 
-type StandingStore = Pick<Store, "row" | "contradictionsOf">;
+type StandingStore = Pick<Store, "row" | "contradictionsOf"> & Partial<Pick<Store, "deniedIds">>;
 
 function live(store: StandingStore, id: string): boolean {
   const r = store.row(id);
@@ -212,11 +213,12 @@ export function standingOf(
     });
   }
   // "Earlier (now …)" names the END of the chain, the one memory a write's
-  // neighbours and the dream's bundles name too (`headOf`, review of #408):
-  // on A→B→C, A reads "now [C]", not "now [B]". And `headOf`'s rule decides
-  // whether it is earlier at all: its holder gone with nothing live after it,
-  // it stands and carries no "Earlier".
-  const head = changedOver ? headOf(store, id) : null;
+  // neighbours and the dream's bundles name too (review of #408): on A→B→C, A
+  // reads "now [C]", not "now [B]". `labelHead` finds it, past a forgotten or
+  // corrected one in the middle, and decides whether it is earlier at all. One
+  // held for deletion is not named (`deniedIds`).
+  const after = changedOver ? labelHead(store, id) : null;
+  const head = after === null || denies(store, after.id) ? null : after.id;
   const now: string[] = head === null ? [] : [head];
   const front: string[] = [];
   const back: string[] = [];
@@ -237,6 +239,9 @@ export function standingOf(
     if (foldedOverIn(pairs, id, head)) {
       front.push(`Folded into ${ids(now)}`);
       said.push(`folded into ${now.slice(0, STANDING_MAX_POINTERS).join(", ")}`);
+    } else if (after?.faded === true) {
+      front.push(`Earlier (its replacement ${ids(now)} has faded)`);
+      said.push(`earlier — its replacement ${now.join(", ")} has faded`);
     } else {
       front.push(`Earlier (now ${ids(now)})`);
       said.push(`earlier — now ${now.slice(0, STANDING_MAX_POINTERS).join(", ")}`);
@@ -401,10 +406,111 @@ export function headOf(store: HeadStore, id: string): string | null {
 }
 
 /**
+ * ARCHIVED BECAUSE IT WAS FORGOTTEN: `sleep/tunables.ts#PRUNE_ARCHIVE_REASON`
+ * and `schemas/tunables.ts#FADE_REASON` (the `let-go` rows of `leaving.ts`),
+ * spelled here because recall importing them would cycle; a test holds them equal.
+ */
+export const FORGOTTEN_REASONS: ReadonlySet<string> = new Set(["pruned", "faded-by-decay"]);
+
+/** `reconsolidation.ts#CORRECTED_REASON`, spelled here for the same reason and held equal by the same test. */
+export const CORRECTED_ARCHIVE_REASON = "corrected";
+
+/**
+ * Settles whose newer memory says what the older still says: a dream fold over
+ * its part, a near-copy merged or retold (`reconsolidation.ts#DREAM_MERGE_SOURCE`,
+ * `#RETELL_SOURCE`; the same test). That one forgotten, the older is not out of date.
+ */
+export const SAME_SAID_SOURCES: ReadonlySet<string> = new Set([FOLD_SOURCE, "dream-merge", "retell"]);
+
+/** What a settled-over memory's label names: the memory that holds now, or its forgotten replacement. */
+export interface LabelHead {
+  readonly id: string;
+  /** Nothing live holds now: `id` is the last replacement forgotten. It still opens by id. */
+  readonly faded: boolean;
+}
+
+/** Is `id` removed, or held for removal? One that cannot be read is not named. */
+function denies(store: Partial<Pick<Store, "deniedIds">>, id: string): boolean {
+  try {
+    return store.deniedIds?.().includes(id) === true;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * THE MEMORY A LABEL NAMES (2026-12-22, lightly held; `NOTES.md`, same date).
+ * `headOf` stops at an archived holder, so once sleep forgot the memory that
+ * replaced this one, "Earlier" vanished and the old fact read as true today.
+ * This walk goes on through:
+ *   - a holder that was FORGOTTEN (`FORGOTTEN_REASONS`), by its own settles;
+ *   - a holder that was itself CORRECTED: it was wrong, so the label names what
+ *     corrected it and never the wrong one.
+ * It answers the live end; else the last forgotten one, `faded`; else null.
+ * Anything else that left (removed or held for removal by the person, undone, a
+ * twin) ends the walk as it ends `headOf`'s, and is never named. A fold's part
+ * or a near-copy (`SAME_SAID_SOURCES`) whose newer one was forgotten still
+ * holds, so it gets no `faded` label.
+ *
+ * LABELS ONLY. What recall swaps, folds, skips or closes still asks `headOf`:
+ * nothing is hidden behind a memory found past a forgotten one. Where `headOf`
+ * finds a head this finds one too, the same or a later one. Bounded as
+ * `headOf` is; never throws.
+ */
+export function labelHead(store: StandingStore, id: string): LabelHead | null {
+  try {
+    const seen = new Set<string>([id]);
+    const start = store.row(id);
+    if (start === undefined) return null;
+    let end: string | null = null;
+    let gone: string | null = null;
+    // A settle that really replaced something has been crossed on the way.
+    let replaced = false;
+    const over = (x: string): string | null => {
+      const p = newestOver(store, x);
+      if (p !== undefined && !SAME_SAID_SOURCES.has(p.source)) replaced = true;
+      return p?.holds ?? null;
+    };
+    let next: string | null = start.superseded_by ?? over(id);
+    for (let steps = 0; next !== null && steps < HEAD_MAX_STEPS; steps++) {
+      if (seen.has(next)) break;
+      seen.add(next);
+      const r = store.row(next);
+      if (r === undefined) break;
+      if (liveRow(store, next)) {
+        end = next;
+        next = over(next);
+        continue;
+      }
+      if (r.superseded_by !== null) {
+        next = r.superseded_by;
+        continue;
+      }
+      const forgotten = FORGOTTEN_REASONS.has(r.archived_reason ?? "");
+      if ((!forgotten && r.archived_reason !== CORRECTED_ARCHIVE_REASON) || denies(store, next)) break;
+      if (forgotten && replaced) gone = next;
+      next = over(next);
+    }
+    if (end !== null) return end === id ? null : { id: end, faded: false };
+    return gone === null ? null : { id: gone, faded: true };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * THE ONE MARK a settled-over memory carries wherever it is shown by its own
  * title or words: `earlier (now mem_…)`, read before the words. ~30 bytes.
- * A dream fold's part (`foldedOver`) reads `folded into mem_…` instead.
+ * A dream fold's part (`foldedOver`) reads `folded into mem_…` instead, and one
+ * whose replacement was forgotten (`labelHead`) names that one as faded.
  */
-export function earlierMark(head: string, folded = false): string {
+export function earlierMark(head: string, folded = false, faded = false): string {
+  if (faded) return `earlier (its replacement ${head} has faded)`;
   return folded ? `folded into ${head}` : `earlier (now ${head})`;
+}
+
+/** `id`'s mark, or null when it stands, or when what holds now is held for deletion. Never throws. */
+export function earlierMarkOf(store: StandingStore, id: string): string | null {
+  const h = labelHead(store, id);
+  return h === null || denies(store, h.id) ? null : earlierMark(h.id, foldedOver(store, id, h.id), h.faded);
 }
