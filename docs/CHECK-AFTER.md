@@ -38,6 +38,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 | Experiment | Started | Check | Section / source |
 |---|---|---|---|
 | A summary's line leads with the folded memory that matched (PEOPLE-1 A): `<part> [id], in: <summary> [id]`; switch `recall.FOLD_LEAD`; the decision row's `part` names it | built (feat/people-folded-title) | **~1 week after the release carrying it** (dated reminder set at merge). **Write the install date here: ______**, since LT3-P and `lineEnough` read the same footnotes and shift from that day. From `recall.decision`: share of summary footnotes with a `part`, mean `bytes` against the week before (expected about +43 a turn), `budgetTrimmed` (should not rise: leads are cut first). From `recall.rated`, a line with a `part` counts as rated when the same session rated the summary's id, **or rated the `part` id in lane `opened`** (opened, then rated: the best outcome, filed under the part); take the higher score. Compare with summaries without a `part`, and whether `not-shown` refusals rose. **By hand:** read about 20 lines with a `part` beside their summary for a part the summary's own outcome has overtaken with no change recorded (folds were told on 11-14 to keep rulings and lessons out, because a fold says what holds now); more than one or two in 20 is a reason to narrow it. Opens of a `part` id count for the part, so `probe-oq4`'s expanded share of summaries may fall. Revert: `FOLD_LEAD: false` if they rate no better | `src/core/recall/NOTES.md` 2026-12-22 |
+| The same words sent twice with no reply between keep the second turn (past 5 s), and a paused copy never takes the marker | built (fix/pause-guard-same-words) | ~2 weeks after the release carrying it: `refusedPrompts` in sessions with no pause (the half-hourly pattern gone), `refusedLate` not up | "The same words again keep their turn" below; `src/adapters/claude-code/NOTES.md`, 2026-12-22 |
 | A writer's checklist for a smaller model (P2): `"writer": {"tier": "small"}` (or `--writer-tier small`) appends one block to `remember`/`session_end`, `how`, the chapter fields and the settle hints on Claude Code and Codex; `standard` byte-identical | built (feat/p2-writer-tier), off unless an install declares it | after the bench bridge ports the words: one W re-ingest of LoCoMo and BEAM paired against 87.40 / 72.71, HaluMem W in full; on the first real small install, a week in: the store read by pattern | "A writer's checklist for a smaller model (P2)" below; `docs/decisions.d/feat-p2-writer-tier.md` |
 | A rule or fact holds until something (FL3): `settlesWhen` without `unresolved` kept as `meta.holdsUntil`; a done version/PR lists it (`mayNoLongerHold`, close-hint matcher), a date phrase ahead is sent on as a quiet `eventDate`, free text goes to the night (`holdsOpen`, marked via `close`); switch `remember.HOLDS_UNTIL`, **off** | built (feat/fl3-holds-until), off until turned on | ~1 week after the release that turns it on: holds written, hints shown vs revised, night marks, mistaken sends | "A rule or fact holds until something (FL3)" below; `docs/decisions.d/feat-fl3-holds-until.md` |
 | Near-copies settle themselves (C1): a new memory at cos ≥ 0.895 and words ≥ 0.55 to an older one (same kind, `about` and folder; neither dated, open, protected or core; ASCII only) that tells the same thing word by word (same negation, no substitution among pronouns, prepositions, quantifiers, modals, tense, kin, days or numbers, every other unshared word matched by root or word cos ≥ 0.79) is settled `changed` at the write by `detector`, source `retell`; the session can undo it. Narrower than "novelty under 0.1" on purpose: same-words retellings only | next release after 0.4.9 (feat/c1-dedupe); Mike 12-16: ship narrow, lightly held | about one week after C1 reaches hosted: (1) how many C1 settled (`retell` pairs, owner's store and a hosted sample); (2) how many near-copies it missed: low-novelty pairs (novelty under ~0.1) left unsettled side by side; (3) any wrong settles, found by hand-reading every `retell` pair. Then decide with Mike whether to move toward meaning-led gates (decision note, "For the review") | [below](#near-copies-settle-themselves-c1) |
@@ -4341,6 +4342,20 @@ Check on the first live days after release, on a COPY of the store (`--dir`) and
 - **Revert, each lever alone:** drop the `hostStartKey` call in `promptStartKey` (host starts ride again); set
   `PROMPT_MARK_WINDOW_MS` to `Infinity` (no window); in `matchMarks`, `break` instead of passing over a prompt with
   other words and a send time (PC1's first-prompt binding; a host start can then take a queued prompt's marker).
+
+## The same words again keep their turn (2026-12-22)
+
+Lightly held (`src/adapters/lifecycle.ts#notePrompt`; NOTES 2026-12-22 in `claude-code/`). The same words sent
+twice with no reply between now keep the second turn, unless they came within 5 s of each other.
+
+Check about two weeks after the release carrying it, on a COPY of the store (dated reminder set at merge):
+
+- **`refusedPrompts` on `adapter.boundary` rows of sessions with no pause**, leaving out `!` lines. Before: 11 refused
+  prompts on 10 of 3,581 turn-ends since 0.4.8, six of them half-hourly in one session. Expect that pattern gone.
+- **`refusedLate`** should not rise: a rise means a hook ran more than 5 s behind its prompt.
+- **What would change it:** ordinary prompts newly refused. Raise the bound for the earlier copy alone, keeping the
+  check against the resume.
+- **Revert:** always set `from = last` there. That brings back both faults, the paused copy's too.
 
 ## `!` shell lines are no longer captured (PC1)
 

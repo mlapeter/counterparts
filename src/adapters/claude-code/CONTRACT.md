@@ -566,7 +566,12 @@ row, saying which source answered, existed until the keys were removed — §1a.
     echo or Codex prompt has none and ends the search), and sent no later than
     `PROMPT_MARK_WINDOW_MS` (5 s) after the marker (after passing any prompt over, a
     match with no send time vouches nothing) (so a paused "yes" cannot borrow an
-    on "yes"'s marker, nor a marker whose own prompt never reached the file; PC2). A
+    on "yes"'s marker, nor a marker whose own prompt never reached the file; PC2). **The
+    same words sent twice with no reply between (2026-12-22)**: the marker goes to the earlier
+    copy only if that one was sent in the last 5 s and since the folder was last turned on
+    (its send time, else its stamp); otherwise to the copy still to land, marked `repeat`, which
+    vouches only for a prompt whose own time is known and inside the window. An earlier copy with
+    no time at all gets no marker. A
     window refusal is counted apart (`refusedLate`). Everything else is replaced by empty
     placeholders, so the cursor passes it and it is never captured later; the straddle
     (typed paused, ended on) is refused. Recall credit reads the same gated slice. The

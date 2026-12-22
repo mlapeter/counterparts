@@ -349,7 +349,7 @@ INTERFACE-GAPS §2a; this module still never gates and never reads them).
     MAJOR 5 and MAJOR-A).
 
 **On-markers (PC1, 2026-12-07).** `SpanBuffer#markPrompt` appends one row per prompt
-typed while memory was on to `<key>/prompts.jsonl` — `{session, key, from, at}`, the key
+typed while memory was on to `<key>/prompts.jsonl` — `{session, key, from, at, repeat?}`, the key
 `promptKey` (whitespace collapsed, hashed), never the words — through the `mark` write
 site, so an observer writes none. Past 1 MB the file is renamed to `prompts.old.jsonl`
 (atomic; no line is ever rewritten) and both generations are read. `promptMarks` throws

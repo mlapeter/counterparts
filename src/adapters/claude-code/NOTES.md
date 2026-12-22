@@ -3438,3 +3438,37 @@ as the host refusing an unknown name in `NIGHT_DENIED_TOOLS`. Measured here agai
   json flag was not given a plain retry of its own: a host that refused it would end the
   catch-up as a quick failure, said on its row (STDERR's `unknown option`). Both measured
   builds take it; how old it is was not checked.
+
+## 2026-12-22 — the same words again, with no reply between
+
+**The problem, both ways.** `Lifecycle#notePrompt` took a typed prompt with this prompt's words at the
+end of the list to BE this prompt, already written by the host. (1) "continue", cut off, "continue"
+again: the marker went to the first and the second turn was refused. (2) "continue" typed while paused,
+then again after the resume: the marker went to the PAUSED copy, which was then kept, with anything the
+host still wrote under it. Found by a test written for this fix; the only text it could add was the
+repeated words and a reply that reached the file late.
+
+**Why there was no time limit.** PC1 (12-07) bound by words and place because when the host stamps an
+entry against when the hook runs had never been measured. PC2 measured it the same day (−246 ms to
++22 ms) and put the 5 s window in the matcher, which looks only for prompts sent too long AFTER a
+marker; nobody went back to this step.
+
+**Now** the earlier copy takes the marker only if it was sent in the last 5 s and since the folder's
+current on-setting began. Decisions, each held lightly:
+
+- **A stamp is enough to say "older".** A slash echo and a Codex prompt have no send time, only a
+  stamp, written when or after it was sent (measured for the echo, assumed for Codex), so one stamped
+  over 5 s ago was sent at least that long ago.
+- **`repeat` on the marker.** Moving the marker past the earlier copy leaves it free if the repeat never
+  reaches the file, and a start with no send time had no window: a later paused `/deploy` could have
+  taken it. So a repeat's marker holds those to the window by their stamp. An older build ignores it.
+- **No time at all: no marker.** Which copy it is can't be told, so both rest on markers of their own.
+- **An absorbed prompt keeps the old rule** (no time is read for it): it takes the marker and vouches
+  for nothing, so the same words typed right after it with nothing between are still refused.
+
+**Left open.** (1) Twice inside 5 s while on: the second is still refused, as before. (2) A prompt the
+host wrote before its hook, with the hook more than 5 s late, is now refused; entries are stamped
+before the hook, but when they reach the file was not measured. (3) A slash command repeated while another prompt hook takes over 5 s is refused (its echo is
+stamped after every hook). (4) The resume is read from the folder's own setting. Paused through an off subfolder,
+or on through a parent, the same words within 5 s still go to the earlier copy.
+Tests: `test/pause-gaps-pc2.test.ts`, `test/codex.test.ts`.
