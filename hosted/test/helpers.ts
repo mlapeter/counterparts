@@ -6,11 +6,11 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomInt } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { createServer as createTlsServer } from "node:https";
-import type { AddressInfo } from "node:net";
+import type { AddressInfo, Server as NetServer } from "node:net";
 import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -120,56 +120,45 @@ export function storeId(): string {
   return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Below the ports systems hand to outgoing connections and `listen(0)` (Linux from 32768, macOS from 49152). */
-const PORTS = { from: 20_000, to: 31_999 };
-/** One file per port given to a test process on this machine, made exclusively, gone when that process ends. */
-const CLAIMS = join(tmpdir(), "counterparts-test-ports");
-const claimed: string[] = [];
-process.on("exit", () => {
-  for (const f of claimed) rmSync(f, { force: true });
-});
+/**
+ * Where `freePort` picks: 20000 to 25999, and each port's claim is 6000 above it. All below the ports systems hand to
+ * outgoing connections and `listen(0)` (Linux from 32768, macOS from 49152).
+ */
+const PORTS = { from: 20_000, count: 6_000 };
 
-/** This port is this process's from now on; false when a test process (this one too) has it. */
-function claimPort(port: number): boolean {
-  const file = join(CLAIMS, String(port));
-  mkdirSync(CLAIMS, { recursive: true });
-  try {
-    writeFileSync(file, "", { flag: "wx" });
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-    // Left by a process that was killed: cleared for a later pick, never taken over here (two could at once).
-    const age = Date.now() - (statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? Date.now());
-    if (age > 24 * 60 * 60 * 1000) rmSync(file, { force: true });
-    return false;
-  }
-  claimed.push(file);
-  return true;
+/** A server listening here, or null when the port is taken. */
+async function tryListen(port: number, host: string): Promise<NetServer | null> {
+  const s = createNetServer();
+  return new Promise((r) => {
+    s.once("error", () => r(null));
+    s.listen(port, host, () => r(s));
+  });
 }
 
 /** Can a server listen here now? */
 async function opens(port: number, host: string): Promise<boolean> {
-  const s = createNetServer();
-  const ok = await new Promise<boolean>((r) => {
-    s.once("error", () => r(false));
-    s.listen(port, host, () => r(true));
-  });
-  if (ok) await new Promise<void>((r) => s.close(() => r()));
-  return ok;
+  const s = await tryListen(port, host);
+  if (s !== null) await new Promise<void>((r) => s.close(() => r()));
+  return s !== null;
 }
 
 /**
  * A port for a server that opens it later, and may close it and open it again. Asking the system for one
  * (`listen(0)`) and letting it go left a gap: it could give the same port to another test's connection meanwhile
- * (EADDRINUSE in CI, 2026-12-22). So: from a range the system never picks from, claimed against every other test
- * process, never given twice, and free now on both addresses our servers use (macOS lets one address be taken while
- * the other still opens).
+ * (EADDRINUSE in CI, 2026-12-22). So: from a range the system never picks from, and claimed by listening on its pair
+ * for as long as this process lives. Only one process can, and only once, so no port is given twice; the system lets
+ * the claim go however the process ends (a file wouldn't: `bun test` runs no exit handlers). Free now on both addresses
+ * our servers use, since macOS lets one be taken while the other still opens.
  */
 export async function freePort(): Promise<number> {
   for (let i = 0; i < 1000; i++) {
-    const port = randomInt(PORTS.from, PORTS.to + 1);
-    if (claimPort(port) && (await opens(port, "127.0.0.1")) && (await opens(port, "0.0.0.0"))) return port;
+    const port = PORTS.from + randomInt(PORTS.count);
+    const claim = await tryListen(port + PORTS.count, "127.0.0.1");
+    if (claim === null) continue;
+    claim.unref();
+    if ((await opens(port, "127.0.0.1")) && (await opens(port, "0.0.0.0"))) return port;
   }
-  throw new Error(`no free port from ${String(PORTS.from)} to ${String(PORTS.to)} in 1000 tries (claims are in ${CLAIMS})`);
+  throw new Error(`no free port from ${String(PORTS.from)} up in 1000 tries`);
 }
 
 // ── a local S3 that enforces SSE-C (OL2b; over https too since R5) ─────────────
