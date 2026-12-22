@@ -1361,26 +1361,31 @@ const STOCK_VALUES: ReadonlySet<string> = new Set(
 /** Tool arguments that are a choice, a date or an id, never free text. */
 const CODE_ARGS: ReadonlySet<string> = new Set(["about", "kind", "how", "remind", "recurring", "saidBy", "status", "decision", "mode", "step", "eventDate", "occurredOn", "updates", "id", "ids", "pair", "holds", "over", "session", "part", "page"]);
 
-/** What stood where each mark of `redacted` stands in `text`: read from the front and from the back, so two marks close together miss nothing. */
+/**
+ * What stood where each mark of `redacted` stands in `text`: read from the front and from the back, and kept where the
+ * two agree. They part only when the words between two marks also stand inside a value (two spaced card numbers).
+ */
 function valuesBetween(text: string, redacted: string): [value: string, mark: string][] {
   const kept = redacted.split(REDACTION_RE);
   const marks = redacted.match(REDACTION_RE) ?? [];
-  const out: [string, string][] = [];
-  let at = kept[0]!.length;
-  for (let i = 0; i < marks.length; i += 1) {
-    const next = i === marks.length - 1 ? text.length - kept[i + 1]!.length : text.indexOf(kept[i + 1]!, at + 1);
-    if (next <= at) break;
-    out.push([text.slice(at, next), marks[i]!]);
-    at = next + kept[i + 1]!.length;
+  const last = marks.length - 1;
+  const ends = text.length - (kept[marks.length] ?? "").length;
+  const front: [number, number][] = [];
+  for (let i = 0, at = kept[0]!.length; i <= last; i += 1) {
+    const to = i === last ? ends : text.indexOf(kept[i + 1]!, at + 1);
+    if (to <= at) return [];
+    front.push([at, to]);
+    at = to + kept[i + 1]!.length;
   }
-  let end = text.length - kept[marks.length]!.length;
-  for (let i = marks.length - 1; i >= 0; i -= 1) {
-    const from = i === 0 ? kept[0]!.length : text.lastIndexOf(kept[i]!, end - 1 - kept[i]!.length) + kept[i]!.length;
-    if (from >= end || (i > 0 && from < kept[i]!.length)) break;
-    out.push([text.slice(from, end), marks[i]!]);
-    end = from - kept[i]!.length;
+  const back: [number, number][] = [];
+  for (let i = last, to = ends; i >= 0; i -= 1) {
+    const piece = kept[i]!.length;
+    const from = i === 0 ? piece : text.lastIndexOf(kept[i]!, to - 1 - piece) + piece;
+    if (from >= to || from < piece) return [];
+    back.unshift([from, to]);
+    to = from - piece;
   }
-  return out;
+  return front.flatMap(([from, to], i) => (back[i]![0] === from && back[i]![1] === to ? [[text.slice(from, to), marks[i]!] as [string, string]] : []));
 }
 
 /**
@@ -1425,11 +1430,11 @@ function withoutValues(text: string, values: SecretValues): string {
 }
 
 /**
- * A text without secrets: the turn's own `values` (`secretsIn`), then whatever the engine's scan knows
- * (`encode/secrets.ts`), as a few plain words. Always before a cut, so no half of one is left.
+ * A text without secrets: whatever the engine's scan knows (`encode/secrets.ts`), then the turn's own `values`
+ * (`secretsIn`), as a few plain words. Always before a cut, so no half of one is left.
  */
 export function withoutSecrets(text: string, values: SecretValues = NO_VALUES): string {
-  return scanSecrets(withoutValues(text, values), "raw").redacted.replace(REDACTION_RE, (mark) => REMOVED_WORDS.get(mark.slice("[REDACTED:".length, -1)) ?? REMOVED_OTHER);
+  return withoutValues(scanSecrets(text, "raw").redacted, values).replace(REDACTION_RE, (mark) => REMOVED_WORDS.get(mark.slice("[REDACTED:".length, -1)) ?? REMOVED_OTHER);
 }
 
 /** A tool call's arguments without the turn's `values`, before the engine reads them (its own scan runs there). Free text only. */
