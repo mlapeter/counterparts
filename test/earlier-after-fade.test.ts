@@ -134,6 +134,16 @@ async function hold(a: Adapter, id: string): Promise<void> {
   expect(a.counterpart.store.holdState(id)).not.toBeNull();
 }
 
+/** The dream folds `sources` into one summary; its id. */
+async function foldOf(a: Adapter, sources: readonly string[]): Promise<string> {
+  const s = server(a, NIGHT, { COUNTERPARTS_NIGHT_CHILD: "dream", COUNTERPARTS_NIGHT_RUN: "1" });
+  const dream = String((await s.call("dream", { phase: "begin", session: NIGHT })).structuredContent["dream"]);
+  const change = { action: "gist", fold: true, sources, title: "What holds after 5-11 October", text: "The jam has its shelf and the shed roof holds." };
+  const out = (await s.call("dream", { phase: "propose", session: NIGHT, dream, changes: [change] })).structuredContent;
+  expect(out["refused"] ?? []).toEqual([]);
+  return String(a.counterpart.store.dreamChanges(dream).at(-1)?.ref);
+}
+
 /** `x` shows, on the prompt hook and in facts, as an ordinary current memory. */
 async function unlabelled(a: Adapter, session: string, x: string): Promise<void> {
   expect(standingOf(a.counterpart.store, x)?.prefix ?? "").toBe("");
@@ -263,12 +273,7 @@ describe("a fold", () => {
   async function folded(a: Adapter): Promise<{ x: string; other: string; fold: string }> {
     const x = await old(a);
     const other = await remember(a, { title: "The shed roof is patched", text: "The shed roof was patched with tar paper and kept the rain out.", salience: 0.7 });
-    const s = server(a, NIGHT, { COUNTERPARTS_NIGHT_CHILD: "dream", COUNTERPARTS_NIGHT_RUN: "1" });
-    const dream = String((await s.call("dream", { phase: "begin", session: NIGHT })).structuredContent["dream"]);
-    const change = { action: "gist", fold: true, sources: [x, other], title: "What holds after 5-11 October", text: "The jam has its shelf and the shed roof holds." };
-    const out = (await s.call("dream", { phase: "propose", session: NIGHT, dream, changes: [change] })).structuredContent;
-    expect(out["refused"] ?? []).toEqual([]);
-    return { x, other, fold: String(a.counterpart.store.dreamChanges(dream).at(-1)?.ref) };
+    return { x, other, fold: await foldOf(a, [x, other]) };
   }
 
   test("the summary forgotten: its part still holds, so no label", async () => {
@@ -320,6 +325,52 @@ describe("back to the first one", () => {
     expect(back.isError).not.toBe(true);
     forget(a, p, n);
     await unlabelled(a, "sess-back", x);
+  });
+});
+
+describe("a step further on", () => {
+  test("changed twice, then changed back, only the first of the two forgotten: current, no label", async () => {
+    const a = adapter();
+    const x = await old(a);
+    const p = await routine(a, MIDDLE, "Everything in jars was carried out to the garage.", { updates: x, how: "changed" });
+    const n = await remember(a, { title: LATEST, text: "All preserves are down in the cellar.", salience: 1, updates: p, how: "changed" });
+    setSystemTime(new Date(`${today}T16:00:00.000Z`));
+    expect((await server(a).call("remember", { settle: { holds: x, over: n, how: "changed", why: "the jars came back upstairs" } })).isError).not.toBe(true);
+    forget(a, p);
+    expect(a.counterpart.store.row(n)?.archived).toBe(0);
+    await unlabelled(a, "sess-back-live", x);
+  });
+
+  for (const what of ["corrected", "changed, then forgotten"] as const) {
+    test(`replaced, the replacement folded with something else, the fold ${what}: the replacement is still the one named`, async () => {
+      const a = adapter();
+      const x = await old(a);
+      const p = await remember(a, { title: MIDDLE, text: "Everything in jars was carried out to the garage.", salience: 0.7, updates: x, how: "changed" });
+      const other = await remember(a, { title: "The gate hinge was oiled", text: "The garden gate hinge was oiled and stopped squeaking.", salience: 0.7 });
+      const fold = await foldOf(a, [p, other]);
+      const next = await remember(a, { title: "The gate got a new hinge", text: "The gate hinge was replaced with a brass one.", salience: 1, updates: fold, how: what === "corrected" ? "corrected" : "changed" });
+      const store = a.counterpart.store;
+      if (what !== "corrected") store.archive(fold, PRUNE_ARCHIVE_REASON);
+      // While the replacement is live it stands in for the old one on a turn, so the label is read by itself.
+      expect(standingOf(store, x)?.prefix).toBe(`Earlier (now [${p}]): `);
+      expect(prompt(a, "sess-fold-later", ASK).injection).not.toContain(OLD);
+      store.archive(p, PRUNE_ARCHIVE_REASON);
+      const line = lineWith(prompt(a, "sess-fold-later-2", ASK).injection, OLD);
+      expect(line).toContain(faded(p));
+      expect(line).not.toContain(next);
+    });
+  }
+
+  test("a part whose fold is held for deletion reads as folded, the fold unnamed", async () => {
+    const a = adapter();
+    const x = await old(a);
+    const other = await remember(a, { title: "The gate hinge was oiled", text: "The garden gate hinge was oiled and stopped squeaking.", salience: 0.7 });
+    const fold = await foldOf(a, [x, other]);
+    await hold(a, fold);
+    const f = await facts(a, ASK);
+    expect(f).toContain("folded into a later version");
+    expect(f).not.toContain(fold);
+    expect(prompt(a, "sess-fold-held", ASK).injection).not.toContain(fold);
   });
 });
 

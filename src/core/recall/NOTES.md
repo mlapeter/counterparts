@@ -2623,10 +2623,11 @@ vanished with its holder too. Hiding still follows #311; only the label changed.
 - **Held for deletion.** The label used to print the id of a replacement deleted in chat until it was
   erased (24 hours). It now names the one before it, or one after it that still stands, or nothing.
   Facts mode keeps "a later version" when there is no other.
-- **A fold corrected or forgotten** (review of #1091): its parts read as before the fold. The correction
-  is of the fold's words, and may be about another part.
-- **Changed back** (same review): when the chain returns to the memory with nothing live on the way, it
-  is current.
+- **Past a fold, only live ones** (reviews of #1091): when a fold, or what changed it, was corrected or
+  forgotten, the walk stops with the answer it had. What happened to the fold may be about another part.
+- **Changed back** (same reviews): when the chain returns to the memory by its newest settle, it is
+  current, whatever is live on the way. By an older one, the newer settles still stand.
+- **Checked against `headOf`** in `test/earlier-grid.test.ts`: 1,032 cases, and every difference has a reason.
 - **Beside a fold's lead** (`fold-lead.ts`): a summary whose own replacement has faded now says so,
   and then leads with no part, by that file's rule.
 

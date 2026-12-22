@@ -749,9 +749,11 @@ that was forgotten (archived `pruned` or `faded-by-decay`) or was itself correct
 end: `Earlier (now [id])`. With no live end it reads `Earlier (its replacement [id] has faded)`,
 naming the last forgotten one, which still opens by id. A corrected one is never named. One held for deletion is
 never named: the one before it is, or a later one that still stands. One erased, or gone for any other reason, ends
-the walk. A chain that comes back to the memory with nothing live on the way leaves it current, with no label. A fold's part, and the older of a near-copy (a dream merge, a retelling), get no
-"has faded": the newer one said the same thing, so losing it makes nothing out of date. And with only such a one
-over it, the walk stops where that one was forgotten or corrected: a correction may be about another part.
+the walk. A chain that comes back to the memory, by its newest settle, leaves it current, with no label. A fold's part, and the older of a near-copy (a dream merge, a retelling), get no
+"has faded": the newer one said the same thing, so losing it makes nothing out of date. And past a
+fold or a near-copy the walk stops at the first one forgotten or corrected, with the answer it had: what
+happened to a fold may be about another part. **Never a worse label than `headOf`'s**: `test/earlier-grid.test.ts`
+compares the two over chains, forks, folds and moves back, and gives every difference a reason.
 **Labels only:** what recall hides, folds, swaps or closes still asks `headOf`, whose answers are
 unchanged. Every place that prints the label uses this one: footnotes and the loud line, facts,
 meaning, a read by id, a write's neighbours, the dream's and reflection's bundles, the wake's lines.

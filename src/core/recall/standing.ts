@@ -457,12 +457,13 @@ function deniedBy(store: Partial<Pick<Store, "deniedIds">>): (id: string) => boo
  *     corrected it and never the wrong one;
  *   - a holder HELD for removal: never named, so the one before or after it is.
  * It answers the live end; else the last forgotten one, `faded`; else null.
- * Anything else that left (removed, undone, a twin) ends the walk as it ends
- * `headOf`'s. Two things leave the memory standing, with no label:
+ * Anything else that left (removed, undone, a twin) settles the answer there,
+ * as it ends `headOf`'s walk. Two things leave the memory standing, with no label:
  *   - only a fold or a near-copy (`SAME_SAID_SOURCES`) stood over it, and that
- *     one is gone: it said the same thing, and what happened to it since (a
- *     correction may be about another part) says nothing about this one;
- *   - the chain comes back to it, with nothing live on the way.
+ *     one is gone: it said the same thing;
+ *   - the chain comes back to it, by the newest settle of the chain.
+ * And past a fold or a near-copy the walk stops at the first one gone, with the
+ * answer it had: a correction or a change of the fold may be about another part.
  *
  * LABELS ONLY. What recall swaps, folds, skips or closes still asks `headOf`:
  * nothing is hidden behind a memory found past a forgotten one. Bounded as
@@ -477,39 +478,47 @@ export function labelHead(store: StandingStore, id: string): LabelHead | null {
     let end: string | null = null;
     let gone: string | null = null;
     let held: string | null = null;
-    // A settle that really replaced something has been crossed on the way.
-    let replaced = false;
+    // Past a fold or a near-copy, only live memories are followed, as `headOf` does.
+    let sameSaid = start.superseded_by !== null;
+    const crossed: ContradictionRow[] = [];
+    // The answer is settled; the walk goes on only to see whether it comes back.
+    let stopped = false;
     // The newest settle over `x`, by a memory that may be named when there is one.
     const over = (x: string): ContradictionRow | undefined => {
       const pairs = store.contradictionsOf([x]).get(x) ?? [];
       const p = newestOverIn(pairs.filter((q) => q.holds === null || !denied(q.holds)), x) ?? newestOverIn(pairs, x);
-      if (p !== undefined && !SAME_SAID_SOURCES.has(p.source)) replaced = true;
+      if (p !== undefined && SAME_SAID_SOURCES.has(p.source)) sameSaid = true;
+      if (p !== undefined) crossed.push(p);
       return p;
     };
     const first = start.superseded_by === null ? over(id) : undefined;
     let next: string | null = start.superseded_by ?? first?.holds ?? null;
     for (let steps = 0; next !== null && steps < HEAD_MAX_STEPS; steps++) {
-      if (next === id && end === null) return null;
+      // Back to itself: current, when that settle is the newest of the chain's.
+      if (next === id && crossed.every((p) => pairOrder(crossed[crossed.length - 1] as ContradictionRow, p) >= 0)) return null;
       if (seen.has(next)) break;
       seen.add(next);
       const r = store.row(next);
       if (r === undefined) break;
       if (liveRow(store, next)) {
-        if (denied(next)) held = next;
+        if (stopped) {
+          /* past the answer */
+        } else if (denied(next)) held = next;
         else end = next;
       } else if (r.superseded_by !== null) {
         next = r.superseded_by;
         continue;
       } else {
         const forgotten = FORGOTTEN_REASONS.has(r.archived_reason ?? "");
-        if (!replaced || (!forgotten && r.archived_reason !== CORRECTED_ARCHIVE_REASON)) break;
-        if (forgotten && !denied(next)) gone = next;
+        if (sameSaid || (!forgotten && r.archived_reason !== CORRECTED_ARCHIVE_REASON)) stopped = true;
+        if (!stopped && forgotten && !denied(next)) gone = next;
       }
       next = over(next)?.holds ?? null;
     }
-    if (end !== null) return end === id ? null : { id: end, faded: false, folded: first !== undefined && isFoldPair(first) && first.holds === end };
+    const folded = first !== undefined && isFoldPair(first) && first.holds === (end ?? held);
+    if (end !== null) return end === id ? null : { id: end, faded: false, folded };
     if (gone !== null) return { id: gone, faded: true, folded: false };
-    return held === null ? null : { id: held, faded: false, folded: false, held: true };
+    return held === null ? null : { id: held, faded: false, folded, held: true };
   } catch {
     return null;
   }
