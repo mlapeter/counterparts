@@ -20,7 +20,7 @@ const lanes = (l: Line[], a: K, b: K): void => {
   const z = (what: "useful" | "mean") => { const as = l.map((x) => ({ ...x, all: x[a] })), bs = l.map((x) => ({ ...x, all: x[b] })); return diff(as, bs, (q) => mean("all")(q)[what]); };
   const u = z("useful"), m = z("mean"); console.log(`  ${b} minus ${a}: useful ${pc(u)}  mean ${m.d.toFixed(2)} [${m.lo.toFixed(2)}, ${m.hi.toFixed(2)}]`);
 };
-const base = await run("baseline"), again = await run("baseline again");
+const base = await run("baseline"), again = args.includes("--once") ? base : await run("baseline again");
 show("JITTER: baseline against itself", base, again);
 const train = await run("train 0.5", ["recall.PRIME_TRAIN_SHARE=0.5"]);
 show("1. train-of-thought 0.5 -> 0", train, base); lanes(train, "unprimed", "trainLifted"); lanes(train, "unprimed", "train");
