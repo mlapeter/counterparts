@@ -211,7 +211,7 @@ describe("a folded memory that matched leads its summary's line", () => {
       { turn: 1, affectFlag: false, surfaced: ["mem_00000000000b"], footnotes: [], preferences: ["mem_00000000000c"], budgetBytes: 4_000, gistBytes: 240, titleBytes: 150, pressureRatio: 0.9 },
       () => ({ title: "the week", gist: "the week's words", lead }),
     );
-    const front = `- ${"n".repeat(50)}… (more) [mem_00000000000a], in: the week's words`;
+    const front = `- ${"n".repeat(57)}... [mem_00000000000a], in: the week's words`;
     expect(r.text.split("\n").filter((l) => l.startsWith(front))).toHaveLength(2);
   });
 

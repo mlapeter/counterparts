@@ -759,7 +759,7 @@ of them a budget. The composed budget is the caller's and lives nowhere in this 
 | `CRAFT_AT_DELIVERY` | true | Craft is the session's directory's work, composed at delivery (`work.ts`); the stored bundle has no craft lane and Nearby leaves work out. Off: craft is skill-kind above the warm floor, store-wide. |
 | `WORK_HERE_MAX` | 4 | Work lines one delivery shows for its directory. |
 | `WORK_HERE_POOL` | 8 | Work lines ranked for the day's rotation to choose `WORK_HERE_MAX` from (2026-10-02): the newest stays first, the others take turns by lived day (`work.ts#rotateWork`). |
-| `WORK_HERE_EXCERPT` | 60 | Characters of a work line's excerpt after its title; a cut one ends "… (more)" inside them (2026-12-22). |
+| `WORK_HERE_EXCERPT` | 60 | Characters of a work line's excerpt after its title. |
 | `PROJECTS_TRAVEL` | true | Work stays in its project, craft travels (2026-10-21, design §8, G2): "Work here" and the elsewhere lines read a folder's project (`folder_projects`), and a skill not marked `work` is craft that may be a work line anywhere. Off: a folder is its own project and an unmarked skill is its folder's work. |
 | `WORK_HERE_CRAFT_MAX` | 2 | With `PROJECTS_TRAVEL`: places of the work pool held by craft from outside the project, taking turns by lived day among the newest. CAL. |
 | `THREADS_MAX` | 5 | Open threads considered (12 until 2026-10-01). `note` and `session_end` set the flag since then, and `updates` with `unresolved: false` clears it — INTERFACE-GAPS §8. |

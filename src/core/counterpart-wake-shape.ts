@@ -130,7 +130,6 @@ export interface ShapedWake {
 }
 
 /** The splitter lives in `time.ts` (2026-11-17), beside the dated-sentence pick that reads the same sentences. */
-import { MORE, flattenKeepingBreaks, withItsLimit } from "./excerpt.js";
 import { datedSentence, firstSentence } from "./time.js";
 export { firstSentence };
 
@@ -139,12 +138,12 @@ const plural = (n: number, w: string): string => `${String(n)} ${w}${n === 1 ? "
 const UNCONFIRMED_WORDS = " · unconfirmed";
 const norm = (s: string): string => s.trim().replace(/\/+$/, "");
 
-/** A row's title whole, or its first sentence and a limit on sharing right after it (`excerpt.ts`): never a title cut. */
+/** A row's title whole, or its first sentence: never a title cut. */
 export function titleOfRow(row: Pick<MemoryRow, "title" | "body">): string {
   const t = (row.title ?? "").trim();
   if (t.length > 0) return flatten(t);
   const first = flatten(row.body.split("\n").find((l) => l.trim().length > 0) ?? "");
-  return untitledLine(withItsLimit(firstSentence(first), flattenKeepingBreaks(row.body), (line) => byteLength(line) <= SHAPE.UNTITLED_BYTES));
+  return untitledLine(firstSentence(first));
 }
 
 /**
@@ -158,13 +157,13 @@ export function datedTitleOfRow(row: Pick<MemoryRow, "title" | "body">, due: str
   return datedSentence(row.body, due, row.title, { recurring }) ?? titleOfRow(row);
 }
 
-/** A sentence as an untitled row's line: whole when it fits, else cut at a word's end, saying more follows. */
+/** A sentence as an untitled row's line: whole when it fits, else cut at a word's end with "…". */
 function untitledLine(sentence: string): string {
   if (byteLength(sentence) <= SHAPE.UNTITLED_BYTES) return sentence;
   const start = [...sentence].slice(0, SHAPE.UNTITLED_CHARS).join("");
   // At a word's end where it has words; text with no spaces has no such place.
   const space = start.lastIndexOf(" ");
-  return `${(space > 0 ? start.slice(0, space) : start).trimEnd()}${MORE}`;
+  return `${(space > 0 ? start.slice(0, space) : start).trimEnd()}…`;
 }
 
 /**

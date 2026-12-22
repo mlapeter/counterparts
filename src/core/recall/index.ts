@@ -60,6 +60,7 @@ import type { RenderResult, Resolve, Resolved } from "./render.js";
 import { StepClock } from "./steps.js";
 import { withTunables } from "./tunables.js";
 import type { RecallTunables } from "./tunables.js";
+import { pendingKeys, shownBody } from "../self/mentions.js";
 import { TOLD_SOURCE } from "../told.js";
 import { OWN_PLUMBING_META_KEY } from "../remember/own-plumbing.js";
 
@@ -1043,8 +1044,15 @@ export class Recall {
     clock.lap("settledOver");
 
     const docs = new Map<string, ProseDoc>();
-    for (const c of candidates) docs.set(c.id, c.doc);
-    for (const x of along) docs.set(x.id, x.doc);
+    // A journal's sentences about a deleted memory, left out until the night cuts
+    // them, as recall and the wake leave them (DEL2, `self/mentions.ts#shownBody`).
+    const pending = pendingKeys(this.store);
+    const shown = (id: string, doc: ProseDoc): ProseDoc => {
+      const body = shownBody(this.store, id, doc.body, pending);
+      return body === doc.body ? doc : { ...doc, body };
+    };
+    for (const c of candidates) docs.set(c.id, shown(c.id, c.doc));
+    for (const x of along) docs.set(x.id, shown(x.id, x.doc));
     // Quiet pointers render with their one-word label (`FRAMING.linked`).
     const linked = new Set(candidates.filter((c) => c.linkOnly === true).map((c) => c.id));
     const lifted = new Set(candidates.filter((c) => c.lifted === true).map((c) => c.id));

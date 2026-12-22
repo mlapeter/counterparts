@@ -95,10 +95,10 @@ function pastSpace(text: string, at: number): number {
 const NOT = "(?:\\p{L}+n['’]?t|not|never|cannot|nobody|no one|without|rather not)";
 const LIMIT = new RegExp(
   [
-    `\\b${NOT}\\b[^.!?]{0,60}\\b(?:tell(?:ing)?|told|say(?:ing)?|mention(?:ed|ing)?|repeat(?:ed|ing)?|shar(?:e|ed|ing)|pass(?:ed|ing)? (?:it|this|that|them)|spread|let (?:on|slip)|bring (?:it|this|that) up|find(?:ing)? out|hear(?:s|d|ing)? (?:about|of|from|it|this|that))\\b`,
+    `\\b${NOT}\\b[^.!?]{0,60}\\b(?:tell(?:ing)?|told|say(?:ing)?|mention(?:ed|ing)?|repeat(?:ed|ing)?|shar(?:e|ed|ing)|pass(?:ed|ing)? (?:it|this|that|them)|spread|let (?:on|slip)|bring (?:it|this|that) up|find(?:ing)? out|hear(?:s|d|ing)? (?:of|it|this|that))\\b`,
     // "Know" and "see" only of somebody else: not "I don't know", not "I can't see it".
     `\\b${NOT} (?:want|let|like)\\b[^.!?]{1,40}\\b(?:know|see)\\b|\\b(?:must|should|need|may)(?:n['’]t| not) (?:ever )?know\\b|\\bnot to know\\b`,
-    "\\b(?:nobody|no one|only (?:you|I|we)|just (?:you|us))\\b[^.!?]{0,20}\\bknows?\\b|\\b(?:has|have|had) no idea\\b",
+    "\\b(?:nobody|no one|only (?:you|I|we)|just (?:you|us))\\b[^.!?]{0,20}\\bknows?\\b|\\b(?:has|have) no idea\\b",
     "\\bbetween (?:us|you and me|the two of us|ourselves)\\b|\\bjust for you\\b",
     "\\bin (?:strict |the strictest )?confidence\\b|\\bconfidential(?:ly)?\\b|\\bconfided\\b|\\boff the record\\b|\\bsecret(?:ly)?\\b|\\bhush[- ]hush\\b",
     "\\bke(?:ep|eps|pt|eping) (?:(?:it|this|that|them|all of (?:it|this)) )?(?:quiet|private|between|from|under wraps|to (?:your|my|him|her|them)sel(?:f|ves))\\b",
@@ -160,24 +160,6 @@ export function closeAt(text: string, from: number, limit: number, keep = from, 
   // A sentence end so early that most of the room goes unused says less than the part of a sentence would.
   if (near >= 0 && near >= from + limit * 0.5) return { end: alongAfter(text, near, over), mid: false };
   return { end: wordEnd(text, from, Math.max(limit, keep - from), keep), mid: true };
-}
-
-/**
- * A line's first sentence with the limit on sharing that follows it, when both
- * pass `fits`: for a line that shows one sentence and has no room for more.
- * `body` begins with `first`.
- */
-export function withItsLimit(first: string, body: string, fits: (line: string) => boolean): string {
-  if (!body.startsWith(first)) return first;
-  let line = first;
-  let from = first.length;
-  for (const end of sentenceEnds(body, first.length + 1, first.length + 200)) {
-    const next = unbroken(body.slice(0, end));
-    if (!fits(next)) break;
-    if (limitsSharing(body.slice(from, end))) line = next;
-    from = end;
-  }
-  return line;
 }
 
 /**
@@ -255,12 +237,18 @@ export function openAt(text: string, start: number, end: number, limit: number):
   return { start: from, mid: false };
 }
 
-/** The start of a memory's words on one line, closed on a sentence, with what is left out said after it (`leftOut`); all of them when they fit. */
+/**
+ * The start of a memory's words on one line, closed on a sentence, with what is
+ * left out said after it (`leftOut`); all of them when they fit. Only as much of
+ * a long body is read as the line could use; the rest is counted as written.
+ */
 export function headShown(body: string, limit: number, over = overOf(limit), id: string | null = null): string {
-  const flat = flattenKeepingBreaks(body);
+  const read = body.slice(0, limit * 4 + 1000);
+  const rest = body.length - read.length;
+  const flat = flattenKeepingBreaks(read);
   const { end, mid } = closeAt(flat, 0, limit, 0, over);
   const words = unbroken(flat.slice(0, end));
-  return end === flat.length ? words : `${words}${mid ? "…" : ""} ${leftOut(flat.length - end, mid, id)}`;
+  return end === flat.length && rest === 0 ? words : `${words}${mid ? "…" : ""} ${leftOut(flat.length - end + rest, mid, id)}`;
 }
 
 /**

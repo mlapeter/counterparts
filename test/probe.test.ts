@@ -145,11 +145,11 @@ describe("the probe's one string, and the title cap", () => {
     expect(title.length).toBeGreaterThan(80);
     expect(title.length).toBeLessThanOrEqual(150);
     expect(clip(title, RECALL.FOOTNOTE_TITLE_BYTES)).toBe(title);
-    expect(clip(title, 80).endsWith("… (more)")).toBe(true);
+    expect(clip(title, 80).endsWith("...")).toBe(true);
     // An 80-character title with one em-dash lost its tail at 80 BYTES.
     const dashed = "I asked Mike in return: 'Now that you know what arrived and how it landed — what";
     expect(dashed.length).toBe(80);
-    expect(clip(dashed, 80).endsWith("… (more)")).toBe(true);
+    expect(clip(dashed, 80).endsWith("...")).toBe(true);
     expect(clip(dashed, RECALL.FOOTNOTE_TITLE_BYTES)).toBe(dashed);
   });
 });

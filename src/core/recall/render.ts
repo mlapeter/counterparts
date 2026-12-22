@@ -22,7 +22,7 @@
  * sentinel (§9 OUTPUTS).
  */
 
-import { MORE, flattenKeepingBreaks, headShown, leftOut, overOf, unbroken } from "../excerpt.js";
+import { MORE, flattenKeepingBreaks, headShown, overOf, unbroken } from "../excerpt.js";
 
 /**
  * THE OQ4 PROBE, STEP 0 → STEP 1 → STEP 2. The "quietly available / ignorable"
@@ -270,15 +270,27 @@ export function byteLength(s: string): number {
   return encoder.encode(s).length;
 }
 
-/**
- * One line kept to a byte budget, for a title or a statement: cut at a word and
- * marked `MORE`, inside the budget. `more`: the words are the start of longer
- * ones, so the line says so even when they fit.
- */
-export function clip(text: string, maxBytes: number, more = false): string {
+/** Truncate to a byte budget on a character boundary, marking the elision. */
+export function clip(text: string, maxBytes: number): string {
   const flat = text.replace(/\s+/g, " ").trim();
-  const fits = byteLength(flat) <= maxBytes;
-  if (fits && !more) return flat;
+  if (byteLength(flat) <= maxBytes) return flat;
+  const ell = "...";
+  const room = Math.max(0, maxBytes - byteLength(ell));
+  let out = "";
+  for (const ch of flat) {
+    if (byteLength(out + ch) > room) break;
+    out += ch;
+  }
+  return `${out.trimEnd()}${ell}`;
+}
+
+/**
+ * A footnote's title, inside `maxBytes`: cut at a word and marked `MORE`, and
+ * marked too when it is the first line of a memory that says more (`more`).
+ */
+export function clipTitle(text: string, maxBytes: number, more = false): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  if (byteLength(flat) <= maxBytes && !more) return flat;
   if (byteLength(`${flat} (more)`) <= maxBytes) return `${flat} (more)`;
   const room = Math.max(0, maxBytes - byteLength(MORE));
   let out = "";
@@ -311,25 +323,20 @@ function after(r: Resolved): string {
 /**
  * A memory's own words in a line: whole when they fit `maxBytes`, else closed
  * on a sentence, with what is left out said and the id (`excerpt.ts`). A loud
- * line (`paragraph`) starts from the first paragraph alone. `tight`: nothing
- * past the room, for a render short of bytes.
+ * line (`paragraph`) starts from the first paragraph alone.
  */
-function wordsShown(r: Resolved, id: string, maxBytes: number, paragraph: boolean, tight: boolean): string {
+function wordsShown(r: Resolved, id: string, maxBytes: number, paragraph: boolean): string {
   const body = r.body ?? r.gist;
   const fits = charsWithin(body, maxBytes);
-  const whole = unbroken(flattenKeepingBreaks(body));
-  if (tight && byteLength(whole) <= maxBytes) return whole;
-  const start = paragraph ? unbroken(flattenKeepingBreaks(r.gist)).length : fits;
-  // Tight, the note of what is left out comes out of the room too: the line is no longer than it ever was.
-  if (tight) return headShown(body, Math.max(1, Math.min(start, fits - byteLength(leftOut(whole.length, true, id)) - 4)), 0, id);
-  return headShown(body, Math.min(fits, start), overOf(fits), id);
+  const room = paragraph ? Math.min(fits, unbroken(flattenKeepingBreaks(r.gist.slice(0, maxBytes * 4))).length) : fits;
+  return headShown(body, room, overOf(fits), id);
 }
 
 /** How many characters of `text`, on one line, `maxBytes` holds; `maxBytes` when it holds them all. */
 function charsWithin(text: string, maxBytes: number): number {
   let bytes = 0;
   let chars = 0;
-  for (const ch of unbroken(flattenKeepingBreaks(text))) {
+  for (const ch of unbroken(flattenKeepingBreaks(text.slice(0, maxBytes * 4)))) {
     bytes += byteLength(ch);
     if (bytes > maxBytes) return chars;
     chars += ch.length;
@@ -369,7 +376,7 @@ function compose(
   affect: boolean,
   beliefs: readonly BeliefLine[] = [],
   preferences: readonly string[] = [],
-  tight = false,
+  plain = false,
 ): Composition {
   const lines: string[] = [openMarker(input.turn)];
   if (affect) lines.push(FRAMING.affect);
@@ -377,7 +384,7 @@ function compose(
     lines.push("", FRAMING.surfacedHeader);
     for (const id of surfaced) {
       const r = resolve(id);
-      lines.push(`- ${label(r)}${wordsShown(r, id, input.gistBytes, true, tight)}${after(r)}`);
+      lines.push(`- ${label(r)}${plain ? clip(r.gist, input.gistBytes) : wordsShown(r, id, input.gistBytes, true)}${after(r)}`);
     }
   }
   // LT3-P: the owner's preferences in full, ids shown so they can be rated.
@@ -385,7 +392,7 @@ function compose(
     lines.push("", FRAMING.preferencesHeader);
     for (const id of preferences) {
       const r = resolve(id);
-      lines.push(`- ${label(r)}${wordsShown(r, id, input.preferenceBytes ?? input.gistBytes, false, tight)} [${id}]${after(r)}`);
+      lines.push(`- ${label(r)}${plain ? clip(r.body ?? r.gist, input.preferenceBytes ?? input.gistBytes) : wordsShown(r, id, input.preferenceBytes ?? input.gistBytes, false)} [${id}]${after(r)}`);
     }
   }
   if (footnotes.length > 0) {
@@ -394,7 +401,7 @@ function compose(
     for (const id of footnotes) {
       const r = resolve(id);
       const titleBytes = r.titleBytes === undefined ? input.titleBytes : Math.min(input.titleBytes, r.titleBytes);
-      lines.push(`- ${label(r)}${clip(r.title, titleBytes, r.untitled === true)} [${id}]${after(r)}`);
+      lines.push(`- ${label(r)}${plain ? clip(r.title, titleBytes) : clipTitle(r.title, titleBytes, r.untitled === true)} [${id}]${after(r)}`);
     }
   }
   // THE BELIEFS SLOT (lane E), after the footnotes, in its own labelled block.
@@ -459,11 +466,12 @@ export function render(input: RenderInput, resolveLine: Resolve): RenderResult {
     };
   }
 
-  // Short of bytes, the words past a line's room go first of all: finishing a
-  // sentence never costs another memory its line.
-  let tight = false;
+  // Short of bytes, the finished sentences and the notes of what is left out go
+  // first, all at once: the block is then the plain one, each line clipped at its
+  // own bytes, and is trimmed as that one always was. So they cost no line.
+  let plain = false;
   for (;;) {
-    const c = compose(input, resolve, surfaced, footnotes, affect, beliefs, preferences, tight);
+    const c = compose(input, resolve, surfaced, footnotes, affect, beliefs, preferences, plain);
     if (c.bytes <= input.budgetBytes) {
       return {
         text: c.text,
@@ -481,8 +489,8 @@ export function render(input: RenderInput, resolveLine: Resolve): RenderResult {
         pressure: c.bytes >= input.budgetBytes * input.pressureRatio,
       };
     }
-    if (!tight && surfaced.length + preferences.length > 0) {
-      tight = true;
+    if (!plain) {
+      plain = true;
       continue;
     }
     let cut = false;
