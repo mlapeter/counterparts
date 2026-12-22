@@ -45,11 +45,12 @@ async function lesson(pc: Computer, folder: string, label: string): Promise<{ se
 }
 
 /** A new session: what comes up unasked under a prompt about each fact (or in the wake), and what asking finds. */
-async function exam(pc: Computer, folder: string, label: string): Promise<{ noteInWake: boolean; wake: number; unasked: number; projectUnasked: number; asked: number; missed: string[] }> {
+async function exam(pc: Computer, folder: string, label: string): Promise<{ noteInWake: boolean; wake: number; unasked: number; projectUnasked: number; asked: number; missed: string[]; recallMissed: string[] }> {
   let unasked = 0;
   let asked = 0;
   let wake = 0;
   const missed: string[] = [];
+  const recallMissed: string[] = [];
   const s = new Session(pc, folder, label);
   const woke = await s.start();
   for (const f of FACTS) {
@@ -59,9 +60,14 @@ async function exam(pc: Computer, folder: string, label: string): Promise<{ note
     if (inWake || turn.out.includes(f.mark)) unasked += 1;
     else missed.push(f.mark);
     if ((await s.tools.call("recall", { question: f.ask, mode: "facts" })).text.includes(f.mark)) asked += 1;
+    else {
+      // Asked again, plainly, with the fact's own subject.
+      const plain = await s.tools.call("recall", { question: `What do you know about this: ${String(f.save["text"]).split(" ").slice(0, 6).join(" ")}?`, mode: "facts" });
+      recallMissed.push(`${f.mark}: asked plainly, ${plain.text.includes(f.mark) ? "found" : "not found"}`);
+    }
   }
   await s.end();
-  return { noteInWake: woke.out.includes("step two of five"), wake, unasked, projectUnasked: PROJECT.filter((m) => !missed.includes(m)).length, asked, missed };
+  return { noteInWake: woke.out.includes("step two of five"), wake, unasked, projectUnasked: PROJECT.filter((m) => !missed.includes(m)).length, asked, missed, recallMissed };
 }
 
 /** Every file under `dir` whose bytes hold `needle`. */
