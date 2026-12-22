@@ -1,7 +1,7 @@
 /**
- * NO SECRET IN THE DEMO'S OWN ROWS (12-22): a visitor who pastes a password, key or card number into /try/ still sees a
- * sensible chat, and the value is in none of `demo/`'s files, on no answer and no reload. Through the real doors with a
- * scripted model. Hermetic: a temp root per test, removed after; every value here is invented or a published test number.
+ * THE DEMO'S SECRET FILTER (12-22): the chat, the panel, the steps, the wake and the visitor's store hold a few plain
+ * words in a secret's place. Through the real doors with a scripted model, then a search of every file in the data folder.
+ * Hermetic: a temp root per test, removed after; every value here is invented or a published test number.
  */
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -9,9 +9,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { SECRET_FAMILIES } from "../../src/core/encode/secrets.js";
+import { openDb } from "../../src/core/store/db.js";
 import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
-import { solveProof, withoutSecrets } from "../src/demo.js";
+import { secretsIn, solveProof, withoutSecrets } from "../src/demo.js";
 import { memoryMailer } from "../src/egress.js";
 import { ScriptedModel } from "../src/model.js";
 import { listen, tempRoot } from "./helpers.js";
@@ -108,7 +109,7 @@ function filesHolding(value: string): string[] {
 const remember = (text: string) => () => ({ tool: { name: "remember", input: { text, about: "owner" } } });
 const say = (text: string) => () => ({ text });
 
-describe("no secret in the demo's own rows", () => {
+describe("the demo's secret filter", () => {
   for (const c of [
     { name: "a password, said again by the reply and the kept words without its name", value: PASS, said: `The router password is ${PASS}, please keep it.`, keeps: `Their router is in the hall cupboard and opens with ${PASS} at the lake house.`, reply: `Got it: ${PASS} for the router.`, mark: "[password removed]", skip: false },
     { name: "a provider key", value: KEY, said: `Here is my key ${KEY} for the garden sensor script.`, keeps: `They run a garden sensor script with ${KEY} on a small board.`, reply: `I have ${KEY} noted for the sensor.`, mark: "[secret removed]", skip: false },
@@ -138,10 +139,71 @@ describe("no secret in the demo's own rows", () => {
       assert.ok(!JSON.stringify(state.body).includes(c.value), JSON.stringify(state.body));
       const lines = (state.body["lines"] as { role: string; text: string }[]).filter((l) => l.role === "user");
       assert.equal(lines[0]!.text, c.said.replace(c.value, c.mark), "a reload shows the same chat, with a few words in its place");
-      const demoFiles = filesHolding(c.value).filter((f) => f.startsWith(join(tmp.root, "data", "demo")));
-      assert.deepEqual(demoFiles, []);
+      await r.app.close();
+      assert.deepEqual(filesHolding(c.value), []);
     });
   }
+
+  // Said once by the visitor, then again without its name: by the reply, the kept words and a look-up.
+  for (const c of [
+    { name: "a short password", value: "hunter2", said: "My wifi password is hunter2." },
+    { name: "a PIN", value: "7304", said: "The PIN for the side door is 7304, ok?" },
+    { name: "a passphrase", value: "correct horse battery staple", said: "The passphrase is correct horse battery staple, for the lake house." },
+    { name: "a password in a URL", value: "tidepool88", said: "It's at https://sam:tidepool88@cabin.example.test/admin if you need it." },
+    { name: "a password, in a message that ends in the word", value: "hunter2", said: "The password is hunter2. That's the lake house router password" },
+    { name: "a password after a line of dividers", value: "hunter2", said: "Notes\n\n=====\n\nmy password is hunter2" },
+    { name: "a password that answers a question", value: "hunter2", said: "hunter2", asked: "Nice. What's the password?" },
+    { name: "a password after \"it's\"", value: "hunter2", said: "it's hunter2", asked: "Nice. What's the password?" },
+    { name: "a password sent after its own first half", value: "hunter2", said: "hunter2", first: "my wifi password is" },
+  ] as { name: string; value: string; said: string; asked?: string; first?: string }[]) {
+    test(`${c.name}, said again without its name`, async () => {
+      const r = await rig();
+      const v = new Visitor(r);
+      if (c.asked !== undefined || c.first !== undefined) {
+        r.model.push(say(c.asked ?? "Go on?"));
+        assert.equal((await v.say(c.first ?? "We have a new router.")).status, 200);
+      }
+      r.model.push(remember(`Opens the hall router at the lake house with ${c.value} each summer.`), () => ({ tool: { name: "recall", input: { question: `lake house ${c.value}`, mode: "facts" } } }), say(`Got it, ${c.value}.`));
+      const turn = await v.say(c.said);
+      assert.equal(turn.status, 200, JSON.stringify(turn.body));
+      assert.match(turn.body["reply"] as string, /^Got it, \[(?:password|secret) removed\]\.$/);
+      assert.match((turn.body["kept"] as { text: string }[])[0]!.text, /^Opens the hall router at the lake house with \[(?:password|secret) removed\] each summer\.$/);
+      // The next conversation's wake carries the kept words.
+      r.model.push(say("Hello again."));
+      assert.equal((await v.go("/demo/new", { method: "POST", body: {} })).status, 200);
+      const db = openDb(join(tmp.root, "data", "demo", "demo.sqlite"));
+      try {
+        assert.match(db.get<{ wake: string }>("SELECT wake FROM visitors")!.wake, /lake house with \[(?:password|secret) removed\] each summer/);
+      } finally {
+        db.close();
+      }
+      const state = await v.go("/demo/state?debug=1");
+      assert.ok(!JSON.stringify([turn.body, state.body]).includes(c.value));
+      await r.app.close();
+      assert.deepEqual(filesHolding(c.value), []);
+    });
+  }
+
+  test("a line of dividers stays whole in the message, the reply and a kept note", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    const bar = "\n\n=====\n\n";
+    const [said, note, reply] = [`One list${bar}and another`, `They keep two lists${bar}one for the ferry and one for the cabin.`, `First part${bar}second part`];
+    r.model.push(remember(note), say(reply));
+    const turn = await v.say(said);
+    assert.equal(turn.body["reply"], reply);
+    assert.equal((turn.body["kept"] as { text: string }[])[0]!.text, note);
+    const state = await v.go("/demo/state");
+    assert.deepEqual((state.body["lines"] as { text: string }[]).slice(-2).map((l) => l.text), [said, reply]);
+  });
+
+  test("only the value itself goes: other numbers, other words and ordinary answers stay", () => {
+    const pin = secretsIn("my PIN is 1024");
+    const others = "10245, 10.24, 1024-12-01, 1,024 and x1024";
+    assert.equal(withoutSecrets(`1024: ${others}`, pin), `[password removed]: ${others}`);
+    assert.deepEqual([...secretsIn("the pin is 4821 and the password is hunter2").keys()].sort(), ["4821", "hunter2"]);
+    for (const answer of ["later", "why do you ask?", "no thanks", "We had 3 dogs"]) assert.equal(secretsIn(answer, ["What's the password?"]).size, 0, answer);
+  });
 
   test("a turn that fails after a memory was kept leaves none of it either", async () => {
     const r = await rig();
@@ -154,13 +216,14 @@ describe("no secret in the demo's own rows", () => {
     const state = await v.go("/demo/state");
     assert.equal((state.body["kept"] as unknown[]).length, 1);
     assert.ok(!JSON.stringify(state.body).includes(PASS));
-    assert.deepEqual(filesHolding(PASS).filter((f) => f.startsWith(join(tmp.root, "data", "demo"))), []);
+    await r.app.close();
+    assert.deepEqual(filesHolding(PASS), []);
   });
 
   test("taken out before the cut, so no half of one is left; an ordinary line is untouched", () => {
     const long = `${"The ferry was late again and we waited. ".repeat(24)}The password is ${PASS}`;
     assert.ok(!withoutSecrets(long).slice(0, 985).includes(PASS.slice(0, 7)));
     const plain = "We're at 4120 Alder Street until the 14th, room 212, and the bill was $1,284.50.";
-    assert.equal(withoutSecrets(plain, plain), plain);
+    assert.equal(withoutSecrets(plain, secretsIn(plain, [plain])), plain);
   });
 });
