@@ -42,8 +42,8 @@ import { recoverKeys } from "../src/keyops.js";
 import { controlAside, controlAsideAtStart, eventLine, newBucketValue, overrideGuard, prepareVolume, restoreCommand, startOverCommand, storeTag, uploadsLine } from "../src/main.js";
 import { RESTORED_MARKER, tenantDir } from "../src/tenants.js";
 import { scriptArgs } from "../../src/adapters/runtime.js";
-import { followRefresh, MAIN, RECOVERY, freePort, pressLink, rpc, s3StandIn as sharedS3StandIn, spawnServe, tempRoot, testRecovery, tool } from "./helpers.js";
-import type { S3StandIn, Stored } from "./helpers.js";
+import { followRefresh, MAIN, RECOVERY, freePort, pressLink, rpc, s3StandIn as sharedS3StandIn, spawnServe as sharedSpawnServe, tempRoot, testRecovery, tool } from "./helpers.js";
+import type { S3StandIn, Spawned, Stored } from "./helpers.js";
 
 const CALLBACK = "https://claude.ai/api/mcp/auth_callback";
 const insecure = { [oauth.allowInsecureRequests]: true } as const;
@@ -64,6 +64,13 @@ afterEach(async () => {
   }
   tmp.remove();
 });
+
+/** A served process, stopped after its test whatever happened in it: one left running keeps this file's process from ending. */
+async function spawnServe(env: Record<string, string>): Promise<Spawned> {
+  const run = await sharedSpawnServe(env);
+  closers.push(() => run.stop());
+  return run;
+}
 
 // ── a local S3 that enforces SSE-C (helpers.ts; https too, for a spawned serve) ──
 
@@ -116,6 +123,15 @@ class Browser {
     return this.go(target, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() });
   }
 }
+/** The link in the first email after the `before` already sent. Waited for: a served process's mail is read from its log, which can arrive after its answer. */
+async function mailedLink(mail: { readonly sent: readonly { text: string }[] }, before: number, ms = 15_000): Promise<string> {
+  for (const until = Date.now() + ms; ; ) {
+    const link = /https?:\/\/\S+/.exec(mail.sent[before]?.text ?? "")?.[0];
+    if (link !== undefined) return link;
+    if (Date.now() > until) throw new Error(`no email with a link within ${String(ms)} ms`);
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
 const csrfOf = (html: string): string => /name="csrf" value="([^"]+)"/.exec(html)?.[1] ?? "";
 
 interface Rig {
@@ -143,8 +159,9 @@ async function connect(r: Rig, email: string): Promise<{ access: string; storeId
   if (res.status === 303) {
     const form = await (await browser.go(`/login?next=${encodeURIComponent(allowPath)}`)).text();
     const { code } = r.app.accounts.createInvite();
+    const before = r.mail.sent.length;
     await browser.form("/login", { csrf: csrfOf(form), email, invite: code, tz: "America/Denver", next: allowPath });
-    await pressLink(browser, /https?:\/\/\S+/.exec(r.mail.sent.at(-1)!.text)![0]);
+    await pressLink(browser, await mailedLink(r.mail, before));
     res = await browser.go(allowPath);
   }
   res = await followRefresh(browser, await browser.form(allowPath, { csrf: csrfOf(await res.text()), decision: "allow" }));
@@ -1808,9 +1825,10 @@ describe("an accounts database that is missing or empty where there should be on
     const origin = `http://127.0.0.1:${String(o.port)}`;
     // Sign-up as a person does it, over HTTP; the invite and the reading of who signed up go through the file, as the operator's commands do.
     const accounts = new Accounts({ path: accountsAt(o.dataRoot) });
+    closers.push(() => accounts.close());
     const mail = {
       get sent(): { text: string }[] {
-        return [...first.stderr().matchAll(/\(MAIL=log\) an email for \S+, "[^"]*":\n([\s\S]*?)(?=\n\[hosted\]|$)/g)].map((m) => ({ text: m[1]! }));
+        return [...first.stderr().matchAll(/\(MAIL=log\) an email for \S+, "[^"]*":\n([\s\S]*?\n)(?=\[hosted\]|$)/g)].map((m) => ({ text: m[1]! })); // whole lines only
       },
     };
     const who = await connect({ origin, app: { accounts }, mail } as unknown as Rig, "first@example.com");
