@@ -2555,3 +2555,13 @@ both narrow. The arm and its assignment are unchanged.
   until they roll up, and the box-3 note `lt3d-hold`. Doctor's step line names `lt3dHold` while such rows are in
   its window, as it does any step it doesn't know. `test/ended-arms.test.ts` holds a store with all of it.
 - `surfaceSetFields()` loses `lt3d`, so `tools/parallel`'s surface hash moves, as it did when the field came in.
+
+## 2026-12-22 — OQ4's header arm removed: "may be relevant" for every session
+
+- The by-arm read (`docs/CHECK-AFTER.md`, 2026-12-15) kept step 2. The `oq4-header` entry, its branch in `index.ts`
+  and `RenderInput.footnoteHeader` went; `render()` reads `FRAMING.footnoteHeader` alone. The step 0 and 1 strings
+  stay beside it, as before, so a step still reverses by one line.
+- LT3-P's is now the one live arm. `armOf` and `armedChoice` have no caller in the recall build until a change whose
+  "new" is the shipped default is armed; the pattern is kept and tested on made-up changes
+  (`test/session-arms.test.ts`).
+- Old rows naming `oq4-header` still read; `probe-oq4` prints a by-arm table for live arms only.

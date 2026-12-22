@@ -5,8 +5,8 @@
  * rates, rolls up and reads, and the live arm's (LT3-P's) by-arm table counts
  * the rows it always did.
  *
- * The rows are LITERAL payloads in the shape 0.4.9 wrote (LT3-D's `lt3d` and
- * `steps.lt3dHold`, 2026-12-01 to 12-21), never the current writer's.
+ * The rows are LITERAL payloads in the shape 0.4.9 wrote (OQ4's header arm,
+ * 2026-11-30 to 12-14; LT3-D's `lt3d` and `steps.lt3dHold`, 2026-12-01 to 12-21), never the current writer's.
  *
  * Hermetic: every store is a fresh temp dir, removed after.
  */
@@ -150,7 +150,7 @@ describe("a store holding rows ended arms wrote", () => {
       const row = decisionRow(a, s);
       expect("lt3d" in row).toBe(false);
       expect("lt3dHold" in (row["steps"] as object)).toBe(false);
-      expect("lt3d-demote" in ((row["arms"] ?? {}) as object)).toBe(false);
+      expect(Object.keys((row["arms"] ?? {}) as object)).toEqual([LT3P_ARM]);
       expect(a.counterpart.rateShown(s, [{ id: target, score: 1 }]).refused).toEqual([]);
     }
   });
@@ -167,7 +167,7 @@ describe("a store holding rows ended arms wrote", () => {
     expect(prompt(a, `hold-${String(i)}`).footnotes).toContain(target);
   });
 
-  test("`probe-oq4` prints LT3-P's tables from them, both arms counted whole, and none for LT3-D", () => {
+  test("`probe-oq4` prints LT3-P's tables from them, both arms counted whole, and none for an ended arm", () => {
     const a = adapter();
     leavings(a, world(a));
     const out = lines(a, (push) => probeCommand(dir, { out: push, err: () => {} }, true));
@@ -187,6 +187,7 @@ describe("a store holding rows ended arms wrote", () => {
     expect(out.some((l) => l.startsWith("OQ4 probe"))).toBe(true);
     expect(out.join("\n")).not.toContain("LT3-D");
     expect(out.join("\n")).not.toContain("lt3d-demote");
+    expect(out.join("\n")).not.toContain("oq4-header");
   });
 
   test("`mechanisms` keeps LT3-P's line and key, and says nothing of LT3-D", () => {

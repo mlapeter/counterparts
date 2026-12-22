@@ -111,14 +111,14 @@ describe("the pick, pure", () => {
     expect([0, 1, 2, 3, 4, 5, 6, 7].map((i) => hashArm(LT3P_ARM, `s-${String(i)}`))).toEqual(["new", "old", "old", "new", "old", "new", "old", "old"]);
   });
 
-  test("the arm is live and splits independently of OQ4's", () => {
+  test("the arm is live and splits independently of another change's", () => {
     const a = ARMS.find((x) => x.name === LT3P_ARM);
     expect(a !== undefined && a.start <= TODAY && TODAY <= a.end).toBe(true);
     const cells = new Map<string, number>();
     const n = 8000;
     for (let i = 0; i < n; i++) {
       const s = `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
-      const k = `${hashArm("oq4-header", s)}${hashArm(LT3P_ARM, s)}`;
+      const k = `${hashArm("another-change", s)}${hashArm(LT3P_ARM, s)}`;
       cells.set(k, (cells.get(k) ?? 0) + 1);
     }
     expect(cells.size).toBe(4);

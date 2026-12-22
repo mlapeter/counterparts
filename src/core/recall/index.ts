@@ -50,8 +50,7 @@ import { NO_MOOD, currentMood } from "./mood.js";
 import { ASKED_KIND, askedCueRef, boundTurnCues, loadCueTrained, loadGateState, loadTurnCues, saveCueTrained, saveGateState, saveTurnCues, turnCueRecord, turnCueRef } from "./session.js";
 import type { GateRecordInput } from "../store/index.js";
 import type { CueWord, GateState, SemanticSource } from "./session.js";
-import { FOOTNOTE_HEADER_STEP_1, beliefLine, render } from "./render.js";
-import { armOf } from "./arms.js";
+import { beliefLine, render } from "./render.js";
 import type { TurnArms } from "./arms.js";
 import type { BeliefLine } from "./render.js";
 import { headOf, standingOf, unsettledCompetition } from "./standing.js";
@@ -1086,8 +1085,6 @@ export class Recall {
         gistBytes: this.tunables.GIST_BYTES,
         titleBytes: this.tunables.FOOTNOTE_TITLE_BYTES,
         pressureRatio: this.tunables.BUDGET_PRESSURE,
-        // OQ4's arm (`arms.ts`): the old arm's sessions keep step 1's header.
-        ...(armOf(turn.arms, "oq4-header") === "old" ? { footnoteHeader: FOOTNOTE_HEADER_STEP_1 } : {}),
       },
       resolve,
     );

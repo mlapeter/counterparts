@@ -821,10 +821,9 @@ habituation does (NOTES 2026-12-22).
    **Step 2, 2026-11-30** (owner-approved, a two-week measured experiment):
    `FOOTNOTE_HEADER_STEP_2` reads "may be relevant" where step 1 read "ignorable"; the
    expand-before-citing clause is unchanged. The quiet tier carries most useful ambient
-   recall, so "ignorable" was untrue of it. Steps 0 and 1 stay exported beside it; the
-   dated read is in `docs/CHECK-AFTER.md`.
-   On a store that opted into session arms (`arms.ts`, `"sessionArms": true`), about half
-   the sessions keep step 1 until 2026-12-14, so the read is by arm (NOTES 2026-11-30).
+   recall, so "ignorable" was untrue of it. Steps 0 and 1 stay exported beside it.
+   **Read 2026-12-15, by session arm: kept, for every session** — harmless, not shown to
+   help (`docs/CHECK-AFTER.md`); its arm is gone (NOTES 2026-12-22).
 5. ~~**The absolute floors have never fired in v2, and the loud tier needs them.**~~
    **ANSWERED 2026-09-04. The floors are in cue units now, and the "cue-count half" was
    never a second half — it was a broken measurement.**

@@ -7,7 +7,7 @@
  * session id, so a session stays on one arm for its whole life, and two changes
  * split the same sessions independently of each other (about a quarter in each
  * pairing). The `recall.decision` row carries the session's arms
- * (`arms: {"oq4-header": "new"}`), and `counterparts probe-oq4` reads by them.
+ * (`arms: {"lt3p-prefs": "new"}`), and `counterparts probe-oq4` reads by them.
  *
  * OPT-IN PER STORE: the host configuration's `"sessionArms": true`
  * (`adapters/config.ts`). A store without it always takes "new" — the shipped
@@ -42,14 +42,7 @@ export const ARM_GRACE_DAYS = 14;
 /** THE REGISTRY: every live arm. Delete an entry together with its losing path. */
 export const ARMS: readonly ArmSpec[] = [
   {
-    name: "oq4-header",
-    start: "2026-11-30",
-    end: "2026-12-14",
-    description:
-      "OQ4 footnote header: old = FOOTNOTE_HEADER_STEP_1 (\"ignorable; …\"), new = FOOTNOTE_HEADER_STEP_2 (\"may be relevant; …\"). docs/CHECK-AFTER.md, OQ4 step 2.",
-  },
-  {
-    // UNLIKE OQ4: "new" is the experiment, not a shipped default. A turn with
+    // "new" is the experiment here, not a shipped default. A turn with
     // no arm for it (a store not opted in, or past the end) runs today's path
     // (`index.ts` reads `turn.arms.arms[LT3P_ARM]`, never `armOf`).
     name: "lt3p-prefs",

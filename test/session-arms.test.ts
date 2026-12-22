@@ -2,7 +2,8 @@
  * SESSION ARMS (2026-11-30, `core/recall/arms.ts`): a measured recall change
  * runs its old path in about half the sessions of a store that opted in
  * (`"sessionArms": true`), the `recall.decision` row says which, and
- * `probe-oq4` reads by arm. The first arm: OQ4's footnote header.
+ * `probe-oq4` reads by arm. The hash, the dates and the by-arm report are
+ * tested on made-up changes; the doors on the live arm (LT3-P).
  *
  * Through the real doors: the configuration through `loadConfig`, turns
  * through the UserPromptSubmit hook (`Adapter#userPromptSubmit`), the row as a
@@ -22,16 +23,20 @@ import { loadConfig } from "../src/adapters/config.js";
 import type { AdapterConfig } from "../src/adapters/config.js";
 import { ARMS, ARM_GRACE_DAYS, arm, armedChoice, armsFor, hashArm, overdueArms } from "../src/core/recall/arms.js";
 import type { TurnArms } from "../src/core/recall/arms.js";
-import { FOOTNOTE_HEADER_STEP_1, FOOTNOTE_HEADER_STEP_2 } from "../src/core/recall/index.js";
+import { FOOTNOTE_HEADER_STEP_1, FOOTNOTE_HEADER_STEP_2, FRAMING, LT3P_ARM } from "../src/core/recall/index.js";
 import { probeByArm, renderByArm } from "../src/core/recall/probe.js";
 import { recallDecisionRecord } from "../src/core/counterpart-events.js";
 import type { RecallDecision } from "../src/core/recall/index.js";
-import { utcDate } from "../src/core/time.js";
+import { addDays, utcDate } from "../src/core/time.js";
 import { findable } from "./store-fixture.js";
 
 const SCOPE = "/work/arms";
 const ZONE = "UTC";
 const TODAY = "2026-12-01";
+
+/** The live arm's own dates, so a moved end date moves these tests with it. */
+const LIVE = ARMS.find((a) => a.name === LT3P_ARM) as (typeof ARMS)[number];
+const at = (date: string): Date => new Date(`${date}T15:00:00.000Z`);
 
 let dir: string;
 const closers: { close(): void }[] = [];
@@ -103,7 +108,8 @@ function sessionOn(change: string, want: "old" | "new", prefix: string): string 
 
 describe("arm(): the hash", () => {
   test("is stable: pinned values a refactor must not reshuffle mid-experiment", () => {
-    // Golden values: if these move, every live session changes arm.
+    // Golden values: if these move, every live session changes arm. The name is
+    // the first arm's, long ended: here it is only the hash's input.
     const pinned = ["s-0", "s-1", "s-2", "s-3", "s-4", "s-5", "s-6", "s-7"].map((s) => hashArm("oq4-header", s));
     expect(pinned).toEqual(GOLDEN);
     // The same inputs, the same arm, every time.
@@ -186,79 +192,107 @@ describe("the opt-in", () => {
   });
 });
 
-describe("OQ4's header, through the UserPromptSubmit hook", () => {
-  test("an opted-in store: the old arm's session gets step 1's header, the new arm's step 2's, and each row carries `arms`", () => {
-    const a = adapter({ sessionArms: true });
+describe("a session's arms, through the UserPromptSubmit hook", () => {
+  const TURN = "the rotary compost tumbler again";
+  const ASK = "tumbler write-ups: paste-ready text and quote blocks";
+
+  /** The world, and one owner preference the turn cues: the live arm shows it in full on "new" only. */
+  function withPreference(a: Adapter): string {
     world(a);
-    const oldS = sessionOn("oq4-header", "old", "sess-arm");
-    const newS = sessionOn("oq4-header", "new", "sess-arm");
+    return a.counterpart.store.put({
+      type: "memory",
+      kind: "fact",
+      title: "Tumbler write-ups go out plain",
+      body: "When we write up the rotary compost tumbler, paste-ready text goes out plain, never in a quote block.",
+      saidBy: "owner",
+      about: "us",
+    });
+  }
 
-    const t1 = prompt(a, oldS, "the rotary compost tumbler again");
-    expect(t1.footnotes.length).toBeGreaterThan(0);
-    expect(t1.injection).toContain(FOOTNOTE_HEADER_STEP_1);
-    expect(t1.injection).not.toContain(FOOTNOTE_HEADER_STEP_2);
-    // The sentinel states the true total with step 1's (shorter) header in it.
-    const block = t1.injection.slice(t1.injection.indexOf("<!-- counterparts:recall t="));
-    expect(block.split("\n").at(-1)).toContain(`bytes=${String(new TextEncoder().encode(block).length)}`);
-    // Exactly the session's live arms (OQ4's and every other live that day), OQ4's on "old".
-    expect(decisionRow(a, oldS)["arms"]).toEqual({ ...armsFor(oldS, TODAY)?.arms, "oq4-header": "old" });
-    expect(Object.keys(decisionRow(a, oldS)["arms"] as object).sort()).toEqual(ARMS.filter((x) => x.start <= TODAY && TODAY <= x.end).map((x) => x.name).sort());
+  for (const [when, date] of [["first", LIVE.start], ["last", LIVE.end]] as const) {
+    test(`an opted-in store, on the arm's ${when} day: old keeps the old path, new takes the change, and each row carries its \`arms\``, () => {
+      setSystemTime(at(date));
+      const a = adapter({ sessionArms: true });
+      const preference = withPreference(a);
+      const oldS = sessionOn(LT3P_ARM, "old", "sess-arm");
+      const newS = sessionOn(LT3P_ARM, "new", "sess-arm");
 
-    const t2 = prompt(a, newS, "the rotary compost tumbler again");
-    expect(t2.footnotes.length).toBeGreaterThan(0);
-    expect(t2.injection).toContain(FOOTNOTE_HEADER_STEP_2);
-    expect(t2.injection).not.toContain(FOOTNOTE_HEADER_STEP_1);
-    expect(decisionRow(a, newS)["arms"]).toEqual({ ...armsFor(newS, TODAY)?.arms, "oq4-header": "new" });
-    // Nothing would-have on this arm: the header is a whole-turn change, not a per-footnote one.
-    expect(decisionRow(a, oldS)["armsWould"]).toBeUndefined();
-  });
+      const t1 = prompt(a, oldS, ASK);
+      expect(t1.footnotes).toContain(preference);
+      expect(t1.injection).not.toContain(FRAMING.preferencesHeader);
+      const row = decisionRow(a, oldS);
+      // The row's date is the calendar date the arm compared.
+      expect(row["date"]).toBe(date);
+      // Exactly the session's live arms, this one's on "old".
+      expect(row["arms"]).toEqual({ ...armsFor(oldS, date)?.arms, [LT3P_ARM]: "old" });
+      expect(Object.keys(row["arms"] as object).sort()).toEqual(ARMS.filter((x) => x.start <= date && date <= x.end).map((x) => x.name).sort());
+      expect(row["armsWould"]).toEqual({ [LT3P_ARM]: 1 });
 
-  test("a store that did not opt in: step 2's header in every session, and no `arms` on any row", () => {
+      const t2 = prompt(a, newS, ASK);
+      expect(t2.footnotes).not.toContain(preference);
+      expect(t2.injection).toContain(FRAMING.preferencesHeader);
+      expect(decisionRow(a, newS)["arms"]).toEqual({ ...armsFor(newS, date)?.arms, [LT3P_ARM]: "new" });
+      expect(decisionRow(a, newS)["armsWould"]).toBeUndefined();
+    });
+  }
+
+  test("a store that did not opt in: the old path in every session, and no `arms` on any row", () => {
+    setSystemTime(at(LIVE.start));
     const a = adapter();
-    world(a);
-    const oldS = sessionOn("oq4-header", "old", "sess-plain");
-    const newS = sessionOn("oq4-header", "new", "sess-plain");
-    for (const s of [oldS, newS]) {
-      const t = prompt(a, s, "the rotary compost tumbler again");
-      expect(t.footnotes.length).toBeGreaterThan(0);
-      expect(t.injection).toContain(FOOTNOTE_HEADER_STEP_2);
-      expect(t.injection).not.toContain(FOOTNOTE_HEADER_STEP_1);
+    const preference = withPreference(a);
+    for (const side of ["old", "new"] as const) {
+      const s = sessionOn(LT3P_ARM, side, "sess-plain");
+      const t = prompt(a, s, ASK);
+      expect(t.footnotes).toContain(preference);
+      expect(t.injection).not.toContain(FRAMING.preferencesHeader);
       const row = decisionRow(a, s);
       expect("arms" in row).toBe(false);
       expect("armsWould" in row).toBe(false);
     }
   });
 
-  test("on the arm's last day the old arm still runs, and the row's date is the calendar date the arm compared", () => {
-    setSystemTime(new Date("2026-12-14T15:00:00.000Z"));
-    const a = adapter({ sessionArms: true });
-    world(a);
-    const oldS = sessionOn("oq4-header", "old", "sess-last");
-    const t = prompt(a, oldS, "the rotary compost tumbler again");
-    expect(t.injection).toContain(FOOTNOTE_HEADER_STEP_1);
-    const row = decisionRow(a, oldS);
-    expect(row["date"]).toBe("2026-12-14");
-    expect(row["arms"]).toEqual({ ...armsFor(oldS, "2026-12-14")?.arms, "oq4-header": "old" });
+  test("the day after the arm's end, and the day before its start: the old path, the arm on no row", () => {
+    for (const [i, date] of [addDays(LIVE.start, -1), addDays(LIVE.end, 1)].entries()) {
+      setSystemTime(at(date));
+      const a = adapter({ sessionArms: true, dataDir: join(dir, `off-${String(i)}`) });
+      const preference = withPreference(a);
+      const s = sessionOn(LT3P_ARM, "new", "sess-off");
+      const t = prompt(a, s, ASK);
+      expect(t.footnotes).toContain(preference);
+      expect(t.injection).not.toContain(FRAMING.preferencesHeader);
+      // Another arm may be live that day: exactly those.
+      expect(decisionRow(a, s)["arms"]).toEqual(armsFor(s, date)?.arms);
+      expect(LT3P_ARM in ((decisionRow(a, s)["arms"] ?? {}) as object)).toBe(false);
+    }
   });
 
-  test("past the arm's end an opted-in store runs new for everybody and records nothing", () => {
-    setSystemTime(new Date("2026-12-15T15:00:00.000Z"));
-    const a = adapter({ sessionArms: true });
-    world(a);
-    const oldS = sessionOn("oq4-header", "old", "sess-late");
-    const t = prompt(a, oldS, "the rotary compost tumbler again");
-    expect(t.footnotes.length).toBeGreaterThan(0);
-    expect(t.injection).toContain(FOOTNOTE_HEADER_STEP_2);
-    // Other arms may still be live that day (LT3-P): exactly those, OQ4 absent.
-    expect(decisionRow(a, oldS)["arms"]).toEqual(armsFor(oldS, "2026-12-15")?.arms);
-    expect("oq4-header" in ((decisionRow(a, oldS)["arms"] ?? {}) as Record<string, unknown>)).toBe(false);
+  test("OQ4 ended (2026-12-14): step 2's footnote header in every session, opted in or not, on either side of its old split", () => {
+    // A day its arm still split, and a day the live arm does.
+    for (const [i, date] of ["2026-12-14", LIVE.start].entries()) {
+      setSystemTime(at(date));
+      for (const opted of [true, false]) {
+        const a = adapter({ ...(opted ? { sessionArms: true as const } : {}), dataDir: join(dir, `header-${String(i)}-${String(opted)}`) });
+        world(a);
+        for (const side of ["old", "new"] as const) {
+          const s = sessionOn("oq4-header", side, "sess-header");
+          const t = prompt(a, s, TURN);
+          expect(t.footnotes.length).toBeGreaterThan(0);
+          expect(t.injection).toContain(FOOTNOTE_HEADER_STEP_2);
+          expect(t.injection).not.toContain(FOOTNOTE_HEADER_STEP_1);
+          expect("oq4-header" in ((decisionRow(a, s)["arms"] ?? {}) as object)).toBe(false);
+          // The sentinel states the true total with the header in it.
+          const block = t.injection.slice(t.injection.indexOf("<!-- counterparts:recall t="));
+          expect(block.split("\n").at(-1)).toContain(`bytes=${String(new TextEncoder().encode(block).length)}`);
+        }
+      }
+    }
   });
 
   test("past every arm's end (12-29): an opted-in store's row carries no `arms` at all", () => {
     setSystemTime(new Date("2026-12-30T15:00:00.000Z"));
     const a = adapter({ sessionArms: true });
     world(a);
-    const s = sessionOn("oq4-header", "old", "sess-after");
+    const s = sessionOn(LT3P_ARM, "old", "sess-after");
     expect(prompt(a, s, "the rotary compost tumbler again").footnotes.length).toBeGreaterThan(0);
     const row = decisionRow(a, s);
     expect("arms" in row).toBe(false);
@@ -280,17 +314,19 @@ describe("the decision row's would-have tally", () => {
 });
 
 describe("probe-oq4 by arm", () => {
+  /** Any change's name: the report reads it off the rows. */
+  const CHANGE = "some-change";
   const row = (name: string, p: Record<string, unknown>) => ({ name, day: 1, payload: JSON.stringify(p) });
 
   test("per arm: footnotes delivered, expanded %, hit rate, the 0-3 rating mix and n; sessions with no arms left out and counted", () => {
     const rows = [
       // old arm: two sessions, 4 footnotes, 1 expanded
-      row("recall.decision", { session: "o1", date: TODAY, turn: 1, footnotes: [{ id: "m1" }, { id: "m2" }], surfaced: [], arms: { "oq4-header": "old" } }),
-      row("recall.decision", { session: "o2", date: TODAY, turn: 1, footnotes: [{ id: "m3" }, { id: "m4" }], surfaced: [], arms: { "oq4-header": "old" } }),
+      row("recall.decision", { session: "o1", date: TODAY, turn: 1, footnotes: [{ id: "m1" }, { id: "m2" }], surfaced: [], arms: { [CHANGE]: "old" } }),
+      row("recall.decision", { session: "o2", date: TODAY, turn: 1, footnotes: [{ id: "m3" }, { id: "m4" }], surfaced: [], arms: { [CHANGE]: "old" } }),
       row("recall.credit", { session: "o1", date: TODAY, expandedIds: ["m1"], shownLoud: 0, unusedLoud: 0, shownFootnotes: 2, unusedFootnotes: 1, shownPointers: 0, unusedPointers: 0 }),
       row("recall.rated", { session: "o1", date: TODAY, ratings: [{ id: "m1", score: 3, lane: "footnotes" }, { id: "m2", score: 0, lane: "footnotes" }] }),
       // new arm: one session, 2 footnotes, both expanded
-      row("recall.decision", { session: "n1", date: TODAY, turn: 1, footnotes: [{ id: "m5" }, { id: "m6" }], surfaced: [], arms: { "oq4-header": "new" } }),
+      row("recall.decision", { session: "n1", date: TODAY, turn: 1, footnotes: [{ id: "m5" }, { id: "m6" }], surfaced: [], arms: { [CHANGE]: "new" } }),
       row("recall.credit", { session: "n1", date: TODAY, expandedIds: ["m5", "m6"], shownLoud: 0, unusedLoud: 0, shownFootnotes: 2, unusedFootnotes: 0, shownPointers: 0, unusedPointers: 0 }),
       row("recall.rated", { session: "n1", date: TODAY, ratings: [{ id: "m5", score: 2, lane: "footnotes" }] }),
       // o2 had a turn before the opt-in: partial, counted on its arm
@@ -298,7 +334,7 @@ describe("probe-oq4 by arm", () => {
       // a session from before the arms (or a store not opted in)
       row("recall.decision", { session: "x1", date: TODAY, turn: 1, footnotes: [{ id: "m7" }], surfaced: [] }),
     ];
-    const r = probeByArm(rows, "oq4-header");
+    const r = probeByArm(rows, CHANGE);
     expect(r.unarmed).toBe(1);
     const old = r.arms.find((x) => x.arm === "old");
     const nu = r.arms.find((x) => x.arm === "new");
@@ -312,7 +348,7 @@ describe("probe-oq4 by arm", () => {
     expect(nu?.footnotesExpanded).toBe(2);
     expect(nu?.ratings).toEqual([0, 0, 1, 0]);
     const text = renderByArm(r).join("\n");
-    expect(text).toContain("oq4-header");
+    expect(text).toContain(CHANGE);
     expect(text).toMatch(/old\s+2\s+4\s+1\s+25\.0%/);
     expect(text).toContain("1 session(s) carry no arm");
     expect(r.partial).toBe(1);
@@ -320,22 +356,23 @@ describe("probe-oq4 by arm", () => {
   });
 
   test("`counterparts probe-oq4` on an opted-in store prints the by-arm table from the hook's own rows", () => {
+    setSystemTime(at(LIVE.start));
     const a = adapter({ sessionArms: true });
     world(a);
-    prompt(a, sessionOn("oq4-header", "old", "sess-cli"), "the rotary compost tumbler again");
-    prompt(a, sessionOn("oq4-header", "new", "sess-cli"), "the rotary compost tumbler again");
+    prompt(a, sessionOn(LT3P_ARM, "old", "sess-cli"), "the rotary compost tumbler again");
+    prompt(a, sessionOn(LT3P_ARM, "new", "sess-cli"), "the rotary compost tumbler again");
     a.counterpart.close();
     closers.splice(0);
     const out: string[] = [];
     expect(probeCommand(dir, { out: (l) => out.push(l), err: () => {} }, true)).toBe(0);
-    const at = out.findIndex((l) => l.startsWith("by arm — oq4-header"));
-    expect(at).toBeGreaterThan(-1);
-    expect(out[at + 2]).toMatch(/^old\s+1\s+[1-9]/);
-    expect(out[at + 3]).toMatch(/^new\s+1\s+[1-9]/);
+    const top = out.findIndex((l) => l.startsWith(`by arm — ${LT3P_ARM}`));
+    expect(top).toBeGreaterThan(-1);
+    expect(out[top + 2]).toMatch(/^old\s+1\s+[1-9]/);
+    expect(out[top + 3]).toMatch(/^new\s+1\s+[1-9]/);
   });
 
   test("no row carries arms: the view says nothing at all", () => {
-    expect(renderByArm(probeByArm([row("recall.decision", { session: "x", footnotes: [] })], "oq4-header"))).toEqual([]);
+    expect(renderByArm(probeByArm([row("recall.decision", { session: "x", footnotes: [] })], CHANGE))).toEqual([]);
   });
 });
 
