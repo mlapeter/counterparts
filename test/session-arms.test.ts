@@ -288,8 +288,8 @@ describe("a session's arms, through the UserPromptSubmit hook", () => {
     }
   });
 
-  test("past every arm's end (12-29): an opted-in store's row carries no `arms` at all", () => {
-    setSystemTime(new Date("2026-12-30T15:00:00.000Z"));
+  test("past every arm's end (2027-01-12): an opted-in store's row carries no `arms` at all", () => {
+    setSystemTime(new Date("2027-01-13T15:00:00.000Z"));
     const a = adapter({ sessionArms: true });
     world(a);
     const s = sessionOn(LT3P_ARM, "old", "sess-after");

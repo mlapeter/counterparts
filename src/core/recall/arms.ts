@@ -10,8 +10,10 @@
  * (`arms: {"lt3p-prefs": "new"}`), and `counterparts probe-oq4` reads by them.
  *
  * OPT-IN PER STORE: the host configuration's `"sessionArms": true`
- * (`adapters/config.ts`). A store without it always takes "new" — the shipped
- * default — and its rows carry no `arms`. Only the owner's store opts in.
+ * (`adapters/config.ts`). A store without it has no arms on its turns or rows.
+ * `armOf` answers "new" there, right only for a change whose "new" is already
+ * the shipped default; where "new" is the experiment (LT3-P), read
+ * `turn.arms.arms[...]` instead. Only the owner's store opts in.
  *
  * THE END-DATE RULE: every arm names an end date. Past it the arm resolves to
  * "new" for everybody and is no longer recorded; a test fails once an arm is
@@ -48,7 +50,8 @@ export const ARMS: readonly ArmSpec[] = [
     name: "lt3p-prefs",
     // After OQ4's last day (12-14), so it never hides OQ4's header mid-read (Mike, 12-01 08:11).
     start: "2026-12-15",
-    end: "2026-12-29",
+    // 12-29 at first; Mike extended it 2026-12-22, so the narrowed pick (#1042) gets two weeks of its own.
+    end: "2027-01-12",
     description:
       "LT3-P: old = an owner preference about him or us the turn cues shown as a title, as today (the pick logged), new = shown in full with its id, once per session, at most 3 a turn. recall/prefs.ts; docs/CHECK-AFTER.md, LT3-P.",
   },
