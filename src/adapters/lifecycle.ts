@@ -314,11 +314,12 @@ const OWN_MARK_BEFORE_MS = 1_000;
  * Its own marker says memory was on where it was typed, so it is never refused
  * by a pause that ended after that marker was written. A marker is one
  * message's: the nearest in time with its key, `OWN_MARK_BEFORE_MS` before it to
- * `PROMPT_MARK_WINDOW_MS` after.
+ * `PROMPT_MARK_WINDOW_MS` after, and never one that stood before the marker's
+ * `from`.
  */
 export function pausedRides(
   turns: readonly Pick<HostTurn, "prompt" | "absorbed">[],
-  marks: readonly { readonly key?: string; readonly at?: number; readonly pause?: Pause }[],
+  marks: readonly { readonly key?: string; readonly from?: number; readonly at?: number; readonly pause?: Pause }[],
   pauseOf: (folder: string) => Pause | undefined,
   home: string | null,
 ): Map<number, number> {
@@ -330,8 +331,8 @@ export function pausedRides(
     if (p?.sentAt !== undefined) sentBy.set(p.key, [...(sentBy.get(p.key) ?? []), { i, sent: p.sentAt }]);
   });
   const own = new Map<number, number>();
-  for (const { key = "", at = Number.NaN } of marks) {
-    const near = (sentBy.get(key) ?? []).filter(({ sent }) => at >= sent - OWN_MARK_BEFORE_MS && at <= sent + PROMPT_MARK_WINDOW_MS);
+  for (const { key = "", from = 0, at = Number.NaN } of marks) {
+    const near = (sentBy.get(key) ?? []).filter(({ i, sent }) => from <= i && at >= sent - OWN_MARK_BEFORE_MS && at <= sent + PROMPT_MARK_WINDOW_MS);
     const best = near.sort((a, b) => Math.abs(at - a.sent) - Math.abs(at - b.sent))[0]?.i;
     if (best !== undefined) own.set(best, Math.min(at, own.get(best) ?? at));
   }

@@ -1224,6 +1224,22 @@ describe("a prompt absorbed into a turn that was on, typed inside a pause (2026-
     });
   }
 
+  test("the same words typed in a paused subfolder and again in the on folder, whose line is still to come: the paused one is refused", () => {
+    const sub = join(project, "sub");
+    mkdirSync(sub, { recursive: true });
+    running("c4");
+    setMode(sub, "paused");
+    sleep(5);
+    interject("c4", "SECRET-OK the shed key", sub);
+    append(reply("SECRET-REPLY about the shed key"));
+    runHook("UserPromptSubmit", "c4", { prompt: "SECRET-OK the shed key" });
+    append(reply("SECRET-MORE about the shed key"));
+    runHook("Stop", "c4");
+    expect(grepStore("SECRET-")).toBe(0);
+    keptTheStart();
+    expect(refused()).toBe(1);
+  });
+
   test("typed while on, taken in only after a pause and a resume: kept", () => {
     running("b1");
     const entry = absorbed("KEPT-ASIDE also the gate");
