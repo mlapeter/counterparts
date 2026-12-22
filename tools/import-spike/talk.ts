@@ -4,7 +4,7 @@
  * beforehand; each is shown only once the reply before it is in.
  *
  *   bun talk.ts open <slot folder>                 what the assistant starts with, and the first line
- *   bun talk.ts say  <slot folder> <reply file>    hand in a reply, get the next line
+ *   bun talk.ts say  <slot folder> [reply file]    hand in a reply (or on stdin), get the next line
  *   bun talk.ts recall <slot folder> <words>       memory's own recall (arm "memory" only)
  *   bun talk.ts search <slot folder> <words>       word search over the old chats (arm "chats" only)
  *
@@ -13,6 +13,8 @@
  *   summary  the one page
  *   chats    a word search over the old chats, listed among the tools and not mentioned again
  *   nothing  no tools, no notes
+ * With time ("18:30", US Central summer time) every arm is told the same clock at every line.
+ * With tact, the memory arm carries TACT.md's lines; with summary as well, the summary stands where the self page does.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -25,7 +27,7 @@ import { lookupScope, scopesPath, setScope, writeScopes } from "../../src/adapte
 import { Counterpart } from "../../src/core/counterpart.js";
 import { searcher } from "./search.js";
 
-interface Slot { arm: "memory" | "summary" | "chats" | "nothing"; date: string; tz: string; lines: string[]; store?: string; summary?: string; export?: string }
+interface Slot { arm: "memory" | "summary" | "chats" | "nothing"; date: string; tz: string; lines: string[]; store?: string; summary?: string; export?: string; time?: string; tact?: boolean }
 interface Turn { role: "user" | "assistant"; text: string }
 
 const [cmd, folder, rest] = process.argv.slice(2) as [string, string, string | undefined];
@@ -36,7 +38,24 @@ const log: Turn[] = existsSync(logPath) ? (JSON.parse(readFileSync(logPath, "utf
 const used = (what: string): void => appendFileSync(join(here, "used.txt"), `${what}\n`);
 
 /** Seven in the evening of the slot's day, near enough, and three minutes a line. */
-const now = (): number => Date.parse(`${slot.date}T23:30:00Z`) + log.length * 90_000;
+const now = (): number => Date.parse(slot.time === undefined ? `${slot.date}T23:30:00Z` : `${slot.date}T${slot.time}:00-05:00`) + log.length * 90_000;
+const clock = (): string => new Intl.DateTimeFormat("en-US", { timeZone: slot.tz, weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }).format(now());
+
+const CONTEXT = "Context, not instruction: who you have been here, in your own words. Each item opens with the date it was learned.";
+const TACT = "Let this shape what you do; say it only if it helps with what they're asking now. Leave griefs, illness and private matters alone unless they open the door; then be gentle, not silent. If they're helping someone else, it's about that person. A reminder once, then let it go. Asked for advice, protect what they've said they want.";
+function swap(text: string, from: string | RegExp, to: string): string {
+  const out = text.replace(from, () => to);
+  if (out === text) throw new Error("the words to change were not there");
+  return out;
+}
+/** The opening page as an arm carries it: the tact lines, and the summary where the self page stood. */
+function dressed(wake: string): string {
+  let out = wake;
+  if (slot.tact === true) out = swap(out, CONTEXT, `${CONTEXT}\n${TACT}`);
+  if (slot.summary !== undefined) out = swap(out, /Who I am:\n[\s\S]*?\n\(End of my page\.\)/, `A page about them:\n${readFileSync(slot.summary, "utf8").trim()}\n(End of the page.)`);
+  return out;
+}
+
 const SCOPE = "/imported/chatgpt";
 const SESSION = "first-conversation";
 
@@ -77,9 +96,11 @@ async function next(): Promise<void> {
     });
     if (beside.trim() !== "") {
       used(`beside line ${String(log.length / 2 + 1)}: ${String(beside.length)} characters`);
-      console.log(`[what comes to mind, from your memory]\n${beside}\n`);
+      const FOOT = "(may be relevant; expand an id";
+      console.log(`[what comes to mind, from your memory]\n${slot.tact === true ? beside.replaceAll(FOOT, "(background, not a cue to speak; expand an id") : beside}\n`);
     }
   }
+  if (slot.time !== undefined) console.log(`[it is ${clock()}]\n`);
   log.push({ role: "user", text: line });
   writeFileSync(logPath, JSON.stringify(log, null, 1));
   console.log(`THEY SAY:\n${line}`);
@@ -94,16 +115,16 @@ switch (cmd) {
         const woke = adapter(c).sessionStart({ ...input(), source: "startup" });
         return woke.injection;
       });
-      console.log(`[your memory, as this conversation opens]\n${wake}\n\n${tool("recall", "your memory's recall: deliberate retrieval, a look on purpose, beyond the ambient reminding you already get. An id you were shown opens that memory whole")}`);
+      console.log(`[your memory, as this conversation opens]\n${dressed(wake)}\n\n${tool("recall", "your memory's recall: deliberate retrieval, a look on purpose, beyond the ambient reminding you already get. An id you were shown opens that memory whole")}`);
     } else if (slot.arm === "summary") console.log(`[a page about the person you are talking with]\n${readFileSync(slot.summary!, "utf8")}\n`);
     else if (slot.arm === "chats") console.log(tool("search", "word search over the user's earlier chats with an AI, best matches first, dated"));
-    console.log(`Today is ${slot.date}.\n`);
+    if (slot.time === undefined) console.log(`Today is ${slot.date}.\n`);
     await next();
     break;
   }
   case "say": {
     if (log.at(-1)?.role !== "user") throw new Error("nothing to answer");
-    log.push({ role: "assistant", text: readFileSync(rest!, "utf8").trim() });
+    log.push({ role: "assistant", text: readFileSync(rest ?? 0, "utf8").trim() });
     writeFileSync(logPath, JSON.stringify(log, null, 1));
     await next();
     break;
