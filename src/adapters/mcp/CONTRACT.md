@@ -1036,7 +1036,7 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   **WHOLE SENTENCES** (2026-12-22, `core/excerpt.ts`): head and window finish the
   sentence their room runs out in, or, when that doesn't fit, close at the last sentence end
   before it that keeps the match; then the whole sentences in the next 80 characters come along, and a longer
-  one within the same reach that limits sharing (`LIMIT`, an English word list). The window
+  one within the same reach that limits sharing (`ASKS` and `HELD`, an English word list). The window
   opens on a sentence too, never on a clause after ";" or ":", and earlier for a short
   sentence or a limit on sharing before it. Past the room by half of it at most (200 at
   most), twice: `mostShown`. With no sentence end in reach it is cut at a word. Whatever
@@ -1044,10 +1044,10 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   mid-sentence, 812 more characters: open it]`; the id is on the head line (a turn's loud line,
   which shows none, names it).
   Why: a confidence was passed on every time an excerpt cut off its condition, and "…"
-  was not read as a warning. In a facts answer the first sentence left out that `LIMIT` knows is shown
-  after the note, at every step (`focusWithRequest`; past 240 characters, the part around the limit), and a memory with
+  was not read as a warning. In a facts answer the sentence left out that the word list
+  knows, nearest the match, a request or a promise first, is shown after the note, at every step (`focusWithRequest`; past 240 characters, the part around the limit), and a memory with
   under 300 characters left is shown whole when the answer fits that way (`FACTS_FILL_CHARS`).
-  A condition `LIMIT` doesn't know, further off, is NOT shown, and nothing says that there
+  A condition the list doesn't know, further off, is NOT shown, and nothing says that there
   is one: only how much is missing.
   When that sentence only repeats the title (the head line shows it), the window has the
   room alone, "…" in front. A memory with no title has its first 80 characters on the head line,

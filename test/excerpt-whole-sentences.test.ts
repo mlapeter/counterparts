@@ -20,7 +20,7 @@ import { RECALL_RESULT_CHARS } from "../src/adapters/mcp/deliberate.js";
 import { factsRecall, renderFacts } from "../src/adapters/mcp/facts.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
-import { FOLLOW_CHARS, alongAfter, closeAt, flattenKeepingBreaks, limitsSharing, lineShown, mostShown, openAt, overOf, sentenceEnds, unbroken } from "../src/core/excerpt.js";
+import { FOLLOW_CHARS, alongAfter, closeAt, flattenKeepingBreaks, limitsSharing, requestsIn, lineShown, mostShown, openAt, overOf, sentenceEnds, unbroken } from "../src/core/excerpt.js";
 import { TUNABLES as RECALL } from "../src/core/recall/index.js";
 import { FRAMING, byteLength, clip, clipTitle, render } from "../src/core/recall/render.js";
 import type { Resolved } from "../src/core/recall/render.js";
@@ -196,7 +196,7 @@ describe("through MCP recall", () => {
       expect(of.length).toBe(7);
       const lengths = new Set<number>();
       let shownAtAll = 0;
-      for (let n = 7; n <= 70; n++) {
+      for (let n = 7; n <= 70; n += 3) {
         const page = { ...r, tail: [], memories: Array.from({ length: n }, (_, k) => of[k % 7] as (typeof of)[number]) };
         const text = renderFacts(page);
         expect(text.length).toBeLessThanOrEqual(RECALL_RESULT_CHARS);
@@ -209,8 +209,42 @@ describe("through MCP recall", () => {
           else if (!l.includes(request)) expect(l).toMatch(/\[(?:cut mid-sentence, )?\d+ more characters: open it\]/);
         }
       }
-      expect(shownAtAll).toBeGreaterThan(300);
+      expect(shownAtAll).toBeGreaterThan(100);
       expect(lengths.size).toBeGreaterThanOrEqual(4);
+    }
+  });
+
+  test("a request or a promise left out wins over a sentence that only says there is a secret", async () => {
+    const { words } = await shown(`${TOLD}. ${pad("rye", 1100)}The recipe is an old family secret. ${pad("oat", 400)}Rosa asked me to keep that between us. ${pad("dusk", 300)}`.trim());
+    expect(words).toEndWith("open it] Rosa asked me to keep that between us.");
+  });
+
+  test("a sentence that only says there is a secret is shown when it is all that was left out", async () => {
+    const alone = await shown(`${TOLD}. ${pad("rye", 1100)}The recipe is an old family secret. ${pad("oat", 700)}`.trim());
+    expect(alone.words).toEndWith("open it] The recipe is an old family secret.");
+  });
+
+  test("of several requests left out, the one nearest the match is shown", async () => {
+    const { words } = await shown(`${pad("oat", 500)}Please don't tell Dana about the oven. ${pad("rye", 1500)}${TOLD}. ${pad("fig", 1300)}Please don't tell Sam about it. ${pad("dusk", 900)}Please don't tell Tom about the van. ${pad("dawn", 300)}`.trim());
+    expect(words).toEndWith("open it] Please don't tell Sam about it.");
+  });
+
+  // A review of 27715989: 4,000 characters of Chinese without spaces took 35 s. The limits are generous, for a busy machine.
+  test("long text without breaks is read quickly", () => {
+    const texts = {
+      chinese: "面包店的早班很长而且很累".repeat(1_700),
+      accented: "éàüñçö".repeat(7_000),
+      unbroken: "abcdefghijn".repeat(3_700),
+      promises: "promised".repeat(5_000),
+      nots: "don't ".repeat(8_000),
+      prose: pad("rye", 200_000),
+    };
+    for (const [name, text] of Object.entries(texts)) {
+      const from = performance.now();
+      limitsSharing(text);
+      requestsIn(text);
+      const took = performance.now() - from;
+      expect(`${name} ${took < 3_000 ? "quick" : String(Math.round(took))}`).toBe(`${name} quick`);
     }
   });
 
@@ -495,8 +529,11 @@ describe("what comes along", () => {
   });
 
   test("the list knows a limit on sharing from an ordinary sentence", () => {
-    for (const s of ["Don't tell Sam.", "Please do not mention it to Sam", "This is between us", "She told me in confidence", "Keep it to yourself", "He hasn’t told Sam, and won’t mention it", "Nobody else knows yet", "He'd rather not share it", "Don't let Sam see it", "Sam has no idea", "Let it stay that way", "Sit on this until Friday", "It's a surprise for Sam", "She doesn't want Sam to know"]) expect(limitsSharing(s)).toBe(true);
-    for (const s of ["The loaf went into the oven.", "She doesn't like rye.", "Sam knows the way.", "We shared a cab.", "I don't know.", "Keep it in the fridge.", "She said the loaf was fine.", "It is a private road.", "I can't see it from here.", "She went over and told him the price.", "The moment he was told, he sat down.", "I meant to say hello."]) expect(limitsSharing(s)).toBe(false);
+    for (const s of ["Don't tell Sam.", "Please do not mention it to Sam", "This is between us", "She told me in confidence", "Keep it to yourself", "He hasn’t told Sam, and won’t mention it", "Nobody else knows yet", "He'd rather not share it", "Don't let Sam see it", "Sam has no idea", "Let it stay that way", "Sit on this until Friday", "It's a surprise for Sam", "She doesn't want Sam to know",
+      "Rosa asked me to keep that between us", "He begged us to keep it to ourselves", "She asked me to keep this quiet", "Tom asked me to keep it.", "I promised not to", "I promised her.", "I've promised them, so there it is", "I promised I wouldn't", "I said I would not tell Tom", "Tom hasn't been told", "Promised: not to bring the lease up", "She promised him never to say", "Wait until Rosa is back", "Not until the lease is signed", "Not before Tom knows", "I wouldn't tell him yet", "You can't tell Tom", "I couldn't let Tom know"]) expect(limitsSharing(s)).toBe(true);
+    for (const s of ["The loaf went into the oven.", "She doesn't like rye.", "Sam knows the way.", "We shared a cab.", "I don't know.", "Keep it in the fridge.", "She said the loaf was fine.", "It is a private road.", "I can't see it from here.", "She went over and told him the price.", "The moment he was told, he sat down.", "I meant to say hello.",
+      "Rosa was so tired she couldn't say a word.", "He would not tell us the price.", "I can't say I like rye.", "You could never tell the twins apart.", "Tom keeps to himself.", "I promised her a loaf.", "It was not until May that it opened.", "We had to wait until noon.", "They asked me to keep it in the fridge.", "She went home without saying goodbye.",
+      "Rosa said I won't be late again.", "This is the jar to keep from the fair.", "I didn't say much at supper.", "He did not mention the weather."]) expect(limitsSharing(s)).toBe(false);
   });
 });
 

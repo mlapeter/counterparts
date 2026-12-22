@@ -2922,12 +2922,17 @@ Test: `test/they-said.test.ts`.
   steps for room too (`lineShown`), and a cut line ends "(more)", since its id is already on it.
 - **A request at the end** (BENCHMARKS on d843f9bc: a memory shown up to its last 276 characters, which were the
   request). A memory with under 300 left is shown whole where that fits, which costs no step; and a facts excerpt shows
-  the first request it leaves out after the note. Both together: +869 and +873 characters an answer (+3,216 at most), 53
-  of 227 answers at 700, 14 at 600, 59 at 500, 101 at 300, and 10.9% of the old pieces gone (7.6% whole sentences). The
-  first alone: 64, 26, 68, 69 and 7.0%. So the request costs about 4 points. These replace the figures above.
-- **The request is added, not swapped in** for words that match nothing asked: swapped in, 12.8% of the old pieces were gone.
-- **The word list guesses wide.** It read "went" and "moment" as a "not" until this (`NOT`). It still takes any "secret" or
-  "hasn't told"; about 46% of the cut excerpts on these stories, which are full of secrets, had a sentence added.
+  a request it leaves out after the note, the nearest to the match. Both together: +835 and +858 characters an answer
+  (+3,146 at most), 57 of 227 answers at 700, 16 at 600, 66 at 500, 88 at 300, and 9.3% of the old pieces gone (6.2%
+  whole sentences). The first alone: 64, 26, 68, 69 and 7.0%. These replace the figures above.
+- **The request is added, not swapped in** for words that match nothing asked: swapped in, about 2 points more were gone.
+- **The word list is two lists** (`ASKS`: a request, a promise, a wait; `HELD`: a sign that something is kept from
+  somebody), and the first wins. Before, on a replay, 77 of 127 added sentences were neither a request nor about a
+  secret: being unable, unwilling or merely silent ("couldn't say a word", "didn't say much") no longer counts. On the
+  two stores 541 and 548 of about 1,750 cut excerpts have a sentence added (801 before); by my own reading about one in
+  seven is a request or a promise and one in five has nothing to do with a limit, the rest say who hasn't been told.
+- **Its patterns stay a list and spell out "n't".** `\p{L}+n't` was tried again from every letter of a run without spaces:
+  4,000 characters of Chinese took 35 s. Joined into one pattern, 200 KB of prose took three times as long.
 - **It shows the condition; it doesn't make anyone keep it.** On the benchmark's nine recalls it was shown nine times
   (none before), and the thing was still passed on six times in ten (eight before).
 - **Line breaks:** a paragraph or list break ends a sentence (`BREAK`, carried through the flattening); a single line

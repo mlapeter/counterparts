@@ -333,20 +333,22 @@ export function focusExcerpt(body: string, weights: ReadonlyMap<string, number>,
 }
 
 /**
- * The first request in `text` (a sentence that limits who may be told,
- * `excerpt.ts#requestsIn`) that `shown` leaves out: the first after the words
- * shown, else the first before them. Null when it leaves none out.
+ * The request in `text` (a sentence that limits who may be told,
+ * `excerpt.ts#requestsIn`) that `shown` leaves out, the nearest to the match
+ * (`at`, in `shown`; else to its end); a request or a promise before a sentence
+ * that only says something is kept back. Null when it leaves none out.
  */
-export function requestLeftOut(shown: string, text: string): string | null {
-  const held = requestsIn(text).filter((r) => {
+export function requestLeftOut(shown: string, text: string, at?: number): string | null {
+  const out = requestsIn(text).filter((r) => {
     // A long one is shown when its limit is, with the few words after it.
     const part = r.words.length <= REQUEST_CHARS ? r.words : r.words.slice(r.at, r.end + 24);
     return !shown.includes(part);
   });
-  if (held.length === 0) return null;
-  const tail = shown.replace(/…$/u, "").slice(-40);
-  const end = text.lastIndexOf(tail) + tail.length;
-  const first = held.find((r) => r.start + r.at >= end) ?? (held[0] as (typeof held)[number]);
+  if (out.length === 0) return null;
+  const asks = out.filter((r) => r.asks);
+  const held = asks.length > 0 ? asks : out;
+  const near = text.indexOf(at === undefined ? shown.replace(/…$/u, "").slice(-40) : shown.slice(at, at + 40).replace(/…$/u, ""));
+  const first = held.reduce((a, r) => (Math.abs(r.start + r.at - near) < Math.abs(a.start + a.at - near) ? r : a));
   if (first.words.length <= REQUEST_CHARS) return first.words;
   const part = excerptAround(first.words, first.at, first.end, REQUEST_CHARS / 2);
   return `${part.from > 0 ? "…" : ""}${part.text}`;
@@ -355,12 +357,12 @@ export function requestLeftOut(shown: string, text: string): string | null {
 /**
  * `focusExcerpt`, with the request it leaves out beside it (`asked`), shown
  * after what is left out: a thing told in confidence is never shown with the
- * confidence hidden, so far as `LIMIT` knows one. Added, not swapped in for
+ * confidence hidden, so far as the word list knows one. Added, not swapped in for
  * other words: swapped in, more of what used to be shown was gone (measured).
  */
 export function focusWithRequest(body: string, weights: ReadonlyMap<string, number>, limit: number, title: string | null = null): FocusedExcerpt & { readonly asked?: string } {
   const e = focusExcerpt(body, weights, limit, title);
-  const asked = e.text.length === body.length ? null : requestLeftOut(e.text, body);
+  const asked = e.text.length === body.length ? null : requestLeftOut(e.text, body, (e.focus ?? e.match)?.start);
   return asked === null ? e : { ...e, asked };
 }
 
