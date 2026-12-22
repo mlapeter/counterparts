@@ -63,8 +63,6 @@ import type { LimitReason } from "./limits.js";
 import type { Readiness } from "./server.js";
 import type { ObjectStore } from "./egress.js";
 import { KeyStore, csrfKey } from "./keys.js";
-import { openReadOnly } from "./signups.js";
-import { isLocked } from "../../src/core/store/db.js";
 import { onboarding } from "./onboarding.js";
 import { MOVE_IN_WORDS, MoveIn } from "./move-in.js";
 import { UnsubscribeTokens, unsubscribeRoute } from "./unsubscribe.js";
@@ -1134,44 +1132,6 @@ export function createApp(opts: AppOptions): App {
       },
     );
   };
-  /**
-   * `/livez`: Railway asks it all the time and restarts the server when it keeps failing (docs/hosted/RUNBOOK.md, "The
-   * healthcheck"). So it holds only what makes this process useless: not started, a control database that can't be
-   * read, or a key ring that can't be read or has lost the control key. Backups are left out on purpose: a restart
-   * doesn't bring R2 back, and a start needs R2, so restarting during an R2 outage would take a working server down.
-   *
-   * Each file is opened anew, read-only, because the handles held open keep answering from memory after the file is
-   * damaged or gone. Through SQLite, never `fs`: closing any other descriptor on a database drops this process's
-   * locks on it. A LOCKED file is a busy moment (a backup, a checkpoint), not a failure.
-   */
-  const reads = (rel: readonly string[], sql: string): boolean => {
-    try {
-      const db = openReadOnly(join(opts.dataRoot, ...rel), false);
-      try {
-        return db.prepare(sql).all().length > 0;
-      } finally {
-        db.close();
-      }
-    } catch (err) {
-      return isLocked(err);
-    }
-  };
-  const liveness = (): Readiness => {
-    const word = (ok: boolean): string => (ok ? "ok" : "down");
-    let held = true;
-    try {
-      accounts.ping();
-      o.store.ping();
-    } catch {
-      held = false;
-    }
-    const checks: Record<string, string> = {
-      started: started ? "ok" : "starting",
-      control: word(held && reads(["control", "accounts.sqlite"], "SELECT 1 FROM sqlite_schema LIMIT 1") && reads(["control", "oauth.sqlite"], "SELECT 1 FROM sqlite_schema LIMIT 1")),
-      keys: keys === null ? "off" : !started ? "starting" : word(reads(["keys", "keys.sqlite"], `SELECT 1 FROM store_keys WHERE store_id = '${CONTROL_KEY_ID}'`)),
-    };
-    return { ready: Object.values(checks).every((v) => v === "ok" || v === "off"), checks };
-  };
   const limits = new McpLimits({
     ...opts.mcpLimits,
     // The person's memory only (`limits.ts#storeBytes`): never the derived cache, pre-upgrade snapshots or Litestream's files.
@@ -1180,7 +1140,8 @@ export function createApp(opts: AppOptions): App {
     ...(opts.now === undefined ? {} : { now: opts.now }),
   });
 
-  const readiness = async (): Promise<Readiness> => {
+  /** The checks `/livez` and `/readyz` share: start-up, and the control and key databases through the handles held open. */
+  const ownChecks = (): Record<string, string> => {
     const checks: Record<string, string> = { started: started ? "ok" : "starting" };
     try {
       accounts.ping();
@@ -1199,10 +1160,22 @@ export function createApp(opts: AppOptions): App {
         checks["keys"] = "down";
       }
     }
+    return checks;
+  };
+  const report = (checks: Record<string, string>): Readiness => ({ ready: Object.values(checks).every((v) => v === "ok" || v === "off"), checks });
+  /**
+   * `/livez`: Railway asks it all the time and restarts the server when it keeps failing (docs/hosted/RUNBOOK.md, "The
+   * healthcheck"), so it is red only for what a restart can help: this process not answering, or its database handles
+   * not working. A database file damaged or gone is not looked for: the process may still answer, and the start after
+   * a restart wouldn't. Backups are left out for the same reason: a restart doesn't bring R2 back, and a start needs R2.
+   */
+  const liveness = (): Readiness => report(ownChecks());
+  const readiness = async (): Promise<Readiness> => {
+    const checks = ownChecks();
     const sidecar = opts.backup?.sidecar ?? null;
     // "stale": the sidecar runs, and no upload has been seen landing in R2 for `uploadsStaleMs` (`UploadWatch`; cached, no R2 call here).
     checks["backups"] = sidecar === null ? "off" : sidecar.up?.() === false ? "down" : uploads?.state() === "stale" ? "stale" : "ok";
-    return { ready: Object.values(checks).every((v) => v === "ok" || v === "off"), checks };
+    return report(checks);
   };
 
   /**

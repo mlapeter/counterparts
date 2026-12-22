@@ -652,26 +652,12 @@ describe("/livez, the healthcheck the platform restarts the server on", () => {
     }
   });
 
-  for (const [db, check] of [["control/accounts.sqlite", "control"], ["control/oauth.sqlite", "control"], ["keys/keys.sqlite", "keys"]] as const) {
-    test(`${db} gone from the volume under a running server: 503, and the file isn't made again`, async () => {
-      const { r, dataRoot } = await backed();
-      const file = join(dataRoot, db);
-      renameSync(file, `${file}.moved`);
-      const res = await ask(r.origin, "/livez");
-      assert.deepEqual([res.status, res.body.checks[check]], [503, "down"]);
-      assert.equal(existsSync(file), false);
-      renameSync(`${file}.moved`, file);
-      assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
-    });
-  }
-
-  test("a key ring without the control key: 503", async () => {
+  test("a control database file gone under a running server leaves /livez 200: a restart couldn't bring it back", async () => {
     const { r, dataRoot } = await backed();
-    const db = openDb(join(dataRoot, "keys", "keys.sqlite"));
-    db.run("DELETE FROM store_keys WHERE store_id = 'control'");
-    db.close();
-    const res = await ask(r.origin, "/livez");
-    assert.deepEqual([res.status, res.body.checks["keys"]], [503, "down"]);
+    const file = join(dataRoot, "control", "accounts.sqlite");
+    renameSync(file, `${file}.moved`);
+    assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
+    renameSync(`${file}.moved`, file);
   });
 
   test("slow but alive: 200 while another connection holds the write lock, and 200, late, after the process was busy", async () => {

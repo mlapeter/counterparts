@@ -472,11 +472,11 @@ and restarted under the restart policy (docs.railway.com/deployments/healthcheck
 2026-12-22). The docs don't say how often it checks or how many failures it takes; one user reported a check every
 30 seconds. There is no switch for it except removing the healthcheck.
 
-- **`/livez` is for Railway.** `503` when start-up hasn't finished, a control database can't be read, or the key ring
-  can't be read or has lost the control key. A locked database is a busy moment and stays `200`. It never looks at
-  backups: a restart doesn't bring R2 back, and a start needs R2, so a restart during an R2 outage would take a
-  working server down.
-- **`/readyz` is for people and the alarm.** The same checks, less strict on damaged files, plus the backups.
+- **`/livez` is for Railway.** `503` when start-up hasn't finished, or the server's open control or key database stops
+  answering. It says nothing about what a restart can't fix: a damaged or missing database file, or backups (a
+  restart doesn't bring R2 back, and a start needs R2, so a restart during an R2 outage would take a working server
+  down).
+- **`/readyz` is for people and the alarm.** The same checks, plus the backups.
 - **`/healthz`** says only that the process answers. The image's own healthcheck uses it.
 
 **Moving the setting from `/readyz` to `/livez`, once.** It is a dashboard setting. This service has no config file in
@@ -489,6 +489,9 @@ The order matters: a deploy whose path answers `404` fails its healthcheck.
    (Holding Alt while pressing Deploy saves it without a redeploy. The running deployment then probably keeps
    checking `/readyz` until the next one; unverified.)
 4. Check that the new deployment's details name `/livez`, and curl both paths.
+
+Between steps 1 and 3 Railway still watches `/readyz`, as it did before: backups stale for 30 minutes could get the
+server restarted. A fresh start has 30 minutes before it can read `stale`, so do step 3 within that time.
 
 **Before going back to code without `/livez`, set the path back to `/readyz` first.** Railway's docs say a rollback
 restores the image and the variables. They don't mention the healthcheck path.
