@@ -5,8 +5,8 @@
  * run under Node (production's runtime) and under `bun test`.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { createHash, randomInt } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { createServer as createTlsServer } from "node:https";
@@ -120,13 +120,56 @@ export function storeId(): string {
   return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** A port the system says is free now (a random pick collides with another file's listener under Node's parallel runner). */
-export async function freePort(): Promise<number> {
+/** Below the ports systems hand to outgoing connections and `listen(0)` (Linux from 32768, macOS from 49152). */
+const PORTS = { from: 20_000, to: 31_999 };
+/** One file per port given to a test process on this machine, made exclusively, gone when that process ends. */
+const CLAIMS = join(tmpdir(), "counterparts-test-ports");
+const claimed: string[] = [];
+process.on("exit", () => {
+  for (const f of claimed) rmSync(f, { force: true });
+});
+
+/** This port is this process's from now on; false when a test process (this one too) has it. */
+function claimPort(port: number): boolean {
+  const file = join(CLAIMS, String(port));
+  mkdirSync(CLAIMS, { recursive: true });
+  try {
+    writeFileSync(file, "", { flag: "wx" });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    // Left by a process that was killed: cleared for a later pick, never taken over here (two could at once).
+    const age = Date.now() - (statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? Date.now());
+    if (age > 24 * 60 * 60 * 1000) rmSync(file, { force: true });
+    return false;
+  }
+  claimed.push(file);
+  return true;
+}
+
+/** Can a server listen here now? */
+async function opens(port: number, host: string): Promise<boolean> {
   const s = createNetServer();
-  await new Promise<void>((r) => s.listen(0, "127.0.0.1", () => r()));
-  const port = (s.address() as { port: number }).port;
-  await new Promise<void>((r) => s.close(() => r()));
-  return port;
+  const ok = await new Promise<boolean>((r) => {
+    s.once("error", () => r(false));
+    s.listen(port, host, () => r(true));
+  });
+  if (ok) await new Promise<void>((r) => s.close(() => r()));
+  return ok;
+}
+
+/**
+ * A port for a server that opens it later, and may close it and open it again. Asking the system for one
+ * (`listen(0)`) and letting it go left a gap: it could give the same port to another test's connection meanwhile
+ * (EADDRINUSE in CI, 2026-12-22). So: from a range the system never picks from, claimed against every other test
+ * process, never given twice, and free now on both addresses our servers use (macOS lets one address be taken while
+ * the other still opens).
+ */
+export async function freePort(): Promise<number> {
+  for (let i = 0; i < 1000; i++) {
+    const port = randomInt(PORTS.from, PORTS.to + 1);
+    if (claimPort(port) && (await opens(port, "127.0.0.1")) && (await opens(port, "0.0.0.0"))) return port;
+  }
+  throw new Error(`no free port from ${String(PORTS.from)} to ${String(PORTS.to)} in 1000 tries (claims are in ${CLAIMS})`);
 }
 
 // ── a local S3 that enforces SSE-C (OL2b; over https too since R5) ─────────────
