@@ -141,6 +141,8 @@ describe("the /try/ panel: a fix does not replace its incident", () => {
         assert.notEqual(s.replaced, incident);
         assert.doesNotMatch(s.summary, /^(updated|faded|corrected):/);
       }
+      // The words shown: the fix as kept, and for a settle alone what it did to the incident, whose words follow the colon.
+      assert.deepEqual(steps(body).map((s) => s.summary), way === "a settle alone" ? [FIX, `since resolved: ${INCIDENT}`] : [FIX]);
     });
 
     test(`the panel's state, now and on a reload (${way})`, async () => {

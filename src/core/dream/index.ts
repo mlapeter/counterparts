@@ -91,6 +91,7 @@ import { TUNABLES as SCHEMAS_TUNABLES } from "../schemas/tunables.js";
 import { isTold } from "../told.js";
 import {
   FOLD_SOURCE,
+  RESOLVED_HOW,
   SLOT_SOURCE,
   flag as flagContradiction,
   pairStanding,
@@ -2591,7 +2592,7 @@ export class Dreams {
         const out = settleContradiction(this.store, { holds: holds.id, over: over.id, how: String(change.how ?? ""), why: why.text, actor: "dream", actorId: dream.id, day }, this.doorOpts());
         if (!out.ok) return { action, ok: false, reason: out.reason, detail: out.detail };
         this.store.recordDreamChange(dream.id, { action, ref: holds.id, ref2: over.id, detail: { pair: out.pair, how: out.how } });
-        return { action, ok: true, reason: `settled-${out.how}`, id: out.pair, ...(out.note === undefined ? {} : { note: out.note }) };
+        return { action, ok: true, reason: out.source === undefined ? `settled-${out.how}` : `settled-${RESOLVED_HOW}`, id: out.pair, ...(out.note === undefined ? {} : { note: out.note }) };
       }
       case "slot": {
         // A SLOT PROPOSAL, CONFIRMED OR UNDONE (2026-10-11, Group 2): the

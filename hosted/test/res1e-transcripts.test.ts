@@ -675,12 +675,12 @@ describe("RES1e: every host's tool list unchanged", () => {
     r.model.push(() => ({ text: "Noted." }));
     await post(r, "/resident/reel/turn", { k, text: "A kept line." });
     assert.ok(toolNames(r.model.requests.at(-1)!).includes("forget_conversation"), "the diary's tools were built");
-    assert.equal(sha(toolDefinitions("claude-ai")), "e4d41910523b5a1a"); // REVERSALS (12-22, after #1076): remember's one line that what changed since is its own memory; how takes resolved; `updates` says what to settle over, before the write (was 5bc1e9b85f475a5f)
-    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 31323); // REVERSALS (12-22, after #1076): +415 B over 30908 (the write line 98, how resolved 110, proposed glossed 124, `updates` on both write tools 86, its feelings line -3)
-    assert.equal(sha(toolDefinitions("claude-code")), "f518febbaddc2136"); // REVERSALS (12-22, after #1076): remember summary, session_end, how takes resolved; `updates` says what to settle over, before the write, proposed glossed (was 08fcd6ebedadb8f5)
-    assert.equal(sha(toolDefinitions("claude-desktop")), "1791f397264465bc"); // REVERSALS (12-22, after #1076): as Claude Code (was 830f734b60e92f8e)
-    assert.equal(sha(toolDefinitions("codex")), "f518febbaddc2136"); // REVERSALS (12-22, after #1076): remember summary, session_end, how takes resolved; `updates` says what to settle over, before the write, proposed glossed (was 08fcd6ebedadb8f5)
-    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "8ff6befa645a110b"); // REVERSALS (12-22, after #1076): the same remember words (was a7615868c9a9045d)
+    assert.equal(sha(toolDefinitions("claude-ai")), "8a56ef0fefd5ecab"); // REVERSALS (12-22, after #1076): remember's one line that what changed since is its own memory; how takes resolved; `updates` says what to settle over, before the write (was 5bc1e9b85f475a5f)
+    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 31321); // REVERSALS (12-22, after #1076): +413 B over 30908 (the write line 98, how resolved 110, proposed glossed 124, `updates` on both write tools 84, its feelings line -3)
+    assert.equal(sha(toolDefinitions("claude-code")), "0c07b1999b576de4"); // REVERSALS (12-22, after #1076): remember summary, session_end, how takes resolved; `updates` says what to settle over, before the write, proposed glossed (was 08fcd6ebedadb8f5)
+    assert.equal(sha(toolDefinitions("claude-desktop")), "120de3eb8989720d"); // REVERSALS (12-22, after #1076): as Claude Code (was 830f734b60e92f8e)
+    assert.equal(sha(toolDefinitions("codex")), "0c07b1999b576de4"); // REVERSALS (12-22, after #1076): remember summary, session_end, how takes resolved; `updates` says what to settle over, before the write, proposed glossed (was 08fcd6ebedadb8f5)
+    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "25f550eb10ff3258"); // REVERSALS (12-22, after #1076): the same remember words (was a7615868c9a9045d)
     // /mcp's tool list for an account is served from the same definitions: unsigned, it answers 401 as ever.
     const mcp = await fetch(`${r.base}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
     assert.equal(mcp.status, 401);

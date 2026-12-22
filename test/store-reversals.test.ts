@@ -22,6 +22,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { run } from "../src/adapters/cli/index.js";
 import { stopAsk } from "../src/adapters/claude-code/hooks.js";
 import { codexStopAsk } from "../src/adapters/codex/words.js";
 import { CLAUDE_AI_HOST } from "../src/adapters/hosts.js";
@@ -131,7 +132,7 @@ describe("write: a change to something held is asked for at every write door", (
   test("`updates` says before the write what to settle over, and that a fix is `resolved`, on every host and both write doors", () => {
     for (const host of [false, true, CLAUDE_AI_HOST] as const) {
       const defs = new Map(toolDefinitions(host).map((t) => [String(t["name"]), JSON.stringify(t["inputSchema"])]));
-      for (const door of ["remember", "session_end"]) expect(defs.get(door)).toContain("Id of a memory this revises, about only this; for a fix, how: resolved.");
+      for (const door of ["remember", "session_end"]) expect(defs.get(door)).toContain("Id of a one-topic memory this revises; a problem fixed, how: resolved.");
       // Feelings carry on a `changed` alone: a resolution and an open leave them where they are.
       expect(defs.get("remember")).toContain("With changed, its feelings carry if none sent");
     }
@@ -139,7 +140,7 @@ describe("write: a change to something held is asked for at every write door", (
 
   // The answer comes after the pair is made: it cannot be made again as `resolved`, undone here, or resent, so it gives
   // no advice about that; and the entry sent `resolved` reads as a resolution at every door (review of 53711468).
-  const ADVICE = /how: resolved|about this one thing/;
+  const ADVICE = /how: resolved|about this one thing|one-topic/;
   const settledOn = (r: Record<string, unknown>): { ok?: unknown; how?: unknown; source?: unknown; note?: unknown } => (r["settled"] ?? {}) as { ok?: unknown };
 
   for (const door of ["remember", "session_end"] as const) {
@@ -387,7 +388,7 @@ describe("night: a fix is resolved, a plan called off is changed; a fold names i
       ],
     });
     expect(p.isError ?? false).toBe(false);
-    expect(JSON.stringify(p.structuredContent)).toContain("settled-changed");
+    expect(JSON.stringify(p.structuredContent)).toContain("settled-resolved");
     expect(c.store.row(incident)?.fade).toBe(1);
     expect(headOf(c.store, incident)).toBeNull();
     expect(standingOf(c.store, incident)?.prefix).toBe(`Since then: The cellar steps are salted and railed now [${fix}]: `);
@@ -486,7 +487,7 @@ describe("night: a fix is resolved, a plan called off is changed; a fold names i
       { action: "settle", holds: fix, over: incident, how: "resolved", why: "studded since the fall" },
       { action: "settle", holds: fix, over: request, how: "resolved", why: "the studs asked for went in" },
     ]);
-    expect(out.landed["settled-changed"]).toBe(2);
+    expect(out.landed["settled-resolved"]).toBe(2);
     for (const id of [incident, request]) {
       expect(c.store.row(id)?.fade).toBe(1);
       expect(standingOf(c.store, id)?.prefix).toBe(`Since then: Frost studs in, Thursday [${fix}]: `);
@@ -552,5 +553,24 @@ describe("night: a fix is resolved, a plan called off is changed; a fold names i
 
   test("a near-copy under a part is not inherited: the names recall spells are reconsolidation's", () => {
     expect([...NOT_INHERITED].sort()).toEqual([DREAM_MERGE_SOURCE, RETELL_SOURCE].sort());
+  });
+});
+
+describe("counterparts settle: a resolution in plain words", () => {
+  test("--how resolved, and the list after it, say both memories stand; nothing holds over anything", async () => {
+    const c = brain();
+    const incident = mem(c, INCIDENT);
+    const fix = mem(c, FIX);
+    c.close();
+    const settle = async (...args: string[]): Promise<string> => {
+      const out: string[] = [];
+      expect(await run(["settle", ...args, "--dir", dir], { io: { out: (l: string) => void out.push(l), err: (l: string) => void out.push(l) } })).toBe(0);
+      return out.join("\n");
+    };
+    const done = await settle("--holds", fix, "--against", incident, "--how", "resolved", "--why", "salted since");
+    expect(done).toMatch(new RegExp(`^Settled ctr_\\w+: resolved — ${fix} resolves ${incident}, and both memories stand\\.`));
+    const list = await settle();
+    expect(list).toContain(`resolved: ${fix} resolves ${incident}, both stand — you, lived day`);
+    for (const text of [done, list]) expect(text).not.toMatch(/: changed|changed:|holds over/);
   });
 });

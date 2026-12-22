@@ -174,11 +174,11 @@ describe("WK-feel: claude.ai's and ChatGPT's wake ask for feelings", () => {
     for (const [host, w] of Object.entries(got)) assert.ok(!w.includes(CHAT_FEELINGS_LINE), `${host}: no line`);
     const shas = Object.fromEntries(Object.entries(got).map(([k, v]) => [k, sha(v)]));
     assert.deepEqual(shas, MASTER_WAKES);
-    assert.equal(sha(toolDefinitions("claude-ai")), "e4d41910523b5a1a"); // REVERSALS (12-22, after #1076): remember's one line that what changed since is its own memory; how takes resolved; `updates` says what to settle over, before the write (was 5bc1e9b85f475a5f)
-    assert.equal(sha(toolDefinitions("claude-code")), "f518febbaddc2136"); // REVERSALS (12-22, after #1076): remember summary, session_end, how takes resolved; `updates` says what to settle over, before the write, proposed glossed (was 08fcd6ebedadb8f5)
-    assert.equal(sha(toolDefinitions("claude-desktop")), "1791f397264465bc"); // REVERSALS (12-22, after #1076): as Claude Code (was 830f734b60e92f8e)
-    assert.equal(sha(toolDefinitions("codex")), "f518febbaddc2136"); // REVERSALS (12-22, after #1076): remember summary, session_end, how takes resolved; `updates` says what to settle over, before the write, proposed glossed (was 08fcd6ebedadb8f5)
-    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "8ff6befa645a110b"); // REVERSALS (12-22, after #1076): the same remember words (was a7615868c9a9045d)
+    assert.equal(sha(toolDefinitions("claude-ai")), "8a56ef0fefd5ecab"); // REVERSALS (12-22, after #1076): remember's one line that what changed since is its own memory; how takes resolved; `updates` says what to settle over, before the write (was 5bc1e9b85f475a5f)
+    assert.equal(sha(toolDefinitions("claude-code")), "0c07b1999b576de4"); // REVERSALS (12-22, after #1076): remember summary, session_end, how takes resolved; `updates` says what to settle over, before the write, proposed glossed (was 08fcd6ebedadb8f5)
+    assert.equal(sha(toolDefinitions("claude-desktop")), "120de3eb8989720d"); // REVERSALS (12-22, after #1076): as Claude Code (was 830f734b60e92f8e)
+    assert.equal(sha(toolDefinitions("codex")), "0c07b1999b576de4"); // REVERSALS (12-22, after #1076): remember summary, session_end, how takes resolved; `updates` says what to settle over, before the write, proposed glossed (was 08fcd6ebedadb8f5)
+    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "25f550eb10ff3258"); // REVERSALS (12-22, after #1076): the same remember words (was a7615868c9a9045d)
   });
 
   test("the demo's model, through /demo/turn, never sees the line (its wake is a night's own)", async () => {

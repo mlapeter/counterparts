@@ -2,7 +2,7 @@
   news is taken back or a problem gets fixed, the write tools and the end-of-session ask (on claude.ai, `remember`)
   now say that the change is worth saving on its own, with its own title, linked to the earlier memory with
   `updates` when its id is at hand. The `updates` field itself now says to name a memory about only that one thing,
-  and that a fix is `how: resolved`. Before, a one-line change in a busy day was often never saved, so the earlier
+  and that a problem fixed is `how: resolved`. Before, a one-line change in a busy day was often never saved, so the earlier
   memory kept reading as if it still held. A change written without a title no longer takes the earlier memory's
   title.
 - **A fix stands beside the problem it fixed.** A new `how: "resolved"` (on `remember`, `session_end` and a

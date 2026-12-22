@@ -1558,7 +1558,7 @@ export function demoStepsFull(
           const was = done.over === null ? null : listed(done.over);
           // A resolution changed nothing about the older one: no `replaced`, no `settled`.
           if (done.how === "resolved") {
-            push({ tool: "remember", ok: true, summary: `linked to what resolved it: ${was === null ? "a memory" : oneLine(was, 200)}` }, was === null ? null : done.over);
+            push({ tool: "remember", ok: true, summary: `since resolved: ${was === null ? "a memory" : oneLine(was, 200)}` }, was === null ? null : done.over);
             continue;
           }
           // A `changed` that had nothing to cut still makes it the earlier one: "updated", not "faded".
