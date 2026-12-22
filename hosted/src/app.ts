@@ -63,6 +63,8 @@ import type { LimitReason } from "./limits.js";
 import type { Readiness } from "./server.js";
 import type { ObjectStore } from "./egress.js";
 import { KeyStore, csrfKey } from "./keys.js";
+import { openReadOnly } from "./signups.js";
+import { isLocked } from "../../src/core/store/db.js";
 import { onboarding } from "./onboarding.js";
 import { MOVE_IN_WORDS, MoveIn } from "./move-in.js";
 import { UnsubscribeTokens, unsubscribeRoute } from "./unsubscribe.js";
@@ -333,6 +335,8 @@ export interface App {
   start(opts?: StartOptions): Promise<StartReport>;
   /** `/readyz`'s report. */
   readiness(): Promise<Readiness>;
+  /** `/livez`'s report: what the platform's healthcheck restarts the server on. Never backups. */
+  liveness(): Readiness;
   /**
    * One look of the upload watch now (its timer does this every `uploadsEveryMs`); a no-op without a sidecar.
    * Resolves once a look has finished, its event sent. A look already out on its LIST is joined, not doubled:
@@ -1130,6 +1134,44 @@ export function createApp(opts: AppOptions): App {
       },
     );
   };
+  /**
+   * `/livez`: Railway asks it all the time and restarts the server when it keeps failing (docs/hosted/RUNBOOK.md, "The
+   * healthcheck"). So it holds only what makes this process useless: not started, a control database that can't be
+   * read, or a key ring that can't be read or has lost the control key. Backups are left out on purpose: a restart
+   * doesn't bring R2 back, and a start needs R2, so restarting during an R2 outage would take a working server down.
+   *
+   * Each file is opened anew, read-only, because the handles held open keep answering from memory after the file is
+   * damaged or gone. Through SQLite, never `fs`: closing any other descriptor on a database drops this process's
+   * locks on it. A LOCKED file is a busy moment (a backup, a checkpoint), not a failure.
+   */
+  const reads = (rel: readonly string[], sql: string): boolean => {
+    try {
+      const db = openReadOnly(join(opts.dataRoot, ...rel), false);
+      try {
+        return db.prepare(sql).all().length > 0;
+      } finally {
+        db.close();
+      }
+    } catch (err) {
+      return isLocked(err);
+    }
+  };
+  const liveness = (): Readiness => {
+    const word = (ok: boolean): string => (ok ? "ok" : "down");
+    let held = true;
+    try {
+      accounts.ping();
+      o.store.ping();
+    } catch {
+      held = false;
+    }
+    const checks: Record<string, string> = {
+      started: started ? "ok" : "starting",
+      control: word(held && reads(["control", "accounts.sqlite"], "SELECT 1 FROM sqlite_schema LIMIT 1") && reads(["control", "oauth.sqlite"], "SELECT 1 FROM sqlite_schema LIMIT 1")),
+      keys: keys === null ? "off" : !started ? "starting" : word(reads(["keys", "keys.sqlite"], `SELECT 1 FROM store_keys WHERE store_id = '${CONTROL_KEY_ID}'`)),
+    };
+    return { ready: Object.values(checks).every((v) => v === "ok" || v === "off"), checks };
+  };
   const limits = new McpLimits({
     ...opts.mcpLimits,
     // The person's memory only (`limits.ts#storeBytes`): never the derived cache, pre-upgrade snapshots or Litestream's files.
@@ -1279,6 +1321,7 @@ export function createApp(opts: AppOptions): App {
     routes: [faviconRoute(), ...(hooks === null ? [] : [hooks]), ...(demo === null ? [] : [demo.route]), ...(residentChat === null ? [] : [residentChat.route]), adminDemoRoute({ personOf: (req) => pages.personOf(req), isAdmin: adminAllowlist(opts.adminAccounts, (personId) => accounts.person(personId)?.email ?? null), demo, publicOrigin, ...(opts.now === undefined ? {} : { now: opts.now }) }), countsRoute({ accounts, token: opts.countsToken, ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.demo === undefined ? {} : { demo: (at: number) => demoCountsBlock(accounts.dayCounts, accounts.spend, at) }) }), unsubscribeRoute({ accounts, tokens: unsubscribeTokens }), o.route, pages.route, dashboardRoute({ pages, accounts, tenants, connections: (personId: string): Promise<ConnectionView[]> => oauth?.connections.list(personId) ?? Promise.resolve([]), onError: (storeId, err) => onError("route", storeId === null ? null : storeTag(storeId), err) }), notFoundRoute],
     limits,
     readiness,
+    liveness,
     ...(opts.allowedOrigins === undefined ? {} : { allowedOrigins: opts.allowedOrigins }),
     ...(opts.onCall === undefined ? {} : { onCall: opts.onCall }),
     // The day of each person's last wake (LW1): a read, and a write once a day at most.
@@ -1468,6 +1511,7 @@ export function createApp(opts: AppOptions): App {
       return { restored, restoreFailed, keyless, minted, needsRestore, waitingEmpty, clientsSwept, tombstoned, leftovers, asideSwept, legacyKeys };
     },
     readiness,
+    liveness,
     storeWaiting: (storeId) => accounts.wasOpened(storeId) && !existsSync(join(tenantDir(tenants.root, storeId), "store", DATABASE_FILE)),
     nothingToRestore,
     lookAtUploads: async () => {

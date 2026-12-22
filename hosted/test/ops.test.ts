@@ -7,7 +7,7 @@
  *     came back too);
  *   - the bucket's key is never overwritten by a new one;
  *   - a store that lived and lost its files waits for a restore;
- *   - `/readyz`;
+ *   - `/readyz` and `/livez`;
  *   - `/mcp`'s per-account limits;
  *   - the DCR sweep;
  *   - (R5) a store that served with no key anywhere gets one at start-up, only
@@ -23,7 +23,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -607,6 +607,87 @@ describe("/readyz", () => {
     await r.app.lookAtUploads();
     assert.deepEqual(await backupsWord(r.origin), { status: 503, word: "stale" });
     assert.deepEqual(events, [{ state: "stale", minutes: 31, reason: "no-rise" }]);
+  });
+});
+
+// ── /livez ───────────────────────────────────────────────────────────────────
+
+describe("/livez, the healthcheck the platform restarts the server on", () => {
+  const ask = async (origin: string, path: string): Promise<{ status: number; body: { live?: boolean; checks: Record<string, string> } }> => {
+    const res = await fetch(`${origin}${path}`);
+    return { status: res.status, body: (await res.json()) as { live?: boolean; checks: Record<string, string> } };
+  };
+  const LIVE = { live: true, checks: { started: "ok", control: "ok", keys: "ok" } };
+  /** A server with backups on. */
+  async function backed(o: { now?: () => number; start?: boolean } = {}): Promise<{ r: Rig; s3: S3StandIn; sidecar: LitestreamSidecar; dataRoot: string }> {
+    const s3 = await s3StandIn();
+    const dataRoot = join(tmp.root, "volume");
+    const sidecar = sidecarFor(dataRoot, standinBinary());
+    return { r: await rig({ dataRoot, backup: backupOptions(s3, new Map([["v1", randomBytes(32)]]), sidecar), ...o }), s3, sidecar, dataRoot };
+  }
+
+  test("503 before start-up, 200 after; stale backups, then a stopped sidecar, leave it 200 while /readyz says 503", async () => {
+    let t = Date.now();
+    const { r, sidecar } = await backed({ now: () => t, start: false });
+    assert.deepEqual(await ask(r.origin, "/livez"), { status: 503, body: { live: false, checks: { started: "starting", control: "ok", keys: "starting" } } });
+    await r.app.start();
+    assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
+    assert.equal((await fetch(`${r.origin}/livez`, { method: "HEAD" })).status, 200);
+    t += 31 * 60 * 1000;
+    const stale = await ask(r.origin, "/readyz");
+    assert.deepEqual([stale.status, stale.body.checks["backups"]], [503, "stale"]);
+    assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
+    await sidecar.stop();
+    const down = await ask(r.origin, "/readyz");
+    assert.deepEqual([down.status, down.body.checks["backups"]], [503, "down"]);
+    assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
+  });
+
+  test("a control database that no longer answers: both are 503", async () => {
+    const r = await rig();
+    r.app.accounts.close();
+    for (const path of ["/livez", "/readyz"]) {
+      const res = await ask(r.origin, path);
+      assert.deepEqual([path, res.status, res.body.checks["control"]], [path, 503, "down"]);
+    }
+  });
+
+  for (const [db, check] of [["control/accounts.sqlite", "control"], ["control/oauth.sqlite", "control"], ["keys/keys.sqlite", "keys"]] as const) {
+    test(`${db} gone from the volume under a running server: 503, and the file isn't made again`, async () => {
+      const { r, dataRoot } = await backed();
+      const file = join(dataRoot, db);
+      renameSync(file, `${file}.moved`);
+      const res = await ask(r.origin, "/livez");
+      assert.deepEqual([res.status, res.body.checks[check]], [503, "down"]);
+      assert.equal(existsSync(file), false);
+      renameSync(`${file}.moved`, file);
+      assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
+    });
+  }
+
+  test("a key ring without the control key: 503", async () => {
+    const { r, dataRoot } = await backed();
+    const db = openDb(join(dataRoot, "keys", "keys.sqlite"));
+    db.run("DELETE FROM store_keys WHERE store_id = 'control'");
+    db.close();
+    const res = await ask(r.origin, "/livez");
+    assert.deepEqual([res.status, res.body.checks["keys"]], [503, "down"]);
+  });
+
+  test("slow but alive: 200 while another connection holds the write lock, and 200, late, after the process was busy", async () => {
+    const { r, dataRoot } = await backed();
+    const held = openDb(join(dataRoot, "control", "accounts.sqlite"));
+    held.exec("BEGIN IMMEDIATE");
+    try {
+      assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
+    } finally {
+      held.exec("ROLLBACK");
+      held.close();
+    }
+    const asked = ask(r.origin, "/livez");
+    const until = Date.now() + 1500;
+    while (Date.now() < until);
+    assert.deepEqual(await asked, { status: 200, body: LIVE });
   });
 });
 

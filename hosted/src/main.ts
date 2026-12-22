@@ -38,7 +38,7 @@
  *                                         the private key from stdin, not shown, or the file; never from the environment)
  *   … main.ts litestream-ops   (LS1: the sidecar's bucket ops, summed over every database, from its metrics on
  *                                         127.0.0.1:9090; aggregates only, never a path or a store id; litestream-ops.ts)
- *   … main.ts hold   (a start-command override: answers /readyz and nothing else, so `railway ssh` reaches a stopped server)
+ *   … main.ts hold   (a start-command override: answers /livez and /readyz and nothing else, so `railway ssh` reaches a stopped server)
  *
  * Everything comes from the environment, and nothing falls back to a default:
  *
@@ -1173,16 +1173,16 @@ async function readSecret(args: readonly string[], what: string): Promise<string
 
 /**
  * `hold` (WB1): a start-command override for a stopped server. It opens nothing
- * on the volume and reads no key: it answers `/readyz` (so the platform keeps
+ * on the volume and reads no key: it answers `/livez` and `/readyz` (so the platform keeps
  * the container, and `railway ssh` reaches it for `recover-keys`) and `503` to
  * everything else, until it is stopped.
  */
 async function hold(env: Record<string, string | undefined>): Promise<void> {
   const port = Number(env["PORT"] ?? "8080");
   const server = createServer((req, res) => {
-    // /readyz for Railway's healthcheck, /healthz for the image's own (Dockerfile HEALTHCHECK).
+    // /livez for Railway's healthcheck (/readyz while the setting still names it), /healthz for the image's own (Dockerfile HEALTHCHECK).
     const path = (req.url ?? "").split("?")[0];
-    if (path === "/readyz" || path === "/healthz") {
+    if (path === "/livez" || path === "/readyz" || path === "/healthz") {
       res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(`${JSON.stringify({ ready: true, holding: true })}\n`);
       return;
     }

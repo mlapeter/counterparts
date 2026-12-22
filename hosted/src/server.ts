@@ -113,6 +113,8 @@ export interface HostedServerOptions {
   readonly onError?: (where: ErrorWhere, store: string | null, err: unknown) => void;
   /** `/readyz`: names of checks and their states only, never an id or a secret. Absent ⇒ `/readyz` answers like `/healthz`. */
   readonly readiness?: () => Promise<Readiness>;
+  /** `/livez`, the platform's healthcheck (`app.ts`): a red answer gets the server restarted. Same words as `/readyz`, never backups. Absent ⇒ answers like `/healthz`. */
+  readonly liveness?: () => Readiness;
   /** First deploy only (`LOG_FORWARDED_FOR=1`): told the raw `X-Forwarded-For` of each `/readyz` request, to check the proxy's hops (INTERFACE-GAPS §4). */
   readonly logForwardedFor?: (raw: string) => void;
 }
@@ -469,6 +471,20 @@ export function createHostedServer(opts: HostedServerOptions): Server {
       if (url.pathname === "/healthz" && (req.method === "GET" || req.method === "HEAD")) {
         req.resume();
         text(res, 200, "ok\n", hsts);
+        return;
+      }
+      // LIVE: what the platform restarts the server on, so only what a restart
+      // could help. Backups are never in it (`app.ts#liveness`).
+      if (url.pathname === "/livez" && (req.method === "GET" || req.method === "HEAD")) {
+        req.resume();
+        let report: Readiness;
+        try {
+          report = opts.liveness?.() ?? { ready: true, checks: {} };
+        } catch {
+          report = { ready: false, checks: { liveness: "down" } };
+        }
+        res.writeHead(report.ready ? 200 : 503, { ...BASE_HEADERS, "Content-Type": "application/json", ...hsts });
+        res.end(`${JSON.stringify({ live: report.ready, checks: report.checks })}\n`);
         return;
       }
       // READY: the control databases answer, start-up finished, the key ring

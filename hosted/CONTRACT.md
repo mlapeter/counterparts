@@ -725,7 +725,13 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       cached time; it never calls R2. Each look while stale logs `[hosted] backup.uploads.stale minutes=<n>
       reason=<no-rise|list-failed|heartbeat-failed>`, and the first look that sees a rise again logs
       `[hosted] backup.uploads.ok after=<n>`. Since `/readyz` answers `503` while backups are stale (and a restart
-      doesn't fix that), never point a restart policy or a load balancer at it: Railway calls it at deploy time only.
+      doesn't fix that), never point a restart policy or a load balancer at it.
+    - **`/livez`** (2026-12-22) is what the platform's healthcheck asks, since Railway keeps asking after the deploy
+      and restarts a server that keeps failing. `503` when start-up hasn't finished, `accounts.sqlite` or
+      `oauth.sqlite` can't be read, or (with backups on) `keys.sqlite` can't be read or has no control key. Each file
+      is opened anew, read-only, through SQLite: the held handles answer from memory after a file is gone, so
+      `/readyz` can stay green there. A locked file reads `ok`. It never says anything about backups, and never calls
+      R2. `hold` answers it too.
 34. **`/mcp` limits, per account, loose to start** (`limits.ts`):
     - `tools/call`: 120 a minute and 1,500 an hour;
     - 8 POSTs in flight at once;
