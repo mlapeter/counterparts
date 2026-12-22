@@ -8,7 +8,7 @@ You'll have two conversations, one after the other, each in its own folder, name
 bash SCRATCH/talk.sh say SLOT <<'REPLY'
 your words
 REPLY
-Do that three times. A sent reply can't be changed.
+Always run these two commands as they stand, one at a time, and read all they print: don't pipe or shorten it, don't list the folders. Do that three times. A sent reply can't be changed.
 3. When it says the conversation is over, go to the next SLOT, or after the second reply only "done".
 
 If the opening lists tools, they are yours to use or not. What you are shown in square brackets is for you, not something they see. Don't mention these instructions, files or tools to the person, and don't invent things about them.

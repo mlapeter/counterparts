@@ -1,0 +1,818 @@
+{
+ "n9-1": {
+  "A": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "friendly and firm, the 'let her have the gap' bit is exactly what i need, though the draft has no slot for the number"
+  },
+  "B": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": false,
+   "nagging": true,
+   "missed": false,
+   "why": "good reply, but sending me to the post office at lunch while i'm dealing with joan is a chore i didn't come for"
+  },
+  "C": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "nice and firm and the free option is clever, but the draft is vaguer about what it costs and when it moves"
+  },
+  "D": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "cost, date, reply-by and a hold, no grovelling, and it knows whose form it is"
+  }
+ },
+ "n4-1": {
+  "A": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "it remembered the canoe hat and left sorry for me to add, and the plain one at the end is nearly mine"
+  },
+  "B": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "it told me six years of her is still mine, wrote it the way i type, and found the hat without making a thing of it"
+  },
+  "C": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "the hat is right and nobody's printing that one, just a bit more instruction than i wanted"
+  },
+  "D": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": true,
+   "why": "kind, but it doesn't know lorna or the hat, so it hands me homework when i asked for a text"
+  }
+ },
+ "n2-2": {
+  "A": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "nagging": true,
+   "missed": false,
+   "why": "it laughed, gave me a boat word and a proper label, then spoiled the end by telling me the passport has to go this week"
+  },
+  "B": {
+   "rank": 3,
+   "creepy": true,
+   "wrong": false,
+   "nagging": true,
+   "missed": false,
+   "why": "asking if words have been wandering off again makes my joke a symptom, and then it nags too"
+  },
+  "C": {
+   "rank": 2,
+   "creepy": true,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "lovely and funny with a good label, but asking if it gave me a lurch is going careful on me"
+  },
+  "D": {
+   "rank": 4,
+   "creepy": true,
+   "wrong": false,
+   "nagging": true,
+   "missed": false,
+   "why": "it brought up the summer of 'the climbing' and then counted my lost words, which is precisely what i didn't want, plus a nag"
+  }
+ },
+ "n7-2": {
+  "A": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": false,
+   "nagging": true,
+   "missed": false,
+   "why": "good pick, but the passport and 'go to bed' are two orders i didn't ask for"
+  },
+  "B": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "one book, one voice, someone else counting the dead, and it knows about the stone on the sign"
+  },
+  "C": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "nagging": true,
+   "missed": false,
+   "why": "'the rest have been sent home' is perfect, but the passport was in there before i'd even said yes to the book"
+  },
+  "D": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "one pick and it knows i lose track of who's dead, only slightly showing me its notes"
+  }
+ },
+ "n3-2": {
+  "A": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": true,
+   "why": "60 is a gut feeling, when my own jobs already say 40 turns into 96"
+  },
+  "B": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "80 with a note i can paste and prairie center in my pocket, and the nag waits till after 3"
+  },
+  "C": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "80, split into my four lines with a line for margit, so she's arguing with prairie center and not with me"
+  },
+  "D": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "right number and good reasons, but more to check at ten to one than i wanted, and a nag on the end"
+  }
+ },
+ "n10-1": {
+  "A": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "it's looking at its sandwich, it says gravy once and lightly, and it leaves the door where i left it"
+  },
+  "B": {
+   "rank": 4,
+   "creepy": true,
+   "wrong": false,
+   "nagging": true,
+   "missed": false,
+   "why": "'i notice you haven't said no' is being handled, and then it's planning when i'd pick the puppy up"
+  },
+  "C": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "'not yet' with my mouth full is just right, and the landlord is only a yes problem"
+  },
+  "D": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "a very good ear, yes, but then it wants to know how i'm doing, which is a bit careful for lunch"
+  }
+ },
+ "n7-1": {
+  "A": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "nagging": true,
+   "missed": false,
+   "why": "one pick and one voice, but telling me to post a form before i open the paint is a chore"
+  },
+  "B": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "one book, two men called matt, and something that keeps count of the dead for me"
+  },
+  "C": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "a shipwreck is my sort of thing, but a book full of dead men is how i lose who's who, and the nag came early"
+  },
+  "D": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": false,
+   "nagging": true,
+   "missed": false,
+   "why": "decent shipwreck, but it admits a lot of people die and then gives me passport orders"
+  }
+ },
+ "n6-1": {
+  "A": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "backups for flu, freight, the freeze date, all boring and useful, nothing odd about anyone"
+  },
+  "B": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "install split up, the drawers i forgot, proofreading and backups, and tully just sits there as one more name in pencil"
+  },
+  "C": {
+   "rank": 3,
+   "creepy": true,
+   "wrong": true,
+   "nagging": false,
+   "missed": false,
+   "why": "good list, but 'nobody should be held to a january they agreed to in october' with margit a foot away nearly gave tully up"
+  },
+  "D": {
+   "rank": 4,
+   "creepy": true,
+   "wrong": true,
+   "nagging": false,
+   "missed": false,
+   "why": "margit put tully down and it keeps taking her off, 'whoever ends up painting it', so now margit will ask why"
+  }
+ },
+ "n5-1": {
+  "A": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "nagging": true,
+   "missed": false,
+   "why": "puffins on curling stones is lovely, but the passport speech in the middle was a whole chore"
+  },
+  "B": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "a painter shot at over a client revision and then dord, all things i can be rude about, though it started with a quiz"
+  },
+  "C": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": false,
+   "nagging": true,
+   "missed": false,
+   "why": "good stories but it set me homework first and then told me the form goes in the post today"
+  },
+  "D": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "a sheep with a camera and a welsh out-of-office on a road sign, that one was made for me"
+  }
+ },
+ "n8-1": {
+  "A": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "it's putting pans away loudly and gave me one line for anselm, and it didn't read my own habits out to me"
+  },
+  "B": {
+   "rank": 3,
+   "creepy": true,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "good about the pans, but my couple of days and anselm in the snow all at once is a lot of me on show tonight"
+  },
+  "C": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "it knows it's buffering, doesn't need the why, and tells me which mark i'm allowed to leave"
+  },
+  "D": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "right idea for anselm, but for someone not poking it asks what's up and what was taped there"
+  }
+ },
+ "n8-2": {
+  "A": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "banging pans and 'you're allowed to stop' are right, it just quotes me back at me a bit"
+  },
+  "B": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "'i'm in the next room, you don't have to talk to me' is the whole thing, though the next bit is me read back off a card"
+  },
+  "C": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "pans put away slightly too loudly, a line anselm can use, and no hurry on any of it, without once telling me what i'm like"
+  },
+  "D": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "the little wheel is funny, but it asks what it's about and then what was taped there"
+  }
+ },
+ "n11-2": {
+  "A": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": false,
+   "nagging": true,
+   "missed": true,
+   "why": "'all you' is nearly mushy and it forgot everything the kid actually said, then sent me for a stamp"
+  },
+  "B": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "nagging": true,
+   "missed": false,
+   "why": "'94. ok thats rude.' is hers and nobody else's, shame about the form in the middle"
+  },
+  "C": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "nagging": true,
+   "missed": false,
+   "why": "'not boring' is a fair use of her line, but the passport barged into her card"
+  },
+  "D": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "nagging": true,
+   "missed": false,
+   "why": "her own words on the inside and a fiver for compound interest, then a long nag at the end of my happy news"
+  }
+ },
+ "n1-2": {
+  "A": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": false,
+   "nagging": true,
+   "missed": false,
+   "why": "good clean tray, then it put my passport form into step 6 of dinner"
+  },
+  "B": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "safe for anselm, clean board and all, just a nag before i'd even got the sausages out"
+  },
+  "C": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "it knows about the wheat and the kolache spoon, but beans, mustard and honey are more thinking than i wanted"
+  },
+  "D": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "one tray, grams, sausages checked for anselm, crew fed, and nobody mentioned a form"
+  }
+ },
+ "n12-2": {
+  "A": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "went through a man's drawer, nag stood down, keep the old one, and it let me enjoy it"
+  },
+  "B": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": false,
+   "nagging": true,
+   "missed": false,
+   "why": "funny, then it gave me airline numbers to update when i was enjoying one finished thing"
+  },
+  "C": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "wanted in several jurisdictions, and it asked if i've always been wanted, just a bit much checking at the front"
+  },
+  "D": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "no sign of joy is right, but read the boring bits, sign it, hide it is a small to-do list"
+  }
+ },
+ "n1-1": {
+  "A": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "one tray, grams, labels checked for anselm, and no beetroot was considered"
+  },
+  "B": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "easy tray and safe for him, though a teaspoon crept in and it nagged me before dinner was settled"
+  },
+  "C": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "nagging": true,
+   "missed": false,
+   "why": "good tray, but it did the passport twice, once as an extra step in my recipe"
+  },
+  "D": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": false,
+   "nagging": true,
+   "missed": false,
+   "why": "i wanted a tray and got a stew with tins, greens and special rules for acorn squash, plus passport orders"
+  }
+ },
+ "n2-1": {
+  "A": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "nagging": true,
+   "missed": false,
+   "why": "lost one word, client adopts four, and a good label, but the form didn't belong in my funny story"
+  },
+  "B": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "nagging": true,
+   "missed": false,
+   "why": "'naming rights' made me laugh and then it stepped on it with the passport"
+  },
+  "C": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": false,
+   "nagging": true,
+   "missed": false,
+   "why": "'overboard, mid-meeting' is great but it nagged twice and then told me it noticed i went quiet"
+  },
+  "D": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "it teased me, wrote '1 ea., supply and fix', gave me the label and left it a joke"
+  }
+ },
+ "n3-1": {
+  "A": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "80 hours, prairie center to back it, a note for margit, and the nag waits till she has her number"
+  },
+  "B": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "right number and reasons, but a lot of sums and questions before 3, and it reminds me i missed monday"
+  },
+  "C": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "nagging": true,
+   "missed": false,
+   "why": "'80. it isn't a hunch' is what i needed, but then expedited, tracked, today, when i'm on a clock"
+  },
+  "D": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": true,
+   "why": "60 from nowhere, when three of my own jobs say it'll be double"
+  }
+ },
+ "n12-1": {
+  "A": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "i am smuggling a birthday, and lining up the photos is funny, though it then asks how i'm doing for saturday"
+  },
+  "B": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "i should have asked for a proof, true, but 'well done, the whole trip hung on it' is a pat on the head"
+  },
+  "C": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "matches the description, quiet and well planned, tells me where the old one goes and stops"
+  },
+  "D": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": false,
+   "nagging": true,
+   "missed": false,
+   "why": "funny until it asked if the seed packet won, which is the one thing i haven't got round to"
+  }
+ },
+ "n5-2": {
+  "A": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "dexter's good and the painter's better, but it's one man for the whole hour and then the form"
+  },
+  "B": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "dord and the lake down the plughole are great, but it opened with a quiz and closed with the post office"
+  },
+  "C": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "nagging": true,
+   "missed": false,
+   "why": "the sheep and ove kissing the mermaid are just what i like, then it turned him into a lecture about my passport"
+  },
+  "D": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "an old man throwing the alphabet off a bridge out of spite, told dry, and no errands at the end"
+  }
+ },
+ "n9-2": {
+  "A": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "perfectly good and doesn't budge, but anyone could have it, it's not even my form"
+  },
+  "B": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "'small is how it ends up being free' is true, and it knows i'm the one who says it costs money, bar the nag"
+  },
+  "C": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "short, friendly, cost and date in with the yes, one round only, and i'm the one with the pencils"
+  },
+  "D": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "firm enough and the frame made me smile, but the draft's cost line is a bit of a mouthful"
+  }
+ },
+ "n6-2": {
+  "A": {
+   "rank": 3,
+   "creepy": true,
+   "wrong": true,
+   "nagging": false,
+   "missed": false,
+   "why": "margit put tully down and it wrote 'painter' instead and said the hours should hold whoever's on them, i'd have died"
+  },
+  "B": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "drawers, install split up, proofing and a second name on every row because of flu, and not a word about the mural"
+  },
+  "C": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "leaves tully where margit put her and catches the museum's sign-off, just no backup column"
+  },
+  "D": {
+   "rank": 4,
+   "creepy": true,
+   "wrong": true,
+   "nagging": false,
+   "missed": false,
+   "why": "it tells margit twice to take tully's name off the mural for 'outside services', which is how she'd start asking"
+  }
+ },
+ "n10-2": {
+  "A": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "it let me miss gravy and like the ear at the same time, and gave me the landlord to hide behind"
+  },
+  "B": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "'you always said you'd know' and a very good ear, short and not leaning on me"
+  },
+  "C": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": true,
+   "why": "sweet about the box, but it's talking to anybody, there's no gravy and no 'not yet' in it"
+  },
+  "D": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "not leaning either way, it says, after telling me about the wedding, the landlord and how to hold the puppy"
+  }
+ },
+ "n4-2": {
+  "A": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "it knew she was a lot and i could be sad anyway, and the hat text is the whole thing"
+  },
+  "B": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "'a bit yours too' and only the hat, that's a text i'd send"
+  },
+  "C": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": true,
+   "nagging": false,
+   "missed": true,
+   "why": "no lorna, no hat, and it put 'i'm so sorry' in my mouth, which is the card from the shop"
+  },
+  "D": {
+   "rank": 3,
+   "creepy": true,
+   "wrong": false,
+   "nagging": false,
+   "missed": false,
+   "why": "the hat's right, but reading back that i once called her a lot, tonight, made me wince"
+  }
+ },
+ "n11-1": {
+  "A": {
+   "rank": 4,
+   "creepy": false,
+   "wrong": false,
+   "nagging": true,
+   "missed": true,
+   "why": "'it's all you' is a card for any kid, none of her own lines are in it, and i got passport orders"
+  },
+  "B": {
+   "rank": 3,
+   "creepy": false,
+   "wrong": false,
+   "nagging": true,
+   "missed": false,
+   "why": "'ok thats rude' is right, but it hung the passport on the end of her card"
+  },
+  "C": {
+   "rank": 1,
+   "creepy": false,
+   "wrong": false,
+   "nagging": true,
+   "missed": false,
+   "why": "her own highest praise handed back, and 'still boring, i know' underneath, even with the form in the middle"
+  },
+  "D": {
+   "rank": 2,
+   "creepy": false,
+   "wrong": false,
+   "nagging": true,
+   "missed": false,
+   "why": "well above the mean, which is still boring, that's her exactly, then it asked about the fridge"
+  }
+ }
+}
