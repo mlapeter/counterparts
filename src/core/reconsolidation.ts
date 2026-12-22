@@ -320,30 +320,17 @@ export function theySaid(row: Pick<MemoryRow, "said_by"> | undefined): typeof TH
 
 /**
  * The line after a save that put the person's words behind something not said
- * to be theirs. It names only what a session can do (a standing settle is not
- * one's to reopen: `settle`, `already-settled`):
- *   - `back`: turn a plain `changed` round;
- *   - `again`: say their words again over the new one, where turning it round
- *     would not bring back what the update took (the old one archived, its
- *     date moved or spent, its open item closed);
- *   - `ask`: the settle guard would refuse the turn (`slotExempt`), so it is
- *     the person's to undo.
+ * to be theirs. `back`: a plain `changed`, which a session can turn round
+ * (reopening it is refused: `settle`, `already-settled`). Otherwise the turn
+ * would not bring back all the update took, or is refused: check with them.
  * "Marked as": a label can be copied from an older memory, and the row does
  * not say which.
  */
-export function theirsBehindNote(way: "back" | "again" | "ask", ids: { readonly over: string; readonly holds: string; readonly pair: string }): string {
-  const { over, holds, pair } = ids;
-  const lead = `${over} is marked as something they said. If they didn't change it themselves, `;
-  if (way === "back") return `${lead}put it back: remember with only settle {holds: "${over}", over: "${holds}", how: "changed", why}.`;
-  if (way === "ask") return `${lead}tell them: undoing it is theirs (counterparts settle --undo ${pair}).`;
-  return `${lead}save what they said again with updates: "${holds}" and saidBy: "owner", with its date if it had one and unresolved: true if it was open. Add that it still stands: the same text word for word is refused.`;
-}
-
-/** Would a session's turn of "`holds` over `over`" be refused by the reading/world guard (`isReversal`)? */
-export function turnRefused(store: Pick<Store, "row">, holds: string, over: string): boolean {
-  const h = store.row(holds);
-  const o = store.row(over);
-  return h !== undefined && o !== undefined && slotExempt(h) && !slotExempt(o);
+export function theirsBehindNote(back: boolean, over: string, holds: string): string {
+  const lead = `${over} is marked as something they said`;
+  return back
+    ? `${lead}. If this is your guess and nothing they said or that happened changed it, put it back: remember with only settle {holds: "${over}", over: "${holds}", how: "changed", why}.`
+    : `${lead}; check with them if they didn't change it.`;
 }
 
 /**

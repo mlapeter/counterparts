@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { toHookInput } from "../src/adapters/claude-code/bin/hook.js";
 import { DREAM_LEAN_LEGEND } from "../src/core/dream/index.js";
 import { THEY_SAID } from "../src/core/reconsolidation.js";
+import { headOf } from "../src/core/recall/standing.js";
 import { openAdapter } from "../src/adapters/claude-code/index.js";
 import type { AdapterConfig } from "../src/adapters/config.js";
 import { findable } from "./store-fixture.js";
@@ -139,50 +140,36 @@ describe("after a save", () => {
     });
   }
 
-  test("corrected: following the line brings their words back over the guess", async () => {
-    const a = filled();
-    const rule = await remember(a, HERE, RULE);
-    later();
-    const now = await save(a, { ...GUESS, updates: rule, saidBy: "inferred", how: "corrected" });
-    expect(now.settled?.theirs).toContain(`save what they said again with updates: "${now.id}" and saidBy: "owner"`);
-    expect(a.counterpart.store.row(rule)?.archived).toBe(1);
-    // The same text word for word is refused, archived or not, so the line says to add to it.
-    expect((await writer(a, HERE).call("remember", { ...RULE, updates: now.id })).structuredContent["reason"]).toBe("duplicate-content");
-    const again = await save(a, { ...RULE, text: `${RULE.text} It still stands.`, updates: now.id });
-    expect(again.settled).toMatchObject({ ok: true, how: "changed", over: now.id });
-    expect(again.settled?.theirs).toBeUndefined();
-    expect(a.counterpart.store.row(again.id)).toMatchObject({ archived: 0, said_by: "owner" });
-    expect(prompt(a, "s-turn", ASK).injection).toContain(RULE.title);
+  test("the world changed: the line leaves room for it, and the replacement stands", async () => {
+    const a = adapter();
+    const was = await remember(a, HERE, { ...RULE, title: "The big kiln is in the shed", text: "They said the big kiln stands in the shed behind the house." });
+    const now = await save(a, { title: "The big kiln is in the barn", text: "The big kiln stands in the barn now; the shed behind the house flooded.", about: "owner", salience: 0.6, updates: was, saidBy: "self" });
+    expect(now.settled?.theirs).toContain("If this is your guess and nothing they said or that happened changed it, put it back");
+    expect(headOf(a.counterpart.store, was)).toBe(now.id);
   });
 
-  for (const status of [undefined, "done"] as const) {
-    test(`their dated memory, updated by a guess${status === undefined ? "" : " marked done"}: following the line keeps the date on their words`, async () => {
+  for (const [name, rule, over] of [
+    ["a moved date", { eventDate: "2026-11-20" }, {}],
+    ["a closed item", { unresolved: true }, { unresolved: false }],
+    ["a correction", {}, { how: "corrected" }],
+    ["a turn the guard would refuse", {}, { about: "world" }],
+  ] as const) {
+    test(`${name}: only "check with them", with no step to take`, async () => {
       const a = adapter();
-      const rule = await remember(a, HERE, { ...RULE, eventDate: "2026-11-20" });
-      const now = await save(a, { ...GUESS, updates: rule, saidBy: "inferred", ...(status === undefined ? {} : { status }) });
-      expect(now.settled?.theirs).toContain("with its date");
-      const again = await save(a, { ...RULE, text: `${RULE.text} It still stands.`, updates: now.id, eventDate: "2026-11-20" });
-      expect(again.settled).toMatchObject({ ok: true, over: now.id });
-      expect(a.counterpart.store.row(again.id)?.event_date).toBe("2026-11-20");
-      expect(a.counterpart.store.row(now.id)?.event_date ?? null).toBeNull();
+      const id = await remember(a, HERE, { ...RULE, ...rule });
+      const now = await save(a, { ...GUESS, updates: id, saidBy: "inferred", ...over });
+      expect(now.settled?.theirs).toBe(`${id} is marked as something they said; check with them if they didn't change it.`);
     });
   }
 
-  test("their open item, closed by a guess: following the line opens it again", async () => {
+  test("quiet when the old one was already behind a newer one of theirs", async () => {
     const a = adapter();
-    const rule = await remember(a, HERE, { ...RULE, unresolved: true });
-    const now = await save(a, { ...GUESS, updates: rule, saidBy: "inferred", status: "done", unresolved: false });
-    expect(now.settled?.theirs).toContain("unresolved: true if it was open");
-    const again = await save(a, { ...RULE, text: `${RULE.text} It still stands.`, updates: now.id, unresolved: true });
-    expect(a.counterpart.store.readProse(again.id).meta["unresolved"]).toBe(true);
-  });
-
-  test("where a session's turn would be refused, it says to tell them", async () => {
-    const a = adapter();
-    const rule = await remember(a, HERE, RULE);
-    const now = await save(a, { ...GUESS, updates: rule, saidBy: "inferred", about: "world" });
-    expect(await settle(a, { holds: rule, over: now.id, how: "changed", why: "theirs" })).toMatchObject({ ok: false, reason: "already-settled" });
-    expect(now.settled?.theirs).toMatch(/tell them: undoing it is theirs \(counterparts settle --undo ctr_/u);
+    const old = await remember(a, HERE, RULE);
+    const newer = await save(a, { ...RULE, title: "Glaze test tiles go to Bram first", text: "They asked that glaze test tiles go to Bram two days before a big kiln firing.", updates: old });
+    const now = await save(a, { ...GUESS, updates: old, saidBy: "inferred" });
+    expect(newer.settled).toMatchObject({ ok: true, over: old });
+    expect(now.settled).toMatchObject({ ok: true, over: old });
+    expect(now.settled?.theirs).toBeUndefined();
   });
 
   test("quiet when an ask is done, or the new one is theirs, is open, or the old one wasn't theirs", async () => {

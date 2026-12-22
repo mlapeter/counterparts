@@ -58,7 +58,7 @@ import { MCP_OVERSIZE_EVENT, MCP_PART_EVENT, MCP_RECALL_EVENT, MCP_WRITE_EVENT, 
 import { closeHints, holdsHints, HOLDS_HINT_SHOWN_EVENT, mayCloseSubject, mayEndHolds, noteCloseHintsShown } from "../../core/close-hint.js";
 import { SAME_DATED_HINT, SAME_DATED_SHOWN_EVENT, SAME_DATED_TUNABLES, dateHintNote, dateHints, noteDateHintShown } from "../../core/date-hint.js";
 import type { OpenItemHead } from "../../core/close-hint.js";
-import { CONTRADICTION_TUNABLES, HELD_HINT, NEIGHBOURS_HINT, SLOT_HINT, RETELL_SOURCE, THEY_SAID, contentWords, retellSettleStands, retoldNote, theirsBehindNote, theySaid, turnRefused } from "../../core/reconsolidation.js";
+import { CONTRADICTION_TUNABLES, HELD_HINT, NEIGHBOURS_HINT, SLOT_HINT, RETELL_SOURCE, THEY_SAID, contentWords, retellSettleStands, retoldNote, theirsBehindNote, slotExempt, theySaid } from "../../core/reconsolidation.js";
 import type { AskFolders, Neighbour } from "../../core/reconsolidation.js";
 import { addDays, daySpan, localDate, todayIn } from "../../core/time.js";
 import { updatedDay } from "../../core/updated.js";
@@ -2852,7 +2852,7 @@ export class McpServer {
           ...(o.archived === null ? {} : { archived: o.archived }),
           ...(o.closed.length === 0 ? {} : { closedFlags: o.closed }),
           ...(o.note === undefined ? {} : { note: o.note }),
-          ...(noSettle || o.over === null ? {} : this.theirsBehind(deposit, o.how, o.over, o.pair)),
+          ...(noSettle || o.over === null ? {} : this.theirsBehind(deposit, o.how, o.over)),
         },
       };
     }
@@ -2887,24 +2887,27 @@ export class McpServer {
 
   /**
    * THE PERSON'S WORDS, NOW BEHIND SOMETHING NOT SAID TO BE THEIRS (2026-12-22;
-   * a line, not a gate): the write that did it is told, with the way back.
+   * a line, not a gate): the write that did it is told: a plain one with the way back, any other to check with them.
    * A label only copied from the old memory (`facts.inherited`) says nothing
    * about who said the new words, so it is told too. Not when a `done`
    * memory settles over an ask, a plan or a proposal: they asked, and it is
    * finished. A standing rule stays told: a writer often marks its own guess `done`.
    */
-  private theirsBehind(deposit: DepositResult, how: string, over: string, pair: string): { theirs?: string } {
+  private theirsBehind(deposit: DepositResult, how: string, over: string): { theirs?: string } {
     if ((how !== "changed" && how !== "corrected") || deposit.memoryId === null) return {};
     const store = this.counterpart.store;
-    if (theySaid(store.row(over)) === null) return {};
-    const now = store.row(deposit.memoryId);
-    const was = statusOf(store.row(over)?.status ?? null);
-    if (now?.status === "done" && was !== null && PLAN_STATUSES.includes(was)) return {};
-    if (theySaid(now) !== null && deposit.facts?.inherited.includes("saidBy") !== true) return {};
     const holds = deposit.memoryId;
-    const took = how === "corrected" || deposit.reminder !== undefined || deposit.thread?.closed === true;
-    const way = turnRefused(store, holds, over) ? "ask" : took ? "again" : "back";
-    return { theirs: theirsBehindNote(way, { over, holds, pair }) };
+    const [now, was] = [store.row(holds), store.row(over)];
+    if (now === undefined || was === undefined || theySaid(was) === null) return {};
+    const plan = statusOf(was.status);
+    if (now.status === "done" && plan !== null && PLAN_STATUSES.includes(plan)) return {};
+    if (theySaid(now) !== null && deposit.facts?.inherited.includes("saidBy") !== true) return {};
+    // Already behind a newer one of theirs: not their current words.
+    const behind = store.contradictionsOf([over]).get(over) ?? [];
+    if (behind.some((p) => p.state === "settled" && p.over === over && p.holds !== null && p.holds !== holds && theySaid(store.row(p.holds)) !== null)) return {};
+    // Turning it round brings back neither a date nor a closed item, and the guard refuses it for a reading or the world.
+    const back = how === "changed" && deposit.reminder === undefined && deposit.thread?.closed !== true && (!slotExempt(now) || slotExempt(was));
+    return { theirs: theirsBehindNote(back, over, holds) };
   }
 
   /**

@@ -2864,9 +2864,11 @@ stands, and copying the label onto an update stands (2026-10-03).
 
 - The line first read "keep both (open)". A session can't do that after the fact: the update has settled the pair, and
   `settle` answers `already-settled`. So it names what works: `settle {holds: theirs, over: the new one, how: changed}`.
-  Turning it round does not bring back an archived memory, a date the update moved or spent, or an open item it
-  closed, so there the line asks for their words again with `updates` at the new one. The same text word for word is
-  refused as a duplicate, archived or not, and the line says to add to it.
+  Turning it round does not bring back an archived memory, a date the update moved or an item it closed, so there the
+  line only says to check with them. (Asking for the words again was tried: the saved-again reminder could copy
+  `done` and never come up. The owner's undo doesn't bring those back either.)
+- "If this is your guess and nothing they said or that happened changed it": the world can change without them
+  saying so, and the first words could send a writer back to a stale fact.
 - Known limit: a guess that copied the label is marked "they said" too. The row does not record that it was copied,
   so the words say "marked as". Recording it would be the fix, if the read below shows it matters.
 - A standing rule saved with status `asked` gets no line when a `done` guess replaces it.
