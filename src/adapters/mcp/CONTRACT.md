@@ -1019,9 +1019,9 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   head's date or main fact broke answers): the body's first sentence, or its first 100
   characters at a word when it runs past 200, then " … ", then the window in the room left
   (700; 500, then 300, for an answer stepped back; 300 for a chapter).
-  **WHOLE SENTENCES** (2026-12-22, `core/excerpt.ts`): head and window close at the
-  sentence end nearest their room, before or after it, that keeps the match's own
-  sentence; then the whole sentences in the next 80 characters come along, and a longer
+  **WHOLE SENTENCES** (2026-12-22, `core/excerpt.ts`): head and window finish the
+  sentence their room runs out in, or, when that doesn't fit, close at the last sentence end
+  before it that keeps the match; then the whole sentences in the next 80 characters come along, and a longer
   one within the same reach that limits sharing (`LIMIT`, an English word list). The window
   opens on a sentence too, never on a clause after ";" or ":", and earlier for a short
   sentence or a limit on sharing before it. Past the room by half of it at most (200 at

@@ -188,7 +188,9 @@ describe("focusExcerpt / excerptAround (the pure parts)", () => {
   const terms = (pairs: [string, number][]): Map<string, number> => new Map(pairs.map(([t, w]) => [stemTerm(t), w]));
 
   test("no terms: the head, on whole sentences; a body that fits: itself", () => {
-    expect(focusExcerpt(text, new Map(), 300).text).toBe(OPENING.slice(0, OPENING.indexOf(" The room")));
+    const head = focusExcerpt(text, new Map(), 300).text;
+    expect(text.startsWith(head)).toBe(true);
+    expect(head).toEndWith("painted a big sign for the march.");
     expect(focusExcerpt("A short body about the march.", terms([["march", 1]]), 300)).toEqual({ text: "A short body about the march." });
   });
 

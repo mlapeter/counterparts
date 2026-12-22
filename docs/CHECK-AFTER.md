@@ -4647,7 +4647,7 @@ the pinned tests in `stop-ask-quiet.test.ts`, `footnote-ratings.test.ts`), and d
 ## Whole sentences in excerpts
 
 2026-12-22 (#1101). An excerpt that stopped inside a sentence could lose the half that changes what it says. It now
-closes at the sentence end nearest its room, and says in words what it leaves out. This makes nothing a secret: on a
+finishes the sentence its room runs out in (or steps back to the one before), and says in words what it leaves out. This makes nothing a secret: on a
 benchmark the condition on a told thing was then shown every time, and the answers still passed the thing on more
 often than not.
 
