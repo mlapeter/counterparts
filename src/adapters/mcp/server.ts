@@ -3170,7 +3170,12 @@ export class McpServer {
   private changesHintOf(deposit: DepositResult, text: unknown, updates: unknown): Record<string, unknown> {
     if (deposit.memoryId === null || deposit.memoryId === undefined || typeof text !== "string") return {};
     try {
-      return changesHint(this.counterpart.store, this.session ?? "", deposit.memoryId, text, typeof updates === "string" && updates.trim().length > 0) ?? {};
+      const store = this.counterpart.store;
+      const on = this.folderOn();
+      const here = (this.scope ?? "").trim();
+      // The folder fence, as the close hints take it (review of #1074).
+      const closed = on === undefined ? undefined : (row: MemoryRow) => memoryClosedTo(store, row, on, here === "" ? undefined : here);
+      return changesHint(store, this.session ?? "", deposit.memoryId, text, typeof updates === "string" && updates.trim().length > 0, closed) ?? {};
     } catch {
       return {};
     }

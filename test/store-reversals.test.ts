@@ -31,6 +31,8 @@ import { REMEMBER_CHANGED, SESSION_END_CHANGED, toolDefinitions } from "../src/a
 import { Counterpart } from "../src/core/counterpart.js";
 import { headOf, standingOf } from "../src/core/recall/index.js";
 import { NOT_INHERITED } from "../src/core/recall/standing.js";
+import { CAME_UP_TUNABLES } from "../src/core/came-up.js";
+import { DREAM_TUNABLES } from "../src/core/dream/index.js";
 import { DREAM_MERGE_SOURCE, NEIGHBOURS_HINT, RESOLUTION_SOURCE, RETELL_SOURCE } from "../src/core/reconsolidation.js";
 import type { PutInput } from "../src/core/store/index.js";
 import { UNRESOLVED_META_KEY } from "../src/core/mint.js";
@@ -260,17 +262,22 @@ describe("through remember: a plan called off is `changed`; a fix is `resolved`"
 });
 
 describe("write: a long write's answer asks for a change in it to be its own memory", () => {
-  test("a day's digest gets the hint, with the earlier open plan its people cue; a short write and one sent with updates do not", async () => {
+  test("switched on: a day's digest gets the hint, with the earlier open plan its people cue; a short write and one sent with updates do not; off (the default), none", async () => {
+    const was = CAME_UP_TUNABLES.ON;
+    CAME_UP_TUNABLES.ON = true;
+    try {
     const c = brain();
     nextDay(c);
-    const card = c.schemas.mention({ name: "Wren", kind: "person", source: "Wren", chunkRef: "card-wren", aliases: [], day: c.store.livedDay() });
-    if (!card.ok) throw new Error("no card");
+    for (const name of ["Wren", "Mae"]) {
+      const card = c.schemas.mention({ name, kind: "person", source: name, chunkRef: `card-${name}`, aliases: [], day: c.store.livedDay() });
+      if (!card.ok) throw new Error("no card");
+    }
     const earlier = new McpServer({ counterpart: c, session: "s-before", scope: "/proj" });
-    const plan = String(payload(await earlier.call("remember", { text: "Wren may move her pottery stall to the harbour market in spring.", title: "Wren's stall may move", status: "proposed" }))["id"]);
+    const plan = String(payload(await earlier.call("remember", { text: "Wren and Mae may move their pottery stall to the harbour market in spring.", title: "Wren and Mae's stall may move", status: "proposed" }))["id"]);
     nextDay(c);
     const s = new McpServer({ counterpart: c, session: SESSION, scope: "/proj" });
     const digest =
-      "Fri: baking-day; the loaves came out hollow-sounding and right. Wren came by with a jug of milk and said she has given up the harbour idea for now, which was a relief to her mother. The post was a day late again. In the evening the wind got up and rattled the casement, and the kitten cried in the yard until someone let it in. Mamma's cold is better, and she sat up for supper and asked for the newspaper to be read aloud.";
+      "Fri: baking-day; the loaves came out hollow-sounding and right. Wren and Mae came by with a jug of milk and said they have given up the harbour idea for now, which was a relief to their mother. The post was a day late again. In the evening the wind got up and rattled the casement, and the kitten cried in the yard until someone let it in. Mamma's cold is better, and she sat up for supper and asked for the newspaper to be read aloud.";
     const long = payload(await s.call("remember", { text: digest, title: "Fri: baking-day and the post" }));
     expect(String(long["changesHint"])).toContain("write that change as its own memory too");
     expect(JSON.stringify(long["cued"] ?? [])).toContain(plan);
@@ -278,6 +285,12 @@ describe("write: a long write's answer asks for a change in it to be its own mem
     expect(short["changesHint"]).toBeUndefined();
     const linked = payload(await s.call("remember", { text: digest.replace("Fri:", "Sat:"), title: "Sat: the same again", updates: plan, how: "changed" }));
     expect(linked["changesHint"]).toBeUndefined();
+    CAME_UP_TUNABLES.ON = false;
+    const off = payload(await s.call("remember", { text: digest.replace("Fri:", "Sun:"), title: "Sun: once more" }));
+    expect(off["changesHint"]).toBeUndefined();
+    } finally {
+      CAME_UP_TUNABLES.ON = was;
+    }
   });
 });
 
@@ -290,7 +303,7 @@ describe("night: a fix is resolved, a plan called off is changed; a fold names i
     expect(prompt).toContain("If it eased because something since fixed or answered it, also settle that memory over it, how: resolved.");
     expect(prompt).toContain("how: changed|corrected|open|resolved");
     // A week's fold dropped a pending piece of news in four of four bench runs (12-21), and its part faded behind it.
-    expect(prompt).toContain("What holds now keeps what is still pending in its parts: a plan not yet carried out, news of what may happen (with who said it), a question still open");
+    expect(prompt).toContain("What holds now keeps what is still pending by its part's status (planned, proposed or asked, or an open item)");
   });
 
   test("through the MCP dream tool: a fix resolved over a digest, then folded: the digest keeps its strength and its other topics, and says since then", async () => {
@@ -358,6 +371,48 @@ describe("night: a fix is resolved, a plan called off is changed; a fold names i
     const entry = b.bundle.fresh.find((f) => f.id === fix);
     expect(entry?.cued ?? []).toContain(incident);
     expect(entry?.cued ?? []).not.toContain(routine);
+  });
+
+  test("the night's room: cued older memories come from their own budget, so every new memory still gets its place", async () => {
+    const build = async (cued: number): Promise<{ fresh: string[]; cuedSeen: number; waiting: number }> => {
+      const was = DREAM_TUNABLES.CUED;
+      (DREAM_TUNABLES as { CUED: number }).CUED = cued;
+      try {
+        const sub = mkdtempSync(join(tmpdir(), "counterparts-reversals-room-"));
+        try {
+          let n = 0;
+          const c = Counterpart.open({ dir: sub, identity: { name: "Robin" }, now: () => Date.now() + n * 86_400_000 });
+          const next = (): void => {
+            n += 1;
+            c.store.advanceClock(new Date(Date.UTC(2026, 8, 1) + n * 86_400_000).toISOString().slice(0, 10));
+          };
+          next();
+          for (const name of ["Jem", "Ada"]) c.schemas.mention({ name, kind: "person", source: name, chunkRef: `card-${name}`, aliases: [], day: c.store.livedDay() });
+          const s = new McpServer({ counterpart: c, session: SESSION, scope: "/proj" });
+          for (let i = 0; i < 12; i++) await s.call("remember", { text: `Older, felt ${String(i)}: Jem and Ada quarrelled about the ${String(i)}th fence post by the lane and both were upset for days.`, title: `Jem and Ada, the fence post ${String(i)}`, feelings: ["frightened (strong)"] });
+          const d = await s.call("dream", { phase: "begin", session: SESSION });
+          await s.call("dream", { phase: "propose", session: SESSION, dream: d.structuredContent["dream"] as string, changes: [] });
+          await s.call("dream", { phase: "journal", session: SESSION, dream: d.structuredContent["dream"] as string, title: "t", text: "Quiet." });
+          next();
+          next();
+          for (let i = 0; i < 40; i++) await s.call("remember", { text: `New ${String(i)}: Jem mended the ${String(i)}th rail of the gate while Ada held the lantern, and it held.`, title: `The gate rail ${String(i)}` });
+          const b = c.dreams.begin({ session: SESSION, scope: "/proj" });
+          if (!b.ok) throw new Error(b.reason);
+          const out = { fresh: b.bundle.fresh.map((f) => f.id), cuedSeen: b.bundle.fresh.reduce((k, f) => k + (f.cued?.length ?? 0), 0), waiting: b.bundle.queue.waiting };
+          c.close();
+          return out;
+        } finally {
+          rmSync(sub, { recursive: true, force: true });
+        }
+      } finally {
+        (DREAM_TUNABLES as { CUED: number }).CUED = was;
+      }
+    };
+    const without = await build(0);
+    const withCued = await build(3);
+    expect(withCued.cuedSeen).toBeGreaterThan(0);
+    expect(withCued.fresh.length).toBe(without.fresh.length);
+    expect(withCued.waiting).toBe(without.waiting);
   });
 
   test("through the MCP dream tool: one fix resolves both the incident and the request for the fix; each reads since then", async () => {

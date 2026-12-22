@@ -188,6 +188,13 @@ export const DREAM_TUNABLES = {
    */
   CUED: 3,
   CUED_SUBJECT_MAX: 60,
+  /**
+   * THE CUED MEMORIES' OWN BUDGET (review of #1074): their lines (wire
+   * characters) and their place in the fresh list, spent only after the new
+   * memories have theirs. CAL.
+   */
+  CUED_CHARS: 6_000,
+  CUED_LIST_CHARS: 600,
   /** An older memory felt less than this is not cued (a routine one is not what a fix answers). CAL. */
   CUED_MIN_CHARGE: 0.3,
   /** Loosely related older memories shown for mixing (the REM half). CAL. */

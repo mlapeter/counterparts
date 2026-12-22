@@ -35,6 +35,8 @@ import { freshGateState, loadGateState, saveGateState } from "../src/core/recall
 import type { GateState } from "../src/core/recall/index.js";
 import { REFLECT_TUNABLES } from "../src/core/dream/index.js";
 import { addDays, localDate } from "../src/core/time.js";
+import { CAME_UP_TUNABLES } from "../src/core/came-up.js";
+import { scopesPath, setScope, writeScopes } from "../src/adapters/scopes.js";
 
 const BASE = Date.parse("2026-09-01T12:00:00Z");
 const BUDGET = 9_000;
@@ -775,27 +777,111 @@ describe("re-review of #592 — G2 and the nits", () => {
 });
 
 describe("came up again (2026-12-21, core/came-up.ts): an earlier open plan the session's people cue is named in the Stop ask", () => {
-  test("a proposal from an earlier session naming someone this session wrote about is named; a done one, an unnamed one and the common subject are not", async () => {
-    const s1 = server("s-earlier");
-    const c = s1.counterpart;
-    toDay(s1, 1);
-    for (const name of ["Wren", "Tobin"]) {
+  // The cue ships OFF (review of #1074); these turn it on and put it back.
+  let was = false;
+  beforeEach(() => {
+    was = CAME_UP_TUNABLES.ON;
+    CAME_UP_TUNABLES.ON = true;
+  });
+  afterEach(() => {
+    CAME_UP_TUNABLES.ON = was;
+  });
+
+  const OTHER = "/elsewhere";
+  /** The configuration's folder, beside the store (never inside it: the store's layout is closed). */
+  let cfg: string | null = null;
+  function cfgDir(): string {
+    cfg ??= mkdtempSync(join(tmpdir(), "counterparts-came-up-cfg-"));
+    return cfg;
+  }
+  afterEach(() => {
+    if (cfg !== null) rmSync(cfg, { recursive: true, force: true });
+    cfg = null;
+  });
+  function cards(c: Counterpart, names: readonly string[]): void {
+    for (const name of names) {
       const out = c.schemas.mention({ name, kind: "person", source: name, chunkRef: `card-${name}`, aliases: [], day: c.store.livedDay() });
       expect(out.ok).toBe(true);
     }
-    const plan = await remember(s1, { text: "Wren may move her pottery stall to the harbour market next spring.", title: "Wren's stall may move to the harbour", status: "proposed" });
-    const done = await remember(s1, { text: "Wren repainted the stall sign last week.", title: "Wren's new stall sign", status: "done" });
-    const other = await remember(s1, { text: "Tobin is planning a walking trip along the coast in May.", title: "Tobin's coast walk", status: "planned" });
-    expect(c.store.subjectsOf(plan).length).toBeGreaterThan(0);
+  }
+  /** The Stop ask with a configuration beside a folder setting, as a real install has. */
+  function stopWithFolders(session: string, scope: string): string {
+    const configPath = join(cfgDir(), "claude-code.json");
+    const a = openAdapter({ dataDir: dir, injectionBudgetBytes: BUDGET }, { command: "/bin/true", args: ["runner"], spawner: () => ({ pid: 4242 }), configPath });
+    opened.push(a.counterpart);
+    recordSession(dir, { sessionId: session, scope, phase: "start" });
+    const out = a.stop({ sessionId: session, scope, turns: BIG, at: "2026-09-01" });
+    a.counterpart.close();
+    opened.splice(opened.indexOf(a.counterpart), 1);
+    return out.ask ?? "";
+  }
+  /** An earlier session in `scope` writes the plans; a later one in SCOPE names Wren and Mae. */
+  async function scene(planScope: string): Promise<{ c: Counterpart; plan: string; done: string; one: string }> {
+    const c = Counterpart.open({ dir, now, timeZone: "UTC" });
+    opened.push(c);
+    recordSession(dir, { sessionId: "s-earlier", scope: planScope, phase: "start" });
+    const s1 = new McpServer({ counterpart: c, session: "s-earlier", scope: planScope, registryDir: dir, now });
+    toDay(s1, 1);
+    cards(c, ["Wren", "Mae", "Tobin"]);
+    const plan = await remember(s1, { text: "Wren and Mae may move their pottery stall to the harbour market next spring.", title: "Wren and Mae's stall may move to the harbour", status: "proposed" });
+    const done = await remember(s1, { text: "Wren and Mae repainted the stall sign last week.", title: "The new stall sign", status: "done" });
+    const one = await remember(s1, { text: "Wren is planning a walking trip along the coast in May.", title: "Wren's coast walk", status: "planned" });
     toDay(s1, 3);
     const s2 = as(c, "s-later");
-    await remember(s2, { text: "Saw Wren at the bakery; she had flour on her sleeves and was in a hurry.", title: "Wren at the bakery" });
+    await remember(s2, { text: "Saw Wren and Mae at the bakery; flour on their sleeves, both in a hurry.", title: "Wren and Mae at the bakery" });
+    return { c, plan, done, one };
+  }
+
+  test("a proposal from an earlier session sharing two people with this session is named; a done one and one sharing a single person are not", async () => {
+    const { c, plan, done, one } = await scene(SCOPE);
+    expect(c.store.subjectsOf(plan).length).toBeGreaterThanOrEqual(2);
     shut(c);
     const ask = stopAt("s-later");
     expect(ask).toContain("Came up again, from before");
-    expect(ask).toContain(`"Wren's stall may move to the harbour" (${plan})`);
+    expect(ask).toContain(`"Wren and Mae's stall may move to the harbour" (${plan})`);
     expect(ask).not.toContain(done);
-    expect(ask).not.toContain(other);
+    expect(ask).not.toContain(one);
+  });
+
+  test("the folder fence: a plan from a folder set off, or paused, is never named in another folder's ask; on, it is", async () => {
+    const { c, plan } = await scene(OTHER);
+    // One later session per setting, each naming the same two people (an ask is once per session).
+    for (const mode of ["off", "paused", "on"] as const) {
+      const later = as(c, `s-later-${mode}`);
+      await remember(later, { text: `Met Wren and Mae by the well (${mode}); they were carrying water for the stall.`, title: `Wren and Mae by the well, ${mode}` });
+    }
+    shut(c);
+    const file = scopesPath(join(cfgDir(), "claude-code.json"));
+    for (const mode of ["off", "paused", "on"] as const) {
+      writeScopes(file, setScope(null, OTHER, mode, { at: "2026-09-01" }));
+      const ask = stopWithFolders(`s-later-${mode}`, SCOPE);
+      if (mode === "on") expect(ask).toContain(plan);
+      else expect(ask).not.toContain(plan);
+    }
+  });
+
+  test("the fence on the long-write hint too: exports from the plan's folder disallowed, its title is not in the answer", async () => {
+    const { c, plan } = await scene(OTHER);
+    const file = scopesPath(join(cfgDir(), "claude-code.json"));
+    writeScopes(file, setScope(null, OTHER, "off", { at: "2026-09-01" }));
+    const s = new McpServer({ counterpart: c, session: "s-later", scope: SCOPE, registryDir: dir, now, scopesFile: file });
+    const digest =
+      "Fri: baking-day, the loaves right at last. Wren and Mae came by with a jug of milk and said they have given up the harbour idea for now. The post was a day late again. In the evening the wind got up and rattled the casement, and the kitten cried in the yard until someone let it in. Mamma's cold is better and she sat up for supper, asked for the newspaper and had the leader read aloud twice, then fell asleep in her chair by nine.";
+    const r = await s.call("remember", { text: digest, title: "Fri: baking-day" });
+    expect(String(r.structuredContent["changesHint"])).toContain("its own memory too");
+    expect(JSON.stringify(r.structuredContent)).not.toContain(plan);
+    writeScopes(file, setScope(null, OTHER, "on", { at: "2026-09-01" }));
+    const r2 = await s.call("remember", { text: digest.replace("Fri:", "Sat:"), title: "Sat: the same again" });
+    expect(JSON.stringify(r2.structuredContent["cued"] ?? [])).toContain(plan);
+  });
+
+  test("switched off (the default): no line, no hint", async () => {
+    CAME_UP_TUNABLES.ON = false;
+    const { c, plan } = await scene(SCOPE);
+    shut(c);
+    const ask = stopAt("s-later");
+    expect(ask).not.toContain("Came up again");
+    expect(ask).not.toContain(plan);
   });
 
   test("nothing earlier is cued: no line", async () => {

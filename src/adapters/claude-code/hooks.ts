@@ -40,6 +40,8 @@
  *   `primacy.ts` — was removed 2026-10-12; the parallel run ended 2026-09-21.)
  */
 import { cameUpAgain } from "../../core/came-up.js";
+import { memoryClosedTo } from "../../core/dream/slices.js";
+import type { MemoryRow } from "../../core/store/index.js";
 import {
   CHECKOUT_EVENT,
   ENVELOPE_GAVE_WAY_EVENT,
@@ -1927,7 +1929,7 @@ export class ClaudeCodeAdapter extends Lifecycle {
     // chapter number is the STORE's, one past what was written.
     if (chapter === null) return null;
     const open = this.openHere(input.sessionId);
-    const ask = stopAsk(input.sessionId, chapter, open, cameUpAgain(this.counterpart.store, input.sessionId, { exclude: new Set(open.map((o) => o.id)) }));
+    const ask = stopAsk(input.sessionId, chapter, open, this.cameUp(input.sessionId, input.scope, open));
     // PC2b: the first ask after a resume says memory was paused, once. Taken
     // only when an ask goes out, so it waits for one and never moves the pacer.
     const paused = this.takePauseNote(input.sessionId);
@@ -1995,6 +1997,19 @@ export class ClaudeCodeAdapter extends Lifecycle {
    * `openHereLine`): what the store says it wrote or touched, the flag
    * confirmed on the prose. Never fails the Stop: none on any error.
    */
+  private cameUp(sessionId: string, scope: string | undefined, open: readonly { id: string }[]): { id: string; title: string }[] {
+    try {
+      const store = this.counterpart.store;
+      const on = this.writeUpFolders();
+      const here = (scope ?? "").trim();
+      // The folder fence, as the close hints take it (review of #1074).
+      const closed = on === undefined ? undefined : (row: MemoryRow) => memoryClosedTo(store, row, on, here === "" ? undefined : here);
+      return cameUpAgain(store, sessionId, { exclude: new Set(open.map((o) => o.id)), ...(closed === undefined ? {} : { closed }) });
+    } catch {
+      return [];
+    }
+  }
+
   private openHere(sessionId: string): { id: string; title: string }[] {
     const max = TUNABLES.STOP_OPEN_MAX;
     if (!(max > 0)) return [];

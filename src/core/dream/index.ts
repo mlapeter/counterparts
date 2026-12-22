@@ -1765,7 +1765,7 @@ export class Dreams {
         "The dream — how it goes (the brain's, borrowed):",
         "- Deep-sleep replay: file what happened, link what belongs together, merge near-copies into one memory in better words, and replay what matters (each replay strengthens it a little).",
         '- The day\'s replay: the bundle\'s "today" lists what the day used or found useful, strongest first. A "reward" one (drawn on, or rated "changed what I did or said") is the plainest "replay me". "todayPairs" were used together: replay both, and link them if they belong together.',
-        "- Folding: when several memories are parts of one event or one stretch of work (a day's merges, a release, one book), fold them: a gist with fold: true, citing them, that says the standing outcome they add up to — what holds now, not the session retold (that is the chapter's job). What holds now keeps what is still pending in its parts: a plan not yet carried out, news of what may happen (with who said it), a question still open; a fold that leaves one out buries it, since its parts fade behind it. Give it its kind: self, person or entity when it is about someone. Never list a ruling (something the person said is always or never so) or a lesson (what was learned to do or avoid) as a fold's source: mention it in the fold's text instead, so it stays its own memory and keeps holding. The parts stay, folded in, and fade (readings, and strongly felt memories about you or someone, keep their own weight).",
+        "- Folding: when several memories are parts of one event or one stretch of work (a day's merges, a release, one book), fold them: a gist with fold: true, citing them, that says the standing outcome they add up to — what holds now, not the session retold (that is the chapter's job). What holds now keeps what is still pending by its part's status (planned, proposed or asked, or an open item); a fold that leaves one out buries it, since its parts fade behind it. Give it its kind: self, person or entity when it is about someone. Never list a ruling (something the person said is always or never so) or a lesson (what was learned to do or avoid) as a fold's source: mention it in the fold's text instead, so it stays its own memory and keeps holding. The parts stay, folded in, and fade (readings, and strongly felt memories about you or someone, keep their own weight).",
         "- REM mixing: let loosely related memories touch. If a real pattern shows, write it as a gist in your own words, citing its sources. If two memories disagree, flag the pair; settle it only when the reason is plain (the waking self usually settles).",
         // SINCE THEN (2026-12-21, the story bench's "a vivid incident outranks
         // its later fix"): the night had the incident and its fix side by side,
@@ -3282,20 +3282,30 @@ export class Dreams {
       if (freshOut.length > 0 && (freshUsed + cost > freshRoom || listUsed + listed > T.FRESH_LIST_CHARS)) continue;
       freshUsed += cost;
       listUsed += listed;
-      // CUED OLDER MEMORIES (2026-12-21): only when the room still takes them.
-      let cued = this.cuedOlder(fid, self, new Set([fid, ...neighbours]), queued, see, subjectCount);
-      const cuedCost = cued.filter((n) => !role.has(n) && !neighbours.includes(n)).reduce((sum, n) => sum + lineCost(n), 0);
-      const cuedListed = 6 * cued.length + 8;
-      if (cued.length > 0 && (freshUsed + cuedCost > freshRoom || listUsed + cuedListed > T.FRESH_LIST_CHARS)) cued = [];
-      if (cued.length > 0) {
-        freshUsed += cuedCost;
-        listUsed += cuedListed;
-      }
       role.set(fid, "new");
       for (const n of neighbours) if (!role.has(n)) role.set(n, "neighbour");
-      for (const n of cued) if (!role.has(n)) role.set(n, "neighbour");
       loose.push(...near);
-      freshOut.push({ id: fid, neighbours, ...(cued.length > 0 ? { cued } : {}) });
+      freshOut.push({ id: fid, neighbours });
+    }
+    // CUED OLDER MEMORIES (2026-12-21; ROADMAP's review of #1074): AFTER the
+    // new-memory list is filled, from their OWN small budget (`CUED_CHARS` of
+    // lines, `CUED_LIST_CHARS` of the list), so tonight's new memories never
+    // lose room to them; the final room grows by what they cost.
+    let cuedSpent = 0;
+    let cuedListed = 0;
+    for (const f of freshOut) {
+      if (cuedSpent >= T.CUED_CHARS || cuedListed >= T.CUED_LIST_CHARS) break;
+      const self = (see(f.id) as { row: MemoryRow }).row;
+      const kept: string[] = [];
+      for (const n of this.cuedOlder(f.id, self, new Set([f.id, ...f.neighbours]), queued, see, subjectCount)) {
+        const cost = role.has(n) ? 0 : lineCost(n);
+        if (cuedSpent + cost > T.CUED_CHARS || cuedListed + 8 > T.CUED_LIST_CHARS) break;
+        cuedSpent += cost;
+        cuedListed += 8;
+        kept.push(n);
+        if (!role.has(n)) role.set(n, "neighbour");
+      }
+      if (kept.length > 0) f.cued = kept;
     }
     // REM MIXING: a few loosely related older memories, picked at random from
     // the loose band of the new memories' neighbourhoods.
@@ -3393,7 +3403,8 @@ export class Dreams {
     const fullRoom = Math.max(0, T.NIGHT_CHARS - fixedSpent);
     const dayRoom = Math.max(0, Math.min(T.NIGHT_CHARS, T.NIGHT_ROOM_BASE + T.NIGHT_ROOM_PER_NEW * ranked.length) - fixedSpent);
     const linesCost = cands.reduce((n, c) => n + lineCost(c.id), 0);
-    const room = Math.min(fullRoom, Math.max(dayRoom, linesCost));
+    // The cued older memories' lines came from their own budget: the room grows by them.
+    const room = Math.min(fullRoom, Math.max(dayRoom + cuedSpent, linesCost));
     const fitted = fit(cands, { room, excerptChars: T.DETAIL_CHARS, least: "line" });
     const left = new Set(fitted.waiting);
     const memories: Record<string, DreamItem> = {};
