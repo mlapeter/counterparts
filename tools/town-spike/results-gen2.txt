@@ -1,0 +1,72 @@
+# baseline ran in 202s
+
+(24 people, not the 50 PICKS.md named: the laptop was busy. No repeat baseline was run here, so no jitter figure.)
+# train 0.5 ran in 132s
+
+1. train-of-thought 0.5 -> 0
+  ratedZero     47.3 -> 46.0   diff -1.31 [-2.08, -0.53]
+  ratedUseful   18.4 -> 18.8   diff 0.46 [-0.33, 1.14]
+  hit           43.6 -> 43.1   diff -0.45 [-1.37, 0.43]
+  shownPerTurn  103.7 -> 94.7   diff -8.96 [-10.09, -7.70]
+  noiseShare    53.0 -> 51.1   diff -1.86 [-2.41, -1.24]
+  staleShare    2.6 -> 2.9   diff 0.29 [-0.03, 0.62]
+  score         -9.98 -> -8.47   diff 1.52 [1.11, 1.91]
+  unprimed      n 15071  zero 45.2%  useful 20.3%  mean 0.77
+  trainLifted   n 2725  zero 56.6%  useful 10.6%  mean 0.54
+  trainLifted minus unprimed: useful -9.67 [-11.52, -7.86]  mean -0.23 [-0.27, -0.19]
+  unprimed      n 15071  zero 45.2%  useful 20.3%  mean 0.77
+  train         n 9047  zero 49.8%  useful 15.8%  mean 0.68
+  train minus unprimed: useful -4.48 [-5.67, -3.42]  mean -0.10 [-0.13, -0.07]
+# habituation 7 ran in 121s
+
+2. hold noise 7 -> 14 days
+  ratedZero     47.0 -> 46.0   diff -1.06 [-1.75, -0.40]
+  ratedUseful   18.5 -> 18.8   diff 0.33 [-0.29, 1.07]
+  hit           44.2 -> 43.1   diff -1.06 [-2.08, -0.06]
+  shownPerTurn  100.3 -> 94.7   diff -5.53 [-6.71, -4.17]
+  noiseShare    52.5 -> 51.1   diff -1.42 [-1.80, -0.99]
+  staleShare    3.0 -> 2.9   diff -0.13 [-0.40, 0.15]
+  score         -9.66 -> -8.47   diff 1.19 [0.78, 1.60]
+# see-also on ran in 144s
+
+3. see-also off -> on
+  ratedZero     46.0 -> 45.6   diff -0.41 [-1.09, 0.35]
+  ratedUseful   18.8 -> 19.0   diff 0.12 [-0.58, 0.90]
+  hit           43.1 -> 43.3   diff 0.17 [-1.08, 1.33]
+  shownPerTurn  94.7 -> 98.1   diff 3.34 [2.05, 4.74]
+  noiseShare    51.1 -> 51.0   diff -0.08 [-0.67, 0.56]
+  staleShare    2.9 -> 2.8   diff -0.04 [-0.32, 0.23]
+  score         -8.47 -> -8.91   diff -0.44 [-0.78, -0.10]
+  plain         n 22184  zero 45.4%  useful 19.2%  mean 0.76
+  seeAlso       n 1000  zero 45.2%  useful 17.6%  mean 0.72
+  seeAlso minus plain: useful -1.57 [-4.53, 1.57]  mean -0.04 [-0.11, 0.03]
+# LT3-D hold ran in 171s
+
+4. shown as today -> held back
+  ratedZero     46.0 -> 45.7   diff -0.24 [-1.00, 0.54]
+  ratedUseful   18.8 -> 18.4   diff -0.42 [-1.07, 0.21]
+  hit           43.1 -> 43.1   diff -0.06 [-1.82, 1.53]
+  shownPerTurn  94.7 -> 103.7   diff 8.92 [5.99, 11.70]
+  noiseShare    51.1 -> 50.9   diff -0.20 [-0.88, 0.48]
+  staleShare    2.9 -> 2.5   diff -0.40 [-0.71, -0.09]
+  score         -8.47 -> -9.41   diff -0.94 [-1.44, -0.39]
+  all           n 22886  zero 46.0%  useful 18.8%  mean 0.75
+  holdable      n 2071  zero 55.1%  useful 11.6%  mean 0.58
+  holdable minus all: useful -7.20 [-8.49, -5.62]  mean -0.17 [-0.21, -0.13]
+  held 5320
+# cross-project lift 1 ran in 145s
+
+5. extra bar for other projects' work 1 -> 1.25
+  ratedZero     47.5 -> 46.0   diff -1.57 [-2.65, -0.67]
+  ratedUseful   17.8 -> 18.8   diff 0.99 [0.22, 1.83]
+  hit           43.3 -> 43.1   diff -0.22 [-1.43, 0.97]
+  shownPerTurn  99.6 -> 94.7   diff -4.82 [-6.76, -2.91]
+  noiseShare    53.8 -> 51.1   diff -2.73 [-4.27, -1.42]
+  staleShare    2.6 -> 2.9   diff 0.30 [-0.00, 0.56]
+  score         -9.58 -> -8.47   diff 1.11 [0.45, 1.79]
+  workHome      n 8746  zero 35.3%  useful 24.7%  mean 0.92
+  workCrossing  n 3953  zero 70.2%  useful 4.2%  mean 0.35
+  workCrossing minus workHome: useful -20.50 [-24.67, -16.81]  mean -0.57 [-0.69, -0.47]
+13:59  up 13 days, 19:01, 8 users, load averages: 42.38 43.25 40.15
+
+[exited with code 0]
