@@ -1667,3 +1667,8 @@ before EM1 deploys.
   line, then the box: someone with no code is done before reaching it.
 - **One form, two buttons.** Neither button has a name, so the server reads the same post from both, and from Enter.
   An empty box with "Continue" sends the link, as before. Plain `/login` has no box and is unchanged.
+- **A code that didn't match.** "Check your email" adds "If you were given a password, it didn't match. Go back and check
+  it.", the same for any address and any miss (unknown, expired, used up, another account's). A live invite gets no
+  line. That does tell a live invite from a dead one, but only to someone holding the code, which is random and long.
+- **What was typed isn't written back.** Send again carries the box's text only when it's a live invite: a box named
+  "Password" will sometimes hold a real one.

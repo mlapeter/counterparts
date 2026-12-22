@@ -269,6 +269,12 @@ const sentLead = (email: string): string =>
 /** After Send again: only the newest email's code works (`Accounts#useCode`), so say which. */
 const againLead = (email: string): string => `<p>We sent a new email to ${addressHtml(email)}. Use the newest one: click its link, or type its code here.</p>`;
 /**
+ * On "Check your email" when the code's box held something that isn't a live invite (12-22): a mistyped password signs
+ * no one in and its link goes to an inbox a reviewer may not have. The same whatever the address, and whether the code
+ * is unknown, expired, used up or another account's, so it says nothing of either.
+ */
+const codeMissedHtml = (back: string): string => `<p>If you were given a password, it didn't match. <a href="${escapeHtml(back)}">Go back</a> and check it.</p>`;
+/**
  * A wrong code (WALK4 5, the 12-03 walk5: the page no longer said which address): the code's one sentence, naming the
  * address this browser's own form carried, never one looked up. Built from the form alone, so it reads byte for byte
  * the same for a member and a newcomer, whatever `useCode` found (test: walk4.test.ts).
@@ -528,7 +534,7 @@ function chatgptStepsHtml(mcp: string, from = 0): string {
       body: `<p>On <a href="https://chatgpt.com/plugins"${OUT}>chatgpt.com/plugins</a>, click <strong>Add</strong> at the top right (not a <strong>+</strong> beside another plugin), then <strong>Add custom MCP server</strong>. Name it <strong>${CONNECTOR_NAME}</strong> and paste this address:</p>
 ${copyBox("cp-mcp-chatgpt", mcp, "connector address for ChatGPT")}
 <p>Leave <strong>OAuth</strong> as it is. ChatGPT then shows a red box, &ldquo;Custom MCP servers introduce risk&rdquo;: it says that about every server you add yourself, and ${CONNECTOR_NAME} only works on your own memory. Tick <strong>I understand and want to continue</strong> to accept the warning, then click <strong>Create as a plugin</strong> (scroll down if you don&rsquo;t see it).</p>
-<p>In the small window that opens, click <strong>Continue to ${CONNECTOR_NAME}</strong>, then <strong>Allow</strong>.</p>
+<p>In the window or tab that opens, click <strong>Continue to ${CONNECTOR_NAME}</strong>, then <strong>Allow</strong>.</p>
 ${COME_BACK}`,
       fold: why(
         `<p class="muted">On the web (chatgpt.com), not the mobile app. It works on ChatGPT&rsquo;s free plan. Sign in with your email if it asks.</p>
@@ -1118,17 +1124,21 @@ ${
     const nonce = randomBytes(16).toString("base64");
     const token = escapeHtml(csrf.token(box.browser));
     const from = box.from ?? NO_ATTRIBUTION;
-    // An invite code the ask carried rides on Send again (review of #923); Wrong address? opens the form with
-    // the code's box (`invite=1`) rather than put the code in a URL.
-    const invite = (box.invite ?? "").trim().slice(0, 200);
+    // A live invite code the ask carried rides on Send again (review of #923). Anything else typed in that box, which
+    // may be a real password, is never written back into the page: it gets `codeMissedHtml` instead. Wrong address?
+    // opens the form with the code's box (`invite=1`) either way, rather than put the code in a URL.
+    const typed = (box.invite ?? "").trim();
+    const invite = opts.accounts.isLiveInvite(typed) ? typed : "";
     const hidden = (name: string, value: string | null): string => (value === null ? "" : `<input type="hidden" name="${name}" value="${escapeHtml(value)}">\n`);
     // Back to the form with where they came from, so a mistyped sign-up keeps its source (GET /login reads these).
     const back = new URLSearchParams({ next: box.next });
-    if (invite.length > 0) back.set("invite", "1");
+    if (typed.length > 0) back.set("invite", "1");
     if (from.source !== null) back.set("r", from.source);
     if (from.referrer !== null) back.set("ref", from.referrer);
     if (from.landing !== null) back.set("land", from.landing);
-    const wrong = `<a href="/login?${escapeHtml(back.toString())}">Wrong address?</a>`;
+    const backTo = `/login?${back.toString()}`;
+    const wrong = `<a href="${escapeHtml(backTo)}">Wrong address?</a>`;
+    const missed = typed.length > 0 && invite.length === 0 ? `\n${codeMissedHtml(backTo)}` : "";
     const resend =
       box.email.length === 0
         ? `<p class="muted">${wrong}</p>`
@@ -1152,7 +1162,7 @@ ${hidden("r", from.source)}${hidden("ref", from.referrer)}${hidden("land", from.
         : ""
     }${resend}
 ${why(`<p class="muted">${escapeHtml(details)}</p>\n<p class="muted">${escapeHtml(CODE_HERE_WORDS)}</p>`, "Details")}`;
-    page(res, status, { title: "Check your email", nonce, body: `${foxHtml(nonce)}\n<h1>Check your email</h1>\n${lead}\n<p class="muted">${escapeHtml(SPAM_FOLDER_WORDS)}</p>\n${codeForm}` });
+    page(res, status, { title: "Check your email", nonce, body: `${foxHtml(nonce)}\n<h1>Check your email</h1>\n${lead}${missed}\n<p class="muted">${escapeHtml(SPAM_FOLDER_WORDS)}</p>\n${codeForm}` });
   };
 
   /**

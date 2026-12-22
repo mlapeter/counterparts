@@ -133,7 +133,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     (`Accounts#endExpiredReviewers`), so expiry ends existing connections within about ten minutes, not
     only new sign-ins. Revoke only ever touches an account the command made (`people.kind = 'reviewer'`),
     and such an account takes no public spot. The lookup by the code's hash runs for every ask, so a
-    wrong code costs and reads like any ask and goes on as an invite code.
+    wrong code costs like any ask and goes on as an invite code. Anything typed there that isn't a live invite adds
+    one line to "Check your email" ("If you were given a password, it didn't match..."), the same for every address
+    and every kind of miss, and is never written back into the page (2026-12-22).
 12. **The login page never says who has an account.** It shows the same words whether a link went out or not (they
     change with this hour's email cap, never with the address: "lots of people are signing up right now" is said to
     everyone alike once the cap is reached, chosen by the count read before the ask), and
