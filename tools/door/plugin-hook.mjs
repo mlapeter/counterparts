@@ -18,6 +18,10 @@
  *      has nothing to run a shell script with, so there it must only fail
  *      without blocking anything. Each case also NOTES what the other
  *      documented form (`command` and `args`) does, which nothing here ships.
+ *   3. installed: `claude plugin install` from a git repository of the folder,
+ *      with git told to write CRLF (`core.autocrlf`, Git for Windows' default).
+ *      `.gitattributes` keeps the launcher's LF, and the installed copy wakes
+ *      a session and lets a prompt through. NOTED without `.gitattributes`.
  *
  * Usage: node tools/door/plugin-hook.mjs [workdir] [--without-git]
  * Every run has a HOME of its own in the workdir, which must be outside the
@@ -27,7 +31,7 @@ import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const WIN = process.platform === "win32";
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -60,7 +64,7 @@ const note = (what) => console.log(`NOTE  ${what}`);
 // Windows checkout may have given them CRLF, which is the checkout's business.
 function pluginFolder(name) {
   const root = join(WORK, name);
-  for (const part of ["src", "hooks/hooks.json", ".claude-plugin", "package.json"]) {
+  for (const part of ["src", "hooks/hooks.json", ".claude-plugin", "package.json", ".gitattributes"]) {
     mkdirSync(dirname(join(root, part)), { recursive: true });
     cpSync(join(REPO, part), join(root, part), { recursive: true });
   }
@@ -98,7 +102,7 @@ split.write(split.file);
 const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
 const FULL_PATH = process.env[pathKey] ?? "";
 let homes = 0;
-function fresh(root, path) {
+function fresh(root, path) { // a HOME of its own, and the two environments: Claude Code's and a hook's
   const home = join(WORK, `home-${++homes}`);
   const project = join(home, "project");
   const temp = join(home, "tmp");
@@ -128,14 +132,18 @@ for (const [name, exe, args] of shells) {
 }
 
 // ── 2. Claude Code itself ────────────────────────────────────────────────────
-function claude(root, path) {
-  const f = fresh(root, path);
-  const log = join(f.home, "debug.log");
-  const args = ["--setting-sources", "project,local", "--strict-mcp-config", "--plugin-dir", root, "--debug-file", log, "--init-only"];
+function run(f, args) {
   // npm's `claude.cmd` needs a shell of its own; each argument quoted for it.
-  const r = WIN
+  return WIN
     ? spawnSync(process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", `"claude ${args.map((a) => `"${a}"`).join(" ")}"`], { cwd: f.project, env: f.env, input: "", encoding: "utf8", timeout: 180_000, windowsHide: true, windowsVerbatimArguments: true })
     : spawnSync("claude", args, { cwd: f.project, env: f.env, input: "", encoding: "utf8", timeout: 180_000 });
+}
+/** One start with the folder as a plugin, or, with no folder, with what this HOME has installed. */
+function claude(root, path, f = fresh(root, path)) {
+  const log = join(f.home, "debug.log");
+  // An installed plugin is recorded in the user settings: this HOME's own, which nothing else has written.
+  const args = [...(root === null ? [] : ["--setting-sources", "project,local", "--plugin-dir", root]), "--strict-mcp-config", "--debug-file", log, "--init-only"];
+  const r = run(f, args);
   const text = existsSync(log) ? readFileSync(log, "utf8") : "";
   const lines = text.split(/\r?\n/).filter((l) => /SessionStart|hook command|Git Bash|PowerShell/i.test(l)).map((l) => l.slice(0, 420));
   return { woke: text.split(/\r?\n/).some((l) => /SessionStart/.test(l) && WAKE.test(l)), said: [`claude exit ${r.status} ${r.error ?? ""}`, r.stdout, r.stderr, ...lines.slice(-12)].join("\n") };
@@ -154,6 +162,42 @@ function both(where, path, must = true) {
   note(`the same with command and args, ${where}: ${other.woke ? "woke" : `no wake\n${other.said.replace(/^/gm, "      ")}`}`);
 }
 both("this PATH", FULL_PATH);
+
+// ── 3. installed by Claude Code, through git ─────────────────────────────────
+function installed(attributes) {
+  const from = pluginFolder(attributes ? "source" : "source without attributes");
+  from.write(from.file);
+  if (!attributes) rmSync(join(from.root, ".gitattributes"));
+  const f = fresh(from.root, FULL_PATH);
+  writeFileSync(join(f.home, ".gitconfig"), "[core]\n\tautocrlf = true\n[user]\n\tname = door\n\temail = door@example.invalid\n");
+  const git = (...a) => spawnSync("git", ["-C", from.root, ...a], { env: f.env, encoding: "utf8", windowsHide: true });
+  const made = [git("init", "-q", "-b", "main"), git("add", "-A"), git("commit", "-qm", "the plugin"), git("tag", "v0.0.1")].map((r) => `${r.status} ${r.stderr}`).join("\n");
+  const market = join(f.home, "market");
+  mkdirSync(join(market, ".claude-plugin"), { recursive: true });
+  writeFileSync(join(market, ".claude-plugin", "marketplace.json"), JSON.stringify({ name: "door", owner: { name: "door" }, plugins: [{ name: "counterparts", source: { source: "url", url: pathToFileURL(from.root).href, ref: "v0.0.1" } }] }));
+  const said = [run(f, ["plugin", "marketplace", "add", market]), run(f, ["plugin", "install", "counterparts@door"])].map((r) => `${r.status} ${r.stdout}${r.stderr}`).join("\n");
+  let path = "";
+  try {
+    path = JSON.parse(readFileSync(join(f.home, ".claude", "plugins", "installed_plugins.json"), "utf8")).plugins["counterparts@door"][0].installPath;
+  } catch {
+    return { path, said: `${made}\n${said}` };
+  }
+  const crlf = readFileSync(join(path, "src", "adapters", "plugin-run.sh"), "utf8").includes("\r");
+  const start = claude(null, FULL_PATH, f);
+  // A prompt's exit code, in the shell Claude Code would use: 2 would hold the person's message.
+  const env = { ...f.hookEnv, CLAUDE_PLUGIN_ROOT: path };
+  const input = JSON.stringify({ hook_event_name: "UserPromptSubmit", prompt: "hello", session_id: "installed", cwd: f.project, transcript_path: join(f.project, "t.jsonl") });
+  const prompt = spawnSync(WIN ? (GIT_BASH ?? "bash") : "sh", ["-c", COMMAND], { cwd: f.project, env, input, encoding: "utf8", timeout: 120_000, windowsHide: true });
+  return { path, crlf, woke: start.woke, prompt: prompt.status, said: `${start.said}\n${prompt.stderr}` };
+}
+{
+  const kept = installed(true);
+  const what = `line ends ${kept.crlf ? "CRLF" : "LF"}, ${kept.woke ? "woke" : "no wake"}, a prompt's exit ${kept.prompt}`;
+  if (kept.path !== "" && !kept.crlf && kept.woke && kept.prompt === 0) ok(`installed by Claude Code: ${what}`);
+  else no(`installed by Claude Code: ${what}`, kept.said);
+  const without = installed(false);
+  note(`installed without .gitattributes: line ends ${without.crlf ? "CRLF" : "LF"}, ${without.woke ? "woke" : "no wake"}, a prompt's exit ${without.prompt}`);
+}
 if (WIN) {
   const dirs = FULL_PATH.split(delimiter);
   const has = (d, exe) => existsSync(join(d, exe));

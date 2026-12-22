@@ -192,6 +192,9 @@ export const LISTING = {
 } as const;
 export const EXTRA_KEYWORDS = ["long-term memory", "recall", "context", "local", "sidebar", "sessions", "privacy"] as const;
 
+/** Shell scripts keep LF line ends in every checkout and install. */
+export const ATTRIBUTES = ".gitattributes";
+
 /** The full flavor's launcher, as plugin.json, hooks.json and the commands name it. */
 export const LAUNCHER = "${CLAUDE_PLUGIN_ROOT}/src/adapters/plugin-run.sh";
 
@@ -1004,6 +1007,9 @@ export function planBundle(repo: string = REPO, flavor: Flavor = "full"): Plan {
     [BUNDLE_LOCKFILE]: bundleLock(version, model),
     "README.md": bundleReadme(template, flavor),
   };
+  // The launcher is a shell script, and Claude Code installs a plugin with git:
+  // on Windows, where git may give text files CRLF line ends, no shell reads it.
+  if (flavor !== "directory") generated[ATTRIBUTES] = readFileSync(join(repo, ATTRIBUTES), "utf8");
   const placed: Record<string, string> = { [ICON_PATH]: ICON_SOURCE };
   const executable: string[] = [];
   let bundledInfo: Plan["bundled"];

@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { HOST_EVENTS } from "../src/adapters/cli/install.js";
-import { LAUNCHER, coreRoots, directoryRoots, shebangCommand } from "../tools/plugin-bundle/build.js";
+import { ATTRIBUTES, LAUNCHER, coreRoots, directoryRoots, planBundle, shebangCommand } from "../tools/plugin-bundle/build.js";
 
 const ROOT = resolve(import.meta.dir, "..");
 const CLOUD = join(ROOT, "hosted", "plugin", "counterparts-cloud");
@@ -124,6 +124,14 @@ describe("the string starts the real hook, whatever the plugin's folder is calle
     const stop = run(cloud["Stop"]!, root, { hook_event_name: "Stop" }, on);
     expect(stop).toEqual({ code: 0, out: "", err: "" });
   });
+});
+
+test("shell scripts keep LF line ends, here and in the bundles that carry the launcher", () => {
+  // A CRLF launcher is a script no shell reads, and git on Windows may write one.
+  const text = read(".gitattributes");
+  expect(text).toMatch(/^\*\.sh text eol=lf$/m);
+  expect(planBundle(ROOT, "core").generated[ATTRIBUTES]).toBe(text);
+  for (const script of ["src/adapters/plugin-run.sh", "hosted/plugin/counterparts-cloud/scripts/wake.sh"]) expect(read(script)).not.toContain("\r");
 });
 
 describe("the bundler reads a launcher command in either shape", () => {
