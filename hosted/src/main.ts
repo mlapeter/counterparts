@@ -319,7 +319,7 @@ export function backupFromEnv(env: Record<string, string | undefined>, dataRoot:
     binary: litestreamBinary(env),
     configPath,
     env: litestreamEnv(env, accessKeyId, secretAccessKey),
-    onEvent: (name) => process.stderr.write(`[hosted] ${name}\n`),
+    onEvent: (name, code) => process.stderr.write(name === "sidecar.launch.failed" ? `[hosted] error ${name} code=${code ?? "unknown"}: Litestream couldn't be started, so nothing is backed up until sidecar.start. A running server keeps trying (up to a minute apart) and /readyz says backups: down\n` : `[hosted] ${name}\n`),
   });
   return { wrapper, sealer, objects: r2ObjectStore({ endpoint, bucket, accessKeyId, secretAccessKey }), bucket, endpoint, sidecar, ...(listed.length === 0 ? {} : { tenantDatabases: listed }), ...(server.length === 0 ? {} : { serverDatabases: server }) };
 }

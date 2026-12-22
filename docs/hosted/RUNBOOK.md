@@ -172,6 +172,10 @@ the domain on Cloudflare.
    Expect `{"ready":true,"checks":{"started":"ok","control":"ok","keys":"ok","backups":"ok"}}`. VERIFIED 2026-10-29:
    exactly that body.
    - `backups: "down"` means the Litestream child isn't running. Look in the log for its own lines.
+     `sidecar.launch.failed code=<code>` there means it couldn't be started at all (`ENOENT` no such program, `EACCES`
+     not allowed to run it, `EAGAIN` or `ENOMEM` no process or memory for it). The app works and nothing is backed up.
+     It is tried again at most a minute apart, and `sidecar.start` says it runs. **Don't restart for it: a start without
+     Litestream refuses.** `ENOENT` or `EACCES` is the image or `LITESTREAM_BIN`: deploy a build that has it.
    - `backups: "stale"` means the child runs, but nothing it sent has been seen landing in R2 for 30 minutes (G3:
      every 10 minutes the server LISTs `control/accounts.sqlite/` for a TXID above the last look's, then writes a
      heartbeat row for the next look to find). The log has `[hosted] backup.uploads.stale minutes=<n>
@@ -792,6 +796,9 @@ Deploy → Custom Start Command, deploy once, read the log, then **clear it**. T
 - **"this private key (fingerprint …) isn't the recovery key the bucket's keys are sealed to (…)"**, from
   `recover-keys`: a mistyped or other copy. **Compare fingerprints first** (`recovery-fingerprint` on each copy,
   against the one written beside them and the one serve logs). Nothing was written.
+- **"Litestream couldn't be started (<code>)"**: every start with backups on needs it. `ENOENT` or `EACCES`: the
+  image has no Litestream it may run, or `LITESTREAM_BIN` names the wrong path. Go back to the last build that started.
+  `EAGAIN` or `ENOMEM`: the container is out of processes or memory; restart it once.
 - **"N of the control databases are missing"**: a control restore was cut short. `RESTORE_ON_BOOT=1` restores the
   missing one alone.
 - **"…the bucket R2_ENDPOINT and R2_BUCKET name ("<host>/<bucket>") has no control key"** (R7): this volume has

@@ -330,6 +330,12 @@ export interface Sidecar {
    * sync from the old child could land in R2 after the prefix was cleared.
    */
   reload(): void | Promise<void>;
+  /**
+   * After a `reload`: rejects when the program couldn't be started at all (missing, not executable, no memory or
+   * process for it). For the callers that must not go on without it: a server's start (`Backups#release`) and a
+   * control re-key. A running server's reloads don't ask: there the launch is tried again. Absent ⇒ assumed started.
+   */
+  launched?(): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -848,6 +854,7 @@ export class Backups {
         await sidecar.reload();
         let proven = false;
         try {
+          await sidecar.launched?.();
           // A write to each, so even a Litestream that ships only on change has one to ship.
           for (const p of [...paths, ...this.rekeyServer().map((rel) => this.serverPath(rel))]) touchDatabase(p);
           const until = Date.now() + (o.proveMs ?? 120_000);
@@ -1439,6 +1446,14 @@ export class Backups {
     // Every key file is its key's before Litestream reads one.
     await this.syncKeyFiles();
     await this.reload();
+    // A server never STARTS without its backups: refused here, before it listens. One already running stays up and
+    // tries again (`LitestreamSidecar`), with /readyz saying `backups: down`.
+    try {
+      await this.opts.sidecar?.launched?.();
+    } catch (err) {
+      await this.opts.sidecar?.stop();
+      throw err;
+    }
   }
 
   /** Write the configuration and restart the sidecar on it (resolves when the old child has exited). */
@@ -1651,7 +1666,8 @@ export class LitestreamSidecar implements Sidecar {
     configPath: string;
     env: Record<string, string>;
     spawnFn?: (cmd: string, args: string[], env: Record<string, string>) => ChildProcess;
-    onEvent?: (name: "sidecar.start" | "sidecar.exit" | "sidecar.backoff" | "sidecar.kill") => void;
+    /** `sidecar.launch.failed` carries the error's code, once per failure or change of code, not once per try. */
+    onEvent?: (name: "sidecar.start" | "sidecar.exit" | "sidecar.backoff" | "sidecar.kill" | "sidecar.launch.failed", code?: string) => void;
     /** A child that hasn't exited this long after SIGTERM gets SIGKILL. */
     killAfterMs?: number;
   };
@@ -1660,7 +1676,7 @@ export class LitestreamSidecar implements Sidecar {
     this.opts = opts;
   }
 
-  /** A child running, or one being replaced by a reload. False while backing off after a crash, or stopped. */
+  /** A child running, or one being replaced by a reload. False while backing off after a crash or a failed launch, or stopped. */
   up(): boolean {
     if (this.stopping) return false;
     const c = this.child;
@@ -1669,6 +1685,17 @@ export class LitestreamSidecar implements Sidecar {
   }
 
   private reloading = 0;
+  /** The code the last launch failed with; null once one starts. */
+  private launchFailure: string | null = null;
+  private retry: ReturnType<typeof setTimeout> | null = null;
+
+  async launched(): Promise<void> {
+    // The launch's `error` comes before this (Node and bun emit it on the next tick).
+    await new Promise<void>((r) => setImmediate(r));
+    if (this.launchFailure !== null) {
+      throw new Error(`Litestream couldn't be started (${this.launchFailure}), so nothing here would be backed up. LITESTREAM_BIN, or litestream on PATH, must name a program this server may run (docs/hosted/RUNBOOK.md, If a start refuses)`);
+    }
+  }
 
   async reload(): Promise<void> {
     this.reloading += 1;
@@ -1710,31 +1737,78 @@ export class LitestreamSidecar implements Sidecar {
         this.opts.onEvent?.("sidecar.exit");
         done();
       });
+      // One whose launch is failing never exits.
+      c.once("error", () => {
+        if (c.pid !== undefined) return;
+        clearTimeout(timer);
+        done();
+      });
       c.kill("SIGTERM");
     });
   }
 
   private start(): void {
     if (this.stopping || this.child !== null) return;
+    if (this.retry !== null) clearTimeout(this.retry);
+    this.retry = null;
     const run = this.opts.spawnFn ?? ((cmd: string, args: string[], env: Record<string, string>) => spawn(cmd, args, { stdio: ["ignore", "ignore", "inherit"], env }));
-    const child = run(this.opts.binary, ["replicate", "-config", this.opts.configPath], this.opts.env);
+    let child: ChildProcess;
+    try {
+      child = run(this.opts.binary, ["replicate", "-config", this.opts.configPath], this.opts.env);
+    } catch (err) {
+      // Most failures come as an `error` event (below); some are thrown (ENOEXEC, ENOMEM).
+      this.launchFailed(err);
+      return;
+    }
     this.child = child;
-    this.opts.onEvent?.("sidecar.start");
+    // Heard always: an `error` nobody hears ends the whole server.
+    child.on("error", (err) => {
+      if (child.pid !== undefined || this.child !== child) return; // it did start (a signal that failed), or was replaced
+      this.child = null;
+      this.launchFailed(err);
+    });
+    const began = (): void => {
+      if (this.child !== child) return;
+      this.launchFailure = null;
+      this.opts.onEvent?.("sidecar.start");
+    };
+    if (child.pid !== undefined) began();
+    else setImmediate(began); // its `error`, if it has one, comes first
     child.once("exit", () => {
       if (this.child === child) this.child = null;
       this.opts.onEvent?.("sidecar.exit");
       if (this.stopping) return;
-      const now = Date.now();
-      this.restarts = this.restarts.filter((t) => t > now - 60 * 60 * 1000);
-      this.restarts.push(now);
-      const delay = Math.min(60_000, 1000 * 2 ** Math.min(6, this.restarts.length - 1));
       this.opts.onEvent?.("sidecar.backoff");
-      setTimeout(() => this.start(), delay).unref?.();
+      this.startLater();
     });
+  }
+
+  /** The program didn't start: said when that begins or its code changes, and tried again as after an exit. */
+  private launchFailed(err: unknown): void {
+    const raw = String((err as { code?: unknown } | null | undefined)?.code ?? "");
+    const code = /^\w{1,40}$/.test(raw) ? raw : "unknown";
+    const said = this.launchFailure === code;
+    this.launchFailure = code;
+    if (this.stopping) return;
+    if (!said) this.opts.onEvent?.("sidecar.launch.failed", code);
+    this.startLater();
+  }
+
+  /** The back-off: 1 s, doubling to a minute, by how many exits and failed launches the last hour had. One timer, however many reloads ask. */
+  private startLater(): void {
+    const now = Date.now();
+    this.restarts = this.restarts.filter((t) => t > now - 60 * 60 * 1000);
+    this.restarts.push(now);
+    const delay = Math.min(60_000, 1000 * 2 ** Math.min(6, this.restarts.length - 1));
+    if (this.retry !== null) clearTimeout(this.retry);
+    this.retry = setTimeout(() => this.start(), delay);
+    this.retry.unref?.();
   }
 
   async stop(): Promise<void> {
     this.stopping = true;
+    if (this.retry !== null) clearTimeout(this.retry);
+    this.retry = null;
     const c = this.child;
     this.child = null;
     if (c !== null) this.dying.push(this.terminate(c));

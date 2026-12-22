@@ -81,6 +81,15 @@
      configured; their 0.5 names unverified without the binary);
    - **whether the real binary's TXID rises within one look** after a heartbeat: the drill saw rises within 60 s, so
      ten minutes is wide, but the first deploy should show `backups: ok` past the 30-minute mark (RUNBOOK §5.6).
+   - **what the real binary does with a `-wal` folded or cut while it was down** (2026-12-22). Closing a store folds
+     its `-wal` into the file and empties it (`db.ts#foldWal`), and with no Litestream holding the file nothing stops
+     that, so the frames written meanwhile are gone from the `-wal` before Litestream sees them. It should notice that
+     its position no longer fits and take a new snapshot. The stand-in puts whole files, so our tests can't show it.
+     To show it, in the drill's container: with it running, note a store's highest TXID in the bucket; make the
+     program not executable and kill it; write a memory; fold the `-wal` (`PRAGMA wal_checkpoint(TRUNCATE)`); write a
+     second memory; make it executable again; wait for `sidecar.start` and a rise; restore, and look for both. Then the
+     same with the `-wal` longer after the fold than it was before, the case where an old position could look right.
+     Control's databases meet a milder form at every deploy (closed after the sidecar has stopped).
 8. **Alerts** (DESIGN §7.1: lag, volume full, 5xx rate, sidecar restarts), and the Fly fallback. Railway's built-in
    notifications (crash, failed deploy, usage, monitors) are the first layer (RUNBOOK, "Railway's notifications"); no
    sender of our own. The `backup.uploads.stale` line is there for a log alert when one exists; nothing reads it yet.
