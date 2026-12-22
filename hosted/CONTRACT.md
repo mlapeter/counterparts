@@ -1180,6 +1180,10 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   and what the panel shows as kept. It is never in a store, the control database or a backup. A visitor is erased 14
   days after their last message (the app's timer, `Demo#sweep`) or at once (`POST /demo/erase`), through the
   account's delete path (`deleteAccount`), and their rows go with them.
+- **No secret in the demo's own rows (12-22).** A chat line, a kept item's text and a step's words go through the
+  engine's secrets scan before they are written or cut (`withoutSecrets`); the page shows a few plain words in the
+  value's place, on the answer and on a reload. Rows written before this are left to age out. Test:
+  `demo-secrets.test.ts`.
 - **Spend fails closed.** Each model call reserves its worst case against the day's cap (`spend.ts`, pot `demo`,
   the UTC day, in the control database) before it is sent, and settles to the real usage after; a call that throws
   is settled at its whole reservation, and the demo's model never retries by itself. The switch is asked again

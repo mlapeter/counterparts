@@ -53,6 +53,11 @@
  * 14 days after their last message (the sweep, on the app's timer), or at once by "Erase
  * this now". So a real account's "keeps no transcript" stays true.
  *
+ * NO SECRET IN IT (12-22): the engine scans what it stores, but these rows are this file's own, and they held a pasted
+ * password or key as typed for the 14 days. So a line, a kept item's text and a step's words go through the engine's
+ * scan (`withoutSecrets`) BEFORE they are written or cut, and the page shows a few plain words where the secret was.
+ * The model reads the message as sent on the turn it arrives (it can't answer otherwise), and the shown line after.
+ *
  * WHAT THE MEMORY DID (TRY2 H1, 12-16; TRY3 the same day): `steps`, one per tool call the turn answered, `{tool, ok,
  * summary}` in fixed templates (`demoStepsFull`), plus `replaced` (the older memory's id, when the engine settled it: an
  * update, or a settle that faded or corrected it), `settled` (what became of it) and `note` (fixed words for an update
@@ -154,6 +159,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 
 import { CLAUDE_CODE_BUDGET_BYTES } from "../../src/adapters/config.js";
+import { REDACTION_RE, scanSecrets } from "../../src/core/encode/secrets.js";
 import { openDb } from "../../src/core/store/db.js";
 import type { Db } from "../../src/core/store/db.js";
 import type { Store } from "../../src/core/store/index.js";
@@ -1230,7 +1236,7 @@ export function keptMarks(store: Store, id: string, changedFrom: string | null, 
   let changed: { was: string } | undefined;
   if (changedFrom !== null) {
     const was = store.row(changedFrom);
-    if (was !== undefined && was.archived === 0 && !store.isHeld(changedFrom)) changed = { was: oneLine(was.body, MARK_WAS_CHARS) };
+    if (was !== undefined && was.archived === 0 && !store.isHeld(changedFrom)) changed = { was: oneLine(withoutSecrets(was.body), MARK_WAS_CHARS) };
   }
   return {
     salience: round2(sal(phys.salience)),
@@ -1297,6 +1303,44 @@ export function settledOver(c: { name: string; ok: boolean; input: Record<string
 }
 
 type Call = TurnResult["calls"][number];
+
+/** What stands in a chat line, a kept item or a step where a secret was: a few plain words, by the engine's family. */
+const REMOVED_WORDS: ReadonlyMap<string, string> = new Map([
+  ["card-number", "[card number removed]"],
+  ["ssn", "[Social Security number removed]"],
+  ["password", "[password removed]"],
+]);
+const REMOVED_OTHER = "[secret removed]";
+const BESIDE_END = "\n\n=====\n\n";
+
+/**
+ * A text of the demo's own rows with every secret the engine knows replaced (`encode/secrets.ts`, the one scan).
+ * `beside` is the visitor's message the text came with: a value named there ("my password is ...") is taken out of the
+ * reply or the kept words that repeat it without the name. Always before a cut, so no half of one is left.
+ */
+export function withoutSecrets(text: string, beside = ""): string {
+  let out = scanSecrets(text, "raw").redacted;
+  if (beside.length > 0) {
+    const both = scanSecrets(`${beside}${BESIDE_END}${out}`, "raw").redacted;
+    const at = both.lastIndexOf(BESIDE_END);
+    if (at >= 0) out = both.slice(at + BESIDE_END.length);
+  }
+  return out.replace(REDACTION_RE, (mark) => REMOVED_WORDS.get(mark.slice("[REDACTED:".length, -1)) ?? REMOVED_OTHER);
+}
+
+/** The words of a turn's calls that the panel, the steps or the log write down, without secrets; ids and codes untouched. */
+function callsWithoutSecrets(calls: readonly Call[], beside: string): Call[] {
+  const clean = (v: unknown): unknown => (typeof v === "string" ? withoutSecrets(v, beside) : v);
+  const over = (o: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> => ({ ...o, ...Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, clean(o[k])])) });
+  return calls.map((c) => {
+    const texts = obj(c.structured?.["keptTexts"]);
+    return {
+      ...c,
+      input: over(c.input, ["text", "question", "query"]),
+      structured: c.structured === null ? null : { ...over(c.structured, ["title"]), ...(texts === null ? {} : { keptTexts: over(texts, Object.keys(texts)) }) },
+    };
+  });
+}
 
 /** A memory id as the engine writes one. */
 const MEM_ID = /^mem_[0-9a-z]{4,40}$/;
@@ -2184,7 +2228,7 @@ export class Demo {
     return this.db.all<{ role: string; text: string }>("SELECT role, text FROM lines WHERE person_id = ? AND conversation = ? ORDER BY n", v.person_id, v.conversation).map((r) => ({ role: r.role === "assistant" ? "assistant" : "user", text: r.text }));
   }
 
-  /** A line of the chat; an answered turn's assistant line carries its codes (TRY-REVIEW: `ms`, `outcome`, `verdict`). */
+  /** A line of the chat, already `withoutSecrets`; an answered turn's assistant line carries its codes (TRY-REVIEW: `ms`, `outcome`, `verdict`). */
   private addLine(v: VisitorRow, role: "user" | "assistant", text: string, codes: { ms: number; outcome: DemoTurnOutcome; verdict: DemoVerdictCode } | null = null): number {
     const n = (this.db.get<{ n: number | null }>("SELECT max(n) AS n FROM lines WHERE person_id = ? AND conversation = ?", v.person_id, v.conversation)?.n ?? 0) + 1;
     this.db.run("INSERT INTO lines (person_id, conversation, n, role, text, at, ms, outcome, verdict) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", v.person_id, v.conversation, n, role, text, this.now(), codes?.ms ?? null, codes?.outcome ?? null, codes?.verdict ?? null);
@@ -2468,7 +2512,7 @@ export class Demo {
       this.db.transaction(() => {
         for (const id of read.gone) this.forgetKept(v.person_id, id, { conversation: v.conversation, turn });
         for (const b of read.back) {
-          this.db.run("INSERT OR IGNORE INTO kept (person_id, memory_id, text, at) VALUES (?, ?, ?, ?)", v.person_id, b.id, b.text.slice(0, 1000), this.now());
+          this.db.run("INSERT OR IGNORE INTO kept (person_id, memory_id, text, at) VALUES (?, ?, ?, ?)", v.person_id, b.id, withoutSecrets(b.text).slice(0, 1000), this.now());
           // Brought back: no longer a forgotten row (TRY4).
           this.db.run("DELETE FROM forgotten WHERE person_id = ? AND memory_id = ?", v.person_id, b.id);
         }
@@ -2510,10 +2554,10 @@ export class Demo {
    * the log as a finished turn's would, under the number of the message that was being answered. Never throws: a
    * failure here is reported, and the turn's own error stands.
    */
-  private async keepWhatHappened(v: VisitorRow, calls: readonly TurnResult["calls"][number][]): Promise<void> {
+  private async keepWhatHappened(v: VisitorRow, said: string, calls: readonly TurnResult["calls"][number][]): Promise<void> {
     if (calls.length === 0) return;
     try {
-      const result: TurnResult = { text: "", calls, usage: NO_USAGE, ended: "threw" };
+      const result: TurnResult = { text: "", calls: callsWithoutSecrets(calls, said), usage: NO_USAGE, ended: "threw" };
       const turn = this.nextTurn(v, 1);
       this.noteKept(v, result, turn);
       await this.refreshMarks(v, result, turn);
@@ -3325,7 +3369,9 @@ export class Demo {
         // own clock, `DEMO_SAFETY_TIMEOUT_MS`), so it never says the button shows on a turn the check flags and drops it.
         // Only a turn that calls offer_save waits; the answer and `offerSave` below read the same verdict.
         result = await this.ask(v, text, DEMO_TOOLS, offerable ? [{ def: DEMO_OFFER_SAVE_TOOL, run: async () => (holdsSaving(await check) ? DEMO_OFFER_SAVE_HELD : DEMO_OFFER_SAVE_ANSWER) }] : [], came);
-        reply = result.ended === "refusal" ? DEMO_WORDS.refusal : result.text.length === 0 ? DEMO_WORDS.empty : result.text;
+        // Without secrets from here on: what is written, and what this answer shows (a reload says the same words).
+        result = { ...result, calls: callsWithoutSecrets(result.calls, text) };
+        reply = result.ended === "refusal" ? DEMO_WORDS.refusal : result.text.length === 0 ? DEMO_WORDS.empty : withoutSecrets(result.text, text);
         if (result.ended === "refusal") this.count("refusals");
         else if (result.text.length === 0) this.count(DEMO_COUNT.empty);
       } catch (err) {
@@ -3336,7 +3382,7 @@ export class Demo {
         if (holdsSaving(failedVerdict) && !(err instanceof DemoGone)) this.noteQuiet(v, failedVerdict === "risk" ? "risk" : "unsure", false);
         // What the turn did before it failed (a delete, a settle) is noted all the same (TRY3 review): a forgotten
         // memory's words must not wait on a model call that never came back.
-        if (!(err instanceof DemoGone) && !(err instanceof StoreLocked)) await this.keepWhatHappened(v, callsBeforeThrow(err));
+        if (!(err instanceof DemoGone) && !(err instanceof StoreLocked)) await this.keepWhatHappened(v, text, callsBeforeThrow(err));
         if (err instanceof OverCap) {
           this.capped();
           this.noteStatus(v, "rest", took(), verdictCode(failedVerdict));
@@ -3371,7 +3417,7 @@ export class Demo {
       // The chat text, apart from every account (D6); the counts.
       const at = this.now();
       const today = utcDay(at);
-      this.addLine(v, "user", text);
+      this.addLine(v, "user", withoutSecrets(text));
       const replyLine = this.addLine(v, "assistant", reply, { ms, outcome: result.ended === "refusal" ? "refusal" : result.text.length === 0 ? "empty" : "ok", verdict: verdictCode(verdict) });
       // From the next turn on, no word about saving in this conversation unless they ask (the wake says so), for the
       // whole conversation after a risk, for three clean messages after an unsure (`quietOf`, QUIET1). After the line
@@ -3472,7 +3518,8 @@ export class Demo {
       let opener: string;
       let full: DemoStepFull[];
       try {
-        const result = await this.ask(fresh, this.openedLine(fresh), ["recall"]);
+        const asked = await this.ask(fresh, this.openedLine(fresh), ["recall"]);
+        const result = { ...asked, text: withoutSecrets(asked.text), calls: callsWithoutSecrets(asked.calls, "") };
         opener = result.ended === "refusal" || result.text.length === 0 ? (this.firstLineVisitor(fresh) ? "Hello again. What's on your mind today?" : "Hello again. How's your week going?") : result.text;
         full = demoStepsFull(result, this.sessionOf(fresh), this.listedText(fresh.person_id));
       } catch (err) {
