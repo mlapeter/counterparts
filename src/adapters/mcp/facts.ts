@@ -2557,7 +2557,7 @@ function shownAt(m: FactItem, excerptChars: number, fill: boolean): { readonly w
   // Its own marks aren't the memory's words.
   const marks = (from.focus === undefined ? 0 : 3) + (at.text.endsWith("…") ? 1 : 0);
   // Below 300 the words are cut from the 300 ones: a request those held, or came with, is still said.
-  const asked = excerptChars < 20 ? null : ((excerptChars < RECALL_EXCERPT_CHARS ? requestLeftOut(at.text, from.body) : null) ?? (from.asked === undefined || at.text.includes(from.asked) ? null : from.asked));
+  const asked = excerptChars < 20 ? null : ((excerptChars < RECALL_EXCERPT_CHARS ? requestLeftOut(at.text, from.body, (at.focus ?? at.match)?.start) : null) ?? (from.asked === undefined || at.text.includes(from.asked) ? null : from.asked));
   const cut = Math.max(1, m.wordChars - at.text.length + marks - (asked === null ? 0 : asked.length));
   if (fill && excerptChars > 0 && m.full !== undefined && cut < FACTS_FILL_CHARS) return { words: m.full, cut: 0, mid: false };
   return { words: at.text, cut, mid: at.mid === true, ...(asked === null ? {} : { asked }) };
