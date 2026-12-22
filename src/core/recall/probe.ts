@@ -37,6 +37,8 @@
  * ruling to the owner.
  */
 
+import { localDate, isDay } from "../time.js";
+
 /**
  * Rows a console fetches per event name. The store's `eventLog` defaults to
  * 500, oldest first, which would silently drop the NEWEST rows — the step-1
@@ -50,6 +52,8 @@ export interface ProbeRow {
   readonly day: number;
   /** JSON as stored. Unparseable rows are counted, never thrown on. */
   readonly payload: string | null;
+  /** When it was written. Only `probeSince` reads it, for a row with no `date`. */
+  readonly at?: number;
 }
 
 export interface ProbeSession {
@@ -569,7 +573,7 @@ function laneSum(v: unknown): number {
  * only the server's own seen set holds) is counted shown in the lane its
  * rating names. A session's last score for a memory counts.
  */
-export function probeRatings(rows: readonly ProbeRow[]): RatingReport {
+export function probeRatings(rows: readonly ProbeRow[], opts: { readonly ratingsBegan?: string } = {}): RatingReport {
   type Unit = { lane: RatingLane; turn: number | null };
   type Score = { score: number; lane: RatingLane; drewOn: boolean; lineEnough?: boolean };
   const shownIn = new Map<string, Map<string, Unit>>();
@@ -583,8 +587,9 @@ export function probeRatings(rows: readonly ProbeRow[]): RatingReport {
   let ratedRows = 0;
   let unparseable = 0;
   let drewOnUnrated = 0;
-  /** The calendar date of the earliest rating row: before it, ratings did not exist. */
-  let firstRated: string | null = null;
+  /** The calendar date of the earliest rating row: before it, ratings did not exist.
+   *  A caller that narrowed the rows says when they began (`ratingsBegan`). */
+  let firstRated: string | null = opts.ratingsBegan ?? null;
   let before = 0;
   const boundaries = { shown: 0, rated: 0 };
   for (const row of rows) {
@@ -1218,4 +1223,107 @@ export function lt3pConsoleLine(report: Lt3pReport): string | null {
     return `${a.arm} ${String(a.sessions)} sessions, ${bytes} bytes/turn, ${shown}, rated 0/1/2/3 ${a.pickRatings.join("/")} (${String(a.pickUnrated)} unrated), ${String(a.pickOpened)} opened, ${String(a.pickQuoted)} quoted (only "opened" compares across arms), ${String(a.degraded)} degraded for bytes`;
   };
   return `LT3-P preferences (experiment, session arms), last 7 days: ${report.arms.map(side).join("; ")}`;
+}
+
+// ── since a day (`probe-oq4 --since`, 2026-12-22) ──
+
+/** What a day's summary says about who was there: `event-rollup.ts#RolledDay`, the part read here. */
+export interface RolledSessions {
+  readonly sessions: readonly string[];
+  readonly spans: Readonly<Record<string, { readonly firstDate: string | null }>>;
+}
+
+export interface SinceReport {
+  /** The rows of sessions that are counted, and of no session when dated in range. */
+  readonly rows: ProbeRow[];
+  readonly sessions: {
+    readonly counted: number;
+    /** Every row dated before the day. */
+    readonly before: number;
+    /** Began before it and ran on: left out whole. */
+    readonly ranOn: number;
+    /** Nothing dated before the day, but the first turn held is not turn 1. */
+    readonly startNotHeld: number;
+  };
+  readonly rowsLeftOut: number;
+}
+
+/**
+ * THE ROWS OF THE SESSIONS THAT BEGAN ON OR AFTER `since` (a local day,
+ * inclusive). Whole sessions, never single rows: a session keeps one arm for
+ * its life and may have been running the older build. A row's day is its
+ * `date`, else its `at` in the store's zone (`mcp.recall` rows carry none).
+ *
+ * A session is left out when anything says it began earlier: a row dated before
+ * the day (`evidence` may hold rows that are not counted), or a summary of a
+ * rolled-up day that names it and begins before the day. It is also left out
+ * when its first held decision row is past turn 1: the turns before it are not
+ * held, so their day is unknown. Pure.
+ */
+export function probeSince(
+  rows: readonly ProbeRow[],
+  since: string,
+  opts: { readonly zone?: string; readonly evidence?: readonly ProbeRow[]; readonly rolled?: readonly RolledSessions[] } = {},
+): SinceReport {
+  const read = (row: ProbeRow): { session: string | null; date: string | null; turn: number | null } => {
+    const p = parsePayload(row);
+    const said = p?.["date"];
+    return {
+      session: typeof p?.["session"] === "string" ? p["session"] : null,
+      date: isDay(said) ? said : row.at === undefined ? null : localDate(row.at, opts.zone),
+      turn: p !== null && row.name === "recall.decision" ? count(p, "turn") : null,
+    };
+  };
+  const earlier = new Set<string>();
+  const later = new Set<string>();
+  const firstTurn = new Map<string, number>();
+  for (const row of [...rows, ...(opts.evidence ?? [])]) {
+    const { session, date, turn } = read(row);
+    if (session === null) continue;
+    if (date !== null) (date < since ? earlier : later).add(session);
+    if (turn !== null) firstTurn.set(session, Math.min(turn, firstTurn.get(session) ?? turn));
+  }
+  for (const day of opts.rolled ?? []) {
+    const first = day.spans["recall.decision"]?.firstDate ?? null;
+    if (first !== null && first >= since) continue;
+    for (const session of day.sessions) earlier.add(session);
+  }
+  const verdict = new Map<string, "counted" | "before" | "ranOn" | "startNotHeld">();
+  const kept: ProbeRow[] = [];
+  for (const row of rows) {
+    const { session, date } = read(row);
+    if (session === null) {
+      if (date !== null && date >= since) kept.push(row);
+      continue;
+    }
+    let v = verdict.get(session);
+    if (v === undefined) {
+      if (earlier.has(session)) v = later.has(session) ? "ranOn" : "before";
+      else v = !later.has(session) || (firstTurn.get(session) ?? 1) > 1 ? "startNotHeld" : "counted";
+      verdict.set(session, v);
+    }
+    if (v === "counted") kept.push(row);
+  }
+  const n = { counted: 0, before: 0, ranOn: 0, startNotHeld: 0 };
+  for (const v of verdict.values()) n[v] += 1;
+  return { rows: kept, sessions: n, rowsLeftOut: rows.length - kept.length };
+}
+
+/** The range, said above the tables. `rolled`: the summarized days, none of them counted. */
+export function renderSince(
+  since: string,
+  report: SinceReport,
+  rolled: { readonly days: number; readonly inRange: number },
+): string[] {
+  const s = report.sessions;
+  const lines = [
+    `since ${since}: every table below counts only sessions whose first turn is on or after that day`,
+    `${String(s.counted)} session(s) counted; left out: ${String(s.before)} dated before it, ${String(s.ranOn)} that began before it and ran on, ${String(s.startNotHeld)} whose first turn is no longer held (${String(report.rowsLeftOut)} row(s) in all)`,
+  ];
+  if (rolled.days > 0) {
+    lines.push(
+      `rolled-up days are not covered (a daily summary cannot be split by session): ${String(rolled.days)} left out, ${String(rolled.inRange)} of them with rows dated on or after ${since}`,
+    );
+  }
+  return lines;
 }

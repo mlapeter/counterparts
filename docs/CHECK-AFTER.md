@@ -409,6 +409,7 @@ arm and its assignment are unchanged. It reaches the live store only with the re
 read, split each arm's rows at that install and compare like with like (picks before it are the wider set).
 
 **Check, ~2026-12-22** (a week of the arm; a first look after a few days, ~12-18).
+- The read after 0.4.10 runs as `counterparts probe-oq4 --since <the day 0.4.10 was installed>`, on 2027-01-12.
 - `counterparts probe-oq4`, the "LT3-P preferences by arm" table: per arm, footnotes, full showings and bytes per
   turn, footnotes the render cut, picks, in full, degraded, capped, the picks' 0/1/2/3 ratings (unrated apart), and
   the non-rater measures from the credit pass: picks OPENED (expanded) and picks QUOTED verbatim, apart. **Only

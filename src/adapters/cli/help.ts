@@ -407,6 +407,9 @@ export const COMMAND_DETAIL: Record<string, readonly string[]> = {
     "With \"sessionArms\": true in the configuration (recall/arms.ts), a",
     "measured change runs its old path in about half the sessions; a table by",
     "arm follows for each one live: footnotes, expanded %, hit rate, ratings, n.",
+    "",
+    "--since counts only sessions that began on or after a day, whole sessions,",
+    "in every table, and says at the top how many it left out.",
   ],
   mechanisms: [
     "One line per memory mechanism: ● working this week, ◐ built but not firing,",
