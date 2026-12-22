@@ -543,7 +543,7 @@ node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts reviewer REVIEWER
 It prints a code (`cpr_…`) once, on stdout. It makes a new account even with spots closed, and a reviewer account
 never counts against the public spots. It refuses an address that already has one. Its memory fills with sample data (a made-up "Sam") at its first connection.
 
-**Where the sign-in goes depends on the directory.** Each gets its own reviewer account.
+**Where the reviewer's sign-in goes depends on the directory.**
 
 - **Anthropic's (Claude): never put credentials in its portal** (its docs, read 2026-12-01: community listings need no
   test account; if the listing goes to Verified review, a reviewer emails to ask for test access). Send the text below
@@ -553,9 +553,9 @@ never counts against the public spots. It refuses an address that already has on
 
 The text, for either:
 
-    Sign in at https://app.counterparts.ai/login?invite=1 (connecting the app sends you to the same page): type
-    REVIEWER_EMAIL under Email, paste the code under "Password or invite code", and press Continue. That signs you
-    in at once, with no email to wait for. The account holds sample data only.
+    Connect the app: it opens our sign-in page (on its own, that page is https://app.counterparts.ai/login?invite=1).
+    Type REVIEWER_EMAIL under Email, paste the code under "Password or invite code", and press Continue, not "Email
+    me a link". That signs you in at once, with no email to wait for. The account holds sample data only.
 
 When the review ends: `... main.ts reviewer revoke REVIEWER_EMAIL`. That ends everything at once: the codes, the
 web sessions and every connected app (the next call is refused). Expiry (`--days`) does the same within about ten
