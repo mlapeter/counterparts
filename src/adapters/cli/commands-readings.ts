@@ -6,17 +6,14 @@ import { delimiter, join } from "node:path";
 import { BOUNDARY_EVENT, MCP_RECALL_EVENT, RECALL_CREDIT_EVENT, RECALL_DECISION_EVENT, RECALL_RATED_EVENT } from "../../core/counterpart.js";
 import {
   PROBE_ROW_CEILING,
-  lt3dConsoleLine,
   lt3pConsoleLine,
   mergeProbe,
   mergeRatings,
   probeByArm,
-  probeLt3d,
   probeLt3p,
   probeOQ4,
   probeRatings,
   renderByArm,
-  renderLt3d,
   renderLt3p,
   renderProbe,
   renderRatings,
@@ -60,7 +57,7 @@ import { MEMORY_MECHANISMS, mechanismsLines, consoleVerdicts, plumbingLine, read
 import type { SettledReading } from "./mechanisms.js";
 import { noticingConsoleLine, noticingTotals } from "../claude-code/noticing.js";
 import type { NoticingTotals } from "../claude-code/noticing.js";
-import type { Lt3dReport, Lt3pReport } from "../../core/recall/probe.js";
+import type { Lt3pReport } from "../../core/recall/probe.js";
 // The process log `log` prints (`adapters/log/`).
 import { LOG_DAYS, logDates, readLog } from "../log/index.js";
 import type { LogEntry } from "../log/index.js";
@@ -169,13 +166,6 @@ export function probeCommand(dir: string, io: Io, namedDir: boolean): number {
       io.out("");
       for (const line of lines) io.out(line);
     }
-    // LT3-D (2026-12-01, `recall/demote.ts`): footnotes per turn and the held
-    // picks' ratings by arm, the row's own read.
-    const lt3d = renderLt3d(probeLt3d(rated));
-    if (lt3d.length > 0) {
-      io.out("");
-      for (const line of lt3d) io.out(line);
-    }
     // LT3-P (2026-12-01, `recall/prefs.ts`): the turn costs, the picks, their
     // ratings and whether a reply opened or quoted them, by arm.
     const lt3p = renderLt3p(probeLt3p(rated));
@@ -255,10 +245,9 @@ export function firedCommand(
     } catch {
       noticing = undefined;
     }
-    // LT3-D (2026-12-01, `recall/demote.ts`, an experiment): its counters over
+    // LT3-P (2026-12-01, `recall/prefs.ts`, an experiment): its counters over
     // the same seven calendar days, when some row names the arm. A read that
     // fails costs the line, never the view.
-    let lt3d: Lt3dReport | undefined;
     let lt3p: Lt3pReport | undefined;
     try {
       const since = startOfLocalDay(daysBefore(today, FIRED_DAYS - 1), store.zone());
@@ -267,14 +256,11 @@ export function firedCommand(
         store.eventLog({ name, sinceDay: fromDay, order: "desc", limit: PROBE_ROW_CEILING }).filter((r) => r.at >= since),
       );
       const probeRows = rows.map((r) => ({ name: r.name, day: r.day, payload: r.payload }));
-      lt3d = probeLt3d(probeRows);
-      // LT3-P (2026-12-01, `recall/prefs.ts`): the same rows.
       lt3p = probeLt3p(probeRows);
     } catch {
-      lt3d = undefined;
       lt3p = undefined;
     }
-    const experiments = [lt3d === undefined ? null : lt3dConsoleLine(lt3d), lt3p === undefined ? null : lt3pConsoleLine(lt3p)].filter((l): l is string => l !== null);
+    const experiments = [lt3p === undefined ? null : lt3pConsoleLine(lt3p)].filter((l): l is string => l !== null);
     if (json) {
       const verdicts = consoleVerdicts(store, today);
       const byId = new Map(report.rows.map((r) => [r.id, r]));
@@ -286,7 +272,6 @@ export function firedCommand(
           plumbing: plumbingLine(report),
           settled: settled ?? null,
           noticing: noticing ?? null,
-          ...(lt3d === undefined || lt3d.arms.length === 0 ? {} : { lt3d }),
           ...(lt3p === undefined || lt3p.arms.length === 0 ? {} : { lt3p }),
         }),
       );

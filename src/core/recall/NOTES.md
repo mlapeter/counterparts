@@ -2542,3 +2542,16 @@ both narrow. The arm and its assignment are unchanged.
   the Stop ask's pinned ceiling goes from 970 to 1,000 characters.
 - Check in `docs/CHECK-AFTER.md` ("FR2: `lineEnough` in the ask"): about a week after the release carrying it,
   target 30% or more answered; revert the words if it doesn't move.
+
+## 2026-12-22 — LT3-D ended and removed: nothing is held back for low ratings
+
+- The read (`docs/CHECK-AFTER.md`, "LT3-D") found the hold picked the right memories but touched about 4% of
+  footnotes and moved nothing visible, so the control arm's path, "shown as today", is everyone's. `demote.ts`, the
+  `held` verdict, the see-also check, the `LT3D_*` tunables and the probe's tables went; the 2026-12-01 entry above
+  is how it worked.
+- `ownerPreference` and `PREFERENCE_TAG` went with it: LT3-D's exemption was their only reader. LT3-P's pick and
+  HB1's habituation exemption read `aboutOwnerPreference`, unchanged.
+- What it left in a store stays and is ignored: `lt3d`, `arms["lt3d-demote"]` and `steps.lt3dHold` on decision rows
+  until they roll up, and the box-3 note `lt3d-hold`. Doctor's step line names `lt3dHold` while such rows are in
+  its window, as it does any step it doesn't know. `test/ended-arms.test.ts` holds a store with all of it.
+- `surfaceSetFields()` loses `lt3d`, so `tools/parallel`'s surface hash moves, as it did when the field came in.

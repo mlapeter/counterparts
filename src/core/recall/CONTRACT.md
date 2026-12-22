@@ -770,16 +770,14 @@ session. Nothing is backfilled. A label, like standing:
 nothing about what is recallable or ranked moves. Episodes record their directory on
 `origin_scope` from 2026-09-30 on.
 
-## 6d. Two measured experiments on what the quiet tier shows (2026-12-01, LT3)
+## 6d. A measured experiment on what the quiet tier shows (2026-12-01, LT3)
 
-Both run only on a store whose host configuration says `"sessionArms": true` (the owner's),
-each on its own session arm (`arms.ts`), and a turn with no arm for either runs the path
-above unchanged. The deliberate path is untouched by both. Owner rulings and standing
-preferences are ONE definition, `owner-preference.ts#ownerPreference`, read by both.
+It runs only on a store whose host configuration says `"sessionArms": true` (the owner's),
+on its own session arm (`arms.ts`), and a turn with no arm for it runs the path above
+unchanged. The deliberate path is untouched. A second one, LT3-D (hold back what keeps being
+rated 0-1), ended 2026-12-21 and is gone: nothing is held back for low ratings, past what
+habituation does (NOTES 2026-12-22).
 
-- **LT3-D, hold back what keeps not helping (`demote.ts`).** A memory rated 0-1 as a
-  footnote in two or more earlier sessions and never 2-3 is turned away as `held` for up
-  to `LT3D_HOLD_DAYS`; an owner ruling or preference never is.
 - **LT3-P, owner preferences in full (`prefs.ts`). AN EXPERIMENT THAT BYPASSES THE LOUD
   TIER'S FLOOR** (`FLOOR_STRONG_DEFAULT_UNITS`, 4.5 units) for these memories: an owner
   preference about the owner or us in the owner's words (`aboutOwnerPreference`: never `said_by` self or inferred; since 2026-12-18 also a standing ruling's shape, `standingShape`: no `event_date`, no `status` planned / proposed / asked, no `said_by`-empty row carrying `status` or `occurred_on` or learned since `SAID_BY_SINCE`, no `kind` self unless the owner said it, no thanks title) the gate footnoted from the turn (today's quiet-tier candidacy: words, meaning, spreading, priming, a date; not a quiet

@@ -249,7 +249,7 @@ describe("OQ4's header, through the UserPromptSubmit hook", () => {
     const t = prompt(a, oldS, "the rotary compost tumbler again");
     expect(t.footnotes.length).toBeGreaterThan(0);
     expect(t.injection).toContain(FOOTNOTE_HEADER_STEP_2);
-    // Other arms may still be live that day (LT3-D runs to 12-21): exactly those, OQ4 absent.
+    // Other arms may still be live that day (LT3-P): exactly those, OQ4 absent.
     expect(decisionRow(a, oldS)["arms"]).toEqual(armsFor(oldS, "2026-12-15")?.arms);
     expect("oq4-header" in ((decisionRow(a, oldS)["arms"] ?? {}) as Record<string, unknown>)).toBe(false);
   });
@@ -263,7 +263,6 @@ describe("OQ4's header, through the UserPromptSubmit hook", () => {
     const row = decisionRow(a, s);
     expect("arms" in row).toBe(false);
     expect("armsWould" in row).toBe(false);
-    expect("lt3d" in row).toBe(false);
   });
 });
 

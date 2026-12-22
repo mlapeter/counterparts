@@ -6,8 +6,8 @@
  * lot".
  *
  * THE RULE. On an ambient turn, a memory that is an owner preference ABOUT HIM
- * OR US (`owner-preference.ts#aboutOwnerPreference`, built on the one wider
- * definition LT3-D exempts by; Mike 08:11, "go with the lean") and that the turn CUED into the quiet tier — today's footnote
+ * OR US (`owner-preference.ts#aboutOwnerPreference`; Mike 08:11, "go with the
+ * lean") and that the turn CUED into the quiet tier — today's footnote
  * candidacy, nothing new: the gate footnoted it, by the turn's words or
  * meaning, not as a quiet pointer (`via: "link"`) or a see-also — is shown IN
  * FULL, with its id, in its own block, instead of as an 80-byte title. At most

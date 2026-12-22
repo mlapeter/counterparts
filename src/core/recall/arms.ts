@@ -51,16 +51,7 @@ export const ARMS: readonly ArmSpec[] = [
   {
     // UNLIKE OQ4: "new" is the experiment, not a shipped default. A turn with
     // no arm for it (a store not opted in, or past the end) runs today's path
-    // (`index.ts` reads `turn.arms.arms[LT3D_ARM]`, never `armOf`).
-    name: "lt3d-demote",
-    start: "2026-12-01",
-    end: "2026-12-21",
-    description:
-      "LT3-D: old = shown as today (the would-be hold logged), new = a memory rated 0-1 in 2+ earlier sessions and never 2-3 held back from the quiet tier for up to 7 lived days. recall/demote.ts; docs/CHECK-AFTER.md, LT3-D.",
-  },
-  {
-    // As LT3-D: "new" is the experiment, and a turn with no arm for it runs
-    // today's path (`index.ts` reads `turn.arms.arms[LT3P_ARM]`, never `armOf`).
+    // (`index.ts` reads `turn.arms.arms[LT3P_ARM]`, never `armOf`).
     name: "lt3p-prefs",
     // After OQ4's last day (12-14), so it never hides OQ4's header mid-read (Mike, 12-01 08:11).
     start: "2026-12-15",
