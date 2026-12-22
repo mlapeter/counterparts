@@ -980,6 +980,14 @@ export class Accounts {
     return { id, code, expiresAt };
   }
 
+  /**
+   * Whether `code` is an invite that still works: "Check your email" carries only such a code on Send again, and says
+   * nothing of a mismatch beside it. Only someone already holding the code can ask.
+   */
+  isLiveInvite(code: string): boolean {
+    return this.liveInvite(code.trim()) !== null;
+  }
+
   private liveInvite(code: string): string | null {
     // No code still costs one lookup, so "no invite" and "a bad invite" take the same time.
     if (code.length === 0) code = "\u0000";

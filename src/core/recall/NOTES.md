@@ -2604,3 +2604,39 @@ turn's block went from 616 to 658 bytes at the default 2,048 budget (629 to 674 
 average, +163 at most, no footnote lost, largest block 1,108 bytes. 36 of 41 summary lines gained a
 title (37 of 42 at 9,000); in the other five the words reached the summary itself and no part enough.
 Test: `test/fold-lead.test.ts`. Check: `docs/CHECK-AFTER.md`.
+
+## 2026-12-22 — an old fact keeps its label after its replacement is forgotten
+
+**The problem.** On a copy of a real store, 159 of 2,031 live replaced memories showed no label: their
+replacement had been forgotten (146) or itself corrected (13). Recall printed them as current.
+
+**Why it was so.** #311 (10-01) decided a gone holder "hides nothing": an answer whose question was
+later removed should come back rather than vanish. That was for the wake, which HIDES a replaced
+memory, and almost nothing was being forgotten yet. #408 then gave the label the same rule, so a label
+vanished with its holder too. Hiding still follows #311; only the label changed.
+
+- **A lookup beside `headOf`, not a change in it.** About twenty callers use `headOf` to hide, swap,
+  skip or close. Following the chain there would have hidden the 52 with a live end behind it.
+- **Corrected in the middle.** Read by hand: in all 11 chains with a live end, what corrected the
+  replacement carries the thread on, and none says the old memory holds after all. If one ever does,
+  the label still points at the memory that says so.
+- **Held for deletion.** The label used to print the id of a replacement deleted in chat until it was
+  erased (24 hours). It now names the one before it, or one after it that still stands, or nothing.
+  Facts mode keeps "a later version" when there is no other.
+- **Past a fold, only live ones** (reviews of #1091): when a fold, or what changed it, was corrected or
+  forgotten, the walk stops with the answer it had. What happened to the fold may be about another part.
+- **Changed back** (same reviews): when the chain returns to the memory by the last settle made, it
+  is current, whatever is live on the way. Last by the settle trail's sequence, not `pairOrder`: a pair the
+  dream flagged early can be the last one settled. By an older one, the newer settles still stand.
+- **Checked against `headOf`** in `test/earlier-grid.test.ts`: every difference has a reason. **One known
+  exception, not in the grid and not fixed:** X replaced by P and by Q, Q held for deletion and itself replaced
+  by N. The label says P where `headOf` says N, for the 24 hours of the hold.
+- **Beside a fold's lead** (`fold-lead.ts`): a summary whose own replacement has faded now says so,
+  and then leads with no part, by that file's rule.
+
+**Cost.** Replayed through the prompt hook at the default 2,048 budget on two copies, before and
+after: 459 turns (300 ordinary titles, and the 159 themselves as the question), the same ids in the
+same order on every one, no footnote lost, +0.9 bytes on average and +56 at most. Over the last 3,000
+recorded turns the labels would have added 0.17 bytes a turn: 12 turns showed such a memory. A lookup
+takes about 0.1 ms, only for a memory something replaced.
+Test: `test/earlier-after-fade.test.ts`. Check: `docs/CHECK-AFTER.md`.

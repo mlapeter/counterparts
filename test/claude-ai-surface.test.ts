@@ -272,7 +272,7 @@ const REVIEWED: Record<string, unknown> = {
       // P8 lane A review (2026-12-06): every recall claim but the faded one tightened for room (−298 characters, no
       // claim dropped), and the facts claim says when an open item or state was last written ("updated"). Re-read
       // against claude.ai's trim: it renders recall's fields only, not these claims, so its words still hold.
-      "de58f0a320",
+      "4939f1847e",
       "a23c7c01cc",
       "64a5726c89",
       "056871d394",
@@ -282,8 +282,8 @@ const REVIEWED: Record<string, unknown> = {
       "756d217645"
     ],
     "fields": {
-      "question": "090112a6c7",
-      "mode": "bd996c592a",
+      "question": "1812026558",
+      "mode": "d90fd8cf85",
       "page": "aa1b4f19b4",
       "handle": "2f790a5b27",
       "ids": "179f71ee22",
@@ -336,7 +336,7 @@ const REVIEWED: Record<string, unknown> = {
   },
   // DIR3 (2026-12-15): claude.ai's negatives are its own facts now; these hash the every-host words they were read against.
   "remember.negativeExamples": "2aebeae650",
-  "recall.negativeExamples": "cc0768ea33",
+  "recall.negativeExamples": "97eea99796",
   "status.negativeExamples": "c8e7334099",
   "session_end.negativeExamples": "0c25b2047a",
   "chapter.negativeExamples": "bc18a17162",

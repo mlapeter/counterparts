@@ -4,7 +4,6 @@
  */
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { createServer as createNetServer } from "node:net";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
@@ -13,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { scriptArgs } from "../../src/adapters/runtime.js";
 import { openDb } from "../../src/core/store/db.js";
 import { backupFromEnv, overrideGuard, readEnv } from "../src/main.js";
-import { RECOVERY, tempRoot } from "./helpers.js";
+import { RECOVERY, freePort, tempRoot } from "./helpers.js";
 
 const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 
@@ -69,12 +68,8 @@ describe("the entry point", () => {
     const invite = spawnSync(process.execPath, [...scriptArgs(MAIN), "invite", "--note", "test"], { env, encoding: "utf8", timeout: 30_000 });
     assert.equal(invite.status, 0, invite.stderr);
     assert.match(invite.stdout.trim(), /^cpi_[A-Za-z0-9_-]{43}$/);
-    // PORT=0 is refused (a real port is required); take one the system says is free
-    // (a random pick collided with another test file's listener under Node's parallel runner).
-    const probe = createNetServer();
-    await new Promise<void>((r) => probe.listen(0, "127.0.0.1", () => r()));
-    const port = (probe.address() as { port: number }).port;
-    await new Promise<void>((r) => probe.close(() => r()));
+    // PORT=0 is refused: a real port is required.
+    const port = await freePort();
     const child = spawn(process.execPath, [...scriptArgs(MAIN), "serve"], { env: { ...env, PUBLIC_ORIGIN: `http://127.0.0.1:${String(port)}`, PORT: String(port) }, stdio: ["ignore", "ignore", "pipe"] });
     try {
       let err = "";

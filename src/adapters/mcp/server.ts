@@ -58,7 +58,7 @@ import { MCP_OVERSIZE_EVENT, MCP_PART_EVENT, MCP_RECALL_EVENT, MCP_WRITE_EVENT, 
 import { closeHints, holdsHints, HOLDS_HINT_SHOWN_EVENT, mayCloseSubject, mayEndHolds, noteCloseHintsShown } from "../../core/close-hint.js";
 import { SAME_DATED_HINT, SAME_DATED_SHOWN_EVENT, SAME_DATED_TUNABLES, dateHintNote, dateHints, noteDateHintShown } from "../../core/date-hint.js";
 import type { OpenItemHead } from "../../core/close-hint.js";
-import { CONTRADICTION_TUNABLES, HELD_HINT, NEIGHBOURS_HINT, SLOT_HINT, RETELL_SOURCE, contentWords, retellSettleStands, retoldNote } from "../../core/reconsolidation.js";
+import { CONTRADICTION_TUNABLES, HELD_HINT, NEIGHBOURS_HINT, SLOT_HINT, RETELL_SOURCE, THEY_SAID, contentWords, retellSettleStands, retoldNote, theirsBehindNote, slotExempt, theySaid } from "../../core/reconsolidation.js";
 import type { AskFolders, Neighbour } from "../../core/reconsolidation.js";
 import { addDays, daySpan, localDate, todayIn } from "../../core/time.js";
 import { updatedDay } from "../../core/updated.js";
@@ -73,7 +73,7 @@ import { loadGateState } from "../../core/recall/index.js";
 import type { SemanticSource } from "../../core/recall/index.js";
 import { headOf } from "../../core/recall/standing.js";
 import { AUTHOR_DIMENSIONS } from "../../core/remember/index.js";
-import { CACHE_SCHEMA_VERSION, CORE_ABOUT_MARKS, SCHEMA_VERSION, StoreError, paths, schemaAhead } from "../../core/store/index.js";
+import { CACHE_SCHEMA_VERSION, CORE_ABOUT_MARKS, PLAN_STATUSES, SCHEMA_VERSION, StoreError, paths, schemaAhead, statusOf } from "../../core/store/index.js";
 import type { AboutMark, DreamRow, FeelingInput, MemoryRow, TraitInput } from "../../core/store/index.js";
 import { isLocked } from "../../core/store/db.js";
 import type { Band, Kind } from "../../core/types.js";
@@ -317,6 +317,7 @@ import {
   cacheAheadRefusal,
   uninstallRouteWords,
   memoryHomeWords,
+  RECALL_MODE_DEFAULTED,
   RECALL_MODE_WORDS,
   STILL_DATED_HINT,
   MAY_CLOSE_HINT,
@@ -407,6 +408,7 @@ export {
   NO_DESKTOP_SESSION,
   desktopWriteUpAsk,
   dreamHow,
+  RECALL_MODE_DEFAULTED,
   RECALL_MODE_WORDS,
 } from "./server-words.js";
 export { hostScope, resolveScope, SEEN_SESSIONS } from "./server-options.js";
@@ -2815,9 +2817,9 @@ export class McpServer {
    * settled or why it was not; on a belief, a core memory, a current-state
    * fact, an entity or a protected memory, when the writer SENT a `how`, that
    * it was not applied and which path ran instead. Nothing when nothing was
-   * declared.
+   * declared. `noSettle`: a writer that can't settle isn't asked to.
    */
-  private settledOf(deposit: DepositResult, sentHow: boolean): Record<string, unknown> {
+  private settledOf(deposit: DepositResult, sentHow: boolean, noSettle = false): Record<string, unknown> {
     // HELD (2026-10-09, the update guard): the memory named in `updates`
     // looked unrelated, so nothing was settled or linked. Its own words come
     // back with the ask the neighbours carry, and the two ids to settle with.
@@ -2852,6 +2854,7 @@ export class McpServer {
           ...(o.archived === null ? {} : { archived: o.archived }),
           ...(o.closed.length === 0 ? {} : { closedFlags: o.closed }),
           ...(o.note === undefined ? {} : { note: o.note }),
+          ...(noSettle || o.over === null ? {} : this.theirsBehind(deposit, o.how, o.over)),
         },
       };
     }
@@ -2882,6 +2885,31 @@ export class McpServer {
                 ? "the memory it updates is protected by the owner"
                 : `the update did not reach an ordinary memory (${r.reason})`;
     return { settled: { ok: false, applied: false, path: r.path, reason: r.reason, detail: `how was not applied: ${why}.` } };
+  }
+
+  /**
+   * THE PERSON'S WORDS, NOW BEHIND SOMETHING NOT SAID TO BE THEIRS (2026-12-22;
+   * a line, not a gate): the write that did it is told: a plain one with the way back, any other to check with them.
+   * A label only copied from the old memory (`facts.inherited`) says nothing
+   * about who said the new words, so it is told too. Not when a `done`
+   * memory settles over an ask, a plan or a proposal: they asked, and it is
+   * finished. A standing rule stays told: a writer often marks its own guess `done`.
+   */
+  private theirsBehind(deposit: DepositResult, how: string, over: string): { theirs?: string } {
+    if ((how !== "changed" && how !== "corrected") || deposit.memoryId === null) return {};
+    const store = this.counterpart.store;
+    const holds = deposit.memoryId;
+    const [now, was] = [store.row(holds), store.row(over)];
+    if (now === undefined || was === undefined || theySaid(was) === null) return {};
+    const plan = statusOf(was.status);
+    if (now.status === "done" && plan !== null && PLAN_STATUSES.includes(plan)) return {};
+    if (theySaid(now) !== null && deposit.facts?.inherited.includes("saidBy") !== true) return {};
+    // Already behind a newer one of theirs: not their current words.
+    const behind = store.contradictionsOf([over]).get(over) ?? [];
+    if (behind.some((p) => p.state === "settled" && p.over === over && p.holds !== null && p.holds !== holds && theySaid(store.row(p.holds)) !== null)) return {};
+    // Turning it round brings back neither a date nor a closed item, and the guard refuses it for a reading or the world.
+    const back = how === "changed" && deposit.reminder === undefined && deposit.thread?.closed !== true && (!slotExempt(now) || slotExempt(was));
+    return { theirs: theirsBehindNote(back, over, holds) };
   }
 
   /**
@@ -3196,15 +3224,15 @@ export class McpServer {
     if (s === undefined) return {};
     const row = this.counterpart.store.row(s.over);
     const title = row === undefined ? null : (row.title ?? lineOf({ body: row.body }));
-    return { slot: { pair: s.pair, over: s.over, ...(title === null ? {} : { title }), rule: s.rule }, slotHint: this.settleHint(SLOT_HINT) };
+    return { slot: { pair: s.pair, over: s.over, ...(title === null ? {} : { title }), ...(theySaid(row) === null ? {} : { saidBy: THEY_SAID }), rule: s.rule }, slotHint: this.settleHint(SLOT_HINT) };
   }
 
   /**
    * `recall` — the deeper look. Deposits no memory and touches no physics.
    * Three kinds of ask, exactly one per call:
    *
-   *   - a QUESTION, with a REQUIRED `mode` (Release B, 2026-10-03): `facts`
-   *     (`facts.ts`) or `meaning` (`meaning.ts`), each its own path with its
+   *   - a QUESTION, with a `mode` (Release B, 2026-10-03): `facts`
+   *     (`facts.ts`; the default since 2026-12-22, #847) or `meaning` (`meaning.ts`), each its own path with its
    *     own ranking and its own answer — labeled lines, shipped as `answer`;
    *   - `ids` or a `handle`: an exact address, read whole (`deliberate.ts`).
    *     They take no mode: opening a memory is not a search. A `mode` sent
@@ -3289,7 +3317,7 @@ export class McpServer {
     if (this.observer) return this.standDown("recall");
     // `query` IS `question` (2026-10-14, lightly held): the model sent `query`
     // about twice a day and was refused `no-argument`. Read at the root rather
-    // than refused; `question` wins when both are sent. A mode is still required.
+    // than refused; `question` wins when both are sent.
     const asSent = sent["question"] === undefined && sent["query"] !== undefined ? { ...sent, question: sent["query"] } : sent;
     // A NIGHT RUN'S SHORT IDS (2026-10-23, lean bundles): `ids` and `handle`
     // from this session's dream or reflection — m14, c2, c2#3 — read back to
@@ -3340,7 +3368,7 @@ export class McpServer {
     // handle, or by a facts question that asks for exactly that.
     const stillOpenAsked =
       (typeof handle === "string" && handle.trim().toLowerCase() === STILL_OPEN_HANDLE && args["question"] === undefined && args["ids"] === undefined) ||
-      (handle === undefined && args["ids"] === undefined && args["mode"] === "facts" && typeof args["question"] === "string" && asksStillOpen(args["question"]));
+      (handle === undefined && args["ids"] === undefined && (args["mode"] ?? "facts") === "facts" && typeof args["question"] === "string" && asksStillOpen(args["question"]));
     // LAST NIGHT, WHOLE (2026-10-26, OL1b): "last dream" / "last night".
     if (isLastNightHandle(handle) && args["question"] === undefined && args["ids"] === undefined) {
       return this.lastNightTool(String(handle).trim().toLowerCase());
@@ -3350,7 +3378,7 @@ export class McpServer {
       if (page !== undefined && (typeof page !== "number" || !Number.isInteger(page) || page < 1)) {
         return this.refuse("recall", "page-not-a-positive-integer", {});
       }
-      return this.stillOpenTool(typeof page === "number" ? page : 1, handle === undefined, this.nightClosed());
+      return this.stillOpenTool(typeof page === "number" ? page : 1, handle === undefined, this.nightClosed(), handle === undefined && args["mode"] === undefined);
     }
     const question = args["question"];
     const ids = args["ids"];
@@ -3381,10 +3409,10 @@ export class McpServer {
     const asked = typeof question === "string" && question.trim().length > 0;
     const addressed = (typeof handle === "string" && handle.trim().length > 0) || askedIds.length > 0;
 
-    // A QUESTION, alone: a mode answers it.
+    // A QUESTION, alone: a mode answers it, facts when it names none (#847: a
+    // host that loads tools late guesses `{query}`, and a refusal read as "memory failed").
     if (asked && !addressed) {
-      if (mode === undefined) return this.refuse("recall", "mode-required", { modes: RECALL_MODE_WORDS });
-      return this.askQuestion(question, mode, typeof page === "number" ? page : 1);
+      return this.askQuestion(question, mode ?? "facts", typeof page === "number" ? page : 1, mode === undefined);
     }
 
     // Whose call this is, asked ONCE (review of #390): on Claude Code it is a
@@ -3793,7 +3821,7 @@ export class McpServer {
     return d === null ? {} : { updated: d };
   }
 
-  private stillOpenTool(page: number, routed: boolean, closed: ReadonlySet<string> = NOTHING_CLOSED): ToolResult {
+  private stillOpenTool(page: number, routed: boolean, closed: ReadonlySet<string> = NOTHING_CLOSED, modeDefaulted = false): ToolResult {
     // For this folder, as its wake reads it (O2, 2026-10-26): its own first,
     // the personal ones after, another folder's work not listed or counted;
     // a joined folder the setting has off is not this one's (`folderOn`).
@@ -3828,6 +3856,7 @@ export class McpServer {
         // The check-before-advising line (P8 §4), where a transcript source exists.
         ...(this.transcriptsOffered() ? { check: CHECK_LOG_LINE } : {}),
         ...(routed ? { routed: "a facts question asking what is still open is answered by this handle" } : {}),
+        ...(modeDefaulted ? { modeDefaulted: RECALL_MODE_DEFAULTED } : {}),
         total: items.length,
         page: at,
         pages,
@@ -3886,7 +3915,7 @@ export class McpServer {
    * answer is the mode's own rendering, shipped whole as `answer`; the ids it
    * showed go to the seen set and the quotable record.
    */
-  private async askQuestion(question: string, mode: "facts" | "meaning", page: number): Promise<ToolResult> {
+  private async askQuestion(question: string, mode: "facts" | "meaning", page: number, modeDefaulted: boolean): Promise<ToolResult> {
     const embedded = await embedQuestion(this.embedder, question);
     // THE GATE AGAIN, after this tool's wait: a migration that committed
     // during the embedding's round-trip must not be recalled past.
@@ -3974,6 +4003,7 @@ export class McpServer {
     const payload: Record<string, unknown> = {
       path: "question",
       mode,
+      ...(modeDefaulted ? { modeDefaulted: RECALL_MODE_DEFAULTED } : {}),
       reason: row.reason,
       semantic: row.semantic,
       ...body,
@@ -4435,7 +4465,7 @@ export class McpServer {
         ? { refused: "One kind of ask per call: a question (with a mode), ids, or a handle." }
         : {}),
       ...(result.reason === "no-argument"
-        ? { refused: `Send a question with mode (${RECALL_MODE_WORDS}), or ids, or a handle.` }
+        ? { refused: `Send a question (${RECALL_MODE_WORDS}), or ids, or a handle.` }
         : {}),
       memories: bounded.memories.map((m) => ({ ...m })),
       /** The label the ruling of 2026-09-04 put on every delivered chapter,

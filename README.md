@@ -1,5 +1,7 @@
 # Counterparts
 
+> **Using the Claude Code plugin or the sidebar? Update to 0.4.10 or later:** it fixes a [security problem](https://github.com/mlapeter/counterparts/security/advisories/GHSA-7r8m-p5j4-rhfm) when Cursor or Grok Build is used on the same computer.
+
 **Long-term memory for Claude Code, written by Claude itself.**
 
 Agents are great. What you're missing is a counterpart.
@@ -73,7 +75,7 @@ walkthrough is in [`docs/QUICKSTART.md`](docs/QUICKSTART.md).
   credentials in recognisable shapes (API keys, tokens, private keys, passwords in URLs, a
   value after a name like `password=` or `api_key:`), and most passwords named in a sentence
   ("my wifi password is …", "the PIN is …"), and door, lock, lockbox, gate, alarm, keypad,
-  garage and backup codes given with their digits ("the gate code is #1234"): the value
+  garage and backup codes given with their digits ("the gate code is …"): the value
   goes, the sentence stays. Memories saved before a release that widens this keep their
   words; older conversation text and the last exchange read back redacted. Not every
   secret has a shape, so don't paste things you wouldn't want kept.

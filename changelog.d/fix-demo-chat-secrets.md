@@ -1,0 +1,1 @@
+- **Tightens the demo's secret filter.** Hosted demo only.

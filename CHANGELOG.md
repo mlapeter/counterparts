@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.4.10 — 2026-12-22
+
+**Security fix. If you have the Claude Code plugin or the sidebar, please update**, and don't use AI chat in Cursor or Grok Build on that computer until you have.
+
+In Claude Code: `/plugin` → Marketplaces → counterparts → **Update marketplace**. Or in a terminal:
+`claude plugin marketplace update counterparts && claude plugin update counterparts@counterparts`
+Then restart Claude Code.
+
+The sidebar brings this plugin with it, so this includes you if you only installed the sidebar. Updating npm, or only the sidebar, doesn't update the plugin. If you uploaded our plugin to claude.ai, it needs replacing too: the steps are in the [advisory](https://github.com/mlapeter/counterparts/security/advisories/GHSA-7r8m-p5j4-rhfm). An npm install with no plugin or sidebar isn't affected.
+
+**Why:** Cursor is reported to import Claude Code plugins' hooks and to drop part of each command. With our plugin, versions 0.3.13 to 0.4.9, that could run a chat message as shell commands without asking you. We confirmed our half in a test. We have not tried it inside those apps, and we don't know of it happening to anyone. If you have used both, see the [advisory](https://github.com/mlapeter/counterparts/security/advisories/GHSA-7r8m-p5j4-rhfm).
+
+Also in this release: Counterparts' hooks ignore input in the format Cursor documents.
+
+No store-format change.
+
+- **The Claude Code plugin's hook commands are written as one string.** Claude Code runs them
+  through the shell, on macOS, Linux and Windows, and a plugin folder with a space in its path
+  works as before. To get it, update the plugin: `/plugin` → Marketplaces → counterparts →
+  Update marketplace, then restart Claude Code. That moves the sidebar plugin too. In a
+  terminal: `claude plugin marketplace update counterparts && claude plugin update
+  counterparts@counterparts`.
+- **An npm install says when its Claude Code plugin is behind.** Updating npm doesn't move the
+  plugin, and updating only the sidebar leaves the core plugin where it was. A plugin older than
+  0.4.10 is now named at session start, on at most three days, and in `counterparts doctor`,
+  with the step that updates it.
+- **Counterparts' hooks ignore input in the format Cursor documents.** Those chats aren't saved
+  to your memory. We haven't tested this inside Cursor or Grok Build.
+
 ## 0.4.9 — 2026-12-15
 
 Feelings carry a strength again (faint, mild, strong, overwhelming), and the latest feeling recorded on a memory sets its weight, so an apology or new information can soften an old memory; a later feeling given no strength no longer lowers anything. Nothing is rewritten on upgrading, but a memory that already has a later feeling is read by it from now on, so a few memories carry less weight or stop counting as strongly felt. Fixed: transcript search, new in 0.4.8, could index nothing on the npm install: on a store with many captured turns, listing them ran past the background worker's time budget on every run (the author's indexed none). After upgrading, the worker catches up over its next several runs and uses more memory than usual while it does. Also: every old version of your counterpart's page is kept now, your rulings are no longer shown less after "no help" ratings, deleting a memory also takes its title off a chapter named after it, and recall reads a coming date as the coming one ("starting January 20", asked in December, is next month). Hosted: the online demo, clearer welcome and setup steps, and on claude.ai the factual starter notes only, plainer tool descriptions and a first meeting offered once. No store-format change (store v15, cache v7), nothing migrated, and no `counterparts connect`: after upgrading, restart the dashboard and every open Claude Code session. Going back to 0.4.8 is a reinstall with no store restore: `counterparts disconnect`, 0.4.8's install, then `counterparts connect`. 0.4.8 reads feelings its old way again, and its nightly cleanup deletes page versions older than 90 days.

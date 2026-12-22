@@ -133,7 +133,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     (`Accounts#endExpiredReviewers`), so expiry ends existing connections within about ten minutes, not
     only new sign-ins. Revoke only ever touches an account the command made (`people.kind = 'reviewer'`),
     and such an account takes no public spot. The lookup by the code's hash runs for every ask, so a
-    wrong code costs and reads like any ask and goes on as an invite code.
+    wrong code costs like any ask and goes on as an invite code. Anything typed there that isn't a live invite adds
+    one line to "Check your email" ("If you were given a password, it didn't match..."), the same for every address
+    and every kind of miss, and is never written back into the page (2026-12-22).
 12. **The login page never says who has an account.** It shows the same words whether a link went out or not (they
     change with this hour's email cap, never with the address: "lots of people are signing up right now" is said to
     everyone alike once the cap is reached, chosen by the count read before the ask), and
@@ -328,7 +330,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
 
     Optional, each off when unset (2026-11-17; `main.ts#opsEnv`), each trimmed, and a malformed one turns its feature
     off with a warning at start, never a refused start: `HOSTED_COUNTS_TOKEN` (§40; 24+ characters, no whitespace),
-    `HOSTED_ALERT_EMAIL` (§42; one address), `HOSTED_STORAGE_ALERT_BYTES` (§42; a whole number of bytes).
+    `HOSTED_ALERT_EMAIL` (§42; one address), `HOSTED_STORAGE_ALERT_BYTES` (§42; a whole number of bytes),
+    `HOSTED_OPENAI_APPS_CHALLENGE` (one token, no spaces: `GET` and `HEAD /.well-known/openai-apps-challenge` answer
+    it as plain text, exactly, never cached; unset or blank, that path is an ordinary 404. `src/openai-challenge.ts`).
 23. **Rate limits** on the open endpoints: 30 registrations an hour per IP, 600 token calls an hour per IP, and 300
     authorization starts an hour per IP (each can make the server fetch a CIMD document).
 
@@ -599,9 +603,17 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     Starting anyway would make empty control databases and replicate them over the real ones. The same rule stands in
     front of every control restore (`restoreControl`: the CLI's `restore control` and `--all` too). The control key is
     adopted only when no control file here is kept.
+    - **An accounts database that is missing or empty where there should be one is refused** (2026-12-22,
+      `main.ts#emptyAccountsRefusal`; last in `prepareVolume`, so after a restore and before anything opens the
+      database or the sidecar starts; with `BACKUPS=off` too). Empty means no person and no store row, any state.
+      "Should be one" means a store's database on this volume, a store's key object in the bucket, or a non-empty
+      `accounts.sqlite-wal` beside a missing or 0-byte file; the control key
+      and the control replicas don't count, since a new server has both before anyone signs up. The bucket is asked
+      only when the database is empty and the volume shows neither, so this can't stop a server with accounts; if it
+      doesn't answer then, the start refuses. An empty file is never opened (SQLite deletes the `-wal` beside one).
     - **A volume that lived beside a bucket with NO control key is refused** (R7, `main.ts#emptyBucket`). Lived means
       a person or a store in the accounts database (any state), or a store's dir. An accounts database that isn't
-      one has its own refusal, with no `NEW_BUCKET`. Starting would make the volume a control key in that bucket and back the control databases up there:
+      one (damaged; one that is only empty counts as nobody, above) has its own refusal, with no `NEW_BUCKET`. Starting would make the volume a control key in that bucket and back the control databases up there:
       with a wrong `R2_BUCKET` or `R2_ENDPOINT`, every control write from then on goes to the wrong bucket. The
       refusal names the case it thinks it is, from what the volume holds, in this order:
       - `backups-turned-on` in `keys.sqlite` without `control-key-in-bucket`: a `NEW_BUCKET` start turning backups on
@@ -725,7 +737,12 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       cached time; it never calls R2. Each look while stale logs `[hosted] backup.uploads.stale minutes=<n>
       reason=<no-rise|list-failed|heartbeat-failed>`, and the first look that sees a rise again logs
       `[hosted] backup.uploads.ok after=<n>`. Since `/readyz` answers `503` while backups are stale (and a restart
-      doesn't fix that), never point a restart policy or a load balancer at it: Railway calls it at deploy time only.
+      doesn't fix that), never point a restart policy or a load balancer at it.
+    - **`/livez`** (2026-12-22) is what the platform's healthcheck asks, since Railway keeps asking after the deploy
+      and restarts a server that keeps failing. It is `/readyz` without `backups` and `keys`: `503` only when start-up
+      hasn't finished, or a control database stops answering through the handle held open. Stale
+      backups and damaged keys never turn it red: a restart would turn a mostly working server into one that doesn't
+      start. Nor does a control database file gone or damaged while the handle still answers. `hold` answers it too.
 34. **`/mcp` limits, per account, loose to start** (`limits.ts`):
     - `tools/call`: 120 a minute and 1,500 an hour;
     - 8 POSTs in flight at once;
@@ -1180,6 +1197,10 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   and what the panel shows as kept. It is never in a store, the control database or a backup. A visitor is erased 14
   days after their last message (the app's timer, `Demo#sweep`) or at once (`POST /demo/erase`), through the
   account's delete path (`deleteAccount`), and their rows go with them.
+- **The demo's secret filter (12-22).** Chat lines, kept items, steps and the cached wake go through the engine's
+  secrets scan before they are written or cut. A value named in the visitor's message (`secretsIn`, read with the line
+  before it) is taken out of the reply, the steps and every tool call that turn; it is held in memory for the turn only.
+  The page shows a few plain words in its place, the same on the answer and on a reload. Test: `demo-secrets.test.ts`.
 - **Spend fails closed.** Each model call reserves its worst case against the day's cap (`spend.ts`, pot `demo`,
   the UTC day, in the control database) before it is sent, and settles to the real usage after; a call that throws
   is settled at its whole reservation, and the demo's model never retries by itself. The switch is asked again
@@ -1213,7 +1234,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   the press, after the sign-up's backup hook, and only from the browser whose demo cookie is that visitor's (any other
   browser signs up or in and moves nothing, though a keep that made the account moves at a later sign-in to exactly
   it from the chatting browser, within 14 days), a NEW account gets the panel's memories that are still live, written as
-  rows into its own store (backed up as any account's; marked `said_by = inferred`, `meta.movedFrom = "demo"`); then the visitor is erased as "Erase this now" erases them
+  rows into its own store (backed up as any account's; marked `said_by = inferred`, `meta.movedFrom = "demo"`; the default importance for what each is about, not the demo
+  writer's; its feelings, no stronger than their words' defaults and none on a note about "me"); then the visitor is erased as "Erase this now" erases them
   (chat text, demo store, person and kind rows). An address that already has an account is signed in to it and
   nothing of the demo moves or goes (Mike 12-15). Test: `demo2-keep.test.ts`.
 - **The demo's starter notes and first meeting (TRY7, 2026-12-17).** A demo store's starter notes are listed apart

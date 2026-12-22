@@ -47,7 +47,7 @@ import { AliasMap, FIT_TUNABLES, clipWire, fidelityOf, fit, leanNumber, lineOf, 
 import type { Fidelity, FitCandidate, Placed } from "../fit/index.js";
 import { belowReach, curveSal, emotionalIntensity, strength } from "../physics/index.js";
 import type { MemoryPhysics } from "../physics/index.js";
-import { SEE_ALSO_NAMES_READ, earlierMark, foldedOver, headOf, isHandoff, isSelfPage, namedIds, recallableRow } from "../recall/index.js";
+import { SEE_ALSO_NAMES_READ, earlierMarkOf, headOf, isHandoff, isSelfPage, namedIds, recallableRow } from "../recall/index.js";
 import { namesOwner, ownerNames } from "../sleep/index.js";
 import {
   CARRIED_BY_MAX_CHARS,
@@ -92,6 +92,7 @@ import { isTold } from "../told.js";
 import {
   FOLD_SOURCE,
   SLOT_SOURCE,
+  THEY_SAID,
   flag as flagContradiction,
   pairStanding,
   provisionalOf,
@@ -100,6 +101,7 @@ import {
   settle as settleContradiction,
   slotExempt,
   supersede as supersedeThroughDoor,
+  theySaid,
   undo as undoContradiction,
   withdrawSlot,
 } from "../reconsolidation.js";
@@ -168,10 +170,12 @@ export type DreamRole = "new" | "neighbour" | "mixing" | "lookback" | "on-mind" 
  */
 export interface DreamItem {
   readonly id: string;
-  /** `earlier (now mem_…)` when a later memory settled over it (`recall/standing.ts#headOf`, 2026-10-11). */
+  /** `earlier (now mem_…)` when a later memory settled over it (`recall/standing.ts#earlierMarkOf`, 2026-10-11). */
   readonly standing?: string;
   /** A reader host's own note, labelled (option B, `reader-note.ts#readerNoteLine`): never mine, never a source. */
   readonly reader?: string;
+  /** Marked as the person's words (`reconsolidation.ts#THEY_SAID`, 2026-12-22). Absent: not said to be theirs. */
+  readonly saidBy?: string;
   readonly kind: Kind;
   readonly why: DreamRole;
   readonly fidelity: Exclude<Fidelity, "id">;
@@ -3546,12 +3550,13 @@ export class Dreams {
     }
     // SETTLED OVER (2026-10-11): marked, not left out — the dream may still
     // link or feel it, and the mark keeps it from gisting the old rule as now.
-    const head = headOf(this.store, row.id);
+    const mark = earlierMarkOf(this.store, row.id);
     const reader = readerWrittenLine(row);
     return {
       id: row.id,
-      ...(head === null ? {} : { standing: earlierMark(head, foldedOver(this.store, row.id, head)) }),
+      ...(mark === null ? {} : { standing: mark }),
       ...(reader === null ? {} : { reader }),
+      ...(theySaid(row) === null ? {} : { saidBy: THEY_SAID }),
       kind: row.kind,
       why,
       fidelity: placed.fidelity === "id" ? "line" : placed.fidelity,
@@ -4068,7 +4073,7 @@ export function renderDream(id: string, bundle: DreamBundle, lead: string, alias
  */
 export const DREAM_LEAN_LEGEND =
   "Short ids: m1… are memories and c1… journals (c2#3 is journal c2's chapter 3), for this dream only. The dream and recall tools take them, and real ids too. In anything you write — the journal, a gist's or a merge's text, a why, how a memory feels — name memories in words: a short id means nothing after tonight.\n" +
-  "A memory line: id · why it is here · kind (left out: fact) · about (left out: none) · strength · lived day and the date learned (lived: when lived on another day) · strongest feeling and how strongly felt (left out: none) · core (left out: not) · earlier, now mX (when a later memory settled over it) · its words. " +
+  "A memory line: id · why it is here · kind (left out: fact) · about (left out: none) · strength · lived day and the date learned (lived: when lived on another day) · strongest feeling and how strongly felt (left out: none) · core (left out: not) · they said (marked as the person's words) · earlier, now mX (when a later memory settled over it) · its words. " +
   "Words shown in part (fidelity line or excerpt) end with the whole length (chars) in parentheses — (1005) is a line of a 1,005-character memory, (excerpt of 5000) an excerpt; no parentheses: whole. " +
   "Read any shown in part with the recall tool, ids: [...] — several at once — before you merge, gist or feel it. " +
   "A journal is a c line and its chapters, each by its summary — or a shorter line, marked (line; N), when the room is short — ending with the chapter's whole length; read a chapter whole with recall, ids: [\"c2#3\"], or a journal's every chapter with ids: [\"c2\"]. \"summary mX\": that summary is memory mX too. " +
@@ -4087,6 +4092,7 @@ export function leanDreamItem(item: DreamItem | string, aliases: AliasMap, year:
   f.push(`d${String(item.day)} ${leanDate(item.learned, year)}${item.lived === undefined ? "" : ` lived ${leanDate(item.lived, year)}`}`);
   if (item.feeling !== null || item.felt > 0) f.push(`${item.feeling ?? "felt"} ${leanNumber(item.felt)}`);
   if (item.core) f.push("core");
+  if (item.saidBy !== undefined) f.push(item.saidBy);
   if (item.reader !== undefined) f.push(item.reader);
   if (item.standing !== undefined) f.push(aliases.inText(item.standing).replace(/^earlier \(now (.+)\)$/, "earlier, now $1"));
   const tail = item.fidelity === "whole" ? "" : item.fidelity === "excerpt" ? ` (excerpt of ${String(item.chars)})` : ` (${String(item.chars)})`;
