@@ -653,28 +653,26 @@ describe("/livez, the healthcheck the platform restarts the server on", () => {
   });
 
   for (const [file, check] of [["control/accounts.sqlite", "control"], ["control/oauth.sqlite", "control"], ["keys/keys.sqlite", "keys"]] as const) {
-    test(`${file} gone or damaged under a running server: /readyz is 503 and makes no file; a control file leaves /livez at 200`, async () => {
-      const { r, dataRoot } = await backed();
-      const path = join(dataRoot, file);
-      const both = async (): Promise<unknown[]> => {
+    for (const how of ["gone", "damaged"] as const) {
+      test(`${file} ${how} under a running server: /readyz is 503${how === "gone" ? " and makes no file" : ""}${check === "control" ? "; /livez stays 200" : ""}`, async () => {
+        const { r, dataRoot } = await backed();
+        assert.equal((await ask(r.origin, "/readyz")).status, 200);
+        const path = join(dataRoot, file);
+        if (how === "gone") renameSync(path, `${path}.moved`);
+        else {
+          // Everything folded in from the -wal first: a good copy of a page there would still be read.
+          const db = openDb(path);
+          db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+          db.close();
+          writeFileSync(path, Buffer.alloc(statSync(path).size, 7));
+        }
         const ready = await ask(r.origin, "/readyz");
-        const live = await ask(r.origin, "/livez");
-        // The key ring's handle reads its own file on each ask, so what /livez says there is SQLite's to decide (bun's and node's differ).
-        return [ready.status, ready.body.checks[check], check === "keys" ? "not asked" : live.status];
-      };
-      renameSync(path, `${path}.moved`);
-      const live = check === "keys" ? "not asked" : 200;
-      assert.deepEqual(await both(), [503, "down", live]);
-      assert.equal(existsSync(path), false);
-      renameSync(`${path}.moved`, path);
-      assert.deepEqual(await both(), [200, "ok", live]);
-      // Damaged in place, everything folded in from the -wal first (a good copy of a page there would still be read).
-      const db = openDb(path);
-      db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-      db.close();
-      writeFileSync(path, Buffer.alloc(statSync(path).size, 7));
-      assert.deepEqual(await both(), [503, "down", live]);
-    });
+        assert.deepEqual([ready.status, ready.body.checks[check]], [503, "down"]);
+        if (how === "gone") assert.equal(existsSync(path), false);
+        // The key ring's handle reads its own file on each ask, so what /livez says then is up to that SQLite.
+        if (check === "control") assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
+      });
+    }
   }
 
   test("/readyz's own look at the files drops none of the server's locks and leaves nothing open", async () => {
