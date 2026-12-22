@@ -757,6 +757,21 @@ deliberate path is unchanged: facts mode already folds a chain under its head, m
 marks an earlier moment `earlier (now [id])` (Group 2b), and every other answer carries the
 label.
 
+**[M] A summary's line leads with the folded memory that matched** (2026-12-22, `fold-lead.ts`;
+switch `FOLD_LEAD`). When the head standing in is a dream fold and the turn's words reached one of
+its parts, the line reads `<part's title> [part], in: <summary> [summary]`, in place of the bare
+`folds in [ids]`. Only a part the head rule alone held back (its verdict is `inhibited`: it cleared
+dedup, floor, bar, echo and project), not removed or held for removal, not below
+reach, not closed by the folder setting; and only one with no change, correction or doubt of its
+own over it, under a summary that is itself current. Otherwise the line is as it was, so an
+out-of-date title still never shows without what replaced it. Never on LT3-P's pick, in either arm.
+Under byte pressure the leads go first (lane `lead`), before any belief, preference or footnote, and
+the line is then as it was. The showing on record is the
+summary's (`part` on its decision row names the part, by id); a rating given by the part's id is
+read as that line's, and so is a `drewOn`, unless the memory tools already gave this session
+that part (opened, found by a question, or listed as a neighbour of a save), which is then
+read as itself by both (`Counterpart#linesOf`).
+
 ## 6c. A deliberate result says where it came from (2026-09-30)
 
 **[M]** Every row the deliberate path returns carries `from`: the session that wrote it
@@ -770,16 +785,14 @@ session. Nothing is backfilled. A label, like standing:
 nothing about what is recallable or ranked moves. Episodes record their directory on
 `origin_scope` from 2026-09-30 on.
 
-## 6d. Two measured experiments on what the quiet tier shows (2026-12-01, LT3)
+## 6d. A measured experiment on what the quiet tier shows (2026-12-01, LT3)
 
-Both run only on a store whose host configuration says `"sessionArms": true` (the owner's),
-each on its own session arm (`arms.ts`), and a turn with no arm for either runs the path
-above unchanged. The deliberate path is untouched by both. Owner rulings and standing
-preferences are ONE definition, `owner-preference.ts#ownerPreference`, read by both.
+It runs only on a store whose host configuration says `"sessionArms": true` (the owner's),
+on its own session arm (`arms.ts`), and a turn with no arm for it runs the path above
+unchanged. The deliberate path is untouched. A second one, LT3-D (hold back what keeps being
+rated 0-1), ended 2026-12-21 and is gone: nothing is held back for low ratings, past what
+habituation does (NOTES 2026-12-22).
 
-- **LT3-D, hold back what keeps not helping (`demote.ts`).** A memory rated 0-1 as a
-  footnote in two or more earlier sessions and never 2-3 is turned away as `held` for up
-  to `LT3D_HOLD_DAYS`; an owner ruling or preference never is.
 - **LT3-P, owner preferences in full (`prefs.ts`). AN EXPERIMENT THAT BYPASSES THE LOUD
   TIER'S FLOOR** (`FLOOR_STRONG_DEFAULT_UNITS`, 4.5 units) for these memories: an owner
   preference about the owner or us in the owner's words (`aboutOwnerPreference`: never `said_by` self or inferred; since 2026-12-18 also a standing ruling's shape, `standingShape`: no `event_date`, no `status` planned / proposed / asked, no `said_by`-empty row carrying `status` or `occurred_on` or learned since `SAID_BY_SINCE`, no `kind` self unless the owner said it, no thanks title) the gate footnoted from the turn (today's quiet-tier candidacy: words, meaning, spreading, priming, a date; not a quiet
@@ -820,13 +833,14 @@ preferences are ONE definition, `owner-preference.ts#ownerPreference`, read by b
    delivered (`recall.decision`) vs. later expanded by id (`recall.credit.expandedIds`),
    and since 2026-10-09 a hit rate by lane from the credit row's own score (NOTES §28).
    Reversible by one string; the owner rules on the reading, not this file.
+   `--since DAY` (2026-12-22) reads only sessions that began on or after that local day,
+   whole sessions, over held rows (`probe.ts#probeSince`).
    **Step 2, 2026-11-30** (owner-approved, a two-week measured experiment):
    `FOOTNOTE_HEADER_STEP_2` reads "may be relevant" where step 1 read "ignorable"; the
    expand-before-citing clause is unchanged. The quiet tier carries most useful ambient
-   recall, so "ignorable" was untrue of it. Steps 0 and 1 stay exported beside it; the
-   dated read is in `docs/CHECK-AFTER.md`.
-   On a store that opted into session arms (`arms.ts`, `"sessionArms": true`), about half
-   the sessions keep step 1 until 2026-12-14, so the read is by arm (NOTES 2026-11-30).
+   recall, so "ignorable" was untrue of it. Steps 0 and 1 stay exported beside it.
+   **Read 2026-12-15, by session arm: kept, for every session** — harmless, not shown to
+   help (`docs/CHECK-AFTER.md`); its arm is gone (NOTES 2026-12-22).
 5. ~~**The absolute floors have never fired in v2, and the loud tier needs them.**~~
    **ANSWERED 2026-09-04. The floors are in cue units now, and the "cue-count half" was
    never a second half — it was a broken measurement.**

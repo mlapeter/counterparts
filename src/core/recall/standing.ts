@@ -166,11 +166,14 @@ export function unsettledCompetition(
  * `(earlier: …)` pointers name the best-reached first (2026-11-14, as the
  * facts answer's `earlier:` lines do); unranked ones follow in pair order,
  * newest pair first (`contradictionsOf` reads `created_at DESC, rowid DESC`).
+ * `led`: the caller's line already names the part that matched in front
+ * (`fold-lead.ts`), so the bare `folds in [ids]` is left off; the parts are
+ * still named when the fold is opened.
  */
 export function standingOf(
   store: StandingStore,
   id: string,
-  opts: { byId?: boolean; pairs?: readonly ContradictionRow[]; rank?: (id: string) => number | undefined } = {},
+  opts: { byId?: boolean; pairs?: readonly ContradictionRow[]; rank?: (id: string) => number | undefined; led?: boolean } = {},
 ): Standing | null {
   const pairs = (opts.pairs ?? store.contradictionsOf([id]).get(id) ?? []).filter((p) => p.via === null && p.state !== "withdrawn");
   let changedOver = false;
@@ -247,7 +250,7 @@ export function standingOf(
     back.push(`earlier: ${ids(earlier)}`);
     said.push(`earlier: ${earlier.slice(0, STANDING_MAX_POINTERS).join(", ")}`);
   }
-  if (parts.length > 0) {
+  if (parts.length > 0 && opts.led !== true) {
     back.push(`folds in ${ids(parts)}`);
     said.push(`folds in ${parts.slice(0, STANDING_MAX_POINTERS).join(", ")}`);
   }

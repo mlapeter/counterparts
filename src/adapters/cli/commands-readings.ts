@@ -6,20 +6,19 @@ import { delimiter, join } from "node:path";
 import { BOUNDARY_EVENT, MCP_RECALL_EVENT, RECALL_CREDIT_EVENT, RECALL_DECISION_EVENT, RECALL_RATED_EVENT } from "../../core/counterpart.js";
 import {
   PROBE_ROW_CEILING,
-  lt3dConsoleLine,
   lt3pConsoleLine,
   mergeProbe,
   mergeRatings,
   probeByArm,
-  probeLt3d,
   probeLt3p,
   probeOQ4,
   probeRatings,
+  probeSince,
   renderByArm,
-  renderLt3d,
   renderLt3p,
   renderProbe,
   renderRatings,
+  renderSince,
 } from "../../core/recall/probe.js";
 import { ARMS } from "../../core/recall/arms.js";
 // `band` is imported rather than mirrored: the dashboard computes the live
@@ -60,7 +59,7 @@ import { MEMORY_MECHANISMS, mechanismsLines, consoleVerdicts, plumbingLine, read
 import type { SettledReading } from "./mechanisms.js";
 import { noticingConsoleLine, noticingTotals } from "../claude-code/noticing.js";
 import type { NoticingTotals } from "../claude-code/noticing.js";
-import type { Lt3dReport, Lt3pReport } from "../../core/recall/probe.js";
+import type { Lt3pReport } from "../../core/recall/probe.js";
 // The process log `log` prints (`adapters/log/`).
 import { LOG_DAYS, logDates, readLog } from "../log/index.js";
 import type { LogEntry } from "../log/index.js";
@@ -125,8 +124,16 @@ import { BIN as CLI_BIN } from "./install.js";
  * inspectable on demand: a list, not a cadence" (§14.1 G9). The owner's console
  * is exactly where that list belongs.
  */
-/** `probe-oq4` — read-only; the same store-absent and open rules as `status`. */
-export function probeCommand(dir: string, io: Io, namedDir: boolean): number {
+/**
+ * `probe-oq4` — read-only; the same store-absent and open rules as `status`.
+ * `--since DAY` counts only sessions that began on or after that day
+ * (`probe.ts#probeSince`), over held rows, and says what it left out.
+ */
+export function probeCommand(dir: string, io: Io, namedDir: boolean, since?: unknown): number {
+  if (since !== undefined && (typeof since !== "string" || !isDay(since))) {
+    io.err("refused: --since takes a day, YYYY-MM-DD.");
+    return EXIT.usage;
+  }
   if (!storeExists(dir)) {
     io.err(`No store at ${dir}. Run 'counterparts init${namedDir ? ` --dir ${dir}` : ""}' to create one.`);
     return EXIT.usage;
@@ -148,19 +155,38 @@ export function probeCommand(dir: string, io: Io, namedDir: boolean): number {
     // rolled day's rows still held are in its summary, so they are skipped.
     const rolled = store.rolledDays();
     const held = (r: EventRow): boolean => !rolled.days.has(r.day);
-    const decisions = store.eventLog({ name: RECALL_DECISION_EVENT, order: "desc", limit: PROBE_ROW_CEILING }).reverse();
-    const credits = store.eventLog({ name: RECALL_CREDIT_EVENT, order: "desc", limit: PROBE_ROW_CEILING }).reverse();
-    const rows = [...decisions, ...credits].filter(held).map((r) => ({ name: r.name, day: r.day, payload: r.payload }));
-    const rolledProbes = rolled.rows.flatMap((d) => (d.probe === null ? [] : [{ ...d.probe, sessions: [] }]));
+    const read = (name: string): EventRow[] => store.eventLog({ name, order: "desc", limit: PROBE_ROW_CEILING }).reverse();
+    const decisions = read(RECALL_DECISION_EVENT);
+    const credits = read(RECALL_CREDIT_EVENT);
+    const ratings = read(RECALL_RATED_EVENT);
+    const lookups = read(MCP_RECALL_EVENT);
+    const probeRow = (r: EventRow) => ({ name: r.name, day: r.day, payload: r.payload, at: r.at });
+    let rows = [...decisions, ...credits].filter(held).map(probeRow);
+    let rated = [...rows, ...[...ratings, ...lookups].filter(held).map(probeRow)];
+    let ratingsBegan: string | undefined;
+    if (typeof since === "string") {
+      // A day's summary names no session's rows, so under a range none is merged.
+      ratingsBegan = probeRatings(ratings.filter(held).map(probeRow)).days[0]?.date;
+      const range = probeSince(rated, since, {
+        zone: store.zone(),
+        evidence: [...decisions, ...credits, ...ratings, ...lookups].map(probeRow),
+        rolled: rolled.rows,
+      });
+      const inRange = rolled.rows.filter((d) => Object.values(d.spans).some((s) => (s.lastDate ?? "") >= since)).length;
+      for (const line of renderSince(since, range, { days: rolled.rows.length, inRange })) io.out(line);
+      io.out("");
+      rated = range.rows.map((r) => ({ ...r, at: r.at as number }));
+      rows = rated.filter((r) => r.name === RECALL_DECISION_EVENT || r.name === RECALL_CREDIT_EVENT);
+    }
+    const summaries = since === undefined ? rolled.rows : [];
+    const rolledProbes = summaries.flatMap((d) => (d.probe === null ? [] : [{ ...d.probe, sessions: [] }]));
     for (const line of renderProbe(mergeProbe([probeOQ4(rows), ...rolledProbes]))) io.out(line);
     // THE RATINGS (2026-10-14; Mike's call; counted as use since 2026-10-19): what sessions
     // scored of what they were shown, beside the hit rate above.
-    const ratings = store.eventLog({ name: RECALL_RATED_EVENT, order: "desc", limit: PROBE_ROW_CEILING }).reverse().filter(held);
-    const lookups = store.eventLog({ name: MCP_RECALL_EVENT, order: "desc", limit: PROBE_ROW_CEILING }).reverse().filter(held);
     io.out("");
-    const rated = [...rows, ...[...ratings, ...lookups].map((r) => ({ name: r.name, day: r.day, payload: r.payload }))];
-    const rolledRatings = rolled.rows.flatMap((d) => (d.ratings === null ? [] : [d.ratings]));
-    for (const line of renderRatings(mergeRatings([probeRatings(rated), ...rolledRatings]))) io.out(line);
+    const rolledRatings = summaries.flatMap((d) => (d.ratings === null ? [] : [d.ratings]));
+    const heldRatings = probeRatings(rated, ratingsBegan === undefined ? {} : { ratingsBegan });
+    for (const line of renderRatings(mergeRatings([heldRatings, ...rolledRatings]))) io.out(line);
     // SESSION ARMS (2026-11-30, `recall/arms.ts`): each live arm's two sides,
     // over held rows; printed only when some row carries the arm.
     for (const a of ARMS) {
@@ -168,13 +194,6 @@ export function probeCommand(dir: string, io: Io, namedDir: boolean): number {
       if (lines.length === 0) continue;
       io.out("");
       for (const line of lines) io.out(line);
-    }
-    // LT3-D (2026-12-01, `recall/demote.ts`): footnotes per turn and the held
-    // picks' ratings by arm, the row's own read.
-    const lt3d = renderLt3d(probeLt3d(rated));
-    if (lt3d.length > 0) {
-      io.out("");
-      for (const line of lt3d) io.out(line);
     }
     // LT3-P (2026-12-01, `recall/prefs.ts`): the turn costs, the picks, their
     // ratings and whether a reply opened or quoted them, by arm.
@@ -186,8 +205,8 @@ export function probeCommand(dir: string, io: Io, namedDir: boolean): number {
     for (const [name, got] of [
       [RECALL_DECISION_EVENT, decisions.length],
       [RECALL_CREDIT_EVENT, credits.length],
-      [RECALL_RATED_EVENT, ratings.length],
-      [MCP_RECALL_EVENT, lookups.length],
+      [RECALL_RATED_EVENT, ratings.filter(held).length],
+      [MCP_RECALL_EVENT, lookups.filter(held).length],
     ] as const) {
       if (got >= PROBE_ROW_CEILING) {
         io.err(`warning: ${name} hit the ${PROBE_ROW_CEILING}-row ceiling; the oldest rows are missing from this table`);
@@ -255,10 +274,9 @@ export function firedCommand(
     } catch {
       noticing = undefined;
     }
-    // LT3-D (2026-12-01, `recall/demote.ts`, an experiment): its counters over
+    // LT3-P (2026-12-01, `recall/prefs.ts`, an experiment): its counters over
     // the same seven calendar days, when some row names the arm. A read that
     // fails costs the line, never the view.
-    let lt3d: Lt3dReport | undefined;
     let lt3p: Lt3pReport | undefined;
     try {
       const since = startOfLocalDay(daysBefore(today, FIRED_DAYS - 1), store.zone());
@@ -267,14 +285,11 @@ export function firedCommand(
         store.eventLog({ name, sinceDay: fromDay, order: "desc", limit: PROBE_ROW_CEILING }).filter((r) => r.at >= since),
       );
       const probeRows = rows.map((r) => ({ name: r.name, day: r.day, payload: r.payload }));
-      lt3d = probeLt3d(probeRows);
-      // LT3-P (2026-12-01, `recall/prefs.ts`): the same rows.
       lt3p = probeLt3p(probeRows);
     } catch {
-      lt3d = undefined;
       lt3p = undefined;
     }
-    const experiments = [lt3d === undefined ? null : lt3dConsoleLine(lt3d), lt3p === undefined ? null : lt3pConsoleLine(lt3p)].filter((l): l is string => l !== null);
+    const experiments = [lt3p === undefined ? null : lt3pConsoleLine(lt3p)].filter((l): l is string => l !== null);
     if (json) {
       const verdicts = consoleVerdicts(store, today);
       const byId = new Map(report.rows.map((r) => [r.id, r]));
@@ -286,7 +301,6 @@ export function firedCommand(
           plumbing: plumbingLine(report),
           settled: settled ?? null,
           noticing: noticing ?? null,
-          ...(lt3d === undefined || lt3d.arms.length === 0 ? {} : { lt3d }),
           ...(lt3p === undefined || lt3p.arms.length === 0 ? {} : { lt3p }),
         }),
       );

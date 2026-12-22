@@ -598,7 +598,7 @@ export const COMMAND_FLAGS: Record<Command, readonly string[]> = {
   // store comes from `--dir` there and nowhere else.
   rebrief: ["budget", "config"],
   // Read-only, like `status`: rows in, a table out.
-  "probe-oq4": [],
+  "probe-oq4": ["since"],
   mechanisms: ["all", "json"],
   fired: ["all", "json"],
   log: ["date"],
@@ -696,7 +696,7 @@ export const COMMAND_BLURB: Record<Command, string> = {
     "Claude Code's own transcripts, read on this computer so your Claude can search what past sessions said (the npm install reads them, for folders this memory already holds; the plugin never does). With no flags it says whether they are read and what the search index holds; --off stops reading them, --on reads them again, --drop deletes the search index (it is rebuilt from what is still there).",
   rebrief: "Re-render and republish the wake bundle NOW, through the boundary's own renderer.",
   "probe-oq4":
-    "The OQ4 probe: footnotes delivered vs. later expanded, by calendar date, from recall.decision and recall.credit rows, then recall's hit rate — of what it showed, how much a reply expanded or quoted, loud, footnoted and pointer. On a store with session arms on (\"sessionArms\": true in the configuration), a table by arm for each measured change. Read-only.",
+    "The OQ4 probe: footnotes delivered vs. later expanded, by calendar date, from recall.decision and recall.credit rows, then recall's hit rate — of what it showed, how much a reply expanded or quoted, loud, footnoted and pointer. On a store with session arms on (\"sessionArms\": true in the configuration), a table by arm for each measured change. --since YYYY-MM-DD counts only sessions that began on or after that day. Read-only.",
   mechanisms:
     "Is each memory mechanism working? One line per mechanism, with a light (● working this week, ◐ built but not firing, ○ not built yet) and the count from the store behind it, then the plumbing in one line that names only what is failing, then how many settled things (a memory changed or corrected) a session drew on again this week, changed and corrected apart, how many came up again, and how many were only shown, split by the build that wrote the rows. --all prints the full report: every part, silent first, when it last fired, how often in the last 7 days, what it turned away, and why the store cannot tell for the ones nothing records. --json prints the short view as one JSON object, the settled reading with its example ids included. Read-only.",
   fired:
@@ -1025,6 +1025,12 @@ const ABOUT_FLAG_HELP: Record<string, string> = {
   why: "why, in a short line — kept with the mark's record",
 };
 
+/** `probe-oq4`'s one (2026-12-22). */
+const PROBE_FLAG_HELP: Record<string, string> = {
+  since:
+    "YYYY-MM-DD — count only sessions whose first turn is on or after that day (in the store's zone). A session that began earlier is left out whole, as is one whose first turn is no longer held; rolled-up days are left out too. What was left out is said at the top",
+};
+
 /** `core`'s own four. */
 const CORE_FLAG_HELP: Record<string, string> = {
   list: "what the core holds, with lanes, nominations and demotions — the default",
@@ -1101,6 +1107,8 @@ export function commandHelp(command: Command): string {
         ? START_FRESH_FLAG_HELP
         : command === "rollback"
           ? ROLLBACK_FLAG_HELP
+        : command === "probe-oq4"
+          ? PROBE_FLAG_HELP
         : command === "import"
           ? IMPORT_FLAG_HELP
         : command === "install"
@@ -1199,6 +1207,7 @@ const VALUED_FLAGS: readonly string[] = [
   "date",
   "host",
   "to",
+  "since",
 ];
 
 /** Levenshtein, small and local. Only ever used to say "did you mean". */
@@ -1798,7 +1807,7 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
       case "rebrief":
         return rebriefCommand(dir, io, parsed.flags["budget"], now, opts.home, named);
       case "probe-oq4":
-        return probeCommand(dir, io, typeof parsed.flags["dir"] === "string");
+        return probeCommand(dir, io, typeof parsed.flags["dir"] === "string", parsed.flags["since"]);
       case "mechanisms":
       case "fired":
         return firedCommand(

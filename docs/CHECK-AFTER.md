@@ -38,6 +38,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 | Experiment | Started | Check | Section / source |
 |---|---|---|---|
 | "Mrs. Tamsley" is one name (PEOPLE-1 B): a title joins the name after it, and cards called only "Mrs", "Mr", "Ms", "Dr" or "Prof" are retired at night (`card-title`) when most of their memories put a name after it | built (fix/names-with-titles) | **~1 week after the release carrying it** (dated reminder set at merge), counts only: rows with `archived_reason = 'card-title'`; live cards whose name starts with a title, and their links; any live card that is a title alone, and why (a nickname, or left for another name, beliefs or folders); titled cards that are not a person (a street, a product). Revert: the PR; a retired card's row and links are still in the store, and nothing puts one back | `src/core/schemas/NOTES.md` 2026-12-22 |
+| A summary's line leads with the folded memory that matched (PEOPLE-1 A): `<part> [id], in: <summary> [id]`; switch `recall.FOLD_LEAD`; the decision row's `part` names it | built (feat/people-folded-title) | **~1 week after the release carrying it** (dated reminder set at merge). **Write the install date here: ______**, since LT3-P and `lineEnough` read the same footnotes and shift from that day. From `recall.decision`: share of summary footnotes with a `part`, mean `bytes` against the week before (expected about +43 a turn), `budgetTrimmed` (should not rise: leads are cut first). From `recall.rated`, a line with a `part` counts as rated when the same session rated the summary's id, **or rated the `part` id in lane `opened`** (opened, then rated: the best outcome, filed under the part); take the higher score. Compare with summaries without a `part`, and whether `not-shown` refusals rose. **By hand:** read about 20 lines with a `part` beside their summary for a part the summary's own outcome has overtaken with no change recorded (folds were told on 11-14 to keep rulings and lessons out, because a fold says what holds now); more than one or two in 20 is a reason to narrow it. Opens of a `part` id count for the part, so `probe-oq4`'s expanded share of summaries may fall. Revert: `FOLD_LEAD: false` if they rate no better | `src/core/recall/NOTES.md` 2026-12-22 |
 | A writer's checklist for a smaller model (P2): `"writer": {"tier": "small"}` (or `--writer-tier small`) appends one block to `remember`/`session_end`, `how`, the chapter fields and the settle hints on Claude Code and Codex; `standard` byte-identical | built (feat/p2-writer-tier), off unless an install declares it | after the bench bridge ports the words: one W re-ingest of LoCoMo and BEAM paired against 87.40 / 72.71, HaluMem W in full; on the first real small install, a week in: the store read by pattern | "A writer's checklist for a smaller model (P2)" below; `docs/decisions.d/feat-p2-writer-tier.md` |
 | A rule or fact holds until something (FL3): `settlesWhen` without `unresolved` kept as `meta.holdsUntil`; a done version/PR lists it (`mayNoLongerHold`, close-hint matcher), a date phrase ahead is sent on as a quiet `eventDate`, free text goes to the night (`holdsOpen`, marked via `close`); switch `remember.HOLDS_UNTIL`, **off** | built (feat/fl3-holds-until), off until turned on | ~1 week after the release that turns it on: holds written, hints shown vs revised, night marks, mistaken sends | "A rule or fact holds until something (FL3)" below; `docs/decisions.d/feat-fl3-holds-until.md` |
 | Near-copies settle themselves (C1): a new memory at cos ≥ 0.895 and words ≥ 0.55 to an older one (same kind, `about` and folder; neither dated, open, protected or core; ASCII only) that tells the same thing word by word (same negation, no substitution among pronouns, prepositions, quantifiers, modals, tense, kin, days or numbers, every other unshared word matched by root or word cos ≥ 0.79) is settled `changed` at the write by `detector`, source `retell`; the session can undo it. Narrower than "novelty under 0.1" on purpose: same-words retellings only | next release after 0.4.9 (feat/c1-dedupe); Mike 12-16: ship narrow, lightly held | about one week after C1 reaches hosted: (1) how many C1 settled (`retell` pairs, owner's store and a hosted sample); (2) how many near-copies it missed: low-novelty pairs (novelty under ~0.1) left unsettled side by side; (3) any wrong settles, found by hand-reading every `retell` pair. Then decide with Mike whether to move toward meaning-led gates (decision note, "For the review") | [below](#near-copies-settle-themselves-c1) |
@@ -54,9 +55,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 | The cache VACUUMed nightly and the last per-prompt full reads of `memories` indexed (L1 step 2), then the cold open's schema reads put on that index (L1 cold open: schema lists on `memories_schema`, `Schemas.load` in one select, ~70 ms off a cold prompt hook): a prompt after an idle gap should lose most of the vector scan's cold cost, no output change | 2026-12-01 (L1 step 2 PR; cold open PR) | ~3-5 lived days after the release carrying it (dated reminder set at merge), and the morning after the first `runner.vacuum` row: live `recall.decision` `steps.semantic` p50/p90 split by gap since the previous prompt (<1 min, ≥1 min), before vs after; then the same for the whole hook (`hook_success.durationMs`); `runner.vacuum` rows (ms, drift, before/after bytes, `busy`). #884, #885 and #891 ship in one release; the in-process timers (recall `elapsedMs`, `steps.*`, `process.end`) absorb up to ~70 ms of cold page reads moved out of the open, so `hook_success.durationMs` decides; per-step numbers don't. **Read 12-07:** cold share (`semantic` over 100 ms after a 60 s+ gap) 28.2% on 0.4.2 from 12-01 03:00 to 4.4% on 0.4.3–0.4.7; whole-hook p90 unmoved; `runner.vacuum` is never recorded (missing from the log's `LOGGED`), so the vacuum rows can't be read until that is fixed | [below](#the-cache-vacuum-and-the-read-indexes-l1-step-2) |
 | Per-prompt reads through existing indexes, the embedder check remembered, `catchUp` skipped while nothing changed (L1 step 1): the prompt hook should be ~75 ms faster warm and ~60 ms on a cold store read, no output change | 2026-12-01 (L1 step 1 PR) | ~3-5 lived days after the release carrying it (dated reminder set at merge): live prompt-hook p50/p90 from transcripts' `hook_success.durationMs`, split by gap since the previous prompt (<1 min, ≥1 min), against the 12-01 baseline (p50 1,030 ms, p90 1,916 ms); recall `elapsedMs` p50 by build. #884, #885 and #891 ship in one release; the in-process timers (recall `elapsedMs`, `steps.*`, `process.end`) absorb up to ~70 ms of cold page reads moved out of the open, so `hook_success.durationMs` decides; per-step numbers don't. **Read 12-07:** hook about 2x faster than the baseline, but the drop came at 12-01 03:30 on 0.4.2, about 11.5 h before 0.4.3; against that control L1 moved hook p50/p90 by about 0, so L1 can't be credited with it yet; `steps.beliefs` 33.1 to 13.4 | [below](#per-prompt-reads-and-the-embedder-check-l1-step-1) |
 | The night writers' item shapes back (S1): `self_page.setDown`/`claims`, `reflect.page` and the night fields no prompt names the keys of publish each entry's shape again; every night list is counted (`night.lists`) and one the door can't read is said back | 2026-11-30 (#879) | about a week of nights after the release carrying it: `night.lists` received vs accepted per field, `setDown` reaching the engine on N of N page writes, writer `claimsCited` non-zero, a practice-to-skill move when the writer says so. **Read 12-07:** holds: `setDown` reaches the engine on 13 of 13 page writes from day 71, received = accepted on 9 of 9 writer rows, `claimsCited` non-zero on 6 of 7; skill move untested | [below](#the-night-writers-item-shapes-s1) |
-| The footnote header, OQ4 step 2: "Quietly available (may be relevant; expand an id with recall before citing one):" in place of "(ignorable; …)", a two-week measured experiment | 2026-11-30 (#878) | ~2026-12-14, after the release carrying it has run a week+: `probe-oq4`'s by-arm table (expand rate, footnote hit rate, footnote rating mix, old vs new) | [below](#the-footnote-header-oq4-step-2) |
-| LT3-D, hold back what keeps not helping: on Mike's store, in about half the sessions (arm `lt3d-demote`), a memory rated 0-1 as a footnote in 2+ earlier sessions and never 2-3 is held back from the quiet tier for up to 7 lived days; owner rulings and preferences exempt; logged in both arms | 2026-12-01 (#886) | one week after the release carrying it: `probe-oq4`'s "LT3-D hold by arm" table (0/1/2/3 footnote mix by arm, footnotes per turn, the control arm's held picks and their ratings), the `counterparts mechanisms` LT3-D line. **Read 12-07 (first look):** control arm's held picks 10% (probe) or 12% (`mechanisms`) useful, n = 50 rated, inside 8–16%; no owner preference held by the markers, one title worth a human look; **re-read 12-08** for the full week | [below](#lt3-d-hold-back-what-keeps-not-helping) |
-| LT3-P, Mike's standing preferences in full: on Mike's store, in about half the sessions (arm `lt3p-prefs`), an owner preference about him or us the turn cues into the quiet tier is shown in full with its id, once per session, at most 3 a turn; bypasses the loud floor; shadow pick logged in control; arm 12-15 to 12-29 | 2026-12-01 (#887); Mike 08:11 "go with the lean", lightly held | ~2026-12-22 (a week of the arm; a first look after a few days): `probe-oq4`'s "LT3-P preferences by arm" table (picks' rating mix and unrated share by arm, opened-or-quoted, footnotes and bytes per turn, trims), a hand read of a few "new" sessions for whether replies followed the preference. **Pick narrowed 2026-12-18** (the PR narrowing `aboutOwnerPreference`; live only from the release carrying it): compare only sessions after that install against each other | [below](#lt3-p-mikes-standing-preferences-in-full-when-a-turn-cues-them) |
+| LT3-P, Mike's standing preferences in full: on Mike's store, in about half the sessions (arm `lt3p-prefs`), an owner preference about him or us the turn cues into the quiet tier is shown in full with its id, once per session, at most 3 a turn; bypasses the loud floor; shadow pick logged in control; arm 12-15 to 2027-01-12 (extended from 12-29, Mike 2026-12-22) | 2026-12-01 (#887); Mike 08:11 "go with the lean", lightly held | ~2026-12-22 (a week of the arm; a first look after a few days): `probe-oq4`'s "LT3-P preferences by arm" table (picks' rating mix and unrated share by arm, opened-or-quoted, footnotes and bytes per turn, trims), a hand read of a few "new" sessions for whether replies followed the preference. **Pick narrowed 2026-12-18** (the PR narrowing `aboutOwnerPreference`; live only from the release carrying it): compare only sessions after that install against each other (install date: fill in when 0.4.10 is on Mike's store); final read after 2027-01-12 | [below](#lt3-p-mikes-standing-preferences-in-full-when-a-turn-cues-them) |
 | Noticing at a Stop (noticing v1, PR #864): after letters, pages or documents read, or a letter or post sent, with no `remember` after them, an attended Stop adds one counts-only line pointing at `remember` | 0.4.0, 11-26 (#864) | ~5 days of use after the install: the Noticing line in `counterparts mechanisms`. **Read 12-07:** holds: nudged 46, taken 33 (72%) over the week; coding 0.06 nudges per active hour against the ~1/h bar; one personal-reading session at 1.45/h | [below](#noticing-at-a-stop-noticing-v1) |
 | The tool text trim (#822): the memory tools' definitions cut from 90.7K to 26.8K characters on Claude Code; the risk named in the eval was a lower `us` share and fewer memories a session | 0.4.0, 11-26 (#822) | a dated read of the live store's memories per session and its `us` share by build era. **Read 12-09:** keep: memories per session did not fall (17.1 on 0.3.54, 16.9 on 0.4.0-0.4.2, 19.6 on 0.4.3-0.4.7); `us` share 5.9% to 2.8% to 7.1%; watch the counterparts folder's `us` share (2.4% vs 3.8% before) at the next read | [below](#the-tool-text-trim-822) |
 | The night's page writers (PR #824): a line still ahead whose day has come says what became of it where a memory tells, or is set down (`AHEAD_PASSED_RULE`); a host's `PAGE_ROOM_BYTES` is the room the writers are told; after an empty yesterday, day's end is about the last day lived that no night closed, at most 7 days back (`NIGHT_LOOKBACK_DAYS`) | 0.4.0, 11-26 (#824, merged 11-13) | ~2026-11-18 on the live store: "ahead" lines after the thing happened, past-tense story lines unchurned, and a night after a skipped day about the day before the gap. **Read 12-05:** ahead-line rule held; skipped-day lookback still no data (no empty days), stays open; watch page rewording 0–7 a night (room pressure?), re-read after 0.4.7. **Read 12-07:** no new ahead line; skipped-day check still no data (every day has memories), stays open; rewording 0 and 6 on the two 0.4.7 nights; the over-dropped-lines check is not defined anywhere it is named | [below](#the-nights-page-writers-pr-824) |
@@ -159,7 +158,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 | Head wins: hold back a settled-over memory whenever its head was brought in for it (gate.ts ~L452) | 36 footnotes since 10-12 showed an earlier memory while its head didn't (21 ids) | done: #526 |
 | Slot detector: a proposal flags only, no provisional fade until the dream confirms | 4 of 7 right by hand-read, under the ~3-in-4 bar; the dream said "not the same" on 3 of 4; raising SLOT_COSINE doesn't separate them | done: #528 (`SLOT_FADE` 1), in 0.3.27 |
 
-**Checked** (kept below for the record): **10-22 the four 0.3.27 reads** (feedback loop builders 1 and 2, stemming, context priming: nothing reverted; two asks for Mike; all re-read ~10-29 with the cross-project bar, see "Checked 2026-10-22" below and `~/counterparts-notes/2026-10-22-0327-read.md`); 10-12 first new-curve pass; 10-14 check-in; 10-18 wake trims, exit at 7
+**Checked** (kept below for the record): **12-15 the footnote header, OQ4 step 2: kept, its arm removed 12-22** ([below](#the-footnote-header-oq4-step-2)); **12-21 LT3-D, hold back what keeps not helping: ended, removed 12-22** ([below](#lt3-d-hold-back-what-keeps-not-helping)); **10-22 the four 0.3.27 reads** (feedback loop builders 1 and 2, stemming, context priming: nothing reverted; two asks for Mike; all re-read ~10-29 with the cross-project bar, see "Checked 2026-10-22" below and `~/counterparts-notes/2026-10-22-0327-read.md`); 10-12 first new-curve pass; 10-14 check-in; 10-18 wake trims, exit at 7
 vs 14 days, Group 4 association; **10-19 the five overdue ones**: catch-up cost (1.75x the estimate, caps fine),
 reflection/dream child context (peak 127.5k of ~150k, creeping up from 114k: watch), verbatim trial (keep; barely
 exercised), Group 2/2b (fine, except head wins and the slot detector above), ongoing (head wins as above; the era's
@@ -275,9 +274,15 @@ same weeks, on the same work.
 invites lookups that don't pay off), or if a model cites a footnote from its title without expanding it. Settles
 when read and keep / reverse is decided.
 
-**How to revert:** in `render.ts`, set `FRAMING.footnoteHeader` back to `FOOTNOTE_HEADER_STEP_1`. Either way, delete
-the `oq4-header` entry in `recall/arms.ts#ARMS` and its branch in `recall/index.ts` (the test fails 14 days past the
-end date until that is done).
+**How to revert:** in `render.ts`, set `FRAMING.footnoteHeader` back to `FOOTNOTE_HEADER_STEP_1`.
+
+**Checked 2026-12-15, the whole window (11-30 to 12-14): KEEP step 2; the benefit is not shown.** By arm, old
+("ignorable") against new ("may be relevant"): 83 and 81 sessions, footnotes expanded 3.3% and 3.8%, rated useful
+(2-3) 19.7% and 22.0% (+2.3 points, 95% CI -1.7 to +6.3). A blind spot-check of 60 rated items found the new wording did
+not make the rater visibly more generous. Expands rose with ratings, not without them, so the reversal rule isn't met.
+"May be relevant" is every session's header and the arm is gone (2026-12-22): `probe-oq4` no longer prints its by-arm
+table. Not measured, as named above: a footnote cited from its title without an expand; none is on record here, and
+the seats had not been asked.
 
 ## LT3-D: hold back what keeps not helping
 
@@ -335,11 +340,6 @@ and widen if the hold arm shows fewer 0-1 footnotes per turn and the held picks'
 useful. Mike's call on H14 (whether owner rulings are exempt from habituation too) is separate. Settles when read and
 keep / stop is decided.
 
-**How to revert:** `recall/tunables.ts` `LT3D_HOLD: false` (no hold, nothing logged), or remove `"sessionArms"`
-from the host configuration (stops every arm, OQ4's too). Either way, delete the `lt3d-demote` entry in
-`recall/arms.ts#ARMS` with its branch in `recall/index.ts` and the `demote.ts` module if it stops (the arms test
-fails 14 days past the end date until the entry is gone).
-
 **Checked 2026-12-07 (lived day 77, on 0.4.7 since day 75), a first look before the week is out: holds so far.**
 Source: the owner's private notes, `2026-12-07-check-after-reads-B.md` §5. `probe-oq4`, held rows: old arm 1,977
 turns, 0.80 footnotes a turn, ratings 0/1/2/3 520/649/220/55 (19.0% useful), 0.59 rated 0-1 a turn, 66 held picks
@@ -359,6 +359,15 @@ arms), and anything after the 30-day roll-up; n = 50 rated is a check, not a mea
 so far, enough for a first call; the "fewer 0-1 per turn" half can't be attributed (0.50 against 0.59). **Re-read
 12-08** for the full week.
 
+**Checked 2026-12-21, the whole window (12-01 to 12-21): END. Closed.** Everyone sees "shown as today", the control
+arm's path. 96 control and 90 hold sessions. The rule picked what it meant to: held picks, where shown, were useful
+12 of 93 rated (12.9%), against 18.9% of footnotes overall. But it touched about 4% of footnotes, useful share came
+out level (18.9% control, 19.3% hold), and the lighter footnote load of the first look reversed in the second half, so
+it was session mix. 3 of the 93 were rated 3, about the base rate. Exempting rulings written down as
+work notes, the miss named above, needs a marker at write time: a new build, not a tweak. The code went on
+2026-12-22 (`recall/demote.ts`, the gate's `held` verdict, `ownerPreference`, the `LT3D_*` tunables, the probe's and
+`mechanisms`' LT3-D lines); #886 has it. Decision rows from the window keep their `lt3d` field and still read.
+
 ## LT3-P: Mike's standing preferences in full when a turn cues them
 
 2026-12-01, Mike 05:44 ("yes build the preferences experiment"; the LT3 brief, 05:44 section), an experiment on his
@@ -368,8 +377,7 @@ Mike, 08:11, on the narrower pick and the later start: "go with the lean", light
 week and adjust, and reverting the whole thing is on the table if it never works well.
 
 **The rule.** A memory ABOUT HIM OR US IN HIS WORDS (`owner-preference.ts#aboutOwnerPreference`: `about` owner or
-us, and `said_by` owner or empty — never the counterpart's own note or an inferred guess; its own test, apart from the
-wide `ownerPreference` LT3-D's exemption keeps) that the gate footnoted from the turn — today's quiet-tier candidacy,
+us, and `said_by` owner or empty — never the counterpart's own note or an inferred guess; its own test) that the gate footnoted from the turn — today's quiet-tier candidacy,
 no new matcher, so "cued" includes whatever puts a memory there today: the turn's words and meaning, spreading along
 links into a cued candidate, context priming and a remembered date; not a quiet pointer (`linkOnly`) or a see-also —
 is shown in full with its id, in its own block ("Standing preferences this touches (in full; rate like
@@ -379,7 +387,7 @@ showings are `lt3p.full`. The gate state records one as a full showing marked `v
 it is credited, a rating of it lands in the `loud` lane, it counts in the boundary's rating coverage, and the
 credit pass's loud and footnote hit rates leave it out.
 
-**The arms.** `lt3p-prefs` in `recall/arms.ts`, 2026-12-15 to 2026-12-29 — it starts after OQ4's last day (12-14),
+**The arms.** `lt3p-prefs` in `recall/arms.ts`, 2026-12-15 to 2027-01-12 (first set to 12-29; extended 2026-12-22, from the release carrying this) — it starts after OQ4's last day (12-14),
 so it never hides OQ4's header during that read, and overlaps LT3-D (to 12-21) for a week. Old = titles as today, the pick logged as
 the shadow pick; new = in full. Both write `lt3p: {picks, full, degraded, capped}` on the decision row; old adds
 `armsWould["lt3p-prefs"]`. A turn with no arm for it runs today's path. Its hash is independent of OQ4's and LT3-D's
@@ -403,20 +411,19 @@ arm and its assignment are unchanged. It reaches the live store only with the re
 read, split each arm's rows at that install and compare like with like (picks before it are the wider set).
 
 **Check, ~2026-12-22** (a week of the arm; a first look after a few days, ~12-18).
+- The read after 0.4.10 runs as `counterparts probe-oq4 --since <the day after 0.4.10 was installed>`, on 2027-01-12 (sessions begun on the install day may still be on the older version).
 - `counterparts probe-oq4`, the "LT3-P preferences by arm" table: per arm, footnotes, full showings and bytes per
   turn, footnotes the render cut, picks, in full, degraded, capped, the picks' 0/1/2/3 ratings (unrated apart), and
   the non-rater measures from the credit pass: picks OPENED (expanded) and picks QUOTED verbatim, apart. **Only
   "opened" compares across arms**: a quote is credited only of a full showing, so "quoted" is "new"'s alone.
   `counterparts mechanisms` prints the week in one line.
-- LT3-D's table during the overlap (12-15 to 12-21) is stratified by LT3-P's arm by itself (rows "old+Pold",
-  "old+Pnew", …): read LT3-D off the "+Pold" rows, or both, not the "+Pnew" rows alone.
 - The question: in "new", are picks rated 2-3 more often than the same picks as titles in "old", and is the share
   left unrated small (the second read found 1 of 95 loud showings rated)? Are footnotes per turn and footnote ratings
   unchanged (concern 7: a full memory crowding the titles)? Read a handful of "new" sessions where a preference
   showed and say whether the reply followed it: no cheap detector does that honestly; quoting is a floor on use, not
   a measure of following.
 - Picks that aren't preferences (a thank-you, an "about us" event): count them in a sample; if they're a large share,
-  narrow `aboutOwnerPreference` further on Mike's word (LT3-D's `ownerPreference` stays wide).
+  narrow `aboutOwnerPreference` further on Mike's word.
 
 **What would change it.** Keep and widen (more than once a session) if "new" picks rate higher and Mike notices the
 preferences holding; stop if they go unrated or rated 0-1 as much as titles, or the full block reads as noise. Mike

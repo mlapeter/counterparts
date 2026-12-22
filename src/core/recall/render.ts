@@ -40,9 +40,9 @@
  * stands on its own: no benchmark scores this wording. Baseline, from
  * `counterparts probe-oq4` on the owner's store at 0.4.0: 3.0% of footnotes
  * expanded in the same session; boundary hit rate footnotes 1.9%, loud 4.1%.
- * Reverse to step 1 if the expand rate rises with no rise in ratings of 2-3, or
- * if a model cites a footnote from its title without expanding it
- * (docs/CHECK-AFTER.md holds the dated read).
+ * Read 2026-12-15 by session arm: expands rose a little and ratings of 2-3 with
+ * them, every interval crossing zero. Step 2 stays, for every session
+ * (docs/CHECK-AFTER.md).
  *
  * Every earlier step's string is kept beside the live one, so a step reverses
  * with a one-line ruling and text written under an older header (transcripts,
@@ -109,7 +109,7 @@ export const FRAMING = {
   preferencesHeader: "Standing preferences this touches (in full; rate like footnotes):",
 } as const;
 
-export type Lane = "belief" | "preference" | "footnote" | "surfaced" | "affect";
+export type Lane = "lead" | "belief" | "preference" | "footnote" | "surfaced" | "affect";
 
 /**
  * The explicit trim order: cheapest-to-lose first. The beliefs slot is an
@@ -117,6 +117,8 @@ export type Lane = "belief" | "preference" | "footnote" | "surfaced" | "affect";
  * first, weakest belief first, and never takes a footnote's room. Footnotes are
  * pointers and go weakest-first; surfaced gists are rare and expensive to have
  * earned; the affect flag is one content-free line and is the last thing standing.
+ * Before any of them go the leads (lane `lead`, `fold-lead.ts`): a line's extra
+ * words never cost another memory its line.
  */
 export const TRIM_ORDER: readonly Lane[] = ["belief", "footnote", "surfaced", "affect"];
 
@@ -174,6 +176,20 @@ export interface Resolved {
    */
   readonly standing?: { readonly prefix: string; readonly suffix: string };
   /**
+   * THE FOLDED MEMORY THIS SUMMARY'S LINE LEADS WITH (2026-12-22,
+   * `fold-lead.ts`): the one the turn matched, by title and id, `in:` the
+   * summary. In front of everything else, its title clipped on its own.
+   * `after`: its own pointers, as its line alone would carry. `plain`: the
+   * line's standing without the lead, for when the bytes don't fit it. Absent: none.
+   */
+  readonly lead?: {
+    readonly id: string;
+    readonly title: string;
+    readonly titleBytes: number;
+    readonly after: string;
+    readonly plain: { readonly prefix: string; readonly suffix: string } | null;
+  };
+  /**
    * A reader host's own note (CX2, `core/reader-note.ts`): "gpt-x in Codex's own
    * note about itself and the owner — not about us". After the text, outside the
    * clip, like the standing's pointer. Absent: an ordinary memory.
@@ -209,9 +225,6 @@ export interface RenderInput {
   readonly gistBytes: number;
   readonly titleBytes: number;
   readonly pressureRatio: number;
-  /** The footnote block's header; absent: `FRAMING.footnoteHeader`. A session
-   *  arm (`arms.ts`, "oq4-header") hands step 1's here on its old arm. */
-  readonly footnoteHeader?: string;
 }
 
 export interface TrimEvent {
@@ -232,6 +245,8 @@ export interface RenderResult {
   /** What the beliefs slot cost: its header, lines and blank line, in bytes; 0 when none. */
   readonly beliefBytes: number;
   readonly affectFlag: boolean;
+  /** The lines that led with a folded memory (`Resolved.lead`), by the summary's id. */
+  readonly led: string[];
   readonly trimmed: TrimEvent[];
   /** The tail line, or null on a quiet turn. */
   readonly sentinel: string | null;
@@ -268,7 +283,8 @@ export function clip(text: string, maxBytes: number): string {
  * belongs.
  */
 function label(r: Resolved): string {
-  return `${r.linked === true ? `${FRAMING.linked} ` : ""}${r.seeAlso === true ? `${FRAMING.seeAlso} ` : ""}${r.journal === true ? `${FRAMING.journal} ` : ""}${r.standing?.prefix ?? ""}`;
+  const lead = r.lead === undefined ? "" : `${clip(r.lead.title, r.lead.titleBytes)} [${r.lead.id}]${r.lead.after}, in: `;
+  return `${lead}${r.linked === true ? `${FRAMING.linked} ` : ""}${r.seeAlso === true ? `${FRAMING.seeAlso} ` : ""}${r.journal === true ? `${FRAMING.journal} ` : ""}${r.standing?.prefix ?? ""}`;
 }
 
 /** The standing's pointer, after the text and outside the clip, like the label. */
@@ -327,7 +343,7 @@ function compose(
     }
   }
   if (footnotes.length > 0) {
-    lines.push("", input.footnoteHeader ?? FRAMING.footnoteHeader);
+    lines.push("", FRAMING.footnoteHeader);
     // Pointers with short titles, NEVER bodies (§9 OUTPUTS).
     for (const id of footnotes) {
       const r = resolve(id);
@@ -363,13 +379,21 @@ function compose(
  * never emitted, and a truncated one is not a smaller injection but a corrupted
  * one.
  */
-export function render(input: RenderInput, resolve: Resolve): RenderResult {
+export function render(input: RenderInput, resolveLine: Resolve): RenderResult {
   const surfaced = [...input.surfaced];
   const footnotes = [...input.footnotes];
   const beliefs = [...(input.beliefs ?? [])];
   const preferences = [...(input.preferences ?? [])];
   let affect = input.affectFlag;
   const trimmed: TrimEvent[] = [];
+  // The lines still leading with a folded memory, weakest last (footnotes, then loud).
+  const leading = [...surfaced, ...preferences, ...footnotes].filter((id) => resolveLine(id).lead !== undefined);
+  const resolve: Resolve = (id) => {
+    const r = resolveLine(id);
+    if (r.lead === undefined || leading.includes(id)) return r;
+    const { lead, standing: _, ...plain } = r;
+    return lead.plain === null ? plain : { ...plain, standing: lead.plain };
+  };
 
   if (surfaced.length === 0 && footnotes.length === 0 && beliefs.length === 0 && preferences.length === 0 && !affect) {
     return {
@@ -382,6 +406,7 @@ export function render(input: RenderInput, resolve: Resolve): RenderResult {
       preferences: [],
       beliefBytes: 0,
       affectFlag: false,
+      led: [],
       trimmed,
       sentinel: null,
       pressure: false,
@@ -401,12 +426,19 @@ export function render(input: RenderInput, resolve: Resolve): RenderResult {
         preferences,
         beliefBytes: c.beliefBytes,
         affectFlag: affect,
+        led: leading,
         trimmed,
         sentinel: c.sentinel,
         pressure: c.bytes >= input.budgetBytes * input.pressureRatio,
       };
     }
     let cut = false;
+    // The leads first, weakest line first: the render is then what it was without them.
+    const lead = leading.pop();
+    if (lead !== undefined) {
+      trimmed.push({ lane: "lead", id: lead });
+      continue;
+    }
     // LT3-P: after the beliefs slot, before any footnote, a full preference
     // gives way to its title, at the head of the footnotes (it was cued first).
     if (beliefs.length === 0 && preferences.length > 0) {
@@ -450,6 +482,7 @@ export function render(input: RenderInput, resolve: Resolve): RenderResult {
         preferences: [],
         beliefBytes: 0,
         affectFlag: false,
+        led: [],
         trimmed,
         sentinel: null,
         pressure: true,

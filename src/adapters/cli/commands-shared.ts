@@ -262,6 +262,8 @@ export function parse(argv: readonly string[]): Parsed {
       // `catch-up --reowe <run>` (2026-10-11): the run whose empty parts to owe again.
       reowe: { type: "string" },
       budget: { type: "string" },
+      // `probe-oq4`'s one: a day to read from.
+      since: { type: "string" },
       config: { type: "string" },
       // `repair-dates`' three. `dry-run` is a declared boolean rather than a
       // `strict: false` accident so that `--apply --dry-run` is a refusal the
