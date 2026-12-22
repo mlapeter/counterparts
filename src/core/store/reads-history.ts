@@ -437,3 +437,50 @@ export function rankingAll(store: Store): Map<string, RankingRow> {
   }
   return out;
 }
+
+/** One memory that moved at `at` (SOURCED-PAGE, 2026-12-21): what `Store#changedSince` returns. */
+export interface ChangedRow {
+  readonly id: string;
+  /** `superseded` (a successor took its place), `settled` (a settle's `over`: changed or corrected), `revised` (its words rewritten), `archived` (left with no successor). */
+  readonly kind: "superseded" | "settled" | "revised" | "archived";
+  readonly at: number;
+  /** The memory standing in its place, when there is one. */
+  readonly head: string | null;
+  /** The archive or version reason, or the settle's `how`. */
+  readonly reason: string | null;
+}
+
+/**
+ * EVERY MEMORY THAT MOVED AFTER `sinceAt` (SOURCED-PAGE, 2026-12-21), oldest
+ * first, so a reader past `limit` can go on from the last one it read: superseded, settled over (changed or corrected), revised, or archived
+ * with no successor. Memories only, never a schema or an episode row. Ids,
+ * moments and reasons; never words. A read.
+ */
+export function changedSince(store: Store, sinceAt: number, limit = 200): ChangedRow[] {
+  const settled = store["hasTable"]("contradictions")
+    ? store["ops"].all<ChangedRow>(
+        `SELECT over AS id, 'settled' AS kind, updated_at AS at, holds AS head, how AS reason FROM contradictions
+          WHERE state = 'settled' AND how IN ('changed', 'corrected') AND over IS NOT NULL AND updated_at > ?
+          ORDER BY updated_at ASC LIMIT ?`,
+        sinceAt,
+        limit,
+      )
+    : [];
+  const rows = store["ops"].all<ChangedRow>(
+    `SELECT id, 'superseded' AS kind, updated_at AS at, superseded_by AS head, archived_reason AS reason FROM memories
+      WHERE type = 'memory' AND superseded_by IS NOT NULL AND updated_at > ?
+     UNION ALL
+     SELECT id, 'archived' AS kind, updated_at AS at, NULL AS head, archived_reason AS reason FROM memories
+      WHERE type = 'memory' AND archived = 1 AND superseded_by IS NULL AND updated_at > ?
+     UNION ALL
+     SELECT v.memory_id AS id, 'revised' AS kind, v.archived_at AS at, NULL AS head, v.reason AS reason
+       FROM versions v JOIN memories m ON m.id = v.memory_id
+      WHERE m.type = 'memory' AND v.successor_id IS NULL AND v.archived_at > ?
+     ORDER BY at ASC LIMIT ?`,
+    sinceAt,
+    sinceAt,
+    sinceAt,
+    limit,
+  );
+  return [...settled, ...rows].sort((a, b) => a.at - b.at).slice(0, limit);
+}

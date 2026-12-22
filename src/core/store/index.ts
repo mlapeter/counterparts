@@ -2799,6 +2799,15 @@ export class Store {
     return historyReads.contradictions(this, filter);
   }
 
+  /**
+   * EVERY MEMORY THAT MOVED AFTER A MOMENT (SOURCED-PAGE, 2026-12-21):
+   * superseded, settled over, revised or archived, oldest first. Ids and
+   * moments, never words. What the self page's "since changed" reads.
+   */
+  changedSince(sinceAt: number, limit?: number): ReturnType<typeof historyReads.changedSince> {
+    return historyReads.changedSince(this, sinceAt, limit);
+  }
+
   /** The trail, in order: one pair's, or everything since a moment. */
   contradictionSettles(filter?: { pairId?: string; sinceAt?: number; limit?: number }): SettleRow[] {
     return historyReads.contradictionSettles(this, filter);

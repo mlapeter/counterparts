@@ -156,8 +156,21 @@ const LATIN_WORD = /^[\p{Script=Latin}\p{N}'-]+$/u;
  * hold, relative to the store's size. Empty below `MIN_WORD_STORE` memories,
  * with no index, or when the memory has fewer than `KEY_SHARED` of them.
  */
-function distinctive(store: Store, text: string, page: string | null): Set<string> {
-  const t = MENTIONS_TUNABLES;
+/**
+ * HOW DISTINCTIVE A WORD MUST BE, AND HOW MANY A SENTENCE MUST SHARE. DEL1's
+ * delete path keeps `MENTIONS_TUNABLES` (a wrong hit there cuts a sentence);
+ * a caller whose wrong hit only adds a mark may pass looser ones
+ * (`sourced.ts#SOURCED_TUNABLES.MARK_MATCH`). `size` is the store's live
+ * memory count, when the caller already has it (one read for many matchers).
+ */
+export interface MatchThresholds {
+  readonly rareShare?: number;
+  readonly keyShared?: number;
+  readonly size?: number;
+}
+
+function distinctive(store: Store, text: string, page: string | null, th: MatchThresholds = {}): Set<string> {
+  const t = { ...MENTIONS_TUNABLES, RARE_SHARE: th.rareShare ?? MENTIONS_TUNABLES.RARE_SHARE, KEY_SHARED: th.keyShared ?? MENTIONS_TUNABLES.KEY_SHARED };
   const byStem = new Map<string, string>();
   for (const w of surfaceWords(text)) {
     if (!LATIN_WORD.test(w)) continue;
@@ -168,7 +181,7 @@ function distinctive(store: Store, text: string, page: string | null): Set<strin
   let df = new Map<string, number>();
   let size = 0;
   try {
-    size = store.list({ type: "memory", archived: false }).length;
+    size = th.size ?? store.list({ type: "memory", archived: false }).length;
     if (size < t.MIN_WORD_STORE) return new Set();
     // THE INDEX MUST BE THERE TO SAY WHAT IS RARE: with none (a cache not yet
     // built, an observer's handle) every word reads as held by nobody, and
@@ -193,10 +206,12 @@ function distinctive(store: Store, text: string, page: string | null): Set<strin
 /**
  * DOES THIS SENTENCE MENTION THE MEMORY? Its id written in it, or
  * `KEY_SHARED` of its distinctive words. `doc` null (the words are gone): the
- * id only. Built once per memory.
+ * id only. Built once per memory. `th` loosens the thresholds for a caller
+ * whose wrong hit costs a mark, not a cut; DEL1 passes none.
  */
-export function mentionMatcher(store: Store, id: string, doc: MemoryWords | null, page: string | null = null): (sentence: string) => boolean {
-  const keys = doc === null ? new Set<string>() : distinctive(store, `${doc.title ?? ""}\n${doc.body}`, page);
+export function mentionMatcher(store: Store, id: string, doc: MemoryWords | null, page: string | null = null, th: MatchThresholds = {}): (sentence: string) => boolean {
+  const need = th.keyShared ?? MENTIONS_TUNABLES.KEY_SHARED;
+  const keys = doc === null ? new Set<string>() : distinctive(store, `${doc.title ?? ""}\n${doc.body}`, page, th);
   // A chapter's or summary's title is its episode's: quoting it is no mention of this row (review of #1003).
   const title = isChapterRow(store.row(id)) ? null : quotableTitle(doc);
   return (sentence) => {
@@ -205,7 +220,7 @@ export function mentionMatcher(store: Store, id: string, doc: MemoryWords | null
     if (keys.size === 0) return false;
     let key = 0;
     for (const w of contentWords(sentence)) if (keys.has(w)) key += 1;
-    return key >= MENTIONS_TUNABLES.KEY_SHARED;
+    return key >= need;
   };
 }
 

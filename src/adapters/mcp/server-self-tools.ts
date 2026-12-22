@@ -763,6 +763,11 @@ export function selfPageTool(server: McpServer, args: Record<string, unknown>): 
   // few lines about the day, with its closing call — beside the page, or
   // alone when the page stands. Alone, it is not a read.
   const summaryArg = args["summary"];
+  // ONE SENTENCE'S SOURCES, WHOLE (SOURCED-PAGE, 2026-12-21): `line: n`
+  // opens sentence n of the page, as the wake's `[n]` mark numbers it. A read:
+  // any stance, nothing written. Not in the tool's schema, so every host's
+  // tool list stays as it was: the marked wake's legend is what names it.
+  if (args["line"] !== undefined && body === undefined && short === undefined && summaryArg === undefined) return selfPageLine(server, args["line"]);
   if (body === undefined && short === undefined && summaryArg === undefined) return server["selfPageRead"]();
   if (server.observer) return server["standDown"]("self_page");
   if (summaryArg !== undefined && typeof summaryArg !== "string") {
@@ -1213,6 +1218,32 @@ function daysEndAlone(
       summary: { kept: true, about: input.writerFor.about, chars: charCount(input.told.text), cites: input.told.cites.length },
       ...(input.told.refused.length === 0 ? {} : { refusedSummaryCites: input.told.refused }),
       said: `The page stands as it is, and ${input.writerFor.about} is told.`,
+    },
+    false,
+  );
+}
+
+/** `self_page` with `line`: sentence n of the page and every memory it rests on, whole (`sourced.ts#sourcesOfLine`). */
+function selfPageLine(server: McpServer, line: unknown): ToolResult {
+  if (!server.counterpart.self.sourcedOn()) {
+    return server["refuse"]("self_page", "line-off", { detail: "Opening a sentence's sources by `line` is part of a lab that is off on this store. Read the page with no arguments, and recall a memory by its id. Nothing was written." });
+  }
+  if (typeof line !== "number" || !Number.isInteger(line) || line < 1) {
+    return server["refuse"]("self_page", "line-not-a-number", { detail: "`line` is the sentence's number as the wake marks it, [n], a whole number from 1. Nothing was written." });
+  }
+  const found = server.counterpart.self.sourcesOfLine(line);
+  if (found === null) {
+    return server["refuse"]("self_page", "no-such-line", { detail: `My page has no sentence ${String(line)}. Read it with no arguments.` });
+  }
+  server["emit"]("mcp.self_page", undefined, { line, sources: found.sources.length, moved: found.moved.length });
+  return server["result"](
+    {
+      line: found.line,
+      sentence: found.sentence,
+      cited: found.cited,
+      ...(found.cited ? {} : { note: found.factual ? "No memory is cited for this sentence, and it states a number, date, result or quote." : "No memory is cited for this sentence." }),
+      sources: found.sources,
+      ...(found.moved.length === 0 ? {} : { moved: found.moved }),
     },
     false,
   );

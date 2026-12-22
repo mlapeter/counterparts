@@ -212,6 +212,12 @@ import { markWakeBehind } from "./behind.js";
 import { recordSetDowns, setDownsTouched } from "./set-down.js";
 import { PAGE_CORE_HEADING, claimKey, coreBytes, coreClaims, cutSentences, pageClaims } from "./page.js";
 import { pendingKeys } from "./mentions.js";
+import { markedPage, pageSources, scanChanged, sourcedPageOn, sourcedWriterLines, sourcesOfLine, stripSourcedMarks } from "./sourced.js";
+import { preSendCheck } from "./pre-send.js";
+import { memoryClosedTo } from "../dream/slices.js";
+import type { FolderOn } from "../dream/slices.js";
+import type { PreSendResult } from "./pre-send.js";
+import type { LineSources, SourcedMarks } from "./sourced.js";
 import type { SetDownNamed, SetDownRecord, SetDownTouched } from "./set-down.js";
 import { STORY_RESERVE, STORY_RESERVE_BASE_KEY, STORY_RESERVE_BASE_LINES_KEY, STORY_RESERVE_BASE_ON_KEY, STORY_RESERVE_ENTERED_MAX, STORY_RESERVE_EVENT, STORY_RESERVE_LAST_ON_KEY, STORY_RESERVE_STALE_DAYS, calendarDaysBetween, nominatedIds, storyHeadStart, storyReserveRoom } from "./stories.js";
 import { pairOrder, standingOf, unsettledAmong } from "../recall/standing.js";
@@ -1007,7 +1013,8 @@ export interface PageWriteOptions {
 
 /** A stored trace sent again, by its sentences' keys (a restore, a held page kept). */
 function inputOf(t: StoredTrace): TraceInput {
-  return { cites: t.cites, claims: t.claims === null ? null : t.claims.map((c) => ({ of: c.of, cites: c.cites })) };
+  // Its cite stamps too (SOURCED-PAGE): a cut, a restore or a held page kept cites nothing anew.
+  return { cites: t.cites, claims: t.claims === null ? null : t.claims.map((c) => ({ of: c.of, cites: c.cites, ...(c.at === undefined ? {} : { at: c.at }) })) };
 }
 
 /** The nightly doors the room holds (2026-10-20, `PAGE_HELD_TO_ROOM`). */
@@ -2184,6 +2191,63 @@ export class Self {
     };
   }
 
+  /** Is SOURCED-PAGE on for this store (`sourced.ts#sourcedPageOn`)? */
+  sourcedOn(): boolean {
+    return sourcedPageOn(this.store, this.tunables.SOURCED_PAGE);
+  }
+
+  /**
+   * THE PAGE'S MARKS (SOURCED-PAGE): `shown`, the page as the wake prints it,
+   * with its marks and legend (`sourced.ts#markedPage`); null with the switch
+   * off or nothing to mark. Reads only.
+   */
+  sourcedMarks(shown: string): SourcedMarks | null {
+    if (!this.sourcedOn()) return null;
+    const page = this.page();
+    if (page === null) return null;
+    const marks = markedPage(shown, pageSources(this.store, page));
+    return marks.added === 0 ? null : marks;
+  }
+
+  /** What the night's writers are told with the switch on (`sourced.ts#sourcedWriterLines`); empty when off. */
+  sourcedWriterLines(opts: { core?: boolean } = {}): string[] {
+    if (!this.sourcedOn()) return [];
+    return sourcedWriterLines(this.store, this.page(), opts);
+  }
+
+  /**
+   * THE PRE-SEND CHECK (`pre-send.ts`): what memory says for the factual
+   * claims in words about to go out, as the text a PreToolUse hook adds.
+   * Null with the switch off, or when there is nothing to say. Reads only.
+   */
+  preSend(draft: string, fence: { foldersOn?: FolderOn; scope?: string } = {}): PreSendResult | null {
+    if (!this.sourcedOn()) return null;
+    const on = fence.foldersOn;
+    return preSendCheck(this.store, this.page(), draft, {
+      dayOf: (ms) => calendarDate(ms, this.dayZone()),
+      hidden: pendingKeys(this.store).page,
+      // The turn's own fence: a memory from a folder closed to this session is never shown.
+      ...(on === undefined
+        ? {}
+        : {
+            closed: (id: string): boolean => {
+              const row = this.store.row(id);
+              return row !== undefined && memoryClosedTo(this.store, row, on, fence.scope);
+            },
+          }),
+    });
+  }
+
+  /** Sentence n of the page with its sources, whole (`self_page` `line`); null when there is none. */
+  sourcesOfLine(n: number): LineSources | null {
+    const page = this.page();
+    if (page === null) return null;
+    const found = sourcesOfLine(this.store, page, n, (ms) => calendarDate(ms, this.dayZone()));
+    // A sentence DEL1 keeps out of the wake until the night rewrites it is not opened here either.
+    if (found === null || pendingKeys(this.store).page.has(claimKey(found.sentence))) return null;
+    return found;
+  }
+
   /**
    * "REMOVE IT NOW", AND THE NIGHT'S LAST WORD (DEL1, 2026-12-10): the page
    * written again without the sentences whose keys are given, through the
@@ -2565,7 +2629,7 @@ export class Self {
     by: SelfPageAuthor,
   ): { outcome: PageShortOutcome; text: string | null } {
     const room = this.tunables.PAGE_ROOM_BYTES;
-    const draft = ownWords(raw.replace(/\r\n/g, "\n").trim()).body;
+    const draft = ownWords((this.sourcedOn() ? stripSourcedMarks(raw) : raw).replace(/\r\n/g, "\n").trim()).body;
     const sent = byteLength(draft);
     const out = (reason: PageShortOutcome["reason"], bytes = sent, redacted = false): { outcome: PageShortOutcome; text: null } => ({
       outcome: { kept: false, reason, bytes, room, redacted },
@@ -2618,6 +2682,18 @@ export class Self {
     // caps and the gate see it: the wake dates the page, and a stored page that
     // carried one printed two. The revision row counts what went
     // (`datelines`), so a hand-written page edited here says so.
+    // SOURCED-PAGE (a lab): with the switch on, the wake's marks and legend are
+    // the wake's, never the page's, so a page copied out of a marked wake is
+    // stored as it was written; its claims are matched without them too, and
+    // each cite is stamped with when it was taken (`page.ts#traceFor`).
+    const sourced = this.sourcedOn();
+    if (sourced) {
+      body = stripSourcedMarks(body);
+      if (opts.trace?.claims !== undefined && opts.trace.claims !== null) {
+        opts = { ...opts, trace: { ...opts.trace, claims: opts.trace.claims.map((c) => (c.text === undefined ? c : { ...c, text: stripSourcedMarks(c.text) })) } };
+      }
+    }
+    const citedAt = sourced ? this.store.now() : undefined;
     const own = ownWords(body.replace(/\r\n/g, "\n").trim());
     let draft = own.body;
     // THE PAGE SPLIT BY SECTION (2026-10-23, `self.PAGE_SPLIT`, read at use):
@@ -2816,7 +2892,7 @@ export class Self {
               ...(opts.model === undefined ? {} : { model: opts.model }),
               // Its trace as keys and ids, never the passages' own words
               // (2026-10-20), so a page kept at the run's end keeps it.
-              ...(opts.trace === undefined ? {} : { trace: traceFor(storedAs(text), opts.trace).trace }),
+              ...(opts.trace === undefined ? {} : { trace: traceFor(storedAs(text), opts.trace, citedAt).trace }),
               // What it named as set down (PG1), kept with it for the run's end.
               ...(opts.setDown === undefined || opts.setDown.length === 0 ? {} : { setDown: opts.setDown.map((n) => ({ line: n.line, why: n.why, ...(n.skill === undefined ? {} : { skill: n.skill }) })) }),
             },
@@ -2846,7 +2922,7 @@ export class Self {
     // traces this exact text (a short version added, the same words written
     // again); otherwise the key is set to null, since `revise` merges meta.
     const stored = storedAs(text);
-    const traced = opts.trace === undefined ? null : traceFor(stored, opts.trace);
+    const traced = opts.trace === undefined ? null : traceFor(stored, opts.trace, citedAt);
     let trace: StoredTrace | null = traced?.trace ?? null;
     if (opts.trace === undefined && existing !== null) {
       try {
@@ -3378,14 +3454,21 @@ export class Self {
     // written with this text, that is what the wake shows; with none, the page
     // whole when it fits, as before. The ladder below is unchanged.
     const shortFirst = shortPastRoom && page.short !== null && wholeBytes > this.tunables.PAGE_ROOM_BYTES;
+    // SOURCED-PAGE (2026-12-21, a lab, off by default): the whole rung with
+    // its marks first, then the same rung plain when the marks don't fit, so
+    // the marks never step the page down to its short version. The rung is
+    // chosen on the page's own bytes (`shortFirst`, `wholeBytes`) as before.
+    const marked = shortFirst ? null : this.sourcedMarks(body);
     const ladder = [
+      marked === null ? null : rung("whole", marked.text),
       shortFirst ? null : rung("whole", body),
       rung("short", page.short?.body ?? null),
       rung("outline", outlineText(outline)),
       rung("headings", headingsText(outline)),
       rung("line", pageTooLargeLine(wholeBytes)),
     ].filter((b): b is PageBlock => b !== null);
-    const from = below === undefined ? 0 : ladder.findIndex((b) => b.rung === below) + 1;
+    // The LAST rung of that name (SOURCED-PAGE puts two "whole" rungs on it, marked and plain).
+    const from = below === undefined ? 0 : ladder.map((b) => b.rung).lastIndexOf(below) + 1;
     for (const block of ladder.slice(from)) {
       const cost = pageBlockBytes(block);
       if (cost <= room) return { block, took: 0 };
@@ -3406,6 +3489,9 @@ export class Self {
    * construction rather than by diligence.
    */
   boundary(req: BoundaryRequest): BoundaryResult {
+    // SOURCED-PAGE (a lab, off by default): the record of uncited lines whose
+    // words a moved memory holds, brought up to date before the compose reads it.
+    if (this.sourcedOn() && !this.observer) scanChanged(this.store, this.page(), this.store.now());
     if (req.identityCore !== undefined) this.ensureIdentityCore(req.identityCore);
     // THE REMOVAL RECORD AS THIS COMPOSE SAW IT (WS1), read BEFORE it: a hold
     // that lands while the lanes are read is past the stamp, so the bundle

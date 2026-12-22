@@ -279,6 +279,15 @@ export interface SelfTunables {
    * before. Off: the whole page whenever it fits (2026-10-10's ladder).
    */
   PAGE_SHORT_PAST_ROOM: boolean;
+  /**
+   * SOURCED-PAGE (2026-12-21, PAGE-LAB v3 step 1, a lab): the wake's page
+   * marks each cited sentence `[n]`, an uncited factual one `[uncited]`, and a
+   * line whose source moved since it cited it "since changed"; `self_page`
+   * with `line` opens a sentence's sources; the night's writers are told to cite or
+   * scope. Off by default; a store turns it on with its meta key
+   * (`sourced.ts#SOURCED_PAGE_KEY` = `on`), which wins either way.
+   */
+  SOURCED_PAGE: boolean;
   /** Calendar days after which the wake says the page has not been revised.
    *  CALENDAR, not lived: the lived clock has run seven days across fifteen
    *  calendar ones on the owner's own store, so a lived window would report a
@@ -574,6 +583,7 @@ export const SELF_TUNABLES: SelfTunables = {
   PAGE_ROOM_BYTES,
   PAGE_HELD_TO_ROOM: true,
   PAGE_SHORT_PAST_ROOM: true,
+  SOURCED_PAGE: false,
   PAGE_STALE_DAYS: 14,
   PAGE_EMPTY_SHOWS_LIST: true,
   PAGE_ON_EGRESS: true,

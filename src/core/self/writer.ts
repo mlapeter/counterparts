@@ -1191,6 +1191,12 @@ export function writerInstruction(
      * there is one, so a night with none reads as it always did.
      */
     forget?: readonly string[];
+    /**
+     * SOURCED-PAGE (a lab, off by default): the rule, cite or scope every
+     * number, date, result or quote, and the sentences it asks about now
+     * (`sourced.ts#sourcedWriterLines`). Absent or empty: the block as it was.
+     */
+    sourced?: readonly string[];
   },
 ): string {
   const room = opts.room ?? PAGE_ROOM_BYTES;
@@ -1286,6 +1292,7 @@ export function writerInstruction(
   }
   // WHAT A DELETE ASKED (DEL1): the page's own sentences, never the memory's words or title.
   if (opts.forget !== undefined && opts.forget.length > 0) lines.push(...forgetLines(opts.forget), "");
+  if (opts.sourced !== undefined && opts.sourced.length > 0) lines.push(...opts.sourced, "");
   const journal = input.journal;
   const journaled = journal !== undefined && journal.entries.length > 0;
   if (input.memories.length === 0 && journaled) {

@@ -290,6 +290,17 @@ import { chaseSidebarStatus } from "../sidebar-chase.js";
 import type { PageWriterMode } from "../../core/self/index.js";
 import { canonicalToolName, toolDefinitions, toolSpec } from "./tools.js";
 import { CHECK_LOG_LINE, transcriptsAsk, transcriptsRecall, withTranscripts } from "./transcripts.js";
+import { withSourcedLine } from "./tools.js";
+import type { ToolSpec } from "./tools.js";
+
+/** Is SOURCED-PAGE on for this store? False on any error: the list stays as it was. */
+function safeSourcedOn(c: { self: { sourcedOn(): boolean } }): boolean {
+  try {
+    return c.self.sourcedOn();
+  } catch {
+    return false;
+  }
+}
 import type { TranscriptsOption } from "./transcripts.js";
 import { smallHint, withWriterTier } from "./writer-tier.js";
 import { MANUAL_HANDLE, MANUAL_PATH, findSection, installedManual, manualAsk, manualIndexText } from "./manual.js";
@@ -813,7 +824,10 @@ export class McpServer {
         // THE WRITER TIER (P2): composed after transcripts; the identity unless this
         // server is `small` AND serves Claude Code or Codex (`writer-tier.ts`).
         const tier = withWriterTier(this.writerTier, this.host);
-        const tools = toolDefinitions(this.host, this.transcriptsOffered() ? (spec) => tier(withTranscripts(spec)) : tier);
+        // SOURCED-PAGE (a lab, off by default): `line` on self_page only where the
+        // store has it on, so every other store's tool list is as it was.
+        const sourced = safeSourcedOn(this.counterpart) ? withSourcedLine : (spec: ToolSpec): ToolSpec => spec;
+        const tools = toolDefinitions(this.host, this.transcriptsOffered() ? (spec) => sourced(tier(withTranscripts(spec))) : (spec) => sourced(tier(spec)));
         this.emit("mcp.tools.list", undefined, { tools: tools.length });
         return success(id, { tools });
       }
