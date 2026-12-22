@@ -69,6 +69,8 @@
  *                      with RESTORE_ON_BOOT=1
  *   HOSTED_COUNTS_TOKEN   the bearer token for GET /ops/counts (counts.ts: accounts, used, active, spots,
  *                      sign-ups by source, referrer and landing page; counts only). Unset: that path is a 404
+ *   HOSTED_OPENAI_APPS_CHALLENGE  the token OpenAI gives to prove the domain is ours, answered as plain text at
+ *                      /.well-known/openai-apps-challenge (openai-challenge.ts). Unset or blank: that path is a 404
  *   HOSTED_ALERT_EMAIL the operator's address for alerts (alerts.ts): spots at 80%, 95%, 100% of the total, and the
  *                      data volume at 70% and 90% used. Unset: no alert is checked or sent
  *   HOSTED_STORAGE_ALERT_BYTES   optional: the first storage alert at this many used bytes, not 70% of the volume
@@ -638,7 +640,7 @@ export function writeHooksLine(e: HooksLogEvent): void {
  * `HOSTED_STORAGE_ALERT_BYTES` (a whole number of bytes; malformed, the alerts run on 70% of the volume). A warning
  * never echoes a value.
  */
-export function opsEnv(env: Record<string, string | undefined>): { countsToken?: string; alerts?: { to: string; storageBytes?: number; errorsPerHour?: number }; warnings: string[] } {
+export function opsEnv(env: Record<string, string | undefined>): { countsToken?: string; openaiChallenge?: string; alerts?: { to: string; storageBytes?: number; errorsPerHour?: number }; warnings: string[] } {
   const warnings: string[] = [];
   const token = (env["HOSTED_COUNTS_TOKEN"] ?? "").trim();
   let countsToken: string | undefined;
@@ -658,13 +660,17 @@ export function opsEnv(env: Record<string, string | undefined>): { countsToken?:
     if (!Number.isSafeInteger(n) || n <= 0) warnings.push("HOSTED_STORAGE_ALERT_BYTES isn't a whole number of bytes, so the storage alert uses 70% of the volume");
     else if (alerts !== undefined) alerts = { ...alerts, storageBytes: n };
   }
+  // OpenAI's domain token: its format is theirs, so only what can't be one token (spaces, control or non-ASCII characters) is refused.
+  const challengeRaw = (env["HOSTED_OPENAI_APPS_CHALLENGE"] ?? "").trim();
+  if (challengeRaw !== "" && !/^[\x21-\x7e]+$/.test(challengeRaw)) warnings.push("HOSTED_OPENAI_APPS_CHALLENGE is malformed (one token, no spaces), so /.well-known/openai-apps-challenge is OFF (a 404)");
+  const openaiChallenge = challengeRaw !== "" && /^[\x21-\x7e]+$/.test(challengeRaw) ? challengeRaw : undefined;
   // ERR1: the hourly error alert's line.
   const perHourRaw = (env["HOSTED_ERROR_ALERT_PER_HOUR"] ?? "").trim();
   if (perHourRaw !== "") {
     if (!/^\d{1,6}$/.test(perHourRaw)) warnings.push("HOSTED_ERROR_ALERT_PER_HOUR isn't a whole number, so the hourly error alert uses its default (20)");
     else if (alerts !== undefined) alerts = { ...alerts, errorsPerHour: Number(perHourRaw) };
   }
-  return { ...(countsToken === undefined ? {} : { countsToken }), ...(alerts === undefined ? {} : { alerts }), warnings };
+  return { ...(countsToken === undefined ? {} : { countsToken }), ...(openaiChallenge === undefined ? {} : { openaiChallenge }), ...(alerts === undefined ? {} : { alerts }), warnings };
 }
 
 /**
@@ -1767,6 +1773,7 @@ async function main(): Promise<void> {
     // CN1, AL1 (2026-11-17): the counts endpoint's token and the operator's alerts, each off when unset.
     ...(ops.countsToken === undefined ? {} : { countsToken: ops.countsToken }),
     ...(ops.alerts === undefined ? {} : { alerts: ops.alerts }),
+    ...(ops.openaiChallenge === undefined ? {} : { openaiChallenge: ops.openaiChallenge }),
     // ERR1: named in the error emails.
     version: serverVersion(env),
     // UP1: "Bring your local memory" on the account page, only when MOVE_IN=1 (Mike's word, after the security review and a drill).

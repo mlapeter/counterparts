@@ -328,7 +328,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
 
     Optional, each off when unset (2026-11-17; `main.ts#opsEnv`), each trimmed, and a malformed one turns its feature
     off with a warning at start, never a refused start: `HOSTED_COUNTS_TOKEN` (§40; 24+ characters, no whitespace),
-    `HOSTED_ALERT_EMAIL` (§42; one address), `HOSTED_STORAGE_ALERT_BYTES` (§42; a whole number of bytes).
+    `HOSTED_ALERT_EMAIL` (§42; one address), `HOSTED_STORAGE_ALERT_BYTES` (§42; a whole number of bytes),
+    `HOSTED_OPENAI_APPS_CHALLENGE` (one token, no spaces: `GET` and `HEAD /.well-known/openai-apps-challenge` answer
+    it as plain text, exactly, never cached; unset or blank, that path is an ordinary 404. `src/openai-challenge.ts`).
 23. **Rate limits** on the open endpoints: 30 registrations an hour per IP, 600 token calls an hour per IP, and 300
     authorization starts an hour per IP (each can make the server fetch a CIMD document).
 
