@@ -1,9 +1,10 @@
 - **A change to something your counterpart already knows is kept as its own memory.** When a plan is called off,
   news is taken back or a problem gets fixed, the write tools and the end-of-session ask (on claude.ai, `remember`)
   now say that the change is worth saving on its own, with its own title, linked to the earlier memory with
-  `updates` when its id is at hand. An update's answer adds that it belongs only over a memory about that one thing,
-  and that a fix is `resolved`. Before, a one-line change in a busy day was often never saved, so the earlier memory kept reading as if it
-  still held. A change written without a title no longer takes the earlier memory's title.
+  `updates` when its id is at hand. The `updates` field itself now says to name a memory about only that one thing,
+  and that a fix is `how: resolved`. Before, a one-line change in a busy day was often never saved, so the earlier
+  memory kept reading as if it still held. A change written without a title no longer takes the earlier memory's
+  title.
 - **A fix stands beside the problem it fixed.** A new `how: "resolved"` (on `remember`, `session_end` and a
   settle) links a fix or an answer to what it resolves without weakening or hiding it: the earlier memory keeps its
   strength, every topic in it stays findable, and recall shows "Since then: <the fix>" in front of it. Its feelings
