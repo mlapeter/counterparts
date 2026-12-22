@@ -559,11 +559,11 @@ function holdsSaving(verdict: CheckVerdict): boolean {
  */
 export const DEMO_FIRST_LINE = "Hi, I'm brand new and know nothing about you. Tell me one thing about your week, true or made up, and watch what I keep.";
 /**
- * From when a first conversation opens with the first line (TRY-FIRST fix round): just after the deploy, 2026-12-22 01:00
+ * From when a first conversation opens with the first line (TRY-FIRST fix round): just after the deploy, 2026-12-22 10:15
  * Pacific. A visitor made before it (`visitors.created_at`, which is when their first conversation started) was
  * already talking without it, so neither their state nor their prompt claims they were asked it. Read time only.
  */
-export const DEMO_FIRST_LINE_SINCE = Date.parse("2026-12-22T01:00:00-08:00");
+export const DEMO_FIRST_LINE_SINCE = Date.parse("2026-12-22T10:15:00-08:00");
 /** The wake block's words for the first conversation (TRY-FIRST): it already opened with the first line. */
 export const DEMO_FIRST_OPENED = `You opened this conversation by asking: "${DEMO_FIRST_LINE}" Their first message answers it. That was your hello: don't greet them or introduce yourself again, even when you offer the first meeting.`;
 
