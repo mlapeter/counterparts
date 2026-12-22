@@ -322,7 +322,7 @@ export function claudeCodeTranscripts(opts: {
    * not read, so nothing is read (fail closed). Absent: every turn is kept (a
    * caller with no store).
    */
-  readonly promptMarks?: (session: string) => readonly { readonly key: string; readonly from: number; readonly at?: number }[] | null;
+  readonly promptMarks?: (session: string) => readonly { readonly key: string; readonly from: number; readonly at?: number; readonly repeat?: true }[] | null;
 }): TranscriptSource {
   let files: Map<string, FileInfo> | null = null;
   const heads = new Map<string, Head>();
@@ -494,7 +494,7 @@ export function claudeCodeTranscripts(opts: {
     session: string,
     line0: number,
     from: number,
-    marks: readonly { readonly key: string; readonly from: number; readonly at?: number }[],
+    marks: readonly { readonly key: string; readonly from: number; readonly at?: number; readonly pause?: { readonly from: number; readonly to: number } }[],
   ): Lived => {
     const parsed = parseTranscript(from === 0 ? slice.text : readSlice(path, 0, slice.end).text);
     const vouched = vouchedStarts(parsed.turns, marks);
