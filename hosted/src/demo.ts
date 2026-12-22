@@ -1209,9 +1209,8 @@ interface KeptMemory {
 }
 
 /**
- * A moved memory's feelings onto its row in the account's store, each with its own moment and who recorded it. No
- * stronger than its word's default (`defaultStrength`, below what the core's fast lane and a belief born in the
- * moment read as strongly felt): an anonymous visitor steered the writer. A row that has feelings already is left alone.
+ * A moved memory's feelings onto its row in the account's store, each with its own moment and who recorded it.
+ * No stronger than its word's default. A row that has feelings already is left alone.
  */
 function carryFeelings(store: Store, kept: KeptMemory): void {
   const { feelings } = kept;
@@ -3988,8 +3987,8 @@ export class Demo {
    * What moves: each memory the panel lists that is still live in the demo store (not deleted, held, archived or
    * replaced: `woken`'s test), read from the store's own row (the panel's text is cut at 1,000 characters), as a new
    * row for the account's store. Its words, what the writer said about it and its feelings (`carryFeelings`)
-   * come; nothing that ties it to the demo (the session it was written in, its meta but for how often its date comes
-   * round) does. The id is the same, so a second copy of it is skipped, not doubled.
+   * come; nothing that ties it to the demo (the session it was written in, its meta but for a date that comes round yearly)
+   * does. The id is the same, so a second copy of it is skipped, not doubled.
    */
   private async keptRows(v: VisitorRow): Promise<KeptMemory[]> {
     const ids = this.currentIds(v.person_id);
@@ -4002,7 +4001,8 @@ export class Demo {
         for (const id of ids) {
           const row = store.row(id);
           if (row === undefined || row.type !== "memory" || row.archived !== 0 || row.superseded_by !== null || store.isHeld(id)) continue;
-          const recurring = recurrenceOfRow(row);
+          // Only a yearly date keeps coming round (a birthday); a daily, weekly or monthly one comes as the one date.
+          const yearly = recurrenceOfRow(row) === "yearly";
           const claimed = defaultClaimFor({ about: row.about ?? null, status: row.status ?? null, saidBy: "inferred", kind: row.kind }).claim;
           const moved: PutInput = {
             id: row.id,
@@ -4018,7 +4018,7 @@ export class Demo {
             // Novelty is the engine's own measure. The default an unclaimed memory gets at the ordinary door stands in
             // for the claim (`mint.ts`), or it would land near 0.
             salience: { novelty: row.novelty, relevance: 0, emotional: 0, predictive: 0, claimed },
-            meta: { movedFrom: "demo", [CLAIMED_DEFAULT_META_KEY]: true, ...(recurring === null ? {} : { [RECURRING_META]: recurring }) },
+            meta: { movedFrom: "demo", [CLAIMED_DEFAULT_META_KEY]: true, ...(yearly ? { [RECURRING_META]: "yearly" } : {}) },
             ...(row.source === null ? {} : { source: row.source as PutInput["source"] }),
             ...(row.about === null ? {} : { about: row.about as PutInput["about"] }),
             ...(row.about_by === null ? {} : { aboutBy: row.about_by as PutInput["aboutBy"] }),

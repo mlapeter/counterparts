@@ -1021,12 +1021,15 @@ describe("a saved note keeps its feelings and a normal strength (the real embedd
       { text: "Their daughter Nell turns 6 on Saturday and they are baking the birthday cake themselves.", about: "owner", salience: 0.9, feelings: ["owner: loving (strong)"] },
       { text: "Their sourdough starter went flat on Monday.", about: "owner", salience: 0.3, feelings: [{ whose: "owner", emotion: "hopeful" }, { whose: "owner", emotion: "stressed", level: "mild", beneath: 0 }] },
       { text: "Their brother Tam's birthday is March 9.", about: "owner", eventDate: "2027-03-09", recurring: "yearly" },
+      { text: "They water the balcony ferns in the morning.", about: "owner", eventDate: "2027-03-01", recurring: "daily" },
+      { text: "Their pottery class meets on Tuesdays.", about: "owner", eventDate: "2027-03-02", recurring: "weekly" },
+      { text: "They send the shop's invoices each month.", about: "owner", eventDate: "2027-03-03", recurring: "monthly" },
     ]);
     const old = ((await b.demo("/demo/state")).body["kept"] as { id: string; text: string }[]).find((k) => /turns 6/.test(k.text))!.id;
     await keepNotes(r, b, [{ text: "Their daughter Nell turns 7 on Saturday and they are baking the birthday cake themselves.", about: "owner", salience: 0.9, feelings: ["owner: loving (strong)"], updates: old }]);
     const { before, after } = await saveDemo(r, b);
 
-    assert.equal(after.size, 3, "every live note, not the corrected one's old version");
+    assert.equal(after.size, 6, "every live note, not the corrected one's old version");
     assert.equal(after.has(old), false);
     for (const [id, now] of after) {
       const was = before.get(id)!;
@@ -1043,9 +1046,13 @@ describe("a saved note keeps its feelings and a normal strength (the real embedd
     assert.equal(note(/turns 7/).feelings.length, 1, "the corrected note's own feeling");
     assert.equal(note(/starter/).feelings.find((f) => f.word === "stressed")!.beneath, "hopeful");
     assert.equal(note(/Tam/).recurring, "yearly");
+    for (const [re, was] of [[/ferns/, "daily"], [/pottery/, "weekly"], [/invoices/, "monthly"]] as const) {
+      assert.equal([...before.values()].find((n) => re.test(n.body))!.recurring, was, "it repeated in the demo");
+      assert.equal(note(re).recurring, null, `${was} stays behind`);
+    }
   });
 
-  test("a demo that said everything at its strongest: the default's strength, feelings no stronger than their word, no fast way into the core", async () => {
+  test("saved notes start at the defaults whatever the demo scored", async () => {
     const r = await rig(undefined, { embedder: true });
     const b = new Browser(r.origin);
     const loud = (text: string, about: string | null, kind: string): Record<string, unknown> => ({
@@ -1072,7 +1079,6 @@ describe("a saved note keeps its feelings and a normal strength (the real embedd
       assert.equal(n.feelings.length, n.about === "me" ? 0 : 2, "a note about me brings no feelings");
       for (const f of n.feelings) assert.equal(f.strength, defaultStrength(f.core, f.word, null), f.word);
     }
-    // Used once, two days on: what the fast lane asks of a strongly felt note.
     const entered = await r.app.tenants.withTenant(storeId, {}, (t, server) =>
       t.serial(async () => {
         const store = server.counterpart.store;

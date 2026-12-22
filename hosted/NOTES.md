@@ -1556,7 +1556,7 @@ before EM1 deploys.
 - **The move checks itself.** Every row must be in the account's store before the demo is erased; if one is
   missing the page says "didn't come across" and the demo stays (no retry: the address now has an account).
 - **Rows, not the file.** The move writes each still-live panel memory as a new row (`putMany`, same id, `isolate`)
-  into the account's store: its words, title, dates (how often one comes round included), feelings and the writer's
+  into the account's store: its words, title, dates (a yearly one stays yearly), feelings and the writer's
   marks; not its session, its other meta or the writer's scores of salience. Copying the store file would carry what else a demo store holds (its sessions, recall's traces). The
   moved rows are embedded by the account's worker as any new row is.
 - **Only the chatting browser moves them (#1005 security review).** A visitor can steer the demo's model into
@@ -1571,16 +1571,15 @@ before EM1 deploys.
   didn't make; a sign-in to any other account moves nothing.
 - **Moved rows never read as the owner's words.** `said_by = inferred`, `meta.movedFrom = "demo"`.
   `source` is kept as the demo's writer set it.
-- **Importance is defaulted, not dropped (2026-12-22).** The writer's scores still don't come across. Until then nothing
-  stood in for them: `putMany` writes a row as given, past `mint.ts` and the default it gives an unclaimed memory, so a
+- **Importance is defaulted, not dropped (2026-12-22).** Until then nothing
+  stood in for it: `putMany` writes a row as given, past `mint.ts` and the default it gives an unclaimed memory, so a
   moved row's strength was a third of its novelty. A corrected note is a near-copy of its old version, so it landed at 0%
   and would have been put away on lived day 14. Now each gets `defaultClaimFor` what it is about, marked
-  `meta.claimedDefault` as at the ordinary door. Relevance, predictive and emotional, the writer's too, are written 0
-  (what a memory is born with when they aren't sent); novelty is the engine's own and stays.
+  `meta.claimedDefault` as at the ordinary door. The other scores start at their defaults.
 - **Feelings come too, with their own moments** (2026-12-22; before, "How it feels" was empty after a Save). Each is no
   stronger than its word's default, so a "strong" one reads as ordinary, and a note about "me" brings none.
   `demo.ts#carryFeelings`.
-- **Later, not carried yet:** `remind`, `unresolved`, `settlesWhen`, tags, and the link to an earlier version. A carried
+- **Later, not carried yet:** daily, weekly and monthly repeats (such a date comes as the one date), `remind`, `unresolved`, `settlesWhen`, tags, and the link to an earlier version. A carried
   date without `remind` reads quiet.
 - **An erase that fails after the copy** still reads "moved": the visitor's last message is dated to 0, so the next
   sweep finishes the erase.
