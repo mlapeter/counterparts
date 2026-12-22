@@ -211,7 +211,8 @@ import {
   provenanceParts,
   shownTitle,
 } from "./deliberate.js";
-import type { ExcerptFocus } from "./deliberate.js";
+import type { ExcerptFocus, FocusedExcerpt } from "./deliberate.js";
+import { flattenKeepingBreaks, leftOut, unbroken } from "../../core/excerpt.js";
 import { isTold } from "../../core/told.js";
 import { MENTION_CUT_REVISE_REASON, pendingKeys, shownBody } from "../../core/self/mentions.js";
 import { TITLE_CUT_REASON, TITLE_RESTORE_REASON } from "../../core/self/deleted-titles.js";
@@ -287,6 +288,14 @@ export const FACTS_TAIL_TITLE_CHARS = 80;
  * step back and none loses a block.
  */
 export const FACTS_WHOLE_CHARS = 700;
+
+/**
+ * THE STEP BETWEEN 700 AND 300 (2026-12-22). Finishing sentences and saying
+ * what is left out makes an answer about 700 characters longer, and on real
+ * questions that alone pushed three in ten from 700 straight to 300. At 500 most
+ * of them fit, inside the same `RECALL_RESULT_CHARS`.
+ */
+export const FACTS_MIDDLE_CHARS = 500;
 
 /**
  * How many reminders "also due in this window" lists, by date, before saying
@@ -530,7 +539,11 @@ export interface FactItem {
    * back from `FACTS_WHOLE_CHARS` shows what a 300 excerpt shows, focused on
    * the question's part as QX1 focuses it, not a cut of the longer one.
    */
-  readonly short?: { readonly body: string; readonly focus?: ExcerptFocus };
+  readonly short?: { readonly body: string; readonly focus?: ExcerptFocus; readonly mid?: true };
+  /** `body` opens, breaks off or closes inside a sentence (`core/excerpt.ts`); said when it is shown (`leftOut`). */
+  readonly mid?: true;
+  /** How long the words `body` is an excerpt of are (a chapter's own, not its journal's), so what is left out can be counted. */
+  readonly wordChars: number;
   /**
    * A match the open end's before-block added past TW1's picks (HR2, A2):
    * shown at `RECALL_EXCERPT_CHARS`, and left out before any result steps
@@ -2100,13 +2113,13 @@ function factItem(
       chapter = { n: best + 1, of: all.length };
     }
   }
-  const flat = text.replace(/^[ \t]*#{1,6}[ \t]+/gm, "").replace(/\s+/g, " ").trim();
+  const flat = flattenKeepingBreaks(text.replace(/^[ \t]*#{1,6}[ \t]+/gm, ""));
   // The part the question's words reach, when that is past the head (QX1).
   // Whole up to `FACTS_WHOLE_CHARS`, a journal chapter 300 (LC1); the 300
   // excerpt kept beside a longer one for an answer short of room.
   const excerpt = focusExcerpt(flat, weights, journal ? RECALL_EXCERPT_CHARS : FACTS_WHOLE_CHARS, row.title ?? doc.title);
-  const body = excerpt.text;
-  const short = body.length > RECALL_EXCERPT_CHARS ? focusExcerpt(flat, weights, RECALL_EXCERPT_CHARS, row.title ?? doc.title) : null;
+  const body = unbroken(excerpt.text);
+  const short = !journal && body.length > RECALL_EXCERPT_CHARS ? focusExcerpt(flat, weights, RECALL_EXCERPT_CHARS, row.title ?? doc.title) : null;
   const parts = provenanceParts(store, c.id, ctx.sessionId, ctx.counterpart.spans);
   const learned = learnedOf(row, zone);
   const lastWritten = journal && row.updated_at !== null ? localDate(row.updated_at, zone) : null;
@@ -2223,7 +2236,9 @@ function factItem(
     ...(chapter === undefined ? {} : { chapter }),
     body,
     ...(excerpt.focus === undefined ? {} : { focus: excerpt.focus }),
-    ...(short === null ? {} : { short: short.focus === undefined ? { body: short.text } : { body: short.text, focus: short.focus } }),
+    ...(excerpt.mid === true ? { mid: true as const } : {}),
+    ...(short === null ? {} : { short: { body: unbroken(short.text), ...(short.focus === undefined ? {} : { focus: short.focus }), ...(short.mid === true ? { mid: true as const } : {}) } }),
+    wordChars: flat.length,
     bodyChars: doc.body.length,
     whole: body.length === flat.length && chapter === undefined,
     ...(block === null ? {} : { block }),
@@ -2476,16 +2491,33 @@ function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: nu
   // The head line stays — rank, id and ways ride on it. A title that is only
   // the start of the words keeps them.
   if (!m.journal && m.whole && m.block === undefined && sameWords(m.line, m.body)) return out;
-  // A focused excerpt cut shorter stays on its span (QX1). Stepped back to
-  // 300 or below, the 300 excerpt is the start (LC1), as it was before 700.
-  const from = m.short !== undefined && excerptChars <= RECALL_EXCERPT_CHARS ? m.short : m;
-  const words = from.body.length <= excerptChars ? from.body : from.focus === undefined ? cutExcerpt(from.body, excerptChars) : refocus(from.body, from.focus, excerptChars);
+  const { words, cut, mid } = shownAt(m, excerptChars);
   // The verbatim trial (2026-10-11): a list or a table kept word for word is
   // flattened into the excerpt; saying it is there tells a reader the rest is
   // worth the read by id.
   const block = m.block !== undefined && (!m.whole || words !== m.body) ? ` (${m.block}; read whole by id)` : "";
-  out.push(`   ${words}${block}`);
+  // What is left out, said in words with the id to open (2026-12-22): "…" by
+  // itself was passed over, and half a confidence passed on. At 0 no words
+  // are shown at all, and the foot says how to read them.
+  const left = cut > 0 && excerptChars > 0 ? ` ${leftOut(cut, mid, m.chapter === undefined ? m.id : `${m.id}#${String(m.chapter.n)}`)}` : "";
+  out.push(`   ${words}${block}${left}`);
   return out;
+}
+
+/**
+ * A result's words at one step of the answer's room, how many of its characters
+ * they leave out, and whether they stop inside a sentence. At 700 the excerpt
+ * as it was made, and at 500 that one cut again around its match; at 300 the 300
+ * excerpt (LC1), and below that, that one cut again (QX1). By the step, never by the length: an excerpt
+ * runs past its step to finish a sentence.
+ */
+function shownAt(m: FactItem, excerptChars: number): { readonly words: string; readonly cut: number; readonly mid: boolean } {
+  const from = m.short !== undefined && excerptChars <= RECALL_EXCERPT_CHARS ? m.short : m;
+  const at: FocusedExcerpt = excerptChars >= FACTS_WHOLE_CHARS || excerptChars === RECALL_EXCERPT_CHARS ? { text: from.body, ...(from.mid === true ? { mid: true } : {}) } : refocus(from.body, from.focus, excerptChars, from.mid === true);
+  if (at.text.length === m.wordChars && at.mid !== true) return { words: at.text, cut: 0, mid: false };
+  // Its own marks aren't the memory's words.
+  const marks = (from.focus === undefined ? 0 : 3) + (at.text.endsWith("…") ? 1 : 0);
+  return { words: at.text, cut: Math.max(1, m.wordChars - at.text.length + marks), mid: at.mid === true };
 }
 
 /** List items and table rows: a line led by a bullet or a number, or a line between pipes. */
@@ -2584,6 +2616,7 @@ export function renderFactsShown(r: FactsResult): {
   const steps: readonly (readonly [number, boolean, boolean, boolean, boolean])[] = [
     [FACTS_WHOLE_CHARS, true, true, true, true],
     [FACTS_WHOLE_CHARS, true, true, true, false],
+    [FACTS_MIDDLE_CHARS, true, true, true, false],
     [RECALL_EXCERPT_CHARS, true, true, true, false],
     [RECALL_EXCERPT_CHARS, true, false, true, false],
     [RECALL_EXCERPT_CHARS, true, false, false, false],
@@ -2782,8 +2815,8 @@ function renderAt(r: FactsResult, today: string, excerpt: number, withTail = tru
   lines.push("");
   const foot: string[] = [];
   // A memory whole at 700 but stepped back for room is cut, and says so (LC1).
-  const cut = (m: FactItem): boolean => !m.whole || m.body.length > excerpt;
-  const cutBefore = (m: FactItem): boolean => !m.whole || m.body.length > (m.edge === true ? Math.min(excerpt, RECALL_EXCERPT_CHARS) : excerpt);
+  const cut = (m: FactItem): boolean => !m.whole || shownAt(m, excerpt).cut > 0;
+  const cutBefore = (m: FactItem): boolean => !m.whole || shownAt(m, m.edge === true ? Math.min(excerpt, RECALL_EXCERPT_CHARS) : excerpt).cut > 0;
   if (r.memories.some(cut) || tail.length > 0 || shownBefore.some(cutBefore)) foot.push(`read any whole with ids: [...] (up to ${String(RECALL_MAX_IDS)})`);
   if (r.page < r.pages) foot.push(`page: ${String(r.page + 1)} for the next`);
   if (foot.length > 0) lines.push(`${foot.join(" · ")}.`);

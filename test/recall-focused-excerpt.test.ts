@@ -1,8 +1,9 @@
 /**
  * QX1 — THE QUERY-FOCUSED EXCERPT (2026-12-01). A facts-mode list excerpt
  * opens on the part of a long memory the question's words reach, when that
- * part is past the 300-character head; otherwise it is the head, byte for
- * byte as before (`deliberate.ts#focusExcerpt`).
+ * part is past the 300-character head; otherwise it is the head
+ * (`deliberate.ts#focusExcerpt`). Head and window close on whole sentences
+ * (2026-12-22; `core/excerpt.ts`, held in `excerpt-whole-sentences.test.ts`).
  *
  * Hermetic: every test makes its own temp store and removes it.
  */
@@ -13,11 +14,12 @@ import { join } from "node:path";
 
 import { McpServer } from "../src/adapters/mcp/index.js";
 import type { ToolResult } from "../src/adapters/mcp/index.js";
-import { RECALL_EXCERPT_CHARS, cutExcerpt, focusExcerpt, refocus } from "../src/adapters/mcp/deliberate.js";
+import { RECALL_EXCERPT_CHARS, focusExcerpt, refocus } from "../src/adapters/mcp/deliberate.js";
 import type { ExcerptFocus } from "../src/adapters/mcp/deliberate.js";
 import { FACTS_WHOLE_CHARS, factsRecall, renderFacts } from "../src/adapters/mcp/facts.js";
 import type { FactsResult } from "../src/adapters/mcp/facts.js";
 import { Counterpart } from "../src/core/counterpart.js";
+import { mostShown } from "../src/core/excerpt.js";
 import { stemTerm } from "../src/core/store/index.js";
 import { findable } from "./store-fixture.js";
 
@@ -93,7 +95,18 @@ function excerptOf(answer: string, id: string): string {
   expect(at).toBeGreaterThanOrEqual(0);
   const end = lines.findIndex((l, i) => i > at && (l === "" || /^\d+\. /.test(l)));
   const block = lines.slice(at + 1, end < 0 ? undefined : end);
-  return (block[block.length - 1] ?? "").replace(/^ {3}/, "");
+  return (block[block.length - 1] ?? "").replace(/^ {3}/, "").replace(NOTICE, "");
+}
+
+/** What a cut excerpt says is left out, after its words (`excerpt.ts#leftOut`). */
+const NOTICE = / \[[^\][]* not shown: open [^\][]+\]$/;
+
+/** The head: the body from its start, closed on a whole sentence. */
+function isHead(excerpt: string, text: string): void {
+  expect(text.startsWith(excerpt)).toBe(true);
+  expect(excerpt.length).toBeGreaterThan(FACTS_WHOLE_CHARS / 2);
+  expect(excerpt.length).toBeLessThanOrEqual(mostShown(FACTS_WHOLE_CHARS));
+  expect(excerpt.endsWith(".")).toBe(true);
 }
 
 async function seeded(s: McpServer, text: string): Promise<string> {
@@ -102,7 +115,7 @@ async function seeded(s: McpServer, text: string): Promise<string> {
 }
 
 describe("QX1: the facts excerpt opens on the part the question reaches", () => {
-  test("through MCP recall: a phrase past character 700 is in the excerpt, the cut marked on each side, within 700 (LC1: was past 300, within 300)", async () => {
+  test("through MCP recall: a phrase past character 700 is in the excerpt, the cut marked in front, the close on a sentence (LC1: was past 300)", async () => {
     const s = server();
     // AFTER twice: a 700 window around LATE reaches past one.
     const text = OPENING + MIDDLE + LATE + AFTER + AFTER;
@@ -113,8 +126,10 @@ describe("QX1: the facts excerpt opens on the part the question reaches", () => 
     expect(excerpt).toContain("Trans Lives Matter");
     // Variant B: the head part first, then the window, " … " between.
     expect(excerpt.startsWith(`${OPENING_LEAD} … `)).toBe(true);
-    expect(excerpt.endsWith("…")).toBe(true);
-    expect(excerpt.length).toBeLessThanOrEqual(FACTS_WHOLE_CHARS);
+    expect(excerpt.endsWith(".")).toBe(true);
+    // The kept head part breaks off inside its long first sentence, and the answer says so, with the id.
+    expect(answer).toMatch(new RegExp(`\\[cut mid-sentence, \\d+ characters not shown: open ${id}\\]`));
+    expect(excerpt.length).toBeLessThanOrEqual(mostShown(FACTS_WHOLE_CHARS));
     // The window opens on a sentence when one starts within reach.
     expect(excerpt.slice(OPENING_LEAD.length)).toMatch(/^ … [A-Z]/);
   });
@@ -134,18 +149,17 @@ describe("QX1: the facts excerpt opens on the part the question reaches", () => 
     expect(excerpt).toContain("Trans Lives Matter");
     expect(excerpt.startsWith(`${OPENING_LEAD} … `)).toBe(true);
     expect(excerpt.endsWith("the whole way.")).toBe(true);
-    expect(excerpt.length).toBeLessThanOrEqual(FACTS_WHOLE_CHARS);
+    expect(excerpt.length).toBeLessThanOrEqual(mostShown(FACTS_WHOLE_CHARS));
   });
 
-  test("unchanged: the question's words match inside the head — the head, byte for byte", async () => {
+  test("unchanged: the question's words match inside the head — the head", async () => {
     const s = server();
     const text = OPENING + MIDDLE + LATE;
     const id = await seeded(s, text);
     const answer = String(body(await s.call("recall", { question: "Zqcaroline support group soup", mode: "facts" }))["answer"]);
     // The head at 700 (LC1; it was the head at 300).
-    expect(excerptOf(answer, id)).toBe(cutExcerpt(text, FACTS_WHOLE_CHARS));
+    isHead(excerptOf(answer, id), text);
     expect(excerptOf(answer, id).startsWith(OPENING)).toBe(true);
-    expect(excerptOf(answer, id).endsWith("…")).toBe(true);
   });
 
   test("unchanged: a later match that is no better than the head's (a tie) keeps the head", async () => {
@@ -155,15 +169,15 @@ describe("QX1: the facts excerpt opens on the part the question reaches", () => 
     expect(text.indexOf("liked the walk")).toBeGreaterThan(FACTS_WHOLE_CHARS);
     const id = await seeded(s, text);
     const answer = String(body(await s.call("recall", { question: "Zqcaroline", mode: "facts" }))["answer"]);
-    expect(excerptOf(answer, id)).toBe(cutExcerpt(text, FACTS_WHOLE_CHARS));
+    isHead(excerptOf(answer, id), text);
   });
 
-  test("unchanged: no word of the question in the body (found by its title) — the head, byte for byte", async () => {
+  test("unchanged: no word of the question in the body (found by its title) — the head", async () => {
     const s = server();
     const text = OPENING.replace("Zqcaroline", "She") + MIDDLE + LATE;
     const id = await seeded(s, text);
     const answer = String(body(await s.call("recall", { question: "Zqcaroline", mode: "facts" }))["answer"]);
-    expect(excerptOf(answer, id)).toBe(cutExcerpt(text, FACTS_WHOLE_CHARS));
+    isHead(excerptOf(answer, id), text);
     expect(excerptOf(answer, id).startsWith("She went to the support group")).toBe(true);
   });
 });
@@ -173,8 +187,8 @@ describe("focusExcerpt / excerptAround (the pure parts)", () => {
   /** The question's terms as recall weighs them: stemmed, as the index is. */
   const terms = (pairs: [string, number][]): Map<string, number> => new Map(pairs.map(([t, w]) => [stemTerm(t), w]));
 
-  test("no terms, or a body that fits: cutExcerpt exactly", () => {
-    expect(focusExcerpt(text, new Map(), 300)).toEqual({ text: cutExcerpt(text, 300) });
+  test("no terms: the head, on whole sentences; a body that fits: itself", () => {
+    expect(focusExcerpt(text, new Map(), 300).text).toBe(OPENING.slice(0, OPENING.indexOf(" The room")));
     expect(focusExcerpt("A short body about the march.", terms([["march", 1]]), 300)).toEqual({ text: "A short body about the march." });
   });
 
@@ -183,7 +197,7 @@ describe("focusExcerpt / excerptAround (the pure parts)", () => {
     expect(got.text).toContain("sign for the march");
     expect(got.focus).toBeDefined();
     // The commoner one heavier: the head stands.
-    expect(focusExcerpt(text, terms([["zqcaroline", 3], ["sign", 2]]), 300)).toEqual({ text: cutExcerpt(text, 300) });
+    expect(focusExcerpt(text, terms([["zqcaroline", 3], ["sign", 2]]), 300)).toEqual(focusExcerpt(text, new Map(), 300));
   });
 
   test("cut shorter for room, a focused excerpt keeps its span", () => {
@@ -193,14 +207,14 @@ describe("focusExcerpt / excerptAround (the pure parts)", () => {
     // Equal weights: the focus is the first of them, the heaviest's earliest.
     expect(got.text.slice(f.start, f.end)).toBe("Trans");
     expect(got.text.slice(0, f.lead)).toBe(OPENING_LEAD);
-    const at150 = refocus(got.text, f, 150);
+    const at150 = refocus(got.text, f, 150).text;
     expect(at150).toContain("Trans Lives Matter");
-    expect(at150.length).toBeLessThanOrEqual(150);
+    expect(at150.length).toBeLessThanOrEqual(mostShown(150));
     // At 150 the head part is cut to 50 at a word; at 60 it is dropped.
     expect(at150.startsWith("Zqcaroline went to the support group on Tuesday … ")).toBe(true);
-    const at60 = refocus(got.text, f, 60);
+    const at60 = refocus(got.text, f, 60).text;
     expect(at60).toContain("Trans Lives Matter");
-    expect(at60.length).toBeLessThanOrEqual(60);
+    expect(at60.length).toBeLessThanOrEqual(mostShown(60));
     expect(at60.startsWith("…")).toBe(true);
     expect(at60).not.toContain("Zqcaroline");
   });
@@ -223,7 +237,7 @@ describe("review of #900", () => {
       if (!/^\d+\. /.test(l) || !l.includes(id)) return;
       const end = lines.findIndex((x, k) => k > i && (x === "" || /^\d+\. /.test(x)));
       const block = lines.slice(i + 1, end < 0 ? undefined : end);
-      out.push((block[block.length - 1] ?? "").replace(/^ {3}/, ""));
+      out.push((block[block.length - 1] ?? "").replace(/^ {3}/, "").replace(NOTICE, ""));
     });
     return out;
   };
@@ -240,7 +254,7 @@ describe("review of #900", () => {
     before += " Zqmira walked";
     while (before.length < 300) before += " and on";
     const long = `${before} with a zqlantern lit. ` + "Then she went home, made tea, and read until it got dark, and nothing else happened that day that she thought worth writing down at all.";
-    expect(long.indexOf("zqlantern")).toBeGreaterThanOrEqual(cutExcerpt(long, 300).length - 1);
+    expect(long.indexOf("zqlantern")).toBeGreaterThanOrEqual(299);
     expect(long.indexOf("zqlantern") - long.indexOf("Zqmira")).toBeGreaterThan(100);
     const id = c.store.put({ type: "memory", kind: "fact", title: "Zqmira's walk", body: long });
     const r = ask(c, "zqmira zqlantern");
@@ -281,10 +295,10 @@ describe("review of #900", () => {
     const item = r.memories.find((m) => m.id === written.episodeId);
     expect(item?.journal).toBe(true);
     expect(item?.body).toContain("sign for the march");
-    // The chapter's head (its heading line, flattened, and the day's first words) is kept in front.
+    // The chapter's heading line is the head part kept in front; its long first sentence isn't kept by half.
     expect(item?.body.startsWith("chapter 1 — ")).toBe(true);
-    expect(item?.body).toContain("Zqcaroline went to the support group on Tuesday evening and … Afterwards she painted");
-    expect((item?.body ?? "").length).toBeLessThanOrEqual(RECALL_EXCERPT_CHARS);
+    expect(item?.body).toContain("lived day 0 … Afterwards she painted");
+    expect((item?.body ?? "").length).toBeLessThanOrEqual(mostShown(RECALL_EXCERPT_CHARS));
   });
 
   test("no lone surrogate at either cut", () => {
@@ -296,7 +310,7 @@ describe("review of #900", () => {
       expect(lone(got.text)).toBe(false);
       const f = got.focus as ExcerptFocus;
       for (const limit of [150, 60]) {
-        const smaller = refocus(got.text, f, limit);
+        const smaller = refocus(got.text, f, limit).text;
         expect(smaller).toContain("march");
         expect(lone(smaller)).toBe(false);
       }
@@ -332,10 +346,10 @@ describe("variant B: the head kept, a margin to move", () => {
     expect(short).toContain("On 25 August 2023");
     expect(short).toContain("zqpuppy");
     expect(short.startsWith("On 25 August 2023, Zqmel moved into the flat above the bakery on the corner. … ")).toBe(true);
-    expect(short.length).toBeLessThanOrEqual(RECALL_EXCERPT_CHARS);
+    expect(short.length).toBeLessThanOrEqual(mostShown(RECALL_EXCERPT_CHARS));
   });
 
-  test("a later window that adds only a common word does not move: the head, byte for byte", () => {
+  test("a later window that adds only a common word does not move: the head", () => {
     const c = brain();
     // "walk" is in most memories: weighed little. "zqmel" in one: weighed most.
     FILLER.forEach((f, i) => c.store.put({ type: "memory", kind: "fact", body: i < 6 ? `${f} A walk after.` : f }));
@@ -347,11 +361,11 @@ describe("variant B: the head kept, a margin to move", () => {
     const r = ask(c, "zqmel walk");
     const item = r.memories.find((m) => m.id === id);
     // Strictly more than the head (zqmel + walk against zqmel), but the gain is a common word.
-    // Whole at 700 (LC1); the 300 excerpt for room is the head, byte for byte.
+    // Whole at 700 (LC1); the 300 excerpt for room is the head, its last sentence finished.
     expect(item?.body).toBe(text);
     expect(item?.short?.focus).toBeUndefined();
     expect(item?.short?.body).toBe(
-      "Zqmel moved into the flat above the bakery on the corner at the end of the summer, and the first weeks went on boxes and paint, on the long argument with the landlord about the broken window, and on finding where everything in a new town was kept: the library, the market, the stops. Later Zqmel…",
+      "Zqmel moved into the flat above the bakery on the corner at the end of the summer, and the first weeks went on boxes and paint, on the long argument with the landlord about the broken window, and on finding where everything in a new town was kept: the library, the market, the stops. Later Zqmel took a walk along the river every evening, whatever the weather was doing.",
     );
   });
 
@@ -361,7 +375,7 @@ describe("variant B: the head kept, a margin to move", () => {
     expect(got.text.startsWith("…")).toBe(true);
     expect(got.text).toContain("sign for the march");
     expect(got.focus?.lead).toBeUndefined();
-    expect(got.text.length).toBeLessThanOrEqual(300);
+    expect(got.text.length).toBeLessThanOrEqual(mostShown(300));
   });
 });
 
@@ -383,19 +397,19 @@ describe("variant B: the margin's edges and a 150 cut's focus (review)", () => {
 
   test("a term weighing just under half the heaviest is not", () => {
     const got = focusExcerpt(body, new Map([[stemTerm("zqhead"), 2], [stemTerm("zqlater"), 0.999]]), 300);
-    expect(got).toEqual({ text: cutExcerpt(body, 300) });
+    expect(got).toEqual(focusExcerpt(body, new Map(), 300));
   });
 
   test("\"heaviest\" is over all the question's terms, the ones the body lacks too", () => {
     const got = focusExcerpt(body, new Map([[stemTerm("zqlater"), 1], [stemTerm("zqabsent"), 3]]), 300);
-    expect(got).toEqual({ text: cutExcerpt(body, 300) });
+    expect(got).toEqual(focusExcerpt(body, new Map(), 300));
   });
 
   test("a one-term question moves when the head lacks its term", () => {
     const got = focusExcerpt(body, new Map([[stemTerm("zqlater"), 1]]), 300);
     expect(got.text.startsWith("Zqhead opened the day early. … ")).toBe(true);
     expect(got.text).toContain("zqlater");
-    expect(got.text.length).toBeLessThanOrEqual(300);
+    expect(got.text.length).toBeLessThanOrEqual(mostShown(300));
   });
 
   test("a 150 cut keeps lead and from pointing at its parts, the match inside the window", () => {
@@ -404,12 +418,12 @@ describe("variant B: the margin's edges and a 150 cut's focus (review)", () => {
     expect(got.text.slice(0, f.lead)).toBe("Zqhead opened the day early.");
     expect(got.text.slice(f.lead, f.from)).toBe(" … ");
     expect(got.text.slice(f.start, f.end)).toBe("zqlater");
-    const at150 = refocus(got.text, f, 150);
-    expect(at150.length).toBeLessThanOrEqual(150);
+    const at150 = refocus(got.text, f, 150).text;
+    expect(at150.length).toBeLessThanOrEqual(mostShown(150));
     // The head part (under 50, kept whole), the joint, then a window holding the match.
     expect(at150.startsWith("Zqhead opened the day early. … ")).toBe(true);
     expect(at150.indexOf("zqlater")).toBeGreaterThan("Zqhead opened the day early. … ".length - 1);
-    const at60 = refocus(got.text, f, 60);
+    const at60 = refocus(got.text, f, 60).text;
     expect(at60).toContain("zqlater");
     expect(at60).not.toContain("Zqhead opened");
   });

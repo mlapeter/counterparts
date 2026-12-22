@@ -23,6 +23,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { Counterpart, ROW_IDS_MAX, boundedIds } from "../src/core/counterpart.js";
+import { mostShown } from "../src/core/excerpt.js";
 import { UPDATES_META_KEY } from "../src/core/mint.js";
 import { TUNABLES } from "../src/core/physics/index.js";
 import { Store } from "../src/core/store/index.js";
@@ -1179,7 +1180,8 @@ describe("recall — deliberate retrieval", () => {
     // No body shipped whole: every line is bounded, and the whole answer is
     // under the list budget.
     // LC1: a result's excerpt runs to FACTS_WHOLE_CHARS (700; was RECALL_EXCERPT_CHARS, 300).
-    for (const line of answer.split("\n")) expect(line.length).toBeLessThanOrEqual(FACTS_WHOLE_CHARS + 20);
+    // 2026-12-22: past it by a bounded amount to finish a sentence, and the note of what is left out (it was 720).
+    for (const line of answer.split("\n")) expect(line.length).toBeLessThanOrEqual(mostShown(FACTS_WHOLE_CHARS) + 90);
     expect(answer).not.toContain(long);
     expect(result["chars"] as number).toBeLessThanOrEqual(RECALL_RESULT_CHARS);
     expect(JSON.stringify(result).length).toBeLessThan(RECALL_RESULT_CHARS + 4000);
