@@ -30,7 +30,7 @@ import type { Kind } from "../../core/types.js";
 import { holdsUntilOf } from "../../core/types.js";
 import { holdsUntilDate } from "../../core/remember/proposals.js";
 import { TUNABLES as REMEMBER_TUNABLES } from "../../core/remember/tunables.js";
-import { HOLDS_UNTIL_NOTE } from "./server-words.js";
+import { HOLDS_UNTIL_NOTE, removedLine } from "./server-words.js";
 import type { DeliberateResult } from "./deliberate.js";
 import type { QuestionEmbedder } from "./server-options.js";
 
@@ -965,8 +965,8 @@ export function shown(v: unknown): string {
 
 /**
  * What the core's scan takes out of the words beside a memory's text: a feeling's,
- * a trait's, a belief's, and the reason of a settle or a re-mark. Each is redacted
- * where it is written (`counterpart.ts`); this only reads the same words for their
+ * a trait's, a belief's, what would settle it, and the reason of a settle, a re-mark
+ * or a core decision. Each is redacted where it is written; this only reads the same words for their
  * families, so the answer can say so. Fields no scan reaches are not here.
  */
 export function sideFamilies(args: Record<string, unknown>, stored: boolean): string[] {
@@ -976,13 +976,27 @@ export function sideFamilies(args: Record<string, unknown>, stored: boolean): st
     else if (Array.isArray(v)) v.forEach(take);
     else if (v !== null && typeof v === "object") Object.values(v).forEach(take);
   };
-  // The first three ride on a memory that landed, and are written nowhere without one.
-  for (const key of [...(stored ? ["feelings", "traits", "belief"] : []), "feelingsNow"]) take(args[key]);
-  for (const key of ["settle", "remark"]) {
-    const v = args[key];
-    if (v !== null && typeof v === "object") take((v as Record<string, unknown>)["why"]);
+  // These ride on a memory that landed, and are written nowhere without one.
+  for (const key of [...(stored ? ["feelings", "traits", "belief", "settlesWhen"] : []), "feelingsNow"]) take(args[key]);
+  for (const key of ["settle", "remark", "core"]) {
+    for (const v of [args[key]].flat()) if (v !== null && typeof v === "object") take((v as Record<string, unknown>)["why"]);
   }
   return [...new Set(words.flatMap((w) => scanSecrets(w).findings.map((f) => f.family)))];
+}
+
+/**
+ * SAID WHEN THE FILTER TOOK SOMETHING OUT (2026-12-22): `removed`, one sentence
+ * naming the kind (`server-words.ts#removedLine`), so nobody finds out later that
+ * the memory is missing it. It said nothing before, for a password either.
+ * `fromMemory`: what the core took out of the memory itself.
+ */
+export function removedOf(args: Record<string, unknown>, stored: boolean, gate: unknown, fromMemory: Iterable<string>): { removed?: string } {
+  const memory = [...fromMemory];
+  // The text itself refused after something was taken out: that is the whole news.
+  const refused = !stored && memory.length > 0;
+  const families = refused ? memory : [...new Set([...memory, ...sideFamilies(args, stored)])];
+  if (families.length === 0) return {};
+  return { removed: removedLine(families, stored ? "kept" : !refused ? "beside" : gate === "secret-in-name" ? "title" : "too-little") };
 }
 
 /** Places a feeling word by meaning (step 3), or null. Absent when there is no embedder. */

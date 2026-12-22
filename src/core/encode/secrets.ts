@@ -1362,6 +1362,37 @@ export function redactSecrets(text: string): string {
   return scanSecrets(text).redacted;
 }
 
+/**
+ * Redacted, THEN cut to `max` characters (2026-12-22): a cut first can leave half a
+ * number no family knows. Never ends inside a mark.
+ */
+export function redactedTo(text: string, max: number): string {
+  const whole = redactSecrets(text);
+  if (whole.length <= max) return whole;
+  const cut = whole.slice(0, max);
+  const at = cut.lastIndexOf("[");
+  return at !== -1 && whole.startsWith(REDACTION_MARK, at) && !cut.includes("]", at) ? cut.slice(0, at) : cut;
+}
+
+/**
+ * A title without its secrets (2026-12-22): taken out rather than marked, since a
+ * title is a name and a line in every list. Empty when no words are left. A title
+ * with none in it comes back as it was sent.
+ */
+export function redactTitle(title: string): string {
+  const scan = scanSecrets(title, "handle");
+  if (!scan.fired) return title;
+  const rest = stripRedactions(scan.redacted)
+    .replace(/[([{"'`]\s*[)\]}"'`]/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/ (?=[)\]}:;,.])/g, "")
+    .replace(/^[\s:;,.=#|/–—-]+|[\s:;,=#|/–—-]+$/g, "");
+  return /\p{L}{2}/u.test(rest) ? redactSecrets(rest) : "";
+}
+
+/** The families that are a number someone wrote, not a credential: in a title they are taken out, and the memory is kept. */
+export const NUMBER_FAMILIES: ReadonlySet<string> = new Set(["card-number", "ssn"]);
+
 /** True when a string carries any credential shape at all. */
 export function containsSecret(text: string): boolean {
   return scanSecrets(text).fired;

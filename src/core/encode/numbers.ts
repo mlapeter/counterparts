@@ -352,9 +352,11 @@ export function ssnAt(text: string, at: number): Range | null {
     }
     const sep = part[1]!.before;
     if (part[2]!.before !== sep) continue;
+    // Spaces are also how a row of plain numbers is written: those need the words (2026-12-22).
+    if (sep === "space" && !named) continue;
     // Alone in its run, or set off from the rest by a different separator or a slashed date.
     const alone = (i === 0 || groups[i]!.before !== sep) && (next === undefined || next.before !== sep || text[next.end] === "/");
-    if (!alone && !(named && sep === "space")) continue;
+    if (!alone && sep !== "space") continue;
     if (i > 0 && groups[i]!.before === "dash") continue;
     if (i > 0 && touchesBefore(text, groups[0]!.start) === "hard") continue;
     if (!named && LABELLED_NOT_SSN.test(before)) continue;

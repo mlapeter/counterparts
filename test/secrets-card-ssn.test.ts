@@ -20,11 +20,15 @@ import { McpServer } from "../src/adapters/mcp/index.js";
 import { recordSession } from "../src/adapters/sessions.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { redactSecrets, scanSecrets } from "../src/core/encode/index.js";
+import { redactTitle, redactedTo } from "../src/core/encode/secrets.js";
 import { hashText } from "../src/core/store/index.js";
+import { REFLECT_TUNABLES } from "../src/core/dream/reflect.js";
+import { DREAM_TUNABLES } from "../src/core/dream/tunables.js";
 import { FALSE_ALARMS, cardCases, falseAlarmCases, ssnCases } from "./number-corpus.js";
 
 const V = "4111 1111 1111 1111";
 const C = "4111111111111111";
+const PASS = "tigerlily7x";
 const S = "123-45-6789";
 const CARD = "[REDACTED:card-number]";
 const SSN = "[REDACTED:ssn]";
@@ -62,10 +66,12 @@ describe("what goes", () => {
     expect(redactSecrets(`my pin for visa ${C} is 4821`)).toBe(`my pin for visa ${CARD} is [REDACTED:password]`);
   });
 
-  test("an SSN: 3-2-4 anywhere, nine digits only when the words say so", () => {
+  test("an SSN: dashed anywhere; spaced or unbroken only when the words say so", () => {
     for (const [text, out] of [
       [`It's ${S}.`, `It's ${SSN}.`],
-      ["Sam wrote 123 45 6789 on the form.", `Sam wrote ${SSN} on the form.`],
+      ["Sam wrote her SSN, 123 45 6789, on the form.", `Sam wrote her SSN, ${SSN}, on the form.`],
+      ["social security 123 45 6789", `social security ${SSN}`],
+      ["Her social is 123 45 6789", `Her social is ${SSN}`],
       ["my SSN is 123456789, again 123456789", `my SSN is ${SSN}, again ${SSN}`],
       ["My wife's social is 123456789", `My wife's social is ${SSN}`],
       ["123456789 is her social security number", `${SSN} is her social security number`],
@@ -100,7 +106,7 @@ describe("what stays", () => {
   test("word for word", () => {
     for (const text of [
       "000-12-3456", "666-12-3456", "912-34-5678", "123-00-4567", "123-45-0000", "SSN 912345678",
-      "Ticket 123456789", "a social media post, 123456789", "call 1-123-45-6789", "123-45-6789-01", "part number 123-45-6789",
+      "Ticket 123456789", "Sam wrote 123 45 6789 on the form.", "scores of 123 45 6789 this week", "a social media post, 123456789", "call 1-123-45-6789", "123-45-6789-01", "part number 123-45-6789",
       "021000021 is the social security office's routing number",
       "4111 1111 1111 1112", "4111 1111 1111 1111 1111 1111", `${C}n`, `abc${C}`, `mem_${C}`, `0.${C}`, "/orders/4111111111111111/edit",
       `tracking ${V}`, `order # ${V}`, `Order ${C} shipped`, `${C} is my tracking number`, `IMEISV ${C}`,
@@ -120,8 +126,6 @@ describe("what stays", () => {
     "chat message id": [0, 0.3],
     // Four readings in a row look exactly like a printed card; three in a hundred also pass Luhn.
     "four 4-digit numbers": [4.5, 4.5],
-    // So do three plain numbers of three, two and four digits with a space between.
-    "three numbers, 3-2-4": [100, 100],
     // A bare 3-2-4 IS the shape of an SSN; only its label saves it.
     "part number 3-2-4": [0, 100],
     "random 13 to 19 digits": [1, 1],
@@ -155,7 +159,7 @@ describe("what stays", () => {
 
 const SCOPE = "/scope/card-ssn";
 const SESSION = "s-card-ssn";
-const NEEDLES = [V, C, S, "4111-1111-1111-1111", "123456789", "123 45 6789"];
+const NEEDLES = [PASS, V, C, S, "4111-1111-1111-1111", "123456789", "123 45 6789"];
 const SAID = `Sam booked the cabin. The card is ${V} and the SSN on the form is ${S}, both for the deposit.`;
 
 let root: string;
@@ -241,18 +245,32 @@ describe("remember, over MCP", () => {
     expect(side["removed"]).toBe("A card number was removed before saving; the rest was kept.");
   });
 
-  test("a memory that was only the number, or has one in its title, is refused in a sentence", async () => {
+  test("a memory that was only the number, or has a password in its title, is refused in a sentence", async () => {
     const { c, call } = brain();
     const only = await call("remember", { text: V });
     expect(only).toMatchObject({ stored: false, removed: "Nothing was saved: without a card number there was too little left to keep." });
     const short = await call("remember", { text: `My SSN is ${S}.` });
     expect(short).toMatchObject({ stored: false, removed: "Nothing was saved: without a Social Security number there was too little left to keep." });
-    const titled = await call("remember", { text: "Sam keeps the cabin paperwork in the blue folder.", title: `SSN ${S}` });
-    expect(titled).toMatchObject({ stored: false, removed: "Nothing was saved: the title held a Social Security number. Send it again with another title." });
+    const titled = await call("remember", { text: "Sam keeps the cabin paperwork in the blue folder.", title: `the wifi password is ${PASS}` });
+    expect(titled).toMatchObject({ stored: false, removed: "Nothing was saved: the title held a password or code. Send it again with another title." });
     // No memory written: the reason of a re-mark held it.
     const kept = await call("remember", { text: "Sam keeps the cabin paperwork in the blue folder." });
     const remark = await call("remember", { remark: { id: kept["id"], about: "work", why: `it names the card ${V}` } });
     expect(remark).toMatchObject({ stored: false, removed: "A card number was removed before saving." });
+    c.close();
+    expect(survivors()).toEqual([]);
+  });
+
+  test("a card or SSN in a title is taken out of it, and the memory is kept", async () => {
+    const { c, call, events } = brain();
+    const titled = await call("remember", { text: "Sam keeps the cabin paperwork in the blue folder.", title: `Cabin form (SSN ${S})` });
+    expect(titled).toMatchObject({ stored: true, removed: "A Social Security number was removed before saving; the rest was kept." });
+    expect(c.store.row(titled["id"] as string)?.title).toBe("Cabin form (SSN)");
+    // Nothing left of the title: the memory is kept without one.
+    const bare = await call("remember", { text: "Sam paid for the ferry tickets early this year.", title: V });
+    expect(bare).toMatchObject({ stored: true, removed: "A card number was removed before saving; the rest was kept." });
+    expect(c.store.row(bare["id"] as string)?.title ?? null).toBeNull();
+    expect(NEEDLES.filter((n) => JSON.stringify(events).includes(n))).toEqual([]);
     c.close();
     expect(survivors()).toEqual([]);
   });
@@ -315,6 +333,65 @@ describe("the other local doors", () => {
       expect({ words, at: bytes.includes(Buffer.from(words)) }).toEqual({ words, at: true });
     }
   }, 60_000);
+
+  // Each of these stored its words as sent, or cut them before the scan (2026-12-22).
+  for (const [kind, secret] of [["a card number", `the card ${V}`], ["a password", `the password is ${PASS}`]] as const) {
+    test(`the fields beside a text, with ${kind}: settlesWhen, titles, reasons and a core decision`, async () => {
+      const { c, call, events } = brain();
+      const core = (body: string): string => c.store.put({ type: "memory", kind: "fact", body, salience: { relevance: 0.9, emotional: 0.9, predictive: 0.9 }, physics: { birthDay: 0, lastUsedDay: 0, promotedIdentity: true } });
+      const kept = core("Sam keeps a red canoe behind the boathouse.");
+      const retired = core("Sam keeps a green canoe in the garage.");
+      const item = await call("remember", { text: "Waiting on Sam about the cabin deposit going through.", unresolved: true, settlesWhen: `when ${secret}, or it clears` });
+      expect(item["stored"]).toBe(true);
+      expect(item["removed"]).toMatch(/ removed before saving; the rest was kept\.$/);
+      expect(JSON.stringify(c.store.readProse(item["id"] as string).meta)).toContain("[REDACTED:");
+      await call("recall", { ids: [kept, retired] });
+      for (const [id, decision] of [[kept, "keep"], [retired, "retire"]]) {
+        const out = await call("remember", { core: { id, decision, why: `it says ${secret}` } });
+        expect(out).toMatchObject({ core: { ok: true } });
+        expect(out["removed"]).toMatch(/ removed before saving\.$/);
+      }
+      const end = await call("session_end", { session: SESSION, memories: [{ content: "Sam likes the cabin's porch in the early morning.", unresolved: true, settlesWhen: `when ${secret}` }, { content: "Sam repainted the boathouse door last spring." }] });
+      const [one, two] = (end["outcomes"] ?? end["results"] ?? end["memories"]) as Record<string, unknown>[];
+      expect(one!["removed"]).toMatch(/ removed before saving; the rest was kept\.$/);
+      expect("removed" in two!).toBe(false);
+      await call("chapter", { session: SESSION, text: "We worked through the cabin booking together for most of today.", title: `Cabin day, ${secret}` });
+      const page = await call("self_page", { body: "I help Sam plan trips and keep the paperwork straight through the year.", reason: `because ${secret}` });
+      expect(JSON.stringify(page)).not.toContain('"written":false');
+      c.self.clearPage({ reason: `cleared: ${secret}` });
+
+      const begun = await call("dream", { phase: "begin", session: SESSION });
+      const dream = begun["dream"] as string;
+      // The value stands across the cut: half of it was kept before.
+      const across = (max: number, inside: number): string => {
+        const lead = "A long counter, and the tide. ".repeat(Math.ceil(max / 30)).slice(0, max - inside - secret.length + (secret.includes(V) ? V.length : PASS.length));
+        return `${lead}${secret} and the rest of it`;
+      };
+      await call("dream", { phase: "journal", session: SESSION, dream, title: `Counter, ${secret}`, text: across(DREAM_TUNABLES.MAX_JOURNAL_CHARS, 9) });
+      const reflection = (await call("reflect", { phase: "begin", session: SESSION, dream }))["reflection"] as string;
+      await call("reflect", { phase: "finish", session: SESSION, reflection, title: `A day, ${secret}`, entry: across(REFLECT_TUNABLES.MAX_ENTRY_CHARS, 9) });
+      const texts = JSON.stringify([c.store.dreams({ limit: 5 }), c.store.reflections({ limit: 5 })]);
+      expect(texts).toContain("A long counter");
+      for (const half of ["4111", PASS.slice(0, 6)]) expect(texts).not.toContain(half);
+      expect(NEEDLES.filter((n) => JSON.stringify(events).includes(n))).toEqual([]);
+      c.close();
+      expect(survivors()).toEqual([]);
+    }, 60_000);
+  }
+
+  test("a cut never leaves half a number or half a mark; a title keeps its words", () => {
+    const text = `Some words, then ${V} and more`;
+    for (let max = 1; max < text.length; max += 1) expect(redactedTo(text, max)).not.toMatch(/4111|\[(?!REDACTED:card-number\])/);
+    for (const [title, out] of [
+      [`Sam's card ${V}: the cabin`, "Sam's card: the cabin"],
+      [`${V} - ferry card`, "ferry card"],
+      [`form (${S})`, "form"],
+      [V, ""],
+      ["Order 4111, the café’s", "Order 4111, the café’s"],
+    ] as const) {
+      expect({ title, out: redactTitle(title) }).toEqual({ title, out });
+    }
+  });
 
   test("capture at Stop: both sides of the conversation", () => {
     const transcript = join(root, "transcript.jsonl");

@@ -64,6 +64,7 @@
  */
 import { randomBytes } from "node:crypto";
 
+import { redactTitle, redactedTo } from "../encode/secrets.js";
 import { lookupWord } from "../feelings-wheel.js";
 import { emotionalIntensity } from "../physics/index.js";
 import { isReaderHostRow, readerWrittenLine } from "../reader-note.js";
@@ -1764,7 +1765,7 @@ export class Reflections {
 
     // ── (a) the entry ──────────────────────────────────────────────────────
     const priorTitle = typeof prior["title"] === "string" ? prior["title"] : null;
-    const title = (input.title ?? "").trim().slice(0, T.MAX_TITLE_CHARS) || priorTitle || firstLine(entryText) || date;
+    const title = redactTitle((input.title ?? "").trim()).slice(0, T.MAX_TITLE_CHARS) || priorTitle || firstLine(entryText) || date;
     if ((input.title ?? "").trim().length > T.MAX_TITLE_CHARS) {
       entryNote = [entryNote, `The title was kept to its first ${String(T.MAX_TITLE_CHARS)} characters.`].filter((x) => x !== undefined).join(" ");
     }
@@ -4754,9 +4755,10 @@ export class Reflections {
     const raw = (text ?? "").trim();
     if (raw.length === 0) return allowEmpty ? { ok: true, text: "", cut: false } : { ok: false, reason: "empty-text", detail: "It was empty." };
     if (carriesDreamMark(raw)) return { ok: false, reason: "dream-mark-in-text", detail: `It carries the dream's mark (${DREAM_MARK}…); take it out.` };
-    const verdict = this.ctx.gate(raw.slice(0, max), session);
+    // Scanned whole, then cut: a cut first left half a number no scan knows (2026-12-22).
+    const verdict = this.ctx.gate(raw, session);
     if (!verdict.ok) return { ok: false, reason: `gate:${verdict.reason}`, detail: `The credential scan refused it (${verdict.reason}).` };
-    return { ok: true, text: verdict.text, cut: raw.length > max };
+    return { ok: true, text: redactedTo(verdict.text, max), cut: verdict.text.length > max };
   }
 
   /** A durable row (ids and counts only) — in the reflection's own record, not the event log. */

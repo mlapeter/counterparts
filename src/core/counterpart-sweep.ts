@@ -604,7 +604,7 @@ export async function applySweep(
   const declared = new Map<string, string | null>();
 
   for (const item of raw) {
-    const parsed = intake(item);
+    const parsed = intake(item, redactSecrets);
     if (!parsed.ok) {
       cp["emit"]("counterpart.sweep.malformed", undefined, {
         chunk: chunk.index,

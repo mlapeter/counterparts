@@ -311,7 +311,6 @@ import {
   startPromptFor,
   desktopWriteUpAsk,
   STORE_BUSY_REFUSAL,
-  removedLine,
   threwDetail,
   schemaUnreadableRefusal,
   newerStoreRefusal,
@@ -351,7 +350,7 @@ import {
   readRelayedFrom,
   readTags,
   relayDiffers,
-  sideFamilies,
+  removedOf,
   reminderEcho,
   quietedEcho,
   saidByUnread,
@@ -5888,20 +5887,11 @@ export class McpServer {
     return this.result({ ...body, ...extra }, result.isError === true);
   }
 
-  /**
-   * SAID WHEN THE FILTER TOOK SOMETHING OUT (2026-12-22): `removed`, one sentence
-   * naming the kind (`server-words.ts#removedLine`), so nobody finds out later that
-   * the memory is missing it. It said nothing before, for a password either.
-   */
+  /** The answer with its `removed` sentence, when there is one (`server-args.ts#removedOf`). */
   private withRemoved(result: ToolResult, args: Record<string, unknown>, notes: WriteNotes): ToolResult {
     const body = result.structuredContent;
-    const stored = body["stored"] === true;
-    // The text itself refused after something was taken out: that is the whole news.
-    const refused = !stored && notes.removed.size > 0;
-    const families = refused ? [...notes.removed] : [...new Set([...notes.removed, ...sideFamilies(args, stored)])];
-    if (families.length === 0) return result;
-    const outcome = stored ? "kept" : !refused ? "beside" : body["gate"] === "secret-in-name" ? "title" : "too-little";
-    return this.result({ ...body, removed: removedLine(families, outcome) }, result.isError === true);
+    const said = removedOf(args, body["stored"] === true, body["gate"], notes.removed);
+    return said.removed === undefined ? result : this.result({ ...body, ...said }, result.isError === true);
   }
 
   /**

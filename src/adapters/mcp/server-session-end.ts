@@ -41,6 +41,7 @@ import {
   noneEndedEcho,
   noneEndsOf,
   readNoneWords,
+  removedOf,
   readAboutLoose,
   readMemoriesList,
   readFeelingsLoose,
@@ -523,6 +524,7 @@ export async function depositEntries(
       reason: result.reason,
       ...(result.memoryId === null ? {} : { id: result.memoryId }),
       ...(result.gate === null ? {} : { gate: result.gate }),
+      ...removedOf(Object(raw[n]) as Record<string, unknown>, result.deposited, result.gate, result.redacted ?? []),
       ...(malformed === null ? {} : { malformed }),
       ...(malformed === "KIND_UNKNOWN" ? { kinds: [...MEMORY_KINDS] } : {}),
       // Review of #822: an entry with no words (often a close — `{updates, unresolved: false}`

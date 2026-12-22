@@ -313,7 +313,7 @@ export type IntakeResult =
  * ordinary span, read by the fallback (§3, §4.1 G8), so this returns the salvaged
  * text alongside the reason.
  */
-export function intake(raw: unknown): IntakeResult {
+export function intake(raw: unknown, clean: (text: string) => string = (t) => t): IntakeResult {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
     return { ok: false, reason: "NOT_AN_OBJECT", text: typeof raw === "string" ? raw : null, dropped: [] };
   }
@@ -439,7 +439,7 @@ export function intake(raw: unknown): IntakeResult {
   // on as the `eventDate` (the MCP door's cleaning, `readHoldsDate`).
   if (rec["settlesWhen"] !== undefined) {
     const sw = rec["settlesWhen"];
-    const kept = typeof sw === "string" ? cleanSettlesWhen(sw) : null;
+    const kept = typeof sw === "string" ? cleanSettlesWhen(clean(sw)) : null;
     if (draft.unresolved && sw === null) draft.settlesWhen = null;
     else if (draft.unresolved && kept !== null) draft.settlesWhen = kept;
     else if (!draft.unresolved && kept !== null && TUNABLES.HOLDS_UNTIL) draft.settlesWhen = kept;
@@ -484,6 +484,8 @@ export type GateVerdict =
       ok: true;
       /** Possibly redacted / hedged. This — never the draft — becomes the memory. */
       content: string;
+      /** The title without a card or Social Security number; null when nothing was left. Absent: the draft's stands. */
+      title?: string | null;
       aliases?: readonly string[];
       feeling?: Feeling | null;
       /**
@@ -684,7 +686,8 @@ export async function prepareProposal(
     return base;
   }
 
-  const parsed = intake(raw);
+  // `settlesWhen` is kept beside the memory and no gate reads it: scanned here, before it is cut.
+  const parsed = intake(raw, (t) => buffer.redactedText(t));
   if (!parsed.ok) {
     // Degrade to an ordinary span rather than lose the material (§4.1 G8).
     let degraded = false;
@@ -708,7 +711,7 @@ export async function prepareProposal(
   const draft = parsed.draft;
   // Over the REDACTED text: this hash is kept in the ledger and on events. Text with
   // no secret hashes as it always has, so an old row still finds its repeat.
-  const contentHash = hashText(normalize(buffer.hashable(draft.content)));
+  const contentHash = hashText(normalize(buffer.redactedText(draft.content)));
   const priors = buffer.proposalRecords<ProposalRecord>(ctx.scope);
   if (priors.some((p) => p.accepted && p.contentHash === contentHash && (ctx.repeats?.(p) ?? true))) {
     // Two identical deposits cover different spans, so their SPAN hashes differ and
@@ -783,7 +786,7 @@ export async function prepareProposal(
     scope: ctx.scope,
     content: verdict.content,
     kind,
-    title: draft.title ?? null,
+    title: verdict.title !== undefined ? verdict.title : draft.title ?? null,
     // The author's three dimensions, with novelty STRIPPED explicitly before
     // the gate's computed value is applied: novelty is prediction error at
     // encoding — computed, never claimed (§2.9) — and relying on the gate's

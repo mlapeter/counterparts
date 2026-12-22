@@ -184,13 +184,13 @@ const SSN_SAID = [
   "My SSN for the lease is {}.",
 ];
 const SSN_BARE = ["It's {}.", "{}", "Sam wrote {} on the form.", "He gave {} and 04/12/1970."];
-/** `named` false: the dashed or spaced form only, with no word that says what it is. */
+/** `named` false: the dashed form only, with no word that says what it is. */
 export function ssnCases(n: number, named: boolean): { text: string; value: string }[] {
   const r = rng(named ? 88 : 89);
   return Array.from({ length: n }, () => {
     const area = int(r, 1, 899);
     const parts = [pad(area === 666 ? 667 : area, 3), pad(int(r, 1, 99), 2), pad(int(r, 1, 9999), 4)];
-    const value = parts.join(pick(r, named ? ["-", " ", ""] : ["-", " "]));
+    const value = parts.join(named ? pick(r, ["-", " ", ""]) : "-");
     return { text: pick(r, named ? SSN_SAID : SSN_BARE).replace("{}", value), value };
   });
 }
