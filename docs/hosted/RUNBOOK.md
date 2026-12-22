@@ -796,11 +796,11 @@ Deploy → Custom Start Command, deploy once, read the log, then **clear it**. T
 - **"this private key (fingerprint …) isn't the recovery key the bucket's keys are sealed to (…)"**, from
   `recover-keys`: a mistyped or other copy. **Compare fingerprints first** (`recovery-fingerprint` on each copy,
   against the one written beside them and the one serve logs). Nothing was written.
+- **"N of the control databases are missing"**: a control restore was cut short. `RESTORE_ON_BOOT=1` restores the
+  missing one alone.
 - **"Litestream couldn't be started (<code>)"**: every start with backups on needs it. `ENOENT` or `EACCES`: the
   image has no Litestream it may run, or `LITESTREAM_BIN` names the wrong path. Go back to the last build that started.
   `EAGAIN` or `ENOMEM`: the container is out of processes or memory; restart it once.
-- **"N of the control databases are missing"**: a control restore was cut short. `RESTORE_ON_BOOT=1` restores the
-  missing one alone.
 - **"…the bucket R2_ENDPOINT and R2_BUCKET name ("<host>/<bucket>") has no control key"** (R7): this volume has
   lived (a person or a store is on it), and the bucket has never been this volume's. Nothing was made or put anywhere.
   (A volume with no one on it yet starts as a new server instead, also after a first start that stopped half-way.)
