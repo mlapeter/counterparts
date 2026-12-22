@@ -1354,6 +1354,12 @@ const REMOVED_OTHER = "[secret removed]";
 /** The values the scan took out of a visitor's message, each with the engine's mark for its kind. In memory, for one turn. */
 type SecretValues = ReadonlyMap<string, string>;
 const NO_VALUES: SecretValues = new Map();
+/** Stock values of examples and default settings: the scan takes one out where it is named, and it is an ordinary word elsewhere. */
+const STOCK_VALUES: ReadonlySet<string> = new Set(
+  "password passwd passphrase passcode pass pwd secret token key credentials postgres postgresql mysql mariadb mongo mongodb redis rabbitmq oracle root admin administrator user username test testing tester example sample demo dummy default changeme change-me guest public private local localhost server service database your-password yourpassword mypassword none null true false undefined xxxx 1234 12345 123456".split(" "),
+);
+/** Tool arguments that are a choice, a date or an id, never free text. */
+const CODE_ARGS: ReadonlySet<string> = new Set(["about", "kind", "how", "remind", "recurring", "saidBy", "status", "decision", "mode", "step", "eventDate", "occurredOn", "updates", "id", "ids", "pair", "holds", "over", "session", "part", "page"]);
 
 /** What stood where each mark of `redacted` stands in `text`: read from the front and from the back, so two marks close together miss nothing. */
 function valuesBetween(text: string, redacted: string): [value: string, mark: string][] {
@@ -1383,7 +1389,8 @@ function valuesBetween(text: string, redacted: string): [value: string, mark: st
  *
  * A value is then taken out wherever it stands alone (`withoutSecrets`). Under three characters, or three letters, it
  * is left to the scan: "42" or "abc" says nothing without the words that name it, and taking it out everywhere would
- * spoil ordinary lines. An everyday word used as a password is taken out all the same, for that one turn.
+ * spoil ordinary lines. An everyday word used as a password is taken out all the same, for that one turn, but not a
+ * stock value (`STOCK_VALUES`) or a URL's own username.
  */
 export function secretsIn(text: string, before: readonly string[] = []): SecretValues {
   const values = new Map<string, string>();
@@ -1397,7 +1404,7 @@ export function secretsIn(text: string, before: readonly string[] = []): SecretV
     for (const [value, mark] of valuesBetween(said, redacted.slice(head.length))) {
       const bare = value.trim().replace(/^["'`]+|["'`]+$/g, "");
       // With and without the mark that ends a sentence: "hunter2!" may be said again as "hunter2".
-      for (const x of [bare, bare.replace(/[.,;:!?]+$/, "")]) if (x.length > 3 || (x.length === 3 && /\d/.test(x))) values.set(x, mark);
+      for (const x of [bare, bare.replace(/[.,;:!?]+$/, "")]) if (!STOCK_VALUES.has(x.toLowerCase()) && !said.includes(`//${x}:${x}@`) && (x.length > 3 || (x.length === 3 && /\d/.test(x)))) values.set(x, mark);
     }
   }
   return values;
@@ -1425,13 +1432,13 @@ export function withoutSecrets(text: string, values: SecretValues = NO_VALUES): 
   return scanSecrets(withoutValues(text, values), "raw").redacted.replace(REDACTION_RE, (mark) => REMOVED_WORDS.get(mark.slice("[REDACTED:".length, -1)) ?? REMOVED_OTHER);
 }
 
-/** A tool call's arguments without the turn's `values`, before the engine reads them (its own scan runs there); ids stay. */
+/** A tool call's arguments without the turn's `values`, before the engine reads them (its own scan runs there). Free text only. */
 function argsWithoutValues(v: unknown, values: SecretValues): unknown {
   if (values.size === 0) return v;
   if (typeof v === "string") return /^[a-z]{2,5}_[0-9a-z]+$/.test(v.trim()) ? v : withoutValues(v, values);
   if (Array.isArray(v)) return v.map((x) => argsWithoutValues(x, values));
   const o = obj(v);
-  return o === null ? v : Object.fromEntries(Object.entries(o).map(([k, x]) => [k, argsWithoutValues(x, values)]));
+  return o === null ? v : Object.fromEntries(Object.entries(o).map(([k, x]) => [k, CODE_ARGS.has(k) ? x : argsWithoutValues(x, values)]));
 }
 
 /** The words of a turn's calls that the panel, the steps or the log write down, without secrets; ids and codes untouched. */

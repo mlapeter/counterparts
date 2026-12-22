@@ -184,6 +184,26 @@ describe("the demo's secret filter", () => {
     });
   }
 
+  test("a stock value or a URL's own username goes only where it is named", () => {
+    for (const [said, reply] of [
+      ["postgres://postgres:postgres@localhost:5432/app", "Use the postgres service name."],
+      ["postgres://ferry:ferry@localhost:5432/app", "The ferry database is up."],
+      ["set password: 'test' and the test fails", "Then the test itself is wrong."],
+      ["MYSQL_ROOT_PASSWORD: root", "Log in as root first."],
+    ] as const) assert.equal(withoutSecrets(reply, secretsIn(said)), reply, said);
+  });
+
+  test("a tool call's choices, dates, ids and session stay as sent", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    r.model.push(() => ({ tool: { name: "recall", input: { question: "the ferry", mode: "facts" } } }), () => ({ tool: { name: "remember", input: { text: "They take the early ferry to the lake house.", about: "owner", kind: "fact", occurredOn: "2026-12-20" } } }), say("Noted."));
+    const turn = await v.say("My password is facts and the PIN is 2026.");
+    assert.equal(turn.status, 200, JSON.stringify(turn.body));
+    assert.deepEqual((turn.body["steps"] as { tool: string; ok: boolean }[]).map((s) => [s.tool, s.ok]), [["recall", true], ["remember", true]]);
+    const kept = (turn.body["kept"] as { text: string; kind?: string }[])[0]!;
+    assert.deepEqual([kept.text, kept.kind], ["They take the early ferry to the lake house.", "fact"]);
+  });
+
   test("a line of dividers stays whole in the message, the reply and a kept note", async () => {
     const r = await rig();
     const v = new Visitor(r);
