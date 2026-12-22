@@ -186,9 +186,9 @@ export function occursAsName(haystack: string, term: string): boolean {
  * `nameRegex`, so a scanner keyed on a term's first word still tries "Han"
  * on "Han's".
  */
-export function unpossessed(token: string): string {
-  const m = /^(.+?)['’]s?$/u.exec(token);
-  return m === null ? token : (m[1] as string);
+export function unpossessed(word: string): string {
+  const m = /^(.+?)['’]s?$/u.exec(word);
+  return m === null ? word : (m[1] as string);
 }
 
 /** True when `term` occurs in `haystack` as a whole word. Empty terms never match. */
