@@ -22,24 +22,7 @@
       "packageArguments": [
         { "type": "positional", "value": "counterparts-mcp" }
       ],
-      "transport": { "type": "stdio" },
-      "environmentVariables": [
-        {
-          "name": "COUNTERPARTS_DATA_DIR",
-          "description": "Where the memory lives. Default: ~/.counterparts/store.",
-          "isRequired": false
-        },
-        {
-          "name": "COUNTERPARTS_CONFIG",
-          "description": "The host configuration file. Default: ~/.counterparts/claude-code.json.",
-          "isRequired": false
-        },
-        {
-          "name": "COUNTERPARTS_UPDATE_CHECK",
-          "description": "Set to off to stop the daily npm version check.",
-          "isRequired": false
-        }
-      ]
+      "transport": { "type": "stdio" }
     }
   ]
 }
