@@ -161,10 +161,11 @@ export interface HostTurn extends CapturedTurn {
 export const PROMPT_MARK_WINDOW_MS = 5_000;
 
 /**
- * HOW LONG A MARKER LASTS for a start with only a stamp, no send time (a slash
- * command's echo, a Codex prompt, a queued prompt with no `sentAtMs`)
- * (2026-12-22). Wider than the window above because an echo is stamped only
- * after every prompt hook has finished (measured: 6.0 s behind a 6 s sibling).
+ * HOW LONG A MARKER LASTS for a Codex prompt, by its entry's stamp
+ * (2026-12-22; `PromptStart.stampLimited`). Not for Claude Code's starts with
+ * no send time, whose stamp may be any time after they were sent: a slash
+ * command's echo is stamped after every prompt hook AND its own inline shell
+ * (measured: 125.4 s), a queued prompt when it leaves the queue.
  */
 export const PROMPT_MARK_STAMP_MS = 120_000;
 
@@ -216,9 +217,13 @@ function readPauseNote(raw: string | undefined): PauseNote | null {
  * after its `from` WITH ITS KEY, passing over prompts with other words only
  * when they carry a send time (one without ends the search, as in PC1), and
  * vouches for it only when that is a start sent no later than
- * `PROMPT_MARK_WINDOW_MS` after the marker, or, with no send time, stamped no
- * later than `PROMPT_MARK_STAMP_MS` after it (when the times are known); an
+ * `PROMPT_MARK_WINDOW_MS` after the marker (a `stampLimited` one: stamped no
+ * later than `PROMPT_MARK_STAMP_MS` after it), when the times are known; an
  * absorbed prompt it binds to vouches for nothing later.
+ *
+ * A marker is never for a prompt sent before memory was turned on for it
+ * (`on`, the time the hook read): it passes over that one (2026-12-22). Only
+ * where the prompt has a send time.
  *
  * PC2 matches by key rather than taking the first prompt of any words: a
  * queued prompt's hook fires when it is TYPED, mid-turn (measured), so a host
@@ -229,7 +234,7 @@ function readPauseNote(raw: string | undefined): PauseNote | null {
  */
 export function vouchedStarts(
   turns: readonly Pick<HostTurn, "prompt" | "absorbed">[],
-  marks: readonly { readonly key: string; readonly from: number; readonly at?: number; readonly repeat?: true }[],
+  marks: readonly { readonly key: string; readonly from: number; readonly at?: number; readonly repeat?: true; readonly on?: number }[],
 ): Set<number> {
   return matchMarks(turns, marks).vouched;
 }
@@ -242,7 +247,7 @@ export function vouchedStarts(
  */
 export function matchMarks(
   turns: readonly Pick<HostTurn, "prompt" | "absorbed">[],
-  marks: readonly { readonly key: string; readonly from: number; readonly at?: number; readonly repeat?: true }[],
+  marks: readonly { readonly key: string; readonly from: number; readonly at?: number; readonly repeat?: true; readonly on?: number }[],
 ): { vouched: Set<number>; late: Set<number> } {
   const bindable: number[] = [];
   turns.forEach((t, i) => {
@@ -265,12 +270,16 @@ export function matchMarks(
         passed = true;
         continue;
       }
+      if (sent !== undefined && mark.on !== undefined && sent < mark.on) {
+        passed = true;
+        continue;
+      }
       if (t?.prompt !== undefined) {
         // Having passed anything over, the match must prove itself by time.
-        // A start with only a stamp gets the longer limit, except from a
-        // repeat's marker (`notePrompt`), which holds it to the short one.
+        // A repeat's marker (`notePrompt`) holds a start with only a stamp to
+        // the short window; else only a `stampLimited` one has a limit.
         const repeat = mark.repeat === true;
-        const time = sent ?? t.prompt.at ?? (repeat ? Number.POSITIVE_INFINITY : undefined);
+        const time = sent ?? (repeat ? (t.prompt.at ?? Number.POSITIVE_INFINITY) : t.prompt.stampLimited === true ? t.prompt.at : undefined);
         const limit = sent !== undefined || repeat ? PROMPT_MARK_WINDOW_MS : PROMPT_MARK_STAMP_MS;
         const inWindow = !(passed && sent === undefined) && (time === undefined || mark.at === undefined || time <= mark.at + limit);
         if (inWindow) vouched.add(i);
@@ -292,6 +301,8 @@ export interface PromptStart {
   readonly key: string;
   readonly at?: number;
   readonly sentAt?: number;
+  /** `at` is close enough to the sending to hold it to `PROMPT_MARK_STAMP_MS` (Codex). */
+  readonly stampLimited?: true;
 }
 
 /**
@@ -1759,6 +1770,7 @@ export class Lifecycle implements HostLifecycle {
     try {
       const turns = input.turns ?? [];
       const key = promptKey(text);
+      const on = onSince(this.scope);
       let from = turns.length;
       let repeat = false;
       let last = -1;
@@ -1777,12 +1789,12 @@ export class Lifecycle implements HostLifecycle {
           const start = turns[last]?.prompt;
           const sent = start?.sentAt ?? start?.at;
           if (start !== undefined && sent === undefined) return;
-          const old = sent !== undefined && (this.counterpart.spans.now() - sent > PROMPT_MARK_WINDOW_MS || sent < onSince(this.scope));
+          const old = sent !== undefined && (this.counterpart.spans.now() - sent > PROMPT_MARK_WINDOW_MS || sent < on);
           if (old) repeat = true;
           else from = last;
         }
       }
-      this.counterpart.spans.markPrompt({ session: input.sessionId, scope: input.scope, key, from, ...(repeat ? { repeat: true as const } : {}) });
+      this.counterpart.spans.markPrompt({ session: input.sessionId, scope: input.scope, key, from, ...(repeat ? { repeat: true as const } : {}), ...(Number.isFinite(on) ? { on } : {}) });
     } catch {
       /* a marker that could not be written refuses that prompt's stretch later: the safe direction */
     }

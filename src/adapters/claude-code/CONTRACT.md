@@ -566,9 +566,12 @@ row, saying which source answered, existed until the keys were removed — §1a.
     echo or Codex prompt has none and ends the search), and sent no later than
     `PROMPT_MARK_WINDOW_MS` (5 s) after the marker (after passing any prompt over, a
     match with no send time vouches nothing) (so a paused "yes" cannot borrow an
-    on "yes"'s marker, nor a marker whose own prompt never reached the file; PC2). **Markers
-    expire (2026-12-22)**: a prompt with no send time is held to its stamp, no later than
-    `PROMPT_MARK_STAMP_MS` (2 minutes) after the marker. **The
+    on "yes"'s marker, nor a marker whose own prompt never reached the file; PC2). A start with no
+    send time has no window here: its stamp may come any time later (a slash command's own shell, a long
+    queue). Codex's is held to its stamp, `PROMPT_MARK_STAMP_MS` (2 minutes) after the marker. **A marker
+    is never for a prompt sent before memory was turned on (2026-12-22)**: it carries that time (`on`) and
+    passes over a prompt whose own send time is earlier. A prompt sent while on whose hook ran only
+    after a later pause and resume is refused too: when a pause began is not recorded. **The
     same words sent twice with no reply between (2026-12-22)**: the marker goes to the earlier
     copy only if that one was sent in the last 5 s and since memory was last turned on
     (its send time, else its stamp; of the session's folder and the event's, the later: `scopes.ts#onSince`); otherwise to the copy still to land, marked `repeat`, which

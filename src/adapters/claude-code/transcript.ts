@@ -636,9 +636,11 @@ function sentAtOf(entry: Record<string, unknown>, stamped: number): number | und
   if (typeof sent === "number" && Number.isFinite(sent)) return sent;
   // The entry's own stamp is a send time only for a typed prompt, stamped
   // before the prompt hooks run (measured, even beside a 6 s sibling hook). A
-  // slash command's echo is stamped AFTER every prompt hook has finished
-  // (measured: +6.0 s behind a 6 s sibling), a queued prompt when it is sent:
-  // neither is: they get the longer limit by their stamp (`PROMPT_MARK_STAMP_MS`).
+  // slash command's echo is stamped AFTER every prompt hook and its own inline
+  // shell have finished (measured: +6.0 s behind a 6 s sibling, +125.4 s behind
+  // a long shell), a queued prompt when it leaves the queue: neither is, and
+  // they get no window. The queue's own `enqueue` line is no substitute: it was
+  // written up to 13.8 s after `sentAtMs` (16 prompts), and some carry no words.
   if (entry["promptSource"] !== "typed") return undefined;
   return Number.isFinite(stamped) ? stamped : undefined;
 }

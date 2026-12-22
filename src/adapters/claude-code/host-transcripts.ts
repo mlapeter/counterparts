@@ -494,7 +494,7 @@ export function claudeCodeTranscripts(opts: {
     session: string,
     line0: number,
     from: number,
-    marks: readonly { readonly key: string; readonly from: number; readonly at?: number }[],
+    marks: readonly { readonly key: string; readonly from: number; readonly at?: number; readonly on?: number }[],
   ): Lived => {
     const parsed = parseTranscript(from === 0 ? slice.text : readSlice(path, 0, slice.end).text);
     const vouched = vouchedStarts(parsed.turns, marks);

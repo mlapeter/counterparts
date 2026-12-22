@@ -631,7 +631,7 @@ describe("PC2: the matcher, directly", () => {
     const turns = [{ prompt: { key: "yes", sentAt: 10_000 + PROMPT_MARK_WINDOW_MS + 1 } }];
     expect(vouchedStarts(turns, [{ key: "yes", from: 0, at: 10_000 }]).size).toBe(0);
     expect(vouchedStarts([{ prompt: { key: "yes", sentAt: 10_000 + PROMPT_MARK_WINDOW_MS } }], [{ key: "yes", from: 0, at: 10_000 }]).size).toBe(1);
-    // No send time (a slash echo, a queued prompt without `sentAtMs`, Codex): no window, but only as the
+    // No send time (a slash echo, a queued prompt without `sentAtMs`): no window, but only as the
     // FIRST prompt at or after the marker's `from`, as in PC1.
     expect(vouchedStarts([{ prompt: { key: "yes" } }], [{ key: "yes", from: 0, at: 10_000 }]).size).toBe(1);
   });
@@ -656,8 +656,10 @@ describe("PC2: the matcher, directly", () => {
 
 describe("the same words again, with no reply between (2026-12-22)", () => {
   const AGO = 60_000;
-  /** A session in a store that began keeping markers an hour ago: a prompt backdated a minute still needs one. */
+  /** A session in a folder on, and a store keeping markers, for an hour: a prompt backdated a minute still needs one. */
   const start = (session: string): void => {
+    const scopes = { [canonicalScopePath(project)]: { mode: "on", since: new Date(Date.now() - 3_600_000).toISOString() } };
+    writeFileSync(scopesPath(configPath), `${JSON.stringify({ version: 1, scopes }, null, 2)}\n`, "utf8");
     runHook("SessionStart", session);
     writeFileSync(join(store, "spans", "prompt-marks-since.json"), `${JSON.stringify({ since: Date.now() - 3_600_000 })}\n`);
   };
@@ -764,33 +766,81 @@ describe("the same words again, with no reply between (2026-12-22)", () => {
 
   // Starts with a stamp and no send time: a slash echo, and a queued prompt without `sentAtMs`.
   const queued = (text: string, at?: number): Record<string, unknown> => ({ ...typed(text, at), promptSource: "queued" });
-  for (const [name, said, entry] of [
-    ["a slash command", "/deploy", (at: number) => slash("deploy", at)],
-    ["a queued prompt", "go on", (at: number) => queued("go on", at)],
+  for (const [name, said, after, entry] of [
+    ["a slash command stamped 125.4 s after its marker (its own shell ran long)", "/deploy", 125_400, (at: number) => slash("deploy", at)],
+    ["a queued prompt with no send time, stamped 3 minutes after its marker", "go on", 180_000, (at: number) => queued("go on", at)],
+    ["a queued prompt with no send time, stamped an hour after its marker", "go on", 3_600_000, (at: number) => queued("go on", at)],
   ] as const) {
-    test(`markers expire: ${name} stamped ten minutes after its marker is refused, with its reply`, () => {
-      start("x1");
-      type("x1", "KEPT-FIRST turn");
-      runHook("UserPromptSubmit", "x1", { prompt: said });
-      setMode(project, "paused");
-      runHook("UserPromptSubmit", "x1", { prompt: said });
-      append(entry(Date.now() + 600_000), reply("SECRET-PAUSED"));
-      setMode(project, "on");
-      runHook("Stop", "x1");
-      expect(grepStore("SECRET-PAUSED")).toBe(0);
-      expect(grepStore("KEPT-FIRST")).toBeGreaterThan(0);
-      expect(refused()).toBe(1);
-    });
-
-    test(`markers expire: ${name} stamped after a minute of slow hooks is kept`, () => {
+    test(`${name}: kept`, () => {
       start("x2");
       runHook("UserPromptSubmit", "x2", { prompt: said });
-      append(entry(Date.now() + 60_000), reply("KEPT-SLOW"));
+      append(entry(Date.now() + after), reply("KEPT-SLOW"));
       runHook("Stop", "x2");
       expect(grepStore("KEPT-SLOW")).toBeGreaterThan(0);
       expect(refused()).toBe(0);
     });
   }
+
+  /** A queued prompt with its own send time, stamped when it leaves the queue. */
+  const queuedAt = (text: string, sentAtMs: number): Record<string, unknown> => ({ ...queued(text), sentAtMs });
+
+  test("a prompt sent before memory was last turned on is refused, whenever its marker was written; the next one is kept", () => {
+    start("q1");
+    type("q1", "KEPT-FIRST turn");
+    setMode(project, "paused");
+    const sent = Date.now();
+    sleep(20);
+    setMode(project, "on");
+    runHook("UserPromptSubmit", "q1", { prompt: "go on" });
+    append(queuedAt("go on", sent), reply("SECRET-QUEUED"));
+    type("q1", "KEPT-NEXT turn");
+    runHook("Stop", "q1");
+    expect(grepStore("SECRET-QUEUED")).toBe(0);
+    expect(grepStore("KEPT-FIRST")).toBeGreaterThan(0);
+    expect(grepStore("KEPT-NEXT")).toBeGreaterThan(0);
+    expect(refused()).toBe(1);
+  });
+
+  test("the same across two pauses: the time memory was turned on is the one its own marker read", () => {
+    start("q2");
+    setMode(project, "paused");
+    const sent = Date.now();
+    sleep(20);
+    setMode(project, "on");
+    runHook("UserPromptSubmit", "q2", { prompt: "go on" });
+    append(queuedAt("go on", sent), reply("SECRET-QUEUED"));
+    setMode(project, "paused");
+    sleep(20);
+    setMode(project, "on");
+    runHook("Stop", "q2");
+    expect(grepStore("SECRET-QUEUED")).toBe(0);
+  });
+
+  test("sent while on, its marker written then, delivered after a pause and a resume: kept", () => {
+    start("q3");
+    const sent = Date.now();
+    runHook("UserPromptSubmit", "q3", { prompt: "go on" });
+    setMode(project, "paused");
+    sleep(20);
+    setMode(project, "on");
+    append(queuedAt("go on", sent), reply("KEPT-QUEUED"));
+    runHook("Stop", "q3");
+    expect(grepStore("KEPT-QUEUED")).toBeGreaterThan(0);
+    expect(refused()).toBe(0);
+  });
+
+  test("sent while on, its marker written only after a pause and a resume: refused (when a pause began is not recorded)", () => {
+    start("q4");
+    const sent = Date.now();
+    setMode(project, "paused");
+    sleep(20);
+    setMode(project, "on");
+    runHook("UserPromptSubmit", "q4", { prompt: "go on" });
+    append(queuedAt("go on", sent), reply("LOST-QUEUED"));
+    runHook("Stop", "q4");
+    expect(grepStore("LOST-QUEUED")).toBe(0);
+    expect(refused()).toBe(1);
+  });
 
   test("a subfolder with its own setting, paused and turned on again: its later time is the one read", () => {
     const sub = join(project, "sub");
@@ -811,15 +861,21 @@ describe("the same words again, with no reply between (2026-12-22)", () => {
     expect(refused()).toBe(1);
   });
 
-  test("the matcher: a start with only a stamp is held to the longer limit, one with a send time to the short", () => {
+  test("the matcher: which starts have a limit, and which a marker passes over", () => {
     const at = 10_000;
-    const one = (prompt: { at?: number; sentAt?: number }) => [{ prompt: { key: "yes", ...prompt } }];
+    const one = (prompt: { at?: number; sentAt?: number; stampLimited?: true }) => [{ prompt: { key: "yes", ...prompt } }];
     const marks = [{ key: "yes", from: 0, at }];
-    expect(vouchedStarts(one({ at: at + PROMPT_MARK_STAMP_MS }), marks).size).toBe(1);
-    expect([...matchMarks(one({ at: at + PROMPT_MARK_STAMP_MS + 1 }), marks).late]).toEqual([0]);
+    expect(vouchedStarts(one({ at: at + PROMPT_MARK_STAMP_MS, stampLimited: true }), marks).size).toBe(1);
+    expect([...matchMarks(one({ at: at + PROMPT_MARK_STAMP_MS + 1, stampLimited: true }), marks).late]).toEqual([0]);
+    expect(vouchedStarts(one({ at: at + 3_600_000 }), marks).size).toBe(1);
     expect(vouchedStarts(one({ at: at + 1, sentAt: at + PROMPT_MARK_WINDOW_MS + 1 }), marks).size).toBe(0);
     // Queued a long while, but sent on time: its send time decides.
     expect(vouchedStarts(one({ at: at + 600_000, sentAt: at }), marks).size).toBe(1);
+    // Sent before memory was on: passed over for the next with the same words; with no send time, as before.
+    const two = [...one({ sentAt: 5_000 }), ...one({ sentAt: at })];
+    expect([...vouchedStarts(two, [{ key: "yes", from: 0, at, on: 8_000 }])]).toEqual([1]);
+    expect(matchMarks(one({ sentAt: 5_000 }), [{ key: "yes", from: 0, at, on: 8_000 }])).toEqual({ vouched: new Set(), late: new Set() });
+    expect(vouchedStarts(one({ at: 5_000 }), [{ key: "yes", from: 0, at, on: 8_000 }]).size).toBe(1);
   });
 
   test("twice within the window: the marker still goes to the first, and the second is refused", () => {

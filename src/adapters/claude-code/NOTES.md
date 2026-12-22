@@ -3458,10 +3458,17 @@ was last turned on. Decisions, each held lightly:
   over 5 s ago was sent at least that long ago.
 - **`repeat` on the marker.** It holds a start with no send time to the 5 s window by its stamp, so a
   repeat's marker is for that repeat only. An older build ignores the field.
-- **Markers expire.** Any other start with only a stamp must be stamped within `PROMPT_MARK_STAMP_MS`
-  (2 minutes) of its marker. Wide because a slash echo is stamped after every prompt hook finishes; a
-  minute of slow hooks passes. A queued prompt from a host that writes no `sentAtMs` is held to it too,
-  so one that waits longer than that in the queue is refused.
+- **A limit for Codex only** (`PROMPT_MARK_STAMP_MS`, 2 minutes, by the entry's stamp). Claude Code's
+  starts with no send time have none, because their stamp may come long after the sending: a slash
+  echo is written after every prompt hook AND the command's own inline shell (measured on 2.1.356:
+  125.4 s), a queued prompt when it leaves the queue (2.1.331 and older write no `sentAtMs`).
+- **The queue's `enqueue` line is not used as a send time.** Over 16 queued prompts that have both, it
+  came 0.8 to 13.8 s after `sentAtMs`, past the 5 s window, and many such lines carry no words to match.
+- **Sent before memory was on.** The marker carries when memory was last turned on (`on`), and passes
+  over a prompt whose send time is earlier. It is compared with the time that marker's hook read, so a
+  later pause changes nothing. Where there is no send time, the old rule. This errs on refusing: a
+  prompt sent while on whose hook ran only after a pause and a resume is refused, because the registry
+  keeps the resume and not when the pause began. One whose hook ran when it was typed is kept.
 - **Two folders, the later time.** The session's folder and the event's are both looked up; when both are
   on, the later `since` is read (`scopes.ts#onSince`), here and for the pause note.
 - **No time at all: no marker.** Which copy it is can't be told, so both rest on markers of their own.
@@ -3471,6 +3478,6 @@ was last turned on. Decisions, each held lightly:
 **Left open.** (1) Twice inside 5 s while on: the second is still refused, as before. (2) A prompt the
 host wrote before its hook, with the hook more than 5 s late, is now refused; entries are stamped before
 the hook, but when they reach the file was not measured. (3) A slash command repeated while another
-prompt hook takes over 5 s is refused (its echo is stamped after every hook). (4) A folder's
+prompt hook, or its own shell, takes over 5 s is refused (its echo is stamped after both). (4) A folder's
 time comes from the entry that decides for it, a parent's too; an entry removed by hand takes its time with it.
 Tests: `test/pause-gaps-pc2.test.ts`, `test/codex.test.ts`.

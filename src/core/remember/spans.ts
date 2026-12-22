@@ -323,6 +323,8 @@ export interface PromptMark {
    * a repeat that never reached the file leaves nothing a later copy can use.
    */
   repeat?: true;
+  /** When memory was last turned on, as the hook read it (epoch ms): it vouches for no prompt sent before. */
+  on?: number;
 }
 
 /** The prompts file rotates past this many bytes (about 10,000 markers a generation). */
@@ -752,8 +754,8 @@ export class SpanBuffer {
    * Write an on-marker (PC1). Observer and IO failures write nothing and say
    * so through `mutate`; the caller never fails a hook on it.
    */
-  markPrompt(input: { session: string; scope: string; key: string; from: number; repeat?: true }): boolean {
-    const mark: PromptMark = { session: input.session, key: input.key, from: input.from, at: this.nowFn(), ...(input.repeat === true ? { repeat: true as const } : {}) };
+  markPrompt(input: { session: string; scope: string; key: string; from: number; repeat?: true; on?: number }): boolean {
+    const mark: PromptMark = { session: input.session, key: input.key, from: input.from, at: this.nowFn(), ...(input.repeat === true ? { repeat: true as const } : {}), ...(input.on === undefined ? {} : { on: input.on }) };
     const written = this.mutate("mark", () => {
       this.ensureScope(input.scope);
       const file = this.path(input.scope, "prompts.jsonl");
