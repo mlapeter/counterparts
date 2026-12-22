@@ -226,14 +226,14 @@ describe("the real path: remember, a night, a question by name", () => {
   test("two twin cards of a titled name become one, and its look-back finds both spellings", async () => {
     const c = brain();
     const said = [await remember(c, "Tea with Mrs. Tamsley on the porch."), await remember(c, "Mrs Tamsley sent the ladder back.")];
-    const one = oldCard(c, "Mrs. Tamsley", []);
+    oldCard(c, "Mrs. Tamsley", []);
     oldCard(c, "Mrs. Tamsley", []);
     c.close();
     open.splice(0);
     const d = brain();
     d.schemas.mergeTwinCards(1);
     expect(live(d)).toEqual(["Mrs. Tamsley"]);
-    expect(d.store.memoriesNaming(one)).toEqual([...said].sort());
+    expect(d.store.memoriesNaming(cardOf(d, "Mrs. Tamsley"))).toEqual([...said].sort());
   });
 
   test("another card's alias \"Prof\" links that person's memories, not Prof. Lang's", async () => {
