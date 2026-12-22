@@ -107,11 +107,28 @@ function termPattern(term: string, flags: string): { source: string; flags: stri
   return { source: `(?:${AS_NOUN}${spell}(?=\\.${GAP})|${spell}(?!${FOLLOWED}))`, flags: flags.replace("i", "") };
 }
 
-/** True when the text says one of `title`'s words with a name after it ("Prof. Lang" for "Prof"). */
-export function saysTitledName(text: string, title: string): boolean {
-  const last = title.match(/\p{L}+/gu)?.at(-1) ?? "";
-  if (last === "") return false;
-  return new RegExp(`(?<!${WORD_CHAR})(?!${AS_NOUN}${last}\\.${GAP})${last}(?=${FOLLOWED})`, "u").test(text);
+/**
+ * True when a name's last word is a title ("Mrs", "Poor Mrs", "Dear Mr",
+ * "Prof. Dr"): it stops short of whoever it is about. `anyCase` for a tag.
+ */
+export function endsInTitle(name: string, anyCase = false): boolean {
+  return isBareTitle(name.trim().split(/\s+/u).at(-1) ?? "", anyCase);
+}
+
+/** A name with words before its title ("Poor Mrs. Tamsley"), from the title on ("Mrs. Tamsley"); null for any other. */
+export function fromItsTitle(name: string): string | null {
+  const words = name.trim().split(/\s+/u);
+  const at = words.findIndex((w) => isBareTitle(w));
+  return at < 1 || endsInTitle(name) ? null : words.slice(at).join(" ");
+}
+
+/** True when the text says `name`, which ends in a title, with a person's name after it ("Prof. Lang" for "Prof", "poor Mrs. Tamsley" for "Poor Mrs"). */
+export function saysTitledName(text: string, name: string): boolean {
+  const words = name.match(/[\p{L}\p{N}_'’-]+/gu) ?? [];
+  const last = words.pop();
+  if (last === undefined) return false;
+  const front = words.map((w) => `${anyCase(w)}\\.?${GAP}`).join("");
+  return new RegExp(`(?<!${WORD_CHAR})(?!${AS_NOUN}${last}\\.${GAP})${front}${last}(?=${FOLLOWED})`, "u").test(text);
 }
 
 /**

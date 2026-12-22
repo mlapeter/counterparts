@@ -41,6 +41,8 @@
  *   because the stop does end a sentence there: a title that ends a run ("She
  *   lives on Alder Dr. Corvin drove her."), one said as a noun ("I rang the
  *   Dr. Corvin came later."), or one before a sentence's opener ("Dr. She said").
+ *   A word before the title is not the person's: "Poor Mrs. Tamsley" says "Mrs.
+ *   Tamsley". And nothing that stops AT a title is a name ("Poor Mrs", "Alder Dr").
  * - **A title alone is a name only as a nickname** ("ask Prof"): by its uses
  *   with no name after it, and not when most memories that say the title say
  *   it in front of a name.
@@ -55,7 +57,7 @@
  * the caller's (`Schemas#birthsFromNames`).
  */
 
-import { foldTitleStop, isBareTitle, nameRegex, nounBefore, saysTitledName, titleLead, unpossessed } from "../encode/words.js";
+import { endsInTitle, foldTitleStop, isBareTitle, nameRegex, nounBefore, saysTitledName, titleLead, unpossessed } from "../encode/words.js";
 
 /** One live memory, as the tally reads it. */
 export interface TalliedText {
@@ -129,6 +131,8 @@ interface Run {
   readonly lead: number;
   /** The text just before it. */
   readonly before: string;
+  /** Counted, never proposed: the words before a title that opened the next run ("Poor" of "Poor Mrs. Tamsley"), or a "Dr." that may be a street's. */
+  readonly cut: boolean;
 }
 
 /** True when the word starting at `at` begins a sentence, a line or the text. */
@@ -159,8 +163,8 @@ function runsOf(text: string): Run[] {
   let start = 0;
   /** Where the surname after a title starts; the tokens before it are read. */
   let surname = -1;
-  const flush = (): void => {
-    if (words.length > 0) runs.push({ words, initial, lead, before: text.slice(Math.max(0, start - BEFORE), start) });
+  const flush = (cut = false): void => {
+    if (words.length > 0) runs.push({ words, initial, lead, cut, before: text.slice(Math.max(0, start - BEFORE), start) });
     words = [];
     lead = 0;
   };
@@ -173,15 +177,24 @@ function runsOf(text: string): Run[] {
     // not possessive ("Han's Garden" is two names, not one).
     const prev = words[words.length - 1];
     const adjacent = prev !== undefined && at === lastEnd + 1 && text[lastEnd] === " " && unpossessed(prev) === prev;
-    // A title that starts a run, or comes second in a sentence: "Asked Dr.
-    // Patel", where the first word is a capital by grammar and not the name's.
-    const opens = capitalized && isBareTitle(token) && (!adjacent || (initial && words.length === 1))
+    // A title opens a name, whatever capitalized word is before it. But "Dr."
+    // is a street's too: in "on Alder Dr. Corvin drove" it ends the sentence, so
+    // it opens one only after nothing, or after a sentence's first word ("Asked Dr. Patel").
+    const street = token === "Dr" && text[at + token.length] === "." && adjacent && !(initial && words.length === 1);
+    const ahead = capitalized && isBareTitle(token)
       ? titleLead(text.slice(at, at + 80), text.slice(Math.max(0, at - BEFORE), at))
       : null;
+    const opens = street ? null : ahead;
+    if (street && ahead !== null) {
+      // Counted for a Dr. Corvin proposed elsewhere, as the linker will count it.
+      const front = ahead.match(/\p{L}+\.?/gu) ?? [];
+      const last = text.slice(at + ahead.length, at + 160).match(TOKEN)?.[0] ?? "";
+      runs.push({ words: [...front, last], initial: false, lead: front.length, cut: true, before: "" });
+    }
     if (!capitalized) {
       flush();
     } else if (opens !== null) {
-      flush();
+      flush(adjacent);
       initial = !adjacent && startsSentence(text, at);
       start = at;
       words = opens.match(/\p{L}+\.?/gu) ?? [];
@@ -266,11 +279,11 @@ export function tallyNames(texts: readonly TalliedText[], opts: TallyOptions): N
         for (let i = 0; i < run.words.length; i += 1) {
           for (let j = i + 1; j <= run.words.length; j += 1) {
             const name = nameOf(run.words.slice(i, j));
-            // "Ask Prof" says Prof; "Prof. Lang" and "Alder Dr" don't say Prof and Dr.
-            if (!bare && isBareTitle(name) && !(run.initial && i === 1 && j === run.words.length)) continue;
+            // "Ask Prof" says Prof; "Prof. Lang" doesn't, and "Poor Mrs", "Alder Dr" and "Prof. Dr" say nobody.
+            if (endsInTitle(name) && !(j === i + 1 && (bare || (run.initial && i === 1 && j === run.words.length)))) continue;
             runs.add(foldTitleStop(name));
             const key = foldTitleStop(name).toLowerCase();
-            if (i === 0 && j === run.words.length && !run.initial && !proposed.has(key)) {
+            if (i === 0 && j === run.words.length && !run.initial && !run.cut && !proposed.has(key)) {
               proposed.set(key, name);
             }
           }

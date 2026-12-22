@@ -164,7 +164,7 @@ describe("the real path: remember, a night, a question by name", () => {
     nextDay(c);
     await remember(c, "Met the painters on Alder Dr. Corvin brought soup for everyone.");
     await night(c);
-    expect(live(c)).toEqual(["Alder Dr"]);
+    expect(live(c)).toEqual([]);
   });
 
   test("a protected one is left live, counted, and takes no links from the people it is not", async () => {
@@ -236,6 +236,55 @@ describe("the real path: remember, a night, a question by name", () => {
     expect(d.store.memoriesNaming(cardOf(d, "Mrs. Tamsley"))).toEqual([...said].sort());
   });
 
+  test("a word before the title, at the start and in the middle of a sentence, over three nights: only the person has a card", async () => {
+    // The name each line is about; a street-like "Old Dr." mid-sentence is read as neither.
+    const lines = [
+      "Poor Mrs. Tamsley lost her umbrella at the station.",
+      "Everyone said Poor Mrs. Tamsley had waited an hour in the rain.",
+      "Dear Mr. Vale wrote back about the bees.",
+      "The card began Dear Mr. Vale and ended with a drawing of a hive.",
+      "Old Dr. Patel retired from the clinic in spring.",
+      "They gave Old Dr. Patel a clock with a loud tick.",
+      "Prof. Dr. Lang opened the lecture with a joke.",
+      "A letter for Prof. Dr. Lang came to us by mistake.",
+    ];
+    const c = brain();
+    const said = new Map<string, string[]>();
+    for (let n = 1; n <= 3; n += 1) {
+      for (const [i, line] of lines.entries()) {
+        const id = await remember(c, `${line} Round ${String(n)}, item ${String(n * 10 + i)}.`);
+        const who = ["Mrs. Tamsley", "Mr. Vale", "Dr. Patel", "Prof. Dr. Lang"][Math.floor(i / 2)] as string;
+        said.set(who, [...(said.get(who) ?? []), id]);
+      }
+      await night(c);
+      // Two days are asked for, so the first night makes none.
+      expect(live(c)).toEqual(n === 1 ? [] : ["Dr. Patel", "Mr. Vale", "Mrs. Tamsley", "Prof. Dr. Lang"]);
+      nextDay(c);
+    }
+    for (const [who, ids] of said) expect(c.store.memoriesNaming(cardOf(c, who))).toEqual([...ids].sort());
+  });
+
+  test("old cards that stop at a title, or put a word before it, are retired; one everyone uses as a name is kept", async () => {
+    const c = brain();
+    const mrs = [await remember(c, "Poor Mrs. Tamsley lost her umbrella."), await remember(c, "We felt for poor Mrs. Tamsley again.")];
+    const vale = [await remember(c, "Dear Mr Vale wrote about bees."), await remember(c, "A parcel for Mr Vale came.")];
+    const prof = [await remember(c, "Lunch with Old Prof by the canal."), await remember(c, "Old Prof has the oars.")];
+    const cafe = [await remember(c, "Breakfast at Alder Dr Cafe was cold."), await remember(c, "The Alder Dr Cafe sign fell down.")];
+    const stray = [oldCard(c, "Poor Mrs", mrs), oldCard(c, "Dear Mr Vale", vale.slice(0, 1))];
+    const kept = [oldCard(c, "Old Prof", prof), oldCard(c, "Alder Dr Cafe", cafe)];
+    c.close();
+    open.splice(0);
+    const d = brain();
+    for (let n = 1; n <= 3; n += 1) {
+      await night(d);
+      for (const id of stray) expect(d.store.row(id)).toMatchObject({ archived: 1, archived_reason: TUNABLES.TITLE_REASON });
+      for (const id of kept) expect(d.store.row(id)?.archived).toBe(0);
+      nextDay(d);
+      await remember(d, `Mr Vale came for tea, day ${String(n)}.`);
+    }
+    expect(live(d)).toEqual(["Alder Dr Cafe", "Mr Vale", "Old Prof"]);
+  });
+
   test("another card's alias \"Prof\" links that person's memories, not Prof. Lang's", async () => {
     const c = brain();
     const card = c.store.put({ type: "schema", kind: "entity", title: "Ines", body: "Ines", meta: { role: "entity", name: "Ines", aliases: ["Prof"] } });
@@ -275,7 +324,7 @@ describe("where the full stop does end the sentence", () => {
       "She lives on Alder Dr. Corvin drove her home.",
       "The van is parked on Alder Dr. Corvin has the keys.",
       "Met them both at Alder Dr. Corvin brought soup.",
-    ])).toEqual(["Alder Dr"]);
+    ])).toEqual([]);
     expect(tally([
       "I rang the Dr. Corvin came at noon.",
       "We waited for the Dr. Corvin read a book.",

@@ -186,7 +186,8 @@ name/alias resolution; birth and death telemetry.
    aliases, beliefs, folders, protection or kinds differ, is left alone and counted.
    **Since 2026-12-22, a title is part of the name after it** (`names.ts`, `encode/words.ts`):
    "Mrs. Tamsley" and "Prof. Dr. Lang" are one name each, matched with or without the full stop.
-   The titles are Mr, Mrs, Ms, Dr and Prof. **A title alone matches only where no name follows
+   The titles are Mr, Mrs, Ms, Dr and Prof. No name ends in a title ("Poor Mrs"), and a word before
+   the title isn't part of the person ("Poor Mrs. Tamsley" is "Mrs. Tamsley"). **A title alone matches only where no name follows
    it**, and is a name only as a nickname: the tally offers "Prof" when no more than half the
    memories that say it put a name after it. By the same evidence, on a card's own links, the
    `births` phase archives an old card called only by a title before the tally

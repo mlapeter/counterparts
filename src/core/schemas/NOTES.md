@@ -1001,7 +1001,11 @@ never "Tamsley": one card for every Mrs, none for any of them, and the near-name
 11-16 (`core/time.ts#ABBREV_BEFORE`). That list also holds streets, "vs" and initials, so the titles
 are spelled again in `encode/words.ts`.
 
-- **Joined only where the title opens the name.** "on Alder Dr. Corvin drove" stays two sentences,
+- **A name never stops at a title, and a word before one isn't the person's.** "Poor Mrs. Tamsley" says
+  "Mrs. Tamsley"; "Poor Mrs", "Dear Mr", "Old Dr", "Prof. Dr" and a street's "Alder Dr" are no names. An
+  old card that stops at a title goes by the evidence below; one like "Poor Mrs Tamsley" is retired when
+  the person is also said without the word, or it would keep "Mrs Tamsley" from being born beside it.
+- **"Dr." is a street's too.** After a capitalized word mid-sentence it doesn't open a name: "on Alder Dr. Corvin drove" stays two sentences,
   and so do "I rang the Dr. Corvin came" and "the eye Dr. She said" (`OPENERS`). "Asked Dr. Patel" is
   read past its first word, a capital by grammar; so "Alder Dr. Corvin is repaving" at the START of a
   sentence still reads as a Dr. Corvin. A card's links go by the matcher, which can't tell "Alder Dr.
@@ -1016,6 +1020,10 @@ are spelled again in `encode/words.ts`.
   `card-title`. No new column or version: `archived_reason` is free text.
 - **Links stay.** Readers that don't look at the card's state (`dream/project-ask.ts`, meaning mode's
   patterns) leave a retired one out. The tag it left ("mrs") stays on its memories and is never a topic.
+- **The first night can fill the birth budget** (10 a night, most-named first): on two copies of a store of
+  about 700 memories, 16 and 18 names waited, for one more night. A store with many titled people clears about
+  10 a night, and a new name said only a few times waits behind the more-named ones; its card then links
+  everything already written, so what is late is the card, not the memories.
 - **The tally looks in the memories holding a name's RAREST word.** By its first, each of 300 people
   called "Mrs." was looked for in every memory that says one: 15,000 synthetic memories, half with a titled
   name, took 3.1 s against 0.3 s before titles; now about 0.45 s.
