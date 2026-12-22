@@ -67,7 +67,7 @@ import { randomBytes } from "node:crypto";
 import { lookupWord } from "../feelings-wheel.js";
 import { emotionalIntensity } from "../physics/index.js";
 import { isReaderHostRow, readerWrittenLine } from "../reader-note.js";
-import { earlierMark, foldedOver, headOf, isHandoff, isSelfPage } from "../recall/index.js";
+import { earlierMarkOf, headOf, isHandoff, isSelfPage } from "../recall/index.js";
 import { aboutMe, acceptsReflectedFeeling, keepCore, laterFeelingWasReflections, promotionRecordKey, reconsiderWords, retireCore, selfRelevantFeeling } from "../sleep/index.js";
 import {
   ABOUT_MARKS,
@@ -372,7 +372,7 @@ export const CARRIED_TOLD_NOTE = "Handing it to you marked it told: there is not
  */
 export interface ReflectItem {
   readonly id: string;
-  /** `earlier (now mem_…)` when a later memory settled over it (`recall/standing.ts#headOf`, 2026-10-11). */
+  /** `earlier (now mem_…)` when a later memory settled over it (`recall/standing.ts#earlierMarkOf`, 2026-10-11). */
   readonly standing?: string;
   /** A reader host's own note, labelled (option B, `reader-note.ts#readerNoteLine`): never mine, never a source. */
   readonly reader?: string;
@@ -3857,8 +3857,8 @@ export class Reflections {
     const head = doc.title !== undefined && doc.title.trim().length > 0 ? `${doc.title.trim()} — ` : "";
     const flat = `${head}${doc.body}`.replace(/\s+/g, " ").trim();
     // Settled over since (2026-10-11): the mark in front, outside the clip.
-    const now = headOf(this.store, id);
-    return { id, text: `${now === null ? "" : `${earlierMark(now, foldedOver(this.store, id, now))}: `}${clipWire(flat, REFLECT_TUNABLES.SAW_CHARS)}` };
+    const mark = earlierMarkOf(this.store, id);
+    return { id, text: `${mark === null ? "" : `${mark}: `}${clipWire(flat, REFLECT_TUNABLES.SAW_CHARS)}` };
   }
 
   /**
@@ -4140,11 +4140,11 @@ export class Reflections {
         carried_by: cut(f.carried_by, REFLECT_TUNABLES.FEELING_CARRIED_CHARS) ?? "",
       }));
     const about = row.about === null ? null : (ABOUT_MARKS as readonly string[]).includes(row.about) ? (row.about as AboutMark) : null;
-    const head = headOf(this.store, row.id);
+    const mark = earlierMarkOf(this.store, row.id);
     const reader = readerWrittenLine(row);
     return {
       id: row.id,
-      ...(head === null ? {} : { standing: earlierMark(head, foldedOver(this.store, row.id, head)) }),
+      ...(mark === null ? {} : { standing: mark }),
       ...(reader === null ? {} : { reader }),
       kind: row.kind,
       fidelity: placed.fidelity,
