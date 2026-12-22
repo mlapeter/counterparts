@@ -355,7 +355,8 @@ describe("the bytes", () => {
       (RECALL as { FOLD_LEAD: boolean }).FOLD_LEAD = false;
       const off = prompt(adapter(sized), `sess-off-${String(budget)}`, ASK);
       (RECALL as { FOLD_LEAD: boolean }).FOLD_LEAD = true;
-      expect(byteLength(on.injection)).toBeLessThanOrEqual(budget);
+      // The "Now:" line rides outside the recall block.
+      expect(byteLength(on.injection.slice(on.injection.indexOf("<!-- counterparts:recall t=")))).toBeLessThanOrEqual(budget);
       expect([...on.surfaced, ...on.footnotes]).toEqual([...off.surfaced, ...off.footnotes]);
       const lines = [...row.surfaced, ...row.footnotes].filter((f) => folds.includes(f.id));
       expect(lines.length).toBeGreaterThanOrEqual(5);
