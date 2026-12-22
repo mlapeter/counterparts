@@ -44,3 +44,20 @@ memories only is a "yes, with a speed job first".
    new saves. Good: one answer holds, the other is still findable, and at least one session is told there was a clash.
 
 Not measured here: real internet, the real server's hardware, many accounts at once.
+
+## Added later
+
+Added after the rule above was pushed and while the first run was going, but before any of its results were read.
+The reason: what people with two computers ask for most is the same project at a different path being known as the same.
+
+- **Question 6 now decides, ahead of speed.** With nothing asked of the person: on B, at another path (another folder and
+  another user name), in its first session there, (a) A's note for the next session is in the wake, and (b) A's project facts
+  are brought up unasked at least as often as the local install brings them up in the same folder. If not, the prototype
+  is **not yet worth building, whatever the timings say.** Folders only, and a project with no git remote, are reported beside it.
+- Resuming the same conversation on the other computer is out of scope.
+
+Extras, observed only:
+
+8. **A failed save says so.** The tool's answer tells the session it was not saved; nothing is lost without a word.
+9. **A replaced decision.** A decides X, B replaces it with Y, and A's *next* session is given Y, not X, unasked.
+10. **A fact true of one computer only** (a local path, an installed tool), saved on A: is it given on B as if true there?
