@@ -422,7 +422,8 @@ start made its tables again, and the sidecar could stream it as the newest copy.
   on it or a store's key in the bucket.
 - **Changed from A3 above:** beside a bucket with no control key, an `accounts.sqlite` of 0 bytes or without its tables
   used to get the "isn't a database this server can read" refusal. It now reads as nobody: the start goes on when
-  nothing says there were accounts, and is refused when a store is here or its key is in the bucket. A damaged file is
+  nothing says there were accounts, and is refused when a store is here, its key is in the bucket, or a non-empty
+  `-wal` is beside the empty file (opening the file would delete it). A damaged file is
   still "can't read".
 - **Not caught:** an account that never opened its memory leaves neither, so a server with only such accounts reads as
   new. Nor is an emptied `oauth.sqlite` (people sign in again), or a file emptied while the server runs, until the next

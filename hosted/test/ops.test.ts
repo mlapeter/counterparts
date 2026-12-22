@@ -1786,6 +1786,45 @@ describe("an accounts database that is missing or empty where there should be on
     }
   });
 
+  test("an empty file with something in its -wal, no store and a bucket with nothing: refused, the -wal untouched", async () => {
+    const o = await fresh();
+    mkdirSync(join(o.dataRoot, "control"), { recursive: true });
+    const wal = `${accountsAt(o.dataRoot)}-wal`;
+    writeFileSync(accountsAt(o.dataRoot), "");
+    writeFileSync(wal, "the last copy");
+    await refused(serveEnv(o), o.s3, /is missing or empty, but a -wal with something in it is beside it/);
+    rmSync(accountsAt(o.dataRoot));
+    await refused(serveEnv(o), o.s3, /is missing or empty, but a -wal with something in it is beside it/);
+    assert.equal(readFileSync(wal, "utf8"), "the last copy");
+    assert.equal(o.s3.objects.size, 0);
+  });
+
+  test("a real first start: an empty volume and an empty bucket, the first sign-up and memory, a restart; the person and the memory are there", async () => {
+    const o = await fresh();
+    assert.equal(existsSync(o.dataRoot), false);
+    assert.equal(o.s3.objects.size, 0);
+    const first = await spawnServe(serveEnv(o));
+    assert.ok(first.up, first.stderr());
+    const origin = `http://127.0.0.1:${String(o.port)}`;
+    // Sign-up as a person does it, over HTTP; the invite and the reading of who signed up go through the file, as the operator's commands do.
+    const accounts = new Accounts({ path: accountsAt(o.dataRoot) });
+    const mail = {
+      get sent(): { text: string }[] {
+        return [...first.stderr().matchAll(/\(MAIL=log\) an email for \S+, "[^"]*":\n([\s\S]*?)(?=\n\[hosted\]|$)/g)].map((m) => ({ text: m[1]! }));
+      },
+    };
+    const who = await connect({ origin, app: { accounts }, mail } as unknown as Rig, "first@example.com");
+    accounts.close();
+    const woke = await tool(door(o.port), "wake", {}, bearer(who.access));
+    await tool(door(o.port), "remember", { session: String(woke["session"]), text: "First: the kettle is on the left shelf." }, bearer(who.access));
+    await replicatedText(o.s3.objects, replicaPrefix(who.storeId), "the kettle is on the left shelf");
+    await first.stop();
+    const second = await spawnServe(serveEnv(o));
+    assert.ok(second.up, second.stderr());
+    assert.match(JSON.stringify(await tool(door(o.port), "recall", { question: "where is the kettle", mode: "facts" }, bearer(who.access))), /left shelf/);
+    assert.doesNotMatch(await second.stop(), /refused|backup\.keyless/);
+  });
+
   test("the bucket alone is evidence (the stores gone from the volume too); the bucket not answering: an empty one refuses, a server with accounts starts", async () => {
     const lived = await livedStore({ tls: true });
     const listFails = (q: { method: string; prefix: string | null }): number | null => (q.method === "GET" && q.prefix === "keys/" ? 500 : null);

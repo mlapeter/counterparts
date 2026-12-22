@@ -1004,7 +1004,7 @@ function accountRows(dataRoot: string): number | null {
 
 /**
  * AN EMPTY ACCOUNTS DATABASE WHERE THERE SHOULD BE ONE (2026-12-22): the file is missing, empty or holds nobody, and
- * people's stores are on this volume or their keys are in the bucket. Started, the server would run with no accounts,
+ * people's stores are on this volume, their keys are in the bucket, or a -wal with something in it was left behind. Started, the server would run with no accounts,
  * and the sidecar would stream that over the real ones' backup. The refusal, or null.
  *
  *   - Anyone in the database (any state): null, and the bucket is never asked. A server with accounts can't be stopped
@@ -1017,9 +1017,13 @@ function accountRows(dataRoot: string): number | null {
  */
 export async function emptyAccountsRefusal(dataRoot: string, backup: AppBackupOptions | null): Promise<string | null> {
   if (accountRows(dataRoot) !== 0) return null;
+  const file = join(dataRoot, "control", "accounts.sqlite");
+  const wal = existsSync(`${file}-wal`) && (!existsSync(file) || statSync(file).size === 0) && statSync(`${file}-wal`).size > 0;
   const tenants = join(dataRoot, "tenants");
   const here = existsSync(tenants) ? readdirSync(tenants).filter((id) => STORE_ID.test(id) && existsSync(join(tenants, id, "store", DATABASE_FILE))).length : 0;
   let evidence = here > 0 ? `this volume has the memory of ${String(here)} account${here === 1 ? "" : "s"}` : null;
+  // SQLite writes the file before its first -wal, so this one belonged to a file that was emptied; opening the empty file deletes it.
+  if (evidence === null && wal) evidence = "a -wal with something in it is beside it, which may be the last copy of the accounts";
   if (evidence === null && backup !== null) {
     try {
       const kept = new Set((await backup.objects.list("keys/")).map((k) => keyObjectId(k)?.id).filter((id) => id !== undefined && STORE_ID.test(id))).size;

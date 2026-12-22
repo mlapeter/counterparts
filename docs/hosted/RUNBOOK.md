@@ -793,7 +793,7 @@ Deploy → Custom Start Command, deploy once, read the log, then **clear it**. T
   `recover-keys`: a mistyped or other copy. **Compare fingerprints first** (`recovery-fingerprint` on each copy,
   against the one written beside them and the one serve logs). Nothing was written.
 - **"the accounts database (control/accounts.sqlite) is missing or empty, but …"**: The accounts database is missing or
-  empty. The server had accounts (people's stores are on this volume, or their keys are in the bucket), so it refuses
+  empty. The server had accounts (people's stores are on this volume, their keys are in the bucket, or a `-wal` with something in it was left behind), so it refuses
   to start: the empty database would replace the real one's backup. The backup is still as it was. Bring it back:
 
   1. Hold the server ("The whole volume is gone", step 2) and `railway ssh`.
@@ -801,10 +801,13 @@ Deploy → Custom Start Command, deploy once, read the log, then **clear it**. T
      newest accounts.
 
      ```sh
-     mkdir -p /data/saved-accounts && mv /data/control/accounts.sqlite* /data/saved-accounts/
+     umask 077; mkdir -p /data/saved-accounts && mv /data/control/accounts.sqlite* /data/saved-accounts/
      ```
 
-  3. Restore it from the bucket. It should say `control: 1 restored, 1 already here, 0 with no backup`.
+     Nothing deletes that folder for you, and it can hold everyone's addresses: set a reminder on your phone now to
+     delete it within a day (step 5).
+  3. **If the message named only the `-wal`**, there may be no backup to restore: stop here and tell the coordinator.
+     Otherwise restore it from the bucket. It should say `control: 1 restored, 1 already here, 0 with no backup`.
 
      ```sh
      node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts restore control
@@ -814,7 +817,7 @@ Deploy → Custom Start Command, deploy once, read the log, then **clear it**. T
      **Nobody?** The bucket's newest copy is empty too. Keep holding and tell the coordinator the same day: only a
      restore to a time before the loss helps, within the 12 h snapshot retention ("point in time, by hand", steps 1
      and 2, with `/data/control/accounts.sqlite` as the database).
-  5. Clear the start command and deploy. Once people can sign in, delete `/data/saved-accounts` (it can hold addresses).
+  5. Clear the start command and deploy. Once people can sign in, and within a day: `rm -r /data/saved-accounts`.
 
   `RESTORE_ON_BOOT=1` alone doesn't help when the file is there but empty: a file in place is kept. **Meant to start
   over with nobody?** Then use a new, empty volume and a new, empty bucket.
