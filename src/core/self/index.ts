@@ -214,6 +214,8 @@ import { PAGE_CORE_HEADING, claimKey, coreBytes, coreClaims, cutSentences, pageC
 import { pendingKeys } from "./mentions.js";
 import { markedPage, pageSources, scanChanged, sourcedPageOn, sourcedWriterLines, sourcesOfLine, stripSourcedMarks } from "./sourced.js";
 import { preSendCheck } from "./pre-send.js";
+import { memoryClosedTo } from "../dream/slices.js";
+import type { FolderOn } from "../dream/slices.js";
 import type { PreSendResult } from "./pre-send.js";
 import type { LineSources, SourcedMarks } from "./sourced.js";
 import type { SetDownNamed, SetDownRecord, SetDownTouched } from "./set-down.js";
@@ -2218,11 +2220,21 @@ export class Self {
    * claims in words about to go out, as the text a PreToolUse hook adds.
    * Null with the switch off, or when there is nothing to say. Reads only.
    */
-  preSend(draft: string): PreSendResult | null {
+  preSend(draft: string, fence: { foldersOn?: FolderOn; scope?: string } = {}): PreSendResult | null {
     if (!this.sourcedOn()) return null;
+    const on = fence.foldersOn;
     return preSendCheck(this.store, this.page(), draft, {
       dayOf: (ms) => calendarDate(ms, this.dayZone()),
       hidden: pendingKeys(this.store).page,
+      // The turn's own fence: a memory from a folder closed to this session is never shown.
+      ...(on === undefined
+        ? {}
+        : {
+            closed: (id: string): boolean => {
+              const row = this.store.row(id);
+              return row !== undefined && memoryClosedTo(this.store, row, on, fence.scope);
+            },
+          }),
     });
   }
 

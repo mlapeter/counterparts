@@ -616,15 +616,25 @@ export function sourcedWriterLines(store: Store, page: SelfPage | null, opts: { 
       ...more(uncited.length),
     );
   }
-  const changed = sources.filter((s) => s.changed.length > 0);
+  const item = (s: SentenceSource): string => {
+    const c = s.changed[0] as SourceChange;
+    return `- "${flat(s.text)}" (${c.cited} ${c.kind}; now: ${flat(c.title)}${c.head === null || c.head === c.cited ? "" : `, ${c.head}`})`;
+  };
+  // A cited source's move is told as one; a word match (looser, `MARK_MATCH`) only as something to check.
+  const changed = sources.filter((s) => s.changed.length > 0 && s.changed[0]?.byWords !== true);
   if (changed.length > 0) {
     lines.push(
       "These sentences rest on a memory that changed after they cited it. Rewrite each from what holds now, or cite it again if it still holds as written:",
-      ...changed.slice(0, max).map((s) => {
-        const c = s.changed[0] as SourceChange;
-        return `- "${flat(s.text)}" (${c.cited} ${c.kind}; now: ${flat(c.title)}${c.head === null || c.head === c.cited ? "" : `, ${c.head}`})`;
-      }),
+      ...changed.slice(0, max).map(item),
       ...more(changed.length),
+    );
+  }
+  const byWords = sources.filter((s) => s.changed[0]?.byWords === true);
+  if (byWords.length > 0) {
+    lines.push(
+      "These sentences share words with a memory that changed since; they don't cite it, so it may not be their source. Check each against what holds now, and leave it as it is if it still holds:",
+      ...byWords.slice(0, max).map(item),
+      ...more(byWords.length),
     );
   }
   return lines;

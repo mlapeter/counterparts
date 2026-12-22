@@ -35,6 +35,7 @@ import {
   readScopes,
   scopeCommand,
   scopeCommandContext,
+  foldersOn,
   scopesPath,
   shortPath,
   stanceOfMode,
@@ -700,11 +701,13 @@ export function preSendOutput(payload: Record<string, unknown>, choice: ConfigCh
   if (stanceOfMode(eventVerdict.mode) === "off") return null;
   const { config, reason } = hostConfig(choice.path);
   if (namedUnreadableRefusal(choice, reason) !== null || config.dataDir === undefined) return null;
-  const verdict = mostRestrictiveVerdict(lookupScope(read.registry, sessionScope(config.dataDir, payload)), eventVerdict);
+  const scope = sessionScope(config.dataDir, payload);
+  const verdict = mostRestrictiveVerdict(lookupScope(read.registry, scope), eventVerdict);
   if (stanceOfMode(verdict.mode) === "off") return null;
   const c = Counterpart.open({ dir: config.dataDir, observer: true, ...(config.timeZone === undefined ? {} : { timeZone: config.timeZone }) });
   try {
-    const found = c.self.preSend(draft);
+    // The turn's folder fence: nothing from a folder closed to this session is shown.
+    const found = c.self.preSend(draft, { foldersOn: foldersOn(scopesPath(choice.path)), scope });
     if (found === null) return null;
     return JSON.stringify({ hookSpecificOutput: { hookEventName: HOST_PRE_TOOL_USE, additionalContext: found.text } });
   } finally {

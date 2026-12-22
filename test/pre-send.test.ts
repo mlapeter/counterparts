@@ -24,6 +24,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { McpServer } from "../src/adapters/mcp/index.js";
+import { scopesPath, setScope, writeScopes } from "../src/adapters/scopes.js";
 import { HOST_EVENTS, PRE_SEND_EVENT, preSendHooks, settingsBlock } from "../src/adapters/cli/install.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { MENTIONS_TUNABLES, mentionMatcher } from "../src/core/self/mentions.js";
@@ -169,6 +170,25 @@ describe("the pre-send hook, through its own process", () => {
     expect(bad.stdout).toBe("");
   });
 
+  test("a memory from a folder closed to this session is never shown", () => {
+    const c0 = open(() => Date.now() - DAY_MS);
+    let shut = "";
+    try {
+      filler(c0);
+      shut = put(c0, "The Brennick cellar inventory counted 377 jars of quince jam on 10-02.", { origin: { scope: "/proj/shut" } });
+      c0.store.setMeta(SOURCED_PAGE_KEY, "on");
+    } finally {
+      c0.close();
+    }
+    const words = { text: "We have a record 377 jars of Brennick quince jam in the cellar." };
+    const open1 = hook("mcp__mail__send_message", words);
+    expect(open1.context).toContain(shut);
+    writeScopes(scopesPath(config), setScope(null, "/proj/shut", "observer", { at: "2026-12-21" }));
+    const closed = hook("mcp__mail__send_message", words);
+    expect(closed.status).toBe(0);
+    expect(closed.stdout.includes(shut)).toBe(false);
+  });
+
   test("the added text stays under its byte cap however many claims the words carry", () => {
     setup();
     const many = Array.from({ length: 12 }, (_, i) => `On 09-${String(10 + i)} we picked a record 212 pears and the Halvorsen cider won over 41 of 50 tasters, take ${String(i)}.`).join(" ");
@@ -236,6 +256,34 @@ describe("the marks' looser matcher", () => {
       const r = await s.call("remember", { session: SESSION, kind: "fact", text: "Correction: it was the plum trellis at Halvorsen's that needed mulch, not the quince.", title: "The plum trellis needed the mulch", updates: mem, how: "corrected", why: "the person corrected it" });
       expect(r.isError ?? false).toBe(false);
       expect(wake()).toMatch(/At Halvorsen's the quince did best this year\. \[\d+; since changed: The plum trellis needed the mulch\]/);
+    } finally {
+      c.close();
+    }
+  });
+
+  test("the reflection is told a word match only as something to check, never as a source to rewrite from", async () => {
+    const y = open(() => Date.now() - 2 * DAY_MS);
+    let mem = "";
+    try {
+      filler(y);
+      mem = put(y, MEM);
+      expect(y.revisePage(["## Core", "", LINE].join("\n"), { reason: "a first page", by: "owner" }).written).toBe(true);
+    } finally {
+      y.close();
+    }
+    const c = open(() => Date.now() - DAY_MS);
+    try {
+      c.store.setMeta(SOURCED_PAGE_KEY, "on");
+      put(c, "We walked the orchard rows together today, slowly, and it felt good.", { about: "us" } as Partial<PutInput>);
+      const s = new McpServer({ counterpart: c, session: SESSION, scope: SCOPE, registryDir: dir, env: {} });
+      const r = await s.call("remember", { session: SESSION, kind: "fact", text: "Correction: it was the plum trellis at Halvorsen's that needed mulch, not the quince.", title: "The plum trellis needed the mulch", updates: mem, how: "corrected", why: "the person corrected it" });
+      expect(r.isError ?? false).toBe(false);
+      c.rebrief({ budgetBytes: CEILING, at: c.store.today() });
+      const begun = c.reflections.begin({ session: SESSION });
+      const how = begun.ok ? begun.instructions : (begun as { reason: string }).reason;
+      expect(how).toContain("share words with a memory that changed since");
+      expect(how).toContain(`- "${LINE}"`);
+      expect(how).not.toContain("rest on a memory that changed after they cited it");
     } finally {
       c.close();
     }

@@ -161,14 +161,16 @@ const SENTINEL = "\u0000pre-send";
  * WHAT MEMORY HOLDS FOR A DRAFT'S CLAIMS: the text the hook adds, or null
  * when the draft states nothing factual or nothing was found. `page` is the
  * page as stored (null: no page, the candidates only); `hidden` are page
- * sentence keys DEL1 keeps out of the wake, never opened here. Reads only.
+ * sentence keys DEL1 keeps out of the wake, never opened here; `closed`
+ * says a memory's folder is closed to this session (the turn's own fence,
+ * `dream/slices.ts#memoryClosedTo`), and it is never shown. Reads only.
  * Never throws (null on any fault).
  */
 export function preSendCheck(
   store: Store,
   page: SelfPage | null,
   draft: string,
-  opts: { dayOf: (ms: number) => string; hidden?: ReadonlySet<string> },
+  opts: { dayOf: (ms: number) => string; hidden?: ReadonlySet<string>; closed?: (id: string) => boolean },
 ): PreSendResult | null {
   try {
     const t = PRE_SEND_TUNABLES;
@@ -191,7 +193,7 @@ export function preSendCheck(
       if (named >= t.CLAIMS_MAX) break;
       const found: Found[] = [];
       const add = (f: Found): void => {
-        if (denied.has(f.id) || found.some((x) => x.id === f.id)) return;
+        if (denied.has(f.id) || found.some((x) => x.id === f.id) || opts.closed?.(f.id) === true) return;
         found.push(f);
       };
       for (const { s, hit } of lineHits) {
