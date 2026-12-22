@@ -230,6 +230,63 @@ describe("a running server whose Litestream can't be started stays up", () => {
   }
 });
 
+describe("a running server that has lost its key file, its Litestream, or both", () => {
+  const CASES: Record<string, { key: boolean; launch: boolean }> = {
+    "the key file gone": { key: true, launch: false },
+    "Litestream can't be started": { key: false, launch: true },
+    "both at once": { key: true, launch: true },
+  };
+  for (const [what, lost] of Object.entries(CASES)) {
+    test(`${what}: /readyz red and naming just that, /livez green, people still served; each check green again when its own cause is mended`, async () => {
+      const p = await place();
+      const run = await serve(p.env);
+      assert.ok(run.up, run.stderr());
+      const who = await person(p, run, "one@example.com", "One: the ladder is behind the shed.");
+      const ask = async (path: string): Promise<[number, unknown]> => {
+        const res = await fetch(`${p.origin}${path}`);
+        return [res.status, await res.json()];
+      };
+      const ready = (keys: string, backups: string): [number, unknown] => {
+        const ok = keys === "ok" && backups === "ok";
+        return [ok ? 200 : 503, { ready: ok, checks: { started: "ok", control: "ok", keys, backups } }];
+      };
+      const alive = [200, { live: true, checks: { started: "ok", control: "ok" } }];
+      assert.deepEqual(await ask("/readyz"), ready("ok", "ok"));
+      assert.deepEqual(await ask("/livez"), alive);
+
+      const key = join(p.dataRoot, "keys", "keys.sqlite");
+      if (lost.key) renameSync(key, `${key}.away`);
+      if (lost.launch) {
+        BREAKS["missing"]!.apply(p.bin);
+        process.kill(Number(readFileSync(`${p.bin}.pid`, "utf8")), "SIGKILL");
+        await until("the failed launch in the log", () => run.stderr().includes("sidecar.launch.failed"));
+      }
+      const red = ready(lost.key ? "down" : "ok", lost.launch ? "down" : "ok");
+      // For longer than two more tries take: the same answers every time, and people served.
+      for (const [i, end] = [{ n: 0 }, Date.now() + 4000]; Date.now() < end; await new Promise((r) => setTimeout(r, 400))) {
+        assert.deepEqual(await ask("/readyz"), red);
+        assert.deepEqual(await ask("/livez"), alive);
+        const woke = await tool(`${p.origin}/mcp`, "wake", {}, bearer(who.access));
+        if (i.n++ === 0) await tool(`${p.origin}/mcp`, "remember", { session: String(woke["session"]), text: "One: the paint is in the attic." }, bearer(who.access));
+        assert.match(JSON.stringify(await tool(`${p.origin}/mcp`, "recall", { question: "where is the paint", mode: "facts" }, bearer(who.access))), /in the attic/);
+      }
+      // One line each, however often it was asked.
+      assert.equal(count(run.stderr(), "readyz.look.failed check=keys code="), lost.key ? 1 : 0);
+      assert.equal(count(run.stderr(), "sidecar.launch.failed code=ENOENT"), lost.launch ? 1 : 0);
+
+      if (lost.launch) {
+        mend(p.bin);
+        await until("backups ok again", async () => (await backupsOf(p))[1] === "ok", 40_000);
+        assert.deepEqual(await ask("/readyz"), ready(lost.key ? "down" : "ok", "ok"), "Litestream back doesn't hide the key file");
+        await until("what was written meanwhile", () => inBucket(p, replicaPrefix(who.storeId), "in the attic"));
+      }
+      if (lost.key) renameSync(`${key}.away`, key);
+      assert.deepEqual(await ask("/readyz"), ready("ok", "ok"));
+      assert.deepEqual(await ask("/livez"), alive);
+    });
+  }
+});
+
 describe("the tries' pace", () => {
   test("1 s, 2 s, 4 s: one timer however many reloads ask, a thrown launch counted as any other, one event per change of code; stop ends it", async () => {
     const tries: number[] = [];
