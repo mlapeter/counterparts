@@ -3804,7 +3804,9 @@ export class Dreams {
     // Scanned whole, then cut: a cut first left half a number no scan knows (2026-12-22).
     const verdict = this.ctx.gate(raw, dream.session ?? dream.id);
     if (!verdict.ok) return { ok: false, reason: `gate:${verdict.reason}`, detail: `The credential scan refused it (${verdict.reason}).` };
-    return { ok: true, text: redactedTo(verdict.text, max), cut: verdict.text.length > max };
+    // Only a text sent past `max` is cut: one a mark made longer is kept whole.
+    const cut = raw.length > max && verdict.text.length > max;
+    return { ok: true, text: cut ? redactedTo(verdict.text, max) : verdict.text, cut };
   }
 
   /** Why these ids cannot be changed by this dream, in words. */

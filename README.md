@@ -80,7 +80,7 @@ walkthrough is in [`docs/QUICKSTART.md`](docs/QUICKSTART.md).
   words; older conversation text and the last exchange read back redacted. Not every
   secret has a shape, so don't paste things you wouldn't want kept.
   Payment card numbers and US Social Security numbers go the same way, when they look like one
-  (a card's prefix, length and check digit; an SSN's 3-2-4, or nine digits you call one), and
+  (a card's prefix, length and check digit; an SSN's dashed 3-2-4, or nine digits you call one), and
   `remember` says when it removed something. Nothing else is covered: email addresses, phone numbers and other contact details
   aren't removed: they're kept if you or your AI save them, and you can forget any memory.
 - It doesn't read or change your CLAUDE.md files or Claude Code's own auto memory

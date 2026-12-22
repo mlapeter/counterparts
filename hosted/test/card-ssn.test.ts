@@ -93,6 +93,9 @@ describe("a hosted tenant's remember", () => {
     const text = JSON.stringify(read);
     assert.ok(text.includes("[REDACTED:card-number]"), "the memory says a card was there");
     assert.ok(!text.includes(CARD) && !text.includes(SSN));
+    const titled = await tool(url, "remember", { text: "Sam keeps the cabin paperwork in the blue folder.", title: `Cabin card ${CARD}`, unresolved: true, settlesWhen: `the card ${CARD} clears` }, headers);
+    assert.equal(titled["stored"], true, JSON.stringify(titled));
+    assert.equal(titled["removed"], "A card number was removed before saving; the rest was kept.");
     // Refused outright: nothing of it stays either.
     const only = await tool(url, "remember", { text: CARD }, headers);
     assert.equal(only["stored"], false);

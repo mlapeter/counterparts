@@ -271,22 +271,26 @@ line 13: decisions are defaults).
     - **The words beside it can only save a number.** "tracking", "IMEI", "order number", "#" … straight
       before it, or "is my tracking number" after, keep it. "The order: <card>" in printed groups is a
       payment and goes. A letter, "_", "+" or a decimal point against it keeps it too.
-    - **SSN**: 3-2-4 with one separator throughout and a number the SSA could issue; nine digits only
-      beside "SSN", "social security" or "social". ITINs (9xx) are out, by the brief.
+    - **SSN**: a dashed 3-2-4 the SSA could issue, unless its own words call it something else. With
+      spaces, or as nine digits unbroken, only beside "SSN", "social security" or "social": three plain
+      numbers with a space between look the same, and 89% of random ones were cut before the word was
+      required. ITINs (9xx) are out, by the brief.
     - **First in the table**, or a PIN or code family took one group of a card and left the other
       twelve digits. A clause word may now be one of these two marks, so a PIN said after a card still goes.
-    - **Measured** (`test/number-corpus.ts`, made up; 30 other kinds of number, 2,000 sentences each way, the label rule and the sentences written by the same hand).
-      Named by its own words: 129 of 60,000 cut, all in lists of four 4-digit numbers (3%) and random
-      digits nothing names. With no word at all: 2,071 of 60,000, of which 1,764 are bare 3-2-4 part
-      numbers, the very shape of an SSN; 16 random digits 2 to 3%, an IMEISV 6%, a 15-digit FedEx number
-      under 0.1%. Missed: 0 of 5,000 cards and 0 of 10,000 SSNs in the usual shapes.
-    - **Three plain numbers with a space between** ("<three digits> <two> <four>") are an SSN's spaced form:
-      89% of random ones are cut, labelled "Sizes:" or not (added to the set after the counts above). The
-      dashed form alone would spare them; the brief asked for both.
+    - **Measured** (`test/number-corpus.ts`, made up; 31 other kinds of number, 2,000 sentences each way, the
+      label rule and the sentences written by the same hand). Named by its own words: 114 of 62,000 cut, all
+      in lists of four 4-digit numbers (3%) and random digits nothing names. With no word at all: 2,079 of
+      62,000, of which 1,764 are bare dashed 3-2-4 part numbers, the very shape of an SSN; 16 random digits
+      2 to 3%, an IMEISV 6%, a 15-digit FedEx number under 0.1%. Missed: 0 of 5,000 cards and 0 of 10,000
+      SSNs in the usual shapes.
     - **Left**: a card split by dots, tabs or a line break; a card under an "order number" label; digits
       in words; a table whose header, not its row, says SSN; the last four alone.
-    - **A title refuses the memory**, as for any secret in a name: a false alarm there costs the write,
-      loudly, not a word.
+    - **A title loses the number, not the memory** (`redactTitle`): a number can be a false alarm, and
+      refusing cost the whole write. A title left with no words is dropped. A password or key in a title
+      still refuses, as for any secret in a name.
+    - **Scan, then cut** (`redactedTo`): a dream or reflection cut first could end in half a number no
+      family knows. `settlesWhen`, chapter, dream and reflection titles, the self page's reason and a core
+      decision's why are read by no gate, so each is scanned where it is written, for every family.
     - **The content ledger hashes the redacted words** (`remember/proposals.ts`), entry 6's rule: the
       original's hash beside the redacted sentence is nine digits anyone can try.
 
