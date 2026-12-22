@@ -116,7 +116,7 @@ load-bearing, and this adapter is designed on the assumption that it will be use
 
 **Inputs** — MCP tool calls:
 `note(text[, salience, relevance, emotional, predictive, kind, title, updates])`,
-`recall(handle | ids[, part] | question, mode[, page])`, `status()`, `session_end(session, memories[], handoff?,
+`recall(handle | ids[, part] | question[, mode][, page])`, `status()`, `session_end(session, memories[], handoff?,
 writeUp?, part?)` whose
 entries take the same optional dimensions — `handoff` (2026-09-20, E1) is a FIELD on the
 call and never one of the entries: it is this directory's working context, filed by
@@ -576,6 +576,16 @@ writing one (a `text` sent beside it is stored as its own memory too); `reflect`
 takes a `settle` action. Every settle is `core/reconsolidation.ts#settle`'s, recorded with
 who, how, why and when; an observer writes nothing and says so.
 
+**Whose words they were** (2026-12-22, lightly held; words, not a gate). A close memory, or a
+proposed slot, marked as the person's carries `saidBy: "they said"`. A copied label counts: the
+row can't tell it from a stated one. When an `updates` settles (`changed`, `corrected`) over such
+a memory and the new one isn't said to be theirs, or only copied the label, `settled.theirs` says
+so. A plain `changed` gets the way back (turn it round), if it was only a guess; where the turn
+would be refused or lose a date or an open item, or after a `corrected`, it only says to check
+with them. Not when a `done` memory settles over an ask, a plan or a
+proposal, nor when the old one was already behind a newer one of theirs, nor on a granted write-up, which can't settle. Not on a settle sent by itself, nor where
+the update took another path (a belief, a core memory's pressure, a current-state fact).
+
 **[M] A held `updates` answers in the same field** (2026-10-09, the update guard,
 `schemas/CONTRACT.md` §5 1b). A `changed` or `corrected` at a memory that looks unrelated
 comes back as `settled: {ok: false, held: true, reason: "looks-unrelated", how, holds,
@@ -584,7 +594,8 @@ over, title, text, detail}` — the old memory's own title and text, the two ids
 among the neighbours. Nothing else about the reply changes: the memory is stored.
 
 **[M] A neighbour a later memory settled over is marked** (2026-10-11): `standing:
-"earlier (now mem_…)"`, before its title (`recall/standing.ts#headOf`, `earlierMark`) — or
+"earlier (now mem_…)"`, before its title (`recall/standing.ts#earlierMarkOf`), or
+"earlier (its replacement mem_… has faded)" when what replaced it was forgotten (2026-12-22) — or
 left out when the memory that holds now is already in view.
 
 **[M] Open items a write looks like it settles are listed** (SO1 step 1b, 2026-11-07,
@@ -818,8 +829,12 @@ them.
 
 Working defaults, held lightly; the revisit (a few days of daily use) checks them.
 
-- **[M]** A `question` needs `mode`: `facts` or `meaning`, no default (`mode-required`,
-  `mode-unknown`, each naming both modes). `ids` and `handle` take none: a `mode` beside
+- **[M]** A `question` takes `mode`: `facts` or `meaning`. With none it is a facts search,
+  and the answer says so and names the other mode (`modeDefaulted`; 2026-12-22, #847). Until
+  then it was refused (`mode-required`), so the caller had to say which question it was
+  asking; a host that loads tools late guesses `{query}`, and some models took the refusal
+  for memory failing. An unknown mode is still refused, naming both (`mode-unknown`): the
+  caller meant something, and facts might not be it. `ids` and `handle` take none: a `mode` beside
   one is ignored and the result says so (`modeIgnored`). Each mode is its own path with
   its own ranking; the answer is its rendering, shipped as `answer`, with the `ids` it
   showed. Those ids feed the seen set (`note.feelingsNow`) and the `asked` records, so

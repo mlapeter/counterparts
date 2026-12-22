@@ -146,14 +146,14 @@ describe("signing up and signing in", () => {
     assert.ok(badInvite.link !== null);
     assert.equal(unknown.res.status, known.res.status);
     // The nonce, and the code box's own browser token and the address it was typed as (PR B), differ by request alone.
-    // WALK3: the address typed is said back in the lead, and a typed invite code rides on Send again (and opens the
-    // form's invite field from Wrong address?), the same for any code typed: those are set aside too.
+    // WALK3: the address typed is said back in the lead: set aside too. So is what a code that isn't live adds (12-22):
+    // its one line, and the form's code box from Wrong address?, the same for any address.
     const unNonced = (h: string): string =>
       h
         .replace(/nonce="[^"]+"/g, "nonce")
         .replace(/name="(csrf|email)" value="[^"]*"/g, 'name="$1"')
         .replace(/<strong>[^<@]+@[^<]+<\/strong>/g, "<strong>ADDRESS</strong>")
-        .replace(/<input type="hidden" name="invite" value="[^"]*">\n/g, "")
+        .replace(/<p>If you were given a password, it didn't match\.[^\n]*\n/, "")
         .replace(/&amp;invite=1/g, "");
     assert.equal(unNonced(unknown.body), unNonced(known.body));
     assert.equal(unNonced(badInvite.body), unNonced(known.body));

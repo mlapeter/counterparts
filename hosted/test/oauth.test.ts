@@ -13,7 +13,6 @@
  * fixture generated in the test. No network.
  */
 import assert from "node:assert/strict";
-import { createServer } from "node:net";
 import { createServer as createHttpServer, request as httpRequest } from "node:http";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -26,7 +25,7 @@ import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
 import { cimdFetch, memoryMailer } from "../src/egress.js";
 import { clientLabel, returnsTo } from "../src/oauth.js";
-import { followRefresh, listen, pressLink, rpc, tempRoot, tool } from "./helpers.js";
+import { followRefresh, freePort, listen, pressLink, rpc, tempRoot, tool } from "./helpers.js";
 import { GUIDANCE_TITLES, toldSet } from "../../src/core/told.js";
 
 const CALLBACK = "https://claude.ai/api/mcp/auth_callback";
@@ -48,14 +47,6 @@ afterEach(async () => {
   }
   tmp.remove();
 });
-
-async function freePort(): Promise<number> {
-  const s = createServer();
-  await new Promise<void>((r) => s.listen(0, "127.0.0.1", () => r()));
-  const port = (s.address() as { port: number }).port;
-  await new Promise<void>((r) => s.close(() => r()));
-  return port;
-}
 
 class Browser {
   readonly jar = new Map<string, { v: string; path: string }>();

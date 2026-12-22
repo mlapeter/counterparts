@@ -277,19 +277,19 @@ const ACCESS_CODE_NAME = new RegExp(`^(?:${ACCESS_CODE_WORDS})[ -]codes?$`);
  * AN ACCESS CODE'S VALUE (REDACT2): digits, maybe in groups ("7731-22", "1-2-3-4"), maybe after a `#` or before a `#` / `*` (keypads have both), four to
  * sixteen digits in all. Letters are not taken: "promo code SAVE20" is not a lock.
  */
-function accessCode(token: string): boolean {
-  if (!/^#?\d{1,12}(?:[-–]\d{1,8}){0,5}[#*]?$/.test(token)) return false;
-  const digits = token.replace(/\D/g, "").length;
-  return digits >= 4 && digits <= 16 && !dateShaped(token);
+function accessCode(word: string): boolean {
+  if (!/^#?\d{1,12}(?:[-–]\d{1,8}){0,5}[#*]?$/.test(word)) return false;
+  const digits = word.replace(/\D/g, "").length;
+  return digits >= 4 && digits <= 16 && !dateShaped(word);
 }
 
 /**
  * A DATE OR A RANGE OF YEARS, not a code: "2026-12-19", "12-19-2026", "19-12-2026",
  * "2024-2025", "2024-25". A bare year after a code word is still taken, as SX1 did
- * ("the garage door code is 1975"): four digits there are more often a code than a year.
+ * (a garage code of 1975, say): four digits there are more often a code than a year.
  */
-function dateShaped(token: string): boolean {
-  const t = token.replace(/^#|[#*]$/g, "");
+function dateShaped(word: string): boolean {
+  const t = word.replace(/^#|[#*]$/g, "");
   const MONTH = "(?:0?[1-9]|1[0-2])";
   const DAY = "(?:0?[1-9]|[12]\\d|3[01])";
   const YEAR = "(?:19|20)\\d\\d";
@@ -302,14 +302,14 @@ function dateShaped(token: string): boolean {
 }
 
 /** One access code at the start of a slice, ended by a space, a comma, a stop or the end. Bounded. */
-const CODE_TOKEN = /^(#?\d[\d\-–]{0,30}[#*]?)(?![^\s,.;:)!?])/;
+const ONE_CODE = /^(#?\d[\d\-–]{0,30}[#*]?)(?![^\s,.;:)!?])/;
 /** A bullet or a list number before a code on its own line: "- 1234", "• 1234", "1. 1234". */
 const CODE_BULLET = /^[ \t]*(?:[-*•]|\d{1,2}[.)])[ \t]+/;
 /** How many steps one run may take (a step is a code, or a line of codes); a longer list keeps the rest. */
 const CODE_RUN_MAX = 64;
 
 /** A code's shape, digits as `d`: "1234-5678" is `dddd-dddd`. Carried codes must match the first. */
-const codeShape = (token: string): string => token.replace(/^#|[#*]$/g, "").replace(/\d/g, "d");
+const codeShape = (word: string): string => word.replace(/^#|[#*]$/g, "").replace(/\d/g, "d");
 const BARE_YEAR = /^#?(?:19|20)\d\d$/;
 const PHONE_SHAPED = /^(?:\d{3}[-–]\d{4}|\d{3}[-–]\d{3}[-–]\d{4})$/;
 
@@ -358,7 +358,7 @@ function codeRun(text: string, end: number, shape: string): number {
   for (let n = 0; n < CODE_RUN_MAX; n += 1) {
     const same = /^[ \t]*[,;]?[ \t]*(?:(?:and|or|&)[ \t]+)?/.exec(text.slice(at, at + 16))?.[0] ?? "";
     const from = at + same.length;
-    const tok = CODE_TOKEN.exec(text.slice(from, from + 40));
+    const tok = ONE_CODE.exec(text.slice(from, from + 40));
     if (same.length > 0 && tok !== null && carried(tok[1]!, shape)) {
       const after = text.slice(from + tok[1]!.length, from + tok[1]!.length + 24);
       // "1500 people", "2000 kids": a word after the number makes it the sentence's.
@@ -637,7 +637,7 @@ function proseValue(text: string, start: number, name: string, connector: string
   const accessName = ACCESS_CODE_NAME.test(lower);
   const digitsOnly = /^pin/.test(lower) || combo || accessName;
   const seed = /^(?:seed|recovery|mnemonic|backup|secret)[ -]|^mnemonic$/.test(lower);
-  // "are" / "were" (REDACT2) is only for codes: "my backup codes are 1234-5678 2345-6789".
+  // "are" / "were" (REDACT2) is only for codes: "my backup codes are" and then the list.
   if (/^(?:are|were)\b/.test(kind) && !accessName) return null;
   // After a value on the NEXT line, a bare name, a dash, an arrow, a cell, a comma, a question
   // or `pass:`, only a value that looks like a secret on its own.
@@ -711,8 +711,8 @@ function proseValue(text: string, start: number, name: string, connector: string
     if (accessName && dateShaped(first)) return null;
     // A year with a noun after it is not a PIN: "PIN 2024 rollout".
     if (/^(?:19|20)\d\d$/.test(first) && /^\p{Ll}+$/u.test(next) && !/^(?:for|to|on|at|in|is|was|and|or)$/.test(next)) return null;
-    // Backup codes come several at once ("backup codes: 1234 5678, 9012", or one a line): every code
-    // in the run, after a plural "codes" or a bullet only. "door code 4821, 1500 people" takes one code.
+    // Backup codes come several at once (on one line, with spaces or commas, or one a line): every code
+    // in the run, after a plural "codes" or a bullet only. A single "door code" takes one code, not the count after it.
     if (!accessName || crossLine || !(plural || skipped > 0)) return one;
     return [one[0], codeRun(text, one[1], codeShape(first))];
   }

@@ -13,7 +13,6 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
-import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
@@ -32,7 +31,7 @@ import { StoreLocked, storeTag, tenantDir } from "../src/tenants.js";
 import { PAGE_STYLE } from "../src/web.js";
 import { openDb } from "../../src/core/store/db.js";
 import { REFUSED_ERROR } from "../../src/adapters/remote/http.js";
-import { followRefresh, RECOVERY, pressLink, rpc, tempRoot, tool } from "./helpers.js";
+import { followRefresh, freePort, RECOVERY, pressLink, rpc, tempRoot, tool } from "./helpers.js";
 
 const CALLBACK = "https://claude.ai/api/mcp/auth_callback";
 const insecure = { [oauth.allowInsecureRequests]: true } as const;
@@ -54,14 +53,6 @@ afterEach(async () => {
   }
   tmp.remove();
 });
-
-async function freePort(): Promise<number> {
-  const s = createServer();
-  await new Promise<void>((r) => s.listen(0, "127.0.0.1", () => r()));
-  const port = (s.address() as { port: number }).port;
-  await new Promise<void>((r) => s.close(() => r()));
-  return port;
-}
 
 /** A browser: a cookie jar that honours each cookie's path (the OAuth library sets path cookies). */
 class Browser {
