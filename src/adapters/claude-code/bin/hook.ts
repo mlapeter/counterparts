@@ -674,6 +674,19 @@ function refusalReason(sentence: string): string {
   return sentence.startsWith(opener) ? sentence.slice(opener.length) : sentence;
 }
 
+/**
+ * IS THIS CLAUDE CODE'S INPUT? One that carries both `conversation_id` and
+ * `workspace_roots` is not: Claude Code sends neither, on any event
+ * (code.claude.com/docs/en/hooks "Common input fields"; captured on 2.1.356,
+ * 2026-12-22). This adapter reads Claude Code's sessions, so it answers another
+ * program's with nothing: no output, no first run, no configuration or store
+ * opened. Judged by the input, never the environment, and by the two together,
+ * so one of those names arriving later in Claude Code changes nothing.
+ */
+export function fromClaudeCode(payload: Record<string, unknown>): boolean {
+  return !(Object.hasOwn(payload, "conversation_id") && Object.hasOwn(payload, "workspace_roots"));
+}
+
 async function main(): Promise<void> {
   let payload: Record<string, unknown> = {};
   try {
@@ -682,6 +695,7 @@ async function main(): Promise<void> {
   } catch {
     /* an unreadable payload is a quiet hook, never a failed session */
   }
+  if (!fromClaudeCode(payload)) return;
   const name = HOST_HOOKS[String(payload["hook_event_name"] ?? "")];
   if (name === undefined || !HOOKS.includes(name)) return;
 
