@@ -53,7 +53,6 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 | Owner rulings are not habituated (HB1, `recall.HABITUATION_EXEMPT_RULINGS`, default on): a memory LT3-P's marker picks (`aboutOwnerPreference`: about him or us, said by him, not the counterpart or inferred) is never counted as habituated, however often it was rated 0; overlaps LT3-P's picks (same predicate; narrowed with it 2026-12-18, live from the release carrying that) | the release carrying the HB1 PR; Mike 12-15, board #183 item 2 option a | about a week after that release (dated reminder set at merge, for the coordinator): the held count of exempted rulings (doctor's Feedback loop line: "N owner rulings exempt", `exemptedNow`), and whether the exempted rulings that were shown add noise (their ratings, 0-1 against 2-3, against the same memories' ratings before the release) | [below](#owner-rulings-are-not-habituated-hb1) |
 | FR2, `lineEnough` in the ask: both rating ask clauses (`claude-code/hooks.ts#RATE_CLAUSE`, `mcp/server-words.ts#RATE_ASK_CLAUSE`) name `lineEnough` true/false beside each score, +35 characters per ask | the release carrying it; Mike 12-18 08:35 (the 12-18 read: 12% of 0.4.9 ratings answered it) | about a week after that release (dated reminder set at merge, for the coordinator): `probe-oq4`'s `line y/n/?` columns, the share of ratings that answer it, and whether any say no. Target 30% or more answered; revert the words if it doesn't move | [below](#fr2-lineenough-in-the-ask) |
 | Time windows (HR2): "after D"/"since D" show up to 5 from before the window (TW1's picks kept, the rest nearest the edge by a blend with match); "as of D" lets the nearest of near-equal matches lead; a date inside an event phrase is the date; a stated time before anything remembered shows its best few after it (`time: "early"`) | the release carrying #987 | about a week after that release (dated reminder set at merge): hand-read the live "since"/"after" facts answers (did the added edge-near items bear on the question or crowd it) and any `time: "early"` rows (did an answer invent a yes from the shown matches); baseline: 10 of 300 live questions open-ended ("since" 8, "after" 2), about 2 of 9 blocks helping on #985's code (the 12-10 independent review); 0 live "as of". **Read 12-16: too early** (0 `early` rows, 2 before-blocks); re-read ~01-07 with the `edge` flag visible | [below](#time-windows-hr2) |
-| Reading memories keep their surprises (wording only): `remember`, `session_end`, the noticing line and the manual say to keep, past a reading's main point, what surprised or would matter to the person as its own memory, a paraphrase labelled as one, and a striking unverified claim marked unverified | 2026-12-01 (reading-wording PR) | ~3-5 lived days after the release carrying it (dated reminder set at merge): re-run the transcript check on new sessions. **Read 12-07:** partly holds: 46 personal-reading episodes on 0.4.4–0.4.7, 39 survived, 6 partial, 1 file-only, 0 lost; single-source side claims still dropped in 6 of 46 (13%); quotes and labels honest. **Read 12-09:** keep: random 34 of 37 notable readings kept in full (13 of 16 where the source was visible); distribution 5 of 10; no measurable change in side-fact loss against 12-01 (not directly comparable); no noise; "unverified" 22 since 12-01, none on an ordinary fact, but missing in a few places it was due | [below](#reading-memories-keep-their-surprises-wording-experiment) |
 | The cache VACUUMed nightly and the last per-prompt full reads of `memories` indexed (L1 step 2), then the cold open's schema reads put on that index (L1 cold open: schema lists on `memories_schema`, `Schemas.load` in one select, ~70 ms off a cold prompt hook): a prompt after an idle gap should lose most of the vector scan's cold cost, no output change | 2026-12-01 (L1 step 2 PR; cold open PR) | ~3-5 lived days after the release carrying it (dated reminder set at merge), and the morning after the first `runner.vacuum` row: live `recall.decision` `steps.semantic` p50/p90 split by gap since the previous prompt (<1 min, ≥1 min), before vs after; then the same for the whole hook (`hook_success.durationMs`); `runner.vacuum` rows (ms, drift, before/after bytes, `busy`). #884, #885 and #891 ship in one release; the in-process timers (recall `elapsedMs`, `steps.*`, `process.end`) absorb up to ~70 ms of cold page reads moved out of the open, so `hook_success.durationMs` decides; per-step numbers don't. **Read 12-07:** cold share (`semantic` over 100 ms after a 60 s+ gap) 28.2% on 0.4.2 from 12-01 03:00 to 4.4% on 0.4.3–0.4.7; whole-hook p90 unmoved; `runner.vacuum` is never recorded (missing from the log's `LOGGED`), so the vacuum rows can't be read until that is fixed | [below](#the-cache-vacuum-and-the-read-indexes-l1-step-2) |
 | Per-prompt reads through existing indexes, the embedder check remembered, `catchUp` skipped while nothing changed (L1 step 1): the prompt hook should be ~75 ms faster warm and ~60 ms on a cold store read, no output change | 2026-12-01 (L1 step 1 PR) | ~3-5 lived days after the release carrying it (dated reminder set at merge): live prompt-hook p50/p90 from transcripts' `hook_success.durationMs`, split by gap since the previous prompt (<1 min, ≥1 min), against the 12-01 baseline (p50 1,030 ms, p90 1,916 ms); recall `elapsedMs` p50 by build. #884, #885 and #891 ship in one release; the in-process timers (recall `elapsedMs`, `steps.*`, `process.end`) absorb up to ~70 ms of cold page reads moved out of the open, so `hook_success.durationMs` decides; per-step numbers don't. **Read 12-07:** hook about 2x faster than the baseline, but the drop came at 12-01 03:30 on 0.4.2, about 11.5 h before 0.4.3; against that control L1 moved hook p50/p90 by about 0, so L1 can't be credited with it yet; `steps.beliefs` 33.1 to 13.4 | [below](#per-prompt-reads-and-the-embedder-check-l1-step-1) |
 | The night writers' item shapes back (S1): `self_page.setDown`/`claims`, `reflect.page` and the night fields no prompt names the keys of publish each entry's shape again; every night list is counted (`night.lists`) and one the door can't read is said back | 2026-11-30 (#879) | about a week of nights after the release carrying it: `night.lists` received vs accepted per field, `setDown` reaching the engine on N of N page writes, writer `claimsCited` non-zero, a practice-to-skill move when the writer says so. **Read 12-07:** holds: `setDown` reaches the engine on 13 of 13 page writes from day 71, received = accepted on 9 of 9 writer rows, `claimsCited` non-zero on 6 of 7; skill move untested | [below](#the-night-writers-item-shapes-s1) |
@@ -85,7 +84,6 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 | The first claude.ai chat of the day runs the night (HN1): its wake claims the day and says to run the night, then answer (or ask first, on `ask`) | 0.3.47, 2026-11-04 (HN1); hosted gets it when hosted-live moves to the 0.3.47 merge | ~1 week after the hosted deploy (dated reminder set at merge): nights started from a chat vs a routine, nights double-started, complaints | [below](#the-first-claudeai-chat-of-the-day-runs-the-night-hn1) |
 | The wake knows yesterday's news (WF1): "Since the last night" (owner/us news since the last night, any open folder), a stale handoff steps down to one line, empty sections collapse, a dated item a newer done memory says happened settles; the wake's shape on for new stores | 0.3.46, 11-03 (#734) | **no date**: settles on a few days of real shaped wakes after release (Mike's store has had the shape on since 11-01) or the next new-user week, whichever comes first | [below](#the-wake-knows-yesterdays-news-wf1) |
 | Starter memories (S1): a new store begins with 11 "told, not lived" memories (`core/told.ts`), lived first in recall, kept out of the night, the wake and the self | 0.3.46, 11-03 (#729, #733) | **no date**: settles when Mike runs his fresh-user test. A seeded new store's first week: were the seeds used, did they crowd anything out | [below](#when-mike-runs-his-fresh-user-test-starter-memories-s1) |
-| Habituation's window is 14 lived days, not 7 (H14, `recall.HABITUATION_WINDOW_DAYS`) | 0.3.46, 11-03 (#707); it was to ship alone after R3S and doesn't: it rides with S1, WF1 and WP1, so its read splits by build and by the held set, not by the release | ~14 lived days after release (dated reminder set at merge): memories held then later opened, asked for or rated 2-3, plus the extra footnotes the 7-day arm would have shown, and held-set size; ROADMAP owns that read. Sooner if a ruling didn't come up or a memory rated 3 sits held | "Due ~14 lived days after the longer habituation window" below |
 | The night's two holes (NT1): a watchdog counts time awake, and a headless session leaves the night to the next session a person starts | 0.3.45, 11-01 (#712) | ~1 week after release: a run spanning sleep, no catch-up stopped by a watchdog after one, which session started each night, any day with no night | "Due ~1 week after the night's two holes" below; dated reminder set at merge |
 | Refused calls stay plumbing (TC1): a carried morning share is marked told as it is handed over (no `reflect` call asked of the session); a memory whose subject is our own refused call, a permission prompt or the session's limits keeps no date, open thread or me/us/owner mark (`meta.ownPlumbing`), and no wake line or prompt's ambient recall offers it | 0.3.47, 2026-11-04 (TC1) | a few nights after release (dated reminder set at merge): no dated or me/us/owner memory about a refused call or prompt, `ownPlumbing` rows and their titles, and no share stuck untold | "Due a few nights after refused calls stay plumbing" below |
 | Write-ups skip plumbing (WP1): the host's line after a declined permission prompt and a hook's output enter no capture; every write-up is told permission prompts, refused tool calls and the system's own notices aren't events between the two | 0.3.46, 11-03 (#731) | a few nights after release (dated reminder set at merge): no write-up memory about a permission prompt or a refused tool, and the person's own words about one still kept | "Due a few nights after write-ups skip plumbing" below |
@@ -129,7 +127,9 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 
 | Experiment | Verdict | Section / source |
 |---|---|---|
-| Head wins (#526): the newer memory stands in with the earlier one's bar (or its own); the earlier one is held back whenever a head stands in | **12-15, 12-22: keep.** 0.53 per 100 turns showed a replaced memory without its newer one (days 55–85), against 3.7 before: narrower, not ~0. Some of what's left had also lost its label, because the newer memory had been forgotten (#1091) | `docs/decisions.d/fix-head-wins-gap-1019.md` |
+| Reading memories keep their surprises (wording only): `remember`, `session_end`, the noticing line and the manual say to keep, past a reading's main point, what surprised or would matter to the person as its own memory, a paraphrase labelled as one, and a striking unverified claim marked unverified | **12-09: keep.** 34 of 37 notable readings kept in full in one folder, 5 of 10 in the other; no noise. Side claims from a single source still drop out sometimes | [below](#reading-memories-keep-their-surprises-wording-experiment) |
+| Habituation's window is 14 lived days, not 7 (H14, `recall.HABITUATION_WINDOW_DAYS`) | **11-28: keep 14; mixed.** The extra memories it holds rate as noise (56%, 10% useful), but 49 of 442 were later wanted. Its open question, whether the owner's rulings should be exempt, was answered by #1007 (HB1's row) | "Due ~14 lived days after the longer habituation window" below |
+| Head wins (#526): the newer memory stands in with the earlier one's bar (or its own); the earlier one is held back whenever a head stands in | **12-22: keep.** 46 times in 9,226 turns (0.5 per 100, against 3.7 before) a replaced memory showed without its newer one. By a stricter replay, 30 were labelled, the newer one just under the bar (a known, accepted gap), and 23 had no label at all: fixed in #1091 | `docs/decisions.d/fix-head-wins-gap-1019.md` |
 | Association: no links written when a memory is stored (`WRITE_LINK_MAX` 0, was 4); contiguity kept, old ones fade | **10-29, 11-05: keep 0.** Not starving: 4,066 links laid in the 10-22..28 week, 8,050 in 11-02..08 | `docs/decisions.d/chore-write-links-slot-flag-1019.md` |
 | Slot detector flags only: no provisional fade (`SLOT_FADE` 1, was 0.8); the fade comes with the dream's or the writer's confirmation | **12-15: keep.** All 41 proposals since day 29 carry `faded: false`. The dream-confirm half wasn't read | `docs/decisions.d/chore-write-links-slot-flag-1019.md` |
 | The reflection closes open threads that are plainly done (`closeNow`, a why each, said in the share; `reopen` undoes), and still asks about the unsure ones | **12-15: closed.** Over 51 reflections since day 30: 4 closed by itself, 12 asked. Inert in practice; SO1 steps 1–4 took over the job | `docs/decisions.d/feat-reflection-closes-done-threads-1020.md` |
@@ -446,43 +446,6 @@ or remove `"sessionArms"` from the host configuration (stops every arm, no relea
 delete the `lt3p-prefs` entry, its branch in `recall/index.ts`, `prefs.ts`, `aboutOwnerPreference` and the render's
 preference block (the arms test fails 14 days past the end date until the entry is gone). Nothing it writes needs
 undoing: the decision rows' `lt3p` field is read by nothing else.
-
-**Checked 2026-12-09 (lived day 79, on 0.4.7; the wording first shipped in 0.4.3, 12-01, 8 days live): keep.** Scored
-against memory writes only, since the row asks about memories, on a store copy and session transcripts read-only: the
-sessions on 0.4.3 or later from seven folders (42 with a reading or a write). Two model readers judged each notable
-reading, and the clearest misses were re-checked by hand in the full transcripts. Not judged: the counterparts folder
-(9 sessions), and three others (one writes no memories). Sample (M), 12-02 to 12-09: a personal folder, 7 sessions,
-154 reading events, 37 notable; a distribution folder, 7 sessions, 122 events, 10 notable (mostly own-site and
-sign-up walks).
-
-- **Side facts (M).** Personal folder, 37 notable: 34 kept in full, 2 headline only, 1 lost (a news thread, checked
-  absent from writes and text). For 21 of the 37 the source text is not in the transcript (letters show headers only,
-  fetch-agent reports, search titles), so "kept in full" there cannot be verified; where the source was visible, 13 of
-  16 were kept. Distribution folder, 10 notable: 5 kept in full, 1 headline only, 3 said but not kept (all in one
-  ChatGPT citation probe: its method, a competitor list and its 26-question result were said, and no memory holds
-  them), 1 lost (borderline).
-- **Against the 12-01 baseline (D)** of about 98 notable readings with 2 lost, 1 weak, 1 partial and 1 near-miss: no
-  measurable change in side-fact loss. Not directly comparable (different judges; memory-only scoring here against any
-  capture there), and the losses keep the old shape: a memory about the reading exists and the side facts drop.
-- **Noise (M).** About 1.5 memories per notable reading in the personal folder (about 57 for 37) and about 8 for 10 in
-  the distribution folder; no baseline. No near-copies and no whole pages retold; one retry duplicate.
-- **"Unverified" (M).** Authored memories containing it: 7.4 per 1,000 (17 of 2,298, 11-10 to 11-26), 8.7 (8 of 924,
-  11-26 to 12-01), 10.5 (22 of 2,104, 12-01 to 12-09). Of the 22, 19 were hand-read (the 3 in the bench folder were
-  not): 17 sit on a single-source claim, an open question or the assistant's own guess, 2 use the word in another
-  sense; none is on an ordinary fact. It was missing in a few places it was due: ban statistics from one article
-  title, a political-spending figure, revenue and valuation figures from research agents, another AI's sweeping claim
-  about a platform, and one memory stating as fact what the assistant had told Mike was "likely rather than certain".
-- **Labels (M).** Paraphrase labels appear on classic-text and essay readings. Keyword share by 1,000 memories:
-  2.2 (11-10 to 11-26), 10.8 (11-26 to 12-01, before the wording), 4.3 (since 12-01), so no rise from it. One mislabel:
-  a 12-09 essay entry calls two lines "verbatim" while saying it was read only through an agent's summary. The
-  distribution folder used no labels. Quotes: 18 spot-checked against visible sources, 16 exact or near-exact, 1
-  elided and marked, 1 partly cut off in the extract, no mismatches.
-- **Could not check.** Readings whose source never enters the transcript, screenshots of external pages, and the work
-  folders.
-
-Keep: text only, no measurable change in side-fact loss, but no noise or harm either, and "unverified" lands where it
-should and never on plain facts. **Polish, not urgent (wording follow-up):** "a number or claim from one source or an
-agent's report is marked unverified", and "results of a probe you ran are a memory, not only a file".
 
 ## Noticing at a Stop (noticing v1)
 
@@ -814,6 +777,43 @@ read: about 100 images, pages read through a fetch agent, readings before compac
 session. The reader's reading: partly holds; no LOST reading in 46 (2 in
 the 12-01 window) and the quotes and labels are honest, but dropped single-source side claims, the shape the wording
 targets, still show in 6 of 46 (13%).
+
+**Checked 2026-12-09 (lived day 79, on 0.4.7; the wording first shipped in 0.4.3, 12-01, 8 days live): keep.** Scored
+against memory writes only, since the row asks about memories, on a store copy and session transcripts read-only: the
+sessions on 0.4.3 or later from seven folders (42 with a reading or a write). Two model readers judged each notable
+reading, and the clearest misses were re-checked by hand in the full transcripts. Not judged: the counterparts folder
+(9 sessions), and three others (one writes no memories). Sample (M), 12-02 to 12-09: a personal folder, 7 sessions,
+154 reading events, 37 notable; a distribution folder, 7 sessions, 122 events, 10 notable (mostly own-site and
+sign-up walks).
+
+- **Side facts (M).** Personal folder, 37 notable: 34 kept in full, 2 headline only, 1 lost (a news thread, checked
+  absent from writes and text). For 21 of the 37 the source text is not in the transcript (letters show headers only,
+  fetch-agent reports, search titles), so "kept in full" there cannot be verified; where the source was visible, 13 of
+  16 were kept. Distribution folder, 10 notable: 5 kept in full, 1 headline only, 3 said but not kept (all in one
+  ChatGPT citation probe: its method, a competitor list and its 26-question result were said, and no memory holds
+  them), 1 lost (borderline).
+- **Against the 12-01 baseline (D)** of about 98 notable readings with 2 lost, 1 weak, 1 partial and 1 near-miss: no
+  measurable change in side-fact loss. Not directly comparable (different judges; memory-only scoring here against any
+  capture there), and the losses keep the old shape: a memory about the reading exists and the side facts drop.
+- **Noise (M).** About 1.5 memories per notable reading in the personal folder (about 57 for 37) and about 8 for 10 in
+  the distribution folder; no baseline. No near-copies and no whole pages retold; one retry duplicate.
+- **"Unverified" (M).** Authored memories containing it: 7.4 per 1,000 (17 of 2,298, 11-10 to 11-26), 8.7 (8 of 924,
+  11-26 to 12-01), 10.5 (22 of 2,104, 12-01 to 12-09). Of the 22, 19 were hand-read (the 3 in the bench folder were
+  not): 17 sit on a single-source claim, an open question or the assistant's own guess, 2 use the word in another
+  sense; none is on an ordinary fact. It was missing in a few places it was due: ban statistics from one article
+  title, a political-spending figure, revenue and valuation figures from research agents, another AI's sweeping claim
+  about a platform, and one memory stating as fact what the assistant had told Mike was "likely rather than certain".
+- **Labels (M).** Paraphrase labels appear on classic-text and essay readings. Keyword share by 1,000 memories:
+  2.2 (11-10 to 11-26), 10.8 (11-26 to 12-01, before the wording), 4.3 (since 12-01), so no rise from it. One mislabel:
+  a 12-09 essay entry calls two lines "verbatim" while saying it was read only through an agent's summary. The
+  distribution folder used no labels. Quotes: 18 spot-checked against visible sources, 16 exact or near-exact, 1
+  elided and marked, 1 partly cut off in the extract, no mismatches.
+- **Could not check.** Readings whose source never enters the transcript, screenshots of external pages, and the work
+  folders.
+
+Keep: text only, no measurable change in side-fact loss, but no noise or harm either, and "unverified" lands where it
+should and never on plain facts. **Polish, not urgent (wording follow-up):** "a number or claim from one source or an
+agent's report is marked unverified", and "results of a probe you ran are a memory, not only a file".
 
 ## The cache VACUUM and the read indexes (L1 step 2)
 
@@ -4085,6 +4085,9 @@ or bring back the person rule for cards the ask has not reached. A twin the owne
 `counterparts dream --undo-twins [card]`. **Revert.** `schemas.TWINS_MERGE=false` before the pass runs (it runs
 once; after it, the undo door); revert the commits for the rest. The repaired kinds stay NULL until the ask
 sorts them (the record lists what each was).
+
+**Read 2026-10-29 and 2026-11-05: keep. Closed.** 0 twin pairs live. Cards with no kind went from 144 of 207 to 68 of 372
+once the night's ask covered 30 (`TAGS_KINDS_PER_NIGHT`, K1).
 
 ## Due ~3 nights after release (the night's fence, 2026-10-30 — docs/decisions.d/fix-day-summary-held-1030.md) — checked 2026-11-03, above; re-read with NC1's trigger
 
