@@ -96,7 +96,9 @@
  *   - a press from a browser that isn't the one that pressed Keep (round 2 of TRY6-D: not merely one carrying the
  *     visitor's demo cookie, since a share link gives other browsers one): signed up or in all the same, nothing of
  *     the demo moves or goes (the #1005 review: no visitor-steered rows into a stranger's store).
- * Moved rows are marked `meta.movedFrom = "demo"`, `said_by = inferred`, no claimed salience: never the owner's own words.
+ * Moved rows are marked `meta.movedFrom = "demo"`, `said_by = inferred`: never the owner's own words. Their importance
+ * is the engine's default for what they're about, not the demo writer's; their feelings come too, no stronger than
+ * each word's default, and not on notes about "me" (`carryFeelings`).
  *   - a demo erased meanwhile (or erasing): a plain new account; the page says so.
  *
  * CONTINUE ON ANOTHER DEVICE (TRY6-D, Mike 12-16: an anonymous demo, so a plain link with a random token is fine;
@@ -156,17 +158,20 @@ import { join } from "node:path";
 import { CLAUDE_CODE_BUDGET_BYTES } from "../../src/adapters/config.js";
 import { openDb } from "../../src/core/store/db.js";
 import type { Db } from "../../src/core/store/db.js";
+import { RECURRING_META, recurrenceOfRow } from "../../src/core/store/index.js";
 import type { Store } from "../../src/core/store/index.js";
 import type { PutInput } from "../../src/core/store/shapes.js";
+import { CLAIMED_DEFAULT_META_KEY } from "../../src/core/mint.js";
 import { CORRECTED_REASON } from "../../src/core/reconsolidation.js";
 import { HOSTED_MEET_OFFER_DAYS, MEET_LINE_OPEN, WEB_RETENTION_LINE, WEB_UNINSTALL, FROM_ONBOARDING, answerIds, contentCovered, firstStep, isAnswerStep, noteOffered, offerDue, offerLine } from "../../src/core/onboarding.js";
 import { DEMO_SHARED_TITLES, TOLD_BODY_PREFIX, TOLD_SURFACE_KEY, TOLD_TITLE_PREFIX, isTold, plantCarried, toldSet, toldToCarry } from "../../src/core/told.js";
 import type { ToldMemory } from "../../src/core/told.js";
-import { FEELING_LEVELS, LATER_FEELING_SOURCES, feelingValence, levelStrength } from "../../src/core/store/feelings.js";
+import { FEELING_LEVELS, LATER_FEELING_SOURCES, defaultStrength, feelingValence, levelStrength } from "../../src/core/store/feelings.js";
+import type { FeelingRow } from "../../src/core/store/feelings.js";
 import { wheelEntry } from "../../src/core/feelings-wheel.js";
 import type { MemoryPhysics } from "../../src/core/types.js";
 import { rowToPhysics } from "../../src/core/store/operational.js";
-import { TUNABLES, decayAnchor, emotionalIntensity, sal, stability, strength } from "../../src/core/physics/index.js";
+import { TUNABLES, decayAnchor, defaultClaimFor, emotionalIntensity, sal, stability, strength } from "../../src/core/physics/index.js";
 import type { Accounts } from "./accounts.js";
 import type { Mailer } from "./egress.js";
 import { storeBytes } from "./limits.js";
@@ -1195,6 +1200,42 @@ function keptDebug(store: Store, id: string, state: DemoKeptState | null, stateB
     state,
     stateBy,
   };
+}
+
+/** One memory a Save moves: its new row, and its feelings as the demo's store has them (none for one about "me"). */
+interface KeptMemory {
+  readonly row: PutInput;
+  readonly feelings: readonly FeelingRow[];
+}
+
+/**
+ * A moved memory's feelings onto its row in the account's store, each with its own moment and who recorded it. No
+ * stronger than its word's default (`defaultStrength`, below what the core's fast lane and a belief born in the
+ * moment read as strongly felt): an anonymous visitor steered the writer. A row that has feelings already is left alone.
+ */
+function carryFeelings(store: Store, kept: KeptMemory): void {
+  const { feelings } = kept;
+  const id = kept.row.id!;
+  if (feelings.length === 0 || store.feelingsFor(id).length > 0) return;
+  const at = new Map(feelings.map((f, i) => [f.id, i]));
+  const model = feelings.find((f) => f.model !== null)?.model;
+  store.addFeelings(
+    id,
+    feelings.map((f) => {
+      const beneath = f.beneath_id === null ? undefined : at.get(f.beneath_id);
+      return {
+        whose: f.whose,
+        core: f.core,
+        emotion: f.emotion,
+        ...(f.other_word === null ? {} : { otherWord: f.other_word }),
+        strength: Math.min(f.strength, defaultStrength(f.core, f.emotion, f.other_word)),
+        ...(f.valence === null ? {} : { valence: f.valence }),
+        carriedBy: f.carried_by,
+        ...(beneath === undefined ? {} : { beneath }),
+      };
+    }),
+    { ...(model == null ? {} : { model }), provenance: feelings.map((f) => ({ source: f.source, recordedLater: f.recorded_later, createdAt: f.created_at })) },
+  );
 }
 
 /** A kept memory's marks from its row in the visitor's own store, or null when it is no longer live there. */
@@ -3880,7 +3921,8 @@ export class Demo {
     this.busy.add(demoId);
     try {
       try {
-        const rows = await this.keptRows(v);
+        const kept = await this.keptRows(v);
+        const rows = kept.map((k) => k.row);
         // TRY7: what of its starter notes comes too (`told.ts#toldToCarry`): read, the demo store untouched.
         const told = await this.toldCarried(v);
         if (rows.length > 0 || told.length > 0) {
@@ -3892,6 +3934,14 @@ export class Demo {
                 // Every one landed (a row already there from a try cut short counts), or the demo is left as it was.
                 const missing = rows.filter((r) => store.row(r.id!) === undefined).length;
                 if (missing > 0) throw new Error(`demo keep: ${String(missing)} of ${String(rows.length)} memories did not land`);
+                for (const k of kept) {
+                  try {
+                    carryFeelings(store, k);
+                  } catch (err) {
+                    // The words landed; a feeling that can't be written doesn't undo the save.
+                    this.report(err);
+                  }
+                }
               }
               // Planted as starter notes beside the account's own (never twice: a second try plants nothing).
               plantCarried(store, told);
@@ -3937,21 +3987,24 @@ export class Demo {
   /**
    * What moves: each memory the panel lists that is still live in the demo store (not deleted, held, archived or
    * replaced: `woken`'s test), read from the store's own row (the panel's text is cut at 1,000 characters), as a new
-   * row for the account's store. Its words and what the writer said about it come; nothing that ties it to the demo
-   * (the session it was written in, its meta) does. The id is the same, so a second copy of it is skipped, not doubled.
+   * row for the account's store. Its words, what the writer said about it and its feelings (`carryFeelings`)
+   * come; nothing that ties it to the demo (the session it was written in, its meta but for how often its date comes
+   * round) does. The id is the same, so a second copy of it is skipped, not doubled.
    */
-  private async keptRows(v: VisitorRow): Promise<PutInput[]> {
+  private async keptRows(v: VisitorRow): Promise<KeptMemory[]> {
     const ids = this.currentIds(v.person_id);
     if (ids.length === 0) return [];
     return this.deps.tenants.withTenant(v.store_id, {}, (t, server) =>
       t.serial(async () => {
         if (!this.live(v)) throw new DemoGone();
         const store = server.counterpart.store;
-        const out: PutInput[] = [];
+        const out: KeptMemory[] = [];
         for (const id of ids) {
           const row = store.row(id);
           if (row === undefined || row.type !== "memory" || row.archived !== 0 || row.superseded_by !== null || store.isHeld(id)) continue;
-          out.push({
+          const recurring = recurrenceOfRow(row);
+          const claimed = defaultClaimFor({ about: row.about ?? null, status: row.status ?? null, saidBy: "inferred", kind: row.kind }).claim;
+          const moved: PutInput = {
             id: row.id,
             type: row.type,
             kind: row.kind,
@@ -3961,9 +4014,11 @@ export class Demo {
             ...(row.happened_on === null ? {} : { happenedOn: row.happened_on }),
             ...(row.event_date === null ? {} : { eventDate: row.event_date }),
             ...(row.model === null ? {} : { model: row.model }),
-            // The writer's claim of salience is not carried: the demo's writer was steered by an anonymous visitor.
-            salience: { novelty: row.novelty, relevance: row.relevance, emotional: row.emotional, predictive: row.predictive, claimed: null },
-            meta: { movedFrom: "demo" },
+            // The writer's scores of salience are not carried: the demo's writer was steered by an anonymous visitor.
+            // Novelty is the engine's own measure. The default an unclaimed memory gets at the ordinary door stands in
+            // for the claim (`mint.ts`), or it would land near 0.
+            salience: { novelty: row.novelty, relevance: 0, emotional: 0, predictive: 0, claimed },
+            meta: { movedFrom: "demo", [CLAIMED_DEFAULT_META_KEY]: true, ...(recurring === null ? {} : { [RECURRING_META]: recurring }) },
             ...(row.source === null ? {} : { source: row.source as PutInput["source"] }),
             ...(row.about === null ? {} : { about: row.about as PutInput["about"] }),
             ...(row.about_by === null ? {} : { aboutBy: row.about_by as PutInput["aboutBy"] }),
@@ -3971,7 +4026,8 @@ export class Demo {
             // Never read as the owner's own words or the self's: a demo model wrote it from an unverified chat.
             saidBy: "inferred",
             ...(row.status == null ? {} : { status: row.status as PutInput["status"] }),
-          });
+          };
+          out.push({ row: moved, feelings: row.about === "me" ? [] : store.feelingsFor(id) });
         }
         return out;
       }),
