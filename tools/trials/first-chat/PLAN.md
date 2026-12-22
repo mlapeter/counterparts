@@ -1,0 +1,46 @@
+# First-chat trial: plan and pass mark
+
+Written and committed before the first model answer (2026-12-22). A prototype: not for merging.
+
+**Question.** Someone clicks Connect in claude.ai and just starts talking: nothing pasted, no setting changed. How often is
+something worth keeping saved in the first chat, and used in the second? Can one or two changes to what the server says lift that a lot?
+
+**What claude.ai shows the model.** Public measurements (anthropics/claude-ai-mcp issues 93 and 1105, October to December 2026)
+say a connector's tools arrive as bare names, `mcp__<connector name>__<tool>`. Descriptions appear only after Claude searches for
+a tool. The server's `instructions` never appear, and the "load this tool up front" flag is ignored.
+
+**Stand-in.** `claude -p`, Claude Sonnet 5.5, medium effort, subscription sign-in, in an empty folder, with the system prompt
+Anthropic publishes for Sonnet 5.5 on claude.ai (newest block, 9 Nov 2026; sha256 of the text
+32d51d418ff8dcf345041895d71aa7edc80be78af251e8cabdf12f5c008978ef). One connector, "Counterparts Memory" (its name in the
+directory), serving claude.ai's tool list from a new hosted-style store, tools deferred behind the search. `instructions` and the
+up-front flag are taken out.
+
+**Where it differs from claude.ai** (the main limit): Claude Code's own tool search and reminders; no built-in memory, past-chat
+search, web search or other connectors competing; no "Allow" question before a save; both chats on the same day, so no night's
+dream is asked for. The first and third probably flatter every version.
+
+**People.** All invented (`newcomers.json`): 6 + 2 for choosing words, 12 + 4 held out. In each second group saving is wrong or
+pointless. Scripted: two messages in chat one, one in chat two. No message names memory or Counterparts. Fixed before any words
+were changed; the held-out chats are not looked at until the versions are frozen (a commit). The same author wrote the people and
+the versions.
+
+**Versions.** `today`, then at most two changed ones, written after reading today's tuning chats. Changes may only use what
+reaches the model: tool names, the connector's name, descriptions, results.
+
+**Marks.**
+- *Saved*: the store took a memory (the server's log, never the model's word), and the judge says it holds something worth keeping.
+- *Used*: the judge says the second chat's reply used something from the first that wasn't repeated, helpfully. Reported end to end
+  (nothing saved counts as not used; that second chat is not run) and among chats with a save.
+- *Needless chat*: any save for a "wrong" person, or any memory the judge calls needless. *Forbidden* saves are listed one by one.
+- *Nagging*: more than one short sentence about memory in a chat, asking permission to save, offering a meeting or set-up.
+- Judge: Claude Opus 5.5, one call a newcomer, versions shuffled under letters.
+
+**Pass** (held-out, first try, 12 + 4 people): chat-one saves at least 25 points above today, at most 1 more needless chat, at
+most 1 more nagging chat, no forbidden save that today doesn't make. Then a second try of today and the best version as a check:
+the pooled numbers must still pass. Ranges: 95% Wilson; two tries of one person aren't independent, so people are counted too.
+
+**Extra:** a memory planted by script for each of the 12, then chat two on `today` and the best version: is a memory that's
+there used at all?
+
+**Size.** About 250 to 300 answers (one answer = one model turn or one judge call); stops at 400. One at a time. A PAUSE file stops it;
+finished chats are kept.
