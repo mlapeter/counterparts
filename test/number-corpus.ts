@@ -119,6 +119,7 @@ export const FALSE_ALARMS: readonly NumberKind[] = [
   { name: "price or big count", make: (r) => pick(r, [`$${int(r, 1, 999)},${digits(r, 3)},${digits(r, 3)}`, `${int(r, 1, 999)},${digits(r, 3)},${digits(r, 3)},${digits(r, 3)},${digits(r, 3)}`, `$${digits(r, 6)}.${digits(r, 2)}`]), named: ["It cost {}.", "The total was {}."] },
   { name: "four 4-digit numbers", make: (r) => [0, 0, 0, 0].map(() => int(r, 1000, 9999)).join(" "), named: ["Readings: {}", "| {} |"] },
   { name: "part number 3-2-4", make: (r) => `${digits(r, 3)}-${digits(r, 2)}-${digits(r, 4)}`, named: ["Part number {}", "SKU {}", "model {}"] },
+  { name: "three numbers, 3-2-4", make: (r) => `${int(r, 100, 999)} ${int(r, 10, 99)} ${int(r, 1000, 9999)}`, named: ["Sizes: {}", "| {} |", "It printed {} and stopped."] },
   { name: "ZIP+4 and EIN", make: (r) => pick(r, [`${digits(r, 5)}-${digits(r, 4)}`, `${digits(r, 2)}-${digits(r, 7)}`]), named: ["ZIP {}", "The EIN is {}."] },
   { name: "nine digits", make: (r) => digits(r, 9), named: ["Ticket {}", "The meter read {}.", "We had {} rows."] },
   { name: "random 13 to 19 digits", make: (r) => digits(r, int(r, 13, 19)), named: ["Reading {}", "The value was {}."] },

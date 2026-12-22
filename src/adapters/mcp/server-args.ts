@@ -969,14 +969,15 @@ export function shown(v: unknown): string {
  * where it is written (`counterpart.ts`); this only reads the same words for their
  * families, so the answer can say so. Fields no scan reaches are not here.
  */
-export function sideFamilies(args: Record<string, unknown>): string[] {
+export function sideFamilies(args: Record<string, unknown>, stored: boolean): string[] {
   const words: string[] = [];
   const take = (v: unknown): void => {
     if (typeof v === "string") words.push(v);
     else if (Array.isArray(v)) v.forEach(take);
     else if (v !== null && typeof v === "object") Object.values(v).forEach(take);
   };
-  for (const key of ["feelings", "feelingsNow", "traits", "belief"]) take(args[key]);
+  // The first three ride on a memory that landed, and are written nowhere without one.
+  for (const key of [...(stored ? ["feelings", "traits", "belief"] : []), "feelingsNow"]) take(args[key]);
   for (const key of ["settle", "remark"]) {
     const v = args[key];
     if (v !== null && typeof v === "object") take((v as Record<string, unknown>)["why"]);

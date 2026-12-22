@@ -55,7 +55,11 @@ function sepFrom(text: string, at: number, step: 1 | -1): { to: number; kind: Se
   return kind !== null && isDigit(text, i) ? { to: i, kind } : null;
 }
 
-/** The run of digit groups that holds the group starting at `at`, or null when it reaches too far back or ahead to read whole. */
+/**
+ * The run of digit groups that holds the group starting at `at`, read `AHEAD` at most.
+ * One that reaches further back than `BACK` is a table: only an unbroken number in it
+ * (`alone`) can be read without knowing where the run began.
+ */
 function runAt(text: string, at: number): Group[] | null {
   let start = at;
   for (;;) {
@@ -63,7 +67,7 @@ function runAt(text: string, at: number): Group[] | null {
     if (sep === null) break;
     let i = sep.to + 1;
     while (i > 0 && at - i <= BACK && isDigit(text, i - 1)) i -= 1;
-    if (at - i > BACK) return null;
+    if (at - i > BACK) return alone(text, at);
     start = i;
   }
   const groups: Group[] = [];
@@ -71,13 +75,19 @@ function runAt(text: string, at: number): Group[] | null {
   for (let i = start; ; ) {
     let end = i;
     while (end < text.length && end - at <= AHEAD && isDigit(text, end)) end += 1;
-    if (end - at > AHEAD) return null;
+    if (end - at > AHEAD) return groups;
     groups.push({ start: i, end, digits: text.slice(i, end), before });
     const sep = sepFrom(text, end, 1);
     if (sep === null) return groups;
     before = sep.kind;
     i = sep.to;
   }
+}
+
+function alone(text: string, at: number): Group[] | null {
+  let end = at;
+  while (end - at <= 19 && isDigit(text, end)) end += 1;
+  return end - at < 13 || end - at > 19 ? null : [{ start: at, end, digits: text.slice(at, end), before: null }];
 }
 
 function isDigit(text: string, i: number): boolean {

@@ -5894,11 +5894,14 @@ export class McpServer {
    * the memory is missing it. It said nothing before, for a password either.
    */
   private withRemoved(result: ToolResult, args: Record<string, unknown>, notes: WriteNotes): ToolResult {
-    // The text itself refused for what it held: that is the whole news.
-    const refused = notes.removed.size > 0 && result.structuredContent["stored"] !== true;
-    const families = refused ? [...notes.removed] : [...new Set([...notes.removed, ...sideFamilies(args)])];
+    const body = result.structuredContent;
+    const stored = body["stored"] === true;
+    // The text itself refused after something was taken out: that is the whole news.
+    const refused = !stored && notes.removed.size > 0;
+    const families = refused ? [...notes.removed] : [...new Set([...notes.removed, ...sideFamilies(args, stored)])];
     if (families.length === 0) return result;
-    return this.result({ ...result.structuredContent, removed: removedLine(families, !refused) }, result.isError === true);
+    const outcome = stored ? "kept" : !refused ? "beside" : body["gate"] === "secret-in-name" ? "title" : "too-little";
+    return this.result({ ...body, removed: removedLine(families, outcome) }, result.isError === true);
   }
 
   /**

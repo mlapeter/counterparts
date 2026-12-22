@@ -67,8 +67,8 @@ a credential. It is a deliberate, non-ablatable addition.
 
 - **Contact details are out of the secrets gate's scope.** The gate redacts credentials (keys,
   tokens, private keys, passwords, and access codes: a door, lock, gate, alarm, keypad,
-  garage or backup code given with its digits) and, since 2026-12-22, two numbers that are
-  not credentials: payment card numbers and US Social Security numbers (NOTES 22). Email addresses, phone numbers and other contact details
+  garage or backup code given with its digits) and, since 2026-12-22, payment card
+  numbers and US Social Security numbers, which are not credentials (NOTES 22). Email addresses, phone numbers and other contact details
   are not credentials and are kept as written; the person can forget any memory. Docs that
   describe the gate say so plainly.
 - **The interpreter's closed operation vocabulary shrinks to what the experiencer can

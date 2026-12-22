@@ -93,7 +93,11 @@ describe("a hosted tenant's remember", () => {
     const text = JSON.stringify(read);
     assert.ok(text.includes("[REDACTED:card-number]"), "the memory says a card was there");
     assert.ok(!text.includes(CARD) && !text.includes(SSN));
+    // Refused outright: nothing of it stays either.
+    const only = await tool(url, "remember", { text: CARD }, headers);
+    assert.equal(only["stored"], false);
+    assert.equal(only["removed"], "Nothing was saved: without a card number there was too little left to keep.");
     await tenants.closeAll();
-    assert.deepEqual([...filesHolding(home, CARD), ...filesHolding(home, SSN)], []);
+    assert.deepEqual([...filesHolding(tmp.root, CARD), ...filesHolding(tmp.root, SSN)], []);
   });
 });

@@ -10,7 +10,6 @@
  * Hermetic: a fresh temp dir per test, removed after.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,6 +20,7 @@ import { McpServer } from "../src/adapters/mcp/index.js";
 import { recordSession } from "../src/adapters/sessions.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { redactSecrets, scanSecrets } from "../src/core/encode/index.js";
+import { hashText } from "../src/core/store/index.js";
 import { FALSE_ALARMS, cardCases, falseAlarmCases, ssnCases } from "./number-corpus.js";
 
 const V = "4111 1111 1111 1111";
@@ -28,6 +28,8 @@ const C = "4111111111111111";
 const S = "123-45-6789";
 const CARD = "[REDACTED:card-number]";
 const SSN = "[REDACTED:ssn]";
+/** `remember/proposals.ts`'s own, which is not exported; the test below fails if the two part. */
+const normalize = (text: string): string => text.trim().replace(/\s+/g, " ").toLowerCase();
 const ours = (text: string): boolean => scanSecrets(text).findings.some((f) => f.family === "card-number" || f.family === "ssn");
 
 describe("what goes", () => {
@@ -82,6 +84,12 @@ describe("what goes", () => {
     }
   });
 
+  test("a long line of cards goes whole; a long table of short numbers stays", () => {
+    expect(redactSecrets(Array(30).fill(C).join(" "))).toBe(Array(30).fill(CARD).join(" "));
+    const table = Array.from({ length: 80 }, (_, i) => String(4000 + i * 37)).join(" ");
+    expect(redactSecrets(table)).toBe(table);
+  });
+
   test("a second pass finds nothing", () => {
     const once = redactSecrets(`${V}, ${C} and SSN ${S}`);
     expect(scanSecrets(once)).toMatchObject({ redacted: once, fired: false });
@@ -112,6 +120,8 @@ describe("what stays", () => {
     "chat message id": [0, 0.3],
     // Four readings in a row look exactly like a printed card; three in a hundred also pass Luhn.
     "four 4-digit numbers": [4.5, 4.5],
+    // So do three plain numbers of three, two and four digits with a space between.
+    "three numbers, 3-2-4": [100, 100],
     // A bare 3-2-4 IS the shape of an SSN; only its label saves it.
     "part number 3-2-4": [0, 100],
     "random 13 to 19 digits": [1, 1],
@@ -234,9 +244,15 @@ describe("remember, over MCP", () => {
   test("a memory that was only the number, or has one in its title, is refused in a sentence", async () => {
     const { c, call } = brain();
     const only = await call("remember", { text: V });
-    expect(only).toMatchObject({ stored: false, removed: "Nothing was saved: it held a card number. Send it again without it." });
+    expect(only).toMatchObject({ stored: false, removed: "Nothing was saved: without a card number there was too little left to keep." });
+    const short = await call("remember", { text: `My SSN is ${S}.` });
+    expect(short).toMatchObject({ stored: false, removed: "Nothing was saved: without a Social Security number there was too little left to keep." });
     const titled = await call("remember", { text: "Sam keeps the cabin paperwork in the blue folder.", title: `SSN ${S}` });
-    expect(titled).toMatchObject({ stored: false, removed: "Nothing was saved: it held a Social Security number. Send it again without it." });
+    expect(titled).toMatchObject({ stored: false, removed: "Nothing was saved: the title held a Social Security number. Send it again with another title." });
+    // No memory written: the reason of a re-mark held it.
+    const kept = await call("remember", { text: "Sam keeps the cabin paperwork in the blue folder." });
+    const remark = await call("remember", { remark: { id: kept["id"], about: "work", why: `it names the card ${V}` } });
+    expect(remark).toMatchObject({ stored: false, removed: "A card number was removed before saving." });
     c.close();
     expect(survivors()).toEqual([]);
   });
@@ -248,7 +264,9 @@ describe("remember, over MCP", () => {
     expect((await call("remember", { text: SAID }))["reason"]).toBe("duplicate-content");
     const wire = JSON.stringify(events);
     c.close();
-    const raw = [SAID, SAID.replace(/\s+/g, " ").trim(), SAID.toLowerCase()].map((t) => createHash("sha256").update(t, "utf8").digest("hex").slice(0, 16));
+    // The ledger's own arithmetic (`hashText(normalize(…))`): it finds the redacted words' hash, so the search can see one.
+    const raw = [SAID, normalize(SAID)].map(hashText);
+    const kept = hashText(normalize(redactSecrets(SAID)));
     const files: Buffer[] = [];
     const walk = (d: string): void => {
       for (const n of readdirSync(d)) {
@@ -258,6 +276,7 @@ describe("remember, over MCP", () => {
       }
     };
     walk(dir);
+    expect(files.some((b) => b.includes(Buffer.from(kept)))).toBe(true);
     for (const h of raw) {
       expect(wire).not.toContain(h);
       expect(files.some((b) => b.includes(Buffer.from(h)))).toBe(false);
