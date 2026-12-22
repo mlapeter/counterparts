@@ -1,5 +1,7 @@
 # Counterparts
 
+> **Using the Claude Code plugin or the sidebar? Update to 0.4.10 or later:** it fixes a [security problem](https://github.com/mlapeter/counterparts/security/advisories/GHSA-7r8m-p5j4-rhfm) when Cursor or Grok Build is used on the same computer.
+
 **Long-term memory for Claude Code, written by Claude itself.**
 
 Agents are great. What you're missing is a counterpart.
