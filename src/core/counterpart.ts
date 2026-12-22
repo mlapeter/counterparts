@@ -4578,7 +4578,7 @@ export class Counterpart {
     let slots =
       DREW_ON_MAX_PER_BOUNDARY -
       Object.values(state.credited).filter((c) => c.tier === "engaged" && c.day === day && c.turn === state.turn).length;
-    for (const id of ids) {
+    for (const id of new Set(ids.map(this.linesOf(sessionId, ids, shown)))) {
       const refuse = (reason: string): void => {
         refused.push({ id, reason });
       };
@@ -4673,24 +4673,28 @@ export class Counterpart {
   /**
    * A summary's line may lead with the folded memory that matched
    * (`recall/fold-lead.ts`), so its first id is the part's while the showing on
-   * record is the summary's. A rating given by the part's id is that line's,
-   * unless the summary is rated by its own id in the same call, or the part was
-   * itself shown or opened.
+   * record is the summary's. A part's id named back (`rated`, `drewOn`) means
+   * that line: this gives the id to read each as. An id shown or opened itself
+   * stays, and so does a part whose summary is named by its own id in the same call.
    */
-  private ratedByPart(sessionId: string, entries: readonly unknown[], shown: ReadonlyMap<string, unknown>): readonly unknown[] {
-    const idOf = (e: unknown): string | null => {
-      const raw = e !== null && typeof e === "object" ? (e as { id?: unknown }).id : undefined;
-      return typeof raw === "string" ? raw.trim() : null;
-    };
-    const sent = new Set(entries.map(idOf));
-    if (![...sent].some((id) => id !== null && id.length > 0 && !shown.has(id))) return entries;
+  private linesOf(sessionId: string, named: readonly string[], shown: { has(id: string): boolean }): (id: string) => string {
+    if (!named.some((id) => id.length > 0 && !shown.has(id))) return (id) => id;
     const led = ledLines(this.store, sessionId, RECALL_DECISION_EVENT);
-    if (led.size === 0) return entries;
-    return entries.map((e) => {
-      const id = idOf(e);
-      const line = id === null || shown.has(id) ? undefined : led.get(id);
-      return line === undefined || !shown.has(line) || sent.has(line) ? e : { ...(e as object), id: line };
-    });
+    const own = new Set(named);
+    return (id) => {
+      const line = shown.has(id) ? undefined : led.get(id);
+      return line === undefined || !shown.has(line) || own.has(line) ? id : line;
+    };
+  }
+
+  /** `rated` entries, each given by a part's id read as its line's (`linesOf`). */
+  private ratedByPart(sessionId: string, entries: readonly unknown[], shown: { has(id: string): boolean }): readonly unknown[] {
+    const idOf = (e: unknown): string => {
+      const raw = e !== null && typeof e === "object" ? (e as { id?: unknown }).id : undefined;
+      return typeof raw === "string" ? raw.trim() : "";
+    };
+    const line = this.linesOf(sessionId, entries.map(idOf), shown);
+    return entries.map((e) => (line(idOf(e)) === idOf(e) ? e : { ...(e as object), id: line(idOf(e)) }));
   }
 
   /**

@@ -20,6 +20,7 @@ import { McpServer } from "../src/adapters/mcp/index.js";
 import { scopesPath, setScope, writeScopes } from "../src/adapters/scopes.js";
 import type { ScopeMode } from "../src/adapters/scopes.js";
 import { TUNABLES as RECALL } from "../src/core/recall/index.js";
+import { foldLeads } from "../src/core/recall/fold-lead.js";
 import { byteLength, render } from "../src/core/recall/render.js";
 import { settle } from "../src/core/reconsolidation.js";
 import { findable } from "./store-fixture.js";
@@ -233,6 +234,17 @@ describe("a folded memory that matched leads its summary's line", () => {
   });
 });
 
+test("a memory drawn on, named by the id in front, credits that line", async () => {
+  const a = adapter();
+  const w = await week(a);
+  prompt(a, "sess-drew", ASK);
+  const r = a.counterpart.creditDrewOn("sess-drew", [w.walnuts]);
+  expect(r.refused.filter((x) => x.reason === "not-shown")).toEqual([]);
+  expect([...r.credited, ...r.refused.map((x) => x.id)]).toEqual([w.fold]);
+  // Never shown at all: refused, as ever.
+  expect(a.counterpart.creditDrewOn("sess-drew", [w.shed]).refused).toEqual([{ id: w.shed, reason: "not-shown" }]);
+});
+
 describe("never out of date", () => {
   for (const how of ["changed", "corrected"] as const) {
     test(`folded, then ${how} by a newer memory: the old title never shows, the newer one does`, async () => {
@@ -309,6 +321,20 @@ describe("never what the turn would not show by itself", () => {
     const t = prompt(a, "sess-shut", ASK);
     expect(t.injection).not.toContain(WALNUTS);
     expect(leadOf(a, "sess-shut", w.fold)).toBeUndefined();
+  });
+
+  test("held back by LT3-D: not named, though the gate only records the hold for a quiet one", async () => {
+    const a = adapter();
+    const w = await week(a);
+    const input = {
+      store: a.counterpart.store,
+      day: a.counterpart.store.livedDay(),
+      shown: [w.fold],
+      candidates: [{ id: w.walnuts, head: w.fold, activation: 2 }] as never,
+      verdicts: [{ id: w.walnuts, verdict: "inhibited" }] as never,
+    };
+    expect(foldLeads(input).get(w.fold)?.id).toBe(w.walnuts);
+    expect(foldLeads({ ...input, held: new Set([w.walnuts]) }).size).toBe(0);
   });
 
   test("a part the fold halved below reach: hidden alone, so the line is as before", async () => {

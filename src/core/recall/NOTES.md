@@ -2560,7 +2560,7 @@ part in front. `fold-lead.ts` reads the gate's verdict rather than asking its qu
 - **The other parts' ids are left off that line.** They were bare ids, and opening the summary names
   them. A line with no lead keeps them.
 - **The part is not recorded as shown.** The summary is, as before, so dedup, habituation and coverage
-  count one line once. Its id is the first on the line, though, so a rating by it goes to the line.
+  count one line once. Its id is the first on the line, though, so a rating or a `drewOn` by it goes to the line.
 - **A part below reach isn't named.** A fold halves its parts, so a routine one often is. It would
   not have shown by itself either.
 - **The folder setting is stricter here than for a memory the words reach alone**, which it does not

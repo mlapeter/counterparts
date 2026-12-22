@@ -1081,6 +1081,7 @@ export class Recall {
           candidates,
           verdicts: gated.verdicts,
           ...(turn.namedClosed === undefined ? {} : { closed: turn.namedClosed }),
+          ...(lt3dArm === "new" ? { held: lt3dHold } : {}),
         })
       : new Map<string, FoldLead>();
     clock.lap("settledOver");

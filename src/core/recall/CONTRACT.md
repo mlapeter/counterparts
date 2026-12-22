@@ -766,7 +766,7 @@ reach, not closed by the folder setting; and only one with no change, correction
 own over it, under a summary that is itself current. Otherwise the line is as it was, so an
 out-of-date title still never shows without what replaced it. The showing on record is the
 summary's (`part` on its decision row names the part, by id); a rating given by the part's id is
-read as that line's (`Counterpart#ratedByPart`).
+read as that line's, and so is a `drewOn` (`Counterpart#linesOf`).
 
 ## 6c. A deliberate result says where it came from (2026-09-30)
 
