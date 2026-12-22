@@ -23,6 +23,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { run } from "../src/adapters/cli/index.js";
+import { TITLE_ASKED_NOTE } from "../src/adapters/mcp/server-words.js";
 import { stopAsk } from "../src/adapters/claude-code/hooks.js";
 import { codexStopAsk } from "../src/adapters/codex/words.js";
 import { CLAUDE_AI_HOST } from "../src/adapters/hosts.js";
@@ -573,4 +574,45 @@ describe("counterparts settle: a resolution in plain words", () => {
     expect(list).toContain(`resolved: ${fix} resolves ${incident}, both stand — you, lived day`);
     for (const text of [done, list]) expect(text).not.toMatch(/: changed|changed:|holds over/);
   });
+});
+
+describe("the note that asks for a title can be followed as written", () => {
+  for (const door of ["remember", "session_end"] as const) {
+    test(`${door}: sent again at the new memory's id, in slightly different words, with a title`, async () => {
+      const c = brain();
+      const s = new McpServer({ counterpart: c, session: SESSION, scope: "/proj" });
+      const write = async (m: Record<string, unknown>): Promise<Record<string, unknown>> => {
+        if (door === "remember") return payload(await s.call("remember", m));
+        const { text, ...rest } = m;
+        return (payload(await s.call("session_end", { session: SESSION, memories: [{ content: text, ...rest }] }))["outcomes"] as Record<string, unknown>[])[0]!;
+      };
+      const cases = [
+        // [the older memory, the write that is asked for a title, the same point again, its title]
+        [{ title: "Dentist, Wednesday", text: "Dentist appointment on Wednesday at nine; bring the insurance card.", eventDate: date(9), remind: "plain" }, { text: "They rang: it is at eleven now, not nine.", eventDate: date(9) }, "They rang to say it is now at eleven rather than nine.", "Dentist, now at eleven"],
+        [{ title: "File the taxes", text: "File the taxes by Friday.", eventDate: date(9), remind: "plain", status: "planned" }, { text: "The taxes were filed this morning.", status: "done" }, "Filed the taxes this morning.", "Taxes filed"],
+        [{ title: "The icy cellar steps", text: "The cellar steps iced over and the delivery lad slipped on them." }, { text: "The cellar steps were salted and railed, and the lad has not slipped since.", how: "resolved" }, "The cellar steps are salted and have a rail now; the lad has not slipped since.", "Cellar steps salted"],
+      ] as const;
+      for (const [older, newer, again, title] of cases) {
+        const old = String(payload(await s.call("remember", older))["id"]);
+        const first = await write({ ...newer, updates: old });
+        expect(first["titleAsked"]).toBe(TITLE_ASKED_NOTE);
+        const id = String(first["id"]);
+        const before = { old: c.store.row(old), first: c.store.row(id) };
+        // A title with the same text is refused, which is why the note says different words.
+        if (door === "remember") expect((await write({ text: newer.text, title, updates: id }))["reason"]).toBe("duplicate-content");
+        const second = await write({ text: again, title, updates: id });
+        expect(second["stored"]).toBe(true);
+        expect((second["settled"] as { ok?: unknown; over?: unknown })).toMatchObject({ ok: true, over: id });
+        expect(second["titleAsked"]).toBeUndefined();
+        const now = c.store.row(String(second["id"]));
+        expect(now?.title).toBe(title);
+        // What the first write said still holds on it: the day kept, the done still done; the old one is not touched again.
+        expect(now?.event_date ?? null).toBe(before.first?.event_date ?? null);
+        expect(now?.status ?? null).toBe(before.first?.status ?? null);
+        expect(c.store.row(old)?.fade).toBe(before.old?.fade);
+        // From a changed one, recall leads to the titled one. (A resolved one names the fix it was settled with.)
+        if (!("how" in newer)) expect(standingOf(c.store, old)?.prefix ?? "").toContain(String(second["id"]));
+      }
+    });
+  }
 });

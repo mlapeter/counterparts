@@ -697,7 +697,8 @@ old memory (`counterpart-deposit.ts#carryFacts`), except that a plan status (pla
 asked) is not carried onto a revision of a dated memory, or of an open item dated or not (W1, 2026-12-20), that
 sends `unresolved: false` and no date of its own (2026-11-19); the reply says `facts.statusNotCarried`. Such a close
 with no status sent carries no title either, and the reply asks for one (`titleAsked`), as a
-`status: "done"` does. **[M]** `unresolved` left out at an open item is
+`status: "done"` does, and as a resolution or a change in new words does unless it moves a reminder (#1074). The reply
+says how: send it again with `updates` naming the NEW memory's id, in slightly different words, with a title. **[M]** `unresolved` left out at an open item is
 carried over (UR1, 2026-12-06, `carryThread`), whatever `how` is sent: the item stays open on the new memory
 until a write closes it with `unresolved: false`, `status: "done"` or `eventDate: "none"`; the reply's `thread` says `carriedOn` with a note. **[A]** The descriptions ask the writer to
 resolve "last week" to a date at write time and keep `occurredOn` (when it happened) apart

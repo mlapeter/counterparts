@@ -792,8 +792,9 @@ export interface DepositResult {
    */
   readonly titleCarried?: { readonly title: string; readonly from: string };
   /**
-   * True when this write CLOSED a dated memory without a title: the old one
-   * was not carried (it would read as still open), and the reply asks for one.
+   * True when a revision without a title did not take the old one, which may
+   * no longer fit (a close, a resolution, a change in new words that is not a
+   * reminder moved: `carryTitle`), and the reply asks for one.
    */
   readonly titleAsked?: true;
   /**
