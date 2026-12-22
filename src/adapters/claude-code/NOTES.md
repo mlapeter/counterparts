@@ -3467,8 +3467,9 @@ current on-setting began. Decisions, each held lightly:
   for nothing, so the same words typed right after it with nothing between are still refused.
 
 **Left open.** (1) Twice inside 5 s while on: the second is still refused, as before. (2) A prompt the
-host wrote before its hook, with the hook more than 5 s late, is now refused; entries are stamped
-before the hook, but when they reach the file was not measured. (3) A slash command repeated while another prompt hook takes over 5 s is refused (its echo is
-stamped after every hook). (4) The resume is read from the folder's own setting. Paused through an off subfolder,
-or on through a parent, the same words within 5 s still go to the earlier copy.
+host wrote before its hook, with the hook more than 5 s late, is now refused; entries are stamped before
+the hook, but when they reach the file was not measured. (3) A slash command repeated while another
+prompt hook takes over 5 s is refused (its echo is stamped after every hook). (4) The resume is read
+from the folder's own setting. Paused through an off subfolder, or on through a parent, the same words
+within 5 s still go to the earlier copy.
 Tests: `test/pause-gaps-pc2.test.ts`, `test/codex.test.ts`.
