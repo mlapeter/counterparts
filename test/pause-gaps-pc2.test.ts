@@ -16,6 +16,7 @@
  * Real hook processes against a temp store, a temp registry and temp
  * transcripts shaped like the host's (the PC1 harness, copied).
  */
+import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -641,5 +642,136 @@ describe("PC2: the matcher, directly", () => {
     // And the window counts it apart: the same words, sent past it.
     const late = matchMarks([{ prompt: { key: "yes", sentAt: 90_000 } }], [{ key: "yes", from: 0, at: 20_000 }]);
     expect([...late.late]).toEqual([0]);
+  });
+});
+
+describe("the same words again, with no reply between (2026-12-22)", () => {
+  const AGO = 60_000;
+  /** A session in a store that began keeping markers an hour ago: a prompt backdated a minute still needs one. */
+  const start = (session: string): void => {
+    runHook("SessionStart", session);
+    writeFileSync(join(store, "spans", "prompt-marks-since.json"), `${JSON.stringify({ since: Date.now() - 3_600_000 })}\n`);
+  };
+  /** A slash command's echo: a start with a stamp and no send time. */
+  const slash = (name: string, at?: number): Record<string, unknown> => ({
+    type: "user",
+    uuid: randomUUID(),
+    timestamp: stamp(at),
+    turnOrigin: "human",
+    message: { role: "user", content: `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>` },
+  });
+  /** What the boundary rows say was refused, summed. */
+  const refused = (): number => {
+    const db = new Database(join(store, "counterparts.sqlite"), { readonly: true });
+    try {
+      const rows = db.query("SELECT payload FROM events WHERE name = 'adapter.boundary'").all() as { payload: string }[];
+      return rows.reduce((n, r) => n + ((JSON.parse(r.payload) as { refusedPrompts?: number }).refusedPrompts ?? 0), 0);
+    } finally {
+      db.close();
+    }
+  };
+
+  for (const [name, said, entry] of [
+    ["typed words", "continue", typed],
+    ["a slash command", "/deploy", (_: string, at?: number) => slash("deploy", at)],
+  ] as const) {
+    test(`${name}: cut off, then sent again a minute later: both turns are kept`, () => {
+      start("w1");
+      runHook("UserPromptSubmit", "w1", { prompt: said });
+      append(entry(said, Date.now() - AGO));
+      runHook("UserPromptSubmit", "w1", { prompt: said });
+      append(entry(said), reply("KEPT-SECOND"));
+      type("w1", "KEPT-NEXT turn");
+      runHook("Stop", "w1");
+      expect(grepStore("KEPT-SECOND")).toBeGreaterThan(0);
+      expect(grepStore("KEPT-NEXT")).toBeGreaterThan(0);
+      expect(refused()).toBe(0);
+    });
+
+    // The marker went to the earlier copy whatever its age, so a paused one was vouched for,
+    // with whatever the host still wrote under it.
+    for (const [when, ago] of [["a minute", AGO], ["a moment", 0]] as const) {
+      test(`${name}: typed while paused, then again ${when} later, resumed: the paused copy and what rides with it are refused`, () => {
+        start("w2");
+        type("w2", "KEPT-FIRST turn");
+        setMode(project, "paused");
+        runHook("UserPromptSubmit", "w2", { prompt: said });
+        append(entry(said, Date.now() - ago));
+        sleep(20);
+        setMode(project, "on");
+        runHook("UserPromptSubmit", "w2", { prompt: said });
+        append(reply("SECRET-LATE under the paused one"), entry(said), reply("KEPT-SECOND"));
+        runHook("Stop", "w2");
+        expect(grepStore("SECRET-LATE")).toBe(0);
+        expect(grepStore("KEPT-FIRST")).toBeGreaterThan(0);
+        expect(grepStore("KEPT-SECOND")).toBeGreaterThan(0);
+        expect(refused()).toBe(1);
+      });
+    }
+
+    test(`${name}: sent while on, then again while paused: the paused one is refused`, () => {
+      start("w3");
+      type("w3", "KEPT-FIRST turn");
+      runHook("UserPromptSubmit", "w3", { prompt: said });
+      append(entry(said));
+      setMode(project, "paused");
+      runHook("UserPromptSubmit", "w3", { prompt: said });
+      append(entry(said), reply("SECRET-PAUSED"));
+      setMode(project, "on");
+      runHook("Stop", "w3");
+      expect(grepStore("SECRET-PAUSED")).toBe(0);
+      expect(grepStore("KEPT-FIRST")).toBeGreaterThan(0);
+      expect(refused()).toBe(1);
+    });
+
+    test(`${name}: a repeat whose entry never landed leaves nothing for a later paused copy`, () => {
+      start("w4");
+      runHook("UserPromptSubmit", "w4", { prompt: said });
+      append(entry(said, Date.now() - AGO));
+      runHook("UserPromptSubmit", "w4", { prompt: said }); // never reaches the file
+      setMode(project, "paused");
+      append(entry(said, Date.now() + 30_000), reply("SECRET-PAUSED"));
+      setMode(project, "on");
+      runHook("Stop", "w4");
+      expect(grepStore("SECRET-PAUSED")).toBe(0);
+    });
+
+    test(`${name}: on, paused, on again, no reply to any: only the paused one is refused`, () => {
+      start("w5");
+      runHook("UserPromptSubmit", "w5", { prompt: said });
+      append(entry(said, Date.now() - AGO));
+      setMode(project, "paused");
+      append(entry(said));
+      sleep(20);
+      setMode(project, "on");
+      runHook("UserPromptSubmit", "w5", { prompt: said });
+      append(reply("SECRET-LATE under the paused one"), entry(said), reply("KEPT-THIRD"));
+      runHook("Stop", "w5");
+      expect(grepStore("SECRET-LATE")).toBe(0);
+      expect(grepStore("KEPT-THIRD")).toBeGreaterThan(0);
+      expect(refused()).toBe(1);
+    });
+  }
+
+  test("twice within the window: the marker still goes to the first, and the second is refused", () => {
+    start("w6");
+    runHook("UserPromptSubmit", "w6", { prompt: "continue" });
+    append(typed("continue"));
+    runHook("UserPromptSubmit", "w6", { prompt: "continue" });
+    append(typed("continue", Date.now() + 1), reply("LOST-SECOND"));
+    runHook("Stop", "w6");
+    expect(grepStore("LOST-SECOND")).toBe(0);
+    expect(refused()).toBe(1);
+  });
+
+  test("the matcher: a repeat's marker needs a time inside the window, an ordinary one as before", () => {
+    const at = 10_000;
+    const first = { prompt: { key: "yes", at: 1_000 } };
+    const again = (stamp?: number) => [first, { prompt: { key: "yes", ...(stamp === undefined ? {} : { at: stamp }) } }];
+    const mark = { key: "yes", from: 1, at };
+    expect([...vouchedStarts(again(at + PROMPT_MARK_WINDOW_MS), [{ ...mark, repeat: true }])]).toEqual([1]);
+    expect(vouchedStarts(again(at + PROMPT_MARK_WINDOW_MS + 1), [{ ...mark, repeat: true }]).size).toBe(0);
+    expect(vouchedStarts(again(), [{ ...mark, repeat: true }]).size).toBe(0);
+    expect([...vouchedStarts(again(), [mark])]).toEqual([1]);
   });
 });

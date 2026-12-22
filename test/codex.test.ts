@@ -1499,6 +1499,35 @@ describe("PC1: a pause holds in Codex's capture", () => {
     expect(grep("SECRET-CX")).toBe(0);
   });
 
+  test("the same words with no reply between: a paused copy is refused, a second on one is kept", async () => {
+    const entry = (role: "user" | "assistant", said: string, at = Date.now()): Line =>
+      ({ ...(role === "user" ? msg("user", said, ["user.text"], { type: "user" }, 0) : msg("assistant", said, ["unknown"], null, 0)), timestamp: new Date(at).toISOString() });
+    const path = writeRollout("cx-again", rolloutLines("cx-again", []).slice(0, -1).map((l) => ({ ...l, timestamp: new Date().toISOString() })));
+    const add = (...lines: Line[]): void => {
+      writeFileSync(path, `${readFileSync(path, "utf8")}${lines.map((l) => JSON.stringify(l)).join("\n")}\n`);
+    };
+    const submit = (id: string) => hook(base("UserPromptSubmit", "cx-again", path, { prompt: "continue", turn_id: id }));
+    setMode("on");
+    await hook(base("SessionStart", "cx-again", path, { source: "startup" }));
+    // Markers kept for an hour already, so the backdated prompt needs one.
+    writeFileSync(join(store, "spans", "prompt-marks-since.json"), `${JSON.stringify({ since: Date.now() - 3_600_000 })}\n`);
+    await submit("t1");
+    add(entry("user", "continue", Date.now() - 60_000));
+    await submit("t2");
+    add(entry("user", "continue"), entry("assistant", "KEPT-SECOND"));
+    setMode("paused");
+    await submit("t3");
+    add(entry("user", "continue"));
+    Bun.sleepSync(5);
+    setMode("on");
+    await submit("t4");
+    add(entry("assistant", "SECRET-LATE"), entry("user", "continue"), entry("assistant", "KEPT-FOURTH"));
+    await hook(base("Stop", "cx-again", path, { turn_id: "t4", stop_hook_active: false }));
+    expect(grep("KEPT-SECOND")).toBeGreaterThan(0);
+    expect(grep("KEPT-FOURTH")).toBeGreaterThan(0);
+    expect(grep("SECRET-LATE")).toBe(0);
+  });
+
   test("PC2b: the first Stop ask after a resume says memory was paused, once", async () => {
     // Stamped when written, as the host does, so the paused prompt falls before the resume's `since`.
     const head = rolloutLines("cx-pc2", []).slice(0, -1).map((l) => ({ ...l, timestamp: new Date().toISOString() }));
