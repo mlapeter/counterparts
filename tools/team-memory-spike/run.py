@@ -51,8 +51,7 @@ def call(key,prompt,cwd,extra,timeout=900):
             assert not q.startswith('/') or os.path.realpath(q).startswith(os.path.realpath(cwd)),q
     open(out,'w').write(res['result']); print(key,round(time.time()-t),'s',len(tools),'tools',flush=True); return res['result']
 def J(t):
-    m=re.search(r'```(?:json)?\s*(.*?)```',t,re.S); t=m.group(1) if m else t
-    return json.loads(t[min(i for i in(t.find('['),t.find('{')) if i>=0):],strict=False)
+    i=min(i for i in(t.find('['),t.find('{')) if i>=0); return json.JSONDecoder(strict=False).raw_decode(t[i:])[0]
 def text(p):
     k,x,state,cs=p
     from pairs import clean
