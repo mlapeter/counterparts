@@ -818,6 +818,8 @@ habituation does (NOTES 2026-12-22).
    delivered (`recall.decision`) vs. later expanded by id (`recall.credit.expandedIds`),
    and since 2026-10-09 a hit rate by lane from the credit row's own score (NOTES §28).
    Reversible by one string; the owner rules on the reading, not this file.
+   `--since DAY` (2026-12-22) reads only sessions that began on or after that local day,
+   whole sessions, over held rows (`probe.ts#probeSince`).
    **Step 2, 2026-11-30** (owner-approved, a two-week measured experiment):
    `FOOTNOTE_HEADER_STEP_2` reads "may be relevant" where step 1 read "ignorable"; the
    expand-before-citing clause is unchanged. The quiet tier carries most useful ambient
