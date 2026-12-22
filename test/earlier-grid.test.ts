@@ -6,7 +6,8 @@
  * forks, folds, moves back; each newer one live, forgotten, corrected or held
  * for deletion) and compares the two. Every difference must have a reason
  * below, worked out from how the case was BUILT, not from the walk. The small
- * cases' differences are listed whole; the rest are counted by reason.
+ * cases' differences are listed whole; the rest are counted by reason (one
+ * known exception is not built here: a fork through a held one, `CONTRACT.md`).
  * Hermetic: a temp store made and removed here; invented words.
  */
 import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
@@ -46,13 +47,15 @@ interface Case {
   readonly hops: readonly Hop[];
   readonly back?: "newest" | "oldest";
   readonly beside?: State;
+  /** Moved back by a pair the dream flagged BEFORE the chain's last settle, and settled after it. (A correction closes such a flag.) */
+  readonly flagged?: true;
 }
 
 const NAMES = ["P", "N", "M"];
 const wasCorrected = (c: Case, i: number): boolean => c.hops[i + 1]?.edge === "corrected";
 const stateOf = (c: Case, i: number): string => (wasCorrected(c, i) ? "corrected" : (c.hops[i] as Hop).state);
 const nameOf = (c: Case): string =>
-  `X${c.hops.map((h, i) => ` ${h.edge === "fold" ? "~" : h.edge === "corrected" ? "!" : ">"} ${NAMES[i] as string} ${stateOf(c, i)}`).join("")}${c.back === undefined ? "" : ` > X (${c.back})`}${c.beside === undefined ? "" : `; before, > B ${c.beside}`}`;
+  `X${c.hops.map((h, i) => ` ${h.edge === "fold" ? "~" : h.edge === "corrected" ? "!" : ">"} ${NAMES[i] as string} ${stateOf(c, i)}`).join("")}${c.back === undefined ? "" : ` > X (${c.back}${c.flagged === true ? ", flagged first" : ""})`}${c.beside === undefined ? "" : `; before, > B ${c.beside}`}`;
 
 function cases(): Case[] {
   const chains = (n: number): Hop[][] => {
@@ -71,7 +74,7 @@ function cases(): Case[] {
     for (const hops of chains(n)) {
       out.push({ hops });
       if (n === 1) for (const beside of ["live", "forgotten", "held"] as const) out.push({ hops, beside });
-      if (n > 1) for (const back of ["newest", "oldest"] as const) out.push({ hops, back });
+      if (n > 1) for (const back of ["newest", "oldest"] as const) out.push({ hops, back }, ...(back === "newest" && hops[n - 1]?.edge !== "corrected" ? [{ hops, back, flagged: true as const }] : []));
     }
   }
   return out;
@@ -82,7 +85,7 @@ function build(c: Case): { x: string; ids: Map<string, string> } {
   const over = (holds: string, under: string, edge: Edge): void => {
     setSystemTime(new Date((clock += 1_000)));
     const how = edge === "corrected" ? "corrected" : "changed";
-    expect(settle(store, { holds, over: under, how, actor: "owner" }, edge === "fold" ? { source: FOLD_SOURCE } : {}).ok).toBe(true);
+    expect(settle(store, { holds, over: under, how, actor: "owner" }, edge === "fold" ? { source: FOLD_SOURCE } : {})).toMatchObject({ ok: true });
   };
   const x = put("X");
   const ids = new Map([["X", x]]);
@@ -92,7 +95,13 @@ function build(c: Case): { x: string; ids: Map<string, string> } {
   const last = c.hops.length - 1;
   if (c.back === "oldest") over(x, at(last), "changed");
   if (c.beside !== undefined) over(ids.get("B") as string, x, "changed");
-  c.hops.forEach((h, i) => over(at(i), at(i - 1), h.edge));
+  c.hops.forEach((h, i) => {
+    if (c.flagged === true && i === last) {
+      setSystemTime(new Date((clock += 1_000)));
+      store.flagContradiction({ id: `ctr_${String(clock)}`, x, y: at(last), source: "dream", day: store.livedDay() });
+    }
+    over(at(i), at(i - 1), h.edge);
+  });
   if (c.back === "newest") over(x, at(last), "changed");
   const become = (id: string, state: State): void => {
     if (state === "forgotten") store.archive(id, PRUNE_ARCHIVE_REASON);
@@ -157,18 +166,18 @@ test("every difference from `headOf`'s label has a reason, and no case is worse"
     const line = `${nameOf(c)}: ${say(was)} -> ${say(ours)}`;
     if (why === null) worse.push(line);
     else counted[why] = (counted[why] ?? 0) + 1;
-    if (c.hops.length < 3) listed.push(`${line} | ${why ?? "WORSE"}`);
+    if (c.hops.length < 3 && c.flagged !== true) listed.push(`${line} | ${why ?? "WORSE"}`);
   }
   setSystemTime();
   expect(worse).toEqual([]);
   expect({ cases: all.length, ...counted }).toMatchInlineSnapshot(`
     {
-      "cases": 1032,
+      "cases": 1320,
       "held: no longer named": 104,
       "held: the forgotten one after it is named": 14,
       "held: the one before it is named": 76,
       "its replacement has faded": 72,
-      "moved back: X is current": 192,
+      "moved back: X is current": 360,
       "past a gone one, a held one is not named": 10,
       "past a gone one, a live one is named": 78,
     }

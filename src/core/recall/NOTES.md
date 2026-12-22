@@ -2625,9 +2625,12 @@ vanished with its holder too. Hiding still follows #311; only the label changed.
   Facts mode keeps "a later version" when there is no other.
 - **Past a fold, only live ones** (reviews of #1091): when a fold, or what changed it, was corrected or
   forgotten, the walk stops with the answer it had. What happened to the fold may be about another part.
-- **Changed back** (same reviews): when the chain returns to the memory by its newest settle, it is
-  current, whatever is live on the way. By an older one, the newer settles still stand.
-- **Checked against `headOf`** in `test/earlier-grid.test.ts`: 1,032 cases, and every difference has a reason.
+- **Changed back** (same reviews): when the chain returns to the memory by the last settle made, it
+  is current, whatever is live on the way. Last by the settle trail's sequence, not `pairOrder`: a pair the
+  dream flagged early can be the last one settled. By an older one, the newer settles still stand.
+- **Checked against `headOf`** in `test/earlier-grid.test.ts`: every difference has a reason. **One known
+  exception, not in the grid and not fixed:** X replaced by P and by Q, Q held for deletion and itself replaced
+  by N. The label says P where `headOf` says N, for the 24 hours of the hold.
 - **Beside a fold's lead** (`fold-lead.ts`): a summary whose own replacement has faded now says so,
   and then leads with no part, by that file's rule.
 

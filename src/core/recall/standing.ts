@@ -48,7 +48,7 @@ export interface Standing {
   readonly note: string;
 }
 
-type StandingStore = Pick<Store, "row" | "contradictionsOf"> & Partial<Pick<Store, "deniedIds">>;
+type StandingStore = Pick<Store, "row" | "contradictionsOf"> & Partial<Pick<Store, "deniedIds" | "contradictionSettles">>;
 
 function live(store: StandingStore, id: string): boolean {
   const r = store.row(id);
@@ -448,6 +448,21 @@ function deniedBy(store: Partial<Pick<Store, "deniedIds">>): (id: string) => boo
 }
 
 /**
+ * Was the last of these pairs settled after all the others? By the settle
+ * trail's sequence, not `pairOrder`, which reads when a pair was first RAISED:
+ * one flagged early and settled last is the last word. Sequence numbers never
+ * tie; a pair with no standing settle on the trail is not taken as the last.
+ */
+function lastSettled(store: StandingStore, pairs: readonly ContradictionRow[]): boolean {
+  const seqs = pairs.map((p) => {
+    const trail = store.contradictionSettles?.({ pairId: p.id }) ?? [];
+    return trail.reduce((n, s) => (s.action === "settle" && s.undone === 0 ? Math.max(n, s.seq) : n), -1);
+  });
+  const last = seqs.pop() ?? -1;
+  return last >= 0 && seqs.every((n) => n < last);
+}
+
+/**
  * THE MEMORY A LABEL NAMES (2026-12-22, lightly held; `NOTES.md`, same date).
  * `headOf` stops at an archived holder, so once sleep forgot the memory that
  * replaced this one, "Earlier" vanished and the old fact read as true today.
@@ -461,7 +476,7 @@ function deniedBy(store: Partial<Pick<Store, "deniedIds">>): (id: string) => boo
  * as it ends `headOf`'s walk. Two things leave the memory standing, with no label:
  *   - only a fold or a near-copy (`SAME_SAID_SOURCES`) stood over it, and that
  *     one is gone: it said the same thing;
- *   - the chain comes back to it, by the newest settle of the chain.
+ *   - the chain comes back to it, by the last settle made (`lastSettled`).
  * And past a fold or a near-copy the walk stops at the first one gone, with the
  * answer it had: a correction or a change of the fold may be about another part.
  *
@@ -494,8 +509,8 @@ export function labelHead(store: StandingStore, id: string): LabelHead | null {
     const first = start.superseded_by === null ? over(id) : undefined;
     let next: string | null = start.superseded_by ?? first?.holds ?? null;
     for (let steps = 0; next !== null && steps < HEAD_MAX_STEPS; steps++) {
-      // Back to itself: current, when that settle is the newest of the chain's.
-      if (next === id && crossed.every((p) => pairOrder(crossed[crossed.length - 1] as ContradictionRow, p) >= 0)) return null;
+      // Back to itself: current, when that settle is the last made of the chain's.
+      if (next === id && lastSettled(store, crossed)) return null;
       if (seen.has(next)) break;
       seen.add(next);
       const r = store.row(next);

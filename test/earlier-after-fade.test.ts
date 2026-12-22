@@ -329,6 +329,25 @@ describe("back to the first one", () => {
 });
 
 describe("a step further on", () => {
+  test("a pair flagged before the chain and settled last, back to the first: current, no label", async () => {
+    const a = adapter();
+    const store = a.counterpart.store;
+    const later = (h: number): void => void setSystemTime(new Date(`${today}T${String(h)}:00:00.000Z`));
+    const x = await old(a);
+    const p = await routine(a, MIDDLE, "Everything in jars was carried out to the garage.", { updates: x, how: "changed" });
+    later(16);
+    const n = await remember(a, { title: LATEST, text: "All preserves are down in the cellar.", salience: 1 });
+    store.flagContradiction({ id: "ctr_early", x, y: n, source: "dream", day: store.livedDay() });
+    later(17);
+    const s = server(a);
+    expect((await s.call("remember", { settle: { holds: n, over: p, how: "changed", why: "down to the cellar" } })).isError).not.toBe(true);
+    later(18);
+    expect((await s.call("remember", { settle: { holds: x, over: n, how: "changed", why: "the jars came back upstairs" } })).isError).not.toBe(true);
+    forget(a, p);
+    expect(store.row(n)?.archived).toBe(0);
+    await unlabelled(a, "sess-flagged", x);
+  });
+
   test("changed twice, then changed back, only the first of the two forgotten: current, no label", async () => {
     const a = adapter();
     const x = await old(a);
