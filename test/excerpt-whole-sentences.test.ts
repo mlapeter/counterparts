@@ -158,6 +158,19 @@ describe("through MCP recall", () => {
     expect(words.length).toBeLessThan(mostShown(700));
   });
 
+  test("the sentence the room runs out in is finished when it fits, though an earlier end is nearer", () => {
+    const front = `${"The rye tray went out on time. ".repeat(17)}Rye again. `;
+    const across = `The bicycle was left by the gate, ${"and nobody came back for it, ".repeat(10)}so it rusted.`;
+    const flat = `${front}${across} ${pad("dusk", 500)}`;
+    const end = front.length + across.length;
+    expect(700 - (front.length - 1)).toBeLessThan(end - 700);
+    expect(end).toBeLessThanOrEqual(900);
+    expect(flat.slice(0, closeAt(flat, 0, 700).end)).toContain("so it rusted.");
+    // Too long to finish: back to the end before it.
+    const far = `${front}${across.replace("so it", `${"and nobody came back for it, ".repeat(6)}so it`)} ${pad("dusk", 500)}`;
+    expect(closeAt(far, 0, 700)).toEqual({ end: front.length - 1, mid: false });
+  });
+
   test("a list is cut between its items", async () => {
     const items = Array.from({ length: 30 }, (_, k) => `- the errand number ${String(k)} for the bakery van`);
     const { words } = await shown(`${TOLD}\n\n${items.join("\n")}`);
@@ -252,7 +265,7 @@ describe("recall by meaning", () => {
   });
 
   test("short of room, a chapter's line still closes on a sentence with its condition, or says more follows", () => {
-    expect(lineShown(`${TOLD}, and she asked me please not to tell Sam. ${pad("dusk", 300)}`, 100)).toBe(`${TOLD}, and she asked me please not to tell Sam. (more)`);
+    expect(lineShown(`${TOLD}, and she asked me please not to tell Sam. ${pad("dusk", 300)}`, 90)).toBe(`${TOLD}, and she asked me please not to tell Sam. (more)`);
     expect(lineShown(`${TOLD}. Not a word to Sam. ${pad("dusk", 300)}`, 60)).toBe(`${TOLD}. Not a word to Sam. (more)`);
     expect(lineShown("and the early shifts ".repeat(30), 100)).toEndWith("… (more)");
   });

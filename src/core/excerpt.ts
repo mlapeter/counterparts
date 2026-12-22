@@ -142,9 +142,10 @@ export interface Close {
 
 /**
  * WHERE AN EXCERPT THAT OPENS AT `from` CLOSES, with room for `limit`
- * characters. At the sentence end nearest its room, before or after it, that
- * keeps the sentence `keep` sits in (the match's); then the sentences that come
- * along (`alongAfter`). Never past `mostShown(limit)`. With no such end (one
+ * characters. It finishes the sentence its room runs out in, when that ends
+ * within `over` past it, and else steps back to the last sentence end that
+ * keeps `keep` (the match's place); then the sentences that come along
+ * (`alongAfter`). Never past `mostShown(limit)`. With no such end (one
  * very long sentence, or words with no stops) it closes at a word, `mid`.
  * `over` 0: nothing past the room, and nothing comes along.
  */
@@ -153,8 +154,8 @@ export function closeAt(text: string, from: number, limit: number, keep = from, 
   if (text.length <= hard) return { end: text.length, mid: false };
   let near = -1;
   for (const end of sentenceEnds(text, Math.max(from + 1, keep), hard + over)) {
-    if (near >= 0 && Math.abs(end - hard) >= hard - near) break;
     near = end;
+    if (end >= hard) break;
   }
   // A sentence end so early that most of the room goes unused says less than the part of a sentence would.
   if (near >= 0 && near >= from + limit * 0.5) return { end: alongAfter(text, near, over), mid: false };
