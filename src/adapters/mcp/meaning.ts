@@ -64,7 +64,7 @@
  * one prose read per subject memory (the `unresolved` flag). No scan of
  * every memory's prose.
  */
-import { MORE, closeAt, headShown, overOf, sentenceEnds } from "../../core/excerpt.js";
+import { MORE, closeAt, headShown, lineShown, overOf, sentenceEnds } from "../../core/excerpt.js";
 import type { Counterpart } from "../../core/counterpart.js";
 import { endsInTitle, nameRegex, wholeWordRegex } from "../../core/encode/words.js";
 import { OTHER_EMOTION, wheelEntry } from "../../core/feelings-wheel.js";
@@ -1174,15 +1174,15 @@ function patternsOf(
 function fit(r: MeaningResult, room: number): MeaningResult {
   const levels: ((x: MeaningResult) => MeaningResult)[] = [
     (x) => x,
-    (x) => ({ ...x, arc: mapEntries(x.arc, (e) => ({ ...e, moments: e.moments.slice(0, 2), line: clip(e.line, 140) })) }),
+    (x) => ({ ...x, arc: mapEntries(x.arc, (e) => ({ ...e, moments: e.moments.slice(0, 2), line: lineShown(e.line, 140) })) }),
     (x) => ({
       ...x,
-      arc: mapEntries(x.arc, (e) => ({ ...e, moments: e.moments.slice(0, 1), line: clip(e.line, 100) })),
-      readings: x.readings.slice(-2).map((g) => ({ ...g, excerpt: clip(g.excerpt, 80) })),
+      arc: mapEntries(x.arc, (e) => ({ ...e, moments: e.moments.slice(0, 1), line: lineShown(e.line, 100) })),
+      readings: x.readings.slice(-2).map((g) => ({ ...g, excerpt: lineShown(g.excerpt, 80) })),
       faded: x.faded.slice(0, 2),
       open: x.open.slice(0, 3),
     }),
-    (x) => ({ ...x, patterns: { subjects: [], feelings: [] }, others: x.others.slice(0, 2), arc: mapEntries(x.arc, (e) => ({ ...e, line: clip(e.line, 60) })) }),
+    (x) => ({ ...x, patterns: { subjects: [], feelings: [] }, others: x.others.slice(0, 2), arc: mapEntries(x.arc, (e) => ({ ...e, line: lineShown(e.line, 60) })) }),
   ];
   let cur = r;
   for (const level of levels) {

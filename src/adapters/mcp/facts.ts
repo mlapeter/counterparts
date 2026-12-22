@@ -514,6 +514,18 @@ export interface CorrectedVersion {
   readonly id: string;
 }
 
+/** A result's words cut for a smaller room, each with its own place kept (`deliberate.ts#focusExcerpt`). */
+export interface ItemCut {
+  readonly body: string;
+  readonly focus?: ExcerptFocus;
+  readonly match?: { readonly start: number; readonly end: number };
+  readonly mid?: true;
+}
+
+function cutOf(e: FocusedExcerpt): ItemCut {
+  return { body: unbroken(e.text), ...(e.focus === undefined ? {} : { focus: e.focus }), ...(e.match === undefined ? {} : { match: e.match }), ...(e.mid === true ? { mid: true as const } : {}) };
+}
+
 export interface FactItem {
   readonly id: string;
   /** Below reach (`deliberate.ts#hasFaded`): ranked with the rest, body shown, labeled faded. */
@@ -539,7 +551,11 @@ export interface FactItem {
    * back from `FACTS_WHOLE_CHARS` shows what a 300 excerpt shows, focused on
    * the question's part as QX1 focuses it, not a cut of the longer one.
    */
-  readonly short?: { readonly body: string; readonly focus?: ExcerptFocus; readonly mid?: true };
+  readonly short?: ItemCut;
+  /** The same at `FACTS_MIDDLE_CHARS` (500), the step before 300; set when `body` runs past 500. */
+  readonly middle?: ItemCut;
+  /** Where the question's heaviest word is in `body`, when `body` is the head of longer words: a smaller cut keeps it. */
+  readonly match?: { readonly start: number; readonly end: number };
   /** `body` opens, breaks off or closes inside a sentence (`core/excerpt.ts`); said when it is shown (`leftOut`). */
   readonly mid?: true;
   /** How long the words `body` is an excerpt of are (a chapter's own, not its journal's), so what is left out can be counted. */
@@ -2120,6 +2136,8 @@ function factItem(
   const excerpt = focusExcerpt(flat, weights, journal ? RECALL_EXCERPT_CHARS : FACTS_WHOLE_CHARS, row.title ?? doc.title);
   const body = unbroken(excerpt.text);
   const short = !journal && body.length > RECALL_EXCERPT_CHARS ? focusExcerpt(flat, weights, RECALL_EXCERPT_CHARS, row.title ?? doc.title) : null;
+  // And the 500 one between them: made from the whole words like the others, never cut from the 700, which may hold its match past 500.
+  const middle = !journal && body.length > FACTS_MIDDLE_CHARS ? focusExcerpt(flat, weights, FACTS_MIDDLE_CHARS, row.title ?? doc.title) : null;
   const parts = provenanceParts(store, c.id, ctx.sessionId, ctx.counterpart.spans);
   const learned = learnedOf(row, zone);
   const lastWritten = journal && row.updated_at !== null ? localDate(row.updated_at, zone) : null;
@@ -2237,7 +2255,9 @@ function factItem(
     body,
     ...(excerpt.focus === undefined ? {} : { focus: excerpt.focus }),
     ...(excerpt.mid === true ? { mid: true as const } : {}),
-    ...(short === null ? {} : { short: { body: unbroken(short.text), ...(short.focus === undefined ? {} : { focus: short.focus }), ...(short.mid === true ? { mid: true as const } : {}) } }),
+    ...(excerpt.match === undefined || excerpt.text.length === flat.length ? {} : { match: excerpt.match }),
+    ...(short === null ? {} : { short: cutOf(short) }),
+    ...(middle === null ? {} : { middle: cutOf(middle) }),
     wordChars: flat.length,
     bodyChars: doc.body.length,
     whole: body.length === flat.length && chapter === undefined,
@@ -2500,20 +2520,22 @@ function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: nu
   // itself was passed over, and half a confidence passed on. At 0 no words
   // are shown at all, and the foot says how to read them.
   const left = cut > 0 && excerptChars > 0 ? ` ${leftOut(cut, mid, m.chapter === undefined ? m.id : `${m.id}#${String(m.chapter.n)}`)}` : "";
-  out.push(`   ${words}${block}${left}`);
+  // A list closed after a whole item still goes on: "…" says so in front of its label.
+  const on = block.length > 0 && cut > 0 && !words.endsWith("…") ? "…" : "";
+  out.push(`   ${words}${on}${block}${left}`);
   return out;
 }
 
 /**
  * A result's words at one step of the answer's room, how many of its characters
- * they leave out, and whether they stop inside a sentence. At 700 the excerpt
- * as it was made, and at 500 that one cut again around its match; at 300 the 300
- * excerpt (LC1), and below that, that one cut again (QX1). By the step, never by the length: an excerpt
+ * they leave out, and whether they stop inside a sentence. At 700, 500 and 300
+ * the excerpt made for that room (LC1); below that, the 300 one cut again around
+ * its match (QX1). By the step, never by the length: an excerpt
  * runs past its step to finish a sentence.
  */
 function shownAt(m: FactItem, excerptChars: number): { readonly words: string; readonly cut: number; readonly mid: boolean } {
-  const from = m.short !== undefined && excerptChars <= RECALL_EXCERPT_CHARS ? m.short : m;
-  const at: FocusedExcerpt = excerptChars >= FACTS_WHOLE_CHARS || excerptChars === RECALL_EXCERPT_CHARS ? { text: from.body, ...(from.mid === true ? { mid: true } : {}) } : refocus(from.body, from.focus, excerptChars, from.mid === true);
+  const from: ItemCut = (excerptChars <= RECALL_EXCERPT_CHARS ? m.short : excerptChars <= FACTS_MIDDLE_CHARS ? m.middle : undefined) ?? m;
+  const at: FocusedExcerpt = excerptChars >= RECALL_EXCERPT_CHARS ? { text: from.body, ...(from.mid === true ? { mid: true } : {}) } : refocus(from.body, from.focus, excerptChars, from.mid === true, from.match);
   if (at.text.length === m.wordChars && at.mid !== true) return { words: at.text, cut: 0, mid: false };
   // Its own marks aren't the memory's words.
   const marks = (from.focus === undefined ? 0 : 3) + (at.text.endsWith("…") ? 1 : 0);

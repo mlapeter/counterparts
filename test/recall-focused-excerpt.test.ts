@@ -197,7 +197,9 @@ describe("focusExcerpt / excerptAround (the pure parts)", () => {
     expect(got.text).toContain("sign for the march");
     expect(got.focus).toBeDefined();
     // The commoner one heavier: the head stands.
-    expect(focusExcerpt(text, terms([["zqcaroline", 3], ["sign", 2]]), 300)).toEqual(focusExcerpt(text, new Map(), 300));
+    const stood = focusExcerpt(text, terms([["zqcaroline", 3], ["sign", 2]]), 300);
+    expect(stood.text).toBe(focusExcerpt(text, new Map(), 300).text);
+    expect(stood.focus).toBeUndefined();
   });
 
   test("cut shorter for room, a focused excerpt keeps its span", () => {
@@ -397,7 +399,8 @@ describe("variant B: the margin's edges and a 150 cut's focus (review)", () => {
 
   test("a term weighing just under half the heaviest is not", () => {
     const got = focusExcerpt(body, new Map([[stemTerm("zqhead"), 2], [stemTerm("zqlater"), 0.999]]), 300);
-    expect(got).toEqual(focusExcerpt(body, new Map(), 300));
+    expect(got.text).toBe(focusExcerpt(body, new Map(), 300).text);
+    expect(got.focus).toBeUndefined();
   });
 
   test("\"heaviest\" is over all the question's terms, the ones the body lacks too", () => {

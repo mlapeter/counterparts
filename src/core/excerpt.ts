@@ -17,7 +17,7 @@ import { abbreviationAt } from "./time.js";
  * paragraph is not one: text wrapped by hand breaks in the middle of sentences.
  */
 export const BREAK = "\u2029";
-const BREAKS = /[^\S\n]*\n[^\S\n]*(?:(?:\n\s*)+|(?=(?:[-*+•]|\d{1,3}[.)])[^\S\n]))/gu;
+const BREAKS = /(?<![^\S\n])[^\S\n]*\n[^\S\n]*(?:(?:\n\s*)+|(?=(?:[-*+•]|\d{1,3}[.)])[^\S\n]))/gu;
 
 /** `text` on one line, runs of whitespace as one space, its paragraph and list breaks as `BREAK`. `unbroken` takes them out again, character for character. */
 export function flattenKeepingBreaks(text: string): string {
@@ -36,9 +36,10 @@ export function unbroken(text: string): string {
  * What may end a sentence: a Latin stop (with its closing quotes or brackets)
  * before a space; the stops of scripts that put no space after them, or their
  * own; a kept break. Thai and other scripts with no stop have none, and take
- * the long-sentence path (`closeAt`).
+ * the long-sentence path (`closeAt`). The look-behind here, and in `BREAKS`,
+ * keeps a long run of stops or spaces from being tried from each of its characters.
  */
-const STOP = /([.!?…]+)(["'”’»)\]]*)(?=\s|$)|[。！？｡؟۔।॥։።။។]+["'”’」』》】）)\]]*|\u2029/gu;
+const STOP = /(?<![.!?…])([.!?…]+)(["'”’»)\]]*)(?=\s|$)|[。！？｡؟۔।॥։።။។]+["'”’」』》】）)\]]*|\u2029/gu;
 
 /**
  * Short forms beside `time.ts#abbreviationAt`'s. Here a stop wrongly read as an
@@ -91,18 +92,29 @@ function pastSpace(text: string, at: number): number {
  * would be crushed to hear it."). Those come along only when they are short
  * (`FOLLOW_CHARS`), which asks nothing of the words.
  */
+const NOT = "(?:\\p{L}+n['’]?t|not|never|cannot|nobody|no one|without|rather not)";
 const LIMIT = new RegExp(
   [
-    "\\b(?:do(?:es)?n['’]?t|do(?:es)? not|didn['’]?t|did not|never|won['’]?t|wouldn['’]?t|would not|can['’]?t|cannot|mustn['’]?t|shouldn['’]?t|should not|not to|rather not|nobody|no one|without)\\b[^.!?]{0,60}\\b(?:tell(?:ing)?|told|say(?:ing)?|said|mention(?:ed|ing)?|repeat(?:ed|ing)?|shar(?:e|ed|ing)|pass(?:ed|ing)? (?:it|this|that|them)|spread|let (?:on|slip)|bring (?:it|this|that) up|know(?:s|ing)?|find(?:ing)? out|hear(?:s|d|ing)?)\\b",
-    "\\bbetween (?:us|you and me|the two of us|ourselves)\\b",
-    "\\bin (?:strict |the strictest )?confidence\\b|\\bconfidential(?:ly)?\\b|\\bconfided\\b|\\boff the record\\b",
-    "\\bsecret(?:ly)?\\b|\\bprivate(?:ly)?\\b|\\bhush[- ]hush\\b",
-    "\\bke(?:ep|eps|pt|eping) (?:it|this|that|them|quiet)\\b|\\bto (?:yourself|myself|himself|herself|themselves)\\b",
-    "\\bnot a word\\b|\\bmum['’]s the word\\b|\\bjust for you\\b|\\bforget I (?:said|told)\\b",
-    "\\b(?:only|just) (?:you|I|we|me)\\b[^.!?]{0,20}\\bknows?\\b",
+    `\\b${NOT}\\b[^.!?]{0,60}\\b(?:tell(?:ing)?|told|say(?:ing)?|mention(?:ed|ing)?|repeat(?:ed|ing)?|shar(?:e|ed|ing)|pass(?:ed|ing)? (?:it|this|that|them)|spread|let (?:on|slip)|bring (?:it|this|that) up|find(?:ing)? out|hear(?:s|d|ing)? (?:about|of|from|it|this|that))\\b`,
+    // "Know" and "see" only of somebody else: not "I don't know", not "I can't see it".
+    `\\b${NOT} (?:want|let|like)\\b[^.!?]{1,40}\\b(?:know|see)\\b|\\b(?:must|should|need|may)(?:n['’]t| not) (?:ever )?know\\b|\\bnot to know\\b`,
+    "\\b(?:nobody|no one|only (?:you|I|we)|just (?:you|us))\\b[^.!?]{0,20}\\bknows?\\b|\\b(?:has|have|had) no idea\\b",
+    "\\bbetween (?:us|you and me|the two of us|ourselves)\\b|\\bjust for you\\b",
+    "\\bin (?:strict |the strictest )?confidence\\b|\\bconfidential(?:ly)?\\b|\\bconfided\\b|\\boff the record\\b|\\bsecret(?:ly)?\\b|\\bhush[- ]hush\\b",
+    "\\bke(?:ep|eps|pt|eping) (?:(?:it|this|that|them|all of (?:it|this)) )?(?:quiet|private|between|from|under wraps|to (?:your|my|him|her|them)sel(?:f|ves))\\b",
+    "\\bnot a word\\b|\\bmum['’]s the word\\b|\\bforget you heard\\b|\\bstays? that way\\b|\\bsit(?:ting)? on (?:it|this|that)\\b|\\ba surprise for\\b",
   ].join("|"),
   "iu",
 );
+
+/**
+ * A line kept near `limit`, closed on a sentence like any excerpt, for a line
+ * too narrow for `leftOut`'s note: cut, it ends saying more follows.
+ */
+export function lineShown(text: string, limit: number): string {
+  const { end, mid } = closeAt(text, 0, limit);
+  return end === text.length ? text : `${text.slice(0, end)}${mid ? MORE : " (more)"}`;
+}
 
 /** Does this limit who may be told? (`LIMIT`.) */
 export function limitsSharing(words: string): boolean {
@@ -205,8 +217,8 @@ export interface Open {
 /**
  * WHERE AN EXCERPT AROUND [start, end) OPENS, with room for `limit`: at its
  * sentence's start, when that is within the room or `overOf` past it; and
- * earlier, inside the room only, for a sentence before it that limits sharing
- * or is short. Out of reach: at a word, `mid`.
+ * earlier, while the match's sentence still finishes, for a sentence before it
+ * that limits sharing or is short. Out of reach: at a word, `mid`.
  */
 export function openAt(text: string, start: number, end: number, limit: number): Open {
   const over = overOf(limit);
@@ -227,10 +239,15 @@ export function openAt(text: string, start: number, end: number, limit: number):
     return { start: at, mid: at > 0 };
   }
   let from = own;
+  // What comes before never costs the match's own sentence its end.
+  const next = sentenceEnds(text, end, own + limit + over).next();
+  const done = next.done === true ? end : next.value;
   for (let i = starts.length - 2; i >= 0; i--) {
     const s = starts[i] as number;
-    if (end - s > limit || own - s > Math.max(over, FOLLOW_CHARS)) break;
-    if (own - s <= FOLLOW_CHARS || limitsSharing(text.slice(s, starts[i + 1] as number))) from = s;
+    if (own - s > Math.max(over, FOLLOW_CHARS)) break;
+    const limits = limitsSharing(text.slice(s, starts[i + 1] as number));
+    if (done - s > (limits ? limit + over : limit)) continue;
+    if (limits || own - s <= FOLLOW_CHARS) from = s;
   }
   // Near the text's end the room would go unused: open earlier, still on a sentence.
   if (from + limit > text.length) from = starts.find((s) => s <= from && text.length - s <= limit) ?? from;

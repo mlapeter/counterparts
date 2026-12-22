@@ -22,7 +22,7 @@
  * sentinel (§9 OUTPUTS).
  */
 
-import { MORE, flattenKeepingBreaks, headShown, overOf, unbroken } from "../excerpt.js";
+import { MORE, flattenKeepingBreaks, headShown, leftOut, overOf, unbroken } from "../excerpt.js";
 
 /**
  * THE OQ4 PROBE, STEP 0 → STEP 1 → STEP 2. The "quietly available / ignorable"
@@ -317,8 +317,12 @@ function after(r: Resolved): string {
 function wordsShown(r: Resolved, id: string, maxBytes: number, paragraph: boolean, tight: boolean): string {
   const body = r.body ?? r.gist;
   const fits = charsWithin(body, maxBytes);
-  const room = paragraph ? Math.min(fits, unbroken(flattenKeepingBreaks(r.gist)).length) : fits;
-  return headShown(body, room, id, tight ? 0 : overOf(fits));
+  const whole = unbroken(flattenKeepingBreaks(body));
+  if (tight && byteLength(whole) <= maxBytes) return whole;
+  const start = paragraph ? unbroken(flattenKeepingBreaks(r.gist)).length : fits;
+  // Tight, the note of what is left out comes out of the room too: the line is no longer than it ever was.
+  if (tight) return headShown(body, Math.max(1, Math.min(start, fits - byteLength(leftOut(whole.length, true, id)) - 4)), id, 0);
+  return headShown(body, Math.min(fits, start), id, overOf(fits));
 }
 
 /** How many characters of `text`, on one line, `maxBytes` holds; `maxBytes` when it holds them all. */

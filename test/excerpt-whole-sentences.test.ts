@@ -15,9 +15,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { RECALL_RESULT_CHARS } from "../src/adapters/mcp/deliberate.js";
+import { factsRecall, renderFacts } from "../src/adapters/mcp/facts.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
-import { FOLLOW_CHARS, alongAfter, closeAt, flattenKeepingBreaks, limitsSharing, mostShown, openAt, overOf, sentenceEnds, unbroken } from "../src/core/excerpt.js";
+import { FOLLOW_CHARS, alongAfter, closeAt, flattenKeepingBreaks, limitsSharing, lineShown, mostShown, openAt, overOf, sentenceEnds, unbroken } from "../src/core/excerpt.js";
 import { titleOfRow } from "../src/core/counterpart-wake-shape.js";
 import { byteLength, clip, render } from "../src/core/recall/render.js";
 import type { Resolved } from "../src/core/recall/render.js";
@@ -94,6 +95,63 @@ describe("through MCP recall", () => {
     expect(n).toBe(text.length - words.replace(/ \[\d+ more.*$/, "").length);
   });
 
+  test("moved onto its match with room for 300 (a journal chapter): the condition is kept", async () => {
+    const s = server();
+    s.counterpart.episodeAsk("s1", { turns: 12, bytes: 9_000 });
+    // Its sentence opens inside the window's room and closes past it.
+    const said = "Zqpriya came round after the shift, tired and floury, and over the washing up she said that she is miserable at the bakery, that the new hours are wearing her out, and that Sam is not to be told.";
+    s.counterpart.appendEpisode("s1", `A slow morning at home. ${pad("rye", 700)}${said} ${pad("dusk", 700)}`, { title: "A slow day" });
+    const answer = String((await s.call("recall", { question: "Is Zqpriya miserable?", mode: "facts" })).structuredContent["answer"]);
+    expect(answer).toContain(said);
+    expect(answer).toContain("A slow morning at home. … ");
+    expect(answer).toMatch(/\[\d+ more characters not shown: open epi_[0-9a-f]+\]/);
+  });
+
+  test("a page stepped back to 300 keeps every match's condition", async () => {
+    const c = server().counterpart;
+    const own = (tag: string, n: number): string => Array.from({ length: n }, (_, k) => `The ${tag}w${String(k)} tray went out. `).join("");
+    const said = (tag: string): string => `Zqpriya said over the ${tag} order that she is miserable at the bakery, that the new hours are wearing her out, and that Sam is not to be told.`;
+    for (let i = 0; i < 60; i++) c.store.put({ type: "memory", kind: "fact", body: `Errand zf${String(i)}: post the zg${String(i)} parcel before noon.` });
+    for (let i = 0; i < 10; i++) c.store.put({ type: "memory", kind: "fact", title: `Order ${String(i)}`, body: `${own(`zq${String(i)}`, 30)}${said(`zq${String(i)}`)} ${own(`zr${String(i)}`, 25)}` });
+    const r = factsRecall({ counterpart: c, sessionId: "s", vector: null, semantic: "embedder-off" }, "Is Zqpriya miserable?", {});
+    expect(r.memories.length).toBe(10);
+    // As many more of the same as it takes to run out of room for 500 each, and not for 300.
+    const page = { ...r, memories: [...r.memories, ...r.memories, ...r.memories.slice(0, 1)] };
+    const shownWords = renderFacts(page).split("\n").filter((l) => l.includes("not shown: open"));
+    expect(shownWords.length).toBe(21);
+    for (const l of shownWords) {
+      expect(l).toContain("and that Sam is not to be told.");
+      expect(l.length).toBeLessThan(500);
+    }
+  });
+
+  // Review of 0434e11a: the 500 step lost a match between 500 and 700 characters in, and the steps below 300 one past them.
+  test("whatever the room, the match and its condition stay, wherever in the memory they are", async () => {
+    const c = server().counterpart;
+    const own = (tag: string, n: number): string => Array.from({ length: n }, (_, k) => `The ${tag}w${String(k)} tray went out. `).join("");
+    for (let i = 0; i < 60; i++) c.store.put({ type: "memory", kind: "fact", body: `Errand zf${String(i)}: post the zg${String(i)} parcel before noon.` });
+    for (let i = 0; i < 10; i++) {
+      // The match starts at about 30, 100, ... 660 characters.
+      let front = `Order zq${String(i)}. `;
+      for (let k = 0; front.length < i * 70; k++) front += `The zq${String(i)}w${String(k)} tray went. `;
+      c.store.put({ type: "memory", kind: "fact", title: `Order ${String(i)}`, body: `${front}Zqpriya is miserable, so not a word to Sam. ${own(`zr${String(i)}`, 30)}` });
+    }
+    const r = factsRecall({ counterpart: c, sessionId: "s", vector: null, semantic: "embedder-off" }, "Is Zqpriya miserable?", {});
+    expect(r.memories.length).toBe(10);
+    const steps = new Set<number>();
+    for (let n = 10; n <= 60; n++) {
+      const page = { ...r, tail: [], memories: Array.from({ length: n }, (_, k) => r.memories[k % 10] as (typeof r.memories)[number]) };
+      const lines = renderFacts(page).split("\n").filter((l) => l.includes("not shown: open"));
+      if (lines.length === 0) break;
+      expect(lines.length).toBe(n);
+      for (const l of lines) expect(l).toContain("Zqpriya is miserable, so not a word to Sam.");
+      const mean = lines.reduce((n, l) => n + l.length - 60, 0) / lines.length;
+      steps.add(Math.round(mean / 60));
+    }
+    // 700, 500, 300, 150 and 60 all came up.
+    expect(steps.size).toBeGreaterThanOrEqual(5);
+  });
+
   test("a sentence too long to finish is cut at a word, and says it is", async () => {
     const { id, words } = await shown(`${TOLD}, ${"and the ovens and the early shifts and the queue ".repeat(40)}and please don't tell Sam.`);
     expect(words).toMatch(new RegExp(`\\S… \\[cut mid-sentence, \\d+ characters not shown: open ${id}\\]$`));
@@ -103,7 +161,7 @@ describe("through MCP recall", () => {
   test("a list is cut between its items", async () => {
     const items = Array.from({ length: 30 }, (_, k) => `- the errand number ${String(k)} for the bakery van`);
     const { words } = await shown(`${TOLD}\n\n${items.join("\n")}`);
-    expect(words).toMatch(/bakery van \(a list, 30 items; read whole by id\) \[\d+ more characters not shown: open /);
+    expect(words).toMatch(/bakery van… \(a list, 30 items; read whole by id\) \[\d+ more characters not shown: open /);
   });
 
   test("a full page of long memories stays under the answer's ceiling, each on a whole sentence", async () => {
@@ -176,6 +234,8 @@ describe("the lines that come to mind each turn", () => {
     expect(tight.trimmed).toBe(0);
     expect(tight.text.length).toBeLessThan(wide.text.length);
     expect(tight.text).toContain("not shown: open mem_a]");
+    // The note is inside the line's old 240 bytes, so the line is no wider than it was.
+    expect(byteLength(tight.text) - 2).toBeLessThanOrEqual(240);
   });
 });
 
@@ -189,6 +249,12 @@ describe("recall by meaning", () => {
     c.appendEpisode("s1", `${long} ${pad("dusk", 500)}`, { title: "The back step" });
     const answer = String((await s.call("recall", { question: "How has it been with Zqpriya?", mode: "meaning" })).structuredContent["answer"]);
     expect(answer).toContain("and please could I not tell Sam.");
+  });
+
+  test("short of room, a chapter's line still closes on a sentence with its condition, or says more follows", () => {
+    expect(lineShown(`${TOLD}, and she asked me please not to tell Sam. ${pad("dusk", 300)}`, 100)).toBe(`${TOLD}, and she asked me please not to tell Sam. (more)`);
+    expect(lineShown(`${TOLD}. Not a word to Sam. ${pad("dusk", 300)}`, 60)).toBe(`${TOLD}. Not a word to Sam. (more)`);
+    expect(lineShown("and the early shifts ".repeat(30), 100)).toEndWith("… (more)");
   });
 });
 
@@ -263,8 +329,8 @@ describe("what comes along", () => {
   });
 
   test("the list knows a limit on sharing from an ordinary sentence", () => {
-    for (const s of ["Don't tell Sam.", "Please do not mention it to Sam", "This is between us", "She told me in confidence", "Keep it to yourself", "She wouldn’t say so to Sam", "Nobody else knows yet", "He'd rather not share it"]) expect(limitsSharing(s)).toBe(true);
-    for (const s of ["The loaf went into the oven.", "She doesn't like rye.", "Sam knows the way.", "We shared a cab."]) expect(limitsSharing(s)).toBe(false);
+    for (const s of ["Don't tell Sam.", "Please do not mention it to Sam", "This is between us", "She told me in confidence", "Keep it to yourself", "He hasn’t told Sam, and won’t mention it", "Nobody else knows yet", "He'd rather not share it", "Don't let Sam see it", "Sam has no idea", "Let it stay that way", "Sit on this until Friday", "It's a surprise for Sam", "She doesn't want Sam to know"]) expect(limitsSharing(s)).toBe(true);
+    for (const s of ["The loaf went into the oven.", "She doesn't like rye.", "Sam knows the way.", "We shared a cab.", "I don't know.", "Keep it in the fridge.", "She said the loaf was fine.", "It is a private road.", "I can't see it from here."]) expect(limitsSharing(s)).toBe(false);
   });
 });
 
@@ -287,6 +353,12 @@ describe("the bounds", () => {
 
   test("a very long text costs milliseconds", () => {
     const at = performance.now();
+    for (const text of [`${".".repeat(60_000)}a`, `${" ".repeat(60_000)}a`, `${"\t ".repeat(30_000)}\n${" ".repeat(60_000)}a`, `.${'"'.repeat(60_000)}a`, `${"a.".repeat(30_000)}b`]) {
+      const flat = flattenKeepingBreaks(text);
+      closeAt(text, 0, 700);
+      closeAt(flat, 0, 700);
+      openAt(text, 50_000, 50_005, 700);
+    }
     for (const unit of ["\n", " \n ", "a.", "don't ", "\u2029", "...", '."', "- a\n"]) {
       const flat = flattenKeepingBreaks(unit.repeat(40_000));
       closeAt(flat, 0, 700);

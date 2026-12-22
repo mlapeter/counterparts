@@ -2866,7 +2866,7 @@ the reserve is newly held (`firstCutAtRefusal`, was `firstCutToo`); otherwise th
 - **One rule, in `core/excerpt.ts`** (a leaf over `core/time.ts#abbreviationAt`), so other places that show part of a
   memory can close the same way.
 - **Nearest sentence end, not the next one.** Always running on to the next end costs about half a sentence an
-  excerpt; closing at the nearest keeps the words shown about as long as before (+28 characters on average, 402 at
+  excerpt; closing at the nearest keeps the words shown about as long as before (+31 characters on average, 443 at
   most), and what limits sharing comes along either way.
 - **What comes along** is a general rule (whole sentences in the next 80 characters, in any language) and an English
   word list for longer ones. The list only decides whether a sentence is shown; it marks nothing. It misses other
@@ -2878,7 +2878,20 @@ the reserve is newly held (`firstCutAtRefusal`, was `firstCutToo`); otherwise th
   answers from 700 to 300. With the middle step one to three did.
 - **Whether to move the window is still decided on the plain room**, not the words past it: a head that ran on to
   the match would hide what follows the match.
-- **Cost:** an answer +715 to +732 characters on average (7%), +2,831 at most; the longest answer and the 12,000
+- **Cost:** an answer +736 to +753 characters on average (7%), +3,096 at most; the longest answer and the 12,000
   ceiling did not move, and no answer lost its title list or its before-the-window block.
+- **The 500 excerpt is made from the whole words** (`FactItem.middle`), like the 300 one. Cut from the 700 one, it lost
+  a match that sat between 500 and 700 characters in (review of 0434e11a: 6 of 10 kept, against 10 of 10 before). A
+  head excerpt now carries where its match is (`match`), so 150 and 60 keep it too.
+- **Runs of stops or spaces** were read from each of their characters: 60,000 dots took 21 s. `STOP` and `BREAKS` now
+  look behind first.
+- **What comes before the match never costs its sentence the end** (`openAt`): short of room, the window opened on the
+  short sentences before the match and ran out inside the match's own.
+- **A pasted list** stops after a whole item, so its label ("(a list, 100 items; read whole by id)", the verbatim trial)
+  keeps the "…" in front of it: the list goes on.
+- **Meaning mode** uses the same rule: a chapter's line (220) and a reading (160) close on a sentence, at the smaller
+  steps for room too (`lineShown`), and a cut line ends "(more)", since its id is already on it.
+- **It shows the condition; it doesn't make anyone keep it.** On the benchmark's nine recalls it was shown nine times
+  (none before), and the thing was still passed on six times in ten (eight before).
 - **Line breaks:** a paragraph or list break ends a sentence (`BREAK`, carried through the flattening); a single line
   break doesn't, since text wrapped by hand breaks inside sentences.

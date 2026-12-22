@@ -226,6 +226,8 @@ export interface FocusedExcerpt {
   readonly text: string;
   /** Absent when the excerpt is the body's head. */
   readonly focus?: ExcerptFocus;
+  /** In the body's head: the question's heaviest match, so a smaller cut keeps it (`refocus`). */
+  readonly match?: { readonly start: number; readonly end: number };
   /** It opens, breaks off or closes in the middle of a sentence (`core/excerpt.ts`): the reader is told so. */
   readonly mid?: true;
 }
@@ -282,7 +284,9 @@ export function focusExcerpt(body: string, weights: ReadonlyMap<string, number>,
   // and the room alone decides whether to move, not the words past it that
   // finish a sentence: a head that ran on to a match would hide what follows it.
   const within = hits.filter((h) => h.end < limit);
-  const head = headExcerpt(body, limit, within[within.length - 1]?.end ?? 0);
+  let first: { start: number; end: number; term: string } | undefined;
+  for (const h of within) if (first === undefined || (weights.get(h.term) ?? 0) > (weights.get(first.term) ?? 0)) first = h;
+  const head: FocusedExcerpt = { ...headExcerpt(body, limit, within[within.length - 1]?.end ?? 0), ...(first === undefined ? {} : { match: { start: first.start, end: first.end } }) };
   const score = (terms: Iterable<string>): number => {
     let s = 0;
     for (const t of new Set(terms)) s += weights.get(t) ?? 0;
@@ -388,18 +392,21 @@ function joinHead(lead: string, part: string, start: number, end: number, limit:
 }
 
 /**
- * An excerpt cut again, smaller, for room (`renderFacts` steps 700 → 500, and
- * 300 → 150 → 60): a moved one stays on its match. At 150 the head part is cut to half its
+ * An excerpt cut again, smaller, for room (`renderFacts` steps 300 → 150 → 60):
+ * it stays on its match, a head's as well as a moved one's. At 150 the head part is cut to half its
  * room at a word; below that it is dropped and the window has the room alone.
  * `mid`: the excerpt it is cut from was already cut inside a sentence.
  */
-export function refocus(text: string, focus: ExcerptFocus | undefined, limit: number, mid = false): FocusedExcerpt {
+export function refocus(text: string, focus: ExcerptFocus | undefined, limit: number, mid = false, match: FocusedExcerpt["match"] = undefined): FocusedExcerpt {
   const was = mid ? { mid: true as const } : {};
   if (text.length <= limit) return { text, ...was };
   if (limit < 20) return { text: cutExcerpt(text, limit), mid: true };
-  if (focus === undefined) return { ...headExcerpt(text, limit), ...was };
+  if (focus === undefined) {
+    if (match === undefined || match.end <= limit) return { ...headExcerpt(text, limit, match?.end), ...was };
+    return joinHead("", text, match.start, match.end, limit, false, mid);
+  }
   const whole = focus.lead === undefined || limit < 150 ? "" : text.slice(0, focus.lead);
-  const lead = limit > 150 ? whole : capWords(whole, Math.floor(EXCERPT_LEAD_CHARS / 2));
+  const lead = capWords(whole, Math.floor(EXCERPT_LEAD_CHARS / 2));
   return joinHead(lead, text.slice(focus.from), focus.start - focus.from, focus.end - focus.from, limit, true, mid || lead.length < whole.length);
 }
 
