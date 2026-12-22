@@ -193,10 +193,10 @@ describe("the plugin's files", () => {
 
   test("hooks.json wires exactly the five events `install` wires, each to the launcher", () => {
     const file = readJson(join(ROOT, "hooks", "hooks.json"));
-    const hooks = file["hooks"] as Record<string, { hooks: { type: string; command: string; args: string[] }[] }[]>;
+    const hooks = file["hooks"] as Record<string, { hooks: { type: string; command: string }[] }[]>;
     expect(Object.keys(hooks).sort()).toEqual([...HOST_EVENTS].sort());
     for (const event of HOST_EVENTS) {
-      expect(hooks[event]).toEqual([{ hooks: [{ type: "command", command: "sh", args: [LAUNCHER_ARG, "hook"] }] }]);
+      expect(hooks[event]).toEqual([{ hooks: [{ type: "command", command: `sh "${LAUNCHER_ARG}" hook` }] }]);
     }
   });
 

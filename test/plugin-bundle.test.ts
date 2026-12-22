@@ -520,7 +520,7 @@ describe("the directory flavor", () => {
     expect(Object.keys(hooks.hooks).sort()).toEqual(["PreCompact", "SessionEnd", "SessionStart", "Stop", "UserPromptSubmit"]);
     for (const groups of Object.values(hooks.hooks)) {
       for (const h of groups.flatMap((g) => g.hooks)) {
-        expect(h).toEqual({ type: "command", command: "${CLAUDE_PLUGIN_ROOT}/src/adapters/claude-code/bin/hook.js", args: [] });
+        expect(h).toEqual({ type: "command", command: '"${CLAUDE_PLUGIN_ROOT}/src/adapters/claude-code/bin/hook.js"' });
       }
     }
     expect(hooks.modules).toEqual(["./sidebar/hooks/register.tsx"]);

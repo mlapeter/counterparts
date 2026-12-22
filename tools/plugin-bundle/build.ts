@@ -323,8 +323,19 @@ interface Command {
 }
 
 /** `sh <launcher> <mode> …rest` as the entry run by its own path:
- *  `${CLAUDE_PLUGIN_ROOT}/<entry>.js …rest`. Anything else is left as it is. */
+ *  `${CLAUDE_PLUGIN_ROOT}/<entry>.js …rest`. The launcher may be written as
+ *  one string (a hook, `sh "<launcher>" <mode>`), which comes out as one
+ *  string, or as `sh` and `args` (the MCP server). Anything else is left as it is. */
 export function shebangCommand<T extends Command>(c: T, problems: string[], where: string): T {
+  const line = `sh "${LAUNCHER}" `;
+  if (c.args === undefined && c.command.startsWith(line)) {
+    const [mode = "", ...rest] = c.command.slice(line.length).trim().split(/\s+/);
+    if (!(mode in DIRECTORY_ENTRIES)) {
+      problems.push(`${where} runs the launcher in a mode with no entry: ${mode}`);
+      return c;
+    }
+    return { ...c, command: [`"\${CLAUDE_PLUGIN_ROOT}/${DIRECTORY_ENTRIES[mode as keyof typeof DIRECTORY_ENTRIES]}"`, ...rest].join(" ") };
+  }
   const args = c.args ?? [];
   if (c.command !== "sh" || args[0] !== LAUNCHER) return c;
   const mode = args[1] as keyof typeof DIRECTORY_ENTRIES;
