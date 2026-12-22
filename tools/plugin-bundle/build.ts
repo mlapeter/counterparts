@@ -196,8 +196,8 @@ export const EXTRA_KEYWORDS = ["long-term memory", "recall", "context", "local",
 export const ATTRIBUTES = ".gitattributes";
 
 /** Claude Code installs a plugin with git, which on Windows may give text
- *  files CRLF line ends, and no shell reads a script with those: a bundle that
- *  holds a shell script carries `.gitattributes` (returned, to copy), and one
+ *  files CRLF line ends. Git Bash reads a script with those, other shells do
+ *  not, so none ships that way: a bundle that holds a shell script carries `.gitattributes` (returned, to copy), and one
  *  that would not cover it is refused. */
 export function attributesFor(repo: string, files: readonly string[], problems: string[]): string[] {
   const scripts = files.filter((f) => f.endsWith(".sh"));

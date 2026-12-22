@@ -28,6 +28,8 @@ folder with a space works in all three. The server's entry is `sh` and `args`, s
 entry has no one-string form. `.gitattributes`, carried into the bundle, keeps the
 launcher's LF line ends when git installs it on Windows. `test/plugin-hook-command.test.ts` holds the hooks to this,
 and `tools/door/plugin-hook.mjs` runs the same string on Windows.
+An input that isn't Claude Code's gets nothing from the hook: no output, nothing opened
+(`bin/hook.ts#fromClaudeCode`).
 That launcher finds a runtime (below) and runs the same entry points the npm bins run.
 
 Why the root, and why it leaves npm alone:

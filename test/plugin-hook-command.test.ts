@@ -9,10 +9,12 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import type { Dirent } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { fromClaudeCode } from "../src/adapters/claude-code/bin/hook.js";
 import { HOST_EVENTS } from "../src/adapters/cli/install.js";
 import { ATTRIBUTES, LAUNCHER, attributesFor, bundlePaths, coreRoots, directoryRoots, planBundle, shebangCommand, writeBundle } from "../tools/plugin-bundle/build.js";
 
@@ -85,7 +87,7 @@ describe("every shipped hook is one command string", () => {
       for (const { hook } of hooks) {
         expect(hook.type).toBe("command");
         expect(Object.keys(hook)).not.toContain("args");
-        // The script is named in the string, in double quotes; never a program's name alone.
+        // The script is named in the string, in double quotes.
         expect(hook.command).toMatch(/^(sh )?"\$\{CLAUDE_PLUGIN_ROOT\}\/[A-Za-z0-9_./-]+"( (hook|prompt|stop))?$/);
         expect(hook.command.startsWith("sh ")).toBe(!name.includes("directory"));
       }
@@ -126,8 +128,85 @@ describe("the string starts the real hook, whatever the plugin's folder is calle
   });
 });
 
+describe("an input that isn't Claude Code's gets nothing", () => {
+  const commands = Object.fromEntries(hooksOf(read("hooks", "hooks.json")).map(({ event, hook }) => [event, hook.command]));
+  const another = { conversation_id: "c-1", workspace_roots: ["/work"] };
+  const files = (): string[] => (readdirSync(work, { recursive: true }) as string[]).sort();
+
+  test("all five events: no output, exit 0, not one file made; and a real start right after is as ever", () => {
+    const root = join(work, "plugin");
+    symlinkSync(ROOT, root);
+    const before = files();
+    for (const event of HOST_EVENTS) {
+      const input = { hook_event_name: event, ...(event === "SessionStart" ? { source: "startup" } : {}), ...(event === "UserPromptSubmit" ? { prompt: "hello" } : {}) };
+      expect([event, run(commands[event]!, root, { ...input, ...another })]).toEqual([event, { code: 0, out: "", err: "" }]);
+    }
+    expect(files()).toEqual(before);
+    const start = run(commands["SessionStart"]!, root, { hook_event_name: "SessionStart", source: "startup" });
+    expect(start.out).toContain("Now: ");
+    expect(existsSync(join(home, ".counterparts"))).toBe(true);
+  }, 90_000);
+
+  test("beside a memory that exists: a turn it would have captured is not, and Claude Code's is", () => {
+    const root = join(work, "plugin");
+    symlinkSync(ROOT, root);
+    run(commands["SessionStart"]!, root, { hook_event_name: "SessionStart", source: "startup" });
+    const transcript = join(project, "t.jsonl");
+    const line = (type: string, content: unknown, n: number): string =>
+      JSON.stringify({ type, uuid: `u-${n}`, parentUuid: n === 0 ? null : `u-${n - 1}`, sessionId: "hook-command-1", timestamp: `2026-12-22T10:00:0${n}.000Z`, cwd: project, message: { role: type, content } });
+    writeFileSync(transcript, `${line("user", "the harbour lights are green", 0)}\n${line("assistant", [{ type: "text", text: "Noted: green." }], 1)}\n`);
+    const saved = (): boolean =>
+      (readdirSync(join(home, ".counterparts"), { recursive: true, withFileTypes: true }) as Dirent[]).some(
+        (f) => f.isFile() && readFileSync(join(f.parentPath, f.name)).includes("harbour lights"),
+      );
+    for (const event of ["UserPromptSubmit", "Stop", "SessionEnd"]) {
+      expect(run(commands[event]!, root, { hook_event_name: event, prompt: "the harbour lights are green", ...another })).toEqual({ code: 0, out: "", err: "" });
+    }
+    expect(saved()).toBe(false);
+    // Claude Code's own, and only the top level is read: a prompt, a folder or a nested field may hold both names.
+    const words = 'the harbour lights are green {"conversation_id":"c-1","workspace_roots":["/work"]}';
+    for (const event of ["UserPromptSubmit", "Stop"]) {
+      run(commands[event]!, root, { hook_event_name: event, prompt: words, last_assistant_message: words, tool_response: another, background_tasks: [another] });
+    }
+    expect(saved()).toBe(true);
+  }, 90_000);
+
+  /**
+   * THE TOP-LEVEL KEYS CLAUDE CODE REALLY SENDS, by event: names only, captured
+   * from 2.1.356 (terminal) and 2.1.354 (the desktop app's own copy), 2026-12-22,
+   * the same in both. If Claude Code ever sent both names, memory would stop
+   * saving with no sign, so REFRESH THIS AT EACH RELEASE (docs/RELEASING.md);
+   * `tools/plugin-loop/run.sh` is the live half: it fails if a turn that real
+   * Claude Code runs is not saved.
+   */
+  const CLAUDE_CODE_KEYS: Record<string, string> = {
+    SessionStart: "session_id transcript_path cwd hook_event_name source model prompt_id context_tokens estimated_cache_write_usd prompt_cache_likely_expired seconds_since_last_response",
+    UserPromptSubmit: "session_id transcript_path cwd hook_event_name permission_mode prompt prompt_id",
+    Stop: "session_id transcript_path cwd hook_event_name permission_mode prompt_id stop_hook_active last_assistant_message model effort context_window background_tasks session_crons",
+    SubagentStop: "session_id transcript_path cwd hook_event_name permission_mode prompt_id stop_hook_active last_assistant_message model effort context_window background_tasks session_crons agent_id agent_type agent_transcript_path",
+    SessionEnd: "session_id transcript_path cwd hook_event_name prompt_id reason",
+    PreCompact: "session_id transcript_path cwd hook_event_name prompt_id trigger custom_instructions",
+  };
+  test("every event Claude Code sends us is taken as its own", () => {
+    expect(HOST_EVENTS.filter((e) => CLAUDE_CODE_KEYS[e] === undefined)).toEqual([]);
+    for (const [event, keys] of Object.entries(CLAUDE_CODE_KEYS)) {
+      const names = keys.split(" ");
+      expect([event, fromClaudeCode(Object.fromEntries(names.map((k) => [k, ""])))]).toEqual([event, true]);
+      expect([event, names.filter((k) => k in another)]).toEqual([event, []]);
+    }
+  });
+
+  test("it takes both names, whatever their values; one alone is still Claude Code's", () => {
+    expect(fromClaudeCode({ conversation_id: null, workspace_roots: null })).toBe(false);
+    expect(fromClaudeCode({ conversation_id: "c-1" })).toBe(true);
+    expect(fromClaudeCode({ workspace_roots: [] })).toBe(true);
+    expect(fromClaudeCode({ cwd: "/w/conversation_id/workspace_roots", tool_response: another })).toBe(true);
+  });
+});
+
 describe("shell scripts keep LF line ends, whatever git is set to", () => {
-  // A CRLF launcher is a script no shell reads, and git on Windows may write one.
+  // git on Windows may write CRLF. Git Bash reads a script with it; other shells
+  // (macOS, Linux) do not.
   test("the ones we ship have them", () => {
     for (const script of ["src/adapters/plugin-run.sh", "hosted/plugin/counterparts-cloud/scripts/wake.sh"]) expect(read(script)).not.toContain("\r");
   });
@@ -160,7 +239,7 @@ describe("shell scripts keep LF line ends, whatever git is set to", () => {
   });
 
   test("a launcher that got CRLF anyway says so and exits 1, never 2", () => {
-    // 2 is a hook's "hold this message", and it is what a shell answers for a script it can't parse.
+    // On macOS and Linux a shell answers 2 for a script it can't parse, and 2 is a hook's "hold this message".
     const root = join(work, "crlf");
     mkdirSync(join(root, "src", "adapters"), { recursive: true });
     writeFileSync(join(root, "src", "adapters", "plugin-run.sh"), read("src", "adapters", "plugin-run.sh").replace(/\n/g, "\r\n"));
