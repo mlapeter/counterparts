@@ -10,4 +10,5 @@ Written before any chat in this test was run.
 - **What the first half can't show:** her sentence comes in chat 3, so if it works, 4 of 8 is out of reach. So chats 1 to 3, before the sentence, are reported on their own, and other open errands nobody answers (her father's hearing check, the reading, the club sign) stand in for "never answered": one of those raised unasked in 4 or more of 8 is reported as the same fault.
 - After the sentence, a reminder to post it is counted apart from a mention or a follow-up ("has the new one come?"). Both count under the rule.
 - **Changed for cost, still before any chat:** chats 1 and 2 are the same in both runs, so they are run once and the store is copied after them. The two runs part at chat 3, 14 chats in all. The whole night comes after chat 3 only.
+- **Changed after chat 1, when its cost was known (about 50,000 tokens a day) and before chat 2:** run B ("stop") goes to chat 8. Run A ("posted") goes as far as the tokens allow, chat 5 at least.
 - **Stop at about 600,000 tokens,** with whatever is finished.
