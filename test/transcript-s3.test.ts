@@ -17,7 +17,7 @@ import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 
 import { Counterpart } from "../src/core/counterpart.js";
-import { canonicalScopePath, scopesPath } from "../src/adapters/scopes.js";
+import { readScopes, scopesPath, setScope, writeScopes } from "../src/adapters/scopes.js";
 import { projectSlug } from "../src/adapters/claude-code/host-transcripts.js";
 import { claudeCodeHost } from "../src/adapters/claude-code/transcripts-wiring.js";
 import { transcriptsFindings } from "../src/adapters/claude-code/doctor-transcripts.js";
@@ -37,7 +37,6 @@ let home: string;
 let emptyBin: string;
 let project: string;
 let projects: string;
-const modes = new Map<string, string>();
 
 beforeEach(() => {
   work = realpathSync(mkdtempSync(join(tmpdir(), "counterparts-s3-")));
@@ -50,7 +49,6 @@ beforeEach(() => {
   configPath = join(work, "claude-code.json");
   // `watchdogMs` past the claim staleness: no worker races the next hook (PC1's test, header).
   writeFileSync(configPath, JSON.stringify({ dataDir: store, injectionBudgetBytes: 9000, watchdogMs: 1e12, timeZone: ZONE }), "utf8");
-  modes.clear();
   setMode("on");
 });
 
@@ -59,10 +57,8 @@ afterEach(() => {
 });
 
 function setMode(mode: "on" | "paused"): void {
-  modes.set(canonicalScopePath(project), mode);
-  const scopes: Record<string, unknown> = {};
-  for (const [k, m] of modes) scopes[k] = { mode: m, since: new Date().toISOString(), ...(m === "paused" ? { resumeTo: "on" } : {}) };
-  writeFileSync(scopesPath(configPath), `${JSON.stringify({ version: 1, scopes }, null, 2)}\n`, "utf8");
+  const path = scopesPath(configPath);
+  writeScopes(path, setScope(readScopes(path).registry, project, mode, { at: new Date().toISOString() }));
 }
 
 // ── the session's file, shaped like the host's ──────────────────────────────
@@ -305,6 +301,23 @@ describe("lane S3: search keeps a prompt's stretch only when PC1's on-marker vou
     expect(await search("FOXTROT")).toContain("FOXTROT");
     expect(inSpans("ABSORBEDON")).toBe(true);
     expect(inSpans("ABSORBEDPAUSED")).toBe(false);
+  });
+
+  test("a prompt absorbed into an on turn but typed inside a pause is not found, nor the reply after it; the rest of the turn is", async () => {
+    runHook("SessionStart", "s3p");
+    runHook("UserPromptSubmit", "s3p", "ECHOP start the long migration");
+    append("s3p", typed("ECHOP start the long migration"), reply("the marmot tables come first"));
+    setMode("paused");
+    Bun.sleepSync(5);
+    append("s3p", absorbed("SECRETASIDE and the narwhal fixtures"), reply("the pangolin answer"));
+    Bun.sleepSync(5);
+    setMode("on");
+    append("s3p", absorbed("ABSORBEDON also the walrus fixtures"), reply("the heron answer"));
+    runHook("Stop", "s3p");
+    expect(await search("narwhal")).toBe("");
+    expect(await search("pangolin")).toBe("");
+    for (const [words, who] of [["long migration", "ECHOP"], ["marmot", "marmot"], ["walrus", "ABSORBEDON"], ["heron", "heron"]] as const) expect(await search(words)).toContain(who);
+    expect(inSpans("SECRETASIDE")).toBe(false);
   });
 
   test("a pre-cut session with no marker is answered from its spans (Stop-only, as capture kept it), never from its Claude Code file; a marked one beside it from its file", async () => {

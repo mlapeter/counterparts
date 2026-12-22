@@ -234,16 +234,27 @@ export function onSince(verdict: ScopeVerdict): number {
   return times.length === 0 ? Number.NaN : Math.max(...times);
 }
 
+/** A stretch memory was not on, epoch ms: from, up to but not at `to`. */
+export type Pause = { readonly from: number; readonly to: number };
+
 /**
  * The latest finished pause of this event's folders, epoch ms: the one that
  * ended last. A pair that makes no sense (ends before it starts, or later than
- * `now`) counts as none.
+ * `now`) counts as none. A folder still not on: its running one, with no end.
  */
-export function lastPause(verdict: ScopeVerdict, now: number): { from: number; to: number } | undefined {
-  return [verdict.entry, ...(verdict.alsoOn ?? [])]
+export function lastPause(verdict: ScopeVerdict, now: number): Pause | undefined {
+  const entry = verdict.entry;
+  if (entry !== null && stanceOfMode(entry.mode) !== "on") return { from: Date.parse(entry.pause?.from ?? entry.since), to: Number.POSITIVE_INFINITY };
+  return [entry, ...(verdict.alsoOn ?? [])]
     .map((e) => ({ from: Date.parse(e?.pause?.from ?? ""), to: Date.parse(e?.pause?.to ?? "") }))
     .filter((p) => p.from < p.to && p.to <= now)
     .sort((a, b) => b.to - a.to)[0];
+}
+
+/** Each folder's `lastPause`, by one read of the registry at `file`. No file, or one that will not read: none. */
+export function pausesIn(file: string | undefined, now: number): (folder: string) => Pause | undefined {
+  const registry = file === undefined ? null : readScopes(file).registry;
+  return (folder) => lastPause(lookupScope(registry, folder), now);
 }
 
 /** `<config dir>/scopes.json` — beside the file `config-path.ts` resolved. */

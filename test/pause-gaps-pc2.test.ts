@@ -24,7 +24,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { type ScopeMode, canonicalScopePath, readScopes, scopesPath, setScope, writeScopes } from "../src/adapters/scopes.js";
-import { PROMPT_MARK_STAMP_MS, PROMPT_MARK_WINDOW_MS, matchMarks, vouchedStarts } from "../src/adapters/lifecycle.js";
+import { PROMPT_MARK_STAMP_MS, PROMPT_MARK_WINDOW_MS, matchMarks, pausedRides, vouchedStarts } from "../src/adapters/lifecycle.js";
 import { AGENT_FOOTER, HANDBACK_PREAMBLE, PEER_FOOTER, PEER_LEAD_IN, taskNotification } from "./host-frames-fixture.js";
 
 setDefaultTimeout(120_000);
@@ -95,12 +95,14 @@ function reply(text: string, at?: number): Record<string, unknown> {
 }
 
 /** A prompt typed while the model worked, absorbed into the running turn. */
-function absorbed(text: string): Record<string, unknown> {
+function absorbed(text: string, at?: number, cwd?: string): Record<string, unknown> {
+  const timestamp = stamp(at);
   return {
     type: "attachment",
     uuid: randomUUID(),
-    timestamp: stamp(),
-    attachment: { type: "queued_command", commandMode: "prompt", origin: { kind: "human" }, prompt: text },
+    timestamp,
+    ...(cwd === undefined ? {} : { cwd }),
+    attachment: { type: "queued_command", commandMode: "prompt", origin: { kind: "human" }, humanTurn: true, prompt: text, timestamp },
   };
 }
 
@@ -995,5 +997,225 @@ describe("the same words again, with no reply between (2026-12-22)", () => {
     expect(vouchedStarts(again(at + PROMPT_MARK_WINDOW_MS + 1), [{ ...mark, repeat: true }]).size).toBe(0);
     expect(vouchedStarts(again(), [{ ...mark, repeat: true }]).size).toBe(0);
     expect([...vouchedStarts(again(), [mark])]).toEqual([1]);
+  });
+});
+
+describe("a prompt absorbed into a turn that was on, typed inside a pause (2026-12-22)", () => {
+  /** What the boundary rows say was refused, summed. */
+  const refused = (): number => {
+    const db = new Database(join(store, "counterparts.sqlite"), { readonly: true });
+    try {
+      const rows = db.query("SELECT payload FROM events WHERE name = 'adapter.boundary'").all() as { payload: string }[];
+      return rows.reduce((n, r) => n + ((JSON.parse(r.payload) as { refusedPrompts?: number }).refusedPrompts ?? 0), 0);
+    } finally {
+      db.close();
+    }
+  };
+  /** A folder on for an hour, and a turn typed in it that is still running. */
+  const running = (session: string, cwd = project): void => {
+    writeFileSync(scopesPath(configPath), JSON.stringify({ version: 1, scopes: { [canonicalScopePath(project)]: { mode: "on", since: new Date(Date.now() - 3_600_000).toISOString() } } }), "utf8");
+    runHook("SessionStart", session);
+    const entry = typed("KEPT-START a long task");
+    runHook("UserPromptSubmit", session, { prompt: "KEPT-START a long task", cwd });
+    append(entry, reply("KEPT-BEFORE the first half"));
+    sleep(5);
+  };
+  /** The person types into the running turn: the hook fires, then the host writes the line. */
+  const interject = (session: string, text: string, cwd?: string): void => {
+    const entry = absorbed(text, undefined, cwd);
+    runHook("UserPromptSubmit", session, { prompt: text, ...(cwd === undefined ? {} : { cwd }) });
+    append(entry);
+    sleep(5);
+  };
+  const paused = (session: string): void => {
+    setMode(project, "paused");
+    sleep(5);
+    interject(session, "SECRET-ASIDE the shed key");
+  };
+  const resume = (): void => {
+    setMode(project, "on");
+    sleep(5);
+  };
+  const keptTheStart = (): void => {
+    expect(grepStore("KEPT-START")).toBeGreaterThan(0);
+    expect(grepStore("KEPT-BEFORE")).toBeGreaterThan(0);
+  };
+
+  test("the turn ends while still paused: the words and the reply after them are refused, what stood before them is kept", () => {
+    running("a1");
+    paused("a1");
+    append(reply("SECRET-REPLY about the shed key"));
+    runHook("Stop", "a1");
+    resume();
+    type("a1", "KEPT-NEXT turn");
+    runHook("Stop", "a1");
+    expect(grepStore("SECRET-")).toBe(0);
+    keptTheStart();
+    expect(grepStore("KEPT-NEXT")).toBeGreaterThan(0);
+    expect(refused()).toBe(1);
+  });
+
+  test("resumed inside the turn: a prompt typed after the resume ends the refusal, in the same turn", () => {
+    running("a2");
+    paused("a2");
+    append(reply("SECRET-REPLY about the shed key"));
+    resume();
+    append(reply("SECRET-STILL the same answer"));
+    interject("a2", "KEPT-ASIDE also the gate");
+    append(reply("KEPT-REPLY the gate is shut"));
+    runHook("Stop", "a2");
+    expect(grepStore("SECRET-")).toBe(0);
+    keptTheStart();
+    expect(grepStore("KEPT-ASIDE")).toBeGreaterThan(0);
+    expect(grepStore("KEPT-REPLY")).toBeGreaterThan(0);
+    expect(refused()).toBe(1);
+  });
+
+  test("a compaction between: the cursor inside the refused part, the rest of the reply is still refused", () => {
+    running("a3");
+    paused("a3");
+    resume();
+    runHook("PreCompact", "a3");
+    append(reply("SECRET-REPLY about the shed key"));
+    runHook("Stop", "a3");
+    expect(grepStore("SECRET-")).toBe(0);
+    keptTheStart();
+    expect(refused()).toBe(1);
+  });
+
+  test("the first Stop ask after the resume says memory was paused", () => {
+    running("a4");
+    sleep(1_100); // past `MARKED_NEAR_MS`: a pause takes a command
+    paused("a4");
+    append(reply("SECRET-REPLY about the shed key"));
+    resume();
+    for (let i = 0; i < 5; i++) type("a4", `KEPT-ON ${String(i)}`);
+    expect(stopContext("a4")).toContain(PAUSE_LINE);
+    expect(grepStore("SECRET-")).toBe(0);
+  });
+
+  test("a pause that lasted across the session's end and its return", () => {
+    running("a5");
+    paused("a5");
+    append(reply("SECRET-REPLY about the shed key"));
+    runHook("SessionEnd", "a5");
+    runHook("SessionStart", "a5");
+    resume();
+    type("a5", "KEPT-NEXT turn");
+    runHook("Stop", "a5");
+    expect(grepStore("SECRET-")).toBe(0);
+    keptTheStart();
+    expect(grepStore("KEPT-NEXT")).toBeGreaterThan(0);
+  });
+
+  test("a second pause after it: the earlier one is still known by the marker written between them", () => {
+    running("a6");
+    paused("a6");
+    append(reply("SECRET-REPLY about the shed key"));
+    resume();
+    type("a6", "KEPT-NEXT turn");
+    setMode(project, "paused");
+    sleep(5);
+    resume();
+    runHook("Stop", "a6");
+    expect(grepStore("SECRET-")).toBe(0);
+    keptTheStart();
+    expect(grepStore("KEPT-NEXT")).toBeGreaterThan(0);
+  });
+
+  test("a folder paused under a settings file from before pauses were recorded", () => {
+    running("a7");
+    const scopes = { [canonicalScopePath(project)]: { mode: "paused", since: new Date().toISOString(), resumeTo: "on" } };
+    writeFileSync(scopesPath(configPath), JSON.stringify({ version: 1, scopes }), "utf8");
+    sleep(5);
+    interject("a7", "SECRET-ASIDE the shed key");
+    append(reply("SECRET-REPLY about the shed key"));
+    scopeCli("--resume");
+    runHook("Stop", "a7");
+    expect(grepStore("SECRET-")).toBe(0);
+    keptTheStart();
+  });
+
+  for (const over of [false, true]) {
+    test(`typed in a subfolder whose own pause is ${over ? "over" : "still running"}, the turn ending in the on folder above it`, () => {
+      const sub = join(project, "sub");
+      mkdirSync(sub, { recursive: true });
+      running("a8");
+      setMode(sub, "paused");
+      sleep(5);
+      interject("a8", "SECRET-ASIDE the shed key", sub);
+      append(reply("SECRET-REPLY about the shed key"));
+      if (over) setMode(sub, "on");
+      runHook("Stop", "a8");
+      expect(grepStore("SECRET-")).toBe(0);
+      keptTheStart();
+      expect(refused()).toBe(1);
+    });
+
+    test(`typed in an on folder while a subfolder's pause is ${over ? "over" : "still running"}: kept`, () => {
+      const sub = join(project, "sub");
+      mkdirSync(sub, { recursive: true });
+      running("a9");
+      setMode(sub, "paused");
+      sleep(5);
+      interject("a9", "KEPT-ASIDE also the gate", project);
+      append(reply("KEPT-REPLY the gate is shut"));
+      if (over) setMode(sub, "on");
+      runHook("Stop", "a9");
+      keptTheStart();
+      expect(grepStore("KEPT-ASIDE")).toBeGreaterThan(0);
+      expect(grepStore("KEPT-REPLY")).toBeGreaterThan(0);
+      expect(refused()).toBe(0);
+    });
+  }
+
+  test("typed while on, taken in only after a pause and a resume: kept", () => {
+    running("b1");
+    const entry = absorbed("KEPT-ASIDE also the gate");
+    sleep(5);
+    setMode(project, "paused");
+    sleep(5);
+    resume();
+    append(entry, reply("KEPT-REPLY the gate is shut"));
+    runHook("Stop", "b1");
+    keptTheStart();
+    expect(grepStore("KEPT-ASIDE")).toBeGreaterThan(0);
+    expect(grepStore("KEPT-REPLY")).toBeGreaterThan(0);
+    expect(refused()).toBe(0);
+  });
+
+  for (const [name, write] of [
+    ["nothing written", () => undefined],
+    ["the folder set on again", () => scopeCli("--on")],
+    ["set on at a time still ahead", () => setMode(project, "on", Date.now() + 3_600_000)],
+    ["a pause that ended at a time still ahead", () => (setMode(project, "paused", Date.now() - 1_000), setMode(project, "on", Date.now() + 3_600_000))],
+    ["a pause that ends before it starts", () => (setMode(project, "paused", Date.now() + 3_600_000), setMode(project, "on"))],
+    ["a settings file that will not read", () => writeFileSync(scopesPath(configPath), "{", "utf8")],
+  ] as const) {
+    test(`no pause (${name}): the whole turn is kept`, () => {
+      running("b2");
+      const entry = absorbed("KEPT-ASIDE also the gate");
+      write();
+      append(entry, reply("KEPT-REPLY the gate is shut"));
+      runHook("Stop", "b2");
+      keptTheStart();
+      expect(grepStore("KEPT-ASIDE")).toBeGreaterThan(0);
+      expect(grepStore("KEPT-REPLY")).toBeGreaterThan(0);
+      expect(refused()).toBe(0);
+    });
+  }
+
+  test("the rule, directly: where a refused part starts and ends", () => {
+    const start = { prompt: { key: "s", sentAt: 1 } };
+    const at = (sentAt?: number, cwd?: string) => ({ absorbed: { key: "a", ...(sentAt === undefined ? {} : { sentAt }), ...(cwd === undefined ? {} : { cwd }) } });
+    const none = () => undefined;
+    const marks = [{ pause: { from: 10, to: 20 } }, {}];
+    // Before it, inside it, at its end; then a start.
+    expect([...pausedRides([start, {}, at(9), {}, at(10), {}, at(20), {}, at(19), start, {}], marks, none, null)]).toEqual([[4, 4], [5, 4], [8, 8]]);
+    // No time decides nothing: it rides with what stands before it.
+    expect([...pausedRides([start, at(), {}, at(15), at(), {}], marks, none, null)]).toEqual([[3, 3], [4, 3], [5, 3]]);
+    // The session's folder is asked for every prompt, another only for one typed in it.
+    const pauseOf = (f: string) => (f === "/home" ? { from: 30, to: 40 } : f === "/sub" ? { from: 50, to: Number.POSITIVE_INFINITY } : undefined);
+    expect([...pausedRides([start, at(35), at(55), at(35, "/sub"), at(55, "/sub"), at(55, "/other")], [], pauseOf, "/home").keys()]).toEqual([1, 3, 4]);
   });
 });
