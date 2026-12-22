@@ -1018,7 +1018,7 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   excerpt KEEPS the head (variant B, from the OM-3 re-run, where windows that dropped a
   head's date or main fact broke answers): the body's first sentence, or its first 100
   characters at a word when it runs past 200, then " … ", then the window in the room left
-  (700; 500, then 300, for an answer stepped back; 300 for a chapter).
+  (700; 600, 500, then 300, for an answer stepped back; 300 for a chapter).
   **WHOLE SENTENCES** (2026-12-22, `core/excerpt.ts`): head and window finish the
   sentence their room runs out in, or, when that doesn't fit, close at the last sentence end
   before it that keeps the match; then the whole sentences in the next 80 characters come along, and a longer
@@ -1026,8 +1026,9 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   opens on a sentence too, never on a clause after ";" or ":", and earlier for a short
   sentence or a limit on sharing before it. Past the room by half of it at most (200 at
   most), twice: `mostShown`. With no sentence end in reach it is cut at a word. Whatever
-  is left out is said after the words, counted, with the id: `[812 more characters not
-  shown: open mem_…]`, or `[cut mid-sentence, 812 characters not shown: open mem_…]`.
+  is left out is said after the words, counted: `[812 more characters: open it]`, or `[cut
+  mid-sentence, 812 more characters: open it]`; the id is on the head line (a turn's loud line,
+  which shows none, names it).
   Why: a confidence was passed on every time an excerpt cut off its condition, and "…"
   was not read as a warning. A condition further off than that is NOT shown, and nothing
   says that there is one: only how much is missing.
@@ -1068,7 +1069,7 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   opening it by id credits as any open. The durable `mcp.recall` row carries it apart, as
   `tail` (count) and `tailIds` (bounded), so a later open can be joined to it. About
   2–2.3 KB with titles cut at 80 (`FACTS_TAIL_TITLE_CHARS`, LC1 2026-12-10; was 48). When
-  the answer runs out of room, every excerpt steps back from 700 to 500 (2026-12-22), then to the 300 excerpt, first
+  the answer runs out of room, every excerpt steps back from 700 to 600, then 500 (2026-12-22), then to the 300 excerpt, first
   (LC1: the one QX1 would focus at 300, `FactItem.short`), then "also due", the matches
   from before the window and this tail go, before any excerpt is cut below 300
   (then excerpts 300 → 150 → 60 → 0; review of #544 — it went after the cut to 60 before). Only deliberate facts answers change — ambient footnotes and meaning mode

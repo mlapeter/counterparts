@@ -1067,7 +1067,7 @@ function readingsFor(
       by: r.source === "dreamed" ? ("dreamed" as const) : ("reflected" as const),
       date: r.created_at === null ? r.learned_on : localDay(r.created_at, zone) ?? r.learned_on,
       title: clip(oneLine(r.title ?? firstLine(r.body)), TITLE_CHARS),
-      excerpt: headShown(r.body, 160, r.id),
+      excerpt: headShown(r.body, 160),
     }));
 }
 

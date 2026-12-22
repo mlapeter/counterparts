@@ -2867,24 +2867,27 @@ the reserve is newly held (`firstCutAtRefusal`, was `firstCutToo`); otherwise th
   memory can close the same way.
 - **It finishes the sentence its room runs out in** when that fits, and steps back only when it doesn't. The first version
   closed at the nearest end, before or after; BENCHMARKS found a memory whose 700 characters used to reach into the
-  sentence asked about and then stopped one sentence short of it. The words shown are about as long as before either way (+30
-  characters an excerpt on average, 406 at most).
-- **What is no longer shown is mostly the step, not the stepping back.** Of the pieces the old answers showed, 9 in 10 of the
-  lost ones are in answers that no longer fit at 700 and went to 500 (82 of 227 are there now; 57 stay at 700, from
-  136): the notes and the finished sentences take that room.
+  sentence asked about and then stopped one sentence short of it. The words shown are a little
+  longer than before (+54 characters an excerpt on average, 406 at most).
+- **What is no longer shown is mostly the step, not the stepping back.** Notes and finished sentences take room, so more
+  answers step down. With 500 alone between 700 and 300 and a longer note (it repeated the id), 57 of 227 answers stayed
+  at 700 (136 before) and 10.7% of the pieces the old answers showed were gone. A shorter note and a 600 step: 64 at 700,
+  26 at 600, 68 at 500, 69 at 300 (91 before), and 7.2% gone, 4.3% as whole sentences, the rest halves of sentences the
+  old cut left. Tried in a copy, not built: stepping the lowest-ranked results down first, one at a time: 5.0% (2.7%),
+  for answers 12% longer than before instead of 7.5%.
 - **What comes along** is a general rule (whole sentences in the next 80 characters, in any language) and an English
   word list for longer ones. The list only decides whether a sentence is shown; it marks nothing. It misses other
   languages, a limit put another way ("he'd be crushed to hear it") when that sentence is long, and any limit
   further off than the reach.
 - **By the step, never the length** (`facts.ts#shownAt`). The render used to cut again whatever ran past its step,
   which would have undone the finished sentence.
-- **500 between 700 and 300** (`FACTS_MIDDLE_CHARS`). The notes and finished sentences alone pushed 70 of the 227
-  answers from 700 to 300. With the middle step six to nine did.
+- **600 and 500 between 700 and 300** (`FACTS_MIDDLE_CHARS`). The notes and finished sentences alone pushed 70 of the 227
+  answers from 700 to 300. With the two steps one did.
 - **Whether to move the window is still decided on the plain room**, not the words past it: a head that ran on to
   the match would hide what follows the match.
-- **Cost:** an answer +734 to +737 characters on average (7%), +3,028 at most; the longest answer and the 12,000
+- **Cost:** an answer +768 to +770 characters on average (7.5%), +2,954 at most; the longest answer and the 12,000
   ceiling did not move, and no answer lost its title list or its before-the-window block.
-- **The 500 excerpt is made from the whole words** (`FactItem.middle`), like the 300 one. Cut from the 700 one, it lost
+- **The 600 and 500 excerpts are made from the whole words** (`FactItem.middle`), like the 300 one. Cut from the 700 one, 500 lost
   a match that sat between 500 and 700 characters in (review of 0434e11a: 6 of 10 kept, against 10 of 10 before). A
   head excerpt now carries where its match is (`match`), so 150 and 60 keep it too.
 - **Runs of stops or spaces** were read from each of their characters: 60,000 dots took 21 s. `STOP` and `BREAKS` now
