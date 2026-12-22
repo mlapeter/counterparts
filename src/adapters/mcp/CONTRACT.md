@@ -116,7 +116,7 @@ load-bearing, and this adapter is designed on the assumption that it will be use
 
 **Inputs** — MCP tool calls:
 `note(text[, salience, relevance, emotional, predictive, kind, title, updates])`,
-`recall(handle | ids[, part] | question, mode[, page])`, `status()`, `session_end(session, memories[], handoff?,
+`recall(handle | ids[, part] | question[, mode][, page])`, `status()`, `session_end(session, memories[], handoff?,
 writeUp?, part?)` whose
 entries take the same optional dimensions — `handoff` (2026-09-20, E1) is a FIELD on the
 call and never one of the entries: it is this directory's working context, filed by
@@ -828,8 +828,12 @@ them.
 
 Working defaults, held lightly; the revisit (a few days of daily use) checks them.
 
-- **[M]** A `question` needs `mode`: `facts` or `meaning`, no default (`mode-required`,
-  `mode-unknown`, each naming both modes). `ids` and `handle` take none: a `mode` beside
+- **[M]** A `question` takes `mode`: `facts` or `meaning`. With none it is a facts search,
+  and the answer says so and names the other mode (`modeDefaulted`; 2026-12-22, #847). Until
+  then it was refused (`mode-required`), so the caller had to say which question it was
+  asking; a host that loads tools late guesses `{query}`, and some models took the refusal
+  for memory failing. An unknown mode is still refused, naming both (`mode-unknown`): the
+  caller meant something, and facts might not be it. `ids` and `handle` take none: a `mode` beside
   one is ignored and the result says so (`modeIgnored`). Each mode is its own path with
   its own ranking; the answer is its rendering, shipped as `answer`, with the `ids` it
   showed. Those ids feed the seen set (`note.feelingsNow`) and the `asked` records, so
@@ -1040,8 +1044,11 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   mid-sentence, 812 more characters: open it]`; the id is on the head line (a turn's loud line,
   which shows none, names it).
   Why: a confidence was passed on every time an excerpt cut off its condition, and "…"
-  was not read as a warning. A condition further off than that is NOT shown, and nothing
-  says that there is one: only how much is missing.
+  was not read as a warning. In a facts answer the first sentence left out that `LIMIT` knows is shown
+  after the note, at every step (`focusWithRequest`; past 240 characters, the part around the limit), and a memory with
+  under 300 characters left is shown whole when the answer fits that way (`FACTS_FILL_CHARS`).
+  A condition `LIMIT` doesn't know, further off, is NOT shown, and nothing says that there
+  is one: only how much is missing.
   When that sentence only repeats the title (the head line shows it), the window has the
   room alone, "…" in front. A memory with no title has its first 80 characters on the head line,
   and the kept head part may say them again: on purpose — the excerpt is read as one piece,

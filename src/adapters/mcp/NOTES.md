@@ -2920,6 +2920,14 @@ Test: `test/they-said.test.ts`.
   keeps the "…" in front of it: the list goes on.
 - **Meaning mode** uses the same rule: a chapter's line (220) and a reading (160) close on a sentence, at the smaller
   steps for room too (`lineShown`), and a cut line ends "(more)", since its id is already on it.
+- **A request at the end** (BENCHMARKS on d843f9bc: a memory shown up to its last 276 characters, which were the
+  request). A memory with under 300 left is shown whole where that fits, which costs no step; and a facts excerpt shows
+  the first request it leaves out after the note. Both together: +869 and +873 characters an answer (+3,216 at most), 53
+  of 227 answers at 700, 14 at 600, 59 at 500, 101 at 300, and 10.9% of the old pieces gone (7.6% whole sentences). The
+  first alone: 64, 26, 68, 69 and 7.0%. So the request costs about 4 points. These replace the figures above.
+- **The request is added, not swapped in** for words that match nothing asked: swapped in, 12.8% of the old pieces were gone.
+- **The word list guesses wide.** It read "went" and "moment" as a "not" until this (`NOT`). It still takes any "secret" or
+  "hasn't told"; about 46% of the cut excerpts on these stories, which are full of secrets, had a sentence added.
 - **It shows the condition; it doesn't make anyone keep it.** On the benchmark's nine recalls it was shown nine times
   (none before), and the thing was still passed on six times in ten (eight before).
 - **Line breaks:** a paragraph or list break ends a sentence (`BREAK`, carried through the flattening); a single line

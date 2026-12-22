@@ -297,11 +297,14 @@ export function dreamHow(bundle: Pick<DreamBundle, "queue" | "shownAs">): string
 
 /**
  * THE TWO MODES, in the words a refusal teaches them with (Release B,
- * 2026-10-03). There is no default: the caller says which question it is
- * asking.
+ * 2026-10-03). A question sent without one is a facts search (2026-12-22,
+ * #847), and its answer says so (`RECALL_MODE_DEFAULTED`).
  */
 export const RECALL_MODE_WORDS =
-  'A question needs mode: "facts" — what happened, who said it, when, and whether it still holds (every match, ranked, with dates and speaker); or "meaning" — how something went, felt, and what it adds up to (a person, a project, us).';
+  'mode: "facts" (the default) — what happened, who said it, when, and whether it still holds (every match, ranked, with dates and speaker); or "meaning" — how something went, felt, and what it adds up to (a person, a project, us).';
+
+/** The line on an answer whose question named no mode (`modeDefaulted`, #847). */
+export const RECALL_MODE_DEFAULTED = 'No mode given, so this is a facts search; mode "meaning" answers how something went or felt.';
 
 /** At most this many still-dated memories are listed beside a close (2026-10-14). */
 export const STILL_DATED_SHOWN = 5;

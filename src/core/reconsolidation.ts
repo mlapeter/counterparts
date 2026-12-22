@@ -2621,10 +2621,10 @@ export interface HeldUpdate {
   readonly shared: number;
 }
 
-/** A held memory's title and text, shaped for the writer (`HeldUpdate`). */
-export function heldView(row: Pick<MemoryRow, "id" | "title" | "body">): { title: string | null; text: string | null } {
+/** A held memory's title and text, shaped for the writer (`HeldUpdate`); a chapter's summary less its sentences about a deleted memory. */
+export function heldView(store: Store, row: Pick<MemoryRow, "id" | "title" | "body">): { title: string | null; text: string | null } {
   const title = row.title === null || row.title.trim().length === 0 ? lineOf({ body: row.body }) || null : row.title;
-  return { title, text: headShown(row.body, CONTRADICTION_TUNABLES.HELD_TEXT_CHARS) };
+  return { title, text: headShown(shownBody(store, row.id, row.body), CONTRADICTION_TUNABLES.HELD_TEXT_CHARS) };
 }
 
 /** One held `updates`, as its durable row recorded it (`CONTRADICTION_HELD_EVENT`). */

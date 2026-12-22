@@ -1114,7 +1114,7 @@ describe("recall — deliberate retrieval", () => {
     );
   });
 
-  test("a question needs a mode — there is no default — and an address takes none (Release B, 2026-10-03)", async () => {
+  test("a question takes a mode, facts when none is sent, and an address takes none (Release B, 2026-10-03; #847)", async () => {
     const s = server();
     seed(s.counterpart);
     const id = s.counterpart.store.put({
@@ -1123,16 +1123,18 @@ describe("recall — deliberate retrieval", () => {
       title: "Sourdough starter",
       body: "The sourdough starter died after two weeks of neglect and needs daily feeding.",
     });
-    // No mode: refused, and the refusal teaches both modes.
+    // No mode: a facts search, and the answer names the other mode.
     const bare = await s.call("recall", { question: "what happened to my sourdough starter" });
-    expect(bare.isError).toBe(true);
-    expect(payload(bare)["reason"]).toBe("mode-required");
-    expect(String(payload(bare)["modes"])).toContain('"facts"');
-    expect(String(payload(bare)["modes"])).toContain('"meaning"');
+    expect(bare.isError).toBeUndefined();
+    expect(payload(bare)["mode"]).toBe("facts");
+    expect(payload(bare)["ids"]).toContain(id);
+    expect(String(payload(bare)["modeDefaulted"])).toContain('"meaning"');
     // An unknown mode: refused by name.
     const odd = await s.call("recall", { question: "sourdough", mode: "vibes" });
     expect(odd.isError).toBe(true);
     expect(payload(odd)["reason"]).toBe("mode-unknown");
+    expect(String(payload(odd)["modes"])).toContain('"facts"');
+    expect(String(payload(odd)["modes"])).toContain('"meaning"');
     // A bad page is refused too.
     expect(payload(await s.call("recall", { question: "sourdough", mode: "facts", page: 0 }))["reason"]).toBe(
       "page-not-a-positive-integer",

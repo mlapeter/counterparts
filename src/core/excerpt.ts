@@ -92,7 +92,7 @@ function pastSpace(text: string, at: number): number {
  * would be crushed to hear it."). Those come along only when they are short
  * (`FOLLOW_CHARS`), which asks nothing of the words.
  */
-const NOT = "(?:\\p{L}+n['’]?t|not|never|cannot|nobody|no one|without|rather not)";
+const NOT = "(?:\\p{L}+n['’]t|(?:do|does|did|ca|wo|should|must|have|has|had|would|could)nt|not|never|cannot|nobody|no one|without|rather not)";
 const LIMIT = new RegExp(
   [
     `\\b${NOT}\\b[^.!?]{0,60}\\b(?:tell(?:ing)?|told|say(?:ing)?|mention(?:ed|ing)?|repeat(?:ed|ing)?|shar(?:e|ed|ing)|pass(?:ed|ing)? (?:it|this|that|them)|spread|let (?:on|slip)|bring (?:it|this|that) up|find(?:ing)? out|hear(?:s|d|ing)? (?:of|it|this|that))\\b`,
@@ -119,6 +119,25 @@ export function lineShown(text: string, limit: number): string {
 /** Does this limit who may be told? (`LIMIT`.) */
 export function limitsSharing(words: string): boolean {
   return LIMIT.test(words);
+}
+
+/** A sentence that limits sharing is shown whole up to this long; past it, the part around the limit. */
+export const REQUEST_CHARS = 240;
+
+/** Every sentence of `text` that limits who may be told, in order, with where the limit is in it. */
+export function requestsIn(text: string): { readonly start: number; readonly words: string; readonly at: number; readonly end: number }[] {
+  const out: { start: number; words: string; at: number; end: number }[] = [];
+  if (!LIMIT.test(text)) return out;
+  let from = 0;
+  for (const end of sentenceEnds(text, 1, text.length)) {
+    if (end <= from) continue;
+    const start = pastSpace(text, from);
+    const words = text.slice(start, end);
+    const m = LIMIT.exec(words);
+    if (m !== null) out.push({ start, words, at: m.index, end: m.index + m[0].length });
+    from = end;
+  }
+  return out;
 }
 
 /** Whole sentences up to this far past an excerpt's end, or before its start, come along whatever they say: the general rule, in any language. */
@@ -258,5 +277,5 @@ export function headShown(body: string, limit: number, over = overOf(limit), id:
  */
 export function leftOut(chars: number, mid: boolean, id: string | null = null): string {
   const n = String(Math.max(1, chars));
-  return `[${mid ? "cut mid-sentence, " : ""}${n} more characters: open ${id ?? "it"}]`;
+  return `[${mid ? "cut mid-sentence, " : ""}${n} more characters: ${id === null ? "open it" : `recall ${id}`}]`;
 }

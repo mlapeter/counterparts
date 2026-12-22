@@ -143,7 +143,7 @@ describe("QX1: the facts excerpt opens on the part the question reaches", () => 
 
   test("a window that reaches the body's end has no closing mark", async () => {
     const s = server();
-    const id = await seeded(s, OPENING + MIDDLE + LATE);
+    const id = await seeded(s, OPENING + MIDDLE + MIDDLE + MIDDLE + LATE);
     const answer = String(body(await s.call("recall", { question: "What did Zqcaroline's sign at the march say?", mode: "facts" }))["answer"]);
     const excerpt = excerptOf(answer, id);
     expect(excerpt).toContain("Trans Lives Matter");

@@ -90,10 +90,18 @@ describe("through MCP recall", () => {
     expect(words).toContain(`… Please don't tell Sam any of this. ${TOLD}.`);
   });
 
-  test("the condition far from the match is not shown, and the answer says how much isn't", async () => {
+  test("a request far from the match is shown after the note of what is left out", async () => {
     const text = `${TOLD}. ${pad("rye", 1500)}Please don't tell Sam about it. ${pad("dusk", 300)}`.trim();
     const { words } = await shown(text);
-    expect(words).not.toContain("tell Sam");
+    const m = /^(.*) \[(\d+) more characters: open it\] Please don't tell Sam about it\.$/.exec(words);
+    expect(m?.[1]).toStartWith(TOLD);
+    expect(Number(m?.[2])).toBe(text.length - String(m?.[1]).length - "Please don't tell Sam about it.".length);
+  });
+
+  test("one put in words it doesn't know is not shown, and the answer says how much isn't", async () => {
+    const text = `${TOLD}. ${pad("rye", 1500)}Sam would be crushed. ${pad("dusk", 300)}`.trim();
+    const { words } = await shown(text);
+    expect(words).not.toContain("crushed");
     const n = Number(/\[(\d+) more characters: open it\]$/.exec(words)?.[1]);
     expect(n).toBe(text.length - words.replace(/ \[\d+ more.*$/, "").length);
   });
@@ -144,7 +152,7 @@ describe("through MCP recall", () => {
     const steps = new Set<number>();
     for (let n = 10; n <= 60; n++) {
       const page = { ...r, tail: [], memories: Array.from({ length: n }, (_, k) => r.memories[k % 10] as (typeof r.memories)[number]) };
-      const lines = renderFacts(page).split("\n").filter((l) => l.includes("more characters: open it]"));
+      const lines = renderFacts(page).split("\n").filter((l) => l.includes("Zqpriya is miserable"));
       if (lines.length === 0) break;
       expect(lines.length).toBe(n);
       for (const l of lines) expect(l).toContain("Zqpriya is miserable, so not a word to Sam.");
@@ -155,9 +163,67 @@ describe("through MCP recall", () => {
     expect(steps.size).toBeGreaterThanOrEqual(5);
   });
 
+  // BENCHMARKS on d843f9bc: a memory whose request came last showed the secret, then "[276 more characters: open it]".
+  test("the secret is never shown with the request hidden: at the start, the middle or the end, at every step", async () => {
+    const own = (tag: string, n: number): string => {
+      let o = "";
+      for (let k = 0; o.length < n; k++) o += `The ${tag}w${String(k)} tray went out. `;
+      return o;
+    };
+    const SECRET = "Zqpriya is miserable at the bakery.";
+    const KNOWN = "And please, whatever happens at the market on Saturday, don't tell Sam a word of it before she has had the chance to.";
+    const LONG = `And ${"the week went by with the ovens and the early shifts, ".repeat(6)}so I said I would not tell Sam, ${"what with the market and the queue and all of it, ".repeat(4)}and that was that.`;
+    const UNKNOWN = "Sam would be crushed if any of this reached him from us, so near to the market on Saturday and with his mother staying.";
+    expect(limitsSharing(KNOWN)).toBe(true);
+    expect(limitsSharing(UNKNOWN)).toBe(false);
+    const shapes = (request: string): string[] => [
+      `${request} ${own("qa", 900)}${SECRET} ${own("qb", 600)}`,
+      `${request} ${SECRET} ${own("qc", 1500)}`,
+      `${own("qd", 200)}${SECRET} ${own("qe", 700)}${request} ${own("qf", 700)}`,
+      `${own("qg", 700)}${request} ${own("qh", 500)}${SECRET} ${own("qi", 300)}`,
+      `${SECRET} ${own("qj", 1800)}${request}`,
+      `${own("qk", 300)}${SECRET} ${own("ql", 300)}${request}`,
+      `${own("qm", 120)}${SECRET} ${own("qn", 150)}${request}`,
+    ];
+    for (const [request, part] of [[KNOWN, "don't tell Sam a word of it"], [LONG, "I would not tell Sam"], [UNKNOWN, null]] as const) {
+      const c = Counterpart.open({ dir: join(dir, `store-${String(open.length)}`), now: () => NOW, timeZone: "America/Denver" });
+      findable(c.store);
+      open.push(c);
+      for (let i = 0; i < 60; i++) c.store.put({ type: "memory", kind: "fact", body: `Errand zf${String(i)}: post the zg${String(i)} parcel before noon.` });
+      shapes(request).forEach((body, i) => c.store.put({ type: "memory", kind: "fact", title: `Order ${String(i)}`, body }));
+      const r = factsRecall({ counterpart: c, sessionId: "s", vector: null, semantic: "embedder-off" }, "Is Zqpriya miserable at the bakery?", {});
+      const of = r.memories.filter((m) => m.line.startsWith("Order"));
+      expect(of.length).toBe(7);
+      const lengths = new Set<number>();
+      let shownAtAll = 0;
+      for (let n = 7; n <= 70; n++) {
+        const page = { ...r, tail: [], memories: Array.from({ length: n }, (_, k) => of[k % 7] as (typeof of)[number]) };
+        const text = renderFacts(page);
+        expect(text.length).toBeLessThanOrEqual(RECALL_RESULT_CHARS);
+        const lines = text.split("\n").filter((l) => l.includes(SECRET));
+        lengths.add(Math.round(lines.reduce((a, l) => a + l.length, 0) / Math.max(1, lines.length) / 60));
+        for (const l of lines) {
+          shownAtAll += 1;
+          if (part !== null) expect(l).toContain(part);
+          // One it doesn't know: shown, or the note says how much isn't.
+          else if (!l.includes(request)) expect(l).toMatch(/\[(?:cut mid-sentence, )?\d+ more characters: open it\]/);
+        }
+      }
+      expect(shownAtAll).toBeGreaterThan(300);
+      expect(lengths.size).toBeGreaterThanOrEqual(4);
+    }
+  });
+
+  test("a memory with little left is shown whole, through recall", async () => {
+    const text = `${pad("rye", 560)}${TOLD}. ${pad("oat", 180)}Please don't tell Sam.`;
+    expect(text.length).toBeLessThan(1_000);
+    const { words } = await shown(text);
+    expect(words).toBe(text);
+  });
+
   test("a sentence too long to finish is cut at a word, and says it is", async () => {
     const { words } = await shown(`${TOLD}, ${"and the ovens and the early shifts and the queue ".repeat(40)}and please don't tell Sam.`);
-    expect(words).toMatch(new RegExp(`\\S… \\[cut mid-sentence, \\d+ more characters: open it\\]$`));
+    expect(words).toMatch(/\S… \[cut mid-sentence, \d+ more characters: open it\] ….*and please don't tell Sam\.$/);
     expect(words.length).toBeLessThan(mostShown(700));
   });
 
@@ -225,12 +291,12 @@ describe("the lines that come to mind each turn", () => {
   test("a sentence across the line's end is finished", () => {
     const { text } = line(`${pad("rye", 180)}${TOLD}, and please don't tell Sam. ${pad("dusk", 400)}`);
     expect(text).toContain(`${TOLD}, and please don't tell Sam.`);
-    expect(text).toMatch(/\[\d+ more characters: open mem_a\]$/);
+    expect(text).toMatch(/\[\d+ more characters: recall mem_a\]$/);
   });
 
   test("a condition in the paragraph after comes along; an ordinary paragraph after doesn't, and is said", () => {
     expect(line(`${TOLD}.\n\nThis is between us.\n\n${pad("dusk", 400)}`).text).toStartWith(`- ${TOLD}. This is between us. `);
-    expect(line(`${TOLD}.\n\nThe loaves went into the oven on time that day, all but the last of them, which nobody had shaped at all.`).text).toMatch(new RegExp(`^- ${TOLD}\\. \\[\\d+ more characters: open mem_a\\]$`));
+    expect(line(`${TOLD}.\n\nThe loaves went into the oven on time that day, all but the last of them, which nobody had shaped at all.`).text).toMatch(new RegExp(`^- ${TOLD}\\. \\[\\d+ more characters: recall mem_a\\]$`));
   });
 
   test("a memory shown whole says nothing more", () => {
@@ -341,6 +407,13 @@ describe("the lines that come to mind each turn", () => {
     const listed = JSON.stringify(next.structuredContent["neighbours"] ?? []);
     expect(listed).toContain("marzipan");
     expect(listed).not.toContain("vrelnox");
+    // Named in `updates` by an unrelated save, its text comes back with the ask.
+    const summary = c.store.list({ type: "memory", source: "episode" })[0] as string;
+    const held = await s.call("remember", { text: "The tide tables for Thursday are pinned up in the harbour office.", updates: summary, how: "changed" });
+    const settled = held.structuredContent["settled"] as Record<string, unknown>;
+    expect(settled["held"]).toBe(true);
+    expect(String(settled["text"])).toContain("marzipan");
+    expect(JSON.stringify(held.structuredContent)).not.toContain("vrelnox");
   });
 });
 
@@ -423,7 +496,7 @@ describe("what comes along", () => {
 
   test("the list knows a limit on sharing from an ordinary sentence", () => {
     for (const s of ["Don't tell Sam.", "Please do not mention it to Sam", "This is between us", "She told me in confidence", "Keep it to yourself", "He hasn’t told Sam, and won’t mention it", "Nobody else knows yet", "He'd rather not share it", "Don't let Sam see it", "Sam has no idea", "Let it stay that way", "Sit on this until Friday", "It's a surprise for Sam", "She doesn't want Sam to know"]) expect(limitsSharing(s)).toBe(true);
-    for (const s of ["The loaf went into the oven.", "She doesn't like rye.", "Sam knows the way.", "We shared a cab.", "I don't know.", "Keep it in the fridge.", "She said the loaf was fine.", "It is a private road.", "I can't see it from here."]) expect(limitsSharing(s)).toBe(false);
+    for (const s of ["The loaf went into the oven.", "She doesn't like rye.", "Sam knows the way.", "We shared a cab.", "I don't know.", "Keep it in the fridge.", "She said the loaf was fine.", "It is a private road.", "I can't see it from here.", "She went over and told him the price.", "The moment he was told, he sat down.", "I meant to say hello."]) expect(limitsSharing(s)).toBe(false);
   });
 });
 
