@@ -21,7 +21,7 @@
  * drill is `hosted/drill/drill.sh` (docs/hosted/RUNBOOK.md, "The drill").
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -689,6 +689,70 @@ describe("/livez, the healthcheck the platform restarts the server on", () => {
     const until = Date.now() + 1500;
     while (Date.now() < until);
     assert.deepEqual(await asked, { status: 200, body: LIVE });
+  });
+});
+
+// ── the runbook's copy block ("Down from outside") ──────────────────────────
+
+describe("the runbook's block that copies the control and key files, run by sh as written", () => {
+  const runbook = readFileSync(fileURLToPath(new URL("../../docs/hosted/RUNBOOK.md", import.meta.url)), "utf8");
+  const block = /\*\*Copy the files\*\*[\s\S]*?```sh\n([\s\S]*?)```/.exec(runbook)?.[1] ?? "";
+  const NAMES = ["control/accounts", "control/oauth", "keys/keys"];
+  /** Three databases, each with rows in the file and more in the -wal, held open as the server holds them. `big` puts the megabytes in the file or in the -wal. */
+  const volume = (big: "file" | "wal"): string => {
+    const root = join(tmp.root, "data");
+    for (const d of ["control", "keys"]) mkdirSync(join(root, d), { recursive: true });
+    writeFileSync(join(root, "keys", "volume.kek"), "k");
+    for (const name of NAMES) {
+      const db = openDb(join(root, `${name}.sqlite`), { wal: true });
+      closers.push(() => db.close());
+      db.exec("PRAGMA wal_autocheckpoint = 0; CREATE TABLE t (a TEXT)");
+      const rows = (n: number): void => {
+        for (let i = 0; i < n; i++) db.run("INSERT INTO t (a) VALUES (?)", "x".repeat(4000));
+      };
+      rows(big === "file" ? 600 : 1);
+      db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      rows(big === "file" ? 1 : 600);
+    }
+    return root;
+  };
+  // `ulimit -f` stands in for a full disk: a copy past it fails half-way. No waits between tries.
+  const paste = (root: string, before = ""): string => {
+    const r = spawnSync("/bin/sh", ["-c", `sleep() { :; }; ${before}` + block.replaceAll("/data", root)], { encoding: "utf8", timeout: 50_000 });
+    return r.stdout;
+  };
+  const copied = (out: string): string[] => out.split("\n").filter((l) => /^(copied|NOT SURE|MISSING|NOT COPIED|STOPPED)/.test(l));
+
+  test("every file with its -wal: the copies hold every row; the key is said; the last line deletes the folder", () => {
+    const root = volume("wal");
+    const out = paste(root);
+    assert.deepEqual(copied(out), ["copied keys/volume.kek", ...NAMES.map((n) => `copied ${n}`)]);
+    const saved = /Within a day: rm -r (\S+)/.exec(out)![1]!;
+    for (const name of NAMES) {
+      const db = openDb(join(saved, `${name}.sqlite`));
+      assert.equal(db.get<{ n: number }>("SELECT COUNT(*) AS n FROM t")?.n, 601);
+      db.close();
+    }
+  });
+
+  for (const big of ["file", "wal"] as const) {
+    test(`a copy cut short (the ${big === "file" ? "database" : "-wal"} past the size limit) is never called copied`, () => {
+      assert.deepEqual(copied(paste(volume(big), "ulimit -f 1000; ")), ["copied keys/volume.kek", ...NAMES.map((n) => `NOT SURE ${n}`)]);
+    });
+  }
+
+  test("a missing file and a missing volume.kek are said; too little room copies nothing", () => {
+    const root = volume("file");
+    rmSync(join(root, "keys", "volume.kek"));
+    renameSync(join(root, "control", "oauth.sqlite"), join(root, "control", "gone"));
+    const out = copied(paste(root));
+    assert.match(out[0]!, /^NOT COPIED keys\/volume\.kek/);
+    assert.deepEqual(out.slice(1), ["copied control/accounts", "MISSING control/oauth", "copied keys/keys"]);
+    assert.equal(existsSync(join(root, readdirSync(root).find((n) => n.startsWith("saved-"))!, "control", "oauth.sqlite-wal")), true, "the -wal left behind is kept");
+    const saves = (): number => readdirSync(root).filter((n) => n.startsWith("saved-")).length;
+    const before = saves();
+    assert.deepEqual(copied(paste(root, "df() { printf 'h\\nfs 9 9 1000 9%% /\\n'; }; ")), ["STOPPED: too little room on /data, nothing copied".replace("/data", root)]);
+    assert.equal(saves(), before);
   });
 });
 
