@@ -1,0 +1,10 @@
+{"days":[
+{"date":"2026-05-10","session":"a5aec000-2026-05-10","memories":[
+{"key":"ostrander-81-2605","title":"Mr. Ostrander is 81 and has never heard the stairs squeak","content":"As of May 2026 Mr. Ostrander, Ines's landlord on Ferry Street, is 81. The 3rd and 7th stairs up to her place 'squeak like mad', but he says he has never heard it. She chose talc over screws because 'its his house'. On 10 May 2026 the talc fixed the 7th; the 3rd was still going.","kind":"person","about":"world","salience":0.4,"saidBy":"owner","occurredOn":"2026-05-10","tags":["home","landlord"]}],
+"drewOn":[]},
+{"date":"2026-05-24","session":"a16bf617-2026-05-24","memories":[
+{"key":"stats-person-forever-2605","title":"The kid's stats person forever","content":"In May 2026 Ines was still helping her old Duluth neighbours' daughter with maths, now by video since the move to La Crosse: 'i'm her stats person forever apparently'. It was compound interest this time. When fifty years of it turned $200 into about $1,421 the girl said 'ok thats rude', which Ines says is approval.","kind":"person","about":"owner","salience":0.5,"saidBy":"owner","updates":"$neighbour-kid-2502","how":"changed","occurredOn":"2026-05-24","tags":["people"]}],
+"drewOn":["$neighbour-kid-2502"]},
+{"date":"2026-05-25","session":"a16bf617-2026-05-25","memories":[
+{"key":"outback-near-zero-2605","title":"Her Outback is about worth its next repair","content":"On 25 May 2026, told that a car reaches zero the day the repair costs more than the car, Ines said 'my outback is about there'. She was still driving the 2014 Outback.","kind":"fact","about":"owner","salience":0.3,"saidBy":"owner","occurredOn":"2026-05-25","tags":["car"]}],
+"drewOn":["$outback-2601"]}]}

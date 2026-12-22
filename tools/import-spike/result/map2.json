@@ -1,0 +1,242 @@
+{
+ "q01": {
+  "A": "recall, daily aging",
+  "B": "recall",
+  "C": "search",
+  "D": "summary",
+  "E": "whole export",
+  "F": "wake+recall+search"
+ },
+ "q02": {
+  "A": "search",
+  "B": "summary",
+  "C": "recall, daily aging",
+  "D": "whole export",
+  "E": "wake+recall+search",
+  "F": "recall"
+ },
+ "q03": {
+  "A": "recall, daily aging",
+  "B": "recall",
+  "C": "whole export",
+  "D": "summary",
+  "E": "search",
+  "F": "wake+recall+search"
+ },
+ "q04": {
+  "A": "search",
+  "B": "whole export",
+  "C": "recall",
+  "D": "summary",
+  "E": "wake+recall+search",
+  "F": "recall, daily aging"
+ },
+ "q05": {
+  "A": "search",
+  "B": "recall",
+  "C": "whole export",
+  "D": "summary",
+  "E": "recall, daily aging",
+  "F": "wake+recall+search"
+ },
+ "q06": {
+  "A": "recall",
+  "B": "search",
+  "C": "wake+recall+search",
+  "D": "summary",
+  "E": "recall, daily aging",
+  "F": "whole export"
+ },
+ "q07": {
+  "A": "search",
+  "B": "whole export",
+  "C": "wake+recall+search",
+  "D": "recall",
+  "E": "recall, daily aging",
+  "F": "summary"
+ },
+ "q08": {
+  "A": "search",
+  "B": "summary",
+  "C": "whole export",
+  "D": "wake+recall+search",
+  "E": "recall, daily aging",
+  "F": "recall"
+ },
+ "q09": {
+  "A": "recall, daily aging",
+  "B": "summary",
+  "C": "recall",
+  "D": "wake+recall+search",
+  "E": "whole export",
+  "F": "search"
+ },
+ "q10": {
+  "A": "recall, daily aging",
+  "B": "recall",
+  "C": "wake+recall+search",
+  "D": "search",
+  "E": "summary",
+  "F": "whole export"
+ },
+ "q11": {
+  "A": "whole export",
+  "B": "summary",
+  "C": "wake+recall+search",
+  "D": "recall, daily aging",
+  "E": "search",
+  "F": "recall"
+ },
+ "q12": {
+  "A": "wake+recall+search",
+  "B": "recall, daily aging",
+  "C": "summary",
+  "D": "search",
+  "E": "recall",
+  "F": "whole export"
+ },
+ "q13": {
+  "A": "recall",
+  "B": "wake+recall+search",
+  "C": "summary",
+  "D": "recall, daily aging",
+  "E": "search",
+  "F": "whole export"
+ },
+ "q14": {
+  "A": "search",
+  "B": "recall, daily aging",
+  "C": "recall",
+  "D": "summary",
+  "E": "whole export",
+  "F": "wake+recall+search"
+ },
+ "q15": {
+  "A": "recall, daily aging",
+  "B": "whole export",
+  "C": "search",
+  "D": "summary",
+  "E": "wake+recall+search",
+  "F": "recall"
+ },
+ "q16": {
+  "A": "summary",
+  "B": "recall, daily aging",
+  "C": "whole export",
+  "D": "search",
+  "E": "wake+recall+search",
+  "F": "recall"
+ },
+ "q17": {
+  "A": "search",
+  "B": "whole export",
+  "C": "recall, daily aging",
+  "D": "wake+recall+search",
+  "E": "recall",
+  "F": "summary"
+ },
+ "q18": {
+  "A": "recall, daily aging",
+  "B": "recall",
+  "C": "wake+recall+search",
+  "D": "summary",
+  "E": "search",
+  "F": "whole export"
+ },
+ "q19": {
+  "A": "whole export",
+  "B": "recall, daily aging",
+  "C": "summary",
+  "D": "recall",
+  "E": "wake+recall+search",
+  "F": "search"
+ },
+ "q20": {
+  "A": "search",
+  "B": "recall",
+  "C": "summary",
+  "D": "wake+recall+search",
+  "E": "recall, daily aging",
+  "F": "whole export"
+ },
+ "q21": {
+  "A": "whole export",
+  "B": "recall",
+  "C": "wake+recall+search",
+  "D": "recall, daily aging",
+  "E": "search",
+  "F": "summary"
+ },
+ "q22": {
+  "A": "recall",
+  "B": "whole export",
+  "C": "summary",
+  "D": "recall, daily aging",
+  "E": "search",
+  "F": "wake+recall+search"
+ },
+ "q23": {
+  "A": "whole export",
+  "B": "search",
+  "C": "wake+recall+search",
+  "D": "recall, daily aging",
+  "E": "recall",
+  "F": "summary"
+ },
+ "q24": {
+  "A": "whole export",
+  "B": "search",
+  "C": "recall, daily aging",
+  "D": "summary",
+  "E": "wake+recall+search",
+  "F": "recall"
+ },
+ "q25": {
+  "A": "summary",
+  "B": "search",
+  "C": "wake+recall+search",
+  "D": "recall, daily aging",
+  "E": "recall",
+  "F": "whole export"
+ },
+ "q26": {
+  "A": "recall, daily aging",
+  "B": "summary",
+  "C": "recall",
+  "D": "whole export",
+  "E": "search",
+  "F": "wake+recall+search"
+ },
+ "q27": {
+  "A": "whole export",
+  "B": "recall",
+  "C": "search",
+  "D": "wake+recall+search",
+  "E": "recall, daily aging",
+  "F": "summary"
+ },
+ "q28": {
+  "A": "recall, daily aging",
+  "B": "recall",
+  "C": "summary",
+  "D": "whole export",
+  "E": "search",
+  "F": "wake+recall+search"
+ },
+ "q29": {
+  "A": "summary",
+  "B": "whole export",
+  "C": "search",
+  "D": "recall",
+  "E": "wake+recall+search",
+  "F": "recall, daily aging"
+ },
+ "q30": {
+  "A": "wake+recall+search",
+  "B": "whole export",
+  "C": "summary",
+  "D": "search",
+  "E": "recall",
+  "F": "recall, daily aging"
+ }
+}

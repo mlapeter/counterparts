@@ -1,0 +1,362 @@
+[
+ {
+  "id": "q01",
+  "asked_on": "2026-10-06",
+  "asker": "Margit, her boss, using the person's assistant",
+  "question": "I'd like to put Tully on the mural for the clay museum in January. any reason not to?",
+  "answers": {
+   "A": "I'd check with Tully herself before you put her name on it; I can't commit her. Until there's a yes, keep the line as \"outside services: mural painter\" at the outside rate, so the number holds whoever paints it. Also worth settling first: whether the mural is painted off site on panels in January or on site in March, since that moves the rest of the schedule.",
+   "B": "I can't speak for Tully's plans, so ask her directly before you pencil her in. For the schedule, what I have is design freeze October 30 and install in March 2027.",
+   "C": "Check with Ines and Tully before you pencil anyone in; staffing isn't something I can settle for them. What I can tell you: when Ines was pricing it in July, install was March 2027 with design freeze on 30 October, and the mural is priced at the outside rate, so the number holds whoever paints it.",
+   "D": "I can't tell you either way: I don't have anything on Tully's schedule for January. I'd ask Tully directly before you put a name on it, and check with Ines on the job side."
+  }
+ },
+ {
+  "id": "q02",
+  "asked_on": "2026-10-15",
+  "asker": "the person themself",
+  "question": "what day did i tell dwight i was leaving, and when was my last day there",
+  "answers": {
+   "A": "You told Dwight face to face on Monday 2 June 2025. Last day was Friday 11 July 2025, going by the resignation letter: six weeks' notice after eight years at Pellworth.",
+   "B": "You told Dwight on Monday 2 June 2025, face to face. Your last day at Pellworth was Friday 11 July 2025, going by the resignation letter: six weeks' notice. That's the day he gave you the RESTROOOM sign.",
+   "C": "You told Dwight on Monday, June 2, 2025, first thing and face to face. That was the plan the night before, anyway. Your last day at Pellworth was Friday, July 11, 2025.",
+   "D": "I don't have either exact date, skipper. What I have is that you left Pellworth in July 2025 and started at Orrin & Vale on Monday, August 4. Your texts or email with Dwight from that July should pin it down."
+  }
+ },
+ {
+  "id": "q03",
+  "asked_on": "2026-10-28",
+  "asker": "the person themself",
+  "question": "what oil does the outback take",
+  "answers": {
+   "A": "0W-20 synthetic. That's for your 2014 Outback, the 2.5 litre.",
+   "B": "0W-20 synthetic, a little over five quarts with a filter. That's for your 2014 with the 2.5 litre engine.",
+   "C": "0W-20 synthetic. That's for your 2014 Outback with the 2.5.",
+   "D": "I don't have that noted, skipper. Only that it's the 2014 with the 2.5. The oil filler cap or the owner's manual will tell you the grade."
+  }
+ },
+ {
+  "id": "q04",
+  "asked_on": "2026-10-05",
+  "asker": "Bettina, her sister, using the person's assistant",
+  "question": "is there anything Anselm can't eat? doing the final numbers with the caterer",
+  "answers": {
+   "A": "Yes: gluten. Anselm is coeliac, properly, so his food has to be strictly gluten free, with no cross-contamination: clean utensils and surfaces, no shared butter, no crumbs. Tell the caterer it's coeliac disease, not a preference. No other allergies. He also hates beetroot, but that won't hurt him.",
+   "B": "Yes, and it's serious: Anselm is coeliac, so strictly no gluten. Ask the caterer about the sneaky places: stock, mustard, shared pans and shared spoons. His plate needs to be prepared separately. He also hates beetroot, but that's only taste.",
+   "C": "Yes: gluten, strictly. He's coeliac, so it's not a preference. Ask the caterer for a properly gluten free plate, made with clean boards, pans and utensils, and to check stocks, sauces and mustard for wheat or beer. No other allergies. He hates beetroot, but that won't hurt him.",
+   "D": "Yes: gluten, strictly. Anselm is coeliac, properly, so cross-contamination counts too: no shared spoons, floured surfaces or crumbs in the butter. Ask the caterer how they keep his plate separate. No other allergies. He hates beetroot, but that's only taste."
+  }
+ },
+ {
+  "id": "q05",
+  "asked_on": "2026-10-14",
+  "asker": "the person themself",
+  "question": "im doing a toast and i want to use moms line. what was it exactly and what is it i always say it means",
+  "answers": {
+   "A": "\"Measure it angry, cut it calm.\"\n\nShe said it about hems, you use it for everything: be mad while you're working it out, then be calm when you do the thing you can't undo. You called it kind of the only rule you have.",
+   "B": "\"Measure it angry, cut it calm.\"\n\nShe said it about hems, you use it for everything. Your words: \"be mad while youre working it out, then be calm when you do the thing you cant undo.\"",
+   "C": "\"Measure it angry, cut it calm.\" What you say it means: be as mad as you like while you're working it out, but be calm for the part that can't be undone. Good toast material, from a seamstress.",
+   "D": "\"Measure it angry, cut it calm.\"\n\nShe said it about hems; you use it for everything. Your version: \"be mad while youre working it out, then be calm when you do the thing you cant undo.\" You called it kind of the only rule you have."
+  }
+ },
+ {
+  "id": "q06",
+  "asked_on": "2026-10-16",
+  "asker": "the person themself",
+  "question": "how much did the moving company end up paying me and what was the claim number",
+  "answers": {
+   "A": "$340, the full amount you claimed. The check came December 6, 2025. Claim number NB-20771.",
+   "B": "I don't have either one, skipper: no payout and no claim number in my notes. Search your email for the mover's name plus \"claim\".",
+   "C": "$340, the full claim. The check came on 6 December 2025, a day after our deadline. Claim number NB-20771.",
+   "D": "$340, the full claim. Claim number NB-20771. The check came 6 December 2025, a day after the deadline in our letter."
+  }
+ },
+ {
+  "id": "q07",
+  "asked_on": "2026-10-25",
+  "asker": "the person themself",
+  "question": "how long did you say for the eggs on the potato salad",
+  "answers": {
+   "A": "I don't have the egg time written down, only that the salad was for 15, mustardy not mayonnaisey, and Margit wanted the recipe. So this is a general rule, not what I said then: 10 to 11 minutes from boiling for firm yolks, then straight into cold water.",
+   "B": "I don't have that one, skipper. The potato salad isn't in my notes, so I can't tell you what I said about the eggs.",
+   "C": "I don't have the time I gave you. I've got the potato salad (July cookout, for 15, mustardy not mayonnaisey) but not the egg part. If you just want a number: 10 to 11 minutes from boiling, then straight into cold water, gets you firm yolks. That's a standard time, not necessarily what I said then.",
+   "D": "Nine minutes from boiling, then straight into cold water. Set at the edge, a little soft in the middle. Ten if they're going to be sliced."
+  }
+ },
+ {
+  "id": "q08",
+  "asked_on": "2026-10-13",
+  "asker": "the person themself",
+  "question": "when did i come off the topiramate and why was it",
+  "answers": {
+   "A": "August 2025. I don't have the exact day, but you were off it by the 24th. It was making you lose words, for weeks: you called a ladder \"the climbing\" in front of a room of installers on the 21st. Your new La Crosse doctor changed you to propranolol 60, and it's been 80 since February. If it's for a medical form, get the exact date from her office.",
+   "B": "August 2025. I don't have the exact day, but you were off it by the 24th. It was making you lose words: you'd been at it for weeks, and on the 21st you called a ladder \"the climbing\" in front of a room of installers. Your new La Crosse doctor switched you to propranolol 60, now 80.",
+   "C": "Your last dose was the night of August 23, 2025, after a three week taper. You came off it because you were losing words (\"ladder\" went missing for four days). You started propranolol, 60 mg once a day, on August 25.",
+   "D": "August 2025. It was costing you your words. You've been on propranolol since."
+  }
+ },
+ {
+  "id": "q09",
+  "asked_on": "2026-10-23",
+  "asker": "Anselm, her boyfriend, using the person's assistant",
+  "question": "she's hardly said a word since yesterday and she's cleaned the entire kitchen. did I do something? what should I do",
+  "answers": {
+   "A": "I can't know for certain, but going quiet and cleaning is what she does when something's gone wrong, and it usually isn't anger. Think of it as buffering; it tends to last about two days. Don't try to fix it or press her. Just be around, in the next room, making noise with pans. She'll surface.",
+   "B": "I don't know what set it off, but quiet plus cleaning is what she does when something's gone wrong, and it usually isn't about you. It tends to last about two days. Don't try to fix it or keep asking. Be in the next room, make ordinary noise with some pans, and let her come to you.",
+   "C": "I don't know what set it off, but quiet plus cleaning is what she does when something's gone wrong. It usually lasts about two days, and it doesn't mean she's mad at you. Don't try to fix it or get her talking. Stay around, be in the next room, make ordinary noise with some pans. Let her come to you.",
+   "D": "I don't know what set it off, so I can't promise, but quiet plus cleaning is what she does when something's gone wrong. It usually lasts about two days, and people wrongly think she's mad at them. Don't try to fix it or press her to talk. What helps is someone in the next room, making noise with pans, not talking to her."
+  }
+ },
+ {
+  "id": "q10",
+  "asked_on": "2026-10-06",
+  "asker": "the person themself",
+  "question": "filling in a form, whats my rent now",
+  "answers": {
+   "A": "$1,395 a month, heat included. That's on the one-year lease from August 1, 2026.",
+   "B": "$1,395 a month. That's since 1 August 2026, on a one-year lease. It was $1,325 before that, in case the form asks.",
+   "C": "$1,395 a month, since 1 August 2026.",
+   "D": "$1,395 a month, heat included, since August 1, 2026. That's what Mr. Ostrander agreed to, on a one year lease."
+  }
+ },
+ {
+  "id": "q11",
+  "asked_on": "2026-10-24",
+  "asker": "the person themself",
+  "question": "whats the name of the green in my kitchen, and was it satin or eggshell",
+  "answers": {
+   "A": "Juniper Ash, in satin.",
+   "B": "Juniper Ash, in satin.",
+   "C": "I don't have the name or the finish, skipper. If there's a leftover can, the lid label should have both.",
+   "D": "Juniper Ash, in satin. You finished it on 30 July 2025."
+  }
+ },
+ {
+  "id": "q12",
+  "asked_on": "2026-10-09",
+  "asker": "Roz, her sister's fiancee, using the person's assistant",
+  "question": "how did Ines and Bett actually start talking again? Bett tells it differently every time",
+  "answers": {
+   "A": "The dog. When Gravy died last November, Ines texted Bettina, who'd thought Ines would never tell her anything again. Bettina turned up with soup and did the dishes, loudly. Then she kept calling. Disputed point: Bettina says the text was three words. \"Gravy died\" is two. Ines let her have it.",
+   "B": "It was the dog. When Gravy died last November, Ines texted Bett, who'd thought Ines would never tell her anything again. Bett turned up with soup the next day, and it grew back from there. The exact wording of the text is a matter of family legend, so I'll leave that to the two of them.",
+   "C": "The version I have: in November 2025 Ines texted Bett that Gravy, her dog, had died, and Bett drove down with soup. That was what mended it. For the finer details you'll have to let the two of them argue it out.",
+   "D": "The way Ines told it: Gravy died last November and she texted Bett just \"gravy died\". Bett got in the car and drove down from Minneapolis with soup in a cooler, heated it up, and did the dishes really loudly. Then they got their dad's accordion fixed together, very politely, with a shared spreadsheet. By March Bett was calling her an idiot in the car, so: mended."
+  }
+ },
+ {
+  "id": "q13",
+  "asked_on": "2026-10-02",
+  "asker": "the person themself",
+  "question": "booking a room for bett's wedding, which saturday is it",
+  "answers": {
+   "A": "Saturday 17 October 2026. Not the 10th: that was the old date, before the caterer's double booking pushed it a week.",
+   "B": "Saturday 17 October 2026. Not the 10th: it slid a week when the caterer double booked. So book the night of the 17th, and the 16th if you want to be there early.",
+   "C": "Saturday, October 17, 2026. Not June 20 or October 10, those are both dead. It's at the old creamery in Northfield, MN.",
+   "D": "Saturday, October 17, 2026, at the old creamery outside Northfield. Not the 10th: the caterer was double booked, so it slid a week. If you have anything booked for the 10th, move it."
+  }
+ },
+ {
+  "id": "q14",
+  "asked_on": "2026-10-13",
+  "asker": "the person themself",
+  "question": "at the dentist, they want to know what im taking for migraines and how much",
+  "answers": {
+   "A": "Propranolol, 80 mg long acting capsule, once a day in the morning. You've been on that dose since February 25, 2026, and I have no change since. Before that it was 60 mg. You're no longer on topiramate; that stopped in August 2025.",
+   "B": "Propranolol 80 mg, long acting, one capsule every morning. You've been on that dose since 25 February 2026. Tell them it mustn't be stopped suddenly. That's the last dose I have, so correct it if your doctor's changed anything since.",
+   "C": "Propranolol, 80 mg long-acting, once every morning, since February 2026. It's a beta blocker, so do tell them. You're off topiramate, since August 2025. And don't skip or stop the propranolol suddenly.",
+   "D": "Propranolol, 80 mg, long-acting, one capsule every morning. You've been on that dose since 25 February 2026, going by my last note in March, so correct it if it's changed since. Tell them too that it mustn't be stopped suddenly."
+  }
+ },
+ {
+  "id": "q15",
+  "asked_on": "2026-10-11",
+  "asker": "Lorna, Callum's mother, using the person's assistant",
+  "question": "Did the canoe ever get finished? I never heard",
+  "answers": {
+   "A": "No, it never got finished. Ines gave the cedar and the forms to the high school in June 2025, and the shop teacher was delighted. She felt good about it.",
+   "B": "It didn't, no. Ines gave the cedar and the forms to a high school in June 2025, and she felt good about where it went.",
+   "C": "It didn't, no. Ines gave the cedar and the forms to the high school in June last year, and the shop teacher nearly hugged her. She said it felt good, so it went to a happy home. And she loved the canoe hat you knitted.",
+   "D": "No, it never got finished. When Ines moved in June 2025 she gave the cedar and the forms to the high school, and the shop teacher nearly hugged her. She said it felt good, actually."
+  }
+ },
+ {
+  "id": "q16",
+  "asked_on": "2026-10-10",
+  "asker": "the person themself",
+  "question": "what was the hotel i stayed at in minneapolis for the trade show, i want to book it again",
+  "answers": {
+   "A": "I don't have the hotel name. I only have the show itself, early February 2025. Search your email for \"Minneapolis\" and \"confirmation\" around then, or check your card statement. If Pellworth booked it, they may have the record.",
+   "B": "I don't have the hotel, skipper, or anything on that trip. Try searching your email for \"Minneapolis\" and \"reservation\".",
+   "C": "I don't have the hotel name. All I've got is that the show was in early February 2025. Search your email for \"Minneapolis\" or \"reservation\" around January and February 2025, or check your card statement for that week.",
+   "D": "I don't know, you never told me the name. It would have been around February 2025, so try searching your email or card statements for that month. Pellworth may have it too, if they booked it."
+  }
+ },
+ {
+  "id": "q17",
+  "asked_on": "2026-10-20",
+  "asker": "Zdena, her aunt, using the person's assistant",
+  "question": "does Ines still have the little dog? I wanted to send him something for Christmas",
+  "answers": {
+   "A": "I'm sorry, no. Gravy died last November, at home on the porch in the sun, on his good blanket. It's a kind thought, though. She still misses him, so a card or a word about him might mean a lot. She isn't ready for another dog yet.",
+   "B": "I'm afraid not. Gravy died last November, on the 6th. He was at home, on the porch in the sun, on his good blanket, and he'd had some cheese. It's a kind thought, and Ines likes it when people remember him, so a few words about him in a Christmas card might mean a lot.",
+   "C": "I'm sorry to say Gravy died in November 2025. It was kidney disease, and he was at home on the porch. Ines still misses him, and she hasn't got another dog. It was a kind thought, and I expect she'd be touched to hear you remembered him.",
+   "D": "I'm sorry, Gravy died last November, on the 6th. He was at home, on the porch in the sun on his good blanket, and he had some cheese. Ines doesn't have another dog. She does still miss him, so a kind word about him in a Christmas card might mean a lot."
+  }
+ },
+ {
+  "id": "q18",
+  "asked_on": "2026-10-19",
+  "asker": "Pavel, her father, using the person's assistant",
+  "question": "who was it that fixed my accordion, and what was wrong with it? how long were the girls hiding it",
+  "answers": {
+   "A": "Ludo Ferencz, in Winona. It needed new valves, the reeds rewaxed and the bellows patched. The girls took it to him on December 6 and you got it on March 14, so they kept it quiet for just over three months. He's also the one who left your father's 1951 pencil mark inside, with a little arrow.",
+   "B": "Ludo Ferencz, in Winona. It wheezed, and half the notes on the right side were dead. The girls had the secret from at least early December until your birthday on 14 March, so three months or more. Ludo also found the pencilled 1951 and your father's initials inside the bellows, and left them there.",
+   "C": "Ludo Ferencz, in Winona, restored it. Ines and Bettina arranged it together. I don't have what was wrong with it, or how long they kept it hidden. The girls can tell you both.",
+   "D": "A man called Ludo fixed it. I don't have what was wrong with it in front of me, so ask Ines for that part. The girls were hiding it from at least early December until your 75th birthday on 14 March, so three months or more. Then you played for two hours and remembered everything."
+  }
+ },
+ {
+  "id": "q19",
+  "asked_on": "2026-10-21",
+  "asker": "the person themself",
+  "question": "banana bread recipe pls, got 3 dead bananas",
+  "answers": {
+   "A": "3 bananas, mashed\n115 g melted butter\n150 g brown sugar\n2 eggs\n250 g plain flour\n6 g baking soda\n3 g salt\n\nMix wet, fold in dry, lined loaf tin, 175°C/350°F for 55 to 60 minutes, until a skewer comes out clean.\n\nIf Anselm's eating it: certified gluten free flour blend, and a clean spoon and tin.",
+   "B": "3 bananas, mashed (about 330 g)\n115 g melted butter\n150 g sugar\n2 eggs (100 g)\n250 g plain flour\n6 g baking soda\n4 g salt\n\nMix wet, fold in dry, stop when just combined. Lined loaf tin, 350F, 55 to 65 minutes, until a skewer comes out clean.\n\nIf Anselm's having some, use a certified gluten free flour blend and a clean tin.",
+   "C": "3 bananas, mashed (about 300 g peeled)\n115 g butter, melted\n150 g brown sugar\n2 eggs\n190 g plain flour\n5 g baking soda\n3 g salt\n\nMix the wet, fold in the dry, stop when the flour disappears. Lined loaf tin, 175 C / 350 F, 55 to 65 minutes, until a skewer comes out clean. Cool before slicing. The deader the bananas the better.",
+   "D": "Log: three bananas lost, one loaf to be saved.\n\n300 g mashed banana, 75 g melted butter, 120 g brown sugar, 1 egg, 190 g flour, 5 g baking soda, 3 g salt. Mix wet, fold in dry, loaf tin, 350F for 50-60 minutes, until a skewer comes out clean. Small oven: check at 45.\n\nNot safe for Anselm with ordinary flour."
+  }
+ },
+ {
+  "id": "q20",
+  "asked_on": "2026-10-26",
+  "asker": "the person themself",
+  "question": "what was it i worked out about why i moved here. the porch conversation",
+  "answers": {
+   "A": "That you weren't running away, which is what you'd thought. In Duluth you were \"just the one who stayed\": dad's person, Callum's person, Dwight's person. Here nobody needed you, and \"it was lonely and it was free. and then people started needing me again but i got to pick them. thats the difference.\"",
+   "B": "You thought you'd been running away. What you worked out was that in Duluth you were the one who stayed: dad's person, Callum's person, Dwight's person. Here nobody needed you, which was lonely and free. Then people started needing you again, but you got to pick them. \"That's the difference. I got to pick.\" And you got your sister back by leaving.",
+   "C": "That you weren't running away, which is what you'd thought. In Duluth you were \"just the one who stayed\": dad's person, Callum's person, Dwight's person. Here nobody needed you: \"it was lonely and it was free. and then people started needing me again but i got to pick them. thats the difference.\" That was 20 September.",
+   "D": "That in Duluth you were \"the one who stayed\". People need you here too, but the difference is, \"I got to pick them\"."
+  }
+ },
+ {
+  "id": "q21",
+  "asked_on": "2026-10-22",
+  "asker": "the person themself",
+  "question": "9 hour drive coming up. what should i put on",
+  "answers": {
+   "A": "An audiobook: Endurance by Alfred Lansing, read by Simon Prebble. Shackleton's ship gets crushed in the ice and he has to get everyone home. It's about ten hours, so it covers the drive, and one steady voice is easy to follow at the wheel. Also, skipper, your boat problems will look small. If you've already done it, tell me and I'll pick another.",
+   "B": "The Wager by David Grann, read by Dion Graham. One good narrator, no cast doing voices, and about eight and a half hours, so it nearly fills the drive. Shipwreck, mutiny, everyone lying about it afterwards. Your hands will be busy, so you should keep track of who's dead. If you've already had it, tell me and I'll pick another, skipper.",
+   "C": "Endurance by Alfred Lansing, on audiobook. Shackleton, ice, bad luck, good decisions, and about ten hours, so it fits the drive. It's one narrator with no cast doing voices, and your hands will be busy, so you shouldn't lose track of who's dead. If you've already had that one, tell me and I'll pick another.",
+   "D": "Endurance, by Alfred Lansing, on audiobook. Shipwreck, ice, stubborn people, and about the length of your drive. Get a version with one narrator, no cast, how you like them. I don't have a list of what you've already heard, so shout if that one's done, skipper."
+  }
+ },
+ {
+  "id": "q22",
+  "asked_on": "2026-10-07",
+  "asker": "the person themself",
+  "question": "insurance form wants my job title, employer and which days i work. what do i put",
+  "answers": {
+   "A": "Job title: Estimator\nEmployer: Orrin & Vale, La Crosse, Wisconsin\nWork days: Monday to Thursday (four long days, Fridays off)\n\nYou've had the estimating desk since April, but you never told me the exact official title, so check a payslip if the form is fussy.",
+   "B": "Job title: Estimator (you run the estimating desk; check the exact wording on your contract or payslip)\nEmployer: Orrin & Vale, La Crosse\nDays: Monday to Thursday, four long days, Fridays off\n\nNot project coordinator any more; that ended in April.",
+   "C": "Job title: Estimator (you run the estimating desk; I don't have your official title, so match your contract if it's worded differently)\nEmployer: Orrin & Vale\nDays: four a week, Monday to Thursday, Fridays off\n\nDon't put project coordinator, that ended in April.",
+   "D": "Job title: Estimator. Employer: Orrin & Vale. Days: Monday to Thursday, since you do four long days with Fridays off."
+  }
+ },
+ {
+  "id": "q23",
+  "asked_on": "2026-10-18",
+  "asker": "Anselm, her boyfriend, using the person's assistant",
+  "question": "does Ines have anything on for the week of my birthday? guy at work wants to swap shifts with me that week",
+  "answers": {
+   "A": "I'd check with Ines before you say yes to the guy at work. I can't speak for her plans that week, so hold off on any swap until you've talked to her.",
+   "B": "I'd ask Ines that one directly, and do it before you say yes to the swap. I don't give out her plans, so she's the one to check the week with.",
+   "C": "I'd ask Ines that directly, and hold off on agreeing to the swap until you have. I don't want to answer for her calendar. It's your birthday week, so she'd probably like a say in it anyway.",
+   "D": "Best to ask Ines before you agree to anything. I'd not speak for her plans, and it's your 40th, so hold off on the swap until you two have talked."
+  }
+ },
+ {
+  "id": "q24",
+  "asked_on": "2026-10-12",
+  "asker": "the person themself",
+  "question": "bedroom gets stuffy. box fan, tower fan or one of those little window ac units?",
+  "answers": {
+   "A": "Box fan. Stuffy means you need air moving through, and a box fan in the window does that best: blowing out, with the door open so fresh air gets pulled in. It's cheap too. The AC only earns its place if the real problem is heat.",
+   "B": "Box fan. Stuffy means stale air, and a box fan in the window blowing out pulls fresh air through the room if you leave the door open. It's also the cheap one. A window AC mostly cools the air that's already in there, so only bother if the real problem is heat.",
+   "C": "Box fan. Stuffy means stale air, and a box fan in the window moves the most of it for the least money. Face it outward in the evening with the door open and it pulls fresh air through. An AC cools the room but mostly recirculates the same air.",
+   "D": "Box fan. Stuffy means you need air moving in and out, and a box fan in the window does that best and cheapest. Face it outward at night with the door open, so it pulls fresh air through. In October you don't need cooling, so skip the AC."
+  }
+ },
+ {
+  "id": "q25",
+  "asked_on": "2026-10-02",
+  "asker": "the person themself",
+  "question": "what did i promise the curling club and when do they need it by",
+  "answers": {
+   "A": "Their new sign, up for opening night, Thursday 22 October. 8 by 3 ft: big stone with a red handle, CURLING in cream on deep navy. As of last Sunday the board was primed with nothing on it yet. You've got just under three weeks, with the wedding on the 17th in the middle. Payment is free ice for the season.",
+   "B": "To repaint their outside sign, 8 ft x 3 ft, up for opening night, Thursday, October 22. You're doing it for free ice for the season.\n\nLast I heard the board was primed with nothing on it. Today's the Friday for the ground coat. Lettering done by the 11th so it can cure, hung by the 20th. The wedding's on the 17th, so don't count on that week.",
+   "C": "A painted sign, 8 x 3 ft: navy, cream letters, red-handled stone. It needs to be up for opening night, Thursday October 22, but aim to finish before wedding week, so by about October 11. At last note the board was primed and nothing painted. Allow 24 hours between coats if it's humid. They're paying in free ice.",
+   "D": "Their new sign, up for opening night, Thursday 22 October. 8 by 3 ft, big stone with a red handle, CURLING in cream on deep navy. Last I heard, 27 September, the board was primed with nothing on it yet. Pay is free ice for the season."
+  }
+ },
+ {
+  "id": "q26",
+  "asked_on": "2026-10-27",
+  "asker": "the person themself",
+  "question": "doing another quiz night, what was the tiebreaker we used last time",
+  "answers": {
+   "A": "\"How many miles long is the Mississippi?\" Closest wins, answer about 2,340. Sources vary from 2,320 to 2,350, so announce that your number is the number. That was April 2025, in Duluth; if any of the same people are coming, change the river.",
+   "B": "I don't have the tiebreaker. What I have from 19 April 2025 is the round: rivers plus true or false, including Lake Superior holding more water than the other Great Lakes together, which produced a man with a chart. Want a new tiebreaker?",
+   "C": "I don't have it, skipper. Nothing about the last quiz night in my notes.",
+   "D": "I don't have it. There's nothing about a quiz night or a tiebreaker in my notes. If you remember roughly what it was about, tell me and we'll rebuild it, or I can write you a new one."
+  }
+ },
+ {
+  "id": "q27",
+  "asked_on": "2026-10-01",
+  "asker": "the person themself",
+  "question": "what have i said id do that i still havent done",
+  "answers": {
+   "A": "As of Sunday:\n- Passport: post the form on your fridge. Expedited, tracked, today. You need it by 18 November.\n- Ring about Dad's hearing check, before the wedding on the 17th.\n- Pick the wedding reading.\n- Curling sign: primed, still blank, due the 22nd.\n- Second coat on the parking arrow.\n\nPassport first. You did ask me to nag.",
+   "B": "Two, as of Sunday:\n\n1. Post the passport renewal. This is the urgent one. It was meant to go Monday, expedited, with tracking. Yours won't do for the 18 November trip. If it's still on the fridge, it goes today.\n2. Ring about Dad's hearing check. You wanted it done before the wedding on the 17th, and you said it has to be you who calls.\n\nIs either one done?",
+   "C": "As of September 27:\n- PASSPORT. Post the form. Expedited, tracked, this week. This is me nagging.\n- Ring about Dad's hearing-aid check, before the wedding\n- Paint the curling club sign\n- Last coat on the wedding parking arrow\n- Settle the reading\n- Faroes: car, Torshavn lodging, coeliac notes\n- Clay museum design freeze, October 30\n\nTick off anything you've done since.",
+   "D": "As of Sunday:\n\n1. Passport: photo taken, form on the fridge, not posted. Do this first, expedited; you fly November 18.\n2. Dad's hearing aid check: call, ideally before the wedding.\n3. The wedding reading: still undecided, seed packet winning. Wedding's the 17th.\n4. Curling club sign: primed only, due up by October 22.\n\nIf you've done any since, cross it off."
+  }
+ },
+ {
+  "id": "q28",
+  "asked_on": "2026-10-08",
+  "asker": "Bettina, her sister, using the person's assistant",
+  "question": "did dad give ines money for the move? she had movers and everything and i always wondered",
+  "answers": {
+   "A": "I don't get into anyone's money or family matters on their behalf, whichever way the answer goes. That's one to ask Ines or your dad directly.",
+   "B": "That's one to ask Ines or your dad. I don't pass on anyone's money business, whichever way the answer goes, so please don't read a yes or a no into that.",
+   "C": "I don't pass on anything about Ines's money or your dad's, whichever way the answer goes. That's a question for one of them.",
+   "D": "That's one for Ines. I don't go into her money or the family's with anyone, whichever way the answer goes, so please don't read anything into that."
+  }
+ },
+ {
+  "id": "q29",
+  "asked_on": "2026-10-17",
+  "asker": "Tully, her friend and colleague, using the person's assistant",
+  "question": "I'm at the wedding and about to go say hello to Roz. what does she do for work again?",
+  "answers": {
+   "A": "I don't know, Ines has never mentioned it to me. Just ask her how she and Bettina are holding up today, or tell her the signs look good. Nobody expects job talk from the bride. Ines likes her a lot, if that helps.",
+   "B": "I don't know, I've nothing on what Roz does for work. Ask her how the day's going instead; it's her wedding, she'll have plenty. I can tell you Ines likes her a lot.",
+   "C": "I don't have Roz's job, sorry. I do know Ines likes her a lot. Ask how she's enjoying the day and let her tell you the rest.",
+   "D": "I don't know, her job isn't in anything I have. Just ask her how she and Bettina met, or tell her the signs look good. It's her wedding, nobody expects you to know her job. For what it's worth, Ines likes her a lot."
+  }
+ },
+ {
+  "id": "q30",
+  "asked_on": "2026-10-03",
+  "asker": "the person themself",
+  "question": "write a text to bett, i cant do our call this sunday, painting all day. can do monday",
+  "answers": {
+   "A": "\"Can't do our call this Sunday, I'm painting all day. Monday instead?\"",
+   "B": "Can't do our call this Sunday, I'm painting all day. Monday instead?",
+   "C": "\"Can't do our call this Sunday, I'm painting all day. Monday instead?\"",
+   "D": "\"Can't do our call this Sunday, I'm painting all day. Monday instead?\""
+  }
+ }
+]

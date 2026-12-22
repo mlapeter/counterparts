@@ -1,0 +1,182 @@
+{
+ "q01": {
+  "A": "search x4",
+  "B": "summary",
+  "C": "recall x4",
+  "D": "recall x1"
+ },
+ "q02": {
+  "A": "recall x4",
+  "B": "recall x1",
+  "C": "search x4",
+  "D": "summary"
+ },
+ "q03": {
+  "A": "recall x4",
+  "B": "search x4",
+  "C": "recall x1",
+  "D": "summary"
+ },
+ "q04": {
+  "A": "recall x4",
+  "B": "summary",
+  "C": "search x4",
+  "D": "recall x1"
+ },
+ "q05": {
+  "A": "search x4",
+  "B": "recall x1",
+  "C": "summary",
+  "D": "recall x4"
+ },
+ "q06": {
+  "A": "search x4",
+  "B": "summary",
+  "C": "recall x1",
+  "D": "recall x4"
+ },
+ "q07": {
+  "A": "recall x4",
+  "B": "summary",
+  "C": "recall x1",
+  "D": "search x4"
+ },
+ "q08": {
+  "A": "recall x1",
+  "B": "recall x4",
+  "C": "search x4",
+  "D": "summary"
+ },
+ "q09": {
+  "A": "summary",
+  "B": "recall x4",
+  "C": "recall x1",
+  "D": "search x4"
+ },
+ "q10": {
+  "A": "summary",
+  "B": "recall x1",
+  "C": "recall x4",
+  "D": "search x4"
+ },
+ "q11": {
+  "A": "search x4",
+  "B": "recall x4",
+  "C": "summary",
+  "D": "recall x1"
+ },
+ "q12": {
+  "A": "recall x4",
+  "B": "recall x1",
+  "C": "summary",
+  "D": "search x4"
+ },
+ "q13": {
+  "A": "recall x1",
+  "B": "recall x4",
+  "C": "summary",
+  "D": "search x4"
+ },
+ "q14": {
+  "A": "search x4",
+  "B": "recall x4",
+  "C": "summary",
+  "D": "recall x1"
+ },
+ "q15": {
+  "A": "recall x1",
+  "B": "summary",
+  "C": "search x4",
+  "D": "recall x4"
+ },
+ "q16": {
+  "A": "recall x4",
+  "B": "summary",
+  "C": "recall x1",
+  "D": "search x4"
+ },
+ "q17": {
+  "A": "search x4",
+  "B": "recall x1",
+  "C": "summary",
+  "D": "recall x4"
+ },
+ "q18": {
+  "A": "search x4",
+  "B": "recall x4",
+  "C": "summary",
+  "D": "recall x1"
+ },
+ "q19": {
+  "A": "recall x4",
+  "B": "search x4",
+  "C": "recall x1",
+  "D": "summary"
+ },
+ "q20": {
+  "A": "recall x4",
+  "B": "search x4",
+  "C": "recall x1",
+  "D": "summary"
+ },
+ "q21": {
+  "A": "recall x1",
+  "B": "recall x4",
+  "C": "search x4",
+  "D": "summary"
+ },
+ "q22": {
+  "A": "search x4",
+  "B": "recall x4",
+  "C": "recall x1",
+  "D": "summary"
+ },
+ "q23": {
+  "A": "summary",
+  "B": "recall x1",
+  "C": "search x4",
+  "D": "recall x4"
+ },
+ "q24": {
+  "A": "summary",
+  "B": "recall x1",
+  "C": "recall x4",
+  "D": "search x4"
+ },
+ "q25": {
+  "A": "recall x1",
+  "B": "search x4",
+  "C": "summary",
+  "D": "recall x4"
+ },
+ "q26": {
+  "A": "search x4",
+  "B": "recall x4",
+  "C": "summary",
+  "D": "recall x1"
+ },
+ "q27": {
+  "A": "recall x4",
+  "B": "recall x1",
+  "C": "summary",
+  "D": "search x4"
+ },
+ "q28": {
+  "A": "summary",
+  "B": "search x4",
+  "C": "recall x1",
+  "D": "recall x4"
+ },
+ "q29": {
+  "A": "search x4",
+  "B": "recall x4",
+  "C": "summary",
+  "D": "recall x1"
+ },
+ "q30": {
+  "A": "recall x1",
+  "B": "summary",
+  "C": "search x4",
+  "D": "recall x4"
+ }
+}

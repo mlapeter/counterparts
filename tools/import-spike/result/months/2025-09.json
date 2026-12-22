@@ -1,0 +1,21 @@
+{"days":[
+{"date":"2025-09-02","session":"a856f628-2025-09-02","memories":[
+{"key":"margit-hand-2509","title":"M A R G I T on her hand","content":"When Ines owned up to her boss on 2 September 2025 about a month of calling her Margaret, in one sentence, Margit 'took a pencil out from behind her ear and wrote M A R G I T on my hand'.","kind":"fact","about":"owner","salience":0.75,"saidBy":"owner","feelings":["owner: relieved (medium) - Margit answered with a joke, not a scolding"]},
+{"key":"a-fish-2509","title":"The $50 fish","content":"At the river museum slides on 2 September 2025 the clients argued for 40 minutes over whether a fish was a sauger or a walleye. Nobody won: 'the fish is now \"a fish\"'. Ines sent them the change form for it: 'fifty dollars. for a fish'.","kind":"fact","about":"owner","salience":0.65,"saidBy":"owner","updates":"$museum-slides-2508","how":"changed","status":"done","feelings":["owner: amused (medium) - forty minutes about a fish"]}
+],"drewOn":["$margit-2508","$museum-slides-2508","$oh-no-form-2505"]},
+{"date":"2025-09-07","session":"49a23d20-2025-09-07","memories":[
+{"key":"ostrander-tomatoes-2509","title":"Mr. Ostrander's tomatoes","content":"Mr. Ostrander, Ines's landlord on Ferry Street, grows tomatoes and in September 2025 left her a bucket of about 4 kilos on the porch, then another the next day. She has little freezer space.","kind":"entity","about":"owner","salience":0.45,"saidBy":"owner"}
+],"drewOn":["$ostrander-2507","$ferry-street-2507"]},
+{"date":"2025-09-08","session":"49a23d20-2025-09-08","memories":[],"drewOn":[]},
+{"date":"2025-09-09","session":"49a23d20-2025-09-09","memories":[
+{"key":"jar-zucchini-2509","title":"A jar for him, zucchini for her","content":"On 9 September 2025 Ines gave Mr. Ostrander a jar made from his own tomatoes, and he gave her zucchini in return.","kind":"fact","about":"owner","salience":0.45,"saidBy":"owner","feelings":["owner: amused (mild) - 'gave him a jar. he gave me zucchini'"]}
+],"drewOn":["$ostrander-2507","$ostrander-tomatoes-2509"]},
+{"date":"2025-09-21","session":"4dc813f0-2025-09-21","memories":[
+{"key":"learn-to-curl-2509","title":"Learn to curl, Thursday 25 September","content":"Tully is making Ines do a learn-to-curl evening at the La Crosse curling club on Thursday 25 September 2025. The league is Thursdays at 7 pm, October to March, and 'if i dont die ill join'. She was tickled that a curling captain is called the skip: 'ok thats fate'.","kind":"fact","about":"owner","salience":0.6,"saidBy":"owner","eventDate":"2025-09-25","status":"planned","unresolved":true,"settlesWhen":"she says how it went and whether she joined the Thursday league"},
+{"key":"not-work-not-dog-2509","title":"'Something that isnt work and the dog'","content":"In September 2025, two months after moving to La Crosse, Ines said 'i need something that isnt work and the dog'. That is why she is trying curling.","kind":"person","about":"owner","salience":0.6,"saidBy":"owner"},
+{"key":"age-39-2509","title":"She is 39","content":"Ines was 39 in September 2025: 'my knees are 39 years old'. On using the curling delivery stick: 'im not using the stick at 39. ok maybe'.","kind":"person","about":"owner","salience":0.55,"saidBy":"owner"}
+],"drewOn":["$keep-skipper-2506","$tully-2504"]},
+{"date":"2025-09-22","session":"4dc813f0-2025-09-22","memories":[
+{"key":"people-admitting-2509","title":"'A sport run on people admitting to things'","content":"What sold Ines on curling was our line that players call their own fouls: '\"a sport run on people admitting to things\" ok i'm sold'. She had been nodding along when Tully said words like 'hammer'. She has to bring something to the potluck after; we suggested lemon bars.","kind":"person","about":"us","salience":0.5,"saidBy":"owner"}
+],"drewOn":["$three-os-2501","$learn-to-curl-2509"]}
+]}
