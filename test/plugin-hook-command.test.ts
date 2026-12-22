@@ -9,12 +9,12 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { HOST_EVENTS } from "../src/adapters/cli/install.js";
-import { ATTRIBUTES, LAUNCHER, coreRoots, directoryRoots, planBundle, shebangCommand } from "../tools/plugin-bundle/build.js";
+import { ATTRIBUTES, LAUNCHER, attributesFor, bundlePaths, coreRoots, directoryRoots, planBundle, shebangCommand, writeBundle } from "../tools/plugin-bundle/build.js";
 
 const ROOT = resolve(import.meta.dir, "..");
 const CLOUD = join(ROOT, "hosted", "plugin", "counterparts-cloud");
@@ -126,12 +126,52 @@ describe("the string starts the real hook, whatever the plugin's folder is calle
   });
 });
 
-test("shell scripts keep LF line ends, here and in the bundles that carry the launcher", () => {
+describe("shell scripts keep LF line ends, whatever git is set to", () => {
   // A CRLF launcher is a script no shell reads, and git on Windows may write one.
-  const text = read(".gitattributes");
-  expect(text).toMatch(/^\*\.sh text eol=lf$/m);
-  expect(planBundle(ROOT, "core").generated[ATTRIBUTES]).toBe(text);
-  for (const script of ["src/adapters/plugin-run.sh", "hosted/plugin/counterparts-cloud/scripts/wake.sh"]) expect(read(script)).not.toContain("\r");
+  test("the ones we ship have them", () => {
+    for (const script of ["src/adapters/plugin-run.sh", "hosted/plugin/counterparts-cloud/scripts/wake.sh"]) expect(read(script)).not.toContain("\r");
+  });
+
+  for (const flavor of ["full", "core", "directory", "sidebar"] as const) {
+    test(`the ${flavor} bundle: every shell script it holds is covered by its own .gitattributes`, () => {
+      const plan = planBundle(ROOT, flavor);
+      const files = bundlePaths(plan);
+      const scripts = files.filter((f) => f.endsWith(".sh"));
+      expect(scripts).toEqual(flavor === "full" || flavor === "core" ? ["src/adapters/plugin-run.sh"] : []);
+      expect(files.includes(ATTRIBUTES)).toBe(scripts.length > 0);
+      if (scripts.length === 0) return;
+      // Asked of git itself, in a repository of the bundle, with core.autocrlf on.
+      const out = join(work, "bundle");
+      writeBundle(plan, out);
+      const git = (...a: string[]): string => spawnSync("git", ["-c", "core.autocrlf=true", "-C", out, ...a], { encoding: "utf8", env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: home } }).stdout.trim();
+      git("init", "-q");
+      expect(git("check-attr", "eol", "--", ...scripts)).toBe(scripts.map((f) => `${f}: eol: lf`).join("\n"));
+    }, 60_000);
+  }
+
+  test("a bundle with a script and no such line is refused", () => {
+    const problems: string[] = [];
+    expect(attributesFor(work, ["a.ts"], problems)).toEqual([]);
+    expect(problems).toEqual([]);
+    expect(attributesFor(work, ["a.ts", "b.sh"], problems)).toEqual([]);
+    expect(problems).toEqual(['.gitattributes has no "*.sh text eol=lf" line, and the bundle holds b.sh']);
+    writeFileSync(join(work, ".gitattributes"), "*.sh text eol=lf\n");
+    expect(attributesFor(work, ["b.sh"], problems)).toEqual([".gitattributes"]);
+  });
+
+  test("a launcher that got CRLF anyway says so and exits 1, never 2", () => {
+    // 2 is a hook's "hold this message", and it is what a shell answers for a script it can't parse.
+    const root = join(work, "crlf");
+    mkdirSync(join(root, "src", "adapters"), { recursive: true });
+    writeFileSync(join(root, "src", "adapters", "plugin-run.sh"), read("src", "adapters", "plugin-run.sh").replace(/\n/g, "\r\n"));
+    const command = hooksOf(read("hooks", "hooks.json"))[0]!.hook.command;
+    for (const shell of ["/bin/sh", "/bin/bash", "/bin/dash", "/bin/zsh"].filter((p) => existsSync(p))) {
+      const direct = spawnSync(shell, [join(root, "src", "adapters", "plugin-run.sh"), "hook"], { input: "{}", encoding: "utf8" });
+      expect([shell, direct.status, direct.stdout]).toEqual([shell, 1, ""]);
+      expect(direct.stderr).toContain("CRLF line ends");
+    }
+    expect(run(command, root, {}).code).toBe(1);
+  });
 });
 
 describe("the bundler reads a launcher command in either shape", () => {

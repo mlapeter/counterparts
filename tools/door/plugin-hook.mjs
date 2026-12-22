@@ -21,7 +21,8 @@
  *   3. installed: `claude plugin install` from a git repository of the folder,
  *      with git told to write CRLF (`core.autocrlf`, Git for Windows' default).
  *      `.gitattributes` keeps the launcher's LF, and the installed copy wakes
- *      a session and lets a prompt through. NOTED without `.gitattributes`.
+ *      a session and lets a prompt through; the same after an update from a
+ *      release without it, whose own copy must at least not hold a prompt.
  *
  * Usage: node tools/door/plugin-hook.mjs [workdir] [--without-git]
  * Every run has a HOME of its own in the workdir, which must be outside the
@@ -164,39 +165,75 @@ function both(where, path, must = true) {
 both("this PATH", FULL_PATH);
 
 // ── 3. installed by Claude Code, through git ─────────────────────────────────
-function installed(attributes) {
-  const from = pluginFolder(attributes ? "source" : "source without attributes");
+function repository(name, attributes) {
+  const from = pluginFolder(name);
   from.write(from.file);
   if (!attributes) rmSync(join(from.root, ".gitattributes"));
   const f = fresh(from.root, FULL_PATH);
   writeFileSync(join(f.home, ".gitconfig"), "[core]\n\tautocrlf = true\n[user]\n\tname = door\n\temail = door@example.invalid\n");
   const git = (...a) => spawnSync("git", ["-C", from.root, ...a], { env: f.env, encoding: "utf8", windowsHide: true });
-  const made = [git("init", "-q", "-b", "main"), git("add", "-A"), git("commit", "-qm", "the plugin"), git("tag", "v0.0.1")].map((r) => `${r.status} ${r.stderr}`).join("\n");
   const market = join(f.home, "market");
   mkdirSync(join(market, ".claude-plugin"), { recursive: true });
-  writeFileSync(join(market, ".claude-plugin", "marketplace.json"), JSON.stringify({ name: "door", owner: { name: "door" }, plugins: [{ name: "counterparts", source: { source: "url", url: pathToFileURL(from.root).href, ref: "v0.0.1" } }] }));
-  const said = [run(f, ["plugin", "marketplace", "add", market]), run(f, ["plugin", "install", "counterparts@door"])].map((r) => `${r.status} ${r.stdout}${r.stderr}`).join("\n");
-  let path = "";
+  const release = (version) => {
+    const file = join(from.root, ".claude-plugin", "plugin.json");
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), version }));
+    git("add", "-A");
+    git("commit", "-qm", version);
+    git("tag", `v${version}`);
+    writeFileSync(join(market, ".claude-plugin", "marketplace.json"), JSON.stringify({ name: "door", owner: { name: "door" }, plugins: [{ name: "counterparts", source: { source: "url", url: pathToFileURL(from.root).href, ref: `v${version}` } }] }));
+  };
+  git("init", "-q", "-b", "main");
+  return { from, f, market, release, said: "", cli(...args) {
+    const r = run(f, ["plugin", ...args]);
+    this.said += `claude plugin ${args.join(" ")}: ${r.status} ${r.stdout}${r.stderr}\n`;
+  } };
+}
+/** The installed copy: its version, its launcher's line ends, whether a session wakes, and a prompt's exit code. */
+function read(r) {
+  let record;
   try {
-    path = JSON.parse(readFileSync(join(f.home, ".claude", "plugins", "installed_plugins.json"), "utf8")).plugins["counterparts@door"][0].installPath;
+    record = JSON.parse(readFileSync(join(r.f.home, ".claude", "plugins", "installed_plugins.json"), "utf8")).plugins["counterparts@door"][0];
   } catch {
-    return { path, said: `${made}\n${said}` };
+    return { good: false, what: "not installed", said: r.said };
   }
-  const crlf = readFileSync(join(path, "src", "adapters", "plugin-run.sh"), "utf8").includes("\r");
-  const start = claude(null, FULL_PATH, f);
-  // A prompt's exit code, in the shell Claude Code would use: 2 would hold the person's message.
-  const env = { ...f.hookEnv, CLAUDE_PLUGIN_ROOT: path };
-  const input = JSON.stringify({ hook_event_name: "UserPromptSubmit", prompt: "hello", session_id: "installed", cwd: f.project, transcript_path: join(f.project, "t.jsonl") });
-  const prompt = spawnSync(WIN ? (GIT_BASH ?? "bash") : "sh", ["-c", COMMAND], { cwd: f.project, env, input, encoding: "utf8", timeout: 120_000, windowsHide: true });
-  return { path, crlf, woke: start.woke, prompt: prompt.status, said: `${start.said}\n${prompt.stderr}` };
+  const crlf = readFileSync(join(record.installPath, "src", "adapters", "plugin-run.sh"), "utf8").includes("\r");
+  const start = claude(null, FULL_PATH, r.f);
+  // In the shell Claude Code would use. 2 would hold the person's message.
+  const input = JSON.stringify({ hook_event_name: "UserPromptSubmit", prompt: "hello", session_id: "installed", cwd: r.f.project, transcript_path: join(r.f.project, "t.jsonl") });
+  const prompt = spawnSync(WIN ? (GIT_BASH ?? "bash") : "sh", ["-c", COMMAND], { cwd: r.f.project, env: { ...r.f.hookEnv, CLAUDE_PLUGIN_ROOT: record.installPath }, input, encoding: "utf8", timeout: 120_000, windowsHide: true });
+  return {
+    version: record.version,
+    prompt: prompt.status,
+    good: !crlf && start.woke && prompt.status === 0,
+    what: `${record.version}, line ends ${crlf ? "CRLF" : "LF"}, ${start.woke ? "woke" : "no wake"}, a prompt's exit ${prompt.status}`,
+    said: `${r.said}\n${start.said}\n${prompt.stderr}`,
+  };
 }
 {
-  const kept = installed(true);
-  const what = `line ends ${kept.crlf ? "CRLF" : "LF"}, ${kept.woke ? "woke" : "no wake"}, a prompt's exit ${kept.prompt}`;
-  if (kept.path !== "" && !kept.crlf && kept.woke && kept.prompt === 0) ok(`installed by Claude Code: ${what}`);
-  else no(`installed by Claude Code: ${what}`, kept.said);
-  const without = installed(false);
-  note(`installed without .gitattributes: line ends ${without.crlf ? "CRLF" : "LF"}, ${without.woke ? "woke" : "no wake"}, a prompt's exit ${without.prompt}`);
+  const r = repository("source", true);
+  r.release("0.0.1");
+  r.cli("marketplace", "add", r.market);
+  r.cli("install", "counterparts@door");
+  const got = read(r);
+  if (got.good) ok(`installed by Claude Code: ${got.what}`);
+  else no(`installed by Claude Code: ${got.what}`, got.said);
+}
+{
+  // An older release with no .gitattributes, then the next one with it, the launcher unchanged between them.
+  const r = repository("source, older", false);
+  r.release("0.0.1");
+  r.cli("marketplace", "add", r.market);
+  r.cli("install", "counterparts@door");
+  const before = read(r);
+  note(`installed without .gitattributes: ${before.what}`);
+  if (before.prompt === 2) no("without .gitattributes, a prompt's exit is 2");
+  cpSync(join(REPO, ".gitattributes"), join(r.from.root, ".gitattributes"));
+  r.release("0.0.2");
+  r.cli("marketplace", "update", "door");
+  r.cli("update", "counterparts@door");
+  const after = read(r);
+  if (after.good && after.version === "0.0.2") ok(`then updated by Claude Code: ${after.what}`);
+  else no(`then updated by Claude Code: ${after.what}`, after.said);
 }
 if (WIN) {
   const dirs = FULL_PATH.split(delimiter);

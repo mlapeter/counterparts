@@ -88,6 +88,13 @@
 # Shell built-ins and parameter expansion for everything up to the message,
 # plus the runtimes' own --version; the download alone needs curl, gunzip and
 # a sha256 tool, and says so by name when one is missing.
+#
+# FIRST, THIS FILE'S OWN LINE ENDS. With CRLF (git on Windows can write them;
+# .gitattributes keeps them out) a shell fails to parse what follows and exits
+# 2, which from a prompt or a Stop hook means "hold this". So it leaves with 1
+# instead. Both lines read the same either way: the second ends in a comment.
+crlf=no
+[ "$crlf" = no ] || { echo "counterparts plugin-run: this file has CRLF line ends, so it can't run; reinstall the plugin" >&2; exit 1; } #
 
 mode="${1:-}"
 [ $# -gt 0 ] && shift
