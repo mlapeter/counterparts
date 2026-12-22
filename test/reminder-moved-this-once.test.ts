@@ -413,3 +413,77 @@ describe("a done time is never reopened", () => {
     expect(told(s, "2026-10-20").map(([m]) => m)).not.toContain(id);
   });
 });
+
+// ── the title of a reminder moved in new words (2026-12-22, review of #1074) ─
+
+describe("a reminder moved in new words keeps its name; a plan called off does not", () => {
+  type Due = { id: string; title: string | null; due: string };
+  const comingUp = async (s: McpServer, date: string): Promise<Due[]> => {
+    dayOf(s, date);
+    const out = (await s.call("recall", { handle: "coming up" })).structuredContent;
+    return ["today", "overdue", "later"].flatMap((k) => (out[k] as Due[]).map((r) => ({ id: r.id, title: r.title, due: r.due })));
+  };
+  const DENTIST = { title: "Dentist, Wednesday", text: "Dentist appointment on Wednesday at nine; bring the insurance card.", eventDate: "2026-10-21", remind: "plain" };
+  const WATERING = { title: "Water the greenhouse", text: "Water the greenhouse every Tuesday before the day's work.", eventDate: "2026-10-06", recurring: "weekly", remind: "plain" };
+  const FAIR = { title: "The county fair, all of us", text: "Planned: the whole household goes to the county fair, leaving at seven in the cart.", eventDate: "2026-10-24", remind: "plain" };
+
+  for (const door of ["remember", "session_end"] as const) {
+    const write = async (s: McpServer, m: Record<string, unknown>): Promise<Record<string, unknown>> => {
+      if (door === "remember") return remember(s, m);
+      const { text, ...rest } = m;
+      const body = (await s.call("session_end", { memories: [{ kind: "fact", content: text, ...rest }] })).structuredContent;
+      const one = (body["outcomes"] as Record<string, unknown>[])[0]!;
+      expect(one["stored"]).toBe(true);
+      return one;
+    };
+    /** The older one kept on Tuesday the 13th, the newer words written over it on Monday the 19th. */
+    const over = async (older: Record<string, unknown>, newer: Record<string, unknown>): Promise<{ s: McpServer; id: string; title: string | null }> => {
+      const s = server();
+      dayOf(s, "2026-10-13");
+      const first = (await remember(s, older))["id"] as string;
+      dayOf(s, "2026-10-19");
+      const out = await write(s, { ...newer, updates: first });
+      expect((out["settled"] as { ok?: unknown } | undefined)?.ok).toBe(true);
+      const id = out["id"] as string;
+      return { s, id, title: s.counterpart.store.row(id)?.title ?? null };
+    };
+
+    test(`${door}: a plain dated reminder moved in new words`, async () => {
+      const { s, id, title } = await over(DENTIST, { text: "The dentist moved us to Friday at ten.", eventDate: "2026-10-23" });
+      expect(title).toBe(DENTIST.title);
+      expect(await comingUp(s, "2026-10-21")).toEqual([{ id, title: DENTIST.title, due: "2026-10-23" }]);
+      expect(await comingUp(s, "2026-10-23")).toEqual([{ id, title: DENTIST.title, due: "2026-10-23" }]);
+    });
+
+    test(`${door}: a whole series moved in new words`, async () => {
+      const { s, id, title } = await over(WATERING, { text: "Greenhouse watering is on Fridays from now on.", eventDate: "2026-10-23", recurring: "weekly" });
+      expect(title).toBe(WATERING.title);
+      expect((await comingUp(s, "2026-10-23")).map((d) => [d.id, d.title, d.due])).toEqual([[id, WATERING.title, "2026-10-23"]]);
+      expect((await comingUp(s, "2026-10-30")).map((d) => [d.id, d.title, d.due])).toContainEqual([id, WATERING.title, "2026-10-30"]);
+    });
+
+    test(`${door}: a new date sent with the same words`, async () => {
+      const { s, id, title } = await over(DENTIST, { text: "Dentist appointment on Friday at nine; bring the insurance card.", eventDate: "2026-10-23" });
+      expect(title).toBe(DENTIST.title);
+      expect(await comingUp(s, "2026-10-23")).toEqual([{ id, title: DENTIST.title, due: "2026-10-23" }]);
+    });
+
+    const OFF = "The fair trip is off: the cart axle cracked, so nobody is going after all.";
+    // Its date left as it was: unsent, or the same day sent again. Neither is a move.
+    for (const [how, sent] of [["left out", {}], ["sent again", { eventDate: FAIR.eventDate }]] as const) {
+      test(`${door}: a plan called off, its date ${how}`, async () => {
+        const { s, id, title } = await over(FAIR, { text: OFF, ...sent });
+        expect(title).not.toBe(FAIR.title);
+        const due = await comingUp(s, "2026-10-24");
+        expect(due.map((d) => [d.id, d.due])).toEqual([[id, "2026-10-24"]]);
+        expect(due[0]!.title).not.toBe(FAIR.title);
+      });
+    }
+
+    test(`${door}: a plan called off, its date cleared`, async () => {
+      const { s, title } = await over(FAIR, { text: OFF, eventDate: "none" });
+      expect(title).not.toBe(FAIR.title);
+      expect(await comingUp(s, "2026-10-24")).toEqual([]);
+    });
+  }
+});

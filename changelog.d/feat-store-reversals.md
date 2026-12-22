@@ -4,7 +4,7 @@
   `updates` when its id is at hand. The `updates` field itself now says to name a memory about only that one thing,
   and that a problem fixed is `how: resolved`. Before, a one-line change in a busy day was often never saved, so the earlier
   memory kept reading as if it still held. A change written without a title no longer takes the earlier memory's
-  title.
+  title; a reminder moved to another day keeps its own.
 - **A fix stands beside the problem it fixed.** A new `how: "resolved"` (on `remember`, `session_end` and a
   settle) links a fix or an answer to what it resolves without weakening or hiding it: the earlier memory keeps its
   strength, every topic in it stays findable, and recall shows "Since then: <the fix>" in front of it. Its feelings
