@@ -116,7 +116,7 @@ load-bearing, and this adapter is designed on the assumption that it will be use
 
 **Inputs** — MCP tool calls:
 `note(text[, salience, relevance, emotional, predictive, kind, title, updates])`,
-`recall(handle | ids[, part] | question, mode[, page])`, `status()`, `session_end(session, memories[], handoff?,
+`recall(handle | ids[, part] | question[, mode][, page])`, `status()`, `session_end(session, memories[], handoff?,
 writeUp?, part?)` whose
 entries take the same optional dimensions — `handoff` (2026-09-20, E1) is a FIELD on the
 call and never one of the entries: it is this directory's working context, filed by
@@ -818,8 +818,12 @@ them.
 
 Working defaults, held lightly; the revisit (a few days of daily use) checks them.
 
-- **[M]** A `question` needs `mode`: `facts` or `meaning`, no default (`mode-required`,
-  `mode-unknown`, each naming both modes). `ids` and `handle` take none: a `mode` beside
+- **[M]** A `question` takes `mode`: `facts` or `meaning`. With none it is a facts search,
+  and the answer says so and names the other mode (`modeDefaulted`; 2026-12-22, #847). Until
+  then it was refused (`mode-required`), so the caller had to say which question it was
+  asking; a host that loads tools late guesses `{query}`, and some models took the refusal
+  for memory failing. An unknown mode is still refused, naming both (`mode-unknown`): the
+  caller meant something, and facts might not be it. `ids` and `handle` take none: a `mode` beside
   one is ignored and the result says so (`modeIgnored`). Each mode is its own path with
   its own ranking; the answer is its rendering, shipped as `answer`, with the `ids` it
   showed. Those ids feed the seen set (`note.feelingsNow`) and the `asked` records, so

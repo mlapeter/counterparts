@@ -87,7 +87,7 @@ describe("tool descriptions, as a host that serves only the first 2,048 characte
   const LEADS: Readonly<Record<string, readonly string[]>> = {
     // The faded line joined the cut on 2026-10-10 (inline faded matches): a
     // model that reads only the start must know a faded result is shown, labeled.
-    recall: ["A question needs mode", "A handle expands exactly that memory", "Pass ids to read those memories whole", "In facts mode a faded match"],
+    recall: ["A question takes mode", "A handle expands exactly that memory", "Pass ids to read those memories whole", "In facts mode a faded match"],
   };
 
   test("recall's how-to-call claims lead its guarantees, whole inside the cut; no other tool serves a claim", () => {
