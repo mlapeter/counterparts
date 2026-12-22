@@ -4358,6 +4358,8 @@ Check about two weeks after the release carrying it, on a COPY of the store (dat
   (`PROMPT_MARK_STAMP_MS`).
 - **Queued prompts around a pause:** only the latest pause is remembered. If short pauses close together turn out
   common, keep more than one.
+- **Prompts absorbed into a running turn** (`lifecycle.ts#pausedRides`) are held to a pause by their line's stamp. It is
+  the time of typing on 2.1.355; look again if a newer Claude Code stamps the line later. Revert: return an empty map.
 - **What would change it:** ordinary prompts newly refused. Raise the one bound that refused them.
 - **Revert:** always set `from = last` there, `PROMPT_MARK_STAMP_MS` to `Infinity`, and stop writing `pause` on the marker.
 

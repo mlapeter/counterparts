@@ -1794,7 +1794,7 @@ export class Lifecycle implements HostLifecycle {
    * PC1 bound by words and place alone because nobody had measured when the
    * host stamps an entry; PC2 did, and put the window in the matcher only.
    * In doubt nothing new is kept: an earlier one with no time gets no marker,
-   * and an absorbed one (no time either) takes it and vouches for nothing.
+   * and an absorbed one (its time is not asked here) takes it and vouches for nothing.
    *
    * No marker for an empty prompt or the nightly run (which captures nothing).
    * Never throws into the host.
