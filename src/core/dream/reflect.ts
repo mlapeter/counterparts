@@ -64,7 +64,7 @@
  */
 import { randomBytes } from "node:crypto";
 
-import { redactTitle, redactedTo } from "../encode/secrets.js";
+import { redactSecrets, redactTitle, redactedTo } from "../encode/secrets.js";
 import { lookupWord } from "../feelings-wheel.js";
 import { emotionalIntensity } from "../physics/index.js";
 import { isReaderHostRow, readerWrittenLine } from "../reader-note.js";
@@ -2327,7 +2327,7 @@ export class Reflections {
     };
     detail["counts"] = counts;
     const allRefused = [...(Array.isArray(prior["refusedCites"]) ? (prior["refusedCites"] as string[]) : []), ...refusedCites];
-    if (allRefused.length > 0) detail["refusedCites"] = allRefused.slice(0, 20);
+    if (allRefused.length > 0) detail["refusedCites"] = allRefused.slice(0, 20).map((c) => redactSecrets(c.slice(0, c.lastIndexOf(":"))) + c.slice(c.lastIndexOf(":")));
     // WHY A CITE EARNED NO RETURN (F1, 2026-10-30), by reason, across finishes:
     // until now the hand-back said it and no row kept it.
     const refusedReturns: Record<string, number> = {};

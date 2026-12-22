@@ -23,7 +23,7 @@ export type Range = [number, number];
 const BACK = 96;
 const AHEAD = 160;
 
-type Sep = "space" | "dash";
+type Sep = "space" | "wide" | "dash";
 interface Group {
   readonly start: number;
   readonly end: number;
@@ -33,11 +33,11 @@ interface Group {
 }
 
 const isBlank = (c: number): boolean => c === 0x20 || c === 0xa0 || c === 0x202f;
-const isDash = (c: number): boolean => c === 0x2d || (c >= 0x2010 && c <= 0x2013);
+const isDash = (c: number): boolean => c === 0x2d || (c >= 0x2010 && c <= 0x2014);
 
 /**
- * A separator inside a number: one space (or a no-break one), or one dash with at
- * most a space each side. `step` 1 reads ahead from `at`, -1 back from it; the
+ * A separator inside a number: one space (or a no-break one), two (`wide`), or one
+ * dash with at most a space each side. `step` 1 reads ahead from `at`, -1 back from it; the
  * position past it when a digit stands there, else null.
  */
 function sepFrom(text: string, at: number, step: 1 | -1): { to: number; kind: Sep } | null {
@@ -46,6 +46,10 @@ function sepFrom(text: string, at: number, step: 1 | -1): { to: number; kind: Se
   if (isBlank(text.charCodeAt(i))) {
     kind = "space";
     i += step;
+    if (isBlank(text.charCodeAt(i)) && isDigit(text, i + step)) {
+      kind = "wide";
+      i += step;
+    }
   }
   if (isDash(text.charCodeAt(i))) {
     kind = "dash";
@@ -188,6 +192,12 @@ const NUMBER_WORD = "[ \\t_]*(?:numbers?|no\\.|no|num|nbr|nr|ids?|#)";
 const LABELLED = new RegExp(`(?<!\\p{L})(?:${OTHER_NOUN})${LABEL_FILL}{0,4}[ \\t]*$`, "iu");
 const LABELLED_WEAK = new RegExp(`(?<!\\p{L})(?:${OTHER_NOUN_WEAK})${LABEL_FILL}{0,4}[ \\t]*$`, "iu");
 const LABELLED_WEAK_SAID = new RegExp(`(?<!\\p{L})(?:${OTHER_NOUN_WEAK})${NUMBER_WORD}${LABEL_FILL}{0,4}[ \\t]*$`, "iu");
+/** "My card for the hotel booking is", "the card over the phone:": the card is what is named, unless the other noun says "number" or names only a number. */
+const CARD_FOR = /(?<!\p{L})(?:cards?|visa|master[ -]?card|amex)(?:[ \t]+numbers?)?[ \t]+(?:for|over|on|by|from|to|with)[ \t]+(?:[\p{L}'’]{1,20}[ \t]+){0,4}[\p{L}'’]{1,20}[ \t]*(?:(?:is|was)[ \t]*)?[:=]?[ \t]*$/iu;
+const LABELLED_ITSELF = new RegExp(
+  `(?<!\\p{L})(?:(?:${OTHER_NOUN})${NUMBER_WORD}|tracking|imei(?:sv)?|meid|iccid|serial|s/n|isbn|issn|ean|upc|gtin|barcode|routing|iban|sku|waybill|commit|sha|timestamp|fingerprint|checksum)${LABEL_FILL}{0,4}[ \\t]*$`,
+  "iu",
+);
 const LABEL_AFTER = new RegExp(
   `^[ \\t]*(?:is|was|\\()[ \\t]*(?:(?:the|my|our|your|his|her|their|an?)[ \\t]+)?(?:[\\p{L}]{1,20}[ \\t]+)?(?:${OTHER_NOUN}|order|invoice|confirmation|booking|reservation|case|ticket|reference|transaction|claim|policy)(?!\\p{L})`,
   "iu",
@@ -199,10 +209,13 @@ const LATIN = /[A-Za-z0-9_\u00c0-\u024f]/;
 
 /**
  * WHAT THE NUMBER TOUCHES. `hard`: it is part of something longer (a letter or an
- * underscore, a decimal, a "+" country code, a thousands comma after it, a price). `soft`: a slug, a path or
+ * underscore, a decimal, a "+" country code, a price). Underscores with no letter or
+ * digit beyond them are emphasis, and an escaped line break (`\\n`) is a break. A comma is a
+ * list or a CSV row: neither number is ever written with a thousands comma. `soft`: a slug, a path or
  * a query, which only a card word overrules. Null: it stands alone.
  */
 function touchesBefore(text: string, start: number): "hard" | "soft" | null {
+  if (/(?:^|[^\\])\\[nrt]$|(?:^|[^A-Za-z0-9_\u00c0-\u024f])_{1,3}$/.test(text.slice(Math.max(0, start - 4), start))) return null;
   const c = text[start - 1] ?? "";
   const b = text[start - 2] ?? "";
   if (LATIN.test(c)) return "hard";
@@ -214,12 +227,11 @@ function touchesBefore(text: string, start: number): "hard" | "soft" | null {
 }
 
 function touchesAfter(text: string, end: number): "hard" | "soft" | null {
+  if (/^(?:\\[nrt]|_{1,3}(?![A-Za-z0-9_\u00c0-\u024f]))/.test(text.slice(end, end + 4))) return null;
   const c = text[end] ?? "";
   const n = text[end + 1] ?? "";
   if (LATIN.test(c)) return "hard";
   if (c === "." && isDigit(text, end + 1)) return "hard";
-  // A thousands comma, not a list of numbers.
-  if (c === "," && /^\d{3}(?!\d)/.test(text.slice(end + 1, end + 5))) return "hard";
   if (c === "@" || c === "\\") return "soft";
   if ((c === "-" || c === "/") && /[A-Za-z_]/.test(n)) return "soft";
   return null;
@@ -270,7 +282,7 @@ function cardFrom(text: string, groups: readonly Group[], i: number, afterCard: 
     if (i === 0) {
       const t = touchesBefore(text, first.start);
       if (t === "hard" && !CARD_GLUED.test(text.slice(Math.max(0, first.start - 12), first.start))) continue;
-      if (t === "soft" && !near) continue;
+      if (t === "soft" && !near && !afterCardSlash(text, first.start)) continue;
     } else if (!afterCard) {
       if (touchesBefore(text, groups[0]!.start) === "hard") continue;
       const prev = groups[i - 1]!;
@@ -284,22 +296,44 @@ function cardFrom(text: string, groups: readonly Group[], i: number, afterCard: 
       const t = touchesAfter(text, last.end);
       if (t === "hard" && !/^(?:exp|cvv|cvc)/i.test(text.slice(last.end, last.end + 3))) continue;
       if (t === "soft" && !near) continue;
-    } else if (!near && next.before === (inside ?? "dash") && next.digits.length >= 4) {
+    } else if (!near && next.before === (inside ?? "dash") && next.digits.length >= 4 && !(inside === "space" && next.digits.length === 5)) {
+      // Five digits after a card written with spaces are its ZIP code.
       if (!EXPIRY.test(next.digits) && cardFrom(text, groups, e.to, true) === null) continue;
     }
 
     // WHAT THE WORDS CALL IT: a tracking number that passes Luhn is still a tracking number.
-    const before = lineBefore(text, first.start, 80);
-    if (LABELLED.test(before) || LABELLED_WEAK_SAID.test(before)) continue;
-    if (unbroken && LABELLED_WEAK.test(before)) continue;
-    if (LABEL_AFTER.test(lineAfter(text, last.end, 60))) continue;
+    if (calledOther(text, first.start, last.end, unbroken)) continue;
     return e.to;
   }
   return null;
 }
 
+function calledOther(text: string, start: number, end: number, unbroken: boolean): boolean {
+  const before = lineBefore(text, start, 80);
+  if (LABEL_AFTER.test(lineAfter(text, end, 60)) || LABELLED_WEAK_SAID.test(before)) return true;
+  if (CARD_FOR.test(before) && !LABELLED_ITSELF.test(before)) return false;
+  return LABELLED.test(before) || (unbroken && LABELLED_WEAK.test(before));
+}
+
+/** "<card>/<card>": the slash is between two cards, not in a path. */
+function afterCardSlash(text: string, start: number): boolean {
+  const m = /(?<!\d)(\d[\d -]{11,22}\d)\/$/.exec(text.slice(Math.max(0, start - 26), start));
+  return m !== null && cardDigits(m[1]!.replace(/\D/g, "")) !== null;
+}
+
+/** Sixteen digits in fours with dots between: only a usual card, standing alone. */
+function dottedCard(text: string, at: number): Range | null {
+  if (!/^\d{4}(?:\.\d{4}){3}(?!\.?\d)/.test(text.slice(at, at + 21))) return null;
+  const end = at + 19;
+  if (cardDigits(text.slice(at, end).replace(/\./g, "")) !== "usual") return null;
+  if (touchesBefore(text, at) !== null || touchesAfter(text, end) !== null) return null;
+  return calledOther(text, at, end, false) ? null : [at, end];
+}
+
 /** The payment card number that starts at the digit group at `at`, or null. */
 export function cardNumberAt(text: string, at: number): Range | null {
+  const dotted = dottedCard(text, at);
+  if (dotted !== null) return dotted;
   const groups = runAt(text, at);
   if (groups === null) return null;
   let afterCard = false;
@@ -315,10 +349,10 @@ export function cardNumberAt(text: string, at: number): Range | null {
 
 /** Nine digits the Social Security Administration could have issued: no 000, 666 or 9xx area, no 00 group, no 0000 serial. */
 const SSN_DIGITS = /^(?!000|666|9)\d{3}(?!00)\d{2}(?!0000)\d{4}$/;
-const SSN_NAME = "(?:ssns?|s\\.s\\.n\\.?|soc(?:ial)?\\.?[ \\t_-]*sec(?:urity)?\\.?|social)";
+const SSN_NAME = "(?:ssns?|s\\.s\\.n\\.?|ss(?=[ \\t]*#|[ \\t]+(?:numbers?|no|num)(?!\\p{L}))|soc(?:ial)?\\.?[ \\t_-]*sec(?:urity)?\\.?(?:numbers?|num|no)?|social)";
 const SSN_FILL =
-  "(?:[ \\t_]*(?:numbers?|no\\.|no|num|nbr|card|is|was|are|and|on[ \\t]+file|\\d{9}(?!\\d)|[:=#\"'`(|,-]|['’]s|(?:for|of|on)[ \\t]+(?:[\\p{L}'’]{1,20}[ \\t]+){0,3}[\\p{L}'’]{1,20}))";
-const SSN_BEFORE = new RegExp(`(?<!\\p{L})${SSN_NAME}(?!\\p{L})${SSN_FILL}{0,5}[ \\t]*$`, "iu");
+  "(?:[ \\t_]*(?:numbers?|no\\.|no|num|nbr|card|is|was|are|and|on[ \\t]+file|\\d{3}[ -]?\\d{2}[ -]?\\d{4}(?!\\d)|[:=#\"'`(|,*?-]|['’]s|(?:for|of|on)[ \\t]+(?:[\\p{L}'’]{1,20}[ \\t]+){0,3}[\\p{L}'’]{1,20}))";
+const SSN_BEFORE = new RegExp(`(?<!\\p{L})${SSN_NAME}(?!\\p{L})${SSN_FILL}{0,8}[ \\t]*$`, "iu");
 const SSN_AFTER = new RegExp(
   `^[ \\t]*(?:[(,-]|is|was)?[ \\t]*(?:(?:my|his|her|their|the|our|your)[ \\t]+)?(?:[\\p{L}]{1,20}['’]s?[ \\t]+)?${SSN_NAME}(?!\\p{L}|[ \\t]+(?:office|administration|benefits?|media|post|page))`,
   "iu",
@@ -353,10 +387,10 @@ export function ssnAt(text: string, at: number): Range | null {
     const sep = part[1]!.before;
     if (part[2]!.before !== sep) continue;
     // Spaces are also how a row of plain numbers is written: those need the words (2026-12-22).
-    if (sep === "space" && !named) continue;
+    if (sep !== "dash" && !named) continue;
     // Alone in its run, or set off from the rest by a different separator or a slashed date.
     const alone = (i === 0 || groups[i]!.before !== sep) && (next === undefined || next.before !== sep || text[next.end] === "/");
-    if (!alone && sep !== "space") continue;
+    if (!alone && sep === "dash") continue;
     if (i > 0 && groups[i]!.before === "dash") continue;
     if (i > 0 && touchesBefore(text, groups[0]!.start) === "hard") continue;
     if (!named && LABELLED_NOT_SSN.test(before)) continue;

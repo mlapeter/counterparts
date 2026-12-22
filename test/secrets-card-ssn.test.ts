@@ -16,11 +16,13 @@ import { join } from "node:path";
 
 import { openAdapter } from "../src/adapters/claude-code/index.js";
 import { toHookInput } from "../src/adapters/claude-code/bin/hook.js";
+import { EXIT, run } from "../src/adapters/cli/commands.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { recordSession } from "../src/adapters/sessions.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { redactSecrets, scanSecrets } from "../src/core/encode/index.js";
 import { redactTitle, redactedTo } from "../src/core/encode/secrets.js";
+import { promptKey } from "../src/core/remember/index.js";
 import { hashText } from "../src/core/store/index.js";
 import { REFLECT_TUNABLES } from "../src/core/dream/reflect.js";
 import { DREAM_TUNABLES } from "../src/core/dream/tunables.js";
@@ -55,6 +57,19 @@ describe("what goes", () => {
       // A length or a grouping cards rarely have, with a card word beside it.
       ["my old visa 4222222222222", `my old visa ${CARD}`],
       ["card 41111111 11111111", `card ${CARD}`],
+      // In a row of a table, beside its ZIP code, in emphasis, in escaped text, after another card.
+      [`${C},123,12/28`, `${CARD},123,12/28`],
+      [`${V} 59715 today`, `${CARD} 59715 today`],
+      [`card __${V}__ was`, `card __${CARD}__ was`],
+      [`{"text":"card number\\n${V}\\n12/28"}`, `{"text":"card number\\n${CARD}\\n12/28"}`],
+      [`${C}/5555555555554444`, `${CARD}/${CARD}`],
+      ["4111\u20141111\u20141111\u20141111", CARD],
+      ["4111  1111  1111  1111", CARD],
+      ["4111.1111.1111.1111", CARD],
+      // The card is what is named, whatever it is for.
+      [`credit card for the hotel booking is ${C}`, `credit card for the hotel booking is ${CARD}`],
+      [`card for the package is ${V}`, `card for the package is ${CARD}`],
+      [`the card over the phone: ${V}`, `the card over the phone: ${CARD}`],
     ] as const) {
       expect({ text, out: redactSecrets(text) }).toEqual({ text, out });
     }
@@ -78,6 +93,13 @@ describe("what goes", () => {
       ["social security number:\n123456789", `social security number:\n${SSN}`],
       ["SSNs: 123456789, 234567890", `SSNs: ${SSN}, ${SSN}`],
       ["ssn 123-456789", `ssn ${SSN}`],
+      [`Sam Lee,${S},555 Lake Rd`, `Sam Lee,${SSN},555 Lake Rd`],
+      ["my SS# 123456789", `my SS# ${SSN}`],
+      ["SS number is 123 45 6789", `SS number is ${SSN}`],
+      ['{"socialSecurityNumber":"123456789"}', `{"socialSecurityNumber":"${SSN}"}`],
+      ["SSN is **123456789**", `SSN is **${SSN}**`],
+      ["your SSN? 123456789", `your SSN? ${SSN}`],
+      ["SSNs 123 45 6789 and 234 56 7890", `SSNs ${SSN} and ${SSN}`],
     ] as const) {
       expect({ text, out: redactSecrets(text) }).toEqual({ text, out });
     }
@@ -110,6 +132,7 @@ describe("what stays", () => {
       "021000021 is the social security office's routing number",
       "4111 1111 1111 1112", "4111 1111 1111 1111 1111 1111", `${C}n`, `abc${C}`, `mem_${C}`, `0.${C}`, "/orders/4111111111111111/edit",
       `tracking ${V}`, `order # ${V}`, `Order ${C} shipped`, `${C} is my tracking number`, `IMEISV ${C}`,
+      `the tracking number for the card package is ${C}`, `card for order number ${C}`, `user__${C}`, `id_${C}_x`, "4111.1111.1111.1112", `1.${"4111.1111.1111.1111"}`, "192.168.1000.1000", "Sizes 123  45  6789", "the class number is 123456789",
       "9400 1111 1111 1111 1111 11", "1Z 411 111 11 1111 1111", "DE89 3704 0044 0532 0130 00",
     ]) {
       expect({ text, out: redactSecrets(text) }).toEqual({ text, out: text });
@@ -378,6 +401,47 @@ describe("the other local doors", () => {
       expect(survivors()).toEqual([]);
     }, 60_000);
   }
+
+  test("ids, a project's name and the prompt's key hold no number", async () => {
+    const { c, call } = brain();
+    await call("remember", { text: "Sam keeps a red canoe behind the boathouse." });
+    for (const said of [`the card ${V}`, `my password is ${PASS}`]) {
+      // An answer names the id it refused to its caller; only what is stored is checked here.
+      c.joinProject({ folder: join(root, "lake"), project: `Cabin, ${said}`, by: "owner" });
+      c.joinProject({ folder: join(root, "shore"), project: `Cabin, ${said}`, by: "owner" });
+    }
+    const s = new McpServer({ counterpart: c, scope: SCOPE, registryDir: dir });
+    const raw = async (name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> =>
+      ((await s.handle({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })) as unknown as { result: { structuredContent: Record<string, unknown> } }).result.structuredContent;
+    const ids = [`the card ${V}`, C, `my password is ${PASS}`];
+    await raw("session_end", { session: SESSION, memories: [], nothing: "read only", drewOn: ids });
+    await raw("chapter", { session: SESSION, text: "We worked through the cabin booking together for most of today.", drewOn: ids });
+    const dream = (await raw("dream", { phase: "begin", session: SESSION }))["dream"];
+    await raw("dream", { phase: "journal", session: SESSION, dream, text: "I dreamed of a long counter." });
+    const reflection = (await raw("reflect", { phase: "begin", session: SESSION, dream }))["reflection"];
+    await raw("reflect", { phase: "finish", session: SESSION, reflection, entry: "A full day with Sam at the lake.", cites: ids });
+    const rows = JSON.stringify([c.store.eventLog({ limit: 500 }), c.store.reflections({ limit: 5 })]);
+    expect(rows).toContain("refusedIds");
+    expect(rows).toContain(`${CARD}:not-shown`);
+    c.close();
+    expect(survivors()).toEqual([]);
+    // The same words with another value have the same key; other words have another.
+    expect(promptKey(`the card is ${V}`)).toBe(promptKey("the card is 5555 5555 5555 4444"));
+    expect(promptKey("my password is tigerlily7x")).toBe(promptKey("my password is Moss77fern"));
+    expect(promptKey("take option 1")).not.toBe(promptKey("take option 2"));
+  }, 60_000);
+
+  test("a scope's note, from the console and from the scope tool", async () => {
+    const config = join(root, "config.json");
+    writeFileSync(config, JSON.stringify({ dataDir: dir }));
+    const code = await run(["scope", root, "--observer", "--note", `Sam's card ${V}`, "--config", config], { io: { out: () => undefined, err: () => undefined }, env: {}, home: root });
+    expect(code).toBe(EXIT.ok);
+    expect(readFileSync(join(root, "scopes.json"), "utf8")).toContain(`Sam's card ${CARD}`);
+    const { c } = brain();
+    const s = new McpServer({ counterpart: c, scope: root, registryDir: dir, scopesFile: join(root, "scopes.json") });
+    await s.handle({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "scope", arguments: { mode: "on", note: `my password is ${PASS}` } } });
+    expect(readFileSync(join(root, "scopes.json"), "utf8")).toContain('"note": "my password is [REDACTED:password]"');
+  });
 
   test("a cut never leaves half a number or half a mark; a title keeps its words", () => {
     const text = `Some words, then ${V} and more`;

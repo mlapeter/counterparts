@@ -24,6 +24,7 @@ import {
   writeScopes,
 } from "../scopes.js";
 import type { ScopeMode, ScopeRegistry } from "../scopes.js";
+import { redactSecrets } from "../../core/encode/index.js";
 import { EXIT, openCounterpart } from "./commands-shared.js";
 import type { Io, Parsed } from "./commands-shared.js";
 
@@ -334,7 +335,7 @@ export function scopeCommand(
   const apply = (from: ScopeRegistry | null): ScopeRegistry =>
     setScope(from, dir, mode, {
       at: new Date(now()).toISOString(),
-      ...(typeof flags["note"] === "string" ? { note: flags["note"] } : {}),
+      ...(typeof flags["note"] === "string" ? { note: redactSecrets(flags["note"]) } : {}),
     });
   const next = apply(base);
   writeScopes(file, next, {

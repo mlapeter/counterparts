@@ -476,6 +476,11 @@ describe("a value with brackets, = or ; in it", () => {
       ["I changed my netflix password to P@ss(w0rd)! yesterday", `I changed my netflix password to ${M}! yesterday`],
       ['my password is "P@ss(w0rd)!"', `my password is ${M}`],
       ["my password's Tr0ub4dor=3 lol", `my password's ${M} lol`],
+      ["my password is Summer(2024)!", `my password is ${M}!`],
+      ["my password is Kitty[1234] and it works", `my password is ${M} and it works`],
+      ["my password is Kitty=1234", `my password is ${M}`],
+      ["my password is:\nZq7[vR=9xK", `my password is:\n${M}`],
+      ["the lake house, password - Zq7[vR=9xK and it works", `the lake house, password - ${M} and it works`],
     ] as const) {
       expect({ text, out: redactSecrets(text) }).toEqual({ text, out });
     }
@@ -485,6 +490,10 @@ describe("a value with brackets, = or ; in it", () => {
     for (const text of [
       "the password is flags[\"x\"]",
       "the password is flags[0]",
+      "the password is String(1024)",
+      "the password is VARCHAR(2555)",
+      "the password is getPass(1234)",
+      "the password is:\nconst Zq7 = input[1];",
       "the password is getPass(input)",
       "the password is getPass(input2)",
       "the password is sha256(salt+pw)",

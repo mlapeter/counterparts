@@ -63,6 +63,7 @@ import type { AskFolders, Neighbour } from "../../core/reconsolidation.js";
 import { addDays, daySpan, localDate, todayIn } from "../../core/time.js";
 import { updatedDay } from "../../core/updated.js";
 import type { Recurrence } from "../../core/time.js";
+import { redactSecrets } from "../../core/encode/index.js";
 import type { Counterpart, DepositResult, SentFacts } from "../../core/counterpart.js";
 import { LAST_EXCHANGE_HANDLE, lastExchangeAnswer } from "../../core/handoff/last-exchange.js";
 import { HANDOFFS_HERE_HANDLE } from "../../core/handoff/index.js";
@@ -1763,7 +1764,7 @@ export class McpServer {
         // used to drop `""` as though it had not been given, so the console
         // cleared a note and this tool silently kept it — the same two words
         // meaning different things depending on which door you used.
-        ...(typeof args["note"] === "string" ? { note: args["note"] } : {}),
+        ...(typeof args["note"] === "string" ? { note: redactSecrets(args["note"]) } : {}),
       });
     const next = apply(read?.registry ?? null);
     try {

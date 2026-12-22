@@ -552,6 +552,7 @@ function bracketed(word: string) {
     else break;
   }
   if (t.length < 4 || !/[[\](){}<>=;]/.test(t) || t.includes(REDACTION_MARK) || (!/^\$\d/.test(t) && isProseWord(t))) return null;
+  if (NAME_AND_DIGITS.test(t)) return t;
   if (!/\p{L}/u.test(t) || !/[\d@#!$%^&*~+?]/.test(t) || BRACKET_CODE.test(t)) return null;
   // `getPass(input2, 3)`: a call cut at its first space.
   if (/^[A-Za-z_$][A-Za-z_$.]*\([^)]*,$/.test(word)) return null;
@@ -559,6 +560,8 @@ function bracketed(word: string) {
   return describes(head) || PROSE_PRODUCT.test(head) || CODE_REFERENCE.test(t) ? null : t;
 }
 const BRACKETS: Record<string, string> = { ")": "(", "]": "[", "}": "{", ">": "<" };
+/** A capitalised word with four digits or more, bracketed or after `=`: people write passwords so. A type's or a limit's name is code ("String(1024)"). */
+const NAME_AND_DIGITS = /^(?!(?:String|Char|Text|Bytes?|Buffer|Array|Number|Integer|Int|Decimal|Float|Field|Column|Max|Min|Length|Limit|Size|Timeout|Port|Version|Line|Page|Step|Section|Error|Code|Table|Figure)[([{=])\p{Lu}\p{Ll}{2,}(?:\(\d{4,}\)|\[\d{4,}\]|\{\d{4,}\}|=\d{4,})$/u;
 /** A call or an index on a plain name, a setting (`min=8`), an arrow or a comparison, a tag, a template. */
 const BRACKET_CODE = /^[A-Za-z_$][A-Za-z_$.]*(?:[([{].*[)\]}](?:[.([].*)?|[([{<][A-Za-z_$.,]*|=[^\p{L}]*)$|=>|[=!<>]=|&&|\$\{|^<|["'`]/u;
 
@@ -651,10 +654,13 @@ function proseValue(text: string, start: number, name: string, connector: string
   }
 
   // "my password is <value>" with a bracket, `=` or `;` in the value: read whole, before a bracket ends the clause.
-  if (!weak && !digitsOnly && !seed && wordConnector && !/the[ \t]+(?:word|phrase|string|number)$/u.test(kind)) {
+  // On the next line or after a dash, only one with both cases and a digit; on the next line, alone there.
+  const dashOrLine = !bare && (/^[-–—]$/.test(kind) || (crossLine && (wordConnector || kind.endsWith(":"))));
+  if ((!weak || dashOrLine) && !digitsOnly && !seed && (wordConnector || dashOrLine) && !/the[ \t]+(?:word|phrase|string|number)$/u.test(kind)) {
     const sent = /^[^\s"“]+/u.exec(line)?.[0] ?? "";
     const value = bracketed(sent);
-    if (value !== null) return [start + sent.indexOf(value), start + sent.indexOf(value) + value.length];
+    const strong = value !== null && /\p{Ll}/u.test(value) && /\p{Lu}/u.test(value) && /\d/.test(value) && (!crossLine || line.trim() === sent);
+    if (value !== null && (!weak || strong)) return [start + sent.indexOf(value), start + sent.indexOf(value) + value.length];
   }
 
   // A QUOTED value: the quote has to close on this line, within reach, or nothing is taken.

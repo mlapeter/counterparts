@@ -53,6 +53,7 @@ import { basename, join } from "node:path";
 import { grantSpanStrike } from "./owner-strike-seam.js";
 import { grantWriteUp } from "./write-up-seam.js";
 import { carriesDreamMark } from "../dream/mark.js";
+import { redactSecrets } from "../encode/secrets.js";
 import { hashText } from "../store/prose.js";
 import { dataDir } from "../store/paths.js";
 import { isObserver } from "../observer.js";
@@ -1690,13 +1691,20 @@ export const NEVER_VOUCHED = "never-vouched";
  * THE KEY AN ON-MARKER MATCHES A PROMPT BY (PC1): what was typed, host
  * reminders dropped, whitespace collapsed, hashed. Both sides — the prompt hook's `prompt` and the host's
  * transcript entry — go through this one function.
+ *
+ * What is hashed holds no number of three digits or more and no named secret: a short
+ * value can be found again from its hash when the words around it are known. The scan runs only
+ * on a text that names a secret, because a hook keys every prompt of the transcript.
  */
 export function promptKey(text: string): string {
   // A host reminder glued onto the typed words (a peer's mid-turn message,
   // measured 2026-11-28) is the host's, not the prompt's: dropped on both sides.
   const typed = text.replace(/<system-reminder\b[^>]*>[\s\S]*?<\/system-reminder[^>]*>/g, " ");
-  return hashText(typed.replace(/\s+/g, " ").trim()).slice(0, 16);
+  const open = NAMES_A_SECRET.test(typed) ? redactSecrets(typed) : typed;
+  return hashText(open.replace(/\d{3,}/g, "#").replace(/\s+/g, " ").trim()).slice(0, 16);
 }
+
+const NAMES_A_SECRET = /pass|pw|\bpin\b|secret|token|key|phrase|seed|credential|combo|code|contrase|clave|senha|kennwort|mot de/i;
 
 /** A stable, path-safe directory key for an arbitrary scope or session string. */
 export function keyFor(value: string): string {

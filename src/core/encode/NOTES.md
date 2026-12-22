@@ -240,6 +240,8 @@ line 13: decisions are defaults).
     - **Brackets, `=` and `;` in a value** (`bracketed`, 2026-12-22): they end a value because `password is
       flags["x"]` is code. After "password is / was / to", a token with a letter and a digit or symbol that
       is not a call, an index, a setting (`min=8`), a comparison or a tag is read whole to the next space.
+      A capitalised word with four digits or more in brackets or after `=` is a value too, unless it is a
+      type's or a limit's name; after a dash or alone on the next line, only with both cases and a digit.
       Measured on this repository and its packages (76 million characters, 10,069 lines that name a password): no line changed.
     - **Never across a line**, except one secret-looking token alone on the next line; a stray
       apostrophe does not open a quoted run.
@@ -263,8 +265,8 @@ line 13: decisions are defaults).
       copies ("my password is" a weekday took every copy of the weekday): only a secret-shaped one.
 
 22. **Card numbers and SSNs are two families of the same gate** (2026-12-22, `numbers.ts`).
-    - **The whole run is read, not a match in it.** A run is digit groups joined by one space or
-      one dash. A 22-digit tracking number printed in fours holds a sixteen-digit window, and one
+    - **The whole run is read, not a match in it.** A run is digit groups joined by one or two spaces or
+      one dash (in fours, a dot, for a usual card standing alone). A 22-digit tracking number printed in fours holds a sixteen-digit window, and one
       window in ten passes Luhn, so a card must start and end where the run lets it.
     - **Prefix, length and Luhn, always all three.** The length is what keeps an IMEI (fifteen
       digits with a Luhn digit of its own, from 35, 01, 86 or 99): only American Express is fifteen,
@@ -273,9 +275,9 @@ line 13: decisions are defaults).
       grouping need a card word near: thirteen from 4 is also a barcode, eighteen a message id.
     - **The words beside it can only save a number.** "tracking", "IMEI", "order number", "#" … straight
       before it, or "is my tracking number" after, keep it. "The order: <card>" in printed groups is a
-      payment and goes. A letter, "_", "+" or a decimal point against it keeps it too.
+      payment and goes, and so does "my card for the hotel booking is <card>": the card is what is named. A letter, "_", "+" or a decimal point against it keeps it too.
     - **SSN**: a dashed 3-2-4 the SSA could issue, unless its own words call it something else. With
-      spaces, or as nine digits unbroken, only beside "SSN", "social security" or "social": three plain
+      spaces, or as nine digits unbroken, only beside "SSN", "SS#", "SS number", "social security" or "social": three plain
       numbers with a space between look the same, and 89% of random ones were cut before the word was
       required. ITINs (9xx) are out, by the brief.
     - **First in the table**, or a PIN or code family took one group of a card and left the other
@@ -291,7 +293,8 @@ line 13: decisions are defaults).
       still refuses, as for any secret in a name.
     - **Scan, then cut** (`redactedTo`), for a dream or reflection over its length. `settlesWhen`, chapter,
       dream and reflection titles, the self page's reason and a core decision's why are each scanned where
-      they are written, for every family.
+      they are written, for every family. So are a refused id in the credit row and on a reflection, a
+      project's name and a scope's note. A prompt's key (`promptKey`) hashes the words without them.
     - **The content ledger hashes the redacted words** (`remember/proposals.ts`), entry 6's rule.
 
 ## Calibration status (scar §2.8, guarantee 13)
