@@ -46,9 +46,10 @@ function nextDay(c: Counterpart): void {
   clock += 86_400_000;
   c.store.advanceClock(today());
 }
-async function remember(c: Counterpart, text: string): Promise<string> {
-  const s = new McpServer({ counterpart: c, session: SESSION, scope: "/proj/garden", registryDir: root });
-  const r = await s.call("remember", { text });
+async function remember(c: Counterpart, text: string, over: { tags?: string[]; session?: string } = {}): Promise<string> {
+  const { session = SESSION, ...rest } = over;
+  const s = new McpServer({ counterpart: c, session, scope: "/proj/garden", registryDir: root });
+  const r = await s.call("remember", { text, ...rest });
   expect(r.isError).not.toBe(true);
   return r.structuredContent["id"] as string;
 }
@@ -128,7 +129,6 @@ describe("the real path: remember, a night, a question by name", () => {
     nextDay(c);
     await remember(c, "Mrs. Okafor rang to say thank you, and Mrs. Fisher waved.");
     await night(c);
-    expect(c.schemas.birthsFromTags(9).born).toEqual([]);
     c.close();
     open.splice(0);
     const next = brain();
@@ -137,6 +137,35 @@ describe("the real path: remember, a night, a question by name", () => {
     await night(next);
     expect(live(next)).toEqual(["Dr. Patel", "Mrs. Fisher"]);
     expect(next.store.row(mrs)?.archived).toBe(1);
+  });
+
+  test("the tag an old card left (\"mrs\") doesn't become a topic once the card is retired", async () => {
+    const c = brain();
+    const ids: string[] = [];
+    const lines = ["the ladder", "a pie dish", "two deck chairs", "the hedge shears", "a spare key", "the long hose"];
+    for (const [i, thing] of lines.entries()) {
+      ids.push(await remember(c, `Mrs. Okafor has ${thing} of ours.`, { tags: ["mrs", "lent"], session: i % 2 === 0 ? SESSION : "bbbbbbbb-1111-2222-3333-444444444444" }));
+      if (i % 2 === 1) nextDay(c);
+    }
+    const mrs = oldCard(c, "Mrs", ids);
+    c.close();
+    open.splice(0);
+    const d = brain();
+    await night(d);
+    expect(d.store.row(mrs)?.archived_reason).toBe(TUNABLES.TITLE_REASON);
+    // The other tag on the same memories does: it is the title that is refused.
+    expect([...d.store.topicCards().keys()]).toEqual(["lent"]);
+    expect(d.schemas.birthsFromTags(9).refused["a-name-already"]).toBe(1);
+  });
+
+  test("a sentence that really ends in \"Dr.\", through a night: no doctor called Corvin", async () => {
+    const c = brain();
+    await remember(c, "She lives on Alder Dr. Corvin drove her home after the concert.");
+    await remember(c, "The green van is parked on Alder Dr. Corvin has both sets of keys.");
+    nextDay(c);
+    await remember(c, "Met the painters on Alder Dr. Corvin brought soup for everyone.");
+    await night(c);
+    expect(live(c)).toEqual(["Alder Dr"]);
   });
 
   test("one with another name, or protected, is left live, counted, and still takes no links by its title", async () => {
