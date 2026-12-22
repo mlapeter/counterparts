@@ -294,8 +294,15 @@ line 13: decisions are defaults).
     - **Scan, then cut** (`redactedTo`), for a dream or reflection over its length. `settlesWhen`, chapter,
       dream and reflection titles, the self page's reason and a core decision's why are each scanned where
       they are written, for every family. So are a refused id in the credit row and on a reflection, a
-      project's name and a scope's note. A prompt's key (`promptKey`) hashes the words without them.
-    - **The content ledger hashes the redacted words** (`remember/proposals.ts`), entry 6's rule.
+      project's name and a scope's note.
+    - **The content ledger hashes the redacted words** (`remember/proposals.ts`), entry 6's rule. So text the
+      scan took something out of is never refused as a repeat: the value may be what changed. The same write
+      sent twice then lands twice, both without the value.
+    - **A card word names its own number.** An odd grouping, a rare length and a number in a link or a path
+      need it straight before or after (`namedCard`); "business card", "loyalty card" and the like are not
+      card words, and a link's own key ("?card=") is. An SSN's nearer label wins over "policy", "claim" and
+      the rest (`NOT_SSN`), which save a dashed number they name.
+    - **A tag that repeats what was taken out of the text is dropped** (`tag-screen.ts`).
 
 ## Calibration status (scar §2.8, guarantee 13)
 

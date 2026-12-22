@@ -1417,6 +1417,7 @@ export function redactedTo(text: string, max: number): string {
  * title is a name and a line in every list. Empty when no words are left. A title
  * with none in it comes back as it was sent.
  */
+const TITLE_JOINS = new Set("vs versus from to and or of for the an is was in on at by with as my our your his her their its not than then no number numbers num card cards ssn ssns".split(" "));
 export function redactTitle(title: string) {
   const scan = scanSecrets(title, "handle");
   if (!scan.fired) return title;
@@ -1425,7 +1426,7 @@ export function redactTitle(title: string) {
     .replace(/\s+/g, " ")
     .replace(/ (?=[)\]}:;,.])/g, "")
     .replace(/^[\s:;,.=#|/–—-]+|[\s:;,=#|/–—-]+$/g, "");
-  return /\p{L}{2}/u.test(rest) ? redactSecrets(rest) : "";
+  return (rest.match(/\p{L}{2,}/gu) ?? []).some((w) => !TITLE_JOINS.has(w.toLowerCase())) ? redactSecrets(rest) : "";
 }
 
 /** The families that are a number someone wrote, not a credential: in a title they are taken out, and the memory is kept. */

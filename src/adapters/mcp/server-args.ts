@@ -730,7 +730,7 @@ export function readTags(rec: Record<string, unknown>): TagsRead {
   if (raw === undefined) return { dropped: [] };
   if (raw === null || (Array.isArray(raw) && raw.length === 0)) return { sent: null, dropped: [] };
   const items: unknown[] = typeof raw === "string" ? raw.split(",") : Array.isArray(raw) ? raw : [raw];
-  const { kept, dropped } = screenTags(items);
+  const { kept, dropped } = screenTags(items, [rec["text"], rec["content"]].filter((t) => typeof t === "string").join("\n"));
   return kept.length === 0 ? { dropped: [...dropped] } : { sent: [...kept], dropped: [...dropped] };
 }
 

@@ -22,7 +22,6 @@ import { recordSession } from "../src/adapters/sessions.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { redactSecrets, scanSecrets } from "../src/core/encode/index.js";
 import { redactTitle, redactedTo } from "../src/core/encode/secrets.js";
-import { promptKey } from "../src/core/remember/index.js";
 import { hashText } from "../src/core/store/index.js";
 import { REFLECT_TUNABLES } from "../src/core/dream/reflect.js";
 import { DREAM_TUNABLES } from "../src/core/dream/tunables.js";
@@ -54,6 +53,8 @@ describe("what goes", () => {
       [`visa${C}`, `visa${CARD}`],
       [`{"cardNumber":"${C}"}`, `{"cardNumber":"${CARD}"}`],
       [`the order: ${V}`, `the order: ${CARD}`],
+      [`https://pay.example.com/a?card=${C}&b=2`, `https://pay.example.com/a?card=${CARD}&b=2`],
+      ["41111111 11111111 exp 12/27", `${CARD} exp 12/27`],
       // A length or a grouping cards rarely have, with a card word beside it.
       ["my old visa 4222222222222", `my old visa ${CARD}`],
       ["card 41111111 11111111", `card ${CARD}`],
@@ -93,6 +94,11 @@ describe("what goes", () => {
       ["social security number:\n123456789", `social security number:\n${SSN}`],
       ["SSNs: 123456789, 234567890", `SSNs: ${SSN}, ${SSN}`],
       ["ssn 123-456789", `ssn ${SSN}`],
+      // The nearer label wins, and "on file" is not one.
+      [`Policy holder's SSN: ${S}`, `Policy holder's SSN: ${SSN}`],
+      [`the SSN for the policy is ${S}`, `the SSN for the policy is ${SSN}`],
+      [`on file: ${S}`, `on file: ${SSN}`],
+      [`5 \u2014 ${S}`, `5 \u2014 ${SSN}`],
       [`Sam Lee,${S},555 Lake Rd`, `Sam Lee,${SSN},555 Lake Rd`],
       ["my SS# 123456789", `my SS# ${SSN}`],
       ["SS number is 123 45 6789", `SS number is ${SSN}`],
@@ -127,6 +133,11 @@ describe("what goes", () => {
 describe("what stays", () => {
   test("word for word", () => {
     for (const text of [
+      // Its own label, whatever stands between; a card nobody pays with; a link's key or path; a barcode in a row that takes Visa.
+      ...["Policy", "Case", "Permit", "claim", "Reservation", "docket", "Lot", "Account", "licence", "Member", "the roof claim number with the insurer is"].map((w) => `${w} 123-45-6789`),
+      "123-45-6789 is the claim number",
+      "On the business card: 435 289 4391 938 925 8900", `my loyalty card number is ${C}`, "| 4222222222222 | 12.99 | Visa |", "Birthday card, 4222222222222, 3 in stock",
+      `https://parts.example.com/p?item=${C}`, `the card is at https://parts.example.com/c/${C}`, `https://parts.example.com/cards/${C}/edit`,
       "000-12-3456", "666-12-3456", "912-34-5678", "123-00-4567", "123-45-0000", "SSN 912345678",
       "Ticket 123456789", "Sam wrote 123 45 6789 on the form.", "scores of 123 45 6789 this week", "a social media post, 123456789", "call 1-123-45-6789", "123-45-6789-01", "part number 123-45-6789",
       "021000021 is the social security office's routing number",
@@ -284,6 +295,38 @@ describe("remember, over MCP", () => {
     expect(survivors()).toEqual([]);
   });
 
+  test("a changed value is not a repeat: the update and its date land", async () => {
+    const { c, call } = brain();
+    for (const [first, second] of [
+      ["Sam changed the wifi password to sunflower42 for the guests.", "Sam changed the wifi password to moonlight77 for the guests."],
+      ["The card for the cabin is 4111 1111 1111 1111 this year.", "The card for the cabin is 5555 5555 5555 4444 this year."],
+    ]) {
+      const old = await call("remember", { text: first });
+      const next = await call("remember", { text: second, updates: old["id"], occurredOn: "2026-12-21" });
+      expect(next).toMatchObject({ stored: true, facts: { stored: true, occurredOn: "2026-12-21" } });
+      expect(next["settled"]).toMatchObject({ ok: true, over: old["id"] });
+    }
+    const end = await call("session_end", { session: SESSION, memories: [{ content: "The barn wifi password is sunflower42 now." }, { content: "The barn wifi password is moonlight77 now." }] });
+    expect(end).toMatchObject({ deposited: 2, refused: 0 });
+    // Nothing taken out: the same words again are still a repeat.
+    await call("remember", { text: "Sam keeps a red canoe behind the boathouse." });
+    expect(await call("remember", { text: "Sam keeps a red canoe behind the boathouse." })).toMatchObject({ stored: false, reason: "duplicate-content" });
+    c.close();
+    expect(survivors()).toEqual([]);
+  });
+
+  test("a tag that repeats a value taken out of the text is dropped, and what is too short says why", async () => {
+    const { c, call } = brain();
+    const one = await call("remember", { text: "My SSN is 123 45 6789 for the ferry form at the lake.", tags: ["ferry", "123456789"] });
+    expect(one["tags"]).toMatchObject({ stored: true, tags: ["ferry"], dropped: ["a tag that looked like a secret"] });
+    const end = await call("session_end", { session: SESSION, memories: [{ content: `The barn password is ${PASS} now.`, tags: [PASS, "barn"] }, { content: `Gasket ${S}.` }] });
+    const [two, three] = (end["outcomes"] ?? end["results"]) as Record<string, unknown>[];
+    expect(two!["tags"]).toMatchObject({ tags: ["barn"] });
+    expect(three).toMatchObject({ stored: false, removed: "Nothing was saved: without a Social Security number there was too little left to keep." });
+    c.close();
+    expect(survivors()).toEqual([]);
+  });
+
   test("a card or SSN in a title is taken out of it, and the memory is kept", async () => {
     const { c, call, events } = brain();
     const titled = await call("remember", { text: "Sam keeps the cabin paperwork in the blue folder.", title: `Cabin form (SSN ${S})` });
@@ -301,8 +344,8 @@ describe("remember, over MCP", () => {
   test("no hash of the original words is kept: the ledger's is of the redacted ones", async () => {
     const { c, call, events } = brain();
     expect((await call("remember", { text: SAID }))["stored"]).toBe(true);
-    // Said again word for word, it is still a repeat.
-    expect((await call("remember", { text: SAID }))["reason"]).toBe("duplicate-content");
+    // Said again word for word, it lands again: whether the value changed is not kept.
+    expect((await call("remember", { text: SAID }))["stored"]).toBe(true);
     const wire = JSON.stringify(events);
     c.close();
     // The ledger's own arithmetic (`hashText(normalize(…))`): it finds the redacted words' hash, so the search can see one.
@@ -402,7 +445,7 @@ describe("the other local doors", () => {
     }, 60_000);
   }
 
-  test("ids, a project's name and the prompt's key hold no number", async () => {
+  test("refused ids and a project's name hold no number", async () => {
     const { c, call } = brain();
     await call("remember", { text: "Sam keeps a red canoe behind the boathouse." });
     for (const said of [`the card ${V}`, `my password is ${PASS}`]) {
@@ -425,10 +468,6 @@ describe("the other local doors", () => {
     expect(rows).toContain(`${CARD}:not-shown`);
     c.close();
     expect(survivors()).toEqual([]);
-    // The same words with another value have the same key; other words have another.
-    expect(promptKey(`the card is ${V}`)).toBe(promptKey("the card is 5555 5555 5555 4444"));
-    expect(promptKey("my password is tigerlily7x")).toBe(promptKey("my password is Moss77fern"));
-    expect(promptKey("take option 1")).not.toBe(promptKey("take option 2"));
   }, 60_000);
 
   test("a scope's note, from the console and from the scope tool", async () => {
@@ -451,6 +490,10 @@ describe("the other local doors", () => {
       [`${V} - ferry card`, "ferry card"],
       [`form (${S})`, "form"],
       [V, ""],
+      // Only joining words left: no title, as when none is sent.
+      [`${S} vs 234-56-7890`, ""],
+      [`From ${C} to ${C}`, ""],
+      [`Card ${V}`, ""],
       ["Order 4111, the café’s", "Order 4111, the café’s"],
     ] as const) {
       expect({ title, out: redactTitle(title) }).toEqual({ title, out });

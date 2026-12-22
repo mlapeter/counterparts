@@ -33,11 +33,11 @@ interface Group {
 }
 
 const isBlank = (c: number): boolean => c === 0x20 || c === 0xa0 || c === 0x202f;
-const isDash = (c: number): boolean => c === 0x2d || (c >= 0x2010 && c <= 0x2014);
+const isDash = (c: number): boolean => c === 0x2d || (c >= 0x2010 && c <= 0x2013);
 
 /**
  * A separator inside a number: one space (or a no-break one), two (`wide`), or one
- * dash with at most a space each side. `step` 1 reads ahead from `at`, -1 back from it; the
+ * dash with at most a space each side (a long dash with none: spaced, it is the sentence's). `step` 1 reads ahead from `at`, -1 back from it; the
  * position past it when a digit stands there, else null.
  */
 function sepFrom(text: string, at: number, step: 1 | -1): { to: number; kind: Sep } | null {
@@ -51,6 +51,7 @@ function sepFrom(text: string, at: number, step: 1 | -1): { to: number; kind: Se
       i += step;
     }
   }
+  if (text.charCodeAt(i) === 0x2014) return kind === null && isDigit(text, i + step) ? { to: i + step, kind: "dash" } : null;
   if (isDash(text.charCodeAt(i))) {
     kind = "dash";
     i += step;
@@ -175,8 +176,11 @@ function cardDigits(digits: string): "usual" | "rare" | null {
 /** The ways a card is printed, as group lengths. Any other grouping needs a card word. */
 const PRINTED = new Set(["4-4-4-4", "4-6-5", "4-6-4", "4-4-4-4-3"]);
 
-const CARD_WORD =
-  /(?<![\p{L}\p{N}])(?:cards?|cardnumber|creditcard|visa|master[ -]?card|amex|american express|diners|jcb|union[ -]?pay|maestro|rupay|credit|debit|cc|ccnum|cvv2?|cvc2?|ccv|expiry|expires|tarjeta|carte|karte|kreditkarte|cartão|cartao|carta)(?![\p{L}\p{N}])|卡|カード/iu;
+/** Cards nobody pays with: "business card" is not a card word, and a number one of these names is its own. */
+const OTHER_CARD = "business|loyalty|library|membership|member|insurance|health|medicare|sim|sd|rewards?|punch|report|score|index|birthday|greeting|christmas|holiday|post|playing|trading|graphics|video|sound|memory|network|gift|store|phone|calling|transit|bus|id|key|time|trello";
+const CARD_NAMES =
+  `(?:(?<!(?<!\\p{L})(?:${OTHER_CARD})[ -])cards?|cardnumber|creditcard|visa(?![ \\t]+(?:application|appointment|interview|case|grant|status|office))|master[ -]?card|amex|american express|diners|jcb|union[ -]?pay|maestro|rupay|credit(?![ \\t]+(?:report|union|score|loss(?:es)?|notes?|memo|check|line|on)(?!\\p{L}))|debit|cc|ccnum|cvv2?|cvc2?|ccv|expiry|expires|tarjeta|carte|karte|kreditkarte|cartão|cartao|carta)`;
+const CARD_WORD = new RegExp(`(?<![\\p{L}\\p{N}])${CARD_NAMES}(?![\\p{L}\\p{N}])|卡|カード`, "iu");
 /** A card word written straight against its number, with nothing between. */
 const CARD_GLUED = /(?<![\p{L}])(?:card|visa|mastercard|mc|amex|cc)$/iu;
 
@@ -185,7 +189,7 @@ const LABEL_FILL =
   "(?:[ \\t_]*(?:numbers?|no\\.|no|num|nbr|nr|ids?|codes?|label|ref|reference|is|was|are|says|shows|[:=#\"'`(>-]|['’]s|(?:for|of|on)[ \\t]+(?:[\\p{L}'’]{1,20}[ \\t]+){0,3}[\\p{L}'’]{1,20}))";
 /** Words that name another kind of number, whatever its grouping. */
 const OTHER_NOUN =
-  "tracking|imei(?:sv)?|meid|iccid|serial|s/n|isbn|issn|ean|upc|gtin|barcode|routing|iban|sku|waybill|shipment|parcel|package|fedex|ups|usps|dhl|commit|sha|session|timestamp|phone|telephone|tel|mobile|cell|fax|whatsapp|fingerprint|checksum|part|model|catalog";
+  "(?:business|loyalty|library|membership|insurance|health|sim)[ -]card|tracking|imei(?:sv)?|meid|iccid|serial|s/n|isbn|issn|ean|upc|gtin|barcode|routing|iban|sku|waybill|shipment|parcel|package|fedex|ups|usps|dhl|commit|sha|session|timestamp|phone|telephone|tel|mobile|cell|fax|whatsapp|fingerprint|checksum|part|model|catalog";
 /** Words that name another number only when it is unbroken, or when they say "number" or "#": "the order: <card>" can be a payment. */
 const OTHER_NOUN_WEAK = "order|invoice|confirmation|booking|reservation|case|ticket|reference|ref|po|transaction|claim|policy|ids?";
 const NUMBER_WORD = "[ \\t_]*(?:numbers?|no\\.|no|num|nbr|nr|ids?|#)";
@@ -202,8 +206,28 @@ const LABEL_AFTER = new RegExp(
   `^[ \\t]*(?:is|was|\\()[ \\t]*(?:(?:the|my|our|your|his|her|their|an?)[ \\t]+)?(?:[\\p{L}]{1,20}[ \\t]+)?(?:${OTHER_NOUN}|order|invoice|confirmation|booking|reservation|case|ticket|reference|transaction|claim|policy)(?!\\p{L})`,
   "iu",
 );
+/**
+ * THE WORD THAT NAMES THIS NUMBER A CARD, not one elsewhere on the line: straight before it
+ * (the line above, for a value on its own line), or an expiry or a card word straight after.
+ * What an odd grouping, a rare length and a number inside a link or a path need.
+ */
+const CARD_BEFORE = new RegExp(`(?:(?<![\\p{L}\\p{N}])${CARD_NAMES}(?![\\p{L}\\p{N}])|卡|カード)(?:${LABEL_FILL}|[ \\t]*[,*?/\\\\.]){0,5}[ \\t]*$`, "iu");
+const CARD_AFTER = new RegExp(`^[ \\t,;|(/-]*(?:exp(?!\\p{L})|expiry|expires|cvv|cvc|valid|(?:0?[1-9]|1[0-2])/\\d\\d(?!\\d)|(?:is|was)?[ \\t]*(?:(?:my|our|your|his|her|their|the)[ \\t]+)?${CARD_NAMES}(?!\\p{L}))`, "iu");
+function namedCard(text: string, start: number, end: number): boolean {
+  const own = lineBefore(text, start, 80);
+  const before = own.trim() === "" ? text.slice(Math.max(0, start - 80), start).replace(/[\r\n]+/g, " ") : own;
+  // Inside a link or a path, only its own key or folder: "?card=", not a card said before the link.
+  const token = /[^\s"'<>()]*$/.exec(before)?.[0] ?? "";
+  if (/:[/]{2}|[?&/].*[=/]/.test(token)) return LINK_KEY.test(token);
+  return CARD_BEFORE.test(before) || CARD_AFTER.test(lineAfter(text, end, 40));
+}
+const LINK_KEY = /[?&/_.-](?:(?:credit|debit)[_-]?)?(?:card|cc|visa|pan)(?:[_-]?(?:number|num|no))?[=]$/i;
+
 /** For a Social Security number: the same, less "id" (an employee id often is one). */
-const LABELLED_NOT_SSN = new RegExp(`(?<!\\p{L})(?:${OTHER_NOUN}|order|invoice|confirmation|booking|ticket)${LABEL_FILL}{0,4}[ \\t]*$`, "iu");
+const NOT_SSN = `${OTHER_NOUN}|order|invoice|confirmation|booking|ticket|policy|case|claim|reservation|permit|docket|lot|accounts?|acct|licen[cs]e|(?<!on )file|member(?:ship)?|batch|receipt|reference|ref|po|job|project|contract|quote|registration|stock|loan|catalogue|certificate|transaction|patent`;
+const LABELLED_NOT_SSN = new RegExp(`(?<!\\p{L})(?:${NOT_SSN})(?:${LABEL_FILL}|[ \\t]+(?:with|from|at|in|to|by)[ \\t]+(?:[\\p{L}'’]{1,20}[ \\t]+){0,3}[\\p{L}'’]{1,20}){0,4}[ \\t]*$`, "iu");
+/** "<number> is the claim number", "<number> (policy)". */
+const NOT_SSN_AFTER = new RegExp(`^[ \\t]*(?:is|was|\\()[ \\t]*(?:(?:the|my|our|your|his|her|their|an?)[ \\t]+)?(?:[\\p{L}]{1,20}[ \\t]+)?(?:${NOT_SSN})(?!\\p{L})`, "iu");
 
 const LATIN = /[A-Za-z0-9_\u00c0-\u024f]/;
 
@@ -212,7 +236,7 @@ const LATIN = /[A-Za-z0-9_\u00c0-\u024f]/;
  * underscore, a decimal, a "+" country code, a price). Underscores with no letter or
  * digit beyond them are emphasis, and an escaped line break (`\\n`) is a break. A comma is a
  * list or a CSV row: neither number is ever written with a thousands comma. `soft`: a slug, a path or
- * a query, which only a card word overrules. Null: it stands alone.
+ * a link's query, which only its own card word overrules. Null: it stands alone.
  */
 function touchesBefore(text: string, start: number): "hard" | "soft" | null {
   if (/(?:^|[^\\])\\[nrt]$|(?:^|[^A-Za-z0-9_\u00c0-\u024f])_{1,3}$/.test(text.slice(Math.max(0, start - 4), start))) return null;
@@ -222,6 +246,8 @@ function touchesBefore(text: string, start: number): "hard" | "soft" | null {
   if (c === "+" || c === "$" || c === "€" || c === "£") return "hard";
   if (c === "." && isDigit(text, start - 2)) return "hard";
   if (c === "/" || c === "\\" || c === "." || c === "%" || c === "@") return "soft";
+  // The value of a link's key: "?item=<number>".
+  if (c === "=" && /[?&][\w.[\]%-]{1,40}=$/.test(text.slice(Math.max(0, start - 42), start))) return "soft";
   if (c === "-" && LATIN.test(b)) return "soft";
   return null;
 }
@@ -272,9 +298,10 @@ function cardFrom(text: string, groups: readonly Group[], i: number, afterCard: 
     const last = groups[e.to - 1]!;
     const unbroken = e.to === i + 1;
     const near = cardWordNear(text, first.start, last.end);
+    const said = (): boolean => namedCard(text, first.start, last.end);
     const printed = unbroken || PRINTED.has(groups.slice(i, e.to).map((g) => String(g.digits.length)).join("-"));
-    // Nineteen printed in fours is a card's own shape; unbroken, a rare length needs a word.
-    if (!near && (!printed || (kind === "rare" && unbroken))) continue;
+    // Nineteen printed in fours is a card's own shape; unbroken, a rare length must be called a card.
+    if ((!printed || (kind === "rare" && unbroken)) && !said()) continue;
 
     // WHERE IT STARTS. At the run's start; after another card; after a short group ("2 <card>");
     // or where the separator changes ("<date with dashes> <card>").
@@ -282,7 +309,7 @@ function cardFrom(text: string, groups: readonly Group[], i: number, afterCard: 
     if (i === 0) {
       const t = touchesBefore(text, first.start);
       if (t === "hard" && !CARD_GLUED.test(text.slice(Math.max(0, first.start - 12), first.start))) continue;
-      if (t === "soft" && !near && !afterCardSlash(text, first.start)) continue;
+      if (t === "soft" && !said() && !afterCardSlash(text, first.start)) continue;
     } else if (!afterCard) {
       if (touchesBefore(text, groups[0]!.start) === "hard") continue;
       const prev = groups[i - 1]!;
@@ -295,7 +322,7 @@ function cardFrom(text: string, groups: readonly Group[], i: number, afterCard: 
     if (next === undefined) {
       const t = touchesAfter(text, last.end);
       if (t === "hard" && !/^(?:exp|cvv|cvc)/i.test(text.slice(last.end, last.end + 3))) continue;
-      if (t === "soft" && !near) continue;
+      if (t === "soft" && !said()) continue;
     } else if (!near && next.before === (inside ?? "dash") && next.digits.length >= 4 && !(inside === "space" && next.digits.length === 5)) {
       // Five digits after a card written with spaces are its ZIP code.
       if (!EXPIRY.test(next.digits) && cardFrom(text, groups, e.to, true) === null) continue;
@@ -393,7 +420,7 @@ export function ssnAt(text: string, at: number): Range | null {
     if (!alone && sep === "dash") continue;
     if (i > 0 && groups[i]!.before === "dash") continue;
     if (i > 0 && touchesBefore(text, groups[0]!.start) === "hard") continue;
-    if (!named && LABELLED_NOT_SSN.test(before)) continue;
+    if (!named && (LABELLED_NOT_SSN.test(before) || NOT_SSN_AFTER.test(lineAfter(text, last.end, 60)))) continue;
     return [at, last.end];
   }
   return null;

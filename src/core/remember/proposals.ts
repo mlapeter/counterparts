@@ -711,9 +711,12 @@ export async function prepareProposal(
   const draft = parsed.draft;
   // Over the REDACTED text: this hash is kept in the ledger and on events. Text with
   // no secret hashes as it always has, so an old row still finds its repeat.
-  const contentHash = hashText(normalize(buffer.redactedText(draft.content)));
+  const redacted = buffer.redactedText(draft.content);
+  const contentHash = hashText(normalize(redacted));
   const priors = buffer.proposalRecords<ProposalRecord>(ctx.scope);
-  if (priors.some((p) => p.accepted && p.contentHash === contentHash && (ctx.repeats?.(p) ?? true))) {
+  // Never a repeat when the scan took something out: the value may be what changed, and only a
+  // hash of it could tell. A write sent twice then lands twice, both without the value.
+  if (redacted === draft.content && priors.some((p) => p.accepted && p.contentHash === contentHash && (ctx.repeats?.(p) ?? true))) {
     // Two identical deposits cover different spans, so their SPAN hashes differ and
     // span dedup would miss the repeat. Content is the identity (§4.1 G9).
     buffer.emit("remember.proposal.duplicate", contentHash, { session: ctx.session });
