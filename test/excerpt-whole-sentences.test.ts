@@ -18,6 +18,7 @@ import { RECALL_RESULT_CHARS } from "../src/adapters/mcp/deliberate.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { FOLLOW_CHARS, alongAfter, closeAt, flattenKeepingBreaks, limitsSharing, mostShown, openAt, overOf, sentenceEnds, unbroken } from "../src/core/excerpt.js";
+import { titleOfRow } from "../src/core/counterpart-wake-shape.js";
 import { render } from "../src/core/recall/render.js";
 import type { Resolved } from "../src/core/recall/render.js";
 import { findable } from "./store-fixture.js";
@@ -188,6 +189,18 @@ describe("recall by meaning", () => {
     c.appendEpisode("s1", `${long} ${pad("dusk", 500)}`, { title: "The back step" });
     const answer = String((await s.call("recall", { question: "How has it been with Zqpriya?", mode: "meaning" })).structuredContent["answer"]);
     expect(answer).toContain("and please could I not tell Sam.");
+  });
+});
+
+describe("a wake line for a memory with no title", () => {
+  const line = (body: string): string => titleOfRow({ title: null, body });
+  test("its first sentence, and the limit on sharing right after it", () => {
+    expect(line(`${TOLD}. Please don't tell Sam. She starts at five.`)).toBe(`${TOLD}. Please don't tell Sam.`);
+    expect(line(`${TOLD}.\nPlease don't tell Sam.`)).toBe(`${TOLD}. Please don't tell Sam.`);
+    expect(line(`${TOLD}. She starts at five.`)).toBe(`${TOLD}.`);
+  });
+  test("one too long for the line says more follows", () => {
+    expect(line(`${TOLD}, ${"and the early shifts ".repeat(20)}and please don't tell Sam.`)).toEndWith("… (more)");
   });
 });
 

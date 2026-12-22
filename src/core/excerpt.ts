@@ -150,6 +150,24 @@ export function closeAt(text: string, from: number, limit: number, keep = from, 
 }
 
 /**
+ * A line's first sentence with the limit on sharing that follows it, when both
+ * pass `fits`: for a line that shows one sentence and has no room for more.
+ * `body` begins with `first`.
+ */
+export function withItsLimit(first: string, body: string, fits: (line: string) => boolean): string {
+  if (!body.startsWith(first)) return first;
+  let line = first;
+  let from = first.length;
+  for (const end of sentenceEnds(body, first.length + 1, first.length + 200)) {
+    const next = unbroken(body.slice(0, end));
+    if (!fits(next)) break;
+    if (limitsSharing(body.slice(from, end))) line = next;
+    from = end;
+  }
+  return line;
+}
+
+/**
  * The end of what comes along after a sentence that ends at `end`: through the
  * last sentence that limits sharing within `over`, else the whole sentences
  * within `FOLLOW_CHARS`.
