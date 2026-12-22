@@ -466,12 +466,7 @@ export class SpanBuffer {
     return out.redacted;
   }
 
-  /**
-   * The scan's output, for what no gate reads (2026-12-22): the text a hash may be
-   * taken of, and an item's `settlesWhen`. A hash of a
-   * sentence with a Social Security number in it is the number, to anyone who
-   * holds the redacted sentence and tries the billion there are (encode NOTES 6).
-   */
+  /** The scan's output (2026-12-22): what a hash is taken of (encode NOTES 6), and an item's `settlesWhen`. */
   redactedText(text: string): string {
     return this.redactFn === undefined ? text : this.redactFn(text).redacted;
   }

@@ -3801,7 +3801,7 @@ export class Dreams {
     const raw = (text ?? "").trim();
     if (raw.length === 0) return allowEmpty ? { ok: true, text: "", cut: false } : { ok: false, reason: "empty-text", detail: "It was empty." };
     if (carriesDreamMark(raw)) return { ok: false, reason: "dream-mark-in-text", detail: `It carries the dream's mark (${DREAM_MARK}…); take it out.` };
-    // Scanned whole, then cut: a cut first left half a number no scan knows (2026-12-22).
+    // Scanned whole, then cut (`redactedTo`).
     const verdict = this.ctx.gate(raw, dream.session ?? dream.id);
     if (!verdict.ok) return { ok: false, reason: `gate:${verdict.reason}`, detail: `The credential scan refused it (${verdict.reason}).` };
     // Only a text sent past `max` is cut: one a mark made longer is kept whole.

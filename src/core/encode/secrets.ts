@@ -1363,8 +1363,7 @@ export function redactSecrets(text: string): string {
 }
 
 /**
- * Redacted, THEN cut to `max` characters (2026-12-22): a cut first can leave half a
- * number no family knows. Never ends inside a mark.
+ * Redacted, THEN cut to `max` characters (2026-12-22). Never ends inside a mark.
  */
 export function redactedTo(text: string, max: number): string {
   const whole = redactSecrets(text);

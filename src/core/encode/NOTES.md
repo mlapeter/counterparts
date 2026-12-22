@@ -259,7 +259,6 @@ line 13: decisions are defaults).
       copies ("my password is" a weekday took every copy of the weekday): only a secret-shaped one.
 
 22. **Card numbers and SSNs are two families of the same gate** (2026-12-22, `numbers.ts`).
-    They were stored word for word; only the transcript index took them out.
     - **The whole run is read, not a match in it.** A run is digit groups joined by one space or
       one dash. A 22-digit tracking number printed in fours holds a sixteen-digit window, and one
       window in ten passes Luhn, so a card must start and end where the run lets it.
@@ -283,16 +282,13 @@ line 13: decisions are defaults).
       62,000, of which 1,764 are bare dashed 3-2-4 part numbers, the very shape of an SSN; 16 random digits
       2 to 3%, an IMEISV 6%, a 15-digit FedEx number under 0.1%. Missed: 0 of 5,000 cards and 0 of 10,000
       SSNs in the usual shapes.
-    - **Left**: a card split by dots, tabs or a line break; a card under an "order number" label; digits
-      in words; a table whose header, not its row, says SSN; the last four alone.
     - **A title loses the number, not the memory** (`redactTitle`): a number can be a false alarm, and
       refusing cost the whole write. A title left with no words is dropped. A password or key in a title
       still refuses, as for any secret in a name.
-    - **Scan, then cut** (`redactedTo`): a dream or reflection cut first could end in half a number no
-      family knows. `settlesWhen`, chapter, dream and reflection titles, the self page's reason and a core
-      decision's why are read by no gate, so each is scanned where it is written, for every family.
-    - **The content ledger hashes the redacted words** (`remember/proposals.ts`), entry 6's rule: the
-      original's hash beside the redacted sentence is nine digits anyone can try.
+    - **Scan, then cut** (`redactedTo`), for a dream or reflection over its length. `settlesWhen`, chapter,
+      dream and reflection titles, the self page's reason and a core decision's why are each scanned where
+      they are written, for every family.
+    - **The content ledger hashes the redacted words** (`remember/proposals.ts`), entry 6's rule.
 
 ## Calibration status (scar §2.8, guarantee 13)
 

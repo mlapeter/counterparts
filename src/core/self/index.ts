@@ -2613,7 +2613,7 @@ export class Self {
    * console writes `owner`, and `writer` is S2's.
    */
   revisePage(body: string, opts: PageWriteOptions): PageRevision {
-    // The reason is kept with every version and on the log, and no gate reads it (2026-12-22).
+    // The reason is kept with every version and on the log: scanned too (2026-12-22).
     opts = { ...opts, reason: redactSecrets(opts.reason) };
     const day = opts.day ?? this.store.livedDay();
     // THE PAGE'S OWN "LAST REVISED" LINE IS LEFT OUT (2026-10-09), before the
@@ -4055,7 +4055,7 @@ export class Self {
     // and a credential in one landed durably before this gate existed (found by
     // the composition root's caller-universality test, fixed the same day). The
     // gate's text — possibly redacted — is what gets written, never the draft.
-    // The title is scanned by itself (2026-12-22), whole, before the line below may cut it: no gate reads it.
+    // The title is scanned by itself (2026-12-22), whole, before the line below may cut it.
     if (opts.title !== undefined) {
       const { title, ...rest } = opts;
       const kept = redactTitle(title);

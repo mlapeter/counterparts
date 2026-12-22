@@ -334,7 +334,7 @@ describe("the other local doors", () => {
     }
   }, 60_000);
 
-  // Each of these stored its words as sent, or cut them before the scan (2026-12-22).
+  // The fields beside a text go through the same filter.
   for (const [kind, secret] of [["a card number", `the card ${V}`], ["a password", `the password is ${PASS}`]] as const) {
     test(`the fields beside a text, with ${kind}: settlesWhen, titles, reasons and a core decision`, async () => {
       const { c, call, events } = brain();

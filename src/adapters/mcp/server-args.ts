@@ -986,8 +986,7 @@ export function sideFamilies(args: Record<string, unknown>, stored: boolean): st
 
 /**
  * SAID WHEN THE FILTER TOOK SOMETHING OUT (2026-12-22): `removed`, one sentence
- * naming the kind (`server-words.ts#removedLine`), so nobody finds out later that
- * the memory is missing it. It said nothing before, for a password either.
+ * naming the kind (`server-words.ts#removedLine`).
  * `fromMemory`: what the core took out of the memory itself.
  */
 export function removedOf(args: Record<string, unknown>, stored: boolean, gate: unknown, fromMemory: Iterable<string>): { removed?: string } {

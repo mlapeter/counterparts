@@ -686,7 +686,7 @@ export async function prepareProposal(
     return base;
   }
 
-  // `settlesWhen` is kept beside the memory and no gate reads it: scanned here, before it is cut.
+  // `settlesWhen` is kept beside the memory: scanned here, before it is cut.
   const parsed = intake(raw, (t) => buffer.redactedText(t));
   if (!parsed.ok) {
     // Degrade to an ordinary span rather than lose the material (§4.1 G8).

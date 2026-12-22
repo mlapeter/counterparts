@@ -199,8 +199,7 @@ const REMOVED_WORDS: ReadonlyMap<string, string> = new Map([
 
 /**
  * WHAT `remember` SAYS WHEN THE FILTER TOOK SOMETHING OUT (2026-12-22): one short
- * sentence naming the kind, never the value. Before this it said nothing, for a
- * password either. `kept`: a memory landed without it. `title` and `too-little`: why
+ * sentence naming the kind, never the value. `kept`: a memory landed without it. `title` and `too-little`: why
  * none did. `beside`: no memory was written, and it stood in the words of a side
  * operation (a settle's or a re-mark's why, a feeling now).
  */
