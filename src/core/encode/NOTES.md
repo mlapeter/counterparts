@@ -237,6 +237,10 @@ line 13: decisions are defaults).
       argon2id, utf-8), paths, URLs, placeholders, and code (brackets, a call, a dotted
       reference). A PIN or door code is 4–12 digits, and a year with a noun after it is not one.
     - **Playwright false positive (9,700-memory dry run):** only bare, same-line `pw` exempts a version, and `PW_VERSION` bounds it (major `1`, as Playwright has only been 1.x; minor and patch up to two digits, no leading zero, only a named prerelease tag such as `-beta.1`); explicit connectors, dates, IPs, mixed digit/letter values and a version with a made-up word suffix still redact. Review of #794: an unbounded shape leaked 12 numeric passwords. A re-review leaked 7 of 10 short ones (a decimal of two or three digits after the word) until the major was pinned to 1; a 1.x number with two-digit minor and patch stays the known trade.
+    - **Brackets, `=` and `;` in a value** (`bracketed`, 2026-12-22): they end a value because `password is
+      flags["x"]` is code. After "password is / was / to", a token with a letter and a digit or symbol that
+      is not a call, an index, a setting (`min=8`), a comparison or a tag is read whole to the next space.
+      Measured on this repository and its packages (76 million characters, 10,069 lines that name a password): no line changed.
     - **Never across a line**, except one secret-looking token alone on the next line; a stray
       apostrophe does not open a quoted run.
     - **Linear.** Every newline search and lookbehind is bounded: a lookbehind before `pass` ran

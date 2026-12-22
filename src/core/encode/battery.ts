@@ -87,8 +87,8 @@ export function gateProposal(input: GateInput, opts: BatteryOptions = {}): Batte
   // Handles first: the ops rule (§3). A credential must never become an entity
   // the store indexes, so a secret in a NAME rejects the whole operation rather
   // than being quietly redacted into a nonsense handle. A card or Social Security
-  // number in the TITLE is the exception (2026-12-22): it can be a false alarm, and
-  // refusing lost the whole memory. It is taken out of the title (`redactTitle`).
+  // number in the TITLE is the exception (2026-12-22): it can be a false alarm, so
+  // it is taken out of the title (`redactTitle`) and the memory is kept.
   let secretInName = false;
   for (const handle of p.handles ?? []) {
     const scan = scanSecrets(handle, "handle");

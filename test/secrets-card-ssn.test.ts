@@ -362,7 +362,7 @@ describe("the other local doors", () => {
 
       const begun = await call("dream", { phase: "begin", session: SESSION });
       const dream = begun["dream"] as string;
-      // The value stands across the cut: half of it was kept before.
+      // The value stands across the cut.
       const across = (max: number, inside: number): string => {
         const lead = "A long counter, and the tide. ".repeat(Math.ceil(max / 30)).slice(0, max - inside - secret.length + (secret.includes(V) ? V.length : PASS.length));
         return `${lead}${secret} and the rest of it`;

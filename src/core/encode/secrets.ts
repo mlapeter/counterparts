@@ -538,6 +538,31 @@ function codeShaped(word: string): boolean {
 }
 
 /**
+ * A value with brackets, `=` or `;` inside it, after "my password is" (2026-12-22): the
+ * token up to the next space, less its closing punctuation, or null when it is code or
+ * has no such character. `codeShaped` turns these away everywhere else, for lines like
+ * `password is flags["x"]`; here a letter with a digit or a symbol, and no code form, is a value.
+ */
+function bracketed(word: string) {
+  let t = word.slice(0, PROSE_QUOTE_REACH).replace(/^[*_([{'"“‘`]+/u, "");
+  for (;;) {
+    const end = t[t.length - 1] ?? "";
+    const open = BRACKETS[end];
+    if (/[.,;:?!*'"”’`|]/u.test(end) || (open !== undefined && t.split(end).length > t.split(open).length)) t = t.slice(0, -1);
+    else break;
+  }
+  if (t.length < 4 || !/[[\](){}<>=;]/.test(t) || t.includes(REDACTION_MARK) || (!/^\$\d/.test(t) && isProseWord(t))) return null;
+  if (!/\p{L}/u.test(t) || !/[\d@#!$%^&*~+?]/.test(t) || BRACKET_CODE.test(t)) return null;
+  // `getPass(input2, 3)`: a call cut at its first space.
+  if (/^[A-Za-z_$][A-Za-z_$.]*\([^)]*,$/.test(word)) return null;
+  const head = /^[\p{L}\p{N}-]+/u.exec(t)?.[0] ?? "";
+  return describes(head) || PROSE_PRODUCT.test(head) || CODE_REFERENCE.test(t) ? null : t;
+}
+const BRACKETS: Record<string, string> = { ")": "(", "]": "[", "}": "{", ">": "<" };
+/** A call or an index on a plain name, a setting (`min=8`), an arrow or a comparison, a tag, a template. */
+const BRACKET_CODE = /^[A-Za-z_$][A-Za-z_$.]*(?:[([{].*[)\]}](?:[.([].*)?|[([{<][A-Za-z_$.,]*|=[^\p{L}]*)$|=>|[=!<>]=|&&|\$\{|^<|["'`]/u;
+
+/**
  * "I changed my netflix password to <value> yesterday": the anchor read " to <value> …" as a
  * "for the router" clause and the value as its last word, so nothing was taken. When that
  * reading finds no value, try the other one: `to` straight after the name, after a word that
@@ -625,6 +650,13 @@ function proseValue(text: string, start: number, name: string, connector: string
     return [r.start, codeRun(text, last, r.shape)];
   }
 
+  // "my password is <value>" with a bracket, `=` or `;` in the value: read whole, before a bracket ends the clause.
+  if (!weak && !digitsOnly && !seed && wordConnector && !/the[ \t]+(?:word|phrase|string|number)$/u.test(kind)) {
+    const sent = /^[^\s"“]+/u.exec(line)?.[0] ?? "";
+    const value = bracketed(sent);
+    if (value !== null) return [start + sent.indexOf(value), start + sent.indexOf(value) + value.length];
+  }
+
   // A QUOTED value: the quote has to close on this line, within reach, or nothing is taken.
   const close = QUOTE_CLOSE[line[0] ?? ""];
   if (close !== undefined) {
@@ -633,7 +665,8 @@ function proseValue(text: string, start: number, name: string, connector: string
     const at = line.slice(1, PROSE_QUOTE_REACH + 1).search(closeRe);
     if (at < 0) return null;
     const inner = line.slice(1, at + 1).trim();
-    if (inner.length < 4 || inner.startsWith(REDACTION_MARK) || codeShaped(inner)) return null;
+    if (inner.length < 4 || inner.startsWith(REDACTION_MARK)) return null;
+    if (codeShaped(inner) && (weak || digitsOnly || !wordConnector || /\s/.test(inner) || bracketed(inner) === null)) return null;
     if (digitsOnly ? !(/^\d{4,12}[#*]?$/.test(inner) || (accessName && accessCode(inner))) : weak && !secretShaped(inner)) return null;
     if (!/\s/.test(inner) && isProseWord(inner)) return null;
     return [start, start + at + 2];
@@ -1378,7 +1411,7 @@ export function redactedTo(text: string, max: number): string {
  * title is a name and a line in every list. Empty when no words are left. A title
  * with none in it comes back as it was sent.
  */
-export function redactTitle(title: string): string {
+export function redactTitle(title: string) {
   const scan = scanSecrets(title, "handle");
   if (!scan.fired) return title;
   const rest = stripRedactions(scan.redacted)

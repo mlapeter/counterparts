@@ -146,7 +146,7 @@ export function retiredByReflection(store: Pick<Store, "coreEvents">, id: string
  */
 export function keepCore(store: Store, input: { id: string; why: string; actor: CoreDecisionActor; day?: number; dreamId?: string | null }): CoreDecision {
   if (store.observer) return { ok: false, reason: "observer" };
-  // Kept on the core log for good, whichever door it came by.
+  // Scanned here, for every door.
   const why = redactSecrets(input.why).trim();
   if (why.length === 0) return { ok: false, reason: "reason-required" };
   const row = store.row(input.id);
