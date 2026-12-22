@@ -319,30 +319,53 @@ describe("the bytes", () => {
     for (let b = at(9_000, plain).bytes; b > 150; b -= 40) expect(at(b, led).text).toBe(at(b, plain).text);
   });
 
-  test("through the hook at the default 2,048: five long summaries (a night's most) keep every footnote, and the row names only the parts shown", async () => {
-    const a = adapter({ injectionBudgetBytes: 2_048 });
+  test("through the hook at the default 2,048 and tighter: long summaries keep every footnote, and the row names only the parts shown", async () => {
+    const a = adapter();
     const store = findable(a.counterpart.store);
     for (let i = 0; i < 200; i++) store.put({ type: "memory", kind: "fact", body: `Unrelated record ${String(i)} about item${String(i)} and widget${String(i)}.` });
-    const long = "with the whole of what was said about it that afternoon in the garden, start to end";
+    const pad = (words: string): string => `${words} ${words.split(" ").reverse().join(" ")} ${words}`.slice(0, 145);
+    const weeks: [string, string][] = [
+      ["carrot loaf, walnuts scraped off", "allotment gate hinge, seed potatoes chitting beside a window"],
+      ["Priya's granola: walnuts swapped for pumpkin seeds before breakfast", "bicycle chain, puncture kit, brake blocks for the hill road"],
+      ["bakery label lists walnuts under rye", "piano tuner, damp hammers, sheet music in the hall cupboard"],
+      ["pesto night used walnuts, binned", "ferry timetable, island cottage deposit, lifejackets"],
+      ["crumble topping, oats and walnuts", "passport photos, renewal form, posted from town"],
+      ["grandmother's stuffing recipe calls for walnuts, chestnuts do as well", "gutter leaves, chimney sweep, loft insulation offcuts"],
+    ];
     const folds: string[] = [];
-    for (let i = 0; i < 5; i++) {
-      const parts: string[] = [];
-      for (const thing of ["walnuts", "ladder"]) parts.push(await remember(a, HERE, { title: `Tamsin and the ${thing}, round ${String(i)}, ${long}`, text: `Tamsin asked about ${thing} number ${String(i)} for the cake.`, salience: 0.7 }));
+    for (const [i, [ate, rest]] of weeks.entries()) {
+      // A night makes at most five folds.
+      if (i === 5) {
+        const last = await begin(a);
+        const ended = await last.s.call("dream", { phase: "journal", session: NIGHT, dream: last.dream, title: "A quiet one", text: "Seeds, trains and a very long list of cakes went by, and nothing was asked of me." }); expect(ended.isError === true ? ended : null).toBeNull();
+        setSystemTime(new Date("2026-10-31T15:00:00.000Z"));
+        a.counterpart.store.advanceClock("2026-10-31");
+      }
+      const parts = [
+        await remember(a, HERE, { title: pad(`Tamsin, cake, walnuts: ${ate}`), text: `Tamsin and walnuts in cake: ${ate}.`, salience: 0.7 }),
+        await remember(a, HERE, { title: `Jobs: ${rest}`, text: `Done or waiting: ${rest}.`, salience: 0.7 }),
+      ];
       const { s, dream } = await begin(a);
-      folds.push((await propose(a, s, dream, { action: "gist", fold: true, sources: parts, title: `Week ${String(i)} at the allotment, ${long}, and the rest of that week's small jobs`, text: `Week ${String(i)}: small jobs and errands.` })).id);
+      folds.push((await propose(a, s, dream, { action: "gist", fold: true, sources: parts, title: pad(rest), text: `What is left: ${rest}.` })).id);
     }
-    const on = prompt(a, "sess-tight", ASK);
-    const row = decisionRow(a, "sess-tight");
-    (RECALL as { FOLD_LEAD: boolean }).FOLD_LEAD = false;
-    const off = prompt(adapter({ injectionBudgetBytes: 2_048 }), "sess-tight-off", ASK);
-    expect(byteLength(on.injection)).toBeLessThanOrEqual(2_048);
-    expect([...on.surfaced, ...on.footnotes]).toEqual([...off.surfaced, ...off.footnotes]);
-    const lines = [...row.surfaced, ...row.footnotes].filter((f) => folds.includes(f.id));
-    const led = lines.filter((f) => f.part !== undefined);
-    // Some leads gave way to the bytes, and each that stayed is on its line.
-    expect(lines.length).toBeGreaterThan(led.length);
-    expect(on.injection.split(", in: ")).toHaveLength(led.length + 1);
-    for (const f of led) expect(on.injection).toContain(`[${f.part as string}], in: `);
+    for (const budget of [2_048, 1_500]) {
+      const sized = { injectionBudgetBytes: budget };
+      const on = prompt(adapter(sized), `sess-on-${String(budget)}`, ASK);
+      const row = decisionRow(a, `sess-on-${String(budget)}`);
+      (RECALL as { FOLD_LEAD: boolean }).FOLD_LEAD = false;
+      const off = prompt(adapter(sized), `sess-off-${String(budget)}`, ASK);
+      (RECALL as { FOLD_LEAD: boolean }).FOLD_LEAD = true;
+      expect(byteLength(on.injection)).toBeLessThanOrEqual(budget);
+      expect([...on.surfaced, ...on.footnotes]).toEqual([...off.surfaced, ...off.footnotes]);
+      const lines = [...row.surfaced, ...row.footnotes].filter((f) => folds.includes(f.id));
+      expect(lines.length).toBeGreaterThanOrEqual(5);
+      const led = lines.filter((f) => f.part !== undefined);
+      // They all fit the default; tighter, some give way, and each that stayed is on its line.
+      if (budget === 2_048) expect(led).toHaveLength(lines.length);
+      else expect(led.length).toBeLessThan(lines.length);
+      expect(on.injection.split(", in: ")).toHaveLength(led.length + 1);
+      for (const f of led) expect(on.injection).toContain(`[${f.part as string}], in: `);
+    }
   });
 });
 
