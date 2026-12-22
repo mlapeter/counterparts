@@ -1,0 +1,4 @@
+300 ms delay: {"answered":20,"of":20,"sorted":[939,941,943,944,946,948,948,949,950,951,953,953,953,954,956,960,962,962,971,972]}
+lost save: {"error":false,"took":13,"retry":"{\n  \"stored\": false,\n  \"reason\": \"duplicate-content\"\n}","copies":1}
+another project at the same path, no git address: B is given A's note: false
+the same, with its own git address: B is given A's note: false
