@@ -58,7 +58,7 @@ import { MCP_OVERSIZE_EVENT, MCP_PART_EVENT, MCP_RECALL_EVENT, MCP_WRITE_EVENT, 
 import { closeHints, holdsHints, HOLDS_HINT_SHOWN_EVENT, mayCloseSubject, mayEndHolds, noteCloseHintsShown } from "../../core/close-hint.js";
 import { SAME_DATED_HINT, SAME_DATED_SHOWN_EVENT, SAME_DATED_TUNABLES, dateHintNote, dateHints, noteDateHintShown } from "../../core/date-hint.js";
 import type { OpenItemHead } from "../../core/close-hint.js";
-import { CONTRADICTION_TUNABLES, HELD_HINT, NEIGHBOURS_HINT, SLOT_HINT, RETELL_SOURCE, contentWords, retellSettleStands, retoldNote } from "../../core/reconsolidation.js";
+import { CONTRADICTION_TUNABLES, HELD_HINT, NEIGHBOURS_HINT, SLOT_HINT, RETELL_SOURCE, contentWords, retellSettleStands, retoldNote, theirsBehindNote, theySaid } from "../../core/reconsolidation.js";
 import type { AskFolders, Neighbour } from "../../core/reconsolidation.js";
 import { addDays, daySpan, localDate, todayIn } from "../../core/time.js";
 import { updatedDay } from "../../core/updated.js";
@@ -2815,9 +2815,9 @@ export class McpServer {
    * settled or why it was not; on a belief, a core memory, a current-state
    * fact, an entity or a protected memory, when the writer SENT a `how`, that
    * it was not applied and which path ran instead. Nothing when nothing was
-   * declared.
+   * declared. `noSettle`: a writer that can't settle isn't asked to.
    */
-  private settledOf(deposit: DepositResult, sentHow: boolean): Record<string, unknown> {
+  private settledOf(deposit: DepositResult, sentHow: boolean, noSettle = false): Record<string, unknown> {
     // HELD (2026-10-09, the update guard): the memory named in `updates`
     // looked unrelated, so nothing was settled or linked. Its own words come
     // back with the ask the neighbours carry, and the two ids to settle with.
@@ -2852,6 +2852,7 @@ export class McpServer {
           ...(o.archived === null ? {} : { archived: o.archived }),
           ...(o.closed.length === 0 ? {} : { closedFlags: o.closed }),
           ...(o.note === undefined ? {} : { note: o.note }),
+          ...(noSettle || o.over === null ? {} : this.theirsBehind(deposit, o.how, o.over)),
         },
       };
     }
@@ -2882,6 +2883,23 @@ export class McpServer {
                 ? "the memory it updates is protected by the owner"
                 : `the update did not reach an ordinary memory (${r.reason})`;
     return { settled: { ok: false, applied: false, path: r.path, reason: r.reason, detail: `how was not applied: ${why}.` } };
+  }
+
+  /**
+   * THE PERSON'S WORDS, NOW BEHIND SOMETHING NOT SAID TO BE THEIRS (2026-12-22;
+   * a line, not a gate): the write that did it is told, with the way back.
+   * A label only copied from the old memory (`facts.inherited`) says nothing
+   * about who said the new words, so it is told too. Not beside a memory that
+   * is `done`: they asked, and it is finished.
+   */
+  private theirsBehind(deposit: DepositResult, how: string, over: string): { theirs?: string } {
+    if ((how !== "changed" && how !== "corrected") || deposit.memoryId === null) return {};
+    const store = this.counterpart.store;
+    if (theySaid(store.row(over)) === null) return {};
+    const now = store.row(deposit.memoryId);
+    if (now?.status === "done") return {};
+    if (theySaid(now) !== null && deposit.facts?.inherited.includes("saidBy") !== true) return {};
+    return { theirs: theirsBehindNote(how, over, deposit.memoryId) };
   }
 
   /**

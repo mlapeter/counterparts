@@ -89,7 +89,7 @@ import { band, changedFade, cosine, emotionalIntensity, fadeOf, strength, unfade
 import { CUE_MODE_META, DATE_FROM_META, DATE_MOVED_TO_META, cueModeOf, recurrenceOf } from "./prospective/index.js";
 import { earlierMark, foldedOver, headOf, isBeliefRow, isHandoff } from "./recall/index.js";
 import { similarity } from "./remember/index.js";
-import { RECURRING_META, isStoreError, rowToPhysics, rowTombstoned, statusOf, stemTerm } from "./store/index.js";
+import { RECURRING_META, isStoreError, rowToPhysics, rowTombstoned, saidByOf, statusOf, stemTerm } from "./store/index.js";
 import { isCounterpartIdentityRow, isReaderHostRow, readerNoteLine } from "./reader-note.js";
 import type { ContradictionRow, MemoryRow, Store } from "./store/index.js";
 import { FOLD_SOURCE, SETTLE_HOWS } from "./types.js";
@@ -306,6 +306,29 @@ export const CONTRADICTION_PROPOSED_EVENT = "contradiction.proposed";
 /** The one line a write's result carries beside its neighbours. */
 export const NEIGHBOURS_HINT =
   "These existing memories are close to what you just wrote. Is the new one the newer state of the same thing as one of them (a status moved on, a decision made, the latest release or result)? Then settle it now: remember with only settle {holds: the new id, over: the old id, how: changed, why}; text beside it is stored as a separate memory. If it corrects one, how: corrected; if they disagree and you can't tell which holds, how: open. Otherwise do nothing.";
+
+/**
+ * WHOSE WORDS THEY ARE (2026-12-22; words, not a gate), on a memory the person
+ * said: in a write's neighbours and in the dream's list. Read off `said_by`.
+ */
+export const THEY_SAID = "they said";
+
+/** `THEY_SAID` when the row holds the person's own words, else null. */
+export function theySaid(row: Pick<MemoryRow, "said_by"> | undefined): typeof THEY_SAID | null {
+  return saidByOf(row?.said_by ?? null) === "owner" ? THEY_SAID : null;
+}
+
+/**
+ * The line after a save that put the person's words behind something not said
+ * to be theirs. A standing settle is not a session's to reopen (`settle`:
+ * `already-settled`), so it names what a session can do: turn a `changed`
+ * round, or save a `corrected` one's words again.
+ */
+export function theirsBehindNote(how: "changed" | "corrected", over: string, holds: string): string {
+  return how === "changed"
+    ? `${over} was something they said. If they didn't change it themselves, put it back: remember with only settle {holds: "${over}", over: "${holds}", how: "changed", why}.`
+    : `${over} was something they said, and it is now out of recall. If they didn't take it back themselves, save it again as a memory of its own, without updates, adding that it still stands (the same text word for word is refused as a duplicate).`;
+}
 
 /**
  * The line on the one neighbour that carries an open ask on the write's
@@ -2149,6 +2172,8 @@ export interface Neighbour {
   readonly excerpt: string;
   /** A reader host's own note, labelled (option B, `reader-note.ts#readerNoteLine`). Absent: an ordinary memory. */
   readonly reader?: string;
+  /** `THEY_SAID`: the person's own words. Absent: not said to be theirs. */
+  readonly saidBy?: typeof THEY_SAID;
   /** `OPEN_ASK_NOTE` or `OPEN_ASK_DATED_NOTE` (AS1): it carries an open ask on the write's subject, so it is listed first; at most one per write. Absent: it does not. */
   readonly openAsk?: string;
   /** The folder the open ask was written in, when that is not the writer's (W2, 2026-12-20). Only beside `openAsk`. */
@@ -2356,6 +2381,7 @@ export function writeNeighbours(
       title: s.row.title === null || s.row.title.trim().length === 0 ? lineOf({ body: s.row.body }) || null : s.row.title,
       excerpt: excerptOf(s.row.body, T.EXCERPT_CHARS),
       ...readerLabelOf(s.row),
+      ...(theySaid(s.row) === null ? {} : { saidBy: THEY_SAID }),
       ...(s.ask && s === scored[0] ? { openAsk: s.row.event_date === null ? OPEN_ASK_NOTE : OPEN_ASK_DATED_NOTE } : {}),
       ...(s.ask && s === scored[0] && typeof s.folder === "string" ? { folder: s.folder } : {}),
     });

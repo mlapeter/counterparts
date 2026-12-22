@@ -541,7 +541,7 @@ export async function depositEntries(
       ...server["sameDatedOf"](result, dated, batch, session),
       ...factsEcho(result, facts),
       ...tagsEcho(result, tags),
-      ...server["settledOf"](result, draft["how"] !== undefined),
+      ...server["settledOf"](result, draft["how"] !== undefined, scope !== undefined),
       ...threadOf(result),
       ...holdsEcho(server.counterpart.store, result),
       ...ownPlumbingEcho(result),
