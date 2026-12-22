@@ -2856,6 +2856,28 @@ of refusals, and nothing did (`docs/CHECK-AFTER.md`, D-CRAFT). `beforeYouCut` st
 `STORY_RESERVE_FIRST_CUT` (A, review of #946), under the same gate (day's end, own form, past-room) and only the night
 the reserve is newly held (`firstCutAtRefusal`, was `firstCutToo`); otherwise the field is absent.
 
+## 2026-12-22 — whose words they were (lightly held)
+
+An `updates` could put the counterpart's guess over what the person said, and nobody was told. Now the save says so
+(`theirsBehind`), and the lists mark theirs. No gate on who may settle: the 2026-09-29 choice of a record with an undo
+stands, and copying the label onto an update stands (2026-10-03).
+
+- The line first read "keep both (open)". A session can't do that after the fact: the update has settled the pair, and
+  `settle` answers `already-settled`. So it names what works: `settle {holds: theirs, over: the new one, how: changed}`.
+  Turning it round does not bring back an archived memory, a date the update moved or an item it closed, so there the
+  line only says to check with them. (Asking for the words again was tried: the saved-again reminder could copy
+  `done` and never come up. The owner's undo doesn't bring those back either.)
+- "If this is your guess and nothing they said or that happened changed it": the world can change without them
+  saying so, and the first words could send a writer back to a stale fact.
+- Known limit: a guess that copied the label is marked "they said" too. The row does not record that it was copied,
+  so the words say "marked as". Recording it would be the fix, if the read below shows it matters.
+- A standing rule saved with status `asked` gets no line when a `done` guess replaces it.
+- It was first left out beside every `done` memory. In real-model runs the model marked its own guess `done` in 9 of
+  10, so the line showed once in 10. It is left out now only when the old one was an ask, a plan or a proposal.
+- Human-memory check: exceptions wear a request down until someone says "she asked for that". This is that reminder.
+
+Test: `test/they-said.test.ts`.
+
 ## 2026-12-22 — Excerpts close on whole sentences
 
 - **The path traced.** Three closers cut a facts excerpt: the head (`cutExcerpt`, at a word), a moved window

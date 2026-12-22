@@ -91,7 +91,7 @@ import { band, changedFade, cosine, emotionalIntensity, fadeOf, strength, unfade
 import { CUE_MODE_META, DATE_FROM_META, DATE_MOVED_TO_META, cueModeOf, recurrenceOf } from "./prospective/index.js";
 import { earlierMark, foldedOver, headOf, isBeliefRow, isHandoff } from "./recall/index.js";
 import { similarity } from "./remember/index.js";
-import { RECURRING_META, isStoreError, rowToPhysics, rowTombstoned, statusOf, stemTerm } from "./store/index.js";
+import { RECURRING_META, isStoreError, rowToPhysics, rowTombstoned, saidByOf, statusOf, stemTerm } from "./store/index.js";
 import { isCounterpartIdentityRow, isReaderHostRow, readerNoteLine } from "./reader-note.js";
 import type { ContradictionRow, MemoryRow, Store } from "./store/index.js";
 import { FOLD_SOURCE, SETTLE_HOWS } from "./types.js";
@@ -308,6 +308,32 @@ export const CONTRADICTION_PROPOSED_EVENT = "contradiction.proposed";
 /** The one line a write's result carries beside its neighbours. */
 export const NEIGHBOURS_HINT =
   "These existing memories are close to what you just wrote. Is the new one the newer state of the same thing as one of them (a status moved on, a decision made, the latest release or result)? Then settle it now: remember with only settle {holds: the new id, over: the old id, how: changed, why}; text beside it is stored as a separate memory. If it corrects one, how: corrected; if they disagree and you can't tell which holds, how: open. Otherwise do nothing.";
+
+/**
+ * WHOSE WORDS THEY ARE (2026-12-22; words, not a gate), on a memory marked
+ * as the person's: in a write's neighbours and in the dream's list. Read off `said_by`.
+ */
+export const THEY_SAID = "they said";
+
+/** `THEY_SAID` when the row is marked as the person's words (a copied label counts: the row can't tell), else null. */
+export function theySaid(row: Pick<MemoryRow, "said_by"> | undefined): typeof THEY_SAID | null {
+  return saidByOf(row?.said_by ?? null) === "owner" ? THEY_SAID : null;
+}
+
+/**
+ * The line after a save that put the person's words behind something not said
+ * to be theirs. `back`: a plain `changed`, which a session can turn round
+ * (reopening it is refused: `settle`, `already-settled`). Otherwise the turn
+ * would not bring back all the update took, or is refused: check with them.
+ * "Marked as": a label can be copied from an older memory, and the row does
+ * not say which.
+ */
+export function theirsBehindNote(back: boolean, over: string, holds: string): string {
+  const lead = `${over} is marked as something they said`;
+  return back
+    ? `${lead}. If this is your guess and nothing they said or that happened changed it, put it back: remember with only settle {holds: "${over}", over: "${holds}", how: "changed", why}.`
+    : `${lead}; check with them if they didn't change it.`;
+}
 
 /**
  * The line on the one neighbour that carries an open ask on the write's
@@ -2151,6 +2177,8 @@ export interface Neighbour {
   readonly excerpt: string;
   /** A reader host's own note, labelled (option B, `reader-note.ts#readerNoteLine`). Absent: an ordinary memory. */
   readonly reader?: string;
+  /** `THEY_SAID`: marked as the person's words. Absent: not said to be theirs. */
+  readonly saidBy?: typeof THEY_SAID;
   /** `OPEN_ASK_NOTE` or `OPEN_ASK_DATED_NOTE` (AS1): it carries an open ask on the write's subject, so it is listed first; at most one per write. Absent: it does not. */
   readonly openAsk?: string;
   /** The folder the open ask was written in, when that is not the writer's (W2, 2026-12-20). Only beside `openAsk`. */
@@ -2351,6 +2379,7 @@ export function writeNeighbours(
       // A chapter's summary can be one: less its sentences about a deleted memory (DEL1), as every reader is shown it.
       excerpt: headShown(shownBody(store, s.id, s.row.body), T.EXCERPT_CHARS),
       ...readerLabelOf(s.row),
+      ...(theySaid(s.row) === null ? {} : { saidBy: THEY_SAID }),
       ...(s.ask && s === scored[0] ? { openAsk: s.row.event_date === null ? OPEN_ASK_NOTE : OPEN_ASK_DATED_NOTE } : {}),
       ...(s.ask && s === scored[0] && typeof s.folder === "string" ? { folder: s.folder } : {}),
     });
