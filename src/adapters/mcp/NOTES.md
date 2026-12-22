@@ -2922,14 +2922,14 @@ Test: `test/they-said.test.ts`.
   steps for room too (`lineShown`), and a cut line ends "(more)", since its id is already on it.
 - **A request at the end** (BENCHMARKS on d843f9bc: a memory shown up to its last 276 characters, which were the
   request). A memory with under 300 left is shown whole where that fits, which costs no step; and a facts excerpt shows
-  a request it leaves out after the note, the nearest to the match. Both together: +835 and +858 characters an answer
-  (+3,146 at most), 57 of 227 answers at 700, 16 at 600, 66 at 500, 88 at 300, and 9.3% of the old pieces gone (6.2%
+  a request it leaves out after the note, the nearest to the match. Both together: +827 and +868 characters an answer
+  (+3,146 at most), 57 of 227 answers at 700, 16 at 600, 63 at 500, 91 at 300, and 9.6% of the old pieces gone (6.4%
   whole sentences). The first alone: 64, 26, 68, 69 and 7.0%. These replace the figures above.
 - **The request is added, not swapped in** for words that match nothing asked: swapped in, about 2 points more were gone.
 - **The word list is two lists** (`ASKS`: a request, a promise, a wait; `HELD`: a sign that something is kept from
   somebody), and the first wins. Before, on a replay, 77 of 127 added sentences were neither a request nor about a
-  secret: being unable, unwilling or merely silent ("couldn't say a word", "didn't say much") no longer counts. On the
-  two stores 541 and 548 of about 1,750 cut excerpts have a sentence added (801 before); by my own reading about one in
+  secret: being unable, unwilling or merely silent ("couldn't say much", "didn't say so") no longer counts; not wanting it said, or known, does. On the
+  two stores 565 and 572 of about 1,750 cut excerpts have a sentence added (801 before); by my own reading about one in
   seven is a request or a promise and one in five has nothing to do with a limit, the rest say who hasn't been told.
 - **Its patterns stay a list and spell out "n't".** `\p{L}+n't` was tried again from every letter of a run without spaces:
   4,000 characters of Chinese took 35 s. Joined into one pattern, 200 KB of prose took three times as long.
