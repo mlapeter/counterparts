@@ -63,6 +63,8 @@ import type { LimitReason } from "./limits.js";
 import type { Readiness } from "./server.js";
 import type { ObjectStore } from "./egress.js";
 import { KeyStore, csrfKey } from "./keys.js";
+import { openReadOnly } from "./signups.js";
+import { isLocked } from "../../src/core/store/db.js";
 import { onboarding } from "./onboarding.js";
 import { MOVE_IN_WORDS, MoveIn } from "./move-in.js";
 import { UnsubscribeTokens, unsubscribeRoute } from "./unsubscribe.js";
@@ -1170,8 +1172,33 @@ export function createApp(opts: AppOptions): App {
    * wouldn't. Backups are left out for the same reason: a restart doesn't bring R2 back, and a start needs R2.
    */
   const liveness = (): Readiness => report(ownChecks());
+  /**
+   * Can this database file still be opened and read? Opened anew, read-only, because the handles held open keep
+   * answering from memory after the file is gone or damaged. It reads the schema and one table's root, so damage
+   * elsewhere, or in a page the -wal still has a good copy of, isn't seen. `exec`, not `prepare`: under bun a statement
+   * left to the collector keeps the closed file open.
+   * Through SQLite, never `fs`: SQLite keeps a descriptor whose close would drop this process's locks on the file, and
+   * `fs` wouldn't. A locked file is a busy moment, not a failure.
+   */
+  const fileReads = (dir: string, name: string, table: string): boolean => {
+    try {
+      const db = openReadOnly(join(opts.dataRoot, dir, name), false);
+      try {
+        // A missing table throws, so an emptied file doesn't pass.
+        db.exec(`SELECT 1 FROM ${table} LIMIT 1`);
+        return true;
+      } finally {
+        db.close();
+      }
+    } catch (err) {
+      return isLocked(err);
+    }
+  };
+  // `/readyz` alerts people and must restart nothing: the platform's healthcheck has to ask `/livez` (RUNBOOK).
   const readiness = async (): Promise<Readiness> => {
     const checks = ownChecks();
+    if (!fileReads("control", "accounts.sqlite", "people") || !fileReads("control", "oauth.sqlite", "oidc")) checks["control"] = "down";
+    if (keys !== null && !fileReads("keys", "keys.sqlite", "store_keys")) checks["keys"] = "down";
     const sidecar = opts.backup?.sidecar ?? null;
     // "stale": the sidecar runs, and no upload has been seen landing in R2 for `uploadsStaleMs` (`UploadWatch`; cached, no R2 call here).
     checks["backups"] = sidecar === null ? "off" : sidecar.up?.() === false ? "down" : uploads?.state() === "stale" ? "stale" : "ok";

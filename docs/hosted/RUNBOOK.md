@@ -476,7 +476,9 @@ and restarted under the restart policy (docs.railway.com/deployments/healthcheck
   answering. It leaves out what a restart can't fix: a control database file damaged or gone while the server
   still answers, and backups (a restart doesn't bring R2 back, and a start needs R2, so a restart during an R2 outage would take a working server
   down).
-- **`/readyz` is for people and the alarm.** The same checks, plus the backups.
+- **`/readyz` is for people and the alarm.** The same checks, plus the backups, plus a fresh look at the control and
+  key database files: `down` when one is missing or can't be read (some damage inside a file isn't seen). A restart fixes neither, so don't restart:
+  look at the volume first (the server may still be answering from memory).
 - **`/healthz`** says only that the process answers. The image's own healthcheck uses it.
 
 **Moving the setting from `/readyz` to `/livez`, once.** It is a dashboard setting. This service has no config file in

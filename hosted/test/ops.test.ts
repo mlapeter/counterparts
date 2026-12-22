@@ -21,9 +21,9 @@
  * drill is `hosted/drill/drill.sh` (docs/hosted/RUNBOOK.md, "The drill").
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -652,12 +652,44 @@ describe("/livez, the healthcheck the platform restarts the server on", () => {
     }
   });
 
-  test("a control database file gone under a running server leaves /livez 200: a restart couldn't bring it back", async () => {
+  for (const [file, check] of [["control/accounts.sqlite", "control"], ["control/oauth.sqlite", "control"], ["keys/keys.sqlite", "keys"]] as const) {
+    test(`${file} gone or damaged under a running server: /readyz is 503 and makes no file; a control file leaves /livez at 200`, async () => {
+      const { r, dataRoot } = await backed();
+      const path = join(dataRoot, file);
+      const both = async (): Promise<unknown[]> => {
+        const ready = await ask(r.origin, "/readyz");
+        const live = await ask(r.origin, "/livez");
+        // The key ring's handle reads its own file on each ask, so what /livez says there is SQLite's to decide (bun's and node's differ).
+        return [ready.status, ready.body.checks[check], check === "keys" ? "not asked" : live.status];
+      };
+      renameSync(path, `${path}.moved`);
+      const live = check === "keys" ? "not asked" : 200;
+      assert.deepEqual(await both(), [503, "down", live]);
+      assert.equal(existsSync(path), false);
+      renameSync(`${path}.moved`, path);
+      assert.deepEqual(await both(), [200, "ok", live]);
+      // Damaged in place, everything folded in from the -wal first (a good copy of a page there would still be read).
+      const db = openDb(path);
+      db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      db.close();
+      writeFileSync(path, Buffer.alloc(statSync(path).size, 7));
+      assert.deepEqual(await both(), [503, "down", live]);
+    });
+  }
+
+  test("/readyz's own look at the files drops none of the server's locks and leaves nothing open", async () => {
     const { r, dataRoot } = await backed();
     const file = join(dataRoot, "control", "accounts.sqlite");
-    renameSync(file, `${file}.moved`);
-    assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
-    renameSync(`${file}.moved`, file);
+    // Taking a database out of WAL needs it to itself: refused for as long as the server's lock on it stands.
+    const takeOver = `const p=${JSON.stringify(file)};const b=!!process.versions.bun;const D=b?require("bun:sqlite").Database:require("node:sqlite").DatabaseSync;const d=new D(p);d.exec("PRAGMA busy_timeout=0");try{d.exec("PRAGMA journal_mode=DELETE");console.log("TOOK IT")}catch(e){console.log(/locked|busy/i.test(e.message)?"refused":e.message)}d.close()`;
+    const other = (): string => spawnSync(process.execPath, ["-e", takeOver], { encoding: "utf8" }).stdout.trim();
+    assert.equal(other(), "refused");
+    await r.app.lookAtUploads();
+    await r.app.readiness();
+    const open = readdirSync("/dev/fd").length;
+    for (let i = 0; i < 300; i++) assert.equal((await r.app.readiness()).ready, true);
+    assert.ok(readdirSync("/dev/fd").length <= open + 5, "descriptors don't pile up");
+    assert.equal(other(), "refused");
   });
 
   test("slow but alive: 200 while another connection holds the write lock, and 200, late, after the process was busy", async () => {
@@ -668,6 +700,7 @@ describe("/livez, the healthcheck the platform restarts the server on", () => {
     held.exec("BEGIN IMMEDIATE");
     try {
       assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
+      assert.equal((await ask(r.origin, "/readyz")).status, 200);
     } finally {
       held.exec("ROLLBACK");
       held.close();
