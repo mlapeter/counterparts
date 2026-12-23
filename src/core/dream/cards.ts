@@ -26,7 +26,7 @@
  *   - the self page is read, to leave out what it already says, never written.
  */
 import { Associate } from "../associate/index.js";
-import { givesAway, soundsConfided, tellingWords } from "../confided.js";
+import { givesAway, heldWords, soundsConfided, tellingWords } from "../confided.js";
 import {
   BEST_PER_PERSON,
   CardChecks,
@@ -47,6 +47,7 @@ import {
 } from "../person-card.js";
 import type { CardRecord, Relation } from "../person-card.js";
 import { TUNABLES as PHYSICS, strength } from "../physics/index.js";
+import { wireChars } from "../fit/index.js";
 import { ownerNames } from "../sleep/index.js";
 import { isReaderHostRow, saidByOf } from "../store/index.js";
 import type { MemoryRow, SaidBy, Store } from "../store/index.js";
@@ -61,6 +62,8 @@ export const CARDS_TUNABLES = {
   FACT_CHARS: 220,
   /** The memories' share of the one tool result, in characters. */
   ROOM_CHARS: 26_000,
+  /** The whole ask, as it crosses the wire, under the host's 40,000 for one result. */
+  WIRE_CHARS: 36_000,
   /** A longer memory is not offered: its fact would be read from a part. */
   MEMORY_CHARS: 4_000,
   /** Memories to choose best ones from, a person. */
@@ -142,7 +145,7 @@ class Night {
   readonly store: Store;
   readonly checks: CardChecks;
   private readonly closed: ReadonlySet<string>;
-  private readonly heldTexts: { readonly id: string; readonly words: Set<string>; readonly subjects: ReadonlySet<string> }[] = [];
+  private readonly heldTexts: { readonly id: string; readonly words: Set<string>[]; readonly subjects: ReadonlySet<string> }[] = [];
 
   constructor(ctx: CardsContext) {
     this.store = ctx.store;
@@ -150,7 +153,7 @@ class Night {
     this.closed = ctx.closed?.() ?? new Set();
     // Every memory ever kept, faded and replaced ones too: a confidence doesn't end because the memory of it did.
     for (const m of ctx.store.memoryTexts()) {
-      if (this.checks.confided(m.id)) this.heldTexts.push({ id: m.id, words: tellingWords(wordsOf(m)), subjects: aboutWhom(ctx.store, m.id) });
+      if (this.checks.confided(m.id)) this.heldTexts.push({ id: m.id, words: heldWords(wordsOf(m)), subjects: aboutWhom(ctx.store, m.id) });
     }
   }
 
@@ -286,7 +289,7 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
       }
     }
     // Moments, not tasks: two each by strength, feeling, use and newness, round and round.
-    const moments = p.rows.filter((r) => r.about !== "work" && r.status !== "planned" && r.status !== "proposed" && r.status !== "asked");
+    const moments = p.rows.filter((r) => r.about !== "work" && r.status !== "planned" && r.status !== "proposed" && r.status !== "asked" && !night.givenAway(cardTitle(r), p.who.id, p.who.names));
     const lists = [
       [...moments].sort((a, b) => power(b) - power(a)),
       moments.filter((r) => felt(r) > 0).sort((a, b) => felt(b) - felt(a)),
@@ -313,9 +316,17 @@ export function askCards(ctx: CardsContext, run: string): { readonly on: boolean
   if (cardsWriting(store) !== "on") return { on: false, people: 0, read: "Person cards are switched off. Nothing to do." };
   if (store.getMeta(`${CARDS_NIGHT_PREFIX}${run}`) !== undefined) return { on: true, people: 0, read: "Tonight's cards are already written." };
   const night = new Night(ctx);
-  const bundle = cardsBundle(ctx, night);
+  let bundle = cardsBundle(ctx, night);
+  let read = renderCards(ctx, bundle);
+  // ONE TOOL RESULT: what doesn't fit isn't shown, and isn't counted as read. The person with most gives up the last.
+  while (wireChars(read) > CARDS_TUNABLES.WIRE_CHARS) {
+    const most = bundle.people.reduce((a, b) => (b.shown.length > a.shown.length ? b : a));
+    if (most.shown.length === 0) break;
+    bundle = { ...bundle, people: bundle.people.map((p) => (p === most ? { ...p, shown: p.shown.slice(0, -1) } : p)) };
+    read = renderCards(ctx, bundle);
+  }
   store.setMeta(CARDS_ASK_KEY, JSON.stringify({ run, people: Object.fromEntries(bundle.people.map((p) => [p.id, { shown: p.shown, best: p.best }])) } satisfies AskRecord));
-  return { on: true, people: bundle.people.length, read: renderCards(ctx, bundle) };
+  return { on: true, people: bundle.people.length, read };
 }
 
 function saidWords(v: SaidBy | null, owner: string): string {
@@ -477,7 +488,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
           continue;
         }
         const words = tellingWords(raw, who.names);
-        if (isOwner && page.some((s) => s.size > 0 && givesAway(words, s, false))) {
+        if (isOwner && givesAway(words, page, false)) {
           no("the self page or the wake already says it: use another");
           continue;
         }

@@ -4711,3 +4711,16 @@ invented stores three in ten cut excerpts had one added after the note).
 
 **What would change it:** answers over 15% longer, or stepping below 300 more often than before: lower `overOf` or
 `FOLLOW_CHARS`. Many wrong guesses: trim the word list (`HELD` first).
+
+## Person cards, written at night
+
+2026-12-23, an experiment, off by default (`counterparts dream --cards on`). The night keeps a few facts and up to
+three best memories for each person. What was told in confidence is kept off by a list of English phrases, by word
+overlap with anything they caught, and by the night's own judgement.
+
+**Look at, after three nights on a copy:** read every fact and best title for one that was told in confidence, or that
+would give one away (any at all: stop); how many facts were refused, and why (`mcp.dream`, phase `cards`); how many
+people were judged `no` who are known; whether a relation is wrong; the cards child's time and tokens.
+
+**What would change it:** a confidence on a card: off until the way it was put is caught. Most facts refused as giving
+something away: loosen the overlap (`confided.ts#givesAway`), linked first.

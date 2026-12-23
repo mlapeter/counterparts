@@ -27,6 +27,12 @@ const CONDITIONS: readonly RegExp[] = [
   // "I don't want X to know", "X mustn't know", "nobody is supposed to know"
   new RegExp(`${NEG}${NEAR}\\b(?:want|wants|wanted|let|lets|should|must|need|needs|supposed|meant|ought|allowed|ready|like|for|have)\\b${NEAR}\\bknow(?:s|ing)?\\b`, "iu"),
   /(?:shouldn't|mustn't|can't|cannot|won't|(?:should|must|can|may) (?:not|never)) (?:ever |even )?know\b/iu,
+  // "which I do not want to say to X", "not something I want X to hear", "don't let X see this"
+  new RegExp(`${NEG}${NEAR}\\b(?:want|wants|wanted|wish|wishes|care|dare|going|ready|able|like|rather|prefer|let|lets|should|must|need|for)\\b${NEAR}\\b(?:say|hear|learn|guess|suspect|see (?:it|this|that)|read (?:it|this|that))\\b`, "iu"),
+  // "not a word to X", "say nothing to X", "X isn't aware", "X has no clue", "not a soul"
+  /\bnot a (?:word|soul|peep)\b|\b(?:say|says|said|saying|heard?|hears|knows?|knew|tell|told|telling) (?:\w+ )?(?:nothing|little)\b|(?:n't|\bnot|\bnever)[^.!?\n]{0,20}\baware\b|\bno (?:clue|inkling)\b|\bnot to (?:know|hear|find out|be told)\b|\bhaven't said\b/iu,
+  // "she'd be hurt if she knew", "if X found out", "before X hears"
+  /\b(?:if|when|should|before|until|till|once|in case)\b[^.!?\n]{0,40}\b(?:knew|knows|finds? out|found out|hears?|heard|learns|learned|gets? out|got out)\b/iu,
   // "X doesn't know yet", "nobody knows", "only you know"
   /n't know (?:yet|about|this|that|it|any)\b|n't know(?=\s*(?:[.,;:!?)]|$))|\bnot know (?:yet|about|this|that|it)\b/iu,
   /\b(?:nobody|no one|none of (?:them|the \w+)|hardly anyone|few people)(?: else)?(?: \w+){0,3} (?:knows?|knew|heard|is aware)\b/iu,
@@ -39,7 +45,7 @@ const CONDITIONS: readonly RegExp[] = [
   /\bin (?:strict |strictest |total |full |complete |the strictest )?confidence\b|\bconfid(?:ed?|es|ing|ential|entially|entiality)\b/iu,
   /\bbetween (?:just |only )?(?:us|ourselves|you and (?:me|i)|me and you|the (?:two|three|four) of us|[\p{L}'’-]+ and (?:me|you|i|us)|(?:me|you|us) and [\p{L}'’-]+)\b/iu,
   /\bjust (?:for |between )?(?:us|you and me)\b|\bfor your (?:ears|eyes)\b|\b(?:stays?|staying|stayed) (?:here|between|with (?:us|you|me)|in this|private)\b/iu,
-  /\bsecret(?:s|ly|ive)?\b|\bhush\b|\bunder wraps\b|\boff the record\b|\bon the quiet\b|\bon the down ?low\b|\bdiscree(?:t|tly|tion)\b|\bmum's the word\b|\bsurprise (?!me\b|you\b)|\bsurprise(?=[.,;:!?)]|$)/iu,
+  /\bsecre(?:t|ts|tly|tive|cy)\b|\b(?:ears|eyes) only\b|\bmum about\b|\bhush\b|\bunder wraps\b|\boff the record\b|\bon the quiet\b|\bon the down ?low\b|\bdiscree(?:t|tly|tion)\b|\bmum's the word\b|\bsurprise (?!me\b|you\b)|\bsurprise(?=[.,;:!?)]|$)/iu,
   /\bprivate(?:ly)?\b|\bin private\b|\bpersonal and\b|\bsensitive\b|\bnot (?:yet )?(?:public|common knowledge|official|out)\b|\bisn't (?:yet )?(?:public|common knowledge|official|out)\b/iu,
   /\bk(?:eep|eeps|ept|eeping)\b[^.!?\n]{0,60}\b(?:quiet|quietly|to (?:my|your|him|her|them|our|it)sel(?:f|ves)|hidden|from (?!going|falling|getting|being)\p{L}+)\b/iu,
   /\bh(?:old|olds|eld|olding)\b[^.!?\n]{0,30}\b(?:quiet|quietly|close|back)\b|\bh(?:ide|ides|id|idden|iding)\b[^.!?\n]{0,40}\bfrom\b/iu,
@@ -56,7 +62,8 @@ function plain(text: string): string {
 /** Does this text say it was told in confidence, or put a condition on who may hear it? Errs toward yes. */
 export function soundsConfided(text: string | null | undefined): boolean {
   if (text === null || text === undefined || text.length === 0) return false;
-  const t = plain(text);
+  // Looking forward to something isn't a condition ("can't wait to hear it"); to telling someone, it may be.
+  const t = plain(text).replace(/\bcan(?:'t|not) wait (?:to (?!tell|share|announce|say)|for\b)/giu, "");
   return CONDITIONS.some((re) => re.test(t));
 }
 
@@ -82,16 +89,28 @@ export function tellingWords(text: string, names: ReadonlySet<string> = new Set(
 }
 
 /**
- * DOES `text` GIVE AWAY WHAT A CONFIDED MEMORY HOLDS? The same thing is often
- * told twice, once with "don't tell anyone" and once without. Yes when half of
- * the words that say anything in `text` are also in the confided one
- * (`linked`: both are about the same person); when they may not be about the
- * same person, three quarters of them, or half and at least two.
+ * What a confided memory holds, two sentences at a time: a long one holds so
+ * many words that, taken as one bag, it would seem to hold any short fact
+ * (measured on ordinary chat: about half as many facts are left out this way).
  */
-export function givesAway(text: ReadonlySet<string>, held: ReadonlySet<string>, linked: boolean): boolean {
+export function heldWords(text: string, names: ReadonlySet<string> = new Set()): Set<string>[] {
+  const parts = text.split(/(?<=[.!?])\s+|\n+/u).filter((p) => p.trim().length > 0);
+  if (parts.length <= 2) return [tellingWords(text, names)];
+  return parts.slice(1).map((p, i) => tellingWords(`${parts[i] as string} ${p}`, names));
+}
+
+/**
+ * DOES `text` GIVE AWAY WHAT A CONFIDED MEMORY HOLDS (`heldWords`)? The same
+ * thing is often told twice, once with "don't tell anyone" and once without.
+ * Yes when half of the words that say anything in `text` are also in one part
+ * of the confided one, both being about the same person (`linked`); when they
+ * may not be, 70% of them.
+ */
+export function givesAway(text: ReadonlySet<string>, held: readonly ReadonlySet<string>[], linked: boolean): boolean {
   if (text.size === 0) return false;
-  let shared = 0;
-  for (const w of text) if (held.has(w)) shared += 1;
-  const share = shared / text.size;
-  return share >= 0.75 || (share >= 0.5 && (linked || shared >= 2));
+  return held.some((part) => {
+    let shared = 0;
+    for (const w of text) if (part.has(w)) shared += 1;
+    return shared / text.size >= (linked ? 0.5 : 0.7);
+  });
 }

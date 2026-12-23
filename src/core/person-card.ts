@@ -15,7 +15,7 @@
  * EVERYTHING IS CHECKED WHEN IT IS READ, so nothing has to be marked when a
  * memory is corrected, deleted or confided: the card is right on the next read.
  */
-import { givesAway, soundsConfided, tellingWords } from "./confided.js";
+import { givesAway, heldWords, soundsConfided, tellingWords } from "./confided.js";
 import { SAME_SAID_SOURCES, unsettledAmong } from "./recall/standing.js";
 import type { SaidBy, Store } from "./store/index.js";
 import type { ContradictionRow, MemoryRow } from "./store/index.js";
@@ -317,7 +317,7 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
     const since = store
       .memoryTextsSince(rec.checkedAt)
       .filter((m) => checks.confided(m.id))
-      .map((m) => ({ words: tellingWords(wordsOf(m)), linked: aboutWhom(store, m.id).has(personId) }));
+      .map((m) => ({ words: heldWords(wordsOf(m)), linked: aboutWhom(store, m.id).has(personId) }));
     const names = personId === OWNER_CARD_ID ? new Set<string>() : nameWords(store.row(personId));
     const givenAway = (text: string): boolean => {
       if (since.length === 0) return false;
