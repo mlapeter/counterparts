@@ -4523,7 +4523,8 @@ export class McpServer {
    * session's start (its id must work on the connector at once) and the worker's start. `commit` runs once
    * however often it's called, and never throws.
    *
-   * Through the same gates as `call`: the schema gate first, a stand-down, the size ceiling. Only a chat host
+   * Through the same gates as `call`: the place's setting (`hookPlaceShut`, asked again at `commit`, which is false
+   * when it marked nothing), the schema gate, a stand-down, the size ceiling. Only a chat host
    * has a wake; any other gets `wake`'s refusal and nothing to commit.
    *
    * `fitBytes` (PLG1-F, the spike: a hook's output past ~10,000 characters reaches the model as a 2 KB
@@ -4531,16 +4532,18 @@ export class McpServer {
    * which says what goes first). A part it leaves out isn't marked: "Still open" left out holds no raises, and
    * a wake that had to be cut on a line holds no mark at all.
    */
-  hookWake(opts: { readonly fitBytes?: number } = {}): { readonly result: ToolResult; readonly commit: () => void; readonly later: { readonly share: boolean; readonly pointer: boolean } } {
-    const none = (): void => undefined;
+  hookWake(opts: { readonly fitBytes?: number } = {}): { readonly result: ToolResult; readonly commit: () => boolean; readonly later: { readonly share: boolean; readonly pointer: boolean } } {
+    const none = (): boolean => false;
     const nothing = { share: false, pointer: false };
+    const shut = this.hookPlaceShut();
+    if (shut !== null) return { result: shut, commit: none, later: nothing };
     const stale = this.schemaGate("wake");
     if (stale !== null) return { result: stale, commit: none, later: nothing };
     if (!this.desktop) return { result: this.refuse("wake", "unknown-tool", { tool: "wake" }), commit: none, later: nothing };
     const { result, commits, later } = this.composeChatWake({}, true, opts.fitBytes);
     let done = false;
-    const commit = (): void => {
-      if (done) return;
+    const commit = (): boolean => {
+      if (done || this.hookPlaceShut() !== null) return false;
       done = true;
       for (const c of commits) {
         try {
@@ -4550,8 +4553,21 @@ export class McpServer {
         }
       }
       this.emit("mcp.wake.committed", undefined, { marks: commits.length });
+      return true;
     };
     return { result: this.withinCeiling("wake", {}, result), commit, later };
+  }
+
+  /**
+   * The hook wake's refusal while this place is off or paused, in the `wake` tool's words, read fresh each time; null
+   * when it's on. A setting that is there and won't read, whole or in part, is refused too.
+   */
+  private hookPlaceShut(): ToolResult | null {
+    const verdict = this.scopeVerdict();
+    if (stanceOfMode(verdict.mode) === "off") return this.refuseScopeOff("wake", verdict);
+    const read = this.scopesFile === null ? null : readScopes(this.scopesFile);
+    if (read === null || (read.error === null && read.refused.length === 0)) return null;
+    return this.refuse("wake", "folder-setting-unreadable", { detail: "Counterparts' memory setting couldn't be read, so no memories were loaded here." });
   }
 
   /**

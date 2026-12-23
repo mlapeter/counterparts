@@ -1040,6 +1040,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       claude.ai web it runs at the first prompt and its context lands a turn late (the spike, 12-03).
       `POST /hooks/wake/ack` `{"v":1,"wake":"<id>"}` answers `{"v":1,"committed":true|false}`. Once its id is
       taken an ack can't be retried, so its failures say the wake shows again next time, never to try again.
+    - **The place's setting** (2026-12-22): off or paused, the answer is the `wake` tool's refusal, one line with no
+      id, and an ack commits nothing. Read fresh each time, so on or resumed is the next wake. A setting that is
+      there and won't read gets one line too (`McpServer#hookPlaceShut`; `test/hook-wake-place.test.ts`).
     - **The cap: the whole answer is at most `HOOK_OUTPUT_MAX_BYTES` (9,000) bytes** (PLG1-F; the spike of
       12-03: on claude.ai web a 9,058-byte hook output arrived whole, a 14.7 KB one reached the model as its
       first ~2 KB and a file pointer). Bytes of the body as the hook prints it, JSON escapes included. The wake
