@@ -1222,6 +1222,22 @@ describe("the rule follows the person (decisions 21 to 23)", () => {
     expect(card(id)).toMatchObject({ over: false, role: "child" });
   });
 
+  test("many memories tell of it: the night is shown the newest few, and the card waits all the same", async () => {
+    const { id } = await close("Wennick", "child", "My son Wennick keeps geese by the canal.");
+    const told: string[] = [];
+    for (const d of ["the chapel", "the ferry", "the mill", "the school", "the harbour", "the library", "the orchard", "the bakery"]) {
+      clock += 60_000;
+      told.push(await remember(`They spoke of how Wennick died, at ${d}.`));
+    }
+    const n = await night(() => one(id, {}));
+    const block = n.read.slice(n.read.indexOf("MAY HAVE DIED"), n.read.indexOf("Facts on the card"));
+    expect(told.map((x) => block.includes(x))).toEqual([false, false, true, true, true, true, true, true]);
+    expect(card(id)).toBeNull();
+    nextDay();
+    await night(() => one(id, {}));
+    expect(card(id)).toBeNull();
+  });
+
   test("an ordinary memory erased holds nobody", async () => {
     const { id } = await close("Wennick", "child", "My son Wennick keeps geese by the canal.");
     const other = await remember("Wennick rang about the hedge by the mill.");

@@ -70,6 +70,8 @@ import { HEALTH_SAID_BY_OWNER, heardFrom, intimate, leaveLasts, looksLikeLoss, m
 import { isNightRow } from "./slices.js";
 
 export const CARDS_TUNABLES = {
+  /** Memories kept as telling of one ending no night has read, the newest. */
+  ENDING_TELLS: 6,
   PEOPLE: 5,
   FACTS_PER_NIGHT: 6,
   /** Live facts one card holds; past it a new one must replace one. */
@@ -419,6 +421,8 @@ export function sweepCards(ctx: CardsContext, night: Night = new Night(ctx), kep
         over = { how: was?.how === "died" ? "died" : how, sure: false, at: { ...(was?.at ?? {}), ...(moved ? standsNow(store, night, { [m.id]: hash }) : { [m.id]: hash }) }, ...(was?.known === true || moved ? { known: true } : {}), ...(was?.since === undefined ? {} : { since: was.since }) };
       }
     }
+    // The newest few say enough: a night reads each of them.
+    if (over?.sure === false) over = { ...over, at: Object.fromEntries(Object.entries(over.at).slice(-CARDS_TUNABLES.ENDING_TELLS)) };
     saveRecord(store, person, { ...r, over, facts, best, role, doubt: [...doubt].filter((id) => on.has(id)), why: Object.fromEntries([...why].filter(([id]) => on.has(id))), read: r.read.filter((id) => !again.has(id) && store.row(id) !== undefined), checkedAt: night.at });
   }
   // THE RULE FOLLOWS THE PERSON (decision 23): what other cards said of them before the loss was read comes off, and is read again.
