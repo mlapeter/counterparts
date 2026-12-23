@@ -169,6 +169,7 @@ import type { PutInput } from "../../src/core/store/shapes.js";
 import { CLAIMED_DEFAULT_META_KEY } from "../../src/core/mint.js";
 import { CORRECTED_REASON } from "../../src/core/reconsolidation.js";
 import { holdForRemoval } from "../../src/core/removal-hold.js";
+import { markWakeBehind } from "../../src/core/self/index.js";
 import { forgetOwedItems } from "../../src/core/counterpart-wake-shape.js";
 import { HOSTED_MEET_OFFER_DAYS, MEET_LINE_OPEN, WEB_RETENTION_LINE, WEB_UNINSTALL, FROM_ONBOARDING, answerIds, contentCovered, firstStep, isAnswerStep, noteOffered, offerDue, offerLine } from "../../src/core/onboarding.js";
 import { DEMO_SHARED_TITLES, TOLD_BODY_PREFIX, TOLD_SURFACE_KEY, TOLD_TITLE_PREFIX, isTold, plantCarried, toldSet, toldToCarry } from "../../src/core/told.js";
@@ -4236,8 +4237,13 @@ export class Demo {
               }
               // Planted as starter notes beside the account's own (never twice: a second try plants nothing).
               plantCarried(store, told);
+              // `putMany` is no deposit and says nothing of the wake. A new account has no briefing yet, so without
+              // this its first chat knew none of what was just saved (12-23, seen live). Never throws.
+              markWakeBehind(store, "memory");
             }),
           );
+          // Made now, in the background: a briefing that can't be made costs the first chat, never the save.
+          this.deps.tenants.refreshNow(to);
         }
       } catch (err) {
         this.report(err);

@@ -186,7 +186,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     start-up. One refused while the place was off or paused is asked for by the call that turns it on again; a write
     that lands while a refresh runs asks for another. Every open has the person's zone (`TenantsOptions.zoneFor`), so a
     refresh is for their day. A failed run isn't repeated until the next write, wake or start. A chat opened sooner is covered by its
-    own wake on a small store (`Counterpart#catchUpWake`); a larger store's reads the bundle as published.
+    own wake on a small store (`Counterpart#catchUpWake`); a larger store's reads the bundle as published. A save from
+    /try/ asks for its refresh and has it started at once (2026-12-23, `Tenants#refreshNow`): a new account has no
+    bundle yet, so nothing else would tell its first chat what was saved. One that fails never fails the save.
 
 ### OAuth 2.1 (step 4: `src/oauth.ts`, `src/oauth-adapter.ts`, `src/app.ts`, `src/main.ts`)
 
