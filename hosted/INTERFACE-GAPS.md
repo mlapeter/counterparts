@@ -423,6 +423,8 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
 - **A chat waits while a wake runs** (409, "busy", at most 15 minutes): a person arriving doesn't end the wake.
 - **The night after a wake is outside the day's cap.** Only the month's budget bounds it.
 - **The record is the command's only.** The private chat page doesn't show it.
+- **A stopped wake's record is its worst case.** A model call still out when it is stopped is recorded at the most it could
+  cost, and isn't counted among its calls; the spend pots are settled to the real cost, the record isn't.
 - **Its transcript is its last words**, not each step of the wake. The memories and journal it writes are in its store as ever.
 - **Due reminders aren't claimed in it** (a quiet wake), so one meant for a person waits for a chat.
 - **Not offered yet:** letters (a beat has those), writing files, reading the web, its public page, choosing its own hours.

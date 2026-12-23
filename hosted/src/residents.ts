@@ -1068,7 +1068,9 @@ export class Residents {
       const turns = Math.min(RESIDENT_ROUNDS.own, settings.dayTurns - before.calls);
       const { conversation } = await this.open(name, OWN_WITH, { phone: null, keptWithWhom: ownKeptWith(Object.values(RESIDENT_CHAT_HOLDERS)), own: { id, day, turns, live } });
       c = this.conversations.get(conversation) as Conversation;
-      const turn = this.ask(c, "own", c.modelId, ownAsk({ steps: turns, work: c.work !== null }), []);
+      // The transcripts switch, read once: what the wake is told and what is kept agree, however it is flipped meanwhile.
+      const keeps = this.keeps(name);
+      const turn = this.ask(c, "own", c.modelId, ownAsk({ steps: turns, work: c.work !== null }), [], RESIDENT_TOOLS.own, this.diaryState(name, keeps));
       // It may end after the wake was stopped: heard by nobody then.
       turn.catch(() => undefined);
       const stop = new Promise<never>((_, reject) => {
@@ -1083,7 +1085,7 @@ export class Residents {
       });
       const result = await Promise.race([turn, stop]);
       outcome = result.ended === "rounds" ? "turns" : result.ended === "refusal" ? "error" : "done";
-      if (outcome === "done") await this.keepOwnTime(c, result.text, began);
+      if (outcome === "done" && keeps) await this.keepOwnTime(c, result.text, began);
     } catch (err) {
       outcome = halted ?? (err instanceof OverCap ? "capped" : "error");
     } finally {
@@ -1113,12 +1115,12 @@ export class Residents {
    * Searched, listed and forgotten as any kept conversation. Off, or asked to forget: nothing. Never throws.
    */
   private async keepOwnTime(c: Conversation, words: string, began: number): Promise<void> {
+    // Turned off since it began: nothing more is kept, whatever it was told.
     if (!this.keeps(c.name) || c.forgetAsked || words.length === 0) return;
     try {
       const reg = this.deps.accounts.residents;
       const landed = await this.inStore(c, async () => this.diaryOf(c.storeId).keep(c.id, { from: OWN_DIARY_FROM, text: OWN_DIARY_LINE, resident: residentName(c.name), reply: words, sentAt: began }));
-      reg.noteConversationKept({ id: c.id, name: c.name, opener: OWN_DIARY_FROM, at: this.now(), lines: landed, speakers: [OWN_DIARY_FROM] });
-      reg.noteConversationClosed(c.id, this.now());
+      reg.noteConversationKept({ id: c.id, name: c.name, opener: OWN_DIARY_FROM, at: this.now(), lines: landed, speakers: [OWN_DIARY_FROM], closed: true });
     } catch {
       this.event("resident.transcript.failed");
     }

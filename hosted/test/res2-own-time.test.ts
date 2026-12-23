@@ -419,6 +419,16 @@ describe("a resident's own time (RES2)", () => {
     assert.deepEqual([past.opener, past.lines, past.open], [OWN_DIARY_FROM, 2, false]);
     assert.equal((await r.residents.pastConversation(NAME, past.id))?.at(-1)?.text, "WORDS-KEPT about the weir.");
 
+    // Flipped while a wake is under way: on, one told nothing is kept keeps nothing; off, nothing more is kept.
+    for (const [was, now] of [["off", "on"], ["on", "off"]] as const) {
+      r.cli("transcripts", was);
+      r.clock.at += DAY;
+      r.model.inner.push(() => (r.cli("transcripts", now), { text: "WORDS-BETWEEN" }));
+      assert.equal((await r.residents.tick()).wakes, 1);
+      assert.equal(r.residents.pastConversations(NAME).length, 1, `${was} to ${now}`);
+    }
+    r.cli("transcripts", "on");
+
     // The next one finds it in its diary, then asks for nothing to be kept of itself.
     r.clock.at += DAY;
     r.model.inner.push(tool("recall", { mode: "transcripts", question: "weir" }), tool("forget_conversation", { conversation: "this" }), says("WORDS-FORGOTTEN"));

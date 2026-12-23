@@ -328,12 +328,12 @@ export class ResidentRegistry {
 
   // ── RES1e: the kept conversations' ledger (no words) ─────────────────────
 
-  /** Lines were kept for a conversation: its row made at the first, its count and speakers kept up. */
-  noteConversationKept(c: { id: string; name: string; opener: string; at: number; lines: number; speakers: readonly string[]; session?: string }): void {
+  /** Lines were kept for a conversation: its row made at the first, its count and speakers kept up. `closed` (RES2): over as it is made, in the one write. */
+  noteConversationKept(c: { id: string; name: string; opener: string; at: number; lines: number; speakers: readonly string[]; session?: string; closed?: boolean }): void {
     const had = this.conversation(c.id);
     if (had === null) {
       this.db.run(
-        "INSERT INTO resident_conversations (id, name, opener, opened_at, last_at, lines, speakers, session) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO resident_conversations (id, name, opener, opened_at, last_at, lines, speakers, session, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         c.id,
         c.name,
         c.opener,
@@ -342,6 +342,7 @@ export class ResidentRegistry {
         c.lines,
         JSON.stringify([...new Set(c.speakers)]),
         c.session ?? null,
+        c.closed === true ? c.at : null,
       );
       return;
     }
