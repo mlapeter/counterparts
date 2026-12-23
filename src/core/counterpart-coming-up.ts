@@ -38,7 +38,8 @@ export interface AheadListed {
 }
 
 /**
- * THE CUES A HANDLE LISTS: due today and past, whole; of what is ahead the nearest `COMING_UP_AHEAD.LISTED`, this reader's next `NAMED` always among them (another folder's nearer work can't push one out). `far`: those past the look-ahead too
+ * THE CUES A HANDLE LISTS: due today and past, whole; of what is ahead the nearest `COMING_UP_AHEAD.LISTED`, the few the
+ * wake names always among them (another folder's nearer work can't push one out). `far`: those past the look-ahead too
  * (`still open`), or counted only (`coming up`). In the order read, what is ahead soonest first.
  */
 export function listedCues(read: { readonly cues: readonly Cue[]; readonly rest: boolean }, at: string, opts: { readonly far: boolean }): { cues: Cue[]; ahead: AheadListed } {

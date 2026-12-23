@@ -243,6 +243,7 @@ import { DREAM_TUNABLES } from "./dream/tunables.js";
 import { SELF_TUNABLES } from "./self/tunables.js";
 import { UNDATED_LAST, WAKE_SHAPE_KEY, headlessOf, owedForTurn, readCues, readElsewhere, shapedDelivery, sinceHere, readCuesAhead, summaryLessPage } from "./counterpart-wake-shape.js";
 import { listedCues } from "./counterpart-coming-up.js";
+import { comingUpAt } from "./counterpart-coming-up-lane.js";
 import type { AheadListed } from "./counterpart-coming-up.js";
 import { happenedAlready } from "./counterpart-wake-news.js";
 import type { Cue, ElsewhereListed, SinceItem } from "./counterpart-wake-shape.js";
@@ -516,7 +517,7 @@ export class Counterpart {
   private readonly pageWriterModeOpt: PageWriterMode;
   /** "Same as" links on (S2; `CounterpartOptions.sameLinks`): false on a host that set them off. */
   readonly sameLinksOn: boolean;
-  /** The "coming up" handles look weeks ahead (`CounterpartOptions.comingUpAhead`): false everywhere but hosted. */
+  /** "Coming up" names the next dated items (`CounterpartOptions.comingUpAhead`): false everywhere but hosted. */
   readonly comingUpAhead: boolean;
   /** The package version this process runs, when the adapter said (`CounterpartOptions.build`). */
   private readonly build: string | null;
@@ -979,7 +980,9 @@ export class Counterpart {
       // same "Might be relevant" read as the assembly: a chapter's summary
       // from a folder this reader may not be shown is taken out. A delivery
       // that names no folder fails closed (`hintKeptOut` with nothing known).
-      const keptOut = (id: string): boolean => this.hintKeptOut(id, here ?? {});
+      // What "Coming up" names (`comingUpAhead`) is said there, not under "Might be relevant" too.
+      const coming = this.comingUpAhead && assembled === null && delivery?.date !== undefined ? comingUpAt(this, delivery.date, here) : null;
+      const keptOut = (id: string): boolean => coming?.named.has(id) === true || this.hintKeptOut(id, here ?? {});
       // And its Yesterday line (review of P1; self INTERFACE-GAPS §14): the
       // published one names every folder's chapters, for no reader; this
       // reader's gated line takes its place (`yesterdayFor` with a reader, the
@@ -989,7 +992,7 @@ export class Counterpart {
         const y = this.yesterdayFor(delivery?.date, { here });
         return y.yesterday === undefined ? [] : [y.yesterday, ...(y.yesterdayShorter ?? [])];
       };
-      let result = delivery === undefined ? this.self.wake() : this.self.wake(delivery, assembled?.text, keptOut, dayForms);
+      let result = delivery === undefined ? this.self.wake() : this.self.wake(delivery, assembled?.text, keptOut, dayForms, coming?.lane);
       this.deliveredThreads = assembled === null ? null : new Set(assembled.kept.threads);
       // AT LEAST ONCE (review of #536): the Yesterday line left its newest
       // episode to "Last here", but when the splice will carry no "Last here"

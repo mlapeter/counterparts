@@ -480,6 +480,21 @@ export function shortRange(text: string, year: string | undefined): string | nul
   return `${a}–${sameMonth ? String(Number(c.last.slice("YYYY-MM-".length))) : b}`;
 }
 
+/**
+ * A stated date for a reader who can't be asked which year, `year` being theirs: `Jan 14`, `Jan 14, 2027`, `Mar 20–24`,
+ * `Dec 30, 2026–Jan 2, 2027`, `April`, `April 2027`. Anything else as written.
+ */
+export function plainDate(text: string, year: string): string {
+  const c = parseCalendarDate(text);
+  if (c === null || c.precision === "year") return text;
+  const own = yearOf(c.first);
+  const last = yearOf(c.last);
+  const tail = own === year ? "" : own;
+  if (c.precision === "month") return `${MONTH_NAMES[Number(c.first.slice("YYYY-".length, "YYYY-MM".length)) - 1] ?? ""}${tail === "" ? "" : ` ${tail}`}`;
+  if (own !== last) return `${shortDay(c.first, own)}, ${own}–${shortDay(c.last, last)}, ${last}`;
+  return `${shortRange(text, own) ?? shortDay(text, own)}${tail === "" ? "" : `, ${tail}`}`;
+}
+
 /** Is `text` a calendar date this module can read? */
 export function isCalendarDate(text: unknown): text is string {
   return parseCalendarDate(text) !== null;
