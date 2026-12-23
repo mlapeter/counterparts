@@ -48,7 +48,7 @@
  *     baked into the decision record or the telemetry, so an erased memory stops
  *     resolving the instant it leaves the store.
  */
-import type { LaneName, Ranked } from "./identity.js";
+import type { HintLine, LaneName, Ranked } from "./identity.js";
 import { byteLength } from "./identity.js";
 import { shortDay, shortRange } from "../time.js";
 import { cutPhrase } from "../types.js";
@@ -946,6 +946,12 @@ export interface Resolved {
    */
   readonly line?: string;
   /**
+   * WHAT "MIGHT BE RELEVANT" PRINTS OF IT (2026-12-23, `identity.ts#hintLine`):
+   * the whole memory on one line, or a line marked "…" that takes its id. Read
+   * by that lane alone; absent, the lane prints as the others do.
+   */
+  readonly hint?: HintLine;
+  /**
    * WHAT WOULD SETTLE AN OPEN ITEM (2026-10-27, S1): its `meta.settlesWhen`,
    * read only while it is still open. "Still open" and "Coming up" print it
    * after the item (`settlesTail`). Absent: nothing named, and the line is
@@ -1316,7 +1322,9 @@ export function elementLine(item: Ranked, resolve: Resolve): string {
   // whole showed only its earlier occurrence's id — "(earlier: [mem_…])" —
   // and a session had no handle for the one due, which is the id it names
   // to close it. The id goes before the standing's pointer, as a line's does.
-  const statement = asLine(item, r)
+  const statement = item.lane === "hints" && r.hint !== undefined
+    ? r.hint.cut ? lineText(item.id, { ...r, line: r.hint.text }) : flatten(r.hint.text)
+    : asLine(item, r)
     ? lineText(item.id, r)
     : item.lane === "horizon" && HORIZON_OWN_ID
       ? lineText(item.id, { ...r, line: r.statement })
@@ -1370,9 +1378,11 @@ export function settlesTail(settles: string | undefined): string {
  * stays whole for the identity list, a plain reminder due the day the wake is
  * read (`Ranked.due`), and an item the leftover room upgraded
  * (`Ranked.whole`). Decided here, for every composition and every rescue, so
- * the byte accounting cannot disagree with the line printed.
+ * the byte accounting cannot disagree with the line printed. "Might be
+ * relevant" has its own words (`Resolved.hint`, 2026-12-23).
  */
 export function asLine(item: Ranked, r: Resolved): boolean {
+  if (item.lane === "hints" && r.hint !== undefined) return r.hint.cut;
   return r.line !== undefined && item.lane !== "identity" && item.due !== true && item.whole !== true;
 }
 

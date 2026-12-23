@@ -6,6 +6,7 @@
  *   - byte for byte as with the switch off when there is a page, or eight above
  *     the floor;
  *   - what is never filled in;
+ *   - one too long for its line: marked, or left out when it limits who may be told;
  *   - the order, and that a filled line never costs one that stood without it.
  *
  * Hermetic: a fresh temp store per test, removed after; every word is invented.
@@ -25,6 +26,7 @@ import { holdForRemoval } from "../src/core/removal-hold.js";
 import { SELF_TUNABLES, Self } from "../src/core/self/index.js";
 import type { BoundaryRequest } from "../src/core/self/index.js";
 import type { PutInput } from "../src/core/store/index.js";
+import { WAKE_SHAPE_KEY } from "../src/core/self/tunables.js";
 
 const DAY = 86_400_000;
 const START = Date.parse("2026-12-01T09:00:00Z");
@@ -160,6 +162,51 @@ describe("which are filled in", () => {
     const hints = build(true).kept.hints;
     expect(hints).toContain(plain);
     for (const id of [archived, held, corrected, changed, skill, faded]) expect(hints).not.toContain(id);
+  });
+});
+
+describe("a memory too long for its line", () => {
+  const LONG = `Rosa is leaving the choir in spring. ${"There was a good deal more about the hall and the songs. ".repeat(6)}`;
+  const ASK = "Please don't mention this to Mark.";
+
+  test("one that limits who may be told is left out, above the floor and below it, and the next takes its place", () => {
+    for (const claimed of [0.7, 0.4]) {
+      const ids: string[] = [];
+      for (let i = 0; i < 8; i++) ids.push(put(`Plain fact ${String(i)} at ${String(claimed)}.`, claimed - 0.01));
+      const held = put(`${LONG}${ASK}`, claimed);
+      const titled = put(LONG, claimed, { title: "Rosa's news, and don't tell Mark" });
+      const hints = build(true).kept.hints;
+      expect(hints.length).toBe(8);
+      for (const id of ids) expect(hints).toContain(id);
+      for (const id of [held, titled]) expect(hints).not.toContain(id);
+      for (const id of [...ids, held, titled]) c.store.archive(id, "test");
+    }
+  });
+
+  test("a short one is shown whole, unless only its title says who may be told", () => {
+    const whole = put(`Rosa is leaving the choir.\n\n${ASK}`, 0.4);
+    const title = put("Rosa is leaving the choir in the spring.", 0.4, { title: "Don't tell Mark" });
+    const out = build(true);
+    expect(out.kept.hints).toEqual([whole]);
+    expect(out.text).toContain(`Rosa is leaving the choir. ${ASK}`);
+    expect(out.kept.hints).not.toContain(title);
+  });
+
+  test("a session start says the same, by either of its shapes, and leaves out what a bundle made before this rule chose", async () => {
+    const cut = put(LONG, 0.4, { title: "The choir" });
+    put(`Rosa sings alto.\n\n${ASK}`, 0.4);
+    const held = put(`${LONG}${ASK}`, 0.4, { title: "Rosa's news" });
+    c.rebrief({ budgetBytes: BUDGET, at: today() });
+    const shown = JSON.parse(c.store.getMeta("self.briefing.shown") as string) as { hints: string[] };
+    expect(shown.hints).not.toContain(held);
+    c.store.setMeta("self.briefing.shown", JSON.stringify({ ...shown, hints: [held, ...shown.hints] }));
+    for (const shape of ["on", "off"]) {
+      c.store.setMeta(WAKE_SHAPE_KEY, shape);
+      const wake = start(9);
+      expect(lane(wake)).toContain(`The choir … [${cut}]`);
+      expect(lane(wake)).toContain(`Rosa sings alto. ${ASK}`);
+      expect([shape, wake.includes("Rosa's news")]).toEqual([shape, false]);
+    }
   });
 });
 

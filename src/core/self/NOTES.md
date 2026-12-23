@@ -3923,4 +3923,10 @@ and the refresh after the save opens day 1, so it went a day sooner.
   every line of that standing. Up to eight more renders, on a small store with no page.
 - **A session start knows which were filled** (`WakeShown.fill`), so it gives them leftover room too.
 - **A filled hint is a showing** like any other (`recordHintDisplay`): a use while it is listed is a use, not a return.
+- **What a hint leaves out** (review). The lane printed the first paragraph alone, so "Please don't mention this to Mark." after a
+  blank line was dropped with no "…" and no id, and the fill kept such a line there for two weeks where it had been two days. "…"
+  and the id are not enough for that: a reader may use the line and never open the rest. So a memory shows whole when it fits its
+  line; is left out when it doesn't and `core/excerpt.ts#limitsSharing` finds a limit on who may be told; else is marked "…" with
+  its id. Left out rather than shown with the request beside it: simpler, and recall says both. The phrases are English and a
+  list: "Not yet: she wants to say it herself", or another language, gets the mark alone.
 - **With a page, nothing.** The page's words can't be told, without reading them, to say nothing about the person; the lane stays off.

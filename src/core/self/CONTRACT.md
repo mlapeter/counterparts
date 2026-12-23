@@ -276,7 +276,12 @@ proposals and their archive; render and delivery telemetry.
    "Still open", "Might be relevant" and "Coming up", an item whose first paragraph is
    longer than `WAKE_LINE_BYTES` (240, CAL) prints as `date · title [id]` — its title, else
    `fit/lineOf`'s first line with its cut said by "…" — and recall reads the rest by the id
-   (`briefing.ts#asLine`). The id prints once. Whole text stays for shorter items, a plain
+   (`briefing.ts#asLine`). **"Might be relevant" says what it leaves out** (2026-12-23,
+   `identity.ts#hintLine`): a memory whose whole body is within `WAKE_LINE_BYTES` is shown
+   whole on one line, every paragraph; a longer one is its title or first line with "…"
+   and the id; and a longer one whose title or body limits who may be told, by the English
+   phrases `core/excerpt.ts` knows, is not listed (`hintWithheld`) and the next takes its
+   place. The other lists still leave a later part out unsaid (INTERFACE-GAPS §15). The id prints once. Whole text stays for shorter items, a plain
    reminder due the day the wake is read, and the identity list on a store with no page.
    Once the lanes fit, the first item of "Still open" and then of "Coming up" goes back to
    whole text when that fits in the room left over and changes no lane's count. Measured

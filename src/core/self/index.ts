@@ -69,6 +69,8 @@ import {
   identityCoreName,
   openCarry,
   rankLanes,
+  hintLine,
+  hintWithheld,
   rankedAs,
   scanActive,
   scanOne,
@@ -79,6 +81,7 @@ import {
 import { coveredByPage } from "./covered.js";
 import type {
   Enumeration,
+  HintLine,
   IdentityCoreSpec,
   LaneName,
   Lanes,
@@ -1779,6 +1782,8 @@ export class Self {
         const s = scanOne(this.store, id, day);
         if (s === null || s.doc.body.trim().length === 0) continue;
         if ((lane === "identity") !== (s.band === "identity")) continue;
+        // Revised since the bundle was made, or chosen by an older build: the lane's own rule again.
+        if (lane === "hints" && hintWithheld(s.doc, this.tunables)) continue;
         out.push(s);
       }
       return out;
@@ -1875,6 +1880,7 @@ export class Self {
         if (lane === "identity" && flagged.has(id)) continue;
         const s = scanOne(this.store, id, day);
         if (s === null || s.doc.body.trim().length === 0 || (lane === "identity") !== (s.band === "identity")) continue;
+        if (lane === "hints" && hintWithheld(s.doc, this.tunables)) continue;
         docs.set(s.id, s.doc);
         sources.set(s.id, s.source);
         out.push(s);
@@ -1972,8 +1978,9 @@ export class Self {
       req.omit === undefined
         ? (id) => ({ ...resolved(id), year })
         : (id) => {
-            const { line: _line, ...whole } = resolved(id);
-            return { ...whole, year };
+            const { line: _line, hint: _hint, ...whole } = resolved(id);
+            const body = docs.get(id)?.body;
+            return { ...whole, ...(body === undefined ? {} : { hint: { text: body, cut: false } }), year };
           };
     // An arriving occasion's due date, beside its learned one (2026-10-01).
     // A repeating one says how often, beside it (2026-10-09).
@@ -4686,8 +4693,11 @@ export class Self {
       boundedDate?: boolean;
       standing?: { prefix: string; suffix: string };
       line?: string;
+      hint?: HintLine;
       settles?: string;
     } = { statement: statement.length > 0 ? statement : id };
+    // "Might be relevant"'s own words for it (2026-12-23).
+    if (doc.body.trim().length > 0) out.hint = hintLine(doc, this.tunables);
     // What would settle it, while it is still open (S1, 2026-10-27).
     if (doc.meta["unresolved"] === true) {
       const settles = settlesWhenOf(doc.meta);
@@ -4810,6 +4820,7 @@ export type {
   ClaimDirection,
   ClaimSource,
   Enumeration,
+  HintLine,
   EpisodeGate,
   EpisodeProposal,
   EpisodeState,

@@ -412,3 +412,21 @@ every folder's open work, as a reader that names none (O2's review). How often t
 is taken, read at review: the bundle is published at the session's reported ceiling (the config's
 `injectionBudgetBytes`, Claude Code's default when unset), so a start misses the assembly mainly
 after a ceiling change, on an older build's bundle, or when the assembly throws.
+
+## 15. The wake's other lists leave a later part of a memory out without saying so — OPEN 2026-12-23
+
+"Might be relevant" shows a memory whole, marks what it leaves out, or skips one whose left-out part limits who may
+be told (`identity.ts#hintLine`, `hintWithheld`). The other lists don't. For a memory whose request to keep it
+private is in its second paragraph, probed on 2026-12-23:
+
+- "Who I am" with no page, "How I work", "Still open" and "Coming up", as `render` composes them
+  (`Self#resolveStatement`): the first paragraph, no "…"; only "Coming up" adds the id. One over `WAKE_LINE_BYTES`:
+  its title and id, no "…".
+- The wake's shape (`counterpart-wake-shape.ts#titleOfRow`), the default on a new store: "Still open" and "Coming up"
+  print the title or the first sentence, with the id and no "…"; a plain reminder due today prints its whole body.
+  "Since yesterday" prints the same with NO id, and "Elsewhere" likewise; what either names is skipped as a hint, so
+  a line there can stand in place of a hint that would have said the whole.
+- "Work here" (`work.ts#workLine`) and "Where this folder stands": a title or an excerpt of the first paragraph, with
+  the id.
+
+A self page is the counterpart's own words and is printed whole, or by its own short version.
