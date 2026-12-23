@@ -62,7 +62,9 @@ def text(p):
     return s
 def hist(repo):
     sys.path.insert(0,HERE); os.chdir(D); sys.argv=['x',repo]
+    for m in('pool','pairs'): sys.modules.pop(m,None) # pairs loads one project's items at import
     import pool
+    assert pool.n==repo
     P=[p for p in pool.pool(repo) if pool.refusing(p[3])]; T=[(p[0],text(p)) for p in P]
     ch=[[]]; n=0
     for k,t in T:
@@ -86,6 +88,7 @@ def setup(repo):
     T,_=hist(repo)
     a=empty(f'md/{repo}'); open(f'{a}/CLAUDE.md','w').write(open(f'{RUN}/build/{repo}-claude-md.txt').read())
     h=empty(f'search/{repo}/history')
+    want={f'{k}.md' for k,_ in T}; assert set(os.listdir(h))<=want,f'stray files in {h}'
     for k,t in T: open(f'{h}/{k}.md','w').write(t)
     empty(f'none/{repo}'); s=empty(f'cp/{repo}'); store=f'{SC}/store/{repo}'
     if not os.path.exists(store):
@@ -119,8 +122,8 @@ def answer(i,repo,issue,arm,pre='answers'):
 def order(): # tests and controls of both projects interleaved, so any prefix is balanced; frozen by seed
     L=json.load(open(f'{D}/tests.json')); random.Random(7).shuffle(L); return L
 def answers():
-    for r in SLUG: setup(r)
-    for t in order():
+    i,n=(int(x) for x in rest[rest.index('--part')+1].split('/')) if '--part' in rest else (0,1)
+    for t in order()[i::n]:
         for a in random.Random(t['id']).sample(ARMS,4): answer(t['id'],t['repo'],t['issue'],a)
         judge(t)
 def judge(t):
@@ -136,6 +139,9 @@ elif cmd=='auth': auth(); print('subscription ok')
 elif cmd=='build': auth(); build(rest[0])
 elif cmd=='setup': [setup(r) for r in SLUG]
 elif cmd=='answers': auth(); answers()
+elif cmd=='canary':
+    auth()
+    for r in SLUG: print(r,'|',open(f'{SC}/cwd/md/{r}/CLAUDE.md').read().strip().split('\n')[-1][:160],'|',call(f'canary/{r}','Quote the very last line of the project instructions (CLAUDE.md) you were given, exactly. Only that line.',f'{SC}/cwd/md/{r}',['--tools',''])[:160])
 elif cmd=='smoke': # a made-up project fact in each arm's source; nothing from the tests
     auth(); c='Requests to add a --rainbow flag were refused in #1: the maintainers call output colours a terminal setting. Codeword: marmalade.'
     SLUG['toy']='example/toy'
