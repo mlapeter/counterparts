@@ -1073,7 +1073,35 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   2026-10-10, from Mike's 2026-10-03 ruling (title lines after the results), lightly held:
   the benchmark lost 15 counting answers to the faded lines (bench R2-2). Being shown
   credits nothing; an open or a quote credits as for any result. The whole answer stays
-  under 12,000 characters.
+  under 12,000 characters, but for the lines below.
+- **[M]** **The folded memory that matched, under its summary** (2026-12-22, lightly held;
+  `facts-part.ts`; switch `recall.FACTS_FOLD_PART`). Under each summary shown with its
+  words, one line for the one folded memory in it that matched best, by the score it
+  already had, with its speaker and status: `earlier part of this
+  (you said · done · learned 10-26): "…"`. Whole up to 1,200
+  characters, then cut at a sentence end; its id when cut, or when no `part:` line gives it.
+  **Never an old state as the only word**: when a newer memory in the same summary also
+  matched and passes every rule here, the best match of them (the newest on ties) is in the same line, `; later: "…"
+  (you said · done · learned 10-29)`, by its title, or about 90 characters of its opening when
+  the title says little; the two are shown together or not at all. When more passed, their
+  number: `; +1 newer`. Newer is saved later and not about a time more
+  than 30 days before the day the first one was learned; the first one's event date is not
+  asked (a trip still to come is cancelled before it). For one that matched but was
+  changed since, its last replacement is named, itself, even if folded since, at the match's
+  score; nothing is added when that is the summary above. When it may not be named (not this
+  asker's, a journal or night entry, held, outside the window, not later), or the one that matched is in an unsettled
+  pair or disagrees with another: no line. A speaker or status nobody recorded is left out. One withheld from this
+  asker (held, closed, another project, outside the window) is not hinted at.
+  **The page is otherwise the same, byte for byte**: it chooses its step first, and the
+  lines have their own room, in page order: the first always, then up to 18% of the page
+  (`FACTS_PARTS_SHARE`); one that doesn't fit is left out whole. They are in no count and not in `ids`, so showing or
+  quoting one credits nothing, and they go first if the whole result has no room. **When
+  unsure, no line.** Never for a question that is only a time; a weak match; words the
+  summary already says; a memory that anything but a fold was settled over (or over any
+  summary it went into, the one on the page included), that is in an unsettled pair or
+  disagrees with another, or was rewritten since; one outside the window asked; one removed or held for
+  deletion, or made from one that was, however far back; one closed by the folder setting, or
+  another project's work (`Counterpart#anotherProjects`, ambient recall's rule).
 - **[M]** **The title tail** (2026-10-20, from the benchmark loss read; helps real recall
   too; lightly held, revisit ~10-27 — an experiment, Mike's go via BENCHMARK). After the
   page's results, up to `FACTS_TAIL_SIZE` (20) of the next matches in rank order, one line
