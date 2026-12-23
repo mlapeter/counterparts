@@ -213,7 +213,16 @@ describe("DIR3 A: what a reviewer reads, through /mcp as claude.ai", () => {
       assert.doesNotMatch(line, /follow the prompt|step by step|without narrating/i);
       assert.ok(line.includes("it returns the night's procedure (day's end, the dream, the reflection) as text"));
     }
-    assert.ok(claudeAiNightLine({ session: "s1", setting: "auto", reflects: null, who: "the person" }).includes("Run it now, before you reply"));
+    assert.ok(claudeAiNightLine({ session: "s1", setting: "auto", reflects: null, who: "the person" }).includes(", now, before you reply: "));
+    // Help first (2026-12-23): whose reply it is comes before what is asked, on both settings, a cut-off reflection's too.
+    for (const setting of ["auto", "ask"] as const) {
+      for (const reflects of [null, "drm_1"]) {
+        const line = claudeAiNightLine({ setting, reflects, who: "the person" });
+        const help = line.indexOf("If what the person wrote is urgent, or they're hurting, your whole reply is for them, and ");
+        assert.ok(help > 0 && help < line.indexOf("to a later conversation by itself. Otherwise"), line);
+        assert.ok(line.indexOf("Otherwise") < line.indexOf(setting === "auto" ? "before you reply: call the" : "ask once"), line);
+      }
+    }
     // Every call, in order, said as a fact; the ask branch runs the procedure once the person says yes.
     assert.ok(claudeAiNightLine({ session: "s1", setting: "auto", reflects: null, who: "the person" }).includes("every call it names runs here, in order. The prompt"));
     assert.ok(claudeAiNightLine({ session: "s1", setting: "ask", reflects: null, who: "the person" }).includes("in order; run it then."));

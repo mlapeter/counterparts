@@ -223,6 +223,27 @@ describe("the first chat of the day runs the night (HN1)", () => {
     assert.equal(told((await call(r, "wake", {})).text), false, "no third relaunch");
   });
 
+  // HELP FIRST (2026-12-23): the line says a night left alone "goes to a later conversation by itself".
+  for (const setting of ["auto", "ask"] as const) {
+    test(`a night left because the person needed help (${setting}): no "no" recorded, the setting stays, and it comes back by itself`, async () => {
+      let offset = Date.now() % 86_400_000 > 18 * 3_600_000 ? -8 * 3_600_000 : 0;
+      const r = await rig(() => Date.now() + offset);
+      const today = await owed(r, setting);
+      const first = await call(r, "wake", {});
+      assert.ok(told(first.text) && first.text.includes("your whole reply is for them"));
+      const row = await dayRow(r, today);
+      assert.equal(row?.state, setting === "auto" ? "launched" : "offered");
+      const set = await r.tenants.withTenant(r.caller.storeId, {}, async (_t, server) => server.counterpart.dreams.setting());
+      assert.equal(set, setting);
+      // The same day: a night on automatic after 30 quiet minutes; the question, not again today.
+      offset += DREAM_TUNABLES.ABANDONED_AFTER_MS + 60_000;
+      assert.equal(told((await call(r, "wake", {})).text), setting === "auto");
+      // The next day: both.
+      offset += 86_400_000;
+      assert.ok(told((await call(r, "wake", {})).text), "the next day's first chat");
+    });
+  }
+
   test("the launch prompt names no session on propose and journal; a propose, named or not, lands under the night's chat with a newer chat open", async () => {
     const r = await rig();
     await owed(r);
