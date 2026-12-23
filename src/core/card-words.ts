@@ -45,7 +45,7 @@ export const namesPerson = (text: string, names: Iterable<string>): boolean => m
 
 /** Every way out, back or ending below has one of these: a cheap first look, so most memories are done with it. */
 const TURN =
-  /\b(?:(?:bring|mention|talk|speak|hear|think|rais|remind|ask|show|tell|separat|divorc|broke|break|split|leav|mov|marriage|wedding|engagement|bur[iy]|lost|los[se]|griev|mourn|estrang|cremat|widow|kill|drown|murder)\p{L}*|rest in peace|keep|forget|enough|no more|limits|die[ds]?|dying|dead|death|deceased|passed|passing|suicide|life|funeral|wake|memorial|obituary|eulogy|ashes|grave\p{L}*|coffin|hospice|grief|make it|made it|save|gone|longer|heaven|left|dumped|walked|wants out|ended|over|parted|ex|cut|together|custody|affair|cheated)\b/iu;
+  /\b(?:(?:bring|mention|talk|speak|hear|think|rais|remind|ask|show|tell|separat|divorc|broke|break|split|leav|mov|marriage|wedding|engagement|bur[iy]|lost|los[se]|griev|mourn|estrang|cremat|widow|kill|drown|murder)\p{L}*|rest in peace|keep|forget|enough|no more|limits|die[ds]?|dying|dead|death|deceased|passed|passing|suicide|life|funeral|wake|memorial|obituary|eulogy|ashes|grave\p{L}*|coffin|hospice|grief|make it|made it|save|gone|longer|late|heaven|left|dumped|walked|wants out|ended|over|parted|ex|cut|together|custody|affair|cheated)\b/iu;
 export const maySayTurn = (text: string): boolean => TURN.test(text);
 
 // ── "don't bring them up again" ─────────────────────────────────────────────
@@ -129,11 +129,14 @@ function theyAre(marked: string): string {
 
 /** The text with the person as `§`: by name, as "my son" when that is who they are and no other name follows, or as "he" when they were just spoken of. */
 function markWhom(text: string, whom: Whom): string {
-  let t = markPerson(text, whom.names);
+  let t = markPerson(text, whom.names).replace(new RegExp(`(?<![\\p{L}'])(?:the|my|our) late ${P}`, "giu"), `${P} has died`);
   const kin = whom.role === null || whom.role === undefined ? undefined : KIN[whom.role];
   if (kin !== undefined) {
     const owners = [...(whom.owners ?? [])].filter((o) => o.length > 1).map((o) => `${o.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}'s`);
     const mine = ["my", "our", "their", "the owner's", ...owners].join("|");
+    // "My late father": the death is in how they are called. "His" is the owner's only where the owner is named.
+    const own = owners.some((o) => t.toLowerCase().includes(o.slice(0, -2).toLowerCase())) ? "|his|her" : "";
+    t = t.replace(new RegExp(`(?<![\\p{L}'])(?:${mine}${own}) late (?:${kin})(?![\\p{L}]|-in-law)`, "giu"), `${P} has died`);
     t = t.replace(new RegExp(`(?<![\\p{L}'])(?:${mine}) (?:(?!\\p{L}+'s )(?!${ANY_KIN})[\\p{L}-]+ ){0,2}(?:${kin})(?![\\p{L}]|-in-law|'s (?!${LOSS_NOUN}))(,? §)?`, "giu"), (m: string, own: string | undefined, at: number, whole: string) =>
       own === undefined && new RegExp(`^,? ${NAME}`, "u").test(whole.slice(at + m.length)) ? m : P,
     );

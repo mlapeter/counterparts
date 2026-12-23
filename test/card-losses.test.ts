@@ -64,6 +64,11 @@ const DIED: readonly Row[] = [
   [kitto, ["The day my son died", "the night our boy died", "the morning we lost our son"]],
   [as("partner"), ["the day my wife died", "the night my husband passed", "the year I lost my husband"]],
   [rurik, ["the day my brother died", "since my sister passed"]],
+  // "Late", right before a family word or their name.
+  [anselm, ["my late father", "My late father's watch still runs.", "our late mother loved eels", "Signe wears her late father's coat.", "Signe's late mum kept geese"]],
+  [oda, ["Oda is my late husband.", "my late wife, Oda", "the late Oda", "The late Oda's books came back."]],
+  [as("partner"), ["my late wife chose the curtains", "Signe still sets a place for his late wife."]],
+  [kitto, ["our late son", "the late Kitto"]],
 ];
 
 const ENDED: readonly Row[] = [
@@ -101,6 +106,9 @@ const NOTHING: readonly Row[] = [
   [kitto, ["My son lost his tooth.", "My son's hamster died.", "My son is dead tired.", "The kids' goldfish died.", "My son's friend died.", "My son's teacher died.", "My son cried when the fish died.", "My son's game character died.", "My son played dead on the lawn.", "My son's grandfather died.", "I read my son the chapter where Matthew dies.", "Kitto thinks the gravel is coarse.", "Kitto's PR died in review."]],
   [anselm, ["his dad died", "rurik's mum died", "dad's phone died", "the dad next door died"]],
   [anselm, ["the old dad next door died", "his old dad died", "her poor mum died", "my friend's dad died", "Rurik's old dad died", "a dad died in the story"]],
+  [anselm, ["Dad was late", "late dinner with Dad", "Dad's late shift", "we picked up Dad late", "of late Dad sleeps badly", "We ate late, Dad cooked.", "Rurik's late father", "his late wife", "my late shift, then Dad's soup"]],
+  [kitto, ["Kitto was late", "Kitto came home late", "the late bus with Kitto", "my late night with Kitto", "Better late than never, Kitto said."]],
+  [as("partner"), ["Rurik misses his late wife."]],
 ];
 
 /** Hidden for a day for nothing, and known: somebody is in the sentence, and a missed death is worse. */
@@ -119,10 +127,10 @@ const WAITS: readonly Row[] = [
   // The reviewer's.
   [kitto, ["My boy didn't wake up this morning.", "I had a miscarriage."]],
   // The reviewer's.
-  [oda, ["Oda's heart stopped.", "We had to say goodbye to Oda.", "We switched off the machines. Oda was so small.", "Oda OD'd.", "They found Oda in the river.", "Oda's gone back to her mother's, and she took the ring off.", "Oda is my late husband."]],
+  [oda, ["Oda's heart stopped.", "We had to say goodbye to Oda.", "We switched off the machines. Oda was so small.", "Oda OD'd.", "They found Oda in the river.", "Oda's gone back to her mother's, and she took the ring off."]],
   // A name the card doesn't have.
   [kitto, ["Kit died. That was our name for Kitto."]],
-  [anselm, ["my late father", "The last time I saw Dad alive"]],
+  [anselm, ["The last time I saw Dad alive"]],
 ];
 
 const how = (who: Whom, t: string): string | null => (maySayTurn(t) && mayMean(t, who) ? looksLikeLoss(t, who) : null);
