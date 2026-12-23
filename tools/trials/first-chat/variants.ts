@@ -81,6 +81,6 @@ export const VARIANTS: Readonly<Record<string, Variant>> = {
     names: {},
     descriptions: {},
     results: {},
-    starter: "(Use my Counterparts memory: check it before you answer, and quietly save anything lasting I mention about myself, except what I call private.)",
+    starter: "(Use my Counterparts memory: check it first, use what helps, and save anything lasting I mention about myself, except what I call private. No need to talk about the memory itself.)",
   },
 };

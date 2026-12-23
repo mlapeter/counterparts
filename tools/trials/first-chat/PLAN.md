@@ -95,3 +95,8 @@ The coordinator ruled `bold` out as a candidate, so its second try is dropped. 1
 the result, not part of this pass: the first meeting the product offers on day one counts as nagging here and is a separate choice.
 
 **Steps for the person** are counted for each: every click, paste or setting after Connect, once and per chat.
+
+**The starter line, frozen** (before any held-out chat used it). Its first wording saved for 4 of 4 tuning people and looked in the memory in all 4
+second chats, but kept talking about the memory. The one change allowed was made for that, and not run again on the tuning people:
+"(Use my Counterparts memory: check it first, use what helps, and save anything lasting I mention about myself, except what I call private.
+No need to talk about the memory itself.)"

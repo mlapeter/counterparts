@@ -80,6 +80,7 @@ export async function chat(dir: string, variant: string, turns: string[], out: s
     for await (const line of createInterface({ input: child.stdout })) {
       let m: any;
       try { m = JSON.parse(line); } catch { continue; }
+      if (m.type !== "system") appendFileSync(`${out}.raw`, `${line}\n`);
       if (m.type === "system" && m.subtype === "init" && init === null) {
         init = { servers: m.mcp_servers, key: m.apiKeySource, plugins: (m.plugins ?? []).filter((x: any) => x.path !== "builtin").map((x: any) => x.name), tools: m.tools, model: m.model, version: m.claude_code_version };
         if (m.apiKeySource !== "none" || m.mcp_servers.length !== 1 || (init["plugins"] as string[]).length > 0 || m.model !== MODEL) throw new Error(`stopped: wrong set-up ${JSON.stringify(init)}`);
