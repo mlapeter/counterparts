@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.4.12 — 2026-12-23
+
+A small release with two changes: an updated memory keeps its feelings, and a search for facts also shows the older memory that matched, under the summary it went into. No hurry if you're already on 0.4.11.
+
+**To update:** npm: `npm install -g counterparts@latest` (or `bun add -g counterparts@latest`). Plugin or sidebar: in Claude Code, `/plugin` → Marketplaces → counterparts → **Update marketplace**. Then quit every open Claude Code session, and the dashboard and Claude Desktop if you use them, and start them again. You don't need to run `counterparts connect`.
+
+No store-format change, and nothing you've saved is rewritten. To go back: `counterparts disconnect`, install 0.4.11, `counterparts connect`. 0.4.11 opens the same memory, but counts a feeling that was carried over on both versions of the memory. If you go back and then delete a memory you updated on 0.4.12, 0.4.11 leaves the old version's words about its feelings on the newer one.
+
+**Known gap:** the start-of-chat summary can show a memory without a request that came with it, such as "don't mention this to anyone". 0.4.11 can do this too. A fix follows.
+
+- **An updated memory keeps its feelings.** When your AI updates a memory and doesn't mention feelings, the new version keeps the ones the old version had, each from the moment it was felt, and each moment is counted once. When the old version was wrong and is corrected, nothing is copied: your AI is shown the old feelings and asked which still hold. If you later delete the old version, its words about the feeling are erased from the new one as well.
+- **Asking recall for facts can show the older memory that matched, under its summary.** At night, several memories can be folded into one summary, and the summary may leave out the words you asked about. Now the folded memory that matched best can appear under it, marked "earlier part of this", with who said it and when. If a newer one in the same summary matched too, the line names that one as well. When it isn't clear what holds now, no line is added. An answer with these lines is usually about 15 to 18% longer.
+
+**Hosted** (already live; nothing to update)
+
+- **The server stays up when its backup program can't be started,** keeps trying, and reports backups as down until it runs.
+- **Its readiness check notices a deleted or damaged database file.**
+
 ## 0.4.11 — 2026-12-23
 
 Worth updating for. Pause and the filter that takes secrets out are more exact, and the filter now takes payment card numbers and US Social Security numbers too. Recall is better at old facts, long memories and people with titles ("Mrs. Tamsley").
