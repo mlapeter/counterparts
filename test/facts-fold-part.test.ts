@@ -326,6 +326,20 @@ describe("the rest of the page", () => {
     expect(t.length - without(t).length).toBeLessThanOrEqual(FACTS_PARTS_ROOM);
   });
 
+  test("a short page: a first line always, and no more than its share after that", async () => {
+    const a = adapter();
+    for (const t of ["anvil", "bucket", "chisel", "dibber"]) {
+      const x = await save(a, `Log of the ${t}`, `By lamplight the ${t} was oiled, its ${t} stand scrubbed, and the ${t} shelf dusted before anybody came in to ask after it that morning.`);
+      await foldAgain(a, [x, await save(a, `Hose for the ${t}`, `The ${t} has a hose coiled by the tap.`)], `Stretch of the ${t}`, `Upkeep went to the ${t}, and the ${t} is fine.`);
+    }
+    const t = await ask(a, "lamplight");
+    const added = t.length - without(t).length;
+    expect(t).toStartWith("4 match");
+    expect(linesOf(t).length).toBeGreaterThan(0);
+    expect(linesOf(t).length).toBeLessThan(4);
+    if (linesOf(t).length > 1) expect(added).toBeLessThanOrEqual(without(t).length * FACTS_PARTS_SHARE);
+  });
+
   test("a guessed window that filtered nothing: a part from outside it is under its summary too", async () => {
     const a = adapter();
     await save(a, "The greenhouse move", "The whole greenhouse moved across the yard.", { occurredOn: "2026-09-01" });
