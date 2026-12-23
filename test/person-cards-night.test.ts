@@ -603,6 +603,120 @@ describe("a cards night, taken back", () => {
   });
 });
 
+describe("one wrong answer can't empty the cards (decisions 14 and 15)", () => {
+  const cli = async (...a: string[]): Promise<{ code: number; said: string }> => {
+    const said: string[] = [];
+    const io = { out: (l: string): void => void said.push(l), err: (l: string): void => void said.push(l) };
+    return { code: await cliRun([...a.slice(0, 1), "--dir", dir, ...a.slice(1)], { io, env: {} }), said: said.join("\n") };
+  };
+  const NAMES = ["Wennick", "Pell", "Ilse", "Corwin", "Hedda", "Osric", "Tamsin", "Bram"];
+  const TRADES = ["bakery", "harbour", "library", "orchard", "foundry", "theatre", "vineyard", "lighthouse"];
+  /** Eight people, a fact each, all told in one talk; more people than a night asks about. */
+  async function eight(): Promise<string[]> {
+    switchOn();
+    const ids = NAMES.map((n) => person(n));
+    const src: string[] = [];
+    for (const [i, n] of NAMES.entries()) {
+      src.push(await remember(`${n} works at the ${TRADES[i] as string}.`, { in: "s-one" }));
+      await remember(`${n} came along on the walk by the canal.`, { in: "s-one" });
+    }
+    for (let k = 0; k < 3; k += 1) {
+      await night((read) => ({ people: ids.flatMap((id, i) => (read.includes(`(id: ${id})`) && texts(id).length === 0 ? [{ id, kind: "person", facts: [{ text: `Works at the ${TRADES[i] as string}.`, from: [src[i]] }] }] : [])) }));
+      nextDay();
+    }
+    expect(ids.map((id) => texts(id).length)).toEqual(NAMES.map(() => 1));
+    return ids;
+  }
+  const showing = (ids: readonly string[]): number => ids.filter((id) => texts(id).length === 1).length;
+
+  test("a sentence that names a month, marked as a request, reaches its own talk and the one before, not the month", async () => {
+    const ids = await eight();
+    await remember("The kettle needs a new lid.", { in: "s-two" });
+    for (let k = 0; k < 31; k += 1) nextDay();
+    await remember("The gutters were cleaned.", { in: "s-two" });
+    const wrong = await remember("Last month we were at the lake and it rained.", { in: "s-three" });
+    await remember("Wennick came by with a bag of plums.", { in: "s-three" });
+    await night(() => ({ people: [], requests: [wrong] }));
+    expect(showing(ids)).toBe(8);
+  });
+
+  test("what it hid is said, and an undo lifts it at once", async () => {
+    const ids = await eight();
+    const wrong = await remember("The walls of this kitchen are thick.", { in: "s-three" });
+    await remember("Wennick came by with a bag of plums.", { in: "s-three" });
+    const all = using((c) => ids.map((id) => cardRecord(c.store, id).facts[0] as string));
+    const marked = await night(() => ({ people: [], requests: [wrong] }));
+    expect(marked.read).toContain(wrong);
+    expect(showing(ids)).toBe(0);
+    const said = (await cli("night")).said;
+    expect(said).toContain(`Read as asking for something to be held: ${wrong}`);
+    expect(said).toContain("8 facts and best memories are off their cards until a night has looked");
+    expect(said).not.toContain("kitchen");
+
+    // Taken back: every card is as it was, at once.
+    expect((await cli("dream", "--undo-cards")).code).toBe(0);
+    expect(showing(ids)).toBe(8);
+  });
+
+  test("the next night brings back all it didn't mean, also on cards of people it doesn't write about", async () => {
+    const ids = await eight();
+    const wrong = await remember("The walls of this kitchen are thick.", { in: "s-three" });
+    await remember("Wennick came by with a bag of plums.", { in: "s-three" });
+    const all = using((c) => ids.map((id) => cardRecord(c.store, id).facts[0] as string));
+    await night(() => ({ people: [], requests: [wrong] }));
+    expect(showing(ids)).toBe(0);
+    nextDay();
+    const looked = await night(() => ({ people: [], keep: all }));
+    for (const id of all) expect(looked.read).toContain(id);
+    // More people than a night writes about.
+    const asked = ids.filter((id) => looked.read.includes(`(id: ${id})`));
+    expect(asked.length).toBeLessThan(8);
+    expect(showing(ids)).toBe(8);
+  });
+
+  test("kept in the same answer that marks it, a fact stays", async () => {
+    const ids = await eight();
+    const line = await remember("The walls of this kitchen are thick.", { in: "s-three" });
+    await remember("Wennick came by with a bag of plums.", { in: "s-three" });
+    const fact = using((c) => cardRecord(c.store, ids[0] as string).facts[0]) as string;
+    await night(() => ({ ...one(ids[0] as string, { keep: [fact] }), requests: [line] }));
+    expect(texts(ids[0] as string).length).toBe(1);
+    expect(showing(ids)).toBe(1);
+  });
+
+  test("undo never shows what that night found confided", async () => {
+    switchOn();
+    const wen = person("Wennick");
+    const a = await remember("Wennick works at the bakery.");
+    await remember("Wennick has a red bicycle.");
+    await night(() => one(wen, { facts: [{ text: "Works at the bakery.", from: [a] }] }));
+    nextDay();
+    // In no words of ours: only the night can tell.
+    const b = await remember("Wennick looked over his shoulder when he spoke of work at the bakery.");
+    await night(() => ({ ...one(wen, {}), confided: [b] }));
+    expect(card(wen)?.facts ?? []).toEqual([]);
+    expect((await cli("dream", "--undo-cards")).code).toBe(0);
+    expect(card(wen)?.facts ?? []).toEqual([]);
+  });
+
+  for (const door of ["--undo-cards", "--undo"]) {
+    test(`dream ${door}: a fact deleted since with its source is skipped and counted, and the rest goes back`, async () => {
+      switchOn();
+      const wen = person("Wennick");
+      const a = await remember("Wennick works at the bakery.");
+      const b = await remember("Wennick is allergic to walnuts.");
+      await night(() => one(wen, { facts: [{ text: "Works at the bakery.", from: [a] }, { text: "Allergic to walnuts.", from: [b] }] }), { dream: async (call) => void (await call("dream", { phase: "begin" })) });
+      const dream = using((c) => c.store.dreams({ limit: 1 })[0]?.id) as string;
+      await remove(b);
+      const out = await cli("dream", ...(door === "--undo" ? ["--undo", dream] : ["--undo-cards"]));
+      expect([out.code, out.said.includes("REMOVED")]).toEqual([0, false]);
+      expect(out.said).toContain("1 fact taken off and 0 facts back on. 1 fact or best memory was left as it is");
+      expect(card(wen)).toBeNull();
+      using((c) => expect(c.store.dreams({ limit: 1 })[0]?.state).toBe(door === "--undo" ? "undone" : "begun"));
+    });
+  }
+});
+
 describe("whose, in a fact", () => {
   test("ordinary facts are not taken for the first person", async () => {
     switchOn();

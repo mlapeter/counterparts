@@ -2160,11 +2160,14 @@ export class Counterpart {
       const most = Math.min(this.reportedBudget ?? Infinity, on.ceiling ?? Infinity);
       const spare = Math.max(0, most - result.bytes - headCost - WAKE_BYTE_COUNTS);
       const today = this.store.today();
-      const held = (id: string): boolean => (this.store.row(id)?.event_date ?? "9999") <= today;
+      const held = (id: string): boolean => {
+        const on = this.store.row(id)?.event_date ?? null;
+        return on !== null && on <= today;
+      };
       const give = (need: number): ReturnType<typeof makeRoom> => makeRoom(result.text, need, open, { open: OPEN_HEADING, elsewhere: "Today, elsewhere:" }, held);
       // The most those two can give: all they have, found by asking for less until they can.
       let room: number = CARD_LIMITS.START_BYTES;
-      while (room > spare && give(room - spare) === null) room -= 50;
+      while (room > spare && give(room - spare) === null) room -= CARD_LIMITS.START_STEP;
       room = Math.max(room, Math.min(spare, CARD_LIMITS.START_BYTES));
       const made = startCards(seats, room);
       if (made === null) return { result, cards: { picked: [], block: "", bytes: 0, room, displaced: { open: NOTHING_DISPLACED, elsewhere: NOTHING_DISPLACED } } };

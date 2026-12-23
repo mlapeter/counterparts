@@ -51,6 +51,8 @@ export const CARD_LIMITS = {
   NAMED_PEOPLE: 2,
   /** At the start: the whole block with its blank line, and people beside the owner. */
   START_BYTES: 1_075,
+  /** What the block asks for less by, each try, when the wake can't make that room. */
+  START_STEP: 50,
   START_PEOPLE: 5,
   /** A fact longer than this is passed over for the next one, never cut: a cut can drop a "not". */
   FACT_BYTES: 200,

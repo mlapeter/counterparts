@@ -2812,6 +2812,8 @@ export class Dreams {
     if (dream === undefined) return { ok: false, reason: "unknown-dream", reversed: 0, kept: 0 };
     let reversed = 0;
     let kept = 0;
+    // THE SAME NIGHT'S PERSON CARDS go back with it (`cards.ts`), when it wrote any: first, so a failure there leaves the dream as it was.
+    const cards = undoCardsNight(this.store, { dream: id });
     for (const c of [...this.store.dreamChanges(id)].reverse()) {
       if (c.undone === 1) continue;
       const detail = parseDetail(c.detail);
@@ -2947,8 +2949,6 @@ export class Dreams {
     }
     this.store.retractDreamReturns(id);
     this.store.retractDreamNominations(id);
-    // THE SAME NIGHT'S PERSON CARDS go back with it (`cards.ts`), when it wrote any.
-    const cards = undoCardsNight(this.store, { dream: id });
     this.store.updateDream(id, { state: "undone" });
     this.record(DREAM_UNDONE_EVENT, id, { reversed, kept, ...(cards === null ? {} : { cards: cards.people }) });
     return { ok: true, reason: kept > 0 ? "undone-except-moved-on" : "undone", reversed, kept, ...(cards === null ? {} : { cards }) };

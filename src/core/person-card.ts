@@ -319,13 +319,13 @@ interface Told {
  * session or the one before (the last days of each). Only what was told before it. A doubt, never a verdict.
  */
 export class Requests {
-  readonly all: { readonly id: string; readonly at: number; readonly told: number; readonly covers: (row: MemoryRow) => boolean }[] = [];
-  private readonly store: Pick<Store, "sessionBefore">;
+  readonly all: { readonly id: string; readonly at: number; readonly told: number; readonly covers: (row: MemoryRow, person: string) => boolean }[] = [];
+  private readonly store: Pick<Store, "sessionBefore" | "subjectsOf">;
   private readonly owners: ReadonlySet<string>;
   private readonly zone: string;
   private readonly asked: ReadonlySet<string>;
 
-  constructor(store: Pick<Store, "sessionBefore" | "zone" | "getMeta">, owners: ReadonlySet<string> = new Set()) {
+  constructor(store: Pick<Store, "sessionBefore" | "subjectsOf" | "zone" | "getMeta">, owners: ReadonlySet<string> = new Set()) {
     this.store = store;
     this.zone = store.zone();
     this.asked = heldIds(store, ASKED_KEY);
@@ -342,13 +342,17 @@ export class Requests {
     const days = ask.days;
     // Which sessions, and from when in each: one that runs for weeks isn't all of it.
     let sessions: Map<string, number> | null = null;
+    // "About Pell": Pell's card, and what else was told of Pell. "About her", with nobody known: anyone's.
+    const of = ask.about === null ? null : new Set(this.store.subjectsOf(m.id));
+    const whose = of === null || (of.size === 0 && ask.about === "them") ? null : of;
     this.all.push({
       id: m.id,
       at,
       told,
-      covers: (row) => {
+      covers: (row, person) => {
         const learned = row.created_at ?? 0;
         if (row.id === m.id || learned > told) return false;
+        if (whose !== null && !whose.has(person) && !this.store.subjectsOf(row.id).some((x) => whose.has(x))) return false;
         if (days !== null) {
           const on = row.learned_on !== null && isDay(row.learned_on) ? row.learned_on : localDate(learned, zone);
           return on >= days.from && on <= days.to;
@@ -365,9 +369,9 @@ export class Requests {
     return true;
   }
 
-  /** The requests told after `since` that may mean any of these. */
-  covering(rows: readonly (MemoryRow | undefined)[], since: number): string[] {
-    return this.all.filter((q) => q.at > since && rows.some((r) => r !== undefined && q.covers(r))).map((q) => q.id);
+  /** The requests told after `since` that may mean any of these, on this person's card. */
+  covering(rows: readonly (MemoryRow | undefined)[], person: string, since: number): string[] {
+    return this.all.filter((q) => q.at > since && rows.some((r) => r !== undefined && q.covers(r, person))).map((q) => q.id);
   }
 }
 
@@ -424,7 +428,7 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
     const doubt = new Set(rec.doubt);
     const names = personId === OWNER_CARD_ID ? new Set<string>() : nameWords(store.row(personId));
     const givenAway = (id: string, text: string): boolean => {
-      if (asked.covering(standsOn(store, id), 0).length > 0) return true;
+      if (asked.covering(standsOn(store, id), personId, 0).length > 0) return true;
       if (since.all.length === 0) return false;
       const words = tellingWords(text, names);
       return since.givesAway(words, personId) || since.mayCover(words, personId, names, 0).length > 0;

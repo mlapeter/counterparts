@@ -164,8 +164,12 @@ test("holdAsk: a request that says only \"that\", and the day it points to", () 
   expect(read("Please don't repeat what I told you yesterday.")).toBe("2026-12-09..2026-12-09");
   expect(read("Don't bring up the thing from Sunday.")).toBe("2026-12-06..2026-12-06");
   for (const t of ["Strictly under your hat, please.", "Sit on that until Friday.", "I'd rather that didn't get back to them.", "Hold on to that one for me.", "No need to pass that along.", "Our talk isn't for anyone else.", "Please don't tell Brannock."]) expect([t, read(t)]).toEqual([t, "no day"]);
+  // About someone by name: a request all the same, of what was told about them (`person-card.ts#Requests`).
+  for (const t of ["Please don't repeat what I told you about Pell.", "Keep that about Pell to yourself, please.", "What I said about Pell stays between us.", "That thing about Pell isn't for anyone else.", "Not a word about Pell to anyone, please.", "I told you about Pell earlier. Keep that quiet.", "About Pell: that stays here.", "Sit on that news about Pell until Friday."]) expect([t, holdAsk(t, at)?.about]).toEqual([t, "name"]);
+  expect(holdAsk("Please don't repeat what I told you about her.", at)?.about).toBe("them");
   // Read by a night as one, whatever the words.
-  expect(holdAsk("The walls of this kitchen are thick.", at, new Set(), true)).toEqual({ days: null });
+  expect(holdAsk("The walls of this kitchen are thick.", at, new Set(), true)).toEqual({ days: null, about: null });
+  expect(holdAsk("Last month we were at the lake.", at, new Set(), true)?.days).toBe(null);
   // It says what it is about: read by its words instead. Or it asks for nothing.
   for (const t of ["Please don't mention the surgery.", "Don't tell anyone what I said about the boat.", "Keep the receipts.", "Leave it on the porch.", "It came up again.", "Nobody came yesterday.", "Tove told me about the ferry yesterday.", "Keep it warm.", "We talked about Pell on Sunday.", "I like what she said about boats.", "Tove holds on to old letters.", "Tove promised to call on Monday.", "She never says goodbye on the phone.", "She'd rather stay here.", "He would rather not go.", "Nobody came to the talk last night.", "No one else went to the talk."]) expect([t, read(t)]).toEqual([t, null]);
 });

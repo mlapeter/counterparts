@@ -240,10 +240,13 @@ dreamer is the model (a background agent the session launches), outside this pro
   read again. Short things the owner said lately of nobody asked about are shown too, for a request in words the code doesn't know.
   Then the night's model, shown the confidences beside each card, takes off what they cover; what it takes
   off or flags is remembered (`person.held`), and so is what it reads as "don't repeat that" in words of no
-  list (`person.asked`, the answer's `requests`). The run's row keeps what each changed card was
+  list (`person.asked`, the answer's `requests`): that
+  reaches its own talk and the one before, or one day it names, never a month; what it took off is on
+  the run's row and printed, and is listed whole the next night, on every card, for the night to `keep`. The run's row keeps what each changed card was
   and became (`before`, `after`: ids only), and `undoCardsNight` puts one back: with its night's dream
   (`dream --undo`) or alone (`dream --undo-cards [run]`). What a later night changed stays; what the night
-  called a confidence stays one; nothing one covers comes back. A card fact is never merged, folded, reflected on or
+  called a confidence stays one, and nothing one gives away comes back; what it read as a request no longer
+  is one. All of it or none; what was deleted since is skipped and counted. A card fact is never merged, folded, reflected on or
   deduplicated (`showable`, `sleep/dedup`), nor given to the page writer, the tagging or any other model
   but the cards' own ask (`test/person-cards-readers.test.ts` lists every wide read), and a hold on its source, or on the copy its source was joined
   into, holds it too. A dream started in chat, and a hosted one, write no cards yet.

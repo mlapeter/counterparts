@@ -140,7 +140,7 @@ export function dreamCommand(dir: string, io: Io, parsed: Parsed, observer: bool
         return EXIT.refused;
       }
       io.out(cardsUndoneLine(out));
-      io.out("  What that night called a confidence stays one, and the memories it read will be read again.");
+      io.out("  What that night called a confidence stays one, what it read as a request doesn't, and the memories it read will be read again.");
       return EXIT.ok;
     } finally {
       counterpart.close();

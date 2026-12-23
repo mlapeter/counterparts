@@ -2491,7 +2491,7 @@ export function servesAlwaysLoad(host: boolean | string): boolean {
 
 /**
  * The dream tool as the person cards' child is served it (2026-12-23): its
- * `cards` phase and that phase's three answers. Only there, so no other
+ * `cards` phase and that phase's answers. Only there, so no other
  * session's tool list changes. Its prompt says each key (`dream/cards.ts#cardsPrompt`).
  */
 export function withCards(spec: ToolSpec): ToolSpec {
@@ -2499,7 +2499,7 @@ export function withCards(spec: ToolSpec): ToolSpec {
   const props = spec.inputSchema["properties"] as Record<string, Record<string, unknown>>;
   const fact = { type: "object", properties: { text: STR, from: IDS, replaces: STR } };
   const person = { type: "object", properties: { id: STR, kind: { type: "string", enum: ["person", "ai", "no"] }, relation: STR, relationFrom: IDS, facts: { type: "array", items: fact }, best: IDS, off: IDS, keep: IDS } };
-  return { ...spec, inputSchema: { ...spec.inputSchema, properties: { ...props, phase: { type: "string", enum: ["cards"] }, people: { type: "array", items: person }, confided: IDS, requests: IDS } } };
+  return { ...spec, inputSchema: { ...spec.inputSchema, properties: { ...props, phase: { type: "string", enum: ["cards"] }, people: { type: "array", items: person }, confided: IDS, requests: IDS, keep: IDS } } };
 }
 
 /** The `tools/list` payload. Shape is MCP's; content is the registry's. A

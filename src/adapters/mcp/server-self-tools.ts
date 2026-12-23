@@ -348,7 +348,7 @@ export function dreamTool(server: McpServer, args: Record<string, unknown>): Too
           const asked = dreams.askCards(run);
           server["emit"]("mcp.dream", undefined, { phase: "cards", on: asked.on, people: asked.people });
           return server["result"](
-            { phase, read: asked.read, how: asked.people > 0 ? `Answer in one call: the dream tool with phase "cards", session: ${session}, \`people\`, \`confided\` and \`requests\`, as your instructions say.` : "Nothing to do tonight." },
+            { phase, read: asked.read, how: asked.people > 0 ? `Answer in one call: the dream tool with phase "cards", session: ${session}, \`people\`, \`confided\`, \`requests\` and \`keep\`, as your instructions say.` : "Nothing to do tonight." },
             false,
           );
         }
@@ -356,7 +356,7 @@ export function dreamTool(server: McpServer, args: Record<string, unknown>): Too
         if (!Array.isArray(args["people"]) || args["people"].some((p) => p === null || typeof p !== "object" || Array.isArray(p))) {
           return refused("people-not-read", "`people` is a list of objects, one for each person: send it again, as a list and not as text. Nothing was written yet.");
         }
-        const out = dreams.applyCards({ people: args["people"], confided: args["confided"], requests: args["requests"] }, { run, session });
+        const out = dreams.applyCards({ people: args["people"], confided: args["confided"], requests: args["requests"], keep: args["keep"] }, { run, session });
         server["emit"]("mcp.dream", undefined, { phase: "cards", people: out.people, facts: out.facts, best: out.best, kept: out.kept, refused: out.refused.length });
         return server["result"](
           { phase, people: out.people, facts: out.facts, best: out.best, ...(out.refused.length === 0 ? {} : { refused: out.refused.slice(0, 30) }), said: out.on ? "Recorded. That is all tonight." : "Person cards are switched off; nothing was written." },

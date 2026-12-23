@@ -16,7 +16,7 @@
 import { wordTokens } from "./encode/words.js";
 import { readTimeAsk } from "./recall/time-ask.js";
 import { stemTerm } from "./store/stem.js";
-import { addDays, startOfLocalDay } from "./time.js";
+import { addDays, daysBetween, startOfLocalDay } from "./time.js";
 
 /** Words between a "not" and the telling it forbids: a few, inside one clause. */
 const GAP = "(?:[\\p{L}\\p{N}'-]+ ){0,6}?";
@@ -246,7 +246,7 @@ const HOLDING = new Set(
     "talk talked talking spread leave leaves leaving rather prefer better please dear sure kindly absolutely completely total totally honestly here there place part bit stuff business matter subject topic conversation chat " +
     "earlier later today tonight yesterday tomorrow morning afternoon evening night day days week weekend month year last next other ago monday tuesday wednesday thursday friday saturday sunday " +
     "january february march april may june july august september october november december first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth twentieth thirtieth " +
-    "moment session time everything something nothing none all file record writing written down note notes true okay ok yes thanks thank strongly really quite feels feel felt let lets listen remember remembered mind mine ours yours own agreed agree told tells telling saying till til put around back need along treat onto alone nobody else need hate dread"
+    "moment session time everything something nothing none all news yourself yourselves myself file record writing written down note notes true okay ok yes thanks thank strongly really quite feels feel felt let lets listen remember remembered mind mine ours yours own agreed agree told tells telling saying till til put around back need along treat onto alone nobody else need hate dread"
   )
     .split(" ")
     .map(stemTerm),
@@ -256,11 +256,15 @@ const BACK =
   /\b(?:what|that|which|the (?:thing|things|news|story|bit|part|stuff)|things|everything|anything|all)(?: that)? (?:[\p{L}'-]+ ){1,3}?(?:told|said|shared|mentioned|confided|discussed|talked|spoke|let slip)\b|\b(?:our|that|the) (?:talk|chat|conversation)\b/iu;
 /** Says what someone did or would like, and asks for nothing: "Nobody came to the talk.", "She'd rather stay here." */
 const TELLS = /^\s*(?:(?:nobody|no one) (?:else )?(?:came|went)\b|(?:he|she|they)(?:'d| would) rather (?:not )?(?:stay|go|come|leave|sit|get|talk)\b(?!.*\b(?:that|this|it)\b))/iu;
+/** Any Sunday, to count weekdays from. */
+const A_SUNDAY = "2023-01-01";
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
 /** The days a request points to, `YYYY-MM-DD` inclusive; null when it names none. */
 export interface HoldAsk {
   readonly days: { readonly from: string; readonly to: string } | null;
+  /** "About Pell", "about her": it means what was told of them, and of nobody else. Null when it names nobody so. */
+  readonly about: "name" | "them" | null;
 }
 
 /** One with no day in it reaches its own session and the one before, the last days of each: a session may run for weeks. */
@@ -269,14 +273,18 @@ export const HOLD_REACH_DAYS = 3;
 /**
  * "DON'T REPEAT WHAT I TOLD YOU YESTERDAY": a request to hold something, said
  * without saying what (PEOPLE-2, decision 13). Null for any other text: one
- * that says what it is about is read by its words (`mayCover`), and so is one
- * "about Pell". `flagged`: the night itself read it as such a request, so the
- * phrase needn't be one of ours. `day` is the day it was said.
+ * that says what it is about is read by its words (`mayCover`). `flagged`: the
+ * night itself read it as such a request, so the phrase needn't be one of ours,
+ * and a month it names is not a reach (decision 14): one day at the most.
+ * `day` is the day it was said.
  */
 export function holdAsk(text: string, at: { readonly day: string; readonly zone: string }, names: ReadonlySet<string> = new Set(), flagged = false): HoldAsk | null {
   if (text.length > 600) return null;
   const t = plain(text);
-  if (flagged) return { days: daysNamed(t, at) };
+  if (flagged) {
+    const days = daysNamed(t, at);
+    return { days: days !== null && days.from === days.to ? days : null, about: null };
+  }
   const asks = sentencesOf(t).filter((s) => (conditional(s) || HOLD.test(s)) && !TELLS.test(s));
   if (asks.length === 0) return null;
   // A name inside a sentence says who, and here never what.
@@ -285,8 +293,14 @@ export function holdAsk(text: string, at: { readonly day: string; readonly zone:
     return [...tellingWords(s.replace(/'(?:d|m|re|ve|ll|s)\b/giu, ""), new Set([...names, ...named]))].filter((w) => !HOLDING.has(w) && !/^\d+(?:st|nd|rd|th)?$/u.test(w)).length;
   };
   const about = (s: string): boolean => /\babout (?:(?:my|her|his|their|our) )?(?!it\b|that\b|this\b|any\b|what\b|all\b)\p{L}/iu.test(s.replace(/\babout (?:yesterday|last|the other|earlier|today)\b.*/iu, ""));
-  const pointing = asks.find((s) => BACK.test(s) && !about(s) && left(s) <= 1) ?? (left(t) === 0 && !about(t) ? asks[0] : undefined);
-  return pointing === undefined ? null : { days: daysNamed(pointing, at) };
+  // Someone, and nothing else said of them.
+  const whom = (s: string): HoldAsk["about"] => (/\b[Aa]bout \p{Lu}/u.test(s) ? "name" : /\babout (?:him|her|them)\b/iu.test(s) ? "them" : null);
+  const told = asks.find((s) => BACK.test(s) && !about(s) && left(s) <= 1);
+  if (told !== undefined) return { days: daysNamed(told, at), about: null };
+  const of = asks.find((s) => about(s) && whom(s) !== null && left(s) === 0);
+  if (of !== undefined) return { days: daysNamed(of, at), about: whom(of) };
+  if (left(t) > 0 || (about(t) && whom(t) === null)) return null;
+  return { days: daysNamed(asks[0] as string, at), about: about(t) ? whom(t) : null };
 }
 
 function daysNamed(sentence: string, at: { readonly day: string; readonly zone: string }): HoldAsk["days"] {
@@ -296,7 +310,7 @@ function daysNamed(sentence: string, at: { readonly day: string; readonly zone: 
   if (read?.window != null && read.window.from > addDays(at.day, -60) && read.window.from <= at.day) return { from: read.window.from, to: read.window.to < at.day ? read.window.to : at.day };
   const on = WEEKDAYS.findIndex((d) => new RegExp(`\\b${d}\\b`, "iu").test(s));
   if (on < 0) return null;
-  const back = (new Date(`${at.day}T12:00:00Z`).getUTCDay() - on + 7) % 7;
+  const back = (((daysBetween(A_SUNDAY, at.day) - on) % 7) + 7) % 7;
   const day = addDays(at.day, -(back === 0 ? 7 : back));
   return { from: day, to: day };
 }
