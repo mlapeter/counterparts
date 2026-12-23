@@ -224,6 +224,12 @@ describe("not named", () => {
     assert.equal(lines.length, 1);
     assert.match(lines[0] ?? "", /for Apr 1\) · Their sister Odile visits later\./);
     assert.deepEqual((await later(r)).map((x) => x.due), ["2026-04-01"]);
+    // Something due today, saved since that briefing: due, above the line about what is ahead.
+    await r.save("The seed order closes.", { eventDate: TODAY });
+    const lane = await coming(r);
+    assert.match(lane[1] ?? "", /^- due Mar 2 · The seed order closes\./);
+    assert.equal(lane[2], AHEAD_WORDS);
+    assert.equal(bullets(lane).length, 2);
   });
 
   test("said while this place is paused: not kept, so not named once it's on again; one kept before is not said while paused", async () => {
