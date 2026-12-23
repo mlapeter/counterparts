@@ -48,6 +48,8 @@ export async function openPerson(dirIn: string, version: Version, offset: number
     storeNow: clock,
     keepsWakeFresh: true,
     comingUpAhead: true,
+    // The night question (PR #1132), in the answers test only.
+    ...(process.env["NR_SETTLE"] === undefined ? {} : { settleNight: true }),
     lifecycle: {
       config,
       configPath,
