@@ -2668,3 +2668,13 @@ Test: `test/earlier-after-fade.test.ts`. Check: `docs/CHECK-AFTER.md`.
 and the "since you started" line keep theirs. What a card showed is its own gate kind (`card`), never `surfaced`:
 credit, ratings and habituation don't read it, and `loadGateState` skips it, so a card row written at a session's start
 can't make the first turn read as a damaged session. Test: `test/person-cards-show.test.ts`.
+
+## 2026-12-23 — a card's facts are not candidates (PEOPLE-2)
+
+A person card's fact is a live memory, so recall brought it up beside its original, with the
+switch off and after the card had hidden it. For now it is left out by id everywhere recall looks:
+`recallableRow` (the turn, its footnotes, see-also), facts and meaning modes, `scanOne` (the wake),
+the link walk, a write's neighbours and the write-up check. The searches take it as `without`, so
+thirty facts about someone don't use up the places of what she actually said. By id it opens only
+while its card would show it (`person-card.ts#cardFactHidden`). It is still in the index, for the
+console's removal search.
