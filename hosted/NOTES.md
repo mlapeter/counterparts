@@ -1703,6 +1703,9 @@ process (median of seven):
 | 440 | 4 ms | 26 ms |
 | 15,000 | 13 ms | 17 ms, with nothing rendered (within the noise) |
 
+The hosted server is slower: the render alone took 7 and 8 ms at 20 memories, 34 and 31 at 250, 74 and 41 at 470 (the
+medians of two runs, low priority). So the limit is 200, and the 250 and 440 rows above now take the stored bundle.
+
 Rendering at the wake whatever the size would hold everyone up for about 0.67 s at 15,000. The worker does it in its own
 process: about 0.35 s and 190 MB for a small store, 0.4 to 1.2 s and up to 270 MB at 15,000 (3.5 s and 410 MB for a store's
 first run). A burst of saves costs one more such run, or none if another wake got there first. An unchanged store costs

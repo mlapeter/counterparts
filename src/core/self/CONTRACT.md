@@ -59,7 +59,8 @@ counted by doctor, and said in the next morning share).
   later wake is as above, but one: since 2026-12-22, on a hosted store (`keepsWakeFresh`,
   which a local remote door doesn't set), a wake whose bundle a write put
   behind (`self/behind.ts`) renders it again the same way, only up to `WAKE_CATCH_UP_MAX_MEMORIES` live
-  memories (the size at which that adds 25 ms). Above it the wake takes the published bundle, which
+  memories (200: on the hosted server a render took 7 and 8 ms at 20 memories, 34 and 31 at 250,
+  74 and 41 at 470). Above it the wake takes the published bundle, which
   hosted's worker refreshes after a write (`hosted/CONTRACT.md` 15d).*
 - **A composed byte budget, a declared trim order (v1: hints → craft → threads → horizon →
   identity last), and untrimmable riders.** A budget on a sub-lane is not a budget, and trim

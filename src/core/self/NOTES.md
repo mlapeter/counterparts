@@ -3897,8 +3897,8 @@ behind. A second chat within the day had none of the first one's facts; the thir
 - **So the work goes after the write, not into the wake.** Hosted starts the store's ordinary worker once a write has
   been followed by a quiet minute (`hosted/src/refresh.ts`).
 - **The wake is the net,** for a chat opened before that: `catchUpWake` (was `catchUpDay`) also renders when the behind
-  mark is set, up to `WAKE_CATCH_UP_MAX_MEMORIES`. The limit is a measured time (25 ms on the author's laptop), not a
-  round size. Measure again if the render changes.
+  mark is set, up to `WAKE_CATCH_UP_MAX_MEMORIES`. The limit, 200, keeps the render under about 30 ms on the hosted
+  server (34 and 31 ms at 250 there, two to three times the author's laptop). Measure again if the render changes.
 - **The demo's setting wasn't the answer.** A wake budget assembles from reads, which carries plans and open questions
   but not ordinary facts.
 - **A settle left no behind mark**, so a correction with no new memory stayed in the bundle. Hosted now sets one.

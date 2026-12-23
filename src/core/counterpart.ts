@@ -482,10 +482,10 @@ function linksDespite(r: CreditResult): boolean {
 
 /**
  * The largest store (live memories) whose wake renders a briefing that a write put behind (`Counterpart#catchUpWake`).
- * The render holds up everyone the process serves, so this is the size at which it adds 25 ms, measured 2026-12-22 on
- * the author's laptop (Node 24): 14 ms at 250 memories, 27 at 500, 46 at 1,000, 88 at 2,000, 650 at 15,000.
+ * The render holds up everyone the process serves, so it stays under about 30 ms. Measured on the hosted server,
+ * 2026-12-22 (the medians of two runs): 20 memories 7 and 8 ms, 250 34 and 31 ms, 470 74 and 41 ms.
  */
-export const WAKE_CATCH_UP_MAX_MEMORIES = 470;
+export const WAKE_CATCH_UP_MAX_MEMORIES = 200;
 
 /** How deep `Counterpart#nightOriginFolders` follows night rows made of night rows: as deep as day's end follows a merge to its day. */
 const NIGHT_ORIGINS_DEPTH = MERGE_DEPTH;
