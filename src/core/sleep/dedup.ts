@@ -55,7 +55,7 @@
 
 import { dedupVerdict } from "../physics/index.js";
 import type { DedupReason } from "../physics/index.js";
-import { isCardFact } from "../person-card.js";
+import { isCardFact } from "../store/card-fact.js";
 import { rowToPhysics } from "../store/operational.js";
 import { isReaderHostRow } from "../store/index.js";
 import { hashText } from "../store/prose.js";

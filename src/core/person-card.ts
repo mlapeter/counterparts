@@ -17,9 +17,12 @@
  */
 import { givesAway, heldWords, soundsConfided, tellingWords } from "./confided.js";
 import { SAME_SAID_SOURCES, unsettledAmong } from "./recall/standing.js";
+import { cardFactOf } from "./store/card-fact.js";
 import type { SaidBy, Store } from "./store/index.js";
 import type { ContradictionRow, MemoryRow } from "./store/index.js";
 import { saidByOf } from "./store/index.js";
+
+export { cardFactOf, isCardFact } from "./store/card-fact.js";
 
 // ── the writing switch ─────────────────────────────────────────────────────
 
@@ -123,24 +126,6 @@ function metaOf(row: Pick<MemoryRow, "meta">): Record<string, unknown> {
   } catch {
     return {};
   }
-}
-
-/** What a card fact's own row says of itself, or null when the row is not one. */
-export function cardFactOf(row: Pick<MemoryRow, "meta"> | undefined | null): { person: string; run: string; at: Record<string, number>; sources: string[] } | null {
-  if (row === undefined || row === null || !row.meta.includes('"card"')) return null;
-  const meta = metaOf(row);
-  const card = meta["card"];
-  if (card === null || typeof card !== "object") return null;
-  const c = card as Record<string, unknown>;
-  if (typeof c["person"] !== "string") return null;
-  const at = c["at"] !== null && typeof c["at"] === "object" ? (c["at"] as Record<string, number>) : {};
-  const sources = Array.isArray(meta["sources"]) ? meta["sources"].filter((x): x is string => typeof x === "string") : [];
-  return { person: c["person"], run: typeof c["run"] === "string" ? c["run"] : "", at, sources };
-}
-
-/** Is this row a fact the night wrote for a card? Never merged, folded or summarised (`dream/index.ts#showable`). */
-export function isCardFact(row: Pick<MemoryRow, "meta"> | undefined | null): boolean {
-  return cardFactOf(row) !== null;
 }
 
 export function cardRecord(store: Pick<Store, "getMeta">, personId: string): CardRecord {
