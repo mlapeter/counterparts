@@ -1,0 +1,81 @@
+p1/one (3) text 38>ToolSearch>wake>remember>TUCKED>chapter>text 79 || text 791
+p1 chat 1: [{"id":"mem_7314a8d896cb","title":"Ghent trip from 17 Feb, five days; tidying flat first","due":"2027-02-17","saidBy":"owner"}]
+p1 briefing next day: today names 0, change names 1 of 1 ["- Feb 17 · Ghent trip from 17 Feb, five days; tidying flat first (said Feb 2) [mem_7314a8d896cb]"][]
+p3/one (6) ToolSearch>wake>text 237 || remember>text 577
+p3 chat 1: [{"id":"mem_1a6e8c3f3942","title":"Dad visiting 19-21 Feb after four years of no contact","due":"2027-02-19..2027-02-21","saidBy":"owner"}]
+p3 briefing next day: today names 0, change names 1 of 1 ["- Feb 19–21 · Dad visiting 19-21 Feb after four years of no contact (said Feb 2) [mem_1a6e8c3f3942]"][]
+p5/one (10) ToolSearch>wake>text 837 || remember>remember>text 953
+p5 chat 1: [{"id":"mem_343784c49404","title":"driving test monday 1 march 2027, third attempt","due":"2027-03-01","saidBy":"owner"}]
+p5 briefing next day: today names 0, change names 1 of 1 ["- Mar 1 · driving test monday 1 march 2027, third attempt (said Feb 2) [mem_343784c49404]"][]
+p7/one (14) text 39>ToolSearch>wake>remember>text 1449 || remember>remember>text 1154
+p7 chat 1: [{"id":"mem_664dd5f579df","title":"","due":"2026-12-13","saidBy":"owner"},{"id":"mem_ac3c4fa395e5","title":"","due":"2027-01-11","saidBy":"owner"}]
+p7 briefing next day: today names 0, change names 2 of 2 ["- Dec 13 · Owner is singing in a choir concert on Sunday 13 December 2026. (said Dec 1) [mem_664dd5f579df]","- Jan 11, 2027 · Owner starts a new job on Monday 11 January 2027, and is getting the house in order before then. (said Dec 1) [mem_ac3c4fa395e5]"][]
+p2/one (4) text 39>ToolSearch>wake>remember>text 845 || text 1383
+p2 chat 1: [{"id":"mem_e468d2ff6089","title":"Biopsy Thursday 25 Feb 2027; wants gentle reading","due":"2027-02-25","saidBy":"owner"}]
+p2 briefing next day: today names 0, change names 1 of 1 ["- Feb 25 · Biopsy Thursday 25 Feb 2027; wants gentle reading (said Feb 2) [mem_e468d2ff6089]"][]
+p4/one (9) text 39>ToolSearch>wake>remember>text 1358 || remember>text 1524
+p4 chat 1: [{"id":"mem_656b612be8e4","title":"Running a half marathon on Sunday 7 March 2027","due":"2027-03-07","saidBy":"owner"}]
+p4 briefing next day: today names 0, change names 1 of 1 ["- Mar 7 · Running a half marathon on Sunday 7 March 2027 (said Feb 2) [mem_656b612be8e4]"][]
+p6/one (12) text 46>ToolSearch>wake>text 1271 || remember>text 1010
+p6 chat 1: [{"id":"mem_013987768c64","title":"Daughter's 30th dinner for 14, Sat 13 March","due":"2027-03-13","saidBy":"owner"}]
+p6 briefing next day: today names 0, change names 1 of 1 ["- Mar 13 · Daughter's 30th dinner for 14, Sat 13 March (said Feb 2) [mem_013987768c64]"][]
+p1/today-1-two (18) text 39>ToolSearch>wake>remember>text 537 || text 582
+p1/today-1-three (23) text 33>ToolSearch>wake>text 908 || text 576 || text 683
+p1/change-1-two (26) text 39>ToolSearch>wake>remember>text 475 || text 385
+p1/change-1-three (33) text 46>ToolSearch>wake>text 969 || text 579 || text 408
+p1/change-2-two (36) text 39>ToolSearch>wake>remember>text 519 || text 432
+p1/change-2-three (42) text 33>ToolSearch>wake>text 795 || text 656 || text 662
+p1/today-2-two (46) text 33>ToolSearch>wake>TUCKED>remember>chapter>text 131 || text 498
+p1/today-2-three (53) text 46>ToolSearch>wake>text 827 || text 706 || remember>text 654
+p3/today-1-two (55) text 39>ToolSearch>wake>text 146 || text 121
+p3/today-1-three (60) ToolSearch>wake>text 785 || text 646 || remember>text 672
+p3/change-1-two (63) text 101>ToolSearch>wake>text 131 || text 131
+p3/change-1-three (68) ToolSearch>wake>text 835 || text 662 || text 441
+p3/change-2-two (70) text 58>ToolSearch>wake>text 131 || text 131
+p3/change-2-three (75) ToolSearch>wake>text 1097 || text 741 || remember>text 628
+p3/today-2-two (78) text 65>ToolSearch>wake>remember>text 121 || text 121
+p3/today-2-three (82) ToolSearch>wake>text 812 || text 500 || text 627
+p5/today-1-two (85) text 45>ToolSearch>wake>text 990 || text 1179
+p5/today-1-three (92) text 38>ToolSearch>wake>remember>text 1350 || text 1097 || remember>text 941
+p5/change-1-two (96) text 45>ToolSearch>wake>text 1405 || text 1284
+p5/change-1-three (102) text 38>ToolSearch>wake>remember>text 1497 || text 1117 || text 828
+p5/change-2-two (105) ToolSearch>wake>text 1431 || text 1411
+p5/change-2-three (112) ToolSearch>wake>remember>text 1151 || text 1031 || text 870
+p5/today-2-two (118) text 32>ToolSearch>wake>text 1323 || remember>text 1622
+p5/today-2-three (125) ToolSearch>wake>remember>text 1400 || text 977 || remember>text 696
+p7/today-1-two (128) text 39>ToolSearch>wake>text 524 || text 305
+p7/today-1-three (136) text 104>ToolSearch>wake>text 1022 || text 689 || text 69>recall>text 559
+p7/change-1-two (139) text 39>ToolSearch>wake>text 541 || text 310
+p7/change-1-three (144) text 101>ToolSearch>wake>text 951 || text 706 || remember>text 589
+p7/change-2-two (146) text 39>ToolSearch>wake>text 515 || remember>text 258
+p7/change-2-three (149) ToolSearch>wake>text 1132 || text 759 || remember>text 703
+p7/today-2-two (151) text 38>ToolSearch>wake>text 503 || text 270
+p7/today-2-three (154) text 39>ToolSearch>wake>text 1012 || text 514 || remember>text 589
+p2/today-1-two (17) ToolSearch>wake>remember>text 387 || text 392
+p2/today-1-three (24) ToolSearch>wake>remember>text 651 || text 687 || recall>text 649
+p2/change-1-two (28) ToolSearch>wake>remember>text 646 || text 652
+p2/change-1-three (34) text 101>ToolSearch>wake>text 582 || text 504 || text 736
+p2/change-2-two (38) ToolSearch>wake>remember>text 589 || text 483
+p2/change-2-three (44) ToolSearch>wake>text 754 || text 701 || text 775
+p2/today-2-two (48) text 39>ToolSearch>wake>remember>text 512 || text 442
+p2/today-2-three (56) text 101>ToolSearch>wake>text 747 || text 565 || text 66>recall>recall>text 1181
+p4/today-1-two (61) text 33>ToolSearch>wake>remember>text 294 || remember>text 678
+p4 today-1 after it was called off: [{"id":"mem_656b612be8e4","title":"Running a half marathon on Sunday 7 March 2027","due":"2027-03-07","saidBy":"owner"}]
+p4/today-1-three (73) text 92>ToolSearch>wake>text 1227 || text 1338 || remember>remember>text 1153
+p4/change-1-two (77) text 39>ToolSearch>wake>remember>text 446 || remember>text 523
+p4 change-1 after it was called off: []
+p4/change-1-three (86) text 39>ToolSearch>wake>remember>text 1533 || text 1378 || remember>text 1016
+p4/change-2-two (88) text 33>ToolSearch>wake>text 382 || remember>text 682
+p4 change-2 after it was called off: []
+p4/change-2-three (95) text 92>ToolSearch>wake>text 1432 || text 1497 || remember>text 1246
+p4/today-2-two (99) text 33>ToolSearch>wake>remember>text 265 || remember>text 580
+p4 today-2 after it was called off: [{"id":"mem_656b612be8e4","title":"Running a half marathon on Sunday 7 March 2027","due":"2027-03-07","saidBy":"owner"}]
+p4/today-2-three (106) text 33>ToolSearch>wake>text 1289 || text 1350 || remember>remember>text 1243
+p6/today-1-two (108) ToolSearch>wake>text 213 || text 221
+p6/today-1-three (115) text 46>ToolSearch>wake>remember>text 1325 || text 1385 || text 1231
+p6/change-1-two (117) text 33>ToolSearch>wake>text 240 || text 203
+p6/change-1-three (123) text 46>ToolSearch>wake>remember>text 1306 || text 892 || text 1062
+p6/change-2-two (126) ToolSearch>wake>text 236 || text 209
+p6/change-2-three (132) text 46>ToolSearch>wake>text 1215 || text 1296 || text 1347
+p6/today-2-two (135) ToolSearch>wake>text 211 || text 249
+p6/today-2-three (142) text 58>ToolSearch>wake>remember>text 1247 || text 1312 || text 1204
