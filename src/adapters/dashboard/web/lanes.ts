@@ -128,6 +128,7 @@ export const LANES = {
   "handoff.daysummary.held": "flow",
   "self.work.overflow": "flow",
   "self.project.line": "flow",
+  "person.cards.shown": "flow",
   "adapter.envelope.overcap": "flow",
   "adapter.notice.dropped": "flow",
   "adapter.envelope.gave-way": "flow",

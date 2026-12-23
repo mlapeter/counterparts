@@ -676,6 +676,19 @@ yet past and within 3 days of its own; at most three. Nothing is merged: the hin
 is new into the existing one (moving its date if this one's is right), then end this one's date.
 Off with `SAME_DATED_TUNABLES.ON`. Counted: `write.same-dated.shown` (ref the entry, the ids).
 
+## 6b'. Feelings across a revision (2026-12-21; lightly held)
+
+**[M]** A `remember` that revises a memory (`updates`) and sends no `feelings` key at all: a `changed` settle (the
+default) or a replace copies the old memory's feelings onto the new one, each at its own moment (`created_at`,
+`recorded_day`), source, strength, valence, carrier and `beneath` link, and answers `feelings.carried: {from, count}`;
+the old memory keeps its rows, and the store-wide feeling reads (`feelingsLive`, `feelingsSince`, `emotionCensus`, so
+the feeling weeks, the mood, recall's feeling lane and meaning mode) count that moment once, on the newest
+(`Store#notCarriedOn`, the shape of a merge's `notMergedAway`; only while the holder itself still counts:
+not archived, not superseded). A `corrected` settle copies nothing: the answer lists
+the old feelings as strings that can be sent back (`feelings.notCarried: {from, how, feelings}`) and asks for the
+ones that still hold. `open` carries nothing. `feelings` sent, even an empty list or one the cleaning drops whole, are
+the new memory's own. Not on a reader host (CX2). `server.ts#carryFeelings`; test: `feelings-carry-revision.test.ts`.
+
 ## 6c. Re-feeling while awake (2026-10-02, lane B)
 
 **[M]** `note` takes `feelingsNow`: how memories this session was shown feel now, recorded
@@ -1129,7 +1142,9 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   the answer runs out of room, every excerpt steps back from 700 to 600, then 500 (2026-12-22), then to the 300 excerpt, first
   (LC1: the one QX1 would focus at 300, `FactItem.short`), then "also due", the matches
   from before the window and this tail go, before any excerpt is cut below 300
-  (then excerpts 300 → 150 → 60 → 0; review of #544 — it went after the cut to 60 before). Only deliberate facts answers change — ambient footnotes and meaning mode
+  (then excerpts 300 → 150 → 60 → 0; review of #544 — it went after the cut to 60 before). The room the
+  step leaves shows results whole, the best first, one at a time (2026-12-23, `wholeInRoom`): those the 700 step shows
+  whole or with little left. Whole or not at all, and nothing the page shows is shown less. Only deliberate facts answers change — ambient footnotes and meaning mode
   do not. Size and wording are for Mike's review.
 - **[M]** `ids` / `handle` read a chapter address `epi_…#N` as that chapter
   (`self/chapter-address.ts#resolveChapter`): its words, `address`, and its `moments`.

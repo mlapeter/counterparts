@@ -7,10 +7,14 @@
 #   - suite: `bun test`, all of it, under two time zones on Linux (America/Denver,
 #     UTC-6/-7, and Pacific/Kiritimati, UTC+14: a local date and the UTC date
 #     disagree for part of every day in both, in opposite directions), and under
-#     Denver on macOS, where the owner develops;
+#     Denver on macOS, where the owner develops. Each of the three runs in four
+#     parts side by side (tools/ci/suite-parts.ts splits the files by measured
+#     time), because one machine took 16 to 27 minutes;
 #   - hosted: the hosted server's tests (hosted/test), under Node 24 and bun;
 #   - node: `bun run test:node`, the Node smoke test, on the floor package.json
 #     names (22.15.0) and on 24;
+#   - all-passed: the one to read before a merge. Red unless every job above
+#     succeeded and the suite's parts together ran every test file exactly once;
 #   - release, release-macos: only on a push to release/* or a manual run, after
 #     the jobs above pass. Pack once, scan that file against the last release, run
 #     the install loop on it on Linux and macOS, run the live dashboard tests, and
@@ -62,21 +66,26 @@ jobs:
       - run: bun tools/changelog/stitch.ts --check
 
   suite:
-    name: suite (${{ matrix.os }}, ${{ matrix.tz }})
-    runs-on: ${{ matrix.os }}
-    # macOS runners take this suite anywhere from 9 to 23 minutes so far, and Linux up to
-    # 18 (12-07; the 20-minute cap cancelled runs on master): 30 on both, so a slow runner doesn't read as
-    # a failed release.
-    timeout-minutes: ${{ matrix.timeout }}
+    name: suite (${{ matrix.where.os }}, ${{ matrix.where.tz }}, part ${{ matrix.part }} of ${{ matrix.of }})
+    runs-on: ${{ matrix.where.os }}
+    # A part takes 4 to 8 minutes, and the slowest machine so far would need about 9
+    # (12-23: the whole suite on one was cancelled at 30 minutes with nothing failing).
+    # 20, so a slow runner doesn't read as a failed release.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-latest, tz: America/Denver, slug: linux-denver, timeout: 30 }
-          - { os: ubuntu-latest, tz: Pacific/Kiritimati, slug: linux-kiritimati, timeout: 30 }
-          - { os: macos-latest, tz: America/Denver, slug: macos-denver, timeout: 30 }
+        where:
+          - { os: ubuntu-latest, tz: America/Denver, slug: linux-denver }
+          - { os: ubuntu-latest, tz: Pacific/Kiritimati, slug: linux-kiritimati }
+          - { os: macos-latest, tz: America/Denver, slug: macos-denver }
+        # Four: three left a slow runner no room under 10 minutes, and GitHub runs only
+        # 5 macOS jobs at once for the whole account (20 of all kinds on its free plan).
+        # To change the number, change both lines; all-passed goes red if they disagree.
+        part: [1, 2, 3, 4]
+        of: [4]
     env:
-      TZ: ${{ matrix.tz }}
+      TZ: ${{ matrix.where.tz }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -96,21 +105,26 @@ jobs:
       # catch a hang, not to time a test: a hang still fails, at 30 s. Tests that
       # set their own limit keep it (the flag is only the default), and every
       # test is hermetic, so a longer wait cannot hide one leaking into another.
-      # The junit file is only for the timing steps below; the log reads as before.
-      - run: bun test --timeout 30000 --reporter=junit --reporter-outfile="$RUNNER_TEMP/junit.xml"
-      # Per-file times, for reading: neither step can fail the job.
+      # The junit file is for the steps below and for all-passed; the log reads as before.
+      # The same part on a laptop: bun test $(bun tools/ci/suite-parts.ts files 2 4)
+      - name: Tests, part ${{ matrix.part }} of ${{ matrix.of }}
+        run: |
+          files=$(bun tools/ci/suite-parts.ts files ${{ matrix.part }} ${{ matrix.of }})
+          bun test --timeout 30000 --reporter=junit --reporter-outfile="$RUNNER_TEMP/junit.xml" $files
+      # Per-file times, for reading: this step can't fail the job.
       - name: Slowest test files
         if: ${{ !cancelled() }}
         continue-on-error: true
         run: bun tools/ci/test-times.ts "$RUNNER_TEMP/junit.xml"
+      # This one can: all-passed reads the file to know what ran, so a lost upload is
+      # red here, where rerunning the failed job puts it right.
       - name: Keep the junit file
         if: ${{ !cancelled() }}
-        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-times-${{ matrix.slug }}
+          name: test-times-${{ matrix.where.slug }}-${{ matrix.part }}
           path: ${{ runner.temp }}/junit.xml
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 30
           overwrite: true
 
@@ -166,6 +180,36 @@ jobs:
         if: matrix.runtime == 'bun'
         run: bun test --timeout 30000 ./hosted/test
 
+  # The verdict on everything above, in one check. `always()`, because a job whose
+  # `needs` failed is otherwise skipped, and a skipped check reads as no objection.
+  # The results alone can't see a part that was never started (a matrix edited badly),
+  # so it also counts what ran.
+  all-passed:
+    name: all passed
+    if: ${{ always() }}
+    needs: [typecheck, suite, node, hosted]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Every job succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e 'length == 4 and all(.[]; .result == "success")' <<<"$NEEDS"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.3.10
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: test-times-*
+          path: ${{ runner.temp }}/junit
+      - name: Every test file ran once in each suite
+        run: bun tools/ci/suite-parts.ts check "$RUNNER_TEMP/junit" linux-denver linux-kiritimati macos-denver
+
   # A release's package, tested on the exact commit (docs/RELEASING.md §2, §4). Never
   # on a pull_request, so a fork's branch named release/x can't produce a tarball. The
   # file is packed once, every check here takes that file, and the upload comes last,
@@ -174,7 +218,7 @@ jobs:
   release:
     name: release (pack, scan, install loop, live dashboard)
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/'))
-    needs: [typecheck, suite, node, hosted]
+    needs: [typecheck, suite, node, hosted, all-passed]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:

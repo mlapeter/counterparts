@@ -172,7 +172,7 @@ interface MemoryCandidate {
 function memoriesOn(store: Store, question: string): MemoryCandidate[] {
   try {
     const out: MemoryCandidate[] = [];
-    for (const hit of store.search(question, 12)) {
+    for (const hit of store.search(question, 12, undefined, { without: store.cardFactIds() })) {
       const row = store.row(hit.id);
       if (row === undefined || row.archived !== 0 || row.source === "told") continue;
       const at = updatedAt(store, hit.id) ?? (typeof row.created_at === "number" ? row.created_at : null);

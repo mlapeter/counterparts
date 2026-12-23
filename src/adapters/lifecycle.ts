@@ -123,6 +123,7 @@ import {
   writeUpPlan,
 } from "./sessions.js";
 import type { ElsewhereListed } from "../core/counterpart-wake-shape.js";
+import { cardsShow, namedCards, recordStartCards } from "../core/person-cards-show.js";
 import type { FolderOn, SessionPhase } from "./sessions.js";
 import { planSpawn, spawnDetached } from "./spawn.js";
 import type { SpawnOutcome, Spawner } from "./spawn.js";
@@ -663,6 +664,8 @@ export interface HostLifecycle {
   ): ReturnType<Counterpart["wake"]> & { readonly tags?: readonly string[]; readonly tagged?: boolean };
   /** "Still open"'s raises for a wake composed with `deferStillOpen`, written now (the hooks door's commit, PLG1). */
   noteStillOpenShownFor(input: SessionInput, woke: ReturnType<Counterpart["wake"]>): void;
+  /** The person cards a wake composed with `deferStillOpen` showed, written now. */
+  noteStartCardsFor(input: SessionInput, woke: ReturnType<Counterpart["wake"]>): void;
   /** `Now: Fri 25 Sep 2026, 1:40 pm MDT` — the lifecycle's clock, in the store's zone. */
   nowLine(): string;
   /** Plain reminders due today — a READ; nothing is claimed. */
@@ -881,6 +884,7 @@ export class Lifecycle implements HostLifecycle {
         installed: manifestVersionOnDisk(),
         openedWith: (session) => readSession(dir, session)?.opened?.build.version ?? null,
         ...(fields.length === 0 ? {} : { headFields: fields }),
+        ...this.cardsAtStart(input),
       },
     );
     const woke = asked === undefined ? composed : { ...composed, tags: asked, tagged: composed.tagged === true };
@@ -892,8 +896,28 @@ export class Lifecycle implements HostLifecycle {
     // the schedule but use none of it up.
     // `deferStillOpen` (the hooks door, PLG1): not yet; `noteStillOpenShownFor` writes them once the hook says
     // the wake was shown.
-    if (input.deferStillOpen !== true) this.noteStillOpenShownFor(input, woke);
+    if (input.deferStillOpen !== true) {
+      this.noteStillOpenShownFor(input, woke);
+      this.noteStartCardsFor(input, woke);
+    }
     return woke;
+  }
+
+  /**
+   * PERSON CARDS AT THIS START (PEOPLE-2; `people.cards.show` = `named-and-start`),
+   * not in a night's own wake. The ceiling leaves today's reminders their place
+   * beside the wake: a card in spare room never sends one to the first prompt.
+   */
+  private cardsAtStart(input: SessionInput): Pick<WakeHere, "cards"> {
+    if (input.nightRun === true || cardsShow(this.counterpart.store) !== "named-and-start") return {};
+    const foldersOn = this.writeUpFolders();
+    const beside = Buffer.byteLength(`${this.nowLine()}\n${this.plainFor(input, { cross: true }).context}`, "utf8");
+    return { cards: { ceiling: TUNABLES.HOST_OUTPUT_CHARS - beside, ...(foldersOn === undefined ? {} : { foldersOn }) } };
+  }
+
+  /** What a delivered wake's cards showed and displaced; for a deferred one, at its commit, as `noteStillOpenShownFor`. */
+  noteStartCardsFor(input: SessionInput, woke: ReturnType<Counterpart["wake"]>): void {
+    if (woke.cards !== undefined) recordStartCards(this.counterpart, input.sessionId, woke.cards);
   }
 
   noteStillOpenShownFor(input: SessionInput, woke: ReturnType<Counterpart["wake"]>): void {
@@ -1678,6 +1702,26 @@ export class Lifecycle implements HostLifecycle {
       ...(opts.startedBy === undefined ? {} : { startedBy: opts.startedBy }),
     });
     return result;
+  }
+
+  /**
+   * WHO THIS PROMPT NAMES (PEOPLE-2; `core/person-cards-show.ts`): their cards,
+   * in the room the host has left once everything else on the turn is placed.
+   * Only a prompt a person typed: "" for one relayed from another session, an
+   * agent or a notification, for a session nobody attends, and with the store's switch off.
+   */
+  personCardsNamed(input: SessionInput, text: string, recalled: ReturnType<Counterpart["recallForTurn"]>, room: number, startedBy: "person" | "host" | "unattended"): string {
+    if (input.nightRun === true || startedBy !== "person" || !(room > 0) || cardsShow(this.counterpart.store) === "off") return "";
+    const foldersOn = this.writeUpFolders();
+    return namedCards(this.counterpart, {
+      text,
+      session: input.sessionId,
+      room,
+      turn: recalled.decision.turn,
+      beside: recalled.injection,
+      scope: input.scope,
+      ...(foldersOn === undefined ? {} : { foldersOn }),
+    });
   }
 
   /**

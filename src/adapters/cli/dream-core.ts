@@ -9,7 +9,7 @@
  * tests can check the words without a store.
  */
 import type { Counterpart } from "../../core/counterpart.js";
-import { dreamSkippedOf, nightPartsWords, nightRunWords, nightTokensWords } from "../../core/dream/index.js";
+import { cardsNightLines, dreamSkippedOf, nightPartsWords, nightRunWords, nightTokensWords } from "../../core/dream/index.js";
 import type { DreamingSetting, NightRun } from "../../core/dream/index.js";
 import { coreDoorMode } from "../../core/physics/index.js";
 import { acceptsReflectedFeeling, reconsiderWords } from "../../core/sleep/index.js";
@@ -243,6 +243,8 @@ export function dreamShowLines(counterpart: Counterpart, id: string): string[] |
     out.push(`${mark}${head}`);
     for (const line of under) out.push(`${mark}  ${line}`);
   }
+  const cards = cardsNightLines(counterpart.store, dream.id);
+  if (cards.length > 0) out.push("", ...cards);
   if (dream.state !== "undone") out.push("", `Reverse all of it: counterparts dream --undo ${dream.id}`);
   // What the waking self made of it — lived, so an undo of the dream leaves it.
   for (const r of counterpart.store.reflections({ dreamId: dream.id, limit: 3 })) {

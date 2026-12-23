@@ -45,7 +45,10 @@
 import { READ_TODAY_AT_START, horizonFor } from "./briefing.js";
 import type { HorizonLine } from "./briefing.js";
 import type { Counterpart } from "./counterpart.js";
-import type { WakeHere, WakeSession } from "./counterpart-types.js";
+import type { CardsAtStart, WakeHere, WakeSession } from "./counterpart-types.js";
+import { CARD_LIMITS } from "./person-cards-show.js";
+import { NOTHING_DISPLACED, startCards, startSeats } from "./person-cards-start.js";
+import type { Displaced, StartCardsShown } from "./person-cards-start.js";
 import { isNightRow, memoryClosedTo } from "./dream/slices.js";
 import { firstRealSentence, leadOf, modelWords, seatOf, shortSession, titleInLead, versionOlder } from "./handoff/index.js";
 import type { Handoff } from "./handoff/index.js";
@@ -112,6 +115,8 @@ interface Sec {
   readonly setDownNight?: string;
   /** The least the one pass takes it down to: its door alone, when what is behind it must be said (WK3, overdue). */
   readonly floor?: number;
+  /** "Still open" at its least when person cards need the room: what waits on the owner, anything due, and the door. */
+  readonly least?: number;
   /** The item waiting on the owner this section said (SO1 step 4), recorded as raised once the wake is delivered. */
   readonly owed?: Owed;
   /** The memory ids the folder's handoff lines shown name (B2), kept out of Still open only. */
@@ -123,6 +128,8 @@ type Budgets = Record<SectionKey, number>;
 export interface ShapedWake {
   readonly result: WakeResult;
   readonly lined: readonly string[];
+  /** The person cards it carries (`person-cards-start.ts`). */
+  readonly cards?: StartCardsShown;
   readonly threads: readonly string[];
   readonly tagged: boolean;
   readonly sections: Readonly<Record<string, number>>;
@@ -987,10 +994,11 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
     while (k > 0 && byteLength(blockOf(render(k))) > b) k -= 1;
     const text = blockOf(render(k));
     if (byteLength(text) > b) return { text: "", ids: [], items: 0 };
+    const due = carried.slice(0, k).map((x) => x.i.date !== undefined && x.i.date <= at).lastIndexOf(true) + 1;
     const ids = [...(owe === null ? [] : [owe.id]), ...carried.slice(0, k).map((x) => x.i.id)];
     // Open threads and the lookup ledger hold memory ids: a sunk handoff's id is claimed, not lined.
     const lined = owe?.kind === "handoff" ? ids.filter((id) => id !== owe.id) : ids;
-    return { text, ids, items: ids.length, lined, ...(owe === null ? {} : { owed: owe }) };
+    return { text, ids, items: ids.length, lined, least: byteLength(blockOf(render(due))), ...(owe === null ? {} : { owed: owe }) };
   };
 
   const yesterdaySec = (b: number, claim: ReadonlySet<string>): Sec => {
@@ -1116,16 +1124,64 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
     }
   }
 
+  // ── person cards, in their own room (`person-cards-start.ts`; off by default) ──
+  const cards = here?.cards === undefined ? null : withCards(here.cards);
+  /** Spare room, then "Elsewhere", then "Still open" down to its least; every other section keeps the text it has. */
+  function withCards(on: CardsAtStart): StartCardsShown | null {
+    try {
+      const was = { elsewhere: sec.elsewhere, open: sec.open };
+      const bytesOf = (s: Sec): number => byteLength(s.text);
+      const total = frameBytes + byteLength(self.text) + used(sec);
+      const spare = Math.max(0, Math.min(left - used(sec), (on.ceiling ?? Infinity) - total));
+      const roomFor = Math.min(CARD_LIMITS.START_BYTES, spare + bytesOf(was.elsewhere) + bytesOf(was.open) - (was.open.least ?? 0));
+      const seats = startSeats(cp, `${self.text}${ORDER.map((k) => sec[k].text).join("")}`, { ...on, scope });
+      if (seats.people.length === 0) return null;
+      const made = startCards(seats, roomFor);
+      if (made === null) return { picked: [], block: "", bytes: 0, room: roomFor, displaced: { open: NOTHING_DISPLACED, elsewhere: NOTHING_DISPLACED } };
+      const block = `${made.block}\n\n`;
+      // The claims each section was composed under, so what the others say stays theirs.
+      const claimBefore = (key: SectionKey): Set<string> => {
+        const c = new Set<string>([...cues.filter((x) => x.plain).map((x) => x.id), ...self.ids]);
+        for (const k of ORDER) {
+          if (k === key) break;
+          for (const id of (k === "elsewhere" ? was.elsewhere : sec[k]).ids) c.add(id);
+        }
+        return c;
+      };
+      const need = byteLength(block) - spare;
+      let elsewhereNow = was.elsewhere;
+      let openNow = was.open;
+      if (need > 0) {
+        elsewhereNow = elsewhereSec(Math.max(0, bytesOf(was.elsewhere) - need));
+        const still = need - (bytesOf(was.elsewhere) - bytesOf(elsewhereNow));
+        if (still > 0) {
+          openNow = openSec(Math.max(was.open.least ?? 0, bytesOf(was.open) - still), claimBefore("open"));
+          // Whole lines went, so there may be more than the cards need: back to the folders' news.
+          const over = bytesOf(was.open) - bytesOf(openNow) + bytesOf(was.elsewhere) - need;
+          if (over > 0) elsewhereNow = elsewhereSec(over);
+        }
+      }
+      if (bytesOf(was.elsewhere) - bytesOf(elsewhereNow) + bytesOf(was.open) - bytesOf(openNow) < need) return null;
+      const lost = (a: Sec, b: Sec): Displaced => ({ items: a.items - b.items, ids: a.ids.filter((id) => !b.ids.includes(id)), bytes: bytesOf(a) - bytesOf(b) });
+      sec = { ...sec, elsewhere: elsewhereNow, open: openNow };
+      return { picked: made.picked, block: made.block, bytes: byteLength(block), room: roomFor, displaced: { open: lost(was.open, openNow), elsewhere: lost(was.elsewhere, elsewhereNow) } };
+    } catch {
+      return null;
+    }
+  }
+  const cardText = cards === null || cards.block === "" ? "" : `${cards.block}\n\n`;
+
   // ── the wake ──
   const elements = self.elements + ORDER.reduce((n, k) => n + sec[k].items, 0);
   const bodyOf = (b: string): string =>
-    `${opening(elements, b)}\n${SHAPED_CONTEXT}\n\n${self.text}${ORDER.map((k) => sec[k].text).join("")}${closing(elements, b, self.rung !== null)}`;
+    `${opening(elements, b)}\n${SHAPED_CONTEXT}\n\n${self.text}${ORDER.map((k) => sec[k].text).join("")}${cardText}${closing(elements, b, self.rung !== null)}`;
   const stated = fixedPointTotal(byteLength(bodyOf("")), WAKE_BYTE_COUNTS);
   const body = bodyOf(String(stated));
   if (!readSentinel(body).intact) return null;
   return finish(cp, delivery, here, budget, {
     body,
-    sections: Object.fromEntries([["page", byteLength(self.text)], ...ORDER.filter((k) => sec[k].text.length > 0).map((k) => [SECTION_NAME[k], byteLength(sec[k].text)] as const)]),
+    sections: Object.fromEntries([["page", byteLength(self.text)], ...ORDER.filter((k) => sec[k].text.length > 0).map((k) => [SECTION_NAME[k], byteLength(sec[k].text)] as const), ...(cardText === "" ? [] : [["cards", byteLength(cardText)] as const])]),
+    ...(cards === null ? {} : { cards }),
     closingBytes: byteLength(closing(elements, String(stated), self.rung !== null)),
     rung: self.rung,
     lined: [...self.lined, ...ORDER.flatMap((k) => sec[k].lined ?? [])],
@@ -1154,6 +1210,7 @@ function finish(
     readonly live: number;
     readonly since: number;
     readonly hs: readonly Handoff[];
+    readonly cards?: StartCardsShown;
   },
 ): ShapedWake | null {
   let result = cp.self.wake(delivery, w.body);
@@ -1198,6 +1255,7 @@ function finish(
   return {
     result,
     lined: w.lined,
+    ...(w.cards === undefined ? {} : { cards: w.cards }),
     threads: w.threads,
     tagged,
     sections: { head: result.bytes - others - w.closingBytes, ...w.sections, end: w.closingBytes },

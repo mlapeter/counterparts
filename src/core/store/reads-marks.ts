@@ -32,9 +32,9 @@ export function emotionCensus(store: Store, opts: { sinceDay?: number } = {}): {
   const since = opts.sinceDay ?? Number.MIN_SAFE_INTEGER;
   const row = store["ops"].get<{ with_feelings: number | null; weighted: number | null }>(
     `SELECT
-         SUM(CASE WHEN EXISTS (SELECT 1 FROM feelings f WHERE f.memory_id = m.id) THEN 1 ELSE 0 END) AS with_feelings,
+         SUM(CASE WHEN EXISTS (SELECT 1 FROM feelings f WHERE f.memory_id = m.id${store["notCarriedOn"]("f", "m")}) THEN 1 ELSE 0 END) AS with_feelings,
          SUM(CASE WHEN m.emotional > 0
-                    OR EXISTS (SELECT 1 FROM feelings f WHERE f.memory_id = m.id AND f.strength > 0)
+                    OR EXISTS (SELECT 1 FROM feelings f WHERE f.memory_id = m.id AND f.strength > 0${store["notCarriedOn"]("f", "m")})
                   THEN 1 ELSE 0 END) AS weighted
          FROM memories m
         WHERE m.archived = 0 AND m.superseded_by IS NULL AND m.birth_day >= ?${store["notMergedAway"]("m")}`,
@@ -131,6 +131,24 @@ export function memoriesNaming(store: Store, subjectId: string, opts: { archived
       subjectId,
     )
     .map((r) => r.memory_id);
+}
+
+/**
+ * How many memories each live person card has: all of them, and those written or
+ * used since `sinceDay`. Folded and archived ones count: they were about the
+ * person. A removed memory has no links. One grouped read over the links.
+ */
+export function peopleUse(store: Store, sinceDay: number): { id: string; all: number; recent: number }[] {
+  if (!store["hasTable"]("memory_subjects") || !store["hasColumn"]("memories", "subject_kind")) return [];
+  return store["ops"].all<{ id: string; all: number; recent: number }>(
+    `SELECT c.id AS id, COUNT(*) AS "all", SUM(CASE WHEN m.last_used_day >= ? THEN 1 ELSE 0 END) AS recent
+         FROM memories c JOIN memory_subjects s ON s.subject_id = c.id JOIN memories m ON m.id = s.memory_id
+        WHERE c.type = 'schema' AND c.archived = 0 AND c.body != ''
+          AND (c.subject_kind = 'person' OR (c.subject_kind IS NULL AND c.kind = 'person'))
+          AND m.type != 'schema'
+        GROUP BY c.id ORDER BY c.id`,
+    sinceDay,
+  );
 }
 
 export function subjectsLinkedVia(store: Store, via: string): string[] {

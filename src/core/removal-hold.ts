@@ -22,6 +22,7 @@
  * an id the hold refuses is one the console refuses, and the other way round,
  * except that a held id is the console's to finish.
  */
+import { cardFactOf } from "./person-card.js";
 import { isSelfPageRow } from "./self/page.js";
 import { REMOVAL_HOLD_MS } from "./store/index.js";
 import type { Store } from "./store/index.js";
@@ -96,6 +97,10 @@ export function holdForRemoval(store: Store, id: string, opts: { actor?: string 
   if (refusal !== null) return { ok: false, reason: refusal, id };
   if (already === null) {
     store.appendRemovalRecord({ memoryId: id, stage: "held", actor: opts.actor ?? "self", reason: HOLD_WHY });
+    // WHAT A PERSON'S CARD SAYS FROM IT GOES THE SAME WAY (2026-12-23): it is this memory's words again.
+    for (const fact of store.cardFactsCiting(id, true)) {
+      if (store.holdState(fact) === null) store.appendRemovalRecord({ memoryId: fact, stage: "held", actor: opts.actor ?? "self", reason: HOLD_WHY });
+    }
   }
   const hold = store.holdState(id);
   const doc = store.heldProse(id);
@@ -138,6 +143,13 @@ export function releaseHold(store: Store, id: string, opts: { actor?: string } =
   if (seq === 0) {
     if (store.holdState(id) !== null) return { ok: false, reason: "already-erasing", id };
     return { ok: false, reason: store.deniedIds().includes(id) ? "already-removed" : "not-held", id };
+  }
+  // Its card facts come back with it, unless another memory they came from is still held.
+  for (const fact of store.cardFactsCiting(id, true)) {
+    const sources = cardFactOf(store.row(fact))?.sources ?? [];
+    const denied = new Set(store.deniedIds());
+    if (sources.some((s) => denied.has(s) || denied.has(store.row(s)?.superseded_by ?? ""))) continue;
+    store.appendRemovalRecord({ memoryId: fact, stage: "released", actor: opts.actor ?? "self", reason: HOLD_WHY }, { unless: () => !store.isHeld(fact) });
   }
   return { ok: true, reason: "released", id, title: doc === null ? id : heldTitle(doc) };
 }
@@ -184,11 +196,20 @@ export function claimHold(store: Store, id: string, now: number, opts: { actor?:
   ) > 0;
 }
 
-/** The holds waiting, with their titles and when each may be erased: the `deleted` handle's list. */
+/**
+ * The holds waiting, with their titles and when each may be erased: the
+ * `deleted` handle's list. A person card's fact held with the memory it came
+ * from isn't one of them: it goes and comes back with that memory. One deleted
+ * on its own is, without its words (`dream/cards.ts`).
+ */
 export function heldList(store: Store): { id: string; title: string; heldAt: number; erasableAt: number }[] {
-  return store.pendingHolds().map((h) => {
+  const denied = new Set(store.deniedIds());
+  return store.pendingHolds().flatMap((h) => {
+    const at = { heldAt: h.at, erasableAt: h.at + REMOVAL_HOLD_MS };
+    const fact = cardFactOf(store.row(h.id));
+    if (fact !== null) return fact.sources.some((s) => denied.has(s) || denied.has(store.row(s)?.superseded_by ?? "")) ? [] : [{ id: h.id, title: "a fact on a person's card", ...at }];
     const doc = store.heldProse(h.id);
-    return { id: h.id, title: doc === null ? h.id : heldTitle(doc), heldAt: h.at, erasableAt: h.at + REMOVAL_HOLD_MS };
+    return [{ id: h.id, title: doc === null ? h.id : heldTitle(doc), ...at }];
   });
 }
 
