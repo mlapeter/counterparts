@@ -61,6 +61,19 @@ export function sharingAsks(src: { readonly title?: string | null; readonly body
   return [...new Set(inBody.length > 0 ? inBody : of(src.title ?? ""))];
 }
 
+/** The most characters of requests a list item carries beside its title; past it the title gives way to `CONDITION_LINE`. */
+export const CONDITION_CHARS = 480;
+
+/**
+ * A recall list's item, which names a memory by title: the request beside it as `condition`, as recall's excerpts say
+ * theirs. Too long a one takes the title's place, so a title is never listed without it.
+ */
+export function listedAs(src: { readonly title?: string | null; readonly body: string } | null, title: string, instead = CONDITION_LINE): { title: string; condition?: string } {
+  const asks = src === null ? "" : sharingAsks(src).join(" ");
+  if (asks.length === 0) return { title };
+  return asks.length <= CONDITION_CHARS ? { title, condition: asks } : { title: instead };
+}
+
 export interface SaidOptions {
   /** What the list prints of it: its title, its first sentence, its first paragraph. */
   readonly lead: string;

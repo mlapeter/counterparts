@@ -5,7 +5,7 @@
  * a line to a longer one. Hermetic: a fresh temp store per test, removed after; every word is invented.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -273,6 +273,43 @@ test("near the ceiling, on the older road, a longer line doesn't cost the wake o
   }
   expect(kept).toBeGreaterThan(0);
 }, 60_000);
+
+test("recall's lists: the request beside the title, or no title at all; nothing asked, nothing added", async () => {
+  const run = `Please don't mention this to Mark, ${"nor to anybody who sings with him at the hall by the river, ".repeat(9)}until spring.`;
+  start(0);
+  const scopesFile = join(root, "scopes.json");
+  writeFileSync(scopesFile, JSON.stringify({ version: 1, scopes: Object.fromEntries([GARDEN, "/shed"].map((d) => [d, { mode: "on", since: today() }])) }));
+  const door = (n: number, scope = GARDEN): McpServer => new McpServer({ counterpart: c, session: session(n), scope, scopesFile, registryDir: join(root, "registry"), now: () => clock });
+  const due = await remember(0, `Rosa's farewell tea.\n\n${MORE}\n\n${ASK}`, { title: "Rosa's farewell tea", eventDate: today() });
+  const open = await remember(0, `Whether Rosa stays on.\n\n${MORE}\n\n${ASK}`, { title: "Whether Rosa stays on", unresolved: true });
+  const wide = await remember(0, `Whether Rosa sings alone.\n\n${run}`, { title: "Whether Rosa sings alone", unresolved: true });
+  const plain = await remember(0, `Whether the shed is painted.\n\n${MORE}`, { title: "Whether the shed is painted", unresolved: true });
+  await door(0).call("session_end", { handoff: `Rosa's list is half done. ${MORE}\n\n${ASK}` });
+  await turnEnd(0);
+  clock += 60_000;
+  start(1);
+  const since = await remember(1, `Rosa's chair is mended.\n\n${MORE}\n\n${ASK}`, { title: "Rosa's chair is mended", about: "work", status: "done" });
+  await turnEnd(1);
+  clock += 60_000;
+  start(2, "/shed");
+  const read = async (handle: string, scope = GARDEN): Promise<{ all: Record<string, unknown>[]; note: string }> => {
+    const out = (await door(3, scope).call("recall", { handle })).structuredContent;
+    return { all: Object.values(out).flatMap((v) => (Array.isArray(v) ? (v as Record<string, unknown>[]) : [])), note: String(out["note"]) };
+  };
+  const seen = new Set<string>();
+  for (const [handle, scope] of [["coming up", GARDEN], ["still open", GARDEN], ["handoffs here", GARDEN], ["elsewhere", "/shed"]] as const) {
+    const { all, note } = await read(handle, scope);
+    for (const x of all.filter((i) => /Rosa/.test(`${String(i["title"])} ${String(i["excerpt"])}`))) {
+      expect([handle, x["condition"]]).toEqual([handle, ASK]);
+      expect(note).toContain("condition: what the memory says of who may be told");
+      seen.add(`${handle} ${String(x["id"] ?? "")}`);
+    }
+    for (const x of all.filter((i) => i["id"] === plain)) expect([x["title"], "condition" in x]).toEqual(["Whether the shed is painted", false]);
+    for (const x of all.filter((i) => i["id"] === wide)) expect([x["title"], "condition" in x]).toEqual([CONDITION_LINE, false]);
+  }
+  for (const want of [`coming up ${due}`, `still open ${due}`, `still open ${open}`, `handoffs here ${since}`, `elsewhere ${since}`]) expect([...seen]).toContain(want);
+  expect([...seen].some((s) => s.startsWith("handoffs here sch_"))).toBe(true);
+});
 
 describe("the rule itself", () => {
   test("nothing left out is as it was; a request is never dropped; the line keeps to its bytes", () => {

@@ -21,6 +21,7 @@ import { UNCONFIRMED_WORDS, readCuesAhead } from "./counterpart-wake-shape.js";
 import type { Cue } from "./counterpart-wake-shape.js";
 import { DATE_SEP, FRAMING, aheadMoreLine, datePrefix, noneAheadLine } from "./self/briefing.js";
 import type { AheadCounted } from "./self/briefing.js";
+import { saidLine } from "./said-line.js";
 import { STILL_OPEN_TITLE_CHARS } from "./self/index.js";
 import { COMING_UP_AHEAD, SELF_TUNABLES } from "./self/tunables.js";
 import type { MemoryRow } from "./store/index.js";
@@ -50,7 +51,12 @@ export function comingUpAt(cp: Counterpart, at: string, here: WakeHere | undefin
     const later = ahead.filter((c) => (c.due ?? "") <= until);
     // Another project's work is counted, not named, as the shaped wake has it; what is about a person is anyone's.
     const named = later.filter((c) => c.mine).slice(0, COMING_UP_AHEAD.NAMED);
-    const titleOf = (c: Cue): string => (c.title.length <= STILL_OPEN_TITLE_CHARS ? c.title : `${c.title.slice(0, STILL_OPEN_TITLE_CHARS - 1).trimEnd()}…`) + (c.unconfirmed === true ? UNCONFIRMED_WORDS : "");
+    // Named with what it leaves out said, and a request to keep it from somebody beside it (`said-line.ts`, 2026-12-23).
+    const titleOf = (c: Cue): string => {
+      const lead = c.title.length <= STILL_OPEN_TITLE_CHARS ? c.title : `${c.title.slice(0, STILL_OPEN_TITLE_CHARS - 1).trimEnd()}…`;
+      const row = cp.store.row(c.id);
+      return (row === undefined ? lead : saidLine(row, { lead }).text) + (c.unconfirmed === true ? UNCONFIRMED_WORDS : "");
+    };
     const learnedOn = (row: MemoryRow | undefined): string => row?.learned_on?.slice(0, at.length) ?? "";
     // Due today or past, as the bundle prints one.
     const dueLine = (c: Cue): string =>

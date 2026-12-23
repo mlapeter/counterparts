@@ -57,7 +57,7 @@
 import type { LastHere, LaterHere } from "./last-here.js";
 import type { MemoryStatus, ProseDoc, Store } from "../store/index.js";
 import { isKnownSession, isModelId } from "../types.js";
-import { CONDITION_LINE, HANDOFF_CONDITION_LINE, quoted, saidLine } from "../said-line.js";
+import { CONDITION_LINE, HANDOFF_CONDITION_LINE, listedAs, quoted, saidLine } from "../said-line.js";
 import { flattenKeepingBreaks, limitsSharing, requestsIn, unbroken } from "../excerpt.js";
 
 /** The `meta.role` that makes a schema row a handoff. One per scope and session. */
@@ -1544,6 +1544,8 @@ export interface HandoffListed {
   readonly model: string | null;
   /** Its first sentence, as the line would say it. */
   readonly excerpt: string;
+  /** What it says of who may be told (`said-line.ts#listedAs`). */
+  readonly condition?: string;
   /** Lived days until it stops showing. */
   readonly daysLeft: number;
 }
@@ -1552,14 +1554,18 @@ export interface HandoffListed {
 export function handoffsListed(handoffs: readonly Handoff[], day: number, lifeDays = HANDOFF_LIFE_DAYS): HandoffListed[] {
   return handoffs
     .filter((h) => !expired(h, day, lifeDays))
-    .map((h) => ({
-      id: h.id,
-      writtenOn: h.writtenOn,
-      session: h.session,
-      model: h.model ?? null,
-      excerpt: excerpt(h.body),
-      daysLeft: h.writtenDay === null ? lifeDays : daysLeft(h.writtenDay, day, lifeDays),
-    }));
+    .map((h) => {
+      const said = listedAs({ body: h.body }, excerpt(h.body), HANDOFF_CONDITION_LINE);
+      return {
+        id: h.id,
+        writtenOn: h.writtenOn,
+        session: h.session,
+        model: h.model ?? null,
+        excerpt: said.title,
+        ...(said.condition === undefined ? {} : { condition: said.condition }),
+        daysLeft: h.writtenDay === null ? lifeDays : daysLeft(h.writtenDay, day, lifeDays),
+      };
+    });
 }
 
 // ── the module ──────────────────────────────────────────────────────────────
