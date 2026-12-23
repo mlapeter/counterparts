@@ -14,6 +14,7 @@ import { HOOKS_ACK_PATH, HOOKS_VERSION, HOOKS_WAKE_PATH, WAKE_ID_HEADER } from "
 import { WAKE_CATCH_UP_MAX_MEMORIES } from "../../src/core/counterpart.js";
 import { REFRESH_MARKER, tenantDir, workerPool } from "../src/tenants.js";
 import type { WorkerPool } from "../src/tenants.js";
+import { eventLine, storeTag } from "../src/main.js";
 import { rpc, tempRoot } from "./helpers.js";
 import { bearer, connect, rig } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
@@ -28,6 +29,8 @@ let tool: (name: string, args?: Record<string, unknown>) => Promise<{ text: stri
 /** The app's worker pool, with the real worker, and how many children it has started. */
 let started: number;
 let pool: WorkerPool;
+/** What the app told its log. */
+let events: { name: string; store: string; detail?: string | undefined }[];
 
 const idle = (): boolean => pool.running().length === 0 && pool.pending().length === 0;
 async function until(what: string, ok: () => boolean): Promise<void> {
@@ -37,6 +40,7 @@ async function until(what: string, ok: () => boolean): Promise<void> {
 beforeEach(async () => {
   tmp = tempRoot("hook-place");
   started = 0;
+  events = [];
   pool = workerPool({
     max: 2,
     run: (plan, env) => {
@@ -45,7 +49,7 @@ beforeEach(async () => {
       return child;
     },
   });
-  r = await rig(tmp.root, { hooksDoor: true, spawner: pool });
+  r = await rig(tmp.root, { hooksDoor: true, spawner: pool, onEvent: (name, store, detail) => void events.push({ name, store, detail }) });
   const c = await connect(r, { email: "place@example.com", invite: r.app.accounts.createInvite().code });
   const personId = r.app.accounts.sessionPerson(c.browser.jar.get("cp_session|/")!.v)!;
   storeId = r.app.accounts.person(personId)!.storeId!;
@@ -138,6 +142,33 @@ describe("the hook wake follows a place's setting", () => {
     }
     writeFileSync(file, JSON.stringify({ version: 1, scopes: {} }));
     assert.ok(contextOf(await (await doorWake()).text()).includes(FACT));
+    // Logged once for both bad wakes, by the store's tag; read well since, so a new trouble is said again.
+    const said = (): typeof events => events.filter((e) => e.name === "hooks.setting-unreadable");
+    assert.deepEqual(said(), [{ name: "hooks.setting-unreadable", store: storeTag(storeId), detail: undefined }]);
+    writeFileSync(file, "{ not json");
+    await doorWake();
+    assert.equal(said().length, 2);
+    const line = eventLine("hooks.setting-unreadable", storeTag(storeId));
+    assert.match(line, /^\[hosted\] error hooks\.setting-unreadable storeTag=[0-9a-f]+: /);
+    assert.ok(!line.includes(storeId) && !line.includes("not json"));
+  });
+
+  test("the scope tool on a setting it can't read or save: says so, with no path of the server's and no console command", async () => {
+    const dir = tenantDir(r.app.tenants.root, storeId);
+    const file = join(dir, "scopes.json");
+    const plain = (a: { text: string; out: Record<string, unknown> }): void => {
+      const all = `${a.text}\n${JSON.stringify(a.out)}`;
+      assert.ok(!all.includes(tmp.root) && !all.includes("scopes.json") && !all.includes(storeId) && !all.includes("counterparts scope"), all);
+    };
+    for (const [bad, reason] of [["{ not json", "registry-unreadable"], [JSON.stringify({ version: 1, scopes: { "claude-ai:": { mode: "sideways" } } }), "registry-partly-unreadable"]] as const) {
+      writeFileSync(file, bad);
+      const set = await tool("scope", { mode: "on" });
+      assert.equal(set.out["reason"], reason, set.text);
+      plain(set);
+      plain(await tool("scope"));
+    }
+    writeFileSync(file, JSON.stringify({ version: 1, scopes: {} }));
+    assert.equal((await tool("scope", { mode: "on" })).out["set"], true);
   });
 
   test("a store over the wake's own limit, paused with a save still to be refreshed: no worker while paused; resumed, the next chat's hook wake has the save", async () => {

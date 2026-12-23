@@ -763,6 +763,7 @@ export function eventLine(name: string, store: string, detail?: string): string 
   if (name === "demo.crisis.alert.failed") return `[hosted] error ${name}: the crisis check's down email to HOSTED_ALERT_EMAIL didn't send; the streak's next failure tries again\n`;
   // GAUNTLET-R4 E: a /mcp call answered 401 — this process's count, why, and the client's name (`server.ts#clientWord`); never a token.
   if (name === "door.unauthorized") return `[hosted] ${name}${said}: a /mcp call was answered 401 (no token, or one that didn't check); n counts this process's since it started\n`;
+  if (name === "hooks.setting-unreadable") return `[hosted] error ${name} storeTag=${store}: this store's memory setting (scopes.json) is there and can't be read, so a hook wake carried no memories and said so. Its person can't repair the file. Said once until it reads again\n`;
   if (name === "alert.failed") return `[hosted] ${name} which=${store}: an alert to HOSTED_ALERT_EMAIL didn't send; the next check (ten minutes) tries again\n`;
   // `storeTag=` is `storeTag` (SHA-256, the restore CLI's tag); `store=` is server.ts's per-process HMAC tag.
   // AR1: counts and codes only; the second argument is never an id here.

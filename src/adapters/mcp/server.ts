@@ -244,6 +244,8 @@ const RECALL_ID_KEYS: ReadonlySet<string> = new Set(["ids", "handle"]);
 export const STILL_OPEN_PAGE = 20;
 
 /** What `updated` on an open or state item means, said once in a handle's note (P8 §4). */
+/** The `scope` tool's refusal where its person can't open the setting's file (`hosts.ts#scopeShowsRegistry`): no path, no console command. */
+const SETTING_UNREADABLE = "The memory setting could not be read, so nothing was changed. The person can't repair it from here: tell them to write to the people who run this server.";
 const UPDATED_NOTE = "updated: the day it was last written, not a check that it still holds.";
 
 /** What `unconfirmed` on a dated item means, said once in a handle's note (hosted, `comingUpAhead`). */
@@ -1727,8 +1729,10 @@ export class McpServer {
     }
     if (read !== null && read.error !== null) {
       return this.refuse("scope", "registry-unreadable", {
-        registry: file,
-        detail: `The registry could not be read — ${read.error}. Nothing was changed; a person has to fix it (\`counterparts scope <path> --off --force\` replaces it).`,
+        ...registry,
+        detail: words.scopeShowsRegistry
+          ? `The registry could not be read — ${read.error}. Nothing was changed; a person has to fix it (\`counterparts scope <path> --off --force\` replaces it).`
+          : SETTING_UNREADABLE,
       });
     }
     // ENTRIES THIS READ REFUSED (#92 review, F2). The file parses, so this tool
@@ -1738,9 +1742,11 @@ export class McpServer {
     // person at the console (`counterparts scope <path> --off --force`).
     if (read !== null && read.refused.length > 0) {
       return this.refuse("scope", "registry-partly-unreadable", {
-        registry: file,
+        ...registry,
         refused: read.refused.map((r) => `${r.key} (${r.detail})`),
-        detail: `${String(read.refused.length)} ${read.refused.length === 1 ? "entry" : "entries"} in this registry could not be read, and every write rewrites the whole file — so writing here would drop ${read.refused.length === 1 ? "it" : "them"}. Nothing was changed. Tell the user; fixing the file, or \`counterparts scope <path> --<mode> --force\`, is a person's call.`,
+        detail: !words.scopeShowsRegistry
+          ? SETTING_UNREADABLE
+          : `${String(read.refused.length)} ${read.refused.length === 1 ? "entry" : "entries"} in this registry could not be read, and every write rewrites the whole file — so writing here would drop ${read.refused.length === 1 ? "it" : "them"}. Nothing was changed. Tell the user; fixing the file, or \`counterparts scope <path> --<mode> --force\`, is a person's call.`,
       });
     }
 
@@ -1779,8 +1785,9 @@ export class McpServer {
       else writeScopes(file, next, { basedOn: read, reapply: apply });
     } catch (err) {
       return this.refuse("scope", "registry-unwritable", {
-        registry: file,
-        detail: `The registry could not be written (${err instanceof Error ? err.message : String(err)}). Nothing was changed.`,
+        ...registry,
+        // The error's message names the file.
+        detail: words.scopeShowsRegistry ? `The registry could not be written (${err instanceof Error ? err.message : String(err)}). Nothing was changed.` : "The setting could not be saved. Nothing was changed; tell the person, and try again later.",
       });
     }
     this.emit("mcp.scope.set", undefined, { mode: target, scope: this.scope });
