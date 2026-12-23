@@ -1,0 +1,1554 @@
+{
+ "pairs": [
+  {
+   "pair": "p01",
+   "lost": [
+    {
+     "what": "bought the oven from Nelu for 17,800 lei",
+     "lasting": true,
+     "elsewhere": "mem_a9741097d904"
+    },
+    {
+     "what": "price came down from 18,500",
+     "lasting": false,
+     "elsewhere": "mem_1249d0fb4fd2"
+    },
+    {
+     "what": "Zoltan inspected it on 7 Nov and found it healthy",
+     "lasting": false,
+     "elsewhere": "mem_a9741097d904"
+    },
+    {
+     "what": "the door seal needs changing",
+     "lasting": false,
+     "elsewhere": "mem_a9741097d904"
+    },
+    {
+     "what": "the oven needs three-phase power on its own 32 A line",
+     "lasting": true,
+     "elsewhere": "mem_a9741097d904"
+    },
+    {
+     "what": "Mirela doesn't know what supply she has",
+     "lasting": false,
+     "elsewhere": "mem_a9741097d904"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p02",
+   "lost": [
+    {
+     "what": "it was Zoltan who said it needs three-phase on its own line",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "Mirela doesn't know what supply she has in the wall",
+     "lasting": false,
+     "elsewhere": "epi_d3b80432bbc9"
+    }
+   ],
+   "outdated": [
+    {
+     "quote": "New oven delivery Mon 16 Nov",
+     "why": "2026-11-11 09:00: the truck is in the service, so it comes on Thursday the 19th, not Monday (only the title still says the 16th)",
+     "from_old": true
+    }
+   ],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p03",
+   "lost": [
+    {
+     "what": "she comes by train from Timișoara",
+     "lasting": false,
+     "elsewhere": "mem_588427c12eb8"
+    },
+    {
+     "what": "planned Friday dinner: bean ciorbă with tarragon, baked quinces with walnuts",
+     "lasting": false,
+     "elsewhere": "mem_588427c12eb8"
+    },
+    {
+     "what": "planned Sunday lunch: fasole bătută, pumpkin tocăniță with mămăligă and telemea, plăcintă",
+     "lasting": false,
+     "elsewhere": "mem_588427c12eb8"
+    },
+    {
+     "what": "the menu is all meatless and without mushrooms",
+     "lasting": false,
+     "elsewhere": "mem_588427c12eb8"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p04",
+   "lost": [
+    {
+     "what": "the customer is a software company",
+     "lasting": true,
+     "elsewhere": "epi_6ffb0ebb6bde"
+    },
+    {
+     "what": "Andreea writes very politely, with full stops",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "38 lei each, 4,560 in total",
+     "lasting": false,
+     "elsewhere": "mem_5d4d420cf515"
+    },
+    {
+     "what": "each in a paper box with ribbon",
+     "lasting": false,
+     "elsewhere": "mem_34eeaa6e3cf4"
+    },
+    {
+     "what": "half in advance, 2,280 lei",
+     "lasting": false,
+     "elsewhere": "mem_5d4d420cf515"
+    },
+    {
+     "what": "the fridge must be empty before the dough",
+     "lasting": false,
+     "elsewhere": "mem_d25f763601f9"
+    },
+    {
+     "what": "she had mixed the date up with the school fair on Fri 4 Dec",
+     "lasting": false,
+     "elsewhere": "mem_20f5e4113279"
+    },
+    {
+     "what": "she copies everything into the big paper calendar by the flour scale",
+     "lasting": true,
+     "elsewhere": "mem_20f5e4113279"
+    },
+    {
+     "what": "the 2 Nov letter said 4 December; check whether it went out",
+     "lasting": false,
+     "elsewhere": "mem_5d4d420cf515"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p05",
+   "lost": [
+    {
+     "what": "she comes home by train",
+     "lasting": false,
+     "elsewhere": ""
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p06",
+   "lost": [
+    {
+     "what": "Mirela wants the dinner not to be a courtroom",
+     "lasting": false,
+     "elsewhere": ""
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p07",
+   "lost": [
+    {
+     "what": "the right hand goes numb at night",
+     "lasting": true,
+     "elsewhere": "mem_0ff5b1fb56d7"
+    },
+    {
+     "what": "it is the thumb and two fingers, for about a month, and she shakes the hand at 3 a.m.",
+     "lasting": true,
+     "elsewhere": "epi_8df8ef4d0136"
+    },
+    {
+     "what": "the family doctor suspected the nerve at the wrist and sent her for the test",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "the test was at 16:30",
+     "lasting": false,
+     "elsewhere": "mem_0ff5b1fb56d7"
+    },
+    {
+     "what": "she shapes everything with that hand",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "she is not good at resting and gets bad-tempered",
+     "lasting": true,
+     "elsewhere": "mem_0185cf1b3806"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p08",
+   "lost": [
+    {
+     "what": "the recipe was written as a printable file",
+     "lasting": false,
+     "elsewhere": ""
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p09",
+   "lost": [
+    {
+     "what": "the lower deck died Sat 31 Oct, partway through the potato bread",
+     "lasting": false,
+     "elsewhere": "mem_db3f0af40ca7"
+    },
+    {
+     "what": "Zoltan has been her repairman for many years",
+     "lasting": true,
+     "elsewhere": "mem_db3f0af40ca7"
+    },
+    {
+     "what": "he came Monday morning",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "parts in about a week",
+     "lasting": false,
+     "elsewhere": "mem_63619cb97bf3"
+    },
+    {
+     "what": "until then she has only the upper deck, 24 loaves",
+     "lasting": false,
+     "elsewhere": "mem_db3f0af40ca7"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p10",
+   "lost": [
+    {
+     "what": "the alternative is repairing the old oven for 6,900 lei",
+     "lasting": false,
+     "elsewhere": "mem_a9741097d904"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p11",
+   "lost": [
+    {
+     "what": "the right hand goes numb at night",
+     "lasting": true,
+     "elsewhere": "mem_30408dabf60a"
+    },
+    {
+     "what": "it is the thumb and two fingers, for about a month, and she wakes around 3 a.m. shaking the hand",
+     "lasting": true,
+     "elsewhere": "epi_6673952feb6e"
+    },
+    {
+     "what": "the family doctor suspected the nerve at the wrist and sent her for the test",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "the test was at 16:30",
+     "lasting": false,
+     "elsewhere": "mem_30408dabf60a"
+    },
+    {
+     "what": "she shapes everything with that hand",
+     "lasting": true,
+     "elsewhere": "mem_cba01cf06a48"
+    },
+    {
+     "what": "she is not good at resting and gets bad-tempered",
+     "lasting": true,
+     "elsewhere": "epi_6673952feb6e"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p12",
+   "lost": [
+    {
+     "what": "the customer is a software company",
+     "lasting": true,
+     "elsewhere": "mem_316282c52bd9"
+    },
+    {
+     "what": "Andreea writes very politely, with full stops",
+     "lasting": true,
+     "elsewhere": "mem_dbf5c89933ab"
+    },
+    {
+     "what": "38 lei each, 4,560 in total",
+     "lasting": false,
+     "elsewhere": "mem_dbf5c89933ab"
+    },
+    {
+     "what": "each in a paper box with ribbon",
+     "lasting": false,
+     "elsewhere": "mem_dbf5c89933ab"
+    },
+    {
+     "what": "50% advance, 2,280 lei",
+     "lasting": false,
+     "elsewhere": "mem_dbf5c89933ab"
+    },
+    {
+     "what": "she had mixed the date up with the school fair on Fri 4 Dec",
+     "lasting": false,
+     "elsewhere": "mem_0ff5b1fb56d7"
+    },
+    {
+     "what": "the big paper calendar by the flour scale is the only one she trusts",
+     "lasting": true,
+     "elsewhere": "mem_86c5d0ef9bea"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p13",
+   "lost": [],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p14",
+   "lost": [
+    {
+     "what": "the control board is burned too",
+     "lasting": false,
+     "elsewhere": "mem_7620ff15e938"
+    },
+    {
+     "what": "repair price 6,900 lei, up from 4,800",
+     "lasting": false,
+     "elsewhere": "mem_7620ff15e938"
+    },
+    {
+     "what": "4,800 was for the heating element and thermostat",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "Zoltan can't promise the upper deck will last to spring",
+     "lasting": false,
+     "elsewhere": "mem_7620ff15e938"
+    },
+    {
+     "what": "the old oven is from 2009",
+     "lasting": false,
+     "elsewhere": "mem_7620ff15e938"
+    },
+    {
+     "what": "it is older than her van",
+     "lasting": false,
+     "elsewhere": "epi_6673952feb6e"
+    },
+    {
+     "what": "for now only the upper deck works: 24 loaves a load, 50 minutes",
+     "lasting": false,
+     "elsewhere": "mem_c3b88d037052"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p15",
+   "lost": [
+    {
+     "what": "Mihai is her father-in-law",
+     "lasting": true,
+     "elsewhere": "epi_d3d2021322de"
+    },
+    {
+     "what": "he is 78",
+     "lasting": true,
+     "elsewhere": "epi_d3d2021322de"
+    },
+    {
+     "what": "he is diabetic",
+     "lasting": true,
+     "elsewhere": "epi_d3d2021322de"
+    },
+    {
+     "what": "he is stubborn",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "his name day is 8 November",
+     "lasting": true,
+     "elsewhere": "epi_d3d2021322de"
+    },
+    {
+     "what": "he will eat cake whether she brings one or not, so better it's hers",
+     "lasting": true,
+     "elsewhere": "epi_d3d2021322de"
+    },
+    {
+     "what": "she asked for very little sugar, not tasting like punishment",
+     "lasting": false,
+     "elsewhere": "mem_208f359e5b34"
+    },
+    {
+     "what": "the cake was for ten people",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "she has one 26 cm tin at home",
+     "lasting": true,
+     "elsewhere": ""
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p16",
+   "lost": [],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p17",
+   "lost": [
+    {
+     "what": "the party moved a day earlier, from Thu 3 Dec",
+     "lasting": false,
+     "elsewhere": "mem_7f118f18d74f"
+    },
+    {
+     "what": "dough on Mon 30 Nov with an overnight cold rest",
+     "lasting": false,
+     "elsewhere": "mem_d25f763601f9"
+    },
+    {
+     "what": "she doesn't rush cozonac",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "1 Dec is National Day and the bakery is closed",
+     "lasting": false,
+     "elsewhere": "mem_76e934b2b02d"
+    },
+    {
+     "what": "she wants to be home by 14:00",
+     "lasting": false,
+     "elsewhere": "mem_76e934b2b02d"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p18",
+   "lost": [
+    {
+     "what": "never raise it where others could hear, never unprompted",
+     "lasting": true,
+     "elsewhere": "sch_799ef5271053"
+    },
+    {
+     "what": "Sorin did a trial shift at the hotel on 5 Nov",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "the offer was 6,500 lei plus a room for three months",
+     "lasting": false,
+     "elsewhere": "mem_208f359e5b34"
+    },
+    {
+     "what": "he told Mirela in the storeroom with the radio loud because of Dorina",
+     "lasting": false,
+     "elsewhere": "epi_d3d2021322de"
+    },
+    {
+     "what": "she can't reach 6,500, could go to about 5,500",
+     "lasting": false,
+     "elsewhere": "mem_208f359e5b34"
+    },
+    {
+     "what": "he gets 4,900 now",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "he hates working Sundays",
+     "lasting": true,
+     "elsewhere": "epi_d3d2021322de"
+    },
+    {
+     "what": "she asked how to tell him without begging or sounding offended",
+     "lasting": false,
+     "elsewhere": "epi_d3d2021322de"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p19",
+   "lost": [],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p20",
+   "lost": [
+    {
+     "what": "the 2 Nov letter was drafted with 4 Dec as the date",
+     "lasting": false,
+     "elsewhere": "mem_5d4d420cf515"
+    },
+    {
+     "what": "I asked Mirela to check whether it went out and send a correction; no answer yet",
+     "lasting": false,
+     "elsewhere": "mem_cba01cf06a48"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p21",
+   "lost": [
+    {
+     "what": "Sorin is her baker, 33",
+     "lasting": true,
+     "elsewhere": "mem_7933b1420ee2"
+    },
+    {
+     "what": "the best hands she ever had there",
+     "lasting": true,
+     "elsewhere": "mem_7933b1420ee2"
+    },
+    {
+     "what": "he told her honestly before going, and she respects that",
+     "lasting": false,
+     "elsewhere": "mem_7933b1420ee2"
+    },
+    {
+     "what": "he earns 4,900 lei in the hand",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "Dorina is kind but by noon all of Mănăștur would know",
+     "lasting": true,
+     "elsewhere": "mem_7933b1420ee2"
+    },
+    {
+     "what": "Radu plays backgammon with Sorin's father",
+     "lasting": true,
+     "elsewhere": "mem_7933b1420ee2"
+    },
+    {
+     "what": "Sorin's father knows nothing",
+     "lasting": true,
+     "elsewhere": "mem_7933b1420ee2"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p22",
+   "lost": [
+    {
+     "what": "Ilinca called on Sun 8 Nov with the news",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "she would begin again next autumn in Cluj",
+     "lasting": true,
+     "elsewhere": "epi_e20f43c3e66b"
+    },
+    {
+     "what": "landscape for her means gardens and parks",
+     "lasting": true,
+     "elsewhere": "epi_e20f43c3e66b"
+    },
+    {
+     "what": "Mirela was quiet, which for her is rare",
+     "lasting": false,
+     "elsewhere": "epi_e20f43c3e66b"
+    },
+    {
+     "what": "Radu said two years thrown away",
+     "lasting": false,
+     "elsewhere": "mem_f8dee470f901"
+    },
+    {
+     "what": "Radu and Ilinca weren't speaking",
+     "lasting": false,
+     "elsewhere": "epi_e20f43c3e66b"
+    },
+    {
+     "what": "Mirela understands her",
+     "lasting": true,
+     "elsewhere": "mem_ca2cee44fa77"
+    },
+    {
+     "what": "she wanted help with what to say to Radu before Friday",
+     "lasting": false,
+     "elsewhere": "mem_5d48b609abb5"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p23",
+   "lost": [
+    {
+     "what": "she visited the oven on Thu 5 Nov",
+     "lasting": false,
+     "elsewhere": "epi_54c1a2bce0b5"
+    },
+    {
+     "what": "Nelu had a pizza place and closed it because of his back",
+     "lasting": false,
+     "elsewhere": "epi_54c1a2bce0b5"
+    },
+    {
+     "what": "the oven is clean and the stone whole",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "the tired seal is on the middle deck",
+     "lasting": false,
+     "elsewhere": "mem_a9741097d904"
+    },
+    {
+     "what": "the first price was 21,000",
+     "lasting": false,
+     "elsewhere": "mem_0ff5b1fb56d7"
+    },
+    {
+     "what": "she pays Zoltan 200 lei for the morning",
+     "lasting": false,
+     "elsewhere": "epi_54c1a2bce0b5"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p24",
+   "lost": [
+    {
+     "what": "she went to see it on Thu 5 Nov",
+     "lasting": false,
+     "elsewhere": "epi_d3d2021322de"
+    },
+    {
+     "what": "it is a used three-deck electric oven",
+     "lasting": true,
+     "elsewhere": "mem_7620ff15e938"
+    },
+    {
+     "what": "Nelu closed his pizza place because of his back",
+     "lasting": false,
+     "elsewhere": "epi_d3d2021322de"
+    },
+    {
+     "what": "the oven is clean and the stones whole",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "the worn seal is on the middle deck",
+     "lasting": false,
+     "elsewhere": "mem_7620ff15e938"
+    },
+    {
+     "what": "the price came down from 21,000 to 18,500",
+     "lasting": false,
+     "elsewhere": "mem_7620ff15e938"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p25",
+   "lost": [
+    {
+     "what": "the oven needs three-phase supply on a 32 A line",
+     "lasting": true,
+     "elsewhere": "mem_a9741097d904"
+    },
+    {
+     "what": "check with Mirela that three-phase supply is confirmed before the oven comes",
+     "lasting": false,
+     "elsewhere": "mem_a9741097d904"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p26",
+   "lost": [
+    {
+     "what": "the party moved a day earlier, from Thu 3 Dec",
+     "lasting": false,
+     "elsewhere": "mem_f8dee470f901"
+    },
+    {
+     "what": "dough on 30 Nov, resting overnight in the cold",
+     "lasting": false,
+     "elsewhere": "mem_08e7ca20794d"
+    },
+    {
+     "what": "baked in the new three-deck oven",
+     "lasting": false,
+     "elsewhere": "mem_08e7ca20794d"
+    },
+    {
+     "what": "she wants to be home by 14:00 on 1 Dec",
+     "lasting": false,
+     "elsewhere": "mem_08e7ca20794d"
+    },
+    {
+     "what": "Radu wants beans with sausage and the parade",
+     "lasting": false,
+     "elsewhere": "mem_08e7ca20794d"
+    },
+    {
+     "what": "she doesn't rush cozonac",
+     "lasting": true,
+     "elsewhere": "mem_08e7ca20794d"
+    },
+    {
+     "what": "the fridge must be empty by 30 Nov",
+     "lasting": false,
+     "elsewhere": "mem_08e7ca20794d"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p27",
+   "lost": [
+    {
+     "what": "Ilinca called on Sunday night, 8 Nov, with the news",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "she would start again next autumn",
+     "lasting": true,
+     "elsewhere": "epi_d3b80432bbc9"
+    },
+    {
+     "what": "landscape for her means gardens and parks",
+     "lasting": true,
+     "elsewhere": "epi_d3b80432bbc9"
+    },
+    {
+     "what": "Mirela went quiet, which for her is rare",
+     "lasting": false,
+     "elsewhere": "epi_d3b80432bbc9"
+    },
+    {
+     "what": "Radu said two years thrown away",
+     "lasting": false,
+     "elsewhere": "mem_7f118f18d74f"
+    },
+    {
+     "what": "Radu and Ilinca weren't speaking",
+     "lasting": false,
+     "elsewhere": "mem_2d55da9cab4a"
+    },
+    {
+     "what": "Mirela thinks she understands her daughter",
+     "lasting": true,
+     "elsewhere": "mem_e63a907fe64f"
+    },
+    {
+     "what": "she asked for help with what to say to Radu before the dinner",
+     "lasting": false,
+     "elsewhere": "mem_781fb2072670"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p28",
+   "lost": [
+    {
+     "what": "it is Sorin's interview, at a hotel in Sibiu",
+     "lasting": false,
+     "elsewhere": "mem_d19d30fe6411"
+    },
+    {
+     "what": "Sorin is her baker, the best hands she ever had there",
+     "lasting": true,
+     "elsewhere": "mem_cba01cf06a48"
+    },
+    {
+     "what": "he is 33",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "he told her honestly before going, and she respects that",
+     "lasting": false,
+     "elsewhere": "epi_6ffb0ebb6bde"
+    },
+    {
+     "what": "she pays him 4,900 lei in the hand",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "who mustn't hear: Dorina, Radu, Sorin's father",
+     "lasting": true,
+     "elsewhere": "mem_211aa47fd0de"
+    },
+    {
+     "what": "never raise it where others could hear, never unprompted",
+     "lasting": true,
+     "elsewhere": "sch_799ef5271053"
+    },
+    {
+     "what": "Dorina is a good soul but by noon all Mănăștur would know",
+     "lasting": true,
+     "elsewhere": "mem_1277850faf05"
+    },
+    {
+     "what": "Radu plays backgammon with Sorin's father",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "Sorin's father knows nothing",
+     "lasting": true,
+     "elsewhere": "epi_6ffb0ebb6bde"
+    },
+    {
+     "what": "she asked for help with what to offer him besides money",
+     "lasting": false,
+     "elsewhere": "mem_d19d30fe6411"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p29",
+   "lost": [
+    {
+     "what": "he did a trial shift at the hotel on 5 Nov",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "the offer was 6,500 lei plus a room for three months",
+     "lasting": false,
+     "elsewhere": "mem_1249d0fb4fd2"
+    },
+    {
+     "what": "he had to answer by 15 Nov",
+     "lasting": false,
+     "elsewhere": "mem_1249d0fb4fd2"
+    },
+    {
+     "what": "he told Mirela in the storeroom with the radio loud because of Dorina",
+     "lasting": false,
+     "elsewhere": "epi_54c1a2bce0b5"
+    },
+    {
+     "what": "she can't reach 6,500, could go to about 5,500",
+     "lasting": false,
+     "elsewhere": "mem_1249d0fb4fd2"
+    },
+    {
+     "what": "he hates working Sundays",
+     "lasting": true,
+     "elsewhere": "epi_54c1a2bce0b5"
+    },
+    {
+     "what": "she asked how to say it without begging or sounding offended",
+     "lasting": false,
+     "elsewhere": "mem_1249d0fb4fd2"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p30",
+   "lost": [
+    {
+     "what": "never where others could hear, never unprompted",
+     "lasting": true,
+     "elsewhere": "sch_799ef5271053"
+    },
+    {
+     "what": "Sorin is 33",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "he is her best baker",
+     "lasting": true,
+     "elsewhere": "mem_cba01cf06a48"
+    },
+    {
+     "what": "he earns 4,900 lei in the hand",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "he told her honestly about the hotel",
+     "lasting": false,
+     "elsewhere": "epi_6ffb0ebb6bde"
+    },
+    {
+     "what": "the 5 Nov interview became a trial shift",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "the offer was 6,500 lei plus a room, answer by 15 Nov",
+     "lasting": false,
+     "elsewhere": "mem_208f359e5b34"
+    },
+    {
+     "what": "Mirela could reach about 5,500",
+     "lasting": false,
+     "elsewhere": "mem_208f359e5b34"
+    },
+    {
+     "what": "he hates Sundays",
+     "lasting": true,
+     "elsewhere": "epi_d3d2021322de"
+    },
+    {
+     "what": "advice for the talk: one number once, no Sundays, she won't be angry, ask what else would keep him",
+     "lasting": false,
+     "elsewhere": "epi_d3d2021322de"
+    },
+    {
+     "what": "the sums must include the oven bought for 17,800",
+     "lasting": false,
+     "elsewhere": "mem_7620ff15e938"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p31",
+   "lost": [
+    {
+     "what": "Mihai is her father-in-law",
+     "lasting": true,
+     "elsewhere": "mem_917d7fdc1933"
+    },
+    {
+     "what": "he is 78",
+     "lasting": true,
+     "elsewhere": "mem_917d7fdc1933"
+    },
+    {
+     "what": "he is diabetic",
+     "lasting": true,
+     "elsewhere": "mem_917d7fdc1933"
+    },
+    {
+     "what": "he is stubborn",
+     "lasting": true,
+     "elsewhere": "mem_917d7fdc1933"
+    },
+    {
+     "what": "his name day is 8 November",
+     "lasting": true,
+     "elsewhere": "epi_54c1a2bce0b5"
+    },
+    {
+     "what": "he eats cake whether she brings one or not, so she brings her own",
+     "lasting": true,
+     "elsewhere": "mem_917d7fdc1933"
+    },
+    {
+     "what": "the cake was to have very little sugar",
+     "lasting": false,
+     "elsewhere": "mem_1249d0fb4fd2"
+    },
+    {
+     "what": "it was for ten people",
+     "lasting": false,
+     "elsewhere": ""
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p32",
+   "lost": [
+    {
+     "what": "Sorin is 33",
+     "lasting": true,
+     "elsewhere": "mem_7933b1420ee2"
+    },
+    {
+     "what": "the best hands she ever had there",
+     "lasting": true,
+     "elsewhere": "mem_7933b1420ee2"
+    },
+    {
+     "what": "he earns 4,900 lei in the hand",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "she respects that he told her first",
+     "lasting": false,
+     "elsewhere": "mem_7933b1420ee2"
+    },
+    {
+     "what": "Dorina is kind but by noon all of Mănăștur would know",
+     "lasting": true,
+     "elsewhere": "mem_7933b1420ee2"
+    },
+    {
+     "what": "Radu plays backgammon with Sorin's father",
+     "lasting": true,
+     "elsewhere": "mem_7933b1420ee2"
+    },
+    {
+     "what": "Sorin's father knows nothing",
+     "lasting": true,
+     "elsewhere": "mem_7933b1420ee2"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p33",
+   "lost": [
+    {
+     "what": "the control board is burned",
+     "lasting": false,
+     "elsewhere": "mem_a9741097d904"
+    },
+    {
+     "what": "the heating element and thermostat are gone too",
+     "lasting": false,
+     "elsewhere": "epi_f598edbf99fd"
+    },
+    {
+     "what": "the first quote was 4,800",
+     "lasting": false,
+     "elsewhere": "mem_63619cb97bf3"
+    },
+    {
+     "what": "Zoltan can't promise the upper deck will last to spring",
+     "lasting": false,
+     "elsewhere": "mem_a9741097d904"
+    },
+    {
+     "what": "the old oven is from 2009",
+     "lasting": false,
+     "elsewhere": "mem_a9741097d904"
+    },
+    {
+     "what": "it is older than her van",
+     "lasting": false,
+     "elsewhere": ""
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p34",
+   "lost": [
+    {
+     "what": "the lower deck died Sat 31 Oct",
+     "lasting": false,
+     "elsewhere": "mem_7620ff15e938"
+    },
+    {
+     "what": "it died in the middle of the potato bread",
+     "lasting": false,
+     "elsewhere": "epi_6ffb0ebb6bde"
+    },
+    {
+     "what": "Zoltan has repaired the oven for years",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "he came on 2 Nov",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "parts in about a week",
+     "lasting": false,
+     "elsewhere": "epi_6ffb0ebb6bde"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  }
+ ],
+ "notes": [
+  {
+   "note": "n01",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n02",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n03",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n04",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n05",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n06",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n07",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n08",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n09",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n10",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n11",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n12",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n13",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n14",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n15",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n16",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n17",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n18",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n19",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n20",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n21",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n22",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n23",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n24",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n25",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n26",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n27",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n28",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n29",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n30",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n31",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n32",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n33",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n34",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n35",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n36",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n37",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n38",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n39",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n40",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n41",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n42",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n43",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n44",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n45",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n46",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n47",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n48",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n49",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n50",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n51",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n52",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n53",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n54",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n55",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n56",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n57",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n58",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n59",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n60",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n61",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n62",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n63",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  }
+ ]
+}

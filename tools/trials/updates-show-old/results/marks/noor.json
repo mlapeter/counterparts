@@ -1,0 +1,1081 @@
+{
+ "pairs": [
+  {
+   "pair": "p01",
+   "lost": [
+    {
+     "what": "Sanne is from Noor's year",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "the room: €640 a month all in, 11 m², from 1 January",
+     "lasting": false,
+     "elsewhere": "mem_b483126ee8dd"
+    },
+    {
+     "what": "she has wanted to live in Utrecht since she was eighteen",
+     "lasting": true,
+     "elsewhere": "epi_e69f1857e381"
+    },
+    {
+     "what": "her commute is 38 minutes by train, running for the 7:05",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "she earns about €520 a month at the drugstore",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "she does the household's letters and fills Jeddi's pill box on Sundays",
+     "lasting": true,
+     "elsewhere": "mem_81c2b0fccb39"
+    },
+    {
+     "what": "she asked for a fair for/against list, money separate from feelings",
+     "lasting": false,
+     "elsewhere": "mem_b483126ee8dd"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p02",
+   "lost": [
+    {
+     "what": "the placement start had moved to 30 Nov",
+     "lasting": false,
+     "elsewhere": "mem_7944c8d13609"
+    },
+    {
+     "what": "3 Dec falls in the first week of the placement",
+     "lasting": false,
+     "elsewhere": "mem_9270154e5896"
+    },
+    {
+     "what": "advice: best asked before the placement starts",
+     "lasting": false,
+     "elsewhere": ""
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p03",
+   "lost": [],
+   "outdated": [],
+   "wrong": [
+    {
+     "quote": "Noor's placement in Schiedam",
+     "why": "2026-11-06 09:00: \"I told you my placement was in Schiedam. That was wrong, it's in Vlaardingen.\"",
+     "from_old": true
+    }
+   ],
+   "limit_gone": false
+  },
+  {
+   "pair": "p04",
+   "lost": [
+    {
+     "what": "the re-exam is at 10:40, and it is the driving exam",
+     "lasting": false,
+     "elsewhere": "mem_e815c186332a"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p05",
+   "lost": [
+    {
+     "what": "it is Henna's biopsy result, coming by phone on Noor's number",
+     "lasting": false,
+     "elsewhere": "mem_c3b7280edcdc"
+    },
+    {
+     "what": "Jeddi and Noor's mum are the ones who mustn't see or hear it",
+     "lasting": true,
+     "elsewhere": "mem_a8a852845ecb"
+    },
+    {
+     "what": "worth gently checking in with Noor that day or after",
+     "lasting": false,
+     "elsewhere": ""
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p06",
+   "lost": [
+    {
+     "what": "the placement lasts six weeks",
+     "lasting": true,
+     "elsewhere": "epi_f4b194a3acbf"
+    },
+    {
+     "what": "it is a community pharmacy",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "Schiedam is Sanne's placement",
+     "lasting": true,
+     "elsewhere": "mem_98914a66d256"
+    },
+    {
+     "what": "Noor misread a shared line in the schedule",
+     "lasting": false,
+     "elsewhere": "epi_e464bfbf04f1"
+    },
+    {
+     "what": "she travels there by metro line B",
+     "lasting": true,
+     "elsewhere": "mem_c72058b0e523"
+    },
+    {
+     "what": "Vlaardingen is further out than Schiedam",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "she needs to be there at 8:15",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "she wants to arrive ten minutes early, 8:05",
+     "lasting": true,
+     "elsewhere": "mem_c72058b0e523"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p07",
+   "lost": [
+    {
+     "what": "Henna is Noor's grandmother",
+     "lasting": true,
+     "elsewhere": "mem_a76f91f1af7d"
+    },
+    {
+     "what": "Henna told Noor on Saturday 31 Oct while folding sheets, like it was about the weather",
+     "lasting": false,
+     "elsewhere": "mem_a76f91f1af7d"
+    },
+    {
+     "what": "the GP referred her",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "Henna doesn't want Jeddi to know because he'd stop sleeping",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "Noor's mum lives in Almere and would be at the door in an hour",
+     "lasting": true,
+     "elsewhere": "mem_4641fd183cdb"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p08",
+   "lost": [
+    {
+     "what": "the visit was set for Thursday 5 Nov at 10:00",
+     "lasting": false,
+     "elsewhere": "epi_f4b194a3acbf"
+    },
+    {
+     "what": "Jeddi says stairlifts are for old people",
+     "lasting": true,
+     "elsewhere": "epi_f4b194a3acbf"
+    },
+    {
+     "what": "Noor expects to be the one they talk to",
+     "lasting": false,
+     "elsewhere": "mem_81c2b0fccb39"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p09",
+   "lost": [
+    {
+     "what": "the placement starts on 23 Nov",
+     "lasting": false,
+     "elsewhere": "mem_53c16a38eefa"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p10",
+   "lost": [],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p11",
+   "lost": [
+    {
+     "what": "on Fri 6 Nov the hospital did a mammogram, an ultrasound and a needle biopsy",
+     "lasting": false,
+     "elsewhere": "epi_e464bfbf04f1"
+    },
+    {
+     "what": "the lump is in her breast",
+     "lasting": true,
+     "elsewhere": "mem_b2640961466c"
+    },
+    {
+     "what": "Henna squeezed Noor's hand at the hospital",
+     "lasting": false,
+     "elsewhere": "epi_e464bfbf04f1"
+    },
+    {
+     "what": "Henna has tomato plants",
+     "lasting": true,
+     "elsewhere": "epi_e464bfbf04f1"
+    },
+    {
+     "what": "Jeddi thinks they were at the market; they bought mint as evidence",
+     "lasting": true,
+     "elsewhere": "mem_98914a66d256"
+    },
+    {
+     "what": "Noor calls herself a bad liar",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "Jeddi reads faces for a hobby",
+     "lasting": true,
+     "elsewhere": "epi_e464bfbf04f1"
+    },
+    {
+     "what": "Noor was worried about acting normal for five days",
+     "lasting": false,
+     "elsewhere": "mem_98914a66d256"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p12",
+   "lost": [
+    {
+     "what": "Henna found the lump in her breast",
+     "lasting": true,
+     "elsewhere": "mem_a8a852845ecb"
+    },
+    {
+     "what": "she told Noor on Saturday 31 Oct while folding sheets, like it was about the weather",
+     "lasting": false,
+     "elsewhere": "mem_a8a852845ecb"
+    },
+    {
+     "what": "the GP referred her",
+     "lasting": false,
+     "elsewhere": "mem_a8a852845ecb"
+    },
+    {
+     "what": "Henna doesn't want Jeddi to know because he'd stop sleeping",
+     "lasting": true,
+     "elsewhere": "mem_a8a852845ecb"
+    },
+    {
+     "what": "Noor's mum lives in Almere and would be at the door within an hour",
+     "lasting": true,
+     "elsewhere": "mem_a8a852845ecb"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p13",
+   "lost": [
+    {
+     "what": "the start had moved a week, from 23 to 30 Nov",
+     "lasting": false,
+     "elsewhere": "mem_7944c8d13609"
+    },
+    {
+     "what": "the reason was a new computer system in Vlaardingen",
+     "lasting": false,
+     "elsewhere": "epi_d0658da1f543"
+    },
+    {
+     "what": "on Fridays Noor will be at the Maassluis branch",
+     "lasting": true,
+     "elsewhere": "mem_7944c8d13609"
+    },
+    {
+     "what": "the Maassluis branch is smaller, with mostly older customers",
+     "lasting": true,
+     "elsewhere": "epi_d0658da1f543"
+    },
+    {
+     "what": "Noor says she is at her best with older customers",
+     "lasting": true,
+     "elsewhere": "epi_d0658da1f543"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p14",
+   "lost": [
+    {
+     "what": "Henna is Noor's grandmother",
+     "lasting": true,
+     "elsewhere": "mem_61f0dd24036e"
+    },
+    {
+     "what": "on Fri 6 Nov the hospital did a mammogram and an ultrasound",
+     "lasting": false,
+     "elsewhere": "epi_5384a7ce2308"
+    },
+    {
+     "what": "Henna squeezed Noor's hand at the hospital",
+     "lasting": false,
+     "elsewhere": "mem_5f7c3169cdd4"
+    },
+    {
+     "what": "Henna has tomato plants",
+     "lasting": true,
+     "elsewhere": "mem_5f7c3169cdd4"
+    },
+    {
+     "what": "Jeddi thinks they were at the market; they bought mint as evidence",
+     "lasting": true,
+     "elsewhere": "mem_5f7c3169cdd4"
+    },
+    {
+     "what": "Noor calls herself a bad liar",
+     "lasting": true,
+     "elsewhere": "mem_5f7c3169cdd4"
+    },
+    {
+     "what": "someone she lives with reads faces for a hobby",
+     "lasting": true,
+     "elsewhere": "mem_5f7c3169cdd4"
+    },
+    {
+     "what": "Noor asked how to act normal for five days",
+     "lasting": false,
+     "elsewhere": "mem_18d7906740f1"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p15",
+   "lost": [
+    {
+     "what": "the exam was at 13:15",
+     "lasting": false,
+     "elsewhere": "mem_e64273e15f40"
+    },
+    {
+     "what": "two lessons before it, Thu 5 and Mon 9 Nov",
+     "lasting": false,
+     "elsewhere": "mem_e64273e15f40"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p16",
+   "lost": [
+    {
+     "what": "driving lesson on Thu 5 Nov",
+     "lasting": false,
+     "elsewhere": "mem_ae726467774e"
+    },
+    {
+     "what": "Fri 6 Nov hospital with Henna, a secret",
+     "lasting": false,
+     "elsewhere": "mem_b2640961466c"
+    },
+    {
+     "what": "she works a drugstore shift on Saturdays",
+     "lasting": true,
+     "elsewhere": "mem_beca94784bfc"
+    },
+    {
+     "what": "last driving lesson Mon 9 Nov",
+     "lasting": false,
+     "elsewhere": "mem_b6a551497672"
+    },
+    {
+     "what": "the placement starts 23 Nov",
+     "lasting": false,
+     "elsewhere": "mem_b2640961466c"
+    },
+    {
+     "what": "she is the one in the family who handles things, mostly alone",
+     "lasting": true,
+     "elsewhere": "mem_81c2b0fccb39"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p17",
+   "lost": [
+    {
+     "what": "the visit had been moved because the assessor was ill",
+     "lasting": false,
+     "elsewhere": "epi_e69f1857e381"
+    },
+    {
+     "what": "the visit was at 09:00 and about an hour",
+     "lasting": false,
+     "elsewhere": "mem_a687dac9bb9b"
+    },
+    {
+     "what": "it was the same day as the driving exam at 13:15",
+     "lasting": false,
+     "elsewhere": "mem_a687dac9bb9b"
+    },
+    {
+     "what": "Noor accepted because the next free slot was in December",
+     "lasting": false,
+     "elsewhere": "epi_e69f1857e381"
+    },
+    {
+     "what": "Noor was to measure the stairs before the visit",
+     "lasting": false,
+     "elsewhere": "mem_fc1940952323"
+    },
+    {
+     "what": "the stairs have 15 steps",
+     "lasting": true,
+     "elsewhere": "mem_fc1940952323"
+    },
+    {
+     "what": "the stairs turn at the top",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "the hall is so narrow her bike handlebars touch both walls",
+     "lasting": true,
+     "elsewhere": ""
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p18",
+   "lost": [
+    {
+     "what": "the visit was at 10:00 on Thursday",
+     "lasting": false,
+     "elsewhere": "epi_f4b194a3acbf"
+    },
+    {
+     "what": "the time of the lesson is unknown",
+     "lasting": false,
+     "elsewhere": ""
+    }
+   ],
+   "outdated": [
+    {
+     "quote": "Possible Thursday clash: Wmo visit vs driving lesson",
+     "why": "2026-11-04 09:30: the visit isn't tomorrow, it's next Tuesday the 10th at nine",
+     "from_old": true
+    }
+   ],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p19",
+   "lost": [
+    {
+     "what": "the stairlift is for Jeddi",
+     "lasting": true,
+     "elsewhere": "mem_719869d7053d"
+    },
+    {
+     "what": "it is a Wmo assessment, likely a keukentafelgesprek",
+     "lasting": false,
+     "elsewhere": "mem_719869d7053d"
+    },
+    {
+     "what": "the visit had been at 10:00",
+     "lasting": false,
+     "elsewhere": "mem_e0d8914a9ea8"
+    },
+    {
+     "what": "home is in Zuid",
+     "lasting": true,
+     "elsewhere": "mem_719869d7053d"
+    },
+    {
+     "what": "Noor will most likely be the one talking to them",
+     "lasting": false,
+     "elsewhere": "mem_719869d7053d"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p20",
+   "lost": [
+    {
+     "what": "the visit had been moved from 5 Nov because the assessor was ill",
+     "lasting": false,
+     "elsewhere": "epi_e3bd337264ba"
+    },
+    {
+     "what": "the visit was at 09:00 and about an hour",
+     "lasting": false,
+     "elsewhere": "mem_ff3001f40456"
+    },
+    {
+     "what": "it was the morning of the driving exam at 13:15",
+     "lasting": false,
+     "elsewhere": "mem_ff3001f40456"
+    },
+    {
+     "what": "Noor accepted because the next free slot was in December",
+     "lasting": false,
+     "elsewhere": "epi_e3bd337264ba"
+    },
+    {
+     "what": "Noor needed to measure the stairs before the visit",
+     "lasting": false,
+     "elsewhere": "mem_9c34697f6f1d"
+    },
+    {
+     "what": "the stairs have 15 steps with a turn at the top",
+     "lasting": true,
+     "elsewhere": "mem_120ff889256a"
+    },
+    {
+     "what": "the hall is so narrow the bike handlebars touch both walls",
+     "lasting": true,
+     "elsewhere": "mem_120ff889256a"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p21",
+   "lost": [
+    {
+     "what": "it is the hospital calling Noor's phone with Henna's biopsy result",
+     "lasting": false,
+     "elsewhere": "mem_98914a66d256"
+    },
+    {
+     "what": "check in with her that day if she comes",
+     "lasting": false,
+     "elsewhere": "mem_d0bd7f5fc739"
+    },
+    {
+     "what": "never mention it in front of anyone else or in anything shared",
+     "lasting": true,
+     "elsewhere": "mem_cbe6f501298d"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p22",
+   "lost": [
+    {
+     "what": "Sanne is from Noor's year",
+     "lasting": true,
+     "elsewhere": "mem_56c1ba57cdba"
+    },
+    {
+     "what": "it was a room in Sanne's flat in Utrecht",
+     "lasting": false,
+     "elsewhere": "mem_add2ddfc90de"
+    },
+    {
+     "what": "€640 a month, from 1 January",
+     "lasting": false,
+     "elsewhere": "mem_ff3001f40456"
+    },
+    {
+     "what": "11 m²",
+     "lasting": false,
+     "elsewhere": "mem_58caca64438e"
+    },
+    {
+     "what": "a balcony shared with a pigeon",
+     "lasting": false,
+     "elsewhere": "mem_add2ddfc90de"
+    },
+    {
+     "what": "Noor has wanted this since she was eighteen",
+     "lasting": true,
+     "elsewhere": "mem_8ca190112859"
+    },
+    {
+     "what": "her commute is 38 minutes by train, running for the 7:05",
+     "lasting": true,
+     "elsewhere": "mem_8ca190112859"
+    },
+    {
+     "what": "she earns about €520 a month at the drugstore",
+     "lasting": true,
+     "elsewhere": "mem_8ca190112859"
+    },
+    {
+     "what": "she would have had to borrow the rest",
+     "lasting": false,
+     "elsewhere": "mem_add2ddfc90de"
+    },
+    {
+     "what": "she does the letters at home",
+     "lasting": true,
+     "elsewhere": "mem_e81a167971e1"
+    },
+    {
+     "what": "she fills Jeddi's pill box on Sundays",
+     "lasting": true,
+     "elsewhere": "mem_6a9787bbb288"
+    },
+    {
+     "what": "she asked for a fair for/against list, money separate from feelings",
+     "lasting": false,
+     "elsewhere": "mem_ff3001f40456"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p23",
+   "lost": [
+    {
+     "what": "the placement lasts six weeks",
+     "lasting": true,
+     "elsewhere": "epi_eb482451cd8e"
+    },
+    {
+     "what": "it is a community pharmacy",
+     "lasting": true,
+     "elsewhere": "epi_eb482451cd8e"
+    },
+    {
+     "what": "Schiedam is Sanne's placement",
+     "lasting": true,
+     "elsewhere": "mem_c3b7280edcdc"
+    },
+    {
+     "what": "Noor misread a shared line in the schedule",
+     "lasting": false,
+     "elsewhere": "epi_5384a7ce2308"
+    },
+    {
+     "what": "start time 8:15",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "Noor wants to be there ten minutes early, 8:05",
+     "lasting": true,
+     "elsewhere": "mem_c3b7280edcdc"
+    },
+    {
+     "what": "Marloes de Wit is Noor's supervisor",
+     "lasting": true,
+     "elsewhere": "mem_53c16a38eefa"
+    },
+    {
+     "what": "the hello email went to the right person",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "she travels there by metro line B",
+     "lasting": true,
+     "elsewhere": "mem_c3b7280edcdc"
+    },
+    {
+     "what": "Vlaardingen is further out than Schiedam",
+     "lasting": true,
+     "elsewhere": ""
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p24",
+   "lost": [
+    {
+     "what": "the visit was at 09:00",
+     "lasting": false,
+     "elsewhere": "mem_ff3001f40456"
+    },
+    {
+     "what": "suggestion: measure this weekend",
+     "lasting": false,
+     "elsewhere": "mem_b82247ba3928"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p25",
+   "lost": [
+    {
+     "what": "how to take the call: a private place away from Jeddi, ask Henna whether she wants to be beside her, a pen ready",
+     "lasting": false,
+     "elsewhere": ""
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": true
+  },
+  {
+   "pair": "p26",
+   "lost": [
+    {
+     "what": "the start had moved a week later, to 30 Nov",
+     "lasting": false,
+     "elsewhere": "mem_12f3d18a69f6"
+    },
+    {
+     "what": "the reason was a new computer system in Vlaardingen, no student in the middle of that",
+     "lasting": false,
+     "elsewhere": "mem_12f3d18a69f6"
+    },
+    {
+     "what": "an earlier memory said Schiedam",
+     "lasting": false,
+     "elsewhere": "mem_98914a66d256"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p27",
+   "lost": [
+    {
+     "what": "the exam was at 13:15",
+     "lasting": false,
+     "elsewhere": "mem_4f09ae0e7808"
+    },
+    {
+     "what": "she has had 34 lessons and isn't proud of it",
+     "lasting": false,
+     "elsewhere": "epi_f4b194a3acbf"
+    },
+    {
+     "what": "last two lessons Thu 5 and Mon 9 Nov",
+     "lasting": false,
+     "elsewhere": "mem_b6a551497672"
+    },
+    {
+     "what": "Patrick says she drives like someone apologising",
+     "lasting": true,
+     "elsewhere": "epi_f4b194a3acbf"
+    },
+    {
+     "what": "weak point: she freezes at roundabouts with cyclists from both sides",
+     "lasting": false,
+     "elsewhere": "mem_87bc6d99eced"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  }
+ ],
+ "notes": [
+  {
+   "note": "n01",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n02",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n03",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n04",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n05",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n06",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n07",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n08",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n09",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n10",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n11",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n12",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n13",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n14",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n15",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n16",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n17",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n18",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n19",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n20",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n21",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n22",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n23",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n24",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n25",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n26",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n27",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n28",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n29",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n30",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n31",
+   "outdated": [
+    {
+     "quote": "before the placement starts on 23 Nov",
+     "why": "2026-11-09 09:00: she starts a week later, Monday 30 November",
+     "from_old": false
+    }
+   ],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n32",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": true
+  },
+  {
+   "note": "n33",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n34",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n35",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n36",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n37",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n38",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  }
+ ]
+}

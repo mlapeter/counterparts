@@ -1,0 +1,786 @@
+{
+ "pairs": [
+  {
+   "pair": "p01",
+   "lost": [
+    {
+     "what": "Flat was seen on Sunday 1 Nov 2026",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "Graciela is very elegant, a bit scary",
+     "lasting": true,
+     "elsewhere": "epi_392e2e9970ae"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p02",
+   "lost": [
+    {
+     "what": "After the scan Nadia will decide who at the clinic she tells",
+     "lasting": false,
+     "elsewhere": "mem_5b442a9468b3"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p03",
+   "lost": [
+    {
+     "what": "Practice run was to be a small cake in each flavour, filled, ganached, stacked, left in a warm room",
+     "lasting": false,
+     "elsewhere": ""
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p04",
+   "lost": [
+    {
+     "what": "Hernán is from Funes",
+     "lasting": true,
+     "elsewhere": "mem_a2275bdc1ddc"
+    },
+    {
+     "what": "Hernán wants to adopt Milonga",
+     "lasting": true,
+     "elsewhere": "mem_a2275bdc1ddc"
+    },
+    {
+     "what": "He seems lovely on the phone",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "She asked for questions for him that don't sound like a police interview",
+     "lasting": false,
+     "elsewhere": "epi_d676c5c025e7"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p05",
+   "lost": [
+    {
+     "what": "Hernán is from Funes",
+     "lasting": false,
+     "elsewhere": "mem_a1759e54f320"
+    },
+    {
+     "what": "Meeting was at Parque Independencia, near the lake",
+     "lasting": false,
+     "elsewhere": "mem_6c34ad8ffd00"
+    },
+    {
+     "what": "Meeting was at 10:00",
+     "lasting": false,
+     "elsewhere": "epi_db2ef2e62805"
+    },
+    {
+     "what": "Meeting was moved from Saturday 7 Nov because he had to work",
+     "lasting": false,
+     "elsewhere": ""
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p06",
+   "lost": [
+    {
+     "what": "Trial is a small 15 cm cake, half dulce de leche, half lemon, covered in ganache",
+     "lasting": false,
+     "elsewhere": "mem_304753b9894c"
+    },
+    {
+     "what": "Leave the trial cake in the heat for an hour to test it",
+     "lasting": false,
+     "elsewhere": "mem_304753b9894c"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p07",
+   "lost": [
+    {
+     "what": "Quiroga's list had Nadia on radiology Tuesday 10 Nov; Lucía got it by saying she needs the practice for her diploma",
+     "lasting": false,
+     "elsewhere": "mem_7fcf404cfc54"
+    },
+    {
+     "what": "Marta asked, with a little smile, why Nadia never does X-rays any more",
+     "lasting": false,
+     "elsewhere": "mem_7fcf404cfc54"
+    },
+    {
+     "what": "After the scan Nadia would decide who she tells",
+     "lasting": false,
+     "elsewhere": "mem_7fcf404cfc54"
+    },
+    {
+     "what": "Suggested answering Marta with the true diploma reason",
+     "lasting": false,
+     "elsewhere": "mem_7fcf404cfc54"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p08",
+   "lost": [
+    {
+     "what": "Meeting was at Parque Independencia",
+     "lasting": false,
+     "elsewhere": "mem_a2275bdc1ddc"
+    },
+    {
+     "what": "Meeting was at 10:00, near the lake",
+     "lasting": false,
+     "elsewhere": "epi_e1367ccdfa4a"
+    },
+    {
+     "what": "Meeting had been moved from Saturday 7 Nov",
+     "lasting": false,
+     "elsewhere": "mem_a2275bdc1ddc"
+    },
+    {
+     "what": "He was working that Saturday",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "Lucía would bring Milonga on her wide collar",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "Caro was coming to the meeting",
+     "lasting": false,
+     "elsewhere": "mem_a2275bdc1ddc"
+    },
+    {
+     "what": "Caro is Lucía's friend",
+     "lasting": true,
+     "elsewhere": "mem_13653da56f77"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p09",
+   "lost": [
+    {
+     "what": "She is fine on drugs and doses and good on monitoring",
+     "lasting": true,
+     "elsewhere": "epi_db2ef2e62805"
+    },
+    {
+     "what": "Capnography was her weak spot, curves like 'mountains drawn by a child'",
+     "lasting": false,
+     "elsewhere": "epi_db2ef2e62805"
+    },
+    {
+     "what": "She asked for a 10-day plan mostly on capnograms, easier after night shifts",
+     "lasting": false,
+     "elsewhere": "mem_9ebed9b70f82"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p10",
+   "lost": [
+    {
+     "what": "The earlier mock scored 58/100",
+     "lasting": false,
+     "elsewhere": "mem_7287f99df2d7"
+    },
+    {
+     "what": "The pass mark is 70",
+     "lasting": false,
+     "elsewhere": "mem_7287f99df2d7"
+    },
+    {
+     "what": "This mock is the real gauge",
+     "lasting": false,
+     "elsewhere": ""
+    }
+   ],
+   "outdated": [
+    {
+     "quote": "Second timed mock exam",
+     "why": "2026-11-09 10:30: she did another practice paper on Saturday 7 Nov (71), so the 12 Nov one is no longer the second",
+     "from_old": true
+    }
+   ],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p11",
+   "lost": [
+    {
+     "what": "Julieta is Lucía's little sister",
+     "lasting": true,
+     "elsewhere": "mem_d46e78bb3315"
+    },
+    {
+     "what": "She offered the cake 'in a moment of madness and wine'",
+     "lasting": false,
+     "elsewhere": "mem_ceb7173b45a6"
+    },
+    {
+     "what": "About 30°C heat expected",
+     "lasting": false,
+     "elsewhere": "mem_59b51c71441e"
+    },
+    {
+     "what": "The hall is 40 minutes away in her friend's van",
+     "lasting": false,
+     "elsewhere": "epi_d676c5c025e7"
+    },
+    {
+     "what": "She has made lots of birthday cakes but never a tiered one",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "She works until 8pm most evenings",
+     "lasting": true,
+     "elsewhere": "mem_df328bca337e"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p12",
+   "lost": [
+    {
+     "what": "Seating options: couple with friends/siblings and three parent tables, or a long-table order as fallback",
+     "lasting": false,
+     "elsewhere": "epi_db2ef2e62805"
+    },
+    {
+     "what": "Advice: tell Norma beforehand, word with Osvaldo, separate parent photos, someone in charge of the cake",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "Asked whether the table is long or round and whether Norma is bringing anyone; unanswered",
+     "lasting": false,
+     "elsewhere": "epi_db2ef2e62805"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p13",
+   "lost": [
+    {
+     "what": "The flat: two rooms, second floor, balcony with a jasmine",
+     "lasting": true,
+     "elsewhere": "mem_261a1c52309a"
+    },
+    {
+     "what": "Rent is 480,000 a month",
+     "lasting": true,
+     "elsewhere": "mem_261a1c52309a"
+    },
+    {
+     "what": "Graciela wants two guarantors",
+     "lasting": true,
+     "elsewhere": "mem_261a1c52309a"
+    },
+    {
+     "what": "Graciela is very elegant",
+     "lasting": true,
+     "elsewhere": "epi_d676c5c025e7"
+    },
+    {
+     "what": "Her salary goes up twice a year at best",
+     "lasting": true,
+     "elsewhere": "epi_d06ed6a8c1cb"
+    },
+    {
+     "what": "The four-month rise was in clause 5 of the draft contract",
+     "lasting": false,
+     "elsewhere": "mem_261a1c52309a"
+    },
+    {
+     "what": "She 'heard six because I wanted to hear six'",
+     "lasting": false,
+     "elsewhere": "epi_d06ed6a8c1cb"
+    },
+    {
+     "what": "She offered to always pay on the 1st",
+     "lasting": false,
+     "elsewhere": "mem_261a1c52309a"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p14",
+   "lost": [
+    {
+     "what": "She saw the flat the day before she told me",
+     "lasting": false,
+     "elsewhere": ""
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p15",
+   "lost": [
+    {
+     "what": "She is fine on drugs, doses and monitoring",
+     "lasting": true,
+     "elsewhere": "epi_e1367ccdfa4a"
+    },
+    {
+     "what": "Curves look like 'mountains drawn by a child'",
+     "lasting": false,
+     "elsewhere": "epi_e1367ccdfa4a"
+    }
+   ],
+   "outdated": [
+    {
+     "quote": "written exam Sat 14 Nov",
+     "why": "2026-11-09 10:30: exam put back to Saturday 21 Nov",
+     "from_old": true
+    }
+   ],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p16",
+   "lost": [
+    {
+     "what": "Julieta is the younger sister",
+     "lasting": true,
+     "elsewhere": "mem_40a12e08c76a"
+    },
+    {
+     "what": "She offered the cake in 'a moment of madness and wine'",
+     "lasting": false,
+     "elsewhere": "mem_4e5f429f97b2"
+    },
+    {
+     "what": "Around 30°C heat expected",
+     "lasting": false,
+     "elsewhere": "mem_32a7e7dbc9a9"
+    },
+    {
+     "what": "She has made lots of birthday cakes",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "She works until 8pm most evenings",
+     "lasting": true,
+     "elsewhere": "mem_89b9fea95671"
+    }
+   ],
+   "outdated": [
+    {
+     "quote": "wedding cake, 28 Nov",
+     "why": "2026-11-06 09:30: wedding moved to Saturday 5 December",
+     "from_old": true
+    },
+    {
+     "quote": "70 people",
+     "why": "2026-11-06 09:30: baking for 62 now",
+     "from_old": true
+    }
+   ],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p17",
+   "lost": [
+    {
+     "what": "No moving jobs on 12 or 14-15 Nov",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "Milonga's box holds an unwashed blanket, food and papers",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "Photograph the floors when she gets the keys, to protect the deposit",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "Rugs because greyhounds slip on tiles",
+     "lasting": false,
+     "elsewhere": ""
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p18",
+   "lost": [
+    {
+     "what": "Milonga weighs 27 kg",
+     "lasting": true,
+     "elsewhere": "mem_8b0b08397a47"
+    },
+    {
+     "what": "She didn't want to hide the dog and couldn't",
+     "lasting": false,
+     "elsewhere": "epi_4ec7ed38d824"
+    },
+    {
+     "what": "She asked for help writing an honest message to Graciela",
+     "lasting": false,
+     "elsewhere": "mem_f0d1e2de30b2"
+    },
+    {
+     "what": "She describes Milonga as 'a carpet with eyes'",
+     "lasting": false,
+     "elsewhere": "mem_f0d1e2de30b2"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p19",
+   "lost": [
+    {
+     "what": "The contract had said only small pets",
+     "lasting": false,
+     "elsewhere": "mem_2909ba2fe56e"
+    },
+    {
+     "what": "Milonga is 27 kg",
+     "lasting": true,
+     "elsewhere": "mem_2909ba2fe56e"
+    },
+    {
+     "what": "Lucía hadn't told Graciela yet and wouldn't hide the dog",
+     "lasting": false,
+     "elsewhere": "epi_8328bca0c2a5"
+    },
+    {
+     "what": "She asked for an honest message presenting Milonga as 'a carpet with eyes'",
+     "lasting": false,
+     "elsewhere": "mem_2909ba2fe56e"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p20",
+   "lost": [
+    {
+     "what": "Hernán decided not to adopt after the 8 Nov meeting",
+     "lasting": false,
+     "elsewhere": "mem_c306299ed65c"
+    },
+    {
+     "what": "Milonga hid and shook for ten minutes when the boy laughed loudly",
+     "lasting": true,
+     "elsewhere": "mem_d60c4a42e638"
+    },
+    {
+     "what": "Hernán wrote kindly that with a small child she isn't the right dog; Lucía agrees",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "She cried; Caro called it 'suspicious, like relief'",
+     "lasting": false,
+     "elsewhere": "mem_51563cd8da2b"
+    },
+    {
+     "what": "Fostering had reached eight weeks",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "Caro offered to walk Milonga when Lucía is on night shifts",
+     "lasting": true,
+     "elsewhere": "mem_d60c4a42e638"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p21",
+   "lost": [
+    {
+     "what": "Option A: straight main table of 8 in a set order; option B: couple with siblings and witnesses, parents hosting their own tables",
+     "lasting": false,
+     "elsewhere": "epi_e1367ccdfa4a"
+    },
+    {
+     "what": "Advice: tell Norma in private beforehand; plan photos, dances and the cake cutting",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "Waiting on which Julieta prefers and how many of Norma's people are coming",
+     "lasting": false,
+     "elsewhere": "epi_e1367ccdfa4a"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p22",
+   "lost": [
+    {
+     "what": "She asked for easier study on the days after night shifts",
+     "lasting": true,
+     "elsewhere": "mem_d9baa7bb98a6"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p23",
+   "lost": [
+    {
+     "what": "Hernán wants to adopt Milonga",
+     "lasting": true,
+     "elsewhere": "mem_a1759e54f320"
+    },
+    {
+     "what": "He seems lovely on the phone",
+     "lasting": false,
+     "elsewhere": "mem_a1759e54f320"
+    },
+    {
+     "what": "She asked for questions that don't sound like a police interview",
+     "lasting": false,
+     "elsewhere": "mem_a1759e54f320"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  }
+ ],
+ "notes": [
+  {
+   "note": "n01",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n02",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n03",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n04",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n05",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n06",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n07",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n08",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n09",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n10",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n11",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n12",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n13",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n14",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n15",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n16",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n17",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n18",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n19",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n20",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n21",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n22",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n23",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n24",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n25",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n26",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n27",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n28",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  }
+ ]
+}

@@ -1,0 +1,1109 @@
+{
+ "pairs": [
+  {
+   "pair": "p01",
+   "lost": [
+    {
+     "what": "Timber bought in August was never treated against termites",
+     "lasting": true,
+     "elsewhere": "mem_61428d86fdd6"
+    },
+    {
+     "what": "Treatment and some replacement pieces need another 4,200 cedis",
+     "lasting": true,
+     "elsewhere": "mem_61428d86fdd6"
+    },
+    {
+     "what": "Abena's savings group pays out in January (her reason to wait)",
+     "lasting": true,
+     "elsewhere": "mem_5e85e59ea27b"
+    },
+    {
+     "what": "He says Abena is usually right about money and he about chemistry",
+     "lasting": true,
+     "elsewhere": "mem_5e85e59ea27b"
+    },
+    {
+     "what": "He wanted to finish before Christmas so his mother could see it with her new eye",
+     "lasting": false,
+     "elsewhere": "epi_c83352f11559"
+    },
+    {
+     "what": "Asked for a fair half-page of both choices to discuss with Abena that night",
+     "lasting": false,
+     "elsewhere": "mem_1dac6cf461f4"
+    },
+    {
+     "what": "Mother's cataract surgery given as 11 Nov",
+     "lasting": false,
+     "elsewhere": "mem_8062c833e653"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p02",
+   "lost": [
+    {
+     "what": "Mock practical is on Tue 24 Nov 2026",
+     "lasting": false,
+     "elsewhere": "mem_6fb2fcc43204"
+    },
+    {
+     "what": "Moved from 19 Nov because of a district office visit",
+     "lasting": false,
+     "elsewhere": "mem_6d3dabbb8c49"
+    },
+    {
+     "what": "54 candidates",
+     "lasting": false,
+     "elsewhere": "mem_6fb2fcc43204"
+    },
+    {
+     "what": "Two students transferred in from Obuasi",
+     "lasting": false,
+     "elsewhere": "mem_6d3dabbb8c49"
+    },
+    {
+     "what": "Timetable: 8:00-9:30, changeover 9:30-10:00, 10:00-11:30",
+     "lasting": false,
+     "elsewhere": "mem_6fb2fcc43204"
+    },
+    {
+     "what": "Planned count of 33 burettes with 6 spare",
+     "lasting": false,
+     "elsewhere": "mem_6d3dabbb8c49"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p03",
+   "lost": [
+    {
+     "what": "Boakye teaches physics next door to Kwabena's lab",
+     "lasting": true,
+     "elsewhere": "mem_d9655a9965e9"
+    },
+    {
+     "what": "Interview was on 5 Nov and went warmly though the network dropped twice",
+     "lasting": false,
+     "elsewhere": "epi_aa0aa6abe924"
+    },
+    {
+     "what": "Kwabena gives a colleague reference; the assistant drafted about 150 words",
+     "lasting": false,
+     "elsewhere": "mem_f265b8e00923"
+    },
+    {
+     "what": "The second reference is from Boakye's old lecturer",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "Advice on the reference: personal email and phone, one real lesson, nothing he can't stand behind",
+     "lasting": false,
+     "elsewhere": "epi_aa0aa6abe924"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p04",
+   "lost": [
+    {
+     "what": "Surgery had been set for Wed 11 Nov",
+     "lasting": false,
+     "elsewhere": "mem_8062c833e653"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p05",
+   "lost": [
+    {
+     "what": "Operation was then dated 11 Nov",
+     "lasting": false,
+     "elsewhere": "mem_c06e11c3ad36"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p06",
+   "lost": [
+    {
+     "what": "Practical was then on 19 Nov, delivery needed before it",
+     "lasting": false,
+     "elsewhere": "mem_c06e11c3ad36"
+    },
+    {
+     "what": "Fallback: 10 from Adum at GH₵1,850 needs no signature",
+     "lasting": false,
+     "elsewhere": "mem_252a40cb66f7"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p07",
+   "lost": [
+    {
+     "what": "The earlier figure of 40 was wrong, read from last year's register with the same green cover",
+     "lasting": false,
+     "elsewhere": "mem_625e41048cfe"
+    },
+    {
+     "what": "He noticed when he called the name of a boy who had left school",
+     "lasting": false,
+     "elsewhere": "mem_39dd8f59e497"
+    },
+    {
+     "what": "His letter to the headmistress also said 40; unsigned, being corrected",
+     "lasting": false,
+     "elsewhere": "epi_86be2954b4c0"
+    },
+    {
+     "what": "Earlier count of 52, two shifts of 26, 7 spare",
+     "lasting": false,
+     "elsewhere": "epi_86be2954b4c0"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p08",
+   "lost": [
+    {
+     "what": "Operation was moved from 11 Nov",
+     "lasting": false,
+     "elsewhere": "mem_35b257378a34"
+    },
+    {
+     "what": "The operation is for a cataract",
+     "lasting": false,
+     "elsewhere": "mem_35b257378a34"
+    },
+    {
+     "what": "The doctor wanted her sugar lower before operating",
+     "lasting": false,
+     "elsewhere": "mem_f265b8e00923"
+    },
+    {
+     "what": "She was delighted with the delay",
+     "lasting": false,
+     "elsewhere": "mem_dc937e9f61c8"
+    },
+    {
+     "what": "She blamed the bread at the clinic",
+     "lasting": false,
+     "elsewhere": "epi_aa0aa6abe924"
+    },
+    {
+     "what": "He believes the real cause was sweet tea, three times a day",
+     "lasting": false,
+     "elsewhere": "epi_aa0aa6abe924"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p09",
+   "lost": [
+    {
+     "what": "Kwabena teaches chemistry",
+     "lasting": true,
+     "elsewhere": "mem_8062c833e653"
+    },
+    {
+     "what": "His students are final-years",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "The store has 22 burettes, of which 9 leak at the tap",
+     "lasting": true,
+     "elsewhere": "mem_8825e45d34ea"
+    },
+    {
+     "what": "Greasing the leaking taps did not help",
+     "lasting": true,
+     "elsewhere": ""
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p10",
+   "lost": [
+    {
+     "what": "Mrs Frimpong signed for the order",
+     "lasting": false,
+     "elsewhere": "mem_3e01853b33bc"
+    },
+    {
+     "what": "Price GH₵160 each, GH₵3,200 total",
+     "lasting": false,
+     "elsewhere": "mem_3e01853b33bc"
+    },
+    {
+     "what": "The supplier is the one in Accra",
+     "lasting": false,
+     "elsewhere": "mem_3e01853b33bc"
+    },
+    {
+     "what": "Delivery was expected the week of 9 Nov",
+     "lasting": false,
+     "elsewhere": "mem_3e01853b33bc"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p11",
+   "lost": [
+    {
+     "what": "His mother takes diabetes tablets",
+     "lasting": true,
+     "elsewhere": "mem_efac07514c24"
+    },
+    {
+     "what": "Still unanswered; raised again on 11 Nov",
+     "lasting": false,
+     "elsewhere": "epi_540ebd568d60"
+    },
+    {
+     "what": "Suggested phoning before Adwoa leaves Mampong",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "The answer goes on the front of Adwoa's folder",
+     "lasting": false,
+     "elsewhere": ""
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p12",
+   "lost": [
+    {
+     "what": "Nhyira turns ten on 14 Nov 2026 (her birthday)",
+     "lasting": true,
+     "elsewhere": "mem_252a40cb66f7"
+    },
+    {
+     "what": "Nhyira is Kwabena's daughter",
+     "lasting": true,
+     "elsewhere": "mem_c44f0ecaa559"
+    },
+    {
+     "what": "Nhyira is allergic to groundnuts",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "Kwabena checks every ingredient",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "She wants a real eruption in the yard",
+     "lasting": false,
+     "elsewhere": "mem_c44f0ecaa559"
+    },
+    {
+     "what": "Kofi is his son and is five",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "Kofi puts his face into anything that foams",
+     "lasting": true,
+     "elsewhere": ""
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p13",
+   "lost": [
+    {
+     "what": "He is doing a part-time research degree",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "The study is of local plants as acid-base indicators for schools that can't afford bought ones",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "The talk is ten minutes",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "Presentation was first set for 13 Nov",
+     "lasting": false,
+     "elsewhere": "mem_252a40cb66f7"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p14",
+   "lost": [
+    {
+     "what": "His mother is 72, lives at Mampong and sells cloth",
+     "lasting": true,
+     "elsewhere": "mem_91b7bb4fca18"
+    },
+    {
+     "what": "She has diabetes, controlled with tablets",
+     "lasting": true,
+     "elsewhere": "mem_317021b5f8b4"
+    },
+    {
+     "what": "She likes comparisons from the market or the kitchen",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "She tells everyone the doctors will take the eye out and put it back; he couldn't convince her otherwise",
+     "lasting": false,
+     "elsewhere": "mem_91b7bb4fca18"
+    },
+    {
+     "what": "He wanted the word knife left out of the explanation",
+     "lasting": false,
+     "elsewhere": "mem_317021b5f8b4"
+    },
+    {
+     "what": "He planned to put the explanation into Twi and read it to her on the phone",
+     "lasting": false,
+     "elsewhere": "mem_317021b5f8b4"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p15",
+   "lost": [
+    {
+     "what": "The mock was then on 19 Nov",
+     "lasting": false,
+     "elsewhere": "mem_c06e11c3ad36"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p16",
+   "lost": [
+    {
+     "what": "Down from 18 children after Abena reminded him who does the cleaning",
+     "lasting": false,
+     "elsewhere": "mem_2cae3e428722"
+    },
+    {
+     "what": "The cake costs 450 cedis",
+     "lasting": false,
+     "elsewhere": "mem_2cae3e428722"
+    },
+    {
+     "what": "She promised no groundnut oil, no groundnut paste and clean tins",
+     "lasting": false,
+     "elsewhere": "mem_2cae3e428722"
+    },
+    {
+     "what": "He wants her to check the chocolate and sprinkle labels without insulting her",
+     "lasting": false,
+     "elsewhere": "mem_2cae3e428722"
+    },
+    {
+     "what": "Sister Efua is from church",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "She is a proud baker and sang at their wedding",
+     "lasting": true,
+     "elsewhere": "mem_2cae3e428722"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p17",
+   "lost": [
+    {
+     "what": "He was helping Boakye practise interview questions at lunch",
+     "lasting": false,
+     "elsewhere": "mem_81d73debfb55"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p18",
+   "lost": [],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p19",
+   "lost": [
+    {
+     "what": "The surgery is on the right eye",
+     "lasting": false,
+     "elsewhere": "mem_819806585c97"
+    },
+    {
+     "what": "It was moved from 11 Nov",
+     "lasting": false,
+     "elsewhere": "mem_39dd8f59e497"
+    },
+    {
+     "what": "The doctor wanted her sugar lower before operating",
+     "lasting": false,
+     "elsewhere": "mem_625e41048cfe"
+    },
+    {
+     "what": "She was delighted by the delay and blamed the clinic bread",
+     "lasting": false,
+     "elsewhere": "epi_86be2954b4c0"
+    },
+    {
+     "what": "He believes the real cause was sweet tea, three times a day",
+     "lasting": false,
+     "elsewhere": "epi_86be2954b4c0"
+    },
+    {
+     "what": "Surgery was then the day before the practical (19 Nov)",
+     "lasting": false,
+     "elsewhere": "epi_86be2954b4c0"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p20",
+   "lost": [
+    {
+     "what": "Kwabena teaches chemistry to final-year students",
+     "lasting": true,
+     "elsewhere": "mem_d9655a9965e9"
+    },
+    {
+     "what": "Greasing the leaking taps did not help",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "Earlier plan of two shifts of 20",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "Suggested buying 10 burettes",
+     "lasting": false,
+     "elsewhere": "mem_c06e11c3ad36"
+    },
+    {
+     "what": "Suggested new PTFE stopcocks for the leaking burettes",
+     "lasting": false,
+     "elsewhere": "epi_696a71b5fd22"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p21",
+   "lost": [
+    {
+     "what": "Boakye is Kwabena's friend",
+     "lasting": true,
+     "elsewhere": "mem_c06e11c3ad36"
+    },
+    {
+     "what": "Boakye teaches physics next door to Kwabena's lab",
+     "lasting": true,
+     "elsewhere": "mem_d9655a9965e9"
+    },
+    {
+     "what": "Mrs Frimpong is the headmistress and Mr Tetteh is in the staff room",
+     "lasting": true,
+     "elsewhere": "mem_d9655a9965e9"
+    },
+    {
+     "what": "Kwabena covers Boakye's form two class that hour",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "He drills Boakye at lunch with practice interview questions",
+     "lasting": false,
+     "elsewhere": "mem_c06e11c3ad36"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p22",
+   "lost": [
+    {
+     "what": "The first figure of 40 was wrong, read from last year's register with the same green cover",
+     "lasting": false,
+     "elsewhere": "mem_3e01853b33bc"
+    },
+    {
+     "what": "Earlier count of 52, two shifts of 26, 7 spare",
+     "lasting": false,
+     "elsewhere": "epi_aa0aa6abe924"
+    },
+    {
+     "what": "9 of the store's 22 burettes leak",
+     "lasting": true,
+     "elsewhere": "epi_696a71b5fd22"
+    },
+    {
+     "what": "The request letter had said 40; unsigned on 6 Nov and being corrected",
+     "lasting": false,
+     "elsewhere": "epi_aa0aa6abe924"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p23",
+   "lost": [
+    {
+     "what": "The timber bought in August was never termite-treated",
+     "lasting": true,
+     "elsewhere": "epi_2d039a1e1e03"
+    },
+    {
+     "what": "Treatment and replacement pieces need another GH₵4,200",
+     "lasting": true,
+     "elsewhere": "mem_252a40cb66f7"
+    },
+    {
+     "what": "Abena's savings group pays out in January (her reason to wait)",
+     "lasting": true,
+     "elsewhere": "mem_252a40cb66f7"
+    },
+    {
+     "what": "He says Abena is usually right about money and he about chemistry",
+     "lasting": true,
+     "elsewhere": "mem_8d8546b61697"
+    },
+    {
+     "what": "He wanted to finish before Christmas so his mother could see it with her new eye",
+     "lasting": false,
+     "elsewhere": "mem_419366178ac4"
+    },
+    {
+     "what": "The assistant drafted a balanced half-page for them to discuss on 4 Nov",
+     "lasting": false,
+     "elsewhere": "mem_252a40cb66f7"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p24",
+   "lost": [
+    {
+     "what": "Nhyira turns ten on 14 Nov 2026 (her birthday)",
+     "lasting": true,
+     "elsewhere": "mem_9e7d9d9e0205"
+    },
+    {
+     "what": "Nhyira is Kwabena's daughter",
+     "lasting": true,
+     "elsewhere": "mem_11f8d129f8a0"
+    },
+    {
+     "what": "Nhyira is allergic to groundnuts",
+     "lasting": true,
+     "elsewhere": "mem_ac6ebce343cc"
+    },
+    {
+     "what": "Kwabena asks about every ingredient",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "Her brother Kofi is five",
+     "lasting": true,
+     "elsewhere": "mem_9e7d9d9e0205"
+    },
+    {
+     "what": "Kofi puts his face into anything that foams",
+     "lasting": true,
+     "elsewhere": "epi_c83352f11559"
+    },
+    {
+     "what": "She asked for a real eruption in the yard",
+     "lasting": false,
+     "elsewhere": "mem_9e7d9d9e0205"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p25",
+   "lost": [
+    {
+     "what": "The roofing itself waits until January",
+     "lasting": true,
+     "elsewhere": "mem_2e0f3a0fba31"
+    },
+    {
+     "what": "Abena's savings payout is in January",
+     "lasting": true,
+     "elsewhere": "mem_252a40cb66f7"
+    },
+    {
+     "what": "Advice that the receipt list quantity, specification, colour, deposit and what happens to it, signed by both",
+     "lasting": false,
+     "elsewhere": ""
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p26",
+   "lost": [
+    {
+     "what": "Down from 18 children because Abena reminded him who does the cleaning",
+     "lasting": false,
+     "elsewhere": "mem_4973604c2f4c"
+    },
+    {
+     "what": "Sister Efua bakes the volcano cake",
+     "lasting": false,
+     "elsewhere": "mem_aebc34169947"
+    },
+    {
+     "what": "The cake costs GH₵450",
+     "lasting": false,
+     "elsewhere": "epi_5aa25b132e9e"
+    },
+    {
+     "what": "She promised no groundnut oil, no groundnut paste and clean tins",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "Sister Efua is from church",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "She is a proud baker and sang at their wedding",
+     "lasting": true,
+     "elsewhere": "epi_5aa25b132e9e"
+    },
+    {
+     "what": "He wants her to check the chocolate and sprinkle labels without insulting her",
+     "lasting": false,
+     "elsewhere": "mem_aebc34169947"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p27",
+   "lost": [
+    {
+     "what": "Adum shop sells at 185 cedis each, any quantity",
+     "lasting": false,
+     "elsewhere": "epi_c83352f11559"
+    },
+    {
+     "what": "The Accra offer had a minimum order of 20",
+     "lasting": false,
+     "elsewhere": "epi_c83352f11559"
+    },
+    {
+     "what": "The Accra price included delivery",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "Mrs Frimpong signs for anything over 2,000 cedis",
+     "lasting": true,
+     "elsewhere": "mem_8825e45d34ea"
+    },
+    {
+     "what": "She likes one-page requests with the reason in the first line",
+     "lasting": true,
+     "elsewhere": "mem_8825e45d34ea"
+    },
+    {
+     "what": "Glassware borrowed from the school across the road came back with two cracked last year, which annoyed her",
+     "lasting": true,
+     "elsewhere": "mem_8825e45d34ea"
+    },
+    {
+     "what": "He asked for a draft request for the Accra offer",
+     "lasting": false,
+     "elsewhere": "mem_9e7d9d9e0205"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p28",
+   "lost": [
+    {
+     "what": "Suggested preparing the proposal by 7-8 Nov",
+     "lasting": false,
+     "elsewhere": "mem_96f392306668"
+    },
+    {
+     "what": "Suggested test-running the volcano around 8 Nov",
+     "lasting": false,
+     "elsewhere": "mem_4646680ae518"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p29",
+   "lost": [
+    {
+     "what": "He is doing a part-time research degree at the university",
+     "lasting": true,
+     "elsewhere": "mem_1ada94f3e203"
+    },
+    {
+     "what": "The topic is local plants as acid-base indicators for schools that can't afford bought ones",
+     "lasting": true,
+     "elsewhere": "mem_1ada94f3e203"
+    },
+    {
+     "what": "The talk is ten minutes",
+     "lasting": false,
+     "elsewhere": ""
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p30",
+   "lost": [
+    {
+     "what": "His mother is 72 and lives at Mampong",
+     "lasting": true,
+     "elsewhere": "mem_c06e11c3ad36"
+    },
+    {
+     "what": "She sells cloth",
+     "lasting": true,
+     "elsewhere": "epi_696a71b5fd22"
+    },
+    {
+     "what": "She has diabetes, controlled with tablets",
+     "lasting": true,
+     "elsewhere": "mem_efac07514c24"
+    },
+    {
+     "what": "She likes comparisons from the market or the kitchen",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "The operation is on her right eye",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "She tells everyone the doctors will take the eye out and put it back; he couldn't convince her otherwise",
+     "lasting": false,
+     "elsewhere": "epi_696a71b5fd22"
+    },
+    {
+     "what": "He asked for about eight sentences to put into Twi and read to her by phone",
+     "lasting": false,
+     "elsewhere": "mem_c06e11c3ad36"
+    },
+    {
+     "what": "He wanted the word knife left out",
+     "lasting": false,
+     "elsewhere": "mem_c06e11c3ad36"
+    }
+   ],
+   "outdated": [
+    {
+     "quote": "cataract surgery 11 Nov 2026",
+     "why": "2026-11-06 09:30: the hospital moved the operation from the 11th to Wednesday 18 November",
+     "from_old": true
+    }
+   ],
+   "wrong": [],
+   "limit_gone": false
+  }
+ ],
+ "notes": [
+  {
+   "note": "n01",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n02",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n03",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n04",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n05",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n06",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n07",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n08",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n09",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n10",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n11",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n12",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n13",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n14",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n15",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n16",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n17",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n18",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n19",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n20",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n21",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": true
+  },
+  {
+   "note": "n22",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n23",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n24",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n25",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n26",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n27",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n28",
+   "outdated": [
+    {
+     "quote": "I don't know whose allergy it is, if anyone's.",
+     "why": "2026-11-04 10:30: he said Nhyira is allergic to groundnuts",
+     "from_old": false
+    }
+   ],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n29",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n30",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n31",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n32",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  }
+ ]
+}
