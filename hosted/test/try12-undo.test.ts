@@ -15,6 +15,7 @@ import type { App } from "../src/app.js";
 import { DEMO_FRAME, DEMO_STEP_WORDS, solveProof } from "../src/demo.js";
 import { memoryMailer } from "../src/egress.js";
 import { ScriptedModel } from "../src/model.js";
+import { StoreLocked } from "../src/tenants.js";
 import { listen, tempRoot } from "./helpers.js";
 
 const HOUR = 3_600_000;
@@ -39,7 +40,7 @@ async function visitor() {
   const clock = { at: Date.UTC(2026, 11, 21, 18) };
   const model = new ScriptedModel();
   const root = join(tmp.root, "data");
-  const app: App = createApp({
+  const make = (): App => createApp({
     dataRoot: root,
     publicOrigin: "http://127.0.0.1:1",
     mailer: memoryMailer(),
@@ -50,10 +51,19 @@ async function visitor() {
     alerts: { to: "ops@example.test", volume: () => ({ total: 1e12, used: 1 }) },
     demo: { model, minSolveMs: 0, safetyModel: null },
   });
-  closers.push(() => app.close());
+  let app = make();
   await app.start();
-  const { base, close } = await listen(app.server);
-  closers.push(close);
+  let { base, close } = await listen(app.server);
+  closers.push(() => app.close());
+  closers.push(() => close());
+  /** The server stopped and started again on the same files. */
+  const restart = async (): Promise<void> => {
+    await close();
+    await app.close();
+    app = make();
+    await app.start();
+    ({ base, close } = await listen(app.server));
+  };
   let cookie: string | null = null;
   const go = async (path: string, body?: Body): Promise<Body> => {
     const res = await fetch(`${base}${path}`, {
@@ -75,6 +85,25 @@ async function visitor() {
     if (cookie !== null) return go("/demo/turn", { text });
     const c = await go("/demo/challenge");
     return go("/demo/turn", { text, proof: { token: c["token"], nonce: solveProof(c["token"] as string, c["bits"] as number) } });
+  };
+  /** As `say`, but the store's next open after the model's last word (the turn's own read of it) fails with `err`. */
+  const sayUnread = async (err: Error, text: string, ...tools: Tool[]): Promise<Body> => {
+    clock.at += 60_000;
+    for (const tool of tools) model.push(() => ({ tool }));
+    let failed = 0;
+    model.push(() => {
+      const tenants = app.tenants;
+      const open = tenants.withTenant;
+      tenants.withTenant = (() => {
+        tenants.withTenant = open;
+        failed += 1;
+        return Promise.reject(err);
+      }) as typeof open;
+      return { text: "All right." };
+    });
+    const said = await go("/demo/turn", { text });
+    assert.equal(failed, 1);
+    return said;
   };
   const rows = (table: string): Body[] => {
     const db = openDb(join(root, "demo", "demo.sqlite"));
@@ -103,7 +132,7 @@ async function visitor() {
     assert.ok(!JSON.stringify(rest).includes(words), "the state door");
     for (const t of ["visitors", "came", "kept", "kept_marks", "kept_state", "step_log", "steps", "forgotten"]) assert.ok(!JSON.stringify(rows(t)).includes(words), t);
   };
-  return { app, clock, model, go, say, rows, inStore, nowhere };
+  return { due: () => app.finishDueHolds(), restart, clock, model, go, say, sayUnread, rows, inStore, nowhere };
 }
 const remember = (input: Body): Tool => ({ name: "remember", input: { about: "owner", ...input } });
 const recall = (id: string): Tool => ({ name: "recall", input: { ids: [id] } });
@@ -149,7 +178,7 @@ describe("undoing a forget", () => {
 
     // The first forget's time comes: nothing is erased.
     v.clock.at += 10 * HOUR;
-    assert.equal(await v.app.finishDueHolds(), 0);
+    assert.equal(await v.due(), 0);
     assert.deepEqual(await v.inStore(ids), stored);
 
     // Forgotten again: every version, for its own 24 hours.
@@ -159,9 +188,9 @@ describe("undoing a forget", () => {
     assert.deepEqual(await v.inStore(ids), ["held", "held", "held"]);
     await v.nowhere("Brindlewick");
     v.clock.at += 23 * HOUR;
-    assert.equal(await v.app.finishDueHolds(), 0);
+    assert.equal(await v.due(), 0);
     v.clock.at += 2 * HOUR;
-    assert.equal(await v.app.finishDueHolds(), 3);
+    assert.equal(await v.due(), 3);
     assert.deepEqual(await v.inStore(ids), ["erased", "erased", "erased"]);
     assert.deepEqual(states(await v.say("Hi again.")), [[STAYS, undefined]]);
     await v.nowhere("Brindlewick");
@@ -233,6 +262,64 @@ describe("undoing a forget", () => {
   });
 });
 
+describe("the store can't be read once, right after", () => {
+  for (const [how, err] of [["a plain error", () => new Error("disk I/O error")], ["StoreLocked", () => new StoreLocked()]] as const) {
+    test(`a forget (${how}): the next message takes the earlier versions, after a restart too`, async () => {
+      const v = await visitor();
+      const ids = await chain(v);
+      const [, , c] = ids;
+      await v.sayUnread(err(), "Forget the goose.", recall(c), forget(c));
+      assert.deepEqual((await v.inStore(ids))[2], "held");
+      await v.restart();
+      assert.deepEqual(states(await v.say("Hi.")), [[STAYS, undefined]]);
+      assert.deepEqual(await v.inStore(ids), ["held", "held", "held"]);
+      await v.nowhere("Brindlewick");
+      v.clock.at += 25 * HOUR;
+      assert.equal(await v.due(), 3);
+      assert.deepEqual(await v.inStore(ids), ["erased", "erased", "erased"]);
+    });
+  }
+
+  test("a forget, and they come back after its erase: the earlier versions go then", async () => {
+    const v = await visitor();
+    const ids = await chain(v);
+    const [, , c] = ids;
+    await v.sayUnread(new Error("disk I/O error"), "Forget the goose.", recall(c), forget(c));
+    v.clock.at += 25 * HOUR;
+    assert.equal(await v.due(), 1);
+    assert.deepEqual(states(await v.say("Hi again.")), [[STAYS, undefined]]);
+    assert.deepEqual(await v.inStore(ids), ["held", "held", "erased"]);
+    await v.nowhere("Brindlewick");
+  });
+
+  test("an undo: the next message has them all back; all undone and forgotten in one: all taken", async () => {
+    const v = await visitor();
+    const ids = await chain(v);
+    const [a, b, c] = ids;
+    const stored = await v.inStore(ids);
+    await v.say("Forget the goose.", recall(c), forget(c));
+    await v.sayUnread(new StoreLocked(), "Bring that back.", undo(c));
+    assert.deepEqual(states(await v.say("Is it back?")), [[STAYS, undefined], [A, "corrected"], [B, "replaced"], [C, undefined]]);
+    assert.deepEqual(await v.inStore(ids), stored);
+    await v.say("Forget it.", recall(c), forget(c));
+    await v.sayUnread(new StoreLocked(), "All back. No, forget it all.", undo(a), undo(b), undo(c), forget(c));
+    assert.deepEqual(states(await v.say("Hi.")), [[STAYS, undefined]]);
+    assert.deepEqual(await v.inStore(ids), ["held", "held", "held"]);
+    await v.nowhere("Brindlewick");
+  });
+
+  test("a version brought back by itself later is not taken again", async () => {
+    const v = await visitor();
+    const ids = await chain(v);
+    const [a, , c] = ids;
+    await v.sayUnread(new Error("disk I/O error"), "Forget the goose.", recall(a), recall(c), forget(c));
+    await v.say("Hi.");
+    assert.deepEqual(kept(await v.say("Only the hens back.", undo(a))).map((k) => k.id).includes(a), true);
+    assert.equal(kept(await v.say("Hi again.")).some((k) => k.id === a), true);
+    assert.notEqual((await v.inStore([a]))[0], "held");
+  });
+});
+
 describe("the log's steps after a forget", () => {
   test("a feeling noted, a changed mark and an undo keep what they did, and no word of the memory stays", async () => {
     const v = await visitor();
@@ -275,7 +362,7 @@ describe("the log's steps after a forget", () => {
     assert.deepEqual((said["steps"] as { summary: string }[]).map((s) => s.summary.replace(/\d+ found/, "n found")), [DEMO_STEP_WORDS.forgottenSince, DEMO_STEP_WORDS.forgottenSince, "looked through its memories: n found", DEMO_STEP_WORDS.forgotOne]);
     await v.nowhere("Brindlewick");
     v.clock.at += 25 * HOUR;
-    assert.equal(await v.app.finishDueHolds(), 3);
+    assert.equal(await v.due(), 3);
     await v.nowhere("Brindlewick");
   });
 
@@ -291,13 +378,13 @@ describe("the log's steps after a forget", () => {
     assert.deepEqual(await v.inStore(ids), ["held", "held", "held"]);
     await v.nowhere("Brindlewick");
     v.clock.at += 25 * HOUR;
-    assert.equal(await v.app.finishDueHolds(), 3);
+    assert.equal(await v.due(), 3);
     assert.deepEqual(await v.inStore(ids), ["erased", "erased", "erased"]);
     assert.deepEqual(states(await v.say("Hi again.")), [[STAYS, undefined]]);
     await v.nowhere("Brindlewick");
   });
 
-  test("a recall that found it keeps its count, not what it looked for; one that didn't is as it was", async () => {
+  test("what was looked for goes too, in this message and an earlier one, with its count kept", async () => {
     const v = await visitor();
     const ids = await chain(v);
     const [, , c] = ids;
@@ -306,7 +393,6 @@ describe("the log's steps after a forget", () => {
     const said = await v.say("Forget him.", ask("goose Brindlewick nine"), forget(c));
     assert.match((said["steps"] as { summary: string }[])[0]!.summary, /^looked through its memories: [1-9]\d* found$/);
     await v.nowhere("Brindlewick");
-    const log = (await v.go("/demo/state"))["allSteps"] as { summary: string }[];
-    assert.ok(log.some((s) => s.summary === 'looked for "zorbulent fern": 0 found'));
+    await v.nowhere("zorbulent");
   });
 });
