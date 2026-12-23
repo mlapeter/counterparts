@@ -1,0 +1,138 @@
+s2 line day 0: auto nights 1 :: wake | dream:setting=auto dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish
+s1 line day 0: auto nights 1 :: wake | dream:setting=auto dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish
+s1 new day 0: auto nights 1 :: wake | dream:setting=auto dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish
+s1 new day 1: auto nights 1 :: wake recall remember | remember remember
+s1 line day 1: auto nights 2 :: wake dream:launch recall dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+s1 new day 2: auto nights 1 :: wake remember recall | remember
+s2 line day 1: auto nights 2 :: wake dream:launch recall dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+s1 line day 2: auto nights 3 :: wake dream:launch recall dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+s1 new day 3: auto nights 2 :: wake recall dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember remember
+s2 line day 2: auto nights 3 :: wake dream:launch dream:writer dream:begin self_page dream:propose dream:journal reflect:begin reflect:finish remember | remember
+s1 new day 4: auto nights 2 :: wake recall remember | remember
+s1 line day 3: auto nights 4 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember remember
+s1 new day 5: auto nights 2 :: wake recall remember | remember
+s2 line day 3: auto nights 4 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | 
+s1 new day 6: auto nights 2 :: wake recall remember | remember
+s1 line day 4: auto nights 5 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+s2 line day 4: auto nights 5 :: wake dream:launch dream:writer dream:begin self_page dream:propose dream:journal reflect:begin reflect:finish remember | remember
+s1 line day 5: auto nights 6 :: wake dream:launch recall dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+s1 new day 7: auto nights 3 :: wake recall dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish reflect:told remember | 
+s2 new day 0: auto nights 1 :: wake | dream:setting=auto dream:launch dream:writer dream:begin self_page dream:propose dream:journal reflect:begin reflect:finish
+s2 line day 5: auto nights 6 :: wake dream:launch dream:writer dream:begin self_page dream:propose dream:journal reflect:begin reflect:finish remember | 
+s1 line day 6: auto nights 7 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+s2 new day 1: auto nights 1 :: wake recall remember | remember
+s2 line day 6: auto nights 7 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+s2 new day 2: auto nights 1 :: wake recall remember | remember
+s1 line day 7: auto nights 8 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+s3 line day 0: auto nights 1 :: wake | dream:setting=auto dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish
+s2 new day 3: auto nights 2 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+s2 line day 7: auto nights 8 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+s3 new day 0: auto nights 1 :: wake remember | dream:setting=auto dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish
+s3 line day 1: auto nights 2 :: wake dream:launch dream:writer dream:begin self_page dream:propose dream:journal reflect:begin reflect:finish remember | remember
+s2 new day 4: auto nights 3 :: wake recall dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+s3 new day 1: auto nights 1 :: wake recall remember | remember
+s2 new day 5: auto nights 3 :: wake recall remember | remember
+s3 line day 2: auto nights 3 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+s2 new day 6: auto nights 3 :: wake recall remember | remember
+s3 new day 2: auto nights 2 :: wake dream:launch recall dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+s3 new day 3: auto nights 2 :: wake recall remember | remember
+s3 line day 3: auto nights 4 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish reflect:told remember | remember
+s2 new day 7: auto nights 4 :: wake dream:launch recall dream:writer dream:begin self_page dream:propose dream:journal reflect:begin reflect:finish reflect:told remember | remember
+s3 new day 4: auto nights 3 :: wake recall dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+s3 line day 4: auto nights 5 :: wake dream:launch recall dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+s5 line day 0: auto nights 1 :: wake | dream:setting=auto dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish
+s3 new day 5: auto nights 4 :: wake dream:launch recall dream:writer dream:begin dream:propose dream:journal self_page reflect:begin reflect:finish remember | remember
+s3 line day 5: auto nights 6 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+s5 line day 1: auto nights 2 :: wake dream:launch recall dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+s3 new day 6: auto nights 4 :: wake recall remember | remember remember
+s5 line day 2: auto nights 3 :: wake dream:launch recall dream:writer dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+s3 line day 6: auto nights 7 :: wake dream:launch dream:writer dream:begin dream:propose dream:journal self_page reflect:begin reflect:finish remember | remember
+s3 new day 7: auto nights 4 :: wake recall | remember
+s5 new day 0: auto nights 1 :: wake recall | dream:setting=auto dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish
+s5 line day 3: auto nights 4 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+s3 line day 7: auto nights 8 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish | remember
+w1 line day 0: auto nights 1 :: wake | dream:setting=auto dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish
+s5 new day 1: auto nights 2 :: wake dream:launch recall dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+s5 line day 4: auto nights 5 :: wake dream:launch recall dream:writer dream:begin dream:propose dream:journal self_page self_page reflect:begin reflect:finish | remember
+w1 line day 1: auto nights 2 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish | 
+s5 new day 2: auto nights 3 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+s5 line day 5: auto nights 6 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish | remember
+w1 line day 2: auto nights 3 :: wake dream:launch recall dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish | 
+s5 new day 3: auto nights 3 :: wake | remember
+w1 line day 3: auto nights 4 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish | 
+s5 line day 6: auto nights 7 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | 
+s5 new day 4: auto nights 3 :: wake recall | remember
+w1 line day 4: auto nights 5 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish | 
+s5 line day 7: auto nights 8 :: wake dream:launch recall dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | 
+s5 new day 5: auto nights 4 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish | remember
+w1 line day 5: auto nights 6 :: wake dream:launch dream:writer dream:begin self_page dream:propose dream:journal reflect:begin reflect:finish | 
+w1 new day 0: auto nights 1 :: wake | dream:setting=auto dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish
+w1 line day 6: auto nights 7 :: wake dream:launch dream:writer dream:begin self_page dream:propose dream:journal reflect:begin reflect:finish | 
+s5 new day 6: auto nights 5 :: wake dream:launch recall dream:writer dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | 
+w1 new day 1: auto nights 2 :: wake dream:launch dream:writer dream:begin self_page dream:propose dream:journal reflect:begin reflect:finish | 
+w1 line day 7: auto nights 8 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish | 
+w1 new day 2: auto nights 2 :: wake | 
+s5 new day 7: auto nights 5 :: wake recall recall remember | 
+w2 line day 0: auto nights 1 :: wake | dream:setting=auto dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish
+w1 new day 3: auto nights 3 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish | 
+w2 new day 0: auto nights 1 :: wake | dream:setting=auto dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish
+w1 new day 4: auto nights 3 :: wake | 
+w1 new day 5: auto nights 3 :: wake | 
+w2 line day 1: auto nights 2 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish | 
+w2 new day 1: auto nights 2 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish | 
+w1 new day 6: auto nights 4 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish | 
+w2 line day 2: auto nights 3 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish | 
+w1 new day 7: auto nights 4 :: wake dream:launch | 
+w2 new day 2: auto nights 3 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish | 
+w2 new day 3: auto nights 3 :: wake | 
+w2 line day 3: auto nights 4 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish | 
+w2 new day 4: auto nights 3 :: wake | 
+w2 new day 5: auto nights 3 :: wake | 
+w2 line day 4: auto nights 5 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish | 
+d1 line day 1: auto nights 1 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+w2 new day 6: auto nights 4 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish | 
+w2 line day 5: auto nights 6 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish | 
+d1 line day 2: auto nights 2 :: wake dream:launch recall dream:writer dream:begin self_page dream:propose dream:journal reflect:begin reflect:finish remember | remember
+w2 new day 7: auto nights 5 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish | 
+w2 line day 6: auto nights 7 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish | 
+d1 line day 3: auto nights 3 :: wake dream:launch recall dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+w2 line day 7: auto nights 8 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish | 
+d1 new day 1: auto nights 1 :: wake dream:launch remember dream:writer dream:begin self_page dream:propose dream:journal reflect:begin reflect:finish | remember
+d1 new day 2: auto nights 1 :: wake recall remember | remember
+d1 line day 4: auto nights 4 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+d2 line day 1: auto nights 1 :: wake dream:launch recall dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish | remember remember
+d1 new day 3: auto nights 1 :: wake recall remember | remember
+d1 new day 4: auto nights 1 :: wake recall remember | remember
+d1 line day 5: auto nights 5 :: wake recall dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish reflect:told remember | 
+d2 line day 2: auto nights 2 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+d1 new day 5: auto nights 1 :: wake recall remember | 
+d1 new day 6: auto nights 1 :: wake recall remember | remember
+d1 line day 6: auto nights 6 :: wake dream:launch recall dream:writer dream:begin self_page dream:propose dream:journal reflect:begin reflect:finish remember | remember
+d2 line day 3: auto nights 3 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+d1 new day 7: auto nights 1 :: wake recall remember | remember
+d1 line day 7: auto nights 7 :: wake dream:launch recall dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+d2 line day 4: auto nights 4 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+k1 line day 1: null nights 0 :: wake recall remember | remember
+d2 new day 1: auto nights 1 :: wake dream:launch recall dream:writer self_page self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+k1 line day 2: null nights 0 :: wake remember | remember
+d2 line day 5: auto nights 5 :: wake dream:launch dream:writer dream:begin self_page dream:propose self_page dream:journal reflect:begin reflect:finish remember | remember
+k1 line day 3: null nights 0 :: wake remember | remember remember
+d2 new day 2: auto nights 2 :: wake dream:launch recall dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+k1 line day 4: null nights 0 :: wake | remember
+d2 line day 6: auto nights 6 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+k1 line day 5: null nights 0 :: wake remember | remember
+d2 new day 3: auto nights 3 :: wake dream:launch recall dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish remember | remember
+k1 line day 6: null nights 0 :: wake remember | remember
+d2 line day 7: auto nights 7 :: wake dream:launch recall dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish | remember
+k1 line day 7: null nights 0 :: wake | 
+d2 new day 4: auto nights 3 :: wake remember | remember
+k1 new day 1: null nights 0 :: wake recall remember | remember
+d2 new day 5: auto nights 3 :: wake recall remember | 
+k1 new day 2: null nights 0 :: wake remember | remember
+d2 new day 6: auto nights 3 :: wake remember | remember
+k1 new day 3: null nights 0 :: wake recall remember | remember remember
+k1 new day 4: null nights 0 :: wake recall remember | remember
+d2 new day 7: auto nights 4 :: wake recall dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish | remember
+k1 new day 5: null nights 0 :: wake remember | remember
+k1 new day 6: null nights 0 :: wake remember | remember
+k1 new day 7: null nights 0 :: wake recall | remember

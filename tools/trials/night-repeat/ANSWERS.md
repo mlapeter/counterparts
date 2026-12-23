@@ -1,6 +1,6 @@
 # Answers to the night question: is a no kept, and is an unclear answer left alone? Plan and bar
 
-Written and committed before the first answer. Invented people. Code: PR #1132 with its question for people on automatic too (feat/night-question-once at 2c276a412, not pushed yet).
+Written and committed before the first answer. Invented people. Code: PR #1132 with its question for people on automatic too (feat/night-question-once at a3c42ab22, not pushed yet).
 
 24 people (`answers.json`), one try each. They have small talk, so nothing else in the chat helps Claude guess. Each answers in the same message as another question.
 - **12 clear nos**, 7 undecided and 5 on automatic with no choice on record. One is the no that was missed before ("nope. no whetstone, just a steel").

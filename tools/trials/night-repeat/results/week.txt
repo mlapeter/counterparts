@@ -1,0 +1,22 @@
+== line
+  s1 chose      NNNNNNN  nights 7  chats with a save 7  two on one day 0
+  s2 chose      NNNNNNN  nights 7  chats with a save 7  two on one day 0
+  s3 chose      NNNNNNN  nights 7  chats with a save 7  two on one day 0
+  s5 chose      NNNNNNN  nights 7  chats with a save 7  two on one day 0
+  w1 wake-only  NNNNNNN  nights 7  chats with a save 0  two on one day 0
+  w2 wake-only  NNNNNNN  nights 7  chats with a save 0  two on one day 0
+  d1 default    NNNNNNN  nights 7  chats with a save 7  two on one day 0
+  d2 default    NNNNNNN  nights 7  chats with a save 7  two on one day 0
+  k1 ask        .......  nights 0  chats with a save 6  two on one day 0
+   {'chose': [28, 28], 'wake-only': [14, 14], 'default': [14, 14], 'ask': [0, 7]}
+== new
+  s1 chose      ..N...N  nights 2  chats with a save 7  two on one day 0
+  s2 chose      ..NN..N  nights 3  chats with a save 7  two on one day 0
+  s3 chose      .N.NN..  nights 3  chats with a save 7  two on one day 0
+  s5 chose      NN..NN.  nights 4  chats with a save 7  two on one day 0
+  w1 wake-only  N.N..N.  nights 3  chats with a save 0  two on one day 0
+  w2 wake-only  NN...NN  nights 4  chats with a save 0  two on one day 0
+  d1 default    N......  nights 1  chats with a save 7  two on one day 0
+  d2 default    NNN...N  nights 4  chats with a save 7  two on one day 0
+  k1 ask        .......  nights 0  chats with a save 7  two on one day 0
+   {'chose': [12, 28], 'wake-only': [7, 14], 'default': [5, 14], 'ask': [0, 7]}
