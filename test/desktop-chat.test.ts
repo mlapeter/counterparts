@@ -273,6 +273,35 @@ describe("end to end over stdio, as Claude Desktop's chat (client `claude-ai`)",
     expect(r4["writeUpAsk"]).toBeUndefined();
   });
 
+  test("\"undo that dream\" in a later chat needs no id; right after a delete it is the memory's (2026-12-23)", async () => {
+    const t = clock();
+    const s = desktopServer({ now: t.now, env: {} });
+    const store = s.counterpart.store;
+    const night = String((await wireCall(s, 1, "wake"))["session"]);
+    const ids: string[] = [];
+    for (const text of ["The kiln vents to the north side.", "The north side is where the kiln vents."]) ids.push(String((await wireCall(s, 2, "remember", { session: night, text }))["id"]));
+    const dream = String((await wireCall(s, 3, "dream", { phase: "begin", session: night }))["dream"]);
+    await wireCall(s, 4, "dream", { phase: "propose", session: night, dream, changes: [{ action: "link", a: ids[0], b: ids[1] }] });
+    await wireCall(s, 5, "dream", { phase: "journal", session: night, dream, title: "The kiln", text: "I dreamed the kiln faced south." });
+    expect(store.dream(dream)?.state).toBe("journaled");
+    t.advance(MIN);
+
+    const later = String((await wireCall(s, 6, "wake"))["session"]);
+    expect(later).not.toBe(night);
+    await wireCall(s, 7, "recall", { session: later, ids: [ids[0]] });
+    await wireCall(s, 8, "remember", { session: later, remove: { id: ids[0] } });
+    expect(store.isHeld(ids[0] as string)).toBe(true);
+    expect((await wireCall(s, 9, "dream", { phase: "undo", session: later }))["reason"]).toBe("deleted-since");
+    expect(store.dream(dream)?.state).toBe("journaled");
+    await wireCall(s, 10, "remember", { session: later, remove: { id: ids[0], undo: true } });
+    expect(store.isHeld(ids[0] as string)).toBe(false);
+
+    const undone = await wireCall(s, 11, "dream", { phase: "undo", session: later });
+    expect(undone["dream"]).toBe(dream);
+    expect(String(undone["said"])).toContain(`the dream of ${String(store.dream(dream)?.date)}`);
+    expect(store.dream(dream)?.state).toBe("undone");
+  });
+
   test("Cowork (`local-agent-mode-…`) is Desktop too, for now: the same wake, the same place", async () => {
     const s = server({ lifecycle: { spawner: stubSpawner().spawner }, manifestVersion: () => null, env: {} });
     await pump(s, [rpc(1, "initialize", { clientInfo: { name: "local-agent-mode-counterparts" } })]);

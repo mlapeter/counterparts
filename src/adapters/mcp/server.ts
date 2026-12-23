@@ -430,6 +430,9 @@ export type {
  */
 export { schemaAhead } from "../../core/store/index.js";
 
+/** How lately a delete counts as "just now" to an undo with no id, in a conversation this server can't tell saw it (`deletedSince`). */
+const JUST_DELETED_MS = 15 * 60_000;
+
 export class McpServer {
   readonly counterpart: Counterpart;
   /** The session the HOST named at launch, if it could. Never changes. */
@@ -5124,6 +5127,24 @@ export class McpServer {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * "UNDO THAT" AFTER A DELETE IS THE MEMORY'S (2026-12-23): is a memory
+   * deleted since `at` still waiting to be erased, as far as this
+   * conversation goes? One it was shown, or, since what it was shown is lost
+   * when the server restarts, any deleted in the last few minutes. The dream
+   * tool's `undo` with no id asks, and takes back no night when it is so.
+   */
+  private deletedSince(at: number): boolean {
+    const store = this.counterpart.store;
+    const holds = store.pendingHolds().filter((h) => h.at >= at);
+    if (holds.length === 0) return false;
+    const { shown } = this.shownToCaller();
+    // Claude Code runs one server a chat: what it showed before it knew its session was shown here too.
+    if (!this.desktop) for (const id of this.seenBySession.get(UNBOUND_SESSION) ?? []) shown.add(id);
+    const recent = store.now() - JUST_DELETED_MS;
+    return holds.some((h) => shown.has(h.id) || h.at >= recent);
   }
 
   /**

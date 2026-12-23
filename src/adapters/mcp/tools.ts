@@ -1547,7 +1547,7 @@ const DREAM: ToolSpec = {
     properties: {
       phase: { type: "string", enum: DREAM_PHASES, description: "undo only on the owner's word; tags is the night's tagging child's." },
       session: { type: "string" },
-      dream: { type: "string", description: "The id begin returned." },
+      dream: { type: "string", description: "The id begin returned. With undo, leave it out for the newest night still standing." },
       part: { type: "integer", minimum: 2 },
       value: { type: "string", enum: ["auto", "ask", "off"] },
       changes: {

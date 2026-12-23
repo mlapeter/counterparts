@@ -431,6 +431,19 @@ export function readableDreams(store: Store, readable: DreamReadable | undefined
   }
 }
 
+/**
+ * THE NIGHT "UNDO THAT DREAM" MEANS when no id is given (2026-12-23): the
+ * newest one that finished (journaled) and still stands, by the folder rule.
+ * One still running, or left behind before its journal, was never told.
+ */
+export function newestStandingNight(store: Store, readable?: DreamReadable): DreamRow | undefined {
+  for (let limit = 20; ; limit *= 4) {
+    const rows = store.dreams({ limit });
+    const found = rows.find((d) => d.state === "journaled" && readableBy(readable, d.scope));
+    if (found !== undefined || rows.length < limit) return found;
+  }
+}
+
 /** The newest reflection this session may read, by the same rule. */
 function readableReflection(store: Store, readable: DreamReadable | undefined): ReflectionRow | undefined {
   if (readable === undefined) return store.reflections({ limit: 1 })[0];
