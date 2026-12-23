@@ -21,6 +21,7 @@ import { UNCONFIRMED_WORDS, readCuesAhead } from "./counterpart-wake-shape.js";
 import type { Cue } from "./counterpart-wake-shape.js";
 import { DATE_SEP, FRAMING, aheadMoreLine, datePrefix, noneAheadLine } from "./self/briefing.js";
 import type { AheadCounted } from "./self/briefing.js";
+import { withNewer } from "./recall/standing.js";
 import { saidLine } from "./said-line.js";
 import { STILL_OPEN_TITLE_CHARS } from "./self/index.js";
 import { COMING_UP_AHEAD, SELF_TUNABLES } from "./self/tunables.js";
@@ -55,7 +56,7 @@ export function comingUpAt(cp: Counterpart, at: string, here: WakeHere | undefin
     const titleOf = (c: Cue): string => {
       const lead = c.title.length <= STILL_OPEN_TITLE_CHARS ? c.title : `${c.title.slice(0, STILL_OPEN_TITLE_CHARS - 1).trimEnd()}…`;
       const row = cp.store.row(c.id);
-      return (row === undefined ? lead : saidLine(row, { lead }).text) + (c.unconfirmed === true ? UNCONFIRMED_WORDS : "");
+      return (row === undefined ? lead : saidLine(withNewer(cp.store, c.id, row), { lead }).text) + (c.unconfirmed === true ? UNCONFIRMED_WORDS : "");
     };
     const learnedOn = (row: MemoryRow | undefined): string => row?.learned_on?.slice(0, at.length) ?? "";
     // Due today or past, as the bundle prints one.

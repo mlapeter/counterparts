@@ -73,7 +73,7 @@ import type { Cue } from "../../core/counterpart-wake-shape.js";
 import { placeWords } from "../../core/handoff/last-here.js";
 import { loadGateState } from "../../core/recall/index.js";
 import type { SemanticSource } from "../../core/recall/index.js";
-import { headOf } from "../../core/recall/standing.js";
+import { headOf, requestsOf } from "../../core/recall/standing.js";
 import { AUTHOR_DIMENSIONS } from "../../core/remember/index.js";
 import { CACHE_SCHEMA_VERSION, CORE_ABOUT_MARKS, SCHEMA_VERSION, StoreError, paths, schemaAhead } from "../../core/store/index.js";
 import type { AboutMark, DreamRow, FeelingInput, MemoryRow, TraitInput } from "../../core/store/index.js";
@@ -299,7 +299,8 @@ export function asksStillOpen(question: string): boolean {
   const folded = question.toLowerCase().replace(/[’']/g, "").replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim();
   return STILL_OPEN_QUESTIONS.has(folded);
 }
-import { listedAs } from "../../core/said-line.js";
+import { limitsSharing } from "../../core/excerpt.js";
+import { CONDITION_LINE, listedAs } from "../../core/said-line.js";
 import { BRIEFING_KEY, markWakeBehind, openCarry, openSettlesCounts, STILL_OPEN_HANDLE, WAKE_BUILD_KEY } from "../../core/self/index.js";
 import { chaseSidebarStatus } from "../sidebar-chase.js";
 import type { PageWriterMode } from "../../core/self/index.js";
@@ -3785,13 +3786,15 @@ export class McpServer {
     const shown = (cs: readonly Cue[]): Record<string, unknown>[] =>
       cs
         .filter((c) => !closed.has(c.id))
-        .map((c) => ({
+        .map((c) => ({ c, named: this.listed(c.id, c.title) }))
+        .map(({ c, named }) => ({
           id: c.id,
-          ...this.listed(c.id, c.title),
-          ...(c.plain ? { text: c.body, plain: true } : {}),
+          ...named,
+          // Beside the neutral line, only words that ask it themselves.
+          ...(c.plain ? { ...(named.title === CONDITION_LINE && !limitsSharing(c.body) ? {} : { text: c.body }), plain: true } : {}),
           ...(c.due === null ? {} : { due: c.due }),
           ...(c.every === null ? {} : { every: c.every }),
-          ...(c.settles === null ? {} : { settlesWhen: c.settles }),
+          ...(c.settles === null || named.title === CONDITION_LINE ? {} : { settlesWhen: c.settles }),
           ...(list.ahead !== undefined && c.unconfirmed === true ? { unconfirmed: true } : {}),
           ...(c.folder === null ? {} : { folder: placeWords(c.folder, among) }),
           ...this.updatedField(c.id),
@@ -3915,9 +3918,9 @@ export class McpServer {
     return d === null ? {} : { updated: d };
   }
 
-  /** A listed memory's title, with what it says of who may be told (`said-line.ts#listedAs`, 2026-12-23). */
+  /** A listed memory's title, with what it and its newer versions say of who may be told (`said-line.ts#listedAs`, 2026-12-23). */
   private listed(id: string, title: string): { title: string; condition?: string } {
-    return listedAs(this.counterpart.store.row(id) ?? null, title);
+    return listedAs(requestsOf(this.counterpart.store, id), title);
   }
 
   private stillOpenTool(page: number, routed: boolean, closed: ReadonlySet<string> = NOTHING_CLOSED): ToolResult {
@@ -3932,6 +3935,9 @@ export class McpServer {
     const pages = Math.max(1, Math.ceil(items.length / STILL_OPEN_PAGE));
     const at = Math.min(page, pages);
     const shown = items.slice((at - 1) * STILL_OPEN_PAGE, at * STILL_OPEN_PAGE);
+    // What is listed on this page alone, once each.
+    const named = shown.map((i) => this.listed(i.id, i.title));
+    const namedNext = at === 1 ? comingUp.map((c) => this.listed(c.id, c.title)) : [];
     this.emit("mcp.recall.stillopen", undefined, { total: items.length, page: at, shown: shown.length, parked, routed });
     const touched = (n: number): string => (n === 0 ? "this lived day" : n === 1 ? "1 lived day ago" : `${String(n)} lived days ago`);
     // MAY BE DONE (2026-11-07, SO1 step 1): what the night saw but would not
@@ -3959,14 +3965,14 @@ export class McpServer {
         page: at,
         pages,
         ...(parked === 0 ? {} : { parked }),
-        items: shown.map((i) => ({
+        items: shown.map((i, k) => ({
           id: i.id,
-          ...this.listed(i.id, i.title),
+          ...named[k],
           touched: touched(i.livedDaysSinceTouched),
           ...this.updatedField(i.id),
           ...(i.reconsidering === true ? { reconsidering: "a core memory being reconsidered: keep or retire it" } : {}),
           ...(i.date === undefined ? {} : { date: i.date }),
-          ...(i.settlesWhen === undefined ? {} : { settlesWhen: i.settlesWhen }),
+          ...(i.settlesWhen === undefined || named[k]?.title === CONDITION_LINE ? {} : { settlesWhen: i.settlesWhen }),
           ...(i.parked === true ? { parked: true } : {}),
           ...((): Record<string, unknown> => {
             const m = maybe.get(i.id);
@@ -3981,9 +3987,9 @@ export class McpServer {
         ...(comingUp.length === 0 || at !== 1
           ? {}
           : {
-              comingUp: comingUp.map((c) => ({
+              comingUp: comingUp.map((c, k) => ({
                 id: c.id,
-                ...this.listed(c.id, c.title),
+                ...namedNext[k],
                 ...(c.due === undefined ? {} : { due: c.due }),
                 ...(c.every === undefined ? {} : { every: c.every }),
                 ...(c.overdue === true ? { overdue: true } : {}),
@@ -4003,7 +4009,7 @@ export class McpServer {
           (comingUp.length === 0 || at !== 1
             ? ""
             : ` comingUp: what the wake's "Coming up" lists or counts, the overdue first (overdue: true, what someone owes; the longest past its date first), then what passed (passed: true, a dated fact nobody owes), then by date.${open.ahead === undefined ? "" : aheadSaid(open.ahead, true).words}${comingUp.some((c) => c.unconfirmed === true) ? UNCONFIRMED_NOTE : ""}`) +
-          conditionNote([...shown, ...(at === 1 ? comingUp : [])].map((i) => this.listed(i.id, i.title))),
+          conditionNote([...named, ...namedNext]),
       },
       false,
     );

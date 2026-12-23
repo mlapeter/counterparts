@@ -60,6 +60,7 @@ import type { WakeDelivery, WakeResult } from "./self/index.js";
 import { craftSince, isWorkMemory, projectFolder, threadPlace, type WorkRule } from "./self/work.js";
 import { addDays, ageWords, daySpan, daysBetween, isDay, localDate, localStamp, monthDay, readableRecurrence, stampDay, startOfLocalDay } from "./time.js";
 import { settlesWhenOf } from "./types.js";
+import { withNewer } from "./recall/standing.js";
 import { lastNightCloses, OPEN_CLOSE_TUNABLES } from "./open-close.js";
 import { PLAIN_OTHER_NAMED, PLAIN_OTHER_TITLE_CHARS, owedOf, unconfirmedOf } from "./prospective/index.js";
 import type { Kind } from "./types.js";
@@ -318,6 +319,9 @@ function cuesOf(cp: Counterpart, at: string, here: WakeHere | undefined, opts: {
   }
   return out;
 }
+
+/** " · settles when …" after a line's words; nothing after the neutral line, which it would undo ("settles when Rosa has left"). */
+const settlesBeside = (words: string, settles: string | null): string => (settles === null || words === CONDITION_LINE ? "" : ` · settles when ${flatten(settles)}`);
 
 function settlesOf(row: Pick<MemoryRow, "meta">): string | null {
   try {
@@ -700,7 +704,7 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
     let s = saidMemo.get(at);
     if (s === undefined) {
       const row = store.row(id);
-      s = row === undefined || row.type !== "memory" ? null : saidLine(row, { lead });
+      s = row === undefined || row.type !== "memory" ? null : saidLine(withNewer(store, id, row), { lead });
       saidMemo.set(at, s);
     }
     if (s === null) return lead;
@@ -713,7 +717,7 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
   const plainWords = (c: Cue): string => {
     let words = plainMemo.get(c.id);
     if (words === undefined) {
-      const asks = sharingAsks({ title: store.row(c.id)?.title ?? null, body: c.body }).filter((a) => !c.body.includes(a));
+      const asks = sharingAsks(withNewer(store, c.id, { title: store.row(c.id)?.title ?? null, body: c.body })).filter((a) => !c.body.includes(a));
       words = asks.length === 0 ? c.body : `${c.body} — ${asks.join(" ")}`;
       plainMemo.set(c.id, words);
     }
@@ -921,7 +925,7 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
     const laterAll = live.filter((c) => !c.today && !c.past && c.mine).sort((x, y) => String(x.due ?? UNDATED_LAST).localeCompare(String(y.due ?? UNDATED_LAST)));
     const other = live.filter((c) => !saysHere(c));
     const laterCap = spareOn.has("coming") ? SHAPE.LATER_SHOWN_SPARE : SHAPE.LATER_SHOWN;
-    const settlesWords = (c: Cue): string => (c.settles === null ? "" : ` · settles when ${flatten(c.settles)}`);
+    const settlesWords = (c: Cue): string => settlesBeside(c.plain && c.today && !retold.has(c.id) ? "" : say("coming", c.id, c.title), c.settles);
     // NOT THE OWNER'S WORD (P8 lane H): a quiet dated item an inference or a
     // quieted write left says so after its title; a label, never a cap.
     const unconf = (c: Cue): string => (c.unconfirmed === true ? UNCONFIRMED_WORDS : "");
@@ -1066,10 +1070,11 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
     // Written today and never since: its age in hours already says it, and nothing more is added.
     const today = (x: (typeof carried)[number]): boolean => sameDay(x) && updatedOn(x.i.id) === at;
     const updOf = (x: (typeof carried)[number]): string => (sameDay(x) ? "" : updatedWords(x.i.id));
+    const wordsOf = (x: (typeof carried)[number]): string => say("open", x.i.id, x.r === undefined ? x.i.title : titleOfRow(x.r));
     const lineOf = (x: (typeof carried)[number]): { text: string; age: string; tail: string } => ({
-      text: `- ${say("open", x.i.id, x.r === undefined ? x.i.title : titleOfRow(x.r))}`,
+      text: `- ${wordsOf(x)}`,
       age: sameDay(x) && !today(x) ? updatedSaid(updatedOn(x.i.id) ?? "") : ageOf(x.at),
-      tail: `${x.r !== undefined && unconfirmedOf(x.r) ? UNCONFIRMED_WORDS : ""}${updOf(x)}${x.i.reconsidering === true ? " · a core memory being reconsidered" : ""}${x.i.settlesWhen === undefined ? "" : ` · settles when ${flatten(x.i.settlesWhen)}`} [${x.i.id}]`,
+      tail: `${x.r !== undefined && unconfirmedOf(x.r) ? UNCONFIRMED_WORDS : ""}${updOf(x)}${x.i.reconsidering === true ? " · a core memory being reconsidered" : ""}${settlesBeside(wordsOf(x), x.i.settlesWhen ?? null)} [${x.i.id}]`,
     });
     const render = (k: number): string[] => {
       // THE DOOR IS ONE COUNT (B1, 2026-11-26): what else is open, and no parked
@@ -1490,14 +1495,15 @@ function owedOne(
     const st = waitState(raisesAt(record, x.id, x.row.revision), o.day);
     if (st.kind !== "due") continue;
     const title = titleOfRow(x.row);
+    const said = saidLine(withNewer(cp.store, x.id, x.row), { lead: title }).text;
     cands.push({
       id: x.id,
       version: x.row.revision,
       kind: "memory",
       scope: x.row.origin_scope ?? null,
-      text: `- Waiting on ${who}, ask when it fits: ${saidLine(x.row, { lead: title }).text}`,
+      text: `- Waiting on ${who}, ask when it fits: ${said}`,
       at: x.at,
-      tail: `${x.settles === null ? "" : ` · settles when ${flatten(x.settles)}`}${raisedWords(st.raised)} [${x.id}]`,
+      tail: `${settlesBeside(said, x.settles)}${raisedWords(st.raised)} [${x.id}]`,
       words: contentWords(`${title} ${x.settles ?? ""}`),
       here: x.here,
     });
@@ -2012,7 +2018,7 @@ function nightClosedLine(cp: Counterpart, day: number, folders: ReadonlySet<stri
   const clip = (t: string): string => (t.length > max ? `${t.slice(0, max - 1)}…` : t);
   const named = mine.slice(0, OPEN_CLOSE_TUNABLES.MORNING_SHOWN).map((x) => {
     const r = store.row(x.id);
-    const s = r === undefined ? null : saidLine(r, { lead: clip(titleOfRow(r)), max });
+    const s = r === undefined ? null : saidLine(withNewer(store, x.id, r), { lead: clip(titleOfRow(r)), max });
     return `${s === null ? x.id : s.text}${x.why.length === 0 ? "" : ` — ${x.why}`} [${x.id}]`;
   });
   const more = mine.length - named.length;

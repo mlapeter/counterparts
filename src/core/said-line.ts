@@ -34,6 +34,13 @@ export const SAID_NAMES = 2;
 /** Sizes only, never said: a handoff's words with nothing beside them, as they were before this rule. */
 export const SAID_BARE = 3;
 
+/** A memory's words, and those of its newer versions (`recall/standing.ts#withNewer`): what they ask holds for these too. */
+export interface SaidSource {
+  readonly title?: string | null;
+  readonly body: string;
+  readonly newer?: readonly { readonly title?: string | null; readonly body: string }[];
+}
+
 export interface SaidLine {
   readonly text: string;
   /** Something is left out, or stands in for it: the line needs its id. */
@@ -48,7 +55,7 @@ const bytes = (s: string): number => new TextEncoder().encode(s).length;
 const bare = (s: string): string => s.replace(/[.…\s]+$/u, "");
 
 /** Words quoted in a room too small for a request: as they are, with "…" when the memory says more, or `CONDITION_LINE`. */
-export function quoted(src: { readonly title?: string | null; readonly body: string }, words: string): string {
+export function quoted(src: SaidSource, words: string): string {
   return saidLine(src, { lead: words, max: 0 }).text;
 }
 
@@ -77,9 +84,14 @@ const notIn = (asks: readonly Ask[], text: string): readonly Ask[] => {
   return asks.filter((a) => !small.includes(a.core.toLowerCase()));
 };
 
-/** Every sentence of a memory, its title included, that limits who may be told; the text it is in when no one sentence can be picked out. Empty: it limits nothing. */
-export function sharingAsks(src: { readonly title?: string | null; readonly body: string }): readonly string[] {
-  return [...new Set([...asksOf(src.body).asks, ...notIn(asksOf(src.title ?? "").asks, oneLine(src.body))].map((a) => a.words))];
+/** What only a newer version asks. */
+const newerAsks = (src: SaidSource): readonly Ask[] =>
+  (src.newer ?? []).flatMap((n) => [...asksOf(n.body).asks, ...notIn(asksOf(n.title ?? "").asks, oneLine(n.body))]).filter((a, i, all) => all.findIndex((b) => b.core === a.core) === i && notIn([a], `${oneLine(src.title)} ${oneLine(src.body)}`).length > 0);
+
+/** Every sentence of a memory, its title and its newer versions included, that limits who may be told; the text it is in when no one sentence can be picked out. Empty: it limits nothing. */
+export function sharingAsks(src: SaidSource): readonly string[] {
+  const own = [...asksOf(src.body).asks, ...notIn(asksOf(src.title ?? "").asks, oneLine(src.body))];
+  return [...new Set([...own, ...newerAsks(src)].map((a) => a.words))];
 }
 
 /** The most bytes of requests said beside a handoff's words, or after a reminder's; past it, the neutral line stands for both. */
@@ -111,11 +123,11 @@ export function asksPast(body: string, shown: readonly string[]): string | null 
 export const CONDITION_CHARS = 480;
 
 /**
- * A recall list's item, which names a memory by title: the request beside it as `condition`, as recall's excerpts say
+ * A recall list's item, which names a memory by title: its requests (`sharingAsks`) beside it as `condition`, as recall's excerpts say
  * theirs. Too long a one takes the title's place, so a title is never listed without it.
  */
-export function listedAs(src: { readonly title?: string | null; readonly body: string } | null, title: string, instead = CONDITION_LINE): { title: string; condition?: string } {
-  const asks = src === null ? "" : sharingAsks(src).join(" ");
+export function listedAs(requests: readonly string[], title: string, instead = CONDITION_LINE): { title: string; condition?: string } {
+  const asks = requests.join(" ");
   if (asks.length === 0) return { title };
   return asks.length <= CONDITION_CHARS ? { title, condition: asks } : { title: instead };
 }
@@ -129,31 +141,32 @@ export interface SaidOptions {
   readonly max?: number;
 }
 
-export function saidLine(src: { readonly title?: string | null; readonly body: string }, o: SaidOptions): SaidLine {
+export function saidLine(src: SaidSource, o: SaidOptions): SaidLine {
   const body = oneLine(src.body);
   const title = oneLine(src.title);
   const lead = oneLine(o.lead);
   const max = o.max ?? SAID_LINE_BYTES;
   const mark = (t: string): string => (t.endsWith("…") ? t : `${t} …`);
   const own = asksOf(src.title ?? "").asks;
-  // Asked by the title alone, and so said after the body.
+  const later = newerAsks(src);
+  // Asked by the title alone, or by a newer version, and so said after the body.
   const beside = (words: string, asks: readonly Ask[]): string => (asks.length === 0 ? words : `${words} — ${asks.map((a) => a.words).join(" ")}`);
   if (body.length === 0 || bare(lead) === bare(body)) {
-    const more = notIn(own, lead);
+    const more = [...notIn(own, lead), ...later];
     const text = beside(lead, more);
     if (more.length === 0) return { text, cut: false, held: false };
     return { text: bytes(text) <= max ? text : CONDITION_LINE, cut: true, held: true };
   }
   const { asks, known } = asksOf(src.body);
   const size = bytes(body);
-  if (own.length === 0 && asks.length === 0) return size <= (o.whole ?? 0) ? { text: body, cut: false, held: false } : { text: mark(lead), cut: true, held: false };
+  if (own.length === 0 && asks.length === 0 && later.length === 0) return size <= (o.whole ?? 0) ? { text: body, cut: false, held: false } : { text: mark(lead), cut: true, held: false };
   const more = notIn(own, body);
   if (asks.length > 0 || own.length === 0) {
-    const text = beside(body, more);
+    const text = beside(body, [...more, ...later]);
     if (bytes(text) <= Math.max(o.whole ?? 0, Math.min(max, SAID_LINE_BYTES))) return { text, cut: false, held: true };
   }
   if (known && (more.length === 0 || lead.includes(title))) {
-    const text = mark(beside(lead, asks.filter((a) => !lead.includes(a.words))));
+    const text = mark(beside(lead, [...asks.filter((a) => !lead.includes(a.words)), ...later]));
     if (bytes(text) <= max) return { text, cut: true, held: true };
   }
   return { text: CONDITION_LINE, cut: true, held: true };

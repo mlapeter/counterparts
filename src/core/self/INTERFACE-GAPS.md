@@ -419,8 +419,8 @@ Every list now says what it leaves out by one rule (`core/said-line.ts`; CONTRAC
 
 - **Chapters.** A chapter's title in quotes ("Yesterday here", "Last here", Elsewhere) prints as it did, as do a dream's
   and a reflection's titles, "Last said" and day's end's words. A chapter is long and would match the phrases often.
-- **The phrases are a list of English ones** (`core/excerpt.ts`), which know about three in four plain requests (NOTES,
-  2026-12-23): another wording, or language, gets the "…" and the id.
+- **The phrases are a list of English ones** (`core/excerpt.ts`), which know about half of the requests people write
+  (two unseen sets, 2026-12-23): another wording, or language, gets the "…" and the id.
 - **The doors** (recall's "still open", "coming up", "elsewhere", "handoffs") list by title with an id. A request to keep
   the memory from somebody comes with the title as `condition`, or takes its place when long (`said-line.ts#listedAs`,
   2026-12-23). A title that leaves out something else has no "…": the list's note says to recall the id. Recall's other

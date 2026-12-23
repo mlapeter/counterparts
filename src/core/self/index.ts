@@ -220,7 +220,7 @@ import { PAGE_CORE_HEADING, claimKey, coreBytes, coreClaims, cutSentences, pageC
 import { pendingKeys } from "./mentions.js";
 import type { SetDownNamed, SetDownRecord, SetDownTouched } from "./set-down.js";
 import { STORY_RESERVE, STORY_RESERVE_BASE_KEY, STORY_RESERVE_BASE_LINES_KEY, STORY_RESERVE_BASE_ON_KEY, STORY_RESERVE_ENTERED_MAX, STORY_RESERVE_EVENT, STORY_RESERVE_LAST_ON_KEY, STORY_RESERVE_STALE_DAYS, calendarDaysBetween, nominatedIds, storyHeadStart, storyReserveRoom } from "./stories.js";
-import { pairOrder, standingOf, unsettledAmong } from "../recall/standing.js";
+import { pairOrder, standingOf, unsettledAmong, withNewer } from "../recall/standing.js";
 
 export * from "./behind.js";
 export * from "./briefing.js";
@@ -1479,6 +1479,7 @@ export class Self {
     const ranked = rankLanes(scanned, horizon, this.tunables, {
         carry,
         settledOver: settledOver(this.store),
+        newer: (id, doc) => withNewer(this.store, id, doc),
         // "Still open"'s unsettled ones rank after the rest (2026-10-18): one
         // read of the pairs, for the open candidates only.
         unsettled: unsettledAmong(this.store, scanned.filter((s) => s.unresolved || s.reconsidering === true).map((s) => s.id)),
@@ -1566,6 +1567,7 @@ export class Self {
     const lanes = rankLanes(open, [], this.tunables, {
       carry,
       settledOver: settled,
+      newer: (id, doc) => withNewer(this.store, id, doc),
       unsettled: unsettledAmong(this.store, open.map((s) => s.id)),
       waiting: waitingIds(this.store, day),
       ...(place === undefined ? {} : { threadPlace: place }),
@@ -1766,6 +1768,7 @@ export class Self {
     const fresh = rankLanes(open, horizon, this.tunables, {
       carry,
       settledOver: settled,
+      newer: (id, doc) => withNewer(this.store, id, doc),
       unsettled: unsettledAmong(this.store, open.map((s) => s.id)),
       waiting: waitingIds(this.store, day),
       workAtDelivery: this.tunables.CRAFT_AT_DELIVERY,
@@ -1788,7 +1791,7 @@ export class Self {
         if (s === null || s.doc.body.trim().length === 0) continue;
         if ((lane === "identity") !== (s.band === "identity")) continue;
         // Revised since the bundle was made, or chosen by an older build: the lane's own rule again.
-        if (lane === "hints" && hintWithheld(s.doc, this.tunables)) continue;
+        if (lane === "hints" && hintWithheld(withNewer(this.store, s.id, s.doc), this.tunables)) continue;
         out.push(s);
       }
       return out;
@@ -1885,7 +1888,7 @@ export class Self {
         if (lane === "identity" && flagged.has(id)) continue;
         const s = scanOne(this.store, id, day);
         if (s === null || s.doc.body.trim().length === 0 || (lane === "identity") !== (s.band === "identity")) continue;
-        if (lane === "hints" && hintWithheld(s.doc, this.tunables)) continue;
+        if (lane === "hints" && hintWithheld(withNewer(this.store, s.id, s.doc), this.tunables)) continue;
         docs.set(s.id, s.doc);
         sources.set(s.id, s.source);
         out.push(s);
@@ -4731,7 +4734,7 @@ export class Self {
     // "Might be relevant"'s own words for it, and the other lists' (2026-12-23).
     if (doc.body.trim().length > 0) {
       out.hint = hintLine(doc, this.tunables);
-      out.said = saidOfDoc(doc, statement, this.tunables.WAKE_LINE_BYTES);
+      out.said = saidOfDoc(withNewer(this.store, id, doc), statement, this.tunables.WAKE_LINE_BYTES);
     }
     // What would settle it, while it is still open (S1, 2026-10-27).
     if (doc.meta["unresolved"] === true) {
