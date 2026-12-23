@@ -58,6 +58,12 @@ const DIED: readonly Row[] = [
   [rurik, ["my bro died"]],
   [kitto, ["kitto was killed at the crossing", "The boy on the bike died. Kitto was nine.", "The girl in the van is dead. Kitto was nine.", "Kitto on his bike died."]],
   [after(kitto, "Kitto went out on his bike."), ["The phone rang. He was dead."]],
+  // A time or a place before them.
+  [anselm, ["The night Dad died it rained and I sat in the car.", "The day Dad died", "The morning Mum died", "the year dad died", "The way Dad died still bothers me.", "The house Dad died in is sold.", "the day my mother died", "since Dad died", "ever since dad passed", "when Mum passed", "when mum passed away", "The week before Mum died we painted the shed.", "On his birthday Dad died.", "on her birthday mum died", "On Rurik's birthday Mum died.", "A year ago Dad died.", "a month after dad died we moved", "the late afternoon dad died", "the winter we lost my dad", "That was the night we lost Mum.", "It's a year since Mum's funeral.", "The hospital rang: Dad's gone.", "Her nurse rang: mum died at four.", "my stepdad died"]],
+  [as("grandparent"), ["The night Gran died", "the day grandpa died", "since Nana passed", "the morning my gran died"]],
+  [kitto, ["The day my son died", "the night our boy died", "the morning we lost our son"]],
+  [as("partner"), ["the day my wife died", "the night my husband passed", "the year I lost my husband"]],
+  [rurik, ["the day my brother died", "since my sister passed"]],
 ];
 
 const ENDED: readonly Row[] = [
@@ -94,6 +100,7 @@ const NOTHING: readonly Row[] = [
   // The reviewer's.
   [kitto, ["My son lost his tooth.", "My son's hamster died.", "My son is dead tired.", "The kids' goldfish died.", "My son's friend died.", "My son's teacher died.", "My son cried when the fish died.", "My son's game character died.", "My son played dead on the lawn.", "My son's grandfather died.", "I read my son the chapter where Matthew dies.", "Kitto thinks the gravel is coarse.", "Kitto's PR died in review."]],
   [anselm, ["his dad died", "rurik's mum died", "dad's phone died", "the dad next door died"]],
+  [anselm, ["the old dad next door died", "his old dad died", "her poor mum died", "my friend's dad died", "Rurik's old dad died", "a dad died in the story"]],
 ];
 
 /** Hidden for a day for nothing, and known: somebody is in the sentence, and a missed death is worse. */
@@ -115,6 +122,7 @@ const WAITS: readonly Row[] = [
   [oda, ["Oda's heart stopped.", "We had to say goodbye to Oda.", "We switched off the machines. Oda was so small.", "Oda OD'd.", "They found Oda in the river.", "Oda's gone back to her mother's, and she took the ring off.", "Oda is my late husband."]],
   // A name the card doesn't have.
   [kitto, ["Kit died. That was our name for Kitto."]],
+  [anselm, ["my late father", "The last time I saw Dad alive"]],
 ];
 
 const how = (who: Whom, t: string): string | null => (maySayTurn(t) && mayMean(t, who) ? looksLikeLoss(t, who) : null);

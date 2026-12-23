@@ -1225,6 +1225,19 @@ describe("the rule follows the person (decisions 21 to 23)", () => {
     expect(card(id)).toMatchObject({ over: false, role: "child" });
   });
 
+  for (const said of ["The night Dad died it rained and I sat in the car.", "the day dad died we ate soup"]) {
+    test(`a father kept under his own name, told as "${said}": hidden at once and after nights that said nothing`, async () => {
+      const { id } = await close("Anselm", "parent", "My father Anselm keeps geese by the canal.");
+      await remember(said);
+      expect(card(id)).toBeNull();
+      for (let i = 0; i < 2; i++) {
+        await night(() => ({ people: [] }));
+        nextDay();
+        expect(card(id)).toBeNull();
+      }
+    });
+  }
+
   test("many memories tell of it: the night is shown the newest few, and the card waits all the same", async () => {
     const { id } = await close("Wennick", "child", "My son Wennick keeps geese by the canal.");
     const told: string[] = [];

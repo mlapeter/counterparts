@@ -96,7 +96,7 @@ const KIN: Readonly<Record<string, string>> = {
   child: "sons?|daughters?|boys?|girls?|child|children|kids?|baby|toddler|little one|youngest|eldest|oldest|firstborn|twins?",
   partner: "wife|husband|partner|girlfriend|boyfriend|spouse|fianc[ée]e?",
   "former-partner": "ex(?:-(?:wife|husband|partner|girlfriend|boyfriend))?",
-  parent: "mother|father|mom|mum|mam|mamma|mama|papa|dad|daddy|parents?",
+  parent: "(?:step)?(?:mother|father|mom|mum|dad)|mam|mamma|mama|papa|daddy|parents?",
   sibling: "brothers?|sisters?|bro|sis|twin",
   grandparent: "grand(?:mother|father|ma|pa|dad|mum|mom|parents?)|nan|nana|gran|granny",
   grandchild: "grand(?:son|daughter|child|children|kids?)",
@@ -138,9 +138,9 @@ function markWhom(text: string, whom: Whom): string {
       own === undefined && new RegExp(`^,? ${NAME}`, "u").test(whole.slice(at + m.length)) ? m : P,
     );
   }
-  // "Dad died" is mine; "his dad" and "Rurik's Dad" are somebody else's.
+  // "Dad died" is mine; "his dad", "Rurik's old Dad" are somebody else's. "The night Dad died" is mine again: only a word for the dad himself may stand between.
   const bare = whom.role === "parent" ? "Dad|Daddy|Mum|Mom|Mam|Mamma|Mama|Papa|Mother|Father" : whom.role === "grandparent" ? "Gran|Granny|Nan|Nana|Grandma|Grandpa|Grandad|Granddad|Grandmother|Grandfather" : null;
-  if (bare !== null) t = t.replace(new RegExp(`(?<![\\p{L}]|(?:'s|\\b(?:his|her|their|your|the|a|an|my|our|step)) (?:\\p{L}+ )?)(?:${bare})(?![\\p{L}]|-in-law)`, "giu"), P);
+  if (bare !== null) t = t.replace(new RegExp(`(?<![\\p{L}]|(?:'s|\\b(?:his|her|their|your|the|a|an|my|our|step)) (?:(?:old|late|own|poor|dear|other|elderly|real|birth) )?)(?:${bare})(?![\\p{L}]|-in-law)`, "giu"), P);
   const before = whom.before ?? "";
   if (!t.includes(P) && before.length > 0 && SPOKEN_OF.test(t) && markPerson(before, whom.names).includes(P)) t = `${P}. ${t.replace(/\b(?:he|she|him)\b/giu, P)}`;
   return t;
