@@ -1081,9 +1081,13 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   folded into the memory above on 10-31; the memory above is later: "…"`. Whole up to 1,200
   characters, then cut at a sentence end; its id when cut, or when no `part:` line gives it.
   **Never an old state as the only word**: when a newer memory in the same summary also
-  matched and passes every rule here, the newest such is in the same line, `; later: "…"
+  matched and passes every rule here, the best match of them (the newest on ties) is in the same line, `; later: "…"
   (you said · done · learned 10-29)`, by its title, or about 90 characters of its opening when
-  the title says little; the two are shown together or not at all.
+  the title says little; the two are shown together or not at all. When more passed, their
+  number: `; 1 more newer one in it matched`. Newer is saved later and not about a time before
+  the first one's event date (else the day it was learned). One that matched but is itself in an
+  unsettled pair, disagrees with another or was changed since: no line. One withheld from this
+  asker (held, closed, another project, outside the window) is not hinted at.
   **The page is otherwise the same, byte for byte**: it chooses its step first, and the
   lines have their own room, in page order: the first always, then up to 18% of the page
   (`FACTS_PARTS_SHARE`); one that doesn't fit is left out whole. They are in no count and not in `ids`, so showing or

@@ -2948,7 +2948,8 @@ Test: `test/they-said.test.ts`.
   about a third of the lines, mostly those under the lower-ranked summaries, are left out. A short page's one line can
   be more than the share (67% at worst): it would show none otherwise.
 - **The best match can be the outdated one** (review of 836b9a948: an old and a new state under a summary silent on
-  the change showed the old one alone, six pairs of six). Hence `later`, on about a third of the lines. The score still picks the line.
+  the change showed the old one alone, six pairs of six). Hence `later`, on about a third of the lines. The score still picks the line,
+  and picks among the later ones too: the newest was often about something else (review of de7b342b2).
 - **A line that doesn't fit doesn't stop the ones after it**: its room is no use to it, and theirs came after its turn.
 - **Checks run on the page's summaries only**, best match first, up to the first part that passes; so what it costs goes
   by the page, not by how many memories matched, on a store with deletions too.
