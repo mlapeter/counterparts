@@ -3946,7 +3946,12 @@ export class McpServer {
     // 200 ms ask (the FD1 step 5 read).
     const startedAt = this.nowFn();
     if (mode === "facts") {
-      const r = factsRecall(ctx, question, { page });
+      const folders = this.askFolders(false);
+      const mayQuote = (id: string): boolean => {
+        const row = this.counterpart.store.row(id) as MemoryRow | undefined;
+        return row !== undefined && folders.closed?.(row) !== true && (folders.elsewhere?.(row) ?? null) === null;
+      };
+      const r = factsRecall({ ...ctx, mayQuote }, question, { page });
       const rendered = renderFactsShown(r);
       answer = rendered.text;
       // The page's results only: the title tail (`r.tail`) is listed, not

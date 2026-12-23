@@ -128,7 +128,11 @@ const said = (into: string): string => `folded into ${into} (a later summary; ne
 /** `id` is a result of its own under `into`: its words shown, and never as current. */
 function stands(r: Answer, id: string, into: string, words: string): void {
   const own = r.of(id);
-  expect(own).toContain(said(into));
+  if (r.ids.includes(into)) expect(own).toContain(said(into));
+  else {
+    // Its summary is not on this page: the line says so, and its opening was given once.
+    expect(own.split("\n")[2]).toMatch(new RegExp(`folded into ${into}( ".*")? \\(a later summary, not shown here; (open it before relying on this|its opening is above)\\)`));
+  }
   expect(own).toContain(words);
   expect(own).not.toContain("CURRENT");
   expect(own).not.toContain("earlier — ");
@@ -176,7 +180,7 @@ describe("folded, and nothing else since", () => {
     }
     const r = await ask(a, ASK);
     stands(r, x, f, VALVE);
-    expect(r.of(f)).toContain(said(g));
+    stands(r, f, g, "looked over");
     // The top one changed: it may be about any of them, so none stands, and what holds now leads.
     const n = await save(a, "The boiler was taken out", "The boiler is gone; a heat pump does its work.", { updates: g, how: "changed" });
     const after = await ask(a, ASK);
@@ -437,5 +441,158 @@ describe("two states of one thing, a night between them", () => {
     const r = await ask(a, "what happened on 2026-10-31?");
     expect(r.of(broken)).toBe("");
     expect(r.of(mended)).toBe("");
+    // The day one of them was told, its summary written later: still no result of its own beside it.
+    const then = await ask(a, "what happened on 2026-10-26?");
+    expect(then.ids).toEqual([f]);
   });
+});
+
+describe("the older state is never the last word", () => {
+  /** Two states of one thing, told days apart and folded the night after. */
+  async function pair(a: Adapter, older: readonly [string, string], newer: readonly [string, string], title: string, text: string): Promise<{ old: string; now: string; f: string }> {
+    on("2026-10-26");
+    const old = await save(a, ...older);
+    on("2026-10-30");
+    const now = await save(a, ...newer);
+    on("2026-10-31");
+    return { old, now, f: await fold(a, [old, now], title, text) };
+  }
+  const ROBIN = [
+    ["Robin at the harbour bakery", "Robin works at the harbour bakery, early shift, baking rye bread."],
+    ["Robin at the library", "Robin began at the town library on Monday."],
+    "Robin's new trade",
+    "Left the ovens; books are the new trade. The commute is shorter and the pay is much the same as it was before. The first week went to shelving, the second to the desk, and the third to the reading room upstairs. The bicycle was sold in the spring, and the bus stops at the corner.",
+  ] as const;
+  const EARLY = "does anyone work at the harbour bakery on the early shift?";
+
+  test("the older one alone on the page: it says the summary is missing, names it, and gives its opening", async () => {
+    const a = adapter();
+    const { old, f } = await pair(a, ...ROBIN);
+    const r = await ask(a, EARLY);
+    expect(r.ids).toEqual([old]);
+    const own = r.of(old);
+    expect(own).toContain(`folded into ${f} "Robin's new trade" (a later summary, not shown here; open it before relying on this)`);
+    expect(own).toMatch(/\n   that later summary begins: Left the ovens; books are the new trade\..*\[\d+ more characters: open it\]/);
+  });
+
+  test("two parts of a missing summary: its opening once, under the first; the other points up", async () => {
+    const a = adapter();
+    const [x, y] = [await valve(a), await pump(a)];
+    const f = await fold(a, [x, y]);
+    const r = await ask(a, ASK);
+    expect(r.text.split("that later summary says: Everything ran as it should.").length).toBe(2);
+    expect(r.of(r.ids[0] as string)).toContain("that later summary says");
+    expect(r.of(r.ids[1] as string)).toContain(`folded into ${f} (a later summary, not shown here; its opening is above)`);
+  });
+
+  test("another project's summary: said to be missing, with none of its words", async () => {
+    const a = adapter();
+    const { old, f } = await pair(a, ...ROBIN);
+    const there = join(root, "elsewhere");
+    mkdirSync(there, { recursive: true });
+    const res = await server(a, ASKER, { scope: there }).call("recall", { question: EARLY, mode: "facts" });
+    const text = String(res.structuredContent["answer"]);
+    expect(text).toContain(old);
+    expect(text).toContain(`folded into ${f} (a later summary, not shown here; open it before relying on this)`);
+    expect(text).not.toContain("new trade");
+  });
+
+  test("page 2 is its own page: a summary shown on page 1 is missing there, and said so", async () => {
+    const a = adapter();
+    const ids: string[] = [];
+    const parts = ["Anvil", "Bucket", "Chisel", "Dibber", "Easel", "Funnel", "Gimlet", "Hacksaw", "Jigsaw", "Kettle", "Ladder", "Mallet"];
+    for (const [i, what] of parts.entries()) ids.push(await save(a, `${what} kept in the shed`, `${what} number ${String(i)}, hung on hook ${what.toLowerCase()} by the ${["door", "window", "bench", "sink"][i % 4] as string}, in the shed.`));
+    const f = await fold(a, ids, "Shed", "Shed, shed: all of it hung up.");
+    const page = async (n: number): Promise<string> => String((await server(a, ASKER).call("recall", { question: "shed", mode: "facts", page: n })).structuredContent["answer"]);
+    const [one, two] = [await page(1), await page(2)];
+    const results = (t: string): string => t.split("\nnext ")[0] as string;
+    expect(results(one)).toMatch(new RegExp(`\\n\\d+\\. Shed · ${f}`));
+    expect(results(one)).not.toContain("not shown here");
+    expect(results(two)).toContain(`folded into ${f} "Shed" (a later summary, not shown here`);
+  });
+
+  const TEA = "Robin takes the morning tea from the blue pot by the kitchen window with oat milk and a slice of lemon and";
+  const OLDER = ["Robin's tea, sweet", `${TEA} sugar.`] as const;
+  const NEWER = ["Robin's tea", `${TEA} never sugar.`] as const;
+
+  test("alike but for the word that changed: the older ranks higher, and does not hide the newer", async () => {
+    const a = adapter();
+    const { old, now } = await pair(a, OLDER, NEWER, "That week", "Breakfast changed a little.");
+    const r = await ask(a, "sweet tea with sugar for Robin");
+    // The newer has the first of the two places they hold.
+    expect(r.ids).toEqual([now, old]);
+    expect(r.of(now)).toContain("never sugar");
+  });
+
+  test("nor does it hide a summary alike in all but that word", async () => {
+    const a = adapter();
+    const { old, f } = await pair(a, OLDER, ["Milk", "The milkman comes on Fridays now."], "Robin's tea", `${TEA} no sugar.`);
+    const r = await ask(a, "sweet tea with sugar for Robin");
+    expect(r.ids).toEqual([old, f]);
+    expect(r.of(f)).toContain("CURRENT");
+  });
+
+  test("the newer part takes the first of their places; what is no part keeps its own", async () => {
+    const a = adapter();
+    const { old, now } = await pair(a, ["Boiler broken", "The boiler broken, boiler cold, boiler off."], ["Mended", "Somebody came and the boiler was mended after all, with a new valve and a clean filter fitted."], "End of October", "It is running again.");
+    const other = await save(a, "Boiler manual", "The boiler manual, for a broken boiler, is in the drawer.");
+    const r = await ask(a, "boiler broken");
+    expect([...r.ids].sort()).toEqual([old, now, other].sort());
+    expect(r.ids.indexOf(now)).toBeLessThan(r.ids.indexOf(old));
+    expect(r.ids.indexOf(other)).not.toBe(2);
+  });
+});
+
+describe("up the chain", () => {
+  /** x and y into `f`, and `f` into `g`, at the settle door: a night keeps a dream's own words out of its folds. */
+  async function chain(a: Adapter): Promise<{ x: string; y: string; f: string; g: string }> {
+    const [x, y] = [await valve(a), await pump(a)];
+    const f = await fold(a, [x, y], "The boiler, that week", "The boiler valve is brass and the boiler pump hums.");
+    const g = await save(a, "The month so far", "A month of upkeep, with nothing left undone at the end.");
+    const store = a.counterpart.store;
+    expect(supersede(store, { holds: g, over: f, how: "changed", source: FOLD_SOURCE, actor: "dream", actorId: lastDream, why: "folded", day: store.livedDay(), closeFlags: false }).ok).toBe(true);
+    return { x, y, f, g };
+  }
+
+  for (const how of ["held for deletion", "removed"] as const) {
+    test(`a summary made from a memory ${how} does not stand: the one over it answers, and its words are not quoted`, async () => {
+      const a = adapter();
+      const { x, y, f, g } = await chain(a);
+      expect((await ask(a, ASK)).of(f)).toContain(`folded into ${g}`);
+      if (how === "removed") ownerRemoval(a.counterpart.store, { targetId: x, actor: "owner", reason: "asked", requestedAt: 0 });
+      else {
+        const s = server(a);
+        await s.call("recall", { ids: [x] });
+        await s.call("remember", { remove: { id: x } });
+      }
+      const r = await ask(a, ASK);
+      expect(r.of(f)).toBe("");
+      expect(r.of(g)).toContain("CURRENT");
+      expect(r.text).not.toContain("valve is brass");
+      expect(r.of(y)).toContain(`folded into ${f} (a later summary, not shown here; open it before relying on this)`);
+    });
+  }
+
+  test("the one on top forgotten: the parts still stand; replaced: they don't", async () => {
+    const a = adapter();
+    const { x, f, g } = await chain(a);
+    a.counterpart.store.archive(g, PRUNE_ARCHIVE_REASON);
+    stands(await ask(a, ASK), x, f, VALVE);
+
+    const b = await chain2(a);
+    stands(await ask(a, "kiln shelf"), b.p, b.f, "hairline crack");
+    b.replace();
+    const r = await ask(a, "kiln shelf");
+    expect(r.of(b.p)).toBe("");
+  });
+
+  /** A second chain whose top can be replaced in place (`superseded_by`), with no pair to say so. */
+  async function chain2(a: Adapter): Promise<{ p: string; f: string; replace(): void }> {
+    const store = a.counterpart.store;
+    const p = await save(a, "Kiln shelf cracked", "The kiln shelf has a hairline crack.");
+    const f = await fold(a, [p, await save(a, "Kiln cone six", "The kiln fires to cone six.")], "Kiln shelf, that week", "The kiln shelf was looked at.");
+    const g = await save(a, "The other room so far", "The other room was kept in order all month.");
+    expect(supersede(store, { holds: g, over: f, how: "changed", source: FOLD_SOURCE, actor: "dream", actorId: lastDream, why: "folded", day: store.livedDay(), closeFlags: false }).ok).toBe(true);
+    return { p, f, replace: () => void store.supersede(g, { type: "memory", kind: "fact", body: "The other room was emptied." } as never) };
+  }
 });

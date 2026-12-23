@@ -228,9 +228,15 @@ export const FACTS_PAGE_SIZE = 10;
  * After `folded into <id>`, on a folded memory that is a result of its own
  * (2026-12-22, lightly held). It may still hold (a standing rule) or not (the
  * state of a Monday, moved on by Friday), and nothing on record says which: so
- * neither CURRENT nor "earlier", but which of the two is the later word.
+ * neither CURRENT nor "earlier", but which of the two is the later word. When
+ * that summary is not on the page the reader has only the older word, so the
+ * line says so, and the summary's opening follows once (`summaryNotes`).
  */
 const FACTS_PART_SAID = " (a later summary; newer where they differ)";
+const FACTS_PART_ALONE = " (a later summary, not shown here; open it before relying on this)";
+const FACTS_PART_ABOVE = " (a later summary, not shown here; its opening is above)";
+/** A missing summary's opening, in characters, before it finishes its sentence. */
+export const FACTS_SUMMARY_CHARS = 120;
 /** This many of a page's results out of one summary, and the header says so (2026-12-22). */
 export const FACTS_SAME_SUMMARY = 3;
 /** The meaning search's cap: the only one of the four ways that is capped. */
@@ -497,6 +503,8 @@ export interface FactsContext {
   readonly asker?: FeelingWhose;
   /** What a night's reader may not be shown (`core/dream/slices.ts`): read as removed. */
   readonly closed?: ReadonlySet<string>;
+  /** May a summary's words be quoted under one of its parts here: not closed by the folder setting, nor another project's. None at the console: all. */
+  readonly mayQuote?: (id: string) => boolean;
 }
 
 export type FactWay = "words" | "meaning" | "subject" | "time" | "session";
@@ -640,6 +648,8 @@ export interface FactItem {
   readonly folded?: true;
   /** With `folded`: nothing but folds was settled over it, so it is a result of its own; `now` is the summary that gathered it (2026-12-22). */
   readonly part?: true;
+  /** With `part`: that summary's title and opening, for a page it is not on. Absent when this asker may not be shown its words. */
+  readonly summary?: { readonly title: string | null; readonly text: string; readonly cut: number; readonly mid: boolean; readonly asked?: string };
   readonly earlier: readonly EarlierVersion[];
   readonly earlierMore: number;
   /** Of the hidden ones, how many are a fold's parts (`folded`): said `+N more parts`, apart (2026-11-14). */
@@ -1323,24 +1333,18 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   // The current memory of a `changed` pair, by the one it settled over: an earlier
   // version's reminder date is not the reminder's any more (review of #815: a
   // reminder moved from 10-06 to 10-20 was listed under the week of 10-06).
-  const allPairs = safe(() => store.contradictions({ limit: 100_000 }), [] as ContradictionRow[]);
-  const pairs = allPairs.filter((p) => p.via === null && p.state !== "withdrawn");
+  const pairs = safe(() => store.contradictions({ limit: 100_000 }), [] as ContradictionRow[]).filter(
+    (p) => p.via === null && p.state !== "withdrawn",
+  );
   const nowOf = new Map<string, string>();
-  // For `standsIn` below: what anything but a fold was settled over (a pair
-  // closed through another counts), and the folds over each part, newest first.
+  // For `standsIn` below: what anything but a fold was settled over, and the folds over each part, newest first.
   const replaced = new Set<string>();
   const foldsOver = new Map<string, ContradictionRow[]>();
-  for (const p of allPairs) {
-    if (p.state !== "settled" || p.over === null || p.holds === null || (p.how !== "changed" && p.how !== "corrected")) continue;
-    if (p.via !== null || !isFoldPair(p)) replaced.add(p.over);
-    else {
-      const held = foldsOver.get(p.over);
-      if (held === undefined) foldsOver.set(p.over, [p]);
-      else held.push(p);
-    }
-  }
   for (const p of pairs) {
-    if (p.state === "settled" && p.how === "changed" && p.over !== null && p.holds !== null) nowOf.set(p.over, p.holds);
+    if (p.state !== "settled" || p.over === null || p.holds === null || (p.how !== "changed" && p.how !== "corrected")) continue;
+    if (p.how === "changed") nowOf.set(p.over, p.holds);
+    if (!isFoldPair(p)) replaced.add(p.over);
+    else foldsOver.set(p.over, [...(foldsOver.get(p.over) ?? []), p]);
   }
   /**
    * THE SUMMARY A FOLDED MEMORY WENT INTO, WHEN IT STILL ANSWERS FOR ITSELF, else
@@ -1352,7 +1356,9 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
    * by anyone, and the newer one leads as ever: a change to a summary may be
    * about this very part. (A pair of source `fold` is always the night's own
    * settle: undoing one withdraws the pair, and a settle made after it writes
-   * another.) Asked only of what matched, never of every fold.
+   * another.) Nor a summary made from a memory since removed, or held for it: it
+   * may still say that memory's words (`tellsRemoved`). Asked only of what
+   * matched, never of every fold.
    */
   const standsHeld = new Map<string, string | null>();
   const standsIn = (id: string): string | null => {
@@ -1371,9 +1377,19 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
       }
       return true;
     };
-    const out = walk() ? (folds[0]?.holds ?? null) : null;
+    const out = walk() && !tellsRemoved(id) ? (folds[0]?.holds ?? null) : null;
     standsHeld.set(id, out);
     return out;
+  };
+  /** Written by a night from a memory now removed or held for removal, itself or through what it was made from. */
+  const removed = new Set(safe(() => store.deniedIds(), [] as string[]));
+  const tellsRemoved = (id: string, seen: Set<string> = new Set()): boolean => {
+    if (removed.size === 0 || seen.has(id)) return false;
+    seen.add(id);
+    const row = safe(() => store.row(id), undefined);
+    if (row === undefined || row.source !== "dreamed") return false;
+    const sources = safe(() => (JSON.parse(row.meta ?? "{}") as Record<string, unknown>)["sources"], undefined);
+    return Array.isArray(sources) && sources.some((x) => typeof x === "string" && (removed.has(x) || tellsRemoved(x, seen)));
   };
   /** A summary that says what it said: live (held or closed to this asker included), or only forgotten; not replaced, corrected or gone. */
   const stillSays = (id: string): boolean => {
@@ -1752,7 +1768,14 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     }
   };
   const kept: Candidate[] = [];
-  const keptLikeness: Likeness[] = [];
+  const keptLikeness: { readonly id: string; readonly like: Likeness }[] = [];
+  /**
+   * A near-duplicate of what is kept. A folded memory hides nothing as new as
+   * itself or newer (2026-12-22): "with sugar" folded beside "never with sugar"
+   * is alike in every word but the one that changed.
+   */
+  const saidAlready = (id: string, like: Likeness): boolean =>
+    keptLikeness.some((k) => alike(k.like, like) >= FACTS_NEAR_DUPLICATE && !(standsIn(k.id) !== null && moment(id) >= moment(k.id)));
   // "SAME AS" LINKS (S2, 2026-12-20): both memories stay, and a link never
   // hides words. A matched memory linked to a result already kept is never
   // left out as a near-duplicate: it is a result of its own, each marked
@@ -1813,16 +1836,16 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
         continue;
       }
       kept.push(c);
-      keptLikeness.push(toks);
+      keptLikeness.push({ id: c.id, like: toks });
       keptIds.add(c.id);
       continue;
     }
-    if (keptLikeness.some((k) => alike(k, toks) >= FACTS_NEAR_DUPLICATE)) {
+    if (saidAlready(c.id, toks)) {
       duplicates += 1;
       continue;
     }
     kept.push(c);
-    keptLikeness.push(toks);
+    keptLikeness.push({ id: c.id, like: toks });
     keptIds.add(c.id);
   }
   const matched = kept.length + (main.length - walked);
@@ -1831,7 +1854,29 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   if (weak > 0) blockedBy["weak"] = weak;
   if (outside > 0) blockedBy["outside-window"] = outside;
 
-  const shown = sameTogether(kept.slice((page - 1) * FACTS_PAGE_SIZE, page * FACTS_PAGE_SIZE), sameOf);
+  // Of one summary's parts on the page, the newest takes the first of the places they hold (2026-12-22):
+  // two states of one thing match alike, and the older must not lead. Nothing else moves, and no part
+  // crosses from inside a window to outside it.
+  const newestPartFirst = <T extends { readonly id: string }>(page: readonly T[], kind: (x: T) => string): T[] => {
+    const out = [...page];
+    const places = new Map<string, number[]>();
+    page.forEach((x, i) => {
+      const into = standsIn(x.id);
+      if (into === null) return;
+      const key = `${into} ${kind(x)}`;
+      places.set(key, [...(places.get(key) ?? []), i]);
+    });
+    for (const at of places.values()) {
+      const parts = at.map((i) => page[i] as T).sort((a, b) => moment(b.id) - moment(a.id));
+      at.forEach((i, n) => (out[i] = parts[n] as T));
+    }
+    return out;
+  };
+  const inside = new Set(thin?.ids ?? []);
+  const shown = newestPartFirst(
+    sameTogether(kept.slice((page - 1) * FACTS_PAGE_SIZE, page * FACTS_PAGE_SIZE), sameOf),
+    (c) => `${String(inside.has(c.id))} ${String(outsideAhead(c))}`,
+  );
   const pages = Math.max(1, Math.ceil(matched / FACTS_PAGE_SIZE));
   // Faded among the matched: those kept, and those past the walk (not yet
   // checked for near-duplicates, as `matched` counts them).
@@ -1848,10 +1893,32 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     const into = standsIn(id);
     return into !== null && visible(into) !== undefined ? into : null;
   };
+  /** `partOf`, with that summary's opening when its words may be shown here. */
+  const partInfo = (id: string): PartInfo | null => {
+    const into = partOf(id);
+    if (into === null) return null;
+    if (tellsRemoved(into) || (ctx.mayQuote !== undefined && !safe(() => ctx.mayQuote?.(into) === true, false))) return { into };
+    const doc = read(into);
+    if (doc === null) return { into };
+    const title = shownTitle(rows.get(into)?.title ?? doc.title);
+    const flat = flattenKeepingBreaks(doc.body.replace(/^[ \t]*#{1,6}[ \t]+/gm, ""));
+    // Its opening, never the part the question reaches: the question's words are as often the older state's.
+    const e = focusWithRequest(flat, new Map(), FACTS_SUMMARY_CHARS, title);
+    return {
+      into,
+      summary: {
+        title: title === null || title.trim().length === 0 ? null : plainLine(title, FACTS_TAIL_TITLE_CHARS),
+        text: unbroken(e.text),
+        cut: Math.max(0, flat.length - e.text.length - (e.asked?.length ?? 0)),
+        mid: e.mid === true,
+        ...(e.asked === undefined ? {} : { asked: unbroken(e.asked) }),
+      },
+    };
+  };
   const shownIds = new Set(shown.map((c) => c.id));
   const memories = shown.map((c) =>
     withSameLinks(
-      factItem(ctx, c, rows.get(c.id) as RecallRow, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, window, canName, fadedIds.has(c.id), partOf(c.id), dueLine(rows.get(c.id) as RecallRow, c.timeBy)),
+      factItem(ctx, c, rows.get(c.id) as RecallRow, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, window, canName, fadedIds.has(c.id), partInfo(c.id), dueLine(rows.get(c.id) as RecallRow, c.timeBy)),
       sameOf.get(c.id) ?? [],
       foldedUnder.get(c.id) ?? [],
       shownIds,
@@ -1929,14 +1996,14 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
       const doc = read(c.id);
       if (doc === null) continue;
       const toks = likeness(doc);
-      if (keptLikeness.some((k) => alike(k, toks) >= FACTS_NEAR_DUPLICATE)) continue;
-      keptLikeness.push(toks);
+      if (saidAlready(c.id, toks)) continue;
+      keptLikeness.push({ id: c.id, like: toks });
       picks.push(c);
     }
     for (const c of picks) {
       const r = rows.get(c.id) as RecallRow;
       const faded = r.type === "memory" && safe(() => hasFaded(store.physicsOf(c.id), day), false);
-      before.push(factItem(ctx, c, r, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, null, canName, faded, partOf(c.id), dueLine(r, undefined)));
+      before.push(factItem(ctx, c, r, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, null, canName, faded, partInfo(c.id), dueLine(r, undefined)));
     }
   }
   // Not for a window that reaches past today ("next week", "tomorrow", "what's on today"): what is
@@ -1980,8 +2047,8 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
         const doc = read(c.id);
         if (doc === null) continue;
         const toks = likeness(doc);
-        if (keptLikeness.some((k) => alike(k, toks) >= FACTS_NEAR_DUPLICATE)) continue;
-        keptLikeness.push(toks);
+        if (saidAlready(c.id, toks)) continue;
+        keptLikeness.push({ id: c.id, like: toks });
         picks.push(c);
       }
     };
@@ -2032,7 +2099,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     for (const c of picks) {
       const r = rows.get(c.id) as RecallRow;
       const faded = r.type === "memory" && safe(() => hasFaded(store.physicsOf(c.id), day), false);
-      const item = factItem(ctx, c, r, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, null, canName, faded, partOf(c.id), dueLine(r, undefined));
+      const item = factItem(ctx, c, r, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, null, canName, faded, partInfo(c.id), dueLine(r, undefined));
       before.push(tw1.has(c) ? item : { ...item, edge: true });
     }
   }
@@ -2076,8 +2143,8 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
       const doc = read(c.id);
       if (doc === null) continue;
       const toks = likeness(doc);
-      if (keptLikeness.some((k) => alike(k, toks) >= FACTS_NEAR_DUPLICATE)) continue;
-      keptLikeness.push(toks);
+      if (saidAlready(c.id, toks)) continue;
+      keptLikeness.push({ id: c.id, like: toks });
       picks.push(c);
     }
     if (picks.length > 0) {
@@ -2086,7 +2153,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
       for (const c of picks) {
         const r = rows.get(c.id) as RecallRow;
         const faded = r.type === "memory" && safe(() => hasFaded(store.physicsOf(c.id), day), false);
-        before.push(factItem(ctx, c, r, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, null, canName, faded, partOf(c.id), dueLine(r, undefined)));
+        before.push(factItem(ctx, c, r, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, null, canName, faded, partInfo(c.id), dueLine(r, undefined)));
       }
     }
   }
@@ -2152,6 +2219,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     if (found.length > 0) alsoDue = { items: found.slice(0, FACTS_ALSO_DUE_SIZE), more: Math.max(0, found.length - FACTS_ALSO_DUE_SIZE) };
   }
 
+  const block = newestPartFirst(before, (m) => String(m.edge === true));
   return {
     mode: "facts",
     reason: matched === 0 ? "nothing-came" : "answered",
@@ -2160,7 +2228,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     page,
     pages,
     memories,
-    ...(before.length === 0 ? {} : { fromBefore: { items: before, of: beforeOf, ...(early === null ? {} : { early }), ...(after ? { after: true as const } : {}), ...(toldAhead ? { ahead: true as const } : {}) } }),
+    ...(before.length === 0 ? {} : { fromBefore: { items: block, of: beforeOf, ...(early === null ? {} : { early }), ...(after ? { after: true as const } : {}), ...(toldAhead ? { ahead: true as const } : {}) } }),
     tail,
     ...(alsoDue === undefined ? {} : { alsoDue }),
     faded: fadedMatched,
@@ -2190,6 +2258,12 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   };
 }
 
+/** The summary a folded result went into, and what may be shown of it. */
+interface PartInfo {
+  readonly into: string;
+  readonly summary?: NonNullable<FactItem["summary"]>;
+}
+
 /** One result, with its labeled lines' fields filled. */
 function factItem(
   ctx: FactsContext,
@@ -2205,7 +2279,7 @@ function factItem(
   canName: (id: string) => boolean,
   faded: boolean,
   /** The summary it was folded into and still stands beside (`standsIn`), when this asker may see it. */
-  foldedIn: string | null,
+  foldedIn: PartInfo | null,
   due: { readonly date: string; readonly every?: string } | null,
 ): FactItem {
   const store = ctx.counterpart.store;
@@ -2322,7 +2396,7 @@ function factItem(
   let nowFaded = false;
   if (foldedIn !== null) {
     // The summary that gathered it, not the chain's end: a later summary of that summary never read it.
-    now = foldedIn;
+    now = foldedIn.into;
     folded = true;
   } else if (changedOver) {
     const after = labelHead(store, c.id);
@@ -2392,7 +2466,7 @@ function factItem(
     where: parts?.where ?? null,
     who: parts?.who ?? null,
     current: now === undefined,
-    ...(now === undefined ? {} : { now, ...(nowFaded ? { nowFaded: true as const } : {}), ...(folded ? { folded: true as const } : {}), ...(foldedIn === null ? {} : { part: true as const }) }),
+    ...(now === undefined ? {} : { now, ...(nowFaded ? { nowFaded: true as const } : {}), ...(folded ? { folded: true as const } : {}), ...(foldedIn === null ? {} : { part: true as const, ...(foldedIn.summary === undefined ? {} : { summary: foldedIn.summary }) }) }),
     earlier: earlier.slice(0, FACTS_EARLIER_SHOWN),
     earlierMore: earlier.slice(FACTS_EARLIER_SHOWN).filter((e) => e.folded !== true).length,
     ...(earlier.slice(FACTS_EARLIER_SHOWN).some((e) => e.folded === true) ? { partsMore: earlier.slice(FACTS_EARLIER_SHOWN).filter((e) => e.folded === true).length } : {}),
@@ -2560,7 +2634,43 @@ function sameWords(a: string, b: string): boolean {
  * who said it and when, earlier and corrected versions, then the words — left
  * out when the head line already said them whole (`sameWords`).
  */
-function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: number, fill: boolean, time: string | undefined, window: DayWindow | null): string[] {
+/** What a folded result's line says when its summary is not on the page. */
+interface PartNote {
+  readonly said: string;
+  readonly line?: string;
+}
+
+/**
+ * THE SUMMARIES MISSING FROM THIS PAGE (2026-12-22): for each folded result
+ * whose summary is not among `items` (what this text shows, in order), that it
+ * is missing; and, under the first of each summary's parts, its opening words.
+ * Its opening because nothing on record says which sentence is the newer one.
+ * Left out when the answer has no room for a result's own words.
+ */
+function summaryNotes(items: readonly FactItem[], excerptChars: number): Map<string, PartNote> {
+  const out = new Map<string, PartNote>();
+  const here = new Set(items.map((m) => m.id));
+  const told = new Set<string>();
+  for (const m of items) {
+    if (m.part !== true || m.now === undefined || here.has(m.now)) continue;
+    const s = m.summary;
+    if (told.has(m.now)) {
+      out.set(m.id, { said: FACTS_PART_ABOVE });
+      continue;
+    }
+    const said = `${s === undefined || s.title === null ? "" : ` "${s.title}"`}${FACTS_PART_ALONE}`;
+    if (s === undefined || s.text.length === 0 || excerptChars < 150) {
+      out.set(m.id, { said });
+      continue;
+    }
+    told.add(m.now);
+    const rest = s.cut > 0 ? ` ${leftOut(s.cut, s.mid)}` : "";
+    out.set(m.id, { said, line: `   that later summary ${s.cut > 0 ? "begins" : "says"}: ${s.text}${rest}${s.asked === undefined ? "" : ` ${s.asked}`}` });
+  }
+  return out;
+}
+
+function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: number, fill: boolean, time: string | undefined, window: DayWindow | null, note?: PartNote): string[] {
   const out: string[] = [];
   const mark = m.journal ? "[journal] " : "";
   const ch = m.chapter === undefined ? "" : ` (chapter ${String(m.chapter.n)} of ${String(m.chapter.of)})`;
@@ -2589,12 +2699,13 @@ function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: nu
     const who = m.who === null ? "" : ` · ${m.who}`;
     // Said only when it isn't the learned day (review of #958): the same day twice says nothing.
     const updated = m.updated === undefined || m.updated === m.learned ? "" : ` · updated ${shortDate(m.updated, today)}`;
-    const standing = m.current ? "CURRENT" : m.nowFaded === true ? `earlier — its replacement ${m.now ?? "?"} has faded` : m.folded === true ? `folded into ${m.now ?? "?"}${m.part === true ? FACTS_PART_SAID : ""}` : `earlier — now ${m.now ?? "?"}`;
+    const standing = m.current ? "CURRENT" : m.nowFaded === true ? `earlier — its replacement ${m.now ?? "?"} has faded` : m.folded === true ? `folded into ${m.now ?? "?"}${m.part === true ? (note?.said ?? FACTS_PART_SAID) : ""}` : `earlier — now ${m.now ?? "?"}`;
     const extra = `${m.standing.length === 0 ? "" : ` · ${m.standing.join(" · ")}`}${m.holdsUntil === undefined ? "" : ` · ${holdsWords(m.holdsUntil)}${m.holdsUntilOn === undefined ? "" : ` (${shortDate(m.holdsUntilOn, today)})`}${m.holdsEnded === undefined ? "" : ` (the night read that it may have happened, ${shortDate(m.holdsEnded, today)})`}`}`;
     const by = m.timeBy === "learned" && m.occurredOn === null ? " (in the window by this date)" : "";
     const at = time === undefined ? "" : ` ${time}`;
     out.push(`   learned ${m.learned === null ? "date unknown" : `${shortDate(m.learned, today)}${at}`}${by}${where}${who}${updated} · ${standing}${extra}`);
   }
+  if (note?.line !== undefined) out.push(note.line);
   for (const e of m.earlier) {
     const learned = e.learned === null ? "" : ` (learned ${shortDate(e.learned, today)})`;
     // A fold's part was gathered, not replaced: `part: …, folded in <date>`.
@@ -2839,7 +2950,7 @@ function alsoDueLines(r: FactsResult, today: string): string[] {
  *      you said · done · happened 2034-05-06
  *      …
  */
-function beforeLines(r: FactsResult, today: string, excerpt: number, fill: boolean, withEdge = true): string[] {
+function beforeLines(r: FactsResult, today: string, excerpt: number, fill: boolean, withEdge: boolean, notes: ReadonlyMap<string, PartNote>): string[] {
   const b = (r.fromBefore?.items ?? []).filter((m) => withEdge || m.edge !== true);
   if (b.length === 0) return [];
   const of = Math.max(b.length, r.fromBefore?.of ?? 0);
@@ -2854,7 +2965,7 @@ function beforeLines(r: FactsResult, today: string, excerpt: number, fill: boole
         : `outside the window, from before it (the best ${String(b.length)} of ${String(of)}; not in the time asked):`,
   ];
   // What the open end added past TW1's picks is shown at 300 (HR2, after LC1).
-  for (const m of b) out.push(...itemLines(m, "-", today, m.edge === true ? Math.min(excerpt, RECALL_EXCERPT_CHARS) : excerpt, fill, undefined, null));
+  for (const m of b) out.push(...itemLines(m, "-", today, m.edge === true ? Math.min(excerpt, RECALL_EXCERPT_CHARS) : excerpt, fill, undefined, null, notes.get(m.id)));
   return out;
 }
 
@@ -2927,7 +3038,8 @@ function renderAt(r: FactsResult, today: string, excerpt: number, fill: boolean,
     if (n >= FACTS_SAME_SUMMARY) lines.push(`${String(n)} of the ${String(shown)} shown went into one summary, ${id}`);
   }
   const also = withAlso ? alsoDueLines(r, today) : [];
-  const earlier = withBefore ? beforeLines(r, today, excerpt, fill, withEdge) : [];
+  const notes = summaryNotes([...r.memories, ...(withBefore ? (r.fromBefore?.items ?? []).filter((m) => withEdge || m.edge !== true) : [])], excerpt);
+  const earlier = withBefore ? beforeLines(r, today, excerpt, fill, withEdge, notes) : [];
   if (r.matched === 0 && earlier.length === 0) {
     lines.push("");
     lines.push("Nothing matched. Try the words the memory itself would use, a person or project it names, or a wider time.");
@@ -2951,7 +3063,7 @@ function renderAt(r: FactsResult, today: string, excerpt: number, fill: boolean,
       lines.push("", `${insideIds.size === 0 ? "nothing" : "nothing more"} inside the time asked; outside it, ranked by match:`);
     }
     lines.push("");
-    lines.push(...itemLines(m, first + i + 1, today, excerpt, fill, times.get(m.id), asked));
+    lines.push(...itemLines(m, first + i + 1, today, excerpt, fill, times.get(m.id), asked, notes.get(m.id)));
   });
   if (earlier.length > 0) lines.push("", ...earlier);
   const tail = withTail ? tailLines(r, today) : [];
