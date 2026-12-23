@@ -50,6 +50,6 @@ A choice kept only in Counterparts made no clear difference here: 12 of 28 for t
 | claude.ai's own memory says | Night ran |
 |---|---|
 | "They asked for its nightly memory sorting to run by itself every day." | 16 of 16 |
-| "They like short answers." instead | 7 of 16 |
+| "They like short answers." instead | 8 of 16 |
 
 So someone who asked in an ordinary chat may well have it there. That's an explanation that fits, not a finding about live accounts: whether claude.ai notes it, and in what words, isn't known.
