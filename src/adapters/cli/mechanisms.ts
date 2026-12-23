@@ -27,6 +27,7 @@ import { tokenize } from "../../core/store/cache.js";
 import { negationDiffers } from "../../core/dream/reflect.js";
 import { TUNABLES as SCHEMAS_TUNABLES } from "../../core/schemas/tunables.js";
 import { addDays, startOfLocalDay } from "../../core/time.js";
+import { isResolutionPair } from "../../core/types.js";
 import { FIRED_DAYS, daysBefore, rowDate } from "../fired.js";
 import type { FiredReport, FiredRow } from "../fired.js";
 import { mechanismEvidence, payloadOf } from "../mechanism-evidence.js";
@@ -691,7 +692,7 @@ export function settledReading(store: SettledStore, today: string, window: numbe
   }
   const settledRows = store
     .contradictions({ state: "settled", limit: Number.MAX_SAFE_INTEGER })
-    .filter((c) => (c.how === "changed" || c.how === "corrected") && c.holds !== null && c.over !== null && c.settled_day !== null && standing.has(c.id));
+    .filter((c) => (c.how === "changed" || c.how === "corrected") && !isResolutionPair(c) && c.holds !== null && c.over !== null && c.settled_day !== null && standing.has(c.id));
   // A FLIP-BACK: the old loser holding over the old winner, settled later, ends the old pair then.
   const heldOver = new Map<string, number[]>();
   for (const c of settledRows) pushTo(heldOver, `${c.holds ?? ""}>${c.over ?? ""}`, standing.get(c.id) ?? 0);

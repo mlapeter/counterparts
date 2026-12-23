@@ -807,6 +807,7 @@ export function applyDeclaredRevision(cp: Counterpart, proposal: Proposal, mint:
       // a swept proposal carries none and its declaration stays a link.
       ...(proposal.how === undefined ? {} : { how: proposal.how }),
       ...(proposal.howSent === undefined ? {} : { howSent: proposal.howSent }),
+      ...(proposal.resolution === true ? { resolution: true } : {}),
       session,
       // Written awake unless the crash-fallback sweep, a write-up or the
       // nightly run retold it (lane C3): the door says which.

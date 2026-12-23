@@ -188,6 +188,7 @@ import {
   localKey,
   readTimeAsk,
   semanticTuning,
+  standingOf,
 } from "../../core/recall/index.js";
 import type { DayWindow, FeelingWhose, SemanticSource, TimeAsk } from "../../core/recall/index.js";
 import { STOPWORDS } from "../../core/recall/reference.js";
@@ -197,7 +198,7 @@ import type { ContradictionRow, RecallRow, SameLink } from "../../core/store/ind
 import { addDays, daysBetween, localDate, localTime, occurrenceBetween, parseCalendarDate, readableMonth, readableRecurrence } from "../../core/time.js";
 import type { Recurrence } from "../../core/time.js";
 import { updatedDay } from "../../core/updated.js";
-import { holdsUntilOf, UNBOUND_SESSION } from "../../core/types.js";
+import { holdsUntilOf, isResolutionPair, UNBOUND_SESSION } from "../../core/types.js";
 import { holdsMayHaveEnded } from "../../core/close-hint.js";
 import { holdsUntilDate } from "../../core/remember/proposals.js";
 import {
@@ -500,6 +501,8 @@ export interface FactsContext {
   readonly closed?: ReadonlySet<string>;
   /** May a folded memory's words be shown under its summary here: not closed by the folder setting, nor another project's work. None at the console: all. */
   readonly mayShow?: (id: string) => boolean;
+  /** Closed by the folder setting here (off, paused): a fix there is not named beside the problem. */
+  readonly namedClosed?: (id: string) => boolean;
 }
 
 export type FactWay = "words" | "meaning" | "subject" | "time" | "session";
@@ -1330,7 +1333,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   const pairs = allPairs.filter((p) => p.via === null && p.state !== "withdrawn");
   const nowOf = new Map<string, string>();
   for (const p of pairs) {
-    if (p.state === "settled" && p.how === "changed" && p.over !== null && p.holds !== null) nowOf.set(p.over, p.holds);
+    if (p.state === "settled" && p.how === "changed" && p.over !== null && p.holds !== null && !isResolutionPair(p)) nowOf.set(p.over, p.holds);
   }
   const due =
     ahead === null ? undefined : (r: RecallRow): string | null => (nowOf.has(r.id) ? null : dueIn(r, ahead, today, repeats(), closedOccurrence, happened));
@@ -2078,7 +2081,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     const journal = r.type === "episode";
     const event = journal ? null : (r.occurred_on ?? null);
     // As `factItem` reads it: changed over, and a head after it, named when it may be.
-    const over = pairs.some((p) => p.state === "settled" && p.how === "changed" && p.over === c.id && p.holds !== null);
+    const over = pairs.some((p) => p.state === "settled" && p.how === "changed" && p.over === c.id && p.holds !== null && !isResolutionPair(p));
     const after = over ? labelHead(store, c.id) : null;
     const head = after?.id ?? null;
     // Taken by its reminder date: that date, said as one (`due 10-15`), not when it was learned.
@@ -2257,7 +2260,7 @@ function factItem(
   for (const p of pairs) {
     if (p.a !== c.id && p.b !== c.id) continue;
     const other = p.a === c.id ? p.b : p.a;
-    if (p.state === "settled" && p.how === "changed" && p.holds === c.id && p.over !== null) {
+    if (p.state === "settled" && p.how === "changed" && p.holds === c.id && p.over !== null && !isResolutionPair(p)) {
       const o = store.row(p.over);
       if (o === undefined || !canName(p.over)) continue;
       earlier.push({
@@ -2267,7 +2270,7 @@ function factItem(
         id: p.over,
         ...(isFoldPair(p) ? { folded: true as const } : {}),
       });
-    } else if (p.state === "settled" && p.how === "changed" && p.over === c.id && p.holds !== null) {
+    } else if (p.state === "settled" && p.how === "changed" && p.over === c.id && p.holds !== null && !isResolutionPair(p)) {
       changedOver = true;
     } else if (p.state === "settled" && p.how === "corrected" && p.holds === c.id) {
       corrected += 1;
@@ -2290,6 +2293,11 @@ function factItem(
       const b = store.row(p.b);
       if (b !== undefined && b.archived === 0 && b.superseded_by === null && canName(p.b)) standing.push(`unsettled — may be out of date, see ${p.b}`);
     }
+  }
+  // A fix and its problem, as recall's label has them (`recall/standing.ts`): first, in front of the words.
+  if (pairs.some((p) => isResolutionPair(p) && (p.a === c.id || p.b === c.id))) {
+    const st = safe(() => standingOf(store, c.id, { closed: (id) => !canName(id) || ctx.namedClosed?.(id) === true }), null);
+    standing.unshift(...(st?.fix ?? []));
   }
   // "now" names the END of the chain, the memory recall's standing, a write's
   // neighbours and the dream's bundles name (`recall/standing.ts#labelHead`): on

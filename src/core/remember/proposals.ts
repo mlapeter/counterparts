@@ -19,7 +19,7 @@
  * carry. `protect`, `promote`, `schema.create` and friends are not "rejected" — the
  * minting function has nowhere to put them, and it counts what it dropped.
  */
-import { SETTLE_HOWS, cutPhrase } from "../types.js";
+import { DOOR_HOWS, RESOLVED_HOW, cutPhrase } from "../types.js";
 import type { Kind, Salience, SettleHow } from "../types.js";
 import { hashText } from "../store/prose.js";
 import type { WriteFacts } from "../store/index.js";
@@ -71,6 +71,13 @@ export interface ProposalDraft {
    * beside `updates`; without one it is dropped and counted.
    */
   how?: SettleHow;
+  /**
+   * A RESOLUTION (2026-12-21): `how: "resolved"` at the door — this memory
+   * mends, answers or calls off what the one it `updates` left standing. Kept
+   * as `how: "changed"` plus this flag; the settle writes a no-cut pair, source
+   * `resolution` (`types.ts#RESOLUTION_SOURCE`).
+   */
+  resolution?: boolean;
   /** An open loop is an ordinary memory with a flag, not a special structure (§4). */
   unresolved?: boolean;
   /**
@@ -139,6 +146,8 @@ export interface Proposal {
   how?: SettleHow;
   /** True when the author SENT `how`; false when it was defaulted (2026-10-11, review 10 C6). Beside `how` only. */
   howSent?: boolean;
+  /** `how: "resolved"` was sent (`ProposalDraft.resolution`): the settle is a resolution. Beside `how` only. */
+  resolution?: boolean;
   unresolved: boolean;
   /**
    * What would settle it (`ProposalDraft.settlesWhen`): the phrase, cleaned,
@@ -342,7 +351,7 @@ export function intake(raw: unknown, clean: (text: string) => string = (t) => t)
     return bad("UPDATES_NOT_STRING");
   }
   if (rec["how"] !== undefined && rec["how"] !== null) {
-    if (typeof rec["how"] !== "string" || !(SETTLE_HOWS as readonly string[]).includes(rec["how"])) return bad("HOW_UNKNOWN");
+    if (typeof rec["how"] !== "string" || !(DOOR_HOWS as readonly string[]).includes(rec["how"])) return bad("HOW_UNKNOWN");
   }
   // The author's three dimensions are validated HERE, at the one front door,
   // rather than at each adapter: `sal()` clamps at read time, but `store.put`
@@ -426,8 +435,12 @@ export function intake(raw: unknown, clean: (text: string) => string = (t) => t)
   // HOW travels only with an `updates` (2026-09-29): without one there is
   // nothing to settle, so it is dropped and counted like `remind` without a date.
   if (typeof rec["how"] === "string") {
-    if (draft.updates !== undefined) draft.how = rec["how"] as SettleHow;
-    else dropped.push("how");
+    if (draft.updates !== undefined) {
+      if (rec["how"] === RESOLVED_HOW) {
+        draft.how = "changed";
+        draft.resolution = true;
+      } else draft.how = rec["how"] as SettleHow;
+    } else dropped.push("how");
   }
   draft.unresolved = rec["unresolved"] === true;
   // WHAT WOULD SETTLE IT (2026-10-27, S1): only beside an open flag. A phrase
@@ -807,7 +820,7 @@ export async function prepareProposal(
     aliases: [...(verdict.aliases ?? draft.aliases ?? [])],
     updates,
     // An AUTHORED `updates` settles: `changed` when the author did not say.
-    ...(draft.updates === undefined ? {} : { how: draft.how ?? "changed", howSent: draft.how !== undefined }),
+    ...(draft.updates === undefined ? {} : { how: draft.how ?? "changed", howSent: draft.how !== undefined, ...(draft.resolution === true ? { resolution: true } : {}) }),
     unresolved: draft.unresolved === true,
     // Beside the open flag; or, with the switch on, a rule or fact's holds-until (FL3).
     ...(draft.settlesWhen !== undefined && (draft.unresolved === true || (TUNABLES.HOLDS_UNTIL && draft.settlesWhen !== null)) ? { settlesWhen: draft.settlesWhen } : {}),

@@ -23,6 +23,7 @@ import type { Candidate } from "./activate.js";
 import { recallableRow } from "./activate.js";
 import type { CandidateVerdict } from "./gate.js";
 import { foldedOverIn, isFoldPair, standingOf } from "./standing.js";
+import { isResolutionPair } from "../types.js";
 import type { Store } from "../store/index.js";
 
 /** How many of a session's latest turns `ledLines` reads back. */
@@ -65,13 +66,16 @@ export interface FoldLead {
  * settled over it, else null: changed, corrected or unsettled itself, or its
  * fold not the end of the chain. Throws only what the store throws.
  */
-function foldedOnly(store: Store, id: string, head: string): FoldLead | null {
+function foldedOnly(store: Store, id: string, head: string, closed?: (id: string) => boolean): FoldLead | null {
   const pairs = store.contradictionsOf([id]).get(id) ?? [];
   // Any real change or correction over it, standing or closed through another pair.
-  if (pairs.some((p) => p.state === "settled" && p.over === id && p.holds !== null && !isFoldPair(p) && (p.how === "changed" || p.how === "corrected"))) return null;
+  if (pairs.some((p) => p.state === "settled" && p.over === id && p.holds !== null && !isFoldPair(p) && !isResolutionPair(p) && (p.how === "changed" || p.how === "corrected"))) return null;
   if (!foldedOverIn(pairs, id, head)) return null;
-  const st = standingOf(store, id, { pairs });
-  return st !== null && st.prefix === `Folded into [${head}]: ` ? { id, suffix: st.suffix } : null;
+  const st = standingOf(store, id, { pairs, ...(closed === undefined ? {} : { closed }) });
+  if (st === null) return null;
+  // A problem fixed since says so after its id: its line has no front of its own here.
+  const since = st.since === undefined ? "" : `${st.since}; `;
+  return st.prefix === `${since}Folded into [${head}]: ` ? { id, suffix: `${since === "" ? "" : ` (${st.since ?? ""})`}${st.suffix}` } : null;
 }
 
 /**
@@ -103,7 +107,7 @@ export function foldLeads(input: {
       if (out.has(head)) continue;
       const row = recallableRow(store, c.id, { denied, ambient: true, day: input.day });
       if (row === undefined || typeof row === "string") continue;
-      const lead = foldedOnly(store, c.id, head);
+      const lead = foldedOnly(store, c.id, head, input.closed);
       if (lead === null) continue;
       // A summary itself out of date says so before anything else it holds.
       if ((standingOf(store, head)?.prefix ?? "") !== "") continue;

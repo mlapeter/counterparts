@@ -41,7 +41,7 @@
 import { isNightRow } from "./dream/slices.js";
 import type { MemoryRow, Store } from "./store/index.js";
 import { isDay, localDate, stampDay } from "./time.js";
-import { SECOND_HAND_META_KEY, WRITTEN_UP_BY_META_KEY } from "./types.js";
+import { SECOND_HAND_META_KEY, WRITTEN_UP_BY_META_KEY, isResolutionPair } from "./types.js";
 
 /** How far back from a night-written head the walk looks for an authored row. */
 const NIGHT_WALK_STEPS = 6;
@@ -82,7 +82,7 @@ function authoredRow(store: UpdatedStore, id: string): MemoryRow | undefined {
       replaced = new Map();
       for (const p of store.supersededPairs()) replaced.set(p.by, [...(replaced.get(p.by) ?? []), p.id]);
     }
-    const over = (store.contradictionsOf([x]).get(x) ?? []).filter((p) => p.state === "settled" && p.holds === x && p.over !== null && (p.how === "changed" || p.how === "corrected")).map((p) => p.over as string);
+    const over = (store.contradictionsOf([x]).get(x) ?? []).filter((p) => p.state === "settled" && p.holds === x && p.over !== null && (p.how === "changed" || p.how === "corrected") && !isResolutionPair(p)).map((p) => p.over as string);
     return [...(replaced.get(x) ?? []), ...over];
   };
   const seen = new Set<string>([id]);

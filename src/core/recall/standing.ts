@@ -34,7 +34,7 @@
  */
 import { cosine } from "../physics/index.js";
 import type { ContradictionRow, Store } from "../store/index.js";
-import { FOLD_SOURCE } from "../types.js";
+import { FOLD_SOURCE, isResolutionPair } from "../types.js";
 
 /** At most this many pointers of one kind on one memory. */
 export const STANDING_MAX_POINTERS = 2;
@@ -46,6 +46,10 @@ export interface Standing {
   readonly suffix: string;
   /** Both, as one plain sentence, for a result that carries it as a field. */
   readonly note: string;
+  /** Of the note, a fix's two: "since then: …" on the problem, "resolves …" on the fix. Absent when neither. */
+  readonly fix?: readonly string[];
+  /** The "Since then: …" of the prefix, alone. Absent when none. */
+  readonly since?: string;
 }
 
 type StandingStore = Pick<Store, "row" | "contradictionsOf"> & Partial<Pick<Store, "deniedIds" | "contradictionSettles">>;
@@ -53,6 +57,34 @@ type StandingStore = Pick<Store, "row" | "contradictionsOf"> & Partial<Pick<Stor
 function live(store: StandingStore, id: string): boolean {
   const r = store.row(id);
   return r !== undefined && r.archived === 0 && r.superseded_by === null && !(r.body === "" && r.content_hash === "");
+}
+
+/** Characters of a resolution's title in the "Since then:" label. */
+export const SINCE_TITLE_CHARS = 80;
+
+function sinceTitle(text: string): string {
+  const one = text.replace(/\s+/g, " ").trim();
+  return one.length <= SINCE_TITLE_CHARS ? one : `${one.slice(0, SINCE_TITLE_CHARS - 1).trimEnd()}…`;
+}
+
+/**
+ * A fix as it stands now: the one that later changed it, if one did (a fix that
+ * failed must not go on being named as the fix), itself when nothing did or
+ * when it was only folded into a summary. Null when it may not be named.
+ */
+function fixNow(store: StandingStore, fix: string, nameable: (id: string) => boolean): string | null {
+  if (!nameable(fix)) return null;
+  const seen = new Set<string>([fix]);
+  let at = fix;
+  for (let steps = 0; steps < HEAD_MAX_STEPS; steps++) {
+    const p = newestOver(store, at);
+    if (p === undefined || p.holds === null || isFoldPair(p) || seen.has(p.holds) || !liveRow(store, p.holds)) return at;
+    // Changed by one that may not be named: the old fix would mislead, so neither is.
+    if (!nameable(p.holds)) return null;
+    seen.add(p.holds);
+    at = p.holds;
+  }
+  return at;
 }
 
 function ids(list: readonly string[]): string {
@@ -170,11 +202,13 @@ export function unsettledCompetition(
  * `led`: the caller's line already names the part that matched in front
  * (`fold-lead.ts`), so the bare `folds in [ids]` is left off; the parts are
  * still named when the fold is opened.
+ * `closed`: ids this reader's folder setting closes (off, paused): a fix there
+ * is not named, since "Since then:" says its title.
  */
 export function standingOf(
   store: StandingStore,
   id: string,
-  opts: { byId?: boolean; pairs?: readonly ContradictionRow[]; rank?: (id: string) => number | undefined; led?: boolean } = {},
+  opts: { byId?: boolean; pairs?: readonly ContradictionRow[]; rank?: (id: string) => number | undefined; led?: boolean; closed?: (id: string) => boolean } = {},
 ): Standing | null {
   const pairs = (opts.pairs ?? store.contradictionsOf([id]).get(id) ?? []).filter((p) => p.via === null && p.state !== "withdrawn");
   let changedOver = false;
@@ -184,10 +218,20 @@ export function standingOf(
   const corrects: string[] = [];
   const disagrees: string[] = [];
   const unsettled: string[] = [];
+  const since: string[] = [];
+  const resolves: string[] = [];
+  const denied = deniedBy(store);
+  const nameable = (x: string): boolean => live(store, x) && !denied(x) && opts.closed?.(x) !== true;
   for (const p of pairs) {
     const other = p.a === id ? p.b : p.a;
     if (p.state === "settled") {
-      if (p.how === "changed") {
+      if (isResolutionPair(p)) {
+        // A RESOLUTION (2026-12-21): this one stays current; what came since is named in front of it.
+        if (p.over === id && p.holds !== null) {
+          const now = fixNow(store, p.holds, nameable);
+          if (now !== null && now !== id && !since.includes(now)) since.push(now);
+        } else if (p.holds === id && p.over !== null && nameable(p.over)) resolves.push(p.over);
+      } else if (p.how === "changed") {
         if (p.over === id && p.holds !== null) changedOver = true;
         else if (p.holds === id && p.over !== null) (isFoldPair(p) ? parts : earlier).push(p.over);
       } else if (p.how === "corrected") {
@@ -222,12 +266,26 @@ export function standingOf(
   const front: string[] = [];
   const back: string[] = [];
   const said: string[] = [];
+  const fix: string[] = [];
+  let sinceSaid: string | null = null;
   if (opts.byId === true) {
     const row = store.row(id);
     if (row !== undefined && row.superseded_by !== null) {
       front.push(`Replaced by [${row.superseded_by}]`);
       said.push(`replaced by ${row.superseded_by}`);
     }
+  }
+  if (since.length > 0) {
+    // A title, unlike the other labels' bare ids: the problem shows, and what
+    // fixed it has to be read beside it, not looked up.
+    const newest = since[0] as string;
+    const r = store.row(newest);
+    const title = sinceTitle(r === undefined ? "" : (r.title ?? r.body));
+    const more = since.length > 1 ? `, ${ids(since.slice(1))}` : "";
+    sinceSaid = `Since then: ${title} [${newest}]${more}`;
+    front.push(sinceSaid);
+    fix.push(`since then: ${title} (${since.slice(0, STANDING_MAX_POINTERS).join(", ")})`);
+    said.push(...fix);
   }
   if (correctedBy.length > 0) {
     front.push(`Corrected by ${ids(correctedBy)}`);
@@ -258,6 +316,12 @@ export function standingOf(
     back.push(`folds in ${ids(parts)}`);
     said.push(`folds in ${parts.slice(0, STANDING_MAX_POINTERS).join(", ")}`);
   }
+  if (resolves.length > 0) {
+    back.push(`resolves ${ids(resolves)}`);
+    const line = `resolves ${resolves.slice(0, STANDING_MAX_POINTERS).join(", ")}`;
+    fix.push(line);
+    said.push(line);
+  }
   if (corrects.length > 0) {
     back.push(`corrects ${ids(corrects)}`);
     said.push(`corrects ${corrects.slice(0, STANDING_MAX_POINTERS).join(", ")}`);
@@ -271,6 +335,8 @@ export function standingOf(
     prefix: front.length === 0 ? "" : `${front.join("; ")}: `,
     suffix: back.length === 0 ? "" : ` (${back.join("; ")})`,
     note: said.join("; "),
+    ...(fix.length === 0 ? {} : { fix }),
+    ...(sinceSaid === null ? {} : { since: sinceSaid }),
   };
 }
 
@@ -327,7 +393,7 @@ export function pairOrder(a: Pick<ContradictionRow, "flagged_day" | "created_at"
 function newestOverIn(pairs: readonly ContradictionRow[], id: string): ContradictionRow | undefined {
   const mine = [...pairs]
     .reverse()
-    .filter((p) => p.state === "settled" && p.via === null && p.over === id && p.holds !== null && (p.how === "changed" || p.how === "corrected"))
+    .filter((p) => p.state === "settled" && p.via === null && p.over === id && p.holds !== null && (p.how === "changed" || p.how === "corrected") && !isResolutionPair(p))
     .sort(pairOrder);
   return mine[mine.length - 1];
 }

@@ -148,6 +148,8 @@ export interface RevisionInput {
   how?: SettleHow;
   /** Whether the author sent `how` or it was defaulted (2026-10-11): recorded on the settle. */
   howSent?: boolean;
+  /** `how: "resolved"` (2026-12-21): a no-cut resolution, never pressure on a core memory. */
+  resolution?: boolean;
   /** The writing session, for the settle's trail. */
   session?: string | null;
   /**
@@ -397,7 +399,7 @@ export function applyRevision(
   // the promotion flag the counted crossing sets (`sleep/consolidate.ts` writes
   // both). An identity claim is exactly the case the slow-kind daily force cap
   // exists for — three lived days of pressure, not one loud sentence.
-  if (row.type === "memory" && (row.band === "identity" || target.promotedIdentity)) {
+  if (row.type === "memory" && input.resolution !== true && (row.band === "identity" || target.promotedIdentity)) {
     // A FULFILLED PLAN LEAVES THE CORE IN ONE STEP (2026-10-11, Group 2b;
     // review 10 C4): the current-state fast lane, even here. A plan, a status
     // or a date is a state, and a declared `done` ends it.
@@ -431,6 +433,7 @@ export function applyRevision(
       actorId: input.session ?? null,
       day: input.day,
       ...(input.howSent === undefined ? {} : { howSent: input.howSent }),
+      ...(input.resolution === true ? { resolution: true } : {}),
       ...(opts.retarget === undefined ? {} : { retarget: opts.retarget }),
     });
     if (out.ok) return settle(out.how, "settled", targetId, { moved: true, retargeted, settle: out });
