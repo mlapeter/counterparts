@@ -2,7 +2,9 @@
  * THE STORED BRIEFING, REFRESHED SHORTLY AFTER A WRITE (2026-12-22). An account's wake is the bundle the last worker
  * published, and only a wake starts a worker, after that wake is composed: so a second chat the same day read the
  * briefing from before the first chat's saves. Now a write is followed by a worker of its own, off the process every
- * account shares, and the next chat finds the briefing ready.
+ * account shares, and the next chat finds the briefing ready. A save from /try/ (`demo.ts#moveTo`) is a write too, and
+ * doesn't wait for the quiet: a new account has no briefing at all, so its first chat would know nothing of what was
+ * just saved (12-23).
  *
  * This file is the WHEN; `tenants.ts` says whether a store is behind and starts its worker:
  *   - `REFRESH_QUIET_MS` after the store's last write, and never later than `REFRESH_MAX_MS` after its first;
@@ -50,6 +52,16 @@ export class RefreshQueue {
     }, wait);
     timer.unref?.();
     this.waiting.set(storeId, { first, timer });
+  }
+
+  /** A refresh this store waits for starts now, its quiet skipped (`tenants.ts#refreshNow`). None waiting: nothing. */
+  now(storeId: string): void {
+    const w = this.waiting.get(storeId);
+    if (w === undefined || this.stopped) return;
+    clearTimeout(w.timer);
+    this.waiting.delete(storeId);
+    this.due.add(storeId);
+    void this.drain();
   }
 
   /** Is a refresh of this store still to come? */

@@ -13,8 +13,9 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 
 import { AHEAD_WORDS } from "../../src/core/counterpart-coming-up-lane.js";
-import { Counterpart, WAKE_CATCH_UP_MAX_MEMORIES } from "../../src/core/counterpart.js";
+import { Counterpart } from "../../src/core/counterpart.js";
 import { aheadMoreLine, collapsedLane, countedLanes, noneAheadLine, readSentinel } from "../../src/core/self/briefing.js";
+import { WAKE_CATCH_UP_MAX_MEMORIES } from "../../src/core/self/behind.js";
 import { datedAheadSql } from "../../src/core/store/reads-memories.js";
 import { addDays, plainDate } from "../../src/core/time.js";
 import { tenantDir } from "../src/tenants.js";

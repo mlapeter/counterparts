@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { CLOUD_PLUGIN_DIR } from "../src/cloud-plugin.js";
 import { HOOKS_ACK_PATH, HOOKS_VERSION, HOOKS_WAKE_PATH, WAKE_ID_HEADER } from "../src/hooks-door.js";
-import { WAKE_CATCH_UP_MAX_MEMORIES } from "../../src/core/counterpart.js";
+import { WAKE_CATCH_UP_MAX_MEMORIES } from "../../src/core/self/behind.js";
 import { REFRESH_MARKER, tenantDir, workerPool } from "../src/tenants.js";
 import type { WorkerPool } from "../src/tenants.js";
 import { eventLine, storeTag } from "../src/main.js";

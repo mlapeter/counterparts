@@ -460,6 +460,14 @@ export class Tenants {
   }
 
   /**
+   * The refresh a write just asked for (`noteBehind`), without the wait for quiet: every write there was to make has
+   * landed. Not awaited, and never throws. Nothing asked for (the place is off or paused): nothing.
+   */
+  refreshNow(storeId: string): void {
+    this.refreshes.now(storeId);
+  }
+
+  /**
    * One store's refresh: its ordinary worker, as a wake starts it, when the briefing is still behind. The marker goes
    * once the briefing has caught up; a worker that failed leaves it, for the next start.
    */
