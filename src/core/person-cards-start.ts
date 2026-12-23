@@ -120,7 +120,7 @@ export function startSeats(cp: Counterpart, wake: string, at: CardsAtStart & { r
     const carded = holds.carded();
     // Held: left out whole, and off everybody else's card, as someone is whose loss no night has read.
     for (const id of carded) {
-      if (!quiet.has(id) && holds.of(id).length > 0) quiet.set(id, { state: "waiting", names: nameWords(cp.store.row(id)), since: 0, why: [], read: false, loss: [], held: false });
+      if (!quiet.has(id) && holds.of(id, true).length > 0) quiet.set(id, { state: "waiting", names: nameWords(cp.store.row(id)), since: 0, why: [], read: false, loss: [], held: false });
     }
     news = (f, card) => toldSince(cp, f, card, new Set([...carded, row ?? ""]));
   }

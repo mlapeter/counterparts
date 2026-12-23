@@ -122,8 +122,8 @@ export class Holds {
     });
   }
 
-  /** What holds this person, oldest first. */
-  of(id: string): News[] {
+  /** What holds this person, oldest first; `one`: any of it will do. */
+  of(id: string, one = false): News[] {
     const { store, checks } = this;
     const person = store.row(id);
     if (person === undefined || id === OWNER_CARD_ID) return [];
@@ -149,6 +149,7 @@ export class Holds {
       if (now !== old && !mine.has(now)) add(now, false);
     }
     for (const m of linked) {
+      if (one && out.size > 0) break;
       // Settled as it reads now: the row needn't be looked at.
       if (rec.says[m.id]?.hash === m.hash ? rec.says[m.id]?.says === "nothing" : m.archived === 0 && rec.read[m.id] === m.hash) continue;
       if (m.archived === 0) add(m.id, true);
@@ -163,7 +164,7 @@ export class Holds {
         if (now !== m.id && !mine.has(now)) add(now, false);
       }
     }
-    for (const mid of [...rec.maybe, ...this.unlinked(id, names).map((m) => m.id)]) if (!mine.has(mid)) add(mid, false);
+    if (!one || out.size === 0) for (const mid of [...rec.maybe, ...this.unlinked(id, names).map((m) => m.id)]) if (!mine.has(mid)) add(mid, false);
     return [...out.values()].sort((a, b) => (a.row.created_at ?? 0) - (b.row.created_at ?? 0) || (a.id < b.id ? -1 : 1));
   }
 
