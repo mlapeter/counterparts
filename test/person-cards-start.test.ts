@@ -228,6 +228,19 @@ describe("endings, and who said it (decisions 16, 17, 20)", () => {
     expect(named).not.toContain("Collects sea glass");
   });
 
+  test("the owner's own card doesn't speak of them either", () => {
+    w.c.self.ensureIdentityCore({ name: "Ottoline" });
+    w.card(w.person("Kitto"), { role: "child", facts: ["Collects sea glass."] });
+    w.card(OWNER_CARD_ID, { facts: ["Walks Kitto to school every morning.", "Afraid of geese."] });
+    lived();
+    w.show("named-and-start");
+    expect(shows(w.start(S(1), { budget: BUDGET }))).toContain("Walks Kitto to school");
+    w.memory("Kitto died on Tuesday.", { saidBy: "owner" });
+    const after = shows(w.start(S(2), { budget: BUDGET }));
+    expect(after).toContain("Afraid of geese.");
+    expect(after).not.toContain("Kitto");
+  });
+
   for (const [how, role, said, later] of [["died", "child", "Kitto died on Tuesday.", "Kitto died on Tuesday after the accident; the funeral is Friday."], ["ended", "partner", "Kitto and I broke up.", "Kitto and I broke up; the piano goes on Friday."]] as const) {
     test(`the memory of it replaced never seats them again (${how})`, () => {
       const id = w.person("Kitto");

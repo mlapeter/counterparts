@@ -253,7 +253,7 @@ dreamer is the model (a background agent the session launches), outside this pro
   while") or for good, until a command or the owner's words lift it (`person.out`; `leaveOut` for words of no list;
   `person-cards-show hide|unhide`). `waiting`: what looks like a loss (`looksLikeLoss`, wide on purpose: any such word
   beside them, by name, as "my son", or as "he"; if several fit, all wait), or what told of one was changed, replaced
-  or deleted. `died`, `ended`: as a night read it (`ended`, `endedFrom`; the record's `over`). Out or waiting, their
+  or deleted, before or after a night read it. `died`, `ended`: as a night read it (`ended`, `endedFrom`; the record's `over`). Out or waiting, their
   card shows nothing and nobody else's mentions them, until the request ends or a night has looked. Died or ended: no
   place at the start; other cards say only what was written after, of the dead in the past tense; their own card is
   what is plainly past, or, of someone parted from, plain facts and no best memories (`intimate`). An ending once read

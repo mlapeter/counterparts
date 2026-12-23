@@ -105,7 +105,7 @@ export interface PersonCard {
 /** The memories something was written from, each with the hash of its words then (or its revision number, as the first days wrote it). */
 export type SourcesAt = Readonly<Record<string, string | number>>;
 
-/** `since`: when a night read it so. `known`: one has, once; if its memory changed or went, only a memory brings the person back (decision 21). */
+/** `since`: when a night read it so. `known`: one has, once, or what told it changed or went before any could; only a memory brings the person back (decision 21). */
 export interface Ending {
   readonly how: "died" | "ended" | "no";
   readonly sure: boolean;
@@ -313,12 +313,14 @@ export function quietPeople(store: CardStore): QuietPeople {
   for (const m of looked.length === 0 ? [] : inOrder(store.memoryTextsSince(Math.min(...looked)).filter(confidenceRow))) {
     if (!maySayTurn(wordsOf(m))) continue;
     const row = store.row(m.id);
-    if (row === undefined || row.archived === 1 || checks.gone(m.id)) continue;
+    if (row === undefined) continue;
+    const fell = checks.fell(m.id);
+    if (row.archived === 1 && !fell) continue;
     for (const id of store.subjectsOf(m.id)) add(id);
     for (const [id, p] of people) {
-      if (Math.max(row.created_at ?? 0, row.updated_at ?? 0) <= p.rec.checkedAt) continue;
+      if ((fell ? (row.created_at ?? 0) : Math.max(row.created_at ?? 0, row.updated_at ?? 0)) <= p.rec.checkedAt) continue;
       if (!mayMean(wordsOf(m), { names: p.names, role: p.rec.role?.is ?? null, before: m.before })) continue;
-      p.said.push(m);
+      if (!fell) p.said.push(m);
       const how = waiting.get(id) === "died" ? null : lossIn(p.rec, m, { names: p.names, role: p.rec.role?.is ?? null, owners }, row.content_hash);
       if (how !== null) waiting.set(id, how);
     }
@@ -389,6 +391,12 @@ export class CardChecks {
   gone(id: string): boolean {
     const row = this.store.row(id);
     return row === undefined || row.body === "" || this.denied.has(id);
+  }
+
+  /** Replaced by newer words, or deleted and not yet erased: a loss it told still waits for a night (decision 21). What it asked no longer holds. */
+  fell(id: string): boolean {
+    const row = this.store.row(id);
+    return row !== undefined && row.body !== "" && (this.denied.has(id) || (row.archived === 1 && row.superseded_by !== null));
   }
 
   /** Told in confidence: its own words, the night's judgement, or a memory it is the newer version of. */

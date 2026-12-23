@@ -1,7 +1,7 @@
 /** The words behind person cards (`core/card-words.ts`; PEOPLE-2, decisions 16 to 20). Everyone is made up. */
 import { expect, test } from "bun:test";
 
-import { asksToLeaveOut, heardFrom, intimate, looksLikeLoss, maySayTurn, namesPerson, pastTense, presentTense, saysDied, saysEnded, unfair, saysTogetherAgain, wayOut } from "../src/core/card-words.js";
+import { asksToLeaveOut, heardFrom, intimate, looksLikeLoss, mayMean, maySayTurn, namesPerson, pastTense, presentTense, saysDied, saysEnded, unfair, saysTogetherAgain, wayOut } from "../src/core/card-words.js";
 
 const each = (list: readonly string[], f: (t: string) => boolean, want: boolean): void => expect(list.filter((t) => f(t) !== want)).toEqual([]);
 const W = ["Wennick"];
@@ -85,7 +85,7 @@ const RURIK = { names: ["rurik"], role: "sibling", owners: ["signe"] };
 const loss = (who: Parameters<typeof looksLikeLoss>[1], want: "died" | "ended" | null, list: readonly string[]): void => {
   expect(list.filter((t) => looksLikeLoss(t, who) !== want)).toEqual([]);
   // The cheap look before it lets every one through.
-  if (want !== null) expect(list.filter((t) => !maySayTurn(t))).toEqual([]);
+  if (want !== null) expect(list.filter((t) => !maySayTurn(t) || !mayMean(t, who))).toEqual([]);
 };
 
 test("what looks like a death: by name, as \"my son\", or as \"he\"", () => {
@@ -95,8 +95,8 @@ test("what looks like a death: by name, as \"my son\", or as \"he\"", () => {
 });
 
 test("what looks like an ending", () => {
-  loss(ODA, "ended", ["Oda has filed for divorce.", "Oda wants a divorce.", "Oda left us.", "Oda moved out for good.", "The flat is so quiet since Oda moved out.", "My marriage to Oda is over.", "It's over between Oda and me.", "We called off the wedding.", "Oda's my ex now.", "We are getting divorced.", "Our marriage is over.", "I'm getting a divorce.", "My wife has left me."]);
-  loss(ODA, null, ["Oda left for work.", "Oda left me a note.", "Oda moved the piano.", "Bram is getting divorced.", "Oda is over at the pier.", "Oda separated the reeds by size.", "Oda and I went to a wedding."]);
+  loss(ODA, "ended", ["Oda has filed for divorce.", "Oda wants a divorce.", "Oda left us.", "Oda moved out for good.", "The flat is so quiet since Oda moved out.", "My marriage to Oda is over.", "It's over between Oda and me.", "We called off the wedding.", "Oda's my ex now.", "We are getting divorced.", "Our marriage is over.", "I'm getting a divorce.", "My wife has left me.", "She filed the papers for the divorce today."]);
+  loss(ODA, null, ["Oda left for work.", "Oda left me a note.", "Oda moved the piano.", "Bram is getting divorced.", "Bram rang. He filed for divorce.", "My sister rang. She is getting divorced.", "Oda is over at the pier.", "Oda separated the reeds by size.", "Oda and I went to a wedding."]);
   loss(RURIK, "ended", ["Rurik is dead to me.", "I'm estranged from Rurik."]);
   loss(RURIK, null, ["Rurik moved out of the city.", "We had a fight, Rurik and I.", "I never want to see Rurik's stupid face again."]);
 });

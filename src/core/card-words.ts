@@ -113,6 +113,7 @@ const LOSS_NOUN = "death|passing|loss|funeral|burial|wake|memorial|obituary|eulo
 const NOBODY = "(?:I|He|She|It|We|You|They|The|My|Our|His|Her|Their|Its|This|That|These|Those|A|An|And|But|So|Then|When|Since|After|Before|If|Now|Just|Today|Yesterday|Tonight|Last|What|Who|How|Why|Everyone|Everything|Nobody|Someone|Somebody|Still|Also|Because|Only|No|Yes|Oh|God|There|Here|As|At|In|On|For|To|Of|With|Not|Never|(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day|January|February|March|April|May|June|July|August|September|October|November|December|Christmas|Easter)";
 const NAME = `(?!${NOBODY}\\b)\\p{Lu}[\\p{L}-]+`;
 
+const SPOKEN_OF = /\b(?:he|she|him|her|his|they|them|their)\b/iu;
 /** "Him", "her" and "them" as the person, where they were named in that sentence or the one before. */
 function theyAre(marked: string): string {
   let near = false;
@@ -138,7 +139,7 @@ function markWhom(text: string, whom: Whom): string {
     );
   }
   const before = whom.before ?? "";
-  if (!t.includes(P) && before.length > 0 && /\b(?:he|she|him|her|his)\b/iu.test(t) && markPerson(before, whom.names).includes(P)) t = `${P}. ${t}`;
+  if (!t.includes(P) && before.length > 0 && SPOKEN_OF.test(t) && markPerson(before, whom.names).includes(P)) t = `${P}. ${t}`;
   return t;
 }
 
@@ -162,7 +163,7 @@ export function mayMean(text: string, whom: Whom): boolean {
     return false;
   };
   if (has(text) || (whom.role != null && KIN_SAID.get(whom.role)?.test(text) === true) || (whom.role === "partner" && OF_US.test(text))) return true;
-  return whom.before != null && has(whom.before) && /\b(?:he|she|him|her|his)\b/iu.test(text);
+  return whom.before != null && has(whom.before) && SPOKEN_OF.test(text);
 }
 
 /** For how long this holds: as `wayOut` reads it, for an ask the night read. */
@@ -266,6 +267,9 @@ export function looksLikeLoss(text: string, whom: Whom): "died" | "ended" | null
     const others = new RegExp(`${P}'s (?:\\p{L}+ )?(?:${ANY_KIN})\\b|(?<![\\p{L}])${NAME} and ${NAME}`, "u");
     if (parts.some((s, i) => beside(parts, i) && ((new RegExp(APART, "iu").test(s) && !others.test(s)) || (partner && PARTED.some((re) => re.test(s)))))) return "ended";
   }
+  // "He filed the papers for the divorce", with nobody else in it: whom else would it be?
+  const else_ = new RegExp(`(?<![\\p{L}])${NAME}|\\b(?:${ANY_KIN})\\b`, "u");
+  if (partner && !else_.test(marked.replace(new RegExp(`\\b(?:${KIN["partner"]})\\b`, "giu"), " ")) && !else_.test(marked.includes(P) ? "" : markPerson(whom.before ?? "", whom.names)) && parts.some((s) => new RegExp(`\\b(?:he|she|they|his|her|their)\\b[^.!?]{0,60}${APART}`, "iu").test(s))) return "ended";
   // "We're getting divorced": there is one person that can be.
   return partner && parts.some((s) => !new RegExp(`(?<![\\p{L}])${NAME}`, "u").test(s) && (new RegExp(`\\b(?:we|I|my|our)\\b[^.!?]{0,40}${APART}`, "iu").test(s) || (/\b(?:my|our) (?:marriage|relationship|engagement|wedding)\b|\bthe (?:wedding|engagement)\b/iu.test(s) && (PARTED[1] as RegExp).test(s)))) ? "ended" : null;
 }

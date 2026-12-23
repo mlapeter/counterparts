@@ -229,7 +229,7 @@ class Night {
     for (const m of inOrder(ctx.store.memoryTextsForCards())) {
       if (m.about === "owner" && m.archived === 0) mine.add(m.id);
       if (!confidenceRow(m)) continue;
-      if (m.archived === 0 && maySayTurn(wordsOf(m))) this.turns.push(m);
+      if (maySayTurn(wordsOf(m)) && (m.archived === 0 || this.checks.fell(m.id))) this.turns.push(m);
       if (m.archived === 0 && m.source !== "episode") this.light.set(m.id, { at: m.created_at ?? 0, day: m.birth_day, chars: m.body.length });
       const own = known !== null && m.at < known.at ? known.said.has(m.id) : soundsConfided(wordsOf(m));
       if (own) said.push(m.id);
@@ -340,7 +340,7 @@ export function sweepCards(ctx: CardsContext, night: Night = new Night(ctx), kep
   // WHO THE OWNER ASKED TO LEAVE OUT, or said may be spoken of again: from every memory that stands, also of someone with no card yet.
   const owners = ownerWords(store);
   const core = ownerCoreId(store);
-  const turns = night.turns.filter((m) => !night.checks.gone(m.id));
+  const turns = night.turns.filter((m) => !night.checks.fell(m.id) && !night.checks.gone(m.id));
   const marks = outOfSight(store);
   const onCards = cardPeople(store).filter((id) => id !== OWNER_CARD_ID);
   type Turn = Night["turns"][number];
@@ -404,13 +404,16 @@ export function sweepCards(ctx: CardsContext, night: Night = new Night(ctx), kep
     // And one told since waits, showing nothing.
     if (names.size > 0) {
       const whom = { names, role: r.role?.is ?? null, owners };
-      for (const m of turns) {
-        if (m.at <= r.checkedAt || !mayMean(wordsOf(m), { ...whom, before: m.before })) continue;
+      for (const m of night.turns) {
+        const fell = night.checks.fell(m.id);
+        if ((!fell && night.checks.gone(m.id)) || (fell ? (m.created_at ?? 0) : m.at) <= r.checkedAt || !mayMean(wordsOf(m), { ...whom, before: m.before })) continue;
         const hash = store.row(m.id)?.content_hash ?? "";
         const how = lossIn({ over }, m, whom, hash);
         if (how === null) continue;
         const was = over?.sure === false ? over : null;
-        over = { how: was?.how === "died" ? "died" : how, sure: false, at: { ...(was?.at ?? {}), [m.id]: hash }, ...(was?.known === true ? { known: true } : {}) };
+        // Changed or deleted before any night read it: what stands now is what the night is shown, and it holds as one that was read.
+        const moved = fell || night.checks.sourcesBlocked([m.id], { [m.id]: hash }) === "source-corrected";
+        over = { how: was?.how === "died" ? "died" : how, sure: false, at: { ...(was?.at ?? {}), ...(moved ? standsNow(store, night, { [m.id]: hash }) : { [m.id]: hash }) }, ...(was?.known === true || moved ? { known: true } : {}) };
       }
     }
     saveRecord(store, person, { ...r, over, facts, best, role, doubt: [...doubt].filter((id) => on.has(id)), why: Object.fromEntries([...why].filter(([id]) => on.has(id))), read: r.read.filter((id) => !again.has(id) && store.row(id) !== undefined), checkedAt: night.at });
@@ -692,7 +695,7 @@ function renderCards(ctx: CardsContext, b: CardsBundle, night: Night, beside: Be
       const told = Object.keys(r.over.at);
       lines.push(
         r.over.known === true
-          ? `HAD ${what}, as an earlier night read it, but ${told.length === 0 ? "the memory that told it is gone" : "the memory that told it was changed"}. Nothing on this card is shown until you say again (\`ended\`); "no" only if a memory says so (\`endedFrom\`)${told.length === 0 ? "." : ":"}`
+          ? `HAD ${what}, as it was told, but ${told.length === 0 ? "the memory that told it is gone" : "the memory that told it was changed"}. Nothing on this card is shown until you say again (\`ended\`); "no" only if a memory says so (\`endedFrom\`)${told.length === 0 ? "." : ":"}`
           : `MAY HAVE ${what}, or it may be about someone else: nothing on this card is shown until you say (\`ended\`, \`endedFrom\`):`,
       );
       for (const id of told) {
