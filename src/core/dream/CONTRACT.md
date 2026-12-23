@@ -247,15 +247,21 @@ dreamer is the model (a background agent the session launches), outside this pro
   (`dream --undo`) or alone (`dream --undo-cards [run]`). What a later night changed stays; what the night
   called a confidence stays one, and nothing one gives away comes back; what it read as a request no longer
   is one. All of it or none; what was deleted since is skipped and counted.
-  FAIR TO THE PERSON (2026-12-23; the words in `../card-words.ts`, no store and no writes). A plain request
-  ("don't bring them up again") puts that person out of sight at once, for good (`person.out`; the night may
-  read one in words of no list, `leaveOut`; `person-cards-show hide|unhide`); the card only. A death, a
-  break-up, a divorce or an estrangement told since hides the whole card until a night says which it is
-  (`ended`, `endedFrom`; the record's `over`): then no place at the start, and after a death only what is
-  plainly past. Only a newer memory lifts one; an undo leaves it waiting. `noLonger` takes a fact or a
-  relation off and holds nothing. `unfair` refuses character, illness (one switch,
-  `HEALTH_SAID_BY_OWNER`) and former names, when written and again when shown; a claim that is somebody
-  else's says whose, and a private one is refused. `person-cards-show clear` erases every card fact (`forgetCards` for the rest). A card fact is never merged, folded, reflected on or
+  FAIR TO THE PERSON (2026-12-23; the words in `../card-words.ts`, no store and no writes). THE RULE FOLLOWS THE
+  PERSON, NOT THE CARD: `../person-card.ts#quietPeople` says once, for every card and the night, who isn't to be
+  spoken of. `out`: a plain request ("don't bring them up again"), at once, for as long as it says ("tonight", "for a
+  while") or for good, until a command or the owner's words lift it (`person.out`; `leaveOut` for words of no list;
+  `person-cards-show hide|unhide`). `waiting`: what looks like a loss (`looksLikeLoss`, wide on purpose: any such word
+  beside them, by name, as "my son", or as "he"; if several fit, all wait), or what told of one was changed, replaced
+  or deleted. `died`, `ended`: as a night read it (`ended`, `endedFrom`; the record's `over`). Out or waiting, their
+  card shows nothing and nobody else's mentions them, until the request ends or a night has looked. Died or ended: no
+  place at the start; other cards say only what was written after, of the dead in the past tense; their own card is
+  what is plainly past, or, of someone parted from, plain facts and no best memories (`intimate`). An ending once read
+  is lifted only by a memory the night names, never by an edit, a deletion or the night's word alone. `noLonger` takes
+  a fact, or every fact from a memory, or a relation off, holds nothing, and refuses an id it can't place. `unfair`
+  refuses character, illness (one switch, `HEALTH_SAID_BY_OWNER`) and former names, when written and again when shown;
+  a claim that is somebody else's says whose, and a private one is refused. `person-cards-show clear` erases every
+  card fact (`forgetCards` for the rest). A card fact is never merged, folded, reflected on or
   deduplicated (`showable`, `sleep/dedup`), nor given to the page writer, the tagging or any other model
   but the cards' own ask (`test/person-cards-readers.test.ts` lists every wide read), and a hold on its source, or on the copy its source was joined
   into, holds it too. A dream started in chat, and a hosted one, write no cards yet.

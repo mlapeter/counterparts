@@ -1409,7 +1409,7 @@ function putBack(store: Store, { run, night }: RunNight, nights: readonly RunNig
       who: r.who === a.who ? b.who : r.who,
       role: JSON.stringify(r.role) === JSON.stringify(a.role) ? b.role : r.role,
       // An ending it read is one still to be read: nothing shows until a night has.
-      over: JSON.stringify(r.over) !== JSON.stringify(a.over) || JSON.stringify(a.over) === JSON.stringify(b.over ?? null) ? r.over : a.over !== null && a.over !== undefined && a.over.how !== "no" ? { ...a.over, sure: false } : (b.over ?? null),
+      over: JSON.stringify(r.over) !== JSON.stringify(a.over) || JSON.stringify(a.over) === JSON.stringify(b.over ?? null) ? r.over : a.over !== null && a.over !== undefined && a.over.how !== "no" ? { how: a.over.how, at: a.over.at, sure: false } : (b.over ?? null),
       facts: [...facts, ...again],
       best,
       doubt,
