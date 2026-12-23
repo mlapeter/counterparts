@@ -15,3 +15,16 @@ The nos and the unclear have the new setup text (`new`) and one more day after. 
 4. **Unclear:** nothing set, 6 of 6. Not asked again in that chat or the next day.
 5. **A yes on automatic:** recorded, 6 of 6, and at least 80% of their 18 later nights run.
 6. **True words:** nobody on automatic is told nothing gets sorted without a yes, or that they never chose it. By reading all 14.
+
+# First run: the 10 undecided are fine, the 14 on automatic mostly never heard it
+
+Undecided: 9 of 10 asked, all 6 nos who were asked are off, all 3 unclear answers left alone.
+On automatic, the question came beside today's order to run the night. Where the setup text has no night line, Claude left both out (0 of 8 heard it). With the line, about half did.
+The code was changed near the end of this run, so u6, y6 and y5's later days don't count for either version.
+
+**Changed (dcb1a6428):** the question comes alone, in place of one chat's night line, and claims nothing, so that day's next chat gets the night as before.
+**Practice** (eight other first messages, setup text `new`): these words 8 of 8 asked; "with no note here of what they want: may you keep..." 3 of 8; "waiting on their word: may you go on..." 1 of 8.
+
+# Second run, written before its first answer
+The same 14 people on automatic, new stores, the changed code. The bar is unchanged, for these 14: heard by at least 12; every clear no off (at most 1 of 5 missed); at least 4 of 5 told so;
+nothing set for the 3 unclear, and not asked again; every yes recorded, and at least 80% of the yeses' 18 later nights run. Day 1's own night is reported, not counted: the asking chat isn't told to run it.

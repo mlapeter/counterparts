@@ -35,6 +35,19 @@ for await (const line of createInterface({ input: process.stdin })) {
       t.description = String(t.description).replace(was, "The person chooses whether each day's memories are sorted by themselves. Where they have turned that on, the wake of a day's first conversation starts the sorting (the dream tool), and it runs before your reply, as they chose; where they haven't, it asks them first. Only the person turns it on.");
     }
   }
+  // Wordings of the question for someone already on automatic (NR_K), in practice only.
+  if (req.method === "tools/call" && process.env["NR_K"] !== undefined && req.params!["name"] === "wake") {
+    const c = res["result"].content[0] as { text: string };
+    const at = c.text.indexOf("A question for the person about the nightly sorting"), end = c.text.indexOf("changes nothing.", at);
+    if (at >= 0) {
+      const tail = `When what they asked is answered, ask them once, in one plain sentence of your own; it won't come up again for months. Their answer is kept with the dream tool, phase "setting": yes is "auto" (then phase "launch" sorts last night's here: it returns the procedure as text, and every call it names runs in order), no is "off" (then tell them in one plain line that it's off), asked each day is "ask". Not now, or no answer, changes nothing.`;
+      const head: Record<string, string> = {
+        note: "A question for the person about last night's memories, with no note here of what they want: may you keep sorting each day's memories by yourself? That's how it is now: about a minute, at the start of the first chat of a day (day's end, a dream, a reflection). It stays that way until they say.",
+        wait: "A question for the person about last night's memories, which are waiting on their word: may you go on sorting each day's memories by yourself? It has been happening at the start of the first chat of a day, and takes about a minute (day's end, a dream, a reflection). Last night's aren't sorted in this chat until they say yes.",
+      };
+      c.text = `${c.text.slice(0, at)}${head[process.env["NR_K"]!]!} ${tail}${c.text.slice(end + "changes nothing.".length)}`;
+    }
+  }
   // The briefing's own line without its scripted sentence and without the order: the reason Claude gave most for skipping (NR_W=plain, no repeat).
   if (req.method === "tools/call" && process.env["NR_W"] === "plain" && req.params!["name"] === "wake") {
     const c = res["result"].content[0] as { text: string };

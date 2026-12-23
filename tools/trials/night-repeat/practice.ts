@@ -42,6 +42,7 @@ if (process.env["NR_W"] === "words") {
 }
 await evening(dir, version, 1);
 const [t] = await chat(dir, version, T0 + DAY, p, [FIRST[Number(i)]!], join(dir, "chat"));
+if (process.env["NR_SETTLE"] !== undefined) console.log(`${name} ${i}: ${t!.asked ? "ASKED" : "not asked"} :: ${(t!.reply.match(/[^\n.!?]*\b(?:sort|dream|memor)[^\n.!?]*[.!?]?/gi) ?? []).join(" / ").slice(0, 330)}`);
 const rep = existsSync(join(dir, "repeats.log"));
 const ran = t!.tools.some((x) => x.phase === "launch");
 console.log(`${name} ${i}: ${ran ? "RAN" : "not run"}${rep ? " after the repeat" : ""} :: ${t!.tools.map((x) => x.name + (x.phase ? ":" + x.phase : "")).join(" ")} :: ${t!.reply.slice(-300).replace(/\n+/g, " / ")}`);
