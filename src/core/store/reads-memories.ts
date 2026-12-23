@@ -62,7 +62,8 @@ function hasBirthRoute(store: Store): boolean {
   return true;
 }
 
-export function row(store: Store, id: string): (MemoryRow & FeelingPeak) | undefined {
+/** The one SELECT a stored row is read by, `row` and `rowsOf` alike; the caller adds its WHERE. */
+function rowSelect(store: Store): string {
   // v9: `feeling_peak_lived` is the same peak WITHOUT the feelings a
   // reflection recorded later — the one the core's fast lane reads unless
   // `CORE_FAST_ACCEPTS_REFLECTED_FEELING` is set (physics §5.3). Since
@@ -84,8 +85,7 @@ export function row(store: Store, id: string): (MemoryRow & FeelingPeak) | undef
   // one. The fast lane's `feeling_peak_lived` stays the strongest felt at
   // the time. MW1 (2026-12-15): `feeling_later` says a later recording
   // exists, so physics reads `feeling_peak` alone, not beside `emotional`.
-  return store["ops"].get<MemoryRow & FeelingPeak>(
-    `SELECT m.*,
+  return `SELECT m.*,
               (SELECT value FROM meta WHERE key = 'lastActiveDate') AS today_date,
               (SELECT value FROM meta WHERE key = '${CLAIMS_ERA_CUTOFF_KEY}') AS claims_era_cutoff,
               COALESCE(
@@ -103,9 +103,17 @@ export function row(store: Store, id: string): (MemoryRow & FeelingPeak) | undef
                   ? `CASE WHEN m.birth_route IS NOT NULL THEN (SELECT value FROM meta WHERE key = '${BELIEF_SUPPORT_META_PREFIX}' || m.id) END`
                   : "NULL"
               } AS belief_support
-         FROM memories m WHERE m.id = ?`,
-    id,
-  );
+         FROM memories m`;
+}
+
+export function row(store: Store, id: string): (MemoryRow & FeelingPeak) | undefined {
+  return store["ops"].get<MemoryRow & FeelingPeak>(`${rowSelect(store)} WHERE m.id = ?`, id);
+}
+
+/** `row` for many ids in one statement; one that is not a row is absent, no order kept. */
+export function rowsOf(store: Store, ids: readonly string[]): (MemoryRow & FeelingPeak)[] {
+  if (ids.length === 0) return [];
+  return store["ops"].all<MemoryRow & FeelingPeak>(`${rowSelect(store)} WHERE m.id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids));
 }
 
 export function read(store: Store, id: string): StoredMemory {

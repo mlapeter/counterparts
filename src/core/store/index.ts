@@ -4878,6 +4878,11 @@ export class Store {
     return memoryReads.row(this, id);
   }
 
+  /** `row` for many ids at once (facts mode reads thousands for one question); ids with no row are absent. */
+  rowsOf(ids: readonly string[]): (MemoryRow & FeelingPeak)[] {
+    return memoryReads.rowsOf(this, ids);
+  }
+
   read(id: string): StoredMemory {
     return memoryReads.read(this, id);
   }

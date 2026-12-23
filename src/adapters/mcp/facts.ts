@@ -191,7 +191,7 @@ import {
 import type { DayWindow, FeelingWhose, SemanticSource, TimeAsk } from "../../core/recall/index.js";
 import { STOPWORDS } from "../../core/recall/reference.js";
 import { recurringWindowAt, withTunables } from "../../core/prospective/index.js";
-import { statusOf, stemTerm, tokenize } from "../../core/store/index.js";
+import { rowToPhysics, statusOf, stemTerm, tokenize } from "../../core/store/index.js";
 import type { ContradictionRow, RecallRow, SameLink } from "../../core/store/index.js";
 import { addDays, daysBetween, localDate, localTime, occurrenceBetween, parseCalendarDate, readableMonth, readableRecurrence } from "../../core/time.js";
 import type { Recurrence } from "../../core/time.js";
@@ -1675,13 +1675,11 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   // it matched, and only labeled (revised 2026-10-10, see the header's FADED).
   const main: Candidate[] = [...pool.values()];
   const fadedIds = new Set<string>();
-  for (const c of main) {
-    const r = rows.get(c.id) as RecallRow;
-    if (r.type !== "memory") continue;
-    try {
-      if (hasFaded(store.physicsOf(c.id), day)) fadedIds.add(c.id);
-    } catch {
-      // No physics row: not faded.
+  // Read together: a common word on a large store matches thousands (2026-12-22). No physics row: not faded.
+  const mine = main.filter((c) => rows.get(c.id)?.type === "memory").map((c) => c.id);
+  for (let i = 0; i < mine.length; i += 1_000) {
+    for (const r of safe(() => store.rowsOf(mine.slice(i, i + 1_000)), [])) {
+      if (safe(() => hasFaded(rowToPhysics(r), day), false)) fadedIds.add(r.id);
     }
   }
   const moment = (id: string): number => {
