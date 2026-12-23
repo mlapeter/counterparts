@@ -1675,7 +1675,7 @@ function renderFilled(
 }
 
 /** A resolver that says less of each item: a long request as the neutral line (`SAID_SHORT`), and the rest as they were, unmarked (`SAID_NAMES`). */
-function sayingLess(resolve: Resolve, level: number): Resolve {
+export function sayingLess(resolve: Resolve, level: number): Resolve {
   const short = (s: SaidLine): SaidLine => (s.held && byteLength(s.text) > byteLength(CONDITION_LINE) ? { text: CONDITION_LINE, cut: true, held: true } : s);
   return (id) => {
     const r = resolve(id);
@@ -1688,10 +1688,10 @@ function sayingLess(resolve: Resolve, level: number): Resolve {
 
 const saysYesterday = (r: BriefingResult): boolean => r.text.split("\n").some((l) => l.startsWith("Yesterday"));
 
-/** Does `a` list as many items in every lane as `b`, and carry the lines beside them that `b` does? */
-function listsAsMany(a: BriefingResult, b: BriefingResult): boolean {
+/** Does `a` list as many items in every lane as `b`, on the same rung of the page, and carry the lines beside them that `b` does? */
+export function listsAsMany(a: BriefingResult, b: BriefingResult): boolean {
   const lanes = Object.keys(b.kept) as LaneName[];
-  return lanes.every((k) => a.kept[k].length >= b.kept[k].length) && (a.elsewhere !== undefined || b.elsewhere === undefined) && (saysYesterday(a) || !saysYesterday(b));
+  return a.page?.rung === b.page?.rung && lanes.every((k) => a.kept[k].length >= b.kept[k].length) && (a.elsewhere !== undefined || b.elsewhere === undefined) && (saysYesterday(a) || !saysYesterday(b));
 }
 
 /**

@@ -1126,7 +1126,8 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
   const layout = (level: (k: SectionKey) => number): Record<SectionKey, Sec> => {
     for (const k of ORDER) terse.set(k, level(k));
     spareOn.clear();
-    const budgets: Budgets = { ...SHAPE.ROOM, coming: Math.max(SHAPE.ROOM.coming, plainBytes + SHAPE.COMING_PAST_PLAIN), yesterday: Math.max(SHAPE.ROOM.yesterday, summaryBytes) };
+    const marks = (k: keyof typeof SHAPE.MARKS_ROOM): number => SHAPE.ROOM[k] + (terseAt(k) === SAID_NAMES ? 0 : SHAPE.MARKS_ROOM[k]);
+    const budgets: Budgets = { ...SHAPE.ROOM, news: marks("news"), folder: marks("folder"), elsewhere: marks("elsewhere"), coming: Math.max(SHAPE.ROOM.coming, plainBytes + SHAPE.COMING_PAST_PLAIN), yesterday: Math.max(SHAPE.ROOM.yesterday, summaryBytes) };
     let sec = compose(budgets);
     // ── the one pass: over, room given back in `GIVE`'s order; a plain reminder's
     // room is kept till every other section has given; a page never steps down

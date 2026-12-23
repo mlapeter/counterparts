@@ -79,7 +79,8 @@ import {
   schemaBytes,
 } from "./identity.js";
 import { coveredByPage } from "./covered.js";
-import { saidLine } from "../said-line.js";
+import { SAID_NAMES, saidLine } from "../said-line.js";
+import { sayingLess } from "./briefing.js";
 import type { SaidLine } from "../said-line.js";
 import type {
   Enumeration,
@@ -1961,6 +1962,19 @@ export class Self {
     return none;
   }
 
+  /** On inside `withNamesAlone`: items said as short as they go (`briefing.ts#sayingLess`). */
+  private namesAlone = false;
+
+  /** What `make` composes with each item said as short as it goes: what a delivery short of room falls back on (2026-12-23). */
+  withNamesAlone<T>(make: () => T): T {
+    this.namesAlone = true;
+    try {
+      return make();
+    } finally {
+      this.namesAlone = false;
+    }
+  }
+
   private composeOnce(
     lanes: Lanes,
     docs: Map<string, ProseDoc>,
@@ -1978,7 +1992,7 @@ export class Self {
     const year = yearOf(req.at ?? this.store.today());
     const base: Resolve =
       req.omit === undefined
-        ? (id) => ({ ...resolved(id), year })
+        ? this.namesAlone ? sayingLess((id) => ({ ...resolved(id), year }), SAID_NAMES) : (id) => ({ ...resolved(id), year })
         : (id) => {
             const { line: _line, hint: _hint, said, ...whole } = resolved(id);
             const body = docs.get(id)?.body;

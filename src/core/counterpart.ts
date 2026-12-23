@@ -235,7 +235,7 @@ import type { DayTold, MentionItem, Mentions, PendingKeys } from "./self/mention
 import { TITLE_CUT_REASON, TITLE_RESTORE_REASON, isChapterRow, memoryTitleOf, readTitleCuts, rowsQuotingTitle, titleBeforeCut, titleCutRows, writeTitleCuts } from "./self/deleted-titles.js";
 import { setDownNote } from "./self/set-down.js";
 import type { SetDownTouched } from "./self/set-down.js";
-import { withNightLine, withTodaySoFar } from "./self/briefing.js";
+import { listsAsMany, withNightLine, withTodaySoFar } from "./self/briefing.js";
 import type { WriterJournal } from "./self/writer.js";
 import { dayJournal } from "./dream/slices.js";
 import { NOTHING_CLOSED, closedToNight, isNightRow, memoryClosedTo, memoryFolder, originalsGone, reminderHeldBack } from "./dream/slices.js";
@@ -982,6 +982,11 @@ export class Counterpart {
         return y.yesterday === undefined ? [] : [y.yesterday, ...(y.yesterdayShorter ?? [])];
       };
       let result = delivery === undefined ? this.self.wake() : this.self.wake(delivery, assembled?.text, keptOut, dayForms);
+      const lean = delivery === undefined || assembled === null ? null : this.leanerWake(result, assembled, delivery, here, relaxed);
+      if (delivery !== undefined && lean !== null) {
+        assembled = lean;
+        result = this.self.wake(delivery, lean.text);
+      }
       this.deliveredThreads = assembled === null ? null : new Set(assembled.kept.threads);
       // AT LEAST ONCE (review of #536): the Yesterday line left its newest
       // episode to "Last here", but when the splice will carry no "Last here"
@@ -1618,6 +1623,50 @@ export class Counterpart {
       return false;
     } catch {
       return false;
+    }
+  }
+
+  /**
+   * NO LINE LOST TO A LONGER ONE, AT THE DELIVERY (2026-12-23): the bundle is
+   * composed before the folder's block and "Work here" are spliced in, so a "…"
+   * or an id in it could cost one of theirs. Near the ceiling the wake is
+   * assembled again with its items said as short as they go, and that one is
+   * taken when it lists more, keeps more of the page or leaves room for more of
+   * what is spliced. Null: the first stands. Reads only (rings aside); never throws.
+   */
+  private leanerWake(result: WakeResult, first: BriefingResult, delivery: WakeDelivery, here: WakeHere | undefined, relaxed: boolean): BriefingResult | null {
+    const budget = this.reportedBudget;
+    if (budget === null || !result.ok || budget - result.bytes >= this.self.tunables.HINTS_FILL_LEAVES) return null;
+    const lean = this.self.withNamesAlone(() => this.assembleWake(delivery, here, relaxed));
+    if (lean === null || lean.text === first.text) return null;
+    if (!listsAsMany(first, lean)) return lean;
+    // What the preface and its counts add is the same for both.
+    const added = result.bytes - first.bytes;
+    const carries = (b: BriefingResult): { rung: number; work: number } => {
+      this.reportedBudget = budget - added;
+      try {
+        const plan = this.pointerPlan({ ...result, text: b.text, bytes: b.bytes }, here);
+        if (plan.kind === "as-found") return { rung: 0, work: 0 };
+        const rungs = plan.kind === "full" ? plan.rungs : [];
+        const at = plan.kind === "full" ? rungs.findIndex((r) => plan.fits(r.block) !== null) : -1;
+        const block = rungs[at]?.block;
+        const fits = (k: number): boolean => {
+          const shown = workHereBlock(plan.work.lines.slice(0, k));
+          const s = spliceBeforeSentinel(b.text, block === undefined ? shown : `${shown}\n\n${block}`);
+          return s.applied && (plan.budget === null || s.bytes <= plan.budget);
+        };
+        let work = plan.work.lines.length;
+        while (work > 0 && !fits(work)) work -= 1;
+        return { rung: at < 0 ? rungs.length : at, work };
+      } finally {
+        this.reportedBudget = budget;
+      }
+    };
+    try {
+      const [a, b] = [carries(first), carries(lean)];
+      return b.rung < a.rung || (b.rung === a.rung && b.work > a.work) ? lean : null;
+    } catch {
+      return null;
     }
   }
 
