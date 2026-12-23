@@ -220,6 +220,36 @@ dreamer is the model (a background agent the session launches), outside this pro
   (`launchPrompt({ reflect: false })`): its first child ends at the dream's journal, and
   the reflection runs after it as a child of its own, from `Reflections#launchPrompt`
   with tonight's dream id, reading the dream from the store with a fresh context.
+- PERSON CARDS (2026-12-23, an experiment, off by default; `cards.ts`, read by `../person-card.ts`): a
+  last child of the headless night, only where the store's `dream.cards` is `on` (`counterparts dream
+  --cards on`). First the sweep, with no model: facts whose source was reworded, corrected, deleted or
+  confided come off, and their sources are read again. Then one ask (up to `PEOPLE`, the owner first;
+  originals only, whole, within one tool result) and one answer, bounded by what the ask showed. Six
+  facts a night, each a memory of its own (`source: dreamed`, `meta.card`, linked to the person and its
+  sources, who said it the weakest source's); three best memories a person, chosen from their whole text,
+  as links in the person's record (`person.card.<id>`), one changed a night.
+  TOLD IN CONFIDENCE, two guards. The code (`../confided.ts`): stated conditions, and what shares half its
+  words with the sentence that states one or its neighbours. Something a later confidence may cover in
+  other words goes in doubt: off the card at once, and off for good unless the night says it may stay.
+  A request that says only "that" ("don't repeat what I told you yesterday", `holdAsk`, read more loosely
+  since it only raises a doubt) reaches what was learned on the day it points to, or else in its own
+  session and the one before (`person-card.ts#Requests`). Each doubt keeps what raised it (`why`); the
+  night is shown that whole, and a `keep` without it is refused and the fact stays in doubt. What was kept,
+  and despite what, is on the run's row (`kept`, and `dropped` for what was let go; ids only), and `counterparts
+  night` and `dream --show` print it. What is let go only for a request that said "that" has its memories
+  read again. Short things the owner said lately of nobody asked about are shown too, for a request in words the code doesn't know.
+  Then the night's model, shown the confidences beside each card, takes off what they cover; what it takes
+  off or flags is remembered (`person.held`), and so is what it reads as "don't repeat that" in words of no
+  list (`person.asked`, the answer's `requests`): that
+  reaches its own talk and the one before, or one day it names, never a month; what it took off is on
+  the run's row and printed, and is listed whole the next night, on every card, for the night to `keep`. The run's row keeps what each changed card was
+  and became (`before`, `after`: ids only), and `undoCardsNight` puts one back: with its night's dream
+  (`dream --undo`) or alone (`dream --undo-cards [run]`). What a later night changed stays; what the night
+  called a confidence stays one, and nothing one gives away comes back; what it read as a request no longer
+  is one. All of it or none; what was deleted since is skipped and counted. A card fact is never merged, folded, reflected on or
+  deduplicated (`showable`, `sleep/dedup`), nor given to the page writer, the tagging or any other model
+  but the cards' own ask (`test/person-cards-readers.test.ts` lists every wide read), and a hold on its source, or on the copy its source was joined
+  into, holds it too. A dream started in chat, and a hosted one, write no cards yet.
 - THE NIGHT'S TAGGING (2026-10-21, wave 2 lane B; `tags.ts`, lightly held): a third child of
   the headless night, after the reflection, on a small model and NOT in the dream's room (its
   intake is the night's narrowest pipe). It answers through the dream tool's `tags` phase:

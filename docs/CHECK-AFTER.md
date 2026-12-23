@@ -37,6 +37,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 
 | Experiment | Started | Check | Section / source |
 |---|---|---|---|
+| Person cards, shown (PEOPLE-2): meta `people.cards.show`, `off` / `named` / `named-and-start` (`counterparts person-cards-show`) | not released; off by default | after the three-arm test, before any store turns it on | [below](#person-cards-shown) |
 | Whole sentences where a memory is shown in part: an excerpt closes on a sentence, brings a short or sharing-limiting one beside it, and says what it leaves out; one excerpt may run past its room (700 to at most 1,100, 300 to 600, 150 to 300, 60 to 120), a memory with under 300 left is whole instead when there's room (so up to about 1,400), a request left out adds up to about 240, and 600 and 500 steps sit between 700 and 300 | built (fix/excerpt-ends-on-a-sentence) | **two weeks after install** (dated reminder set at merge): the length of recall answers, facts and meaning, against the two weeks before (expected about +8% and +11%, ceiling unchanged); how often an answer steps below 700; how often "cut mid-sentence" is said (about 4% of excerpts expected) | "Whole sentences in excerpts" below; `src/core/excerpt.ts`; `src/adapters/mcp/NOTES.md` 2026-12-22 |
 | An old memory keeps its label after its replacement is forgotten or corrected: `Earlier (now [id])`, or `Earlier (its replacement [id] has faded)` (`recall/standing.ts#labelHead`); labels only | built (fix/earlier-label-after-fade) | **~2 weeks after the release carrying it** (dated reminder set at merge), on a copy: (1) live replaced memories with no label, by why (was 159 of 2,031; expect only deleted ones, fold parts and near-copies); (2) facts answers with a replaced memory printed `CURRENT` (was 24 of 262 since 12-07; expect ~0); (3) how many `has faded` labels show, and by hand whether the old memory really was out of date. **What would change it:** many that still held true (a softer wording, or none for that settle source). Revert: `labelHead` returns `headOf`'s answer | `src/core/recall/NOTES.md`, 2026-12-22 |
 | "Mrs. Tamsley" is one name (PEOPLE-1 B): a title joins the name after it, and cards called only "Mrs", "Mr", "Ms", "Dr" or "Prof" are retired at night (`card-title`) when most of their memories put a name after it | built (fix/names-with-titles) | **~1 week after the release carrying it** (dated reminder set at merge), counts only: rows with `archived_reason = 'card-title'`; live cards whose name starts with a title, and their links; any live card that is a title alone, and why (a nickname, or left for another name, beliefs or folders); titled cards that are not a person (a street, a product). Revert: the PR; a retired card's row and links are still in the store, and nothing puts one back | `src/core/schemas/NOTES.md` 2026-12-22 |
@@ -4711,3 +4712,29 @@ invented stores three in ten cut excerpts had one added after the note).
 
 **What would change it:** answers over 15% longer, or stepping below 300 more often than before: lower `overOf` or
 `FOLLOW_CHARS`. Many wrong guesses: trim the word list (`HELD` first).
+
+## Person cards, written at night
+
+2026-12-23, an experiment, off by default (`counterparts dream --cards on`). The night keeps a few facts and up to
+three best memories for each person. What was told in confidence is kept off by a list of English phrases, by word
+overlap with the sentence they caught, and by the night, which is shown the confidences beside the cards.
+
+**Look at, after three nights on a copy:** read every fact and best title for one that was told in confidence, or that
+would give one away (any at all: stop); how many facts were refused, and why (`mcp.dream`, phase `cards`); how many
+people were judged `no` who are known; whether a relation is wrong; the cards child's time and tokens.
+
+**What would change it:** a confidence on a card: off until the way it was put is caught. Most facts refused as giving
+something away: loosen the overlap (`confided.ts#Confidences.givesAway`), linked first.
+
+## Person cards, shown
+
+2026-12-23 (PEOPLE-2). The first time a session's prompt names someone with a card, up to three facts and three
+memories, in room nothing else used (`core/person-cards-show.ts`).
+
+**Look at:** `person.cards.shown` rows: how often a turn shows one, `no-room`, bytes; by hand, whether the first fact
+fits what was said, whether anything there was told in confidence, and whether the wrong person's card came up for a
+shared first name. At the start (`via: start`, `core/person-cards-start.ts`): `displaced` (open threads and other
+folders' news that gave way, by id), who had a seat, and whether an answer needed something that gave way.
+
+**What would change it:** anything confided shown: off, and fix the read first. Facts that don't fit: `FIT_COSINE`
+and `SHARED_WORD` in `CARD_LIMITS`. **Revert:** `counterparts person-cards-show off`.
