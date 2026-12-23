@@ -97,6 +97,7 @@ import {
   WORK_OVERFLOW_EVENT,
   PROJECT_LINE_EVENT,
 } from "../../core/self/index.js";
+import { CARDS_SHOWN_EVENT } from "../../core/person-cards-show.js";
 // The per-directory handoff's four, from `handoff/` itself (2026-09-20, E1):
 // working context for a place is not a memory, so its rows are its own.
 import {
@@ -232,6 +233,7 @@ export type DurableEventName =
   | typeof INJECTION_OVERBUDGET_EVENT
   | typeof WORK_OVERFLOW_EVENT
   | typeof PROJECT_LINE_EVENT
+  | typeof CARDS_SHOWN_EVENT
   | typeof CHECKOUT_EVENT
   | typeof SNAPSHOT_TAKEN_EVENT
   | typeof SNAPSHOT_FAILED_EVENT
@@ -356,6 +358,7 @@ export const DURABLE_EVENTS = {
   // Durable since 2026-10-02: "Work here" had more lines than the wake carried.
   "self.work.overflow": "a session start had more \"Work here\" lines for its project than it carried — more than the wake shows, so they rotate, or fewer fitted the room (how many, how many shown)",
   "self.project.line": "a session start in a project's folder had the wake's project line to give: whether it showed, and if not why (no belief above the floor, no room), its bytes and the beliefs it showed",
+  "person.cards.shown": "a prompt named someone, or a session started, and there was a person card to show: whether it fitted, who and which facts and memories (by id), its bytes and the room it had",
   "recall.credit": "a boundary decided which memories the replies actually used, and credited them",
   // Ratings (2026-10-14; Mike's call). Since 2026-10-19 an experiment counts them as use.
   "recall.rated": "a session scored the memories it was shown, 0 to 3 (by lane, whether each was also drawn on, and how many of the footnotes since its last rating it scored) — and, an experiment since 2026-10-19, what the scores credited and linked",

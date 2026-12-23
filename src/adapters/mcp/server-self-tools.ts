@@ -6,7 +6,7 @@ import { joinStillStands } from "../../core/dream/project-ask.js";
 import { RECALL_MAX_IDS } from "./deliberate.js";
 import { ID_KEYS } from "../../core/fit/index.js";
 import type { AliasMap } from "../../core/fit/index.js";
-import { DREAMING_SETTINGS, NIGHT_RUN_FINISHES, applyTagsAnswer, askTags, nightNext, nightOrder, renderTagsBundle } from "../../core/dream/index.js";
+import { DREAMING_SETTINGS, NIGHT_RUN_FINISHES, applyTagsAnswer, askTags, cardsUndoneLine, nightNext, nightOrder, renderTagsBundle } from "../../core/dream/index.js";
 import type { DreamingSetting, NightPart } from "../../core/dream/index.js";
 import {
   NIGHT_WRITER_TOOL,
@@ -45,7 +45,7 @@ export function dreamTool(server: McpServer, args: Record<string, unknown>): Too
   if (bound !== null) return bound;
   const session = server.session as string;
   // A SETTING THAT WON'T READ HOLDS THE NIGHT, before anything is claimed or begun.
-  if (phase === "launch" || phase === "writer" || phase === "begin" || phase === "tags") {
+  if (phase === "launch" || phase === "writer" || phase === "begin" || phase === "tags" || phase === "cards") {
     const held = server["nightHeld"]("dream", phase);
     if (held !== null) return held;
   }
@@ -65,6 +65,10 @@ export function dreamTool(server: McpServer, args: Record<string, unknown>): Too
   const tagsChild = (server["env"][NIGHT_CHILD_ENV] ?? "").trim() === "tags";
   if (tagsChild && phase !== "tags") return refused("tags-child", "This is the nightly run's tagging child: only phase \"tags\" is served here.");
   if (!tagsChild && phase === "tags") return refused("night-run-only", "The tags phase is the nightly run's tagging child's alone.");
+  // THE PERSON CARDS' CHILD (2026-12-23), fenced the same, both ways.
+  const cardsChild = (server["env"][NIGHT_CHILD_ENV] ?? "").trim() === "cards";
+  if (cardsChild && phase !== "cards") return refused("cards-child", "This is the nightly run's person cards child: only phase \"cards\" is served here.");
+  if (!cardsChild && phase === "cards") return refused("night-run-only", "The cards phase is the nightly run's own.");
   // THE PAGE WRITER'S OWN CHILD (2026-10-23, `self.PAGE_SPLIT`), fenced as the
   // tagging child is: it holds the dream tool for its `writer` phase alone,
   // and must not begin the dream. While the page is split the dream's child
@@ -139,7 +143,7 @@ export function dreamTool(server: McpServer, args: Record<string, unknown>): Too
             dream: id,
             reversed: out.reversed,
             kept: out.kept,
-            said: `${out.reversed === 0 ? "That dream had nothing left to reverse; it is marked undone." : `Undone: ${String(out.reversed)} change${out.reversed === 1 ? "" : "s"} reversed — merged memories are back as they were, its links and gists are gone.`}${kept} Its journal entry stays, as a record that it happened.`,
+            said: `${out.reversed === 0 ? "That dream had nothing left to reverse; it is marked undone." : `Undone: ${String(out.reversed)} change${out.reversed === 1 ? "" : "s"} reversed — merged memories are back as they were, its links and gists are gone.`}${out.cards === undefined ? "" : ` ${cardsUndoneLine(out.cards)}`}${kept} Its journal entry stays, as a record that it happened.`,
           },
           false,
         );
@@ -335,6 +339,28 @@ export function dreamTool(server: McpServer, args: Record<string, unknown>): Too
             ...(next === null ? {} : { next: `Then: ${next}` }),
           },
           false,
+        );
+      }
+      case "cards": {
+        // PERSON CARDS (2026-12-23, `core/dream/cards.ts`): without an answer, who to write about; with one, written.
+        const run = (server["env"][NIGHT_RUN_ENV] ?? "").trim() || `session:${session}:${at}`;
+        if (args["people"] === undefined && args["confided"] === undefined && args["requests"] === undefined) {
+          const asked = dreams.askCards(run);
+          server["emit"]("mcp.dream", undefined, { phase: "cards", on: asked.on, people: asked.people });
+          return server["result"](
+            { phase, read: asked.read, how: asked.people > 0 ? `Answer in one call: the dream tool with phase "cards", session: ${session}, \`people\`, \`confided\`, \`requests\` and \`keep\`, as your instructions say.` : "Nothing to do tonight." },
+            false,
+          );
+        }
+        // Nothing readable came: say so, and leave tonight's answer still to give.
+        if (!Array.isArray(args["people"]) || args["people"].some((p) => p === null || typeof p !== "object" || Array.isArray(p))) {
+          return refused("people-not-read", "`people` is a list of objects, one for each person: send it again, as a list and not as text. Nothing was written yet.");
+        }
+        const out = dreams.applyCards({ people: args["people"], confided: args["confided"], requests: args["requests"], keep: args["keep"] }, { run, session });
+        server["emit"]("mcp.dream", undefined, { phase: "cards", people: out.people, facts: out.facts, best: out.best, kept: out.kept, refused: out.refused.length });
+        return server["result"](
+          { phase, people: out.people, facts: out.facts, best: out.best, ...(out.refused.length === 0 ? {} : { refused: out.refused.slice(0, 30) }), said: out.on ? "Recorded. That is all tonight." : "Person cards are switched off; nothing was written." },
+          !out.on,
         );
       }
       case "tags": {

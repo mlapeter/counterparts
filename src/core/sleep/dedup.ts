@@ -55,6 +55,7 @@
 
 import { dedupVerdict } from "../physics/index.js";
 import type { DedupReason } from "../physics/index.js";
+import { isCardFact } from "../store/card-fact.js";
 import { rowToPhysics } from "../store/operational.js";
 import { isReaderHostRow } from "../store/index.js";
 import { hashText } from "../store/prose.js";
@@ -228,6 +229,8 @@ export function runDedup(ctx: PhaseCtx, source?: DedupCandidateSource): DedupRes
       countSkip(out, "schema");
       continue;
     }
+    // Nor a fact on a person's card: it may be its source's own sentence, on purpose.
+    if (isCardFact(row)) continue;
     live.add(id);
   }
   const liveIds = [...live];

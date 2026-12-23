@@ -4,6 +4,7 @@ import { localDate } from "../../core/time.js";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { Counterpart } from "../../core/counterpart.js";
+import { CARDS_SHOW_KEY, CARDS_SHOW_MODES, cardsShow } from "../../core/person-cards-show.js";
 import { WAKE_SHAPE_KEY } from "../../core/counterpart-wake-shape.js";
 import { NO_PAGE_VERSION, PAGE_FORM_KEY, pageFormOf } from "../../core/self/index.js";
 import { REFLECTED_FEELING_KEY } from "../../core/sleep/index.js";
@@ -21,7 +22,8 @@ import { bodyFrom, writeLines, versionLines, NO_PAGE_LINES, pageLines } from "./
 import { dreamingSettingWords, dreamShowLines, dreamListLines, coreListLines } from "./dream-core.js";
 import { settleListLines } from "./settle.js";
 import { reoweCommand, catchUpCommand } from "./catch-up.js";
-import { DREAMING_SETTINGS, NIGHT_RUN_FINISHES, undoTagNight } from "../../core/dream/index.js";
+import { setCardsWriting } from "../../core/person-card.js";
+import { DREAMING_SETTINGS, NIGHT_RUN_FINISHES, cardsNightLines, cardsUndoneLine, undoCardsNight, undoTagNight } from "../../core/dream/index.js";
 import { EXIT, openCounterpart, openRefusalLine, hostConfigFor } from "./commands-shared.js";
 import type { Io, Parsed, RunOptions } from "./commands-shared.js";
 
@@ -43,6 +45,31 @@ export function dreamCommand(dir: string, io: Io, parsed: Parsed, observer: bool
   if (typeof show === "string" && undo) {
     io.err("refused: --show and --undo are two different things to do. Pass one.");
     return EXIT.usage;
+  }
+  const cards = parsed.flags["cards"];
+  if (cards !== undefined) {
+    // PERSON CARDS, WRITTEN OR NOT (2026-12-23, an experiment; `core/person-card.ts`).
+    if (typeof show === "string" || undo || setting !== undefined || parsed.flags["undo-tags"] !== undefined || parsed.flags["undo-twins"] !== undefined || parsed.flags["undo-cards"] !== undefined || parsed.flags["list"] === true || parsed.flags["all"] === true) {
+      io.err("refused: --cards is one thing to do on its own. Pass it alone.");
+      return EXIT.usage;
+    }
+    if (cards !== "on" && cards !== "off") {
+      io.err("refused: --cards takes on or off.");
+      return EXIT.usage;
+    }
+    if (observer) {
+      io.err("refused: this console is an observer; it reads and changes nothing. Nothing was changed.");
+      return EXIT.refused;
+    }
+    const counterpart = openCounterpart(dir, observer);
+    try {
+      const before = setCardsWriting(counterpart.store, cards);
+      io.out(`Person cards: ${cards}${before === cards ? " (they already were)" : ` (were ${before})`}.`);
+      io.out(cards === "on" ? "  The next night on its own (dreaming set to auto) writes the first ones." : "  The night writes no more; the cards already written stay.");
+      return EXIT.ok;
+    } finally {
+      counterpart.close();
+    }
   }
   if (parsed.flags["undo-twins"] !== undefined) {
     // THE TWIN CARDS PUT BACK (2026-10-22): what `Schemas#mergeTwinCards`
@@ -89,6 +116,31 @@ export function dreamCommand(dir: string, io: Io, parsed: Parsed, observer: bool
       // The cost, said plainly (review of #593), and what stays.
       io.out("  The cost: each name is held by two cards again, so a new memory naming it links to neither, and the night will not merge them again.");
       io.out("  The links the night gave the older card (memories that named it while the twins lived) stay: they are true.");
+      return EXIT.ok;
+    } finally {
+      counterpart.close();
+    }
+  }
+  if (parsed.flags["undo-cards"] !== undefined) {
+    // A NIGHT'S PERSON CARDS TAKEN BACK (2026-12-23), for a night with no dream to undo: the newest standing, or the run named.
+    if (typeof show === "string" || undo || setting !== undefined || parsed.flags["undo-tags"] !== undefined || parsed.flags["list"] === true || parsed.flags["all"] === true) {
+      io.err("refused: --undo-cards is one thing to do on its own. Pass it alone.");
+      return EXIT.usage;
+    }
+    if (observer) {
+      io.err("refused: this console is an observer; it reads and changes nothing. Nothing was undone.");
+      return EXIT.refused;
+    }
+    const run = parsed.positional[0];
+    const counterpart = openCounterpart(dir, observer);
+    try {
+      const out = undoCardsNight(counterpart.store, run === undefined ? {} : { run });
+      if (out === null) {
+        io.err(`refused: no night's person cards ${run === undefined ? "are" : `${run} is`} on record that ${run === undefined ? "have" : "has"} not been taken back already. Nothing was undone.`);
+        return EXIT.refused;
+      }
+      io.out(cardsUndoneLine(out));
+      io.out("  What that night called a confidence stays one, what it read as a request doesn't, and the memories it read will be read again.");
       return EXIT.ok;
     } finally {
       counterpart.close();
@@ -178,6 +230,7 @@ export function dreamCommand(dir: string, io: Io, parsed: Parsed, observer: bool
           : `Undid dream ${undoId}: ${String(out.reversed)} ${out.reversed === 1 ? "change" : "changes"} reversed.`,
       );
       io.out("  Merged memories are back as they were, its links and gists are gone, and its replays and nominations were taken back.");
+      if (out.cards !== undefined) io.out(`  ${cardsUndoneLine(out.cards)}`);
       if (out.kept > 0) {
         io.out(
           `  ${String(out.kept)} ${out.kept === 1 ? "merge was" : "merges were"} left as ${out.kept === 1 ? "it is" : "they are"}: the merged memory has changed since (revised, merged again, or removed), and bringing its originals back would duplicate it.`,
@@ -231,6 +284,9 @@ export function nightCommand(dir: string, io: Io, parsed: Parsed, namedDir: bool
   try {
     if (listing) {
       for (const line of dreamListLines(counterpart, parsed.flags["all"] === true ? "all" : undefined, "night")) io.out(line);
+      // The newest night's person cards, whether or not it dreamed.
+      const cards = cardsNightLines(counterpart.store);
+      if (cards.length > 0) for (const line of ["", ...cards]) io.out(line);
       return EXIT.ok;
     }
     const asked = (words[0] ?? "").trim();
@@ -387,6 +443,31 @@ export function wakeShapeCommand(dir: string, io: Io, parsed: Parsed, observer: 
     else if (word !== undefined) counterpart.store.setMeta(WAKE_SHAPE_KEY, word);
     const said = (counterpart.store.getMeta(WAKE_SHAPE_KEY) ?? "").trim();
     io.out(`The wake's shape here: ${counterpart.wakeShapeOn() ? "on" : "off"}${said === "" ? " (the build's default)" : ""}.`);
+    return EXIT.ok;
+  } finally {
+    counterpart.close();
+  }
+}
+
+/** WHETHER PERSON CARDS ARE SHOWN, for one store (PEOPLE-2, 2026-12-23): one meta row, `core/person-cards-show.ts#CARDS_SHOW_KEY`. */
+export function personCardsShowCommand(dir: string, io: Io, parsed: Parsed, observer: boolean, namedDir: boolean): number {
+  if (!storeExists(dir)) {
+    io.err(`No store at ${dir}. Run 'counterparts init${namedDir ? ` --dir ${dir}` : ""}' to create one.`);
+    return EXIT.usage;
+  }
+  const [word, ...rest] = parsed.positional;
+  if (rest.length > 0 || (word !== undefined && word !== "default" && !(CARDS_SHOW_MODES as readonly string[]).includes(word))) {
+    io.err("refused: counterparts person-cards-show [off|named|named-and-start|default].");
+    return EXIT.usage;
+  }
+  if (word !== undefined && observer) {
+    io.err("refused: this console has stood down (observer), so person cards stay as they are.");
+    return EXIT.usage;
+  }
+  const counterpart = openCounterpart(dir, word === undefined || observer);
+  try {
+    if (word !== undefined) counterpart.store.setMeta(CARDS_SHOW_KEY, word === "default" ? "" : word);
+    io.out(`Person cards here: ${cardsShow(counterpart.store)}.`);
     return EXIT.ok;
   } finally {
     counterpart.close();

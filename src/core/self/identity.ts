@@ -27,6 +27,7 @@ import { craftBornDay, isCraft, isWorkMemory } from "./work.js";
 import { headOf } from "../recall/standing.js";
 import { TUNABLES as SLEEP_TUNABLES } from "../sleep/tunables.js";
 import { isTold } from "../told.js";
+import { isCardFact } from "../store/card-fact.js";
 
 export type LaneName = "identity" | "craft" | "threads" | "hints" | "horizon";
 
@@ -392,6 +393,8 @@ export function scanOne(
   // A STARTER MEMORY (S1, `core/told.ts`) is seen only by looking: never a
   // wake lane's, never identity's.
   if (isTold(row)) return null;
+  // Nor a person card's fact: its card is where it is shown (PEOPLE-2).
+  if (isCardFact(row)) return null;
   let doc: ProseDoc;
   let physics: MemoryPhysics;
   try {

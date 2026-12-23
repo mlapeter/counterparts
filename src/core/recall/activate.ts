@@ -69,6 +69,7 @@ import type { PrimeActivation, PrimeSourceKind } from "./prime.js";
 import type { CandidateVerdict, Verdict } from "./gate.js";
 import { headOf } from "./standing.js";
 import { isTold } from "../told.js";
+import { isCardFact } from "../store/card-fact.js";
 import { LAST_HERE_LIFE_DAYS, latestChapter } from "../handoff/last-here.js";
 
 export interface Candidate {
@@ -576,6 +577,8 @@ export function recallableRow(
   if (row.type === "schema" && isEntityCardRow(row)) return undefined;
   // A belief (wave 2 lane C): never a candidate; lane E's slot shows it (`isBeliefRow`).
   if (isBeliefRow(row)) return undefined;
+  // A person card's fact (PEOPLE-2): shown on its card only, whatever the switch says.
+  if (isCardFact(row)) return undefined;
   // BELOW REACH, exactly (2026-10-10): the ranking cache's prefilter is a
   // pass stale at most; this is the day's own number. Ambient only; never a
   // chapter, a chapter's copy or an entity card (`reachExempt`).
@@ -627,6 +630,8 @@ export function activate(
   // never below reach here (journal; the core never fades).
   const ambient = input.includeBelowReach !== true && input.feeling === undefined;
   const reachFilter = ambient ? { minStrength: PHYSICS.REACH } : {};
+  // A person card's facts take no slot in a search either (`recallableRow` drops them).
+  const cardFacts = store.cardFactIds();
   let belowReachCount = 0;
   let journalAgedCount = 0;
 
@@ -733,7 +738,7 @@ export function activate(
     // Every surface form of the cue (`Cue.forms`): the store stems them, and
     // asks for the forms as written too, so an unstemmed row still matches (v7).
     const asked = (cue.forms ?? [cue.token]).join(" ");
-    for (const h of store.search(asked, t.PER_CUE_FETCH, norm, reachFilter)) byDoc.set(h.id, h.score);
+    for (const h of store.search(asked, t.PER_CUE_FETCH, norm, { ...reachFilter, without: cardFacts })) byDoc.set(h.id, h.score);
     postings.set(cue.token, byDoc);
   }
 
@@ -900,7 +905,7 @@ export function activate(
     input.hits !== undefined
       ? input.hits
       : input.vector !== undefined && input.vector.length > 0
-        ? store.nearestTo(input.vector, t.SEMANTIC_TOP_M, reachFilter)
+        ? store.nearestTo(input.vector, t.SEMANTIC_TOP_M, { ...reachFilter, without: cardFacts })
         : null;
   // PER-EMBEDDER, PER-PATH (2026-09-23): the floor and weight are chosen for
   // the model box 3 RECORDS — read fresh from the file at every activation

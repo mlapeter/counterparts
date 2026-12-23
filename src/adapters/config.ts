@@ -89,6 +89,13 @@ export const TUNABLES = {
   NIGHT_TAGS_MAX_TURNS: 8,
   NIGHT_TAGS_MS: 5 * 60_000,
   /**
+   * THE PERSON CARDS' CHILD (2026-12-23, `core/dream/cards.ts`): last in the
+   * night, on the night's own model, only where the store's `dream.cards` is
+   * on. One read and one write.
+   */
+  NIGHT_CARDS_MAX_TURNS: 8,
+  NIGHT_CARDS_MS: 10 * 60_000,
+  /**
    * THE PAGE WRITER'S OWN CHILD (2026-10-23, `self.PAGE_SPLIT`): first in the
    * night, on the night's model. One read and one write, a resend past the
    * room and a short version at most; the ceilings are generous for that.
