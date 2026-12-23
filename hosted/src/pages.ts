@@ -807,7 +807,7 @@ export function aiNameOf(connections: readonly ConnectionView[]): "Claude" | "Ch
 }
 /** The words with the AI's name in place of "Claude" (unchanged for Claude). */
 const naming = (words: string, ai: string): string => (ai === "Claude" ? words : words.replace(/\bClaude\b/g, ai));
-// Mike's note stays word for word for every account (it changes only with him); `aiNameOf` names the AI in the
+// Mike's note stays word for word for every account (it changes only with him; last on 12-23); `aiNameOf` names the AI in the
 // delete words only. GAUNTLET-R3 (12-20, item 2): round 2 read "what Claude writes" and "asking Claude" on a new
 // ChatGPT-only account, so the note's two "Claude"s became "your AI" (as its fourth paragraph already says "you or
 // your AI"); the same note for every account, no host named. An edit to Mike's words (#1061), an alternative to
