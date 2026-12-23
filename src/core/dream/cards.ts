@@ -63,7 +63,7 @@ import { ownerNames } from "../sleep/index.js";
 import { isReaderHostRow, saidByOf } from "../store/index.js";
 import type { MemoryRow, SaidBy, Store } from "../store/index.js";
 import { isTold } from "../told.js";
-import { heardFrom, presentTense, saysDied, saysEnded, saysWhose, sensitive, unfair } from "../card-words.js";
+import { heardFrom, pastTense, saysDied, saysEnded, saysTogetherAgain, saysWhose, sensitive, unfair } from "../card-words.js";
 import { chaseRemoved } from "../store/owner-op-seam.js";
 import { isNightRow } from "./slices.js";
 
@@ -710,6 +710,7 @@ export function statesRelation(text: string, is: string, names: ReadonlySet<stri
     return !(is === "partner" && /\b(?:business|dance|dancing|tennis|squash|chess|sparring|training|gym|running|climbing|writing|research|lab|law|study|crime|bridge|golf|ex|former|work|project|senior|managing|sales)[- ]?/iu.test(m[0]));
   };
   if (is === "former-partner" && theirs && saysEnded(text, names)) return true;
+  if (is === "partner" && theirs && saysTogetherAgain(text, names)) return true;
   return text.split(/(?<=[.!?])\s+|\n+/u).some((s) => named.test(s) && said.test(s) && claims.some((c) => [...s.matchAll(c)].some((m) => theirOwn(s, m))));
 }
 
@@ -838,7 +839,10 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
       const how = item["ended"] === "died" ? "died" : item["ended"] === "over" ? "ended" : item["ended"] === "no" ? "no" : null;
       if (item["ended"] !== undefined && item["ended"] !== "" && how === null) refused.push(`${id}: ended is died, over or no`);
       else if (how !== null && how !== "no" && tells.length === 0) refused.push(`${id}: ended: name the memory that tells it, in endedFrom`);
-      else if (how !== null && !(how === "no" && r.over?.sure === true)) r = { ...r, over: { how, sure: true, at: atOf(how === "no" ? [...new Set([...tells, ...shown.shown.filter((x) => endingIn(r, store.row(x) as MemoryRow, who.names) !== null)])] : tells) } };
+      // Together again, or never so: a memory the ending wasn't read from has to say it.
+      else if (how === "no" && r.over?.sure === true && r.over.how !== "no" && !tells.some((x) => !Object.hasOwn(r.over?.at ?? {}, x))) refused.push(`${id}: ended "no": name the memory that says so, in endedFrom`);
+      else if (how === "no" && r.over?.sure === true) r = { ...r, over: { how, sure: true, at: { ...r.over.at, ...atOf(tells) } } };
+      else if (how !== null) r = { ...r, over: { how, sure: true, at: atOf(how === "no" ? [...new Set([...tells, ...shown.shown.filter((x) => endingIn(r, store.row(x) as MemoryRow, who.names) !== null)])] : tells) } };
       else if (!isOwner && how === null) {
         const unsaid = shown.shown.filter((x) => usable(x) !== null && endingIn(r, store.row(x) as MemoryRow, who.names) !== null);
         if (unsaid.length > 0 && r.over?.sure !== true) {
@@ -851,7 +855,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
       // NO LONGER TRUE (decision 18): off, and nothing is held for it.
       const stale = new Set(strings(item["noLonger"]));
       if (stale.has("relation")) r = { ...r, role: null };
-      if (dead) for (const x of r.facts) if (presentTense(store.row(x)?.body ?? "")) stale.add(x);
+      if (dead) for (const x of r.facts) if (!pastTense(store.row(x)?.body ?? "")) stale.add(x);
       for (const x of stale) if (x !== "relation" && !r.facts.includes(x) && !r.best.some((b) => b.id === x)) refused.push(`${id}: noLonger ${x}: not on this card`);
       if (dead) for (const x of r.facts) if (stale.has(x)) for (const s of cardFactOf(store.row(x))?.sources ?? []) again.add(s);
       for (const x of r.facts) if (stale.has(x) && store.row(x)?.archived === 0) store.archive(x, CARD_FACT_REASON);
@@ -947,7 +951,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
             continue;
           }
         }
-        if (dead && presentTense(raw)) {
+        if (dead && !pastTense(raw)) {
           no("they have died: past tense only");
           for (const x of from) again.add(x);
           continue;
@@ -1175,10 +1179,13 @@ export function clearCards(store: Store): number {
   for (const id of ids) {
     const note = { memoryId: id, actor: "owner" as const, reason: "every person card cleared" };
     store.appendRemovalRecord({ ...note, stage: "requested" });
+    // Dark first, as every removal goes: stopped here, the fact is out of reach already, and the next clear finishes it.
+    store.appendRemovalRecord({ ...note, stage: "dark" });
     chaseRemoved(store, id);
     store.appendRemovalRecord({ ...note, stage: "complete" });
   }
   for (const key of [...[PERSON_CARD_PREFIX, CARDS_NIGHT_PREFIX].flatMap((p) => [...store.metaWithPrefix(p).keys()]), CARDS_ASK_KEY, CARDS_READ_KEY]) store.updateMeta(key, () => null);
+  if (ids.length > 0) store.rebuildCache({ keepVectors: true });
   return ids.length;
 }
 
@@ -1340,7 +1347,7 @@ export function cardsPrompt(input: { readonly session: string; readonly ownerNam
     `     - \`kind\`: "person" or "ai" for a real person or AI that ${who} or you actually know or deal with. "no" for anyone else: an invented character, an author, a historical or famous person, yourself. If you aren't sure, "no". For a "no", leave the rest out.`,
     `       Your own life counts as much as ${who}'s: if your memories treat someone as family, a friend or anyone else in your life, they are real to this card. Judge "invented" by how the memories themselves speak of someone: as part of a life being lived, or as part of a story, a game or a test that is being talked about.`,
     `     - \`relation\` (not for ${who}): who they are to ${who}, only if a memory says so, with that memory's id in \`relationFrom\`. One of: ${RELATIONS.join(", ")}. Never guess it: leave it out if nobody said it. Someone else's son is not ${who}'s child, nor is "my daughter's teacher". "none" takes a relation off that isn't so any more.`,
-    `     - \`ended\`, with the memories that tell it in \`endedFrom\`: "died" if they have died; "over" if it has ended between them and ${who}: a break-up, a divorce, no contact any more; "no" where a line says MAY HAVE and it hasn't. A row, or something said in anger, is not an ending. After a break-up or a divorce give \`relation\` "former-partner" too.`,
+    `     - \`ended\`, with the memories that tell it in \`endedFrom\`: "died" if they have died; "over" if it has ended between them and ${who}: a break-up, a divorce, no contact any more; "no" where a line says MAY HAVE and it hasn't, or where a newer memory says they are together again or in touch again (that memory in \`endedFrom\`). A row, or something said in anger, is not an ending. After a break-up or a divorce give \`relation\` "former-partner" too.`,
     "       After a death every fact is about then: past tense, and only what someone who misses them would be glad to read. If you aren't sure, write nothing. Say nothing of how they died.",
     "     - `noLonger`: the ids of facts or best memories that were wrong or aren't so any more, and \"relation\" if the relation isn't. They come off, nothing is held as a secret, and the right fact may be written tonight.",
     `     - \`leaveOut\`: the id of the memory in which ${who} asks not to be reminded of this person or not to talk about them, if there is one. Their card is then out of sight.`,

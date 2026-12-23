@@ -8,7 +8,7 @@
  * Hermetic: a fresh temp data dir per test, removed after. Invented people.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -775,6 +775,24 @@ describe("fair to the person on the card (decisions 16 to 20)", () => {
     });
   }
 
+  test("together again: the ending is lifted by a newer memory that says so, not by the night's word alone", async () => {
+    const { wen } = await partner();
+    const id = await remember("Wennick and I broke up.");
+    await night(() => one(wen, { ended: "over", endedFrom: [id] }));
+    nextDay();
+    await remember("Wennick rang about the hedge again.");
+    expect((await night(() => one(wen, { ended: "no" }))).refused.join()).toContain("name the memory that says so");
+    expect(card(wen)?.over).toBe(true);
+    nextDay();
+    const back = await remember("Wennick and I are back together.");
+    expect((await night(() => one(wen, { ended: "no", endedFrom: [back], relation: "partner", relationFrom: [back] }))).refused).toEqual([]);
+    expect(card(wen)).toMatchObject({ role: "partner", over: false });
+    // And a second ending is an ending.
+    nextDay();
+    await remember("Wennick and I split up in the end.");
+    expect(card(wen)).toBeNull();
+  });
+
   test("undoing the night that read an ending shows nothing until another has", async () => {
     const { wen } = await partner();
     const id = await remember("Wennick and I broke up.");
@@ -874,6 +892,7 @@ describe("fair to the person on the card (decisions 16 to 20)", () => {
     await night(() => one(wen, { facts: [{ text: "Practises the tuba.", from: [b], replaces: fact }] }));
     expect((await cli("person-cards-show", "clear")).said).toContain("2 facts erased");
     expect(card(wen)).toBeNull();
+    for (const f of ["counterparts.sqlite", "counterparts.sqlite-wal"]) if (existsSync(join(dir, f))) expect(readFileSync(join(dir, f)).includes("Practises the tuba.")).toBe(false);
     using((c) => {
       for (const id of c.store.cardFactIds()) expect(c.store.row(id)?.body).toBe("");
       expect([...c.store.metaWithPrefix("person.card.").keys(), ...c.store.metaWithPrefix("cards.night.").keys()]).toEqual([]);

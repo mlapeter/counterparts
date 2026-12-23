@@ -20,6 +20,7 @@ import type { AdapterConfig } from "../config.js";
 import { BIN, DEFAULT_STORE_DIR } from "./install.js";
 import { bodyFrom, writeLines, versionLines, NO_PAGE_LINES, pageLines } from "./self-page.js";
 import { dreamingSettingWords, dreamShowLines, dreamListLines, coreListLines } from "./dream-core.js";
+import { chaseWriteAheadLog } from "./removal.js";
 import { settleListLines } from "./settle.js";
 import { reoweCommand, catchUpCommand } from "./catch-up.js";
 import { cardsWriting, isOut, outOfSight, ownerCoreId, setCardsWriting, setOut } from "../../core/person-card.js";
@@ -464,7 +465,11 @@ function personCardsChange(dir: string, io: Io, word: "hide" | "unhide" | "clear
     const { store } = counterpart;
     if (word === "clear") {
       const n = clearCards(store);
+      // The words out of the files too, as a removal does it.
+      const unchased: string[] = [];
+      if (n > 0) chaseWriteAheadLog(store.dir, [], unchased);
       io.out(`Cleared every person card: ${String(n)} ${n === 1 ? "fact" : "facts"} erased. The memories they were written from are as they were.`);
+      for (const line of unchased) io.out(`  Not cleaned: ${line}`);
       io.out("  Snapshots taken before now still hold them.");
       if (cardsWriting(store) === "on") io.out("  The night still writes cards: counterparts dream --cards off stops it.");
       return EXIT.ok;

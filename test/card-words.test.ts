@@ -1,7 +1,7 @@
 /** The words behind person cards (`core/card-words.ts`; PEOPLE-2, decisions 16 to 20). Everyone is made up. */
 import { expect, test } from "bun:test";
 
-import { asksToLeaveOut, heardFrom, namesPerson, presentTense, saysDied, saysEnded, unfair } from "../src/core/card-words.js";
+import { asksToLeaveOut, heardFrom, namesPerson, pastTense, presentTense, saysDied, saysEnded, unfair, saysTogetherAgain } from "../src/core/card-words.js";
 
 const each = (list: readonly string[], f: (t: string) => boolean, want: boolean): void => expect(list.filter((t) => f(t) !== want)).toEqual([]);
 const W = ["Wennick"];
@@ -54,6 +54,13 @@ test("an ending", () => {
 test("said of the living", () => {
   each(["Practises brass each evening.", "Lives in Bergen.", "Is allergic to walnuts.", "Her sister lives in Bergen.", "Usually swims on Sundays.", "She keeps bees."], presentTense, true);
   each(["Practised brass each evening.", "Was a clockmaker.", "Loved the sea.", "Died in May 2026.", "Always wanted a boat.", "Grew up on a barge."], presentTense, false);
+});
+
+test("said of then, and together again", () => {
+  each(["Practised brass each evening.", "Grew up on a barge.", "Was a clockmaker.", "Once swam the bay."], pastTense, true);
+  each(["Allergic to walnuts.", "Vegetarian.", "Keeps bees.", "The red boat."], pastTense, false);
+  each(["Wennick and I are back together.", "Wennick and I got back together in May.", "Wennick rang. We made up."], (t) => saysTogetherAgain(t, W), true);
+  each(["Wennick and I are not back together.", "If Wennick and I got back together.", "Wennick and Pell are back together."], (t) => saysTogetherAgain(t, W), false);
 });
 
 test("fair to the person", () => {

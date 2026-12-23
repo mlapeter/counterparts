@@ -1137,7 +1137,7 @@ export function ownerRemoval(
  * are already gone and the record is already written, and a failure here is a
  * line in the report, not an exception out of a removal that succeeded.
  */
-function chaseWriteAheadLog(dir: string, chased: string[], unchased: string[]): void {
+export function chaseWriteAheadLog(dir: string, chased: string[], unchased: string[]): void {
   // BOTH DATABASES, and the second one is review B's MAJOR-1.
   //
   // The first draft checkpointed box 2 and called the surface done. Box 3 is

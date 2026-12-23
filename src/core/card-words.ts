@@ -116,6 +116,16 @@ export function presentTense(text: string): boolean {
   return /[^su]s$/u.test(first) && !/^(?:was|his|hers|its|yes|always|sometimes|perhaps)$/u.test(first);
 }
 
+const THEN = /\b(?:was|were|had|did|used to|once|\p{L}{2,}ed|grew|kept|taught|made|wrote|sang|ran|built|knew|told|gave|went|came|took|drew|swam|rode|drove|spoke|spent|left|met|won|sold|bought|brought|thought|felt|found|held|read aloud|said|slept|wore|began|fed|bred|led|sent|stood|threw|caught|fought|sewed|wove|grown|born)\b/iu;
+/** Is it plainly said of then? "Allergic to walnuts." says neither, so it isn't: after a death, nothing doubtful is shown. */
+export const pastTense = (text: string): boolean => !presentTense(text) && THEN.test(plain(text));
+
+/** Are the owner and this person together again? */
+export function saysTogetherAgain(text: string, names: Iterable<string>): boolean {
+  const parts = sentences(markPerson(text, names));
+  return parts.some((s, i) => (s.includes(P) || parts[i - 1]?.includes(P) === true) && !/\b(?:not|never|n't|if|might|maybe|wish\p{L}*)\b/iu.test(s) && new RegExp(`${PAIR}${HAVE} (?:back together|together again|got back together|get back together|getting back together|made (?:it )?up|reconciled|remarried)\\b`, "iu").test(s));
+}
+
 // ── fair to them ────────────────────────────────────────────────────────────
 
 const CHARACTER =
