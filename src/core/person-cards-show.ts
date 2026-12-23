@@ -80,34 +80,9 @@ function cardIdOf(ownerRow: string | null, id: string): string {
 
 // ── what may be shown ───────────────────────────────────────────────────────
 
-/**
- * WORDS THAT PUT A CONDITION ON WHO MAY HEAR SOMETHING. Wide on purpose: a fact
- * wrongly left out costs a line, one wrongly shown costs a trust.
- */
-const HELD_WORDS = new RegExp(
-  [
-    "\\bin (?:strict |strictest )?confidence\\b",
-    "\\bconfid(?:ed|es|ing|ential|entially)\\b",
-    "\\bsecret(?:s|ly)?\\b",
-    "\\boff the record\\b",
-    "\\bjust between\\b",
-    "\\bbetween (?:you and me|the two of us|us)\\b",
-    "\\b(?:do not|don['’]?t|not to|never|shouldn['’]?t|mustn['’]?t|must not|should not|asked (?:me|us|you) not to|rather (?:i|we|you) not) (?:\\w+ ){0,2}?(?:tell|mention|repeat|share|say|bring|reveal|let|pass|discuss|raise|talk)\\b",
-    "\\b(?:keep|keeps|keeping|kept|hold|held|stay|stays) (?:\\w+ ){0,3}?(?:quiet|quietly|private|to (?:my|your|him|her|them)sel(?:f|ves)|from)\\b",
-    "\\bprivately\\b",
-    "\\b(?:has|have|had)(?:n['’]?t| not) (?:yet )?(?:told|said)\\b",
-    "\\b(?:nobody|no one|no-one) (?:else )?(?:\\w+ )?(?:know|knows|knew)\\b",
-    "\\b(?:doesn['’]?t|does not|don['’]?t|do not) know (?:yet|about)\\b",
-    "\\bunless\\b",
-    "\\bonly (?:if|when|until|after|once)\\b",
-    "\\buntil (?:\\w+ ){1,4}?(?:says|asks|tells|knows|announces?|is ready)\\b",
-    "\\bsurprise\\b",
-  ].join("|"),
-  "iu",
-);
-
+/** Do these words say they were told in confidence, or put a condition on who may hear them? The one list (`confided.ts`), asked of what is about to be shown. */
 export function readsAsHeld(text: string): boolean {
-  return HELD_WORDS.test(text) || soundsConfided(text);
+  return soundsConfided(text);
 }
 
 /**

@@ -262,8 +262,9 @@ describe("told in confidence", () => {
         best: [...secret, plain],
       }),
     );
-    for (const s of SECRETS) expect(n.read).not.toContain(s);
-    for (const id of secret) expect(n.read).not.toContain(id);
+    // Listed as confidences, never as something to use.
+    for (const s of SECRETS) expect(usable(n.read)).not.toContain(s);
+    for (const id of secret) expect(usable(n.read)).not.toContain(id);
     expect(texts(wen)).toEqual(["Allergic to walnuts."]);
     expect(card(wen)?.best.map((b) => b.id)).toEqual([plain]);
   });
@@ -276,7 +277,7 @@ describe("told in confidence", () => {
     await remember("Wennick has a red bicycle.");
     await remember(SECRETS[0] as string);
     const n = await night(() => one(wen, { facts: [{ text: "Leaving the bakery in spring.", from: [plain] }], best: [plain] }));
-    expect(n.read).not.toContain("leaving the bakery");
+    expect(usable(n.read)).not.toContain("leaving the bakery");
     expect(card(wen)).toBeNull();
   });
 
@@ -307,7 +308,121 @@ describe("told in confidence", () => {
     nextDay();
     await remember("Wennick mended the fence.");
     const n = await night(() => one(wen, { best: [odd] }));
-    expect(n.read).not.toContain("stairs");
+    expect(usable(n.read)).not.toContain("stairs");
+    expect(card(wen)).toBeNull();
+  });
+});
+
+/** What the ask lets a card be written from: the confidences are listed above it, as confidences. */
+const usable = (read: string): string => read.split("Memories, whole").slice(1).join("\n");
+
+describe("a confidence told later, or in other words (review of 12-23)", () => {
+  async function surgery(): Promise<{ wen: string; src: string; fact: string }> {
+    switchOn();
+    const wen = person("Wennick");
+    person("Pell");
+    const src = await remember("Wennick is having heart surgery in the spring.");
+    await remember("Wennick has a red bicycle.");
+    await night(() => one(wen, { facts: [{ text: "Having heart surgery in the spring.", from: [src] }], best: [src] }));
+    expect(texts(wen).length).toBe(1);
+    nextDay();
+    return { wen, src, fact: card(wen)?.facts[0]?.id as string };
+  }
+  for (const later of ["Please don't mention the surgery to Pell.", "What I told you about Wennick's heart: please don't tell Pell.", "Please don't repeat what I told you about Wennick yesterday."]) {
+    test(`"${later}" takes the fact and the title off at once, and the night's silence keeps them off`, async () => {
+      const { wen, fact } = await surgery();
+      await remember(later);
+      expect(card(wen)).toBeNull();
+      const n = await night(() => one(wen, {}));
+      expect(n.read).toContain(later);
+      expect(usable(n.read)).not.toContain(later);
+      expect(card(wen)).toBeNull();
+      using((c) => expect(c.store.row(fact)?.archived).toBe(1));
+      nextDay();
+      await remember("Wennick mended the fence.");
+      await night(() => one(wen, {}));
+      expect(card(wen)).toBeNull();
+    });
+  }
+  test("one in doubt that the night says may stay is back, and stays", async () => {
+    const { wen, src, fact } = await surgery();
+    await remember("Please don't repeat what I told you about Wennick yesterday.");
+    expect(card(wen)).toBeNull();
+    await night(() => one(wen, { keep: [fact, src] }));
+    expect(texts(wen)).toEqual(["Having heart surgery in the spring."]);
+    expect(card(wen)?.best.map((b) => b.id)).toEqual([src]);
+    nextDay();
+    await remember("Wennick mended the fence.");
+    await night(() => one(wen, {}));
+    expect(texts(wen).length).toBe(1);
+  });
+  test("a doubt nobody was asked about yet stays a doubt", async () => {
+    const { wen } = await surgery();
+    await remember("Please don't mention the surgery to Pell.");
+    await night(null);
+    expect(card(wen)).toBeNull();
+    await night(() => ({ people: [] }));
+    expect(card(wen)).toBeNull();
+  });
+  test("a secret told apart, in other words: the night sees it beside the card, and what it takes off stays off", async () => {
+    switchOn();
+    const wen = person("Wennick");
+    const chemo = await remember("Wennick starts chemo on Monday at the clinic.");
+    await remember("Wennick has a red bicycle.");
+    await night(() => one(wen, { facts: [{ text: "Starts chemo on Monday.", from: [chemo] }], best: [chemo] }));
+    const fact = card(wen)?.facts[0]?.id as string;
+    nextDay();
+    await remember("Wennick has a tumour. Don't tell anyone.");
+    const n = await night((read) => {
+      expect(read).toContain("Wennick has a tumour. Don't tell anyone.");
+      expect(read).toContain(fact);
+      return one(wen, { off: [fact, chemo] });
+    });
+    expect(n.refused).toEqual([]);
+    expect(card(wen)).toBeNull();
+    nextDay();
+    await remember("Wennick mended the fence.");
+    const after = await night(() => one(wen, { facts: [{ text: "Starts chemo on Monday.", from: [chemo] }], best: [chemo] }));
+    expect(usable(after.read)).not.toContain("chemo");
+    expect(card(wen)).toBeNull();
+  });
+  test("what the night itself flags clears the card the same night", async () => {
+    switchOn();
+    const wen = person("Wennick");
+    const odd = await remember("Wennick cried on the stairs when the letter came.");
+    await remember("Wennick has a red bicycle.");
+    await night(() => one(wen, { facts: [{ text: "Cried on the stairs when the letter came.", from: [odd] }], best: [odd] }));
+    expect(texts(wen).length).toBe(1);
+    nextDay();
+    const again = await remember("Wennick crying on the stairs when the letter came is ours alone, he and I both feel.");
+    await night(() => ({ ...one(wen, {}), confided: [again] }));
+    expect(card(wen)).toBeNull();
+  });
+  test("a best memory is chosen from its text: nothing is offered by its title alone", async () => {
+    switchOn();
+    const wen = person("Wennick");
+    const job = await remember(`Wennick came round at noon and sat down. ${"We talked it through slowly over tea. ".repeat(130)}Leave the job out when Pell is around, he said.`, { title: "The day Wennick lost his job" });
+    await remember("Wennick has a red bicycle.");
+    const n = await night(() => one(wen, { best: [job] }));
+    expect(n.read).not.toContain("The day Wennick lost his job");
+    expect(card(wen)).toBeNull();
+    nextDay();
+    const moment = await remember("Wennick taught me to skate on the canal.");
+    await night(() => one(wen, { best: [moment] }));
+    nextDay();
+    await remember("Wennick mended the fence.");
+    const later = await night(() => one(wen, { best: [moment] }));
+    // Read before, and whole again where it is offered again.
+    expect(usable(later.read)).toContain("Wennick taught me to skate on the canal.");
+  });
+  test("a confidence survives any number of updates that drop it", async () => {
+    switchOn();
+    const wen = person("Wennick");
+    let id = await remember("Wennick is leaving the bakery. Don't tell anyone.");
+    for (let i = 0; i < 14; i += 1) id = await remember(`Wennick is leaving the bakery, and the plan is at step ${String(i)}.`, { updates: id, how: "changed" });
+    await remember("Wennick has a red bicycle.");
+    await remember("Wennick mended the fence.");
+    await night(() => one(wen, { facts: [{ text: "Has a plan with fourteen steps.", from: [id] }], best: [id] }));
     expect(card(wen)).toBeNull();
   });
 });
@@ -364,6 +479,24 @@ describe("the source changes", () => {
     expect(texts(wen)).toEqual(["Works at the bakery."]);
     nextDay();
     await remember("Wennick works at the print shop now.", { updates: head, how: "changed" });
+    expect(card(wen)).toBeNull();
+  });
+  test("its joined copy deleted: the fact goes too", async () => {
+    const { wen, src, fact } = await written();
+    const copy = await remember("Wennick works at the bakery on the corner.");
+    using((c) => c.store.supersedeInto(src, copy, "dream-merge"));
+    expect(texts(wen)).toEqual(["Works at the bakery."]);
+    await remove(copy);
+    expect(card(wen)).toBeNull();
+    using((c) => expect(c.store.deniedIds()).toContain(fact));
+    await remove(copy, true);
+    expect(texts(wen)).toEqual(["Works at the bakery."]);
+  });
+  test("a change that leaves its words alone leaves the fact standing; reworded, it goes", async () => {
+    const { wen, src } = await written();
+    using((c) => c.store.revise(src, { meta: { ...(JSON.parse(c.store.row(src)?.meta ?? "{}") as Record<string, unknown>), unresolved: false }, reason: "closed" }));
+    expect(texts(wen)).toEqual(["Works at the bakery."]);
+    using((c) => c.store.revise(src, { body: "Wennick works at the print shop.", reason: "reworded" }));
     expect(card(wen)).toBeNull();
   });
   test("removed at the console: the fact is hidden too", async () => {
@@ -464,6 +597,40 @@ describe("who gets a card", () => {
     expect(n.asks.at(-1)?.prompt).toContain("a story, a game or a test that is being talked about");
     expect(card(oskar)).toBeNull();
   });
+  test("another surname in the title alone is somebody else too", async () => {
+    switchOn();
+    const wen = person("Wennick");
+    await remember("Wennick has a red bicycle.");
+    await remember("Wennick mended the fence.");
+    const other = await remember("Wennick took the regatta again, by a length.", { title: "Wennick Aldermoor wins" });
+    const n = await night(() => one(wen, { best: [other] }));
+    expect(n.read).not.toContain("Aldermoor");
+    expect(card(wen)).toBeNull();
+  });
+  test("the counterpart itself gets none, whatever is answered", async () => {
+    switchOn();
+    using((c) => c.revisePage("## Core\n\nI'm Corin, and I say what I do not know.", { reason: "first", by: "owner" }));
+    const me = person("Corin");
+    const a = await remember("Corin likes long questions.");
+    await remember("Corin was slow this morning.");
+    const n = await night(() => one(me, { facts: [{ text: "Likes long questions.", from: [a] }] }));
+    expect(n.read).not.toContain(me);
+    expect(card(me)).toBeNull();
+  });
+  test("each night keeps what the best memories and relations were before it", async () => {
+    switchOn();
+    const wen = person("Wennick");
+    const a = await remember("My brother Wennick swam in the cold lake at dawn.");
+    const b = await remember("Wennick taught me to skate.");
+    await night(() => one(wen, { relation: "sibling", relationFrom: [a], best: [a] }));
+    nextDay();
+    await remember("Wennick mended the fence.");
+    await night(() => one(wen, { best: [a, b] }));
+    const row = using((c) => JSON.parse(c.store.getMeta("cards.night.nrn_cards2") ?? "{}") as { before: Record<string, { who: string; role: { is: string }; best: { id: string }[]; facts: string[] }> });
+    expect(row.before[wen]).toMatchObject({ who: "person", role: { is: "sibling" }, best: [{ id: a }], facts: [] });
+    const first = using((c) => JSON.parse(c.store.getMeta("cards.night.nrn_cards1") ?? "{}") as { before: Record<string, unknown> });
+    expect(first.before[wen]).toMatchObject({ who: null, role: null, best: [] });
+  });
   test("a kind nobody said is no card", async () => {
     switchOn();
     const wen = person("Wennick");
@@ -517,7 +684,7 @@ test("the owner's confidences stay off the owner's card, marked as about them or
   const tea = await remember("I drink my tea without milk.", { about: "owner" });
   await remember("I walk to the harbour on Sundays.", { about: "owner" });
   const n = await night(() => one(OWNER_CARD_ID, { facts: [{ text: "Leaving the firm in spring.", from: [plain] }, { text: "Leaving the firm.", from: [tea] }, { text: "Drinks tea without milk.", from: [tea] }], best: [plain] }));
-  expect(n.read).not.toContain("leaving the firm");
+  expect(usable(n.read)).not.toContain("leaving the firm");
   expect(texts(OWNER_CARD_ID)).toEqual(["Drinks tea without milk."]);
   expect(card(OWNER_CARD_ID)?.best).toEqual([]);
 });
@@ -550,7 +717,7 @@ test("an answer that can't be read says so and can be sent again; what the limit
   expect(using((c) => [...cardRecord(c.store, wen).read].sort())).toEqual(ids.slice(0, 6).sort());
 });
 
-test("one answer a night, and unread memories come next: a later night shows what the last did not", async () => {
+test("one answer a night, and unread memories come next: a night with nothing new asks nobody", async () => {
   switchOn();
   const wen = person("Wennick");
   await remember("Wennick is allergic to walnuts.");
@@ -561,8 +728,7 @@ test("one answer a night, and unread memories come next: a later night shows wha
   expect(quiet.acts).not.toContain("cards");
   await remember("Wennick mended the fence.");
   const n = await night(() => ({ people: [] }));
-  expect(n.read.split("Memories, whole:")[1]).toContain("fence");
-  expect(n.read.split("Memories, whole:")[1]).not.toContain("walnuts");
+  expect(usable(n.read)).toContain("fence");
 });
 
 describe("off, as it comes", () => {

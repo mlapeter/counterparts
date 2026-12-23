@@ -36,9 +36,9 @@
  * Arithmetic and bookkeeping only: nothing here calls a model — the dreamer IS
  * the model, outside this process.
  */
-import { applyCards, askCards, cardsWaiting, sweepCards } from "./cards.js";
+import { applyCards, askCards, cardsDue } from "./cards.js";
 import type { CardsAnswer, CardsApplied } from "./cards.js";
-import { cardsWriting, isCardFact } from "../person-card.js";
+import { isCardFact } from "../person-card.js";
 import { SELF_TUNABLES } from "../self/tunables.js";
 import { isReaderHostRow, readerWrittenLine } from "../reader-note.js";
 import { NO_RECORD_RULE, daySummaryFor, pageWriterNight } from "../self/writer.js";
@@ -2994,9 +2994,7 @@ export class Dreams {
 
   /** Takes off every card what no longer stands, then says whether there is anyone to ask about. Off: false, and nothing is read or written. */
   cardsDue(): boolean {
-    if (this.ctx.observer || cardsWriting(this.store) !== "on") return false;
-    sweepCards(this.ctx);
-    return cardsWaiting(this.ctx);
+    return this.ctx.observer ? false : cardsDue(this.ctx);
   }
 
   askCards(run: string): ReturnType<typeof askCards> {
