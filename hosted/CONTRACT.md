@@ -378,7 +378,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     on `ask` by default moves over by having no setting; the version before ignores the row and asks daily
     (`night-settle.test.ts`, `night-settle-answers.test.ts`).
     **On `auto` with no choice on record** (`asksToKeep`: accounts made before 2026-12-01), the nights run as they did
-    and the same wake asks whether to keep that (`claudeAiKeepLine`): yes records the choice, no is `off`, no answer
+    and one wake asks whether to keep that (`claudeAiKeepLine`), claiming nothing, so that day's next chat gets the night: yes records the choice, no is `off`, no answer
     changes nothing and is asked once more after 90 days, then never. A choice is on record as
     `dream.setting.chosen` (written by `Dreams#setSetting`, the one door on every host) or, from before that key, as a
     `dream.ask` row by a chat or the owner. The words never say they didn't choose (`night-keep.test.ts`).

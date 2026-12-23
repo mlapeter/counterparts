@@ -24,7 +24,7 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
-import { CLAUDE_AI_NIGHT_SAID, claudeAiNightLine, claudeAiSettleLine } from "../../src/adapters/mcp/server-words.js";
+import { CLAUDE_AI_NIGHT_SAID, claudeAiKeepLine, claudeAiNightLine, claudeAiSettleLine } from "../../src/adapters/mcp/server-words.js";
 import { DREAM_TUNABLES } from "../../src/core/dream/tunables.js";
 import { createHostedServer } from "../src/server.js";
 import type { Caller } from "../src/server.js";
@@ -240,8 +240,11 @@ describe("DIR2: a new hosted account starts on dreaming ask", () => {
     await nextDay(r);
     const woke = await call(r, "wake", {});
     const session = String(woke.out["session"]);
-    assert.ok(woke.text.includes(claudeAiNightLine({ session, setting: "auto", reflects: null, who: "the person", keep: true })), woke.text); // its night as before, and, with no choice on record, whether to keep it
-    assert.match(woke.text, RUNS);
+    // With no choice on record, the first chat asks whether to keep it (`night-keep.test.ts`); the next runs the night as before.
+    assert.ok(woke.text.includes(claudeAiKeepLine({ who: "the person" })), woke.text);
+    const again = await call(r, "wake", {});
+    assert.ok(again.text.includes(claudeAiNightLine({ setting: "auto", reflects: null, who: "the person" })), again.text);
+    assert.match(again.text, RUNS);
     assert.equal((await dayRow(r))?.state, "launched");
     assert.equal(await meta(r, "dream.setting"), "auto");
     assert.equal(await meta(r, "dream.setting.headless-reset"), "chosen");

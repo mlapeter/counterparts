@@ -36,14 +36,15 @@ const set = async (r: Rig, session: string, value: string): Promise<string> => {
 };
 
 describe("on automatic, with no choice on record", () => {
-  test("no answer: asked on day 1, once more 90 days on, and never again; every night is still handed over, and nothing is set", async () => {
+  test("no answer: asked on day 1, once more 90 days on, and never again; every day's night is still handed over, and nothing is set", async () => {
     const r = await given();
     const asked: number[] = [];
     for (const n of [1, 2, 8, 31, 89, 91, 92, 181, 300, 400]) {
       const c = await day(r, n);
-      assert.equal(c.runs, true, `day ${String(n)}'s night`);
       if (c.keep) asked.push(n);
-      if (n === 1) await runNight(r, c.session);
+      // The chat that asks isn't told to run the night; the next one that day is, as ever.
+      assert.equal(c.runs, !c.keep, `day ${String(n)}`);
+      if (c.keep) assert.ok((await r.call("wake")).text.includes(RUN), `day ${String(n)}'s night, handed to the next chat`);
     }
     assert.deepEqual(asked, [1, 91]);
     assert.equal(await r.setting(), "auto");

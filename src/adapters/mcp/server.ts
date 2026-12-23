@@ -336,6 +336,7 @@ import {
   claudeAiInstructions,
   SHOWN_BEFORE_NOTE,
   deletedNote,
+  claudeAiKeepLine,
   claudeAiNightLine,
   claudeAiSettleLine,
   withoutNightSession,
@@ -4951,12 +4952,19 @@ export class McpServer {
         this.emit("mcp.wake.dream", input.sessionId, { told: false, reason: "client-no-chain", setting: offer.headless ? "auto" : "ask" });
         return NO_CHAIN_NIGHT_LINE;
       }
-      // On automatic with no choice on record: today's night as ever, and with it, rarely, whether to keep it so.
-      const keep = this.settleNight && asksToKeep(this.counterpart.store, offer);
+      // On automatic with no choice on record: this chat is asked whether to keep it, and NOTHING IS CLAIMED, so a
+      // later chat today is handed the night as ever. With no later chat it waits for the next day's; nothing is lost.
+      if (this.settleNight && asksToKeep(this.counterpart.store, offer)) {
+        const count = (): void => noteSettleAsked(this.counterpart.store, offer.at);
+        if (deferTo !== null) deferTo.push(count);
+        else count();
+        this.emit("mcp.wake.dream", input.sessionId, { told: true, setting: "auto", firstChat: true, keep: true });
+        return claudeAiKeepLine({ who: this.counterpart.ownerDisplayName() ?? "the person" });
+      }
       // The count moves only with a claim that lands: a wake that was cut, or lost the day, asked nobody.
       const claim = (): boolean => {
         const won = dreams.claimOffer(offer);
-        if (won && (settle || keep)) noteSettleAsked(this.counterpart.store, offer.at);
+        if (won && settle) noteSettleAsked(this.counterpart.store, offer.at);
         return won;
       };
       if (deferTo !== null) deferTo.push(() => void claim());
@@ -4965,9 +4973,9 @@ export class McpServer {
         return null;
       }
       const setting = offer.headless ? "auto" : "ask";
-      this.emit("mcp.wake.dream", input.sessionId, { told: true, state: offer.state, setting, firstChat: true, reflects: offer.reflects !== null, ...(settle ? { settle: true } : {}), ...(keep ? { keep: true } : {}) });
+      this.emit("mcp.wake.dream", input.sessionId, { told: true, state: offer.state, setting, firstChat: true, reflects: offer.reflects !== null, ...(settle ? { settle: true } : {}) });
       if (settle) return claudeAiSettleLine({ who: this.counterpart.ownerDisplayName() ?? "the person" });
-      return claudeAiNightLine({ setting, reflects: offer.reflects, who: this.counterpart.ownerDisplayName() ?? "the person", ...(keep ? { keep } : {}) });
+      return claudeAiNightLine({ setting, reflects: offer.reflects, who: this.counterpart.ownerDisplayName() ?? "the person" });
     } catch {
       return null;
     }

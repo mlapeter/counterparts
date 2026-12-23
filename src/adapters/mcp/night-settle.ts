@@ -12,7 +12,8 @@
  *
  * ON AUTOMATIC WITH NO CHOICE ON RECORD (`asksToKeep`): accounts made before 2026-12-01 were given `auto`, so nobody
  * knows whether they want it, and Claude skips their nights far more than those of people who asked for it. They are
- * asked whether to KEEP it (`claudeAiKeepLine`). Their nights go on as they are until they answer; yes records the
+ * asked whether to KEEP it (`claudeAiKeepLine`). Their nights go on as they are until they answer (the one the asking
+ * chat would have run goes to that day's next chat, or the next day's); yes records the
  * choice, no turns it off. No answer is asked once more after about three months, then never: unlike the undecided,
  * who get no nights until they say yes, they lose nothing by not answering. The record can miss a real choice, so the
  * words never say there was none.
