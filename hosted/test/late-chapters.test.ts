@@ -71,14 +71,14 @@ function noon(): number {
   return Math.floor(Date.now() / DAY) * DAY + 12 * HOUR;
 }
 
-async function rig(): Promise<Rig> {
+async function rig(timeZone = "UTC"): Promise<Rig> {
   const clock = { at: noon() };
   const tenants = new Tenants({ root: join(tmp.root, "tenants"), embedder: null, spawner: () => ({ pid: 4242 }), storeClock: () => clock.at });
   closers.push(() => tenants.closeAll());
   const byToken = new Map<string, Caller>();
   const account = (personId: string): Account => {
     const token = randomBytes(24).toString("base64url");
-    const caller: Caller = { personId, storeId: storeId(), timeZone: "UTC" };
+    const caller: Caller = { personId, storeId: storeId(), timeZone };
     byToken.set(token, caller);
     return { caller, headers: { authorization: `Bearer ${token}` } };
   };
@@ -451,6 +451,24 @@ describe("two chapters of one chat", () => {
     assert.equal(second, addDays(first, 1));
     const on = await inStore(r, r.robin, (s) => [first, second].map((d) => chaptersOn(s.counterpart.store, d).map((c) => c.chapters)));
     assert.deepEqual(on, [[1], [1]]);
+  });
+
+  test("and it is the person's midnight, not UTC's: in Phoenix (UTC-7), UTC's midnight continues the chapter and theirs opens one", async () => {
+    const r = await rig("America/Phoenix");
+    r.clock.at = noon() + 11 * HOUR + 50 * 60_000; // 23:50 UTC, 16:50 there
+    const session = await wake(r, r.robin);
+    const say = async (text: string): Promise<unknown> => {
+      const out = await call(r, r.robin, "chapter", { session, text });
+      assert.equal(out.isError, false, out.text);
+      return out.out["chapter"];
+    };
+    assert.equal(await say("In the afternoon Robin and I drew the kiln shelf."), 1);
+    r.clock.at += 30 * 60_000; // 00:20 UTC, 17:20 there
+    assert.equal(await say("Then Robin measured the wall behind the kiln."), 1);
+    r.clock.at += 6.5 * HOUR; // 06:50 UTC, 23:50 there
+    assert.equal(await say("Late on, Robin priced the cedar boards."), 1);
+    r.clock.at += 30 * 60_000; // 07:20 UTC, 00:20 there
+    assert.equal(await say("Past midnight Robin chose cedar over pine."), 2);
   });
 
   test("recall, Yesterday, the dashboard and the readable export each show both", async () => {
