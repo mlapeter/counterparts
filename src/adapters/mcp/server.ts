@@ -58,9 +58,12 @@ import { MCP_OVERSIZE_EVENT, MCP_PART_EVENT, MCP_RECALL_EVENT, MCP_WRITE_EVENT, 
 import { closeHints, holdsHints, HOLDS_HINT_SHOWN_EVENT, mayCloseSubject, mayEndHolds, noteCloseHintsShown } from "../../core/close-hint.js";
 import { SAME_DATED_HINT, SAME_DATED_SHOWN_EVENT, SAME_DATED_TUNABLES, dateHintNote, dateHints, noteDateHintShown } from "../../core/date-hint.js";
 import type { OpenItemHead } from "../../core/close-hint.js";
+import { leavingEcho, leavingView } from "./leaves-view.js";
+import type { LeavingView } from "./leaves-view.js";
 import { CONTRADICTION_TUNABLES, HELD_HINT, NEIGHBOURS_HINT, SLOT_HINT, RETELL_SOURCE, THEY_SAID, contentWords, retellSettleStands, retoldNote, theirsBehindNote, slotExempt, theySaid } from "../../core/reconsolidation.js";
 import type { AskFolders, Neighbour } from "../../core/reconsolidation.js";
 import { addDays, daySpan, localDate, todayIn } from "../../core/time.js";
+import { TUNABLES as REMEMBER_TUNABLES } from "../../core/remember/tunables.js";
 import { updatedDay } from "../../core/updated.js";
 import type { Recurrence } from "../../core/time.js";
 import { redactSecrets } from "../../core/encode/index.js";
@@ -2332,6 +2335,7 @@ export class McpServer {
     for (const family of deposit.redacted ?? []) notes.removed.add(family);
     const neighbours = this.neighboursOf(deposit, [], CONTRADICTION_TUNABLES.NEIGHBOURS, session);
     this.markSeen([...neighbours.map((n) => n.id), ...(deposit.slot === undefined ? [] : [deposit.slot.over])]);
+    const leaving = this.leavingOf(deposit);
     const feltNow = nowArg === undefined ? null : this.feelingsNowOutcome(nowArg as unknown[]);
     // WITH A SETTLE TOO (review of #284, M2): the call is an error only when
     // NOTHING landed — a refused note beside a settle that landed is not one,
@@ -2370,6 +2374,7 @@ export class McpServer {
       ...this.stillDatedNear(deposit, dated, facts.sent.status, [], session),
       ...this.mayCloseOf(deposit, { title: args["title"], text, status: facts.sent.status }, neighbours.filter((n) => n.openAsk !== undefined).map((n) => n.id)),
       ...this.answersReminder(deposit, facts.sent, neighbours),
+      ...(leaving === null ? {} : leavingEcho(leaving)),
       ...(settle === null ? {} : { settle }),
       ...(feltNow === null ? {} : { feelingsNow: feltNow }),
       // AN ERROR ONLY WHEN NOTHING LANDED (review of #316): a refused note
@@ -2913,6 +2918,27 @@ export class McpServer {
     // Turning it round brings back neither a date nor a closed item, and the guard refuses it for a reading or the world.
     const back = how === "changed" && deposit.reminder === undefined && deposit.thread?.closed !== true && (!slotExempt(now) || slotExempt(was));
     return { theirs: theirsBehindNote(back, over, holds) };
+  }
+
+  /**
+   * WHAT THIS UPDATE TOOK OUT OF VIEW (2026-12-23, `leaves-view.ts`; switch
+   * `remember.SHOW_LEAVING`, off by default). Not on a night's own run, which
+   * has its own words for what it changes. Counted, never its words.
+   */
+  private leavingOf(deposit: DepositResult): LeavingView | null {
+    if (!REMEMBER_TUNABLES.SHOW_LEAVING || this.nightRun()) return null;
+    const store = this.counterpart.store;
+    const out = leavingView(store, deposit, {
+      mayShow: this.mayShowPart(),
+      learnedOn: (id) => {
+        const row = store.row(id);
+        return row === undefined ? null : row.created_at !== null && row.created_at > 0 ? localDate(row.created_at, store.zone()) : row.learned_on || null;
+      },
+    });
+    if (out === null) return null;
+    this.markSeen([out.from]);
+    this.emit("mcp.leaves_view", deposit.memoryId ?? undefined, { chars: out.text.length, limits: out.limits });
+    return out;
   }
 
   /**

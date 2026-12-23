@@ -2959,3 +2959,17 @@ Test: `test/they-said.test.ts`.
   line leaves out (an old state, or a closed folder's, to anyone but a night).
 - **A change whose newer memory was then erased** leaves no pair, so the older one reads as folded only, as the page
   itself reads it. While that newer memory is only held, the pair stands and there is no line.
+
+## 2026-12-23 — what an update takes out of view (an experiment, off by default)
+
+- **Why.** After an update, recall and the title lines show the new memory in the old one's place, so a lasting fact
+  only the old text held is on no page. About three updates in ten did that in a trial on invented people; a sentence
+  asking the writer to repeat what still holds changed nothing (#1130). Having seen the old text that day wasn't enough
+  either: about one in five still did. So the answer points at the sentences that are missing.
+- **It can't tell lasting from passing.** On that trial's 199 marked updates the check speaks on all 61 that buried a
+  lasting fact, and on 113 of the 138 that didn't: what is over is gone from the new text too. Stricter counts lost
+  facts faster than they lost noise. The writer decides.
+- **"A short memory of its own", not "send the update again":** a second update would grow the memory and carry the old
+  title along once more (`carryTitle`, 2026-10-14, left as it is).
+- **Words, not meaning:** another wording can read as missing. The skipped advice sentences, the dates and the limits on
+  who may be told are read in English; in another language more is shown, never less checked.
