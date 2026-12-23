@@ -5,13 +5,15 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { CLOUD_PLUGIN_DIR } from "../src/cloud-plugin.js";
 import { HOOKS_ACK_PATH, HOOKS_VERSION, HOOKS_WAKE_PATH, WAKE_ID_HEADER } from "../src/hooks-door.js";
-import { tenantDir } from "../src/tenants.js";
+import { WAKE_CATCH_UP_MAX_MEMORIES } from "../../src/core/counterpart.js";
+import { REFRESH_MARKER, tenantDir, workerPool } from "../src/tenants.js";
+import type { WorkerPool } from "../src/tenants.js";
 import { rpc, tempRoot } from "./helpers.js";
 import { bearer, connect, rig } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
@@ -23,9 +25,27 @@ let key: string;
 let storeId: string;
 let tool: (name: string, args?: Record<string, unknown>) => Promise<{ text: string; out: Record<string, unknown> }>;
 
+/** The app's worker pool, with the real worker, and how many children it has started. */
+let started: number;
+let pool: WorkerPool;
+
+const idle = (): boolean => pool.running().length === 0 && pool.pending().length === 0;
+async function until(what: string, ok: () => boolean): Promise<void> {
+  for (const end = Date.now() + 20_000; !ok(); await new Promise((res) => setTimeout(res, 25))) assert.ok(Date.now() < end, `not in time: ${what}`);
+}
+
 beforeEach(async () => {
   tmp = tempRoot("hook-place");
-  r = await rig(tmp.root, { hooksDoor: true });
+  started = 0;
+  pool = workerPool({
+    max: 2,
+    run: (plan, env) => {
+      const child = spawn(plan.command, [...plan.args], { stdio: "ignore", env, timeout: plan.timeoutMs });
+      started += 1;
+      return child;
+    },
+  });
+  r = await rig(tmp.root, { hooksDoor: true, spawner: pool });
   const c = await connect(r, { email: "place@example.com", invite: r.app.accounts.createInvite().code });
   const personId = r.app.accounts.sessionPerson(c.browser.jar.get("cp_session|/")!.v)!;
   storeId = r.app.accounts.person(personId)!.storeId!;
@@ -45,6 +65,8 @@ beforeEach(async () => {
   });
 });
 afterEach(async () => {
+  // No child outlives its test: a later one counts its own.
+  await until("the workers", idle);
   await r.close().catch(() => undefined);
   tmp.remove();
 });
@@ -116,5 +138,38 @@ describe("the hook wake follows a place's setting", () => {
     }
     writeFileSync(file, JSON.stringify({ version: 1, scopes: {} }));
     assert.ok(contextOf(await (await doorWake()).text()).includes(FACT));
+  });
+
+  test("a store over the wake's own limit, paused with a save still to be refreshed: no worker while paused; resumed, the next chat's hook wake has the save", async () => {
+    // A quiet of a second, not a minute.
+    const queue = r.app.tenants as unknown as { refreshes: { opts: { quietMs?: number } } };
+    queue.refreshes.opts = { ...queue.refreshes.opts, quietMs: 1_000 };
+    const marker = join(tenantDir(r.app.tenants.root, storeId), REFRESH_MARKER);
+    await r.app.tenants.withTenant(storeId, {}, async (_t, s) => {
+      const store = s.counterpart.store;
+      const day = store.livedDay();
+      for (let i = 0; i <= WAKE_CATCH_UP_MAX_MEMORIES; i += 1) store.put({ type: "memory", kind: "fact", body: `Garden note ${String(i)}: the beans by fence post ${String(i)} need string.`, salience: { relevance: 0.1, emotional: 0, predictive: 0.1 }, physics: { birthDay: day, lastUsedDay: day } });
+    });
+    const SAVE = "They wonder whether to hire a second baker before spring.";
+    const session = (await tool("wake")).out["session"];
+    await until("the first workers", idle);
+    assert.equal((await tool("remember", { session, text: SAVE, unresolved: true })).out["stored"], true);
+    const rendered = await count("mcp.wake.caught-up");
+    await tool("scope", { mode: "pause" });
+    const [before, waiting] = [started, existsSync(marker)];
+    assert.equal(waiting, true, "a refresh is still to come");
+
+    const during = contextOf(await hook("prompt", "during"));
+    assert.ok(during.includes("paused for claude.ai") && !during.includes("second baker") && !during.includes("cello"), during);
+    await new Promise((res) => setTimeout(res, 2_000));
+    assert.equal(started, before, "no worker while paused");
+    assert.equal(existsSync(marker), true);
+
+    await tool("scope", { mode: "resume" });
+    await until("the refresh", () => !existsSync(marker) && idle());
+    assert.equal(started, before + 1);
+    const next = contextOf(await hook("prompt", "after"));
+    assert.ok(next.includes(SAVE), next);
+    assert.equal(await count("mcp.wake.caught-up"), rendered, "from the worker, not a render of the wake's own");
   });
 });
