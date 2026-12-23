@@ -275,7 +275,7 @@ describe("hosted: an existing store's #2 gets HN1's nights words once, where sti
       assert.equal(s.getMeta(TOLD_SET_KEY), TOLD_SET_VERSION);
       const how = toldRow(s, HOW);
       assert.equal(how.body, v2(HOW));
-      assert.match(how.body, /a night pass is due in the next day's first chat: I ask whether to run it/);
+      assert.match(how.body, /a night pass sorts that day at the start of the next day's first chat, before I answer, once they've said I may do that each day/);
       assert.doesNotMatch(how.body, /When their nightly routine runs, or they say "dream"/);
       assert.equal(how.source, "told");
       assert.equal(JSON.parse(how.meta ?? "{}").told, TOLD_SET_VERSION);
