@@ -92,6 +92,32 @@ const post = (path: string, body: Record<string, unknown>): Promise<Response> =>
 const doorWake = (event = "UserPromptSubmit"): Promise<Response> => post(HOOKS_WAKE_PATH, { event, budgetMs: 5000 });
 const count = (name: string): Promise<number> => r.app.tenants.withTenant(storeId, {}, async (_t, s) => s.events(name).length);
 
+test("a nearly full hook wake: ordinary memories filled into \"Might be relevant\" don't cost it where the folder stands", async () => {
+  const words = "with a good many plain words after it so that the line is long and says rather more than it has to";
+  const session = (await tool("wake")).out["session"];
+  await until("the first worker", idle);
+  await r.app.tenants.withTenant(storeId, {}, async (_t, s) => {
+    const store = s.counterpart.store;
+    const day = store.livedDay();
+    const put = (body: string, claimed: number, more: Record<string, unknown> = {}): string =>
+      store.put({ type: "memory", kind: "fact", body, about: "owner", salience: { novelty: null, relevance: 0, emotional: 0, predictive: 0, claimed }, physics: { birthDay: day, lastUsedDay: day }, ...more });
+    for (let i = 0; i < 8; i += 1) put(`Plain thing ${String(i)} ${words}, ${words}.`, 0.3);
+    for (let i = 0; i < 8; i += 1) put(`Open thing ${String(i)} ${words}.`, 0.6, { meta: { unresolved: true } });
+    for (let i = 0; i < 2; i += 1) put(`Due thing ${String(i)} ${words}.`, 0.6, { eventDate: store.today() });
+    for (let i = 0; i < 14; i += 1) put(`I am steady about ${String(i)}, ${words}, ${words}, ${words}.`, 0.9, { kind: "self", band: "identity", about: "me", physics: { birthDay: day, lastUsedDay: day, promotedIdentity: true } });
+  });
+  const handoff = Array.from({ length: 6 }, (_, i) => `Step ${String(i)} is to plane it ${words}, ${words}.`).join("\n");
+  await tool("session_end", { session, chapter: `We planed the board ${words}.`, title: "The board day", handoff });
+  await until("its worker", idle);
+  await r.app.tenants.withTenant(storeId, {}, async (_t, s) => {
+    s.counterpart.rebrief({ budgetBytes: 9_000, at: s.counterpart.store.today() });
+  });
+  const text = contextOf(await (await doorWake("SessionStart")).text());
+  await until("the wake's worker", idle);
+  assert.ok(text.includes("Where this folder stands") && text.includes("Step 0"), text);
+  assert.ok(text.includes("Plain thing"), "some are still filled in");
+});
+
 describe("the hook wake follows a place's setting", () => {
   for (const [set, back, says] of [["pause", "resume", "paused for claude.ai"], ["off", "on", "off for claude.ai"]] as const) {
     test(`${set}: one line that says so, as the wake tool answers; ${back}: the briefing at once`, async () => {

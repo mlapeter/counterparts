@@ -59,10 +59,10 @@ const session = (n: number): string => `d0d0d0d0-0000-4000-8000-${String(n).padS
 const lane = (wake: string): string => wake.split("\n\n").find((p) => p.startsWith("Might be relevant:")) ?? "";
 const count = (wake: string, words: readonly string[]): number => words.filter((w) => lane(wake).includes(w)).length;
 
-function start(n: number, scope = GARDEN): string {
+function start(n: number, scope = GARDEN, budget = BUDGET): string {
   const adapter = new ClaudeCodeAdapter({
     counterpart: c,
-    config: { dataDir: join(root, "store"), injectionBudgetBytes: BUDGET },
+    config: { dataDir: join(root, "store"), injectionBudgetBytes: budget },
     configPath: join(root, "claude-code.json"),
     now: () => clock,
     scope: { mode: "on", matched: scope, entry: null } as ScopeVerdict,
@@ -235,4 +235,51 @@ describe("only in room nothing else wants", () => {
     expect(filled).toBeGreaterThan(0);
     expect(partly).toBeGreaterThan(0);
   });
+
+  test("what a delivery adds after the composition stands too: the handoffs, the work lines, what is due", async () => {
+    const words = "with a good many plain words after it so that the line is long and says rather more than it has to";
+    start(0);
+    for (let i = 0; i < 8; i++) await remember(0, `Plain thing ${String(i)} ${words}, ${words}.`);
+    for (let i = 0; i < 5; i++) await remember(0, `Hinge ${String(i)} was planed ${words}.`, { about: "work", salience: 0.8, title: `Hinge ${String(i)} ${words}` });
+    for (let i = 0; i < 3; i++) await remember(0, `Whether to paint door ${String(i)} ${words}.`, { unresolved: true });
+    await remember(0, `The fair opens ${words}.`, { eventDate: "2026-12-04", remind: true });
+    for (let n = 1; n < 4; n++) {
+      clock += 60_000;
+      start(n);
+      const s = new McpServer({ counterpart: c, session: session(n), scope: GARDEN, registryDir: join(root, "registry"), now: () => clock });
+      await s.call("session_end", { chapter: `# Day\n\nWe planed board ${String(n)} ${words}.`, title: `Board ${String(n)}`, handoff: Array.from({ length: 6 }, (_, i) => `Step ${String(n)}${String(i)} is to plane it ${words}.`).join("\n") });
+    }
+    await turnEnd(0);
+    for (const d of [1, 2]) {
+      clock = START + d * DAY;
+      start(10 + d);
+      await turnEnd(10 + d);
+    }
+    clock = START + 3 * DAY;
+    start(20);
+    const dir = join(root, "store");
+    let n = 30;
+    const seen = new Set<string>();
+    let filled = 0;
+    for (const shape of ["on", "off"]) {
+      c.store.setMeta(WAKE_SHAPE_KEY, shape);
+      for (let budget = 1_500; budget <= 9_000; budget += 500) {
+        const wake = (fill: boolean): string[] => {
+          c.close();
+          c = Counterpart.open({ dir, snapshotsDir: join(root, "snaps"), budgetBytes: budget, now: () => clock, timeZone: "UTC" });
+          (c.self.tunables as { HINTS_YOUNG_FILL: boolean }).HINTS_YOUNG_FILL = fill;
+          c.rebrief({ budgetBytes: budget, at: today() });
+          // The head, the counts and the sessions open now differ between any two starts.
+          return start(n++, GARDEN, budget).split("\n").filter((l) => !l.startsWith("<!--") && !l.startsWith("Open here now") && !l.startsWith("Here, also open"));
+        };
+        const off = wake(false);
+        const on = wake(true);
+        for (const l of off) expect([shape, budget, l, on.includes(l)]).toEqual([shape, budget, l, true]);
+        if (on.length > off.length) filled += 1;
+        for (const mark of ["Hinge", "Step 3", "The fair"]) if (off.some((l) => l.includes(mark))) seen.add(`${shape} ${mark}`);
+      }
+    }
+    expect(filled).toBeGreaterThan(10);
+    for (const s of ["on Step 3", "on The fair", "off Step 3", "off Hinge", "off The fair"]) expect([...seen]).toContain(s);
+  }, 60_000);
 });

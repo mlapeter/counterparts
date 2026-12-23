@@ -189,11 +189,18 @@ export interface SelfTunables {
    * A STORE WITH NO SELF PAGE FILLS ITS HINTS FROM BELOW THE FLOOR (2026-12-23,
    * `identity.ts#youngFill`). On: when fewer than `HINTS_MAX` pass
    * `WARM_FLOOR`, the strongest below it (never below physics' `REACH`, never
-   * a skill) make up the number, in room nothing else wants. A store with a
+   * a skill) make up the number, in leftover room (`HINTS_FILL_LEAVES`). A store with a
    * page, or with `HINTS_MAX` above the floor, renders byte for byte as with it
    * off. Off: the floor alone, as before.
    */
   HINTS_YOUNG_FILL: boolean;
+  /**
+   * WHAT THE FILLED HINTS LEAVE FREE, in bytes (2026-12-23, `briefing.ts#render`):
+   * the handoff, "Last here" and "Work here" go in after the composition, and so
+   * do the shaped wake's other sections, none of which it can see. So one is
+   * filled in only while this much of the room stays unused. CAL.
+   */
+  HINTS_FILL_LEAVES: number;
   /** Most arriving occasions considered. CAL. */
   HORIZON_MAX: number;
   /**
@@ -571,6 +578,7 @@ export const SELF_TUNABLES: SelfTunables = {
   HINTS_IN_WAKE: false,
   HINTS_MAX: 8,
   HINTS_YOUNG_FILL: true,
+  HINTS_FILL_LEAVES: 3_000,
   HORIZON_MAX: 6,
   COMING_UP_TODAY_ONLY: true,
   COMING_UP_OVERDUE_LISTED: 2,

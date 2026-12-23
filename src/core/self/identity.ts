@@ -84,7 +84,7 @@ export interface Ranked {
   /**
    * Hints only (2026-12-23): below `WARM_FLOOR`, listed because a store with no
    * self page had fewer than `HINTS_MAX` above it (`youngFill`). It takes only
-   * room nothing else wants (`briefing.ts#render`).
+   * room nothing else in the composition wants (`briefing.ts#render`).
    */
   readonly fill?: boolean;
 }

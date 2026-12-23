@@ -1626,7 +1626,9 @@ function saysAllOf(base: BriefingResult, out: BriefingResult): boolean {
  * nothing else wants: the wake is rendered without them, then with as many of
  * them, strongest first, as leave every line of that render standing. So a
  * filled hint never costs an identity element its share, a dated line its
- * whole text, or a hint above the floor its place. One left out was never a
+ * whole text, or a hint above the floor its place; and they stop
+ * `HINTS_FILL_LEAVES` short of the room, for what a delivery adds after this
+ * (a handoff, "Work here", the shaped wake's sections). One left out was never a
  * line the trim popped, so it is neither counted nor recorded as trimmed. With
  * none to fill, this is `renderLanes`.
  */
@@ -1642,7 +1644,7 @@ export function render(
   const base = renderLanes({ ...lanes, hints: warm }, req, resolve, t);
   for (let n = fill.length; n > 0; n--) {
     const out = renderLanes({ ...lanes, hints: [...warm, ...fill.slice(0, n)] }, req, resolve, t);
-    if (saysAllOf(base, out)) return out;
+    if (out.bytes <= out.budgetBytes - t.HINTS_FILL_LEAVES && saysAllOf(base, out)) return out;
   }
   return base;
 }

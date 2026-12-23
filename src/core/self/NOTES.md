@@ -3918,9 +3918,15 @@ and the refresh after the save opens day 1, so it went a day sooner.
   the number. The floor, the fade and recall are as they were. It stops at physics' `REACH` (0.15), the line under which no ambient
   channel shows a memory: about 16 lived days for a plain personal fact never used, about 2 for an unmarked one. Past that a store
   still without a page has an empty lane again; the page is what comes next, not a lower line.
-- **Leftover room only.** The lane is the first the trim cuts, but a hint in it also makes the identity share apply and can take the
+- **Leftover room in the composition.** The lane is the first the trim cuts, but a hint in it also makes the identity share apply and can take the
   room a dated line's whole text would have had. So `render` composes without the filled ones first and keeps only as many as leave
   every line of that standing. Up to eight more renders, on a small store with no page.
+- **And room left for the delivery** (review). `render` can't see what is spliced in after it, or the shaped wake's other sections.
+  With eight long filled lines the shaped wake lost its handoff at 3,500 bytes and under, the older shape dropped "Work here" lines
+  at about 5,000 and under, and a nearly full hook wake on hosted lost the whole "Where this folder stands" block (13 of 21 sizes tried):
+  its cap is met by dropping the last block first. Nothing was lost at 9,000 on a local install. So a filled hint must leave
+  `HINTS_FILL_LEAVES` (3,000) unused: about a handoff's block and four work lines. With it none of those lost a line. Measured,
+  not proved: a delivery that adds more than that could still.
 - **A session start knows which were filled** (`WakeShown.fill`), so it gives them leftover room too.
 - **A filled hint is a showing** like any other (`recordHintDisplay`): a use while it is listed is a use, not a return.
 - **What a hint leaves out** (review). The lane printed the first paragraph alone, so "Please don't mention this to Mark." after a
