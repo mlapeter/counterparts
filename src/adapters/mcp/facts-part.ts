@@ -18,6 +18,7 @@
  * holds now is named for it; when it is in dispute, or what holds now may not be
  * shown, there is no line.
  */
+import { isNightRow } from "../../core/dream/slices.js";
 import { flattenKeepingBreaks, leftOut, unbroken } from "../../core/excerpt.js";
 import { FORGOTTEN_REASONS, isFoldPair } from "../../core/recall/standing.js";
 import { STOPWORDS } from "../../core/recall/reference.js";
@@ -108,8 +109,9 @@ const plain = (s: string): string => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}]+
  */
 export function partFinder(input: PartInput): (summary: string, matched: ReadonlyMap<string, number>, named: ReadonlySet<string>, at: Reached) => FoldPart | null {
   const { store, rows, denied } = input;
-  /** What was settled over it, other than by a fold. */
+  /** What was settled over it last, other than by a fold. */
   const replaced = new Map<string, string>();
+  const settledAt = new Map<string, number>();
   /** It is the older of an unsettled pair, or disagrees with another: a label this one line has no room for. */
   const doubted = new Set<string>();
   /** Either side of a pair nobody has settled, or settled as open. */
@@ -126,7 +128,12 @@ export function partFinder(input: PartInput): (summary: string, matched: Readonl
       doubted.add(p.b);
     }
     if (p.over === null || p.holds === null) continue;
-    if (!isFoldPair(p)) replaced.set(p.over, p.holds);
+    if (!isFoldPair(p)) {
+      // A settled pair's `updated_at` is when it was settled.
+      if (p.updated_at < (settledAt.get(p.over) ?? 0)) continue;
+      settledAt.set(p.over, p.updated_at);
+      replaced.set(p.over, p.holds);
+    }
     else {
       folds.set(p.over, [...(folds.get(p.over) ?? []), p]);
       inside.set(p.holds, [...(inside.get(p.holds) ?? []), p.over]);
@@ -207,18 +214,24 @@ export function partFinder(input: PartInput): (summary: string, matched: Readonl
     return at === null || learned === null || at.last >= addDays(learned, -LATER_SLACK_DAYS);
   };
 
-  /** What holds now for one that has moved on, by the page's steps, a change before a fold; `summary` when they end there; null when they don't end. */
-  const holder = (id: string, summary: string): string | null => {
+  /**
+   * What holds now for one that has moved on: its last replacement, itself, even
+   * if folded since (that summary can be about something else); its own text when
+   * rewritten in place. Null when neither, or when replacements go round.
+   */
+  const holder = (id: string): string | null => {
     let x = id;
     for (let i = 0; i < CHAIN_STEPS; i += 1) {
-      if (x === summary) return x;
-      let next = replaced.get(x);
-      if (next === undefined && !rewritten(x, folds.get(x)?.[0])) next = input.nowOf.get(x);
-      if (next === undefined) return x;
+      const next = replaced.get(x);
+      if (next === undefined) return x !== id || rewritten(x, folds.get(x)?.[0]) ? x : null;
       x = next;
     }
     return null;
   };
+
+  /** A chapter's own text, or a night's: not a memory that can hold in place of another. */
+  const isEntry = (row: RecallRow): boolean =>
+    row.type !== "memory" || row.source === "episode" || isNightRow(row) || typeof (JSON.parse(store.row(row.id)?.meta ?? "{}") as Record<string, unknown>)["episodeId"] === "string";
 
   /**
    * Those to name after `id`, and their scores: each later one that matched, or
@@ -242,11 +255,11 @@ export function partFinder(input: PartInput): (summary: string, matched: Readonl
         if (matched.has(x) && passes(x, summary) !== null && input.read(x) !== null) add(x, score);
         continue;
       }
-      const now = holder(x, summary);
+      const now = holder(x);
       if (now === summary || now === id) continue;
       const held = now === null ? undefined : rows.get(now);
       // A correction also flags the summary its part went into: that says the summary is behind, not this one.
-      if (held === undefined || held.type !== "memory" || (disputes.get(held.id) ?? []).some((p) => p.state !== "unsettled" || p.a !== summary) || !isLater(held, than) || !at.within(held.id) || !open(held.id) || input.read(held.id) === null) return null;
+      if (held === undefined || isEntry(held) || (disputes.get(held.id) ?? []).some((p) => p.state !== "unsettled" || p.a !== summary) || !isLater(held, than) || !at.within(held.id) || !open(held.id) || input.read(held.id) === null) return null;
       add(held.id, score);
     }
     return out;

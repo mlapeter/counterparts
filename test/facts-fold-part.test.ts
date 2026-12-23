@@ -495,7 +495,63 @@ describe("the newer one beside it", () => {
     expect(line).toEndWith("; 1 more newer one in it matched");
   });
 
-  test("the first line's own summary holds now: nothing to add", async () => {
+  for (const oldestFirst of [false, true]) {
+    test(`updated twice: the one settled last is named (pairs read ${oldestFirst ? "oldest" : "newest"} first)`, async () => {
+      const a = adapter();
+      const { now } = await silent(a, ["Robin's new job", LIBRARY]);
+      const store = a.counterpart.store;
+      on("2026-11-01");
+      const clerk = await save(a, "Robin the clerk", "Robin is a clerk at the town hall.");
+      const school = await save(a, "Robin at school", "Robin teaches at the village school.");
+      const settled = (holds: string): void => expect(settle(store, { holds, over: now, how: "changed", actor: "owner", why: "it moved" }).ok).toBe(true);
+      on("2026-11-02");
+      settled(clerk);
+      on("2026-11-05");
+      settled(school);
+      const read = store.contradictions.bind(store);
+      if (oldestFirst) store.contradictions = (filter) => read(filter).reverse();
+      const order = store.contradictions({}).map((p) => p.holds);
+      expect(order.indexOf(school) > order.indexOf(clerk)).toBe(oldestFirst);
+      const line = linesOf(await ask(a, ASK))[0] as string;
+      expect(line).toContain(OLD);
+      expect(line).toContain('; later: "Robin teaches at the village school."');
+      expect(line).not.toContain("clerk");
+    });
+  }
+
+  test("the replacement was folded afterwards, with other things: it is named itself, not its summary", async () => {
+    const a = adapter();
+    const { now } = await silent(a, ["Robin's new job", LIBRARY]);
+    on("2026-11-02");
+    const n = await save(a, "The library closed", CLOSED, { updates: now, how: "changed" });
+    const rain = await save(a, "Rain", "It rained on the glasshouse for most of the week.");
+    on("2026-11-04");
+    await fold(a, [n, rain], "Early November", "Rain most days, and the gutters held.");
+    const line = linesOf(await ask(a, ASK)).find((l) => l.includes(OLD)) as string;
+    expect(line).toContain("shut for good");
+    expect(line).not.toContain("Rain most days");
+  });
+
+  for (const [what, entry] of [
+    ["a chapter's memory", { type: "memory", kind: "self", source: "episode" }],
+    ["a dream's entry", { type: "memory", kind: "fact", source: "dreamed" }],
+    ["a reflection's entry", { type: "memory", kind: "self", source: "reflection" }],
+    ["a chapter's memory, by its mark", { type: "memory", kind: "self", meta: { episodeId: "epi_000000000000" } }],
+  ] as const) {
+    test(`what holds now is ${what}: no line`, async () => {
+      const a = adapter();
+      const { now } = await silent(a, ["Robin's new job", LIBRARY]);
+      on("2026-11-02");
+      const store = findable(a.counterpart.store);
+      const n = store.put({ title: "The library closed", body: CLOSED, ...entry } as never);
+      expect(supersede(a.counterpart.store, { holds: n, over: now, how: "changed", source: "settle", actor: "owner", actorId: null, why: "it moved", day: a.counterpart.store.livedDay(), closeFlags: false }).ok).toBe(true);
+      const t = await ask(a, ASK);
+      expect(t).toContain("slept well");
+      expect(shows(t, OLD)).toBe(false);
+    });
+  }
+
+  test("the replacement went into the same summary: it is named itself", async () => {
     const a = adapter();
     const { old, now } = await silent(a, ["Robin's new job", LIBRARY]);
     expect(old).not.toBe(now);
@@ -504,8 +560,9 @@ describe("the newer one beside it", () => {
     const t = await ask(a, ASK);
     const f = /1\. That stretch · (mem_[a-f0-9]+)/.exec(t)?.[1] as string;
     expect(supersede(a.counterpart.store, { holds: f, over: n, how: "changed", source: FOLD_SOURCE, actor: "dream", actorId: lastDream, why: "folded", day: a.counterpart.store.livedDay(), closeFlags: false }).ok).toBe(true);
-    const line = linesOf(await ask(a, "does Robin work on the early shift at the bakery?"))[0] as string;
+    const line = linesOf(await ask(a, ASK))[0] as string;
     expect(line).toContain(OLD);
+    expect(line).toContain("shut for good");
     expect(line).not.toContain("began at");
   });
 
