@@ -205,18 +205,17 @@ describe("the folded memory that matched", () => {
     expect(linesOf(await ask(a, "when did Robin begin?"))[0]).toStartWith("earlier (happened Wed 10-28 · learned 10-29), folded into");
   });
 
-  test("two that match alike: the newer", async () => {
-    const a = adapter();
-    on("2026-10-26");
-    const broken = await save(a, "Boiler is broken", "The boiler is broken now, says the crew.");
-    on("2026-10-29");
-    const mended = await save(a, "Boiler is mended", "The boiler is mended now, says the crew.");
-    for (const order of [[broken, mended], [mended, broken]]) {
-      const f = await foldAgain(a, order, "The boiler, end of October", "It was seen to.");
+  for (const newerFirst of [false, true]) {
+    test(`two that match alike: the newer (gathered ${newerFirst ? "first" : "last"})`, async () => {
+      const a = adapter();
+      on("2026-10-26");
+      const broken = await save(a, "Boiler is broken", "The boiler is broken now, says the whole of the glasshouse crew.");
+      on("2026-10-29");
+      const mended = await save(a, "Boiler is mended", "The boiler is mended now, says the whole of the glasshouse crew.");
+      await foldAgain(a, newerFirst ? [mended, broken] : [broken, mended], "The boiler, end of October", "The crew has seen to it, and that was that.");
       expect(linesOf(await ask(a, "how do things stand with the boiler?"))[0]).toContain("is mended now");
-      a.counterpart.store.archive(f, PRUNE_ARCHIVE_REASON);
-    }
-  });
+    });
+  }
 
   test("no part matched: no line", async () => {
     const a = adapter();
@@ -256,7 +255,7 @@ describe("the folded memory that matched", () => {
     await fold(a, [y, await save(a, "Kiln cone six", "The kiln fires to cone six.")], "The kiln", "The kiln was fired.");
     const cut = linesOf(await ask(a, "kiln grey wheel"))[0] as string;
     expect(cut).toMatch(new RegExp(`and wait\\." \\[\\d+ more characters: recall ${y}\\]$`));
-    expect(cut.length).toBeLessThan(1_900);
+    expect(cut.length).toBeLessThan(FACTS_PARTS_ROOM);
   });
 
   test("a question with only a time: as it was", async () => {
@@ -315,7 +314,7 @@ describe("the rest of the page", () => {
     }
     const t = await ask(a, "lamplight");
     expect(t).toStartWith("6 match");
-    expect(linesOf(t)).toHaveLength(2);
+    expect(linesOf(t)).toHaveLength(1);
     expect(t.length - without(t).length).toBeLessThanOrEqual(FACTS_PARTS_ROOM);
   });
 

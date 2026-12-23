@@ -786,6 +786,8 @@ summary's (`part` on its decision row names the part, by id); a rating given by 
 read as that line's, and so is a `drewOn`, unless the memory tools already gave this session
 that part (opened, found by a question, or listed as a neighbour of a save), which is then
 read as itself by both (`Counterpart#linesOf`).
+Facts mode has its own line for this, under the summary, with the part's words (2026-12-22;
+`adapters/mcp/facts-part.ts`, its CONTRACT §6f; switch `FACTS_FOLD_PART`).
 
 ## 6c. A deliberate result says where it came from (2026-09-30)
 

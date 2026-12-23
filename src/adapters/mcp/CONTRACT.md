@@ -1073,7 +1073,23 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   2026-10-10, from Mike's 2026-10-03 ruling (title lines after the results), lightly held:
   the benchmark lost 15 counting answers to the faded lines (bench R2-2). Being shown
   credits nothing; an open or a quote credits as for any result. The whole answer stays
-  under 12,000 characters.
+  under 12,000 characters, but for the lines below.
+- **[M]** **The folded memory that matched, under its summary** (2026-12-22, lightly held;
+  `facts-part.ts`; switch `recall.FACTS_FOLD_PART`). Under each summary shown with its
+  words, one line for the one folded memory in it that matched best, by the score it
+  already had: `earlier (learned 10-26), folded into the memory above on 10-31; the memory
+  above is later: "…"`. Whole up to 1,200 characters, then cut at a sentence end with its id.
+  **The page is otherwise the same, byte for byte**: it chooses its step first, and the
+  lines have their own room, 1,900 characters a page (`FACTS_PARTS_ROOM`), in page order; one that
+  doesn't fit is left out whole. They are in no count and not in `ids`, so showing or
+  quoting one credits nothing, and they go first if the whole result has no room. **When
+  unsure, no line.** Never for a question that is only a time; a weak match; words the
+  summary already says; a memory that anything but a fold was settled over (or over any
+  summary it went into, the one on the page included), that is in an unsettled pair or
+  disagrees with another, or was rewritten since; one outside the window asked; one removed or held for
+  deletion, or made from one that was, however far back; one closed by the folder setting, or
+  another project's work (`Counterpart#anotherProjects`, ambient recall's rule). In a fold of a
+  fold the date is when its summary went into the one shown.
 - **[M]** **The title tail** (2026-10-20, from the benchmark loss read; helps real recall
   too; lightly held, revisit ~10-27 — an experiment, Mike's go via BENCHMARK). After the
   page's results, up to `FACTS_TAIL_SIZE` (20) of the next matches in rank order, one line

@@ -18,8 +18,10 @@ import type { ContradictionRow, RecallRow, Store } from "../../core/store/index.
 import { localDate } from "../../core/time.js";
 import { focusWithRequest } from "./deliberate.js";
 
-/** A folded memory's words are whole up to this; a longer one is cut at a sentence end by the excerpt code. */
+/** A folded memory's words are whole up to this. */
 export const FACTS_PART_CHARS = 1_200;
+/** The room a longer one is cut to: the excerpt code runs on to a sentence end, to `FACTS_PART_CHARS` at most (`mostShown`). */
+const PART_CUT_CHARS = 800;
 
 /** How deep a summary's own sources are followed; deeper is not known, so not shown. */
 const SOURCE_DEPTH = 8;
@@ -155,7 +157,7 @@ export function partFinder(input: PartInput): (summary: string, matched: Readonl
         // The best match is on the page already, in the summary's own words: nothing to add.
         if (plain(`${over.title ?? ""}\n${over.body}`).includes(plain(flat))) return null;
         const title = row.title ?? doc.title;
-        const e = focusWithRequest(flat, input.weights, FACTS_PART_CHARS, title);
+        const e = focusWithRequest(flat, input.weights, flat.length <= FACTS_PART_CHARS ? FACTS_PART_CHARS : PART_CUT_CHARS, title);
         const titled = title !== null && title.trim().length > 0 && !named.has(id) && !plain(flat).includes(plain(title));
         const cut = e.text.length === flat.length ? 0 : Math.max(1, flat.length - e.text.length);
         return {

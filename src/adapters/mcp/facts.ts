@@ -165,7 +165,9 @@
  * "may not be everything" is said only when a cap cut or a weak tail was left
  * out, with the reason. `page: N` pages in a stable order. Unknown fields say
  * so ("speaker unknown"): most rows predate v12. The whole answer stays under
- * `RECALL_RESULT_CHARS`.
+ * `RECALL_RESULT_CHARS`, but for the line under a summary: the folded memory
+ * in it that matched best, `earlier (learned …), folded into the memory above
+ * on …` (`facts-part.ts`, 2026-12-22), in a room of its own (`FACTS_PARTS_ROOM`).
  *
  * Pure: reads only, writes nothing — the console's `ask` runs it on a
  * read-only store. NO MODEL CALL.
@@ -239,7 +241,7 @@ export const FACTS_WEAK_FRACTION = 0.2;
  * The page picks its own step first and never gives up a word for one: a line
  * that doesn't fit in this is left out whole.
  */
-export const FACTS_PARTS_ROOM = 2_400;
+export const FACTS_PARTS_ROOM = 1_900;
 /** Earlier versions shown under a result; the rest are counted. */
 export const FACTS_EARLIER_SHOWN = 2;
 /**

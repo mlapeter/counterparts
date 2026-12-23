@@ -2937,3 +2937,18 @@ Test: `test/they-said.test.ts`.
   (none before), and the thing was still passed on six times in ten (eight before).
 - **Line breaks:** a paragraph or list break ends a sentence (`BREAK`, carried through the flattening); a single line
   break doesn't, since text wrapped by hand breaks inside sentences.
+
+## 2026-12-22 — the folded memory that matched, under its summary (lightly held)
+
+- **Why.** A summary takes a matching part's place in facts mode and shows its own opening, so the words asked about
+  were often not on the page. Letting parts stand as results (#1123) found more, but hid newer memories and showed old
+  states alone. A line under the summary moves nothing, and always has the later word above it.
+- **Its own room.** Counted in the 12,000, the lines would step the page's excerpts down. With no limit of their own
+  they added 19 to 24% on invented stores; at 1,900 characters, 14 to 17%, and about a quarter of the lines, those under
+  the lowest-ranked summaries, are left out.
+- **Checks run on the page's summaries only**, best match first, up to the first part that passes; so what it costs goes
+  by the page, not by how many memories matched, on a store with deletions too.
+- **An old-style `part:` line is as it was**: it names a part's title by `canName` alone, so it still titles one the new
+  line leaves out (an old state, or a closed folder's, to anyone but a night).
+- **A change whose newer memory was then erased** leaves no pair, so the older one reads as folded only, as the page
+  itself reads it. While that newer memory is only held, the pair stands and there is no line.
