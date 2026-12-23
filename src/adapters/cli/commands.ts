@@ -802,7 +802,7 @@ const NO_DIR_IN_SYNOPSIS: readonly string[] = [
  */
 const FLAG_HELP: Record<string, string> = {
   "not-a-loss":
-    "with unhide: what was told since is not a death and not an ending, so show the person again before a night has read it.",
+    "with unhide: nobody has died and nothing has ended, so show the person again, whether or not a night has read it as a loss.",
   dir: "the data directory (default: $COUNTERPARTS_DATA_DIR, else ~/.counterparts/store)",
   observer: "stand down: read-only, and every owner operation refuses",
   help: "this page — it opens nothing and writes nothing",

@@ -23,8 +23,6 @@ const NOT_SURNAME = /^(?:I|I'(?:m|ll|ve|d)|Monday|Tuesday|Wednesday|Thursday|Fri
 /** Where the person stands in a marked text. */
 const P = "§";
 
-/** Are they named themselves, and not only as whose someone is ("Kitto's cousin")? */
-export const namesThem = (text: string, names: Iterable<string>): boolean => new RegExp(`${P}(?!'s)`, "u").test(markPerson(text, names));
 
 /** The text with each mention of the person as `§`. "Sam Vance" is not our Sam, nor is "will this work" our Will. */
 export function markPerson(text: string, names: Iterable<string>): string {
@@ -301,6 +299,7 @@ const PARTED: readonly RegExp[] = [
  * else's is let go. Wrong, it hides one card until the night, which can say so.
  */
 export function looksLikeLoss(text: string, whom: Whom): "died" | "ended" | null {
+  if (takesBack(text, whom)) return null;
   const marked = markWhom(text, whom);
   const parts = sentences(marked);
   const partner = whom.role === "partner";
@@ -335,6 +334,31 @@ export function presentTense(text: string): boolean {
 }
 
 const THEN = /\b(?:was|were|had|did|used to|once|\p{L}{2,}ed|grew|kept|taught|made|wrote|sang|ran|built|knew|told|gave|went|came|took|drew|swam|rode|drove|spoke|spent|left|met|won|sold|bought|brought|thought|felt|found|held|read aloud|said|slept|wore|began|fed|bred|led|sent|stood|threw|caught|fought|wove|grown|born|ate|drank|sat|lay|lit|fell|forgot|forgave|got|hid|hung|heard|laid|lent|lost|meant|paid|rang|rose|shook|shone|stole|struck|swept|swore|tore|woke|wept|blew|broke|chose|dug|flew|dreamt|learnt|spelt|knelt|leapt|bent|spun|bit|beat)\b/iu;
+/** Said of these days: a thing told with no day may be from long ago. */
+const THESE_DAYS = /\b(?:today|tonight|yesterday|tomorrow|now|just|(?:this|last|next) (?:morning|afternoon|evening|night|week|weekend|month)|(?:on |this |next )?(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b/iu;
+/** What only someone living does. */
+const LIVING = "(?:rang|called|phoned|texted|messaged|emailed|replied|answered|visited|dropped by|stopped by|came (?:over|round|by|to dinner|for)|told (?:me|us)|asked (?:me|us)|cooked|is (?:coming (?:over|round|to|for)|visiting|home from|back from|out of|starting|feeling)|starts|started (?:his|her|their|at|work|school))";
+/** Dreamed, wished, remembered, told of long ago, or said as the grieving say it. */
+const NOT_SO = /\b(?:dream\p{L}*|wish\p{L}*|if|as if|as though|like|imagin\p{L}*|pretend\p{L}*|remember\p{L}*|used to|would|could|might|maybe|perhaps|thought|think\p{L}*|hop(?:e|ed|ing)|feels?|felt|miss\p{L}*|years?|when|before|always|every|once|ago|service|in my (?:head|heart)|ashes|urn|grave\p{L}*|spirit|ghost|heaven|god|lord|angel\p{L}*|peace|voicemail|photos?|videos?|recording|not|never|no longer)\b|n't\b/iu;
+/** THE OWNER TAKES IT BACK: a word for the mistake, and that they live ("I was wrong: Kitto is alive and well", "false alarm, Dad didn't die"). */
+export function takesBack(text: string, whom: Whom): boolean {
+  const marked = markWhom(plain(text), whom);
+  if (!/\b(?:(?:i|it|that) (?:was|is|had) (?:it |that )?(?:all )?(?:wrong|mistaken|a mistake|a mix-up)|i got (?:it|that) wrong|i misheard|i misread|my mistake|false alarm|mix-up)\b/iu.test(marked)) return false;
+  return sentences(marked).some((s) => new RegExp(`${P} (?:is (?:alive|home and well|safe|fine|okay|ok|well)\\b(?! (?:in|with|at rest))|(?:did not|didn't) die\\b|(?:is not|isn't) dead\\b(?! to)|(?:has not|hasn't) died\\b)`, "iu").test(s) && !/\b(?:dream\p{L}*|wish\p{L}*|if|heaven|god|now that|until|last year)\b/iu.test(s));
+}
+
+/**
+ * DOES THIS SHOW THEM LIVING, plainly: "Kitto rang this morning", "had lunch with Dad yesterday"? The least a memory
+ * must say before a night may bring someone back by it, and few say it: unclear is no, and they stay held. Not "I miss
+ * Kitto", "Kitto's cousin brought soup", "I dreamed Kitto came home", nor anything with no day to it.
+ */
+export function livesOn(text: string, whom: Whom): boolean {
+  if (takesBack(text, whom)) return true;
+  if (looksLikeLoss(text, whom) !== null || NOT_SO.test(plain(text))) return false;
+  const did = new RegExp(`${P}(?: and (?:\\p{L}+ ){1,3}?| )(?:(?:just|also|then|finally|both) )?${LIVING}\\b|\\b(?:lunch|dinner|breakfast|coffee|supper) with ${P}(?!'s)`, "iu");
+  return sentences(markWhom(plain(text), whom)).some((s) => did.test(s) && THESE_DAYS.test(s));
+}
+
 /** Is it plainly said of then? "Allergic to walnuts." says neither, so it isn't: after a death, nothing doubtful is shown. */
 export function pastTense(text: string, names: Iterable<string> = []): boolean {
   // "My father Halvard keeps bees": what he does is what comes after his name.

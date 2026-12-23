@@ -257,12 +257,18 @@ dreamer is the model (a background agent the session launches), outside this pro
   or deleted, before or after a night read it. `died`, `ended`: as a night read it (`ended`, `endedFrom`; the record's `over`). Out or waiting, their
   card shows nothing and nobody else's mentions them, until the request ends or a night has looked. Died or ended: no
   place at the start; other cards say only what was written after, of the dead in the past tense; their own card is
-  what is plainly past, or, of someone parted from, plain facts and no best memories (`intimate`). An ending once read
-  is lifted only by a memory the night names, never by an edit, a deletion or the night's word alone; a guess no night has read, by `unhide --not-a-loss` too. Plain `unhide` lifts only a
-  request, and says what still holds someone (`person-cards-show` lists who, and why, by memory id). When unsure, hide:
+  what is plainly past, or, of someone parted from, plain facts and no best memories (`intimate`).
+  ONE RULE FOR EVERY HOLD (2026-12-23): two things release someone. The owner's `unhide --not-a-loss`, read by a night or
+  not. Or a night's `ended: "no"` naming, in `endedFrom`, a memory it was shown whole: what holds them, found to be no loss
+  (never once a night has read one there; each that isn't named still holds), or one newer than everything told of the
+  loss, that plainly shows them living these days or takes it back (`livesOn`, a short list on purpose: "he rang this morning"; not "I miss him", "his cousin came", "he came to the lake", "I dreamed he rang") or, after a parting, that
+  they are together again. No answer, nothing named, an edit, a deletion, an undo, `clear` and words in chat release nobody;
+  `test/person-cards-night.test.ts` ("what releases someone, and what never does") has each against each. Someone held is
+  asked about `ASK_HELD` nights running, then every `ASK_HELD_MS`, sooner with news; a confidence that holds them comes first
+  in the night's list of confidences. Plain `unhide` lifts only a
+  request, and says what still holds someone (`person-cards-show` lists who, since when, why, by memory id, and the command that lifts it). When unsure, hide:
   talk of things that die ("killed the process") counts for nothing only in a sentence with nobody in it.
-  Such a memory erased before any night (`holdForErased`): the card stays held, with no word kept of why, until a night
-  names a newer memory of them, themselves ("his cousin brought soup" is not one). "Until I'm ready" has no end; "for a while" does, and then the person is back when named,
+  Such a memory erased before any night (`holdForErased`): the card stays held, with no word kept of why, by the same rule. "Until I'm ready" has no end; "for a while" does, and then the person is back when named,
   and at the start only once the owner has spoken of them.
   `test/card-losses.test.ts` holds the wordings, both sides, and every change runs against all of it. `noLonger` takes
   a fact, or every fact from a memory, or a relation off, holds nothing, and refuses an id it can't place. `unfair`
