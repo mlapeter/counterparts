@@ -112,6 +112,7 @@ export {
   hintsForReader,
   prefaceLine,
   readSentinel,
+  resealed,
   spliceBeforeSentinel,
   withHeadFields,
 } from "./briefing-delivery.js";

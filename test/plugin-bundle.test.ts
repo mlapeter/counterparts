@@ -95,7 +95,9 @@ const FILE_MARGIN = 510;
 // 2026-12-10 (DEL1): a delete's mentions (self/mentions.ts, read by the page, the summaries, the handoffs, the
 // console's removal and the night) took the directory flavor's split bundle to 443; its margin moved to 450, 62
 // under the limit.
-const MARGINS: Record<string, number> = { full: FILE_MARGIN, directory: 450, core: 420, sidebar: 250 };
+// 2026-12-23: person cards (six modules: confided, person-card, its two showings, the night step, card-fact) took the
+// directory to 452; its margin moved to 460, 52 under the limit.
+const MARGINS: Record<string, number> = { full: FILE_MARGIN, directory: 460, core: 420, sidebar: 250 };
 const withinMargin = (flavor: string, count: number): void => {
   const margin = MARGINS[flavor] ?? FILE_MARGIN;
   if (count > margin) {

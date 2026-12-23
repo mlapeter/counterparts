@@ -16,8 +16,7 @@
  */
 import type { Counterpart } from "./counterpart.js";
 import type { CardsAtStart } from "./counterpart-types.js";
-import { laneHeading, moreLine } from "./self/briefing.js";
-import { resealed } from "./self/briefing-delivery.js";
+import { laneHeading, moreLine, resealed } from "./self/briefing.js";
 import { OWNER_CARD_ID, cardPeople, cardRecord, ownerCoreId, readPersonCard } from "./person-card.js";
 import type { PersonCard, PersonCardFact, Relation } from "./person-card.js";
 import { CARDS_START_HEADER, CARD_LIMITS, contentWords, factLine, openHere, shared, usable } from "./person-cards-show.js";

@@ -59,7 +59,7 @@ function household(): Record<string, string> {
   add("Corwin", 6, { facts: ["Keeps bees on a roof."] });
   add("Birgit", 5, { facts: ["Runs the ferry kiosk."] });
   add("Anselm", 4, { facts: ["Paints shop doors."] });
-  add("Marisol", 1, { role: "partner", facts: ["Mends clocks in a shed.", "Allergic to walnuts."] });
+  add("Odalys", 1, { role: "partner", facts: ["Mends clocks in a shed.", "Allergic to walnuts."] });
   add("Pia", 1, { role: "child", facts: ["Learning to juggle."] });
   add("Rufus", 1, { role: "child", facts: [] });
   add("Odile", 3, { facts: ["Teaches knots."] });
@@ -104,6 +104,21 @@ for (const shape of ["on", "off"] as const) {
       expect(w.shown()).toEqual([]);
     }, 60_000);
 
+    test("a card's facts are nowhere in a start but its cards, and the memories behind them stay", () => {
+      const id = w.person("Odalys");
+      const made = w.card(id, { role: "partner", facts: [{ text: "Mends clocks in a shed.", source: "Odalys showed me the shed where she mends clocks." }, "Grew up on a barge."] });
+      lived(shape);
+      for (const [i, mode] of (["off", "named", "named-and-start"] as const).entries()) {
+        w.show(mode);
+        const out = w.start(S(i + 1), { budget: BUDGET });
+        const rest = out.replace(cards(out), "");
+        expect(cards(out) === "").toBe(mode !== "named-and-start");
+        expect(`${mode} ${rest}`).not.toContain("Mends clocks in a shed.");
+        for (const said of ["Grew up on a barge", ...made.facts]) expect(`${mode} ${rest}`).not.toContain(said);
+        expect(`${mode} ${rest}`).toContain("showed me the shed where she mends clocks");
+      }
+    }, 60_000);
+
     test("a start with room: the owner, partner and children first, then who was most about lately, no AI; nothing gives way", () => {
       const ids = household();
       lived(shape);
@@ -112,12 +127,12 @@ for (const shape of ["on", "off"] as const) {
       const out = w.start(S(1), { budget: BUDGET, source: "compact" });
       intact(out);
       const lines = cards(out).split("\n").slice(1);
-      expect(lines.map((l) => /^- (\w+):/u.exec(l)?.[1])).toEqual(["Ottoline", "Marisol", "Pia", "Corwin", "Birgit", "Anselm"]);
+      expect(lines.map((l) => /^- (\w+):/u.exec(l)?.[1])).toEqual(["Ottoline", "Odalys", "Pia", "Corwin", "Birgit", "Anselm"]);
       expect(Buffer.byteLength(`${cards(out)}\n\n`)).toBeLessThanOrEqual(CARD_LIMITS.START_BYTES);
       expect(cards(out)).not.toContain("mem_");
       const [row] = w.shown();
       expect(row).toMatchObject({ via: "start", reason: "shown", displaced: { open: { items: 0, ids: [], bytes: 0 }, elsewhere: { items: 0, ids: [], bytes: 0 } } });
-      expect((row?.["people"] as string[]).slice(0, 2)).toEqual([OWNER_CARD_ID, ids["Marisol"] as string]);
+      expect((row?.["people"] as string[]).slice(0, 2)).toEqual([OWNER_CARD_ID, ids["Odalys"] as string]);
       // Every other block is the block it was.
       const rest = (t: string): string[] => body(t).split("\n\n").slice(1, -1).filter((p) => !p.startsWith(CARDS_START_HEADER));
       expect(rest(out)).toEqual(rest(before));
@@ -202,7 +217,7 @@ describe("beside a reminder", () => {
 
 describe("then named", () => {
   test("shown at the start, not again when named, unless another fact fits what was said", () => {
-    const id = w.person("Marisol");
+    const id = w.person("Odalys");
     w.card(id, { role: "partner", facts: ["Keeps the walnut trees.", "Mends clocks in a shed.", "Grew up on a barge.", "Sings alto in the harbour choir."] });
     w.c.revisePage("## Core\n\nI keep the garden ledger.", { reason: "first", by: "owner" });
     lived();
@@ -210,9 +225,9 @@ describe("then named", () => {
     const start = cards(w.start(S(1), { budget: BUDGET }));
     const left = ["walnut", "clocks", "barge", "choir"].filter((x) => !start.includes(x));
     expect(left).toHaveLength(1);
-    expect(w.say(S(1), "Marisol rang.")).not.toContain(CARDS_NAMED_HEADER);
+    expect(w.say(S(1), "Odalys rang.")).not.toContain(CARDS_NAMED_HEADER);
     for (let i = 0; i < 8; i++) w.memory(`About the ${left[0] as string}, page ${String(i)}: the ${left[0] as string} in question, again.`, { title: `${left[0] as string} page ${String(i)}` });
-    const out = w.say(S(1), `Did Marisol say anything about the ${left[0] as string}?`);
+    const out = w.say(S(1), `Did Odalys say anything about the ${left[0] as string}?`);
     const named = out.slice(out.indexOf(CARDS_NAMED_HEADER));
     expect(out).toContain(CARDS_NAMED_HEADER);
     expect(named).toContain(left[0] as string);
@@ -250,19 +265,19 @@ describe("who is closest", () => {
     // Corwin's visits are old: the month's use is Birgit's.
     for (const m of cp.store.memoriesNaming(ids["Corwin"] as string)) w.sql(`update memories set last_used_day = -60 where id = '${m}'`);
     const names = (rule: "recent" | "all-time"): string[] => closestPeople(cp, { rule }).map((p) => p.name);
-    expect(names("recent")).toEqual(["Marisol", "Pia", "Birgit", "Anselm", "Odile"]);
-    expect(names("all-time")).toEqual(["Marisol", "Pia", "Corwin", "Birgit", "Anselm"]);
+    expect(names("recent")).toEqual(["Odalys", "Pia", "Birgit", "Anselm", "Odile"]);
+    expect(names("all-time")).toEqual(["Odalys", "Pia", "Corwin", "Birgit", "Anselm"]);
   });
 });
 
 describe("who doesn't get them", () => {
   test("a confided fact, a closed folder's fact; an observer writes nothing", () => {
-    w.card(w.person("Marisol"), { role: "partner", facts: ["Leaving the bakery, but don't tell Anselm.", { text: "Owes the ledger club.", scope: w.there }, "Bakes rye."] });
+    w.card(w.person("Odalys"), { role: "partner", facts: ["Leaving the bakery, but don't tell Anselm.", { text: "Owes the ledger club.", scope: w.there }, "Bakes rye."] });
     w.c.revisePage("## Core\n\nI keep the garden ledger.", { reason: "first", by: "owner" });
     lived();
     w.show("named-and-start");
     w.scopes({ [w.here]: "on", [w.there]: "off" });
-    expect(cards(w.start(S(1), { budget: BUDGET }))).toBe(`${CARDS_START_HEADER}\n- Marisol: Bakes rye.`);
+    expect(cards(w.start(S(1), { budget: BUDGET }))).toBe(`${CARDS_START_HEADER}\n- Odalys: Bakes rye.`);
     const n = w.shown().length;
     w.scopes({ [w.here]: "observer", [w.there]: "off" });
     w.start(S(2), { budget: BUDGET });
@@ -275,7 +290,7 @@ describe("who doesn't get them", () => {
     w.show("named-and-start");
     const server = new McpServer({ counterpart: w.c, scope: w.here, host: CLAUDE_AI_HOST, env: {}, lifecycle: { spawner: () => ({ pid: 4242 }) } });
     const text = JSON.stringify(await server.call("wake", {}));
-    expect(text).toContain("- Marisol: Mends clocks in a shed.");
+    expect(text).toContain("- Odalys: Mends clocks in a shed.");
     expect(w.shown()).toHaveLength(1);
     const whole = server.hookWake({ fitBytes: 9_000 });
     expect(JSON.stringify(whole.result)).toContain(CARDS_START_HEADER);

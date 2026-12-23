@@ -2148,7 +2148,7 @@ export class Counterpart {
   /**
    * PERSON CARDS ON THIS ROAD (`person-cards-start.ts`): under everything else,
    * in spare room, then in what "Today, elsewhere" and "Still open" can give.
-   * No ceiling reported: nothing gives way. Never throws.
+   * Neither a budget nor a host's ceiling known: nothing gives way. Never throws.
    */
   private withStartCards(result: WakeResult, here: WakeHere, on: CardsAtStart, open: readonly string[]): { result: WakeResult; cards: StartCardsShown | null } {
     const none = { result, cards: null };
@@ -2157,7 +2157,7 @@ export class Counterpart {
       if (seats.people.length === 0) return none;
       const fields = here.headFields ?? [];
       const headCost = fields.length === 0 ? 0 : byteLength(`${fields.join(" ")} `) + WAKE_BYTE_COUNTS;
-      const most = this.reportedBudget === null ? Infinity : Math.min(this.reportedBudget, on.ceiling ?? Infinity);
+      const most = Math.min(this.reportedBudget ?? Infinity, on.ceiling ?? Infinity);
       const spare = Math.max(0, most - result.bytes - headCost - WAKE_BYTE_COUNTS);
       const today = this.store.today();
       const held = (id: string): boolean => (this.store.row(id)?.event_date ?? "9999") <= today;

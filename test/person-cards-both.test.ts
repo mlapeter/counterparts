@@ -22,15 +22,15 @@ const TALK = "aaaa1111-0000-4000-8000-000000000301";
 const LATER = "aaaa1111-0000-4000-8000-000000000302";
 
 test("remembered, written by the night, shown at the start and when named; a confidence told after comes off", async () => {
-  const marisol = w.person("Marisol");
+  const odalys = w.person("Odalys");
   setCardsWriting(w.c.store, "on");
   w.c.revisePage("## Core\n\nI keep the garden ledger.", { reason: "first", by: "owner" });
   const remember = async (text: string): Promise<string> => {
     const s = new McpServer({ counterpart: w.c, session: TALK, scope: w.here, registryDir: w.store, env: {} });
     return (await s.call("remember", { session: TALK, text, saidBy: "owner" })).structuredContent["id"] as string;
   };
-  const clocks = await remember("Marisol is my partner and she mends clocks.");
-  const boat = await remember("Marisol grew up on a barge.");
+  const clocks = await remember("Odalys is my partner and she mends clocks.");
+  const boat = await remember("Odalys grew up on a barge.");
   const open = (): Counterpart => Counterpart.open({ dir: w.store, timeZone: "UTC", budgetBytes: 9_000 });
   const seat: Seat<NightAnswer> = {
     name: "test",
@@ -43,7 +43,7 @@ test("remembered, written by the night, shown at the start and when named; a con
           await s.call("dream", {
             session: ask.session,
             phase: "cards",
-            people: [{ id: marisol, kind: "person", relation: "partner", relationFrom: [clocks], facts: [{ text: "Mends clocks.", from: [clocks] }, { text: "Raised aboard a barge.", from: [boat] }], best: [boat] }],
+            people: [{ id: odalys, kind: "person", relation: "partner", relationFrom: [clocks], facts: [{ text: "Mends clocks.", from: [clocks] }, { text: "Raised aboard a barge.", from: [boat] }], best: [boat] }],
           });
         } finally {
           c.close();
@@ -57,16 +57,16 @@ test("remembered, written by the night, shown at the start and when named; a con
   w.show("named-and-start");
   const start = w.start(LATER, { budget: 9_000 });
   const line = start.slice(start.indexOf(CARDS_START_HEADER)).split("\n")[1] ?? "";
-  expect(line).toStartWith("- Marisol:");
+  expect(line).toStartWith("- Odalys:");
   expect(line).toContain("Raised aboard a barge.");
   // The other fact is in the wake's own words already, so the card leaves it out.
   expect(start.slice(0, start.indexOf(CARDS_START_HEADER))).toContain("mends clocks");
   w.show("named");
-  const named = w.say(TALK, "Marisol rang about dinner.");
+  const named = w.say(TALK, "Odalys rang about dinner.");
   expect(named.slice(named.indexOf(CARDS_NAMED_HEADER))).toContain("Raised aboard a barge.");
 
-  await remember("Marisol grew up on a barge, raised aboard it, but don't tell anyone she told me.");
-  const after = w.say("aaaa1111-0000-4000-8000-000000000303", "Marisol rang about dinner again.");
+  await remember("Odalys grew up on a barge, raised aboard it, but don't tell anyone she told me.");
+  const after = w.say("aaaa1111-0000-4000-8000-000000000303", "Odalys rang about dinner again.");
   const at = after.indexOf(CARDS_NAMED_HEADER);
   expect(at < 0 ? "" : after.slice(at)).not.toContain("barge");
 }, 120_000);
