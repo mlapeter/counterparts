@@ -204,6 +204,30 @@ describe("endings, and who said it (decisions 16, 17, 20)", () => {
     const out = shows(w.start(S(1), { budget: BUDGET }));
     expect(out).toMatch(/- Odalys: Mends clocks in a shed \(you said, \p{L}+ \d{4}\)\.$/u);
   });
+  test("once a night has read it: no seat at the start for either, and by name only what is past", () => {
+    w.whose = true;
+    const ended = (name: string, role: "partner" | "child", how: "died" | "ended", said: string, facts: string[]): void => {
+      const id = w.person(name);
+      w.card(id, { role, facts });
+      const why = w.memory(said, { saidBy: "owner" });
+      const key = `person.card.${id}`;
+      const rec = JSON.parse(w.c.store.getMeta(key) as string) as Record<string, unknown>;
+      w.c.store.setMeta(key, JSON.stringify({ ...rec, checkedAt: Date.now() + 1, over: { how, sure: true, at: { [why]: w.c.store.row(why)?.content_hash } } }));
+    };
+    w.card(w.person("Birgit"), { facts: ["Runs the ferry kiosk."] });
+    for (let i = 0; i < 3; i++) w.memory(`Birgit came round, visit ${String(i)}, and talked a while.`);
+    ended("Odalys", "partner", "ended", "Odalys and I broke up.", ["Mends clocks in a shed."]);
+    ended("Pia", "child", "died", "Pia died in the spring.", ["Collects sea glass.", "Loved the red boat."]);
+    lived();
+    w.show("named-and-start");
+    const out = shows(w.start(S(1), { budget: BUDGET }));
+    expect(out).toContain("Birgit");
+    for (const gone of ["Odalys", "Pia"]) expect(out).not.toContain(gone);
+    const named = w.say(S(2), "I was thinking of Pia today.");
+    expect(named).toContain("- Pia (has died): Loved the red boat");
+    expect(named).not.toContain("Collects sea glass");
+  });
+
   for (const [said, seat] of [["Odalys died last night.", false], ["Odalys and I broke up.", false], ["Odalys left me.", false], ["Please don't bring Odalys up again.", false], ["Odalys rang about the hedge.", true]] as const) {
     test(`from the moment it is said, at the start and when named: ${said}`, () => {
       const id = w.person("Odalys");

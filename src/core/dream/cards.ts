@@ -63,7 +63,7 @@ import { ownerNames } from "../sleep/index.js";
 import { isReaderHostRow, saidByOf } from "../store/index.js";
 import type { MemoryRow, SaidBy, Store } from "../store/index.js";
 import { isTold } from "../told.js";
-import { heardFrom, maySayTurn, pastTense, saysDied, saysEnded, saysTogetherAgain, saysWhose, sensitive, unfair } from "../card-words.js";
+import { HEALTH_SAID_BY_OWNER, heardFrom, maySayTurn, pastTense, saysDied, saysEnded, saysTogetherAgain, saysWhose, sensitive, unfair } from "../card-words.js";
 import { isNightRow } from "./slices.js";
 
 export const CARDS_TUNABLES = {
@@ -837,6 +837,8 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
       // Together again, or never so: a memory the ending wasn't read from has to say it.
       else if (how === "no" && r.over?.sure === true && r.over.how !== "no" && !tells.some((x) => !Object.hasOwn(r.over?.at ?? {}, x))) refused.push(`${id}: ended "no": name the memory that says so, in endedFrom`);
       else if (how === "no" && r.over?.sure === true) r = { ...r, over: { how, sure: true, at: { ...r.over.at, ...atOf(tells) } } };
+      // A death no cited memory says in so many words waits for a second night to read it so too: shown wrong, it is the worst a card could say.
+      else if (how === "died" && !(r.over?.how === "died" && !r.over.sure) && !tells.some((x) => saysDied(wordsOf(store.row(x) as MemoryRow), who.names))) r = { ...r, over: { how, sure: r.over?.how === "died", at: atOf(tells) } };
       else if (how !== null) r = { ...r, over: { how, sure: true, at: atOf(how === "no" ? [...new Set([...tells, ...shown.shown.filter((x) => endingIn(r, store.row(x) as MemoryRow, who.names) !== null)])] : tells) } };
       else if (!isOwner && how === null) {
         const unsaid = shown.shown.filter((x) => usable(x) !== null && endingIn(r, store.row(x) as MemoryRow, who.names) !== null);
@@ -1333,7 +1335,7 @@ export function cardsPrompt(input: { readonly session: string; readonly ownerNam
     "     - `noLonger`: the ids of facts or best memories that were wrong or aren't so any more, and \"relation\" if the relation isn't. They come off, nothing is held as a secret, and the right fact may be written tonight.",
     `     - \`leaveOut\`: the id of the memory in which ${who} asks not to be reminded of this person or not to talk about them, if there is one. Their card is then out of sight.`,
     `     - \`facts\`: [{"text", "from", "replaces"}]. At most ${String(CARDS_TUNABLES.FACTS_PER_NIGHT)} tonight for everyone together, so choose. Standing things: food and allergies, family, work, what they love, how they like things done, a plan that names them. Not a passing event, nor something said in anger.`,
-    "       FAIR TO THEM, as if they might read it: no judgement of their character, no illness, diagnosis or addiction, no former name, and nothing private that somebody else told. A claim that isn't their own or " + `${who}'s says whose it is ("Tamsin says ..."). Leave out what you wouldn't say with them in the room.`,
+    "       FAIR TO THEM, as if they might read it: no judgement of their character, " + (HEALTH_SAID_BY_OWNER ? `an illness only if ${who} said it, ` : "no illness, diagnosis or addiction, ") + "no former name, and nothing private that somebody else told. A claim that isn't their own or " + `${who}'s says whose it is ("Tamsin says ..."). Leave out what you wouldn't say with them in the room.`,
     `       \`text\`: one short sentence, up to ${String(CARDS_TUNABLES.FACT_CHARS)} characters, in the third person ("Her sister lives in Bergen", never "my sister"), keeping their own words where you can. If it is about your own family, say "the assistant's". Seen twice or more: "usually". Seen once: say "once".`,
     "       `from`: the ids of the memories it comes from, from the whole ones only. `replaces`: the id of a fact on the card that this one updates.",
     "       What someone said outranks what you worked out, and their newest word wins. Leave out a guess that disagrees with them.",

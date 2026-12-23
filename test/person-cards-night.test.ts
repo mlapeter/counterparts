@@ -761,6 +761,28 @@ describe("fair to the person on the card (decisions 16 to 20)", () => {
     expect(card(wen)?.best.map((b) => b.id)).toEqual([taught]);
   });
 
+  test("a death told in no word the code knows is said only when a second night reads it so too", async () => {
+    const { wen, src } = await partner();
+    const id = await remember("The chapel was full for Wennick and we said goodbye in the rain.");
+    const answer = { ended: "died", endedFrom: [id], facts: [{ text: "Practised brass each evening.", from: [src] }] };
+    await night(() => one(wen, answer));
+    expect(card(wen)).toBeNull();
+    nextDay();
+    await night(() => one(wen, answer));
+    expect(card(wen)).toMatchObject({ died: true });
+    nextDay();
+    await remember("Wennick's sister rang about the brass.");
+    await night(() => one(wen, { ended: "died", endedFrom: [id] }));
+    expect(card(wen)).toMatchObject({ died: true });
+  });
+
+  test("a relation is taken off by \"none\"", async () => {
+    const { wen } = await partner();
+    await remember("Wennick rang about the hedge again.");
+    expect((await night(() => one(wen, { relation: "none" }))).refused).toEqual([]);
+    expect(card(wen)).toMatchObject({ role: null });
+  });
+
   test("a death that wasn't one is put right, and stays so", async () => {
     const { wen } = await partner();
     const joke = await remember("Wennick died on stage in the second act, to great applause.");
@@ -907,7 +929,8 @@ describe("fair to the person on the card (decisions 16 to 20)", () => {
     await night(() => one(wen, { facts: [{ text: "Practises the tuba.", from: [b], replaces: fact }] }));
     expect((await cli("person-cards-show", "clear")).said).toContain("2 facts erased");
     expect(card(wen)).toBeNull();
-    for (const f of ["counterparts.sqlite", "counterparts.sqlite-wal"]) if (existsSync(join(dir, f))) expect(readFileSync(join(dir, f)).includes("Practises the tuba.")).toBe(false);
+    expect(existsSync(join(dir, "counterparts.sqlite"))).toBe(true);
+    for (const f of ["counterparts.sqlite", "counterparts.sqlite-wal", "cache/cache.sqlite", "cache/cache.sqlite-wal"]) if (existsSync(join(dir, f))) expect(readFileSync(join(dir, f)).includes("Practises the tuba.")).toBe(false);
     using((c) => {
       for (const id of c.store.cardFactIds()) expect(c.store.row(id)?.body).toBe("");
       expect([...c.store.metaWithPrefix("person.card.").keys(), ...c.store.metaWithPrefix("cards.night.").keys()]).toEqual([]);
