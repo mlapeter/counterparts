@@ -2937,3 +2937,13 @@ Test: `test/they-said.test.ts`.
   (none before), and the thing was still passed on six times in ten (eight before).
 - **Line breaks:** a paragraph or list break ends a sentence (`BREAK`, carried through the flattening); a single line
   break doesn't, since text wrapped by hand breaks inside sentences.
+
+## 2026-12-23 — `updates` says the old text leaves view (lightly held)
+
+After an update, recall and the title lines show the new memory in the old one's place, and the old one as a title.
+The field said only "Id of a memory this revises", so a model wrote the news and a lasting fact that rode in the old
+memory went out of view with it. The field now adds "The old text leaves view: repeat what still holds.", once, in
+`UPDATES_TEXT` (both write tools); the manual's "Remembering well" says the same. Words only.
+
+The trim of 2026-11-13 cut `how`'s "the old one fades once and is shown as earlier" for size, not because it misled.
+The risk to watch is the opposite slip: an outdated detail repeated as if it still held.

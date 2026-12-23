@@ -533,9 +533,12 @@ const HOW_PROPERTY = {
   description: "With updates: changed (default), corrected (the old was wrong), open (both stand).",
 } as const;
 
-/** The id a memory revises, said once for both write tools. */
+/**
+ * The id a memory revises, said once for both write tools. "Leaves view" (2026-12-23): recall and the
+ * title lines show the new memory in place of the old, which is left as a title; nothing said so here.
+ */
 const UPDATES_TEXT =
-  "Id of a memory this revises. To close a done one: its id with `eventDate: \"none\"` or `unresolved: false`, and a line saying it is done; a repeating reminder done this once: status \"done\", no eventDate.";
+  "Id of a memory this revises. The old text leaves view: repeat what still holds. To close a done one: its id with `eventDate: \"none\"` or `unresolved: false`, and a line saying it is done; a repeating reminder done this once: status \"done\", no eventDate.";
 
 /** Settling two memories that already exist, on `remember` (2026-09-29). */
 const SETTLE_PROPERTY = {

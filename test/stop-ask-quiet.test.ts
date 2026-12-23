@@ -670,6 +670,10 @@ describe("the person reads one line, the model reads two (decision 1)", () => {
     // On the fields themselves, which the host serves whole:
     const item = ["properties", "memories", "items", "properties"];
     expect(fieldDescription("session_end", ...item, "updates")).toContain("Id of a memory this revises");
+    // What an update does to the old words (2026-12-23), on both write tools.
+    for (const words of [fieldDescription("session_end", ...item, "updates"), fieldDescription("remember", "properties", "updates")]) {
+      expect(words).toContain("The old text leaves view: repeat what still holds.");
+    }
     // The scale, framed by attention (2026-10-10, Group 1c; the whole of it is the manual's since trim PR 2).
     expect(fieldDescription("session_end", ...item, "salience")).toContain("how much it caught you; unset for routine");
     expect(fieldDescription("session_end", "properties", "memories")).toContain(
