@@ -5077,7 +5077,7 @@ export class Store {
   feelingsSince(sinceMs: number): FeelingRow[] {
     return this.ops.all<FeelingRow>(
       `SELECT f.* FROM feelings f JOIN memories m ON m.id = f.memory_id
-        WHERE f.created_at >= ? AND m.archived = 0 AND m.superseded_by IS NULL${this.notMergedAway("m")}
+        WHERE f.created_at >= ? AND m.archived = 0 AND m.superseded_by IS NULL${this.notMergedAway("m")}${this.notCarriedOn("f", "m")}
         ORDER BY f.created_at DESC, f.rowid DESC`,
       sinceMs,
     );
@@ -5093,7 +5093,7 @@ export class Store {
   feelingsLive(): (FeelingRow & { birth_day: number })[] {
     return this.ops.all<FeelingRow & { birth_day: number }>(
       `SELECT f.*, m.birth_day AS birth_day FROM feelings f JOIN memories m ON m.id = f.memory_id
-        WHERE m.archived = 0 AND m.superseded_by IS NULL${this.notMergedAway("m")}
+        WHERE m.archived = 0 AND m.superseded_by IS NULL${this.notMergedAway("m")}${this.notCarriedOn("f", "m")}
         ORDER BY f.created_at, f.rowid`,
     );
   }
@@ -5109,6 +5109,24 @@ export class Store {
   private notMergedAway(m: string): string {
     if (!this.hasTable("contradictions")) return "";
     return ` AND ${m}.id NOT IN (SELECT over FROM contradictions WHERE state = 'settled' AND source = 'dream-merge' AND over IS NOT NULL)`;
+  }
+
+  /**
+   * A FEELING CARRIED ON BY AN UPDATE (2026-12-21): a `changed` settle leaves the earlier memory live, and a revision
+   * that sent no feelings copied its feelings onto the new one at their own moment (`server.ts#carryFeelings`). As a
+   * merge's originals (`notMergedAway`), the store-wide reads count that moment once: a feeling on the `over` side of
+   * a standing `changed` pair is left out when the holder carries the same one (whose, emotion, created_at), so it
+   * counts on the newest. A SQL fragment on aliases `f` (the feeling) and `m` (its memory); empty for a file without
+   * the contradictions table.
+   */
+  private notCarriedOn(f: string, m: string): string {
+    if (!this.hasTable("contradictions")) return "";
+    // The holder must still count: one archived (corrected since) or superseded since hides nothing, or the moment
+    // would vanish from every read (A to B changed and carried, then B corrected: A's own row counts again).
+    return ` AND NOT EXISTS (SELECT 1 FROM contradictions c JOIN feelings g ON g.memory_id = c.holds
+          JOIN memories h ON h.id = c.holds AND h.archived = 0 AND h.superseded_by IS NULL
+        WHERE c.state = 'settled' AND c.how = 'changed' AND c.over = ${m}.id
+          AND g.whose = ${f}.whose AND g.emotion = ${f}.emotion AND g.created_at = ${f}.created_at)`;
   }
 
   /**
