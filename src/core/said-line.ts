@@ -31,6 +31,8 @@ export const SAID_LINE_BYTES = 240;
 export const SAID_WHOLE = 0;
 export const SAID_SHORT = 1;
 export const SAID_NAMES = 2;
+/** Sizes only, never said: a handoff's words with nothing beside them, as they were before this rule. */
+export const SAID_BARE = 3;
 
 export interface SaidLine {
   readonly text: string;
@@ -59,6 +61,31 @@ export function sharingAsks(src: { readonly title?: string | null; readonly body
   };
   const inBody = of(src.body);
   return [...new Set(inBody.length > 0 ? inBody : of(src.title ?? ""))];
+}
+
+/** The most bytes of requests said beside a handoff's words, or after a reminder's; past it, the neutral line stands for both. */
+export const ASKS_BYTES = 480;
+
+/** A text's requests, remembered: the wake's shape lays its sections out many times over the same handoffs. */
+const asksMemo = new Map<string, readonly string[]>();
+const ASKS_KEPT = 64;
+function asksIn(body: string): readonly string[] {
+  let asks = asksMemo.get(body);
+  if (asks === undefined) {
+    asks = sharingAsks({ body });
+    if (asksMemo.size >= ASKS_KEPT) asksMemo.clear();
+    asksMemo.set(body, asks);
+  }
+  return asks;
+}
+
+/** What `shown`, some of `body`'s lines, leaves out of who may be told: null for nothing, `CONDITION_LINE` when it is too long to say. */
+export function asksPast(body: string, shown: readonly string[]): string | null {
+  const said = oneLine(shown.join(" "));
+  const missing = asksIn(body).filter((a) => !said.includes(a));
+  if (missing.length === 0) return null;
+  const asks = missing.join(" ");
+  return bytes(asks) <= ASKS_BYTES ? asks : CONDITION_LINE;
 }
 
 export interface SaidOptions {

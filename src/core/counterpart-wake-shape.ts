@@ -47,7 +47,7 @@ import type { HorizonLine } from "./briefing.js";
 import type { Counterpart } from "./counterpart.js";
 import type { WakeHere, WakeSession } from "./counterpart-types.js";
 import { isNightRow, memoryClosedTo } from "./dream/slices.js";
-import { firstRealSentence, leadOf, limitPast, modelWords, seatOf, shortSession, titleInLead, versionOlder } from "./handoff/index.js";
+import { FURTHER_DOWN, firstRealSentence, leadOf, modelWords, seatOf, shortSession, titleInLead, versionOlder } from "./handoff/index.js";
 import type { Handoff } from "./handoff/index.js";
 import { lastExchange, quoteOf, LAST_EXCHANGE_HANDLE } from "./handoff/last-exchange.js";
 import { LAST_HERE_LIFE_DAYS, chaptersOn, placeWords } from "./handoff/last-here.js";
@@ -130,7 +130,7 @@ export interface ShapedWake {
 }
 
 /** The splitter lives in `time.ts` (2026-11-17), beside the dated-sentence pick that reads the same sentences. */
-import { CONDITION_LINE, HANDOFF_CONDITION_LINE, SAID_NAMES, SAID_SHORT, SAID_WHOLE, saidLine } from "./said-line.js";
+import { CONDITION_LINE, HANDOFF_CONDITION_LINE, SAID_BARE, SAID_NAMES, SAID_SHORT, SAID_WHOLE, asksPast, saidLine, sharingAsks } from "./said-line.js";
 import type { SaidLine } from "./said-line.js";
 import { datedSentence, firstSentence } from "./time.js";
 export { firstSentence };
@@ -672,13 +672,28 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
     if (s.held) return byteLength(s.text) <= byteLength(CONDITION_LINE) ? s.text : CONDITION_LINE;
     return terseAt(key) === SAID_SHORT ? s.text : lead;
   };
+  /** A plain reminder due today, whole; a request only its title makes comes after it. */
+  const plainMemo = new Map<string, string>();
+  const plainWords = (c: Cue): string => {
+    let words = plainMemo.get(c.id);
+    if (words === undefined) {
+      const asks = sharingAsks({ title: store.row(c.id)?.title ?? null, body: c.body }).filter((a) => !c.body.includes(a));
+      words = asks.length === 0 ? c.body : `${c.body} — ${asks.join(" ")}`;
+      plainMemo.set(c.id, words);
+    }
+    return words;
+  };
   const holds = (id: string, lead: string): boolean => {
     say("coming", id, lead);
     return saidMemo.get(`${id} ${lead}`)?.held === true;
   };
+  // Laid out many times over: each handoff's text is searched once (review of ed2c1db23).
+  const handoffMemo = new Map<string, SaidLine>();
   const sayHandoff = (key: SectionKey, body: string, lead: string): string => {
-    const s = saidLine({ title: null, body }, { lead });
-    if (terseAt(key) === SAID_WHOLE || (terseAt(key) === SAID_SHORT && !s.held)) return handoffSaid(body, lead);
+    const memo = `${lead}\n${body}`;
+    const s = handoffMemo.get(memo) ?? saidLine({ title: null, body }, { lead });
+    handoffMemo.set(memo, s);
+    if (terseAt(key) === SAID_WHOLE || (terseAt(key) === SAID_SHORT && !s.held)) return s.text === CONDITION_LINE ? HANDOFF_CONDITION_LINE : s.text;
     return s.held ? HANDOFF_CONDITION_LINE : lead;
   };
   /** The id a line gained with this rule: left off again, with the "…", when its section is short of room. */
@@ -719,7 +734,7 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
     const tail = here?.sessions === undefined || noHandoffs ? null : openHereLine(liveHere, at, zone);
     // A sunk handoff said as Still open's ask isn't also its pointer line here (SO1 step 4: shown once).
     const olderPick = pickOlder(owed?.kind === "handoff" ? hs.filter((h) => h.id !== owed.id) : hs);
-    const build = (n: { lead: number; since: number; older: number; said: boolean }): { lines: string[]; leadBytes: number; named: string[] } => {
+    const build = (n: { lead: number; since: number; older: number; said: boolean; neutral: boolean }): { lines: string[]; leadBytes: number; named: string[] } => {
       const out = ["Where this folder stands:"];
       let leadSize = 0;
       // The memory ids the handoff lines shown name (B2); a stepped-down pointer names none.
@@ -733,12 +748,15 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
         stepped = `Last handoff, ${seat}, ${monthDay(newest.writtenOn)} (${ageOf(newestAt ?? startOfLocalDay(newest.writtenOn, zone))} old; ${plural(sinceSessions, "session")} here since${amongWords}): recall ${newest.id}`;
         leadSize = byteLength(`${stepped}\n`);
       } else {
-        const lead = leadOf(newest.body, n.lead, leadBytes);
+        // Its words with what it says of who may be told, or the neutral line for both.
+        const own = leadOf(newest.body, n.lead, leadBytes);
+        const asks = terseAt("folder") === SAID_BARE ? null : asksPast(newest.body, own.lines);
+        const lead = asks === null ? own : { cut: true, lines: n.neutral || asks === CONDITION_LINE ? [HANDOFF_CONDITION_LINE] : [...own.lines, `${FURTHER_DOWN}${asks}`] };
         const seat = seatOf(newest.body) ?? `session ${shortSession(newest.session)}`;
         const when = `${monthDay(newest.writtenOn)}${newestAt === null ? "" : ` ${localStamp(newestAt, zone).split(" ")[1] ?? ""}`}`;
         const written = newest.build ?? (newest.session !== null ? safe(() => here?.openedWith?.(newest.session as string) ?? null, null) : null);
         const delta = written !== null && installed !== null && versionOlder(written, installed) ? `; ${written} then, ${installed} now` : "";
-        const head = `Handoff, ${seat}, ${when} (${ageOf(newestAt ?? startOfLocalDay(newest.writtenOn, zone))} old${delta}${amongWords}). ${lead.cut ? (limitPast(newest.body, lead.lines) ? "it holds a condition further down, open it first: " : "whole: ") : ""}recall ${newest.id}`;
+        const head = `Handoff, ${seat}, ${when} (${ageOf(newestAt ?? startOfLocalDay(newest.writtenOn, zone))} old${delta}${amongWords}). ${lead.cut ? "whole: " : ""}recall ${newest.id}`;
         out.push(head, ...lead.lines.map((l) => `  ${l}`));
         for (const l of lead.lines) named.push(...(l.match(MEMORY_ID) ?? []));
         leadSize = byteLength(`${head}\n`) + lead.lines.reduce((x, l) => x + byteLength(`  ${l}\n`), 0);
@@ -784,13 +802,14 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
       if (n.said && said !== null) out.push(said.line);
       return { lines: out, leadBytes: leadSize, named };
     };
-    const most = newest === undefined || stepDown ? 1 : Math.max(1, leadOf(newest.body, leadLines, leadBytes).lines.length);
-    const n = { lead: most, since: Math.min(SHAPE.SINCE_SHOWN, sinceLines.length), older: Math.min(SHAPE.OLDER_SHOWN, olderPick.length), said: said !== null };
+    const most = newest === undefined || stepDown || terseAt("folder") === SAID_SHORT ? 1 : Math.max(1, leadOf(newest.body, leadLines, leadBytes).lines.length);
+    const n = { lead: most, since: Math.min(SHAPE.SINCE_SHOWN, sinceLines.length), older: Math.min(SHAPE.OLDER_SHOWN, olderPick.length), said: said !== null, neutral: terseAt("folder") === SAID_NAMES };
     const size = (): number => byteLength(blockOf(build(n).lines));
     while (size() > b && n.older > 0) n.older -= 1;
     while (size() > b && n.since > 1) n.since -= 1;
     if (size() > b && n.said) n.said = false;
     while (size() > b && n.lead > 1) n.lead -= 1;
+    if (size() > b) n.neutral = true;
     if (size() > b && n.since > 0) n.since = 0;
     const lines = build(n);
     // Nothing under the head (a host with no handoffs, nothing since): no section.
@@ -880,7 +899,7 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
       return s === null || s.first === s.last ? "" : ` (${spanWords(s)})`;
     };
     const named = (c: Cue): string => say("coming", c.id, c.title);
-    const dueLine = (c: Cue): string => `- Due today${dueSpan(c)} · ${c.plain ? c.body : named(c)}${unconf(c)}${updatedWords(c.id)}${settlesWords(c)} [${c.id}]`;
+    const dueLine = (c: Cue): string => `- Due today${dueSpan(c)} · ${c.plain ? plainWords(c) : named(c)}${unconf(c)}${updatedWords(c.id)}${settlesWords(c)} [${c.id}]`;
     // Told in another session today: its title, not its whole body again (WK3).
     const againLine = (c: Cue): string => `- Due today${dueSpan(c)} · ${named(c)}${unconf(c)}${updatedWords(c.id)}${settlesWords(c)} [${c.id}]`;
     const overdueLine = (c: Cue): string => `- ${c.due === null ? "Overdue" : `${plural(Math.max(1, daysBetween(spanOf(c)?.last ?? c.due, at)), "day")} overdue`} · ${named(c)}${unconf(c)}${updatedWords(c.id)} [${c.id}]`;
@@ -914,9 +933,10 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
     // OTHER FOLDERS' PLAIN REMINDERS DUE TODAY BY NAME (SO1 step 3 fix round): at
     // most two, "folder: title", then "and N more", only when the line still fits.
     // Not one whose title would be said without the request it was kept with: that one is only counted.
-    const otherPlain = other.filter((c) => c.plain && c.today && !holds(c.id, c.title));
-    const among = [here?.scope ?? "", ...otherPlain.flatMap((c) => (c.folder === null ? [] : [c.folder]))];
     const short = (t: string): string => (t.length <= PLAIN_OTHER_TITLE_CHARS ? t : `${t.slice(0, PLAIN_OTHER_TITLE_CHARS - 1).trimEnd()}…`);
+    // Asked of the words as cut (review of ed2c1db23): one sentence can be whole until its cut drops the request.
+    const otherPlain = other.filter((c) => c.plain && c.today && !holds(c.id, short(flatten(c.title))));
+    const among = [here?.scope ?? "", ...otherPlain.flatMap((c) => (c.folder === null ? [] : [c.folder]))];
     const namedParts = otherPlain.length === 0 ? [] : [...otherPlain.slice(0, PLAIN_OTHER_NAMED).map((c) => `${c.folder === null ? "elsewhere" : placeWords(c.folder, among)}: ${short(flatten(c.title))}`), ...(otherPlain.length > PLAIN_OTHER_NAMED ? [`and ${String(otherPlain.length - PLAIN_OTHER_NAMED)} more`] : [])];
     const namedOther = namedParts.join("; ");
     // Overdue is said in other folders' count too (WK3): a count, never their lines (SO1 step 3).
@@ -1121,12 +1141,12 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
   const left = room - byteLength(self.text);
 
   // A plain reminder's room: its whole body, or its title when told in another session (WK3).
-  const plainBytes = cues.filter((c) => c.plain && saysHere(c) && !shownEarlier.has(c.id)).reduce((n, c) => n + byteLength(`- Due today · ${retold.has(c.id) ? say("coming", c.id, c.title) : c.body}${updatedWords(c.id)}${c.settles === null ? "" : ` · settles when ${flatten(c.settles)}`} [${c.id}]\n`), byteLength("Coming up:\n\n"));
+  const plainBytes = cues.filter((c) => c.plain && saysHere(c) && !shownEarlier.has(c.id)).reduce((n, c) => n + byteLength(`- Due today · ${retold.has(c.id) ? say("coming", c.id, c.title) : plainWords(c)}${updatedWords(c.id)}${c.settles === null ? "" : ` · settles when ${flatten(c.settles)}`} [${c.id}]\n`), byteLength("Coming up:\n\n"));
   const summaryBytes = dayEnd === null ? 0 : byteLength(`Yesterday, in day's end's words: ${flatten(dayEnd)}\n\n`);
   const layout = (level: (k: SectionKey) => number): Record<SectionKey, Sec> => {
     for (const k of ORDER) terse.set(k, level(k));
     spareOn.clear();
-    const marks = (k: keyof typeof SHAPE.MARKS_ROOM): number => SHAPE.ROOM[k] + (terseAt(k) === SAID_NAMES ? 0 : SHAPE.MARKS_ROOM[k]);
+    const marks = (k: keyof typeof SHAPE.MARKS_ROOM): number => SHAPE.ROOM[k] + (terseAt(k) >= SAID_NAMES ? 0 : SHAPE.MARKS_ROOM[k]);
     const budgets: Budgets = { ...SHAPE.ROOM, news: marks("news"), folder: marks("folder"), elsewhere: marks("elsewhere"), coming: Math.max(SHAPE.ROOM.coming, plainBytes + SHAPE.COMING_PAST_PLAIN), yesterday: Math.max(SHAPE.ROOM.yesterday, summaryBytes) };
     let sec = compose(budgets);
     // ── the one pass: over, room given back in `GIVE`'s order; a plain reminder's
@@ -1168,15 +1188,24 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
   // with its names alone says less of each, a step at a time; were that not enough,
   // every section says its names alone.
   const linesIn = (s: Sec): number => (s.text.length === 0 ? 0 : s.text.trimEnd().split("\n").length);
-  const brief = layout(() => SAID_NAMES);
+  // Items are counted, not the "(1 more here; recall …)" line that comes when one goes (review of ed2c1db23).
+  const COUNTED: ReadonlySet<SectionKey> = new Set<SectionKey>(["news", "elsewhere", "coming", "open"]);
+  const listed = (k: SectionKey, s: Record<SectionKey, Sec>): number => (COUNTED.has(k) ? s[k].items : linesIn(s[k]));
+  const fewerThan = (a: Record<SectionKey, Sec>, b: Record<SectionKey, Sec>): SectionKey[] => ORDER.filter((k) => listed(k, a) < listed(k, b));
+  const brief = layout((k) => (k === "folder" ? SAID_BARE : SAID_NAMES));
   const levels = new Map<SectionKey, number>();
   let sec = layout(() => SAID_WHOLE);
-  for (const last of [false, true]) {
-    const fewer = ORDER.filter((k) => linesIn(sec[k]) < linesIn(brief[k]));
+  for (const _step of [SAID_SHORT, SAID_NAMES]) {
+    const fewer = fewerThan(sec, brief);
     if (fewer.length === 0) break;
-    for (const k of fewer) levels.set(k, (levels.get(k) ?? SAID_WHOLE) + 1);
+    // The folder's lines give way with them: what a handoff says of who may be told takes room too.
+    for (const k of new Set<SectionKey>([...fewer, "folder"])) levels.set(k, (levels.get(k) ?? SAID_WHOLE) + 1);
     sec = layout((k) => levels.get(k) ?? SAID_WHOLE);
-    if (last && ORDER.some((k) => linesIn(sec[k]) < linesIn(brief[k]))) sec = layout(() => SAID_NAMES);
+  }
+  if (fewerThan(sec, brief).length > 0) {
+    const names = layout(() => SAID_NAMES);
+    // Only for more items: a private title gives way to a longer line, whatever the rest say.
+    if (fewerThan(names, sec).filter((k) => COUNTED.has(k)).length === 0 && fewerThan(sec, names).length > 0) sec = names;
   }
 
   // ── the wake ──
@@ -1947,8 +1976,8 @@ function nightClosedLine(cp: Counterpart, day: number, folders: ReadonlySet<stri
   const clip = (t: string): string => (t.length > max ? `${t.slice(0, max - 1)}…` : t);
   const named = mine.slice(0, OPEN_CLOSE_TUNABLES.MORNING_SHOWN).map((x) => {
     const r = store.row(x.id);
-    const s = r === undefined ? null : saidLine(r, { lead: titleOfRow(r), max });
-    return `${s === null ? x.id : s.held ? s.text : clip(s.text)}${x.why.length === 0 ? "" : ` — ${x.why}`} [${x.id}]`;
+    const s = r === undefined ? null : saidLine(r, { lead: clip(titleOfRow(r)), max });
+    return `${s === null ? x.id : s.text}${x.why.length === 0 ? "" : ` — ${x.why}`} [${x.id}]`;
   });
   const more = mine.length - named.length;
   return `Closed by the night (${String(mine.length)}): ${named.join("; ")}${more > 0 ? `; +${String(more)} more` : ""}. One not done? The reflect tool's phase "reopen", reopen: [its id], puts it back.`;

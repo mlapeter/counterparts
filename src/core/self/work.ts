@@ -498,7 +498,8 @@ export function workLine(id: string, doc: ProseDoc, excerpt: number, bounded = f
   const line = title.length === 0 ? part : `${title} — ${part}`;
   // What it leaves out (2026-12-23, `core/said-line.ts`): "…", or the request about who may be told.
   const rest = saidLine(doc, { lead: part });
-  const words = !rest.cut ? line : rest.held || limitsSharing(title) ? saidLine(doc, { lead: title.length === 0 ? part : title }).text : line.endsWith("…") ? line : `${line} …`;
+  // A short one with a request is said whole: the excerpt alone would drop it (review of ed2c1db23).
+  const words = !rest.cut ? (rest.held ? rest.text : line) : rest.held || limitsSharing(title) ? saidLine(doc, { lead: title.length === 0 ? part : title }).text : line.endsWith("…") ? line : `${line} …`;
   const where = from === undefined ? "" : ` (from ${folderName(from, among)})`;
   return `- ${date}${words}${where} (${id})`;
 }
