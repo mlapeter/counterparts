@@ -499,6 +499,19 @@ export type HorizonReason =
    *  session (§12 G7). A window is days wide; deferring costs nothing. */
   | "high-affect-previous-session";
 
+/** The far end of `Prospective#ahead`'s read, past any date a memory states. */
+const AHEAD_END = "9999-12-31";
+/** How many closed occurrences `Prospective#ahead` steps over to find a repeat's next open one. */
+const AHEAD_OCCURRENCES = 8;
+
+/** A dated memory still ahead (`Prospective#ahead`): the date it comes on, a repeat's next occurrence. */
+export interface DatedAhead {
+  readonly memoryId: string;
+  readonly eventDate: string;
+  readonly anchor?: string;
+  readonly recurring?: Recurrence;
+}
+
 export interface HorizonInput extends ArrivalInput {
   readonly previousSessionHighAffect?: boolean;
 }
@@ -919,6 +932,58 @@ export class Prospective {
       ids: items.map((i) => i.memoryId).join(","),
     });
     return { items, more, told: toldArrivals.sort(byArrivingOrder(input.at)), reason, suppressedWholesale: false, considered };
+  }
+
+  /**
+   * WHAT IS STILL AHEAD OF `at`, HOWEVER FAR (2026-12-22, an experiment; `CounterpartOptions.comingUpAhead`): every
+   * dated memory whose day comes after today and isn't in the horizon yet, as the date it will come on. A READ, and
+   * not an arrival: no window opens, nothing is offered, fired or recorded, and `LEAD_DAYS` stays what it is.
+   *
+   *   - a day or a range that hasn't opened; a month that isn't over (`horizon` never takes one);
+   *   - a repeat once, at its next open occurrence after `at` (a daily one never);
+   *   - not one the predicate refuses, nor a window retired or closed (`firingRowsFor`).
+   *
+   * Reads the dated rows (their index), then each one ahead. Unordered; never throws.
+   */
+  ahead(input: { at: string; day?: number }): DatedAhead[] {
+    if (!isDay(input.at)) return [];
+    const at = input.at;
+    const day = input.day ?? this.store.livedDay();
+    const out: DatedAhead[] = [];
+    const denied = new Set(this.store.deniedIds());
+    const repeating = new Map(this.store.recurringMemories().map((r) => [r.id, r]));
+    // The floor is the month's start: an anchor behind it is a repeat's, and a range running now is the horizon's.
+    const dated = this.store.datedMemories(at, AHEAD_END, { since: at.slice(0, "YYYY-MM".length) });
+    for (const id of new Set([...dated.map((d) => d.id), ...repeating.keys()])) {
+      if (denied.has(id)) continue;
+      const row = this.store.row(id);
+      if (row === undefined || row.superseded_by !== null) continue;
+      const loaded = this.load(id, [], day);
+      if (loaded === null) continue;
+      const p = derive(loaded.memory, loaded.dates, at, this.tunables);
+      if (!p.eligible) continue;
+      const closed = (key: string): boolean => ["suppressed", "expired"].includes(this.firingRowsFor(id).get(key)?.state ?? "");
+      const repeat = repeating.get(id);
+      if (repeat !== undefined) {
+        if (repeat.recurring === "daily") continue;
+        // The next occurrence nobody closed or moved (`closeOccurrence`, a one-time move).
+        let from = addDays(at, 1);
+        for (let i = 0; i < AHEAD_OCCURRENCES; i += 1) {
+          const next = occurrenceOnOrAfter(repeat.eventDate, repeat.recurring, from);
+          const w = next === null ? null : windowFor(next.date, "day", this.tunables, id);
+          if (next === null || w === null) break;
+          if (!closed(w.key)) {
+            out.push({ memoryId: id, eventDate: next.date, anchor: repeat.eventDate, recurring: repeat.recurring });
+            break;
+          }
+          from = addDays(next.date, 1);
+        }
+        continue;
+      }
+      const w = p.windows.find((x) => (x.precision === "month" ? x.lastDay >= at : x.phase === "pending") && !closed(x.key));
+      if (w !== undefined) out.push({ memoryId: id, eventDate: w.eventDate });
+    }
+    return out;
   }
 
   // ── plain items: the one exception to "a cue, not a command" ──────────────

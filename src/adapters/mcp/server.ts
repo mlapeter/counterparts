@@ -299,7 +299,7 @@ import { mentionCount, mentionPlaces, mentionWords, undoMentionWords } from "../
 import { titleCutWords } from "../../core/self/deleted-titles.js";
 import { SET_DOWN_HANDLE, lineOnPage, preparePage, readSetDowns } from "../../core/self/set-down.js";
 import { nominateStory } from "../../core/self/stories.js";
-import { SET_DOWN_LIMITS } from "../../core/self/tunables.js";
+import { COMING_UP_AHEAD, SET_DOWN_LIMITS } from "../../core/self/tunables.js";
 import { REMOVAL_HOLD_MS } from "../../core/store/index.js";
 import type { ManualAsk } from "./manual.js";
 import { writeUpDoor } from "./write-up.js";
@@ -3729,6 +3729,10 @@ export class McpServer {
     const otherFolders = shown(list.otherFolders);
     const total = today.length + overdue.length + passed.length + later.length + otherFolders.length;
     this.emit("mcp.recall.comingup", undefined, { total });
+    // What lies past the look-ahead (`comingUpAhead`), counted, less what this night may not read.
+    const far = (list.further?.cues ?? []).filter((c) => !closed.has(c.id));
+    const further = far.length === 0 ? undefined : { count: far.length, nearest: far[0]?.due ?? null };
+    const furtherWords = further === undefined ? "" : `further: ${String(further.count)} later than ${String(COMING_UP_AHEAD.DAYS)} days, the nearest ${further.nearest ?? "undated"}; recall "still open" lists ${further.count === 1 ? "it" : "them"} under comingUp.`;
     return this.result(
       {
         path: "handle",
@@ -3740,10 +3744,13 @@ export class McpServer {
         passed,
         later,
         otherFolders,
+        ...(further === undefined ? {} : { further }),
         note:
           total === 0
-            ? "Nothing dated is coming up here."
-            : `What's due: today, then overdue (what's owed, newest first), then passed (dated facts whose day went by, nobody owing them; newest first), then later (soonest first), this folder's and what's about you or the owner; then other folders'. Recall an id to read it whole. ${UPDATED_NOTE}`,
+            ? further === undefined
+              ? "Nothing dated is coming up here."
+              : `Nothing dated in the next ${String(COMING_UP_AHEAD.DAYS)} days. ${furtherWords}`
+            : `What's due: today, then overdue (what's owed, newest first), then passed (dated facts whose day went by, nobody owing them; newest first), then later (soonest first), this folder's and what's about you or the owner; then other folders'. Recall an id to read it whole. ${UPDATED_NOTE}${further === undefined ? "" : ` ${furtherWords}`}`,
       },
       false,
     );

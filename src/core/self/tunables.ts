@@ -624,6 +624,13 @@ export const SELF_TUNABLES: SelfTunables = {
 export const WAKE_SHAPE_KEY = "self.wake_shape";
 
 /**
+ * "COMING UP" NAMES WHAT IS AHEAD (2026-12-22, an experiment; `CounterpartOptions.comingUpAhead`, hosted only): the
+ * next `NAMED` dated items, as far as `DAYS` calendar days out; the rest are counted. Three is what the shaped wake
+ * takes with spare room (`LATER_SHOWN_SPARE`); 60 days takes in "in a few weeks" and "next month". Both unmeasured.
+ */
+export const COMING_UP_AHEAD = { NAMED: 3, DAYS: 60 } as const;
+
+/**
  * EVERY LIMIT THE WAKE'S SHAPE SETS (`self.WAKE_SHAPE`, `core/counterpart-wake-shape.ts`),
  * each with its reason (Mike: list them, say why). Bytes are draft 5's judgment,
  * measured on six real days (wake-compare/round-4); counts are what its cold reader

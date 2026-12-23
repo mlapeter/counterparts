@@ -55,10 +55,10 @@ import type { ChapterHere } from "./handoff/last-here.js";
 import { SHAPED_CONTEXT, WAKE_BYTE_COUNTS, flatten, fixedPointTotal, prefaceLine, WAKE_SYSTEM } from "./self/briefing.js";
 import { byteLength } from "./self/identity.js";
 import { readSentinel, settledOver } from "./self/index.js";
-import { WAKE_SHAPE_LIMITS as SHAPE } from "./self/tunables.js";
+import { COMING_UP_AHEAD, WAKE_SHAPE_LIMITS as SHAPE } from "./self/tunables.js";
 import type { WakeDelivery, WakeResult } from "./self/index.js";
 import { craftSince, isWorkMemory, projectFolder, threadPlace, type WorkRule } from "./self/work.js";
-import { addDays, ageWords, daySpan, daysBetween, isDay, localDate, localStamp, monthDay, stampDay, startOfLocalDay } from "./time.js";
+import { addDays, ageWords, daySpan, daysBetween, isDay, localDate, localStamp, monthDay, readableRecurrence, stampDay, startOfLocalDay } from "./time.js";
 import { settlesWhenOf } from "./types.js";
 import { lastNightCloses, OPEN_CLOSE_TUNABLES } from "./open-close.js";
 import { PLAIN_OTHER_NAMED, PLAIN_OTHER_TITLE_CHARS, owedOf, unconfirmedOf } from "./prospective/index.js";
@@ -135,7 +135,7 @@ export { firstSentence };
 
 const plural = (n: number, w: string): string => `${String(n)} ${w}${n === 1 ? "" : "s"}`;
 /** A quiet dated item not in the owner's words (`prospective#unconfirmedOf`, P8 lane H). */
-const UNCONFIRMED_WORDS = " · unconfirmed";
+export const UNCONFIRMED_WORDS = " · unconfirmed";
 const norm = (s: string): string => s.trim().replace(/\/+$/, "");
 
 /** A row's title whole, or its first sentence: never a title cut. */
@@ -200,6 +200,22 @@ export interface Cue {
   readonly unconfirmed?: boolean;
 }
 
+/**
+ * THE HORIZON, AND EVERYTHING DATED AFTER IT (2026-12-22, `CounterpartOptions.comingUpAhead`; `Prospective#ahead`, a
+ * read that offers and records nothing). What the horizon already holds comes first and wins, except a repeat whose
+ * day just went by when its next one is within the look-ahead: that one is said once, by its next date.
+ */
+export function withAhead(cp: Counterpart, at: string, day: number, near: ReturnType<typeof horizonFor>): ReturnType<typeof horizonFor> {
+  const ahead = cp.prospective.ahead({ at, day }).map((a): HorizonLine => {
+    const every = a.anchor === undefined || a.recurring === undefined ? "" : readableRecurrence(a.anchor, a.recurring);
+    return { id: a.memoryId, due: a.eventDate, ...(every === "" ? {} : { every }) };
+  });
+  const until = addDays(at, COMING_UP_AHEAD.DAYS);
+  const next = new Set(ahead.filter((h) => h.every !== undefined && (h.due ?? "") <= until).map((h) => h.id));
+  const still = (h: HorizonLine): boolean => !(h.past === true && next.has(h.id));
+  return { items: near.items.filter(still), more: near.more, moreItems: [...near.moreItems.filter(still), ...ahead], toldItems: near.toldItems.filter(still) };
+}
+
 const NO_FOLDERS: ReadonlySet<string> = new Set();
 
 /** The folders a reader counts as here, as "Still open" reads them. */
@@ -215,11 +231,14 @@ function readerFolders(cp: Counterpart, here: WakeHere | undefined): Set<string>
  * wake, which doesn't say a told one again (2026-09-29); on for the deliberate
  * lookups (`Counterpart#comingUp`, the still-open door's dated list), where a
  * told one past its day is still owed, so overdue, until someone closes it.
+ *
+ * `ahead` (2026-12-22): what comes after the horizon's window too (`withAhead`), through the same fences.
  */
-export function readCues(cp: Counterpart, at: string, here: WakeHere | undefined, opts: { readonly includeTold?: boolean } = {}): Cue[] {
+export function readCues(cp: Counterpart, at: string, here: WakeHere | undefined, opts: { readonly includeTold?: boolean; readonly ahead?: boolean } = {}): Cue[] {
   const store = cp.store;
   const day = store.livedDay();
-  const asked = horizonFor(cp.prospective, at, day, { readToday: READ_TODAY_AT_START });
+  const near = horizonFor(cp.prospective, at, day, { readToday: READ_TODAY_AT_START });
+  const asked = opts.ahead === true ? withAhead(cp, at, day, near) : near;
   const settled = settledOver(store);
   const folders = readerFolders(cp, here);
   const rule = { craftTravels: cp.self.tunables.PROJECTS_TRAVEL, craftSince: craftSince(store) };

@@ -109,6 +109,7 @@ export {
   arrivingTense,
   dayLineForReader,
   groupDigits,
+  comingUpForReader,
   hintsForReader,
   prefaceLine,
   readSentinel,
@@ -783,6 +784,12 @@ export const COLLAPSED_WORDS = "no room to list them in this wake";
  */
 export const NONE_TODAY_WORDS = "none due today";
 
+/** "Coming up" with everything it holds past the look-ahead (`counterpart-coming-up.ts`, 2026-12-22): how far, and the nearest. */
+export function noneAheadWords(days: number, nearest: string): string {
+  return `none in the next ${String(days)} days, the nearest ${nearest}`;
+}
+const NONE_AHEAD_RE = "none in the next \\d+ days, the nearest [^;]+";
+
 export function collapsedLine(lane: LaneName, ids: readonly string[], counted?: HorizonCounted): string {
   const later = counted?.horizonLater;
   const none = lane === "horizon" && later !== undefined && ids.length > 0 && ids.every((id) => later.includes(id));
@@ -808,7 +815,7 @@ export function collapsedLane(line: string): LaneName | null {
     for (const heading of headingsOf(lane)) {
       if (!line.startsWith(`${heading} `)) continue;
       // Before WK1 `…; recall ids …`; since, the handle's words or the count alone, then any parked.
-      if (new RegExp(`^ \\d+ — (?:${COLLAPSED_WORDS}|${NONE_TODAY_WORDS}(?:, \\d+ ${OVERDUE_WORD})?)(?:; recall ids|; ${escapeRe(HANDLE_WORDS)}(?: · \\d+ ${PARKED_WORDS})?$|$)`).test(line.slice(heading.length))) return lane;
+      if (new RegExp(`^ \\d+ — (?:${COLLAPSED_WORDS}|${NONE_TODAY_WORDS}(?:, \\d+ ${OVERDUE_WORD})?|${NONE_AHEAD_RE})(?:; recall ids|; ${escapeRe(HANDLE_WORDS)}(?: · \\d+ ${PARKED_WORDS})?$|$)`).test(line.slice(heading.length))) return lane;
       // "Still open" carrying nothing, its parked counted (`parkedLine`, P2b).
       if (lane === "threads" && new RegExp(`^ ${NOTHING_CURRENT_WORDS} · \\d+ ${PARKED_WORDS} `).test(line.slice(heading.length))) return lane;
     }
