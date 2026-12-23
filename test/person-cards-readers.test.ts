@@ -97,7 +97,7 @@ describe("no reader but the cards' own is given a card fact", () => {
       const pie = await remember("Pell bakes a plum pie for each new neighbour.");
       await remember("Pell mends kites in the winter.");
       // Each fact has a word of its own, which no original says.
-      const facts = { [wen]: [["Goes to funerals in zibeline.", coat], ["Has a dinghy at the zubrowka bridge.", boat]], [pell]: [["Welcomes neighbours with zwetschge pie.", pie]] };
+      const facts = { [wen]: [["Goes to funerals in zaffre.", coat], ["Has a dinghy at the zubrowka bridge.", boat]], [pell]: [["Welcomes neighbours with zwetschge pie.", pie]] };
       await night("nrn_one", async (ask, call) => {
         if (ask.act !== "cards") return "";
         await call("dream", { phase: "cards" });
@@ -134,9 +134,9 @@ describe("no reader but the cards' own is given a card fact", () => {
       for (const child of ["writer", "dream", "tags"]) expect(given[child]).toContain("fur coat");
       for (const [child, text] of Object.entries(given)) {
         if (child === "cards") continue;
-        for (const word of ["zibeline", "zubrowka", "zwetschge", ...ids]) expect([child, word, text.includes(word)]).toEqual([child, word, false]);
+        for (const word of ["zaffre", "zubrowka", "zwetschge", ...ids]) expect([child, word, text.includes(word)]).toEqual([child, word, false]);
       }
-      expect(given["cards"]).toContain("zibeline");
+      expect(given["cards"]).toContain("zaffre");
     }, 60_000);
   }
 });
@@ -148,7 +148,8 @@ describe("no reader but the cards' own is given a card fact", () => {
  * The dashboard and the command line are a person's own screen, and aren't read
  * here. WHAT THIS CAN'T SEE: a new query inside `core/store`, which is skipped
  * (its own reads are named here where they are called); one of the store's methods
- * not in this pattern; and whether a listed reader really skips. The
+ * not in this pattern; `.list(filter)` with the filter in a variable, or an empty
+ * `.list()` on a store by another name; and whether a listed reader really skips. The
  * whole-night test above sees all three, but only for what a night child reads.
  */
 const WIDE =

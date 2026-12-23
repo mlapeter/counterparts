@@ -54,6 +54,8 @@ export const OWNER_CARD_ID = "owner";
 export const PERSON_CARD_PREFIX = "person.card.";
 /** Memories the night judged confided that the words alone don't show (a JSON list of ids). */
 export const HELD_KEY = "person.held";
+/** Things said lately that the night read as "don't repeat that", in words of no list (a JSON list of ids). */
+export const ASKED_KEY = "person.asked";
 
 export interface PersonCardFact {
   /** The fact's own memory id: it opens, is corrected and is deleted as any memory. */
@@ -166,10 +168,10 @@ export function cardPeople(store: Pick<Store, "metaWithPrefix">): string[] {
   return [...store.metaWithPrefix(PERSON_CARD_PREFIX).keys()].map((k) => k.slice(PERSON_CARD_PREFIX.length)).sort();
 }
 
-/** Ids the night judged confided. */
-export function heldIds(store: Pick<Store, "getMeta">): Set<string> {
+/** Ids the night judged confided; with `ASKED_KEY`, ids it read as a request to hold something. */
+export function heldIds(store: Pick<Store, "getMeta">, key: typeof HELD_KEY | typeof ASKED_KEY = HELD_KEY): Set<string> {
   try {
-    const v = JSON.parse(store.getMeta(HELD_KEY) ?? "[]") as unknown;
+    const v = JSON.parse(store.getMeta(key) ?? "[]") as unknown;
     return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
   } catch {
     return new Set();
@@ -235,11 +237,6 @@ export class CardChecks {
     }
     this.verdicts.set(id, said);
     return said;
-  }
-
-  /** Judged by the night, whatever its words say. */
-  judgedHeld(id: string): boolean {
-    return this.held.has(id);
   }
 
   /**
@@ -323,20 +320,24 @@ interface Told {
  */
 export class Requests {
   readonly all: { readonly id: string; readonly at: number; readonly told: number; readonly covers: (row: MemoryRow) => boolean }[] = [];
-  private readonly store: Pick<Store, "sessionBefore" | "zone">;
+  private readonly store: Pick<Store, "sessionBefore">;
   private readonly owners: ReadonlySet<string>;
+  private readonly zone: string;
+  private readonly asked: ReadonlySet<string>;
 
-  constructor(store: Pick<Store, "sessionBefore" | "zone">, owners: ReadonlySet<string> = new Set()) {
+  constructor(store: Pick<Store, "sessionBefore" | "zone" | "getMeta">, owners: ReadonlySet<string> = new Set()) {
     this.store = store;
+    this.zone = store.zone();
+    this.asked = heldIds(store, ASKED_KEY);
     this.owners = owners;
   }
 
-  /** `at`: when it counts from, against a card's last look. `flagged`: the night judged it told in confidence. True when it is one. */
-  add(m: Told, at: number, flagged = false): boolean {
-    const zone = this.store.zone();
+  /** `at`: when it counts from, against a card's last look. True when it is one, by its words or as a night read it. */
+  add(m: Told, at: number): boolean {
+    const zone = this.zone;
     const told = m.created_at ?? 0;
     const said = m.learned_on !== null && isDay(m.learned_on) ? m.learned_on : localDate(told, zone);
-    const ask = holdAsk(wordsOf(m), { day: said, zone }, this.owners, flagged);
+    const ask = holdAsk(wordsOf(m), { day: said, zone }, this.owners, this.asked.has(m.id));
     if (ask === null) return false;
     const days = ask.days;
     // Which sessions, and from when in each: one that runs for weeks isn't all of it.

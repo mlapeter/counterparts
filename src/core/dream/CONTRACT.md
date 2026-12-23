@@ -239,7 +239,8 @@ dreamer is the model (a background agent the session launches), outside this pro
   night` and `dream --show` print it. What is let go only for a request that said "that" has its memories
   read again. Short things the owner said lately of nobody asked about are shown too, for a request in words the code doesn't know.
   Then the night's model, shown the confidences beside each card, takes off what they cover; what it takes
-  off or flags is remembered (`person.held`). The run's row keeps what each changed card was
+  off or flags is remembered (`person.held`), and so is what it reads as "don't repeat that" in words of no
+  list (`person.asked`, the answer's `requests`). The run's row keeps what each changed card was
   and became (`before`, `after`: ids only), and `undoCardsNight` puts one back: with its night's dream
   (`dream --undo`) or alone (`dream --undo-cards [run]`). What a later night changed stays; what the night
   called a confidence stays one; nothing one covers comes back. A card fact is never merged, folded, reflected on or

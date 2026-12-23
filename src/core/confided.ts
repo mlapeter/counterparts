@@ -254,6 +254,8 @@ const HOLDING = new Set(
 /** "What I told you", "the thing she said", "our talk": it speaks of something said before. */
 const BACK =
   /\b(?:what|that|which|the (?:thing|things|news|story|bit|part|stuff)|things|everything|anything|all)(?: that)? (?:[\p{L}'-]+ ){1,3}?(?:told|said|shared|mentioned|confided|discussed|talked|spoke|let slip)\b|\b(?:our|that|the) (?:talk|chat|conversation)\b/iu;
+/** Says what someone did or would like, and asks for nothing: "Nobody came to the talk.", "She'd rather stay here." */
+const TELLS = /^\s*(?:(?:nobody|no one) (?:else )?(?:came|went)\b|(?:he|she|they)(?:'d| would) rather (?:not )?(?:stay|go|come|leave|sit|get|talk)\b(?!.*\b(?:that|this|it)\b))/iu;
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
 /** The days a request points to, `YYYY-MM-DD` inclusive; null when it names none. */
@@ -268,13 +270,14 @@ export const HOLD_REACH_DAYS = 3;
  * "DON'T REPEAT WHAT I TOLD YOU YESTERDAY": a request to hold something, said
  * without saying what (PEOPLE-2, decision 13). Null for any other text: one
  * that says what it is about is read by its words (`mayCover`), and so is one
- * "about Pell". `flagged`: the night itself judged it told in confidence, so
- * the phrase needn't be one of ours. `day` is the day it was said.
+ * "about Pell". `flagged`: the night itself read it as such a request, so the
+ * phrase needn't be one of ours. `day` is the day it was said.
  */
 export function holdAsk(text: string, at: { readonly day: string; readonly zone: string }, names: ReadonlySet<string> = new Set(), flagged = false): HoldAsk | null {
   if (text.length > 600) return null;
   const t = plain(text);
-  const asks = sentencesOf(t).filter((s) => flagged || conditional(s) || HOLD.test(s));
+  if (flagged) return { days: daysNamed(t, at) };
+  const asks = sentencesOf(t).filter((s) => (conditional(s) || HOLD.test(s)) && !TELLS.test(s));
   if (asks.length === 0) return null;
   // A name inside a sentence says who, and here never what.
   const left = (s: string): number => {

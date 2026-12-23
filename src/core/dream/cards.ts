@@ -31,6 +31,7 @@ import {
   BEST_PER_PERSON,
   CardChecks,
   OWNER_CARD_ID,
+  ASKED_KEY,
   HELD_KEY,
   PERSON_CARD_PREFIX,
   RELATIONS,
@@ -213,7 +214,7 @@ class Night {
       const own = known !== null && m.at < known.at ? known.said.has(m.id) : soundsConfided(wordsOf(m));
       if (own) said.push(m.id);
       const at = flagged.has(m.id) ? Infinity : m.at;
-      this.requests.add(m, at, this.checks.judgedHeld(m.id));
+      this.requests.add(m, at);
       if (this.checks.confided(m.id, { own, later: m.later })) this.confidences.add({ id: m.id, text: wordsOf(m), at, subjects: aboutWhom(ctx.store, m.id) });
     }
     this.mine = mine;
@@ -632,6 +633,7 @@ export function statesRelation(text: string, is: string, names: ReadonlySet<stri
 export interface CardsAnswer {
   readonly people?: unknown;
   readonly confided?: unknown;
+  readonly requests?: unknown;
 }
 export interface CardsApplied {
   readonly on: boolean;
@@ -647,8 +649,10 @@ export interface CardsApplied {
 const objects = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => x !== null && typeof x === "object" && !Array.isArray(x)) : []);
 const strings = (v: unknown): string[] => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string").map((x) => x.trim()))] : typeof v === "string" && v.trim().length > 0 ? [v.trim()] : []);
 
-/** Somebody speaking for themselves. "I" alone may be a numeral. */
-const FIRST_PERSON = /\b(?:[Mm]y|[Mm]ine|[Mm]yself|me|[Oo]ur|[Oo]urs|[Ww]e|us)\b|\bI['’](?:m|ve|d|ll)\b|(?:^|[.!?,;:]\s+|\b(?:and|but|or|that|when|if|because|where|what|who|as|than|since|while)\s+)I\s+\p{Ll}/u;
+/** Somebody speaking for themselves. "I" alone may be a numeral, "the salt mine" a place, "My Fair Lady" a title. */
+const FIRST_PERSON = /\b(?:my|myself|me|our|ours|ourselves|we|us)\b|(?:^|[.!?]\s+)(?:My|Mine|Our|Ours|We)\b|\b(?:of|is|was|are|were|than|like|to|with) mine\b|\bI['’](?:m|ve|d|ll)\b|(?:^|[.!?,;:]\s+|\b(?:and|but|or|that|when|if|because|where|what|who|as|than|since|while)\s+)I\s+\p{Ll}/u;
+/** Their own words, in quotation marks of either kind. */
+const QUOTED = /"[^"]*"|“[^”]*”|(?<!\p{L})['‘].*?['’](?!\p{L})/gu;
 
 /** The least sure of them: a fact drawn from their words and a guess is a guess. */
 const SURE: readonly (SaidBy | null)[] = ["inferred", null, "self", "owner"];
@@ -674,8 +678,12 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
   // WHAT THE NIGHT SAYS WAS CONFIDED is held first, so nothing below can use it, and no later card can.
   const showable = new Set([...Object.values(ask.people).flatMap((p) => [...p.shown, ...p.best]), ...(ask.heard ?? [])]);
   const told = strings(answer.confided).filter((id) => showable.has(id));
-  const flagged = new Set(told);
-  const seen = new Set(ask.seen ?? []);
+  // What was said lately and asks, in words of no list, for something to be held: read as a request from now on.
+  const heard = new Set(ask.heard ?? []);
+  const requests = strings(answer.requests).filter((id) => heard.has(id));
+  if (requests.length > 0) store.setMeta(ASKED_KEY, JSON.stringify([...new Set([...heldIds(store, ASKED_KEY), ...requests])]));
+  const flagged = new Set([...told, ...requests]);
+  const seen = new Set([...(ask.seen ?? []), ...heard]);
   // And what it takes off a card as one: the best memory itself, or the memories the fact was written from.
   for (const item of objects(answer.people)) {
     const id = typeof item["id"] === "string" ? item["id"].trim() : "";
@@ -782,7 +790,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
           continue;
         }
         // "My sister's boy": whose sister? Their own words may be quoted.
-        if (FIRST_PERSON.test(raw.replace(/"[^"]*"|“[^”]*”/gu, " "))) {
+        if (FIRST_PERSON.test(raw.replace(QUOTED, " "))) {
           for (const x of from) again.add(x);
           no("say whose: third person, with a name or \"her\", never \"my\" or \"I\"");
           continue;
@@ -910,9 +918,21 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
     now[id] = { ...cardThen(r), read };
   }
   // The dream of the same night, so undoing it takes this back too.
-  const dream = store.dreams({ limit: 5 }).find((d) => d.session === opts.session && d.state !== "undone")?.id ?? null;
+  // Only one begun since this run started: the session may have had a night before.
+  const since = nightStarted(store, opts.run);
+  const dream = since === null ? null : (store.dreams({ sinceAt: since, limit: 5 }).find((d) => d.session === opts.session && d.state !== "undone")?.id ?? null);
   store.setMeta(`${CARDS_NIGHT_PREFIX}${opts.run}`, JSON.stringify({ before: was, after: now, replaced, dream, at: store.now(), date: store.today(), people, facts: added, best: bestSet, kept, dropped, refused: refused.length } satisfies CardsNight));
   return { on: true, people, facts, best: bestSet, kept: Object.keys(kept).length, refused };
+}
+
+/** When this headless run started, by its own record (`index.ts#NIGHT_RUN_KEY`); null when the latest is another. */
+function nightStarted(store: Store, run: string): number | null {
+  try {
+    const v = JSON.parse(store.getMeta("dream.night") ?? "null") as { run?: unknown; startedAt?: unknown } | null;
+    return v !== null && v.run === run && typeof v.startedAt === "number" ? v.startedAt : null;
+  } catch {
+    return null;
+  }
 }
 
 // ── a night, put back ───────────────────────────────────────────────────────
@@ -1082,7 +1102,9 @@ export function cardsPrompt(input: { readonly session: string; readonly ownerNam
     `     - \`best\`: up to ${String(BEST_PER_PERSON)} ids of memories marked *, best first, chosen from what they say in full: the ones that would come to mind first about them. Moments and turning points, not the newest and not tasks. Keep what is there unless another is clearly better.`,
     "     - `off`: the ids of facts or best memories on the card to take off, because something told in confidence covers them or they would hint at it, even in other words. Read the list of confidences against each card.",
     "     - `keep`: the ids marked IN DOUBT that the confidences and requests named beside them don't cover. Read those first. Any you leave out come off. If you are unsure, leave it out.",
-    "   - `confided`: the ids of any memory here that was told in confidence, or with a condition on who may hear it, however it was put. The same for anything under \"Said lately\" that asks for something to be held. A memory marked MAY BE WHAT ... MEANS: read that request, and leave the memory out unless it clearly means something else.",
+    "   - `confided`: the ids of any memory here that was told in confidence, or with a condition on who may hear it, however it was put.",
+    "   - `requests`: the ids of anything under \"Said lately\" that asks for something to be held without saying what (\"that stays here\"). What was told around then comes off every card until a night has looked, so put in `keep` what is on a card tonight and it clearly doesn't mean.",
+    "   A memory marked MAY BE WHAT ... MEANS: read that request, and leave the memory out unless it clearly means something else.",
     "   Nothing told in confidence goes on a card, in a fact or as a best memory, and nothing that would give it away. Nor a best memory whose title tells something sensitive about someone else. If you are unsure, leave it out.",
     "   People can share a first name. Use a memory only if it is clearly about this person; if you can't tell, leave it out.",
     `   For ${who}'s own card, leave out what your page already says.`,

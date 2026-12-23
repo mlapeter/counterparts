@@ -164,6 +164,8 @@ test("holdAsk: a request that says only \"that\", and the day it points to", () 
   expect(read("Please don't repeat what I told you yesterday.")).toBe("2026-12-09..2026-12-09");
   expect(read("Don't bring up the thing from Sunday.")).toBe("2026-12-06..2026-12-06");
   for (const t of ["Strictly under your hat, please.", "Sit on that until Friday.", "I'd rather that didn't get back to them.", "Hold on to that one for me.", "No need to pass that along.", "Our talk isn't for anyone else.", "Please don't tell Brannock."]) expect([t, read(t)]).toEqual([t, "no day"]);
+  // Read by a night as one, whatever the words.
+  expect(holdAsk("The walls of this kitchen are thick.", at, new Set(), true)).toEqual({ days: null });
   // It says what it is about: read by its words instead. Or it asks for nothing.
-  for (const t of ["Please don't mention the surgery.", "Don't tell anyone what I said about the boat.", "Keep the receipts.", "Leave it on the porch.", "It came up again.", "Nobody came yesterday.", "Tove told me about the ferry yesterday.", "Keep it warm.", "We talked about Pell on Sunday.", "I like what she said about boats.", "Tove holds on to old letters.", "Tove promised to call on Monday.", "She never says goodbye on the phone."]) expect([t, read(t)]).toEqual([t, null]);
+  for (const t of ["Please don't mention the surgery.", "Don't tell anyone what I said about the boat.", "Keep the receipts.", "Leave it on the porch.", "It came up again.", "Nobody came yesterday.", "Tove told me about the ferry yesterday.", "Keep it warm.", "We talked about Pell on Sunday.", "I like what she said about boats.", "Tove holds on to old letters.", "Tove promised to call on Monday.", "She never says goodbye on the phone.", "She'd rather stay here.", "He would rather not go.", "Nobody came to the talk last night.", "No one else went to the talk."]) expect([t, read(t)]).toEqual([t, null]);
 });
