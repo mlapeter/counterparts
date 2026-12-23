@@ -73,12 +73,12 @@ import {
   saveSessionSemantic,
   RATED_MAX_PER_CALL,
   RATED_ROW_IDS_MAX,
+  ledLines,
   rateableSet,
   ratedCoverage,
   readRatings,
   planRatedUse,
   refreshHabituation,
-  refreshHold,
   NO_RATED_USE,
   RATED_SAME_TURN_ROWS,
   isBeliefRow,
@@ -120,6 +120,7 @@ import type {
   UpdatesResolution,
 } from "./remember/index.js";
 import { redactSecrets, scanSecrets } from "./encode/index.js";
+import { redactTitle } from "./encode/secrets.js";
 import { TUNABLES as SCHEMAS_TUNABLES } from "./schemas/tunables.js";
 import { similarity as textSimilarity } from "./remember/updates.js";
 import { OWN_PLUMBING_META_KEY } from "./remember/own-plumbing.js";
@@ -3659,6 +3660,12 @@ export class Counterpart {
   private withElsewhere(turn: RecallTurn, scope: string | undefined): RecallTurn {
     const t = this.recall.tunables;
     if (!(t.RECALL_BY_PROJECT || t.CROSS_PROJECT_BAR_LIFT > 1) || scope === undefined || !isDirectoryScope(scope)) return turn;
+    return { ...turn, elsewhere: this.anotherProjects(scope) };
+  }
+
+  /** Is this memory another project's work, read from `scope` (`withElsewhere`'s rule)? None is, with no folder. Facts mode asks it too (`facts-part.ts`). */
+  anotherProjects(scope: string | undefined): (id: string) => boolean {
+    if (scope === undefined || !isDirectoryScope(scope)) return () => false;
     const travels = this.self.tunables.PROJECTS_TRAVEL;
     const ours = new Set(projectFolders(this.store, scope, travels));
     const since = craftSince(this.store);
@@ -3680,7 +3687,7 @@ export class Counterpart {
       const bornDay = row.kind === "skill" ? craftBornDay(meta, row.birth_day) : row.birth_day;
       return isWorkMemory({ about: aboutMarkOf(row.about), kind: row.kind as Kind, originScope: row.origin_scope, journal, bornDay }, { craftTravels: travels, craftSince: since });
     };
-    return { ...turn, elsewhere };
+    return elsewhere;
   }
 
   /**
@@ -4550,7 +4557,7 @@ export class Counterpart {
     }
   }
 
-  creditDrewOn(sessionId: string, named: readonly string[], opts: { at?: string } = {}): DrewOnResult {
+  creditDrewOn(sessionId: string, named: readonly string[], opts: { at?: string; opened?: Iterable<string> } = {}): DrewOnResult {
     const day = this.store.livedDay();
     const ids = [...new Set(named.map((id) => id.trim()).filter((id) => id.length > 0))];
     const credited: string[] = [];
@@ -4577,7 +4584,7 @@ export class Counterpart {
     let slots =
       DREW_ON_MAX_PER_BOUNDARY -
       Object.values(state.credited).filter((c) => c.tier === "engaged" && c.day === day && c.turn === state.turn).length;
-    for (const id of ids) {
+    for (const id of new Set(ids.map(this.linesOf(sessionId, ids, shown, opts.opened)))) {
       const refuse = (reason: string): void => {
         refused.push({ id, reason });
       };
@@ -4670,6 +4677,35 @@ export class Counterpart {
   }
 
   /**
+   * A summary's line may lead with the folded memory that matched
+   * (`recall/fold-lead.ts`), so its first id is the part's while the showing on
+   * record is the summary's. A part's id named back (`rated`, `drewOn`) means
+   * that line: this gives the id to read each as. An id shown, credited or
+   * opened itself (`opened`: what the adapter's tools handed the session) stays, and so does a part whose summary is named by its own id in the same call.
+   */
+  private linesOf(sessionId: string, named: readonly string[], shown: { has(id: string): boolean }, opened: Iterable<string> = []): (id: string) => string {
+    if (!named.some((id) => id.length > 0 && !shown.has(id))) return (id) => id;
+    const led = ledLines(this.store, sessionId, RECALL_DECISION_EVENT);
+    const own = new Set(named);
+    // Opened, and credited for it at an earlier boundary: known after a restart too.
+    const itself = new Set([...opened, ...Object.keys(this.recall.gateState(sessionId).credited)]);
+    return (id) => {
+      const line = shown.has(id) || itself.has(id) ? undefined : led.get(id);
+      return line === undefined || !shown.has(line) || own.has(line) ? id : line;
+    };
+  }
+
+  /** `rated` entries, each given by a part's id read as its line's (`linesOf`). */
+  private ratedByPart(sessionId: string, entries: readonly unknown[], shown: { has(id: string): boolean }): readonly unknown[] {
+    const idOf = (e: unknown): string => {
+      const raw = e !== null && typeof e === "object" ? (e as { id?: unknown }).id : undefined;
+      return typeof raw === "string" ? raw.trim() : "";
+    };
+    const line = this.linesOf(sessionId, entries.map(idOf), shown);
+    return entries.map((e) => (line(idOf(e)) === idOf(e) ? e : { ...(e as object), id: line(idOf(e)) }));
+  }
+
+  /**
    * THE `rated` FIELD (2026-10-14; Mike's call, lightly held): the session
    * scores the memories it was shown, 0–3, on `session_end` —
    * `recall/rated.ts` holds the anchors, the lanes and the validation. One
@@ -4744,7 +4780,7 @@ export class Counterpart {
     for (const [id, c] of Object.entries(state.credited)) {
       if (c.tier === "engaged" && c.day === day && c.turn === state.turn) drewOn.add(id);
     }
-    const { rated, refused, replaced } = readRatings(entries, shown, drewOn);
+    const { rated, refused, replaced } = readRatings(this.ratedByPart(sessionId, entries, shown), shown, drewOn);
     let floor = 0;
     /**
      * Co-use pairs this session already linked ON THIS TURN (review of #525):
@@ -4820,8 +4856,6 @@ export class Counterpart {
     }
     // The habituation note, rebuilt from the rows this one now belongs to.
     if (recorded) used = { ...used, habituated: refreshHabituation(this.store, day, this.recall.tunables) };
-    // LT3-D (`recall/demote.ts`): its note too, only for an armed session while the arm is live.
-    if (recorded) refreshHold(this.store, sessionId, day, opts.at ?? this.store.today(), this.recall.tunables);
     this.emit("counterpart.rated", sessionId, {
       day,
       sent: entries.length,
@@ -5714,7 +5748,10 @@ export class Counterpart {
     // The GATE's text, never the draft — the same rule ingestion follows.
     const body = verdict.text !== undefined && verdict.text.length > 0 ? verdict.text : text;
     const { scope } = opts;
-    const written = this.self.appendChapter(sessionId, body, opts);
+    // A value taken out of the text goes from the title too; only here is the text still whole. A title left empty is not sent.
+    const { title, ...untitled } = opts;
+    const kept = title === undefined ? "" : redactTitle(title, text);
+    const written = this.self.appendChapter(sessionId, body, kept === "" && (title ?? "").trim() !== "" ? untitled : opts.title === undefined ? opts : { ...opts, title: kept });
     // A CHAPTER WRITES THE SESSION'S STRETCH UP (2026-09-30): a claim naming
     // the episode and the chapter, with no proposal behind it, in the one file
     // the coverage ledger reads — in the project it was written in only.

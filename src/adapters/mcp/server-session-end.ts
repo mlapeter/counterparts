@@ -7,6 +7,7 @@ import { installedVersion, isSessionId, markNothingNew, readSession, sameScope }
 import { writeUpDoor } from "./write-up.js";
 import { WRITE_UP_SETTLED_BY_META, writeUpCheck, writeUpMaybeNote, writeUpSettledNote, writeUpSkippedDetail } from "../../core/write-up-check.js";
 import { memoryClosedTo } from "../../core/dream/slices.js";
+import { redactSecrets } from "../../core/encode/index.js";
 import type { MemoryRow } from "../../core/store/index.js";
 import type { ToolResult } from "./server-options.js";
 import {
@@ -41,6 +42,7 @@ import {
   noneEndedEcho,
   noneEndsOf,
   readNoneWords,
+  removedOf,
   readAboutLoose,
   readMemoriesList,
   readFeelingsLoose,
@@ -523,6 +525,7 @@ export async function depositEntries(
       reason: result.reason,
       ...(result.memoryId === null ? {} : { id: result.memoryId }),
       ...(result.gate === null ? {} : { gate: result.gate }),
+      ...removedOf(Object(raw[n]) as Record<string, unknown>, result.deposited, result.gate, result.redacted ?? []),
       ...(malformed === null ? {} : { malformed }),
       ...(malformed === "KIND_UNKNOWN" ? { kinds: [...MEMORY_KINDS] } : {}),
       // Review of #822: an entry with no words (often a close — `{updates, unresolved: false}`
@@ -541,7 +544,7 @@ export async function depositEntries(
       ...server["sameDatedOf"](result, dated, batch, session),
       ...factsEcho(result, facts),
       ...tagsEcho(result, tags),
-      ...server["settledOf"](result, draft["how"] !== undefined),
+      ...server["settledOf"](result, draft["how"] !== undefined, scope !== undefined),
       ...threadOf(result),
       ...holdsEcho(server.counterpart.store, result),
       ...ownPlumbingEcho(result),
@@ -648,7 +651,7 @@ export function drewOnField(server: McpServer, raw: unknown, via: "session_end" 
   try {
     // The calendar day, so a dated memory drawn on stops coming back as a
     // footnote this window (`Prospective#actedOn`, 2026-10-11).
-    out = server.counterpart.creditDrewOn(session, raw as string[], { at: server["today"]() });
+    out = server.counterpart.creditDrewOn(session, raw as string[], { at: server["today"](), opened: handedTo(server, session) });
   } catch (err) {
     return { credited: [], reason: "threw", detail: String((err as Error).message ?? err) };
   }
@@ -669,7 +672,7 @@ export function drewOnField(server: McpServer, raw: unknown, via: "session_end" 
       ids: out.credited.slice(0, 64),
       how: out.credited.slice(0, 64).map(() => "drewOn"),
       idsTotal: out.credited.length,
-      refusedIds: out.refused.slice(0, 64).map((r) => r.id),
+      refusedIds: out.refused.slice(0, 64).map((r) => redactSecrets(r.id)),
       capped: out.capped.slice(0, 64),
       // Pairs of named memories sent to be linked as one co-use (Group 4 item 1).
       linked: out.linked,
@@ -687,6 +690,12 @@ export function drewOnField(server: McpServer, raw: unknown, via: "session_end" 
     // F6b (2026-10-20): replaced by this session, so counted all the same.
     ...(out.replacedHere === undefined ? {} : { replacedHere: out.replacedHere }),
   };
+}
+
+/** What this server's tools handed the session, by id (`seenBySession`): `rated` and `drewOn` read an id by the same set. */
+function handedTo(server: McpServer, session: string): Set<string> {
+  const seen = server["seenBySession"];
+  return new Set<string>([...(seen.get(server["seenKey"]()) ?? []), ...(seen.get(session) ?? [])]);
 }
 
 /**
@@ -721,8 +730,7 @@ export function ratedField(server: McpServer, raw: unknown, drewOnOutcome: Recor
   }
   const session = server.session as string;
   try {
-    const seen = server["seenBySession"];
-    const opened = new Set<string>([...(seen.get(server["seenKey"]()) ?? []), ...(seen.get(session) ?? [])]);
+    const opened = handedTo(server, session);
     const credited = drewOnOutcome?.["credited"];
     const drewOn = Array.isArray(credited) ? credited.filter((x): x is string => typeof x === "string") : [];
     const out = server.counterpart.rateShown(session, raw, { opened, drewOn, at: server["today"]() });

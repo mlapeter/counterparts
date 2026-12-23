@@ -333,6 +333,8 @@ describe("the directory flavor", () => {
     const expected = new Set(
       paths
         .filter((p) => !/^src\/adapters\/(plugin-run\.sh|launch\.mjs|node-hooks\.mjs)$|\/bin\/[a-z-]+\.mjs$|^\.claude-plugin\/binaries\.json$/.test(p))
+        // `.gitattributes` keeps the launcher's line ends, and the directory flavor has no launcher.
+        .filter((p) => p !== ".gitattributes")
         // The directory's hooks module is the sidebar alone: no speak-first, no actions (2026-10-16), and no full.tsx joining them.
         .filter((p) => !/^hooks\/sidebar\/hooks\/(full|speak-first|actions)\.tsx$/.test(p))
         // The dashboard's brain picture and its three.js stay out (DIRECTORY_DROPPED).
@@ -520,7 +522,7 @@ describe("the directory flavor", () => {
     expect(Object.keys(hooks.hooks).sort()).toEqual(["PreCompact", "SessionEnd", "SessionStart", "Stop", "UserPromptSubmit"]);
     for (const groups of Object.values(hooks.hooks)) {
       for (const h of groups.flatMap((g) => g.hooks)) {
-        expect(h).toEqual({ type: "command", command: "${CLAUDE_PLUGIN_ROOT}/src/adapters/claude-code/bin/hook.js", args: [] });
+        expect(h).toEqual({ type: "command", command: '"${CLAUDE_PLUGIN_ROOT}/src/adapters/claude-code/bin/hook.js"' });
       }
     }
     expect(hooks.modules).toEqual(["./sidebar/hooks/register.tsx"]);

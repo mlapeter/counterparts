@@ -73,11 +73,7 @@ export type Verdict =
   /** Lateral inhibition: a near-duplicate of a stronger admitted candidate. */
   | "inhibited"
   /** Admitted but past the tier cap. An empty slot stays quiet; a full one closes. */
-  | "capped"
-  /** LT3-D (2026-12-01, an experiment, `demote.ts`): rated 0-1 in two or more
-   *  earlier sessions and never 2-3, so held back from the quiet tier for a
-   *  while, in a session on the hold's arm. Would otherwise have been quiet. */
-  | "held";
+  | "capped";
 
 export type Regime = "relative" | "absolute-cold-start" | "absolute-thin-background";
 
@@ -93,6 +89,8 @@ export interface CandidateVerdict {
   readonly arrival: number;
   /** The part of `cue` learned pairs gave (`Candidate.pair`). Absent: none. */
   readonly pair?: number;
+  /** A summary whose line led with the folded memory that matched: which one (`fold-lead.ts`). Absent otherwise. */
+  readonly part?: string;
   /** A head standing in: the earlier memory the turn reached (`Candidate.standsFor`). Absent otherwise. */
   readonly standsFor?: string;
   /** Spreading activation (SEAMS item L) — in `activation`, not in cues. */
@@ -201,11 +199,6 @@ export interface GateInput {
    *  the weight each counts at after the floor (`standing.ts#unsettledCompetition`,
    *  E3, 2026-10-24). Absent: none compete. */
   readonly competing?: ReadonlyMap<string, { readonly with: string; readonly factor: number }>;
-  /** LT3-D (2026-12-01, `demote.ts`): the memories eligible for the hold this
-   *  turn (owner preferences already left out), and whether this session
-   *  holds them (`apply`, the arm "new") or only logs them (the arm "old").
-   *  Absent: no hold, nothing logged. Never touches the loud tier. */
-  readonly hold?: { readonly ids: ReadonlySet<string>; readonly apply: boolean };
   /** "Same as" links among the candidates (S2, `Store#sameLinksOf`): a linked
    *  pair is never each other's near-duplicate, so neither hides the other's
    *  words. Absent: none. */
@@ -227,11 +220,6 @@ export interface GateResult {
   readonly crossLifted: readonly string[];
   /** Olders of an unsettled pair that counted at a weight this turn (`GateInput.competing`, E3). Empty: none. */
   readonly competed: readonly string[];
-  /** LT3-D: eligible memories the quiet tier reached this turn — held back
-   *  when `hold.apply`, shown as ever otherwise. Logged the same in both arms:
-   *  admitted (past the bar, the echo and project skips and the session's
-   *  dedup), not taken loud. Empty without `GateInput.hold`. */
-  readonly held: readonly string[];
 }
 
 /** Jaccard over indexed tokens — the similarity the cache itself would compute. */
@@ -724,22 +712,7 @@ export function gate(input: GateInput, t: RecallTunables): GateResult {
   const kept: { c: Candidate; loud: boolean }[] = [];
   // A head this session WROTE (the echo set, part C) is in its context too:
   // the earlier version stays inhibited rather than shown in its place.
-  // LT3-D (`demote.ts`): an eligible memory admitted quiet is logged here, in
-  // both arms, and on the hold's arm held back before inhibition, so it
-  // neither takes a quiet slot nor hides a near-duplicate of itself.
-  const hold = input.hold;
-  const heldPicks: string[] = [];
-  const heldBack = new Set<string>();
-  const holds = (id: string): boolean => hold !== undefined && hold.ids.has(id);
   for (const a of admitted) {
-    if (!a.loud && holds(a.c.id)) {
-      heldPicks.push(a.c.id);
-      if (hold?.apply === true) {
-        heldBack.add(a.c.id);
-        record(a.c, "held");
-        continue;
-      }
-    }
     if (a.c.head !== undefined && (stoodFor.has(a.c.id) || admittedIds.has(a.c.head) || input.state.surfaced[a.c.head] !== undefined || echo(a.c.head))) {
       record(a.c, "inhibited");
       continue;
@@ -751,13 +724,8 @@ export function gate(input: GateInput, t: RecallTunables): GateResult {
     // apart) would hide the older, the memory the turn asked about, behind
     // the weight — a filter. Only while competing, so off is as before.
     const paired = (x: string, y: string): boolean => competedIds.get(x)?.with === y || competedIds.get(y)?.with === x;
-    // LT3-D (review of #886): a loud-eligible memory the hold would take if it
-    // misses the loud slot hides no twin — the slot isn't decided until after
-    // this loop, and a twin lost behind a held memory would leave nothing shown.
-    // If it then wins the slot, the twin shows quiet beside it.
-    const mayFall = (k: { c: Candidate; loud: boolean }): boolean => k.loud && hold?.apply === true && holds(k.c.id);
     const linked = (x: string, y: string): boolean => (input.sameAs?.get(x) ?? []).some((l) => l.other === y);
-    const dup = kept.some((k) => similarity(k.c, a.c) >= t.NEAR_DUPLICATE && !paired(k.c.id, a.c.id) && !linked(k.c.id, a.c.id) && !mayFall(k));
+    const dup = kept.some((k) => similarity(k.c, a.c) >= t.NEAR_DUPLICATE && !paired(k.c.id, a.c.id) && !linked(k.c.id, a.c.id));
     if (dup) {
       record(a.c, "inhibited");
       continue;
@@ -775,17 +743,7 @@ export function gate(input: GateInput, t: RecallTunables): GateResult {
   const surfaced = loudPool.slice(0, t.MAX_SURFACED).map((k) => k.c);
   const surfacedIds = new Set(surfaced.map((c) => c.id));
 
-  // A loud-eligible one the loud slots left over falls to the quiet tier:
-  // the hold reaches it there too.
-  for (const k of kept) {
-    if (!k.loud || surfacedIds.has(k.c.id) || !holds(k.c.id)) continue;
-    heldPicks.push(k.c.id);
-    if (hold?.apply === true) {
-      heldBack.add(k.c.id);
-      record(k.c, "held");
-    }
-  }
-  const footnotePool = kept.filter((k) => !surfacedIds.has(k.c.id) && !heldBack.has(k.c.id));
+  const footnotePool = kept.filter((k) => !surfacedIds.has(k.c.id));
   const cuedFootnotes = footnotePool.slice(0, t.MAX_FOOTNOTES).map((k) => k.c);
 
   // ── quiet pointers: their own slots, after what the words found ─────────
@@ -816,20 +774,12 @@ export function gate(input: GateInput, t: RecallTunables): GateResult {
       record(p, "dark-uncued");
       continue;
     }
-    // LT3-D: a quiet pointer is a quiet showing too.
-    if (holds(p.id)) {
-      heldPicks.push(p.id);
-      if (hold?.apply === true) {
-        record(p, "held");
-        continue;
-      }
-    }
     // A pointer whose head is shown, or already in the session, is its earlier version (2026-10-11).
     if (p.head !== undefined && (stoodFor.has(p.id) || shownIds.has(p.head) || pointers.some((q) => q.id === p.head) || input.state.surfaced[p.head] !== undefined || echo(p.head))) {
       record(p, "inhibited");
       continue;
     }
-    if (kept.some((k) => !heldBack.has(k.c.id) && similarity(k.c, p) >= t.NEAR_DUPLICATE) || pointers.some((q) => similarity(q, p) >= t.NEAR_DUPLICATE)) {
+    if (kept.some((k) => similarity(k.c, p) >= t.NEAR_DUPLICATE) || pointers.some((q) => similarity(q, p) >= t.NEAR_DUPLICATE)) {
       record(p, "inhibited");
       continue;
     }
@@ -845,7 +795,7 @@ export function gate(input: GateInput, t: RecallTunables): GateResult {
   for (const c of surfaced) record(c, "surfaced");
   for (const c of footnotes) record(c, "footnoted");
   for (const k of kept) {
-    if (!surfacedIds.has(k.c.id) && !footnoteIds.has(k.c.id) && !heldBack.has(k.c.id)) record(k.c, "capped");
+    if (!surfacedIds.has(k.c.id) && !footnoteIds.has(k.c.id)) record(k.c, "capped");
   }
 
   // ── the affect flag: turn-gated, then refractory-gated ──────────────────
@@ -865,5 +815,5 @@ export function gate(input: GateInput, t: RecallTunables): GateResult {
     affectReason = "fired";
   }
 
-  return { background: bg, verdicts, surfaced, footnotes, affectFlag, affectReason, crossLifted: [...crossLifted], competed: [...competedIds.keys()], held: heldPicks };
+  return { background: bg, verdicts, surfaced, footnotes, affectFlag, affectReason, crossLifted: [...crossLifted], competed: [...competedIds.keys()] };
 }

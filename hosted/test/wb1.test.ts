@@ -25,8 +25,8 @@ import { EnvKeyWrapper, KeyStore, RecoverySealer, VOLUME_KEK_FILE, VolumeKeyWrap
 import { migrateKeys, recoverKeys, refuseWhileServing } from "../src/keyops.js";
 import { backupFromEnv, prepareVolume } from "../src/main.js";
 import { storeTag, tenantDir } from "../src/tenants.js";
-import { MAIN, RECOVERY, freePort, s3StandIn, spawnServe, tempRoot, testRecovery } from "./helpers.js";
-import type { S3StandIn } from "./helpers.js";
+import { MAIN, RECOVERY, freePort, s3StandIn, spawnServe as sharedSpawnServe, tempRoot, testRecovery } from "./helpers.js";
+import type { S3StandIn, Spawned } from "./helpers.js";
 
 const STANDIN = fileURLToPath(new URL("./fixtures/litestream-standin.mjs", import.meta.url));
 const CREDS = { id: "test-generated-id", secret: randomBytes(20).toString("hex") };
@@ -46,6 +46,13 @@ afterEach(async () => {
   }
   tmp.remove();
 });
+
+/** A served process, stopped after its test whatever happened in it: one left running keeps this file's process from ending. */
+async function spawnServe(env: Record<string, string>): Promise<Spawned> {
+  const run = await sharedSpawnServe(env);
+  closers.push(() => run.stop());
+  return run;
+}
 
 async function bucket(): Promise<S3StandIn> {
   const s3 = await s3StandIn({ tls: { dir: tmp.root } });
@@ -85,7 +92,16 @@ function envOf(s3: S3StandIn, dataRoot: string, port: number, extra: Record<stri
 /** A `main.ts` command as its own process, `input` on its stdin. Asynchronous: the stand-in answers from this process. */
 function cli(env: Record<string, string>, args: string[], input = ""): Promise<{ status: number | null; stdout: string; stderr: string }> {
   return new Promise((done) => {
-    const child = spawn(process.execPath, [...scriptArgs(MAIN), ...args], { env, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [...scriptArgs(MAIN), ...args], { env, stdio: ["pipe", "pipe", "pipe"], detached: true });
+    // Killed (here, or by bun at its test limit), it leaves its Litestream holding these pipes, and `close` would never
+    // come: its whole group goes when it does.
+    child.once("exit", () => {
+      try {
+        process.kill(-child.pid!, "SIGKILL");
+      } catch {
+        /* nothing left of it */
+      }
+    });
     let stdout = "";
     let stderr = "";
     child.stdout!.on("data", (d: Buffer) => (stdout += d.toString("utf8")));
@@ -683,6 +699,34 @@ describe("WB1: migrate-keys, from HOSTED_KEKS to the volume KEK, sealed key obje
   });
 });
 
+describe("the Litestream stand-in", () => {
+  test("a -wal gone since it was copied is gone from the bucket too, so a restore doesn't play the old one back", async () => {
+    const s3 = await bucket();
+    const [db, key, yml, out] = ["db.sqlite", "sse.key", "standin.yml", "out.sqlite"].map((f) => join(tmp.root, f)) as [string, string, string, string];
+    writeFileSync(db, "before");
+    writeFileSync(`${db}-wal`, "a commit");
+    writeFileSync(key, randomBytes(32).toString("base64"));
+    writeFileSync(yml, ["dbs:", `  - path: ${JSON.stringify(db)}`, "    replica:", "      type: s3", "      bucket: bkt", "      path: r", `      endpoint: ${JSON.stringify(s3.tlsBase!)}`, `      sse-customer-key-path: ${JSON.stringify(key)}`, ""].join("\n"));
+    const env = { PATH: process.env["PATH"] ?? "/usr/bin:/bin", LITESTREAM_ACCESS_KEY_ID: CREDS.id, LITESTREAM_SECRET_ACCESS_KEY: CREDS.secret };
+    const bin = standin(s3.ca!);
+    const sidecar = new LitestreamSidecar({ binary: bin, configPath: yml, env, killAfterMs: 5000 });
+    closers.push(() => sidecar.stop());
+    await sidecar.reload();
+    const until = async (ok: () => boolean): Promise<void> => {
+      for (const end = Date.now() + 15_000; !ok(); await new Promise((r) => setTimeout(r, 50))) assert.ok(Date.now() < end, "the stand-in never caught up");
+    };
+    await until(() => bodyOf(s3, "r/standin/wal") === "a commit");
+    // What SQLite does as the last connection closes.
+    writeFileSync(db, "after");
+    rmSync(`${db}-wal`);
+    await until(() => bodyOf(s3, "r/standin/db") === "after" && bodyOf(s3, "r/standin/wal") === null);
+    await sidecar.stop();
+    assert.deepEqual(await litestreamRunner(bin, env)(["restore", "-config", yml, "-o", out, db]), { code: 0, stderr: "" });
+    assert.equal(readFileSync(out, "utf8"), "after");
+    assert.equal(existsSync(`${out}-wal`), false);
+  });
+});
+
 // ── a forged key object ──────────────────────────────────────────────────────
 
 describe("WB1: recover-keys adopts no key it can't prove against the store's own replica (the #768 review's M2)", () => {
@@ -861,7 +905,7 @@ describe("WB1: recovery-keygen, recovery-fingerprint, hold", () => {
     assert.equal(existsSync(dataRoot), false, "nothing made on the volume");
   });
 
-  test("hold answers /readyz and 503 to everything else, opens nothing on the volume, and stops on SIGTERM", async () => {
+  test("hold answers /livez, /readyz and 503 to everything else, opens nothing on the volume, and stops on SIGTERM", async () => {
     const port = await freePort();
     const dataRoot = join(tmp.root, "volume");
     mkdirSync(dataRoot);
@@ -876,6 +920,7 @@ describe("WB1: recovery-keygen, recovery-fingerprint, hold", () => {
     const ready = await fetch(`http://127.0.0.1:${String(port)}/readyz`);
     assert.equal(ready.status, 200);
     assert.deepEqual(await ready.json(), { ready: true, holding: true });
+    assert.equal((await fetch(`http://127.0.0.1:${String(port)}/livez`)).status, 200, "Railway's healthcheck");
     assert.equal((await fetch(`http://127.0.0.1:${String(port)}/healthz`)).status, 200, "the image's own healthcheck");
     const other = await fetch(`http://127.0.0.1:${String(port)}/mcp`, { method: "POST" });
     assert.equal(other.status, 503);

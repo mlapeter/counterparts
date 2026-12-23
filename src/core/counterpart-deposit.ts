@@ -167,6 +167,13 @@ export function recordDeposit(
   }
 }
 
+/** What the secrets gate took out, by family, from its own record: never a second scan, never a value. */
+function redactedOf(result: SubmitResult): { redacted?: readonly string[] } {
+  const secrets = result.records.find((r) => r.gate === "secrets");
+  const families = secrets !== undefined && secrets.gate === "secrets" ? [...new Set(secrets.findings.map((f) => f.family))] : [];
+  return families.length === 0 ? {} : { redacted: families };
+}
+
 /**
  * The authored path, end to end: intake → the encode battery (per proposal,
  * via `bridge.batteryGate()`) → `updates:` resolution against the real store →
@@ -238,7 +245,7 @@ export async function deposit(
       malformed: result.malformed,
     });
     cp["recordDeposit"](result, ctx, source, null);
-    return { ...none(reason, result.gate), malformed: result.malformed };
+    return { ...none(reason, result.gate), malformed: result.malformed, ...redactedOf(result) };
   }
 
   // THE UPDATE GUARD (2026-10-09), before anything reads the address: a
@@ -526,6 +533,7 @@ export async function deposit(
     mint,
     gate: null,
     covers: proposal.covers,
+    ...redactedOf(result),
     ...(reminder === null ? {} : { reminder }),
     ...(occurrence === null ? {} : { occurrence }),
     ...(revision === null ? {} : { revision }),
@@ -847,7 +855,7 @@ export async function guardUpdate(cp: Counterpart, p: Proposal, ctx: DepositCont
     how,
   });
   if (read.related) return null;
-  return { over: target, ...heldView(row), how, by: read.by, cosine: read.cosine, shared: read.shared.length };
+  return { over: target, ...heldView(cp.store, row), how, by: read.by, cosine: read.cosine, shared: read.shared.length };
 }
 
 /**
@@ -897,7 +905,7 @@ async function guardOpenClose(cp: Counterpart, p: Proposal, ctx: DepositContext)
     close: true,
   });
   if (read.related) return null;
-  return { over: target, ...heldView(row), how: "open", by: read.by, cosine: read.cosine, shared: read.shared.length };
+  return { over: target, ...heldView(cp.store, row), how: "open", by: read.by, cosine: read.cosine, shared: read.shared.length };
 }
 
 /** The two memories' vectors, both or neither. Never throws. */

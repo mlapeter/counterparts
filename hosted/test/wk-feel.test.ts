@@ -174,11 +174,11 @@ describe("WK-feel: claude.ai's and ChatGPT's wake ask for feelings", () => {
     for (const [host, w] of Object.entries(got)) assert.ok(!w.includes(CHAT_FEELINGS_LINE), `${host}: no line`);
     const shas = Object.fromEntries(Object.entries(got).map(([k, v]) => [k, sha(v)]));
     assert.deepEqual(shas, MASTER_WAKES);
-    assert.equal(sha(toolDefinitions("claude-ai")), "5bc1e9b85f475a5f"); // #1076: remember's updates say leaving out feelings carries them (was 9c64f0f3f9cf5b51)
-    assert.equal(sha(toolDefinitions("claude-code")), "08fcd6ebedadb8f5"); // #1076: remember's updates say leaving out feelings carries them (was 9aad08fa6c5e48d4)
-    assert.equal(sha(toolDefinitions("claude-desktop")), "830f734b60e92f8e"); // #1076: remember's updates say leaving out feelings carries them (was a737354b808308b9)
-    assert.equal(sha(toolDefinitions("codex")), "08fcd6ebedadb8f5"); // #1076: remember's updates say leaving out feelings carries them (was 9aad08fa6c5e48d4)
-    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "a7615868c9a9045d"); // #1076: remember's updates say leaving out feelings carries them (was eaa85e441f5d6e2c)
+    assert.equal(sha(toolDefinitions("claude-ai")), "795cde5cdb45e84c"); // #1076: remember's updates say leaving out feelings carries them (was ce0312d31bb439f2)
+    assert.equal(sha(toolDefinitions("claude-code")), "c1ba45ccc6b9b3e6"); // #1076: remember's updates say leaving out feelings carries them (was 91b2b673c60ca6f5)
+    assert.equal(sha(toolDefinitions("claude-desktop")), "6fd75e5c5a1e3730"); // #1076: remember's updates say leaving out feelings carries them (was 9aeb2e0987104322)
+    assert.equal(sha(toolDefinitions("codex")), "c1ba45ccc6b9b3e6"); // #1076: remember's updates say leaving out feelings carries them (was 91b2b673c60ca6f5)
+    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "99fa6b20c1bbb43d"); // #1076: remember's updates say leaving out feelings carries them (was 90880a444f499f2b)
   });
 
   test("the demo's model, through /demo/turn, never sees the line (its wake is a night's own)", async () => {

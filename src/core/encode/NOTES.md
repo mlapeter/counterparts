@@ -237,6 +237,12 @@ line 13: decisions are defaults).
       argon2id, utf-8), paths, URLs, placeholders, and code (brackets, a call, a dotted
       reference). A PIN or door code is 4–12 digits, and a year with a noun after it is not one.
     - **Playwright false positive (9,700-memory dry run):** only bare, same-line `pw` exempts a version, and `PW_VERSION` bounds it (major `1`, as Playwright has only been 1.x; minor and patch up to two digits, no leading zero, only a named prerelease tag such as `-beta.1`); explicit connectors, dates, IPs, mixed digit/letter values and a version with a made-up word suffix still redact. Review of #794: an unbounded shape leaked 12 numeric passwords. A re-review leaked 7 of 10 short ones (a decimal of two or three digits after the word) until the major was pinned to 1; a 1.x number with two-digit minor and patch stays the known trade.
+    - **Brackets, `=` and `;` in a value** (`bracketed`, 2026-12-22): they end a value because `password is
+      flags["x"]` is code. After "password is / was / to", a token with a letter and a digit or symbol that
+      is not a call, an index, a setting (`min=8`), a comparison or a tag is read whole to the next space.
+      A capitalised word with four digits or more in brackets or after `=` is a value too, unless it is a
+      type's or a limit's name; after a dash or alone on the next line, only with both cases and a digit.
+      Measured on this repository and its packages (76 million characters, 10,069 lines that name a password): no line changed.
     - **Never across a line**, except one secret-looking token alone on the next line; a stray
       apostrophe does not open a quoted run.
     - **Linear.** Every newline search and lookbehind is bounded: a lookbehind before `pass` ran
@@ -257,6 +263,48 @@ line 13: decisions are defaults).
       digits; an aside (", if you need it," / "(case sensitive)") may sit before the verb; a
       table cell or a comma may connect. A plain-word value is no longer carried to its other
       copies ("my password is" a weekday took every copy of the weekday): only a secret-shaped one.
+
+22. **Card numbers and SSNs are two families of the same gate** (2026-12-22, `numbers.ts`).
+    - **The whole run is read, not a match in it.** A run is digit groups joined by one or two spaces or
+      one dash (in fours, a dot, for a usual card standing alone). A 22-digit tracking number printed in fours holds a sixteen-digit window, and one
+      window in ten passes Luhn, so a card must start and end where the run lets it.
+    - **Prefix, length and Luhn, always all three.** The length is what keeps an IMEI (fifteen
+      digits with a Luhn digit of its own, from 35, 01, 86 or 99): only American Express is fifteen,
+      from 34 and 37. The usual lengths in a printed grouping or unbroken need nothing more.
+      Thirteen, seventeen and eighteen digits, an unbroken nineteen that is not UnionPay's, and any other
+      grouping need a card word near: thirteen from 4 is also a barcode, eighteen a message id.
+    - **The words beside it can only save a number.** "tracking", "IMEI", "order number", "#" … straight
+      before it, or "is my tracking number" after, keep it. "The order: <card>" in printed groups is a
+      payment and goes, and so does "my card for the hotel booking is <card>": the card is what is named. A letter, "_", "+" or a decimal point against it keeps it too.
+    - **SSN**: a dashed 3-2-4 the SSA could issue, unless its own words call it something else. With
+      spaces, or as nine digits unbroken, only beside "SSN", "SS#", "SS number", "social security" or "social": three plain
+      numbers with a space between look the same, and 89% of random ones were cut before the word was
+      required. ITINs (9xx) are out, by the brief.
+    - **First in the table**, or a PIN or code family took one group of a card and left the other
+      twelve digits. A clause word may now be one of these two marks, so a PIN said after a card still goes.
+    - **Measured** (`test/number-corpus.ts`, made up; 31 other kinds of number, 2,000 sentences each way, the
+      label rule and the sentences written by the same hand). Named by its own words: 114 of 62,000 cut, all
+      in lists of four 4-digit numbers (3%) and random digits nothing names. With no word at all: 2,079 of
+      62,000, of which 1,764 are bare dashed 3-2-4 part numbers, the very shape of an SSN; 16 random digits
+      2 to 3%, an IMEISV 6%, a 15-digit FedEx number under 0.1%. Missed: 0 of 5,000 cards and 0 of 10,000
+      SSNs in the usual shapes.
+    - **A title loses the number, not the memory** (`redactTitle`): a number can be a false alarm, and
+      refusing cost the whole write. A title left with no words is dropped. A password or key in a title
+      still refuses, as for any secret in a name.
+    - **Scan, then cut** (`redactedTo`), for a dream or reflection over its length. `settlesWhen`, chapter,
+      dream and reflection titles, the self page's reason and a core decision's why are each scanned where
+      they are written, for every family. So are a refused id in the credit row and on a reflection, a
+      project's name and a scope's note.
+    - **The content ledger hashes the redacted words** (`remember/proposals.ts`), entry 6's rule. So text the
+      scan took something out of is never refused as a repeat: the value may be what changed. The same write
+      sent twice then lands twice, both without the value.
+    - **A card word names its own number.** An odd grouping, a rare length and a number in a link or a path
+      need it straight before or after (`namedCard`); "business card", "loyalty card" and the like are not
+      card words, and a link's own key ("?card=") is. An SSN's nearer label wins over "policy", "claim" and
+      the rest (`NOT_SSN`), which save a dashed number they name; "loan", "license", "job", "file", "account", "permit"
+      and "registration" only with "number", "no." or "#", since they often say what it is for.
+    - **A tag that repeats what was taken out of the text is dropped** (`tag-screen.ts`), and a title loses it
+      (`redactTitle` reads the text it names).
 
 ## Calibration status (scar §2.8, guarantee 13)
 

@@ -11,7 +11,8 @@
  *   - The limits: an unknown and a malformed token answer alike, the token is never read from the query, wrong
  *     tokens block no one (no global back-off), the per-address cap (a refused try isn't counted), the cap on joined
  *     browsers.
- *   - `demo share off` is a kill switch for joined browsers; `joined: true` tells a joined browser it's a shared chat;
+ *   - `demo share off` is a kill switch for joined browsers; `joined: true` tells a joined browser it's a shared chat,
+ *     `devicesJoined: true` tells every browser of the visitor (round 2);
  *     a switch with `replace` ends this browser's earlier join; no link while the visitor is busy.
  *   - One visitor on two browsers keeps one visitor's guards: busy (one concurrent turn), the per-visitor message
  *     limit, and spend.
@@ -219,6 +220,7 @@ describe("the share link (TRY6-D)", () => {
     assert.equal(stored.length, 1);
     assert.equal(stored[0]!["token_hash"], sha(k), "only the token's SHA-256");
     assert.equal((await a.state()).body["shared"], true);
+    assert.equal((await a.state()).body["devicesJoined"], false, "round 2: a link made, nobody joined yet");
 
     const b = new Browser(r);
     const adopted = await b.go("/demo/adopt", { k });
@@ -230,6 +232,9 @@ describe("the share link (TRY6-D)", () => {
     assert.equal(sb.body["visitor"], true);
     assert.equal(sb.body["joined"], true, "a joined browser is told it's a shared chat");
     assert.equal("joined" in (await a.state()).body, false, "the first browser isn't");
+    // Round 2: every browser of the visitor is told a second one has joined, the first one too.
+    assert.equal(sb.body["devicesJoined"], true);
+    assert.equal((await a.state()).body["devicesJoined"], true, "the sender's browser knows it's shared now");
     assert.deepEqual(userLines(sb.body), ["My sister Odile is visiting from Lyon."]);
     assert.deepEqual(
       (sb.body["kept"] as { text: string }[]).map((x) => x.text),
@@ -486,7 +491,7 @@ describe("the share link (TRY6-D)", () => {
       const debug = await b.go("/demo/state?debug=1");
       assert.equal(debug.status, 200);
       assert.equal(JSON.stringify(debug.body).includes(k), false, "not in a debug field");
-      assert.equal((await b.go("/demo/keep", {})).status, 409, "Keep only from the first browser");
+      assert.equal((await b.go("/demo/keep", {})).status, 200, "round 2: a joined browser can start a keep (its cookie's hash, never the link's, beside it)");
       assert.equal((await a.go("/demo/keep", {})).status, 200);
       const k2 = await a.shareToken();
       await r.app.close();

@@ -64,15 +64,16 @@
  * one prose read per subject memory (the `unresolved` flag). No scan of
  * every memory's prose.
  */
+import { MORE, closeAt, headShown, lineShown, overOf, sentenceEnds } from "../../core/excerpt.js";
 import type { Counterpart } from "../../core/counterpart.js";
-import { nameRegex, wholeWordRegex } from "../../core/encode/words.js";
+import { endsInTitle, nameRegex, wholeWordRegex } from "../../core/encode/words.js";
 import { OTHER_EMOTION, wheelEntry } from "../../core/feelings-wheel.js";
 import { wireChars } from "../../core/fit/index.js";
 import { chaptersOf } from "../../core/handoff/last-here.js";
 import { UNRESOLVED_META_KEY } from "../../core/mint.js";
 import { softenedFeeling, strength } from "../../core/physics/index.js";
 import type { MemoryPhysics } from "../../core/physics/index.js";
-import { askedNames, earlierMark, feelingTokens, foldedOver, headOf, isFeelingFrameWord, readFeelingAsk, semanticTuning, stampCores } from "../../core/recall/index.js";
+import { askedNames, earlierMark, feelingTokens, isFeelingFrameWord, labelHead, readFeelingAsk, semanticTuning, stampCores } from "../../core/recall/index.js";
 import type { FeelingWhose, SemanticSource } from "../../core/recall/index.js";
 import { chapterAddress, chapterAt, chapterTimesOf, findIdentityCore, identityCoreName } from "../../core/self/index.js";
 import type { ChapterTimes } from "../../core/self/index.js";
@@ -953,12 +954,12 @@ function showEntry(
     shown = [...shown, ...extra];
   }
   // AN EARLIER VERSION SAYS SO (2026-10-11, Group 2b): its head, by the rule
-  // every other surface reads (`recall/standing.ts#headOf`).
+  // every other surface reads (`recall/standing.ts#labelHead`).
   shown = shown.map((m) => {
-    const head = safe(() => headOf(store, m.id), null);
-    if (head === null) return m;
-    const folded = safe(() => foldedOver(store, m.id, head), false);
-    return { ...m, standing: earlierMark(opts.usable(head) === null ? "a later version" : head, folded) };
+    const after = safe(() => labelHead(store, m.id), null);
+    if (after === null) return m;
+    if (after.faded) return { ...m, standing: earlierMark(after.id, false, true) };
+    return { ...m, standing: earlierMark(after.held === true || opts.usable(after.id) === null ? "a later version" : after.id, after.folded) };
   });
   const ids = [...new Set([...span.map((r) => r.id), ...e.moments.map((h) => h.row.id)])];
   const fs = [...safe(() => store.feelingsOn(ids), new Map<string, (FeelingRow & { birth_day: number })[]>()).values()].flat();
@@ -1066,7 +1067,7 @@ function readingsFor(
       by: r.source === "dreamed" ? ("dreamed" as const) : ("reflected" as const),
       date: r.created_at === null ? r.learned_on : localDay(r.created_at, zone) ?? r.learned_on,
       title: clip(oneLine(r.title ?? firstLine(r.body)), TITLE_CHARS),
-      excerpt: clip(oneLine(r.body), 160),
+      excerpt: headShown(r.body, 160),
     }));
 }
 
@@ -1148,7 +1149,8 @@ function patternsOf(
   }
   const subjects = [...subjectIn]
     .filter(([, set]) => set.size >= min)
-    .map(([id, set]) => ({ label: safe(() => c.schemas.entity(id)?.name ?? null, null), entries: set.size }))
+    // Not a retired card named by a title alone ("Mrs"): it was many people.
+    .map(([id, set]) => ({ label: safe(() => { const e = c.schemas.entity(id); return e === undefined || (e.archived && endsInTitle(e.name)) ? null : e.name; }, null), entries: set.size }))
     .filter((x): x is { label: string; entries: number } => x.label !== null)
     .sort((a, b) => b.entries - a.entries || a.label.localeCompare(b.label))
     .slice(0, MEANING_PATTERNS_SHOWN)
@@ -1172,15 +1174,15 @@ function patternsOf(
 function fit(r: MeaningResult, room: number): MeaningResult {
   const levels: ((x: MeaningResult) => MeaningResult)[] = [
     (x) => x,
-    (x) => ({ ...x, arc: mapEntries(x.arc, (e) => ({ ...e, moments: e.moments.slice(0, 2), line: clip(e.line, 140) })) }),
+    (x) => ({ ...x, arc: mapEntries(x.arc, (e) => ({ ...e, moments: e.moments.slice(0, 2), line: lineShown(e.line, 140) })) }),
     (x) => ({
       ...x,
-      arc: mapEntries(x.arc, (e) => ({ ...e, moments: e.moments.slice(0, 1), line: clip(e.line, 100) })),
-      readings: x.readings.slice(-2).map((g) => ({ ...g, excerpt: clip(g.excerpt, 80) })),
+      arc: mapEntries(x.arc, (e) => ({ ...e, moments: e.moments.slice(0, 1), line: lineShown(e.line, 100) })),
+      readings: x.readings.slice(-2).map((g) => ({ ...g, excerpt: lineShown(g.excerpt, 80) })),
       faded: x.faded.slice(0, 2),
       open: x.open.slice(0, 3),
     }),
-    (x) => ({ ...x, patterns: { subjects: [], feelings: [] }, others: x.others.slice(0, 2), arc: mapEntries(x.arc, (e) => ({ ...e, line: clip(e.line, 60) })) }),
+    (x) => ({ ...x, patterns: { subjects: [], feelings: [] }, others: x.others.slice(0, 2), arc: mapEntries(x.arc, (e) => ({ ...e, line: lineShown(e.line, 60) })) }),
   ];
   let cur = r;
   for (const level of levels) {
@@ -1281,7 +1283,7 @@ export function renderMeaning(r: MeaningResult): string {
 
   if (r.arc.length > 0) {
     out.push("");
-    out.push("ARC (time order; a chapter opens by its episode id, a moment by its mem_ id)");
+    out.push("ARC (time order; a line of each, not all it says: a chapter opens by its episode id, a moment by its mem_ id)");
     for (const l of r.arc) {
       if (l.fold) {
         const span = l.from === null ? "" : l.to === null || l.to === l.from ? `, ${short(l.from)}` : `, ${short(l.from)} → ${short(l.to)}`;
@@ -1768,12 +1770,26 @@ function momentOf(r: MemoryRow, zone: string | undefined): MeaningMoment {
   };
 }
 
-/** A chapter's line: the first sentence a matcher finds, else its first; headings and markup off. */
+/**
+ * A chapter's line: the first sentence a matcher finds, else its first, whole
+ * where it can be, with what comes along after it (`excerpt.ts`); headings and
+ * markup off.
+ */
 function lineOf(text: string, matchers: readonly RegExp[], max: number): string {
   const flat = oneLine(text.replace(/^#{1,6}[^\n]*$/gm, " ").replace(/[*_`>]+/g, ""));
-  const sentences = flat.split(/(?<=[.!?])\s+/).filter((s) => s.trim().length > 0);
-  const hit = sentences.find((s) => matchers.some((re) => re.test(s)));
-  return clip(hit ?? sentences[0] ?? flat, max);
+  let from = 0;
+  let at: { from: number; end: number } | null = null;
+  for (const end of sentenceEnds(flat, 1, flat.length)) {
+    if (end <= from) continue;
+    const hit = matchers.some((re) => re.test(flat.slice(from, end)));
+    if (at === null || hit) at = { from, end };
+    if (hit) break;
+    from = end;
+  }
+  if (at === null) return clip(flat, max);
+  while (/\s/u.test(flat[at.from] ?? "")) at.from += 1;
+  const { end, mid } = closeAt(flat, at.from, Math.min(max, at.end - at.from), at.from, overOf(max));
+  return `${flat.slice(at.from, end)}${mid ? MORE : ""}`;
 }
 
 function parseMeta(meta: string): Record<string, unknown> {
@@ -1812,7 +1828,10 @@ function oneLine(s: string): string {
 }
 
 function clip(s: string, max: number): string {
-  return s.length <= max ? s : `${s.slice(0, Math.max(0, max - 1)).trimEnd()}…`;
+  if (s.length <= max) return s;
+  const words = s.slice(0, Math.max(0, max - MORE.length));
+  const space = words.lastIndexOf(" ");
+  return `${(space > words.length * 0.6 ? words.slice(0, space) : words).trimEnd()}${MORE}`;
 }
 
 function plural(n: number, one: string, many = `${one}s`): string {

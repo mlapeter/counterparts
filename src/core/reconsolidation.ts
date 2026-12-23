@@ -83,13 +83,15 @@ import { randomBytes } from "node:crypto";
 
 import { Associate } from "./associate/index.js";
 import { namedOtherDays } from "./date-hint.js";
+import { headShown } from "./excerpt.js";
 import { lineOf } from "./fit/index.js";
+import { shownBody } from "./self/mentions.js";
 import { NOT_CARRIED_REMIND_META, THREAD_CLOSED_BY_META_KEY, UNRESOLVED_META_KEY } from "./mint.js";
 import { band, changedFade, cosine, emotionalIntensity, fadeOf, strength, unfade } from "./physics/index.js";
 import { CUE_MODE_META, DATE_FROM_META, DATE_MOVED_TO_META, cueModeOf, recurrenceOf } from "./prospective/index.js";
-import { earlierMark, foldedOver, headOf, isBeliefRow, isHandoff } from "./recall/index.js";
+import { earlierMarkOf, headOf, isBeliefRow, isHandoff } from "./recall/index.js";
 import { similarity } from "./remember/index.js";
-import { RECURRING_META, isStoreError, rowToPhysics, rowTombstoned, statusOf, stemTerm } from "./store/index.js";
+import { RECURRING_META, isStoreError, rowToPhysics, rowTombstoned, saidByOf, statusOf, stemTerm } from "./store/index.js";
 import { isCounterpartIdentityRow, isReaderHostRow, readerNoteLine } from "./reader-note.js";
 import type { ContradictionRow, MemoryRow, Store } from "./store/index.js";
 import { FOLD_SOURCE, SETTLE_HOWS } from "./types.js";
@@ -123,7 +125,7 @@ export const CONTRADICTION_TUNABLES = {
    * the related mean. CAL.
    */
   NEIGHBOUR_COSINE: 0.7,
-  /** Characters of each neighbour's excerpt. */
+  /** Characters of each neighbour's excerpt, before it closes on a sentence (`excerpt.ts#headShown`). */
   EXCERPT_CHARS: 160,
   /** Most neighbours one `session_end` call lists across all its entries (review of #284, M1). */
   NEIGHBOURS_PER_CALL: 12,
@@ -306,6 +308,32 @@ export const CONTRADICTION_PROPOSED_EVENT = "contradiction.proposed";
 /** The one line a write's result carries beside its neighbours. */
 export const NEIGHBOURS_HINT =
   "These existing memories are close to what you just wrote. Is the new one the newer state of the same thing as one of them (a status moved on, a decision made, the latest release or result)? Then settle it now: remember with only settle {holds: the new id, over: the old id, how: changed, why}; text beside it is stored as a separate memory. If it corrects one, how: corrected; if they disagree and you can't tell which holds, how: open. Otherwise do nothing.";
+
+/**
+ * WHOSE WORDS THEY ARE (2026-12-22; words, not a gate), on a memory marked
+ * as the person's: in a write's neighbours and in the dream's list. Read off `said_by`.
+ */
+export const THEY_SAID = "they said";
+
+/** `THEY_SAID` when the row is marked as the person's words (a copied label counts: the row can't tell), else null. */
+export function theySaid(row: Pick<MemoryRow, "said_by"> | undefined): typeof THEY_SAID | null {
+  return saidByOf(row?.said_by ?? null) === "owner" ? THEY_SAID : null;
+}
+
+/**
+ * The line after a save that put the person's words behind something not said
+ * to be theirs. `back`: a plain `changed`, which a session can turn round
+ * (reopening it is refused: `settle`, `already-settled`). Otherwise the turn
+ * would not bring back all the update took, or is refused: check with them.
+ * "Marked as": a label can be copied from an older memory, and the row does
+ * not say which.
+ */
+export function theirsBehindNote(back: boolean, over: string, holds: string): string {
+  const lead = `${over} is marked as something they said`;
+  return back
+    ? `${lead}. If this is your guess and nothing they said or that happened changed it, put it back: remember with only settle {holds: "${over}", over: "${holds}", how: "changed", why}.`
+    : `${lead}; check with them if they didn't change it.`;
+}
 
 /**
  * The line on the one neighbour that carries an open ask on the write's
@@ -2149,6 +2177,8 @@ export interface Neighbour {
   readonly excerpt: string;
   /** A reader host's own note, labelled (option B, `reader-note.ts#readerNoteLine`). Absent: an ordinary memory. */
   readonly reader?: string;
+  /** `THEY_SAID`: marked as the person's words. Absent: not said to be theirs. */
+  readonly saidBy?: typeof THEY_SAID;
   /** `OPEN_ASK_NOTE` or `OPEN_ASK_DATED_NOTE` (AS1): it carries an open ask on the write's subject, so it is listed first; at most one per write. Absent: it does not. */
   readonly openAsk?: string;
   /** The folder the open ask was written in, when that is not the writer's (W2, 2026-12-20). Only beside `openAsk`. */
@@ -2218,14 +2248,6 @@ function openAskOf(row: MemoryRow, meta: Readonly<Record<string, unknown>>): { l
  */
 function writeAnswers(row: MemoryRow): boolean {
   return statusOf(row.status) === "done";
-}
-
-function excerptOf(body: string, chars: number): string {
-  const flat = body.replace(/\s+/g, " ").trim();
-  if (flat.length <= chars) return flat;
-  const hard = flat.slice(0, Math.max(0, chars - 1));
-  const space = hard.lastIndexOf(" ");
-  return `${space > chars * 0.6 ? hard.slice(0, space) : hard}…`;
 }
 
 /**
@@ -2350,12 +2372,15 @@ export function writeNeighbours(
       const h = store.row(head);
       if (h === undefined) continue;
     }
+    const mark = earlierMarkOf(store, s.id);
     out.push({
       id: s.id,
-      ...(head === null ? {} : { standing: earlierMark(head, foldedOver(store, s.id, head)) }),
+      ...(mark === null ? {} : { standing: mark }),
       title: s.row.title === null || s.row.title.trim().length === 0 ? lineOf({ body: s.row.body }) || null : s.row.title,
-      excerpt: excerptOf(s.row.body, T.EXCERPT_CHARS),
+      // A chapter's summary can be one: less its sentences about a deleted memory (DEL1), as every reader is shown it.
+      excerpt: headShown(shownBody(store, s.id, s.row.body), T.EXCERPT_CHARS),
       ...readerLabelOf(s.row),
+      ...(theySaid(s.row) === null ? {} : { saidBy: THEY_SAID }),
       ...(s.ask && s === scored[0] ? { openAsk: s.row.event_date === null ? OPEN_ASK_NOTE : OPEN_ASK_DATED_NOTE } : {}),
       ...(s.ask && s === scored[0] && typeof s.folder === "string" ? { folder: s.folder } : {}),
     });
@@ -2587,7 +2612,7 @@ export interface HeldUpdate {
   /** The memory named in `updates`, left as it was. */
   readonly over: string;
   readonly title: string | null;
-  /** Its text, cut at `HELD_TEXT_CHARS`. Null is no longer produced (2026-10-21); the type goes with the column's. */
+  /** Its text, closed on a sentence near `HELD_TEXT_CHARS`, what is left out said. Null is no longer produced (2026-10-21); the type goes with the column's. */
   readonly text: string | null;
   /** The settle the writer declared. */
   readonly how: SettleHow;
@@ -2597,10 +2622,10 @@ export interface HeldUpdate {
   readonly shared: number;
 }
 
-/** A held memory's title and text, shaped for the writer (`HeldUpdate`). */
-export function heldView(row: Pick<MemoryRow, "title" | "body">): { title: string | null; text: string | null } {
+/** A held memory's title and text, shaped for the writer (`HeldUpdate`); a chapter's summary less its sentences about a deleted memory. */
+export function heldView(store: Store, row: Pick<MemoryRow, "id" | "title" | "body">): { title: string | null; text: string | null } {
   const title = row.title === null || row.title.trim().length === 0 ? lineOf({ body: row.body }) || null : row.title;
-  return { title, text: excerptOf(row.body, CONTRADICTION_TUNABLES.HELD_TEXT_CHARS) };
+  return { title, text: headShown(shownBody(store, row.id, row.body), CONTRADICTION_TUNABLES.HELD_TEXT_CHARS) };
 }
 
 /** One held `updates`, as its durable row recorded it (`CONTRADICTION_HELD_EVENT`). */

@@ -38,7 +38,7 @@
  *                                         the private key from stdin, not shown, or the file; never from the environment)
  *   … main.ts litestream-ops   (LS1: the sidecar's bucket ops, summed over every database, from its metrics on
  *                                         127.0.0.1:9090; aggregates only, never a path or a store id; litestream-ops.ts)
- *   … main.ts hold   (a start-command override: answers /readyz and nothing else, so `railway ssh` reaches a stopped server)
+ *   … main.ts hold   (a start-command override: answers /livez and /readyz and nothing else, so `railway ssh` reaches a stopped server)
  *
  * Everything comes from the environment, and nothing falls back to a default:
  *
@@ -69,6 +69,8 @@
  *                      with RESTORE_ON_BOOT=1
  *   HOSTED_COUNTS_TOKEN   the bearer token for GET /ops/counts (counts.ts: accounts, used, active, spots,
  *                      sign-ups by source, referrer and landing page; counts only). Unset: that path is a 404
+ *   HOSTED_OPENAI_APPS_CHALLENGE  the token OpenAI gives to prove the domain is ours, answered as plain text at
+ *                      /.well-known/openai-apps-challenge (openai-challenge.ts). Unset or blank: that path is a 404
  *   HOSTED_ALERT_EMAIL the operator's address for alerts (alerts.ts): spots at 80%, 95%, 100% of the total, and the
  *                      data volume at 70% and 90% used. Unset: no alert is checked or sent
  *   HOSTED_STORAGE_ALERT_BYTES   optional: the first storage alert at this many used bytes, not 70% of the volume
@@ -108,6 +110,7 @@ import { fileURLToPath } from "node:url";
 
 import { withEmbedderDefault } from "../../src/adapters/config.js";
 import { openDb } from "../../src/core/store/db.js";
+import { DATABASE_FILE } from "../../src/core/store/paths.js";
 import { openEmbedder } from "../../src/adapters/claude-code/embed-client.js";
 import { isEntryPoint } from "../../src/adapters/mcp/bin/serve.js";
 import { livePathRefusal } from "../../src/adapters/remote/bin/serve-http.js";
@@ -118,7 +121,7 @@ import type { AppBackupOptions, AppOptions, ControlVolume, HooksLogEvent } from 
 import { allowlistEntries, cloudPluginPresent } from "./cloud-plugin.js";
 import { errorLine } from "./server.js";
 import type { HostedCallRecord } from "./server.js";
-import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, LitestreamSidecar, litestreamRunner, replicaPrefix, SERVER_DATABASES_META, serverDatabasePaths, serverPathInside, TENANT_DATABASES_BASE, tenantDatabasePaths, tenantDatabasePrefix, tombstoneObject } from "./backup.js";
+import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, keyObjectId, LitestreamSidecar, litestreamRunner, replicaPrefix, SERVER_DATABASES_META, serverDatabasePaths, serverPathInside, TENANT_DATABASES_BASE, tenantDatabasePaths, tenantDatabasePrefix, tombstoneObject } from "./backup.js";
 import type { KeylessReason, LitestreamRun, UploadsEvent } from "./backup.js";
 import { DEMO_CALL_TIMEOUT_MS, DEMO_SITE_ORIGIN, DEMO_SWITCH_SHARE, dropDemoShares } from "./demo.js";
 import { adminEnv, adminIdCommand } from "./admin-demo.js";
@@ -131,7 +134,7 @@ import { funnelCommand } from "./funnel.js";
 import { demoDigestCommand } from "./demo-counts.js";
 import { AnthropicModel } from "./model.js";
 import { mailCommand } from "./mail.js";
-import { signupsCommand } from "./signups.js";
+import { openReadOnly, signupsCommand } from "./signups.js";
 import { litestreamOpsCommand } from "./litestream-ops.js";
 import { STORE_ID, Tenants, storeTag } from "./tenants.js";
 import type { SharedEmbedder } from "./tenants.js";
@@ -319,7 +322,7 @@ export function backupFromEnv(env: Record<string, string | undefined>, dataRoot:
     binary: litestreamBinary(env),
     configPath,
     env: litestreamEnv(env, accessKeyId, secretAccessKey),
-    onEvent: (name) => process.stderr.write(`[hosted] ${name}\n`),
+    onEvent: (name, code) => process.stderr.write(name === "sidecar.launch.failed" ? `[hosted] error ${name} code=${code ?? "unknown"}: Litestream couldn't be started, so nothing is backed up until sidecar.start. A running server keeps trying (up to a minute apart) and /readyz says backups: down\n` : `[hosted] ${name}\n`),
   });
   return { wrapper, sealer, objects: r2ObjectStore({ endpoint, bucket, accessKeyId, secretAccessKey }), bucket, endpoint, sidecar, ...(listed.length === 0 ? {} : { tenantDatabases: listed }), ...(server.length === 0 ? {} : { serverDatabases: server }) };
 }
@@ -638,7 +641,7 @@ export function writeHooksLine(e: HooksLogEvent): void {
  * `HOSTED_STORAGE_ALERT_BYTES` (a whole number of bytes; malformed, the alerts run on 70% of the volume). A warning
  * never echoes a value.
  */
-export function opsEnv(env: Record<string, string | undefined>): { countsToken?: string; alerts?: { to: string; storageBytes?: number; errorsPerHour?: number }; warnings: string[] } {
+export function opsEnv(env: Record<string, string | undefined>): { countsToken?: string; openaiChallenge?: string; alerts?: { to: string; storageBytes?: number; errorsPerHour?: number }; warnings: string[] } {
   const warnings: string[] = [];
   const token = (env["HOSTED_COUNTS_TOKEN"] ?? "").trim();
   let countsToken: string | undefined;
@@ -658,13 +661,17 @@ export function opsEnv(env: Record<string, string | undefined>): { countsToken?:
     if (!Number.isSafeInteger(n) || n <= 0) warnings.push("HOSTED_STORAGE_ALERT_BYTES isn't a whole number of bytes, so the storage alert uses 70% of the volume");
     else if (alerts !== undefined) alerts = { ...alerts, storageBytes: n };
   }
+  // OpenAI's domain token: its format is theirs, so only what can't be one token (spaces, control or non-ASCII characters) is refused.
+  const challengeRaw = (env["HOSTED_OPENAI_APPS_CHALLENGE"] ?? "").trim();
+  if (challengeRaw !== "" && !/^[\x21-\x7e]+$/.test(challengeRaw)) warnings.push("HOSTED_OPENAI_APPS_CHALLENGE is malformed (one token, no spaces), so /.well-known/openai-apps-challenge is OFF (a 404)");
+  const openaiChallenge = challengeRaw !== "" && /^[\x21-\x7e]+$/.test(challengeRaw) ? challengeRaw : undefined;
   // ERR1: the hourly error alert's line.
   const perHourRaw = (env["HOSTED_ERROR_ALERT_PER_HOUR"] ?? "").trim();
   if (perHourRaw !== "") {
     if (!/^\d{1,6}$/.test(perHourRaw)) warnings.push("HOSTED_ERROR_ALERT_PER_HOUR isn't a whole number, so the hourly error alert uses its default (20)");
     else if (alerts !== undefined) alerts = { ...alerts, errorsPerHour: Number(perHourRaw) };
   }
-  return { ...(countsToken === undefined ? {} : { countsToken }), ...(alerts === undefined ? {} : { alerts }), warnings };
+  return { ...(countsToken === undefined ? {} : { countsToken }), ...(openaiChallenge === undefined ? {} : { openaiChallenge }), ...(alerts === undefined ? {} : { alerts }), warnings };
 }
 
 /**
@@ -737,6 +744,8 @@ export function eventLine(name: string, store: string, detail?: string): string 
   // (`too-big`, `staged-500 child`), a failure's `stage=<step> error=<class>` (a code or an error's name).
   const said = detail === undefined || !/^[\w .:=-]{1,120}$/.test(detail) ? "" : ` ${detail}`;
   if (name === "store.import.failed") return `[hosted] ${name} storeTag=${store}${said}: a move-in (UP1) failed at this step and answered 500, the person's online memory as it was; but stage=resume is the store's return to the sidecar after the files moved (the answer stood; its backup restarts at the next start). The audit has it\n`;
+  // `/readyz`'s fresh look at a database file: which check (`control`, `keys`) and the error's code, nothing else.
+  if (name === "readyz.look.failed") return `[hosted] error ${name} check=${store}${said}\n`;
   if (name === "store.import.refused") return `[hosted] ${name} storeTag=${store}${said}\n`;
   if (name === "store.imported") return `[hosted] ${name} storeTag=${store}: a local memory moved in (UP1); the audit has its counts\n`;
   // AL1: which alert (`spots-80`, `storage`), never an address.
@@ -955,22 +964,84 @@ export function backupTraces(dataRoot: string): boolean {
  * NEW_BUCKET.
  */
 function volumeLived(dataRoot: string): "no" | "yes" | "unreadable" {
+  const people = accountRows(dataRoot);
+  if (people === null) return "unreadable";
+  const root = join(dataRoot, "tenants");
+  return people > 0 || (existsSync(root) && readdirSync(root).some((id) => STORE_ID.test(id))) ? "yes" : "no";
+}
+
+/**
+ * People and stores in the accounts database, any state; 0 when the file is missing or empty; null when it can't be read.
+ * READ-ONLY, so the look changes nothing the start (or a person helping) finds after it. An empty file is never opened:
+ * SQLite deletes the `-wal` beside one, which may be the last copy of the accounts. A read-only open can fail where
+ * the server's own wouldn't (a `-wal` left without its `-shm`), so that one is tried before "can't be read".
+ */
+function accountRows(dataRoot: string): number | null {
   const path = join(dataRoot, "control", "accounts.sqlite");
-  let people = 0;
-  if (existsSync(path)) {
+  if (!existsSync(path) || statSync(path).size === 0) return 0;
+  const TABLES = "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('people', 'stores')";
+  const ROWS = "SELECT (SELECT COUNT(*) FROM people) + (SELECT COUNT(*) FROM stores) AS n";
+  try {
+    const db = openReadOnly(path, !existsSync(`${path}-wal`));
+    const n = (sql: string): number => {
+      const st = db.prepare(sql);
+      try {
+        return (st.all() as { n: number }[])[0]?.n ?? 0;
+      } finally {
+        (st as { finalize?: () => void }).finalize?.(); // bun: one left to the collector keeps the closed file open
+      }
+    };
+    try {
+      return n(TABLES) < 2 ? 0 : n(ROWS);
+    } finally {
+      db.close();
+    }
+  } catch {
     try {
       const db = openDb(path, { wal: true });
       try {
-        people = db.get<{ n: number }>("SELECT (SELECT COUNT(*) FROM people) + (SELECT COUNT(*) FROM stores) AS n")?.n ?? 0;
+        return (db.get<{ n: number }>(TABLES)?.n ?? 0) < 2 ? 0 : (db.get<{ n: number }>(ROWS)?.n ?? 0);
       } finally {
         db.close();
       }
     } catch {
-      return "unreadable";
+      return null;
     }
   }
-  const root = join(dataRoot, "tenants");
-  return people > 0 || (existsSync(root) && readdirSync(root).some((id) => STORE_ID.test(id))) ? "yes" : "no";
+}
+
+/**
+ * AN EMPTY ACCOUNTS DATABASE WHERE THERE SHOULD BE ONE (2026-12-22): the file is missing, empty or holds nobody, and
+ * people's stores are on this volume, their keys are in the bucket, or a -wal with something in it was left behind. Started, the server would run with no accounts,
+ * and the sidecar would stream that over the real ones' backup. The refusal, or null.
+ *
+ *   - Anyone in the database (any state): null, and the bucket is never asked. A server with accounts can't be stopped
+ *     by this.
+ *   - The control key or the control replicas in the bucket are NOT evidence: a new server puts both there at its first
+ *     start, before anyone signs up.
+ *   - The bucket doesn't answer: refused, since an empty database can't be told from a lost one. Such a start fails
+ *     anyway (INTERFACE-GAPS §9), and the next one asks again.
+ *   - A file that can't be read is not this case: the start fails opening it.
+ */
+export async function emptyAccountsRefusal(dataRoot: string, backup: AppBackupOptions | null): Promise<string | null> {
+  if (accountRows(dataRoot) !== 0) return null;
+  const file = join(dataRoot, "control", "accounts.sqlite");
+  const wal = existsSync(`${file}-wal`) && (!existsSync(file) || statSync(file).size === 0) && statSync(`${file}-wal`).size > 0;
+  const tenants = join(dataRoot, "tenants");
+  const here = existsSync(tenants) ? readdirSync(tenants).filter((id) => STORE_ID.test(id) && existsSync(join(tenants, id, "store", DATABASE_FILE))).length : 0;
+  let evidence = here > 0 ? `this volume has the memory of ${String(here)} account${here === 1 ? "" : "s"}` : null;
+  // SQLite writes the file before its first -wal, so this one belonged to a file that was emptied; opening the empty file deletes it.
+  if (evidence === null && wal) evidence = "a -wal with something in it is beside it, which may be the last copy of the accounts";
+  if (evidence === null && backup !== null) {
+    try {
+      const kept = new Set((await backup.objects.list("keys/")).map((k) => keyObjectId(k)?.id).filter((id) => id !== undefined && STORE_ID.test(id))).size;
+      if (kept > 0) evidence = `the bucket has the backup keys of ${String(kept)} account${kept === 1 ? "" : "s"}`;
+    } catch {
+      return "refused: the accounts database (control/accounts.sqlite) is empty, and the bucket didn't answer, so whether this server had accounts can't be told. Nothing was changed. Deploy again once the bucket answers.";
+    }
+  }
+  if (evidence === null) return null;
+  return `refused: the accounts database (control/accounts.sqlite) is missing or empty, but ${evidence}. The server refuses to start on an empty accounts database when there should be one: its backup would be replaced by the empty one. Nothing was changed. How to bring the accounts back: docs/hosted/RUNBOOK.md, If a start refuses, "The accounts database is missing or empty".`;
 }
 
 /** `keys.sqlite`'s backup facts (R7), read only when the file is here. */
@@ -1004,8 +1075,20 @@ function volumeFacts(dataRoot: string, backup: AppBackupOptions): { turnedOn: bo
  *     (or is new). With no control database here, restore them (a runner) or
  *     refuse, saying how. With one here (made by an `invite`, a `BACKUPS=off`
  *     run, …), always refuse: it isn't the real one, and it would replace it.
+ *
+ * And, whichever of these let it go on: an accounts database that is empty
+ * where there should be one is refused (`emptyAccountsRefusal`).
  */
 export async function prepareVolume(dataRoot: string, backup: AppBackupOptions, run: LitestreamRun | null, opts: { newBucket?: string | undefined } = {}): Promise<Prepared> {
+  const prepared = await prepareControl(dataRoot, backup, run, opts);
+  if (prepared.refusal !== undefined) return prepared;
+  // Last, so a control database restored just now is looked at too.
+  const empty = await emptyAccountsRefusal(dataRoot, backup);
+  if (empty === null) return prepared;
+  return { refusal: prepared.restored === undefined ? empty : `${empty} (It was restored from the bucket just now, so the bucket's newest copy is empty too.)` };
+}
+
+async function prepareControl(dataRoot: string, backup: AppBackupOptions, run: LitestreamRun | null, opts: { newBucket?: string | undefined }): Promise<Prepared> {
   const v = await controlVolume(dataRoot, backup);
   const newBucket = opts.newBucket === undefined || opts.newBucket === "" ? undefined : opts.newBucket;
   if (!v.bucketKey) return emptyBucket(dataRoot, backup, v, newBucket);
@@ -1173,16 +1256,16 @@ async function readSecret(args: readonly string[], what: string): Promise<string
 
 /**
  * `hold` (WB1): a start-command override for a stopped server. It opens nothing
- * on the volume and reads no key: it answers `/readyz` (so the platform keeps
+ * on the volume and reads no key: it answers `/livez` and `/readyz` (so the platform keeps
  * the container, and `railway ssh` reaches it for `recover-keys`) and `503` to
  * everything else, until it is stopped.
  */
 async function hold(env: Record<string, string | undefined>): Promise<void> {
   const port = Number(env["PORT"] ?? "8080");
   const server = createServer((req, res) => {
-    // /readyz for Railway's healthcheck, /healthz for the image's own (Dockerfile HEALTHCHECK).
+    // /livez for Railway's healthcheck (/readyz while the setting still names it), /healthz for the image's own (Dockerfile HEALTHCHECK).
     const path = (req.url ?? "").split("?")[0];
-    if (path === "/readyz" || path === "/healthz") {
+    if (path === "/livez" || path === "/readyz" || path === "/healthz") {
       res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(`${JSON.stringify({ ready: true, holding: true })}\n`);
       return;
     }
@@ -1357,6 +1440,13 @@ async function main(): Promise<void> {
         return;
       }
       if (prepared.note !== undefined) process.stderr.write(`[hosted] ${prepared.note}\n`);
+    } else {
+      const empty = await emptyAccountsRefusal(read.dataRoot, null);
+      if (empty !== null) {
+        process.stderr.write(`[hosted] ${empty}\n`);
+        process.exitCode = 1;
+        return;
+      }
     }
     if (command === "import") {
       // UP1: a big local memory moved in by the operator, the server stopped (`hold`), as `restore` runs.
@@ -1503,7 +1593,7 @@ async function main(): Promise<void> {
     // DIR1 (2026-11-10): the directory reviewer's test account. `reviewer <email> [--days N] [--tz Zone]`
     // makes a NEW account at an address the operator controls (refused for one that has an account),
     // whose store fills with the sample at its first open (`sample.ts`), and prints its sign-in code
-    // once: typed beside that email under "Have an invite code?" on /login?invite=1 (WARM2: the field shows there, and closed on a connector's sign-in), it signs in with no email.
+    // once: typed in "Password or invite code" under that email on /login?invite=1 (the box shows there, and on a connector's sign-in), it signs in with no email.
     // `reviewer revoke <email>` ends every code and web session of that account.
     if (rest[0] === "revoke") {
       const accounts = new Accounts({ path: `${read.dataRoot}/control/accounts.sqlite` });
@@ -1540,7 +1630,7 @@ async function main(): Promise<void> {
       return;
     }
     process.stdout.write(`${made.code}\n`);
-    process.stderr.write(`[hosted] reviewer account made for ${email}: sign in at /login?invite=1 with that email and this code (under "Have an invite code?"). The code expires ${new Date(made.expiresAt).toISOString()}; its memory fills with the sample at the first connection.\n`);
+    process.stderr.write(`[hosted] reviewer account made for ${email}: sign in at /login?invite=1 with that email and this code (in "Password or invite code", then Continue). The code expires ${new Date(made.expiresAt).toISOString()}; its memory fills with the sample at the first connection.\n`);
     return;
   }
   if (command === "invite") {
@@ -1710,6 +1800,14 @@ async function main(): Promise<void> {
     if (prepared.restored !== undefined) process.stderr.write(`[hosted] restored the control databases: ${prepared.restored}\n`);
     if (prepared.note !== undefined) process.stderr.write(`[hosted] ${prepared.note}\n`);
     firstBackup = prepared.firstBackup === true;
+  } else {
+    // BACKUPS=off: no backup to replace, but the stores here would belong to nobody.
+    const empty = await emptyAccountsRefusal(read.dataRoot, null);
+    if (empty !== null) {
+      process.stderr.write(`[hosted] ${empty}\n`);
+      process.exitCode = 1;
+      return;
+    }
   }
   const mailer = mailerFrom(env);
   if (typeof mailer === "string") {
@@ -1767,6 +1865,7 @@ async function main(): Promise<void> {
     // CN1, AL1 (2026-11-17): the counts endpoint's token and the operator's alerts, each off when unset.
     ...(ops.countsToken === undefined ? {} : { countsToken: ops.countsToken }),
     ...(ops.alerts === undefined ? {} : { alerts: ops.alerts }),
+    ...(ops.openaiChallenge === undefined ? {} : { openaiChallenge: ops.openaiChallenge }),
     // ERR1: named in the error emails.
     version: serverVersion(env),
     // UP1: "Bring your local memory" on the account page, only when MOVE_IN=1 (Mike's word, after the security review and a drill).

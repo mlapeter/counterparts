@@ -53,6 +53,10 @@
  * 14 days after their last message (the sweep, on the app's timer), or at once by "Erase
  * this now". So a real account's "keeps no transcript" stays true.
  *
+ * NO SECRET IN IT (12-22): what this file writes, and what a tool call hands the engine, goes through the engine's scan
+ * first (`secretsIn`, `withoutSecrets`), and the page shows a few plain words in the value's place. A value named in the
+ * visitor's message is taken out of everything else that turn writes. The values live in memory for that turn only.
+ *
  * WHAT THE MEMORY DID (TRY2 H1, 12-16; TRY3 the same day): `steps`, one per tool call the turn answered, `{tool, ok,
  * summary}` in fixed templates (`demoStepsFull`), plus `replaced` (the older memory's id, when the engine settled it: an
  * update, or a settle that faded or corrected it), `settled` (what became of it) and `note` (fixed words for an update
@@ -75,8 +79,16 @@
  * KEEP THIS ONE (DEMO D2, Mike 12-15: "Keep" is in v0; an address that has an account signs in and the demo's
  * memories stay behind). No new way in: `POST /demo/keep` only marks the visitor as keeping (refused, like erase,
  * while a turn answers) and sends the browser to the app's sign-up page, `/login?r=demo&keep=1`. Once that page has
- * sent a link for it (within `DEMO_KEEP_ASK_MS`), and for as long as the link lives, the visitor's turns and new
- * conversations are refused, so nothing writes their store when it moves; a turn before then calls the keep off. A link the sign-up page sends from that
+ * sent a link for it (within `DEMO_KEEP_ASK_MS`), the keep waits for its press. A MESSAGE OR A NEW CONVERSATION FROM ANY
+ * BROWSER OF THE VISITOR CALLS THE KEEP OFF (TRY6-D round 2, replacing "hold every turn until the link expires"): in
+ * the turn's synchronous prologue, with `busy`, before anything awaits, `cancelKeep` deletes the keep and every link
+ * tied to it and records each link's id in `keep_cancelled`, so that link's press later fails closed ("cancelled":
+ * "This chat moved on; start Save again."), moves nothing, and never falls through to the later move (`keepLater`).
+ * The later move itself goes too unless the message is from the browser that started it, and a browser JOINING by a
+ * share link cancels every pending save, the later move included (Mike: a joined browser's turns never move into the
+ * starter's account without a fresh Save). A
+ * turn and the new-conversation door are the only writers of a visitor's store besides the erase and the move itself
+ * (no work runs after a turn releases `busy`), so nothing writes the store between a tied link and its press. A link the sign-up page sends from that
  * browser is tied to the visitor (`keep_links`, by the link's id, so the emailed link and the typed code both finish
  * it, in any browser). At the press, `finishKeep`:
  *   - a NEW account (`created`): the memories the panel lists that are still live in the demo store are copied into
@@ -85,9 +97,12 @@
  *     backed up as every account's are. Then the visitor is erased as "Erase this now" erases them: chat text first,
  *     the demo store, the person and its kind, the visitors row. `signup_source` is `demo` (the page sets it).
  *   - an address that HAS an account: signed in, and nothing of the demo moves or goes; the account page says so.
- *   - a press from a browser that doesn't carry the visitor's demo cookie: signed up or in all the same, nothing of
+ *   - a press from a browser that isn't the one that pressed Keep (round 2 of TRY6-D: not merely one carrying the
+ *     visitor's demo cookie, since a share link gives other browsers one): signed up or in all the same, nothing of
  *     the demo moves or goes (the #1005 review: no visitor-steered rows into a stranger's store).
- * Moved rows are marked `meta.movedFrom = "demo"`, `said_by = inferred`, no claimed salience: never the owner's own words.
+ * Moved rows are marked `meta.movedFrom = "demo"`, `said_by = inferred`: never the owner's own words. Their importance
+ * is the engine's default for what they're about, not the demo writer's; their feelings come too, no stronger than
+ * each word's default, and not on notes about "me" (`carryFeelings`).
  *   - a demo erased meanwhile (or erasing): a plain new account; the page says so.
  *
  * CONTINUE ON ANOTHER DEVICE (TRY6-D, Mike 12-16: an anonymous demo, so a plain link with a random token is fine;
@@ -100,7 +115,7 @@
  *     sends, and the page posts it in a BODY (`/demo/adopt {k}`), never a path or query, so no access log sees it.
  *   - ASKED AGAIN, IT ROTATES: a new token, and the old link stops working for NEW browsers (it can't be shown again:
  *     only its hash is kept). A browser that already joined stays joined; only "Clear this counterpart" (the erase)
- *     unlinks them all, or `demo share off`. Unlinking a browser without erasing is not built (Mike's call).
+ *     unlinks them all, or a save that moves the memories, or `demo share off`. Unlinking a browser without erasing is not built (Mike's call).
  *   - `demo share off` ENDS EVERY LINK AND EVERY JOIN: the CLI deletes every `share_links` and `devices` row as it
  *     writes the setting (`dropDemoShares`), and the server does the same at its next `/demo/*` request whenever it
  *     reads sharing off (for a setting written any other way); meanwhile `visitorOf` reads `devices` only while
@@ -114,13 +129,26 @@
  *     (whoever sent the link can read the chat). A browser with a demo counterpart of its OWN is asked first (409
  *     `own-visitor`), and joins only with `replace: true`; its own one is then left to the 14-day erase, unreachable
  *     from here (its cookie replaced; a joined browser's old `devices` row goes). `/demo/state` says `joined: true` to
- *     a browser a link joined, so the page can say it's a shared chat.
+ *     a browser a link joined, so the page can say it's a shared chat, and `devicesJoined: true` to EVERY browser of a
+ *     visitor some link has joined (round 2), so the page can drop "about you" from what it calls the kept panel.
  *   - ONE VISITOR, TWO BROWSERS: everything keys on the visitor (`visitorOf`), so busy, the per-visitor message and
  *     new-conversation limits and erase are the visitor's, whichever browser asks; the per-address caps count each
  *     address. The erase drops the link and every joined browser with the chat text.
- *   - SAVE ONLY FROM THE FIRST BROWSER: "Keep this one" (its press, its pending check, its later move) reads the cookie
- *     that made the visitor, never a joined one, so a link can't make a stranger's press "the browser that chatted"
- *     (#1005). A joined browser's Keep is refused (409 `keep-first-browser`).
+ *   - SAVE FROM ANY BROWSER, FINISHED ONLY BY THE ONE THAT STARTED IT (round 2; round 1 allowed only the first). A
+ *     press of Keep records the asking cookie's hash beside the keep (`keeping.cookie_hash`), and everything after
+ *     reads it, never "any cookie of this visitor": the sign-up page's pending check (so only that browser's sign-up
+ *     link is tied to the keep), the press's "the browser that chatted" (#1005), and the later move (`keep_later`
+ *     carries the same hash). So a link can't make a stranger's press count: whoever starts the keep, a press in any
+ *     other browser of the visitor is "elsewhere" and moves nothing, and that browser can never finish it later. One
+ *     keep per visitor: while a link is out for it, another browser's Keep is refused (409 `keep-other-browser`); with
+ *     none out yet, the newer press takes it over (the earlier browser's sign-up is then tied to nothing). A row from
+ *     before the column (NULL) reads as round 1's rule: the cookie that made the visitor.
+ *   - SAVING ENDS SHARING: once a keep moves the memories (from any browser), the link and every joined browser go
+ *     (`moveTo`, before the demo's erase, so a failed erase can't leave them), and every other browser of the visitor
+ *     reads `visitor: false`, a fresh demo, exactly as after "Clear this counterpart". If that erase fails, the browser
+ *     whose cookie made the visitor (possibly another person, when a joined browser saved) still reads, continues and
+ *     can save the demo until the sweep finishes the erase; only the joined browsers are unlinked at once. A keep that moves nothing (an
+ *     address that has an account, or a press elsewhere) leaves the demo, its link and its joins as they were.
  *
  * THE CRISIS CHECK (plan §5, ported from the living journal's `safety.ts`): one small call
  * per message, raced against 3 seconds beside the turn; RISK returns the help lines with
@@ -132,19 +160,23 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 
 import { CLAUDE_CODE_BUDGET_BYTES } from "../../src/adapters/config.js";
+import { REDACTION_RE, scanSecrets } from "../../src/core/encode/secrets.js";
 import { openDb } from "../../src/core/store/db.js";
 import type { Db } from "../../src/core/store/db.js";
+import { RECURRING_META, recurrenceOfRow } from "../../src/core/store/index.js";
 import type { Store } from "../../src/core/store/index.js";
 import type { PutInput } from "../../src/core/store/shapes.js";
+import { CLAIMED_DEFAULT_META_KEY } from "../../src/core/mint.js";
 import { CORRECTED_REASON } from "../../src/core/reconsolidation.js";
 import { HOSTED_MEET_OFFER_DAYS, MEET_LINE_OPEN, WEB_RETENTION_LINE, WEB_UNINSTALL, FROM_ONBOARDING, answerIds, contentCovered, firstStep, isAnswerStep, noteOffered, offerDue, offerLine } from "../../src/core/onboarding.js";
 import { DEMO_SHARED_TITLES, TOLD_BODY_PREFIX, TOLD_SURFACE_KEY, TOLD_TITLE_PREFIX, isTold, plantCarried, toldSet, toldToCarry } from "../../src/core/told.js";
 import type { ToldMemory } from "../../src/core/told.js";
-import { FEELING_LEVELS, LATER_FEELING_SOURCES, feelingValence, levelStrength } from "../../src/core/store/feelings.js";
+import { FEELING_LEVELS, LATER_FEELING_SOURCES, defaultStrength, feelingValence, levelStrength } from "../../src/core/store/feelings.js";
+import type { FeelingRow } from "../../src/core/store/feelings.js";
 import { wheelEntry } from "../../src/core/feelings-wheel.js";
 import type { MemoryPhysics } from "../../src/core/types.js";
 import { rowToPhysics } from "../../src/core/store/operational.js";
-import { TUNABLES, decayAnchor, emotionalIntensity, sal, stability, strength } from "../../src/core/physics/index.js";
+import { TUNABLES, decayAnchor, defaultClaimFor, emotionalIntensity, sal, stability, strength } from "../../src/core/physics/index.js";
 import type { Accounts } from "./accounts.js";
 import type { Mailer } from "./egress.js";
 import { storeBytes } from "./limits.js";
@@ -360,22 +392,23 @@ export const DEMO_WORDS = {
   full: "Today's demo places are taken. Come back tomorrow, or make your own counterpart now.",
   tooLong: "That's longer than the demo takes. Try something shorter.",
   noVisitor: "There's no demo conversation here yet. Say something first.",
-  keeping: "You're keeping this one: finish signing up from the email we sent, and your counterpart's memories come with you.",
   keepAsked: "Keeping this one: sign up on the next page, and your counterpart's memories come with you.",
   // TRY6-D, the share link.
-  shareMade: "Anyone with this link can read and continue this chat, and clear it. A new link stops new devices joining; devices already joined stay until you clear.",
+  shareMade: "Anyone with this link can see this chat and what it kept, continue it, or erase it.",
+  /** `/demo/share`'s second, smaller line (`saidSmall`), shown under `shareMade`. */
+  shareEnds: "Erasing or saving ends the link.",
   noLink: "That link doesn't work any more. It may have been replaced, or the counterpart was cleared.",
   adoptAsk: "This browser has its own demo counterpart. Switch to the shared one? Your own one here is left as it is, and erased 14 days after its last message.",
   adoptLimit: "Too many tries from this network today. Try the link again tomorrow.",
   devices: "This counterpart is already open on as many devices as the demo allows.",
-  keepFirstBrowser: "Save it from the browser you started this chat in: a counterpart opened from a link can't be saved here.",
+  keepOtherBrowser: "This counterpart is being saved from another browser. Finish there, or wait until that sign-up link runs out.",
 } as const;
 
 /** How long a "Keep this one" waits for the sign-up page to send a link; then as long as that link lives. */
 export const DEMO_KEEP_ASK_MS = 30 * 60 * 1000;
 
 /** What became of the demo a "Keep this one" sign-in was tied to (`Demo#finishKeep`). */
-export type KeepOutcome = "moved" | "left" | "elsewhere" | "gone" | "failed";
+export type KeepOutcome = "moved" | "left" | "elsewhere" | "gone" | "failed" | "cancelled";
 
 /** The account page's line for each (`pages.ts`, `/account?from=demo-<outcome>`). */
 export const DEMO_KEEP_WORDS: Readonly<Record<KeepOutcome, string>> = {
@@ -384,6 +417,7 @@ export const DEMO_KEEP_WORDS: Readonly<Record<KeepOutcome, string>> = {
   elsewhere: "Your demo's memories stayed in the demo: they only move in the browser you chatted in. Sign in from that browser within 14 days to bring them.",
   gone: "The demo was erased before you finished, so your account starts fresh.",
   failed: "Your account is ready, but the demo's memories didn't come across. The demo is still there for 14 days after your last message.",
+  cancelled: "This chat moved on; start Save again.",
 };
 
 /** The "check your email" page's line in the keeping browser (the same for every address). */
@@ -429,6 +463,32 @@ export const DEMO_TOLD_LINE = ((): string => {
   return `You came with starter notes, in your memory: ${ordered.join(", ")}. When they ask about you, who made you or this place, recall them first and answer from them.`;
 })();
 
+/**
+ * THE PAGE'S OWN NAMES FOR CLEARING (TRY gauntlet, 12-21): the button under the chat is "Clear conversation"; its
+ * dialog offers "Clear the chat" (a fresh chat that still remembers; the earlier one stays stored until its 14 days) and
+ * "Erase everything" (what it kept, and every conversation). Before two messages only "Erase everything" is offered. The site's `features/try/TryChat.tsx` is
+ * where they live; these words follow it. "Clear this counterpart" shows only while the demo rests or is off, when
+ * no model answers, so the model never names it.
+ */
+export const DEMO_CLEAR_WORDS = { open: "Clear conversation", chat: "Clear the chat", erase: "Erase everything" } as const;
+
+/**
+ * WHAT THE PAGE DISCLOSES, FOR THE MODEL (TRY gauntlet, 12-21): asked whether anyone reads this, the demo answered
+ * with less than the line under the chat says, guessed about the person who sent the visitor, and named a button
+ * the page no longer has. These are the page's own facts (the disclosure under the chat and its
+ * About; the clear dialog; the share panel), in one place, and the frame says to answer privacy questions from them
+ * only. They come before any starter note on the same things.
+ */
+export const DEMO_PRIVACY_FACTS = `What this page tells them about privacy (these are the facts; answer from these only):
+- This is a demo. The Counterparts team, and the AI assistants that help run it, may read demo chats, to stop abuse and learn what people want.
+- The chat itself is stored, not only what you kept about them. Both are erased 14 days after their last message.
+- To erase it sooner, they press "${DEMO_CLEAR_WORDS.open}" under the chat, then "${DEMO_CLEAR_WORDS.erase}": that erases what you kept and every conversation here, at once.
+- "${DEMO_CLEAR_WORDS.chat}", in the same place, starts a fresh chat and keeps what you remember; the earlier chat stays stored, and may still be read, until its 14 days are up. Only "${DEMO_CLEAR_WORDS.erase}" erases it now. "${DEMO_CLEAR_WORDS.chat}" is offered only after a couple of messages, and while new conversations are left for the day; otherwise the dialog offers only "${DEMO_CLEAR_WORDS.erase}".
+- A counterpart they save to their own account is private.
+- If this page gives them a link to continue on another device, whoever has that link can see this chat and what you've kept, continue it, save it, or erase it.
+- You don't know who sent them to this page, or who has a link, and you never guess. Never say someone who sent them here or shared a link has nothing to do with it or can't see anything; say what's true from the lines above.
+When they ask whether anyone reads this, where what they type goes, who can see it, or anything about their data, answer plainly from these lines, chats may be read included, in your own words. Don't speculate past them, don't say you can't tell when a line above answers it, and name no button but the ones above. These lines come before anything your starter notes say about the same things.`;
+
 export const DEMO_FRAME = `You are a counterpart: an AI with a memory of its own, running on Counterparts, a memory layer for AI. The person here is an anonymous visitor trying you out, an adult, with no account. ${DEMO_TOLD_LINE}
 
 What makes you different from a plain chatbot is your memory, so use it the way the tools describe. When they tell you something about themselves, their week, their people, what they're looking forward to or worried about, keep it with the remember tool, about "owner", as a plain sentence or two about them ("They're visiting their sister in Denver on Saturday; they haven't seen her since spring."). Write the people in their life the way they named them: "their wife", "their daughter", "their boss". Never give anyone, them included, a he or she they didn't use themselves. Keep each thing once. A side panel shows them what you kept, as you keep it, so write each memory the way you'd tell it to someone who cares about them: no shorthand, no notes to yourself. If they ask you to forget something, do it with delete_memory and tell them it's done. delete_memory only takes a memory a recall has shown you in this conversation (carrying it in or keeping it isn't enough), so if no recall has shown it to you here yet, recall it by its id first, then delete it.
@@ -457,14 +517,16 @@ How to answer:
 
 The first meeting: if what you carried in offers one, offer it as it says, after answering them, and follow the meet tool's script, one question per reply. For the answers about their week, their work, what they've been into lately and a good Saturday, keep each with remember first, feelings and all, then send meet the same words: it records them as the meeting's answer without keeping a second copy. Their name and the style go to meet only. When they give their name with other news ("I'm Dana, I teach..."), keep the news with remember without the name in it ("They teach..."): meet keeps the name.
 
+${DEMO_PRIVACY_FACTS}
+
 Saving what you've kept (these are the facts; say only these):
-- What you've kept about them lives in this demo for now. It is erased 14 days after their last message here, or at once if they press "Clear this counterpart".
+- What you've kept about them lives in this demo for now. It is erased 14 days after their last message here, or at once if they press "${DEMO_CLEAR_WORDS.open}", then "${DEMO_CLEAR_WORDS.erase}".
 - They can save it to their own account: the "Save this counterpart and make it your own" button, which shows under the chat. They give one email address, no password; we email them a sign-in link and a code. They open the link in this same browser, or type the code on that page. The link works once, for 15 minutes.
 - What you kept comes with them to their new account. This demo conversation itself is deleted then; only the memories come. If that email already has an account, they're signed in to it and the demo's memories stay behind in the demo.
 - Once it's saved, you can help them connect it to Claude or ChatGPT; their account page has the exact steps and the copy buttons. In short, for claude.ai: open claude.ai/plugins, click Add, then Add custom connector, paste app.counterparts.ai/mcp, click Continue, Add, sign in, Allow; then on the connector's Permissions tab set the tools to Always allow (Delete a memory stays on Needs approval), and paste the instructions block from their account page into Settings > Your Claude > Instructions. For ChatGPT, on the web: chatgpt.com/plugins, click Add at the top right (not a + beside another plugin), then Add custom MCP server, name it Counterparts, paste the same address, choose OAuth if it asks, accept the warning, click Create as a plugin, then Allow; then paste the ChatGPT block from their account page into Settings > Personalization > Custom instructions, and on the first "Allow ChatGPT to use Counterparts?" card, click Always allow. Then a new chat, and say hi.
 - Mention saving at most once in a conversation, and never in a conversation's opening message: only after you've kept something about them, and not before their second message. Say it plainly, as an option, in a sentence or two: what you've kept about them is erased 14 days after their last message, they can save it to their own account (one email, no password), and you can then help them connect it to Claude or ChatGPT. Then back to them. No urgency and no "save me": it's their memories and their choice. Never push, never repeat it, and never while they're upset or in distress.
 - When you make that offer, or when they ask how to save or keep you, call offer_save if you have it: it shows the save button under the chat. If you don't have it, just answer in words.
-- If they ask how to save or connect, answer step by step from the facts above, a step or two at a time; addresses written as plain text (claude.ai/plugins) are fine. If they want a fresh counterpart instead, the "Make your own" link on this page starts one from nothing. Don't promise anything these facts don't say.`;
+- If they ask how to save or connect, answer step by step from the facts above, a step or two at a time; addresses written as plain text (claude.ai/plugins) are fine. If they want a counterpart of their own, point them to saving this one to a free account (the save button under the chat), or signing up for one; "${DEMO_CLEAR_WORDS.erase}" is the answer only when they want their data deleted. Don't promise anything these facts don't say.`;
 
 /**
  * THE SAVE BUTTON'S SIGNAL (TRY2, Mike's walk 12-16): the demo's own tool, no arguments. The counterpart calls it when
@@ -507,11 +569,11 @@ function holdsSaving(verdict: CheckVerdict): boolean {
  */
 export const DEMO_FIRST_LINE = "Hi, I'm brand new and know nothing about you. Tell me one thing about your week, true or made up, and watch what I keep.";
 /**
- * From when a first conversation opens with the first line (TRY-FIRST fix round): just after the deploy, 2026-12-21 23:52
+ * From when a first conversation opens with the first line (TRY-FIRST fix round): just after the deploy, 2026-12-22 10:15
  * Pacific. A visitor made before it (`visitors.created_at`, which is when their first conversation started) was
  * already talking without it, so neither their state nor their prompt claims they were asked it. Read time only.
  */
-export const DEMO_FIRST_LINE_SINCE = Date.parse("2026-12-21T23:52:00-08:00");
+export const DEMO_FIRST_LINE_SINCE = Date.parse("2026-12-22T10:15:00-08:00");
 /** The wake block's words for the first conversation (TRY-FIRST): it already opened with the first line. */
 export const DEMO_FIRST_OPENED = `You opened this conversation by asking: "${DEMO_FIRST_LINE}" Their first message answers it. That was your hello: don't greet them or introduce yourself again, even when you offer the first meeting.`;
 
@@ -732,6 +794,11 @@ CREATE TABLE IF NOT EXISTS devices (
   at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS devices_person ON devices(person_id);
+CREATE TABLE IF NOT EXISTS keep_cancelled (
+  link_id TEXT PRIMARY KEY,
+  person_id TEXT NOT NULL,
+  until INTEGER NOT NULL
+);
 `;
 
 /**
@@ -745,6 +812,10 @@ const DEMO_COLUMNS: readonly { table: string; column: string; type: string; back
   { table: "lines", column: "ms", type: "INTEGER" },
   { table: "lines", column: "outcome", type: "TEXT" },
   { table: "lines", column: "verdict", type: "TEXT" },
+  // TRY6-D round 2: the SHA-256 of the cookie (an identity or a joined browser's) that started the keep, so only that
+  // browser finishes it (`keepStarter`). NULL on a row from before: the cookie that made the visitor, as before.
+  { table: "keeping", column: "cookie_hash", type: "TEXT" },
+  { table: "keep_later", column: "cookie_hash", type: "TEXT" },
   // QUIET1 (12-19): what held a conversation quiet, and at which of their messages (`quietOf`). A row made before
   // these columns is read as its lines say: 'risk' where an assistant line of that conversation carries a risk verdict
   // (recorded since 12-17), otherwise 'unsure' (those rows came from builds whose false positives, TRY9's "please
@@ -1136,6 +1207,41 @@ function keptDebug(store: Store, id: string, state: DemoKeptState | null, stateB
   };
 }
 
+/** One memory a Save moves: its new row, and its feelings as the demo's store has them (none for one about "me"). */
+interface KeptMemory {
+  readonly row: PutInput;
+  readonly feelings: readonly FeelingRow[];
+}
+
+/**
+ * A moved memory's feelings onto its row in the account's store, each with its own moment and who recorded it.
+ * No stronger than its word's default. A row that has feelings already is left alone.
+ */
+function carryFeelings(store: Store, kept: KeptMemory): void {
+  const { feelings } = kept;
+  const id = kept.row.id!;
+  if (feelings.length === 0 || store.feelingsFor(id).length > 0) return;
+  const at = new Map(feelings.map((f, i) => [f.id, i]));
+  const model = feelings.find((f) => f.model !== null)?.model;
+  store.addFeelings(
+    id,
+    feelings.map((f) => {
+      const beneath = f.beneath_id === null ? undefined : at.get(f.beneath_id);
+      return {
+        whose: f.whose,
+        core: f.core,
+        emotion: f.emotion,
+        ...(f.other_word === null ? {} : { otherWord: f.other_word }),
+        strength: Math.min(f.strength, defaultStrength(f.core, f.emotion, f.other_word)),
+        ...(f.valence === null ? {} : { valence: f.valence }),
+        carriedBy: f.carried_by,
+        ...(beneath === undefined ? {} : { beneath }),
+      };
+    }),
+    { ...(model == null ? {} : { model }), provenance: feelings.map((f) => ({ source: f.source, recordedLater: f.recorded_later, createdAt: f.created_at })) },
+  );
+}
+
 /** A kept memory's marks from its row in the visitor's own store, or null when it is no longer live there. */
 export function keptMarks(store: Store, id: string, changedFrom: string | null, withCurve = false): DemoKeptMarks | null {
   const row = store.row(id);
@@ -1169,7 +1275,7 @@ export function keptMarks(store: Store, id: string, changedFrom: string | null, 
   let changed: { was: string } | undefined;
   if (changedFrom !== null) {
     const was = store.row(changedFrom);
-    if (was !== undefined && was.archived === 0 && !store.isHeld(changedFrom)) changed = { was: oneLine(was.body, MARK_WAS_CHARS) };
+    if (was !== undefined && was.archived === 0 && !store.isHeld(changedFrom)) changed = { was: oneLine(withoutSecrets(was.body), MARK_WAS_CHARS) };
   }
   return {
     salience: round2(sal(phys.salience)),
@@ -1236,6 +1342,118 @@ export function settledOver(c: { name: string; ok: boolean; input: Record<string
 }
 
 type Call = TurnResult["calls"][number];
+
+/** What stands in a chat line, a kept item or a step where a secret was: a few plain words, by the engine's family. */
+const REMOVED_WORDS: ReadonlyMap<string, string> = new Map([
+  ["card-number", "[card number removed]"],
+  ["ssn", "[Social Security number removed]"],
+  ["password", "[password removed]"],
+]);
+const REMOVED_OTHER = "[secret removed]";
+
+/** The values the scan took out of a visitor's message, each with the engine's mark for its kind. In memory, for one turn. */
+type SecretValues = ReadonlyMap<string, string>;
+const NO_VALUES: SecretValues = new Map();
+/** Stock values of examples and default settings: the scan takes one out where it is named, and it is an ordinary word elsewhere. */
+const STOCK_VALUES: ReadonlySet<string> = new Set(
+  "password passwd passphrase passcode pass pwd secret token key credentials postgres postgresql mysql mariadb mongo mongodb redis rabbitmq oracle root admin administrator user username test testing tester example sample demo dummy default changeme change-me guest public private local localhost server service database your-password yourpassword mypassword none null true false undefined xxxx 1234 12345 123456".split(" "),
+);
+/** Tool arguments that are a choice, a date or an id, never free text. */
+const CODE_ARGS: ReadonlySet<string> = new Set(["about", "kind", "how", "remind", "recurring", "saidBy", "status", "decision", "mode", "step", "eventDate", "occurredOn", "updates", "id", "ids", "pair", "holds", "over", "session", "part", "page"]);
+
+/** What stood where each mark of `redacted` stands in `text`: read from the front and from the back, so two marks close together miss nothing. */
+function valuesBetween(text: string, redacted: string): [value: string, mark: string][] {
+  const kept = redacted.split(REDACTION_RE);
+  const marks = redacted.match(REDACTION_RE) ?? [];
+  const out: [string, string][] = [];
+  let at = kept[0]!.length;
+  for (let i = 0; i < marks.length; i += 1) {
+    const next = i === marks.length - 1 ? text.length - kept[i + 1]!.length : text.indexOf(kept[i + 1]!, at + 1);
+    if (next <= at) break;
+    out.push([text.slice(at, next), marks[i]!]);
+    at = next + kept[i + 1]!.length;
+  }
+  let end = text.length - kept[marks.length]!.length;
+  for (let i = marks.length - 1; i >= 0; i -= 1) {
+    const from = i === 0 ? kept[0]!.length : text.lastIndexOf(kept[i]!, end - 1 - kept[i]!.length) + kept[i]!.length;
+    if (from >= end || (i > 0 && from < kept[i]!.length)) break;
+    out.push([text.slice(from, end), marks[i]!]);
+    end = from - kept[i]!.length;
+  }
+  return out;
+}
+
+/**
+ * The secrets in a visitor's message: scanned by itself, and right after each line `before` it (theirs and the
+ * reply), since "What's the password?" is often answered with the value alone.
+ *
+ * A value is then taken out wherever it stands alone (`withoutSecrets`). Under three characters, or three letters, it
+ * is left to the scan: "42" or "abc" says nothing without the words that name it, and taking it out everywhere would
+ * spoil ordinary lines. An everyday word used as a password is taken out all the same, for that one turn, but not a
+ * stock value (`STOCK_VALUES`) or a URL's own username.
+ */
+export function secretsIn(text: string, before: readonly string[] = []): SecretValues {
+  const values = new Map<string, string>();
+  for (const line of ["", ...before]) {
+    const head = line.length === 0 ? "" : `${line.slice(-DEMO_BEFORE_CHARS)}\n`;
+    // An answer's lead ("it's ...") goes first, or the scan reads it as the value.
+    const said = line.length === 0 ? text : text.replace(/^\s*(?:it['’]?s|it is|that['’]?s|that is|this is)\s+/i, "");
+    const redacted = scanSecrets(`${head}${said}`, "raw").redacted;
+    // Something in the line itself changed: it says nothing sure about the message.
+    if (!redacted.startsWith(head)) continue;
+    for (const [value, mark] of valuesBetween(said, redacted.slice(head.length))) {
+      const bare = value.trim().replace(/^["'`]+|["'`]+$/g, "");
+      // With and without the mark that ends a sentence: "hunter2!" may be said again as "hunter2".
+      for (const x of [bare, bare.replace(/[.,;:!?]+$/, "")]) if (!STOCK_VALUES.has(x.toLowerCase()) && !said.includes(`//${x}:${x}@`) && (x.length > 3 || (x.length === 3 && /\d/.test(x)))) values.set(x, mark);
+    }
+  }
+  return values;
+}
+/** How much of the line before is read with a message: enough for the question it ends on. */
+const DEMO_BEFORE_CHARS = 200;
+
+/** `text` with each of `values` replaced by its mark where it stands alone: 1024 in "10245", "10.24" or "1024-12-01" is another number. */
+function withoutValues(text: string, values: SecretValues): string {
+  let out = text;
+  // Longest first, so a value that holds another goes whole.
+  for (const [value, mark] of [...values].sort((a, b) => b[0].length - a[0].length)) {
+    const plain = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const [head, tail] = /^\d+$/.test(value) ? ["(?<!\\d[.,:/-])", "(?![.,:/-]\\d)"] : ["", ""];
+    out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${head}${plain}(?![\\p{L}\\p{N}])${tail}`, "gu"), () => mark);
+  }
+  return out;
+}
+
+/**
+ * A text without secrets: the turn's own `values` (`secretsIn`), then whatever the engine's scan knows
+ * (`encode/secrets.ts`), as a few plain words. Always before a cut, so no half of one is left.
+ */
+export function withoutSecrets(text: string, values: SecretValues = NO_VALUES): string {
+  return scanSecrets(withoutValues(text, values), "raw").redacted.replace(REDACTION_RE, (mark) => REMOVED_WORDS.get(mark.slice("[REDACTED:".length, -1)) ?? REMOVED_OTHER);
+}
+
+/** A tool call's arguments without the turn's `values`, before the engine reads them (its own scan runs there). Free text only. */
+function argsWithoutValues(v: unknown, values: SecretValues): unknown {
+  if (values.size === 0) return v;
+  if (typeof v === "string") return /^[a-z]{2,5}_[0-9a-z]+$/.test(v.trim()) ? v : withoutValues(v, values);
+  if (Array.isArray(v)) return v.map((x) => argsWithoutValues(x, values));
+  const o = obj(v);
+  return o === null ? v : Object.fromEntries(Object.entries(o).map(([k, x]) => [k, CODE_ARGS.has(k) ? x : argsWithoutValues(x, values)]));
+}
+
+/** The words of a turn's calls that the panel, the steps or the log write down, without secrets; ids and codes untouched. */
+function callsWithoutSecrets(calls: readonly Call[], values: SecretValues): Call[] {
+  const clean = (v: unknown): unknown => (typeof v === "string" ? withoutSecrets(v, values) : v);
+  const over = (o: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> => ({ ...o, ...Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, clean(o[k])])) });
+  return calls.map((c) => {
+    const texts = obj(c.structured?.["keptTexts"]);
+    return {
+      ...c,
+      input: over(c.input, ["text", "question", "query"]),
+      structured: c.structured === null ? null : { ...over(c.structured, ["title"]), ...(texts === null ? {} : { keptTexts: over(texts, Object.keys(texts)) }) },
+    };
+  });
+}
 
 /** A memory id as the engine writes one. */
 const MEM_ID = /^mem_[0-9a-z]{4,40}$/;
@@ -1410,8 +1628,8 @@ function untoldTitle(store: Store, out: unknown): void {
  * `chapter`, which the demo doesn't offer. The core's words stay as they are; the demo rewrites the tool's answer.
  */
 export const DEMO_MEET_RETENTION =
-  "What you tell me here is kept until 14 days after your last message, and these chats may be read by the Counterparts team and the AI assistants that help run the demo. \"Clear this counterpart\" erases it all at once.";
-export const DEMO_MEET_REMOVE = 'they press "Clear this counterpart", under what I kept; that erases everything here at once';
+  `What you tell me here is kept until 14 days after your last message, and these chats may be read by the Counterparts team and the AI assistants that help run the demo. "${DEMO_CLEAR_WORDS.open}", then "${DEMO_CLEAR_WORDS.erase}", erases it all at once.`;
+export const DEMO_MEET_REMOVE = `they press "${DEMO_CLEAR_WORDS.open}", under the chat, then "${DEMO_CLEAR_WORDS.erase}"; that erases everything here at once`;
 const WRITE_UP_WAIT = " Until the meeting is finished, the end-of-turn write-up ask and the dream wait; the finish step hands you the write-up.";
 
 /**
@@ -2069,14 +2287,14 @@ export class Demo {
   }
 
   /** The visitor this request's cookie names, live (their store active), or null. */
-  private visitorOf(req: IncomingMessage, joined = true): VisitorRow | null {
+  private visitorOf(req: IncomingMessage): VisitorRow | null {
     const token = this.cookieToken(req);
     if (token === null) return null;
     const hash = sha256hex(token);
     // The cookie that made the visitor (an identity), or one a share link gave another browser (TRY6-D, `devices`).
-    // Keep reads only the first (`joined` false): see `keep`.
+    // Keep reads the cookie itself as well, beside the visitor: see `keep`.
     // A joined cookie works only while sharing is on: `demo share off` is a kill switch for every joined browser.
-    const personId = this.deps.accounts.personByIdentity("demo", hash) ?? (joined && this.shareOn() ? (this.db.get<{ person_id: string }>("SELECT person_id FROM devices WHERE cookie_hash = ?", hash)?.person_id ?? null) : null);
+    const personId = this.deps.accounts.personByIdentity("demo", hash) ?? (this.shareOn() ? (this.db.get<{ person_id: string }>("SELECT person_id FROM devices WHERE cookie_hash = ?", hash)?.person_id ?? null) : null);
     if (personId === null) return null;
     return this.liveVisitor(personId);
   }
@@ -2123,7 +2341,7 @@ export class Demo {
     return this.db.all<{ role: string; text: string }>("SELECT role, text FROM lines WHERE person_id = ? AND conversation = ? ORDER BY n", v.person_id, v.conversation).map((r) => ({ role: r.role === "assistant" ? "assistant" : "user", text: r.text }));
   }
 
-  /** A line of the chat; an answered turn's assistant line carries its codes (TRY-REVIEW: `ms`, `outcome`, `verdict`). */
+  /** A line of the chat, already `withoutSecrets`; an answered turn's assistant line carries its codes (TRY-REVIEW: `ms`, `outcome`, `verdict`). */
   private addLine(v: VisitorRow, role: "user" | "assistant", text: string, codes: { ms: number; outcome: DemoTurnOutcome; verdict: DemoVerdictCode } | null = null): number {
     const n = (this.db.get<{ n: number | null }>("SELECT max(n) AS n FROM lines WHERE person_id = ? AND conversation = ?", v.person_id, v.conversation)?.n ?? 0) + 1;
     this.db.run("INSERT INTO lines (person_id, conversation, n, role, text, at, ms, outcome, verdict) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", v.person_id, v.conversation, n, role, text, this.now(), codes?.ms ?? null, codes?.outcome ?? null, codes?.verdict ?? null);
@@ -2407,7 +2625,7 @@ export class Demo {
       this.db.transaction(() => {
         for (const id of read.gone) this.forgetKept(v.person_id, id, { conversation: v.conversation, turn });
         for (const b of read.back) {
-          this.db.run("INSERT OR IGNORE INTO kept (person_id, memory_id, text, at) VALUES (?, ?, ?, ?)", v.person_id, b.id, b.text.slice(0, 1000), this.now());
+          this.db.run("INSERT OR IGNORE INTO kept (person_id, memory_id, text, at) VALUES (?, ?, ?, ?)", v.person_id, b.id, withoutSecrets(b.text).slice(0, 1000), this.now());
           // Brought back: no longer a forgotten row (TRY4).
           this.db.run("DELETE FROM forgotten WHERE person_id = ? AND memory_id = ?", v.person_id, b.id);
         }
@@ -2449,10 +2667,10 @@ export class Demo {
    * the log as a finished turn's would, under the number of the message that was being answered. Never throws: a
    * failure here is reported, and the turn's own error stands.
    */
-  private async keepWhatHappened(v: VisitorRow, calls: readonly TurnResult["calls"][number][]): Promise<void> {
+  private async keepWhatHappened(v: VisitorRow, values: SecretValues, calls: readonly TurnResult["calls"][number][]): Promise<void> {
     if (calls.length === 0) return;
     try {
-      const result: TurnResult = { text: "", calls, usage: NO_USAGE, ended: "threw" };
+      const result: TurnResult = { text: "", calls: callsWithoutSecrets(calls, values), usage: NO_USAGE, ended: "threw" };
       const turn = this.nextTurn(v, 1);
       this.noteKept(v, result, turn);
       await this.refreshMarks(v, result, turn);
@@ -2801,14 +3019,14 @@ export class Demo {
           live.push(`- ${row.body.replace(/\s+/g, " ").trim()} (id ${id})`);
         }
         const kept = live.length === 0 ? "" : `\n\nWhat you kept about them in earlier conversations (your own memories; recall finds more):\n${live.join("\n")}`;
-        return { session, wake: `${demoWakeText(text)}${kept}${meet ? demoMeetOffer(store, session, this.openedWithFirstLine(v)) : ""}` };
+        return { session, wake: withoutSecrets(`${demoWakeText(text)}${kept}${meet ? demoMeetOffer(store, session, this.openedWithFirstLine(v)) : ""}`) };
       }),
     );
     this.db.run("UPDATE visitors SET session = ?, wake = ?, session_at = ? WHERE person_id = ?", session, wake, this.now(), v.person_id);
     return { session, wake };
   }
 
-  private async ask(v: VisitorRow, user: string, tools: readonly string[], appTools: readonly AppTool[] = [], came?: { ids: string[] }): Promise<TurnResult> {
+  private async ask(v: VisitorRow, user: string, tools: readonly string[], appTools: readonly AppTool[] = [], came?: { ids: string[] }, secrets: SecretValues = NO_VALUES): Promise<TurnResult> {
     // TRY5: the panel's states from the store before the model sees them (what a new conversation carries in, the
     // block of memories kept since the wake), so a tab that never reloaded isn't one turn behind the store.
     await this.healStates(v);
@@ -2818,9 +3036,9 @@ export class Demo {
     const { session, wake } = await this.woken(v, offered.includes("meet"));
     // TRY10 (item 4): a visitor's message gets the engine's own per-turn recall, as Claude Code's prompt hook gives it
     // (`came`: a turn, never an opener). Only the model's copy of the message carries it; the lines keep their words.
-    const ambient = came === undefined ? null : await this.ambient(v, session, user);
+    const ambient = came === undefined ? null : await this.ambient(v, session, withoutSecrets(user, secrets));
     if (came !== undefined && ambient !== null) came.ids.push(...ambient.ids);
-    const result = await this.loop(v, session, wake, ambient === null || ambient.block.length === 0 ? user : `${user}${ambient.block}`, offered, appTools);
+    const result = await this.loop(v, session, wake, ambient === null || ambient.block.length === 0 ? user : `${user}${ambient.block}`, offered, appTools, secrets);
     // The engine keeps a session live from its last tool call; so does the frame.
     if (result.calls.length > 0) this.db.run("UPDATE visitors SET session_at = ? WHERE person_id = ?", this.now(), v.person_id);
     // TRY7 review: once a meet call is made (the meeting read, answered or put off), the cached wake stops offering it.
@@ -2869,7 +3087,7 @@ export class Demo {
     }
   }
 
-  private loop(v: VisitorRow, session: string, wake: string, user: string, tools: readonly string[], appTools: readonly AppTool[]): Promise<TurnResult> {
+  private loop(v: VisitorRow, session: string, wake: string, user: string, tools: readonly string[], appTools: readonly AppTool[], secrets: SecretValues): Promise<TurnResult> {
     const history = this.lines(v);
     // A conversation a new-conversation opener started has the opener first: the line it answered goes before it.
     if (history.length > 0 && history[0]?.role === "assistant") history.unshift({ role: "user", text: this.openedLine(v) });
@@ -2879,7 +3097,7 @@ export class Demo {
       effort: "low",
       tools,
       appTools,
-      call: (name, args) => this.engine(v, name, args),
+      call: (name, args) => this.engine(v, name, argsWithoutValues(args, secrets) as typeof args),
       session,
       fatal: (err) => err instanceof OverCap || err instanceof SpendClosed || err instanceof StoreLocked || err instanceof DemoGone,
       system: [
@@ -3173,7 +3391,7 @@ export class Demo {
       left: this.left(v),
       keeping: this.keepingNow(v.person_id),
       // TRY6-D: only while the share link is on (off, the body is as before): whether a link of theirs lives now.
-      ...(this.shareOn() ? { share: true, shared: this.shareExists(v.person_id), ...(this.joinedHere(req) ? { joined: true } : {}) } : {}),
+      ...(this.shareOn() ? { share: true, shared: this.shareExists(v.person_id), devicesJoined: this.devicesJoined(v.person_id), ...(this.joinedHere(req) ? { joined: true } : {}) } : {}),
       ...(state === "on" ? {} : { said: state === "resting" ? DEMO_WORDS.resting : DEMO_WORDS.off }),
     };
   }
@@ -3236,10 +3454,12 @@ export class Demo {
       hold = null;
     };
     if (this.busy.has(v.person_id)) return release(), this.json(req, res, 429, { error: "busy", reply: DEMO_WORDS.busy });
-    if (this.keepFrozen(v.person_id)) return release(), this.json(req, res, 409, { error: "keeping", reply: DEMO_WORDS.keeping });
     if (v.day_messages >= this.caps.messagesPerDay) return release(), this.count(DEMO_COUNT.limit), this.noteStatus(v, "limit"), this.json(req, res, 429, { error: "limit", reply: DEMO_WORDS.limitVisitor, left: this.left(v) });
     if (!this.ipMessages.take(ip)) return release(), this.count(DEMO_COUNT.limitAddress), this.noteStatus(v, "limit-address"), this.json(req, res, 429, { error: "limit-address", reply: DEMO_WORDS.limitAddress });
     this.busy.add(v.person_id);
+    // TRY6-D round 2: a message from any browser calls off a pending keep, link out or not, in this same synchronous
+    // step as `busy` (no await between): a press of its link from here on fails closed and moves nothing.
+    this.cancelKeep(v.person_id, req);
     this.turnKept.set(v.person_id, []);
     // The turn's wall time (TRY-REVIEW): a monotonic clock, not `now` (a test's clock stands still).
     const started = performance.now();
@@ -3249,6 +3469,8 @@ export class Demo {
     try {
       // TRY-FIRST: their first message in a first conversation that opened with the first line answers that line.
       const before = this.lines(v).at(-1) ?? (this.openedWithFirstLine(v) ? { role: "assistant", text: DEMO_FIRST_LINE } : undefined);
+      // The values to keep out of all this turn writes, read with the line before and their own last one.
+      const secrets = secretsIn(text, [before?.text ?? "", this.lines(v).filter((l) => l.role === "user").at(-1)?.text ?? ""].filter((l) => l.length > 0));
       const check = this.crisisCheck(text, before?.role === "assistant" ? before.text : null);
       // TRY10 (item 4): what the engine's per-turn recall brings with this message, by id (`ask` fills it).
       const came: { ids: string[] } = { ids: [] };
@@ -3261,8 +3483,10 @@ export class Demo {
         // TRY10 (item 2): the tool's answer waits for this turn's crisis check (already running beside the model; its
         // own clock, `DEMO_SAFETY_TIMEOUT_MS`), so it never says the button shows on a turn the check flags and drops it.
         // Only a turn that calls offer_save waits; the answer and `offerSave` below read the same verdict.
-        result = await this.ask(v, text, DEMO_TOOLS, offerable ? [{ def: DEMO_OFFER_SAVE_TOOL, run: async () => (holdsSaving(await check) ? DEMO_OFFER_SAVE_HELD : DEMO_OFFER_SAVE_ANSWER) }] : [], came);
-        reply = result.ended === "refusal" ? DEMO_WORDS.refusal : result.text.length === 0 ? DEMO_WORDS.empty : result.text;
+        result = await this.ask(v, text, DEMO_TOOLS, offerable ? [{ def: DEMO_OFFER_SAVE_TOOL, run: async () => (holdsSaving(await check) ? DEMO_OFFER_SAVE_HELD : DEMO_OFFER_SAVE_ANSWER) }] : [], came, secrets);
+        // Without secrets from here on: what is written, and what this answer shows (a reload says the same words).
+        result = { ...result, calls: callsWithoutSecrets(result.calls, secrets) };
+        reply = result.ended === "refusal" ? DEMO_WORDS.refusal : result.text.length === 0 ? DEMO_WORDS.empty : withoutSecrets(result.text, secrets);
         if (result.ended === "refusal") this.count("refusals");
         else if (result.text.length === 0) this.count(DEMO_COUNT.empty);
       } catch (err) {
@@ -3273,7 +3497,7 @@ export class Demo {
         if (holdsSaving(failedVerdict) && !(err instanceof DemoGone)) this.noteQuiet(v, failedVerdict === "risk" ? "risk" : "unsure", false);
         // What the turn did before it failed (a delete, a settle) is noted all the same (TRY3 review): a forgotten
         // memory's words must not wait on a model call that never came back.
-        if (!(err instanceof DemoGone) && !(err instanceof StoreLocked)) await this.keepWhatHappened(v, callsBeforeThrow(err));
+        if (!(err instanceof DemoGone) && !(err instanceof StoreLocked)) await this.keepWhatHappened(v, secrets, callsBeforeThrow(err));
         if (err instanceof OverCap) {
           this.capped();
           this.noteStatus(v, "rest", took(), verdictCode(failedVerdict));
@@ -3308,7 +3532,7 @@ export class Demo {
       // The chat text, apart from every account (D6); the counts.
       const at = this.now();
       const today = utcDay(at);
-      this.addLine(v, "user", text);
+      this.addLine(v, "user", withoutSecrets(text, secrets));
       const replyLine = this.addLine(v, "assistant", reply, { ms, outcome: result.ended === "refusal" ? "refusal" : result.text.length === 0 ? "empty" : "ok", verdict: verdictCode(verdict) });
       // From the next turn on, no word about saving in this conversation unless they ask (the wake says so), for the
       // whole conversation after a risk, for three clean messages after an unsure (`quietOf`, QUIET1). After the line
@@ -3397,9 +3621,10 @@ export class Demo {
     const v = this.visitorOf(req);
     if (v === null) return this.json(req, res, 404, { error: "no-visitor", reply: DEMO_WORDS.noVisitor });
     if (this.busy.has(v.person_id)) return this.json(req, res, 429, { error: "busy", reply: DEMO_WORDS.busy });
-    if (this.keepFrozen(v.person_id)) return this.json(req, res, 409, { error: "keeping", reply: DEMO_WORDS.keeping });
     if (v.day_news >= this.caps.newPerDay) return this.json(req, res, 429, { error: "limit", reply: DEMO_WORDS.newLimit, left: this.left(v) });
     this.busy.add(v.person_id);
+    // TRY6-D round 2: as a message does, a new conversation calls off a pending keep, synchronously with `busy`.
+    this.cancelKeep(v.person_id, req);
     try {
       // A new conversation: a new number, and a new session and wake (made by the opener's ask).
       this.db.run("UPDATE visitors SET conversation = conversation + 1, session = NULL, wake = NULL, day_news = day_news + 1 WHERE person_id = ?", v.person_id);
@@ -3408,7 +3633,8 @@ export class Demo {
       let opener: string;
       let full: DemoStepFull[];
       try {
-        const result = await this.ask(fresh, this.openedLine(fresh), ["recall"]);
+        const asked = await this.ask(fresh, this.openedLine(fresh), ["recall"]);
+        const result = { ...asked, text: withoutSecrets(asked.text), calls: callsWithoutSecrets(asked.calls, NO_VALUES) };
         opener = result.ended === "refusal" || result.text.length === 0 ? (this.firstLineVisitor(fresh) ? "Hello again. What's on your mind today?" : "Hello again. How's your week going?") : result.text;
         full = demoStepsFull(result, this.sessionOf(fresh), this.listedText(fresh.person_id));
       } catch (err) {
@@ -3481,6 +3707,7 @@ export class Demo {
       this.db.run("DELETE FROM keeping WHERE person_id = ?", personId);
       this.db.run("DELETE FROM keep_links WHERE person_id = ?", personId);
       this.db.run("DELETE FROM keep_later WHERE person_id = ?", personId);
+      this.db.run("DELETE FROM keep_cancelled WHERE person_id = ?", personId);
       // TRY6-D: the share link dies and every browser it joined is unlinked, before the store goes.
       this.db.run("DELETE FROM share_links WHERE person_id = ?", personId);
       this.db.run("DELETE FROM devices WHERE person_id = ?", personId);
@@ -3527,7 +3754,12 @@ export class Demo {
       this.now(),
     );
     this.count("share-links");
-    this.json(req, res, 200, { url: `${origin}/try/#k=${token}`, said: DEMO_WORDS.shareMade });
+    this.json(req, res, 200, { url: `${origin}/try/#k=${token}`, said: DEMO_WORDS.shareMade, saidSmall: DEMO_WORDS.shareEnds });
+  }
+
+  /** Has a link joined any browser to this visitor (round 2: every browser of it is told, not only the joined one)? */
+  private devicesJoined(personId: string): boolean {
+    return this.db.get<{ n: number }>("SELECT 1 AS n FROM devices WHERE person_id = ? LIMIT 1", personId) !== undefined;
   }
 
   /** Did a share link join this browser (its cookie is a `devices` one, not the identity that made the visitor)? */
@@ -3567,6 +3799,10 @@ export class Demo {
       // Switching from a visitor a link had joined: that join ends here (its cookie is replaced below).
       if (own !== null && was !== null) this.db.run("DELETE FROM devices WHERE cookie_hash = ?", sha256hex(was));
       this.db.run("INSERT INTO devices (cookie_hash, person_id, at) VALUES (?, ?, ?)", sha256hex(cookieToken), target.person_id, this.now());
+      // TRY6-D round 2 (Mike): a browser joining calls off every pending save of this visitor, the later move included,
+      // so nothing the new browser says moves into the starter's account without a fresh Save. In this transaction (its
+      // own nests as a savepoint): the join and the cancel happen together or not at all.
+      this.cancelKeep(target.person_id, null);
     });
     this.count("adopted");
     // A browser that had its own visitor: that one is left to the sweep (14 days after its last message), as any
@@ -3589,42 +3825,108 @@ export class Demo {
     return this.db.get<{ n: number }>("SELECT 1 AS n FROM keeping WHERE person_id = ? AND until > ?", personId, this.now()) !== undefined;
   }
 
+  /** Is a sign-up link out for this visitor's live keep (tied, and still alive)? */
+  private keepLinkOut(personId: string): boolean {
+    return this.keepingNow(personId) && this.db.get<{ n: number }>("SELECT 1 AS n FROM keep_links WHERE person_id = ? AND until > ?", personId, this.now()) !== undefined;
+  }
+
   /**
-   * Is this visitor held still for a keep? Only once a link is out for it: then nothing may write the store before the
-   * press moves it. A keep with no link sent yet (they pressed Keep and came back to talk) is called off here instead,
-   * so a visitor is never held for nothing.
+   * TRY6-D round 2: CALL A PENDING KEEP OFF (Mike: a joined browser's turns never move into the starter's account
+   * without a fresh Save). Called synchronously with `busy.add` by `turn` and `newConversation` (`by` the asking
+   * request), and by a successful `adopt` (`by` null: a browser joined). The keep and every link tied to it go; each
+   * link's id is remembered in `keep_cancelled` for as long as the link lives, so its press fails closed (`finishKeep`:
+   * "cancelled") and never falls through to the later move. The later move (`keep_later`, "pressed elsewhere, kept
+   * talking, signed in later") goes too, unless `by` is the browser that started it (its cookie hash; a NULL row: the
+   * cookie that made the visitor): a join always ends it, and so does a message or a new conversation from any other
+   * browser, since what that browser says after the press would move with it.
    */
-  private keepFrozen(personId: string): boolean {
-    if (!this.keepingNow(personId)) return false;
-    if (this.db.get<{ n: number }>("SELECT 1 AS n FROM keep_links WHERE person_id = ? AND until > ?", personId, this.now()) !== undefined) return true;
-    this.db.run("DELETE FROM keeping WHERE person_id = ?", personId);
-    return false;
+  private cancelKeep(personId: string, by: IncomingMessage | null): void {
+    const links = this.db.all<{ link_id: string; until: number }>("SELECT link_id, until FROM keep_links WHERE person_id = ?", personId);
+    const keeping = this.db.get<{ n: number }>("SELECT 1 AS n FROM keeping WHERE person_id = ?", personId) !== undefined;
+    const later = this.db.get<{ cookie_hash: string | null }>("SELECT cookie_hash FROM keep_later WHERE person_id = ?", personId);
+    const dropLater = later !== undefined && (by === null || !this.sameStarter(by, personId, later.cookie_hash));
+    if (links.length === 0 && !keeping && !dropLater) return;
+    this.db.transaction(() => {
+      for (const l of links) this.db.run("INSERT INTO keep_cancelled (link_id, person_id, until) VALUES (?, ?, ?) ON CONFLICT (link_id) DO NOTHING", l.link_id, personId, l.until);
+      this.db.run("DELETE FROM keep_links WHERE person_id = ?", personId);
+      this.db.run("DELETE FROM keeping WHERE person_id = ?", personId);
+      if (dropLater) this.db.run("DELETE FROM keep_later WHERE person_id = ?", personId);
+    });
+    if (links.length > 0) this.count("keep-cancelled");
+    if (dropLater) this.count("keep-later-cancelled");
+  }
+
+  /** Was this sign-in link tied to a keep that a message then called off (`cancelKeep`)? */
+  private keepCancelled(linkId: string): boolean {
+    return this.db.get<{ n: number }>("SELECT 1 AS n FROM keep_cancelled WHERE link_id = ?", linkId) !== undefined;
+  }
+
+  /** Is this sign-in link still tied to a keep (`keep_links`, by its own id)? */
+  private keepTied(linkId: string): boolean {
+    return this.db.get<{ n: number }>("SELECT 1 AS n FROM keep_links WHERE link_id = ?", linkId) !== undefined;
   }
 
   /** `POST /demo/keep`: refused while a turn answers (as erase is); else marked, and where to sign up. Works resting or off too. */
   private keep(req: IncomingMessage, res: ServerResponse): void {
     const v = this.visitorOf(req);
     if (v === null) return this.json(req, res, 404, { error: "no-visitor", reply: DEMO_WORDS.noVisitor });
-    // TRY6-D: SAVE ONLY FROM THE BROWSER THAT STARTED IT. A browser a share link joined is anyone the link reached, so
-    // its press must never count as "the browser that chatted" (#1005): a visitor could otherwise send a stranger the
-    // link, keep with the stranger's address, and on the stranger's press move rows they steered into the stranger's
-    // new account. Keep, its pending check and its later move read the first browser's cookie only.
-    if (this.visitorOf(req, false) === null) return this.json(req, res, 409, { error: "keep-first-browser", reply: DEMO_WORDS.keepFirstBrowser });
     if (this.busy.has(v.person_id)) return this.json(req, res, 409, { error: "busy", reply: DEMO_WORDS.busy });
-    this.db.run("INSERT INTO keeping (person_id, until) VALUES (?, ?) ON CONFLICT (person_id) DO UPDATE SET until = max(until, excluded.until)", v.person_id, this.now() + DEMO_KEEP_ASK_MS);
+    // TRY6-D round 2: THE KEEP IS THE ASKING BROWSER'S. A browser a share link joined is anyone the link reached, so
+    // "the browser that chatted" (#1005) is the one that pressed Keep, by its own cookie, never any cookie of the
+    // visitor: else one browser could start a keep with a stranger's address and the stranger's press, in another
+    // browser of the visitor, would move rows the first steered into the stranger's new account. One keep per visitor:
+    // while a sign-up link is out for another browser's keep, this one is refused; with none out, it takes over.
+    const hash = sha256hex(this.cookieToken(req)!);
+    const was = this.keepStarter(v.person_id);
+    const other = was !== undefined && !this.sameStarter(req, v.person_id, was.hash);
+    if (other && this.keepLinkOut(v.person_id)) return this.json(req, res, 409, { error: "keep-other-browser", reply: DEMO_WORDS.keepOtherBrowser });
+    this.db.transaction(() => {
+      // A takeover: any link the earlier browser's keep tied (expired ones only, by the check above) is not this keep's.
+      if (other) this.db.run("DELETE FROM keep_links WHERE person_id = ?", v.person_id);
+      this.db.run(
+        "INSERT INTO keeping (person_id, until, cookie_hash) VALUES (?, ?, ?) ON CONFLICT (person_id) DO UPDATE SET until = max(until, excluded.until), cookie_hash = excluded.cookie_hash",
+        v.person_id,
+        this.now() + DEMO_KEEP_ASK_MS,
+        hash,
+      );
+    });
     this.count("keep-asked");
     this.json(req, res, 200, { keeping: true, url: `${this.deps.publicOrigin}/login?r=demo&keep=1`, reply: DEMO_WORDS.keepAsked });
   }
 
-  /** The visitor this request's demo cookie names, when they pressed "Keep this one" and it is still pending; else null. */
+  /** The live keep's starter (`cookie_hash`, NULL on a round-1 row), or undefined when no keep is live. */
+  private keepStarter(personId: string): { hash: string | null } | undefined {
+    const row = this.db.get<{ cookie_hash: string | null }>("SELECT cookie_hash FROM keeping WHERE person_id = ? AND until > ?", personId, this.now());
+    return row === undefined ? undefined : { hash: row.cookie_hash };
+  }
+
+  /**
+   * Is this request's cookie the one a keep row names (`cookie_hash`)? A NULL (a row written before round 2) names the
+   * cookie that made the visitor, round 1's rule, so a keep pending across the deploy still finishes where it started.
+   */
+  private sameStarter(req: IncomingMessage, personId: string, hash: string | null): boolean {
+    const token = this.cookieToken(req);
+    if (token === null) return false;
+    const mine = sha256hex(token);
+    return hash !== null ? hash === mine : this.deps.accounts.personByIdentity("demo", mine) === personId;
+  }
+
+  /**
+   * The visitor this request's demo cookie names, when THIS browser pressed "Keep this one" and it is still pending;
+   * else null. Another browser of the same visitor (the first one, or one a link joined) is not pending here.
+   */
   keepPending(req: IncomingMessage): string | null {
-    const v = this.visitorOf(req, false);
-    return v !== null && this.keepingNow(v.person_id) ? v.person_id : null;
+    const v = this.visitorOf(req);
+    if (v === null) return null;
+    const starter = this.keepStarter(v.person_id);
+    return starter !== undefined && this.sameStarter(req, v.person_id, starter.hash) ? v.person_id : null;
   }
 
   /** A sign-up link was sent for this visitor's keep: tied to it until the link dies, and the keep held as long. */
   bindKeep(personId: string, linkId: string, until: number): void {
     this.db.transaction(() => {
+      // Only to a keep still pending (a message may have called it off since the page read it).
+      if (!this.keepingNow(personId)) return;
       this.db.run("INSERT INTO keep_links (link_id, person_id, until) VALUES (?, ?, ?) ON CONFLICT (link_id) DO NOTHING", linkId, personId, until);
       this.db.run("UPDATE keeping SET until = max(until, ?) WHERE person_id = ?", until, personId);
     });
@@ -3636,61 +3938,95 @@ export class Demo {
    */
   async finishKeep(req: IncomingMessage, linkId: string, personId: string, created: boolean): Promise<KeepOutcome | null> {
     const tie = this.db.get<{ person_id: string }>("SELECT person_id FROM keep_links WHERE link_id = ?", linkId);
-    if (tie === undefined) return this.keepLater(req, personId);
+    if (tie === undefined) {
+      // TRY6-D round 2: a link whose keep a message called off FAILS CLOSED, keyed on this very link's id: never the
+      // later move below (that would let a cancelled link's press finish a keep the chat has moved on from).
+      if (this.keepCancelled(linkId)) {
+        if (created) this.count(DEMO_COUNT.signupFromKeep);
+        this.count("keep-cancelled-press");
+        return "cancelled";
+      }
+      return this.keepLater(req, personId);
+    }
     const demoId = tie.person_id;
     // THE PRESS MUST COME FROM THE BROWSER THAT CHATTED (#1005 security review): its demo cookie names this visitor.
     // Otherwise a visitor could type a stranger's address and, on that stranger's press, put rows the visitor steered
     // ("the owner said ...") into the stranger's store: a lasting prompt injection. Read before the keep rows go.
+    // Round 2: "the browser that chatted" is the one that STARTED this keep (its cookie, `keeping.cookie_hash`), not
+    // any browser of the visitor, since a share link can join a stranger's.
     const here = this.keepPending(req) === demoId;
-    this.db.transaction(() => {
-      this.db.run("DELETE FROM keep_links WHERE person_id = ?", demoId);
-      this.db.run("DELETE FROM keeping WHERE person_id = ?", demoId);
-    });
+    const starter = this.db.get<{ cookie_hash: string | null }>("SELECT cookie_hash FROM keeping WHERE person_id = ?", demoId)?.cookie_hash ?? null;
+    // The keep is used up whatever happens (every link tied to it). On the paths that move, only after the wait for
+    // `busy` and the re-check of this link's tie (`moveIfStillTied`), synchronously with the move.
+    const useUp = (): void =>
+      this.db.transaction(() => {
+        this.db.run("DELETE FROM keep_links WHERE person_id = ?", demoId);
+        this.db.run("DELETE FROM keeping WHERE person_id = ?", demoId);
+      });
     // TRY-REVIEW part 4: the chain's sign-up step, a new account made by a link tied to a keep (whatever came of the move).
     if (created) this.count(DEMO_COUNT.signupFromKeep);
-    if (!created && here && this.db.get<{ account_id: string }>("SELECT account_id FROM keep_later WHERE person_id = ? AND until > ?", demoId, this.now())?.account_id === personId) {
+    const later = here ? this.db.get<{ account_id: string; cookie_hash: string | null }>("SELECT account_id, cookie_hash FROM keep_later WHERE person_id = ? AND until > ?", demoId, this.now()) : undefined;
+    if (!created && later !== undefined && later.account_id === personId && this.sameStarter(req, demoId, later.cookie_hash)) {
       // Keep pressed again after a press elsewhere made this very account: the move, as the later sign-in would do it.
-      for (let i = 0; i < 20 && this.busy.has(demoId); i++) await new Promise((r) => setTimeout(r, 100));
-      // Still answering: keep the record, so the next sign-in from this browser can still move them.
-      if (this.busy.has(demoId)) return "gone";
-      this.db.run("DELETE FROM keep_later WHERE person_id = ?", demoId);
-      this.count("keep-later");
-      return this.moveTo(demoId, personId);
+      return this.moveIfStillTied(linkId, demoId, personId, useUp, () => {
+        this.db.run("DELETE FROM keep_later WHERE person_id = ?", demoId);
+        this.count("keep-later");
+      });
     }
     if (!created) {
       // Mike 12-15 (a): an address that has an account signs in, and the demo's memories stay behind.
+      useUp();
       this.count("keep-left");
       return "left";
     }
     if (!here) {
+      useUp();
       // Signed up all the same; the demo is left as it was (and free to talk again). The account this keep made is
-      // remembered for the demo's 14 days: a later sign-in to exactly it, from the chatting browser, finishes the move.
+      // remembered for the demo's 14 days: a later sign-in to exactly it, from the browser that started this keep (its
+      // cookie hash carried over), finishes the move, unless a browser joins meanwhile or another browser sends a
+      // message (`cancelKeep`: then nothing moves without a fresh Save). One record per visitor: a second "elsewhere" press (another
+      // browser's keep, later) overwrites it, so the first keep's later sign-in then moves nothing (it fails closed).
       this.db.run(
-        "INSERT INTO keep_later (person_id, account_id, until) VALUES (?, ?, ?) ON CONFLICT (person_id) DO UPDATE SET account_id = excluded.account_id, until = excluded.until",
+        "INSERT INTO keep_later (person_id, account_id, until, cookie_hash) VALUES (?, ?, ?, ?) ON CONFLICT (person_id) DO UPDATE SET account_id = excluded.account_id, until = excluded.until, cookie_hash = excluded.cookie_hash",
         demoId,
         personId,
         this.now() + DEMO_KEEP_MS,
+        starter,
       );
       this.count("keep-elsewhere");
       return "elsewhere";
     }
-    // No turn starts while a keep is pending, so a busy visitor here is one being erased (by "Erase this now" or the
-    // sweep). A moment's wait, then it is gone.
+    return this.moveIfStillTied(linkId, demoId, personId, useUp);
+  }
+
+  /**
+   * The press's move, once the visitor isn't busy (an erase, or a turn that began after the press read its tie). Every
+   * await is BEFORE the decision: after the wait, this link's tie is read again (a turn's `cancelKeep` deletes it; an
+   * erase does too), and the keep is used up and the move begun (`moveTo` holds `busy` before its first await) in the
+   * same synchronous step, so a turn in flight never has its rows moved. Untied by then: "cancelled" if a message
+   * called it off, else "gone". Still busy after a moment: "gone", the keep used up, `keep_later` left for a later sign-in.
+   */
+  private async moveIfStillTied(linkId: string, demoId: string, personId: string, useUp: () => void, before?: () => void): Promise<KeepOutcome> {
     for (let i = 0; i < 20 && this.busy.has(demoId); i++) await new Promise((r) => setTimeout(r, 100));
+    if (!this.keepTied(linkId)) return this.keepCancelled(linkId) ? (this.count("keep-cancelled-press"), "cancelled") : "gone";
+    useUp();
     if (this.busy.has(demoId)) return "gone";
+    before?.();
     return this.moveTo(demoId, personId);
   }
 
   /**
    * THE MOVE FINISHED LATER (#1005 round 3): a keep pressed in another browser made this account. Signed in to
-   * exactly that account, from the browser whose demo cookie is that visitor's, within 14 days: the move, as at a
-   * press. Never into an account the keep didn't make. A visitor busy answering a turn waits for the next sign-in.
+   * exactly that account, from the browser that started that keep (round 2: its cookie hash, `keep_later.cookie_hash`;
+   * NULL, the cookie that made the visitor), within 14 days: the move, as at a press. Never into an account the keep
+   * didn't make, and never from another browser of the visitor; never after a join or another browser's message
+   * (`cancelKeep` deleted the record). A visitor busy answering a turn waits for the next sign-in.
    */
   private async keepLater(req: IncomingMessage, personId: string): Promise<KeepOutcome | null> {
-    const v = this.visitorOf(req, false);
+    const v = this.visitorOf(req);
     if (v === null) return null;
-    const later = this.db.get<{ account_id: string }>("SELECT account_id FROM keep_later WHERE person_id = ? AND until > ?", v.person_id, this.now());
-    if (later === undefined || later.account_id !== personId || this.busy.has(v.person_id)) return null;
+    const later = this.db.get<{ account_id: string; cookie_hash: string | null }>("SELECT account_id, cookie_hash FROM keep_later WHERE person_id = ? AND until > ?", v.person_id, this.now());
+    if (later === undefined || later.account_id !== personId || !this.sameStarter(req, v.person_id, later.cookie_hash) || this.busy.has(v.person_id)) return null;
     this.db.run("DELETE FROM keep_later WHERE person_id = ?", v.person_id);
     this.count("keep-later");
     return this.moveTo(v.person_id, personId);
@@ -3706,7 +4042,8 @@ export class Demo {
     this.busy.add(demoId);
     try {
       try {
-        const rows = await this.keptRows(v);
+        const kept = await this.keptRows(v);
+        const rows = kept.map((k) => k.row);
         // TRY7: what of its starter notes comes too (`told.ts#toldToCarry`): read, the demo store untouched.
         const told = await this.toldCarried(v);
         if (rows.length > 0 || told.length > 0) {
@@ -3718,6 +4055,14 @@ export class Demo {
                 // Every one landed (a row already there from a try cut short counts), or the demo is left as it was.
                 const missing = rows.filter((r) => store.row(r.id!) === undefined).length;
                 if (missing > 0) throw new Error(`demo keep: ${String(missing)} of ${String(rows.length)} memories did not land`);
+                for (const k of kept) {
+                  try {
+                    carryFeelings(store, k);
+                  } catch (err) {
+                    // The words landed; a feeling that can't be written doesn't undo the save.
+                    this.report(err);
+                  }
+                }
               }
               // Planted as starter notes beside the account's own (never twice: a second try plants nothing).
               plantCarried(store, told);
@@ -3728,6 +4073,14 @@ export class Demo {
         this.report(err);
         return "failed";
       }
+      // TRY6-D round 2: SAVING ENDS SHARING. The saved counterpart is private to whoever kept it: the link dies and
+      // every browser it joined is unlinked now, before the erase (which drops them too, but may fail and be left to
+      // the sweep). Every joined browser then reads a fresh demo, as after a clear; the browser that made the visitor
+      // does too once the erase is done (a failed erase leaves it the demo until the sweep, as any failed erase does).
+      this.db.transaction(() => {
+        this.db.run("DELETE FROM share_links WHERE person_id = ?", demoId);
+        this.db.run("DELETE FROM devices WHERE person_id = ?", demoId);
+      });
       // Every row landed: the move is done. An erase that fails after is left to the sweep (its last message dated
       // long ago, so the next tick takes it); the chat text goes first either way.
       try {
@@ -3755,21 +4108,25 @@ export class Demo {
   /**
    * What moves: each memory the panel lists that is still live in the demo store (not deleted, held, archived or
    * replaced: `woken`'s test), read from the store's own row (the panel's text is cut at 1,000 characters), as a new
-   * row for the account's store. Its words and what the writer said about it come; nothing that ties it to the demo
-   * (the session it was written in, its meta) does. The id is the same, so a second copy of it is skipped, not doubled.
+   * row for the account's store. Its words, what the writer said about it and its feelings (`carryFeelings`)
+   * come; nothing that ties it to the demo (the session it was written in, its meta but for a date that comes round yearly)
+   * does. The id is the same, so a second copy of it is skipped, not doubled.
    */
-  private async keptRows(v: VisitorRow): Promise<PutInput[]> {
+  private async keptRows(v: VisitorRow): Promise<KeptMemory[]> {
     const ids = this.currentIds(v.person_id);
     if (ids.length === 0) return [];
     return this.deps.tenants.withTenant(v.store_id, {}, (t, server) =>
       t.serial(async () => {
         if (!this.live(v)) throw new DemoGone();
         const store = server.counterpart.store;
-        const out: PutInput[] = [];
+        const out: KeptMemory[] = [];
         for (const id of ids) {
           const row = store.row(id);
           if (row === undefined || row.type !== "memory" || row.archived !== 0 || row.superseded_by !== null || store.isHeld(id)) continue;
-          out.push({
+          // Only a yearly date keeps coming round (a birthday); a daily, weekly or monthly one comes as the one date.
+          const yearly = recurrenceOfRow(row) === "yearly";
+          const claimed = defaultClaimFor({ about: row.about ?? null, status: row.status ?? null, saidBy: "inferred", kind: row.kind }).claim;
+          const moved: PutInput = {
             id: row.id,
             type: row.type,
             kind: row.kind,
@@ -3779,9 +4136,11 @@ export class Demo {
             ...(row.happened_on === null ? {} : { happenedOn: row.happened_on }),
             ...(row.event_date === null ? {} : { eventDate: row.event_date }),
             ...(row.model === null ? {} : { model: row.model }),
-            // The writer's claim of salience is not carried: the demo's writer was steered by an anonymous visitor.
-            salience: { novelty: row.novelty, relevance: row.relevance, emotional: row.emotional, predictive: row.predictive, claimed: null },
-            meta: { movedFrom: "demo" },
+            // The writer's scores of salience are not carried: the demo's writer was steered by an anonymous visitor.
+            // Novelty is the engine's own measure. The default an unclaimed memory gets at the ordinary door stands in
+            // for the claim (`mint.ts`), or it would land near 0.
+            salience: { novelty: row.novelty, relevance: 0, emotional: 0, predictive: 0, claimed },
+            meta: { movedFrom: "demo", [CLAIMED_DEFAULT_META_KEY]: true, ...(yearly ? { [RECURRING_META]: "yearly" } : {}) },
             ...(row.source === null ? {} : { source: row.source as PutInput["source"] }),
             ...(row.about === null ? {} : { about: row.about as PutInput["about"] }),
             ...(row.about_by === null ? {} : { aboutBy: row.about_by as PutInput["aboutBy"] }),
@@ -3789,7 +4148,8 @@ export class Demo {
             // Never read as the owner's own words or the self's: a demo model wrote it from an unverified chat.
             saidBy: "inferred",
             ...(row.status == null ? {} : { status: row.status as PutInput["status"] }),
-          });
+          };
+          out.push({ row: moved, feelings: row.about === "me" ? [] : store.feelingsFor(id) });
         }
         return out;
       }),
@@ -3853,6 +4213,7 @@ export class Demo {
         this.db.run("DELETE FROM keeping WHERE until <= ? OR person_id NOT IN (SELECT person_id FROM visitors)", this.now());
         this.db.run("DELETE FROM keep_links WHERE until <= ? OR person_id NOT IN (SELECT person_id FROM visitors)", this.now());
         this.db.run("DELETE FROM keep_later WHERE until <= ? OR person_id NOT IN (SELECT person_id FROM visitors)", this.now());
+        this.db.run("DELETE FROM keep_cancelled WHERE until <= ? OR person_id NOT IN (SELECT person_id FROM visitors)", this.now());
         // TRY6-D: a link or a joined browser whose visitor is gone.
         this.db.run("DELETE FROM share_links WHERE person_id NOT IN (SELECT person_id FROM visitors)");
         this.db.run("DELETE FROM devices WHERE person_id NOT IN (SELECT person_id FROM visitors)");

@@ -10,10 +10,12 @@
  * hides some keys from the battery, and nothing of a secret is echoed back),
  * or is longer than `TAG_MAX_CHARS`, or comes past `TAGS_PER_MEMORY`, is
  * dropped and said; the rest are normalized (`normalizeTag`) and
- * deduplicated. A blank one is skipped silently. Not stemmed: the stored word
+ * deduplicated. A tag that repeats a value taken out of the memory's own text
+ * (`beside`) is a secret too, though it looks like one only there. A blank one is skipped silently. Not stemmed: the stored word
  * is the word as sent; stems are the night's merge key.
  */
 import { containsSecret } from "./encode/index.js";
+import { takenOut, withoutValues } from "./encode/secrets.js";
 import { normalizeTag } from "./store/index.js";
 
 /** Loose limits (lightly held): a tag is a few words, and a memory has a few. */
@@ -26,15 +28,16 @@ export interface ScreenedTags {
   readonly dropped: readonly string[];
 }
 
-export function screenTags(items: readonly unknown[]): ScreenedTags {
+export function screenTags(items: readonly unknown[], beside = ""): ScreenedTags {
   const kept: string[] = [];
   const dropped: string[] = [];
+  const values = beside === "" ? [] : takenOut(beside);
   for (const item of items) {
     if (typeof item !== "string") {
       dropped.push("a tag that was not text");
       continue;
     }
-    if (containsSecret(item)) {
+    if (containsSecret(item) || withoutValues(item, values) !== item) {
       dropped.push("a tag that looked like a secret");
       continue;
     }

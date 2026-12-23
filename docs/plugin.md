@@ -21,7 +21,15 @@ The repository root is the plugin. Claude Code reads four things from it:
 | `commands/dashboard.md` | `/counterparts:dashboard`, for the same reason: `counterparts dashboard`, as a background task of the session |
 | `commands/uninstall.md` | `/counterparts:uninstall`: shows `counterparts uninstall --json`'s plan, asks keep or delete, runs `--keep-memories --json` for a keep; a delete it hands to the person, as a command to type at a terminal with Claude Code closed. Its grant allows the plan and the keep call and nothing else |
 
-Every hook and the server run `sh ${CLAUDE_PLUGIN_ROOT}/src/adapters/plugin-run.sh hook|mcp`.
+Every hook and the server run `sh "${CLAUDE_PLUGIN_ROOT}/src/adapters/plugin-run.sh" hook|mcp`.
+Hook commands are written as one string, with no `args` (2026-12-22): Claude Code hands the
+string to `sh -c`, Git Bash or PowerShell, and the path keeps its double quotes, so a
+folder with a space works in all three. The server's entry is `sh` and `args`, since an MCP
+entry has no one-string form. `.gitattributes`, carried into the bundle, keeps the
+launcher's LF line ends when git installs it on Windows. `test/plugin-hook-command.test.ts` holds the hooks to this,
+and `tools/door/plugin-hook.mjs` runs the same string on Windows.
+An input that isn't Claude Code's gets nothing from the hook: no output, nothing opened
+(`bin/hook.ts#fromClaudeCode`).
 That launcher finds a runtime (below) and runs the same entry points the npm bins run.
 
 Why the root, and why it leaves npm alone:
@@ -174,7 +182,7 @@ an install would get whatever master holds that day. The entry names a release t
 instead:
 
 ```json
-"source": { "source": "url", "url": "https://github.com/counterparts-ai/counterparts-plugin.git", "ref": "v0.4.9" }
+"source": { "source": "url", "url": "https://github.com/counterparts-ai/counterparts-plugin.git", "ref": "v0.4.11" }
 ```
 
 Claude Code clones the repository at that tag, so a plugin install only ever gets a
@@ -456,7 +464,8 @@ guard) works as it did in the one-for-one tree. Types and comments are stripped,
 minified, and the control and invisible characters in strings are written as `\uXXXX`,
 since the validator holds a file with one. It drops the launcher, the `.mjs` shims, Node's loader and `binaries.json`, and
 generates `plugin.json`, `hooks/hooks.json` and `commands/*.md` that run the three entries
-(`hook.js`, `serve.js`, `counterparts.js`) by their own path: each is written executable
+(`hook.js`, `serve.js`, `counterparts.js`) by their own path (a hook's is one string too, the
+quoted path): each is written executable
 and starts `#!/usr/bin/env -S bun --no-env-file --config=/dev/null --no-install`, the
 shebang form of what `plugin-run.sh` passes Bun. So it needs Bun 1.3+ on the PATH Claude
 Code starts with, and its README says so first. The code tells the trees apart by its own

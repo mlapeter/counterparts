@@ -503,7 +503,7 @@ export interface TranscriptTurn extends Turn {
   /** The first turn of a prompt the person typed, or a turn the host started (PC1, PC2; `lifecycle.ts#HostTurn.prompt`). */
   prompt?: { key: string; at?: number; sentAt?: number };
   /** The first turn of a prompt absorbed mid-turn (PC1; `lifecycle.ts#HostTurn.absorbed`). */
-  absorbed?: { key: string };
+  absorbed?: { key: string; sentAt?: number; cwd?: string };
 }
 
 /**
@@ -636,9 +636,11 @@ function sentAtOf(entry: Record<string, unknown>, stamped: number): number | und
   if (typeof sent === "number" && Number.isFinite(sent)) return sent;
   // The entry's own stamp is a send time only for a typed prompt, stamped
   // before the prompt hooks run (measured, even beside a 6 s sibling hook). A
-  // slash command's echo is stamped AFTER every prompt hook has finished
-  // (measured: +6.0 s behind a 6 s sibling), a queued prompt when it is sent:
-  // neither is, and they get no window (fix round of #974, S2).
+  // slash command's echo is stamped AFTER every prompt hook and its own inline
+  // shell have finished (measured: +6.0 s behind a 6 s sibling, +125.4 s behind
+  // a long shell), a queued prompt when it leaves the queue: neither is, and
+  // they get no window. The queue's own `enqueue` line is no substitute: it was
+  // written up to 13.8 s after `sentAtMs` (16 prompts), and some carry no words.
   if (entry["promptSource"] !== "typed") return undefined;
   return Number.isFinite(stamped) ? stamped : undefined;
 }
@@ -687,7 +689,8 @@ export interface TranscriptRead {
   readonly held?: Readonly<Record<string, number>>;
   /**
    * WHERE EACH TYPED PROMPT STARTS IN THE FILE (P8 lane S3): the turn its start
-   * tags (`TranscriptTurn.prompt`) and the 0-based line of the prompt's own
+   * tags (`TranscriptTurn.prompt`; `absorbed` for one taken into a running
+   * turn, which starts none) and the 0-based line of the prompt's own
    * entry, counting every `\n`-separated line, blanks included. Transcript
    * search reads the file by line; capture's markers count turns; this maps
    * one to the other. Absent on a read that parsed nothing.
@@ -839,10 +842,18 @@ export function parseTranscript(raw: string): TranscriptRead {
       // PC1: the prompt hook DOES fire for an absorbed prompt (review of #969,
       // measured). Tagged so the marker it wrote binds HERE and vouches for
       // nothing later: never a start, it rides with its turn.
-      let absorbed: { key: string } | undefined = { key: promptKey(said) };
+      // Its line is stamped when it was TYPED, not when the turn took it in
+      // (measured, NOTES 2026-12-22): the pause it was typed in is read by that.
+      const sentAt = typeof entry["timestamp"] === "string" ? Date.parse(entry["timestamp"]) : Number.NaN;
+      let absorbed: TranscriptTurn["absorbed"] = {
+        key: promptKey(said),
+        ...(Number.isFinite(sentAt) ? { sentAt } : {}),
+        ...(typeof entry["cwd"] === "string" ? { cwd: entry["cwd"] } : {}),
+      };
       for (const piece of pieces) {
         if (piece.text.trim().length === 0) continue;
         if (absorbed !== undefined) {
+          promptLines.push({ turn: turns.length, line: lineNo });
           turns.push({ role: "user", text: piece.text, source: piece.source, entry: ordinal, absorbed });
           absorbed = undefined;
           continue;

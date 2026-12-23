@@ -133,7 +133,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     (`Accounts#endExpiredReviewers`), so expiry ends existing connections within about ten minutes, not
     only new sign-ins. Revoke only ever touches an account the command made (`people.kind = 'reviewer'`),
     and such an account takes no public spot. The lookup by the code's hash runs for every ask, so a
-    wrong code costs and reads like any ask and goes on as an invite code.
+    wrong code costs like any ask and goes on as an invite code. Anything typed there that isn't a live invite adds
+    one line to "Check your email" ("If you were given a password, it didn't match..."), the same for every address
+    and every kind of miss, and is never written back into the page (2026-12-22).
 12. **The login page never says who has an account.** It shows the same words whether a link went out or not (they
     change with this hour's email cap, never with the address: "lots of people are signing up right now" is said to
     everyone alike once the cap is reached, chosen by the count read before the ask), and
@@ -328,7 +330,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
 
     Optional, each off when unset (2026-11-17; `main.ts#opsEnv`), each trimmed, and a malformed one turns its feature
     off with a warning at start, never a refused start: `HOSTED_COUNTS_TOKEN` (§40; 24+ characters, no whitespace),
-    `HOSTED_ALERT_EMAIL` (§42; one address), `HOSTED_STORAGE_ALERT_BYTES` (§42; a whole number of bytes).
+    `HOSTED_ALERT_EMAIL` (§42; one address), `HOSTED_STORAGE_ALERT_BYTES` (§42; a whole number of bytes),
+    `HOSTED_OPENAI_APPS_CHALLENGE` (one token, no spaces: `GET` and `HEAD /.well-known/openai-apps-challenge` answer
+    it as plain text, exactly, never cached; unset or blank, that path is an ordinary 404. `src/openai-challenge.ts`).
 23. **Rate limits** on the open endpoints: 30 registrations an hour per IP, 600 token calls an hour per IP, and 300
     authorization starts an hour per IP (each can make the server fetch a CIMD document).
 
@@ -599,9 +603,17 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     Starting anyway would make empty control databases and replicate them over the real ones. The same rule stands in
     front of every control restore (`restoreControl`: the CLI's `restore control` and `--all` too). The control key is
     adopted only when no control file here is kept.
+    - **An accounts database that is missing or empty where there should be one is refused** (2026-12-22,
+      `main.ts#emptyAccountsRefusal`; last in `prepareVolume`, so after a restore and before anything opens the
+      database or the sidecar starts; with `BACKUPS=off` too). Empty means no person and no store row, any state.
+      "Should be one" means a store's database on this volume, a store's key object in the bucket, or a non-empty
+      `accounts.sqlite-wal` beside a missing or 0-byte file; the control key
+      and the control replicas don't count, since a new server has both before anyone signs up. The bucket is asked
+      only when the database is empty and the volume shows neither, so this can't stop a server with accounts; if it
+      doesn't answer then, the start refuses. An empty file is never opened (SQLite deletes the `-wal` beside one).
     - **A volume that lived beside a bucket with NO control key is refused** (R7, `main.ts#emptyBucket`). Lived means
       a person or a store in the accounts database (any state), or a store's dir. An accounts database that isn't
-      one has its own refusal, with no `NEW_BUCKET`. Starting would make the volume a control key in that bucket and back the control databases up there:
+      one (damaged; one that is only empty counts as nobody, above) has its own refusal, with no `NEW_BUCKET`. Starting would make the volume a control key in that bucket and back the control databases up there:
       with a wrong `R2_BUCKET` or `R2_ENDPOINT`, every control write from then on goes to the wrong bucket. The
       refusal names the case it thinks it is, from what the volume holds, in this order:
       - `backups-turned-on` in `keys.sqlite` without `control-key-in-bucket`: a `NEW_BUCKET` start turning backups on
@@ -645,6 +657,16 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       and memories outside the 24 h purge. `overrides/` is never touched.
 
     The restore CLI never restores a tombstoned store.
+31a2. **A server never starts without Litestream, and never stops for it** (2026-12-22; `backup.ts#LitestreamSidecar`,
+    `Backups#release`). "Can't be started" is a missing program, one it may not run, or no memory or process for it.
+    - Every start with backups on refuses (`did not start: Litestream couldn't be started (<code>)`), before it
+      listens: a first start, a restart and a `RESTORE_ON_BOOT` start alike. `migrate-keys`' control re-key stops too.
+      `BACKUPS=off` starts no Litestream.
+    - A server already running stays up. A failed launch is an exit: the same back-off (1 s, doubling to a minute, by
+      the last hour's count), one timer however many reloads ask. `/readyz` says `backups: down` until it runs. The log
+      has one `sidecar.launch.failed code=<code>` when it begins or the code changes, and `sidecar.start` when it's over.
+    - Meanwhile a new store's key goes to the bucket as always (we put it, not Litestream), and the configuration is
+      rewritten; the next launch reads it as it is then.
 31b. **No sidecar until start-up's restores are done** (`Backups.hold`/`release`): a pending delete finished at
     start-up writes the configuration but starts nothing.
 31c. **Account events and a deleted account's tombstone are kept 365 days, then erased** (AR1, Mike 2026-11-10;
@@ -714,10 +736,13 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       `App.nothingToRestore(storeId, rel?)` answers the same for a product's own door (replica objects only, one
       LIST; with `rel`, one of its `tenantDatabases`). With backups off it answers FALSE and the start says nothing:
       with no bucket to look in it can't tell, and "can't tell" never reads as "nothing to lose".
-33. **`/readyz`** answers `200` only when start-up finished, the control databases answer, the key ring opened every
-    key, and (with backups on) the sidecar is up or reloading AND uploads are landing. Otherwise it answers `503`.
+33. **`/readyz`** answers `200` only when start-up finished, the control databases answer, their files and
+    `keys.sqlite` can still be opened and read (a fresh, read-only look), the key ring opened every key, and (with
+    backups on) the sidecar is up or reloading AND uploads are landing. Otherwise it answers `503`.
     The body is the check names and their words (`ok`, `off`, `down`, `starting`, `stale`): no id, no key, no
     message. `/healthz` stays liveness only.
+    - A fresh look that fails logs `[hosted] error readyz.look.failed check=<control|keys> code=<SQLite's>` once,
+      when it starts or its code changes: never the message, which can hold a path.
     - `backups: stale` (G3, 2026-11-04; `backup.ts#UploadWatch`): every 10 minutes the server LISTs
       `control/accounts.sqlite/` for its highest LTX TXID, then writes one row of `accounts.sqlite` (`heartbeat`,
       no person in it) for the next look to find. No rise for 30 minutes is `stale`. A start's grace: the clock
@@ -725,7 +750,12 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       cached time; it never calls R2. Each look while stale logs `[hosted] backup.uploads.stale minutes=<n>
       reason=<no-rise|list-failed|heartbeat-failed>`, and the first look that sees a rise again logs
       `[hosted] backup.uploads.ok after=<n>`. Since `/readyz` answers `503` while backups are stale (and a restart
-      doesn't fix that), never point a restart policy or a load balancer at it: Railway calls it at deploy time only.
+      doesn't fix that), never point a restart policy or a load balancer at it.
+    - **`/livez`** (2026-12-22) is what the platform's healthcheck asks, since Railway keeps asking after the deploy
+      and restarts a server that keeps failing. It is `/readyz` without `backups` and `keys`: `503` only when start-up
+      hasn't finished, or a control database stops answering through the handle held open. Stale
+      backups and damaged keys never turn it red: a restart would turn a mostly working server into one that doesn't
+      start. Nor does a control database file gone or damaged while the handle still answers. `hold` answers it too.
 34. **`/mcp` limits, per account, loose to start** (`limits.ts`):
     - `tools/call`: 120 a minute and 1,500 an hour;
     - 8 POSTs in flight at once;
@@ -1180,6 +1210,10 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   and what the panel shows as kept. It is never in a store, the control database or a backup. A visitor is erased 14
   days after their last message (the app's timer, `Demo#sweep`) or at once (`POST /demo/erase`), through the
   account's delete path (`deleteAccount`), and their rows go with them.
+- **The demo's secret filter (12-22).** Chat lines, kept items, steps and the cached wake go through the engine's
+  secrets scan before they are written or cut. A value named in the visitor's message (`secretsIn`, read with the line
+  before it) is taken out of the reply, the steps and every tool call that turn; it is held in memory for the turn only.
+  The page shows a few plain words in its place, the same on the answer and on a reload. Test: `demo-secrets.test.ts`.
 - **Spend fails closed.** Each model call reserves its worst case against the day's cap (`spend.ts`, pot `demo`,
   the UTC day, in the control database) before it is sent, and settles to the real usage after; a call that throws
   is settled at its whole reservation, and the demo's model never retries by itself. The switch is asked again
@@ -1202,11 +1236,19 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
 - **"Keep this one" moves memories, never chat text (DEMO D2).** `POST /demo/keep` (refused while a turn answers, as
   erase is) sends the browser to the app's own `/login?r=demo&keep=1`: no new way in. A link that page sends from the
   keeping browser is tied to the visitor by the link's id (`LinkRequest.linkId`, `LinkUse.linkId`), so the link and
-  the code both finish it, and the sign-up carries `signup_source = demo`. No turn runs while a link for it lives. At
+  the code both finish it, and the sign-up carries `signup_source = demo`. A message or a new conversation from any
+  browser of the visitor calls the keep off (TRY6-D round 2), synchronously with `busy` before anything awaits: the keep
+  and its links go, each link's id is kept in `keep_cancelled` while it lives, and that link's press fails closed
+  (`demo-cancelled`, "This chat moved on; start Save again."), moving nothing and never reaching the later move. A press
+  that waits on `busy` reads its own link's tie again before it moves. The later move (`keep_later`) goes too, unless
+  the message is from the browser that started it; and a browser joining by a share link cancels every pending save,
+  the later move included (Mike: a joined browser's turns never move into the starter's account without a fresh
+  Save). At
   the press, after the sign-up's backup hook, and only from the browser whose demo cookie is that visitor's (any other
   browser signs up or in and moves nothing, though a keep that made the account moves at a later sign-in to exactly
   it from the chatting browser, within 14 days), a NEW account gets the panel's memories that are still live, written as
-  rows into its own store (backed up as any account's; marked `said_by = inferred`, `meta.movedFrom = "demo"`); then the visitor is erased as "Erase this now" erases them
+  rows into its own store (backed up as any account's; marked `said_by = inferred`, `meta.movedFrom = "demo"`; the default importance for what each is about, not the demo
+  writer's; its feelings, no stronger than their words' defaults and none on a note about "me"); then the visitor is erased as "Erase this now" erases them
   (chat text, demo store, person and kind rows). An address that already has an account is signed in to it and
   nothing of the demo moves or goes (Mike 12-15). Test: `demo2-keep.test.ts`.
 - **The demo's starter notes and first meeting (TRY7, 2026-12-17).** A demo store's starter notes are listed apart
@@ -1224,7 +1266,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   - `POST /demo/share` makes a 256-bit random token at the first ask, not with the visitor, and keeps only its
     SHA-256 (`share_links` in `demo/demo.sqlite`). It answers `https://counterparts.ai/try/#k=<token>`, with the token
     in the fragment. Asking again rotates the token, so the old link stops new browsers joining; browsers already
-    joined stay until the erase. It is refused while the visitor is busy (a turn or an erase).
+    joined stay until the erase or a save. It is refused while the visitor is busy (a turn or an erase).
   - `POST /demo/adopt {k}` takes the token in the body only, never a path or query. It looks the token up by hash,
     and an unknown token and a malformed one answer alike. A match gives this browser a cookie of its own (`devices`,
     hashed), so the first browser keeps working.
@@ -1240,9 +1282,18 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     sharing off, for a setting written any other way. Meanwhile `visitorOf` reads `devices` only while sharing is on.
     Turning sharing on again revives nothing. Unlinking one browser without erasing isn't built; that's Mike's call.
   - Every guard keys on the visitor, so busy, the per-visitor limits and erase hold across browsers.
-  - **Keep only from the first browser.** "Keep this one" reads the cookie that made the visitor and never a joined one:
-    its press, its pending check and its later move. Otherwise a link would make a stranger's press "the browser that
-    chatted" (#1005). A joined browser's Keep gets 409 `keep-first-browser`. Test: `demo2-keep.test.ts`.
+  - **Keep from any browser, finished only by the one that started it (round 2).** Pressing Keep stores the asking
+    cookie's SHA-256 beside the keep (`keeping.cookie_hash`). The sign-up page's pending check, the press's "the
+    browser that chatted" (#1005) and the later move (`keep_later.cookie_hash`) all read that hash, never "any cookie
+    of this visitor", so a press or a later sign-in in any other browser of the visitor moves nothing. One keep per
+    visitor: while its link is out, another browser's Keep gets 409 `keep-other-browser`; with none out, the newer
+    press takes it over. A NULL hash (a row from before) means the cookie that made the visitor.
+  - **Saving ends sharing.** A keep that moves the memories deletes the link and every joined browser (`moveTo`, before
+    the erase), and every other browser reads `visitor: false`, as after a clear (if that erase fails, the cookie that
+    made the visitor, possibly another person's, still reads, continues and can save the demo until the sweep erases
+    it; the joined browsers are unlinked either way). A keep that moves nothing leaves the
+    share as it was. `/demo/state` says `devicesJoined: true` to every browser of a visitor a link has joined, while
+    sharing is on. Test: `demo2-keep.test.ts`.
   - The erase drops the link and every joined browser.
   - The token is never in a log, event, count, email, error or debug field.
 
@@ -1279,6 +1330,11 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   nothing; the words go to no log, event, count or file, and an erased visitor is gone from the next load. A malformed
   row is drawn as "(couldn't draw this row)", never a 500. Read-only, no script, `no-store`, `noindex`. Test:
   `try-review-admin.test.ts`.
+- **Privacy answers come from the page's words (TRY gauntlet, 12-21).** The frame carries `DEMO_PRIVACY_FACTS`: the
+  disclosure under the chat (may be read by the team and the AI assistants that help run it; erased 14 days after the
+  last message), the clear dialog's names (`DEMO_CLEAR_WORDS`), what a share link lets its holder do, and that it never
+  guesses who sent a visitor or holds a link; it answers privacy questions from those lines only, before any starter
+  note. A word the page changes is changed here. Test: `try7-seed.test.ts`.
 
 ### Residents (RES1a, 2026-12-17: `src/residents.ts`, `src/resident-registry.ts`; core seam `McpServer#residentWake`)
 

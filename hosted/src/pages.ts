@@ -269,6 +269,12 @@ const sentLead = (email: string): string =>
 /** After Send again: only the newest email's code works (`Accounts#useCode`), so say which. */
 const againLead = (email: string): string => `<p>We sent a new email to ${addressHtml(email)}. Use the newest one: click its link, or type its code here.</p>`;
 /**
+ * On "Check your email" when the code's box held something that isn't a live invite (12-22): a mistyped password signs
+ * no one in and its link goes to an inbox a reviewer may not have. The same whatever the address, and whether the code
+ * is unknown, expired, used up or another account's, so it says nothing of either.
+ */
+const codeMissedHtml = (back: string): string => `<p>If you were given a password, it didn't match. <a href="${escapeHtml(back)}">Go back</a> and check it.</p>`;
+/**
  * A wrong code (WALK4 5, the 12-03 walk5: the page no longer said which address): the code's one sentence, naming the
  * address this browser's own form carried, never one looked up. Built from the form alone, so it reads byte for byte
  * the same for a member and a newcomer, whatever `useCode` found (test: walk4.test.ts).
@@ -515,7 +521,7 @@ export const CHATGPT_REPLACE_OLDER = "If an older Counterparts block is there, r
 export const CHATGPT_ALLOW_STEP = {
   title: "Let ChatGPT use it without asking",
   body: "When ChatGPT first saves something, it may show a card: <strong>&ldquo;Allow ChatGPT to use Counterparts?&rdquo;</strong> Click <strong>Always allow</strong>.",
-  why: "ChatGPT may ask before an app saves something, and the card lists what it&rsquo;s about to save. It&rsquo;s going into your own memory, for you. Otherwise ChatGPT may stop to ask again and again. Always allow covers all of Counterparts&rsquo; tools, Delete a memory too, so ChatGPT won&rsquo;t ask before deleting one either; a deleted memory can be brought back for 24 hours. You can change this later in <strong>Settings &gt; Integrations &gt; Plugins &gt; Counterparts</strong>, under <strong>Permission</strong>.",
+  why: "Otherwise ChatGPT may stop to ask again and again. ChatGPT may ask before an app saves something, and the card lists what it&rsquo;s about to save. It&rsquo;s going into your own memory, for you. Always allow covers all of Counterparts&rsquo; tools, Delete a memory too, so ChatGPT won&rsquo;t ask before deleting one either; a deleted memory can be brought back for 24 hours. You can change this later in <strong>Settings &gt; Integrations &gt; Plugins &gt; Counterparts</strong>, under <strong>Permission</strong>.",
 } as const;
 
 function chatgptStepsHtml(mcp: string, from = 0): string {
@@ -528,7 +534,7 @@ function chatgptStepsHtml(mcp: string, from = 0): string {
       body: `<p>On <a href="https://chatgpt.com/plugins"${OUT}>chatgpt.com/plugins</a>, click <strong>Add</strong> at the top right (not a <strong>+</strong> beside another plugin), then <strong>Add custom MCP server</strong>. Name it <strong>${CONNECTOR_NAME}</strong> and paste this address:</p>
 ${copyBox("cp-mcp-chatgpt", mcp, "connector address for ChatGPT")}
 <p>Leave <strong>OAuth</strong> as it is. ChatGPT then shows a red box, &ldquo;Custom MCP servers introduce risk&rdquo;: it says that about every server you add yourself, and ${CONNECTOR_NAME} only works on your own memory. Tick <strong>I understand and want to continue</strong> to accept the warning, then click <strong>Create as a plugin</strong> (scroll down if you don&rsquo;t see it).</p>
-<p>In the small window that opens, click <strong>Continue to ${CONNECTOR_NAME}</strong>, then <strong>Allow</strong>.</p>
+<p>In the window or tab that opens, click <strong>Continue to ${CONNECTOR_NAME}</strong>, then <strong>Allow</strong>.</p>
 ${COME_BACK}`,
       fold: why(
         `<p class="muted">On the web (chatgpt.com), not the mobile app. It works on ChatGPT&rsquo;s free plan. Sign in with your email if it asks.</p>
@@ -1047,13 +1053,15 @@ export function accountPages(opts: PagesOptions): Pages {
   const signUpHeading = (req: IncomingMessage, from: Attribution): boolean =>
     !parseCookies(req).has(names.session) || from.source !== null || from.referrer !== null || from.landing !== null;
 
-  const inviteField = (asked: boolean, next: string): "open" | "closed" | "none" => (asked ? "open" : next.startsWith("/oauth/") ? "closed" : "none");
-  const loginForm = (res: ServerResponse, browser: string, next: string, status = 200, notice = "", from: Attribution = NO_ATTRIBUTION, typed = "", signUp = true, invite: "open" | "closed" | "none" = "none"): void => {
+  const codeFieldShown = (asked: boolean, next: string): boolean => asked || next.startsWith("/oauth/");
+  const loginForm = (res: ServerResponse, browser: string, next: string, status = 200, notice = "", from: Attribution = NO_ATTRIBUTION, typed = "", signUp = true, codeField = false): void => {
     const nonce = randomBytes(16).toString("base64");
-    // WARM2 (01/01b, Mike 12-03): a heading, one line, the email box and the button. The invite code's field shows
-    // at /login?invite=1, open, and, closed, on a sign-in in the middle of connecting an AI (`next` an /oauth/ page:
-    // a directory reviewer comes through the connector flow with a code, DIR1, RUNBOOK §9). Elsewhere it isn't
-    // shown; the code path is unchanged.
+    // WARM2 (01/01b, Mike 12-03): a heading, one line, the email box and the button. The code's box (an invite code, or
+    // a reviewer's, DIR1, RUNBOOK §9) shows at /login?invite=1 and on a sign-in in the middle of connecting an AI
+    // (`next` an /oauth/ page: a directory reviewer comes that way). Elsewhere it isn't shown.
+    // 12-22: it was a closed fold there, so nobody without a code would think they need one; a reviewer could miss it.
+    // Now it's in view BELOW the email's own button, with its own "Continue": the email way is finished before the box
+    // is reached. Both buttons post the one form, so either works with or without a code, and Enter does too.
     page(res, status, {
       title: signUp ? "Sign up or sign in" : "Sign in",
       nonce,
@@ -1077,15 +1085,16 @@ ${notice.length > 0 ? `<p>${escapeHtml(notice)}</p>` : ""}
 <input type="hidden" name="next" value="${escapeHtml(next)}">
 <input type="hidden" name="tz" id="tz" value="">
 ${from.source === null ? "" : `<input type="hidden" name="r" value="${escapeHtml(from.source)}">\n`}${from.referrer === null ? "" : `<input type="hidden" name="ref" value="${escapeHtml(from.referrer)}">\n`}${from.landing === null ? "" : `<input type="hidden" name="land" value="${escapeHtml(from.landing)}">\n`}<label>Email<br><input type="email" name="email" required autocomplete="email"${typed.length > 0 ? ` value="${escapeHtml(typed)}"` : ""}></label><br>
+<button type="submit">Email me a link</button>
 ${
-  invite !== "none"
-    ? `<details${invite === "open" ? " open" : ""}><summary>Have an invite code? (only if someone gave you one)</summary>
-<label>Invite code <span class="muted">(optional)</span><br><input type="text" name="invite" autocomplete="off"></label>
-</details>
+  codeField
+    ? `<div class="cp-code">
+<label>Password or invite code <span class="muted">(only if someone gave you one)</span><br><input type="text" name="invite" autocomplete="off"></label>
+<button type="submit">Continue</button>
+</div>
 `
     : ""
-}<button type="submit">Email me a link</button>
-</form>
+}</form>
 <p class="muted"><a href="${PRIVACY_URL}">Privacy: what we keep</a></p>
 <script nonce="${nonce}">try{document.getElementById("tz").value=Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){}${HASH_INTO_NEXT}</script>`,
     });
@@ -1115,17 +1124,21 @@ ${
     const nonce = randomBytes(16).toString("base64");
     const token = escapeHtml(csrf.token(box.browser));
     const from = box.from ?? NO_ATTRIBUTION;
-    // An invite code the ask carried rides on Send again (review of #923); Wrong address? opens the form's invite
-    // field (`invite=1`) rather than put the code in a URL.
-    const invite = (box.invite ?? "").trim().slice(0, 200);
+    // A live invite code the ask carried rides on Send again (review of #923). Anything else typed in that box, which
+    // may be a real password, is never written back into the page: it gets `codeMissedHtml` instead. Wrong address?
+    // opens the form with the code's box (`invite=1`) either way, rather than put the code in a URL.
+    const typed = (box.invite ?? "").trim();
+    const invite = opts.accounts.isLiveInvite(typed) ? typed : "";
     const hidden = (name: string, value: string | null): string => (value === null ? "" : `<input type="hidden" name="${name}" value="${escapeHtml(value)}">\n`);
     // Back to the form with where they came from, so a mistyped sign-up keeps its source (GET /login reads these).
     const back = new URLSearchParams({ next: box.next });
-    if (invite.length > 0) back.set("invite", "1");
+    if (typed.length > 0) back.set("invite", "1");
     if (from.source !== null) back.set("r", from.source);
     if (from.referrer !== null) back.set("ref", from.referrer);
     if (from.landing !== null) back.set("land", from.landing);
-    const wrong = `<a href="/login?${escapeHtml(back.toString())}">Wrong address?</a>`;
+    const backTo = `/login?${back.toString()}`;
+    const wrong = `<a href="${escapeHtml(backTo)}">Wrong address?</a>`;
+    const missed = typed.length > 0 && invite.length === 0 ? `\n${codeMissedHtml(backTo)}` : "";
     const resend =
       box.email.length === 0
         ? `<p class="muted">${wrong}</p>`
@@ -1149,7 +1162,7 @@ ${hidden("r", from.source)}${hidden("ref", from.referrer)}${hidden("land", from.
         : ""
     }${resend}
 ${why(`<p class="muted">${escapeHtml(details)}</p>\n<p class="muted">${escapeHtml(CODE_HERE_WORDS)}</p>`, "Details")}`;
-    page(res, status, { title: "Check your email", nonce, body: `${foxHtml(nonce)}\n<h1>Check your email</h1>\n${lead}\n<p class="muted">${escapeHtml(SPAM_FOLDER_WORDS)}</p>\n${codeForm}` });
+    page(res, status, { title: "Check your email", nonce, body: `${foxHtml(nonce)}\n<h1>Check your email</h1>\n${lead}${missed}\n<p class="muted">${escapeHtml(SPAM_FOLDER_WORDS)}</p>\n${codeForm}` });
   };
 
   /**
@@ -1342,7 +1355,7 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       // DEMO D2: a visitor who pressed "Keep this one" is told, before they type, what happens either way (the same
       // words for every address: nothing here says whether one has an account).
       if (notice === "" && keeping) notice = DEMO_KEEP_LOGIN_WORDS;
-      loginForm(res, browser, next, 200, notice, from, "", signUpHeading(req, from), inviteField(q.get("invite") === "1", next));
+      loginForm(res, browser, next, 200, notice, from, "", signUpHeading(req, from), codeFieldShown(q.get("invite") === "1", next));
       return true;
     }
     if (p === "/login" && req.method === "POST") {
@@ -1398,7 +1411,7 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       }
       if (!asked.send && asked.reason === "bad-email") {
         // Said back with what was typed (escaped, and only to the browser that typed it), so a typo is fixed, not retyped.
-        loginForm(res, browser!, next, 400, "That doesn't look like an email address — check it and try again.", from, (form.get("email") ?? "").slice(0, 320), signUpHeading(req, from), inviteField(form.get("invite") !== null, next));
+        loginForm(res, browser!, next, 400, "That doesn't look like an email address — check it and try again.", from, (form.get("email") ?? "").slice(0, 320), signUpHeading(req, from), codeFieldShown(form.get("invite") !== null, next));
         return true;
       }
       if (asked.send) {
@@ -1597,7 +1610,7 @@ ${switching}${form}`,
       const aiName = aiNameOf(connections);
       const privacy = `<h2 id="privacy">What we keep, and your choices</h2>\n${BETA_NOTE_HTML}`;
       // DEMO D2: what became of the demo a "Keep this one" sign-in was tied to (`signIn`).
-      const demoFrom = /^demo-(moved|left|elsewhere|gone|failed)$/.exec(url.searchParams.get("from") ?? "")?.[1] as KeepOutcome | undefined;
+      const demoFrom = /^demo-(moved|left|elsewhere|gone|failed|cancelled)$/.exec(url.searchParams.get("from") ?? "")?.[1] as KeepOutcome | undefined;
       const alreadyIn = url.searchParams.get("from") === ALREADY_SIGNED_IN_FROM;
       const elsewhereLine = elsewhere
         ? `<p><strong>Signed in here. To finish connecting, go back to the browser where you started.</strong></p>\n`

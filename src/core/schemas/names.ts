@@ -33,6 +33,19 @@
  * - **Not a weekday or a month** (or their short forms) — those are
  *   capitalized mid-sentence and never written lower-case, and they are time
  *   words, which recall reads its own way.
+ * - **A title is part of the name after it** (2026-12-22). The full stop in
+ *   "Mrs. Tamsley" used to end the sentence, so the tally saw "Mrs" and a
+ *   sentence starting with "Tamsley": one card called "Mrs" for every such
+ *   person, and none for any of them. Titles that start a run join the name
+ *   after them, initials too ("Prof. Dr. Lang", "Dr. J. Patel"). Not joined,
+ *   because the stop does end a sentence there: a title that ends a run ("She
+ *   lives on Alder Dr. Corvin drove her."), one said as a noun ("I rang the
+ *   Dr. Corvin came later."), or one before a sentence's opener ("Dr. She said").
+ *   A word before the title is not the person's: "Poor Mrs. Tamsley" says "Mrs.
+ *   Tamsley". And nothing that stops AT a title is a name ("Poor Mrs", "Alder Dr").
+ * - **A title alone is a name only as a nickname** ("ask Prof"): by its uses
+ *   with no name after it, and not when most memories that say the title say
+ *   it only in front of a name.
  * - **The whole name, not a piece of it.** A name inside a longer reported
  *   name that at least half its memories say as part of the longer one
  *   ("Kettle" inside "Copper Kettle", "Lights" inside "Harbour Lights") is the longer
@@ -44,7 +57,7 @@
  * the caller's (`Schemas#birthsFromNames`).
  */
 
-import { nameRegex, unpossessed } from "../encode/words.js";
+import { endsInTitle, foldTitleStop, isBareTitle, nameRegex, nounBefore, saysOnlyTitled, titleLead, unpossessed } from "../encode/words.js";
 
 /** One live memory, as the tally reads it. */
 export interface TalliedText {
@@ -114,6 +127,12 @@ const CODE_AFTER = /^(?:[/@`]|\.\p{L})/u;
 interface Run {
   readonly words: readonly string[];
   readonly initial: boolean;
+  /** How many of the words are the titles and initials it opens with. */
+  readonly lead: number;
+  /** The text just before it. */
+  readonly before: string;
+  /** Counted, never proposed: the words before a title that opened the next run ("Poor" of "Poor Mrs. Tamsley"), or a "Dr." that may be a street's. */
+  readonly cut: boolean;
 }
 
 /** True when the word starting at `at` begins a sentence, a line or the text. */
@@ -131,31 +150,63 @@ function inCode(text: string, at: number, n: number): boolean {
   return CODE_BEFORE.test(text[at - 1] ?? "") || CODE_AFTER.test(text.slice(at + n, at + n + 2));
 }
 
+/** How far back `titleLead` and `nounBefore` look. */
+const BEFORE = 30;
+
 /** The capitalized runs of one text (a title or a body), in order. */
 function runsOf(text: string): Run[] {
   const runs: Run[] = [];
   let words: string[] = [];
   let initial = false;
   let lastEnd = -1;
-  const flush = (): void => {
-    if (words.length > 0) runs.push({ words, initial });
+  let lead = 0;
+  let start = 0;
+  /** Where the surname after a title starts; the tokens before it are read. */
+  let surname = -1;
+  const flush = (cut = false): void => {
+    if (words.length > 0) runs.push({ words, initial, lead, cut, before: text.slice(Math.max(0, start - BEFORE), start) });
     words = [];
+    lead = 0;
   };
   for (const m of text.matchAll(TOKEN)) {
     const token = m[0];
     const at = m.index;
+    if (at < surname) continue;
     const capitalized = CAPITALIZED.test(token) && !HAS_DIGIT_OR_UNDERSCORE.test(token);
     // Adjacent means one plain space between the words, and the previous word
     // not possessive ("Han's Garden" is two names, not one).
     const prev = words[words.length - 1];
     const adjacent = prev !== undefined && at === lastEnd + 1 && text[lastEnd] === " " && unpossessed(prev) === prev;
+    // A title opens a name, whatever capitalized word is before it. But "Dr."
+    // is a street's too: in "on Alder Dr. Corvin drove" it ends the sentence, so
+    // it opens one only after nothing, or after a sentence's first word ("Asked Dr. Patel").
+    const street = token === "Dr" && text[at + token.length] === "." && adjacent && !(initial && words.length === 1);
+    const ahead = capitalized && isBareTitle(token)
+      ? titleLead(text.slice(at, at + 80), text.slice(Math.max(0, at - BEFORE), at))
+      : null;
+    const opens = street ? null : ahead;
+    if (street && ahead !== null) {
+      // Counted for a Dr. Corvin proposed elsewhere, as the linker will count it.
+      const front = ahead.match(/\p{L}+\.?/gu) ?? [];
+      const last = text.slice(at + ahead.length, at + 160).match(TOKEN)?.[0] ?? "";
+      runs.push({ words: [...front, last], initial: false, lead: front.length, cut: true, before: "" });
+    }
     if (!capitalized) {
       flush();
-    } else if (adjacent) {
+    } else if (opens !== null) {
+      flush(adjacent);
+      initial = !adjacent && startsSentence(text, at);
+      start = at;
+      words = opens.match(/\p{L}+\.?/gu) ?? [];
+      lead = words.length;
+      surname = at + opens.length;
+      continue;
+    } else if (adjacent || at === surname) {
       words.push(token);
     } else {
       flush();
       words = [token];
+      start = at;
       initial = startsSentence(text, at);
     }
     lastEnd = at + token.length;
@@ -172,8 +223,8 @@ function nameOf(words: readonly string[]): string {
 
 /** True when the text writes a (longer) name in another case, in prose. */
 function writesOtherCase(text: string, name: string): boolean {
-  for (const m of text.matchAll(new RegExp(nameRegex(name, "iu").source, "giu"))) {
-    if (unpossessed(m[0]) === name || inCode(text, m.index, m[0].length)) continue;
+  for (const m of text.matchAll(nameRegex(name, "giu"))) {
+    if (foldTitleStop(unpossessed(m[0])) === foldTitleStop(name) || inCode(text, m.index, m[0].length)) continue;
     return true;
   }
   return false;
@@ -217,15 +268,23 @@ export function tallyNames(texts: readonly TalliedText[], opts: TallyOptions): N
     const runs = new Set<string>();
     for (const part of [t.title ?? "", t.body]) {
       for (const run of runsOf(part)) {
-        if (run.words.length > MAX_WORDS) continue;
+        // Titles and initials are not among the words counted.
+        if (run.words.length > MAX_WORDS + run.lead) continue;
+        // A title alone, a noun or half of "Mr. and Mrs. Tamsley", names nobody.
+        const whole = nameOf(run.words);
+        const bare = isBareTitle(whole);
+        if (bare && (nounBefore(run.before) || !nameRegex(whole).test(part))) continue;
         // Every contiguous piece counts, so a sentence-initial "Yesterday Wren"
         // still counts for "Wren"; only the whole run, mid-sentence, proposes.
         for (let i = 0; i < run.words.length; i += 1) {
           for (let j = i + 1; j <= run.words.length; j += 1) {
             const name = nameOf(run.words.slice(i, j));
-            runs.add(name);
-            if (i === 0 && j === run.words.length && !run.initial && !proposed.has(name.toLowerCase())) {
-              proposed.set(name.toLowerCase(), name);
+            // "Ask Prof" says Prof; "Prof. Lang" doesn't, and "Poor Mrs", "Alder Dr" and "Prof. Dr" say nobody.
+            if (endsInTitle(name) && !(j === i + 1 && (bare || (run.initial && i === 1 && j === run.words.length)))) continue;
+            runs.add(foldTitleStop(name));
+            const key = foldTitleStop(name).toLowerCase();
+            if (i === 0 && j === run.words.length && !run.initial && !run.cut && !proposed.has(key)) {
+              proposed.set(key, name);
             }
           }
         }
@@ -240,29 +299,39 @@ export function tallyNames(texts: readonly TalliedText[], opts: TallyOptions): N
 
   // Pass 2: only names that could meet the bar on their capitalized uses alone
   // are counted with the linker's rule, and only in the memories holding their
-  // first word. A one-word name is in a memory exactly when the memory holds it
+  // rarest word (300 people called "Mrs." are not each looked for in every
+  // memory that says one). A one-word name is in a memory exactly when the memory holds it
   // as a word (the same word class and possessive as `nameRegex`), so only a
   // longer name needs the regex.
   const counted: NameCount[] = [];
   let lowerCase = 0;
   for (const name of proposed.values()) {
     if (name.split(" ").some((w) => TIME_WORDS.has(w.toLowerCase()))) continue;
-    const caps = capMemories.get(name);
+    const caps = capMemories.get(foldTitleStop(name));
     if (caps === undefined || caps.size < opts.minMemories) continue;
     if (new Set([...caps].map((i) => (texts[i] as TalliedText).day)).size < opts.minDays) continue;
     if (opts.skip?.(name) === true) continue;
     const anyCase = nameRegex(name, "iu");
-    const lower = name.toLowerCase();
-    const first = lower.split(" ")[0] as string;
-    const oneWord = first === lower;
+    const lower = foldTitleStop(name).toLowerCase();
+    const bare = isBareTitle(name);
+    const oneWord = !lower.includes(" ");
+    const holding = (lower.match(TOKEN) ?? [])
+      .map((w) => byWord.get(unpossessed(w)) ?? byWord.get(w))
+      .filter((list) => list !== undefined)
+      .reduce<readonly number[] | undefined>((a, b) => (a === undefined || b.length < a.length ? b : a), undefined);
+    // A nickname, unless most of what says the title says it only before a name.
+    if (bare) {
+      const all = [...(holding ?? [])];
+      if (2 * all.filter((i) => saysOnlyTitled(joined[i] as string, name)).length > all.length) continue;
+    }
     const memories: string[] = [];
     const days = new Set<number>();
     const kinds: Record<string, number> = {};
     const titledKinds: Record<string, number> = {};
     let otherCase = 0;
-    for (const i of byWord.get(first) ?? []) {
+    for (const i of holding ?? []) {
       const text = joined[i] as string;
-      if (!oneWord && !anyCase.test(text)) continue;
+      if ((!oneWord || bare) && !anyCase.test(text)) continue;
       const t = texts[i] as TalliedText;
       memories.push(t.id);
       days.add(t.day);
@@ -285,12 +354,14 @@ export function tallyNames(texts: readonly TalliedText[], opts: TallyOptions): N
   // for the piece would refuse the whole name (`collision-near`) for good.
   const names = counted.filter(
     (short) =>
+      // A title alone was weighed above, by its uses with no name after it.
+      isBareTitle(short.name) ||
       !counted.some(
         (long) =>
           long !== short &&
           2 * long.memories.length >= short.memories.length &&
           long.name.split(" ").length > short.name.split(" ").length &&
-          ` ${long.name.toLowerCase()} `.includes(` ${short.name.toLowerCase()} `),
+          ` ${foldTitleStop(long.name).toLowerCase()} `.includes(` ${foldTitleStop(short.name).toLowerCase()} `),
       ),
   );
   names.sort((a, b) => b.memories.length - a.memories.length || b.days - a.days || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));

@@ -26,7 +26,6 @@
  * WALK3 (2026-12-03): Send again's page (02e) and the warm 404 (17).
  */
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 
 import * as oauth from "oauth4webapi";
@@ -35,7 +34,7 @@ import { createApp } from "../src/app.js";
 import { memoryMailer } from "../src/egress.js";
 import { nudgeMail } from "../src/email.js";
 import { AUTO_CONTINUE_SCRIPT } from "../src/pages.js";
-import { pressLink, tempRoot } from "./helpers.js";
+import { freePort, pressLink, tempRoot } from "./helpers.js";
 import { followAllow } from "./oauth-rig.js";
 
 const out = process.argv[2];
@@ -89,10 +88,7 @@ const save = async (name: string, res: Response): Promise<string> => {
 };
 
 const tmp = tempRoot("preview");
-const free = createServer();
-await new Promise<void>((r) => free.listen(0, "127.0.0.1", () => r()));
-const port = (free.address() as { port: number }).port;
-await new Promise<void>((r) => free.close(() => r()));
+const port = await freePort();
 const origin = `http://127.0.0.1:${String(port)}`;
 const mail = memoryMailer();
 // Onboarding mail on (it needs a cookie key: a throwaway one), so the run sends the welcome too.

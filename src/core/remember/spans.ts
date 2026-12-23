@@ -317,6 +317,14 @@ export interface PromptMark {
   key: string;
   from: number;
   at: number;
+  /**
+   * The same words had just been sent, with no reply between (2026-12-22): it
+   * vouches only for a prompt whose own time is known and inside the window, so
+   * a repeat that never reached the file leaves nothing a later copy can use.
+   */
+  repeat?: true;
+  /** The folder's latest finished pause, as the hook read it (epoch ms): it vouches for no prompt sent inside. */
+  pause?: { from: number; to: number };
 }
 
 /** The prompts file rotates past this many bytes (about 10,000 markers a generation). */
@@ -464,6 +472,11 @@ export class SpanBuffer {
       this.emit("remember.span.redacted", undefined, data);
     }
     return out.redacted;
+  }
+
+  /** The scan's output (2026-12-22): what a hash is taken of (encode NOTES 6), and an item's `settlesWhen`. */
+  redactedText(text: string): string {
+    return this.redactFn === undefined ? text : this.redactFn(text).redacted;
   }
 
   /**
@@ -746,8 +759,8 @@ export class SpanBuffer {
    * Write an on-marker (PC1). Observer and IO failures write nothing and say
    * so through `mutate`; the caller never fails a hook on it.
    */
-  markPrompt(input: { session: string; scope: string; key: string; from: number }): boolean {
-    const mark: PromptMark = { session: input.session, key: input.key, from: input.from, at: this.nowFn() };
+  markPrompt(input: { session: string; scope: string; key: string; from: number; repeat?: true; pause?: { from: number; to: number } }): boolean {
+    const mark: PromptMark = { session: input.session, key: input.key, from: input.from, at: this.nowFn(), ...(input.repeat === true ? { repeat: true as const } : {}), ...(input.pause === undefined ? {} : { pause: input.pause }) };
     const written = this.mutate("mark", () => {
       this.ensureScope(input.scope);
       const file = this.path(input.scope, "prompts.jsonl");

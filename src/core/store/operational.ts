@@ -3186,13 +3186,11 @@ export function eraClaimOf(
 }
 
 /**
- * THE OWNER'S OWN, BY THE ROW'S FIELDS — one rule, read by the era's exempt
- * (below) and by recall's owner-preference test (`recall/owner-preference.ts`,
- * LT3-D and LT3-P, 2026-12-01): in the core (`promoted_identity`), `protected`,
- * about the owner or us, or said by the owner. A field a row does not carry
- * reads as not set.
+ * THE OWNER'S OWN, BY THE ROW'S FIELDS — read by the era's exempt (below): in
+ * the core (`promoted_identity`), `protected`, about the owner or us, or said
+ * by the owner. A field a row does not carry reads as not set.
  */
-export function ownerKeptRow(row: {
+function ownerKeptRow(row: {
   readonly about?: string | null;
   readonly said_by?: string | null;
   readonly promoted_identity?: number | null;

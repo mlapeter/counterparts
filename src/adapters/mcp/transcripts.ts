@@ -48,6 +48,8 @@ export const LIST_SESSIONS = 20;
 /** The label every answer carries. */
 export const LOG_TEXT_NOTE =
   "Log text: what was said in past sessions, word for word, not memory. Dated; when it disagrees with a memory, the newer statement wins, whichever side holds it.";
+/** After a search with no match (2026-12-22): the log is one of two doors, and an empty one was read as "it was never said". */
+export const MEMORY_MAY_LINE = "That doesn't mean it was never said: a memory may still have it (recall mode \"facts\").";
 /** The check-before-advising line (§4), where a source exists. */
 export const CHECK_LOG_LINE = "Before reporting the state of open work or recommending a step, check the log since it was last updated (recall mode \"transcripts\").";
 
@@ -351,7 +353,7 @@ function searchAnswer(
   }
   const head =
     hits.length === 0
-      ? `No match in the log (${scopeNote}).`
+      ? `No match in the log (${scopeNote}).${page === 1 ? ` ${MEMORY_MAY_LINE}` : ""}`
       : `${String(lines.length)} match${lines.length === 1 ? "" : "es"} in the log (${scopeNote}), best first${page > 1 ? `, page ${String(page)}` : ""}${more && offset + limit < TRANSCRIPT_HITS_MAX ? `; more → page ${String(page + 1)}` : ""}${cut > 0 ? `; ${String(cut)} left out for room` : ""}. Read around one with handle "log:<session>#<from>-<to>".`;
   return {
     path: "transcripts",

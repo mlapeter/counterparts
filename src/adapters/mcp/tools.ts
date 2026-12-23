@@ -752,23 +752,22 @@ const RECALL: ToolSpec = {
   // one a session should not have to search for first (`ToolSpec.alwaysLoad`).
   alwaysLoad: true,
   summary:
-    "Deliberate retrieval: a look on purpose, beyond the ambient reminding you already get. Three kinds of ask, one per call — a question with a mode (facts or meaning), ids to read memories whole, or a handle (an id or an exact title) to read one.",
+    "Deliberate retrieval: a look on purpose, beyond the ambient reminding you already get. Three kinds of ask, one per call — a question (mode facts, the default, or meaning), ids to read memories whole, or a handle (an id or an exact title) to read one.",
   admission:
     "Call it when ambient context didn't bring something you believe is there, or to read whole a memory you saw only a line or an excerpt of. Mode \"facts\" is for what happened, who said it, when, and whether it still holds; mode \"meaning\" for how something went or felt, or what it adds up to — a person, a project, us.",
   negativeExamples: [
     "Do NOT call it to check a memory exists before writing one: a duplicate is refused at the write.",
     "Do NOT call it with a handle you are guessing at: one that doesn't resolve is answered not-found, never with a fuzzy search.",
     "Do NOT pass a question and ids together, or ids you haven't seen in a result: ids follow up a list; they are not a second search.",
-    "Do NOT send a question without a mode: there is no default; the call is refused, naming both.",
   ],
   // How to call it first — the three kinds of ask — inside the host's
   // 2,048-character cut (`renderDescription`).
   privileges: [
     {
       claim:
-        "A question needs mode: \"facts\" or \"meaning\", each its own path and ranking, answered as labeled lines in `answer`.",
+        "A question takes mode \"facts\" (the default) or \"meaning\", each its own path and ranking, answered as labeled lines in `answer`.",
       mechanizedBy:
-        "src/adapters/mcp/server.ts#recallTool (mode-required, mode-unknown) + src/adapters/mcp/facts.ts#factsRecall + src/adapters/mcp/meaning.ts#meaningRecall",
+        "src/adapters/mcp/server.ts#recallTool (facts when none is sent, mode-unknown) + src/adapters/mcp/facts.ts#factsRecall + src/adapters/mcp/meaning.ts#meaningRecall",
     },
     {
       claim:
@@ -846,8 +845,8 @@ const RECALL: ToolSpec = {
     },
     {
       claim:
-        "An answer is bounded and never ships every body at full length: a short fact comes whole, a long one as an excerpt, and the whole answer stays under the result's room. An answer the host truncates is not a smaller answer, it is no answer. When the question's words reach a long one past its head clearly better than its head, its excerpt keeps the head's first sentence and adds the part they reach, \" … \" between, in the same room; otherwise its head, as before (QX1, 2026-12-01).",
-      mechanizedBy: "src/adapters/mcp/facts.ts#renderFacts (RECALL_EXCERPT_CHARS, RECALL_RESULT_CHARS); src/adapters/mcp/deliberate.ts#focusExcerpt",
+        "An answer is bounded and never ships every body at full length: a short fact comes whole, a long one as an excerpt, and the whole answer stays under the result's room. An answer the host truncates is not a smaller answer, it is no answer. When the question's words reach a long one past its head clearly better than its head, its excerpt keeps the head's first sentence and adds the part they reach, \" … \" between; otherwise its head (QX1, 2026-12-01). An excerpt closes on a whole sentence, going a bounded way past its room for it and for a limit on sharing beside it, and says how much it leaves out (2026-12-22).",
+      mechanizedBy: "src/adapters/mcp/facts.ts#renderFacts (RECALL_EXCERPT_CHARS, RECALL_RESULT_CHARS); src/adapters/mcp/deliberate.ts#focusExcerpt; src/core/excerpt.ts#closeAt, openAt, leftOut",
     },
     {
       claim:
@@ -865,14 +864,14 @@ const RECALL: ToolSpec = {
       question: {
         type: "string",
         description:
-          "What you are trying to remember, in words. Needs mode. A time in it (\"last week\", \"in September\", \"around the cut-over\", \"where did we leave off\") filters a facts answer to that window. A dream it reaches comes labelled [dream], with its date and drm_ id: dreamed, not lived — tell it as a dream.",
+          "What you are trying to remember, in words. A time in it (\"last week\", \"in September\", \"around the cut-over\", \"where did we leave off\") filters a facts answer to that window. A dream it reaches comes labelled [dream], with its date and drm_ id: dreamed, not lived — tell it as a dream.",
       },
       query: { type: "string", description: "Another name for question." },
       mode: {
         type: "string",
         enum: ["facts", "meaning"],
         description:
-          "Required with a question, and only with one. facts: what happened, who said it, when, whether it still holds — every match, ranked, with dates and speaker. meaning: how something went, felt, and what it adds up to — a person, a project, us.",
+          "With a question only; facts if left out. facts: what happened, who said it, when, whether it still holds — every match, ranked, with dates and speaker. meaning: how something went, felt, and what it adds up to — a person, a project, us.",
       },
       page: {
         type: "integer",
@@ -1979,14 +1978,13 @@ export const CLAUDE_AI_WORDS: Readonly<
   },
   recall: {
     summary:
-      "Search your long-term memory on purpose: what you remember about the person, past conversations, a project, a plan, beyond what the wake brought. One kind of ask per call: a question with a mode (facts or meaning), ids to read memories whole, or a handle (an id or an exact title) to read one.",
+      "Search your long-term memory on purpose: what you remember about the person, past conversations, a project, a plan, beyond what the wake brought. One kind of ask per call: a question (mode facts, the default, or meaning), ids to read memories whole, or a handle (an id or an exact title) to read one.",
     admission:
       'When the conversation needs something you have reason to believe is in memory and the wake did not bring it, or the whole of a memory you saw only a line of. Mode "facts" for what happened, who said it, when, and whether it still holds; "meaning" for how something went or felt, or what it adds up to.',
     negativeExamples: [
       "A duplicate is refused at the write, so nothing needs checking before a save.",
       "A handle is matched exactly: one that doesn't resolve is answered not-found, never with a fuzzy search.",
       "A question and ids don't go together: ids come from an earlier result, not a second search.",
-      "A question needs a mode: there is no default, and a call without one is refused, naming both.",
     ],
   },
   // The words tool search matches on here lead (OL1b item 4): memory, status.
@@ -2204,8 +2202,8 @@ export const CLAUDE_AI_TRIM: Readonly<Partial<Record<ToolName, ClaudeAiTrim>>> =
     fields: {
       // Moved here from the meaning-arc claim, which claude.ai does not render: how to ask about a feeling.
       question: (was) =>
-        `${sentenceOf(was, "What you are trying to remember")} Needs mode. A time in it ("last week", "in September", "where did we leave off") filters a facts answer to that window. A dream it reaches is labelled [dream]: tell it as a dream. In a question about feeling, "I" and "me" mean you, the counterpart, and "you" means the owner: say "the owner" or their name.`,
-      mode: "Required with a question, and only with one: facts (what happened, who said it, when, whether it still holds) or meaning (how something went or felt, what it adds up to).",
+        `${sentenceOf(was, "What you are trying to remember")} A time in it ("last week", "in September", "where did we leave off") filters a facts answer to that window. A dream it reaches is labelled [dream]: tell it as a dream. In a question about feeling, "I" and "me" mean you, the counterpart, and "you" means the owner: say "the owner" or their name.`,
+      mode: "With a question only: facts, the default (what happened, who said it, when, whether it still holds) or meaning (how something went or felt, what it adds up to).",
       page: `With a question, or the handle "${STILL_OPEN_HANDLE}": which page of the answer (1 is the first).`,
       handle: `A memory id or exact title, read whole (never a search; no mode). Also: a dream's id (drm_…) or a reflection's (rfl_…); "last dream" (or "last night"); "${STILL_OPEN_HANDLE}"; "coming up"; "handoffs"; "${DELETED_HANDLE}" (deleted, waiting to be erased); "set down" (lines the self page set down); "${MANUAL_HANDLE}" (how Counterparts works; "${MANUAL_HANDLE} <section>" opens one).`,
       ids: "Memory ids from an earlier answer, read whole, up to 10; a dream's or reflection's id gives that night's summary. Not with handle or question; no mode.",

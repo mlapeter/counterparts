@@ -3224,13 +3224,13 @@ typed prompt (CONTRACT G22a). Decisions, each held lightly:
   absorbed turns (`absorbed`), and a marker binds to the FIRST typed-or-absorbed prompt at
   or after `from`; if that is an absorbed one it vouches for nothing. The prompt itself
   still rides with its turn: kept when the turn was typed on, refused when typed paused.
-  The gap: a pause AND a resume both inside one running turn lets an absorbed prompt
-  typed between them through.
+  **Corrected 2026-12-22:** one typed inside a pause is refused in a turn typed on too, with the
+  reply after it, wherever the resume falls (below, "a prompt absorbed into a turn that was on").
 - **Queued prompts that start their own turn** (`promptSource: "queued"`) are starts:
   assumed to fire the hook when they are sent. Queued while on and sent after a pause:
   no marker, refused. Queued while paused and sent after a resume: that needs the resume
   to land inside the turn the prompt waited on (otherwise it is sent while still
-  paused), the same one-turn gap as above. If the hook does not fire for them at all,
+  paused). If the hook does not fire for them at all,
   they are refused (counted), and this is the place to look. **Corrected by PC2
   (measured 12-07):** the hook fires when the prompt is TYPED, mid-turn, not when it is
   sent, so one queued while on and sent after a pause is kept (memory was on when it was
@@ -3407,7 +3407,7 @@ on folder can still raise a false note for a refused prompt with no send time (a
 whose words and the hook's differed). (7) A transcript-only notification (no turn, no hook)
 that lands while paused after an on turn is still captured into that turn's stretch
 (measured: its text enters capture as `injected`); host words, a task's summary, never the
-person's. (8) The one-turn gap stands: a pause and a resume inside one running turn.
+person's. (8) Closed 2026-12-22, below.
 
 ## 2026-12-18 — an unknown deny rule is a warning; the catch-up's real reason was on STDOUT (board card #215)
 
@@ -3438,3 +3438,89 @@ as the host refusing an unknown name in `NIGHT_DENIED_TOOLS`. Measured here agai
   json flag was not given a plain retry of its own: a host that refused it would end the
   catch-up as a quick failure, said on its row (STDERR's `unknown option`). Both measured
   builds take it; how old it is was not checked.
+
+## 2026-12-22 — the same words again, with no reply between
+
+**The problem.** `Lifecycle#notePrompt` took a typed prompt with this prompt's words at the end of the
+list to BE this prompt, already written by the host. "continue", cut off, "continue" again: the marker
+went to the first and the second turn was refused.
+
+**Why there was no time limit.** PC1 (12-07) bound by words and place because when the host stamps an
+entry against when the hook runs had never been measured. PC2 measured it the same day (−246 ms to
++22 ms) and put the 5 s window in the matcher, which looks only for prompts sent too long AFTER a
+marker; nobody went back to this step.
+
+**Now** the earlier copy takes the marker only if it was sent in the last 5 s and not inside the
+folder's latest pause. Decisions, each held lightly:
+
+- **A stamp is enough to say "older".** A slash echo and a Codex prompt have no send time, only a
+  stamp, written when or after it was sent (measured for the echo, assumed for Codex), so one stamped
+  over 5 s ago was sent at least that long ago.
+- **`repeat` on the marker.** It holds a start with no send time to the 5 s window by its stamp, so a
+  repeat's marker is for that repeat only. An older build ignores the field.
+- **A limit for Codex only** (`PROMPT_MARK_STAMP_MS`, 2 minutes, by the entry's stamp). Claude Code's
+  starts with no send time have none, because their stamp may come long after the sending: a slash
+  echo is written after every prompt hook AND the command's own inline shell (measured on 2.1.356:
+  125.4 s), a queued prompt when it leaves the queue (2.1.331 and older write no `sentAtMs`).
+- **The queue's `enqueue` line is not used as a send time.** Over 16 queued prompts that have both, it
+  came 0.8 to 13.8 s after `sentAtMs`, past the 5 s window, and many such lines carry no words to match.
+- **The pause itself, from and to.** `setScope` keeps it on the folder's entry (`ScopeEntry.pause`): leaving
+  `on` (paused, off or observer) starts one, coming back ends it, any other write carries it. It goes by the
+  setting that governs, a parent's included. The marker carries the finished pair its hook read, and passes
+  over a prompt sent inside it. A folder never paused has none, so without a pause nothing is refused; a
+  prompt sent before the pause is kept. The first cut used "when memory was last turned on" instead, which
+  moves whenever an on folder is set on again. Where there is no send time, the old rule.
+- **A pair that makes no sense counts as none**: ending before it starts, or later than the hook's clock
+  (a clock set back). An entry paused before pairs were kept uses its own `since` as the start; an older
+  build reads the file as before and drops the pairs when it writes the file.
+- **Only the latest pause is kept.** What that misses: a prompt sent inside an earlier pause whose hook ran
+  only after a later one had ended too. With two folders, the pause that ended last is read, so one sent
+  inside the other folder's is missed the same way. A list was left out until it is seen to matter.
+- **The pause note still reads `onSince`**, when the folders were last set on, the later of the two.
+- **No time at all: no marker.** Which copy it is can't be told, so both rest on markers of their own.
+- **An absorbed prompt keeps the old rule here** (its time is not asked): it takes the marker and vouches
+  for nothing, so the same words typed right after it with nothing between are still refused.
+
+**Left open.** (1) Twice inside 5 s while on: the second is still refused, as before. (2) A prompt the
+host wrote before its hook, with the hook more than 5 s late, is now refused; entries are stamped before
+the hook, but when they reach the file was not measured. (3) A slash command repeated while another
+prompt hook, or its own shell, takes over 5 s is refused (its echo is stamped after both). (4) A pause
+lives on the entry that decided; one removed by hand takes its pause with it. (5) When the session's folder
+and the event's are two, either's pause counts, so an `sdk` prompt queued from an on folder while another
+subfolder is paused, and delivered after the shell moved there, is refused.
+Tests: `test/pause-gaps-pc2.test.ts`, `test/codex.test.ts`.
+
+## 2026-12-22 — a prompt absorbed into a turn that was on
+
+**The rule** (`lifecycle.ts#pausedRides`, in capture and in transcript search). A turn is kept or refused by when
+its own prompt was typed. Inside a kept turn, a prompt absorbed mid-turn that was typed inside a pause is refused,
+and so is everything after it, up to the next prompt typed outside a pause (absorbed or a new turn). What the turn
+said before it stays.
+
+**Its line says when it was typed.** Measured on 92 such lines in this project's transcripts (2.1.319 to 2.1.355,
+shapes only): every one has a `timestamp` and a `cwd`. The stamp is earlier than the message written just before the
+line in all 82 where that could be compared (1 s to 516 s, half over 7 s), and an `enqueue` line stands within 0.1
+to 4.1 s of it. So it is the time of typing, not of absorption. No stamp: the prompt rides with what stands before it.
+
+**The line's `cwd` is where the message was absorbed,** which is not always where it was typed (2 of 2 real lines
+where the folder changed between).
+
+**Which pauses are asked:** the session's folder's and that of the folder on the line, finished or still running,
+from the folder settings as they are read then; and those the session's markers carry, so an earlier pause is still
+known once a prompt was sent after it.
+
+**Its own marker comes first.** A marker is written only while memory is on, so a message that has one (its key, from
+1 s before to 5 s after its time) is not refused by a pause that ended after the marker was written. One marker
+counts for one message, the nearest in time, so the same words typed twice need two.
+
+**What doesn't end the part that isn't kept:** a host message, or a line with no time. Only a prompt with a time
+outside a pause, or with its own marker, or a new turn.
+
+**What it costs.** The rest of that turn's reply goes too, on-topic or not: which part answers what can't be told.
+It is counted in `refusedPrompts`, and the pause note covers it.
+
+**Its limits.** (1) The setting keeps only its latest pause; an earlier one is known only through a marker. (2) After
+the next prompt sent while on, replies are kept whatever they say. (3) Host messages absorbed mid-turn (a hand-back,
+a notification) still ride with their turn. (4) A marker's pause names no folder, so one from another folder the
+session moved to is held against this one's absorbed prompts of that time, unless they have their own marker.
+Tests: `test/pause-gaps-pc2.test.ts`, `test/transcript-s3.test.ts`.

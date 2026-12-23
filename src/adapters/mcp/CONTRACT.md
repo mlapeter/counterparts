@@ -116,7 +116,7 @@ load-bearing, and this adapter is designed on the assumption that it will be use
 
 **Inputs** — MCP tool calls:
 `note(text[, salience, relevance, emotional, predictive, kind, title, updates])`,
-`recall(handle | ids[, part] | question, mode[, page])`, `status()`, `session_end(session, memories[], handoff?,
+`recall(handle | ids[, part] | question[, mode][, page])`, `status()`, `session_end(session, memories[], handoff?,
 writeUp?, part?)` whose
 entries take the same optional dimensions — `handoff` (2026-09-20, E1) is a FIELD on the
 call and never one of the entries: it is this directory's working context, filed by
@@ -576,6 +576,16 @@ writing one (a `text` sent beside it is stored as its own memory too); `reflect`
 takes a `settle` action. Every settle is `core/reconsolidation.ts#settle`'s, recorded with
 who, how, why and when; an observer writes nothing and says so.
 
+**Whose words they were** (2026-12-22, lightly held; words, not a gate). A close memory, or a
+proposed slot, marked as the person's carries `saidBy: "they said"`. A copied label counts: the
+row can't tell it from a stated one. When an `updates` settles (`changed`, `corrected`) over such
+a memory and the new one isn't said to be theirs, or only copied the label, `settled.theirs` says
+so. A plain `changed` gets the way back (turn it round), if it was only a guess; where the turn
+would be refused or lose a date or an open item, or after a `corrected`, it only says to check
+with them. Not when a `done` memory settles over an ask, a plan or a
+proposal, nor when the old one was already behind a newer one of theirs, nor on a granted write-up, which can't settle. Not on a settle sent by itself, nor where
+the update took another path (a belief, a core memory's pressure, a current-state fact).
+
 **[M] A held `updates` answers in the same field** (2026-10-09, the update guard,
 `schemas/CONTRACT.md` §5 1b). A `changed` or `corrected` at a memory that looks unrelated
 comes back as `settled: {ok: false, held: true, reason: "looks-unrelated", how, holds,
@@ -584,7 +594,8 @@ over, title, text, detail}` — the old memory's own title and text, the two ids
 among the neighbours. Nothing else about the reply changes: the memory is stored.
 
 **[M] A neighbour a later memory settled over is marked** (2026-10-11): `standing:
-"earlier (now mem_…)"`, before its title (`recall/standing.ts#headOf`, `earlierMark`) — or
+"earlier (now mem_…)"`, before its title (`recall/standing.ts#earlierMarkOf`), or
+"earlier (its replacement mem_… has faded)" when what replaced it was forgotten (2026-12-22) — or
 left out when the memory that holds now is already in view.
 
 **[M] Open items a write looks like it settles are listed** (SO1 step 1b, 2026-11-07,
@@ -831,8 +842,12 @@ them.
 
 Working defaults, held lightly; the revisit (a few days of daily use) checks them.
 
-- **[M]** A `question` needs `mode`: `facts` or `meaning`, no default (`mode-required`,
-  `mode-unknown`, each naming both modes). `ids` and `handle` take none: a `mode` beside
+- **[M]** A `question` takes `mode`: `facts` or `meaning`. With none it is a facts search,
+  and the answer says so and names the other mode (`modeDefaulted`; 2026-12-22, #847). Until
+  then it was refused (`mode-required`), so the caller had to say which question it was
+  asking; a host that loads tools late guesses `{query}`, and some models took the refusal
+  for memory failing. An unknown mode is still refused, naming both (`mode-unknown`): the
+  caller meant something, and facts might not be it. `ids` and `handle` take none: a `mode` beside
   one is ignored and the result says so (`modeIgnored`). Each mode is its own path with
   its own ranking; the answer is its rendering, shipped as `answer`, with the `ids` it
   showed. Those ids feed the seen set (`note.feelingsNow`) and the `asked` records, so
@@ -1027,17 +1042,32 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   the ranking weighs it. A window moves the excerpt only when it scores strictly more
   than the head AND holds a term the head lacks weighing at least half the question's
   heaviest term (`EXCERPT_MOVE_SHARE`; variant B — a gain of common words is not
-  enough). Otherwise — a tie, no term, no match — the head, byte for byte. A moved
+  enough). Otherwise — a tie, no term, no match — the head. A moved
   excerpt KEEPS the head (variant B, from the OM-3 re-run, where windows that dropped a
   head's date or main fact broke answers): the body's first sentence, or its first 100
-  characters at a word, then " … ", then the window in the room left, all within the
-  excerpt's room (700, or 300 for a chapter and for an answer stepped back).
+  characters at a word when it runs past 200, then " … ", then the window in the room left
+  (700; 600, 500, then 300, for an answer stepped back; 300 for a chapter).
+  **WHOLE SENTENCES** (2026-12-22, `core/excerpt.ts`): head and window finish the
+  sentence their room runs out in, or, when that doesn't fit, close at the last sentence end
+  before it that keeps the match; then the whole sentences in the next 80 characters come along, and a longer
+  one within the same reach that limits sharing (`ASKS` and `HELD`, an English word list). The window
+  opens on a sentence too, never on a clause after ";" or ":", and earlier for a short
+  sentence or a limit on sharing before it. Past the room by half of it at most (200 at
+  most), twice: `mostShown`. With no sentence end in reach it is cut at a word. Whatever
+  is left out is said after the words, counted: `[812 more characters: open it]`, or `[cut
+  mid-sentence, 812 more characters: open it]`; the id is on the head line (a turn's loud line,
+  which shows none, names it).
+  Why: a confidence was passed on every time an excerpt cut off its condition, and "…"
+  was not read as a warning. In a facts answer the sentence left out that the word list
+  knows, nearest the match, a request or a promise first, is shown after the note, at every step (`focusWithRequest`; past 240 characters, the part around the limit), and a memory with
+  under 300 characters left is shown whole when the answer fits that way (`FACTS_FILL_CHARS`).
+  A condition the list doesn't know, further off, is NOT shown, and nothing says that there
+  is one: only how much is missing.
   When that sentence only repeats the title (the head line shows it), the window has the
   room alone, "…" in front. A memory with no title has its first 80 characters on the head line,
   and the kept head part may say them again: on purpose — the excerpt is read as one piece,
   and the head line is cut at 80 where the head part runs to its sentence's end. "Heaviest"
-  is taken over all the question's terms, not only those the body holds. The window opens at the sentence its match sits in when
-  that fits; a cut end is marked "…". Among qualifying windows a tie goes to the
+  is taken over all the question's terms, not only those the body holds. Among qualifying windows a tie goes to the
   earliest. Cut shorter for room it stays on the window's heaviest term: at 150 the head
   part is cut to 50 characters at a word, at 60 it is dropped (review of #900). A journal
   chapter's excerpt moves the same way, inside the chapter the question reached, its
@@ -1056,7 +1086,35 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   2026-10-10, from Mike's 2026-10-03 ruling (title lines after the results), lightly held:
   the benchmark lost 15 counting answers to the faded lines (bench R2-2). Being shown
   credits nothing; an open or a quote credits as for any result. The whole answer stays
-  under 12,000 characters.
+  under 12,000 characters, but for the lines below.
+- **[M]** **The folded memory that matched, under its summary** (2026-12-22, lightly held;
+  `facts-part.ts`; switch `recall.FACTS_FOLD_PART`). Under each summary shown with its
+  words, one line for the one folded memory in it that matched best, by the score it
+  already had, with its speaker and status: `earlier part of this
+  (you said · done · learned 10-26): "…"`. Whole up to 1,200
+  characters, then cut at a sentence end; its id when cut, or when no `part:` line gives it.
+  **Never an old state as the only word**: when a newer memory in the same summary also
+  matched and passes every rule here, the best match of them (the newest on ties) is in the same line, `; later: "…"
+  (you said · done · learned 10-29)`, by its title, or about 90 characters of its opening when
+  the title says little; the two are shown together or not at all. When more passed, their
+  number: `; +1 newer`. Newer is saved later and not about a time more
+  than 30 days before the day the first one was learned; the first one's event date is not
+  asked (a trip still to come is cancelled before it). For one that matched but was
+  changed since, its last replacement is named, itself, even if folded since, at the match's
+  score; nothing is added when that is the summary above. When it may not be named (not this
+  asker's, a journal or night entry, held, outside the window, not later), or the one that matched is in an unsettled
+  pair or disagrees with another: no line. A speaker or status nobody recorded is left out. One withheld from this
+  asker (held, closed, another project, outside the window) is not hinted at.
+  **The page is otherwise the same, byte for byte**: it chooses its step first, and the
+  lines have their own room, in page order: the first always, then up to 18% of the page
+  (`FACTS_PARTS_SHARE`); one that doesn't fit is left out whole. They are in no count and not in `ids`, so showing or
+  quoting one credits nothing, and they go first if the whole result has no room. **When
+  unsure, no line.** Never for a question that is only a time; a weak match; words the
+  summary already says; a memory that anything but a fold was settled over (or over any
+  summary it went into, the one on the page included), that is in an unsettled pair or
+  disagrees with another, or was rewritten since; one outside the window asked; one removed or held for
+  deletion, or made from one that was, however far back; one closed by the folder setting, or
+  another project's work (`Counterpart#anotherProjects`, ambient recall's rule).
 - **[M]** **The title tail** (2026-10-20, from the benchmark loss read; helps real recall
   too; lightly held, revisit ~10-27 — an experiment, Mike's go via BENCHMARK). After the
   page's results, up to `FACTS_TAIL_SIZE` (20) of the next matches in rank order, one line
@@ -1070,7 +1128,7 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   opening it by id credits as any open. The durable `mcp.recall` row carries it apart, as
   `tail` (count) and `tailIds` (bounded), so a later open can be joined to it. About
   2–2.3 KB with titles cut at 80 (`FACTS_TAIL_TITLE_CHARS`, LC1 2026-12-10; was 48). When
-  the answer runs out of room, every excerpt steps back from 700 to the 300 excerpt first
+  the answer runs out of room, every excerpt steps back from 700 to 600, then 500 (2026-12-22), then to the 300 excerpt, first
   (LC1: the one QX1 would focus at 300, `FactItem.short`), then "also due", the matches
   from before the window and this tail go, before any excerpt is cut below 300
   (then excerpts 300 → 150 → 60 → 0; review of #544 — it went after the cut to 60 before). Only deliberate facts answers change — ambient footnotes and meaning mode
@@ -1158,7 +1216,8 @@ is theirs (`whoSaid`: from you, user turn (unverified), pasted or long enough to
 message (not the person)); `who: "owner"` returns only the first two. The fence is in
 the search query (a temporary table of allowed sessions), so a busier folder can't crowd this one out. A night run's session is
 refused. Where it is not offered (no wiring, another host) these calls answer exactly as before the
-lane (`mode-unknown`; a memory titled "transcripts" opens by its handle); no FTS5 answers "search
+lane (`mode-unknown`; a memory titled "transcripts" opens by its handle); a search with no match
+adds that a memory may still have it (`MEMORY_MAY_LINE`, 2026-12-22; weak matches are not told apart from good ones, so nothing is said of them); no FTS5 answers "search
 unavailable". Answer room is counted in wire characters (`fit#wireChars` of the escaped text).
 The `still open` handle carries the check-before-advising line when it is offered.
 

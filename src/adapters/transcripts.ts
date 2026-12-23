@@ -35,7 +35,7 @@ import type { IndexFence, RefreshReport, TranscriptHit, TranscriptIndex } from "
 import type { PromptMark, SpanBuffer } from "../core/remember/spans.js";
 import type { AdapterConfig } from "./config.js";
 import { isPseudoScope } from "./hosts.js";
-import { canonicalScopePath, lookupScope, readScopes, stanceOfMode } from "./scopes.js";
+import { type Pause, canonicalScopePath, lookupScope, pausesIn, readScopes, stanceOfMode } from "./scopes.js";
 import { TRANSCRIPTS_DELETED_KEY } from "./transcripts-switch.js";
 
 // The switch, the keys and the words live in a light leaf of their own, so the
@@ -239,6 +239,8 @@ export interface TranscriptWiring {
 export interface HostAid {
   /** A working directory whose scope is on (or unset), read now; anything else refuses. */
   readonly allowCwd: (cwd: string) => boolean;
+  /** A folder's latest pause, by the registry read now (`scopes.ts#pausesIn`). */
+  readonly pauseOf: (folder: string) => Pause | undefined;
   readonly heads?: HeadCache;
   /**
    * The on-markers this store wrote for a session, in every scope (P8 lane
@@ -290,7 +292,7 @@ export function transcriptSources(w: TranscriptWiring, heads?: HeadCache): { rea
   const marks = promptMarksBySession(w.buffer);
   let host: TranscriptSource | null = null;
   try {
-    host = w.host?.(captured, { allowCwd, promptMarks: (session) => (marks === null ? null : (marks.get(session) ?? [])), ...(heads === undefined ? {} : { heads }) }) ?? null;
+    host = w.host?.(captured, { allowCwd, pauseOf: pausesIn(w.scopesFile, Date.now()), promptMarks: (session) => (marks === null ? null : (marks.get(session) ?? [])), ...(heads === undefined ? {} : { heads }) }) ?? null;
   } catch {
     host = null;
   }

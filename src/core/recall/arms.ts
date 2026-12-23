@@ -7,11 +7,13 @@
  * session id, so a session stays on one arm for its whole life, and two changes
  * split the same sessions independently of each other (about a quarter in each
  * pairing). The `recall.decision` row carries the session's arms
- * (`arms: {"oq4-header": "new"}`), and `counterparts probe-oq4` reads by them.
+ * (`arms: {"lt3p-prefs": "new"}`), and `counterparts probe-oq4` reads by them.
  *
  * OPT-IN PER STORE: the host configuration's `"sessionArms": true`
- * (`adapters/config.ts`). A store without it always takes "new" — the shipped
- * default — and its rows carry no `arms`. Only the owner's store opts in.
+ * (`adapters/config.ts`). A store without it has no arms on its turns or rows.
+ * `armOf` answers "new" there, right only for a change whose "new" is already
+ * the shipped default; where "new" is the experiment (LT3-P), read
+ * `turn.arms.arms[...]` instead. Only the owner's store opts in.
  *
  * THE END-DATE RULE: every arm names an end date. Past it the arm resolves to
  * "new" for everybody and is no longer recorded; a test fails once an arm is
@@ -42,29 +44,14 @@ export const ARM_GRACE_DAYS = 14;
 /** THE REGISTRY: every live arm. Delete an entry together with its losing path. */
 export const ARMS: readonly ArmSpec[] = [
   {
-    name: "oq4-header",
-    start: "2026-11-30",
-    end: "2026-12-14",
-    description:
-      "OQ4 footnote header: old = FOOTNOTE_HEADER_STEP_1 (\"ignorable; …\"), new = FOOTNOTE_HEADER_STEP_2 (\"may be relevant; …\"). docs/CHECK-AFTER.md, OQ4 step 2.",
-  },
-  {
-    // UNLIKE OQ4: "new" is the experiment, not a shipped default. A turn with
+    // "new" is the experiment here, not a shipped default. A turn with
     // no arm for it (a store not opted in, or past the end) runs today's path
-    // (`index.ts` reads `turn.arms.arms[LT3D_ARM]`, never `armOf`).
-    name: "lt3d-demote",
-    start: "2026-12-01",
-    end: "2026-12-21",
-    description:
-      "LT3-D: old = shown as today (the would-be hold logged), new = a memory rated 0-1 in 2+ earlier sessions and never 2-3 held back from the quiet tier for up to 7 lived days. recall/demote.ts; docs/CHECK-AFTER.md, LT3-D.",
-  },
-  {
-    // As LT3-D: "new" is the experiment, and a turn with no arm for it runs
-    // today's path (`index.ts` reads `turn.arms.arms[LT3P_ARM]`, never `armOf`).
+    // (`index.ts` reads `turn.arms.arms[LT3P_ARM]`, never `armOf`).
     name: "lt3p-prefs",
     // After OQ4's last day (12-14), so it never hides OQ4's header mid-read (Mike, 12-01 08:11).
     start: "2026-12-15",
-    end: "2026-12-29",
+    // 12-29 at first; Mike extended it 2026-12-22, so the narrowed pick (#1042) gets two weeks of its own.
+    end: "2027-01-12",
     description:
       "LT3-P: old = an owner preference about him or us the turn cues shown as a title, as today (the pick logged), new = shown in full with its id, once per session, at most 3 a turn. recall/prefs.ts; docs/CHECK-AFTER.md, LT3-P.",
   },

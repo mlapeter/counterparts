@@ -8,6 +8,7 @@
  *       every 100 ms and once more on SIGTERM: each configured database's file
  *       (and its -wal) PUT whole to <endpoint>/<bucket>/<replica path>/standin/{db,wal},
  *       under the replica's SSE-C key (read from its key file, as Litestream does).
+ *       A -wal that is gone is deleted there too.
  *       Each sync that put something also puts an empty LTX-NAMED object,
  *       <replica path>/0000/<16 hex>-<16 hex>.ltx, its max TXID rising across
  *       children (from the clock), so the upload watch's TXID read
@@ -85,7 +86,16 @@ if (command === "replicate") {
     for (const db of dbs) {
       let put = false;
       for (const [name, file] of [["db", db.path], ["wal", `${db.path}-wal`]]) {
-        if (!existsSync(file)) continue;
+        if (!existsSync(file)) {
+          // SQLite deletes a -wal when the last connection closes. One copied a moment earlier would stay in the bucket
+          // beside the newer file, and a restore would play the old one back over it, for good.
+          if (name === "wal" && sent.get(`${db.path}|wal`) !== "gone") {
+            const res = await fetch(objectUrl(db, name), { method: "DELETE" });
+            if (res.ok || res.status === 404) sent.set(`${db.path}|wal`, "gone");
+            else process.stderr.write(`standin: DELETE answered ${String(res.status)}\n`);
+          }
+          continue;
+        }
         const body = readFileSync(file);
         const digest = createHash("sha256").update(body).digest("hex");
         const id = `${db.path}|${name}`;

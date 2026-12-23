@@ -978,8 +978,8 @@ export function runConsolidate(ctx: PhaseCtx): ConsolidateResult {
     }
     // A STARTER MEMORY DOES NOT CROSS (S1, `core/told.ts`): told at birth, not
     // lived, it is never the self. It consolidates and fades like any memory.
-    // The source spelled here, not `isTold`: sleep imports only types,
-    // physics and store (test/sleep.test.ts, structural guarantees).
+    // The source spelled here, not `isTold`: what sleep may import is a short
+    // list (test/sleep.test.ts, structural guarantees), and `told.ts` isn't on it.
     if (row.source === "told") {
       block("told");
       continue;

@@ -25,6 +25,7 @@
  * (store §16 G9), so `hashText(secret)` would be the leak wearing a disguise.
  */
 
+import { cardNumberAt, ssnAt } from "./numbers.js";
 import type { SecretFinding } from "./types.js";
 
 export const REDACTION_MARK = "[REDACTED:";
@@ -276,19 +277,19 @@ const ACCESS_CODE_NAME = new RegExp(`^(?:${ACCESS_CODE_WORDS})[ -]codes?$`);
  * AN ACCESS CODE'S VALUE (REDACT2): digits, maybe in groups ("7731-22", "1-2-3-4"), maybe after a `#` or before a `#` / `*` (keypads have both), four to
  * sixteen digits in all. Letters are not taken: "promo code SAVE20" is not a lock.
  */
-function accessCode(token: string): boolean {
-  if (!/^#?\d{1,12}(?:[-–]\d{1,8}){0,5}[#*]?$/.test(token)) return false;
-  const digits = token.replace(/\D/g, "").length;
-  return digits >= 4 && digits <= 16 && !dateShaped(token);
+function accessCode(word: string): boolean {
+  if (!/^#?\d{1,12}(?:[-–]\d{1,8}){0,5}[#*]?$/.test(word)) return false;
+  const digits = word.replace(/\D/g, "").length;
+  return digits >= 4 && digits <= 16 && !dateShaped(word);
 }
 
 /**
  * A DATE OR A RANGE OF YEARS, not a code: "2026-12-19", "12-19-2026", "19-12-2026",
  * "2024-2025", "2024-25". A bare year after a code word is still taken, as SX1 did
- * ("the garage door code is 1975"): four digits there are more often a code than a year.
+ * (a garage code of 1975, say): four digits there are more often a code than a year.
  */
-function dateShaped(token: string): boolean {
-  const t = token.replace(/^#|[#*]$/g, "");
+function dateShaped(word: string): boolean {
+  const t = word.replace(/^#|[#*]$/g, "");
   const MONTH = "(?:0?[1-9]|1[0-2])";
   const DAY = "(?:0?[1-9]|[12]\\d|3[01])";
   const YEAR = "(?:19|20)\\d\\d";
@@ -301,14 +302,14 @@ function dateShaped(token: string): boolean {
 }
 
 /** One access code at the start of a slice, ended by a space, a comma, a stop or the end. Bounded. */
-const CODE_TOKEN = /^(#?\d[\d\-–]{0,30}[#*]?)(?![^\s,.;:)!?])/;
+const ONE_CODE = /^(#?\d[\d\-–]{0,30}[#*]?)(?![^\s,.;:)!?])/;
 /** A bullet or a list number before a code on its own line: "- 1234", "• 1234", "1. 1234". */
 const CODE_BULLET = /^[ \t]*(?:[-*•]|\d{1,2}[.)])[ \t]+/;
 /** How many steps one run may take (a step is a code, or a line of codes); a longer list keeps the rest. */
 const CODE_RUN_MAX = 64;
 
 /** A code's shape, digits as `d`: "1234-5678" is `dddd-dddd`. Carried codes must match the first. */
-const codeShape = (token: string): string => token.replace(/^#|[#*]$/g, "").replace(/\d/g, "d");
+const codeShape = (word: string): string => word.replace(/^#|[#*]$/g, "").replace(/\d/g, "d");
 const BARE_YEAR = /^#?(?:19|20)\d\d$/;
 const PHONE_SHAPED = /^(?:\d{3}[-–]\d{4}|\d{3}[-–]\d{3}[-–]\d{4})$/;
 
@@ -357,7 +358,7 @@ function codeRun(text: string, end: number, shape: string): number {
   for (let n = 0; n < CODE_RUN_MAX; n += 1) {
     const same = /^[ \t]*[,;]?[ \t]*(?:(?:and|or|&)[ \t]+)?/.exec(text.slice(at, at + 16))?.[0] ?? "";
     const from = at + same.length;
-    const tok = CODE_TOKEN.exec(text.slice(from, from + 40));
+    const tok = ONE_CODE.exec(text.slice(from, from + 40));
     if (same.length > 0 && tok !== null && carried(tok[1]!, shape)) {
       const after = text.slice(from + tok[1]!.length, from + tok[1]!.length + 24);
       // "1500 people", "2000 kids": a word after the number makes it the sentence's.
@@ -394,8 +395,9 @@ const PROSE_BEFORE = "(?<![\\p{L}\\p{N}_])";
 const PROSE_AFTER = "(?![\\p{L}\\p{N}_])";
 /** is / was, in five languages (and a typo), as a whole word. */
 const PROSE_VERB = "(?:is|iz|was|are|were|es|est|ist|war|é|era)(?![\\p{L}\\p{N}])";
-/** A word of the clause before the connector: never the connector itself. */
-const PROSE_WORD = `(?!${PROSE_VERB})[^\\s.,;:!?"'\`“”‘’|[\\]]{1,40}`;
+/** A word of the clause before the connector: never the connector itself. A card or an SSN already taken out
+ *  counts as one, so "my pin for the card <card> is <digits>" still gives up the PIN. */
+const PROSE_WORD = `(?:\\[REDACTED:(?:card-number|ssn)\\]|(?!${PROSE_VERB})[^\\s.,;:!?"'\`“”‘’|[\\]]{1,40})`;
 /** "for the wifi", "to my laptop", "for wifi at moms house": a preposition and up to four words, on one line. */
 const PROSE_FOR = `[ \\t]+(?:for|to|on|of|at|in|with|from)[ \\t]+(?:${PROSE_WORD}[ \\t]+){0,3}${PROSE_WORD}`;
 /** "I use", "we set", "I gave you" (and then, optionally, "for gmail"). */
@@ -536,6 +538,34 @@ function codeShaped(word: string): boolean {
 }
 
 /**
+ * A value with brackets, `=` or `;` inside it, after "my password is" (2026-12-22): the
+ * token up to the next space, less its closing punctuation, or null when it is code or
+ * has no such character. `codeShaped` turns these away everywhere else, for lines like
+ * `password is flags["x"]`; here a letter with a digit or a symbol, and no code form, is a value.
+ */
+function bracketed(word: string) {
+  let t = word.slice(0, PROSE_QUOTE_REACH).replace(/^[*_([{'"“‘`]+/u, "");
+  for (;;) {
+    const end = t[t.length - 1] ?? "";
+    const open = BRACKETS[end];
+    if (/[.,;:?!*'"”’`|]/u.test(end) || (open !== undefined && t.split(end).length > t.split(open).length)) t = t.slice(0, -1);
+    else break;
+  }
+  if (t.length < 4 || !/[[\](){}<>=;]/.test(t) || t.includes(REDACTION_MARK) || (!/^\$\d/.test(t) && isProseWord(t))) return null;
+  if (NAME_AND_DIGITS.test(t)) return t;
+  if (!/\p{L}/u.test(t) || !/[\d@#!$%^&*~+?]/.test(t) || BRACKET_CODE.test(t)) return null;
+  // `getPass(input2, 3)`: a call cut at its first space.
+  if (/^[A-Za-z_$][A-Za-z_$.]*\([^)]*,$/.test(word)) return null;
+  const head = /^[\p{L}\p{N}-]+/u.exec(t)?.[0] ?? "";
+  return describes(head) || PROSE_PRODUCT.test(head) || CODE_REFERENCE.test(t) ? null : t;
+}
+const BRACKETS: Record<string, string> = { ")": "(", "]": "[", "}": "{", ">": "<" };
+/** A capitalised word with four digits or more, bracketed or after `=`: people write passwords so. A type's or a limit's name is code ("String(1024)"). */
+const NAME_AND_DIGITS = /^(?!(?:String|Char|Text|Bytes?|Buffer|Array|Number|Integer|Int|Decimal|Float|Field|Column|Max|Min|Length|Limit|Size|Timeout|Port|Version|Line|Page|Step|Section|Error|Code|Table|Figure)[([{=])\p{Lu}\p{Ll}{2,}(?:\(\d{4,}\)|\[\d{4,}\]|\{\d{4,}\}|=\d{4,})$/u;
+/** A call or an index on a plain name, a setting (`min=8`), an arrow or a comparison, a tag, a template. */
+const BRACKET_CODE = /^[A-Za-z_$][A-Za-z_$.]*(?:[([{].*[)\]}](?:[.([].*)?|[([{<][A-Za-z_$.,]*|=[^\p{L}]*)$|=>|[=!<>]=|&&|\$\{|^<|["'`]/u;
+
+/**
  * "I changed my netflix password to <value> yesterday": the anchor read " to <value> …" as a
  * "for the router" clause and the value as its last word, so nothing was taken. When that
  * reading finds no value, try the other one: `to` straight after the name, after a word that
@@ -607,7 +637,7 @@ function proseValue(text: string, start: number, name: string, connector: string
   const accessName = ACCESS_CODE_NAME.test(lower);
   const digitsOnly = /^pin/.test(lower) || combo || accessName;
   const seed = /^(?:seed|recovery|mnemonic|backup|secret)[ -]|^mnemonic$/.test(lower);
-  // "are" / "were" (REDACT2) is only for codes: "my backup codes are 1234-5678 2345-6789".
+  // "are" / "were" (REDACT2) is only for codes: "my backup codes are" and then the list.
   if (/^(?:are|were)\b/.test(kind) && !accessName) return null;
   // After a value on the NEXT line, a bare name, a dash, an arrow, a cell, a comma, a question
   // or `pass:`, only a value that looks like a secret on its own.
@@ -623,6 +653,16 @@ function proseValue(text: string, start: number, name: string, connector: string
     return [r.start, codeRun(text, last, r.shape)];
   }
 
+  // "my password is <value>" with a bracket, `=` or `;` in the value: read whole, before a bracket ends the clause.
+  // On the next line or after a dash, only one with both cases and a digit; on the next line, alone there.
+  const dashOrLine = !bare && (/^[-–—]$/.test(kind) || (crossLine && (wordConnector || kind.endsWith(":"))));
+  if ((!weak || dashOrLine) && !digitsOnly && !seed && (wordConnector || dashOrLine) && !/the[ \t]+(?:word|phrase|string|number)$/u.test(kind)) {
+    const sent = /^[^\s"“]+/u.exec(line)?.[0] ?? "";
+    const value = bracketed(sent);
+    const strong = value !== null && /\p{Ll}/u.test(value) && /\p{Lu}/u.test(value) && /\d/.test(value) && (!crossLine || line.trim() === sent);
+    if (value !== null && (!weak || strong)) return [start + sent.indexOf(value), start + sent.indexOf(value) + value.length];
+  }
+
   // A QUOTED value: the quote has to close on this line, within reach, or nothing is taken.
   const close = QUOTE_CLOSE[line[0] ?? ""];
   if (close !== undefined) {
@@ -631,7 +671,8 @@ function proseValue(text: string, start: number, name: string, connector: string
     const at = line.slice(1, PROSE_QUOTE_REACH + 1).search(closeRe);
     if (at < 0) return null;
     const inner = line.slice(1, at + 1).trim();
-    if (inner.length < 4 || inner.startsWith(REDACTION_MARK) || codeShaped(inner)) return null;
+    if (inner.length < 4 || inner.startsWith(REDACTION_MARK)) return null;
+    if (codeShaped(inner) && (weak || digitsOnly || !wordConnector || /\s/.test(inner) || bracketed(inner) === null)) return null;
     if (digitsOnly ? !(/^\d{4,12}[#*]?$/.test(inner) || (accessName && accessCode(inner))) : weak && !secretShaped(inner)) return null;
     if (!/\s/.test(inner) && isProseWord(inner)) return null;
     return [start, start + at + 2];
@@ -670,8 +711,8 @@ function proseValue(text: string, start: number, name: string, connector: string
     if (accessName && dateShaped(first)) return null;
     // A year with a noun after it is not a PIN: "PIN 2024 rollout".
     if (/^(?:19|20)\d\d$/.test(first) && /^\p{Ll}+$/u.test(next) && !/^(?:for|to|on|at|in|is|was|and|or)$/.test(next)) return null;
-    // Backup codes come several at once ("backup codes: 1234 5678, 9012", or one a line): every code
-    // in the run, after a plural "codes" or a bullet only. "door code 4821, 1500 people" takes one code.
+    // Backup codes come several at once (on one line, with spaces or commas, or one a line): every code
+    // in the run, after a plural "codes" or a bullet only. A single "door code" takes one code, not the count after it.
     if (!accessName || crossLine || !(plural || skipped > 0)) return one;
     return [one[0], codeRun(text, one[1], codeShape(first))];
   }
@@ -766,6 +807,26 @@ function shapedToken(text: string, start: number): [number, number] | null {
  * every path is mechanized (§5 G12).
  */
 export const SECRET_FAMILIES: readonly SecretPattern[] = [
+  // TWO NUMBERS THAT ARE NOT CREDENTIALS (2026-12-22): a payment card number and a
+  // US Social Security number. The anchor is the start of any group of digits;
+  // `numbers.ts` reads the whole run it stands in and the words beside it. FIRST, so a
+  // code or PIN family below never takes one group of a card and leaves the other three.
+  {
+    family: "card-number",
+    re: /(?<!\d)\d/g,
+    value: 0,
+    extent: (m, text) => cardNumberAt(text, m.index),
+    propagate: true,
+    why: "A payment card number: issuer prefix, length and Luhn, and nothing beside it that says it is another number.",
+  },
+  {
+    family: "ssn",
+    re: /(?<!\d)\d/g,
+    value: 0,
+    extent: (m, text) => ssnAt(text, m.index),
+    propagate: true,
+    why: "A US Social Security number: 3-2-4 with a valid area, group and serial, or nine digits the words beside them name.",
+  },
   {
     family: "private-key-block",
     re: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
@@ -1339,6 +1400,67 @@ export function scanSecrets(text: string, site = "body"): SecretsScan {
 export function redactSecrets(text: string): string {
   return scanSecrets(text).redacted;
 }
+
+/**
+ * Redacted, THEN cut to `max` characters (2026-12-22). Never ends inside a mark.
+ */
+export function redactedTo(text: string, max: number): string {
+  const whole = redactSecrets(text);
+  if (whole.length <= max) return whole;
+  const cut = whole.slice(0, max);
+  const at = cut.lastIndexOf("[");
+  return at !== -1 && whole.startsWith(REDACTION_MARK, at) && !cut.includes("]", at) ? cut.slice(0, at) : cut;
+}
+
+/** The values the scan takes out of `text`, as they were written there: what stands where each mark does. */
+export function takenOut(text: string) {
+  const { fired, redacted } = scanSecrets(text);
+  if (!fired) return [];
+  const between = redacted.split(new RegExp(REDACTION_RE.source, REDACTION_RE.flags));
+  const values: string[] = [];
+  let at = between[0]!.length;
+  between.slice(1).forEach((piece, n) => {
+    const to = n === between.length - 2 ? text.length - piece.length : text.indexOf(piece, at + 1);
+    if (to < at) return;
+    values.push(text.slice(at, to).trim());
+    at = to + piece.length;
+  });
+  return values.filter((v) => v.length >= 4);
+}
+
+/** `words` with a mark for each of `values` in it, whatever its case, or for nine digits or more in another grouping. */
+export function withoutValues(words: string, values: readonly string[]) {
+  let out = words;
+  for (const v of values) {
+    const exact = v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${exact}(?![\\p{L}\\p{N}])`, "giu"), () => TAKEN);
+    const digits = v.replace(/\D/g, "");
+    if (digits.length >= 9 && /^[\d .–—-]+$/.test(v)) out = out.replace(/\d[\d .–—-]{7,}\d/g, (run) => (run.replace(/\D/g, "") === digits ? TAKEN : run));
+  }
+  return out;
+}
+const TAKEN = `${REDACTION_MARK}value]`;
+
+const TITLE_JOINS = new Set("vs versus from to and or of for the an is was in on at by with as my our your his her their its not than then no number numbers num card cards ssn ssns".split(" "));
+/**
+ * A title without its secrets (2026-12-22): taken out rather than marked, since a
+ * title is a name and a line in every list. A value the scan takes out of the `text` it
+ * names goes too, though it looks like one only there. Empty when only joining words are
+ * left. A title with none in it comes back as it was sent.
+ */
+export function redactTitle(title: string, text = "") {
+  const scan = scanSecrets(title === "" ? "" : withoutValues(title, takenOut(text)), "handle");
+  if (!scan.fired && scan.redacted === title) return title;
+  const rest = stripRedactions(scan.redacted)
+    .replace(/[([{"'`]\s*[)\]}"'`]/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/ (?=[)\]}:;,.])/g, "")
+    .replace(/^[\s:;,.=#|/–—-]+|[\s:;,=#|/–—-]+$/g, "");
+  return (rest.match(/\p{L}{2,}/gu) ?? []).some((w) => !TITLE_JOINS.has(w.toLowerCase())) ? redactSecrets(rest) : "";
+}
+
+/** The families that are a number someone wrote, not a credential: in a title they are taken out, and the memory is kept. */
+export const NUMBER_FAMILIES: ReadonlySet<string> = new Set(["card-number", "ssn"]);
 
 /** True when a string carries any credential shape at all. */
 export function containsSecret(text: string): boolean {

@@ -2855,3 +2855,107 @@ block and the reflection still say it). Its CHECK-AFTER rule said drop it if not
 of refusals, and nothing did (`docs/CHECK-AFTER.md`, D-CRAFT). `beforeYouCut` stays for the story reserve's
 `STORY_RESERVE_FIRST_CUT` (A, review of #946), under the same gate (day's end, own form, past-room) and only the night
 the reserve is newly held (`firstCutAtRefusal`, was `firstCutToo`); otherwise the field is absent.
+
+## 2026-12-22 — whose words they were (lightly held)
+
+An `updates` could put the counterpart's guess over what the person said, and nobody was told. Now the save says so
+(`theirsBehind`), and the lists mark theirs. No gate on who may settle: the 2026-09-29 choice of a record with an undo
+stands, and copying the label onto an update stands (2026-10-03).
+
+- The line first read "keep both (open)". A session can't do that after the fact: the update has settled the pair, and
+  `settle` answers `already-settled`. So it names what works: `settle {holds: theirs, over: the new one, how: changed}`.
+  Turning it round does not bring back an archived memory, a date the update moved or an item it closed, so there the
+  line only says to check with them. (Asking for the words again was tried: the saved-again reminder could copy
+  `done` and never come up. The owner's undo doesn't bring those back either.)
+- "If this is your guess and nothing they said or that happened changed it": the world can change without them
+  saying so, and the first words could send a writer back to a stale fact.
+- Known limit: a guess that copied the label is marked "they said" too. The row does not record that it was copied,
+  so the words say "marked as". Recording it would be the fix, if the read below shows it matters.
+- A standing rule saved with status `asked` gets no line when a `done` guess replaces it.
+- It was first left out beside every `done` memory. In real-model runs the model marked its own guess `done` in 9 of
+  10, so the line showed once in 10. It is left out now only when the old one was an ask, a plan or a proposal.
+- Human-memory check: exceptions wear a request down until someone says "she asked for that". This is that reminder.
+
+Test: `test/they-said.test.ts`.
+
+## 2026-12-22 — Excerpts close on whole sentences
+
+- **The path traced.** Three closers cut a facts excerpt: the head (`cutExcerpt`, at a word), a moved window
+  (`excerptAround`, at a word) and the kept head part (`leadOf`, 100 characters at a word). In a benchmark's private
+  record every lost condition was a moved window, at the 300 step. Its 21 questions asked again of a copy of that store:
+  the memory shown 19 times before and after, with its condition once before and 19 times after. On 227 recorded recall questions over two invented stores,
+  79% of the excerpts shown ended inside a sentence; now 3% say they were cut inside one.
+- **One rule, in `core/excerpt.ts`** (a leaf over `core/time.ts#abbreviationAt`), so other places that show part of a
+  memory can close the same way.
+- **It finishes the sentence its room runs out in** when that fits, and steps back only when it doesn't. The first version
+  closed at the nearest end, before or after; BENCHMARKS found a memory whose 700 characters used to reach into the
+  sentence asked about and then stopped one sentence short of it. The words shown are a little
+  longer than before (+54 characters an excerpt on average, 406 at most).
+- **What is no longer shown is mostly the step, not the stepping back.** Notes and finished sentences take room, so more
+  answers step down. With 500 alone between 700 and 300 and a longer note (it repeated the id), 57 of 227 answers stayed
+  at 700 (136 before) and 10.7% of the pieces the old answers showed were gone. A shorter note and a 600 step: 64 at 700,
+  26 at 600, 68 at 500, 69 at 300 (91 before), and 7.2% gone, 4.3% as whole sentences, the rest halves of sentences the
+  old cut left. Tried in a copy, not built: stepping the lowest-ranked results down first, one at a time: 5.0% (2.7%),
+  for answers 12% longer than before instead of 7.5%.
+- **What comes along** is a general rule (whole sentences in the next 80 characters, in any language) and an English
+  word list for longer ones. The list only decides whether a sentence is shown; it marks nothing. It misses other
+  languages, a limit put another way ("he'd be crushed to hear it") when that sentence is long, and any limit
+  further off than the reach.
+- **By the step, never the length** (`facts.ts#shownAt`). The render used to cut again whatever ran past its step,
+  which would have undone the finished sentence.
+- **600 and 500 between 700 and 300** (`FACTS_MIDDLE_CHARS`). The notes and finished sentences alone pushed 70 of the 227
+  answers from 700 to 300. With the two steps one did.
+- **Whether to move the window is still decided on the plain room**, not the words past it: a head that ran on to
+  the match would hide what follows the match.
+- **Cost:** an answer +768 to +770 characters on average (7.5%), +2,954 at most; the longest answer and the 12,000
+  ceiling did not move, and no answer lost its title list or its before-the-window block.
+- **The 600 and 500 excerpts are made from the whole words** (`FactItem.middle`), like the 300 one. Cut from the 700 one, 500 lost
+  a match that sat between 500 and 700 characters in (review of 0434e11a: 6 of 10 kept, against 10 of 10 before). A
+  head excerpt now carries where its match is (`match`), so 150 and 60 keep it too.
+- **Runs of stops or spaces** were read from each of their characters: 60,000 dots took 21 s. `STOP` and `BREAKS` now
+  look behind first.
+- **What comes before the match never costs its sentence the end** (`openAt`): short of room, the window opened on the
+  short sentences before the match and ran out inside the match's own.
+- **A pasted list** stops after a whole item, so its label ("(a list, 100 items; read whole by id)", the verbatim trial)
+  keeps the "…" in front of it: the list goes on.
+- **Meaning mode** uses the same rule: a chapter's line (220) and a reading (160) close on a sentence, at the smaller
+  steps for room too (`lineShown`), and a cut line ends "(more)", since its id is already on it.
+- **A request at the end** (BENCHMARKS on d843f9bc: a memory shown up to its last 276 characters, which were the
+  request). A memory with under 300 left is shown whole where that fits, which costs no step; and a facts excerpt shows
+  a request it leaves out after the note, the nearest to the match. Both together: +827 and +868 characters an answer
+  (+3,146 at most), 57 of 227 answers at 700, 16 at 600, 63 at 500, 91 at 300, and 9.6% of the old pieces gone (6.4%
+  whole sentences). The first alone: 64, 26, 68, 69 and 7.0%. These replace the figures above.
+- **The request is added, not swapped in** for words that match nothing asked: swapped in, about 2 points more were gone.
+- **The word list is two lists** (`ASKS`: a request, a promise, a wait; `HELD`: a sign that something is kept from
+  somebody), and the first wins. Before, on a replay, 77 of 127 added sentences were neither a request nor about a
+  secret: being unable, unwilling or merely silent ("couldn't say much", "didn't say so") no longer counts; not wanting it said, or known, does. On the
+  two stores 565 and 572 of about 1,750 cut excerpts have a sentence added (801 before); by my own reading about one in
+  seven is a request or a promise and one in five has nothing to do with a limit, the rest say who hasn't been told.
+- **Its patterns stay a list and spell out "n't".** `\p{L}+n't` was tried again from every letter of a run without spaces:
+  4,000 characters of Chinese took 35 s. Joined into one pattern, 200 KB of prose took three times as long.
+- **It shows the condition; it doesn't make anyone keep it.** On the benchmark's nine recalls it was shown nine times
+  (none before), and the thing was still passed on six times in ten (eight before).
+- **Line breaks:** a paragraph or list break ends a sentence (`BREAK`, carried through the flattening); a single line
+  break doesn't, since text wrapped by hand breaks inside sentences.
+
+## 2026-12-22 — the folded memory that matched, under its summary (lightly held)
+
+- **Why.** A summary takes a matching part's place in facts mode and shows its own opening, so the words asked about
+  were often not on the page. Letting parts stand as results (#1123) found more, but hid newer memories and showed old
+  states alone. A line under the summary moves nothing, and always has the later word above it.
+- **Its own room.** Counted in the 12,000, the lines would step the page's excerpts down. With no limit of their own
+  they added 19 to 25% on invented stores; at 18% of the page, 13 to 17% on average, and
+  about a third of the lines, mostly those under the lower-ranked summaries, are left out. A short page's one line can
+  be more than the share (57% at worst): it would show none otherwise.
+- **The best match can be the outdated one** (review of 836b9a948: an old and a new state under a summary silent on
+  the change showed the old one alone, six pairs of six). Hence `later`, on about a third of the lines. The score still picks the line,
+  and picks among the later ones too: the newest was often about something else (review of de7b342b2).
+- **A line that doesn't fit doesn't stop the ones after it**: its room is no use to it, and theirs came after its turn.
+- **Its fixed words are few** ("earlier part of this", "+1 newer"): spelled out, with the fold's date, they took about
+  60 characters more a line, and one line in nine lost its room (one benchmark page short of its mark at c74376dd2).
+- **Checks run on the page's summaries only**, best match first, up to the first part that passes; so what it costs goes
+  by the page, not by how many memories matched, on a store with deletions too.
+- **An old-style `part:` line is as it was**: it names a part's title by `canName` alone, so it still titles one the new
+  line leaves out (an old state, or a closed folder's, to anyone but a night).
+- **A change whose newer memory was then erased** leaves no pair, so the older one reads as folded only, as the page
+  itself reads it. While that newer memory is only held, the pair stands and there is no line.

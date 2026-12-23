@@ -190,6 +190,9 @@ export async function sessionEnd(cp: Counterpart, input: SessionEndInput = {}): 
         // The twin cards #578 stopped, merged once per store before the tally
         // (2026-10-22): one name, one live card, so the tally reads it held.
         cp.schemas.mergeTwinCards(b.day, { dryRun: !b.apply });
+        // The cards named by a title alone ("Mrs"), retired before the tally, so
+        // nothing stands in the way of a card for each person (2026-12-22).
+        cp.schemas.retireTitleCards(b.day, { dryRun: !b.apply });
         const names = cp.schemas.birthsFromNames(b.day, { dryRun: !b.apply, limit: b.budget });
         const topics = cp.schemas.birthsFromTags(b.day, { dryRun: !b.apply, limit: SCHEMAS_TUNABLES.TOPIC_BIRTHS_PER_NIGHT });
         const refused = { ...names.refused };

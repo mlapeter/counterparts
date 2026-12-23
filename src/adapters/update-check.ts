@@ -45,7 +45,7 @@ import { lastOffer, offerDue } from "../core/onboarding.js";
 import { shortDay, yearOf } from "../core/time.js";
 import type { Store } from "../core/store/index.js";
 import type { AdapterConfig } from "./config.js";
-import { sidebarPluginRecorded } from "./host-wiring.js";
+import { oldestPluginRecorded, sidebarPluginRecorded } from "./host-wiring.js";
 import type { InstallRoute } from "./plugin.js";
 import { PLUGIN_ROOT_ENV, recordedForThisCopy } from "./plugin.js";
 import { TRANSPILED } from "./runtime.js";
@@ -63,7 +63,7 @@ import { PLUGIN_UPDATE_COMMUNITY, PLUGIN_UPDATE_STEP, PLUGIN_UPDATE_SYNCED, npmU
  * 30 days old from this alone, with nothing fetched. `test/update-check.test.ts`
  * holds it to CHANGELOG's heading for `SERVER_VERSION` once there is one.
  */
-export const RELEASE_DATE = "2026-12-15";
+export const RELEASE_DATE = "2026-12-23";
 
 export const UPDATE_CHECK_ENV = "COUNTERPARTS_UPDATE_CHECK";
 export const NONESSENTIAL_TRAFFIC_ENV = "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC";
@@ -92,6 +92,12 @@ export const DEFAULT_TELL_BEHIND = 3;
 export const RETELL_DAYS = 14;
 /** An urgent line is said once a day on at most this many days. */
 export const URGENT_DAYS = 3;
+/**
+ * The Claude Code plugin's floor beside an npm install (0.4.10): updating npm
+ * does not move the plugin, so an older one is named until it has moved. A
+ * fixed version, not "older than this copy": an ordinary release asks nothing.
+ */
+export const PLUGIN_FLOOR = "0.4.10";
 /** The age line: a copy older than this many days, said once per copy. */
 export const AGE_DAYS = 30;
 /** A check that has not succeeded for this many days counts as "no check" for the age line. */
@@ -553,6 +559,8 @@ interface Told {
   urgent?: { floor: string; dates: string[] };
   /** The `latest` an exhausted urgent floor was last told as an ordinary line for (design Q4: "then once per version"). */
   urgentAfter?: string;
+  /** The plugin line beside an npm install (`pluginUpdateLine`), its own days. */
+  plugin?: { floor: string; dates: string[] };
   behind?: { latest: string; installed: string; gap: number; date: string };
   offered?: string;
   /** The release date the age line was said for: once per copy. */
@@ -590,6 +598,8 @@ export interface UpdateLineInput {
   readonly transpiled: boolean;
   /** The sidebar plugin is recorded (it and the stood-down core plugin need the plugin step too). */
   readonly sidebar?: boolean;
+  /** The oldest `counterparts@…` plugin Claude Code records here (npm route only). */
+  readonly plugin?: { readonly id: string; readonly version: string } | null;
   readonly codeTab?: boolean;
   readonly runtime?: RuntimeKind;
   /** Today is the day the first meeting was (last) offered: that day belongs to the meeting. */
@@ -677,6 +687,45 @@ export function urgentUpdateLine(input: UpdateLineInput): string | null {
       const dates = told.urgent?.floor === floor ? told.urgent.dates : [];
       if (dates.length >= URGENT_DAYS || dates.includes(input.today)) return undefined;
       return JSON.stringify({ ...told, urgent: { floor, dates: [...dates, input.today] } });
+    });
+    return typeof claimed === "string" ? line : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Is the recorded plugin below `PLUGIN_FLOOR`, and this copy not? A copy that is itself older has its own update to say first. */
+export function pluginBehind(plugin: { readonly version: string } | null | undefined, installed: string | null): boolean {
+  if (plugin === null || plugin === undefined || installed === null) return false;
+  return versionBelow(plugin.version, PLUGIN_FLOOR) && !versionBelow(installed, PLUGIN_FLOOR);
+}
+
+/** The menu step that moves a recorded plugin, by its own marketplace: it moves the sidebar and the core plugin together. */
+export function pluginMenuStep(id: string): string {
+  const market = id.slice(id.indexOf("@") + 1);
+  return `/plugin → Marketplaces → ${/^[A-Za-z0-9._-]{1,64}$/.test(market) ? market : "counterparts"} → Update marketplace, then restart Claude Code`;
+}
+
+/**
+ * THE PLUGIN LINE, or null: this copy is the npm install and Claude Code
+ * records a counterparts plugin still below `PLUGIN_FLOOR` (often one the
+ * sidebar brought: updating the sidebar alone leaves it where it was). Once a
+ * day on at most `URGENT_DAYS` days, under the urgent line's own rules
+ * (observer, the meeting's day, the person's switch, the room). It reads only
+ * Claude Code's record, so it needs no check to have run. Never throws.
+ */
+export function pluginUpdateLine(input: UpdateLineInput): string | null {
+  try {
+    if (input.route !== "npm" || input.transpiled || quiet(input) || switchHere(input) !== "none") return null;
+    const plugin = input.plugin ?? null;
+    if (plugin === null || !pluginBehind(plugin, input.installed)) return null;
+    const line = `${UPDATE_URGENT_LEAD} "Please update the Counterparts plugin too (${plugin.version} → ${input.installed as string}, a fix): ${pluginMenuStep(plugin.id)}."`;
+    if (!fitsOf(input)(line)) return null;
+    const claimed = input.store.updateMeta(UPDATE_TOLD_KEY, (current) => {
+      const told = readTold(current);
+      const dates = told.plugin?.floor === PLUGIN_FLOOR ? told.plugin.dates : [];
+      if (dates.length >= URGENT_DAYS || dates.includes(input.today)) return undefined;
+      return JSON.stringify({ ...told, plugin: { floor: PLUGIN_FLOOR, dates: [...dates, input.today] } });
     });
     return typeof claimed === "string" ? line : null;
   } catch {
@@ -845,7 +894,9 @@ export function updateLineInputHere(input: {
     TRANSPILED ? null : recordedForThisCopy({ home: input.home, env, cwd }),
   );
   let sidebar = false;
+  let plugin: UpdateLineInput["plugin"] = null;
   if (input.route === "npm" && !TRANSPILED) {
+    plugin = oldestPluginRecorded({ home: input.home, env, cwd });
     try {
       sidebar = sidebarPluginRecorded({ home: input.home, env, cwd });
     } catch {
@@ -864,6 +915,7 @@ export function updateLineInputHere(input: {
     today: input.today,
     transpiled: TRANSPILED,
     sidebar,
+    plugin,
     codeTab: input.codeTab === true,
     meetingDay: meetingDay(input.store, input.today, input.session ?? ""),
   };

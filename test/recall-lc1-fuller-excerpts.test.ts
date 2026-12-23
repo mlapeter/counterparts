@@ -1,8 +1,8 @@
 /**
  * LC1 (2026-12-10, the LoCoMo round): a facts answer shows a result whole up
  * to `FACTS_WHOLE_CHARS` (700), a longer one as a 700 excerpt; a journal
- * chapter keeps 300. Past `RECALL_RESULT_CHARS` every excerpt steps back to
- * the 300 excerpt BEFORE any block (also due, before the window, the title
+ * chapter keeps 300. Past `RECALL_RESULT_CHARS` every excerpt steps back to 500
+ * (`FACTS_MIDDLE_CHARS`, 2026-12-22), then to the 300 excerpt, BEFORE any block (also due, before the window, the title
  * tail) is dropped. Title-only lines run to 80 (`FACTS_TAIL_TITLE_CHARS`).
  * All through the real door: MCP `recall`, mode facts.
  *
@@ -13,10 +13,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { RECALL_EXCERPT_CHARS, RECALL_RESULT_CHARS, cutExcerpt } from "../src/adapters/mcp/deliberate.js";
-import { FACTS_TAIL_TITLE_CHARS, FACTS_WHOLE_CHARS } from "../src/adapters/mcp/facts.js";
+import { RECALL_EXCERPT_CHARS, RECALL_RESULT_CHARS } from "../src/adapters/mcp/deliberate.js";
+import { FACTS_MIDDLE_CHARS, FACTS_TAIL_TITLE_CHARS, FACTS_WHOLE_CHARS } from "../src/adapters/mcp/facts.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
+import { mostShown } from "../src/core/excerpt.js";
 import { findable } from "./store-fixture.js";
 
 const ZONE = "America/Los_Angeles";
@@ -80,7 +81,7 @@ function excerptOf(answer: string, id: string): string {
   expect(at).toBeGreaterThanOrEqual(0);
   const end = lines.findIndex((l, i) => i > at && (l === "" || /^(\d+\.|-) /.test(l)));
   const block = lines.slice(at + 1, end < 0 ? undefined : end);
-  return (block[block.length - 1] ?? "").replace(/^ {3}/, "");
+  return (block[block.length - 1] ?? "").replace(/^ {3}/, "").replace(/ \[\d+ more characters: open it\]$/, "");
 }
 
 describe("LC1: a result whole up to 700, through MCP recall", () => {
@@ -96,16 +97,17 @@ describe("LC1: a result whole up to 700, through MCP recall", () => {
     expect(answer).not.toContain("read any whole with ids");
   });
 
-  test("a 900-character memory is cut near 700, at a word, marked", async () => {
+  test("a 1,200-character memory is cut near 700, on a sentence, and says so", async () => {
     const c = brain();
-    const text = prose("Zqfern notes: the shade house leaked again.", "fern", 900);
+    const text = prose("Zqfern notes: the shade house leaked again.", "fern", 1_200);
     const id = c.store.put({ type: "memory", kind: "fact", title: "Zqfern shade house", body: text });
     const { answer } = await facts(server(c), "zqfern shade house");
     const excerpt = excerptOf(answer, id);
-    expect(excerpt).toBe(cutExcerpt(text, FACTS_WHOLE_CHARS));
-    expect(excerpt.length).toBeLessThanOrEqual(FACTS_WHOLE_CHARS);
+    expect(text.startsWith(excerpt)).toBe(true);
+    expect(excerpt.length).toBeLessThanOrEqual(mostShown(FACTS_WHOLE_CHARS));
     expect(excerpt.length).toBeGreaterThan(FACTS_WHOLE_CHARS * 0.9);
-    expect(excerpt.endsWith("…")).toBe(true);
+    expect(excerpt.endsWith("as planned.")).toBe(true);
+    expect(answer).toContain(` [${String(text.length - excerpt.length)} more characters: open it]`);
     expect(answer).toContain("read any whole with ids");
   });
 
@@ -115,13 +117,13 @@ describe("LC1: a result whole up to 700, through MCP recall", () => {
     const written = c.appendEpisode("s1", prose("Zqharbour evening: we walked down to the boats.", "harbour", 900), { title: "The zqharbour evening" });
     const { answer } = await facts(server(c), "zqharbour evening boats");
     const excerpt = excerptOf(answer, written.episodeId as string);
-    expect(excerpt.length).toBeLessThanOrEqual(RECALL_EXCERPT_CHARS);
+    expect(excerpt.length).toBeLessThanOrEqual(mostShown(RECALL_EXCERPT_CHARS));
     expect(excerpt.length).toBeGreaterThan(200);
-    expect(excerpt.endsWith("…")).toBe(true);
+    expect(excerpt.endsWith("as planned.")).toBe(true);
   });
 });
 
-describe("LC1: past the ceiling, excerpts step back to 300 before any block goes", () => {
+describe("LC1: past the ceiling, excerpts step back before any block goes", () => {
   const LABEL = "outside the window, from before it";
 
   /** Thirty long matches inside 2035 and three stronger long ones before it. */
@@ -140,7 +142,7 @@ describe("LC1: past the ceiling, excerpts step back to 300 before any block goes
   }
   const Q = "What zqpet zqfluffy might zqdonald want after May 06, 2034?";
 
-  test("ten results at 900, three before the window and a full tail: every block stays, every excerpt at 300", async () => {
+  test("ten results at 900, three before the window and a full tail: every block stays, every excerpt near 500", async () => {
     const c = brain();
     const { before } = crowded(c, 30);
     const { answer, ids } = await facts(server(c), Q);
@@ -150,11 +152,12 @@ describe("LC1: past the ceiling, excerpts step back to 300 before any block goes
     expect(answer).toContain("next 20, titles only (open any by id):");
     for (const id of before) expect(ids).toContain(id);
     expect(ids.length).toBe(13);
-    // Every excerpt stepped back to 300, and each says it is cut.
+    // Every excerpt stepped back to 600 or 500 (it was 300 before there were steps between), and each says it is cut.
     for (const id of ids) {
       const e = excerptOf(answer, id);
-      expect(e.length).toBeLessThanOrEqual(RECALL_EXCERPT_CHARS);
-      expect(e.length).toBeGreaterThan(200);
+      expect(e.length).toBeLessThanOrEqual((FACTS_MIDDLE_CHARS[0] ?? 0) + 100);
+      expect(e.length).toBeGreaterThan(RECALL_EXCERPT_CHARS);
+      expect(answer).toContain(`more characters: open it]`);
     }
     expect(answer).toContain("read any whole with ids");
   });
@@ -169,7 +172,7 @@ describe("LC1: past the ceiling, excerpts step back to 300 before any block goes
     for (const id of ids) expect(excerptOf(answer, id).length).toBeGreaterThan(RECALL_EXCERPT_CHARS);
   });
 
-  test("a window still to come with reminders due in it: also due and the tail both stay, every excerpt at 300", async () => {
+  test("a window still to come with reminders due in it: also due and the tail both stay, every excerpt near 500", async () => {
     // Reminders written weeks earlier (none is in the window by when it was learned), then long undated notes today.
     const early = Counterpart.open({ dir: join(dir, "store"), now: () => Date.parse("2026-09-10T18:00:00Z"), timeZone: ZONE });
     for (let d = 5; d <= 11; d++) early.store.put({ type: "memory", kind: "fact", title: `Reminder ${String(d)}`, body: `Reminder ${String(d)}.`, eventDate: `2026-10-${String(d).padStart(2, "0")}` });
@@ -186,7 +189,7 @@ describe("LC1: past the ceiling, excerpts step back to 300 before any block goes
     expect(answer).toContain("also due in this window");
     expect(answer).toContain("titles only (open any by id):");
     expect(ids.length).toBe(10);
-    for (const id of ids) expect(excerptOf(answer, id).length).toBeLessThanOrEqual(RECALL_EXCERPT_CHARS);
+    for (const id of ids) expect(excerptOf(answer, id).length).toBeLessThanOrEqual((FACTS_MIDDLE_CHARS[0] ?? 0) + 100);
   });
 });
 

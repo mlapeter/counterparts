@@ -38,7 +38,8 @@ import { logText } from "../../core/transcripts/strip.js";
 import type { HeadCache, ResumedRead, TranscriptSaid, TranscriptSession, TranscriptSource, TranscriptTurn } from "../../core/transcripts/index.js";
 import { carriesDreamMark } from "../../core/dream/mark.js";
 import { attributePeers, classifyBlock, entryAuthor, parseTranscript, queuedPromptOf } from "./transcript.js";
-import { vouchedStarts } from "../lifecycle.js";
+import { pausedRides, vouchedStarts } from "../lifecycle.js";
+import type { Pause } from "../scopes.js";
 
 /** This source's id, on every turn and in the index. */
 export const CLAUDE_CODE_SOURCE = "claude-code";
@@ -322,7 +323,9 @@ export function claudeCodeTranscripts(opts: {
    * not read, so nothing is read (fail closed). Absent: every turn is kept (a
    * caller with no store).
    */
-  readonly promptMarks?: (session: string) => readonly { readonly key: string; readonly from: number; readonly at?: number }[] | null;
+  readonly promptMarks?: (session: string) => readonly { readonly key: string; readonly from: number; readonly at?: number; readonly repeat?: true; readonly pause?: Pause }[] | null;
+  /** A folder's latest pause (`scopes.ts#lastPause`), beside the ones the markers carry. */
+  readonly pauseOf?: (folder: string) => Pause | undefined;
 }): TranscriptSource {
   let files: Map<string, FileInfo> | null = null;
   const heads = new Map<string, Head>();
@@ -435,7 +438,7 @@ export function claudeCodeTranscripts(opts: {
       for (;;) {
         const slice = readSlice(f.path, from, max);
         const atEnd = slice.end >= slice.size;
-        const r = marks === undefined ? readAll(slice.text, session, c?.l ?? 0, from) : readMarked(f.path, slice, session, c?.l ?? 0, from, marks);
+        const r = marks === undefined ? readAll(slice.text, session, c?.l ?? 0, from) : readMarked(f.path, slice, head(f).folder, session, c?.l ?? 0, from, marks);
         // A held stretch that is the whole slice, with more file after it: read
         // further, or one long turn would hold the session still for good.
         if (r.held && r.cursorByte === from && !atEnd && max < slice.size - from) {
@@ -491,14 +494,24 @@ export function claudeCodeTranscripts(opts: {
   const readMarked = (
     path: string,
     slice: { readonly text: string; readonly end: number },
+    folder: string | null,
     session: string,
     line0: number,
     from: number,
-    marks: readonly { readonly key: string; readonly from: number; readonly at?: number }[],
+    marks: readonly { readonly key: string; readonly from: number; readonly at?: number; readonly pause?: { readonly from: number; readonly to: number } }[],
   ): Lived => {
     const parsed = parseTranscript(from === 0 ? slice.text : readSlice(path, 0, slice.end).text);
     const vouched = vouchedStarts(parsed.turns, marks);
-    const starts = (parsed.promptLines ?? []).map((p) => ({ line: p.line, ok: vouched.has(p.turn) }));
+    // A prompt absorbed into a kept stretch cuts it the way capture does
+    // (`lifecycle.ts#pausedRides`).
+    const rides = pausedRides(parsed.turns, marks, opts.pauseOf ?? (() => undefined), folder);
+    const starts: { line: number; ok: boolean }[] = [];
+    let kept = false;
+    for (const p of [...(parsed.promptLines ?? [])].sort((a, b) => a.line - b.line)) {
+      const start = parsed.turns[p.turn]?.prompt !== undefined;
+      if (start) kept = vouched.has(p.turn);
+      if (start || kept) starts.push({ line: p.line, ok: kept && !rides.has(p.turn) });
+    }
     let k = -1;
     // The start governing `line`: the last at or before it.
     const governing = (line: number): { line: number; ok: boolean } | null => {

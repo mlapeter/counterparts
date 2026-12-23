@@ -64,10 +64,11 @@
  */
 import { randomBytes } from "node:crypto";
 
+import { redactSecrets, redactTitle, redactedTo } from "../encode/secrets.js";
 import { lookupWord } from "../feelings-wheel.js";
 import { emotionalIntensity } from "../physics/index.js";
 import { isReaderHostRow, readerWrittenLine } from "../reader-note.js";
-import { earlierMark, foldedOver, headOf, isHandoff, isSelfPage } from "../recall/index.js";
+import { earlierMarkOf, headOf, isHandoff, isSelfPage } from "../recall/index.js";
 import { aboutMe, acceptsReflectedFeeling, keepCore, laterFeelingWasReflections, promotionRecordKey, reconsiderWords, retireCore, selfRelevantFeeling } from "../sleep/index.js";
 import {
   ABOUT_MARKS,
@@ -372,7 +373,7 @@ export const CARRIED_TOLD_NOTE = "Handing it to you marked it told: there is not
  */
 export interface ReflectItem {
   readonly id: string;
-  /** `earlier (now mem_…)` when a later memory settled over it (`recall/standing.ts#headOf`, 2026-10-11). */
+  /** `earlier (now mem_…)` when a later memory settled over it (`recall/standing.ts#earlierMarkOf`, 2026-10-11). */
   readonly standing?: string;
   /** A reader host's own note, labelled (option B, `reader-note.ts#readerNoteLine`): never mine, never a source. */
   readonly reader?: string;
@@ -1764,7 +1765,7 @@ export class Reflections {
 
     // ── (a) the entry ──────────────────────────────────────────────────────
     const priorTitle = typeof prior["title"] === "string" ? prior["title"] : null;
-    const title = (input.title ?? "").trim().slice(0, T.MAX_TITLE_CHARS) || priorTitle || firstLine(entryText) || date;
+    const title = redactTitle((input.title ?? "").trim(), sentEntry).slice(0, T.MAX_TITLE_CHARS) || priorTitle || firstLine(entryText) || date;
     if ((input.title ?? "").trim().length > T.MAX_TITLE_CHARS) {
       entryNote = [entryNote, `The title was kept to its first ${String(T.MAX_TITLE_CHARS)} characters.`].filter((x) => x !== undefined).join(" ");
     }
@@ -2326,7 +2327,7 @@ export class Reflections {
     };
     detail["counts"] = counts;
     const allRefused = [...(Array.isArray(prior["refusedCites"]) ? (prior["refusedCites"] as string[]) : []), ...refusedCites];
-    if (allRefused.length > 0) detail["refusedCites"] = allRefused.slice(0, 20);
+    if (allRefused.length > 0) detail["refusedCites"] = allRefused.slice(0, 20).map((c) => redactSecrets(c.slice(0, c.lastIndexOf(":"))) + c.slice(c.lastIndexOf(":")));
     // WHY A CITE EARNED NO RETURN (F1, 2026-10-30), by reason, across finishes:
     // until now the hand-back said it and no row kept it.
     const refusedReturns: Record<string, number> = {};
@@ -3857,8 +3858,8 @@ export class Reflections {
     const head = doc.title !== undefined && doc.title.trim().length > 0 ? `${doc.title.trim()} — ` : "";
     const flat = `${head}${doc.body}`.replace(/\s+/g, " ").trim();
     // Settled over since (2026-10-11): the mark in front, outside the clip.
-    const now = headOf(this.store, id);
-    return { id, text: `${now === null ? "" : `${earlierMark(now, foldedOver(this.store, id, now))}: `}${clipWire(flat, REFLECT_TUNABLES.SAW_CHARS)}` };
+    const mark = earlierMarkOf(this.store, id);
+    return { id, text: `${mark === null ? "" : `${mark}: `}${clipWire(flat, REFLECT_TUNABLES.SAW_CHARS)}` };
   }
 
   /**
@@ -4140,11 +4141,11 @@ export class Reflections {
         carried_by: cut(f.carried_by, REFLECT_TUNABLES.FEELING_CARRIED_CHARS) ?? "",
       }));
     const about = row.about === null ? null : (ABOUT_MARKS as readonly string[]).includes(row.about) ? (row.about as AboutMark) : null;
-    const head = headOf(this.store, row.id);
+    const mark = earlierMarkOf(this.store, row.id);
     const reader = readerWrittenLine(row);
     return {
       id: row.id,
-      ...(head === null ? {} : { standing: earlierMark(head, foldedOver(this.store, row.id, head)) }),
+      ...(mark === null ? {} : { standing: mark }),
       ...(reader === null ? {} : { reader }),
       kind: row.kind,
       fidelity: placed.fidelity,
@@ -4754,9 +4755,12 @@ export class Reflections {
     const raw = (text ?? "").trim();
     if (raw.length === 0) return allowEmpty ? { ok: true, text: "", cut: false } : { ok: false, reason: "empty-text", detail: "It was empty." };
     if (carriesDreamMark(raw)) return { ok: false, reason: "dream-mark-in-text", detail: `It carries the dream's mark (${DREAM_MARK}…); take it out.` };
-    const verdict = this.ctx.gate(raw.slice(0, max), session);
+    // Scanned whole, then cut (`redactedTo`).
+    const verdict = this.ctx.gate(raw, session);
     if (!verdict.ok) return { ok: false, reason: `gate:${verdict.reason}`, detail: `The credential scan refused it (${verdict.reason}).` };
-    return { ok: true, text: verdict.text, cut: raw.length > max };
+    // Only a text sent past `max` is cut: one a mark made longer is kept whole.
+    const cut = raw.length > max && verdict.text.length > max;
+    return { ok: true, text: cut ? redactedTo(verdict.text, max) : verdict.text, cut };
   }
 
   /** A durable row (ids and counts only) — in the reflection's own record, not the event log. */
