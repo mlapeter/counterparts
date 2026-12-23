@@ -2770,17 +2770,30 @@ export class Counterpart {
    * the assembly (`Self#assemble`) and the published bundle delivered as it is
    * (`Self#wake`, `briefing-delivery.ts#hintsForReader`). One
    * whose chapter recorded no folder (from before folders) is kept, as
-   * before: there is no folder to ask about. Other hints are not this read's
-   * (self INTERFACE-GAPS §14). A store that will not answer keeps it out.
+   * before: there is no folder to ask about. A store that will not answer
+   * keeps it out.
+   *
+   * ANY OTHER HINT (2026-12-23) from a folder whose setting IS READ and is not
+   * on (off, paused, observer) is kept out as well; until then it was listed in
+   * every other folder's wake (self INTERFACE-GAPS §14). A night's row is read
+   * by its originals' folders (`nightOriginFolders`), else its own. Where the
+   * setting cannot be read, these stay: they are the person's memories, not a
+   * folder's account of its work, and most hosts' readers name no folder.
    */
   private hintKeptOut(id: string, here: WakeHere): boolean {
     try {
       const row = this.store.row(id);
-      if (row === undefined || row.type !== "memory" || row.source !== "episode" || !(row.origin_ref ?? "").startsWith("epi_")) return false;
-      const folder = this.memoryFolder(row);
-      if (folder === null) return false;
+      if (row === undefined || row.type !== "memory") return false;
       const norm = (s: string): string => s.trim().replace(/\/+$/, "");
       const own = norm(here.scope ?? "");
+      if (row.source !== "episode" || !(row.origin_ref ?? "").startsWith("epi_")) {
+        const on = here.exportsFrom;
+        if (on === undefined) return false;
+        const folders = (isNightRow(row) ? this.nightOriginFolders(row, new Set()) : null) ?? [this.memoryFolder(row)];
+        return folders.some((f) => f !== null && norm(f).length > 0 && norm(f) !== own && on(f) !== true);
+      }
+      const folder = this.memoryFolder(row);
+      if (folder === null) return false;
       if (own.length > 0 && norm(folder) === own) return false;
       return here.exportsFrom === undefined || here.exportsFrom(folder) !== true;
     } catch {

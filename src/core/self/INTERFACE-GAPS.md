@@ -366,9 +366,12 @@ store-wide (§12), so a chapter's summary from a folder the owner set off, pause
 was listed in every other folder's SessionStart wake — before Y1 (#621) as after it (Y1 gave
 summaries their chapter's folder; the lane reads a folder only for work, and a summary is a
 journal row). The session-start assembly now leaves such a summary out
-(`AssembleRequest.hintKeptOut`, `Counterpart#hintKeptOut`). Still open: the published render
-and its fallback delivery (as above) list it; and other hints, threads and identity rows from
-a scope-off folder (written before it was set off) still travel store-wide, as recall does.
+(`AssembleRequest.hintKeptOut`, `Counterpart#hintKeptOut`). Since 2026-12-23 any other hint from
+a folder whose setting is read and is not on is left out too, on both roads (the fallback
+delivery has taken the same read since P1). Still open: the published render itself lists
+them; threads and identity rows from a scope-off folder (written before it was set off) still
+travel store-wide, as recall does; and a hint left out leaves its place empty, since the lane
+was chosen for no reader.
 
 **The fallback's "Might be relevant" closed 2026-10-25 (P1):** a delivery of the published
 bundle as it is takes the same read (`Self#wake`'s `hintKeptOut`,
