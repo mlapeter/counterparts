@@ -983,10 +983,10 @@ describe("the rule follows the person (decisions 21 to 23)", () => {
         expect(card(id)).toBeNull();
         nextDay();
         // "No" on the night's word alone brings nobody back.
-        expect((await night(() => one(id, { ended: "no" }))).refused.join()).toContain("name the memory that says so");
+    expect((await night(() => one(id, { ended: "no" }))).refused.join()).toContain("name the memory that says so");
         expect(card(id)).toBeNull();
         nextDay();
-        expect((await night(() => one(id, { ended: how }))).refused).toEqual([]);
+    expect((await night(() => one(id, { ended: how }))).refused).toEqual([]);
         expect(card(id)).toMatchObject({ over: true, died: how === "died" });
       });
     }
@@ -1109,6 +1109,13 @@ describe("the rule follows the person (decisions 21 to 23)", () => {
     });
   }
 
+  /** The owner's own delete, erased there and then. */
+  const cliRemove = async (id: string): Promise<{ code: number; said: string }> => {
+    const said: string[] = [];
+    const io = { out: (l: string): void => void said.push(l), err: (l: string): void => void said.push(l), prompt: async (): Promise<string> => id };
+    return { code: await cliRun(["remove", "--dir", dir, "--confirm", "--", id], { io, env: {} }), said: said.join("\n") };
+  };
+
   for (const known of [true, false]) {
     test(`a wrong guess, ${known ? "after a night that wasn't asked" : "the same day"}: listed with why, and unhide brings them back`, async () => {
       const { id } = await close("Wennick", "friend", "My friend Wennick keeps geese by the canal.");
@@ -1191,6 +1198,35 @@ describe("the rule follows the person (decisions 21 to 23)", () => {
     expect(card(id)).toBeNull();
     person("Halvard");
     expect((await show("unhide", "Halvard")).said).toContain("nothing to show");
+  });
+
+  test("a death erased before any night: held with no word of it, until a night has read something newer", async () => {
+    const { id } = await close("Wennick", "child", "My son Wennick keeps geese by the canal.");
+    const why = await remember("Wennick died on Tuesday.");
+    expect(await cliRemove(why)).toMatchObject({ code: 0 });
+    using((c) => expect(c.store.row(why)?.body).toBe(""));
+    expect(card(id)).toBeNull();
+    expect(using((c) => c.store.getMeta(`person.card.${id}`))).not.toMatch(/died|ended/);
+    // The console erases by the real clock; this test has its own.
+    using((c) => c.store.setMeta(`person.card.${id}`, (c.store.getMeta(`person.card.${id}`) as string).replace(/"heldAt":\d+/u, `"heldAt":${String(clock)}`)));
+    const n = await night(() => one(id, { ended: "no" }));
+    expect(n.read).not.toMatch(/HAD DIED|MAY HAVE/);
+    expect(card(id)).toBeNull();
+    const list = (await show()).said;
+    expect(list).toContain("a memory about them was erased");
+    expect(list).not.toMatch(/death|died/);
+    nextDay();
+    await remember("Wennick came home whistling with a jar of eels.");
+    expect(card(id)).toBeNull();
+    expect((await night(() => one(id, {}))).refused).toEqual([]);
+    expect(card(id)).toMatchObject({ over: false, role: "child" });
+  });
+
+  test("an ordinary memory erased holds nobody", async () => {
+    const { id } = await close("Wennick", "child", "My son Wennick keeps geese by the canal.");
+    const other = await remember("Wennick rang about the hedge by the mill.");
+    expect((await cliRemove(other)).code).toBe(0);
+    expect(texts(id).length).toBe(1);
   });
 
   test("hidden for nothing: the night says no, and the card is whole again", async () => {

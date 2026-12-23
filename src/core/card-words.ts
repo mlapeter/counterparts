@@ -51,7 +51,7 @@ export const maySayTurn = (text: string): boolean => TURN.test(text);
 // ── "don't bring them up again" ─────────────────────────────────────────────
 
 /** What may follow the name when nothing narrows the ask: "don't mention Sam at the party" is about the party. */
-const TAIL = "(?=\\s*(?:[.,;:!?)\\u2014-]|$)|\\s+(?:up\\s*(?:[.,;:!?)]|$)|again|any ?more|ever|to me|with me|around me|please|for (?:now|a (?:while|bit|few \\p{L}+)|some time|the moment|the time being)|this (?:week|month|year|morning|evening|weekend)|tonight|tomorrow|right now|now|today|until|unless|at all|here|in here|when|while|if|and|because|or|either)\\b)";
+const TAIL = "(?=\\s*(?:[.,;:!?)\\u2014-]|$)|\\s+(?:up\\s*(?:[.,;:!?)]|$)|again|any ?more|ever|to me|with me|around me|please|for (?:now|a (?:while|bit|few \\p{L}+)|some time|the moment|the time being)|this (?:week|month|year|morning|evening|weekend)|tonight|tomorrow|right now|now|today|until|till|unless|at all|here|in here|when|while|if|and|because|or|either)\\b)";
 const THEM = `(?:(?:the (?:subject|topic) of |anything (?:more )?about |stuff about |things about |all this about )?${P})(?!'s)`;
 const RAISE = `(?:bring(?:ing)? (?:${THEM} up(?!\\s+(?:to (?!me\\b)|the|there|here|with|on|for (?!now|a |some |the (?:moment|time))))|up ${THEM})|mention(?:ing)? ${THEM}|(?:talk|speak)(?:ing)? (?:to me )?(?:about|of) ${THEM}|ask(?:ing)?(?: me)? about ${THEM}|remind(?:ing)? me (?:of|about) ${THEM}|rais(?:e|ing) ${THEM}|show(?:ing)? me ${THEM}|tell(?:ing)? me about ${THEM})${TAIL}`;
 /** The same, whatever follows. */
@@ -150,10 +150,13 @@ function markWhom(text: string, whom: Whom): string {
 const HOUR = 3_600_000;
 const LASTS: readonly (readonly [RegExp, number | null])[] = [
   [/\buntil (?:I|we) (?:say|tell|ask|bring)|until further notice/iu, null],
+  // "Until I'm ready", "until after the funeral": the owner says when. Until a day is a day.
+  [/\b(?:until|till|'til) (?!(?:the weekend|next week|the end of the week|tomorrow|tonight|\p{L}+day)\b)/iu, null],
+  [/\b(?:until|till|'til) next week\b/iu, 14 * 24 * HOUR],
   [/\btomorrow\b/iu, 42 * HOUR],
   [/\b(?:tonight|today|this (?:morning|afternoon|evening))\b/iu, 18 * HOUR],
-  [/\b(?:right now|at the moment|this week(?:end)?|(?:a )?few days|until (?:the weekend|\p{L}+day))\b/iu, 7 * 24 * HOUR],
-  [/\b(?:for now|for a (?:while|bit)|for some time|for the (?:moment|time being)|(?:a )?few weeks|this month|until|not yet)\b/iu, 30 * 24 * HOUR],
+  [/\b(?:right now|at the moment|this week(?:end)?|(?:a )?few days|(?:until|till|'til) (?:the weekend|the end of the week|\p{L}+day))\b/iu, 7 * 24 * HOUR],
+  [/\b(?:for now|for a (?:while|bit)|for some time|for the (?:moment|time being)|(?:a )?few weeks|this month|not yet)\b/iu, 30 * 24 * HOUR],
 ];
 
 const KIN_SAID = new Map(Object.entries(KIN).map(([role, words]) => [role, new RegExp(`\\b(?:${words})\\b`, "iu")]));

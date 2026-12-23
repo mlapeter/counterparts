@@ -66,6 +66,7 @@ import { strikeSpans } from "../../core/remember/owner-strike-seam.js";
 // directory belongs to `self/`, and the invariant it keeps ("a file exists
 // exactly when a live episode row does") is what makes the chase provable.
 import { journalFilesFor, syncJournalCopy } from "../../core/self/journal-file.js";
+import { holdForErased } from "../../core/dream/index.js";
 import { NO_MENTIONS, findMentions } from "../../core/self/mentions.js";
 import type { Mentions } from "../../core/self/mentions.js";
 import { readSelfPage } from "../../core/self/page.js";
@@ -1008,6 +1009,12 @@ export function ownerRemoval(
   // its own transaction, so the rows and the record land together or not at all.
   // What survives is named in the report, never implied (§16 G15).
   try {
+    // Before the words go, and never in the way of their going: a card that waits because of them goes on waiting.
+    try {
+      holdForErased(store, request.targetId);
+    } catch {
+      // A card is not worth a removal.
+    }
     const report = chaseRemoved(store, request.targetId, request.actor);
     for (const surface of report.removed) chased.push(`${surface.surface}(${surface.count})`);
     for (const surface of report.neutralized) {

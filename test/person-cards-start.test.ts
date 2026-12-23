@@ -241,6 +241,27 @@ describe("endings, and who said it (decisions 16, 17, 20)", () => {
     expect(after).not.toContain("Kitto");
   });
 
+  test("asked for a while: once it is over, back when named, and at the start only after the owner has spoken of them", () => {
+    const id = w.person("Kitto");
+    w.card(id, { role: "partner", facts: ["Mends clocks in a shed."] });
+    w.card(w.person("Odalind"), { role: "child", facts: ["Rows with Kitto on Sundays.", "Afraid of geese."] });
+    const day = 86_400_000;
+    const mark = { by: "asked", at: Date.now() - 31 * day, until: Date.now() - day };
+    w.c.store.setMeta("person.out", JSON.stringify({ [id]: mark }));
+    for (const p of [id]) { const k = `person.card.${p}`; w.c.store.setMeta(k, JSON.stringify({ ...JSON.parse(w.c.store.getMeta(k) as string), checkedAt: Date.now() + 1 })); }
+    lived();
+    w.show("named-and-start");
+    const start = shows(w.start(S(1), { budget: BUDGET }));
+    expect(start).toContain("Afraid of geese.");
+    expect(start).not.toContain("Kitto");
+    expect(w.say(S(2), "Has Kitto rung?")).toContain("Mends clocks");
+    w.memory("Kitto rang, and it was good to hear them.", { saidBy: "owner" });
+    expect(shows(w.start(S(3), { budget: BUDGET }))).toContain("Kitto: Mends clocks");
+    // A night out, "tonight", is no such thing: they are back the day after.
+    w.c.store.setMeta("person.out", JSON.stringify({ [id]: { by: "asked", at: Date.now() - 2 * day, until: Date.now() - day } }));
+    expect(shows(w.start(S(4), { budget: BUDGET }))).toContain("Kitto");
+  });
+
   for (const [how, role, said, later] of [["died", "child", "Kitto died on Tuesday.", "Kitto died on Tuesday after the accident; the funeral is Friday."], ["ended", "partner", "Kitto and I broke up.", "Kitto and I broke up; the piano goes on Friday."]] as const) {
     test(`the memory of it replaced never seats them again (${how})`, () => {
       const id = w.person("Kitto");

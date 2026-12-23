@@ -525,7 +525,7 @@ function sayShown(counterpart: Counterpart, io: Io, id: string, name: string): n
   const q = quiet.get(id);
   if (q?.state === "waiting") {
     io.out(`${name}'s card still isn't shown: ${whyQuiet(store, q)}`);
-    if (!q.read) io.out(`  If ${name} hasn't died and nothing has ended, say so: counterparts person-cards-show unhide ${name} --not-a-loss`);
+    if (!q.read) io.out(`  ${q.loss.length === 0 ? "To show it before then" : `If ${name} hasn't died and nothing has ended, say so`}: counterparts person-cards-show unhide ${name} --not-a-loss`);
     return EXIT.refused;
   }
   if (readPersonCard(store, id, { quiet }) === null) {
@@ -545,6 +545,7 @@ function whyQuiet(store: Counterpart["store"], q: Quiet): string {
   if (q.state === "out") return `asked to be left out${q.until === undefined ? "" : ` until ${localDate(q.until, store.zone())}`}${told}.${q.loss.length === 0 ? "" : ` And ${lossTold(store, q)}.`}`;
   if (q.state === "died" || q.state === "ended") return `a night read that ${q.state === "died" ? "they have died" : "it has ended between you"}${told}. A newer memory that says otherwise lifts it, at the next night.`;
   if (q.read) return `a night read of a death or an ending, and the memory that told it was changed or deleted since${told}. The next night reads it again; a newer memory that says otherwise lifts it.`;
+  if (q.held && q.loss.length === 0) return `held since a memory about them was erased. A night that reads something newer about them lifts it.`;
   return `${lossTold(store, q)}. The next night reads it${cardsWriting(store) === "on" ? "" : ", but card writing is off here (counterparts dream --cards on)"}.`;
 }
 
@@ -585,6 +586,8 @@ export function personCardsShowCommand(dir: string, io: Io, parsed: Parsed, obse
     const out = quiet.filter(([, q]) => q.state === "out");
     if (out.length > 0) io.out(`  Out of sight: ${out.map(([id]) => name(id)).join(", ")}.`);
     for (const [id, q] of quiet) io.out(`  ${name(id)}: ${whyQuiet(counterpart.store, q)}`);
+    const named = new Set(quiet.map(([id]) => id));
+    for (const [id] of quietPeople(counterpart.store, { atStart: true })) if (!named.has(id)) io.out(`  ${name(id)}: back when you name them; at the start, once you have spoken of them again.`);
     return EXIT.ok;
   } finally {
     counterpart.close();

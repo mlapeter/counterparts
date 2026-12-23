@@ -54,7 +54,7 @@ export function closestPeople(
 ): ClosePerson[] {
   const { rule = "recent", limit = CARD_LIMITS.START_PEOPLE } = opts;
   const owner = ownerCoreId(cp.store);
-  const quiet = opts.quiet ?? quietPeople(cp.store);
+  const quiet = opts.quiet ?? quietPeople(cp.store, { atStart: true });
   const use = new Map(cp.store.peopleUse(cp.store.livedDay() - CARD_LIMITS.RECENT_DAYS).map((p) => [p.id, p]));
   const read = (id: string): ClosePerson | null => {
     const name = cp.schemas.entity(id)?.name.trim() ?? "";
@@ -113,7 +113,7 @@ export function startSeats(cp: Counterpart, wake: string, at: CardsAtStart & { r
   const keep = (f: PersonCardFact, name: string): boolean => !said(f, name);
   const row = ownerCoreId(cp.store);
   const name = row === null ? "" : (cp.schemas.entity(row)?.name.trim() ?? "");
-  const quiet = quietPeople(cp.store);
+  const quiet = quietPeople(cp.store, { atStart: true });
   const own = name.length === 0 ? [] : (readPersonCard(cp.store, OWNER_CARD_ID, { allow, quiet })?.facts ?? []).filter((f) => usable(f) && keep(f, name));
   return {
     people: [...(own.length === 0 ? [] : [{ id: OWNER_CARD_ID, name, facts: own }]), ...closestPeople(cp, { allow, keep, quiet }).map((p) => ({ id: p.id, name: p.name, facts: p.card.facts }))],

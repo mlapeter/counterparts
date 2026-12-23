@@ -107,7 +107,9 @@ export type SourcesAt = Readonly<Record<string, string | number>>;
 
 /** `since`: when a night read it so. `known`: one has, once, or what told it changed or went before any could; only a memory brings the person back (decision 21). */
 export interface Ending {
-  readonly how: "died" | "ended" | "no";
+  /** `held`: what looked like a loss was erased before any night read it. No word of it is kept; the card waits for something newer than `heldAt`. */
+  readonly how: "died" | "ended" | "no" | "held";
+  readonly heldAt?: number;
   readonly sure: boolean;
   readonly at: SourcesAt;
   readonly since?: number;
@@ -152,7 +154,7 @@ export interface ReadCardOptions {
   readonly quiet?: QuietPeople;
 }
 
-type CardStore = Pick<Store, "now" | "getMeta" | "row" | "deniedIds" | "contradictionsOf" | "memoryTextsSince" | "subjectsOf" | "metaWithPrefix" | "sessionBefore" | "zone" | "list">;
+type CardStore = Pick<Store, "now" | "memoriesNaming" | "getMeta" | "row" | "deniedIds" | "contradictionsOf" | "memoryTextsSince" | "subjectsOf" | "metaWithPrefix" | "sessionBefore" | "zone" | "list">;
 
 export const BEST_PER_PERSON = 3;
 const BEST_TITLE_CHARS = 100;
@@ -177,7 +179,7 @@ export function cardRecord(store: Pick<Store, "getMeta">, personId: string): Car
     return {
       who: r.who === "person" || r.who === "ai" || r.who === "no" ? r.who : null,
       role: role !== null && (RELATIONS as readonly string[]).includes(role.is) && role.at !== null && typeof role.at === "object" ? role : null,
-      over: over !== null && ["died", "ended", "no"].includes(over.how) && over.at !== null && typeof over.at === "object" ? { how: over.how, sure: over.sure === true, at: over.at, ...(typeof over.since === "number" ? { since: over.since } : {}), ...(over.known === true ? { known: true as const } : {}) } : null,
+      over: over !== null && ["died", "ended", "no", "held"].includes(over.how) && over.at !== null && typeof over.at === "object" ? { how: over.how, sure: over.sure === true, at: over.at, ...(typeof over.since === "number" ? { since: over.since } : {}), ...(over.known === true ? { known: true as const } : {}), ...(typeof over.heldAt === "number" ? { heldAt: over.heldAt } : {}) } : null,
       doubt: Array.isArray(r.doubt) ? r.doubt.filter((x): x is string => typeof x === "string") : [],
       why: r.why !== null && typeof r.why === "object" ? r.why : {},
       read: Array.isArray(r.read) ? r.read.filter((x): x is string => typeof x === "string") : [],
@@ -247,6 +249,18 @@ export function isOut(store: Pick<Store, "now" | "getMeta" | "row" | "deniedIds"
   return o !== undefined && o.by !== "shown" && (o.until === undefined || o.until > store.now()) && stands(store, o);
 }
 
+/** Longer than this, coming back unasked would be abrupt; "tonight" and "this week" aren't. */
+const A_WHILE_MS = 8 * 86_400_000;
+/** Asked for a while, the while is over, and the owner hasn't spoken of them since. */
+function notYet(store: Pick<Store, "row" | "deniedIds" | "memoriesNaming">, personId: string, o: Out): boolean {
+  const { until } = o;
+  if (o.by === "shown" || until === undefined || until - o.at < A_WHILE_MS || !stands(store, o)) return false;
+  return !store.memoriesNaming(personId).some((id) => {
+    const row = store.row(id);
+    return row !== undefined && (row.created_at ?? 0) > until && row.said_by !== "inferred" && row.source !== "dreamed";
+  });
+}
+
 /** What was said in a memory, with what was said just before it in the same conversation. */
 export type Said = Told & { readonly before: string | null };
 /** Oldest first, each with the one before it. */
@@ -289,6 +303,8 @@ export interface Quiet {
   readonly read: boolean;
   /** What looks like a loss and no night has read, whatever the state. */
   readonly loss: readonly string[];
+  /** Held since a memory was erased. */
+  readonly held: boolean;
   /** `out`, for a while: until then. */
   readonly until?: number;
 }
@@ -297,9 +313,10 @@ export type QuietPeople = ReadonlyMap<string, Quiet>;
 /**
  * WHO ISN'T TO BE SPOKEN OF NOW (decisions 16, 17 and 21 to 23), once for every
  * card: it follows the person, not the card. What the last night kept, and what
- * was told since.
+ * was told since. `atStart`: where nobody asked, someone left out "for a while"
+ * stays out when the while is over, until the owner has spoken of them again.
  */
-export function quietPeople(store: CardStore): QuietPeople {
+export function quietPeople(store: CardStore, opts: { readonly atStart?: boolean } = {}): QuietPeople {
   const out = new Map<string, Quiet>();
   const checks = new CardChecks(store);
   const marks = outOfSight(store);
@@ -338,15 +355,16 @@ export function quietPeople(store: CardStore): QuietPeople {
     const { over } = p.rec;
     const role = p.rec.role?.is ?? null;
     const read = over !== null && over.how !== "no" && (over.sure || over.since !== undefined);
+    const held = over?.how === "held";
     const loss = [...new Set([...(over !== null && over.how !== "no" && !read ? Object.keys(over.at) : []), ...(waiting.get(id) ?? [])])];
-    const put = (state: Quiet["state"], why: readonly string[], since = 0): void => void out.set(id, { state, names: p.names, since, why, read, loss });
+    const put = (state: Quiet["state"], why: readonly string[], since = 0): void => void out.set(id, { state, names: p.names, since, why, read, loss, held });
     const mark = outAfter(store, marks[id], p.said, { names: p.names, role, owners });
     const told = [...new Set([...(over !== null && over.how !== "no" ? Object.keys(over.at) : []), ...(waiting.get(id) ?? [])])];
-    if (mark !== undefined && isOut(store, id, mark)) out.set(id, { state: "out", names: p.names, since: 0, why: mark.from === undefined ? [] : [mark.from], read, loss, ...(mark.until === undefined ? {} : { until: mark.until }) });
+    if (mark !== undefined && (isOut(store, id, mark) || (opts.atStart === true && notYet(store, id, mark)))) out.set(id, { state: "out", names: p.names, since: 0, why: mark.from === undefined ? [] : [mark.from], read, loss, held, ...(mark.until === undefined ? {} : { until: mark.until }) });
     else if (waiting.has(id)) put("waiting", told);
     else if (over !== null && over.how !== "no") {
       if (!over.sure || checks.sourcesBlocked(Object.keys(over.at), over.at) !== null) put("waiting", told);
-      else put(over.how, told, over.since ?? p.rec.checkedAt);
+      else put(over.how === "died" ? "died" : "ended", told, over.since ?? p.rec.checkedAt);
     }
   }
   return out;
@@ -361,7 +379,7 @@ export function quietPeople(store: CardStore): QuietPeople {
  */
 export function clearGuess(store: Store, personId: string): void {
   const q = quietPeople(store).get(personId);
-  if (q === undefined || q.read || q.loss.length === 0) return;
+  if (q === undefined || q.read || (q.loss.length === 0 && !q.held)) return;
   const rec = cardRecord(store, personId);
   const at = Object.fromEntries(q.loss.flatMap((id) => (store.row(id) === undefined ? [] : [[id, store.row(id)?.content_hash as string]])));
   store.setMeta(`${PERSON_CARD_PREFIX}${personId}`, JSON.stringify({ ...rec, over: { how: "no", sure: true, at: { ...(rec.over?.at ?? {}), ...at } } } satisfies CardRecord));
@@ -370,7 +388,7 @@ export function clearGuess(store: Store, personId: string): void {
 /** Does this tell of a loss this card hasn't been read for? `hash`: its words now, since a night may have read others there. */
 export function lossIn(rec: Pick<CardRecord, "over">, m: { readonly id: string; readonly title: string | null; readonly body: string; readonly before?: string | null }, whom: Whom, hash: string): "died" | "ended" | null {
   const { over } = rec;
-  if (over !== null && (over.at[m.id] === hash || (over.how === "died" && over.sure))) return null;
+  if (over !== null && over.how !== "held" && (over.at[m.id] === hash || (over.how === "died" && over.sure))) return null;
   const how = looksLikeLoss(wordsOf(m), { ...whom, before: m.before ?? null });
   return how === "ended" && over?.how === "ended" ? null : how;
 }

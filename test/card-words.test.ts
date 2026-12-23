@@ -106,13 +106,15 @@ test("left out, for how long, and spoken of again", () => {
     const w = wayOut(t, who);
     return w === null ? "nothing" : !w.out ? "back" : w.lasts === null ? "for good" : `${String(w.lasts / 86_400_000)} days`;
   };
-  for (const t of ["Please don't bring Oda up again.", "Oda is off limits.", "It hurts when you mention Oda.", "Forget Oda.", "Please don't bring Oda up until I say so."]) expect(`${t} ${way(t)}`).toBe(`${t} for good`);
+  for (const t of ["Please don't bring Oda up again.", "Oda is off limits.", "It hurts when you mention Oda.", "Forget Oda.", "Please don't bring Oda up until I say so.", "Please don't bring Oda up until I'm ready.", "Please don't bring Oda up until after the funeral.", "Don't bring Oda up till I can bear it."]) expect(`${t} ${way(t)}`).toBe(`${t} for good`);
   for (const t of ["Don't bring Oda up tonight.", "Oda rang. Please don't bring her up tonight.", "Don't mention my wife today."]) expect(`${t} ${way(t)}`).toBe(`${t} 0.75 days`);
   expect(way("Don't bring him up tonight.", { ...RURIK, before: "Rurik rang and it went badly." })).toBe("0.75 days");
   for (const t of ["Please don't bring Oda up again, today was awful.", "Don't talk to me about Oda today or ever again.", "Please don't bring Oda up, today was awful.", "I don't want to talk about Oda any more tonight."]) expect(`${t} ${way(t)}`).toBe(`${t} for good`);
   for (const t of ["I may talk about Oda with my therapist.", "I want to talk about Oda with my therapist.", "Mum may ask about Oda."]) expect(`${t} ${way(t)}`).toBe(`${t} nothing`);
   for (const t of ["I'm ready to talk about Oda again.", "I'd love to talk about Oda with you.", "You may bring Oda up."]) expect(`${t} ${way(t)}`).toBe(`${t} back`);
   expect(way("I can't talk about Oda right now.")).toBe("7 days");
+  expect(way("Please don't bring Oda up until Friday.")).toBe("7 days");
+  expect(way("Please don't bring Oda up until next week.")).toBe("14 days");
   expect(way("Please don't bring Oda up for a while.")).toBe("30 days");
   for (const t of ["You can mention Oda again.", "We're back together, and I'd love to talk about Oda again.", "It's fine to bring Oda up again."]) expect(`${t} ${way(t)}`).toBe(`${t} back`);
   for (const t of ["No, forget Oda, ask Orla instead.", "Forget Oda, ask Orla.", "Oda rang about the hedge.", "Can you ask Oda about the hedge?"]) expect(`${t} ${way(t)}`).toBe(`${t} nothing`);
