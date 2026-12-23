@@ -515,6 +515,16 @@ describe("WB1: migrate-keys, from HOSTED_KEKS to the volume KEK, sealed key obje
     // 1. The new snapshot never proves (its restore keeps failing): nothing switched.
     const failing: typeof run = async () => ({ code: 1, stderr: "standin: no replica" });
     await assert.rejects(migrateKeys(o.dataRoot, backupOf(objectsOf(o.s3)), { recoveryFingerprint: RECOVERY.fingerprint, litestream: { sidecar, run: failing, proveMs: 1500 } }), /didn't prove[^\n]*nothing was switched/);
+    // Nor one that never ends: each restore has its own limit, and is stopped at it.
+    const pids = join(o.dataRoot, "..", `hung-${String(process.pid)}`);
+    const hung = join(o.dataRoot, "..", "hung-litestream.sh");
+    writeFileSync(hung, `#!/bin/sh\necho $$ >> "${pids}"\nexec sleep 600\n`, { mode: 0o755 });
+    const began = Date.now();
+    await assert.rejects(migrateKeys(o.dataRoot, backupOf(objectsOf(o.s3)), { recoveryFingerprint: RECOVERY.fingerprint, litestream: { sidecar, run: litestreamRunner(hung, { PATH: "/usr/bin:/bin" }), proveMs: 6000, restoreMs: 300 } }), /didn't prove[^\n]*nothing was switched/);
+    assert.ok(Date.now() - began < 60_000);
+    const ran = readFileSync(pids, "utf8").trim().split("\n").map(Number);
+    assert.ok(ran.length > 0, "the restore ran");
+    for (const pid of ran) assert.throws(() => process.kill(pid, 0), "and was stopped");
     let keys = keysOf(o.dataRoot, o.ring);
     const next = await keys.dek("control.next");
     assert.deepEqual(await keys.dek(CONTROL_KEY_ID), o.deks.get(CONTROL_KEY_ID), "control still the old key");
