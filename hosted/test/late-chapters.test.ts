@@ -7,7 +7,7 @@
  *     and names no other chat; a session_end naming none always keeps its memories, and sent again saves them once;
  *   - another account's id reads exactly as an unknown one, and that account is untouched;
  *   - a chapter the morning after a night: headed the day it was written, a second one if yesterday has one already,
- *     and the night isn't owed again; every reader of the journal takes two chapters of one chat;
+ *     and the night isn't owed again; a new entry if the person deleted the chat's; every reader of the journal takes two chapters of one chat;
  *   - refusals and most-recent filings are counted by tool and reason, and nothing else.
  * Hermetic: a temp root per test; a stub spawner; invented people and words.
  */
@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 
 import type { McpServer } from "../../src/adapters/mcp/server.js";
 import { exportStore } from "../../src/adapters/cli/export.js";
+import { sweepHeldRemovals } from "../../src/adapters/cli/removal.js";
 import { sourceOf } from "../../src/adapters/dashboard/source.js";
 import { mindView } from "../../src/adapters/dashboard/web/views/mind.js";
 import { listSessions, readSession } from "../../src/adapters/sessions.js";
@@ -523,6 +524,79 @@ describe("two chapters of one chat", () => {
       const gone = await call(r, r.robin, "recall", { session, ids: [id] });
       assert.ok(!gone.text.includes("Late on") && !gone.text.includes("cedar over pine"), gone.text);
     }
+  });
+});
+
+describe("a chat whose journal entry was deleted", () => {
+  /** An entry with a title, a summary and words of its own, deleted in its chat. */
+  async function deleted(r: Rig): Promise<{ session: string; episode: string }> {
+    const session = await wake(r, r.robin);
+    const one = await call(r, r.robin, "chapter", { session, title: "The kiln shelf", text: "Robin and I drew the kiln shelf in cedar.", summary: "Robin and I drew the kiln shelf together that day." });
+    assert.equal(one.isError, false, one.text);
+    const episode = String(one.out["episodeId"]);
+    await call(r, r.robin, "recall", { session, ids: [episode] });
+    const gone = await call(r, r.robin, "delete_memory", { session, id: episode });
+    assert.equal(gone.out["reason"], "held", gone.text);
+    return { session, episode };
+  }
+  const sweep = (r: Rig): Promise<number> => inStore(r, r.robin, (s) => sweepHeldRemovals(s.counterpart.store, { now: r.clock.at }).erased.length);
+  const NEW = { text: "Robin glazed six blue bowls this time.", summary: "Robin glazed six blue bowls while we talked." };
+
+  for (const [label, wait, erased] of [
+    ["an hour on, still in its 24-hour hold", HOUR, 0],
+    ["five hours on, still in its hold", 5 * HOUR, 0],
+    ["26 hours on, erased", 26 * HOUR, 1],
+    ["26 hours on, not yet swept", 26 * HOUR, null],
+  ] as const) {
+    test(`${label}: the chapter starts a new entry, today's, with nothing of the old one`, async () => {
+      const r = await rig();
+      const { session, episode } = await deleted(r);
+      r.clock.at += wait;
+      if (erased !== null) assert.equal(await sweep(r), erased);
+      const out = await call(r, r.robin, "chapter", { session, ...NEW });
+      assert.equal(out.isError, false, out.text);
+      assert.deepEqual([out.out["chapter"], out.out["created"]], [1, true]);
+      const fresh = String(out.out["episodeId"]);
+      assert.notEqual(fresh, episode);
+      const summary = String((out.out["summary"] as Record<string, unknown>)["memoryId"]);
+      const kept = await inStore(r, r.robin, (s) => {
+        const st = s.counterpart.store;
+        return { rows: JSON.stringify([st.row(fresh), st.row(summary)]), state: String(st.getMeta(`self.episode.${session}`)), today: chaptersOn(st, st.today()).map((c) => c.id) };
+      });
+      for (const part of [out.text, kept.rows, kept.state]) assert.ok(!part.includes(episode) && !/kiln shelf|cedar/i.test(part), part);
+      assert.ok(kept.today.includes(fresh));
+      // The next one continues the new entry, and the write-up works too.
+      assert.equal((await call(r, r.robin, "chapter", { session, text: "And then Robin washed the brushes." })).out["episodeId"], fresh);
+      const end = await call(r, r.robin, "session_end", { session, memories: [{ content: "Robin washes brushes after glazing." }] });
+      assert.equal(end.isError, false, end.text);
+      // Swept late, the erase leaves the new entry alone.
+      if (erased === null) {
+        assert.equal(await sweep(r), 1);
+        assert.match(await inStore(r, r.robin, (s) => s.counterpart.store.row(fresh)?.body ?? ""), /blue bowls/);
+      }
+    });
+  }
+
+  test("undone before the next chapter: that entry is continued, as if nothing was deleted", async () => {
+    const r = await rig();
+    const { session, episode } = await deleted(r);
+    const back = await call(r, r.robin, "delete_memory", { session, id: episode, undo: true });
+    assert.equal(back.isError, false, back.text);
+    const out = await call(r, r.robin, "chapter", { session, ...NEW });
+    assert.equal(out.out["episodeId"], episode, out.text);
+    assert.match(await inStore(r, r.robin, (s) => s.counterpart.store.row(episode)?.body ?? ""), /in cedar[\s\S]*blue bowls/);
+  });
+
+  test("undone after a new entry was begun: the old one is back as it was, and the chat goes on in the new one", async () => {
+    const r = await rig();
+    const { session, episode } = await deleted(r);
+    const fresh = String((await call(r, r.robin, "chapter", { session, ...NEW })).out["episodeId"]);
+    assert.notEqual(fresh, episode);
+    assert.equal((await call(r, r.robin, "delete_memory", { session, id: episode, undo: true })).isError, false);
+    assert.equal((await call(r, r.robin, "chapter", { session, text: "And then Robin washed the brushes." })).out["episodeId"], fresh);
+    const [old, now] = await inStore(r, r.robin, (s) => [episode, fresh].map((id) => s.counterpart.store.row(id)?.body ?? ""));
+    assert.ok(/in cedar/.test(old!) && !/blue bowls|brushes/.test(old!), String(old));
+    assert.ok(/blue bowls[\s\S]*brushes/.test(now!) && !/cedar/.test(now!), String(now));
   });
 });
 

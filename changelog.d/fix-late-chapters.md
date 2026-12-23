@@ -4,4 +4,4 @@
   under that day's date, leaving the earlier one as it was. A chapter that names no chat, when more than one could have
   sent it, asks for the id. An end-of-chat write-up that names none always keeps its memories. Claude Code, Codex and
   Claude Desktop are unchanged there; the dashboard's journal now shows two dates apart even when no session started
-  between them.
+  between them. A chapter written after the chat's journal entry was deleted starts a new entry instead of failing.
