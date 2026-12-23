@@ -1,0 +1,217 @@
+/**
+ * Undoing a forget on /try/, through its real doors with a scripted model and the real engine: the memory comes back with
+ * the earlier versions the forget took along, each marked as it was; a second forget takes them all again and the timer
+ * erases them.
+ *
+ * Hermetic: a temp root per test, removed after; a stub spawner; every word is invented.
+ */
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, test } from "node:test";
+
+import { openDb } from "../../src/core/store/db.js";
+import { createApp } from "../src/app.js";
+import type { App } from "../src/app.js";
+import { DEMO_FRAME, solveProof } from "../src/demo.js";
+import { memoryMailer } from "../src/egress.js";
+import { ScriptedModel } from "../src/model.js";
+import { listen, tempRoot } from "./helpers.js";
+
+const HOUR = 3_600_000;
+let tmp: { root: string; remove: () => void };
+const closers: (() => unknown)[] = [];
+beforeEach(() => {
+  tmp = tempRoot("try12");
+});
+afterEach(async () => {
+  for (const c of closers.splice(0).reverse()) await Promise.resolve(c()).catch(() => undefined);
+  tmp.remove();
+});
+
+type Body = Record<string, unknown>;
+type Kept = { id: string; text: string; state?: string; stateBy?: string };
+type Tool = { name: string; input: Body };
+const kept = (b: Body): Kept[] => b["kept"] as Kept[];
+const states = (b: Body): [string, string | undefined][] => kept(b).map((k) => [k.text, k.state]);
+
+/** One visitor of a real app, its model answering each message with these tool calls, then a line. */
+async function visitor() {
+  const clock = { at: Date.UTC(2026, 11, 21, 18) };
+  const model = new ScriptedModel();
+  const root = join(tmp.root, "data");
+  const app: App = createApp({
+    dataRoot: root,
+    publicOrigin: "http://127.0.0.1:1",
+    mailer: memoryMailer(),
+    embedder: null,
+    spawner: () => ({ pid: 4242 }),
+    now: () => clock.at,
+    storeClock: () => clock.at,
+    alerts: { to: "ops@example.test", volume: () => ({ total: 1e12, used: 1 }) },
+    demo: { model, minSolveMs: 0, safetyModel: null },
+  });
+  closers.push(() => app.close());
+  await app.start();
+  const { base, close } = await listen(app.server);
+  closers.push(close);
+  let cookie: string | null = null;
+  const go = async (path: string, body?: Body): Promise<Body> => {
+    const res = await fetch(`${base}${path}`, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { origin: "https://counterparts.ai", ...(cookie === null ? {} : { cookie }), ...(body === undefined ? {} : { "content-type": "application/json" }) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    const set = /^(cp_demo=[^;]+)/.exec(res.headers.get("set-cookie") ?? "");
+    if (set !== null) cookie = set[1]!;
+    const text = await res.text();
+    assert.equal(res.status, 200, text);
+    return JSON.parse(text) as Body;
+  };
+  const say = async (text: string, ...tools: Tool[]): Promise<Body> => {
+    clock.at += 60_000;
+    for (const tool of tools) model.push(() => ({ tool }));
+    model.push(() => ({ text: "All right." }));
+    if (cookie !== null) return go("/demo/turn", { text });
+    const c = await go("/demo/challenge");
+    return go("/demo/turn", { text, proof: { token: c["token"], nonce: solveProof(c["token"] as string, c["bits"] as number) } });
+  };
+  const rows = (table: string): Body[] => {
+    const db = openDb(join(root, "demo", "demo.sqlite"));
+    try {
+      return db.all<Body>(`SELECT * FROM ${table}`);
+    } finally {
+      db.close();
+    }
+  };
+  const storeId = (): string => rows("visitors")[0]!["store_id"] as string;
+  /** Each id in the store now: live, earlier (corrected or replaced), held for the erase, or erased. */
+  const inStore = (ids: readonly string[]): Promise<string[]> =>
+    app.tenants.withTenant(storeId(), {}, (t, server) =>
+      t.serial(async () => {
+        const store = server.counterpart.store;
+        return ids.map((id) => {
+          const row = store.row(id);
+          if (row === undefined || (store.deniedIds().includes(id) && store.holdState(id) === null)) return "erased";
+          return store.isHeld(id) ? "held" : row.archived !== 0 || row.superseded_by !== null ? "earlier" : "live";
+        });
+      }),
+    );
+  /** Nowhere in the demo's own tables, nor in what the state door says beside the chat's lines. */
+  const nowhere = async (words: string): Promise<void> => {
+    const { lines: _lines, ...rest } = await go("/demo/state?debug=1");
+    assert.ok(!JSON.stringify(rest).includes(words), "the state door");
+    for (const t of ["kept", "kept_marks", "kept_state", "step_log", "steps", "forgotten"]) assert.ok(!JSON.stringify(rows(t)).includes(words), t);
+  };
+  return { app, clock, model, go, say, rows, inStore, nowhere };
+}
+const remember = (input: Body): Tool => ({ name: "remember", input: { about: "owner", ...input } });
+const recall = (id: string): Tool => ({ name: "recall", input: { ids: [id] } });
+const forget = (id: string): Tool => ({ name: "delete_memory", input: { id } });
+const undo = (id: string): Tool => ({ name: "delete_memory", input: { id, undo: true } });
+
+const A = "They have two hens called Brindlewick and Tansy.";
+const B = "They have one old goose called Brindlewick, not two hens.";
+const C = "They have one old goose called Brindlewick, who is nine.";
+const STAYS = "They are learning to play the accordion.";
+
+/** A, corrected to B, updated to C; and one memory of its own. */
+async function chain(v: Awaited<ReturnType<typeof visitor>>): Promise<[string, string, string]> {
+  const id = (b: Body, text: string): string => kept(b).find((k) => k.text === text)!.id;
+  const a = id(await v.say("Two hens, and accordion lessons.", remember({ text: A }), remember({ text: STAYS })), A);
+  const b = id(await v.say("I made up the hens: one old goose.", remember({ text: B, updates: a, how: "corrected" })), B);
+  const c = id(await v.say("He's nine.", remember({ text: C, updates: b })), C);
+  return [a, b, c];
+}
+
+describe("undoing a forget", () => {
+  test("brings back the memory and its earlier versions, marked as they were; a second forget takes them all, and the timer erases them", async () => {
+    const v = await visitor();
+    const ids = await chain(v);
+    const [, , c] = ids;
+    const was = (await v.go("/demo/state"))["kept"] as Kept[];
+    const stored = await v.inStore(ids);
+    assert.deepEqual(was.filter((k) => ids.includes(k.id)).map((k) => k.state), ["corrected", "replaced", undefined]);
+
+    assert.deepEqual(states(await v.say("Forget the goose.", recall(c), forget(c))), [[STAYS, undefined]]);
+    assert.deepEqual(await v.inStore(ids), ["held", "held", "held"]);
+    await v.nowhere("Brindlewick");
+
+    // Later, near the end of the window: all three come back.
+    v.clock.at += 20 * HOUR;
+    const back = await v.say("No, bring that back.", { name: "recall", input: { handle: "deleted" } }, undo(c));
+    assert.deepEqual(states(back), [[STAYS, undefined], [A, "corrected"], [B, "replaced"], [C, undefined]]);
+    const by = (b: Kept[]): (string | undefined)[] => ids.map((id) => b.find((k) => k.id === id)!.stateBy);
+    assert.deepEqual(by(kept(back)), by(was), "and by which memory");
+    assert.deepEqual(back["forgotten"], []);
+    assert.deepEqual(await v.inStore(ids), stored, "in the store as before the forget");
+    assert.deepEqual(states(await v.go("/demo/state")), states(back), "a reload says the same");
+
+    // The first forget's time comes: nothing is erased.
+    v.clock.at += 10 * HOUR;
+    assert.equal(await v.app.finishDueHolds(), 0);
+    assert.deepEqual(await v.inStore(ids), stored);
+
+    // Forgotten again: every version, for its own 24 hours.
+    const again = await v.say("Forget it after all.", recall(c), forget(c));
+    assert.deepEqual(states(again), [[STAYS, undefined]]);
+    assert.equal((again["forgotten"] as unknown[]).length, 1);
+    assert.deepEqual(await v.inStore(ids), ["held", "held", "held"]);
+    await v.nowhere("Brindlewick");
+    v.clock.at += 23 * HOUR;
+    assert.equal(await v.app.finishDueHolds(), 0);
+    v.clock.at += 2 * HOUR;
+    assert.equal(await v.app.finishDueHolds(), 3);
+    assert.deepEqual(await v.inStore(ids), ["erased", "erased", "erased"]);
+    assert.deepEqual(states(await v.say("Hi again.")), [[STAYS, undefined]]);
+    await v.nowhere("Brindlewick");
+  });
+
+  test("each version undone by its own id, then forgotten: all of them go", async () => {
+    const v = await visitor();
+    const ids = await chain(v);
+    const [a, b, c] = ids;
+    await v.say("Forget the goose.", recall(c), forget(c));
+    const back = await v.say("Bring it all back.", { name: "recall", input: { handle: "deleted" } }, undo(a), undo(b), undo(c));
+    assert.deepEqual(states(back), [[STAYS, undefined], [A, "corrected"], [B, "replaced"], [C, undefined]]);
+    await v.say("Forget it.", recall(c), forget(c));
+    assert.deepEqual(await v.inStore(ids), ["held", "held", "held"]);
+    await v.nowhere("Brindlewick");
+  });
+
+  test("undone and forgotten again in one message: all held; forgotten and undone in one: all there", async () => {
+    const v = await visitor();
+    const ids = await chain(v);
+    const [, , c] = ids;
+    const stored = await v.inStore(ids);
+    await v.say("Forget the goose.", recall(c), forget(c));
+    assert.deepEqual(states(await v.say("Back. No, forget it.", undo(c), forget(c))), [[STAYS, undefined]]);
+    assert.deepEqual(await v.inStore(ids), ["held", "held", "held"]);
+    await v.say("Back, please.", undo(c));
+    const both = await v.say("Forget it. No, keep it.", forget(c), undo(c));
+    assert.equal(kept(both).length, 4);
+    assert.deepEqual(await v.inStore(ids), stored);
+  });
+
+  test("an earlier version another forgotten memory had replaced too stays forgotten until that one is back", async () => {
+    const v = await visitor();
+    const id = (b: Body, text: string): string => kept(b).find((k) => k.text === text)!.id;
+    const [X, Y, Z] = ["They keep bees behind the Quillmoor allotment.", "They keep two hives of bees behind the Quillmoor allotment.", "They keep three hives of bees behind the Quillmoor allotment."] as const;
+    const x = id(await v.say("Bees at Quillmoor.", remember({ text: X })), X);
+    const y = id(await v.say("Two hives.", remember({ text: Y, updates: x })), Y);
+    const z = id(await v.say("Three now.", remember({ text: Z, updates: x })), Z);
+    await v.say("Forget the two.", recall(y), forget(y));
+    await v.say("And the three.", recall(z), forget(z));
+    assert.deepEqual(await v.inStore([x, y, z]), ["held", "held", "held"]);
+    const one = await v.say("Bring back the three.", undo(z));
+    assert.deepEqual(kept(one).map((k) => k.id), [z]);
+    assert.equal((await v.inStore([x]))[0], "held");
+    const two = await v.say("And the two.", undo(y));
+    assert.deepEqual(kept(two).map((k) => k.id).sort(), [x, y, z].sort());
+    assert.notEqual(kept(two).find((k) => k.id === x)!.state, undefined, "still an earlier version");
+  });
+
+  test("the instructions say so", () => {
+    assert.ok(DEMO_FRAME.includes("Deleting a memory takes its earlier versions with it, and undoing that delete (within 24 hours) brings them back with it, still marked replaced or corrected."));
+  });
+});
