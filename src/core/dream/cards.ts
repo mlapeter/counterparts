@@ -855,7 +855,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
       // NO LONGER TRUE (decision 18): off, and nothing is held for it.
       const stale = new Set(strings(item["noLonger"]));
       if (stale.has("relation")) r = { ...r, role: null };
-      if (dead) for (const x of r.facts) if (!pastTense(store.row(x)?.body ?? "")) stale.add(x);
+      if (dead) for (const x of r.facts) if (!pastTense(store.row(x)?.body ?? "", who.names)) stale.add(x);
       for (const x of stale) if (x !== "relation" && !r.facts.includes(x) && !r.best.some((b) => b.id === x)) refused.push(`${id}: noLonger ${x}: not on this card`);
       if (dead) for (const x of r.facts) if (stale.has(x)) for (const s of cardFactOf(store.row(x))?.sources ?? []) again.add(s);
       for (const x of r.facts) if (stale.has(x) && store.row(x)?.archived === 0) store.archive(x, CARD_FACT_REASON);
@@ -901,6 +901,8 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
         const says = rows.filter((x) => x.said_by !== "inferred" && statesRelation(wordsOf(x), is, who.names, owners, x.said_by === "owner"));
         const before = r.role === null ? null : weakest(Object.keys(r.role.at).map((x) => store.row(x)).filter((x): x is MemoryRow => x !== undefined));
         if (!(RELATIONS as readonly string[]).includes(is)) refused.push(`${id}: relation is one of ${RELATIONS.join(", ")}`);
+        // Said again as it stands: nothing to do, and nothing to refuse.
+        else if (r.role?.is === is && says.length === 0) r = { ...r };
         else if (rows.length !== from.length || says.length === 0) refused.push(`${id}: relation left empty, no memory shown says it`);
         else if (r.role !== null && r.role.is !== is && sureness(weakest(says)) < sureness(before)) refused.push(`${id}: relation kept, the one on the card is better founded`);
         else r = { ...r, role: { is, at: Object.fromEntries(says.map((x) => [x.id, x.content_hash])) } };
@@ -951,7 +953,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
             continue;
           }
         }
-        if (dead && !pastTense(raw)) {
+        if (dead && !pastTense(raw, who.names)) {
           no("they have died: past tense only");
           for (const x of from) again.add(x);
           continue;
@@ -971,7 +973,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
         const date = rows.map((x) => x.learned_on ?? "").reduce((a, b) => (b > a ? b : a), "");
         const live = r.facts.map((x) => store.row(x)).filter((x): x is MemoryRow => x !== undefined && x.archived === 0);
         const over = typeof f["replaces"] === "string" && f["replaces"].length > 0 ? live.find((x) => x.id === f["replaces"]) : undefined;
-        if (typeof f["replaces"] === "string" && f["replaces"].length > 0 && over === undefined) {
+        if (typeof f["replaces"] === "string" && f["replaces"].length > 0 && over === undefined && !stale.has(f["replaces"])) {
           no("replaces is not a fact on this card");
           continue;
         }

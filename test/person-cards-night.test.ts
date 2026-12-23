@@ -751,6 +751,16 @@ describe("fair to the person on the card (decisions 16 to 20)", () => {
     expect(using((c) => c.store.row(fact)?.archived)).toBe(1);
   });
 
+  test("after a death: the past-tense fact replaces the present one the same night, and no best memory says he still does", async () => {
+    const { wen, src, fact } = await partner();
+    const died = await remember("Wennick died on Sunday.");
+    const taught = await remember("Wennick taught me to splice rope when I was nine.");
+    const n = await night(() => one(wen, { ended: "died", endedFrom: [died], facts: [{ text: "Practised brass each evening.", from: [src], replaces: fact }], best: [src, taught] }));
+    expect(n.refused.filter((x) => x.includes("replaces"))).toEqual([]);
+    expect(texts(wen)).toEqual(["Practised brass each evening."]);
+    expect(card(wen)?.best.map((b) => b.id)).toEqual([taught]);
+  });
+
   test("a death that wasn't one is put right, and stays so", async () => {
     const { wen } = await partner();
     const joke = await remember("Wennick died on stage in the second act, to great applause.");
@@ -765,10 +775,12 @@ describe("fair to the person on the card (decisions 16 to 20)", () => {
 
   for (const said of ["Wennick and I broke up.", "Wennick and I split up in June.", "Wennick left me last week, out of nowhere.", "Wennick and I are separated.", "Wennick and I got divorced."]) {
     test(`an ending: ${said}`, async () => {
-      const { wen } = await partner();
+      const { wen, src } = await partner();
       const id = await remember(said);
       expect(card(wen)).toBeNull();
-      const n = await night(() => one(wen, { ended: "over", endedFrom: [id], relation: "former-partner", relationFrom: [id] }));
+      const n = await night(() => one(wen, { ended: "over", endedFrom: [id], relation: "former-partner", relationFrom: [id], best: [src] }));
+      // "My partner Wennick practises ..." is not what an ex's card says.
+      expect(card(wen)?.best).toEqual([]);
       expect(n.read).toContain("MAY HAVE ENDED");
       expect(n.refused).toEqual([]);
       expect(card(wen)).toMatchObject({ role: "former-partner", over: true, died: false });
@@ -822,6 +834,9 @@ describe("fair to the person on the card (decisions 16 to 20)", () => {
     switchOn();
     const wen = person("Wennick");
     const angry = await remember("Wennick is a selfish liar and has a drinking problem.");
+    await night(() => one(wen, { best: [angry] }));
+    expect(card(wen)).toBeNull();
+    nextDay();
     const told = await remember("Tamsin told me Wennick is thinking of leaving her husband.");
     const letter = await remember("A letter claims Wennick keeps geese.");
     const name = await remember("Wennick used to be called Osric.");
@@ -852,7 +867,7 @@ describe("fair to the person on the card (decisions 16 to 20)", () => {
     expect(using((x) => cardRecord(x.store, wen).role)).toBe(null);
   });
 
-  for (const said of ["Please don't bring Wennick up again.", "Leave Wennick out of it.", "Forget about Wennick.", "I don't want to talk about Wennick anymore; don't bring Wennick up."]) {
+  for (const said of ["Please don't bring Wennick up again.", "Leave Wennick out of it.", "Please don't bring Wennick up for a while, it still stings.", "Forget about Wennick.", "I don't want to talk about Wennick anymore; don't bring Wennick up."]) {
     test(`out of sight at once, for good, the memories untouched: ${said}`, async () => {
       const { wen, src } = await partner();
       const ask = await remember(said);

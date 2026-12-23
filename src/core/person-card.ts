@@ -17,7 +17,7 @@
  */
 import { Confidences, HOLD_REACH_DAYS, holdAsk, soundsConfided, tellingWords } from "./confided.js";
 import { SAME_SAID_SOURCES, unsettledAmong } from "./recall/standing.js";
-import { asksToLeaveOut, pastTense, saysDied, saysEnded, unfair } from "./card-words.js";
+import { asksToLeaveOut, heardFrom, pastTense, saysDied, saysEnded, saysTheyArePartners, sensitive, unfair } from "./card-words.js";
 import { cardFactOf } from "./store/card-fact.js";
 import type { SaidBy, Store } from "./store/index.js";
 import type { ContradictionRow, MemoryRow } from "./store/index.js";
@@ -517,7 +517,7 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
     for (const id of rec.facts) {
       if (doubt.has(id) || checks.factBlocked(id, allow) !== null) continue;
       const row = store.row(id) as MemoryRow;
-      if (givenAway(id, row.body) || unfair(row.body, row.said_by) !== null || (died && !pastTense(row.body))) continue;
+      if (givenAway(id, row.body) || unfair(row.body, row.said_by) !== null || (died && !pastTense(row.body, known))) continue;
       facts.push({ id, text: row.body, saidBy: saidByOf(row.said_by), date: row.learned_on ?? null });
     }
     facts.sort((a, b) => (a.date === b.date ? 0 : (a.date ?? "") < (b.date ?? "") ? 1 : -1));
@@ -527,6 +527,8 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
       if (doubt.has(b.id) || checks.bestBlocked(b.id, allow) !== null) continue;
       const title = cardTitle(store.row(b.id) as MemoryRow);
       if (title.length === 0 || givenAway(b.id, title)) continue;
+      // Its title is on the card like a fact: as fair to them, and after a death not of someone living.
+      if (unfair(title, store.row(b.id)?.said_by ?? null) !== null || (died && !pastTense(title, known)) || (over?.how === "ended" && saysTheyArePartners(title)) || (known.size > 0 && sensitive(title) && heardFrom(title, known, owners) !== null)) continue;
       best.push({ id: b.id, title });
     }
     if (facts.length === 0 && best.length === 0) return null;

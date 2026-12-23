@@ -246,7 +246,16 @@ dreamer is the model (a background agent the session launches), outside this pro
   and became (`before`, `after`: ids only), and `undoCardsNight` puts one back: with its night's dream
   (`dream --undo`) or alone (`dream --undo-cards [run]`). What a later night changed stays; what the night
   called a confidence stays one, and nothing one gives away comes back; what it read as a request no longer
-  is one. All of it or none; what was deleted since is skipped and counted. A card fact is never merged, folded, reflected on or
+  is one. All of it or none; what was deleted since is skipped and counted.
+  FAIR TO THE PERSON (2026-12-23; the words in `../card-words.ts`, no store and no writes). A plain request
+  ("don't bring them up again") puts that person out of sight at once, for good (`person.out`; the night may
+  read one in words of no list, `leaveOut`; `person-cards-show hide|unhide`); the card only. A death, a
+  break-up, a divorce or an estrangement told since hides the whole card until a night says which it is
+  (`ended`, `endedFrom`; the record's `over`): then no place at the start, and after a death only what is
+  plainly past. Only a newer memory lifts one; an undo leaves it waiting. `noLonger` takes a fact or a
+  relation off and holds nothing. `unfair` refuses character, illness (one switch,
+  `HEALTH_SAID_BY_OWNER`) and former names, when written and again when shown; a claim that is somebody
+  else's says whose, and a private one is refused. `clearCards` erases every card fact. A card fact is never merged, folded, reflected on or
   deduplicated (`showable`, `sleep/dedup`), nor given to the page writer, the tagging or any other model
   but the cards' own ask (`test/person-cards-readers.test.ts` lists every wide read), and a hold on its source, or on the copy its source was joined
   into, holds it too. A dream started in chat, and a hosted one, write no cards yet.

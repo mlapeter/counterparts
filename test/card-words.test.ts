@@ -57,9 +57,13 @@ test("said of the living", () => {
 });
 
 test("said of then, and together again", () => {
-  each(["Practised brass each evening.", "Grew up on a barge.", "Was a clockmaker.", "Once swam the bay."], pastTense, true);
+  each(["Practised brass each evening.", "He only ate toast cut in triangles.", "Grew up on a barge.", "Was a clockmaker.", "Once swam the bay."], pastTense, true);
   each(["Allergic to walnuts.", "Vegetarian.", "Keeps bees.", "The red boat."], pastTense, false);
   each(["Wennick and I are back together.", "Wennick and I got back together in May.", "Wennick rang. We made up."], (t) => saysTogetherAgain(t, W), true);
+  each(["My father Wennick taught me rope.", "Wennick grew up on a barge."], (t) => pastTense(t, W), true);
+  each(["My father Wennick keeps bees and learned it late.", "Wennick makes jam from what she picked."], (t) => pastTense(t, W), false);
+  each(["Don't mention Wennick this week.", "Please don't bring Wennick up for a while."], (t) => asksToLeaveOut(t, W), true);
+  each(["Don't bring Wennick up for the committee post."], (t) => asksToLeaveOut(t, W), false);
   each(["Wennick and I are not back together.", "If Wennick and I got back together.", "Wennick and Pell are back together."], (t) => saysTogetherAgain(t, W), false);
 });
 

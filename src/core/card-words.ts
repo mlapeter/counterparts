@@ -46,9 +46,9 @@ export const namesPerson = (text: string, names: Iterable<string>): boolean => m
 // ── "don't bring them up again" ─────────────────────────────────────────────
 
 /** What may follow the name when nothing narrows the ask: "don't mention Sam at the party" is about the party. */
-const TAIL = "(?=\\s*(?:[.,;:!?)\\u2014-]|$)|\\s+(?:up\\s*(?:[.,;:!?)]|$)|again|any ?more|ever|to me|with me|around me|please|for now|right now|now|today|until|unless|at all|here|in here|when|while|if|and|because|or|either)\\b)";
+const TAIL = "(?=\\s*(?:[.,;:!?)\\u2014-]|$)|\\s+(?:up\\s*(?:[.,;:!?)]|$)|again|any ?more|ever|to me|with me|around me|please|for (?:now|a (?:while|bit|few \\p{L}+)|some time|the moment|the time being)|this (?:week|month|year|morning|evening|weekend)|tonight|right now|now|today|until|unless|at all|here|in here|when|while|if|and|because|or|either)\\b)";
 const THEM = `(?:(?:the (?:subject|topic) of |anything (?:more )?about |stuff about |things about |all this about )?${P})(?!'s)`;
-const RAISE = `(?:bring(?:ing)? (?:${THEM} up(?!\\s+(?:to (?!me\\b)|the|there|here|with|on|for))|up ${THEM})|mention(?:ing)? ${THEM}|(?:talk|speak)(?:ing)? (?:to me )?(?:about|of) ${THEM}|ask(?:ing)?(?: me)? about ${THEM}|remind(?:ing)? me (?:of|about) ${THEM}|rais(?:e|ing) ${THEM}|show(?:ing)? me ${THEM}|tell(?:ing)? me about ${THEM})${TAIL}`;
+const RAISE = `(?:bring(?:ing)? (?:${THEM} up(?!\\s+(?:to (?!me\\b)|the|there|here|with|on|for (?!now|a |some |the (?:moment|time))))|up ${THEM})|mention(?:ing)? ${THEM}|(?:talk|speak)(?:ing)? (?:to me )?(?:about|of) ${THEM}|ask(?:ing)?(?: me)? about ${THEM}|remind(?:ing)? me (?:of|about) ${THEM}|rais(?:e|ing) ${THEM}|show(?:ing)? me ${THEM}|tell(?:ing)? me about ${THEM})${TAIL}`;
 /** Where an ask begins: a sentence, a clause, or after "please", "asked me", "I want you". */
 const ASK = "(?:^|[,;:\\u2014-]\\s*|\\b(?:please|so|and|but|just|also|again|now|let's|ok|okay|(?:asked|told|wants?|wanted|like|need|needs|beg|begged)(?: me| you| us)?|can you|could you|would you) )";
 const NEVER = "(?:don't|do not|dont|never|not to|never to|to not|to stop|to never|not|stop|quit|no need to|please stop|try not to)";
@@ -116,9 +116,17 @@ export function presentTense(text: string): boolean {
   return /[^su]s$/u.test(first) && !/^(?:was|his|hers|its|yes|always|sometimes|perhaps)$/u.test(first);
 }
 
-const THEN = /\b(?:was|were|had|did|used to|once|\p{L}{2,}ed|grew|kept|taught|made|wrote|sang|ran|built|knew|told|gave|went|came|took|drew|swam|rode|drove|spoke|spent|left|met|won|sold|bought|brought|thought|felt|found|held|read aloud|said|slept|wore|began|fed|bred|led|sent|stood|threw|caught|fought|sewed|wove|grown|born)\b/iu;
+const THEN = /\b(?:was|were|had|did|used to|once|\p{L}{2,}ed|grew|kept|taught|made|wrote|sang|ran|built|knew|told|gave|went|came|took|drew|swam|rode|drove|spoke|spent|left|met|won|sold|bought|brought|thought|felt|found|held|read aloud|said|slept|wore|began|fed|bred|led|sent|stood|threw|caught|fought|wove|grown|born|ate|drank|sat|lay|lit|fell|forgot|forgave|got|hid|hung|heard|laid|lent|lost|meant|paid|rang|rose|shook|shone|stole|struck|swept|swore|tore|woke|wept|blew|broke|chose|dug|flew|dreamt|learnt|spelt|knelt|leapt|bent|spun|bit|beat)\b/iu;
 /** Is it plainly said of then? "Allergic to walnuts." says neither, so it isn't: after a death, nothing doubtful is shown. */
-export const pastTense = (text: string): boolean => !presentTense(text) && THEN.test(plain(text));
+export function pastTense(text: string, names: Iterable<string> = []): boolean {
+  // "My father Halvard keeps bees": what he does is what comes after his name.
+  const marked = markPerson(text, names);
+  const does = [...marked.matchAll(/(?:^(?:my|our) \p{L}+,? )?§,? (.+)/giu)].map((m) => m[1] as string);
+  return !presentTense(text) && !does.some((d) => presentTense(d)) && THEN.test(plain(text));
+}
+
+/** "My wife Oda ..." on the card of someone it is over with. */
+export const saysTheyArePartners = (text: string): boolean => /\b(?:my|our) (?:wife|husband|partner|girlfriend|boyfriend|spouse|fianc[ée]e?)\b/iu.test(plain(text));
 
 /** Are the owner and this person together again? */
 export function saysTogetherAgain(text: string, names: Iterable<string>): boolean {
