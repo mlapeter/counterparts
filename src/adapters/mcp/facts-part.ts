@@ -24,7 +24,7 @@ import { FORGOTTEN_REASONS, isFoldPair } from "../../core/recall/standing.js";
 import { STOPWORDS } from "../../core/recall/reference.js";
 import { tokenize } from "../../core/store/index.js";
 import type { ContradictionRow, RecallRow, Store } from "../../core/store/index.js";
-import { addDays, localDate, parseCalendarDate } from "../../core/time.js";
+import { addDays, parseCalendarDate } from "../../core/time.js";
 import { focusWithRequest } from "./deliberate.js";
 
 /** A folded memory's words are whole up to this. */
@@ -66,15 +66,12 @@ interface PartWords {
 export interface FoldPart extends PartFacts, PartWords {
   /** Its title, when neither its words nor a `part:` line above say it. */
   readonly title?: string;
-  /** When it, or the summary it is in, went into the one above. */
-  readonly foldedOn: string;
   /** The best match of the others from after this one: its title, or its opening; and how many more there are. */
   readonly later?: PartFacts & PartWords & { readonly more: number };
 }
 
 export interface PartInput {
   readonly store: Store;
-  readonly zone: string;
   /** Every pair, those closed through another included. */
   readonly pairs: readonly ContradictionRow[];
   /** The step the page itself folds by: an earlier memory to the one that holds now. */
@@ -319,7 +316,6 @@ export function partFinder(input: PartInput): (summary: string, matched: Readonl
           ...factsOf(row, named),
           ...(titled ? { title: title.replace(/\s+/g, " ").trim() } : {}),
           ...wordsOf(flat, input.weights, flat.length <= FACTS_PART_CHARS ? FACTS_PART_CHARS : PART_CUT_CHARS, title),
-          foldedOn: localDate((steps[steps.length - 1] as ContradictionRow).updated_at, input.zone),
           ...(later[0] === undefined ? {} : { later: { ...laterOf(later[0], named), more: later.length - 1 } }),
         };
       }

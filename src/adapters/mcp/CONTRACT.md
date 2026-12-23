@@ -1077,14 +1077,14 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
 - **[M]** **The folded memory that matched, under its summary** (2026-12-22, lightly held;
   `facts-part.ts`; switch `recall.FACTS_FOLD_PART`). Under each summary shown with its
   words, one line for the one folded memory in it that matched best, by the score it
-  already had, with its speaker and status: `earlier (you said · done · learned 10-26),
-  folded into the memory above on 10-31; the memory above is later: "…"`. Whole up to 1,200
+  already had, with its speaker and status: `earlier part of this
+  (you said · done · learned 10-26): "…"`. Whole up to 1,200
   characters, then cut at a sentence end; its id when cut, or when no `part:` line gives it.
   **Never an old state as the only word**: when a newer memory in the same summary also
   matched and passes every rule here, the best match of them (the newest on ties) is in the same line, `; later: "…"
   (you said · done · learned 10-29)`, by its title, or about 90 characters of its opening when
   the title says little; the two are shown together or not at all. When more passed, their
-  number: `; 1 more newer one in it matched`. Newer is saved later and not about a time more
+  number: `; +1 newer`. Newer is saved later and not about a time more
   than 30 days before the day the first one was learned; the first one's event date is not
   asked (a trip still to come is cancelled before it). For one that matched but was
   changed since, its last replacement is named, itself, even if folded since, at the match's
@@ -1101,8 +1101,7 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   summary it went into, the one on the page included), that is in an unsettled pair or
   disagrees with another, or was rewritten since; one outside the window asked; one removed or held for
   deletion, or made from one that was, however far back; one closed by the folder setting, or
-  another project's work (`Counterpart#anotherProjects`, ambient recall's rule). In a fold of a
-  fold the date is when its summary went into the one shown.
+  another project's work (`Counterpart#anotherProjects`, ambient recall's rule).
 - **[M]** **The title tail** (2026-10-20, from the benchmark loss read; helps real recall
   too; lightly held, revisit ~10-27 — an experiment, Mike's go via BENCHMARK). After the
   page's results, up to `FACTS_TAIL_SIZE` (20) of the next matches in rank order, one line

@@ -166,8 +166,8 @@
  * out, with the reason. `page: N` pages in a stable order. Unknown fields say
  * so ("speaker unknown"): most rows predate v12. The whole answer stays under
  * `RECALL_RESULT_CHARS`, but for the line under a summary: the folded memory
- * in it that matched best, `earlier (learned …), folded into the memory above
- * on …` (`facts-part.ts`, 2026-12-22), in a room of its own (`FACTS_PARTS_SHARE`).
+ * in it that matched best, `earlier part of this (learned …): "…"`
+ * (`facts-part.ts`, 2026-12-22), in a room of its own (`FACTS_PARTS_SHARE`).
  *
  * Pure: reads only, writes nothing — the console's `ask` runs it on a
  * read-only store. NO MODEL CALL.
@@ -1808,7 +1808,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
       if (r !== undefined && score >= FACTS_WEAK_FRACTION * bar && ok?.(r) !== false) matched.set(id, score);
     }
     if (matched.size === 0) return item;
-    finder ??= partFinder({ store, zone, pairs: allPairs, nowOf, rows, denied, read, learnedOf: (r) => learnedOf(r, zone), readerOf: (id) => readerOf(store.row(id)), weights: w.weights, ...(ctx.mayShow === undefined ? {} : { mayShow: ctx.mayShow }) });
+    finder ??= partFinder({ store, pairs: allPairs, nowOf, rows, denied, read, learnedOf: (r) => learnedOf(r, zone), readerOf: (id) => readerOf(store.row(id)), weights: w.weights, ...(ctx.mayShow === undefined ? {} : { mayShow: ctx.mayShow }) });
     const within = (id: string): boolean => {
       const r = rows.get(id) ?? (denied.has(id) ? undefined : (store.row(id) as RecallRow | undefined));
       return r !== undefined && (ok === undefined ? window === null || inWindow(r, window, time?.clock ?? null, zone, chapterDates, due) !== null : ok(r));
@@ -2768,7 +2768,7 @@ export function renderFactsShown(r: FactsResult): {
  * id, in page order: the first, then those that fit `FACTS_PARTS_SHARE` of a
  * `page` this long:
  *
- *      earlier (you said · done · learned 10-26), folded into the memory above on 10-31; the memory above is later: "…"; later: "…" (you said · done · learned 10-29)
+ *      earlier part of this (you said · done · learned 10-26): "…"; later: "…" (you said · done · learned 10-29); +1 newer
  */
 function partLines(items: readonly FactItem[], today: string, page: number): Map<string, string> {
   const out = new Map<string, string>();
@@ -2781,8 +2781,8 @@ function partLines(items: readonly FactItem[], today: string, page: number): Map
       const all = partSaid(x, today);
       return all === "" ? "" : ` (${all})`;
     };
-    const later = p.later === undefined ? "" : `; later: "${p.later.words}"${partTail(p.later)}${said(p.later)}${p.later.more === 0 ? "" : `; ${p.later.more} more newer ${p.later.more === 1 ? "one" : "ones"} in it matched`}`;
-    const line = `   earlier${said(p)}, folded into the memory above on ${shortDate(p.foldedOn, today)}; the memory above is later: ${p.title === undefined ? "" : `${p.title}: `}"${p.words}"${partTail(p)}${later}`;
+    const later = p.later === undefined ? "" : `; later: "${p.later.words}"${partTail(p.later)}${said(p.later)}${p.later.more === 0 ? "" : `; +${p.later.more} newer`}`;
+    const line = `   earlier part of this${said(p)}: ${p.title === undefined ? "" : `${p.title}: `}"${p.words}"${partTail(p)}${later}`;
     // One too long for what is left doesn't end it: a shorter one below may still
     // fit, and takes nothing from the better results, whose turn came first.
     if (used > 0 && used + line.length + 1 > most) continue;
