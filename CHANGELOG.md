@@ -1,5 +1,63 @@
 # Changelog
 
+## 0.4.11 — 2026-12-27
+
+Worth updating for. Pause and the filter that takes secrets out are more exact, and the filter now takes payment card numbers and US Social Security numbers too. Recall is better at old facts, long memories and people with titles ("Mrs. Tamsley").
+
+**To update:** npm: `npm install -g counterparts@latest` (or `bun add -g counterparts@latest`). Plugin or sidebar: in Claude Code, `/plugin` → Marketplaces → counterparts → **Update marketplace**. Then quit every open Claude Code session, and the dashboard and Claude Desktop if you use them, and start them again: one left open keeps running the old version, without these fixes. You don't need to run `counterparts connect`.
+
+No store-format change, and nothing you've saved is rewritten. To go back: `counterparts disconnect`, install 0.4.10, `counterparts connect`. 0.4.10 opens the same memory, and a folder you paused stays paused.
+
+**Privacy**
+
+- **Pause is more exact, in Claude Code and Codex.** What you send while a folder is paused isn't saved or found in past sessions, and neither is the reply. In Claude Code, if you type it into a reply that's already running, the rest of that reply isn't saved either, until your next message with memory on. There may still be rare cases this doesn't catch.
+- **Card numbers and Social Security numbers are taken out before anything is saved.** This catches the usual ways of writing them, not every one. Tracking, order and other numbers are left alone when the words beside them say what they are. Memories you already have aren't changed.
+- **The filter takes door, lock, gate, alarm, keypad, garage and backup codes with their digits.** Dates, zip codes, area codes and promo codes are kept.
+- **You're told when something was taken out:** "A card number was removed before saving; the rest was kept."
+- **The README and manual say plainly what the filter leaves in.** Email addresses, phone numbers and other contact details are kept if you or your AI save them. You can forget any memory.
+- **You can save something again after deleting it.** If the same words come up again later and are saved, they're kept as new.
+
+**Recall**
+
+- **An old fact keeps its "Earlier" label.** When the memory that replaced it has faded, recall still says the old one is earlier, and points to the newest memory it has.
+- **A long memory shown in part ends on a whole sentence.** When you ask recall for facts, it says how much was left out. A sentence it recognises as a request not to tell someone is shown too, even from the part left out. Your AI can still tell: this only shows it the request. Recall answers are about 8 to 11% longer.
+- **"Mrs. Tamsley" and "Dr. Patel" each get their own card.** Everyone with a title used to share one card called "Mrs" or "Dr". Those old cards are put away the next night. Your memories aren't touched.
+- **When a weekly summary comes up for something you said, its line names the memory that matched,** not only the summary.
+- **"What happened 12-12 and 12-13?" searches both days.**
+- **A recall question that names no mode is answered.** It's a facts search, and the answer says so. Thanks to anh-chu for the report.
+- **A search of past sessions that finds nothing says a memory may still have it.**
+
+**Saving**
+
+- **Saying the same thing twice settles itself.** When a new memory says almost exactly what an older one says, the new one stands and the older one is shown as earlier. Your AI is told, and can undo it. Two that differ in a name, a day, a number or a "not" are both kept.
+- **When one session passes on what another saved, the two are linked** and shown together, marked "same as". Both are kept.
+- **Your words are marked as yours.** When a new memory replaces something you said, your counterpart is told those were your words, so a guess doesn't quietly take their place.
+- **Finishing something closes it cleanly.** A memory that closes an open item no longer keeps the old "asked" or "planned" mark or the old title.
+- **A finished item no longer closes the wrong question.** When your AI marks something done against an open item that clearly has nothing to do with it, the item stays open and your AI is asked.
+- **Fewer wrong "this may answer an open item" notes.** They now come only when something was done. At the end of a session, only an open item from another folder is named.
+- **A session written up later isn't saved twice.** What was already saved in the same words is skipped, and an entry that may already be settled says by what.
+- **Sending the same words twice keeps both turns,** when the first was cut off before a reply and they're more than five seconds apart.
+- **Memories ask for every feeling, with its level** (faint, mild, ordinary, strong, overwhelming), and more feeling words are understood, such as festive, looking forward, hurried and frantic.
+- **The first meeting opens "Hi, I have Counterparts now",** and the dashboard's Memories page says "I'm your counterpart", whichever AI you use.
+- **The first meeting keeps your name as your name** when your AI passes it as a sentence ("Their name is Sam."), and one answer is kept once.
+
+**Settings and upkeep**
+
+- **A checklist for smaller models.** If a small model writes your memory, add `"writer": {"tier": "small"}` to `~/.counterparts/claude-code.json`. Claude Code's and Codex's saving tools then carry a short checklist. Without it, nothing changes.
+- **When the night's catch-up fails, its log says why,** such as a lost sign-in (Claude Code).
+- **The end-of-session ask also asks whether a memory's one line was enough** without opening it.
+- **For stores that opted in to session experiments:** the one that held back low-rated memories has ended, and the one that shows standing preferences in full is narrower and runs to 2027-01-12. `counterparts probe-oq4 --since YYYY-MM-DD` counts from a day on.
+
+**Hosted** (already live; nothing to update)
+
+- **ChatGPT is no longer labelled beta,** its setup steps match its screens, and it's asked to save without announcing it. Paste the new instructions block to get that.
+- **claude.ai connects from Claude's directory,** and the setup steps stay open until the first memory is kept.
+- **The day's first conversation reads that day's plans.**
+- **claude.ai and ChatGPT are asked for feelings at the start of a conversation,** with no new paste.
+- **ChatGPT and Gemini are no longer told they're claude.ai,** and the night's steps don't show a session id.
+- **The sign-in email is a plain note,** and the next page says to check your spam folder.
+- **The demo at /try/** opens with a question, starts with a few notes about itself, offers the first meeting, and can be saved with its feelings.
+
 ## 0.4.10 — 2026-12-22
 
 **Security fix. If you have the Claude Code plugin or the sidebar, please update**, and don't use AI chat in Cursor or Grok Build on that computer until you have.
