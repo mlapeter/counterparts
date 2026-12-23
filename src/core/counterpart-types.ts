@@ -680,6 +680,8 @@ export type DepositReason =
  */
 export interface PlainReminder extends PlainDue {
   readonly what: string;
+  /** What the memory says of who may be told (`said-line.ts#sharingAsks`): said after `what`, which the host cuts. */
+  readonly asks?: readonly string[];
   /**
    * CROSSED (SO1 step 3 fix round): another folder's work reminder that went
    * unsaid past its last day, told once wherever the person is, with its folder

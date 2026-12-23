@@ -176,8 +176,9 @@ describe("a request about who may be told stays with the memory, or the line is 
   });
 
   test("the reminder line above the wake says the request, at any length", async () => {
-    for (const text of [`Rosa's farewell tea. ${MORE} ${ASK}`, `${WIDE}. ${ASK}`]) {
-      const n = text.startsWith(WIDE) ? 5 : 0;
+    const short = `Rosa's farewell tea is at the hall at four, and there will be cake, tea and a few songs for all who come. ${ASK}`;
+    for (const [i, text] of [short, `Rosa's farewell tea. ${MORE} ${ASK}`, `${WIDE}. ${ASK}`].entries()) {
+      const n = i * 3;
       start(n);
       await remember(n, text, { eventDate: today(), remind: true });
       await turnEnd(n);

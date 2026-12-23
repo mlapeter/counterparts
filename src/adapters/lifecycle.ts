@@ -2668,10 +2668,13 @@ export function substanceOf(turns: readonly HostTurn[]): { turns: number; bytes:
  *
  * `what` is the memory's title or first line, or the sentence that names its
  * day when that lead names another (`Counterpart.plainReminders`, `plainWhat`).
+ * What the memory says of who may be told comes after the cut, whole (2026-12-23).
  */
-export function plainLine(r: Pick<PlainReminder, "beat" | "precision" | "lastDay" | "what" | "late" | "crossFrom">): string {
+export function plainLine(r: Pick<PlainReminder, "beat" | "precision" | "lastDay" | "what" | "asks" | "late" | "crossFrom">): string {
   const max = TUNABLES.PLAIN_WHAT_MAX_CHARS;
-  const what = r.what.length <= max ? r.what : `${r.what.slice(0, max - 1).trimEnd()}…`;
+  const words = r.what.length <= max ? r.what : `${r.what.slice(0, max - 1).trimEnd()}…`;
+  const asks = (r.asks ?? []).filter((a) => !words.includes(a));
+  const what = asks.length === 0 ? words : `${words} — ${asks.join(" ")}`;
   // Crossed from its folder, unsaid there (SO1 step 3 fix round): the folder named, and when it was due.
   if (r.crossFrom !== undefined) return `${r.crossFrom}: ${what}, due ${r.precision === "day" ? readableDate(r.lastDay) : `by ${readableDate(r.lastDay)}`} (not said yet: no session there while it was due)`;
   if (r.late === true) return `This was for ${readableDate(r.lastDay)}: ${what}`;
@@ -2692,7 +2695,7 @@ export function plainLine(r: Pick<PlainReminder, "beat" | "precision" | "lastDay
  * what the line is and carries no verb about asking, telling or owing; the
  * line's being here is what gets it said.
  */
-export function plainContextLine(r: Pick<PlainReminder, "beat" | "precision" | "lastDay" | "what" | "memoryId" | "late" | "crossFrom">): string {
+export function plainContextLine(r: Pick<PlainReminder, "beat" | "precision" | "lastDay" | "what" | "asks" | "memoryId" | "late" | "crossFrom">): string {
   return `Their reminder — ${plainLine(r)} [${r.memoryId}]`;
 }
 

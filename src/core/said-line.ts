@@ -50,6 +50,17 @@ export function quoted(src: { readonly title?: string | null; readonly body: str
   return saidLine(src, { lead: words, max: 0 }).text;
 }
 
+/** Every sentence of a memory that limits who may be told; the text it is in when no one sentence can be picked out. Empty: it limits nothing. */
+export function sharingAsks(src: { readonly title?: string | null; readonly body: string }): readonly string[] {
+  const of = (text: string): string[] => {
+    if (!limitsSharing(oneLine(text))) return [];
+    const found = requestsIn(flattenKeepingBreaks(text)).map((r) => oneLine(unbroken(r.words)));
+    return found.length > 0 ? found : [oneLine(text)];
+  };
+  const inBody = of(src.body);
+  return [...new Set(inBody.length > 0 ? inBody : of(src.title ?? ""))];
+}
+
 export interface SaidOptions {
   /** What the list prints of it: its title, its first sentence, its first paragraph. */
   readonly lead: string;

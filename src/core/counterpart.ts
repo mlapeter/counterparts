@@ -157,7 +157,7 @@ import { CLAIM_CHAPTER, askFromStretch, chapterClaims, claimUnwritten, sessionSt
 import { DAY_SUMMARY_HELD_EVENT, ELSEWHERE_TITLES_MAX, elsewhereNamedIn, LAST_HERE_LIFE_DAYS, LAST_HERE_NOROOM_EVENT, chaptersBySession, chaptersHere, chaptersOn, chaptersWrittenOn, elsewhereLine, LATER_HERE_TRIED, sinceElsewhereLines, stampWords, todayElsewhereLines, todaySoFarForms, todaySoFarSummaryForms, YESTERDAY_UNDATED_AT_START, yesterdayLine, yesterdayShorter, yesterdaySummaryForms } from "./handoff/last-here.js";
 import type { DaySummaryHeldWhat, DaySummaryHeldWhy } from "./handoff/last-here.js";
 import type { ChaptersOnDate, TodayChapter } from "./handoff/last-here.js";
-import { CONDITION_LINE, quoted, saidLine } from "./said-line.js";
+import { CONDITION_LINE, quoted, sharingAsks } from "./said-line.js";
 import type { ChapterHere, HereSession, LastHere, LaterHere, MemoryHere, SinceElsewhere, TodayElsewhere } from "./handoff/last-here.js";
 import { LAST_EXCHANGE_HANDLE, LAST_EXCHANGE_LINE_MAX_BYTES, exchangeLikely, lastExchange, quoteOf } from "./handoff/last-exchange.js";
 import type { LastExchange } from "./handoff/last-exchange.js";
@@ -467,10 +467,7 @@ function plainWhat(doc: Parameters<typeof recurrenceOf>[0] & { readonly title?: 
   const line = doc.body.split("\n").map((l) => l.trim()).find((l) => l.length > 0) ?? "";
   const lead = (title.length > 0 ? title : line).replace(/\s+/g, " ").trim();
   if (lead.length === 0) return lead;
-  const what = datedSentence(doc.body, eventDate, title, { recurring: recurrenceOf(doc) }) ?? lead;
-  // A request about who may be told is said with it, however long (2026-12-23): a reminder is never left out.
-  const said = saidLine(doc, { lead: what, max: Number.POSITIVE_INFINITY });
-  return said.held ? said.text : what;
+  return datedSentence(doc.body, eventDate, title, { recurring: recurrenceOf(doc) }) ?? lead;
 }
 
 /** An unordered pair's key (`rateShown`'s once-per-stretch co-use links). */
@@ -3990,13 +3987,16 @@ export class Counterpart {
         // the shop that launched a day early did; nobody is told it's today.
         if (happenedAlready(this.store, due.memoryId, input.at, { open }) !== null) continue;
         let what = "";
+        let asks: readonly string[] = [];
         try {
-          what = plainWhat(this.store.readProse(due.memoryId), due.eventDate);
+          const doc = this.store.readProse(due.memoryId);
+          what = plainWhat(doc, due.eventDate);
+          asks = sharingAsks(doc);
         } catch {
           continue;
         }
         if (what.length === 0) continue;
-        out.push({ ...due, what });
+        out.push({ ...due, what, ...(asks.length === 0 ? {} : { asks }) });
       }
     } catch (err) {
       this.emit("counterpart.prospective.plain.failed", undefined, { code: errCode(err) });
@@ -4106,11 +4106,13 @@ export class Counterpart {
         if (livedSince(due.lastDay) < PLAIN_CROSS_AFTER_LIVED_DAYS) continue;
         let title = "";
         let what = "";
+        let asks: readonly string[] = [];
         let settles = "";
         try {
           const doc = this.store.readProse(due.memoryId);
           title = doc.title?.trim() ?? "";
           what = plainWhat(doc, due.eventDate);
+          asks = sharingAsks(doc);
           settles = settlesWhenOf(doc.meta) ?? "";
         } catch {
           continue;
@@ -4119,7 +4121,7 @@ export class Counterpart {
         if (MY_CHECK.test(title) || MY_CHECK.test(settles)) continue;
         if (happenedAlready(this.store, due.memoryId, input.at, {}) !== null) continue;
         const folder = this.memoryFolder(row) ?? row.origin_scope ?? "";
-        out.push({ ...due, what, crossFrom: folderName(folder) });
+        out.push({ ...due, what, ...(asks.length === 0 ? {} : { asks }), crossFrom: folderName(folder) });
       }
     } catch (err) {
       this.emit("counterpart.prospective.plain.failed", undefined, { code: errCode(err) });
