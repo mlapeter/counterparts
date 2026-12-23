@@ -2872,7 +2872,7 @@ never told, and nothing confided came up. Every miss with the lines on was a mem
 answer that misread a match both pages showed.
 
 **A side effect to watch.** With lines on the page a model sometimes stops looking one recall sooner: three Sonnet
-answers of 80 went from right to "I don't know".
+answers of 80 went from right to "I don't know" (two, at 60 memories, went the other way).
 
 **The end at 31 is a step** (70 questions, the answer's memory anywhere on the page): 66 at 30 with the lines, 45 at
 31 without. Not built: 10 lines to 30 memories, 7 to 40, 5 to 50, 3 to 60.
