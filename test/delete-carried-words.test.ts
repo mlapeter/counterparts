@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
 import { recordSession } from "../src/adapters/sessions.js";
+import { checkFeelings } from "../src/core/store/feelings.js";
 import { chaseRemoved } from "../src/core/store/owner-op-seam.js";
 
 let dir: string;
@@ -96,13 +97,47 @@ describe("erasing a memory takes its feelings' words from the copies an update m
     expect(words(other)).toEqual(["the smell of wet soil"]);
   });
 
-  test("a feeling word off the wheel is words too: it goes from the copy", async () => {
-    const a = await remember({ text: "Orrin gave Petra the marmalade verdict at the fair.", feelings: ["owner: marmaladed (uneasy)"] });
-    expect(s.counterpart.store.feelingsFor(a)[0]?.other_word).toBe("marmaladed");
+  test("a feeling word off the wheel is words too: the copy keeps the core, and still goes along with updates and merges", async () => {
+    const store = s.counterpart.store;
+    const a = await remember({ text: "Orrin gave Petra the marmalade verdict at the fair.", feelings: [`owner: marmaladed (uneasy) — ${WORDS}`] });
+    expect(store.feelingsFor(a)[0]?.other_word).toBe("marmaladed");
     tick += 1;
     const b = await remember({ text: "Orrin comes to supper on Friday.", updates: a });
-    expect(s.counterpart.store.feelingsFor(b)[0]?.other_word).toBe("marmaladed");
+    expect(store.feelingsFor(b)[0]?.other_word).toBe("marmaladed");
     erase(a);
-    expect(s.counterpart.store.feelingsFor(b)[0]?.other_word).toBeNull();
+    const left = store.feelingsFor(b)[0]!;
+    expect(left).toMatchObject({ emotion: "other", other_word: left.core, carried_by: "" });
+    expect(checkFeelings([{ whose: "owner", core: left.core, emotion: left.emotion, otherWord: left.other_word as string }]).rows).toHaveLength(1);
+    tick += 1;
+    const c = await remember({ text: "Orrin's supper moved to Saturday.", updates: b });
+    expect(store.feelingsFor(c).map((f) => [f.other_word, f.carried_by])).toEqual([[left.core, ""]]);
+    // Nothing of the words is left to take: the next erase changes no copy.
+    expect(erase(b).neutralized.some((x) => x.surface === "operational.feelings.copies")).toBe(false);
+  });
+
+  test("a clock set back between the two saves changes nothing", async () => {
+    tick = 500;
+    const a = await remember({ text: "Orrin gave Petra the marmalade verdict at the fair.", feelings: [`owner: anxious (strong) — ${WORDS}`] });
+    tick = 100;
+    const b = await remember({ text: "Orrin comes to supper on Friday.", updates: a });
+    expect(words(b)).toEqual([WORDS]);
+    erase(a);
+    expect(words(b)).toEqual([""]);
+  });
+
+  test("a dream's merge made after the erase keeps the feeling", async () => {
+    const store = s.counterpart.store;
+    const a = await remember({ text: "Orrin gave Petra the marmalade verdict at the fair.", feelings: ["owner: marmaladed (uneasy)"] });
+    tick += 1;
+    const b = await remember({ text: "Orrin comes to supper on Friday.", updates: a });
+    const other = await remember({ text: "Orrin likes a quiet supper." });
+    erase(a);
+    const merged = await remember({ text: "Orrin comes to a quiet supper on Friday." });
+    // The merge's own way of carrying (`dream/index.ts`): each original's feelings through `addFeelings`.
+    for (const id of [b, other]) {
+      const rows = store.feelingsFor(id);
+      if (rows.length > 0) store.addFeelings(merged, rows.map((f) => ({ whose: f.whose, core: f.core, emotion: f.emotion, ...(f.other_word === null ? {} : { otherWord: f.other_word }), strength: f.strength })));
+    }
+    expect(store.feelingsFor(merged)).toHaveLength(1);
   });
 });

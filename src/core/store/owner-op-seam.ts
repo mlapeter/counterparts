@@ -494,29 +494,29 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
 }
 
 /**
- * Blank the words (`carried_by`, and an off-wheel `other_word`) on every later copy of memory `id`'s feelings: the
- * same feeling (whose, emotion, the moment it was first recorded, the same words) on another memory, written after
- * this memory's own row. Returns how many copies were blanked. Inside the caller's transaction.
+ * Take the words off every later copy of memory `id`'s feelings: the same feeling (whose, emotion, the moment it was
+ * first recorded, the same words) on another memory, written after this memory's own row (`rowid`: the order written,
+ * so a clock set back changes nothing). `carried_by` goes blank; an off-wheel `other_word` becomes the feeling's core
+ * ("uneasy"), never nothing: `checkFeelings` refuses `other` without a word, so the next update would lose the feeling
+ * and a dream's merge would fail. Returns how many copies changed. Inside the caller's transaction.
  */
 function blankCopiedFeelingWords(db: Db, id: string): number {
   let n = 0;
-  const own = db.all<{ rowid: number; whose: string; emotion: string; other_word: string | null; carried_by: string; created_at: number; updated_at: number }>(
-    "SELECT rowid, whose, emotion, other_word, carried_by, created_at, updated_at FROM feelings WHERE memory_id = ? AND (carried_by <> '' OR other_word IS NOT NULL)",
+  const own = db.all<{ rowid: number; whose: string; emotion: string; other_word: string | null; carried_by: string; created_at: number }>(
+    `SELECT rowid, whose, emotion, other_word, carried_by, created_at FROM feelings
+      WHERE memory_id = ? AND (carried_by <> '' OR (other_word IS NOT NULL AND other_word <> core))`,
     id,
   );
   for (const f of own) {
     db.run(
-      `UPDATE feelings SET carried_by = '', other_word = NULL
-        WHERE memory_id <> ? AND whose = ? AND emotion = ? AND created_at = ? AND carried_by = ? AND other_word IS ?
-          AND (updated_at > ? OR (updated_at = ? AND rowid > ?))`,
+      `UPDATE feelings SET carried_by = '', other_word = CASE WHEN other_word IS NULL THEN NULL ELSE core END
+        WHERE memory_id <> ? AND whose = ? AND emotion = ? AND created_at = ? AND carried_by = ? AND other_word IS ? AND rowid > ?`,
       id,
       f.whose,
       f.emotion,
       f.created_at,
       f.carried_by,
       f.other_word,
-      f.updated_at,
-      f.updated_at,
       f.rowid,
     );
     n += db.get<{ n: number }>("SELECT changes() AS n")?.n ?? 0;
