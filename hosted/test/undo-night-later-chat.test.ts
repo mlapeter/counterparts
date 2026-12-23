@@ -19,7 +19,6 @@ import { Tenants } from "../src/tenants.js";
 import { listen, rpc, storeId, tempRoot } from "./helpers.js";
 
 const DAY = 24 * 3_600_000;
-const STAYS = "What I wrote in my reflection and on my page stays.";
 const PAGE = "## Core\nI keep the garden's notes with Wren.\n\n## Lately\nA quiet week by the cold frame.";
 
 let tmp: { root: string; remove: () => void };
@@ -45,6 +44,8 @@ interface Rig {
   auth: Record<string, string>;
   clock: { at: number };
   client: string;
+  /** The server stopped and started again on the same files. */
+  restart(): Promise<void>;
 }
 type Out = Record<string, unknown>;
 interface Chat {
@@ -54,14 +55,31 @@ interface Chat {
 
 async function rig(client: string): Promise<Rig> {
   const clock = { at: Date.UTC(2026, 10, 3, 12) };
-  const tenants = new Tenants({ root: join(tmp.root, "tenants"), embedder: null, spawner: () => ({ pid: 4242 }), storeClock: () => clock.at });
-  closers.push(() => tenants.closeAll());
   const caller: Caller = { personId: "person-a", storeId: storeId(), timeZone: "UTC" };
   const token = randomBytes(24).toString("base64url");
-  const server = createHostedServer({ tenants, publicOrigin: "https://app.counterparts.ai", authenticate: async (t) => (t === token ? caller : null) });
-  const { base, close } = await listen(server);
-  closers.push(close);
-  const r: Rig = { url: `${base}/mcp`, tenants, caller, auth: { authorization: `Bearer ${token}` }, clock, client };
+  let stop = async (): Promise<void> => {};
+  const start = async (): Promise<{ url: string; tenants: Tenants }> => {
+    const tenants = new Tenants({ root: join(tmp.root, "tenants"), embedder: null, spawner: () => ({ pid: 4242 }), storeClock: () => clock.at });
+    const server = createHostedServer({ tenants, publicOrigin: "https://app.counterparts.ai", authenticate: async (t) => (t === token ? caller : null) });
+    const { base, close } = await listen(server);
+    stop = async () => {
+      await close();
+      await tenants.closeAll();
+    };
+    return { url: `${base}/mcp`, tenants };
+  };
+  closers.push(() => stop());
+  const r: Rig = {
+    ...(await start()),
+    caller,
+    auth: { authorization: `Bearer ${token}` },
+    clock,
+    client,
+    restart: async () => {
+      await stop();
+      Object.assign(r, await start());
+    },
+  };
   await inStore(r, (c) => {
     c.store.setMeta("onboarding.meet", "done");
     for (let d = 10; d >= 1; d -= 1) c.store.advanceClock(addDays(c.store.today(), -d));
@@ -95,8 +113,8 @@ interface Night {
   from: string[];
 }
 
-/** A night run in `c`, which merges two memories; with its reflection unless told not to. */
-async function night(r: Rig, c: Chat, texts: [string, string], opts: { reflect?: boolean } = {}): Promise<Night> {
+/** A night run in `c`, which merges two memories; with its reflection unless told not to, and `finish`'s other fields. */
+async function night(r: Rig, c: Chat, texts: [string, string], opts: { reflect?: boolean; finish?: Out; writer?: () => Promise<void>; during?: (reflection: string) => Promise<void> } = {}): Promise<Night> {
   const from: string[] = await inStore(r, (x) =>
     texts.map((body) => {
       const day = x.store.livedDay();
@@ -110,6 +128,7 @@ async function night(r: Rig, c: Chat, texts: [string, string], opts: { reflect?:
   };
   await ok("dream", { phase: "launch" });
   await ok("dream", { phase: "writer" });
+  await opts.writer?.();
   const dream = String((await ok("dream", { phase: "begin" }))["dream"]);
   const p = await ok("dream", { phase: "propose", dream, changes: [{ action: "merge", ids: from, text: `${texts[0]} (Said twice.)` }] });
   assert.ok(Array.isArray(p["made"]), JSON.stringify(p));
@@ -117,7 +136,8 @@ async function night(r: Rig, c: Chat, texts: [string, string], opts: { reflect?:
   await ok("dream", { phase: "journal", dream, title: "The garden", text: "I dreamed the garden folded in two." });
   if (opts.reflect !== false) {
     const reflection = String((await ok("reflect", { phase: "begin", dream }))["reflection"]);
-    await ok("reflect", { phase: "finish", reflection, entry: "The garden is on my mind, and that is fine." });
+    await opts.during?.(reflection);
+    await ok("reflect", { phase: "finish", reflection, entry: "The garden is on my mind, and that is fine.", ...opts.finish });
   }
   const date = await inStore(r, (x) => String(x.store.dream(dream)?.date));
   // Later the same day.
@@ -149,35 +169,71 @@ for (const [host, client] of [["claude.ai", "Anthropic/ClaudeAI"], ["ChatGPT", "
         assert.equal(u.out["date"], n.date);
         const said = String(u.out["said"]);
         assert.ok(said.includes(`the dream of ${n.date}`), said);
-        assert.ok(said.includes(STAYS), said);
+        assert.ok(said.endsWith("My reflection stays."), said);
         assert.equal(await stands(r, n), false);
         assert.equal(await state(r, n.dream), "undone");
         assert.deepEqual(await inStore(r, wrote), before);
       }
     });
 
-    test("two nights in a row: the newest goes first and the older stands; asked again, the older goes, by its own date; then none is left", async () => {
+    test("two nights in a row: the newest goes, and asked again at once, or after a restart, the older stands; 10 minutes on, it goes", async () => {
       const r = await rig(client);
       const one = await night(r, await chat(r), A);
       r.clock.at += DAY;
       const two = await night(r, await chat(r), B);
       assert.notEqual(one.date, two.date);
 
-      const u = await (await chat(r)).call("dream", { phase: "undo" });
+      const c = await chat(r);
+      const u = await c.call("dream", { phase: "undo" });
       assert.equal(u.out["dream"], two.dream);
       assert.ok(String(u.out["said"]).includes(two.date));
       assert.equal(await stands(r, two), false);
-      assert.equal(await stands(r, one), true);
 
-      // The newest is already undone: the next that stands is meant, and the answer says which.
+      const refused = async (chat: Chat): Promise<void> => {
+        const a = await chat.call("dream", { phase: "undo" });
+        assert.equal(a.isError, true);
+        assert.equal(a.out["reason"], "already-undone");
+        const detail = String(a.out["detail"]);
+        assert.ok(detail.includes(`The dream of ${two.date} is already undone`), detail);
+        assert.ok(detail.includes(`the dream of ${one.date}`) && detail.includes(`dream: ${one.dream}`), detail);
+        assert.equal(await stands(r, one), true);
+      };
+      await refused(c);
+      await refused(await chat(r));
+      await r.restart();
+      await refused(await chat(r));
+      r.clock.at += 9 * 60_000;
+      await refused(await chat(r));
+
+      r.clock.at += 2 * 60_000;
       const again = await (await chat(r)).call("dream", { phase: "undo" });
       assert.equal(again.out["dream"], one.dream);
       assert.ok(String(again.out["said"]).includes(one.date));
       assert.equal(await stands(r, one), false);
 
       const none = await (await chat(r)).call("dream", { phase: "undo" });
-      assert.equal(none.isError, true);
-      assert.equal(none.out["reason"], "no-dream");
+      assert.equal(none.out["reason"], "already-undone");
+      assert.match(String(none.out["detail"]), /No other night is left to undo/);
+      r.clock.at += 11 * 60_000;
+      assert.equal((await (await chat(r)).call("dream", { phase: "undo" })).out["reason"], "no-dream");
+    });
+
+    test("with its id, the night before goes at once; a memory deleted after an undo is still what \"undo that\" means", async () => {
+      const r = await rig(client);
+      const one = await night(r, await chat(r), A);
+      r.clock.at += DAY;
+      const two = await night(r, await chat(r), B);
+      const c = await chat(r);
+      assert.equal((await c.call("dream", { phase: "undo" })).out["dream"], two.dream);
+      const id = String((await c.call("remember", { text: "The blue kettle whistles off key." })).out["id"]);
+      await c.call("recall", { ids: [id] });
+      r.clock.at += 1_000;
+      assert.equal((await c.call("delete_memory", { id })).out["reason"], "held");
+      const that = await c.call("dream", { phase: "undo" });
+      assert.equal(that.out["reason"], "deleted-since");
+      assert.equal(await stands(r, one), true);
+      assert.equal((await c.call("dream", { phase: "undo", dream: one.dream })).out["dream"], one.dream);
+      assert.equal(await stands(r, one), false);
     });
 
     test("no night at all, and one still running: nothing is undone", async () => {
@@ -242,6 +298,35 @@ for (const [host, client] of [["claude.ai", "Anthropic/ClaudeAI"], ["ChatGPT", "
       assert.equal((await later.call("dream", { phase: "undo" })).out["dream"], two.dream);
     });
 
+    test("what stays is said by the parts the night had, and each does stay: a feeling, a pair settled, a page", async () => {
+      const page = { text: PAGE.replace("A quiet week", "A wet week") };
+      const cases: [string, { feel?: boolean; settle?: boolean; page?: boolean }][] = [
+        ["My reflection stays, with what it changed, and so does my page.", { feel: true, page: true }],
+        ["My reflection stays, with what it changed.", { settle: true }],
+        ["My reflection stays and so does my page.", { page: true }],
+      ];
+      for (const [sentence, had] of cases) {
+        const r = await rig(client);
+        const c = await chat(r);
+        const [x, y] = (await Promise.all(["Wren fixed the greenhouse door today.", "The heron came back to the mill pond."].map((text) => c.call("remember", { text })))).map((a) => String(a.out["id"])) as [string, string];
+        const n = await night(r, c, A, {
+          during: async (reflection) => {
+            if (had.settle !== true) return;
+            const a = await c.call("reflect", { phase: "settle", reflection, holds: y, over: x, how: "changed", why: "The newer one says how it stands now." });
+            assert.equal(a.isError, false, JSON.stringify(a.out));
+          },
+          finish: { cites: [x], ...(had.feel === true ? { feelings: [{ id: x, core: "happy", emotion: "glad", strength: 0.5 }] } : {}), ...(had.page === true ? { page: { ...page, cites: [x] } } : {}) },
+        });
+        const kept = (k: Counterpart): unknown => ({ page: k.selfPage()?.body, feelings: k.store.feelingsOn([x]).get(x) ?? [], pair: k.store.contradictionBetween(x, y)?.state });
+        const before = (await inStore(r, kept)) as { page?: string; feelings: unknown[]; pair?: string };
+        assert.deepEqual([before.page !== undefined, before.feelings.length > 0, before.pair === "settled"], [had.page === true, had.feel === true, had.settle === true]);
+        const said = String((await (await chat(r)).call("dream", { phase: "undo" })).out["said"]);
+        assert.equal(await stands(r, n), false);
+        assert.ok(said.endsWith(sentence), `${sentence} / ${said}`);
+        assert.deepEqual(await inStore(r, kept), before);
+      }
+    });
+
     test("a night with no reflection is not told it has one; an id still names an older night", async () => {
       const r = await rig(client);
       const one = await night(r, await chat(r), A, { reflect: false });
@@ -250,8 +335,26 @@ for (const [host, client] of [["claude.ai", "Anthropic/ClaudeAI"], ["ChatGPT", "
       const u = await (await chat(r)).call("dream", { phase: "undo", dream: one.dream });
       assert.equal(u.out["dream"], one.dream);
       const said = String(u.out["said"]);
-      assert.ok(said.includes("What I wrote on my page stays.") && !said.includes("reflection"), said);
+      assert.ok(said.endsWith("as a record that it happened."), said);
       assert.equal(await stands(r, two), true);
+    });
+
+    test("a night whose day's end wrote the page, with no reflection: only the page is said", async () => {
+      const r = await rig(client);
+      const day = await chat(r);
+      await day.call("remember", { text: "Wren fixed the greenhouse door today." });
+      r.clock.at += DAY;
+      const c = await chat(r);
+      await night(r, c, A, {
+        reflect: false,
+        writer: async () => {
+          const a = await c.call("self_page", { body: PAGE });
+          assert.equal(a.isError, false, JSON.stringify(a.out));
+        },
+      });
+      const said = String((await (await chat(r)).call("dream", { phase: "undo" })).out["said"]);
+      assert.ok(said.endsWith("What I wrote on my page that night stays."), said);
+      assert.equal(await inStore(r, (x) => x.selfPage()?.body), PAGE);
     });
   });
 }

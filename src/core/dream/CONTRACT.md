@@ -162,8 +162,10 @@ dreamer is the model (a background agent the session launches), outside this pro
   (`nights.ts#newestStandingNight`, by the folder rule), and the answer names that night's
   date and what stays. **[M]** After a delete since that night (`McpServer.deletedSince`: a
   memory this conversation was shown, or any deleted in the last 15 minutes) it takes back
-  no night and names both ways on: "undo that" then means the memory. Asked again, it takes
-  back the night before.
+  no night and names both ways on: "undo that" then means the memory. **[M]** Within 10
+  minutes of an undo (the dream row's `undone_at`, so a restart changes nothing) another
+  with no id takes back no night: it says which is undone and names the one before, with
+  its id. Later, or with an id, it goes ahead.
   `off`: nothing.
 - **`auto` from before 2026-09-29 is reset once** (owner decision A): its meaning changed,
   so an explicit `auto` in a store's meta becomes `ask` on the first hook prompt of this

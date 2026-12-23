@@ -444,6 +444,44 @@ export function newestStandingNight(store: Store, readable?: DreamReadable): Dre
   }
 }
 
+/**
+ * THE NIGHT UNDONE SINCE `at`, newest undo first, from the row itself
+ * (`undone_at`), so a restart forgets nothing. A run closed before it was
+ * journaled is marked undone too, by the engine: nobody undid that one.
+ */
+export function nightUndoneSince(store: Store, at: number, readable?: DreamReadable): DreamRow | undefined {
+  return store
+    .dreams({ limit: 100 })
+    .filter((d) => d.state === "undone" && d.finished_at !== null && (d.undone_at ?? 0) > at && readableBy(readable, d.scope))
+    .sort((a, b) => (b.undone_at ?? 0) - (a.undone_at ?? 0))[0];
+}
+
+/** What a reflection changed beyond its own entry, share and page, as its row counts them. */
+const REFLECTION_CHANGES = ["feelings", "about", "core", "traits", "selfClosed", "beliefBirths", "beliefFilings", "beliefRetired", "beliefAdopted"] as const;
+
+/**
+ * WHAT STAYS WHEN A NIGHT IS UNDONE, in one sentence naming only the parts
+ * this night had: an undo reverses the dream's own changes, never the
+ * reflection's or the page's. "" when the night had neither.
+ */
+export function staysAfterUndo(counterpart: Counterpart, night: DreamRow): string {
+  const store = counterpart.store;
+  const reflections = store.reflections({ dreamId: night.id }).filter((r) => r.state === "reflected");
+  const ids = new Set(reflections.map((r) => r.id));
+  const counted = reflections.some((r) => {
+    try {
+      const counts = (JSON.parse(r.detail) as { counts?: Record<string, unknown> }).counts ?? {};
+      return REFLECTION_CHANGES.some((k) => typeof counts[k] === "number" && (counts[k] as number) > 0);
+    } catch {
+      return false;
+    }
+  });
+  const changed = counted || (ids.size > 0 && store.contradictionSettles({ sinceAt: night.started_at }).some((x) => x.actor === "reflection" && x.actor_id !== null && ids.has(x.actor_id) && x.undone === 0));
+  const page = reflections.some((r) => r.page_version !== null) || (night.date !== null && counterpart.pageWriterRuns({}).some((r) => r.on === night.date && r.outcome === "revised"));
+  if (ids.size === 0) return page ? "What I wrote on my page that night stays." : "";
+  return `My reflection stays${changed ? ", with what it changed" : ""}${page ? `${changed ? "," : ""} and so does my page` : ""}.`;
+}
+
 /** The newest reflection this session may read, by the same rule. */
 function readableReflection(store: Store, readable: DreamReadable | undefined): ReflectionRow | undefined {
   if (readable === undefined) return store.reflections({ limit: 1 })[0];

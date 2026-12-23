@@ -24,10 +24,14 @@ import { setDownNote } from "../../core/self/set-down.js";
 import type { ToolResult } from "./server-options.js";
 import { DREAMING_OFF_REFUSAL, dreamHow, dreamLaunchHowFor, PAGE_REFUSAL_DETAIL, pageLaneAnswer, pageRoomAnswer, reflectLaunchHowFor, settingSaidFor } from "./server-words.js";
 import type { McpServer } from "./server.js";
-import { newestStandingNight } from "./nights.js";
+import { newestStandingNight, nightUndoneSince, staysAfterUndo } from "./nights.js";
+import type { DreamRow } from "../../core/store/index.js";
 import { isTold } from "../../core/told.js";
 import { DELETED_HANDLE } from "../../core/removal-hold.js";
 import { CLAUDE_AI_HOST } from "../hosts.js";
+
+/** How long after a night is undone an undo with no id is taken for the same one, asked again. */
+const UNDO_REPEAT_MS = 10 * 60_000;
 
 /** A dream call filed under a session that doesn't own the dream (with two chats open, an unnamed call files under the newest one; review of #740). */
 const NOT_THIS_SESSION = "That dream belongs to another session: pass `session` (the session that began it, this conversation's) and send it again.";
@@ -132,31 +136,39 @@ export function dreamTool(server: McpServer, args: Record<string, unknown>): Too
         // WITHOUT AN ID (2026-12-23): a later chat never saw the night's line,
         // so it has no id to pass. The newest journaled night that still
         // stands is meant: never one still running. What the id kept safe is
-        // kept two ways: the answer names the night's date, and an undo that
-        // could mean a memory just deleted takes back no night.
-        const night = named.length > 0 ? server.counterpart.store.dream(named) : newestStandingNight(server.counterpart.store, server["dreamReadable"]());
-        if (night === undefined) {
-          return named.length > 0
-            ? refused("unknown-dream", `No dream ${named} in this memory.`)
-            : refused("no-dream", "No night is left to undo: none has finished here, or each was taken back already. Nothing was changed.");
+        // kept three ways: the answer names the night's date; an undo that
+        // could mean a memory just deleted takes back no night; and nor does
+        // one that could be the last undo sent again.
+        const readable = server["dreamReadable"]();
+        const night = named.length > 0 ? server.counterpart.store.dream(named) : newestStandingNight(server.counterpart.store, readable);
+        if (named.length > 0 && night === undefined) return refused("unknown-dream", `No dream ${named} in this memory.`);
+        const dreamOf = (d: { date: string | null }): string => `the dream of ${d.date ?? "a recent night"}`;
+        if (named.length === 0) {
+          // A REPEAT TAKES NO SECOND NIGHT: there is no redo, and a client may send a call twice.
+          const undone = nightUndoneSince(server.counterpart.store, server.counterpart.store.now() - UNDO_REPEAT_MS, readable);
+          const since = undone?.undone_at ?? night?.finished_at ?? night?.started_at;
+          if (since !== undefined && server["deletedSince"](since)) {
+            const said = undone === undefined ? `A memory was deleted since ${dreamOf(night as DreamRow)}, so no night was undone.` : `A memory was deleted since ${dreamOf(undone)} was undone, so no other night was.`;
+            return refused(
+              "deleted-since",
+              `${said} If the person means that memory, bring it back: ${server["host"] === CLAUDE_AI_HOST ? "delete_memory with" : "remember with remove:"} {id, undo: true} (recall "${DELETED_HANDLE}" lists it).${night === undefined ? "" : ` If they mean ${dreamOf(night)}, send this again with dream: ${night.id}.`}`,
+            );
+          }
+          if (undone !== undefined) {
+            return refused(
+              "already-undone",
+              `${dreamOf(undone).replace(/^t/, "T")} is already undone, and nothing more was changed. ${night === undefined ? "No other night is left to undo." : `Another still stands, ${dreamOf(night)}: only if the person wants that one undone too, send this again with dream: ${night.id}. It can't be redone.`}`,
+            );
+          }
         }
+        if (night === undefined) return refused("no-dream", "No night is left to undo: none has finished here, or each was taken back already. Nothing was changed.");
         const id = night.id;
-        const theDream = `the dream of ${night.date ?? "a recent night"}`;
-        if (named.length === 0 && server["deletedSince"](night.finished_at ?? night.started_at)) {
-          return refused(
-            "deleted-since",
-            `A memory was deleted since ${theDream}, so no night was undone. If the person means that memory, bring it back: ${server["host"] === CLAUDE_AI_HOST ? "delete_memory with" : "remember with remove:"} {id, undo: true} (recall "${DELETED_HANDLE}" lists it). If they mean ${theDream}, send this again with dream: ${id}.`,
-          );
-        }
+        const theDream = dreamOf(night);
         const out = dreams.undo(id);
         if (!out.ok) return refused(out.reason, "Nothing was undone.");
         server["emit"]("mcp.dream", undefined, { phase: "undo", session, reversed: out.reversed, kept: out.kept });
         const kept = out.kept === 0 ? "" : ` ${String(out.kept)} merge${out.kept === 1 ? " was" : "s were"} left as they are: the merged memory changed since, and bringing its originals back would duplicate it.`;
-        // WHAT STAYS: an undo reverses the dream's own changes, never the
-        // reflection's or the page writer's. A night with no finished
-        // reflection is not told it has one.
-        const reflected = server.counterpart.store.reflections({ dreamId: id }).some((r) => r.state === "reflected");
-        const stays = reflected ? "What I wrote in my reflection and on my page stays." : "What I wrote on my page stays.";
+        const stays = staysAfterUndo(server.counterpart, night);
         return server["result"](
           {
             phase,
@@ -164,7 +176,7 @@ export function dreamTool(server: McpServer, args: Record<string, unknown>): Too
             date: night.date,
             reversed: out.reversed,
             kept: out.kept,
-            said: `${out.reversed === 0 ? `T${theDream.slice(1)} had nothing left to reverse; it is marked undone.` : `Undone, ${theDream}: ${String(out.reversed)} change${out.reversed === 1 ? "" : "s"} reversed — merged memories are back as they were, its links and gists are gone.`}${kept} Its journal entry stays, as a record that it happened. ${stays}`,
+            said: `${out.reversed === 0 ? `T${theDream.slice(1)} had nothing left to reverse; it is marked undone.` : `Undone, ${theDream}: ${String(out.reversed)} change${out.reversed === 1 ? "" : "s"} reversed — merged memories are back as they were, its links and gists are gone.`}${kept} Its journal entry stays, as a record that it happened.${stays === "" ? "" : ` ${stays}`}`,
           },
           false,
         );
