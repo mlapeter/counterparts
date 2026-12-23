@@ -39,6 +39,7 @@ import type { NightSummary } from "./nights.js";
 import { REQUEST_CHARS, closeAt, limitsSharing, openAt, overOf, requestsIn, sentenceEnds } from "../../core/excerpt.js";
 import { localStamp } from "../../core/time.js";
 import { UNBOUND_SESSION } from "../../core/types.js";
+import { cardFactHidden } from "../../core/person-card.js";
 import { CLAUDE_AI_SCOPE } from "../hosts.js";
 import type { SemanticSource } from "../../core/recall/index.js";
 
@@ -782,6 +783,9 @@ export function expandHandle(
   // as an internal error. A memory a chat deleted (held) or the owner removed
   // reads as not-found here, as it does to every other reader.
   if (store.deniedIds().includes(id)) return { ...base, reason: "handle-unknown", memories: [], considered: 0 };
+  // A PERSON CARD'S FACT opens only while its card would show it (PEOPLE-2): one
+  // told in confidence since, or whose source is gone, is as hidden here as there.
+  if (cardFactHidden(store, id, (m) => opts.closed?.has(m) !== true)) return { ...base, reason: "handle-unknown", memories: [], considered: 0 };
   const read = store.read(id);
   // THE SELF PAGE IS NOT EXPANDED HERE either (2026-09-18). It is excluded from
   // activation, so it never appears in a result to be followed up — and the one

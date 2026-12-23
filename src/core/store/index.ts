@@ -95,6 +95,7 @@ import {
   settingsInForce,
   withBuild,
 } from "./operational.js";
+import { isCardFact } from "./card-fact.js";
 import type { BuildLogLine } from "./operational.js";
 import type {
   ContradictionRow,
@@ -6046,6 +6047,16 @@ export class Store {
    * latest stage": the sweep's own `requested`, appended between the hold and
    * `dark`, must not bring a held memory back for that moment.
    */
+  /**
+   * EVERY PERSON CARD FACT (`card-fact.ts`), live or not: what ordinary recall
+   * leaves out in every mode and switch position (PEOPLE-2, decision 8). Their
+   * own person's card shows them, and `recall` opens one by its id.
+   */
+  cardFactIds(): Set<string> {
+    const rows = this.ops.all<{ id: string; meta: string }>(`SELECT id, meta FROM memories WHERE type = 'memory' AND instr(meta, '"card"') > 0`);
+    return new Set(rows.filter((r) => isCardFact(r)).map((r) => r.id));
+  }
+
   deniedIds(): string[] {
     return this.ops
       .all<{ memory_id: string }>(
@@ -6155,10 +6166,13 @@ export class Store {
    * (`cache.ts#LengthNorm`); recall passes its own CAL values, and the two
    * callers that are not recall take the default.
    */
-  search(cue: string, limit = 10, norm: LengthNorm = DEFAULT_LENGTH_NORM, opts: { minStrength?: number } = {}): Hit[] {
+  search(cue: string, limit = 10, norm: LengthNorm = DEFAULT_LENGTH_NORM, opts: { minStrength?: number; without?: ReadonlySet<string> } = {}): Hit[] {
     // `minStrength` (2026-10-10): the ambient prefilter — below-reach rows, as
     // the last decay pass read them, take no slot (`cache.ts#reachJoin`).
-    return searchIndex(this.cache, cue, limit, norm, opts.minStrength ?? null);
+    // `without`: ids that take no slot either (a person card's facts, in recall).
+    const out = opts.without;
+    if (out === undefined || out.size === 0) return searchIndex(this.cache, cue, limit, norm, opts.minStrength ?? null);
+    return searchIndex(this.cache, cue, limit + out.size, norm, opts.minStrength ?? null).filter((h) => !out.has(h.id)).slice(0, limit);
   }
 
   /**
@@ -6395,13 +6409,15 @@ export class Store {
     }
   }
 
-  nearestTo(vec: readonly number[], limit = 10, opts: { minStrength?: number } = {}): Hit[] {
+  nearestTo(vec: readonly number[], limit = 10, opts: { minStrength?: number; without?: ReadonlySet<string> } = {}): Hit[] {
     // A held mismatch ranks nothing: the rows are another model's, and a
     // cosine across two models is a number that means nothing (§2.15). A cache
     // from a newer build ranks nothing either: its vectors are not this
     // build's to interpret.
     if (!this.rankable(vec.length, "nearestTo")) return [];
-    return nearest(this.cache, vec, limit, opts.minStrength ?? null);
+    const out = opts.without;
+    if (out === undefined || out.size === 0) return nearest(this.cache, vec, limit, opts.minStrength ?? null);
+    return nearest(this.cache, vec, limit + out.size, opts.minStrength ?? null).filter((h) => !out.has(h.id)).slice(0, limit);
   }
 
   /**

@@ -338,6 +338,18 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
   }
 }
 
+/**
+ * IS THIS A CARD FACT ITS OWN CARD WOULD NOT SHOW? What opening one by its id
+ * asks, so a fact hidden from the card is hidden from its id too. False for any
+ * other memory.
+ */
+export function cardFactHidden(store: CardStore, id: string, allow?: (memoryId: string) => boolean): boolean {
+  const fact = cardFactOf(store.row(id));
+  if (fact === null) return false;
+  const card = readPersonCard(store, fact.person, allow === undefined ? {} : { allow });
+  return card === null || !card.facts.some((f) => f.id === id);
+}
+
 /** The cards a confided memory may be about: those it names, and always the owner's ("I'm leaving, don't tell X" names only X). */
 export function aboutWhom(store: Pick<Store, "subjectsOf">, id: string): Set<string> {
   return new Set([...store.subjectsOf(id), OWNER_CARD_ID]);
