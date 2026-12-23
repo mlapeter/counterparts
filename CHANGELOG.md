@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.11 — 2026-12-27
+## 0.4.11 — 2026-12-24
 
 Worth updating for. Pause and the filter that takes secrets out are more exact, and the filter now takes payment card numbers and US Social Security numbers too. Recall is better at old facts, long memories and people with titles ("Mrs. Tamsley").
 
@@ -10,7 +10,7 @@ No store-format change, and nothing you've saved is rewritten. To go back: `coun
 
 **Privacy**
 
-- **Pause is more exact, in Claude Code and Codex.** What you send while a folder is paused isn't saved or found in past sessions, and neither is the reply. In Claude Code, if you type it into a reply that's already running, the rest of that reply isn't saved either, until your next message with memory on. There may still be rare cases this doesn't catch.
+- **Pause is more exact, in Claude Code and Codex.** It aims to save nothing you send while a folder is paused, nor the reply, and to keep both out of past-session search. In Claude Code, if you type into a reply that's already running, that covers the rest of the reply too, until your next message with memory on. Rare cases may remain.
 - **Card numbers and Social Security numbers are taken out before anything is saved.** This catches the usual ways of writing them, not every one. Tracking, order and other numbers are left alone when the words beside them say what they are. Memories you already have aren't changed.
 - **The filter takes door, lock, gate, alarm, keypad, garage and backup codes with their digits.** Dates, zip codes, area codes and promo codes are kept.
 - **You're told when something was taken out:** "A card number was removed before saving; the rest was kept."
