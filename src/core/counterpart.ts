@@ -3663,7 +3663,7 @@ export class Counterpart {
     return { ...turn, elsewhere: this.anotherProjects(scope) };
   }
 
-  /** Is this memory another project's work, read from `scope` (`withElsewhere`'s rule)? None is, with no folder. Facts mode asks it too (`adapters/mcp/facts-part.ts`). */
+  /** Is this memory another project's work, read from `scope` (`withElsewhere`'s rule)? None is, with no folder. Facts mode asks it too (`facts-part.ts`). */
   anotherProjects(scope: string | undefined): (id: string) => boolean {
     if (scope === undefined || !isDirectoryScope(scope)) return () => false;
     const travels = this.self.tunables.PROJECTS_TRAVEL;

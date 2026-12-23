@@ -255,7 +255,7 @@ export interface RecallTunables {
    *  title is). As tight as see-also's: it shares the line with the summary's own. CAL. */
   FOLD_LEAD_TITLE_BYTES: number;
   /** Facts mode: does a summary shown carry the folded memory that matched, on a line under it
-   *  (`adapters/mcp/facts-part.ts`, 2026-12-22)? Off: the page without those lines, else the same. */
+   *  (`facts-part.ts`, 2026-12-22)? Off: the page without those lines, else the same. */
   FACTS_FOLD_PART: boolean;
 
   // ── see-also from named ids (PP1, 2026-10-29, an experiment) ─────────────
