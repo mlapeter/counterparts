@@ -1131,7 +1131,9 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   the answer runs out of room, every excerpt steps back from 700 to 600, then 500 (2026-12-22), then to the 300 excerpt, first
   (LC1: the one QX1 would focus at 300, `FactItem.short`), then "also due", the matches
   from before the window and this tail go, before any excerpt is cut below 300
-  (then excerpts 300 → 150 → 60 → 0; review of #544 — it went after the cut to 60 before). Only deliberate facts answers change — ambient footnotes and meaning mode
+  (then excerpts 300 → 150 → 60 → 0; review of #544 — it went after the cut to 60 before). The room the
+  step leaves shows results whole, the best first, one at a time (2026-12-23, `wholeInRoom`): those the 700 step shows
+  whole or with little left. Whole or not at all, and nothing the page shows is shown less. Only deliberate facts answers change — ambient footnotes and meaning mode
   do not. Size and wording are for Mike's review.
 - **[M]** `ids` / `handle` read a chapter address `epi_…#N` as that chapter
   (`self/chapter-address.ts#resolveChapter`): its words, `address`, and its `moments`.
