@@ -415,7 +415,7 @@ export const DEMO_WORDS = {
   adoptLimit: "Too many tries from this network today. Try the link again tomorrow.",
   devices: "This counterpart is already open on as many devices as the demo allows.",
   /** A write for another chat than this browser's, or one from an old page while the chat is shared (TRY-CHAT-ID): true of both. */
-  chatChanged: "This page is out of date with the chat in this browser, so nothing was done. Reload the page to go on.",
+  chatChanged: "This page is out of date with the chat in this browser, so nothing was done. If you wrote something, copy it, then reload the page to go on.",
   keepOtherBrowser: "This counterpart is being saved from another browser. Finish there, or wait until that sign-up link runs out.",
 } as const;
 
@@ -2430,8 +2430,9 @@ export class Demo {
   }
 
   /**
-   * Did a join (`adopt`) replace this request's cookie while the request was out? Then its answer sets no cookie: neither
-   * the old one again (`slideCookie`) nor the erase's clearing one, either of which would undo the join in the browser.
+   * Did a join (`adopt`) replace this request's cookie while the request was out? Then its answer sets no cookie: not the
+   * old one again, not a new visitor's (an expired chat starting again), nor the erase's clearing one. Each would undo the
+   * join in the browser (`json`, `erase`). Forgotten when `stateBody` sees the cookie back with no chat behind it.
    */
   private cookieReplaced(req: IncomingMessage): boolean {
     const token = this.cookieToken(req);
@@ -2479,7 +2480,7 @@ export class Demo {
   /** The cookie's 14 days start again at each message: it lives as long as the store it opens. */
   private slideCookie(req: IncomingMessage, res: ServerResponse): void {
     const token = this.cookieToken(req);
-    if (token !== null && !this.cookieReplaced(req) && !res.hasHeader("Set-Cookie")) res.setHeader("Set-Cookie", cookie(this.cookieName, token, { secure: this.secure, maxAgeS: DEMO_COOKIE_MAX_AGE_S }));
+    if (token !== null && !res.hasHeader("Set-Cookie")) res.setHeader("Set-Cookie", cookie(this.cookieName, token, { secure: this.secure, maxAgeS: DEMO_COOKIE_MAX_AGE_S }));
   }
 
   private lines(v: VisitorRow): { role: "user" | "assistant"; text: string }[] {
@@ -3509,6 +3510,8 @@ export class Demo {
 
   private json(req: IncomingMessage, res: ServerResponse, status: number, body: Record<string, unknown>, extra: Record<string, string> = {}): void {
     if (res.headersSent) return;
+    // A cookie this request set on its way (renewed, or a new visitor's), when a join replaced its own meanwhile: not sent.
+    if (this.cookieReplaced(req)) res.removeHeader("Set-Cookie");
     res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...this.corsHeaders(req), ...extra });
     res.end(`${JSON.stringify(body)}\n`);
   }
@@ -3603,6 +3606,10 @@ export class Demo {
   private async stateBody(req: IncomingMessage, debug = false): Promise<Record<string, unknown>> {
     const state = this.state();
     const v = this.visitorOf(req);
+    // Still sending a cookie a join replaced, and it opens nothing: the join's answer never arrived. Else this browser
+    // would be refused a fresh start for as long as the replaced cookie is remembered.
+    const sent = this.cookieToken(req);
+    if (v === null && sent !== null) this.replacedCookies.delete(sha256hex(sent));
     if (v === null) return { state, visitor: false, firstLine: DEMO_FIRST_LINE, told: demoToldWords(), ...(this.shareOn() ? { share: true } : {}), ...(state === "on" ? {} : { said: state === "resting" ? DEMO_WORDS.resting : DEMO_WORDS.off }) };
     // TRY-FIRST: the first conversation reads as it opened, with the fixed first line (derived here, never a stored line).
     const lines = [...(this.openedWithFirstLine(v) ? [{ role: "assistant" as const, text: DEMO_FIRST_LINE }] : []), ...this.lines(v)];
@@ -3909,7 +3916,8 @@ export class Demo {
     // Before the clearing cookie of either answer below: it would throw away the one another tab's join just got.
     if (this.refuseMoved(req, res, v, body)) return;
     // Read as the answer goes out: a join in another tab may have replaced the cookie while the erase ran.
-    const clear = (): Record<string, string> => (this.cookieReplaced(req) ? {} : { "Set-Cookie": cookie(this.cookieName, "", { secure: this.secure, maxAgeS: 0 }) });
+    // And a joined cookie the demo being off keeps shut is kept: it opens the chat again when the demo is on.
+    const clear = (): Record<string, string> => (this.cookieReplaced(req) || this.joinedHere(req) ? {} : { "Set-Cookie": cookie(this.cookieName, "", { secure: this.secure, maxAgeS: 0 }) });
     if (v === null) return this.json(req, res, 200, { erased: false }, clear());
     // Never under a turn that is still answering: its calls would reach a store being erased.
     if (!(await this.eraseVisitor(v.person_id))) return this.json(req, res, 409, { error: "busy", reply: DEMO_WORDS.busy });

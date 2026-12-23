@@ -1322,9 +1322,13 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       still refused: that browser has another chat.
     - No id (a page from before the check): as before, until a link of the chat lives or has joined a browser; then the
       same 409, from the browser that made the chat too.
-    - An answer still out when its browser joins sets no cookie, neither the old one again nor the erase's clearing one:
-      `adopt` remembers the replaced cookie's hash in memory for `DEMO_REPLACED_COOKIE_MS`, past the longest turn.
-    - Not closed: a browser's FIRST message still out when that browser joins. The join's request carries no cookie to
+    - An answer still out when its browser joins sets no cookie, not the old one again, a new visitor's (an expired chat
+      starting again) or the erase's clearing one: `adopt` remembers the replaced cookie's hash in memory for
+      `DEMO_REPLACED_COOKIE_MS`, past the longest turn. A `/demo/state` that arrives with that cookie and finds no
+      visitor forgets it: the join's answer was lost, and the browser may start again.
+    - `/demo/adopt` isn't checked: a tab behind a join that opens another link with `replace` ends that join. It writes
+      into no chat.
+    - Not closed: a browser's FIRST message ever still out when that browser joins. The join's request carries no cookie to
       tie the two together, so the message's new cookie can land over the joined one. The joined tab's writes are then
       refused, never misdelivered.
     - Test: `try-chat-id.test.ts`.

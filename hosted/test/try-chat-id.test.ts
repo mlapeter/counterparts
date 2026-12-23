@@ -469,6 +469,59 @@ describe("a late answer never undoes a join (TRY-CHAT-ID)", () => {
     await refusedUntouched(late, WRITES, await late.proof());
   });
 
+  test("an expired chat's page starting again when its browser joins: the new chat's cookie doesn't land over the join", async () => {
+    const r = await rig();
+    const a = new Tab(r);
+    await a.start("I'm learning the cello.");
+    r.clock.at += 15 * 24 * 60 * 60 * 1000;
+    await r.app.demo!.sweep();
+    const host = new Tab(r);
+    await host.start("Odile is visiting from Lyon.");
+    const k = await host.link();
+    const proof = await a.proof();
+    const inside = r.gate.shut();
+    const out = a.write("/demo/turn", { text: "The cello again.", ...proof });
+    await inside;
+    const joined = new Tab(r, a.jar);
+    await joined.join(k);
+    r.gate.open();
+    const late = await out;
+    assert.equal(late.status, 200);
+    assert.equal(late.setCookie, null);
+    assert.equal((await joined.write("/demo/turn", { text: "Bring the good cups." })).status, 200);
+    assert.deepEqual(said(await host.load()), ["Odile is visiting from Lyon.", "Bring the good cups."]);
+    await refusedUntouched(a);
+  });
+
+  test("a join whose answer never arrived: the next read of the state shows the browser still has its old cookie, and it can start again", async () => {
+    const r = await rig();
+    const first = new Tab(r);
+    await first.start("Odile is visiting from Lyon.");
+    const second = new Tab(r);
+    await second.start("The garden gate needs paint.");
+    const guest = new Tab(r);
+    await guest.join(await first.link());
+    const had = guest.jar.cookie;
+    await guest.join(await second.link());
+    guest.jar.cookie = had; // the answer lost: the browser never got the new cookie, and the first join has ended
+    assert.equal((await guest.load())["visitor"], false);
+    const again = await guest.write("/demo/turn", { text: "Hello?", ...(await guest.proof()) });
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.ok(again.setCookie !== null, "with a cookie of its own");
+    assert.deepEqual(said(await guest.load()), ["Hello?"]);
+  });
+
+  test("the demo off: an erase from a joined browser finds no chat, and leaves the cookie that opens it once the demo is on", async () => {
+    const r = await rig();
+    const { host, fresh } = await behindAJoin(r);
+    r.app.accounts.setDemoSwitch({ on: false });
+    const a = await fresh.write("/demo/erase");
+    assert.deepEqual(a.body, { erased: false });
+    assert.equal(a.setCookie, null);
+    r.app.accounts.setDemoSwitch({ on: true });
+    assert.equal((await fresh.load())["chat"], host.chat);
+  });
+
   test("the case the server can't see: a FIRST message still out when its browser joins puts its own cookie in; the joined tab is then refused, not misheard", async () => {
     const r = await rig();
     const host = new Tab(r);
