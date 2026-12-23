@@ -529,13 +529,13 @@ const REMINDER_PRIVILEGES: readonly Privilege[] = [
  */
 const HOW_PROPERTY = {
   type: "string",
-  enum: ["changed", "corrected", "open"],
-  description: "With updates: changed (default), corrected (the old was wrong), open (both stand).",
+  enum: ["changed", "corrected", "open", "resolved"],
+  description: "With updates: changed (default), corrected (the old was wrong), open (both stand), resolved (a fix: the old stays).",
 } as const;
 
 /** The id a memory revises, said once for both write tools. */
 const UPDATES_TEXT =
-  "Id of a memory this revises. To close a done one: its id with `eventDate: \"none\"` or `unresolved: false`, and a line saying it is done; a repeating reminder done this once: status \"done\", no eventDate.";
+  "Id of a memory this revises; a problem fixed, how: resolved. To close a done one: its id with `eventDate: \"none\"` or `unresolved: false`, and a line saying it is done; a repeating reminder done this once: status \"done\", no eventDate.";
 
 /** Settling two memories that already exist, on `remember` (2026-09-29). */
 const SETTLE_PROPERTY = {
@@ -544,7 +544,7 @@ const SETTLE_PROPERTY = {
     pair: { type: "string" },
     holds: { type: "string" },
     over: { type: "string" },
-    how: { type: "string", enum: ["changed", "corrected", "open"] },
+    how: { type: "string", enum: ["changed", "corrected", "open", "resolved"] },
     why: { type: "string" },
   },
   description: "Settle two existing memories, as a write's neighboursHint says. Send it alone, the reason in `why`: `text` beside it is stored as a new memory.",
@@ -712,7 +712,7 @@ const REMEMBER: ToolSpec = {
       kind: KIND_PROPERTY,
       salience: { type: "number", minimum: 0, maximum: 1, description: SALIENCE_TEXT },
       // `remember` alone carries feelings across a revision (`server.ts#carryFeelings`); session_end's entries don't.
-      updates: { type: "string", description: `${UPDATES_TEXT} Leave out feelings to carry its feelings over (a correction asks again).` },
+      updates: { type: "string", description: `${UPDATES_TEXT} With changed, its feelings carry if none sent (corrected asks again).` },
       how: HOW_PROPERTY,
       eventDate: EVENT_DATE_PROPERTY,
       remind: REMIND_PROPERTY,
@@ -1660,7 +1660,7 @@ const REFLECT: ToolSpec = {
       holds: { type: "string" },
       over: { type: "string" },
       why: { type: "string" },
-      how: { type: "string", enum: ["changed", "corrected", "open"] },
+      how: { type: "string", enum: ["changed", "corrected", "open", "resolved"] },
       part: { type: "number" },
       cites: { type: "array", items: { type: "string" } },
       close: { type: "array", items: { type: "string" } },

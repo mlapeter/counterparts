@@ -334,7 +334,9 @@ export function settleCommand(dir: string, io: Io, parsed: Parsed, observer: boo
     io.out(
       out.how === "open"
         ? `Settled ${out.pair}: open — both memories stay, each shown with the other.`
-        : `Settled ${out.pair}: ${out.how} — ${String(out.holds)} holds over ${String(out.over)}.`,
+        : out.source !== undefined
+          ? `Settled ${out.pair}: resolved — ${String(out.holds)} resolves ${String(out.over)}, and both memories stand.`
+          : `Settled ${out.pair}: ${out.how} — ${String(out.holds)} holds over ${String(out.over)}.`,
     );
     if (out.faded !== null) io.out(`  ${out.faded.id} fades once (strength ${String(out.faded.before)} → ${String(out.faded.after)}) and is shown as earlier; use can hold it.`);
     if (out.archived !== null) io.out(`  ${out.archived} leaves recall; it stays readable by its id (counterparts ask --id ${out.archived}).`);

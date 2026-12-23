@@ -789,6 +789,12 @@ read as itself by both (`Counterpart#linesOf`).
 Facts mode has its own line for this, under the summary, with the part's words (2026-12-22;
 `adapters/mcp/facts-part.ts`, its CONTRACT §6f; switch `FACTS_FOLD_PART`).
 
+**[M] A fix is a label in front of its problem, never a filter** (2026-12-23): a `changed` pair with source
+`resolution` (`types.ts#RESOLUTION_SOURCE`, written by `how: "resolved"`) cuts nothing, is not a head, and hides
+nothing. The problem shows as before with `Since then: <the newest live fix's title> [id]` in front (clipped to 80
+characters), and the fix carries `(resolves [id])`. Facts mode says `since then: ... (id)` / `resolves id`. A fix that is
+deleted, held for removal, or closed by the reader's folder setting is not named.
+
 ## 6c. A deliberate result says where it came from (2026-09-30)
 
 **[M]** Every row the deliberate path returns carries `from`: the session that wrote it

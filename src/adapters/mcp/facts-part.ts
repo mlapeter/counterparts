@@ -25,6 +25,7 @@ import { STOPWORDS } from "../../core/recall/reference.js";
 import { tokenize } from "../../core/store/index.js";
 import type { ContradictionRow, RecallRow, Store } from "../../core/store/index.js";
 import { addDays, parseCalendarDate } from "../../core/time.js";
+import { isResolutionPair } from "../../core/types.js";
 import { focusWithRequest } from "./deliberate.js";
 
 /** A folded memory's words are whole up to this. */
@@ -125,6 +126,11 @@ export function partFinder(input: PartInput): (summary: string, matched: Readonl
       doubted.add(p.b);
     }
     if (p.over === null || p.holds === null) continue;
+    // A problem fixed since, its fix still there: this one line has no room to say so.
+    if (isResolutionPair(p)) {
+      if (store.row(p.holds)?.archived === 0) doubted.add(p.over);
+      continue;
+    }
     if (!isFoldPair(p)) {
       // A settled pair's `updated_at` is when it was settled.
       if (p.updated_at < (settledAt.get(p.over) ?? 0)) continue;

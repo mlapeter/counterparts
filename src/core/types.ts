@@ -73,6 +73,28 @@ export type SettleHow = (typeof SETTLE_HOWS)[number];
 export const FOLD_SOURCE = "fold";
 
 /**
+ * A RESOLUTION (2026-12-23): a
+ * newer memory that mends, answers or calls off what an earlier one left
+ * standing — a fix after an incident. Stored as a `changed` pair with this
+ * `source` (never a fourth relation) and NO cut (factor 1): the incident is
+ * still true and still felt, so it keeps its strength, is not hidden behind
+ * the fix, and stays current; recall puts "Since then: <the fix>" in front of
+ * it. A digest resolved in one of its topics keeps every other topic. The
+ * doors take it as `how: "resolved"` (`RESOLVED_HOW`); `reconsolidation.ts#settle`
+ * maps it. Readers that treat a `changed` pair as "the older is not current"
+ * skip these (`isResolutionPair`).
+ */
+export const RESOLUTION_SOURCE = "resolution";
+/** The door word for a resolution, beside `SETTLE_HOWS` (which it is not: it is stored as `changed`). */
+export const RESOLVED_HOW = "resolved";
+/** The `how` words a door takes: the three relations, and `resolved`. */
+export const DOOR_HOWS = [...SETTLE_HOWS, RESOLVED_HOW] as const;
+/** A pair a resolution wrote: `changed`, source `resolution`. The older one stays current. */
+export function isResolutionPair(p: { readonly how: string | null; readonly source: string }): boolean {
+  return p.how === "changed" && p.source === RESOLUTION_SOURCE;
+}
+
+/**
  * THE SESSION ID OF A MEMORY SERVER THAT DOES NOT KNOW ITS SESSION YET. In
  * Claude Code the server learns its session at the first `chapter` or
  * `session_end` (the MCP server's lazy bind); a `note` before

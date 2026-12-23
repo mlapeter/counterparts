@@ -177,6 +177,23 @@ export const DREAM_TUNABLES = {
    * 2026-10-23, an experiment, his go 10-22, to fit more new memories in the list).
    */
   NEIGHBOURS: 4,
+  /**
+   * CUED OLDER MEMORIES (2026-12-23): beside each new memory, up to this many
+   * older ones that share a rarely named person, place or thing with it (named
+   * by at most `CUED_SUBJECT_MAX` memories), ranked by how rare the shared
+   * subjects are times how strongly the older one is felt. 0 turns it off. CAL.
+   */
+  CUED: 3,
+  CUED_SUBJECT_MAX: 60,
+  /**
+   * THE CUED MEMORIES' OWN BUDGET: their lines (wire
+   * characters) and their place in the fresh list, spent only after the new
+   * memories have theirs. CAL.
+   */
+  CUED_CHARS: 6_000,
+  CUED_LIST_CHARS: 600,
+  /** An older memory felt less than this is not cued (a routine one is not what a fix answers). CAL. */
+  CUED_MIN_CHARGE: 0.3,
   /** Loosely related older memories shown for mixing (the REM half). CAL. */
   MIXING: 5,
   /** The loose band: neighbours ranked this far down are "loosely related". */

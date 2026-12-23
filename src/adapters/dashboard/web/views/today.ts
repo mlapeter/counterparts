@@ -34,6 +34,7 @@ import type { MemoryRow } from "../../../../core/store/index.js";
 import { isChapterMemory } from "./memory-words.js";
 import { isTold } from "../../../../core/told.js";
 import { localDate } from "../../../../core/time.js";
+import { isResolutionPair } from "../../../../core/types.js";
 import { fencedFolder, fencedMemory, folderWords } from "./fence.js";
 
 /** At most this many lines, the "and N more" line included. */
@@ -201,7 +202,7 @@ export function newestWritten(src: DashboardSource, n = NEWEST_LINES, written: W
 function heldOver(src: DashboardSource, id: string, denied: ReadonlySet<string>): boolean {
   const pairs = src.store.contradictionsOf([id]).get(id) ?? [];
   return pairs.some((p) => {
-    if (p.state !== "settled" || p.over !== id || p.holds === null || p.holds === id) return false;
+    if (p.state !== "settled" || isResolutionPair(p) || p.over !== id || p.holds === null || p.holds === id) return false;
     const holder = src.store.row(p.holds);
     return holder !== undefined && holder.archived !== 1 && isWritten(holder, p.holds, denied);
   });

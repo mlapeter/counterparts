@@ -1067,7 +1067,7 @@ export class Recall {
         let s: { prefix: string; suffix: string } | null = null;
         try {
           // Its `(earlier: …)` pointers, the best-reached this turn first.
-          s = standingOf(this.store, id, { rank: (e) => byId.get(e)?.activation, led });
+          s = standingOf(this.store, id, { rank: (e) => byId.get(e)?.activation, led, ...(turn.namedClosed === undefined ? {} : { closed: turn.namedClosed }) });
         } catch {
           s = null;
         }

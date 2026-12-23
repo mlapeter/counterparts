@@ -675,12 +675,12 @@ describe("RES1e: every host's tool list unchanged", () => {
     r.model.push(() => ({ text: "Noted." }));
     await post(r, "/resident/reel/turn", { k, text: "A kept line." });
     assert.ok(toolNames(r.model.requests.at(-1)!).includes("forget_conversation"), "the diary's tools were built");
-    assert.equal(sha(toolDefinitions("claude-ai")), "795cde5cdb45e84c"); // #1076: remember's updates say leaving out feelings carries them (was ce0312d31bb439f2)
-    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 30798); // #1076: +73 B, remember's updates say leaving out feelings carries them (was 30725)
-    assert.equal(sha(toolDefinitions("claude-code")), "c1ba45ccc6b9b3e6"); // #1076: remember's updates say leaving out feelings carries them (was 91b2b673c60ca6f5)
-    assert.equal(sha(toolDefinitions("claude-desktop")), "6fd75e5c5a1e3730"); // #1076: remember's updates say leaving out feelings carries them (was 9aeb2e0987104322)
-    assert.equal(sha(toolDefinitions("codex")), "c1ba45ccc6b9b3e6"); // #1076: remember's updates say leaving out feelings carries them (was 91b2b673c60ca6f5)
-    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "99fa6b20c1bbb43d"); // #1076: remember's updates say leaving out feelings carries them (was 90880a444f499f2b)
+    assert.equal(sha(toolDefinitions("claude-ai")), "cca9db04d8187d36"); // a fix: `how: resolved`, said in remember's and session_end's updates and how (was 795cde5cdb45e84c)
+    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 30969); // +171 B: a fix: `how: resolved`, said in remember's and session_end's updates and how (was 30798)
+    assert.equal(sha(toolDefinitions("claude-code")), "299d46a9f8d4ab60"); // a fix: `how: resolved`, said in remember's and session_end's updates and how (was c1ba45ccc6b9b3e6)
+    assert.equal(sha(toolDefinitions("claude-desktop")), "619f522510a42c0a"); // a fix: `how: resolved`, said in remember's and session_end's updates and how (was 6fd75e5c5a1e3730)
+    assert.equal(sha(toolDefinitions("codex")), "299d46a9f8d4ab60"); // a fix: `how: resolved`, said in remember's and session_end's updates and how (was c1ba45ccc6b9b3e6)
+    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "58779f447a01cb89"); // a fix: `how: resolved`, said in remember's and session_end's updates and how (was 99fa6b20c1bbb43d)
     // /mcp's tool list for an account is served from the same definitions: unsigned, it answers 401 as ever.
     const mcp = await fetch(`${r.base}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
     assert.equal(mcp.status, 401);

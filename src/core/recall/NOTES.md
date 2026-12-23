@@ -2661,3 +2661,19 @@ same order on every one, no footnote lost, +0.9 bytes on average and +56 at most
 recorded turns the labels would have added 0.17 bytes a turn: 12 turns showed such a memory. A lookup
 takes about 0.1 ms, only for a memory something replaced.
 Test: `test/earlier-after-fade.test.ts`. Check: `docs/CHECK-AFTER.md`.
+
+## 2026-12-23: a fix stands beside the problem it fixed (lightly held)
+
+A strongly felt problem came up on its own and its later fix did not, so a session acted on a danger that was gone.
+A fix is a RESOLUTION: `how: "resolved"` at the doors, stored `changed` with source `resolution` and nothing cut. Every
+reader that takes `changed` to mean "the older one is not current" skips it (`types.ts#isResolutionPair`); a new such
+reader has to as well. `standingOf` puts `Since then: <title> [id]` in front of the problem and `(resolves [id])` after
+the fix. It is the one label with another memory's title (a bare id was ignored in the first trial), so it is fenced:
+
+- never one deleted or held for removal (`deniedIds`);
+- never one the reader's folder setting closes (`closed`: a turn, facts mode and a read by id). The wake has no folder
+  setting to ask, so it names a fix only from the problem's own folder, or with no folder;
+- a fix changed later is named by what changed it (`fixNow`): a repair that failed must not go on reading as the repair.
+
+A problem folded into a week keeps its fix on the line that leads the summary (`fold-lead.ts`). Facts mode's one line
+under a summary has no room for it, so a fixed problem is not shown there (`facts-part.ts`).

@@ -40,7 +40,8 @@
  * reachable by construction, not by a tool description nobody reads.*
  */
 import type { Band, Kind } from "../types.js";
-import { settlesWhenOf } from "../types.js";
+import { isResolutionPair, settlesWhenOf } from "../types.js";
+import { isNightRow, memoryFolder } from "../dream/slices.js";
 import { TOLD_SOURCE } from "../told.js";
 import { defaultClaimFor, strength } from "../physics/index.js";
 import type { CreditOutcome, UseTier } from "../physics/index.js";
@@ -4697,7 +4698,12 @@ export class Self {
     // Its standing in a contradiction — the same words recall uses (review of
     // #284, S3): hints, threads and identity alike. Never fails a render.
     try {
-      const st = standingOf(this.store, id);
+      // A fix is named here only from the memory's own folder: this render has no folder setting to ask.
+      const folder = (x: string): string | null => {
+        const r = this.store.row(x);
+        return r === undefined || isNightRow(r) ? "" : memoryFolder(this.store, r);
+      };
+      const st = standingOf(this.store, id, { closed: (x) => folder(x) !== null && folder(x) !== folder(id) });
       if (st !== null) out.standing = { prefix: st.prefix, suffix: st.suffix };
     } catch {
       /* no standing */
@@ -4873,7 +4879,7 @@ export function settledOver(store: Pick<Store, "contradictions" | "row">): Set<s
     // order the pairs were made in.
     const pairs = [...store.contradictions({ state: "settled", limit: 100_000 })]
       .reverse()
-      .filter((p) => p.via === null && p.over !== null && p.holds !== null && (p.how === "changed" || p.how === "corrected"))
+      .filter((p) => p.via === null && p.over !== null && p.holds !== null && (p.how === "changed" || p.how === "corrected") && !isResolutionPair(p))
       // Raised order, not answered order (`recall/standing.ts#pairOrder`, Group 2b).
       .sort(pairOrder);
     // A settle speaks only about the pair it names (2026-10-11, Group 3 part

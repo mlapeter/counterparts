@@ -581,6 +581,8 @@ export interface DeliberateOptions {
   readonly sessionId: string;
   /** What a night's reader may not open (`core/dream/slices.ts`); absent for everyone else. */
   readonly closed?: ReadonlySet<string>;
+  /** Closed by the folder setting here (off, paused): a fix there is not named beside the problem. */
+  readonly namedClosed?: (id: string) => boolean;
   /**
    * THE FOLDER THE ASKER IS IN (2026-12-04, handoff INTERFACE-GAPS §2): a
    * handoff opens only for a reader in the folder it was left in, the folder
@@ -805,7 +807,7 @@ export function expandHandle(
         body: shownBody(store, id, read.doc.body),
         // Base-level strength from `physics/`, not a raw use count.
         strength: strength(read.physics, store.livedDay()),
-        ...withSameAs(store, id, standingField(store, id, true), opts.closed),
+        ...withSameAs(store, id, standingField(store, id, true, opts.namedClosed), opts.closed),
         ...fromField(store, id, opts.sessionId, counterpart.spans),
       },
     ],
@@ -1032,9 +1034,9 @@ function withSameAs(store: Counterpart["store"], id: string, field: { standing?:
   }
 }
 
-function standingField(store: Counterpart["store"], id: string, byId: boolean): { standing?: string } {
+function standingField(store: Counterpart["store"], id: string, byId: boolean, closed?: (id: string) => boolean): { standing?: string } {
   try {
-    const s = standingOf(store, id, { byId });
+    const s = standingOf(store, id, { byId, ...(closed === undefined ? {} : { closed }) });
     return s === null ? {} : { standing: s.note };
   } catch {
     return {};

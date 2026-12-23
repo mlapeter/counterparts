@@ -58,6 +58,7 @@ import type { Phase, PhaseCtx, PhaseOutcome, PromotionRecord, SleepStore } from 
 /** The two reads "who is this about" needs — a read-only store has both. */
 export type ReadsDocs = Pick<SleepStore, "list" | "read">;
 import { countSkip, emptyOutcome, isBeliefRow, isJournal } from "./types.js";
+import { isResolutionPair } from "../types.js";
 
 /** This phase's own name, for the cursor it keeps. Typed, so a rename in the
  *  phase vocabulary fails `tsc` here rather than reading an empty cursor. */
@@ -570,7 +571,7 @@ export function slotOf(store: Pick<SleepStore, "row" | "contradictionsOf">, id: 
       pairs = [];
     }
     for (const p of pairs) {
-      const sameThing = p.state === "settled" && p.how === "changed";
+      const sameThing = p.state === "settled" && p.how === "changed" && !isResolutionPair(p);
       if (!sameThing) continue;
       for (const other of [p.a, p.b]) {
         if (seen.has(other) || out.length >= SLOT_WALK_MAX) continue;
@@ -716,7 +717,7 @@ function slotEvidence(
   const rows = members.map((m) => ({ id: m, row: store.row(m) }));
   let earlier = false;
   try {
-    earlier = (store.contradictionsOf?.([id]).get(id) ?? []).some((p) => p.state === "settled" && p.how === "changed" && p.over === id);
+    earlier = (store.contradictionsOf?.([id]).get(id) ?? []).some((p) => p.state === "settled" && p.how === "changed" && p.over === id && !isResolutionPair(p));
   } catch {
     earlier = false;
   }

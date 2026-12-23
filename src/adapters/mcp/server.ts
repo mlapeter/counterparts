@@ -78,7 +78,7 @@ import { CACHE_SCHEMA_VERSION, CORE_ABOUT_MARKS, PLAN_STATUSES, SCHEMA_VERSION, 
 import type { AboutMark, DreamRow, FeelingInput, MemoryRow, TraitInput } from "../../core/store/index.js";
 import { isLocked } from "../../core/store/db.js";
 import type { Band, Kind } from "../../core/types.js";
-import { UNBOUND_SESSION, isKnownSession } from "../../core/types.js";
+import { UNBOUND_SESSION, isKnownSession, isResolutionPair } from "../../core/types.js";
 import { recordHandleResolution } from "../expansions.js";
 import {
   canonicalScopePath,
@@ -2860,12 +2860,14 @@ export class McpServer {
           ok: true,
           pair: o.pair,
           how: o.how,
+          // A resolution, off the pair itself (never the caller's `how`): every door that answers a settle says it.
+          ...(o.source === undefined ? {} : { source: o.source }),
           ...(o.how === "open" ? { with: r.targetId } : { over: o.over }),
           ...(o.faded === null ? {} : { faded: { before: o.faded.before, after: o.faded.after } }),
           ...(o.archived === null ? {} : { archived: o.archived }),
           ...(o.closed.length === 0 ? {} : { closedFlags: o.closed }),
           ...(o.note === undefined ? {} : { note: o.note }),
-          ...(noSettle || o.over === null ? {} : this.theirsBehind(deposit, o.how, o.over)),
+          ...(noSettle || o.over === null || o.source !== undefined ? {} : this.theirsBehind(deposit, o.how, o.over)),
         },
       };
     }
@@ -2917,7 +2919,7 @@ export class McpServer {
     if (theySaid(now) !== null && deposit.facts?.inherited.includes("saidBy") !== true) return {};
     // Already behind a newer one of theirs: not their current words.
     const behind = store.contradictionsOf([over]).get(over) ?? [];
-    if (behind.some((p) => p.state === "settled" && p.over === over && p.holds !== null && p.holds !== holds && theySaid(store.row(p.holds)) !== null)) return {};
+    if (behind.some((p) => p.state === "settled" && !isResolutionPair(p) && p.over === over && p.holds !== null && p.holds !== holds && theySaid(store.row(p.holds)) !== null)) return {};
     // Turning it round brings back neither a date nor a closed item, and the guard refuses it for a reading or the world.
     const back = how === "changed" && deposit.reminder === undefined && deposit.thread?.closed !== true && (!slotExempt(now) || slotExempt(was));
     return { theirs: theirsBehindNote(back, over, holds) };
@@ -2977,6 +2979,20 @@ export class McpServer {
         return ours().has(f) ? null : f;
       },
       ...(elsewhereOnly ? { elsewhereOnly: true } : {}),
+    };
+  }
+
+  /** Does the folder setting close this memory here (`memoryClosedTo`)? Read on the first ask; unreadable: yes. */
+  private namedClosed(): (id: string) => boolean {
+    let folders: AskFolders | null = null;
+    return (id) => {
+      try {
+        const row = this.counterpart.store.row(id);
+        folders ??= this.askFolders(false);
+        return row === undefined || folders.closed?.(row) === true;
+      } catch {
+        return true;
+      }
     };
   }
 
@@ -3465,7 +3481,7 @@ export class McpServer {
       },
       // `scope` always, empty or not: a handoff opens only in its own folder,
       // the one `recall "handoffs"` lists it for (handoff INTERFACE-GAPS §2).
-      { sessionId: this.session ?? key, closed: this.nightClosed(), scope: this.scope ?? "" },
+      { sessionId: this.session ?? key, closed: this.nightClosed(), namedClosed: this.namedClosed(), scope: this.scope ?? "" },
     );
     const elapsedMs = Math.max(0, this.nowFn() - startedAt);
     if (manual !== null && result.reason === "handle-unknown") return this.manualTool(manual);
@@ -3978,7 +3994,7 @@ export class McpServer {
     // 200 ms ask (the FD1 step 5 read).
     const startedAt = this.nowFn();
     if (mode === "facts") {
-      const r = factsRecall({ ...ctx, mayShow: this.mayShowPart() }, question, { page });
+      const r = factsRecall({ ...ctx, mayShow: this.mayShowPart(), namedClosed: this.namedClosed() }, question, { page });
       const rendered = renderFactsShown(r);
       // Everything below is measured and chosen on the page without the lines
       // under its summaries; they go in last, if the whole result has room.
@@ -5573,13 +5589,15 @@ export class McpServer {
    *     `changed` one stays live, so the store-wide reads count the moment once, on the newest (`notCarriedOn`).
    *   corrected: nothing is copied (the old one was wrong, and so may its feelings be); the answer lists them, as
    *     resendable strings, and asks the writer to send those that still hold.
-   *   open: both stand; nothing.
+   *   open, and resolved (the older stays current, the fix beside it): both stand; nothing.
    * A throw costs the carry, never the memory, and says so.
    */
   private carryFeelings(deposit: DepositResult): Record<string, unknown> {
     if (!deposit.deposited || deposit.memoryId === null) return {};
     const r = deposit.revision;
     const settle = r?.settle;
+    // A resolution, read off the pair, leaves the older memory current beside it, as open does: its feelings stay its own.
+    if (settle !== undefined && settle.ok && settle.source !== undefined) return {};
     const how = settle !== undefined && settle.ok ? settle.how : r !== undefined && r.verdict === "replace" && r.successorId === deposit.memoryId ? "replace" : null;
     const from = settle !== undefined && settle.ok ? settle.over : how === "replace" ? (r?.targetId ?? null) : null;
     if (how === null || how === "open" || from === null || from === deposit.memoryId) return {};
