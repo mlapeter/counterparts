@@ -114,7 +114,7 @@ interface Night {
 }
 
 /** A night run in `c`, which merges two memories; with its reflection unless told not to, and `finish`'s other fields. */
-async function night(r: Rig, c: Chat, texts: [string, string], opts: { reflect?: boolean; finish?: Out; writer?: () => Promise<void>; during?: (reflection: string) => Promise<void> } = {}): Promise<Night> {
+async function night(r: Rig, c: Chat, texts: [string, string], opts: { reflect?: boolean; finish?: Out | ((made: string) => Out); dreaming?: () => Promise<void>; writer?: () => Promise<void>; during?: (reflection: string) => Promise<void> } = {}): Promise<Night> {
   const from: string[] = await inStore(r, (x) =>
     texts.map((body) => {
       const day = x.store.livedDay();
@@ -130,6 +130,7 @@ async function night(r: Rig, c: Chat, texts: [string, string], opts: { reflect?:
   await ok("dream", { phase: "writer" });
   await opts.writer?.();
   const dream = String((await ok("dream", { phase: "begin" }))["dream"]);
+  await opts.dreaming?.();
   const p = await ok("dream", { phase: "propose", dream, changes: [{ action: "merge", ids: from, text: `${texts[0]} (Said twice.)` }] });
   assert.ok(Array.isArray(p["made"]), JSON.stringify(p));
   const merged = String((p["made"] as { id: string }[])[0]?.id);
@@ -137,7 +138,7 @@ async function night(r: Rig, c: Chat, texts: [string, string], opts: { reflect?:
   if (opts.reflect !== false) {
     const reflection = String((await ok("reflect", { phase: "begin", dream }))["reflection"]);
     await opts.during?.(reflection);
-    await ok("reflect", { phase: "finish", reflection, entry: "The garden is on my mind, and that is fine.", ...opts.finish });
+    await ok("reflect", { phase: "finish", reflection, entry: "The garden is on my mind, and that is fine.", ...(typeof opts.finish === "function" ? opts.finish(merged) : opts.finish) });
   }
   const date = await inStore(r, (x) => String(x.store.dream(dream)?.date));
   // Later the same day.
@@ -176,7 +177,7 @@ for (const [host, client] of [["claude.ai", "Anthropic/ClaudeAI"], ["ChatGPT", "
       }
     });
 
-    test("two nights in a row: the newest goes, and asked again at once, or after a restart, the older stands; 10 minutes on, it goes", async () => {
+    test("two nights in a row: the newest goes, and asked again at once, after a restart or days later, the older stands until it is named", async () => {
       const r = await rig(client);
       const one = await night(r, await chat(r), A);
       r.clock.at += DAY;
@@ -202,20 +203,18 @@ for (const [host, client] of [["claude.ai", "Anthropic/ClaudeAI"], ["ChatGPT", "
       await refused(await chat(r));
       await r.restart();
       await refused(await chat(r));
-      r.clock.at += 9 * 60_000;
+      r.clock.at += 11 * 60_000;
+      await refused(await chat(r));
+      r.clock.at += 3 * DAY;
       await refused(await chat(r));
 
-      r.clock.at += 2 * 60_000;
-      const again = await (await chat(r)).call("dream", { phase: "undo" });
-      assert.equal(again.out["dream"], one.dream);
-      assert.ok(String(again.out["said"]).includes(one.date));
+      const named = await (await chat(r)).call("dream", { phase: "undo", dream: one.dream });
+      assert.equal(named.out["dream"], one.dream);
+      assert.ok(String(named.out["said"]).includes(one.date));
       assert.equal(await stands(r, one), false);
-
       const none = await (await chat(r)).call("dream", { phase: "undo" });
       assert.equal(none.out["reason"], "already-undone");
       assert.match(String(none.out["detail"]), /No other night is left to undo/);
-      r.clock.at += 11 * 60_000;
-      assert.equal((await (await chat(r)).call("dream", { phase: "undo" })).out["reason"], "no-dream");
     });
 
     test("with its id, the night before goes at once; a memory deleted after an undo is still what \"undo that\" means", async () => {
@@ -247,8 +246,81 @@ for (const [host, client] of [["claude.ai", "Anthropic/ClaudeAI"], ["ChatGPT", "
       await c.call("dream", { phase: "launch" });
       await c.call("dream", { phase: "writer" });
       const running = String((await c.call("dream", { phase: "begin" })).out["dream"]);
-      assert.equal((await (await chat(r)).call("dream", { phase: "undo" })).out["reason"], "no-dream");
+      assert.equal((await (await chat(r)).call("dream", { phase: "undo" })).out["reason"], "night-under-way");
       assert.equal(await state(r, running), "begun");
+    });
+
+    test("while tonight's sorting runs, from its launch to its reflection, no id undoes nothing; an id names an older night; one that crashed lets go", async () => {
+      const r = await rig(client);
+      const zero = await night(r, await chat(r), ["The mill pond froze at the edges.", "At the edges the mill pond froze."]);
+      r.clock.at += DAY;
+      const one = await night(r, await chat(r), A);
+      r.clock.at += DAY;
+      const tonight = await chat(r);
+      const other = await chat(r);
+      let asked = 0;
+      const refused = async (): Promise<void> => {
+        for (const c of [tonight, other]) {
+          const a = await c.call("dream", { phase: "undo" });
+          assert.equal(a.out["reason"], "night-under-way", JSON.stringify(a.out));
+          asked += 1;
+        }
+        assert.equal(await stands(r, one), true);
+      };
+      const two = await night(r, tonight, B, { writer: refused, dreaming: refused, during: refused });
+      assert.equal(asked, 6);
+      assert.equal(await stands(r, two), true);
+
+      // The next night crashes part way: while it could still be running, only an id undoes; then it is passed over.
+      r.clock.at += DAY;
+      await inStore(r, (x) => {
+        const day = x.store.livedDay();
+        for (const body of ["Wren sanded the garden bench.", "The gate latch rusts shut."]) x.store.put({ type: "memory", kind: "fact", body, salience: { relevance: 0.5, emotional: 0, predictive: 0.5 }, physics: { birthDay: day, lastUsedDay: day } });
+      });
+      const crashed = await chat(r);
+      const launch = await crashed.call("dream", { phase: "launch" });
+      assert.equal(launch.isError, false, JSON.stringify(launch.out));
+      const later = await chat(r);
+      const at = await later.call("dream", { phase: "undo" });
+      assert.equal(at.out["reason"], "night-under-way");
+      assert.ok(String(at.out["detail"]).includes(`dream: ${two.dream}`), JSON.stringify(at.out));
+      const begun = await crashed.call("dream", { phase: "begin" });
+      assert.equal(begun.isError, false, JSON.stringify(begun.out));
+      // Not even by its own id: it is still being written.
+      assert.equal((await later.call("dream", { phase: "undo", dream: String(begun.out["dream"]) })).out["reason"], "night-under-way");
+      r.clock.at += 29 * 60_000;
+      assert.equal((await later.call("dream", { phase: "undo" })).out["reason"], "night-under-way");
+      assert.equal((await later.call("dream", { phase: "undo", dream: zero.dream })).out["dream"], zero.dream);
+      r.clock.at += 2 * 60_000;
+      assert.equal((await later.call("dream", { phase: "undo" })).out["dream"], two.dream);
+      assert.equal(await stands(r, one), true);
+    });
+
+    test("a night launched and never begun lets go too", async () => {
+      const r = await rig(client);
+      const one = await night(r, await chat(r), A);
+      r.clock.at += DAY;
+      const c = await chat(r);
+      await c.call("dream", { phase: "launch" });
+      assert.equal((await c.call("dream", { phase: "undo" })).out["reason"], "night-under-way");
+      r.clock.at += 31 * 60_000;
+      assert.equal((await c.call("dream", { phase: "undo" })).out["dream"], one.dream);
+    });
+
+    test("what the reflection added to the memory the night made goes with it, and is not said to stay", async () => {
+      const added: [string, (made: string) => Out][] = [
+        ["a feeling", (id) => ({ feelings: [{ id, core: "happy", emotion: "glad", strength: 0.5 }] })],
+        ["a mark", (id) => ({ about: [{ id, about: "us", why: "They tend that corner together." }] })],
+      ];
+      for (const [what, finish] of added) {
+        const r = await rig(client);
+        const n = await night(r, await chat(r), A, { finish });
+        const had = await inStore(r, (x) => (x.store.feelingsOn([n.merged]).get(n.merged) ?? []).length > 0 || x.store.row(n.merged)?.about === "us");
+        assert.equal(had, true, what);
+        const said = String((await (await chat(r)).call("dream", { phase: "undo" })).out["said"]);
+        assert.equal(await stands(r, n), false);
+        assert.ok(said.endsWith("My reflection stays, except what it added to a memory that night had made."), `${what}: ${said}`);
+      }
     });
 
     test("right after a delete no night is undone; the memory comes back; then the night can be undone", async () => {

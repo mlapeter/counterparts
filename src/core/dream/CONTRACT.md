@@ -158,14 +158,15 @@ dreamer is the model (a background agent the session launches), outside this pro
   and never dreams on half a meeting. A store with no meeting keys is never held. "Undo
   that dream", said, is the dream tool's `undo` phase (`Dreams.undo`, as `--undo` is);
   never in the nightly run.
-  With no id (2026-12-23) it takes back the newest journaled night that still stands
-  (`nights.ts#newestStandingNight`, by the folder rule), and the answer names that night's
-  date and what stays. **[M]** After a delete since that night (`McpServer.deletedSince`: a
-  memory this conversation was shown, or any deleted in the last 15 minutes) it takes back
-  no night and names both ways on: "undo that" then means the memory. **[M]** Within 10
-  minutes of an undo (the dream row's `undone_at`, so a restart changes nothing) another
-  with no id takes back no night: it says which is undone and names the one before, with
-  its id. Later, or with an id, it goes ahead.
+  With no id (2026-12-23) it takes back the newest finished night or none, by the folder
+  rule (`nights.ts#nightToUndo`), and the answer names that night's date and what stays.
+  **[M]** There is no redo, so it never guesses. It takes back nothing when that night is
+  undone already, however long ago; when a memory was deleted since (`McpServer.deletedSince`:
+  one this conversation was shown, or any deleted in the last 15 minutes: "undo that" is then
+  the memory's); and while a night is running, from its launch to its reflection's finish
+  (`nights.ts#nightRunning`; one left behind lets go after `ABANDONED_AFTER_MS`). Each answer
+  names the night that still stands, with its id: an id undoes any night but one running. What
+  the reflection added to a memory the night made is archived with it, and the answer says so.
   `off`: nothing.
 - **`auto` from before 2026-09-29 is reset once** (owner decision A): its meaning changed,
   so an explicit `auto` in a store's meta becomes `ask` on the first hook prompt of this
