@@ -62,6 +62,23 @@ describe("someone who never answers", () => {
     assert.deepEqual(await row(r), { asks: 1, last: "2026-03-03" });
   });
 
+  test("the hooks door's wake: carried, but counted only once the hook says it was delivered", async () => {
+    const r = await rig();
+    await r.keepThree();
+    await r.to(1);
+    const hook = (commit: boolean): Promise<string> =>
+      r.read((s) => {
+        const w = s.hookWake();
+        if (commit) w.commit();
+        return JSON.stringify(w.result.content);
+      });
+    assert.equal(JSON.parse(await hook(false))[0].text.includes(QUESTION), true);
+    assert.equal(await row(r), null);
+    assert.equal(JSON.parse(await hook(true))[0].text.includes(QUESTION), true, "a wake nobody got is asked again");
+    assert.deepEqual(await row(r), { asks: 1, last: "2026-03-03" });
+    assert.equal(JSON.parse(await hook(true))[0].text.includes(QUESTION), false);
+  });
+
   test("Gemini, whose chat can't run a night: not told one \"will run\", and not counted as asked; claude.ai that day is asked", async () => {
     const r = await rig();
     assert.equal((await r.chatOn(1, await r.connect("Gemini"))).said, "nothing");
