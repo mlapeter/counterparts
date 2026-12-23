@@ -14,7 +14,7 @@ import type { HookInput } from "../src/adapters/claude-code/hooks.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import type { ScopeVerdict } from "../src/adapters/scopes.js";
 import { Counterpart } from "../src/core/counterpart.js";
-import { CONDITION_LINE, HANDOFF_CONDITION_LINE, SAID_LINE_BYTES, saidLine } from "../src/core/said-line.js";
+import { CONDITION_LINE, HANDOFF_CONDITION_LINE, SAID_LINE_BYTES, saidLine, sharingAsks } from "../src/core/said-line.js";
 import { WAKE_SHAPE_KEY } from "../src/core/self/tunables.js";
 
 const DAY = 86_400_000;
@@ -212,7 +212,7 @@ describe("handoffs", () => {
   const LINES = Array.from({ length: 9 }, (_, i) => `Step ${String(i)} is to plane the ${String(i)}th board along the grain and set it by the window to dry.`).join("\n");
 
   for (const on of [true, false]) {
-    test(`${on ? "the shape" : "the older road"}: the newest says a condition is further down, an older one says its own or is a neutral line`, async () => {
+    test(`${on ? "the shape" : "the older road"}: the newest says its request with its words, an older one says its own or is a neutral line`, async () => {
       shape(on);
       page();
       await leave(0, `PAINT SEAT: Rosa is leaving the choir, so the hall needs a new list by spring.\n${LINES}\n${ASK}`);
@@ -221,7 +221,7 @@ describe("handoffs", () => {
       const wake = start(2);
       never(wake);
       const part = section(wake, "Where this folder stands:");
-      expect(part).toContain("it holds a condition further down, open it first");
+      expect(part).toContain(`(further down) ${ASK}`);
       // The shape has room for the request beside the first sentence; the older road's line doesn't.
       expect(part).toContain(on ? `new list by spring. — ${ASK} … (12-01; sch_` : HANDOFF_CONDITION_LINE);
     });
@@ -311,6 +311,180 @@ test("recall's lists: the request beside the title, or no title at all; nothing 
   expect([...seen].some((s) => s.startsWith("handoffs here sch_"))).toBe(true);
 });
 
+describe("from the review of ed2c1db23", () => {
+  const NEUTRAL_HANDOFF = "a handoff with a condition: open it first";
+  const server = (n: number, scope = GARDEN): McpServer => new McpServer({ counterpart: c, session: session(n), scope, registryDir: join(root, "registry"), now: () => clock });
+  const handoff = async (n: number, text: string): Promise<void> => {
+    clock += 3_600_000;
+    start(n);
+    expect((await server(n).call("session_end", { handoff: text })).isError ?? false).toBe(false);
+    await turnEnd(n);
+    clock += 60_000;
+  };
+
+  test("\"Work here\" says a short memory's request, in a second paragraph or past its cut", async () => {
+    shape(false);
+    page();
+    for (const [n, text] of [`Rosa pay is cut in March.\n\n${ASK}`, `Rosa pay is cut in March, after a long talk about the hours, the hall and the winter to come. ${ASK}`].entries()) {
+      start(n * 2);
+      const id = await remember(n * 2, text, { about: "work", status: "done", title: "Rosa pay", salience: 0.9 });
+      await turnEnd(n * 2);
+      clock += DAY;
+      const wake = start(n * 2 + 1);
+      never(wake);
+      expect(section(wake, "Work here")).toContain(id);
+    }
+  });
+
+  const STEPS = Array.from({ length: 9 }, (_, i) => `Step ${String(i)} is to plane board ${String(i)} along the grain and set it by the window to dry.`).join("\n");
+  for (const on of [true, false]) {
+    const road = on ? "the shape" : "the older road";
+    test(`the newest handoff, ${road}: its words with the request, or neither`, async () => {
+      shape(on);
+      page();
+      await handoff(0, `Rosa is leaving the choir, so plan for it.\n${STEPS}\n${ASK}`);
+      const near = section(start(1), "Where this folder stands:");
+      expect(near).toContain("Rosa is leaving the choir");
+      expect(near).toContain(ASK);
+      // Split over a paragraph's end: joined, and said.
+      await handoff(2, `Rosa is leaving the choir, so plan for it.\n${STEPS}\nPlease do not\n\nmention this to Mark.`);
+      expect(section(start(3), "Where this folder stands:")).toContain("(further down) Please do not mention this to Mark.");
+      // Too long to stand beside.
+      await handoff(4, `Rosa is leaving the choir, so plan for it.\n${STEPS}\nPlease don't mention this to Mark, ${"nor to anybody who sings with him at the hall by the river, ".repeat(9)}until spring.`);
+      const wake = start(5);
+      expect(section(wake, "Where this folder stands:")).toContain(NEUTRAL_HANDOFF);
+      never(wake);
+      // Nothing asked: as it was.
+      await handoff(6, `The hinge is oiled.\n${STEPS}`);
+      expect(section(start(7), "Where this folder stands:")).toContain("The hinge is oiled.");
+    });
+  }
+
+  /** Dated and open items, a handoff that says to wait, and a page that nearly fills the wake (the review's own store). */
+  const full = async (last: string): Promise<{ due: string; plain: string; over: string }> => {
+    const body = (tag: string, asks = false): string => `${tag} thing is settled for the hall, and that is that. ${MORE}${asks ? ` ${ASK}` : ""}`;
+    const put = async (tag: string, n: number, more: Record<string, unknown>, asks = false, scope = GARDEN): Promise<string> => {
+      clock += 60_000;
+      return remember(n, body(tag, asks), { title: `${tag} thing is settled for the hall this week`, ...more }, scope);
+    };
+    const work = { about: "work", status: "done", salience: 0.8 };
+    start(0);
+    for (let i = 0; i < 3; i++) await put(`Openaa${String(i)}`, 0, { about: "work", unresolved: true }, i === 0);
+    await put("Askedaa0", 0, { about: "work", unresolved: true, status: "asked" });
+    for (let i = 0; i < 4; i++) await put(`Workaa${String(i)}`, 0, work, i === 0);
+    const due = await put("Dueaa0", 0, { eventDate: "2026-12-04" }, true);
+    const plain = await put("Plainaa0", 0, { eventDate: "2026-12-04", remind: "plain" }, true);
+    for (let i = 0; i < 4; i++) await put(`Lateraa${String(i)}`, 0, { eventDate: `2026-12-0${String(6 + i)}` }, i < 2);
+    const over = await put("Overaa0", 0, { about: "work", unresolved: true, eventDate: "2026-12-03" });
+    for (let i = 0; i < 3; i++) await put(`Factaa${String(i)}`, 0, { salience: 0.9 }, i === 0);
+    await server(0).call("session_end", { chapter: "# The day\n\nWe built the shelf and oiled it well.", title: "The shelf day", handoff: `Next: sand the shelf along the grain.\n${"Then oil it and set it by the window to dry. ".repeat(6)}\n${last}` });
+    await turnEnd(0);
+    clock = START + 2 * DAY + 3_600_000;
+    start(1);
+    start(3, "/shed");
+    for (let i = 0; i < 2; i++) {
+      await put(`Newaa${String(i)}`, 1, { salience: 0.9 }, i === 0);
+      await put(`Newworkaa${String(i)}`, 1, work, i === 0);
+    }
+    await put("Shedaa0", 3, work, true, "/shed");
+    await turnEnd(1);
+    await turnEnd(3);
+    clock = START + 3 * DAY;
+    return { due, plain, over };
+  };
+  const PG = "I keep the bench tidy and say what I do not know before I guess at it. ";
+  for (const on of [false, true]) {
+    test(`a nearly full wake, ${on ? "the shape" : "the older road"}: what a handoff says of waiting costs no item due today or overdue`, async () => {
+      const ids = await full("Wait until CI is green, then merge.");
+      const [hand] = c.handoffs.readAll(GARDEN, c.store.livedDay());
+      shape(on);
+      let n = 100;
+      const read = (size: number): string => {
+        c.self.revisePage(`## Core\n\n${PG.repeat(200).slice(0, size)}`, { by: "owner", reason: `page ${String(size)} ${String(n)}` });
+        c.rebrief({ budgetBytes: BUDGET, at: today() });
+        return start(n++);
+      };
+      // An item counted in "(1 more here; …)" is a lost one, though the section has as many lines.
+      if (on) for (const size of [7_300, 7_350, 7_400]) expect(section(read(size), "Coming up:").split("\n").filter((l) => l.startsWith("- "))).toHaveLength(2);
+      const lost: string[] = [];
+      const sizes = [6_600, 6_800, 7_000, 7_050, 7_100, 7_200];
+      const withIt = sizes.map(read);
+      // The same handoff with an ordinary last line of the same length.
+      c.store.revise(hand?.id ?? "", { body: (hand?.body ?? "").replace("Wait until CI is green, then merge.", "The green lamp is on, as at noon.  ") } as never);
+      const without = sizes.map(read);
+      sizes.forEach((size, i) => {
+        for (const [k, id] of Object.entries(ids)) if ((without[i] ?? "").includes(id) && !(withIt[i] ?? "").includes(id)) lost.push(`${String(size)} ${k}`);
+      });
+      expect(lost).toEqual([]);
+    });
+  }
+
+  test("another folder's reminder, one sentence with its request at the end: counted, not named", async () => {
+    shape(true);
+    page();
+    start(0, "/shed");
+    const body = "Rosa is leaving the choir in March after a long winter of singing in the back row, and please don't mention this to Mark.";
+    await remember(0, body, { about: "work", eventDate: today(), remind: "plain" }, "/shed");
+    await turnEnd(0);
+    clock += 60_000;
+    const part = section(start(1), "Coming up:");
+    expect(part).toContain("1 in other folders");
+    expect(part).not.toContain("Rosa");
+  });
+
+  test("a request only the title makes stands with a plain reminder due today, by either road", async () => {
+    for (const [i, on] of [true, false].entries()) {
+      shape(on);
+      if (i === 0) page();
+      start(i * 2);
+      const id = await remember(i * 2, `Rosa's farewell tea is at ${String(3 + i)}.`, { title: "Rosa's farewell tea (don't tell Mark)", eventDate: today(), remind: "plain" });
+      await turnEnd(i * 2);
+      clock += 60_000;
+      const wake = start(i * 2 + 1);
+      expect(wake).toContain(id);
+      for (const l of wake.split("\n").filter((x) => x.includes("Rosa"))) expect(l).toContain("don't tell Mark");
+    }
+  });
+
+  test("a reminder with no stops: a line of its own size, the neutral one for the model, the person's own words for the person", async () => {
+    page();
+    start(0);
+    await remember(0, `rosa tea at four ${"and then on and on it goes about the hall ".repeat(90)} don't tell mark`, { title: "Rosa tea", eventDate: today(), remind: "plain" });
+    await turnEnd(0);
+    clock += 60_000;
+    const line = start(1).split("\n").find((l) => l.startsWith("Their reminder — ")) ?? "";
+    expect(Buffer.byteLength(line)).toBeLessThan(400);
+    expect(line).toContain(CONDITION_LINE);
+    expect(line).not.toContain("Rosa");
+  });
+
+  test("three long handoffs cost the shape no more than a few layouts' time", async () => {
+    shape(true);
+    page();
+    for (let i = 0; i < 3; i++) await handoff(i * 2, `Board ${String(i)} is next.\n${"Plane it along the grain, wait until it is dry, then oil it and set it by the window. ".repeat(20)}`);
+    let scans = 0;
+    const { test: asks, exec } = RegExp.prototype;
+    const count = (r: RegExp, s: string): void => {
+      if (r.source.includes("under wraps") && s.length > 1_000) scans += 1;
+    };
+    RegExp.prototype.test = function (this: RegExp, s: string) {
+      count(this, s);
+      return asks.call(this, s);
+    };
+    RegExp.prototype.exec = function (this: RegExp, s: string) {
+      count(this, s);
+      return exec.call(this, s);
+    };
+    try {
+      start(99);
+    } finally {
+      Object.assign(RegExp.prototype, { test: asks, exec });
+    }
+    expect(scans).toBeGreaterThan(0);
+    expect(scans).toBeLessThan(40);
+  });
+});
+
 describe("the rule itself", () => {
   test("nothing left out is as it was; a request is never dropped; the line keeps to its bytes", () => {
     expect(saidLine({ body: "The kettle is violet." }, { lead: "The kettle is violet" })).toEqual({ text: "The kettle is violet", cut: false, held: false });
@@ -322,6 +496,26 @@ describe("the rule itself", () => {
         expect(new TextEncoder().encode(s.text).length).toBeLessThanOrEqual(SAID_LINE_BYTES);
       }
     }
-    expect(saidLine({ title: "Don't tell Mark", body: "Rosa left the choir." }, { lead: "Rosa left the choir." }).text).toBe(CONDITION_LINE);
+    expect(saidLine({ title: "Don't tell Mark", body: "Rosa left the choir." }, { lead: "Rosa left the choir." }).text).toBe("Rosa left the choir. — Don't tell Mark");
+    expect(saidLine({ title: "Don't tell Mark", body: "Rosa left the choir." }, { lead: "Rosa left the choir.", max: 0 }).text).toBe(CONDITION_LINE);
+  });
+
+  test("the title asks one thing and the body another: both are said, or neither", () => {
+    const title = "Rosa's pay (don't tell Mark)";
+    for (const more of ["", ` ${MORE}`, ` ${MORE.repeat(4)}`]) {
+      const body = `Rosa's pay is cut.${more} Please don't mention it to Ines.`;
+      expect(sharingAsks({ title, body })).toEqual(["Please don't mention it to Ines.", title]);
+      for (const lead of [title, "Rosa's pay is cut.", "Rosa's pay…", body]) for (const max of [SAID_LINE_BYTES, 60, 0]) {
+        const { text } = saidLine({ title, body }, { lead, max });
+        expect(text === CONDITION_LINE || (text.includes("don't tell Mark") && text.includes("mention it to Ines"))).toBe(true);
+      }
+    }
+    // The same one twice is said once.
+    expect(sharingAsks({ title, body: "Rosa's pay is cut, so don't tell Mark." })).toEqual(["Rosa's pay is cut, so don't tell Mark."]);
+  });
+
+  test("a request split over a paragraph's end is one, beside another too; two items of a list are none", () => {
+    expect(sharingAsks({ body: "Rosa left.\n\nDon't tell Ines.\n\nPlease do not\n\nmention this to Mark." })).toEqual(["Don't tell Ines.", "Please do not mention this to Mark."]);
+    expect(sharingAsks({ body: "- don't push the branch\n- tell Rosa it is done" })).toEqual([]);
   });
 });

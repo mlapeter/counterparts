@@ -1684,6 +1684,8 @@ export class Counterpart {
       if (a.all && first.trimmed.length === 0) return null;
       const lean = alone(() => this.self.withNamesAlone(() => this.assembleWake(delivery, here, relaxed)));
       if (lean === null || lean.text === first.text) return null;
+      // Taken for an item more only when it costs none (review of ed2c1db23).
+      if (!listsAsMany(lean, first)) return null;
       if (!listsAsMany(first, lean)) return lean;
       const b = alone(() => carries(lean));
       return b.rung < a.rung || (b.rung === a.rung && b.work > a.work) ? lean : null;

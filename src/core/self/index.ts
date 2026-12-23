@@ -79,7 +79,7 @@ import {
   schemaBytes,
 } from "./identity.js";
 import { coveredByPage } from "./covered.js";
-import { SAID_NAMES, saidLine } from "../said-line.js";
+import { ASKS_BYTES, SAID_NAMES, saidLine } from "../said-line.js";
 import { sayingLess } from "./briefing.js";
 import type { SaidLine } from "../said-line.js";
 import type {
@@ -4984,7 +4984,7 @@ function saidOfDoc(doc: ProseDoc, statement: string, at: number): { line: SaidLi
   if (had !== undefined && had.at === at && had.statement === statement) return had.said;
   const said = {
     line: saidLine(doc, { lead: Buffer.byteLength(statement) <= at ? statement : lineOf(doc), max: at }),
-    whole: saidLine(doc, { lead: statement, max: Number.POSITIVE_INFINITY }),
+    whole: saidLine(doc, { lead: statement, max: Buffer.byteLength(statement) + ASKS_BYTES }),
   };
   SAID.set(doc, { statement, at, said });
   return said;

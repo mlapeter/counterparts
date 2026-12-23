@@ -16,7 +16,7 @@
  * that name a memory by its title still do: they are read at a glance, in
  * rooms sized for titles. Pure.
  */
-import { flattenKeepingBreaks, limitsSharing, requestsIn, unbroken } from "./excerpt.js";
+import { BREAK, flattenKeepingBreaks, limitsSharing, requestsIn, unbroken } from "./excerpt.js";
 
 /** What a list says of a memory whose request doesn't fit beside its words. Its id follows. */
 export const CONDITION_LINE = "a memory with a condition: open it first";
@@ -31,6 +31,8 @@ export const SAID_LINE_BYTES = 240;
 export const SAID_WHOLE = 0;
 export const SAID_SHORT = 1;
 export const SAID_NAMES = 2;
+/** Sizes only, never said: a handoff's words with nothing beside them, as they were before this rule. */
+export const SAID_BARE = 3;
 
 export interface SaidLine {
   readonly text: string;
@@ -50,15 +52,59 @@ export function quoted(src: { readonly title?: string | null; readonly body: str
   return saidLine(src, { lead: words, max: 0 }).text;
 }
 
-/** Every sentence of a memory that limits who may be told; the text it is in when no one sentence can be picked out. Empty: it limits nothing. */
+/** A paragraph's end in the middle of a sentence ("Please do not", then "mention this to Mark."), which is none. */
+const rejoined = (text: string): string => text.replace(/([^\s.!?…:;])[^\S\n]*\n(?:[^\S\n]*\n)+[^\S\n]*(?=\p{Ll})/gu, "$1 ");
+
+interface Ask {
+  readonly words: string;
+  /** From where it asks to its end, to know it again in other words: "don't tell Mark". */
+  readonly core: string;
+}
+
+/** What a text asks of who may be told. One that can't be picked out is the whole text (`known` false). */
+function asksOf(text: string): { readonly asks: readonly Ask[]; readonly known: boolean } {
+  const flat = flattenKeepingBreaks(rejoined(text));
+  if (!limitsSharing(flat)) return { asks: [], known: true };
+  const asks = requestsIn(flat).map((r) => ({ words: oneLine(unbroken(r.words)), core: oneLine(unbroken(r.words.slice(r.at))).replace(/[\s.!?…)\]"'”’]+$/u, "") }));
+  if (asks.length > 0) return { asks, known: true };
+  // Two items of a list are not one sentence ("- don't push", "- tell Rosa it is done").
+  const whole = oneLine(text);
+  return limitsSharing(flat.replaceAll(BREAK, ". ")) ? { asks: [{ words: whole, core: whole }], known: false } : { asks: [], known: true };
+}
+/** Those of `asks` that `text` doesn't make too. */
+const notIn = (asks: readonly Ask[], text: string): readonly Ask[] => {
+  const small = text.toLowerCase();
+  return asks.filter((a) => !small.includes(a.core.toLowerCase()));
+};
+
+/** Every sentence of a memory, its title included, that limits who may be told; the text it is in when no one sentence can be picked out. Empty: it limits nothing. */
 export function sharingAsks(src: { readonly title?: string | null; readonly body: string }): readonly string[] {
-  const of = (text: string): string[] => {
-    if (!limitsSharing(oneLine(text))) return [];
-    const found = requestsIn(flattenKeepingBreaks(text)).map((r) => oneLine(unbroken(r.words)));
-    return found.length > 0 ? found : [oneLine(text)];
-  };
-  const inBody = of(src.body);
-  return [...new Set(inBody.length > 0 ? inBody : of(src.title ?? ""))];
+  return [...new Set([...asksOf(src.body).asks, ...notIn(asksOf(src.title ?? "").asks, oneLine(src.body))].map((a) => a.words))];
+}
+
+/** The most bytes of requests said beside a handoff's words, or after a reminder's; past it, the neutral line stands for both. */
+export const ASKS_BYTES = 480;
+
+/** A text's requests, remembered: the wake's shape lays its sections out many times over the same handoffs. */
+const asksMemo = new Map<string, readonly string[]>();
+const ASKS_KEPT = 64;
+function asksIn(body: string): readonly string[] {
+  let asks = asksMemo.get(body);
+  if (asks === undefined) {
+    asks = sharingAsks({ body });
+    if (asksMemo.size >= ASKS_KEPT) asksMemo.clear();
+    asksMemo.set(body, asks);
+  }
+  return asks;
+}
+
+/** What `shown`, some of `body`'s lines, leaves out of who may be told: null for nothing, `CONDITION_LINE` when it is too long to say. */
+export function asksPast(body: string, shown: readonly string[]): string | null {
+  const said = oneLine(shown.join(" "));
+  const missing = asksIn(body).filter((a) => !said.includes(a));
+  if (missing.length === 0) return null;
+  const asks = missing.join(" ");
+  return bytes(asks) <= ASKS_BYTES ? asks : CONDITION_LINE;
 }
 
 /** The most characters of requests a list item carries beside its title; past it the title gives way to `CONDITION_LINE`. */
@@ -89,21 +135,25 @@ export function saidLine(src: { readonly title?: string | null; readonly body: s
   const lead = oneLine(o.lead);
   const max = o.max ?? SAID_LINE_BYTES;
   const mark = (t: string): string => (t.endsWith("…") ? t : `${t} …`);
+  const own = asksOf(src.title ?? "").asks;
+  // Asked by the title alone, and so said after the body.
+  const beside = (words: string, asks: readonly Ask[]): string => (asks.length === 0 ? words : `${words} — ${asks.map((a) => a.words).join(" ")}`);
   if (body.length === 0 || bare(lead) === bare(body)) {
-    // All of the body is there; a request only the title makes would still be missing.
-    return limitsSharing(title) && !limitsSharing(lead) ? { text: CONDITION_LINE, cut: true, held: true } : { text: lead, cut: false, held: false };
+    const more = notIn(own, lead);
+    const text = beside(lead, more);
+    if (more.length === 0) return { text, cut: false, held: false };
+    return { text: bytes(text) <= max ? text : CONDITION_LINE, cut: true, held: true };
   }
-  const inTitle = limitsSharing(title);
-  const inBody = limitsSharing(body);
+  const { asks, known } = asksOf(src.body);
   const size = bytes(body);
-  if (!inTitle && !inBody) return size <= (o.whole ?? 0) ? { text: body, cut: false, held: false } : { text: mark(lead), cut: true, held: false };
-  if (size <= Math.max(o.whole ?? 0, Math.min(max, SAID_LINE_BYTES)) && (inBody || !inTitle)) return { text: body, cut: false, held: true };
-  const asks = [...new Set(requestsIn(flattenKeepingBreaks(src.body)).map((r) => oneLine(unbroken(r.words))))];
-  // The request can run past one sentence, or be the title's alone: then only the whole says it.
-  const known = asks.length > 0 || !inBody;
-  const missing = asks.filter((a) => !lead.includes(a));
-  if (known && (!inTitle || lead.includes(title))) {
-    const text = mark(missing.length === 0 ? lead : `${lead} — ${missing.join(" ")}`);
+  if (own.length === 0 && asks.length === 0) return size <= (o.whole ?? 0) ? { text: body, cut: false, held: false } : { text: mark(lead), cut: true, held: false };
+  const more = notIn(own, body);
+  if (asks.length > 0 || own.length === 0) {
+    const text = beside(body, more);
+    if (bytes(text) <= Math.max(o.whole ?? 0, Math.min(max, SAID_LINE_BYTES))) return { text, cut: false, held: true };
+  }
+  if (known && (more.length === 0 || lead.includes(title))) {
+    const text = mark(beside(lead, asks.filter((a) => !lead.includes(a.words))));
     if (bytes(text) <= max) return { text, cut: true, held: true };
   }
   return { text: CONDITION_LINE, cut: true, held: true };

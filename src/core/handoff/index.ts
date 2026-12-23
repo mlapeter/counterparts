@@ -57,8 +57,8 @@
 import type { LastHere, LaterHere } from "./last-here.js";
 import type { MemoryStatus, ProseDoc, Store } from "../store/index.js";
 import { isKnownSession, isModelId } from "../types.js";
-import { CONDITION_LINE, HANDOFF_CONDITION_LINE, listedAs, quoted, saidLine } from "../said-line.js";
-import { flattenKeepingBreaks, limitsSharing, requestsIn, unbroken } from "../excerpt.js";
+import { CONDITION_LINE, HANDOFF_CONDITION_LINE, SAID_BARE, SAID_NAMES, SAID_WHOLE, asksPast, listedAs, quoted, saidLine } from "../said-line.js";
+import { limitsSharing } from "../excerpt.js";
 
 /** The `meta.role` that makes a schema row a handoff. One per scope and session. */
 export const HANDOFF_ROLE = "handoff";
@@ -852,12 +852,6 @@ export function firstRealSentence(body: string): string {
   return last;
 }
 
-/** Does the handoff limit who may be told somewhere past the lines `shown` (`excerpt.ts#requestsIn`; 2026-12-23)? */
-export function limitPast(body: string, shown: readonly string[]): boolean {
-  const said = flatten(shown.join(" "));
-  return requestsIn(flattenKeepingBreaks(body)).some((r) => !said.includes(flatten(unbroken(r.words))));
-}
-
 const TITLE_WORDS = (x: string): string[] => (x.toLowerCase().match(/[a-z0-9#.]{3,}/g) ?? []).map((w) => w.replace(/\.$/, ""));
 
 /** Does the lead already say this title? `share` of its words are in the lead. Judged by words: a correction names new ones. */
@@ -1243,6 +1237,8 @@ export interface StandsInput extends Partial<LastHereFacts> {
   readonly lifeDays?: number;
   /** The other handoffs' first sentences unmarked, in a wake short of room (`Counterpart#leanerWake`). */
   readonly names?: boolean;
+  /** Sizes only (`handoffRungBytes`): the words as they were before `said-line.ts`, so what it adds is never reserved. */
+  readonly bare?: boolean;
   /** An episode the wake's body already names: not named again as an older entry. */
   readonly named?: (id: string) => boolean;
 }
@@ -1288,8 +1284,11 @@ function chapterNamed(e: LastHere): string {
   return t.length === 0 ? "" : ` — "${excerpt(t, LAST_HERE_TITLE_BYTES)}" (${e.chapter.id})`;
 }
 
+/** Before what a handoff says of who may be told, past the lines shown. */
+export const FURTHER_DOWN = "(further down) ";
+
 /** An entry's head and the handoff's lead lines under it, and the bytes its parts take. */
-function entryWords(e: Entry, reader: string | null): { head: string; lead: readonly string[]; handoffId: string | null; handoffBytes: number; chapterBytes: number } {
+function entryWords(e: Entry, reader: string | null, says: number): { head: string; lead: readonly string[]; handoffId: string | null; handoffBytes: number; chapterBytes: number } {
   const chapter = e.mentions.find((m) => m.kind === "chapter" || m.kind === "later");
   const handoff = e.mentions.find((m): m is Extract<Mention, { kind: "handoff" }> => m.kind === "handoff");
   const said = e.mentions.find((m): m is Extract<Mention, { kind: "said" }> => m.kind === "said");
@@ -1320,8 +1319,12 @@ function entryWords(e: Entry, reader: string | null): { head: string; lead: read
   if (handoff !== undefined) {
     const h = handoff.h;
     const when = whenWords(h.handoff, h.since);
-    const lines = handoffLead(h.handoff.body, handoff.lead);
-    const open = `${parts.length === 0 ? `a handoff from ${who},` : "Its handoff,"} ${h.since === null ? `on ${when}` : when} (${h.handoff.id}${limitPast(h.handoff.body, lines) ? "; it holds a condition further down, open it first" : ""})`;
+    // Its words with what it says of who may be told, or the neutral line for both (`said-line.ts`).
+    const own = handoffLead(h.handoff.body, handoff.lead);
+    const asks = says === SAID_BARE ? null : asksPast(h.handoff.body, own);
+    const held = asks !== null && (says === SAID_NAMES || asks === CONDITION_LINE);
+    const lines = held ? [HANDOFF_CONDITION_LINE] : asks === null ? own : own.length === 1 ? [`${own[0] ?? ""} — ${asks}`] : [...own, `${FURTHER_DOWN}${asks}`];
+    const open = `${parts.length === 0 ? `a handoff from ${who},` : "Its handoff,"} ${h.since === null ? `on ${when}` : when} (${h.handoff.id})`;
     // One line of it stays on the head's line; more go under it, indented.
     const words = lines.length === 1 ? `${open}: ${lines[0] ?? ""}` : `${open}:`;
     if (lines.length > 1) lead = lines.map((l) => `  ${l}`);
@@ -1373,6 +1376,8 @@ interface Choice {
   readonly lead: number;
   /** What is under the lead entry. */
   readonly under: boolean;
+  /** The newest handoff's words give way to `HANDOFF_CONDITION_LINE`, when it says who may be told. */
+  readonly neutral: boolean;
   /** The chapter alone: not even one line of the handoff fit. */
   readonly noHandoff: boolean;
 }
@@ -1406,7 +1411,7 @@ export function standsLadder(input: StandsInput): StandsRung[] {
     if (c.before && before !== null) mentions.push({ kind: "chapter", session: before.entry.chapter.session, at: before.at, entry: before.entry, sentence: false });
     if (newest !== undefined && !c.noHandoff) mentions.push({ kind: "handoff", session: newest.handoff.session, at: newest.at ?? 0, h: newest, lead: c.lead });
     if (c.said && said !== null) mentions.push({ kind: "said", session: said.session, at: said.at, said });
-    return render(mentions, c, liveHs, others, { day: input.day, lifeDays, reader, plans: c.plans ? plans : null, aboutMe: c.aboutMe ? aboutMe : null, planIds, names: input.names === true });
+    return render(mentions, c, liveHs, others, { day: input.day, lifeDays, reader, plans: c.plans ? plans : null, aboutMe: c.aboutMe ? aboutMe : null, planIds, names: input.names === true || input.bare === true, says: input.bare === true ? SAID_BARE : c.neutral ? SAID_NAMES : SAID_WHOLE });
   };
 
   // Walk the give-ups in their order: each step keeps every earlier one.
@@ -1420,6 +1425,7 @@ export function standsLadder(input: StandsInput): StandsRung[] {
     plans: planIds.length > 0,
     lead: leadMost,
     under: true,
+    neutral: false,
     noHandoff: false,
   };
   const steps: Choice[] = [c];
@@ -1435,6 +1441,7 @@ export function standsLadder(input: StandsInput): StandsRung[] {
   for (let k = others.length - 1; k >= 0; k--) step({ others: k });
   if (c.plans) step({ plans: false });
   for (let n = leadMost - 1; n >= 1; n--) step({ lead: n });
+  if (newest !== undefined) step({ neutral: true });
   if (newest !== undefined && (lead !== null || later !== null)) step({ under: true, others: 0, plans: false, noHandoff: true });
 
   const out: StandsRung[] = [];
@@ -1454,7 +1461,7 @@ function render(
   c: Choice,
   liveHs: readonly Handoff[],
   others: readonly Handoff[],
-  opts: { day: number; lifeDays: number; reader: string | null; plans: PlansSince | null; aboutMe: string | null; planIds: readonly string[]; names: boolean },
+  opts: { day: number; lifeDays: number; reader: string | null; plans: PlansSince | null; aboutMe: string | null; planIds: readonly string[]; names: boolean; says: number },
 ): StandsRung | null {
   const entries = group(all);
   const kept = c.under ? entries : entries.slice(0, 1);
@@ -1463,7 +1470,7 @@ function render(
   const bytesOf = new Map<string, number>();
   let chapterBytes = 0;
   kept.forEach((e, i) => {
-    const w = entryWords(e, opts.reader);
+    const w = entryWords(e, opts.reader, opts.says);
     if (w.handoffId !== null) bytesOf.set(w.handoffId, w.handoffBytes);
     chapterBytes += w.chapterBytes;
     const lead = kept[0];
@@ -1523,9 +1530,11 @@ function group(mentions: readonly Mention[]): Entry[] {
  * THE BYTES THE BOUNDARY RESERVES FOR THIS FOLDER'S HANDOFFS, widest first
  * (`Handoffs#liveBlockBytesByScope`): the block with the handoffs alone, as a
  * delivery would say them, since the reserve is sized to the words that exist.
+ * Not what `said-line.ts` adds to them: reserved, it took the room of an item due
+ * today (review of ed2c1db23), so it takes the block's own.
  */
 export function handoffRungBytes(handoffs: readonly StandsHandoff[], day: number, plans: PlansSince | null): number[] {
-  return standsLadder({ handoffs, day, plans }).map((r) => byteLengthOf(r.block));
+  return standsLadder({ handoffs, day, plans, bare: true }).map((r) => byteLengthOf(r.block));
 }
 
 /**
