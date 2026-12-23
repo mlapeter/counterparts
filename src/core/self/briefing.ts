@@ -50,6 +50,7 @@
  */
 import type { HintLine, LaneName, Ranked } from "./identity.js";
 import { byteLength } from "./identity.js";
+import { CONDITION_LINE, SAID_NAMES, SAID_SHORT } from "../said-line.js";
 import type { SaidLine } from "../said-line.js";
 import { shortDay, shortRange } from "../time.js";
 import { cutPhrase } from "../types.js";
@@ -1656,7 +1657,7 @@ function saysAllOf(base: BriefingResult, out: BriefingResult): boolean {
  * line the trim popped, so it is neither counted nor recorded as trimmed. With
  * none to fill, this is `renderLanes`.
  */
-export function render(
+function renderFilled(
   lanes: Kept & { readonly overflow?: Partial<Record<LaneName, readonly string[]>> },
   req: BriefingRequest,
   resolve: Resolve,
@@ -1671,6 +1672,45 @@ export function render(
     if (out.bytes <= out.budgetBytes - t.HINTS_FILL_LEAVES && saysAllOf(base, out)) return out;
   }
   return base;
+}
+
+/** A resolver that says less of each item: a long request as the neutral line (`SAID_SHORT`), and the rest as they were, unmarked (`SAID_NAMES`). */
+function sayingLess(resolve: Resolve, level: number): Resolve {
+  const short = (s: SaidLine): SaidLine => (s.held && byteLength(s.text) > byteLength(CONDITION_LINE) ? { text: CONDITION_LINE, cut: true, held: true } : s);
+  return (id) => {
+    const r = resolve(id);
+    if (r.said === undefined) return r;
+    const { said, ...rest } = r;
+    if (said.line.held || said.whole.held) return { ...rest, said: { line: short(said.line), whole: short(said.whole) } };
+    return level === SAID_NAMES ? rest : r;
+  };
+}
+
+const saysYesterday = (r: BriefingResult): boolean => r.text.split("\n").some((l) => l.startsWith("Yesterday"));
+
+/** Does `a` list as many items in every lane as `b`, and carry the lines beside them that `b` does? */
+function listsAsMany(a: BriefingResult, b: BriefingResult): boolean {
+  const lanes = Object.keys(b.kept) as LaneName[];
+  return lanes.every((k) => a.kept[k].length >= b.kept[k].length) && (a.elsewhere !== undefined || b.elsewhere === undefined) && (saysYesterday(a) || !saysYesterday(b));
+}
+
+/**
+ * The composition (`renderFilled`), and NO ITEM LOST TO A LONGER LINE (2026-12-23):
+ * what a line leaves out is said (`Resolved.said`) while that costs no item; were
+ * one trimmed for it, the lines say less, a step at a time, as the wake's shape does.
+ */
+export function render(
+  lanes: Kept & { readonly overflow?: Partial<Record<LaneName, readonly string[]>> },
+  req: BriefingRequest,
+  resolve: Resolve,
+  t: SelfTunables,
+): BriefingResult {
+  const out = renderFilled(lanes, req, resolve, t);
+  if (out.trimmed.length === 0 && (req.elsewhere === undefined || out.elsewhere !== undefined) && (req.yesterday === undefined || saysYesterday(out))) return out;
+  const names = renderFilled(lanes, req, sayingLess(resolve, SAID_NAMES), t);
+  if (listsAsMany(out, names)) return out;
+  const short = renderFilled(lanes, req, sayingLess(resolve, SAID_SHORT), t);
+  return listsAsMany(short, names) ? short : names;
 }
 
 /**
