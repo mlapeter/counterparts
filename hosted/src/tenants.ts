@@ -87,6 +87,8 @@ export interface TenantsOptions {
   readonly idleMs?: number;
   /** The worker pool; `workerPool()` when absent. Tests pass a stub. */
   readonly spawner?: Spawner;
+  /** The zone a store's day turns over in, for an open whose caller gave none (an export, a restore, an erase). */
+  readonly zoneFor?: (storeId: string) => string | null;
   /** The refresh after a write (`refresh.ts`): its quiet and its longest wait. Tests shorten them. */
   readonly refresh?: { readonly quietMs?: number; readonly maxMs?: number };
   /** What starts the worker child; this runtime and `runner.ts` by default. */
@@ -418,7 +420,7 @@ export class Tenants {
 
   /**
    * Start-up: the refreshes a stop cut off (`REFRESH_MARKER`), each after its quiet again. `as` says how each store is
-   * opened (its person's time zone), or null for one that mustn't be (locked). One look at the disk a store.
+   * opened, or null for one that mustn't be (locked). One look at the disk a store.
    */
   resumeRefreshes(storeIds: readonly string[], as: (storeId: string) => TenantOptions | null): number {
     let n = 0;
@@ -579,7 +581,9 @@ export class Tenants {
     return h;
   }
 
-  private openHandle(storeId: string, tenant: TenantOptions): Handle {
+  private openHandle(storeId: string, given: TenantOptions): Handle {
+    const zone = given.timeZone ?? this.opts.zoneFor?.(storeId) ?? undefined;
+    const tenant: TenantOptions = zone === undefined ? given : { ...given, timeZone: zone };
     const dir = tenantDir(this.root, storeId);
     const storeDir = join(dir, "store");
     // A store this open CREATES is a new person's: it starts like a new install (below).

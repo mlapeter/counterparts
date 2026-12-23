@@ -710,6 +710,8 @@ export function createApp(opts: AppOptions): App {
       else if (kind === "resident") startResidentStore(server);
       else (opts.newStore ?? startNewStore)(server, storeId);
     },
+    // The person's own zone; a demo visitor's store has none.
+    zoneFor: (storeId) => (accounts.kindOfStore(storeId) === "demo" ? null : (accounts.person(accounts.personOfStore(storeId) ?? "")?.timeZone ?? null)),
     ...(opts.nights === undefined ? {} : { nights: opts.nights }),
     // RES1a: a resident's store runs its own nights (`residents.ts`): the engine never tells its wake to run one.
     // Every other store keeps the app-wide setting.
@@ -1496,14 +1498,7 @@ export function createApp(opts: AppOptions): App {
         }
       }
       // The briefings a stop cut off before their refresh (`refresh.ts`).
-      tenants.resumeRefreshes(
-        accounts.liveStoreIds(),
-        (id) => {
-          if (accounts.storeLocked(id)) return null;
-          const zone = accounts.person(accounts.personOfStore(id) ?? "")?.timeZone ?? null;
-          return zone === null ? {} : { timeZone: zone };
-        },
-      );
+      tenants.resumeRefreshes(accounts.liveStoreIds(), (id) => (accounts.storeLocked(id) ? null : {}));
       const clientsSwept = o.store.sweepClients();
       endExpiredReviewers();
       // RES1e: open conversations that kept their lines come back after a restart (a resident with transcripts on).
