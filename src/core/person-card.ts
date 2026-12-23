@@ -15,7 +15,7 @@
  * EVERYTHING IS CHECKED WHEN IT IS READ, so nothing has to be marked when a
  * memory is corrected, deleted or confided: the card is right on the next read.
  */
-import { givesAway, heldWords, soundsConfided, tellingWords } from "./confided.js";
+import { Confidences, soundsConfided, tellingWords } from "./confided.js";
 import { SAME_SAID_SOURCES, unsettledAmong } from "./recall/standing.js";
 import { cardFactOf } from "./store/card-fact.js";
 import type { SaidBy, Store } from "./store/index.js";
@@ -91,6 +91,9 @@ export interface PersonCard {
   readonly best: readonly PersonCardMemory[];
 }
 
+/** The memories something was written from, each with the hash of its words then (or its revision number, as the first days wrote it). */
+export type SourcesAt = Readonly<Record<string, string | number>>;
+
 /** What the night keeps for one person. */
 export interface CardRecord {
   readonly facts: readonly string[];
@@ -98,7 +101,12 @@ export interface CardRecord {
   /** Who the night judged this to be; `no` is nobody with a card (invented, famous, unsure). Null: not judged yet. */
   readonly who: "person" | "ai" | "no" | null;
   /** The relation, and the memories that said it with their revisions: gone when they are. */
-  readonly role: { readonly is: Relation; readonly at: Readonly<Record<string, number>> } | null;
+  readonly role: { readonly is: Relation; readonly at: SourcesAt } | null;
+  /**
+   * Facts and best memories a later confidence may cover (`confided.ts#mayCover`):
+   * not shown until a night has looked, and taken off then unless it says they may stay.
+   */
+  readonly doubt: readonly string[];
   /** The memories the cards step has already shown the night in full, so the next night reads others. */
   readonly read: readonly string[];
   /** When every memory was last looked through for a confidence that covers this card (epoch ms). */
@@ -129,7 +137,7 @@ function metaOf(row: Pick<MemoryRow, "meta">): Record<string, unknown> {
 }
 
 export function cardRecord(store: Pick<Store, "getMeta">, personId: string): CardRecord {
-  const none: CardRecord = { who: null, role: null, facts: [], best: [], read: [], checkedAt: 0 };
+  const none: CardRecord = { who: null, role: null, facts: [], best: [], doubt: [], read: [], checkedAt: 0 };
   try {
     const raw = store.getMeta(`${PERSON_CARD_PREFIX}${personId}`);
     if (raw === undefined) return none;
@@ -138,6 +146,7 @@ export function cardRecord(store: Pick<Store, "getMeta">, personId: string): Car
     return {
       who: r.who === "person" || r.who === "ai" || r.who === "no" ? r.who : null,
       role: role !== null && (RELATIONS as readonly string[]).includes(role.is) && role.at !== null && typeof role.at === "object" ? role : null,
+      doubt: Array.isArray(r.doubt) ? r.doubt.filter((x): x is string => typeof x === "string") : [],
       read: Array.isArray(r.read) ? r.read.filter((x): x is string => typeof x === "string") : [],
       facts: Array.isArray(r.facts) ? r.facts.filter((x): x is string => typeof x === "string") : [],
       best: Array.isArray(r.best) ? r.best.filter((b): b is { id: string; since: number } => typeof b?.id === "string") : [],
@@ -176,6 +185,7 @@ const joined = (row: MemoryRow): boolean => row.archived === 1 && ["merged", "dr
 export class CardChecks {
   private readonly denied: ReadonlySet<string>;
   private readonly held: ReadonlySet<string>;
+  private readonly verdicts = new Map<string, boolean>();
 
   private readonly store: Pick<Store, "row" | "getMeta" | "deniedIds" | "contradictionsOf">;
 
@@ -196,16 +206,36 @@ export class CardChecks {
   }
 
   /** Told in confidence: its own words, the night's judgement, or a memory it is the newer version of. */
-  confided(id: string, seen: Set<string> = new Set()): boolean {
-    if (seen.has(id) || seen.size > 12) return false;
-    seen.add(id);
-    if (this.held.has(id)) return true;
-    const row = this.store.row(id);
-    if (row === undefined) return false;
-    if (soundsConfided(wordsOf(row))) return true;
-    const updates = metaOf(row)["updates"];
-    if (typeof updates === "string" && this.confided(updates, seen)) return true;
-    return this.pairs(id).some((p) => p.holds === id && p.over !== null && this.confided(p.over, seen));
+  confided(id: string, read?: { readonly own: boolean; readonly later: number }): boolean {
+    const known = this.verdicts.get(id);
+    if (known !== undefined) return known;
+    // Read already, with no earlier version behind it: its own words are all there is.
+    if (read !== undefined && (read.own || read.later === 0)) {
+      const own = this.held.has(id) || read.own;
+      this.verdicts.set(id, own);
+      return own;
+    }
+    // Every earlier version, however many: a confidence doesn't wear off with updates.
+    const seen = new Set([id]);
+    let said = false;
+    for (const at of seen) {
+      const row = this.store.row(at);
+      if (this.held.has(at) || (row !== undefined && soundsConfided(wordsOf(row))) || this.verdicts.get(at) === true) {
+        said = true;
+        break;
+      }
+      if (row === undefined) continue;
+      const updates = metaOf(row)["updates"];
+      if (typeof updates === "string") seen.add(updates);
+      for (const p of this.pairs(at)) if (p.holds === at && p.over !== null) seen.add(p.over);
+    }
+    this.verdicts.set(id, said);
+    return said;
+  }
+
+  /** Judged by the night, whatever its words say. */
+  judgedHeld(id: string): boolean {
+    return this.held.has(id);
   }
 
   /**
@@ -219,6 +249,8 @@ export class CardChecks {
     seen.add(id);
     const row = this.store.row(id);
     if (row === undefined) return true;
+    // Joined into a copy that was deleted since: these words were deleted with it.
+    if (row.superseded_by !== null && joined(row) && this.gone(row.superseded_by)) return true;
     if (row.superseded_by !== null && !(joined(row) && !this.overtaken(row.superseded_by, seen))) return true;
     if (row.archived === 1 && row.archived_reason !== "pruned" && !joined(row)) return true;
     if (unsettledAmong(this.store, [id]).has(id)) return true;
@@ -244,12 +276,13 @@ export class CardChecks {
   }
 
   /** Why something written from these memories may not be shown, or null when they all still stand as they were read. */
-  sourcesBlocked(sources: readonly string[], at: Readonly<Record<string, number>>, allow: (id: string) => boolean = () => true): string | null {
+  sourcesBlocked(sources: readonly string[], at: SourcesAt, allow: (id: string) => boolean = () => true): string | null {
     for (const s of sources) {
       if (this.gone(s)) return "source-deleted";
-      // Joined to a copy of itself, a memory's revision goes up by one and its words are the same.
+      // The words, not the revision: closing a thread or joining a copy changes no words.
       const row = this.store.row(s);
-      if (this.overtaken(s) || (row?.revision !== at[s] && !(row !== undefined && joined(row) && row.revision === (at[s] ?? NaN) + 1))) return "source-corrected";
+      const then = at[s];
+      if (this.overtaken(s) || row === undefined || (typeof then === "number" ? row.revision !== then : row.content_hash !== then)) return "source-corrected";
       if (this.confided(s)) return "confided";
       if (!allow(s)) return "not-allowed";
     }
@@ -304,19 +337,20 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
     const allow = opts.allow ?? ((): boolean => true);
     // CONFIDED SINCE THE NIGHT LOOKED: "don't tell anyone about that" said this
     // morning covers what the card has held for a week.
-    const since = store
-      .memoryTextsSince(rec.checkedAt)
-      .filter((m) => checks.confided(m.id))
-      .map((m) => ({ words: heldWords(wordsOf(m)), linked: aboutWhom(store, m.id).has(personId) }));
+    const since = new Confidences();
+    for (const m of store.memoryTextsSince(rec.checkedAt)) {
+      if (confidenceRow(m) && checks.confided(m.id)) since.add({ id: m.id, text: wordsOf(m), at: 1, subjects: aboutWhom(store, m.id) });
+    }
+    const doubt = new Set(rec.doubt);
     const names = personId === OWNER_CARD_ID ? new Set<string>() : nameWords(store.row(personId));
     const givenAway = (text: string): boolean => {
-      if (since.length === 0) return false;
+      if (since.all.length === 0) return false;
       const words = tellingWords(text, names);
-      return since.some((h) => givesAway(words, h.words, h.linked));
+      return since.givesAway(words, personId) || since.mayCover(words, personId, names, 0);
     };
     const facts: PersonCardFact[] = [];
     for (const id of rec.facts) {
-      if (checks.factBlocked(id, allow) !== null) continue;
+      if (doubt.has(id) || checks.factBlocked(id, allow) !== null) continue;
       const row = store.row(id) as MemoryRow;
       if (givenAway(row.body)) continue;
       facts.push({ id, text: row.body, saidBy: saidByOf(row.said_by), date: row.learned_on ?? null });
@@ -325,7 +359,7 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
     const best: PersonCardMemory[] = [];
     for (const b of rec.best) {
       if (best.length >= BEST_PER_PERSON) break;
-      if (checks.bestBlocked(b.id, allow) !== null) continue;
+      if (doubt.has(b.id) || checks.bestBlocked(b.id, allow) !== null) continue;
       const title = cardTitle(store.row(b.id) as MemoryRow);
       if (title.length === 0 || givenAway(title)) continue;
       best.push({ id: b.id, title });
@@ -336,6 +370,12 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
   } catch {
     return null;
   }
+}
+
+/** May a confidence be read off this row? The counterpart's own dreams and reflections only say again what an original holds. */
+export function confidenceRow(row: { readonly source: string | null; readonly origin_ref: string | null }): boolean {
+  const ref = row.origin_ref ?? "";
+  return row.source !== "dreamed" && row.source !== "reflection" && !ref.startsWith("dream:") && !ref.startsWith("reflection:");
 }
 
 /** The cards a confided memory may be about: those it names, and always the owner's ("I'm leaving, don't tell X" names only X). */

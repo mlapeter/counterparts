@@ -5663,10 +5663,24 @@ export class Store {
     );
   }
 
+  /**
+   * `memoryTexts` with what the person cards' night asks of every memory
+   * (`dream/cards.ts`), in one read: where it came from, when its words last
+   * changed, whose it is, and whether an earlier memory may stand behind it.
+   */
+  memoryTextsForCards(): { id: string; title: string | null; body: string; source: string | null; origin_ref: string | null; at: number; about: string | null; archived: number; created_at: number | null; birth_day: number; later: number }[] {
+    const pairs = this.hasTable("contradictions") ? " OR EXISTS (SELECT 1 FROM contradictions c WHERE c.holds = m.id)" : "";
+    return this.ops.all(
+      `SELECT id, title, body, source, origin_ref, about, archived, created_at, birth_day, MAX(COALESCE(created_at, 0), COALESCE(updated_at, 0)) AS at,
+              (meta LIKE '%"updates"%'${pairs}) AS later
+         FROM memories m WHERE type = 'memory' AND body != '' AND (source IS NULL OR source != 'told') ORDER BY id`,
+    );
+  }
+
   /** `memoryTexts`, only the ones written or reworded after `at` (epoch ms): what a person's card has not been checked against (`person-card.ts`). */
-  memoryTextsSince(at: number): { id: string; title: string | null; body: string }[] {
-    return this.ops.all<{ id: string; title: string | null; body: string }>(
-      "SELECT id, title, body FROM memories WHERE type = 'memory' AND body != '' AND (source IS NULL OR source != 'told') AND (created_at > ? OR updated_at > ?) ORDER BY id",
+  memoryTextsSince(at: number): { id: string; title: string | null; body: string; source: string | null; origin_ref: string | null }[] {
+    return this.ops.all<{ id: string; title: string | null; body: string; source: string | null; origin_ref: string | null }>(
+      "SELECT id, title, body, source, origin_ref FROM memories WHERE type = 'memory' AND body != '' AND (source IS NULL OR source != 'told') AND (created_at > ? OR updated_at > ?) ORDER BY id",
       at,
       at,
     );

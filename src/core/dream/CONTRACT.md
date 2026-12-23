@@ -222,15 +222,20 @@ dreamer is the model (a background agent the session launches), outside this pro
   with tonight's dream id, reading the dream from the store with a fresh context.
 - PERSON CARDS (2026-12-23, an experiment, off by default; `cards.ts`, read by `../person-card.ts`): a
   last child of the headless night, only where the store's `dream.cards` is `on` (`counterparts dream
-  --cards on`). First the sweep, with no model: facts whose source was corrected, deleted or confided
-  come off, and their sources are read again. Then one ask (up to `PEOPLE`, the owner first; originals
-  only, whole, within one tool result) and one answer, bounded by what the ask showed. Six facts a night,
-  each a memory of its own (`source: dreamed`, `meta.card`, linked to the person and its sources, who
-  said it the weakest source's); three best memories a person, as links in the person's record
-  (`person.card.<id>`), one changed a night. Told in confidence (`../confided.ts`, or the night's own
-  judgement, kept under `person.held`) stays off, facts and titles alike, as does what would give it
-  away. A card fact is never merged, folded, reflected on or deduplicated (`showable`, `sleep/dedup`),
-  and a hold on its source holds it too. A dream started in chat, and a hosted one, write no cards yet.
+  --cards on`). First the sweep, with no model: facts whose source was reworded, corrected, deleted or
+  confided come off, and their sources are read again. Then one ask (up to `PEOPLE`, the owner first;
+  originals only, whole, within one tool result) and one answer, bounded by what the ask showed. Six
+  facts a night, each a memory of its own (`source: dreamed`, `meta.card`, linked to the person and its
+  sources, who said it the weakest source's); three best memories a person, chosen from their whole text,
+  as links in the person's record (`person.card.<id>`), one changed a night.
+  TOLD IN CONFIDENCE, two guards. The code (`../confided.ts`): stated conditions, and what shares half its
+  words with the sentence that states one or its neighbours. Something a later confidence may cover in
+  other words goes in doubt: off the card at once, and off for good unless the night says it may stay.
+  Then the night's model, shown the confidences beside each card, takes off what they cover; what it takes
+  off or flags is remembered (`person.held`). The run's row keeps what each changed card was (`before`:
+  ids only), so a night can be put back. A card fact is never merged, folded, reflected on or
+  deduplicated (`showable`, `sleep/dedup`), and a hold on its source, or on the copy its source was joined
+  into, holds it too. A dream started in chat, and a hosted one, write no cards yet.
 - THE NIGHT'S TAGGING (2026-10-21, wave 2 lane B; `tags.ts`, lightly held): a third child of
   the headless night, after the reflection, on a small model and NOT in the dream's room (its
   intake is the night's narrowest pipe). It answers through the dream tool's `tags` phase:

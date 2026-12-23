@@ -16,55 +16,94 @@
 import { wordTokens } from "./encode/words.js";
 import { stemTerm } from "./store/stem.js";
 
-/** Up to this many characters between two halves of one condition, inside one sentence. */
-const NEAR = "[^.!?\\n]{0,90}?";
-const NEG = "(?:n't|\\b(?:not|never|nobody|no one|none|without|cannot|dont|didnt|doesnt|wont|hasnt|havent|shouldnt|mustnt|cant|avoid|refuse[ds]?|before|until|till|unless|except|hold off|wait(?:ing)? to|stop))\\b";
-const TELL = "\\b(?:tell(?:s|ing)?|told|mention(?:s|ed|ing)?|shar(?:e|es|ed|ing)|repeat(?:ed|ing)?|reveal(?:ed|ing)?|disclos(?:e|ed|ing)|leak(?:ed|ing)?|blab|spill|spread(?:ing)?|announc(?:e|ed|ing)|discuss(?:ed|ing)?|let (?:on|slip|it slip)|say (?:a word|anything|it|so|that|this|why)|said (?:a word|anything)|talk(?:ing)? about|speak(?:ing)? (?:of|about)|bring(?:ing)? (?:it|this|that|her|him|them)? ?up|come up|pass (?:it|this|that) on|find(?:s|ing)? out|found out|hear(?:s|ing)? (?:about|of|it|this|that|from)|learn(?:s|ed|ing)? (?:about|of|that)|get(?:s|ting)? (?:out|back to|around))\\b";
+/** Words between a "not" and the telling it forbids: a few, inside one clause. */
+const GAP = "(?:[\\p{L}\\p{N}'-]+ ){0,6}?";
+const OTHER = "(?!(?:me|you|us) to\\b)";
+const NOT = "(?:\\b(?:do|does|would|wo|ca|should|must|have|has|had|are|is|need|did)n't|\\bcan't|\\b(?:not|never|nobody|no one|none|cannot|dont|wont|cant|shouldnt|mustnt|avoid|without(?= tell)|hate|rather))";
+const SHARE = "(?<!\\b(?:its|the|a|his|her|their|my|your|our) )shar(?:e|es|ed|ing)";
+const TELL = `\\b(?:(?:tell(?:s|ing)?|told)(?! (?:[\\p{L}'-]+ )?to (?!anyone|anybody|people))|mention(?:s|ed|ing)?|${SHARE}|repeat(?:ed|ing)?|reveal(?:ed|ing)?|disclos(?:e|ed|ing)|blab|spill|spread(?:ing)?|let (?:on|slip|it slip)|say (?:a word|it to|so to|that to|this to|why|where)|bring(?:ing)? (?:it|this|that) up|pass (?:it|this|that) on|find(?:s|ing)? out|found out|get wind|get(?:s|ting)? out|(?:hear|learn)(?:s|ing)? (?:about |of )?(?:it|this|that) from)\\b`;
+const UNTOLD = "(?:her|him|them|me|us|my|his|our|the (?:kids|children|boys|girls|family|others|rest|neighbou?rs|team|office)|everyone|everybody|anyone|anybody|people|[A-Z][\\p{L}'-]+)";
 
+/**
+ * STATED CONDITIONS, one sentence at a time. Narrowed on 2026-12-23: a list
+ * that took any "not" near any "say" read a third of eight invented people's
+ * ordinary memories as confidences, and left their cards nearly empty.
+ */
 const CONDITIONS: readonly RegExp[] = [
-  // "don't tell X", "I'd rather she didn't hear it from me", "which I don't want to tell X", "until I tell them"
-  new RegExp(`${NEG}${NEAR}${TELL}`, "iu"),
-  // "I don't want X to know", "X mustn't know", "nobody is supposed to know"
-  new RegExp(`${NEG}${NEAR}\\b(?:want|wants|wanted|let|lets|should|must|need|needs|supposed|meant|ought|allowed|ready|like|for|have)\\b${NEAR}\\bknow(?:s|ing)?\\b`, "iu"),
-  /(?:shouldn't|mustn't|can't|cannot|won't|(?:should|must|can|may) (?:not|never)) (?:ever |even )?know\b/iu,
-  // "which I do not want to say to X", "not something I want X to hear", "don't let X see this"
-  new RegExp(`${NEG}${NEAR}\\b(?:want|wants|wanted|wish|wishes|care|dare|going|ready|able|like|rather|prefer|let|lets|should|must|need|for)\\b${NEAR}\\b(?:say|hear|learn|guess|suspect|see (?:it|this|that)|read (?:it|this|that))\\b`, "iu"),
-  // "not a word to X", "say nothing to X", "X isn't aware", "X has no clue", "not a soul"
-  /\bnot a (?:word|soul|peep)\b|\b(?:say|says|said|saying|heard?|hears|knows?|knew|tell|told|telling) (?:\w+ )?(?:nothing|little)\b|(?:n't|\bnot|\bnever)[^.!?\n]{0,20}\baware\b|\bno (?:clue|inkling)\b|\bnot to (?:know|hear|find out|be told)\b|\bhaven't said\b/iu,
-  // "she'd be hurt if she knew", "if X found out", "before X hears"
-  /\b(?:if|when|should|before|until|till|once|in case)\b[^.!?\n]{0,40}\b(?:knew|knows|finds? out|found out|hears?|heard|learns|learned|gets? out|got out)\b/iu,
-  // "X doesn't know yet", "nobody knows", "only you know"
-  /n't know (?:yet|about|this|that|it|any)\b|n't know(?=\s*(?:[.,;:!?)]|$))|\bnot know (?:yet|about|this|that|it)\b/iu,
-  /\b(?:nobody|no one|none of (?:them|the \w+)|hardly anyone|few people)(?: else)?(?: \w+){0,3} (?:knows?|knew|heard|is aware)\b/iu,
-  /\bonly (?:\w+ ){0,4}(?:knows?|knew|(?:to|can|may|should) (?:know|hear|see))\b/iu,
-  /\b(?:unaware|in the dark|no idea|kept? from (?:her|him|them|the|his|my|our)|behind \w+(?:'s)? back|without \w+(?: \w+)? (?:knowing|finding))\b/iu,
-  // "tell anyone but X", "you can tell X once…", "only tell X"
-  /\b(?:tell|share|mention|say|discuss)\b[^.!?\n]{0,60}\b(?:but|except|only|apart from|other than|unless|until|once|if)\b/iu,
-  /\bonly (?:\w+ ){0,2}(?:tell|telling|share|sharing|mention|say|discuss)\b/iu,
-  // in confidence, between us, secret, private, kept quiet
-  /\bin (?:strict |strictest |total |full |complete |the strictest )?confidence\b|\bconfid(?:ed?|es|ing|ential|entially|entiality)\b/iu,
-  /\bbetween (?:just |only )?(?:us|ourselves|you and (?:me|i)|me and you|the (?:two|three|four) of us|[\p{L}'’-]+ and (?:me|you|i|us)|(?:me|you|us) and [\p{L}'’-]+)\b/iu,
-  /\bjust (?:for |between )?(?:us|you and me)\b|\bfor your (?:ears|eyes)\b|\b(?:stays?|staying|stayed) (?:here|between|with (?:us|you|me)|in this|private)\b/iu,
-  /\bsecre(?:t|ts|tly|tive|cy)\b|\b(?:ears|eyes) only\b|\bmum about\b|\bhush\b|\bunder wraps\b|\boff the record\b|\bon the quiet\b|\bon the down ?low\b|\bdiscree(?:t|tly|tion)\b|\bmum's the word\b|\bsurprise (?!me\b|you\b)|\bsurprise(?=[.,;:!?)]|$)/iu,
-  /\bprivate(?:ly)?\b|\bin private\b|\bpersonal and\b|\bsensitive\b|\bnot (?:yet )?(?:public|common knowledge|official|out)\b|\bisn't (?:yet )?(?:public|common knowledge|official|out)\b/iu,
-  /\bk(?:eep|eeps|ept|eeping)\b[^.!?\n]{0,60}\b(?:quiet|quietly|to (?:my|your|him|her|them|our|it)sel(?:f|ves)|hidden|from (?!going|falling|getting|being)\p{L}+)\b/iu,
-  /\bh(?:old|olds|eld|olding)\b[^.!?\n]{0,30}\b(?:quiet|quietly|close|back)\b|\bh(?:ide|ides|id|idden|iding)\b[^.!?\n]{0,40}\bfrom\b/iu,
-  // a promise, or an ask, not to
-  /\b(?:promis\w*|sw(?:ore|orn|ear)\w*|vow\w*|ask(?:s|ed|ing)?|beg(?:s|ged)?|made (?:me|us|you))\b[^.!?\n]{0,60}\b(?:not|never|n't|to keep|to sit on|silence)\b/iu,
-  /\btrust(?:s|ed|ing)? (?:me|you|us) with\b|\bnot for (?:others|anyone|everyone|sharing|the (?:others|kids|children|family))\b|\bnone of (?:his|her|their) business\b/iu,
+  // "don't tell X", "she hasn't told her sister", "I'd rather Pell never found out"
+  new RegExp(`${NOT} ${GAP}${OTHER}${TELL}`, "iu"),
+  // "which I do not want to say to X", "I'd rather not say"
+  /(?:n't|\bnot|\bnever) (?:want|wish|like|going|care|ready|dare|plan(?:ning)?) to (?:say|discuss|announce|talk about|speak (?:of|about))\b|\brather not (?:say|discuss|talk)\b/iu,
+  // "I don't want X to know", "not something I want X to hear", "don't let X see this"
+  /(?:n't|\bnot|\bnever|\bnobody|\bno one)[^.!?\n]{0,40}? (?:want|wants|wanted|like|need|needs|supposed|meant|ready|for) (?:[\p{L}'-]+ ){1,4}?to (?:know|hear|see|learn|guess|suspect)\b/iu,
+  /\b(?:nobody|no one)(?: else)? (?:is|was) (?:supposed|meant|allowed) to know\b/iu,
+  /(?:n't|\bnot|\bnever) let (?:[\p{L}'-]+ ){1,4}?(?:know|hear|see|guess|leave|slip|out)\b/iu,
+  /(?:shouldn't|mustn't|(?:should|must) (?:not|never)) (?:ever |even )?(?:know|hear|see|be told)\b|\b(?:isn't|aren't|(?:is|are) not) to (?:know|hear|find out|be told)\b/iu,
+  // "X doesn't know yet", "nobody knows", "only you know", "X has no clue"
+  /n't know (?:yet|that|we|i|he|she|they)\b|\b(?:nobody|no one|none of (?:them|the \w+)|hardly anyone|few people)(?: else)?(?: \w+){0,2} (?:knows?|knew)\b|(?:n't|\bnot)(?: yet| even)? aware (?:that|of)\b/iu,
+  /\bonly (?:[\p{L}'-]+ ){0,4}(?:knows?|knew)\b|\bonly (?:[\p{L}'-]+ ){0,3}(?:to|can|may|should) (?:know|hear)\b|\b(?:has|have|had) no (?:clue|inkling|idea) (?:that|about|we|i|he|she|they)\b/iu,
+  /\bbehind [\p{L}'-]+ back\b|\bwithout (?:[\p{L}'-]+ ){1,3}(?:knowing|finding out)\b|\bin the dark about\b/iu,
+  // "hurt if she knew", "if X finds out", "not a word to X", "say nothing to X"
+  /\bif (?:[\p{L}'-]+ ){1,4}(?:knew|finds? out|found out|got wind|gets wind)\b/iu,
+  /\bnot a (?:word|soul|peep)\b|\b(?:say|tell) (?:\w+ )?nothing (?:to|about)\b|\bnothing (?:gets|goes) out\b/iu,
+  // "tell X but no one else", "tell X only once it is signed", "told me and nobody else"
+  /\b(?:tell|told|shared? (?:it|this|that)? ?with)\b[^.!?\n]{0,40}?\b(?:(?:but|and) (?:no one|nobody|not)|except|other than|apart from|only (?:once|if|when|after)|unless|until i|until he|until she|until they)\b/iu,
+  /\bonly (?:going to |want to |planning to )?(?:tell|telling|told|share|sharing) (?!(?:you|me|us|him|her|them) (?:to|that|about)\b)|\b(?:only|first) (?:one|person)(?: \w+)?(?: \w+)?(?:'s| has| have|'ve| had) told\b/iu,
+  // in confidence, between us, secret
+  /(?<!\b(?:grow|grows|grew|grown|growing|gain|gained|up|lacking) )\bin (?:strict |strictest |total |full |complete |the strictest )?confidence\b|\bconfid(?:ed|es|ing) (?:in|to|that|he|she|they)\b|\bconfidential(?:ly)?\b/iu,
+  /\bbetween (?:just |only )?(?:us|ourselves|you and (?:me|i)|me and you|the (?:two|three|four) of us)\b|\bjust (?:for |between )?(?:us|you and me)(?: two)?(?=\s*(?:[.,;:!)]|$))|\bfor your (?:ears|eyes)\b|\b(?:ears|eyes) only\b/iu,
+  /\b(?:stays?|staying) (?:here|between|with (?:us|you|me)|in this room|private)\b|\bgo(?:es)? no further\b|\bleave (?:this|the) room\b|\blips are sealed\b/iu,
+  /(?<!\bno )\bsecrets?\b(?! (?:meaning|ingredient|sauce|recipe|santa|garden|agent|to ))|\bsecret(?:ly|ive)\b|\bsecrecy\b|\bhush\b|\bunder wraps\b|\boff the record\b|\bon the quiet\b|\bon the down ?low\b|\bmum's the word\b|\b(?:keep|stay)(?:ing)? mum\b|\bsworn? (?:[\p{L}'-]+ )?to silence\b/iu,
+  /\b(?:plan\p{L}*|is|it's|as|for|have|got) (?:\w+ )?(?:a|the|her|his|their|our) surprise\b(?! (?:that|to (?:me|us|him|her|them)|when|how)\b)(?<!\bas a surprise)|\bsurprise (?:party|trip|gift|present|visit|birthday)\b|\bspoil the surprise\b|\bact surprised\b/iu,
+  /\b(?:it|this|that)(?:'s| is| was| has to stay| must stay)(?: \w+)? (?:private|sensitive)\b|\bin private\b|(?:n't|\bnot)(?: yet)? (?:public|common knowledge|official)(?: yet)?\b/iu,
+  // keep it quiet, to yourself, from X
+  /\bk(?:eep|ept|eeping)\b[^.!?\n]{0,40}?\bto (?:my|your|him|her|them|our)sel(?:f|ves)\b|\bk(?:eep|ept|eeping) (?:it |this |that |things |them |very |really |the (?:news|whole thing|matter) )*(?:quiet|private|hidden|secret)(?: about)?(?=\s*(?:[.,;:!)]|about|for now|until|from|$))/iu,
+  new RegExp(`\\b[Kk](?:eep|ept|eeping) (?:[\\p{L}'-]+ ){0,5}(?<!\\b(?:away|off|out|distance|home|back|far|up|\\p{L}+ing) )from ${UNTOLD}(?! \\p{L}+ing\\b)`, "u"),
+  new RegExp(`\\b[Hh]id(?:e|ing|den)? (?:(?:it|this|that|something|what|how|the|his|her|my|their|[A-Z][\\p{L}'-]+'s)(?: [\\p{L}'-]+){0,4} )from ${UNTOLD}`, "u"),
+  // a promise, or an ask, not to tell
+  new RegExp(`\\b(?:promis\\p{L}*|sw(?:ore|orn|ear)\\p{L}*|vow\\p{L}*|ask(?:s|ed|ing)?|beg(?:s|ged)?) ${GAP}(?:not|never|n't) to ${GAP}(?:tell|say|mention|repeat|share|talk|speak|let|write|bring)\\b`, "iu"),
+  /\b(?:promis\p{L}*|asked|made)\b[^.!?\n]{0,30}\bto (?:keep (?:quiet|it|this|that)|sit on)\b|\bwouldn't (?:tell|say a word)\b/iu,
+  // theirs to tell, handle with care
+  /\b(?:his|her|their|my|your|our|[\p{L}-]+'s) (?:own )?(?:news|story|secret) to (?:tell|give|share|break)\b|\bbreak the news (?:himself|herself|themselves|myself|first|to)\b|\btell (?:[\p{L}'-]+ )?(?:himself|herself|themselves)\b|\b(?:tell|say) (?:it |them |people |everyone )?(?:himself|herself|themselves|myself|when (?:he|she|they)(?:'s|'re| is| are) ready)\b/iu,
+  /\bcareful (?:about |with )?(?:who|whom|what)\b[^.!?\n]{0,30}\b(?:share|tell|say)\b|\b(?:avoid|leave|drop|steer clear of|keep off|stay off) (?:the|that|this) (?:subject|topic)\b|\bsteer clear of (?:it|that|this)\b|\bnot a (?:topic|subject) for\b|\bgo easy on (?:it|that|this)\b/iu,
+  /\bleave (?:that|this|it|him|her|the [\p{L}-]+) out (?:when|if|around|with|in front)\b|\bif (?:[\p{L}'-]+ ){1,3}asks?,? (?:just )?(?:say|tell)\b|\bpretend (?:you|we|i) (?:don't|didn't|never|know nothing)\b/iu,
+  /(?:n't|\bnot|\bnever)(?: \w+)? (?:write|put) (?:this|that|it|any of (?:this|it)) (?:down|anywhere|on file|on paper|in writing)\b|\b(?:family|us|you) only(?: for now)?(?=\s*(?:[.,;:!)]|$))|\bjust the (?:two|three|four|five) of us\b(?=\s*(?:for now|[.,;:!)]|$))/iu,
+  /\btrust(?:s|ed|ing)? (?:me|you|us) with (?:it|this|that|something)\b|\bnot for (?:others|anyone|everyone|sharing|public)\b|\bnone of (?:his|her|their) business\b/iu,
 ];
+
+/** Changes with the list above, so what an older list found is read again (`dream/cards.ts`). */
+export const CONFIDED_RULES = 2;
+
+/** Every condition above has one of these in it: most sentences have none, and are done with one look. */
+const ANY =
+  /tell|told|mention|shar|repeat|reveal|disclos|blab|spill|spread|let|say|bring|pass|find|found|wind|get|hear|learn|discuss|announce|talk|speak|know|knew|see|guess|suspect|aware|clue|inkling|idea|behind|dark|word|soul|peep|nothing|confid|between|just|ears|eyes|stay|further|room|lips|secre|hush|wraps|record|quiet|down ?low|mum|silence|surprise|private|sensitive|public|knowledge|official|ke(?:ep|pt)|hid|promis|news|careful|avoid|steer|topic|subject|easy on|leave|ask|pretend|write|put|only|trust|not for|business/iu;
 
 /** Curly quotes and odd spaces out, so "don’t" is "don't". */
 function plain(text: string): string {
   return text.normalize("NFKC").replace(/[’‘ʼ`´]/gu, "'").replace(/[^\S\n]+/gu, " ");
 }
 
+const SENTENCES = /(?<=[.!?]["')\]]?)\s+|\n+/u;
+const sentencesOf = (text: string): string[] => text.split(SENTENCES).filter((p) => p.trim().length > 0);
+
+function conditional(sentence: string): boolean {
+  if (!ANY.test(sentence)) return false;
+  // Looking forward to something isn't a condition ("can't wait to hear it"); to telling someone, it may be.
+  const t = sentence.replace(/\bcan(?:'t|not) wait (?:to (?!tell|share|announce|say)|for\b)/giu, "");
+  return CONDITIONS.some((re) => re.test(t));
+}
+
 /** Does this text say it was told in confidence, or put a condition on who may hear it? Errs toward yes. */
 export function soundsConfided(text: string | null | undefined): boolean {
   if (text === null || text === undefined || text.length === 0) return false;
-  // Looking forward to something isn't a condition ("can't wait to hear it"); to telling someone, it may be.
-  const t = plain(text).replace(/\bcan(?:'t|not) wait (?:to (?!tell|share|announce|say)|for\b)/giu, "");
-  return CONDITIONS.some((re) => re.test(t));
+  return sentencesOf(plain(text)).some(conditional);
+}
+
+/** The sentences that say so, each with the one before and after: what was confided, in its own words. Empty when none does. */
+export function confidedLines(text: string): string {
+  const parts = sentencesOf(plain(text));
+  const near = new Set(parts.flatMap((p, i) => (conditional(p) ? [i - 1, i, i + 1] : [])));
+  return parts.filter((_, i) => near.has(i)).join(" ");
 }
 
 /** Words that say nothing about what a fact is. */
@@ -73,6 +112,7 @@ const EMPTY = new Set(
     "a an the and or but nor so if then than that this these those there here it its he she they them him her his hers their theirs i me my mine we us our ours you your yours who whom whose which what when where why how " +
     "is are was were be been being am do does did done doing have has had having will would shall should can could may might must not no yes to of in on at by for from with without about into onto over under up down out off as " +
     "said says say told tell tells asked ask asks know knows knew think thinks want wants wanted like likes liked get gets got go goes going went make makes made take takes took just also only very really quite still again now today " +
+    "please mention mentioned repeat repeated share shared secret private quiet keep keeps kept word anything nothing don " +
     "yesterday tomorrow lately soon ever never always usually often sometimes once twice because since while until before after between person people thing things someone anyone nobody everyone one some any all each every more most much many other another new"
   ).split(" "),
 );
@@ -90,27 +130,93 @@ export function tellingWords(text: string, names: ReadonlySet<string> = new Set(
 
 /**
  * What a confided memory holds, two sentences at a time: a long one holds so
- * many words that, taken as one bag, it would seem to hold any short fact
- * (measured on ordinary chat: about half as many facts are left out this way).
+ * many words that, taken as one bag, it would seem to hold any short fact.
+ * Where a sentence states the condition, only it and its neighbours count, and
+ * two before it when it says nothing itself ("Please keep that to yourself").
+ * Where none does (the night judged it, or an earlier version said so), all do.
  */
-export function heldWords(text: string, names: ReadonlySet<string> = new Set()): Set<string>[] {
-  const parts = text.split(/(?<=[.!?])\s+|\n+/u).filter((p) => p.trim().length > 0);
-  if (parts.length <= 2) return [tellingWords(text, names)];
-  return parts.slice(1).map((p, i) => tellingWords(`${parts[i] as string} ${p}`, names));
+export function heldWords(text: string): Set<string>[] {
+  const parts = sentencesOf(plain(text));
+  const pair = (i: number): Set<string> => tellingWords(`${parts[i] ?? ""} ${parts[i + 1] ?? ""}`);
+  const stated = parts.flatMap((p, i) => (conditional(p) ? [i] : []));
+  if (parts.length <= 2) return [tellingWords(text)];
+  if (stated.length === 0) return parts.slice(1).map((_, i) => pair(i));
+  const at = new Set<number>();
+  for (const i of stated) {
+    for (const k of [i - 1, i, ...(tellingWords(parts[i] as string).size <= 2 ? [i - 2] : [])]) if (k >= 0) at.add(Math.min(k, parts.length - 2));
+  }
+  return [...at].map(pair);
+}
+
+interface HeldEntry {
+  readonly id: string;
+  readonly subjects: ReadonlySet<string>;
+  /** Told since the card was last looked at (epoch ms of the telling). */
+  readonly at: number;
+  readonly words: ReadonlySet<string>;
 }
 
 /**
- * DOES `text` GIVE AWAY WHAT A CONFIDED MEMORY HOLDS (`heldWords`)? The same
- * thing is often told twice, once with "don't tell anyone" and once without.
- * Yes when half of the words that say anything in `text` are also in one part
- * of the confided one, both being about the same person (`linked`); when they
- * may not be, 70% of them.
+ * EVERY CONFIDENCE A STORE HOLDS, asked of many texts: by word, so a text is
+ * compared only with the ones it shares a word with.
  */
-export function givesAway(text: ReadonlySet<string>, held: readonly ReadonlySet<string>[], linked: boolean): boolean {
-  if (text.size === 0) return false;
-  return held.some((part) => {
-    let shared = 0;
-    for (const w of text) if (part.has(w)) shared += 1;
-    return shared / text.size >= (linked ? 0.5 : 0.7);
-  });
+export class Confidences {
+  private readonly parts: { readonly held: HeldEntry }[] = [];
+  private readonly byWord = new Map<string, number[]>();
+  readonly all: HeldEntry[] = [];
+
+  add(m: { readonly id: string; readonly text: string; readonly at: number; readonly subjects: ReadonlySet<string> }): void {
+    const words = heldWords(m.text);
+    const held: HeldEntry = { id: m.id, subjects: m.subjects, at: m.at, words: new Set(words.flatMap((w) => [...w])) };
+    this.all.push(held);
+    for (const part of words) {
+      const k = this.parts.push({ held }) - 1;
+      for (const w of part) {
+        const list = this.byWord.get(w);
+        if (list === undefined) this.byWord.set(w, [k]);
+        else list.push(k);
+      }
+    }
+  }
+
+  /**
+   * DOES THIS GIVE ONE AWAY? The same thing is often told twice, once with
+   * "don't tell anyone" and once without. Yes when half of the words that say
+   * anything in `text` are also in one part of the confided one, both being
+   * about the same person; when they may not be, 70% of them.
+   */
+  givesAway(text: ReadonlySet<string>, person: string): boolean {
+    if (text.size === 0) return false;
+    // A part that shares half the words shares one of any half of them and one more: only those lists start a count.
+    const lists = [...text].map((w) => this.byWord.get(w) ?? []).sort((a, b) => a.length - b.length);
+    const need = Math.ceil(text.size * 0.5);
+    const shared = new Map<number, number>();
+    lists.forEach((list, i) => {
+      const starts = i <= text.size - need;
+      for (const k of list) {
+        const n = shared.get(k);
+        if (n !== undefined || starts) shared.set(k, (n ?? 0) + 1);
+      }
+    });
+    for (const [k, n] of shared) if (n >= need && n / text.size >= ((this.parts[k] as { held: HeldEntry }).held.subjects.has(person) ? 0.5 : 0.7)) return true;
+    return false;
+  }
+
+  /**
+   * MIGHT ONE TOLD AFTER `since` COVER IT, though in few words or others
+   * ("please don't mention the surgery")? One shared word is enough when it is
+   * about this person, or short; two otherwise. And one that names the person
+   * and says nothing else ("what I told you about her") may mean anything.
+   * A doubt: off the card until a night has looked.
+   */
+  mayCover(text: ReadonlySet<string>, person: string, names: ReadonlySet<string>, since: number): boolean {
+    return this.all.some((h) => {
+      if (h.at <= since) return false;
+      const words = [...h.words].filter((w) => !names.has(w));
+      const linked = h.subjects.has(person);
+if (linked && words.length <= 1) return true;
+      const n = words.filter((w) => text.has(w)).length;
+      return n >= (linked || words.length <= 6 ? 1 : 2);
+    });
+  }
 }
