@@ -7,7 +7,7 @@
  * called off or deleted is gone from the next wake at any store size, and a folder this reader may not be shown is
  * fenced by the read `recall "coming up"` makes (`readCues`). First what the lane lists today (due today, overdue), as
  * it was; then the next `COMING_UP_AHEAD.NAMED` within `DAYS`, under a line that says they are to know, not to raise;
- * then the count of the rest, with how far off the nearest is when it is past the look-ahead.
+ * then the count of the rest (another project's work among them), with how far off the nearest is when it is past the look-ahead.
  *
  * NAMING IS NOT TELLING: reads only. No fire, no plain beat, no `wake_display`, no use credited, no ledger row.
  * The lane is not composed into the room the bundle was: it adds a few short lines (`NAMED` titles, each cut at
@@ -44,10 +44,13 @@ export function splitAhead(cues: readonly Cue[], at: string): { within: Cue[]; f
 /** The lane for this reader on `at`, and the ids it names ahead; null (the lane as published) when the store can't be read. */
 export function comingUpAt(cp: Counterpart, at: string, here: WakeHere | undefined): { named: ReadonlySet<string>; lane: (listed: readonly string[]) => string[] } | null {
   try {
-    const { within, further } = splitAhead(readCues(cp, at, here, { ahead: true }), at);
+    // A folder setting that will not read closes every other folder, as it does for the handle (`scopes.ts#foldersOn`).
+    const reader: WakeHere = { ...(here ?? {}), exportsFrom: here?.exportsFrom ?? ((): boolean => false) };
+    const { within, further } = splitAhead(readCues(cp, at, reader, { ahead: true }), at);
     const far = further?.cues ?? [];
     const later = within.filter((c) => !c.today && !c.past).sort(bySoonest);
-    const named = later.slice(0, COMING_UP_AHEAD.NAMED);
+    // Another project's work is counted, not named, as the shaped wake has it; what is about a person is anyone's.
+    const named = later.filter((c) => c.mine).slice(0, COMING_UP_AHEAD.NAMED);
     const line = (c: Cue, word: "due" | "for"): string => {
       const learned = cp.store.row(c.id)?.learned_on?.slice(0, at.length) ?? "";
       const date = datePrefix({ statement: "", learnedOn: learned, due: c.due ?? "", year: yearOf(at), ...(c.every === null ? {} : { every: c.every }), ...(c.past ? { duePast: true } : {}) });
@@ -63,13 +66,13 @@ export function comingUpAt(cp: Counterpart, at: string, here: WakeHere | undefin
       const now = [...today, ...past];
       const kept = listed.filter((l) => now.some((c) => l.includes(`[${c.id}]`)));
       const room = Math.max(0, SELF_TUNABLES.COMING_UP_OVERDUE_LISTED - past.filter(has).length);
-      const added = [...today.filter((c) => !has(c)), ...past.filter((c) => !has(c)).slice(0, room)];
+      const added = [...today.filter((c) => c.mine && !has(c)), ...past.filter((c) => c.mine && !has(c)).slice(0, room)];
       const lines = [...kept, ...added.map((c) => line(c, "due"))];
       const late = past.filter((c) => !has(c) && !added.includes(c)).length;
-      const more = later.length - named.length;
+      const more = later.length - named.length + today.filter((c) => !has(c) && !added.includes(c)).length;
       const nearest = far[0]?.due ?? null;
       const when = nearest === null ? "" : (shortRange(nearest, yearOf(at)) ?? shortDay(nearest, yearOf(at)));
-      if (lines.length + named.length + late === 0) {
+      if (lines.length + named.length + late + more === 0) {
         return far.length === 0 ? [] : [`${FRAMING.horizon} ${String(far.length)} — ${noneAheadWords(COMING_UP_AHEAD.DAYS, when)}; ${HANDLE_WORDS}`];
       }
       const rest = [
