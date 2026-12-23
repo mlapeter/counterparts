@@ -3660,6 +3660,12 @@ export class Counterpart {
   private withElsewhere(turn: RecallTurn, scope: string | undefined): RecallTurn {
     const t = this.recall.tunables;
     if (!(t.RECALL_BY_PROJECT || t.CROSS_PROJECT_BAR_LIFT > 1) || scope === undefined || !isDirectoryScope(scope)) return turn;
+    return { ...turn, elsewhere: this.anotherProjects(scope) };
+  }
+
+  /** Is this memory another project's work, read from `scope` (`withElsewhere`'s rule)? None is, with no folder. Facts mode asks it too (`adapters/mcp/facts-part.ts`). */
+  anotherProjects(scope: string | undefined): (id: string) => boolean {
+    if (scope === undefined || !isDirectoryScope(scope)) return () => false;
     const travels = this.self.tunables.PROJECTS_TRAVEL;
     const ours = new Set(projectFolders(this.store, scope, travels));
     const since = craftSince(this.store);
@@ -3681,7 +3687,7 @@ export class Counterpart {
       const bornDay = row.kind === "skill" ? craftBornDay(meta, row.birth_day) : row.birth_day;
       return isWorkMemory({ about: aboutMarkOf(row.about), kind: row.kind as Kind, originScope: row.origin_scope, journal, bornDay }, { craftTravels: travels, craftSince: since });
     };
-    return { ...turn, elsewhere };
+    return elsewhere;
   }
 
   /**

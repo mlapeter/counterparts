@@ -254,6 +254,9 @@ export interface RecallTunables {
   /** Bytes of the folded memory's title at the front of a summary's line (clipped as a
    *  title is). As tight as see-also's: it shares the line with the summary's own. CAL. */
   FOLD_LEAD_TITLE_BYTES: number;
+  /** Facts mode: does a summary shown carry the folded memory that matched, on a line under it
+   *  (`adapters/mcp/facts-part.ts`, 2026-12-22)? Off: the page without those lines, else the same. */
+  FACTS_FOLD_PART: boolean;
 
   // ── see-also from named ids (PP1, 2026-10-29, an experiment) ─────────────
   // Trying a memory that names another's id bringing it along (`activate.ts#seeAlso`),
@@ -849,6 +852,7 @@ export const TUNABLES: RecallTunables = {
 
   FOLD_LEAD: true,
   FOLD_LEAD_TITLE_BYTES: 100,
+  FACTS_FOLD_PART: true,
 
   // true -> false (PP1 revert, 2026-12-15, ROADMAP): the bar (see-also'd rated at
   // least as well as plain footnotes) missed a fourth time, days 69-85: 0.52 mean

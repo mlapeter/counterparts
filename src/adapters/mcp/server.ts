@@ -2973,6 +2973,29 @@ export class McpServer {
   }
 
   /**
+   * MAY A FOLDED MEMORY'S WORDS BE SHOWN UNDER ITS SUMMARY HERE (`facts-part.ts`,
+   * 2026-12-22): not one the folder setting closes (`memoryClosedTo`), nor another
+   * project's work (`Counterpart#anotherProjects`, ambient recall's own rule). The
+   * setting and the project are read on the first ask. Unreadable: no.
+   */
+  private mayShowPart(): (id: string) => boolean {
+    let folders: AskFolders | null = null;
+    let another: ((id: string) => boolean) | null = null;
+    return (id) => {
+      try {
+        const row = this.counterpart.store.row(id);
+        if (row === undefined) return false;
+        folders ??= this.askFolders(false);
+        if (folders.closed?.(row) === true) return false;
+        another ??= this.counterpart.anotherProjects(this.scope);
+        return !another(id);
+      } catch {
+        return false;
+      }
+    };
+  }
+
+  /**
    * A WRITE THAT LOOKS LIKE IT ANSWERS A REMINDER DUE NOW (2026-10-20, an
    * experiment, lightly held). "The backup ran" written as a fresh memory —
    * no `updates` — leaves the weekly reminder open, and it comes back the
@@ -3936,6 +3959,7 @@ export class McpServer {
       closed: this.nightClosed(),
     };
     let answer: string;
+    let withParts: string | null = null;
     let ids: readonly string[];
     let body: Record<string, unknown>;
     let row: RecallRowFields;
@@ -3946,9 +3970,12 @@ export class McpServer {
     // 200 ms ask (the FD1 step 5 read).
     const startedAt = this.nowFn();
     if (mode === "facts") {
-      const r = factsRecall(ctx, question, { page });
+      const r = factsRecall({ ...ctx, mayShow: this.mayShowPart() }, question, { page });
       const rendered = renderFactsShown(r);
-      answer = rendered.text;
+      // Everything below is measured and chosen on the page without the lines
+      // under its summaries; they go in last, if the whole result has room.
+      answer = rendered.plain;
+      if (rendered.text !== rendered.plain) withParts = rendered.text;
       // The page's results only: the title tail (`r.tail`) is listed, not
       // shown with its words, so it is not seen, not quotable and not in
       // `ids` (2026-10-20, from the benchmark loss read; helps real recall
@@ -4038,9 +4065,9 @@ export class McpServer {
     // past its ceiling stays out, so the net never cuts the answer for it.
     // Measured with the dream's lines in the answer, as it will ship.
     const dreamGloss = `${NIGHTS_GLOSS} recall with handle "last dream" reads the newest whole, and a dream's id alone reads that one whole.`;
-    const withDreams = (): Record<string, unknown> => {
+    const withDreams = (words = answer): Record<string, unknown> => {
       const shown = dreams.map((d) => ({ night: d.night, why: QUESTION_NIGHT_WHY[d.why] }));
-      const text = withDreamLines(answer, shown, naming);
+      const text = withDreamLines(words, shown, naming);
       return {
         ...payload,
         chars: text.length,
@@ -4053,7 +4080,11 @@ export class McpServer {
       if (wireChars(JSON.stringify(withDreams())) <= this.resultCeilingChars) break;
       dreams.pop();
     }
-    const shipped = dreams.length > 0 ? withDreams() : payload;
+    let shipped = dreams.length > 0 ? withDreams() : payload;
+    if (withParts !== null) {
+      const more = dreams.length > 0 ? withDreams(withParts) : { ...payload, chars: withParts.length, answer: withParts };
+      if (wireChars(JSON.stringify(more)) <= this.resultCeilingChars) shipped = more;
+    }
     const shippedChars = typeof shipped["chars"] === "number" ? shipped["chars"] : answer.length;
     this.emit("mcp.recall", undefined, {
       path: "question",
@@ -4073,7 +4104,7 @@ export class McpServer {
     this.noteRecall(dreamRow, 0, question, false, shipped, ids, key);
     this.markSeen(ids, key);
     this.noteAsked(ids, key, question);
-    if (dreams.length === 0) return this.resultOnce(payload, "answer");
+    if (dreams.length === 0) return this.resultOnce(shipped, "answer");
     this.emit("mcp.recall.nights", undefined, { dreams: dreams.length, why: dreams.map((d) => d.why).join(",") });
     // A dream is recalled (its reach widens, `dream/recalled.ts`) when the
     // question PROMPTED it — matched by words or meaning on a question that
