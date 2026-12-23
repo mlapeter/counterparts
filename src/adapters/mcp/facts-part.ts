@@ -11,9 +11,15 @@
  * over, nor over any summary it went into; that this asker may be shown; and
  * whose own sources all stand. Asked only of what the page's summaries hold,
  * best match first, up to the first that passes: never of every match.
+ *
+ * NEVER AN OLD STATE AS THE ONLY WORD: when a newer memory in the same summary
+ * matched too, the line names it, dated, after the best match's words. The two
+ * go together or not at all.
  */
 import { flattenKeepingBreaks, leftOut, unbroken } from "../../core/excerpt.js";
 import { FORGOTTEN_REASONS, isFoldPair } from "../../core/recall/standing.js";
+import { STOPWORDS } from "../../core/recall/reference.js";
+import { tokenize } from "../../core/store/index.js";
 import type { ContradictionRow, RecallRow, Store } from "../../core/store/index.js";
 import { localDate } from "../../core/time.js";
 import { focusWithRequest } from "./deliberate.js";
@@ -22,28 +28,43 @@ import { focusWithRequest } from "./deliberate.js";
 export const FACTS_PART_CHARS = 1_200;
 /** The room a longer one is cut to: the excerpt code runs on to a sentence end, to `FACTS_PART_CHARS` at most (`mostShown`). */
 const PART_CUT_CHARS = 800;
+/** The newer one beside it: its opening, in about this many characters, where its title says little. */
+const LATER_CHARS = 90;
+/** A title with fewer content words than this says little ("Robin's new job"). */
+const TITLE_SAYS = 4;
+/** The page's own bound on a chain of folds (`facts.ts`, "current first"). */
+const CHAIN_STEPS = 8;
 
-/** How deep a summary's own sources are followed; deeper is not known, so not shown. */
-const SOURCE_DEPTH = 8;
-
-/** What the line under a summary says (`facts.ts#partLine`). Never a result: in no count, and not in the answer's `ids`. */
-export interface FoldPart {
+/** Whose word it is and when, as any result's own lines say it. */
+export interface PartFacts {
   readonly id: string;
-  /** Its title, when neither its words nor a `part:` line above say it. */
-  readonly title?: string;
-  readonly words: string;
-  /** Characters `words` leaves out; 0 when whole. */
-  readonly cut: number;
-  readonly mid?: true;
-  /** A request to keep it to oneself, from what is left out (`deliberate.ts#focusWithRequest`). */
-  readonly asked?: string;
+  readonly saidBy: string | null;
+  readonly status: string | null;
   readonly learned: string | null;
   readonly occurredOn: string | null;
-  readonly status: string | null;
   /** Whose own note it is, when a reader host wrote it (`FactItem.reader`). */
   readonly reader?: string;
+  /** A `part:` line above already gives its id. */
+  readonly named: boolean;
+}
+
+/** Words shown of one: how many characters they leave out, and a request among those (`deliberate.ts#focusWithRequest`). */
+interface PartWords {
+  readonly words: string;
+  /** 0 when whole. */
+  readonly cut: number;
+  readonly mid?: true;
+  readonly asked?: string;
+}
+
+/** What the line under a summary says (`facts.ts#partLine`). Never a result: in no count, and not in the answer's `ids`. */
+export interface FoldPart extends PartFacts, PartWords {
+  /** Its title, when neither its words nor a `part:` line above say it. */
+  readonly title?: string;
   /** When it, or the summary it is in, went into the one above. */
   readonly foldedOn: string;
+  /** The newest of the others that matched, when written after this one: its title, or its opening. */
+  readonly later?: PartFacts & PartWords;
 }
 
 export interface PartInput {
@@ -88,23 +109,21 @@ export function partFinder(input: PartInput): (summary: string, matched: Readonl
     }
     if (p.over === null || p.holds === null || (p.how !== "changed" && p.how !== "corrected")) continue;
     if (!isFoldPair(p)) replaced.add(p.over);
-    else if (p.via === null) folds.set(p.over, [...(folds.get(p.over) ?? []), p]);
+    else folds.set(p.over, [...(folds.get(p.over) ?? []), p]);
   }
 
   /** The folds from `id` up to `summary`, first to last, by the page's own steps; null when anything else is on the way. */
   const chain = (id: string, summary: string): ContradictionRow[] | null => {
     const out: ContradictionRow[] = [];
-    const seen = new Set<string>();
-    for (let at = id; at !== summary; ) {
-      if (seen.has(at)) return null;
-      seen.add(at);
+    let at = id;
+    for (let i = 0; i < CHAIN_STEPS && at !== summary; i += 1) {
       const next = input.nowOf.get(at);
       const p = folds.get(at)?.find((f) => f.holds === next);
       if (next === undefined || p === undefined) return null;
       out.push(p);
       at = next;
     }
-    return out.length === 0 ? null : out;
+    return at === summary ? out : null;
   };
 
   /** Every summary it ever went into, by any fold, still says what it said: live, or only forgotten. */
@@ -113,65 +132,87 @@ export function partFinder(input: PartInput): (summary: string, matched: Readonl
     for (const x of seen) {
       if (replaced.has(x)) return false;
       if (!rows.has(x)) {
-        const r = denied.has(x) ? undefined : store.row(x);
-        if (r === undefined || !FORGOTTEN_REASONS.has(r.archived_reason ?? "")) return false;
+        if (!FORGOTTEN_REASONS.has(store.row(x)?.archived_reason ?? "")) return false;
       }
       for (const p of folds.get(x) ?? []) seen.add(p.holds as string);
     }
     return true;
   };
 
-  /** Made from a memory since removed or held for deletion, itself or through what it was made from: it may still say that one's words. */
-  const sourcesStand = (id: string, depth = 0): boolean => {
-    if (depth > SOURCE_DEPTH || denied.has(id)) return false;
-    const row = store.row(id);
-    if (row === undefined) return false;
-    const from: string[] = [];
-    if (row.origin_ref !== null && row.origin_ref.startsWith("epi_")) from.push(row.origin_ref);
-    const meta = JSON.parse(row.meta) as Record<string, unknown>;
-    for (const key of ["mergedFrom", "sources", "cites"]) {
-      const v = meta[key];
-      if (Array.isArray(v)) for (const x of v) if (typeof x === "string" && x.length > 0) from.push(x.split("#")[0] as string);
+  /** Nothing it was made from, however far back, was since removed or held for deletion: it may still say that one's words. */
+  const sourcesStand = (id: string): boolean => {
+    const from = new Set<string>([id]);
+    for (const x of from) {
+      const row = denied.has(x) ? undefined : store.row(x);
+      if (row === undefined) return false;
+      if (row.origin_ref !== null && row.origin_ref.startsWith("epi_")) from.add(row.origin_ref);
+      const meta = JSON.parse(row.meta) as Record<string, unknown>;
+      for (const key of ["mergedFrom", "sources", "cites"]) {
+        const v = meta[key];
+        // A chapter is cited as `epi_…#N`.
+        if (Array.isArray(v)) for (const y of v) from.add(String(y).split("#")[0] as string);
+      }
     }
-    return from.every((x) => sourcesStand(x, depth + 1));
+    return true;
   };
+
+  /** Its folds up to `summary`, when it may be shown under it; else null. */
+  const passes = (id: string, summary: string): ContradictionRow[] | null => {
+    if (doubted.has(id)) return null;
+    const steps = chain(id, summary);
+    const first = steps?.[0];
+    if (steps === null || first === undefined || !nothingSince(id) || !sourcesStand(id)) return null;
+    // Rewritten in place after it was folded: the summary above is not the later word then.
+    if (store.versions(id).some((v) => v.archived_at > first.created_at)) return null;
+    return input.mayShow === undefined || input.mayShow(id) ? steps : null;
+  };
+
+  const flatOf = (body: string): string => flattenKeepingBreaks(body.replace(/^[ \t]*#{1,6}[ \t]+/gm, ""));
+  const wordsOf = (flat: string, weights: ReadonlyMap<string, number>, limit: number, title: string | null): PartWords => {
+    const e = focusWithRequest(flat, weights, limit, title);
+    return {
+      words: unbroken(e.text),
+      cut: e.text.length === flat.length ? 0 : Math.max(1, flat.length - e.text.length),
+      ...(e.mid === true ? { mid: true as const } : {}),
+      ...(e.asked === undefined ? {} : { asked: unbroken(e.asked) }),
+    };
+  };
+  const factsOf = (row: RecallRow, named: ReadonlySet<string>): PartFacts => ({
+    id: row.id,
+    saidBy: row.said_by,
+    status: row.status,
+    learned: input.learnedOf(row),
+    occurredOn: row.occurred_on,
+    ...input.readerOf(row.id),
+    named: named.has(row.id),
+  });
 
   return (summary, matched, named) => {
     try {
+      const over = input.read(summary);
       const born = (id: string): number => rows.get(id)?.created_at ?? 0;
-      const best = [...matched].sort(([a, x], [b, y]) => y - x || born(b) - born(a) || (a < b ? -1 : 1));
+      const newest = (a: string, b: string): number => born(b) - born(a) || (a < b ? -1 : 1);
+      const best = [...matched].sort(([a, x], [b, y]) => y - x || newest(a, b));
       for (const [id] of best) {
         const row = rows.get(id);
-        if (row === undefined || row.type !== "memory" || doubted.has(id)) continue;
-        const steps = chain(id, summary);
-        if (steps === null || !nothingSince(id) || !sourcesStand(id)) continue;
-        // Rewritten in place after it was folded: the summary above is not the later word then.
-        const first = steps[0] as ContradictionRow;
-        if (store.versions(id).some((v) => v.archived_at > first.created_at)) continue;
-        if (input.mayShow !== undefined && !input.mayShow(id)) continue;
-        const doc = input.read(id);
-        const over = input.read(summary);
-        if (doc === null || over === null) continue;
-        const flat = flattenKeepingBreaks(doc.body.replace(/^[ \t]*#{1,6}[ \t]+/gm, ""));
-        if (flat.length === 0) continue;
+        const steps = passes(id, summary);
+        const doc = steps === null ? null : input.read(id);
+        if (row === undefined || steps === null || doc === null || over === null) continue;
+        const flat = flatOf(doc.body);
         // The best match is on the page already, in the summary's own words: nothing to add.
         if (plain(`${over.title ?? ""}\n${over.body}`).includes(plain(flat))) return null;
         const title = row.title ?? doc.title;
-        const e = focusWithRequest(flat, input.weights, flat.length <= FACTS_PART_CHARS ? FACTS_PART_CHARS : PART_CUT_CHARS, title);
         const titled = title !== null && title.trim().length > 0 && !named.has(id) && !plain(flat).includes(plain(title));
-        const cut = e.text.length === flat.length ? 0 : Math.max(1, flat.length - e.text.length);
+        const later = [...matched.keys()]
+          .filter((x) => born(x) > born(id))
+          .sort(newest)
+          .find((x) => passes(x, summary) !== null && input.read(x) !== null);
         return {
-          id,
+          ...factsOf(row, named),
           ...(titled ? { title: title.replace(/\s+/g, " ").trim() } : {}),
-          words: unbroken(e.text),
-          cut,
-          ...(e.mid === true ? { mid: true as const } : {}),
-          ...(e.asked === undefined ? {} : { asked: unbroken(e.asked) }),
-          learned: input.learnedOf(row),
-          occurredOn: row.occurred_on,
-          status: row.status,
-          ...input.readerOf(id),
+          ...wordsOf(flat, input.weights, flat.length <= FACTS_PART_CHARS ? FACTS_PART_CHARS : PART_CUT_CHARS, title),
           foldedOn: localDate((steps[steps.length - 1] as ContradictionRow).updated_at, input.zone),
+          ...(later === undefined ? {} : { later: laterOf(later, named) }),
         };
       }
       return null;
@@ -179,9 +220,19 @@ export function partFinder(input: PartInput): (summary: string, matched: Readonl
       return null;
     }
   };
+
+  /** The newer one, short: its title when that says something, else its opening. */
+  function laterOf(id: string, named: ReadonlySet<string>): PartFacts & PartWords {
+    const row = rows.get(id) as RecallRow;
+    const doc = input.read(id) as { readonly title: string | null; readonly body: string };
+    const title = (row.title ?? doc.title ?? "").replace(/\s+/g, " ").trim();
+    const says = new Set(tokenize(title).filter((t) => !STOPWORDS.has(t))).size >= TITLE_SAYS;
+    return { ...factsOf(row, named), ...(says ? { words: title, cut: 0 } : wordsOf(flatOf(doc.body), new Map(), LATER_CHARS, null)) };
+  }
 }
 
-/** What a cut one says after its words, with the id to open it by. */
-export function partLeftOut(p: FoldPart): string {
-  return p.cut === 0 ? "" : ` ${leftOut(p.cut, p.mid === true, p.id)}`;
+/** After its words: what a cut one leaves out, with the id to open it by; and the id of any that no line above gives. */
+export function partTail(p: PartFacts & PartWords): string {
+  const asked = p.asked === undefined ? "" : ` ${p.asked}`;
+  return p.cut > 0 ? ` ${leftOut(p.cut, p.mid === true, p.id)}${asked}` : p.named ? "" : ` · ${p.id}`;
 }

@@ -173,7 +173,7 @@ describe("the folded memory that matched", () => {
     on("2026-10-31");
     await fold(a, [x, y]);
     const t = await ask(a, "boiler valve");
-    expect(linesOf(t)).toEqual([`earlier (learned 10-30), folded into the memory above on 10-31; the memory above is later: "${VALVE}."`]);
+    expect(linesOf(t)).toEqual([`earlier (speaker unknown · status unknown · learned 10-30), folded into the memory above on 10-31; the memory above is later: "${VALVE}."`]);
     // Under the summary's own words.
     const lines = t.split("\n");
     const at = lines.findIndex((l) => l.includes("the memory above is later"));
@@ -200,9 +200,9 @@ describe("the folded memory that matched", () => {
     const t = await ask(a, "does Robin work at the harbour bakery?");
     expect(t.indexOf(f)).toBeLessThan(t.indexOf("harbour bakery on the early shift"));
     expect(t.slice(0, t.indexOf("\n   earlier (")).includes("at the town library now")).toBe(true);
-    expect(linesOf(t)).toEqual(['earlier (learned 10-26), folded into the memory above on 10-31; the memory above is later: "Robin works at the harbour bakery on the early shift."']);
+    expect(linesOf(t)).toEqual(['earlier (speaker unknown · status unknown · learned 10-26), folded into the memory above on 10-31; the memory above is later: "Robin works at the harbour bakery on the early shift."']);
     // The event date, as other results show it.
-    expect(linesOf(await ask(a, "when did Robin begin?"))[0]).toStartWith("earlier (happened Wed 10-28 · learned 10-29), folded into");
+    expect(linesOf(await ask(a, "when did Robin begin?"))[0]).toStartWith("earlier (speaker unknown · status unknown · happened Wed 10-28 · learned 10-29), folded into");
   });
 
   for (const newerFirst of [false, true]) {
@@ -270,12 +270,120 @@ describe("the folded memory that matched", () => {
 
   test("a fold of a fold: the part is under the summary on the page", async () => {
     const a = adapter();
-    const f = await fold(a, [await valve(a), await pump(a)]);
+    const x = await valve(a);
+    const f = await fold(a, [x, await pump(a)]);
     on("2026-11-05");
     const g = await foldAgain(a, [f]);
     const t = await ask(a, "boiler valve brass");
     expect(t).toContain(`· ${g} ·`);
-    expect(linesOf(t)).toEqual([`earlier (learned 10-30), folded into the memory above on 11-05; the memory above is later: Boiler valve by the door: "${VALVE}."`]);
+    expect(linesOf(t)).toEqual([`earlier (speaker unknown · status unknown · learned 10-30), folded into the memory above on 11-05; the memory above is later: Boiler valve by the door: "${VALVE}." · ${x}`]);
+  });
+});
+
+describe("the newer one beside it", () => {
+  /** An old and a new state under a summary that says nothing of the change. */
+  async function silent(a: Adapter, newer: readonly [string, string, Record<string, unknown>?], newerScope = HERE): Promise<{ old: string; now: string }> {
+    on("2026-10-26");
+    const old = await save(a, "Robin's job", "Robin works at the harbour bakery on the early shift.");
+    on("2026-10-29");
+    const now = await save(a, newer[0], newer[1], newer[2] ?? {}, newerScope);
+    on("2026-10-31");
+    await fold(a, [old, now], "That stretch", "Robin was busy, and slept well.");
+    return { old, now };
+  }
+  const LIBRARY = "Robin began at the town library this week.";
+  const ASK = "where does Robin work?";
+  const OLD = "harbour bakery on the early shift";
+
+  test("the summary is silent on a change: the newer state is in the same line, by its opening when the title says little", async () => {
+    const a = adapter();
+    await silent(a, ["Robin's new job", LIBRARY]);
+    const [line, ...more] = linesOf(await ask(a, ASK));
+    expect(more).toEqual([]);
+    expect(line).toContain(OLD);
+    expect(line).toEndWith(`; later: "${LIBRARY}" (speaker unknown · status unknown · learned 10-29)`);
+  });
+
+  test("by its title, when that says it; and the newest of several", async () => {
+    const a = adapter();
+    on("2026-10-25");
+    const first = await save(a, "Robin's mill job", "Robin swept floors at the paper mill for a while.");
+    on("2026-10-26");
+    const old = await save(a, "Robin's job", "Robin works at the harbour bakery on the early shift.");
+    on("2026-10-28");
+    const mid = await save(a, "Robin at the garage", "Robin was at the garage for a day.");
+    on("2026-10-29");
+    const now = await save(a, "Robin began at the town library", `${LIBRARY} It was raining.`);
+    on("2026-10-31");
+    await fold(a, [first, old, mid, now], "That stretch", "Robin was busy, and slept well.");
+    const line = linesOf(await ask(a, ASK))[0] as string;
+    expect(line).toContain(OLD);
+    expect(line).toMatch(/; later: "Robin began at the town library"(?: · mem_[a-f0-9]+)? \(speaker/);
+    expect(line).not.toContain("garage");
+    // The newest matches best: nothing is later than it.
+    expect(linesOf(await ask(a, "is Robin at the town library in the raining week?"))[0]).not.toContain("; later:");
+  });
+
+  test("a newer one the question doesn't reach is not added", async () => {
+    const a = adapter();
+    await silent(a, ["Hoses", "The hoses are coiled by the tap, all of them."]);
+    const line = linesOf(await ask(a, ASK))[0] as string;
+    expect(line).toContain(OLD);
+    expect(line).not.toContain("; later:");
+  });
+
+  test("held for deletion, corrected, or closed by its folder: not named as the later one", async () => {
+    for (const how of ["held", "corrected", "closed"] as const) {
+      const a = adapter();
+      const shut = folder("office");
+      const { now } = await silent(a, ["Robin's new job", LIBRARY, { about: "owner" }], how === "closed" ? shut : HERE);
+      expect(linesOf(await ask(a, ASK))[0]).toContain("town library");
+      if (how === "held") await hold(a, now);
+      else if (how === "corrected") await save(a, "Robin's new job, put right", "Robin never went to any library; it was a visit.", { updates: now, how: "corrected" });
+      else {
+        const file = scopesPath(join(root, "config.json"));
+        writeScopes(file, setScope(readScopes(file).registry, shut, "off", { at: new Date().toISOString() }));
+      }
+      const t = await ask(a, ASK);
+      expect(shows(t, OLD)).toBe(true);
+      expect(shows(t, "town library")).toBe(false);
+      a.counterpart.close();
+      rmSync(join(root, "store"), { recursive: true, force: true });
+      writeFileSync(join(root, "config.json"), "{}\n");
+    }
+  });
+
+  for (const silently of [false, true]) {
+    test(`no room for both: ${silently ? "with nothing newer, the line fits" : "the whole line is left out, never the older one alone"}`, async () => {
+      const a = adapter();
+      for (const [i, t] of ["anvil", "bucket", "chisel", "dibber", "easel", "funnel", "gimlet"].entries())
+        await save(a, `The lantern and the ${t}`, Array.from({ length: 7 }, (_, n) => `Lantern oil and boiler ${t}${String(n)} was hung ${t}s${String(i * 9 + n)} high over the ${t} rack.`).join(" "));
+      const x = await valve(a);
+      await foldAgain(a, [x], "The lantern lantern boiler", "Lantern boiler valve brass: all in hand, says the crew.");
+      on("2026-10-26");
+      const old = await save(a, "Lantern oil", `The lantern oil is kept in the ${Array.from({ length: 80 }, (_, n) => `crate${String(n)}`).join(" ")} corner.`);
+      on("2026-10-29");
+      const now = await save(a, "Later on", silently ? "The hoses are coiled by the tap, all of them, and dry." : `The lantern went to the ${Array.from({ length: 7 }, (_, n) => `attic${String(n)}`).join(" ")} instead.`);
+      on("2026-10-31");
+      await foldAgain(a, [old, now], "That stretch", "The lantern was in use.");
+      const t = await ask(a, "lantern oil boiler valve brass quarter");
+      expect(shows(t, VALVE)).toBe(true);
+      expect(shows(t, "crate79")).toBe(silently);
+      expect(shows(t, "attic6")).toBe(false);
+    });
+  }
+
+  test("who said it, and that it was only proposed, as a result says it", async () => {
+    const a = adapter();
+    on("2026-10-26");
+    const old = await save(a, "Robin's plan", "Robin moves to the harbour bakery on the early shift.", { saidBy: "inferred", status: "proposed" });
+    on("2026-10-29");
+    const now = await save(a, "Robin's new job", LIBRARY, { saidBy: "owner", status: "done" });
+    on("2026-10-31");
+    await fold(a, [old, now], "That stretch", "Robin was busy, and slept well.");
+    const line = linesOf(await ask(a, "where does Robin move?"))[0] as string;
+    expect(line).toStartWith("earlier (inferred · proposed · learned 10-26), folded into");
+    expect(line).toEndWith("(you said · done · learned 10-29)");
   });
 });
 
@@ -357,6 +465,30 @@ describe("the rest of the page", () => {
     const f = await foldAgain(a, [early, late], "The boiler, that week", "The boiler was looked over.", { occurredOn: "2026-10-20" });
     const t = await ask(a, "boiler valve brass pump on 2026-10-25");
     expect(t).toMatch(new RegExp(`from before it[^]*\\n- [^\\n]*${f}`));
+    expect(shows(t, VALVE)).toBe(false);
+    expect(shows(t, PUMP)).toBe(true);
+  });
+
+  test("the block from after a window: under its summaries, nothing from before the day asked", async () => {
+    const a = adapter();
+    const early = await save(a, "Boiler pump and its filter", `${PUMP}.`, { occurredOn: "2026-10-20" });
+    const late = await save(a, "Boiler valve by the door", `${VALVE}.`, { occurredOn: "2026-10-28" });
+    await foldAgain(a, [early, late], "The boiler, that week", "The boiler was looked over.", { occurredOn: "2026-10-29" });
+    // The pump matches better.
+    const t = await ask(a, "boiler pump filter hums clogs valve on 2026-10-25");
+    expect(t).toContain("from after it instead");
+    expect(shows(t, PUMP)).toBe(false);
+    expect(shows(t, VALVE)).toBe(true);
+  });
+
+  test("a window still to come: nothing due after it under what was told before it", async () => {
+    const a = adapter();
+    const due = await save(a, "Boiler valve by the door", `${VALVE}.`, { eventDate: "2026-12-05" });
+    const told = await save(a, "Boiler pump and its filter", `${PUMP}.`, { occurredOn: "2026-10-28" });
+    const f = await foldAgain(a, [due, told], "The boiler, that week", "The boiler was looked over.", { occurredOn: "2026-10-29" });
+    const t = await ask(a, "boiler valve brass pump on 2026-11-20");
+    expect(t).toContain("told before it");
+    expect(t).toContain(f);
     expect(shows(t, VALVE)).toBe(false);
     expect(shows(t, PUMP)).toBe(true);
   });
@@ -522,6 +654,24 @@ describe("never shown: gone, closed, or not this asker's", () => {
       if (how === "erased") erase(a, chapter);
       else store.appendRemovalRecord({ memoryId: chapter, stage: "held", actor: "self", reason: "test" });
       expect(store.deniedIds()).toContain(chapter);
+      expect(shows(await ask(a, "boiler valve"), VALVE)).toBe(false);
+    });
+  }
+
+  for (const key of ["mergedFrom", "sources", "cites"]) {
+    test(`made by a night (${key}) from one held for deletion, two steps back; or from one no longer there`, async () => {
+      const a = adapter();
+      const store = findable(a.counterpart.store);
+      const gone = await save(a, "A private thing", "Something told in the yard, and nowhere else.");
+      const made = (from: string, title: string, body: string): string =>
+        store.put({ type: "memory", kind: "fact", title, body, source: "dreamed", meta: { [key]: [from] } } as never);
+      const x = made(made(gone, "The yard, retold", "What was told in the yard."), "Boiler valve by the door", `${VALVE}.`);
+      const y = made("mem_000000000000", "Kiln shelf", "The kiln shelf has a hairline crack along the back.");
+      await foldAgain(a, [x, await pump(a)]);
+      await foldAgain(a, [y], "The kiln", "The kiln was looked at, and that was that.");
+      expect(shows(await ask(a, "boiler valve"), VALVE)).toBe(true);
+      expect(shows(await ask(a, "kiln shelf"), "hairline crack")).toBe(false);
+      await hold(a, gone);
       expect(shows(await ask(a, "boiler valve"), VALVE)).toBe(false);
     });
   }

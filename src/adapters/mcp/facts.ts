@@ -214,8 +214,8 @@ import {
   shownTitle,
 } from "./deliberate.js";
 import type { ExcerptFocus, FocusedExcerpt } from "./deliberate.js";
-import { partFinder, partLeftOut } from "./facts-part.js";
-import type { FoldPart } from "./facts-part.js";
+import { partFinder, partTail } from "./facts-part.js";
+import type { FoldPart, PartFacts } from "./facts-part.js";
 import { REQUEST_CHARS, flattenKeepingBreaks, leftOut, mostShown, unbroken } from "../../core/excerpt.js";
 import { isTold } from "../../core/told.js";
 import { MENTION_CUT_REVISE_REASON, pendingKeys, shownBody } from "../../core/self/mentions.js";
@@ -1796,7 +1796,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     const matched = new Map<string, number>();
     for (const [id, score] of [...(thin === null ? [] : (outsideParts.get(c.id) ?? [])), ...c.foldedEarlier]) {
       const r = rows.get(id);
-      const bar = told(id) ? (inside ? top : topAll) : inside ? topLived : topAllLived;
+      const bar = inside ? topLived : topAllLived;
       if (r !== undefined && score >= FACTS_WEAK_FRACTION * bar && ok(r)) matched.set(id, score);
     }
     if (matched.size === 0) return item;
@@ -2521,8 +2521,6 @@ function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: nu
   if (m.journal) {
     out.push(`   my journal · written ${shortDate(m.learned, today)}${m.lastWritten === undefined || m.lastWritten === null ? "" : `..${shortDate(m.lastWritten, today)}`}${m.where === null ? "" : ` in ${m.where}`}${m.who === null ? "" : ` · ${m.who}`}`);
   } else {
-    const said = m.saidBy === null ? "speaker unknown" : (SAID[m.saidBy] ?? m.saidBy);
-    const status = m.status ?? "status unknown";
     const happened =
       m.occurredOn === null
         ? null
@@ -2535,7 +2533,7 @@ function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: nu
         ? null
         : `due ${shortDateWithWeekday(m.due, today)}${m.every === undefined ? "" : `, ${m.every}`}${m.timeBy === "due" ? " (in the window by this date)" : ""}`;
     const occurred = [happened, dueSaid].filter((s): s is string => s !== null).join(" · ") || "no event date";
-    out.push(`   ${said} · ${status} · ${occurred}`);
+    out.push(`   ${saidWords(m.saidBy, m.status)} · ${occurred}`);
     if (m.reader !== undefined) out.push(`   ${m.reader}`);
     const where = m.where === null ? "" : ` in ${m.where}`;
     const who = m.who === null ? "" : ` · ${m.who}`;
@@ -2749,7 +2747,7 @@ export function renderFactsShown(r: FactsResult): {
  * id, in page order: the first, then those that fit `FACTS_PARTS_SHARE` of a
  * `page` this long:
  *
- *      earlier (learned 10-26), folded into the memory above on 10-31; the memory above is later: "…"
+ *      earlier (you said · done · learned 10-26), folded into the memory above on 10-31; the memory above is later: "…"; later: "…" (you said · done · learned 10-29)
  */
 function partLines(items: readonly FactItem[], today: string, page: number): Map<string, string> {
   const out = new Map<string, string>();
@@ -2758,17 +2756,30 @@ function partLines(items: readonly FactItem[], today: string, page: number): Map
   for (const m of items) {
     const p = m.part;
     if (p === undefined) continue;
-    const dates = [
-      ...(p.occurredOn === null || p.occurredOn.length === 0 ? [] : [`${happenedWord(p.status)} ${shortDateWithWeekday(p.occurredOn, today)}`]),
-      ...(p.learned === null ? [] : [`learned ${shortDate(p.learned, today)}`]),
-      ...(p.reader === undefined ? [] : [p.reader]),
-    ];
-    const line = `   earlier${dates.length === 0 ? "" : ` (${dates.join(" · ")})`}, folded into the memory above on ${shortDate(p.foldedOn, today)}; the memory above is later: ${p.title === undefined ? "" : `${p.title}: `}"${p.words}"${partLeftOut(p)}${p.asked === undefined ? "" : ` ${p.asked}`}`;
+    const later = p.later === undefined ? "" : `; later: "${p.later.words}"${partTail(p.later)} (${partSaid(p.later, today)})`;
+    const line = `   earlier (${partSaid(p, today)}), folded into the memory above on ${shortDate(p.foldedOn, today)}; the memory above is later: ${p.title === undefined ? "" : `${p.title}: `}"${p.words}"${partTail(p)}${later}`;
+    // One too long for what is left doesn't end it: a shorter one below may still
+    // fit, and takes nothing from the better results, whose turn came first.
     if (used > 0 && used + line.length + 1 > most) continue;
     used += line.length + 1;
     out.set(m.id, line);
   }
   return out;
+}
+
+/** Who said it, whether it is done or only proposed, and when: a folded memory's facts as a result's own lines word them. */
+function partSaid(p: PartFacts, today: string): string {
+  return [
+    saidWords(p.saidBy, p.status),
+    ...(p.occurredOn === null || p.occurredOn.length === 0 ? [] : [`${happenedWord(p.status)} ${shortDateWithWeekday(p.occurredOn, today)}`]),
+    ...(p.learned === null ? [] : [`learned ${shortDate(p.learned, today)}`]),
+    ...(p.reader === undefined ? [] : [p.reader]),
+  ].join(" · ");
+}
+
+/** "you said · done", as every result says it. */
+function saidWords(saidBy: string | null, status: string | null): string {
+  return `${saidBy === null ? "speaker unknown" : (SAID[saidBy] ?? saidBy)} · ${status ?? "status unknown"}`;
 }
 
 /** What an event date is called: a plan is `for` its day, anything else `happened` on it. */
