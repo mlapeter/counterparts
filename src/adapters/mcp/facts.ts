@@ -180,6 +180,7 @@ import {
   OPEN_START,
   earlierMark,
   everydayFactor,
+  FORGOTTEN_REASONS,
   labelHead,
   isFoldPair,
   informativeness,
@@ -223,6 +224,15 @@ import { CODEX_HOST, CODEX_HOST_NAME } from "../hosts.js";
 
 /** Results on one page. The design's judgment call; tune at the revisit. */
 export const FACTS_PAGE_SIZE = 10;
+/**
+ * After `folded into <id>`, on a folded memory that is a result of its own
+ * (2026-12-22, lightly held). It may still hold (a standing rule) or not (the
+ * state of a Monday, moved on by Friday), and nothing on record says which: so
+ * neither CURRENT nor "earlier", but which of the two is the later word.
+ */
+const FACTS_PART_SAID = " (a later summary; newer where they differ)";
+/** This many of a page's results out of one summary, and the header says so (2026-12-22). */
+export const FACTS_SAME_SUMMARY = 3;
 /** The meaning search's cap: the only one of the four ways that is capped. */
 export const FACTS_MEANING_CAP = 100;
 /**
@@ -628,6 +638,8 @@ export interface FactItem {
   readonly nowFaded?: true;
   /** With `now`: a dream fold's part — `folded into <now>`, not `earlier — now` (`recall/standing.ts#foldedOver`). */
   readonly folded?: true;
+  /** With `folded`: nothing but folds was settled over it, so it is a result of its own; `now` is the summary that gathered it (2026-12-22). */
+  readonly part?: true;
   readonly earlier: readonly EarlierVersion[];
   readonly earlierMore: number;
   /** Of the hidden ones, how many are a fold's parts (`folded`): said `+N more parts`, apart (2026-11-14). */
@@ -1311,13 +1323,69 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   // The current memory of a `changed` pair, by the one it settled over: an earlier
   // version's reminder date is not the reminder's any more (review of #815: a
   // reminder moved from 10-06 to 10-20 was listed under the week of 10-06).
-  const pairs = safe(() => store.contradictions({ limit: 100_000 }), [] as ContradictionRow[]).filter(
-    (p) => p.via === null && p.state !== "withdrawn",
-  );
+  const allPairs = safe(() => store.contradictions({ limit: 100_000 }), [] as ContradictionRow[]);
+  const pairs = allPairs.filter((p) => p.via === null && p.state !== "withdrawn");
   const nowOf = new Map<string, string>();
+  // For `standsIn` below: what anything but a fold was settled over (a pair
+  // closed through another counts), and the folds over each part, newest first.
+  const replaced = new Set<string>();
+  const foldsOver = new Map<string, ContradictionRow[]>();
+  for (const p of allPairs) {
+    if (p.state !== "settled" || p.over === null || p.holds === null || (p.how !== "changed" && p.how !== "corrected")) continue;
+    if (p.via !== null || !isFoldPair(p)) replaced.add(p.over);
+    else {
+      const held = foldsOver.get(p.over);
+      if (held === undefined) foldsOver.set(p.over, [p]);
+      else held.push(p);
+    }
+  }
   for (const p of pairs) {
     if (p.state === "settled" && p.how === "changed" && p.over !== null && p.holds !== null) nowOf.set(p.over, p.holds);
   }
+  /**
+   * THE SUMMARY A FOLDED MEMORY WENT INTO, WHEN IT STILL ANSWERS FOR ITSELF, else
+   * null (2026-12-22, lightly held; `NOTES.md`, same date). A dream's fold
+   * gathers its parts, it does not replace them (`recall/standing.ts#foldedOver`),
+   * and its opening words are rarely the ones the question reached. So a part is
+   * a result of its own while nothing but folds was ever settled over it, or
+   * over any summary it went into, up the chain. Any change or correction there,
+   * by anyone, and the newer one leads as ever: a change to a summary may be
+   * about this very part. A settle a person or a session made on the fold's own
+   * pair is such a change (the pair keeps its source, `fold`), so the trail is
+   * read. Asked only of what matched, never of every fold.
+   */
+  const standsHeld = new Map<string, string | null>();
+  const standsIn = (id: string): string | null => {
+    const folds = foldsOver.get(id);
+    if (folds === undefined || replaced.has(id)) return null;
+    const held = standsHeld.get(id);
+    if (held !== undefined) return held;
+    const walk = (): boolean => {
+      const seen = new Set<string>([id]);
+      for (const x of seen) {
+        if (replaced.has(x) || (x !== id && !stillSays(x))) return false;
+        for (const p of foldsOver.get(x) ?? []) {
+          if (p.holds === id || !byTheNight(p)) return false;
+          seen.add(p.holds as string);
+        }
+      }
+      return true;
+    };
+    const out = walk() ? (folds[0]?.holds ?? null) : null;
+    standsHeld.set(id, out);
+    return out;
+  };
+  /** A summary that says what it said: live (held or closed to this asker included), or only forgotten; not replaced, corrected or gone. */
+  const stillSays = (id: string): boolean => {
+    if (rows.has(id)) return true;
+    const r = safe(() => store.row(id), undefined);
+    return r !== undefined && r.superseded_by === null && (r.archived === 0 || FORGOTTEN_REASONS.has(r.archived_reason ?? ""));
+  };
+  /** The night's own settle is all that ever happened to this fold's pair. */
+  const byTheNight = (p: ContradictionRow): boolean => {
+    const trail = safe(() => store.contradictionSettles({ pairId: p.id }), []);
+    return trail.length === 1 && trail[0]?.actor === "dream";
+  };
   const due =
     ahead === null ? undefined : (r: RecallRow): string | null => (nowOf.has(r.id) ? null : dueIn(r, ahead, today, repeats(), closedOccurrence, happened));
   /**
@@ -1453,6 +1521,9 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
       for (let i = 0; i < 8; i += 1) {
         const next = nowOf.get(head);
         if (next === undefined || visible(next) === undefined) break;
+        // A folded memory still answers for itself (`standsIn`). Not when the question is only a time:
+        // no words of its own were asked for, and its days read shorter by their summaries.
+        if (!onlyTime && standsIn(head) !== null) break;
         const nextRow = rows.get(next);
         if (capped !== null && nextRow !== undefined && afterWindow(nextRow, capped, zone)) break;
         head = next;
@@ -1470,6 +1541,21 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   foldEarlier(pool, capFold);
   foldCopies(beyond);
   foldEarlier(beyond, null);
+  // A window never parts a folded memory from the summary that matched beside it: written the
+  // night after, it often falls just outside, and it is the newer word on the same thing (the
+  // ruling above). Not under a cutoff ("as of"): there the later one stays out.
+  if (window !== null && capFold === null) {
+    for (const id of pool.keys()) {
+      const into = standsIn(id);
+      const c = into === null ? undefined : beyond.get(into);
+      if (c !== undefined) pool.set(c.id, c);
+    }
+  }
+  // Under a summary, the parts that matched are still named first.
+  for (const [id, c] of pool) {
+    const into = standsIn(id);
+    if (into !== null) pool.get(into)?.foldedEarlier.set(id, c.score);
+  }
   // A fact the window brought in (its chapter, its current version) is not also outside it.
   for (const id of pool.keys()) beyond.delete(id);
 
@@ -1764,10 +1850,15 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
    * a list never shows it (review of #323).
    */
   const canName = (id: string): boolean => !denied.has(id);
+  /** `standsIn`, when this asker may see that summary: what a result's `folded into` names. */
+  const partOf = (id: string): string | null => {
+    const into = standsIn(id);
+    return into !== null && visible(into) !== undefined ? into : null;
+  };
   const shownIds = new Set(shown.map((c) => c.id));
   const memories = shown.map((c) =>
     withSameLinks(
-      factItem(ctx, c, rows.get(c.id) as RecallRow, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, window, canName, fadedIds.has(c.id), dueLine(rows.get(c.id) as RecallRow, c.timeBy)),
+      factItem(ctx, c, rows.get(c.id) as RecallRow, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, window, canName, fadedIds.has(c.id), partOf(c.id), dueLine(rows.get(c.id) as RecallRow, c.timeBy)),
       sameOf.get(c.id) ?? [],
       foldedUnder.get(c.id) ?? [],
       shownIds,
@@ -1852,7 +1943,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     for (const c of picks) {
       const r = rows.get(c.id) as RecallRow;
       const faded = r.type === "memory" && safe(() => hasFaded(store.physicsOf(c.id), day), false);
-      before.push(factItem(ctx, c, r, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, null, canName, faded, dueLine(r, undefined)));
+      before.push(factItem(ctx, c, r, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, null, canName, faded, partOf(c.id), dueLine(r, undefined)));
     }
   }
   // Not for a window that reaches past today ("next week", "tomorrow", "what's on today"): what is
@@ -1948,7 +2039,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     for (const c of picks) {
       const r = rows.get(c.id) as RecallRow;
       const faded = r.type === "memory" && safe(() => hasFaded(store.physicsOf(c.id), day), false);
-      const item = factItem(ctx, c, r, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, null, canName, faded, dueLine(r, undefined));
+      const item = factItem(ctx, c, r, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, null, canName, faded, partOf(c.id), dueLine(r, undefined));
       before.push(tw1.has(c) ? item : { ...item, edge: true });
     }
   }
@@ -2002,7 +2093,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
       for (const c of picks) {
         const r = rows.get(c.id) as RecallRow;
         const faded = r.type === "memory" && safe(() => hasFaded(store.physicsOf(c.id), day), false);
-        before.push(factItem(ctx, c, r, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, null, canName, faded, dueLine(r, undefined)));
+        before.push(factItem(ctx, c, r, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, null, canName, faded, partOf(c.id), dueLine(r, undefined)));
       }
     }
   }
@@ -2014,8 +2105,9 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     const journal = r.type === "episode";
     const event = journal ? null : (r.occurred_on ?? null);
     // As `factItem` reads it: changed over, and a head after it, named when it may be.
-    const over = pairs.some((p) => p.state === "settled" && p.how === "changed" && p.over === c.id && p.holds !== null);
-    const after = over ? labelHead(store, c.id) : null;
+    const into = partOf(c.id);
+    const over = nowOf.has(c.id);
+    const after = into !== null ? { id: into, faded: false, folded: true } : over ? labelHead(store, c.id) : null;
     const head = after?.id ?? null;
     // Taken by its reminder date: that date, said as one (`due 10-15`), not when it was learned.
     const dueOn = c.timeBy === "due" ? (dueLine(r, c.timeBy)?.date ?? null) : null;
@@ -2119,6 +2211,8 @@ function factItem(
   window: DayWindow | null,
   canName: (id: string) => boolean,
   faded: boolean,
+  /** The summary it was folded into and still stands beside (`standsIn`), when this asker may see it. */
+  foldedIn: string | null,
   due: { readonly date: string; readonly every?: string } | null,
 ): FactItem {
   const store = ctx.counterpart.store;
@@ -2233,7 +2327,11 @@ function factItem(
   // at all, as it does there, and names a replacement since forgotten as faded.
   let folded = false;
   let nowFaded = false;
-  if (changedOver) {
+  if (foldedIn !== null) {
+    // The summary that gathered it, not the chain's end: a later summary of that summary never read it.
+    now = foldedIn;
+    folded = true;
+  } else if (changedOver) {
     const after = labelHead(store, c.id);
     if (after !== null) {
       now = canName(after.id) ? after.id : "a later version";
@@ -2301,7 +2399,7 @@ function factItem(
     where: parts?.where ?? null,
     who: parts?.who ?? null,
     current: now === undefined,
-    ...(now === undefined ? {} : { now, ...(nowFaded ? { nowFaded: true as const } : {}), ...(folded ? { folded: true as const } : {}) }),
+    ...(now === undefined ? {} : { now, ...(nowFaded ? { nowFaded: true as const } : {}), ...(folded ? { folded: true as const } : {}), ...(foldedIn === null ? {} : { part: true as const }) }),
     earlier: earlier.slice(0, FACTS_EARLIER_SHOWN),
     earlierMore: earlier.slice(FACTS_EARLIER_SHOWN).filter((e) => e.folded !== true).length,
     ...(earlier.slice(FACTS_EARLIER_SHOWN).some((e) => e.folded === true) ? { partsMore: earlier.slice(FACTS_EARLIER_SHOWN).filter((e) => e.folded === true).length } : {}),
@@ -2498,7 +2596,7 @@ function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: nu
     const who = m.who === null ? "" : ` · ${m.who}`;
     // Said only when it isn't the learned day (review of #958): the same day twice says nothing.
     const updated = m.updated === undefined || m.updated === m.learned ? "" : ` · updated ${shortDate(m.updated, today)}`;
-    const standing = m.current ? "CURRENT" : m.nowFaded === true ? `earlier — its replacement ${m.now ?? "?"} has faded` : m.folded === true ? `folded into ${m.now ?? "?"}` : `earlier — now ${m.now ?? "?"}`;
+    const standing = m.current ? "CURRENT" : m.nowFaded === true ? `earlier — its replacement ${m.now ?? "?"} has faded` : m.folded === true ? `folded into ${m.now ?? "?"}${m.part === true ? FACTS_PART_SAID : ""}` : `earlier — now ${m.now ?? "?"}`;
     const extra = `${m.standing.length === 0 ? "" : ` · ${m.standing.join(" · ")}`}${m.holdsUntil === undefined ? "" : ` · ${holdsWords(m.holdsUntil)}${m.holdsUntilOn === undefined ? "" : ` (${shortDate(m.holdsUntilOn, today)})`}${m.holdsEnded === undefined ? "" : ` (the night read that it may have happened, ${shortDate(m.holdsEnded, today)})`}`}`;
     const by = m.timeBy === "learned" && m.occurredOn === null ? " (in the window by this date)" : "";
     const at = time === undefined ? "" : ` ${time}`;
@@ -2828,6 +2926,12 @@ function renderAt(r: FactsResult, today: string, excerpt: number, fill: boolean,
   if (notAll.length > 0) lines.push(`may not be everything: ${notAll.join(" · ")}`);
   if (r.duplicates > 0) {
     lines.push(`${String(r.duplicates)} near-duplicate${r.duplicates === 1 ? "" : "s"} of a result shown left out`);
+  }
+  // Many results out of one summary are one stretch told in pieces, not that many separate facts.
+  const outOf = new Map<string, number>();
+  for (const m of r.memories) if (m.part === true && m.now !== undefined) outOf.set(m.now, (outOf.get(m.now) ?? 0) + 1);
+  for (const [id, n] of outOf) {
+    if (n >= FACTS_SAME_SUMMARY) lines.push(`${String(n)} of the ${String(shown)} shown went into one summary, ${id}`);
   }
   const also = withAlso ? alsoDueLines(r, today) : [];
   const earlier = withBefore ? beforeLines(r, today, excerpt, fill, withEdge) : [];
