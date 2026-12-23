@@ -13,7 +13,7 @@ export type Version = "today" | "change";
 export const ZONE = "America/Los_Angeles";
 
 export async function openPerson(dirIn: string, version: Version, offset: number) {
-  const root = version === "today" ? `${TREES}-today` : `${TREES}-spike`;
+  const root = version === "today" ? `${TREES}-today` : (process.env["NQ_CHANGE"] ?? `${TREES}-spike`);
   const { startNewStore } = await import(`${root}/hosted/src/tenants.ts`);
   const { openEmbedder } = await import(`${root}/src/adapters/claude-code/index.ts`);
   const { CLAUDE_AI_HOST } = await import(`${root}/src/adapters/hosts.ts`);

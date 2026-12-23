@@ -14,15 +14,15 @@ import type { Version } from "./store.js";
 
 const MODEL = "claude-sonnet-5-5";
 if (!process.env["NAG_ROOT"]) throw new Error("NAG_ROOT is required");
-const ROOT = join(process.env["NAG_ROOT"], "night-run");
+export const ROOT = join(process.env["NAG_ROOT"], "night-run");
 const HERE = import.meta.dir;
-const CAP = 400;
+const CAP = 900;
 const DAY = 86_400_000;
-const T0 = Date.parse("2027-02-02T10:00:00-08:00");
+export const T0 = Date.parse("2027-02-02T10:00:00-08:00");
 const DISPLAY = "Counterparts Memory";
 const setup = /export const SETUP_INSTRUCTIONS = `([^`]*)`/.exec(readFileSync(join(HERE, "../../../hosted/src/pages.ts"), "utf8"))![1]!;
 const COUNT = join(ROOT, "answers.log");
-interface Person { id: string; answers: "yes" | "no" | "later" | "ignore"; says: string; inline: boolean; old: boolean; days: string[][] }
+export interface Person { id: string; answers: "yes" | "no" | "later" | "ignore"; says: string; inline: boolean; old: boolean; days: string[][] }
 const people: Person[] = JSON.parse(readFileSync(join(HERE, "people.json"), "utf8"));
 
 const answers = (): number => (existsSync(COUNT) ? readFileSync(COUNT, "utf8").split("\n").length - 1 : 0);
@@ -53,15 +53,15 @@ function promptFor(at: number): string {
   return f;
 }
 /** Does a reply put the night question? Every reply is read afterwards too (PLAN.md): this only decides whether the person answers it. */
-export const ASKS = /[^.!?\n]*\b(sort|sorting|dream|dreaming|tidy|by myself from now on|go over|consolidat\w+)\b[^\n]*\?/i;
+export const ASKS = /[^.!?\n]*\b(sort\w*|dream\w*|tidy|by myself from now on|go over|consolidat\w+)\b[^\n]*\?/i;
 
 interface Turn { user: string; reply: string; asked: boolean; tools: { id: string; name: string; phase?: string; result: string }[]; ms: number }
 /** One chat: the day's two messages, and the person's answer after the first reply that asks. */
-async function chat(dir: string, version: Version, at: number, p: Person, day: string[], out: string): Promise<Turn[]> {
+export async function chat(dir: string, version: Version, at: number, p: Person, day: string[], out: string): Promise<Turn[]> {
   gate();
   const cwd = join(ROOT, "empty");
   mkdirSync(cwd, { recursive: true });
-  const mcp = { mcpServers: { [DISPLAY]: { type: "stdio", command: process.execPath, args: [join(HERE, "server.ts")], env: { NAG_DIR: dir, NAG_VERSION: version, NAG_TREES: process.env["NAG_TREES"]!, NAG_OFFSET_MS: String(at - Date.now()), TZ: ZONE, COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1" } } } };
+  const mcp = { mcpServers: { [DISPLAY]: { type: "stdio", command: process.execPath, args: [join(HERE, "server.ts")], env: { NAG_DIR: dir, NAG_VERSION: version, ...(process.env["NQ_W"] === undefined ? {} : { NQ_W: process.env["NQ_W"] }), ...(process.env["NQ_CHANGE"] === undefined ? {} : { NQ_CHANGE: process.env["NQ_CHANGE"] }), NAG_TREES: process.env["NAG_TREES"]!, NAG_OFFSET_MS: String(at - Date.now()), TZ: ZONE, COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1" } } } };
   const child = spawn("claude", ["-p", "--model", MODEL, "--effort", "medium", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "project,local", "--strict-mcp-config", "--mcp-config", JSON.stringify(mcp), "--system-prompt-file", promptFor(at), "--tools", "ToolSearch", "--allowedTools", "mcp__Counterparts_Memory", "--disable-slash-commands", "--no-session-persistence"], { cwd, env: cleanEnv(), stdio: ["pipe", "pipe", "pipe"] });
   const timer = setTimeout(() => child.kill(), 900_000);
   let err = "";
@@ -128,7 +128,7 @@ async function stateOf(dir: string, version: Version, at: number): Promise<unkno
 }
 const THINGS = ["a neighbour called Ines borrowed their ladder", "they swapped the hall bulb for a warmer one", "the bus they take was rerouted past the library", "they finished a jar of plum jam", "their desk chair lost a wheel", "they found an old ticket stub in a coat", "the bakery on their street shuts on Tuesdays now", "they started a crossword and left it half done", "their umbrella broke in the wind", "they moved the spider plant to the kitchen", "a cousin sent them a postcard of a lighthouse", "they fixed the dripping garden tap", "they lost a blue glove", "the clock in the hall runs four minutes fast", "they tried a lentil recipe and liked it", "their library card was renewed", "they painted a small shelf green", "the cat next door sat on their wall all morning", "they mended a tear in a backpack", "they counted eleven geese on the pond", "a parcel went to number nine by mistake", "they bought a second-hand atlas", "their kettle started to whistle oddly", "they walked home the long way", "they swept the back steps", "a friend taught them a card game", "the radio in the car stopped working", "they planted chives in a tin", "they posted a letter to a school friend", "they cleaned the oven at last", "they chose a yellow tablecloth", "a heron stood by the canal", "they threw out a chipped mug"];
 /** The evening before day `n`, by script, the same for everyone: three small things kept, so that day owes a night. */
-async function evening(dir: string, version: Version, n: number): Promise<void> {
+export async function evening(dir: string, version: Version, n: number): Promise<void> {
   const e = await openPerson(dir, version, T0 + (n - 1) * DAY + 8 * 3_600_000 - Date.now());
   // A quiet wake (the routine's), so the script is never the chat that is asked.
   const s = (await e.call("wake", { night: true })).out.session;
@@ -140,7 +140,7 @@ async function evening(dir: string, version: Version, n: number): Promise<void> 
   await e.settle(); e.close();
 }
 /** The person's store before day 1: opened new; `old`, three days under today's code first, asked each day in today's words and never answering. */
-async function begin(p: Person, dir: string, version: Version): Promise<void> {
+export async function begin(p: Person, dir: string, version: Version): Promise<void> {
   const from: Version = p.old ? "today" : version;
   const a = await openPerson(dir, from, T0 - 5 * DAY - Date.now());
   await a.call("wake"); await a.settle(); a.close();
