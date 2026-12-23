@@ -239,8 +239,8 @@ export interface TranscriptWiring {
 export interface HostAid {
   /** A working directory whose scope is on (or unset), read now; anything else refuses. */
   readonly allowCwd: (cwd: string) => boolean;
-  /** A folder's latest pause, by the registry read now (`scopes.ts#pausesIn`). */
-  readonly pauseOf: (folder: string) => Pause | undefined;
+  /** Reads the registry now, once, and answers each folder's latest pause from it (`scopes.ts#pausesIn`). */
+  readonly readPauses: () => (folder: string) => Pause | undefined;
   readonly heads?: HeadCache;
   /**
    * The on-markers this store wrote for a session, in every scope (P8 lane
@@ -292,7 +292,7 @@ export function transcriptSources(w: TranscriptWiring, heads?: HeadCache): { rea
   const marks = promptMarksBySession(w.buffer);
   let host: TranscriptSource | null = null;
   try {
-    host = w.host?.(captured, { allowCwd, pauseOf: pausesIn(w.scopesFile, Date.now()), promptMarks: (session) => (marks === null ? null : (marks.get(session) ?? [])), ...(heads === undefined ? {} : { heads }) }) ?? null;
+    host = w.host?.(captured, { allowCwd, readPauses: () => pausesIn(w.scopesFile, Date.now()), promptMarks: (session) => (marks === null ? null : (marks.get(session) ?? [])), ...(heads === undefined ? {} : { heads }) }) ?? null;
   } catch {
     host = null;
   }

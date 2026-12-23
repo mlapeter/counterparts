@@ -324,8 +324,8 @@ export function claudeCodeTranscripts(opts: {
    * caller with no store).
    */
   readonly promptMarks?: (session: string) => readonly { readonly key: string; readonly from: number; readonly at?: number; readonly repeat?: true; readonly pause?: Pause }[] | null;
-  /** A folder's latest pause (`scopes.ts#lastPause`), beside the ones the markers carry. */
-  readonly pauseOf?: (folder: string) => Pause | undefined;
+  /** Each folder's latest pause (`scopes.ts#lastPause`), beside the ones the markers carry: read once per read of a session, after its file. */
+  readonly readPauses?: () => (folder: string) => Pause | undefined;
 }): TranscriptSource {
   let files: Map<string, FileInfo> | null = null;
   const heads = new Map<string, Head>();
@@ -503,8 +503,8 @@ export function claudeCodeTranscripts(opts: {
     const parsed = parseTranscript(from === 0 ? slice.text : readSlice(path, 0, slice.end).text);
     const vouched = vouchedStarts(parsed.turns, marks);
     // A prompt absorbed into a kept stretch cuts it the way capture does
-    // (`lifecycle.ts#pausedRides`).
-    const rides = pausedRides(parsed.turns, marks, opts.pauseOf ?? (() => undefined), folder);
+    // (`lifecycle.ts#pausedRides`). The pauses are read here, after the file.
+    const rides = pausedRides(parsed.turns, marks, opts.readPauses?.() ?? (() => undefined), folder);
     const starts: { line: number; ok: boolean }[] = [];
     let kept = false;
     for (const p of [...(parsed.promptLines ?? [])].sort((a, b) => a.line - b.line)) {
