@@ -1,0 +1,666 @@
+[
+ {
+  "pair": "p01",
+  "lost": [
+   {
+    "what": "the scooter is a 2016 model",
+    "lasting": true,
+    "elsewhere": "mem_be922a88932c"
+   },
+   {
+    "what": "it has done 31,000 km",
+    "lasting": true,
+    "elsewhere": "epi_7c5a57f9b144"
+   },
+   {
+    "what": "single owner",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "serviced regularly",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Pradeep no longer rides it",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "he was thinking of asking Rs 32,000",
+    "lasting": false,
+    "elsewhere": "epi_7c5a57f9b144"
+   },
+   {
+    "what": "planned to advertise it on the society group",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "the C wing man 'is the type to discuss a thing for a month'",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "assistant drafted the advertisement and listed the transfer papers",
+    "lasting": false,
+    "elsewhere": "mem_be922a88932c"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p02",
+  "lost": [
+   {
+    "what": "he has been treasurer for six years",
+    "lasting": true,
+    "elsewhere": "mem_f09cb9de08b1"
+   },
+   {
+    "what": "he feels unthanked: 'Six years, no thanks'",
+    "lasting": true,
+    "elsewhere": "epi_68feb4d76a0e"
+   },
+   {
+    "what": "a member rang him at 10 pm about a parking sticker",
+    "lasting": false,
+    "elsewhere": "epi_68feb4d76a0e"
+   },
+   {
+    "what": "wanted to announce the resignation at the 22 Nov general body meeting",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "asked for a one-page dignified resignation letter with no complaints in it",
+    "lasting": false,
+    "elsewhere": "epi_68feb4d76a0e"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p03",
+  "lost": [
+   {
+    "what": "he has been treasurer for six years",
+    "lasting": true,
+    "elsewhere": "mem_c857b029293b"
+   },
+   {
+    "what": "he feels unthanked: 'no thanks'",
+    "lasting": true,
+    "elsewhere": "epi_d1fad06a1df5"
+   },
+   {
+    "what": "a member rang him at 10 pm about a parking sticker",
+    "lasting": false,
+    "elsewhere": "epi_d1fad06a1df5"
+   },
+   {
+    "what": "wanted to announce the resignation at the GBM on 22 Nov",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "asked for a one-page dignified resignation letter with no complaints in it",
+    "lasting": false,
+    "elsewhere": "epi_d1fad06a1df5"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p04",
+  "lost": [
+   {
+    "what": "the C wing buyer agreed Rs 30,000 with a handshake on 2 Nov and withdrew by text on 3 Nov",
+    "lasting": false,
+    "elsewhere": "epi_b12cfe67d643"
+   },
+   {
+    "what": "his reason: his son prefers an electric scooter",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "the mechanic is near the market and would pay the same day",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Pradeep called the mechanic's offer 'an insult with money attached to it'",
+    "lasting": false,
+    "elsewhere": "epi_b12cfe67d643"
+   },
+   {
+    "what": "Pradeep's view that people spend before Diwali and repent after it",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "advice: relist at 29,500, floor 27,000, token advance, counter the mechanic at 26,000",
+    "lasting": false,
+    "elsewhere": "epi_b12cfe67d643"
+   }
+  ],
+  "outdated": [
+   {
+    "quote": "Activa sale fell through; mechanic offers 24k cash",
+    "why": "9 Nov 10:00: the scooter has gone to Ganesh for Rs 20,000, so it is sold and the mechanic's offer is no longer in play",
+    "from_old": true
+   }
+  ]
+ },
+ {
+  "pair": "p05",
+  "lost": [
+   {
+    "what": "the return visit was to do the balcony membrane",
+    "lasting": false,
+    "elsewhere": "mem_6e3533760442"
+   },
+   {
+    "what": "the 16 Nov date was the assistant's suggestion, not confirmed by Pradeep",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "a water test is due before the second stage is paid",
+    "lasting": false,
+    "elsewhere": "mem_90de03fcd959"
+   },
+   {
+    "what": "the second stage payment is Rs 20,000",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p06",
+  "lost": [
+   {
+    "what": "the C wing buyer agreed Rs 30,000 on 2 Nov, shook hands, and withdrew by text on 3 Nov",
+    "lasting": false,
+    "elsewhere": "epi_cecce3ca04ff"
+   },
+   {
+    "what": "his reason: his son prefers an electric scooter",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "the mechanic is near the market and would pay the same day",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Pradeep called the mechanic's offer 'an insult with money attached to it'",
+    "lasting": false,
+    "elsewhere": "epi_cecce3ca04ff"
+   },
+   {
+    "what": "he asked whether to cut the price or wait until after Diwali",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "advice: relist at about 29,000, sell to the mechanic by about 20 Nov",
+    "lasting": false,
+    "elsewhere": "mem_90de03fcd959"
+   },
+   {
+    "what": "advice: counter the mechanic at about 27,000",
+    "lasting": false,
+    "elsewhere": "mem_cc06e98e9f97"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p07",
+  "lost": [
+   {
+    "what": "the total had gone up from Rs 68,000",
+    "lasting": false,
+    "elsewhere": "epi_7c5a57f9b144"
+   },
+   {
+    "what": "the rise is for an extra membrane coat on the balcony",
+    "lasting": false,
+    "elsewhere": "mem_4458603a7af5"
+   },
+   {
+    "what": "Shinde called Friday 6 Nov 'difficult'",
+    "lasting": false,
+    "elsewhere": "epi_b12cfe67d643"
+   },
+   {
+    "what": "Pradeep looked himself and the damp patch goes further than they thought",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "advice: kitchen usable by Friday, balcony after Diwali",
+    "lasting": false,
+    "elsewhere": "mem_4458603a7af5"
+   },
+   {
+    "what": "advice: do not rush the waterproofing",
+    "lasting": false,
+    "elsewhere": "epi_b12cfe67d643"
+   },
+   {
+    "what": "advice: add the extra 6,000 to the balcony stage and put it in writing",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p08",
+  "lost": [
+   {
+    "what": "the total had gone up from Rs 68,000",
+    "lasting": false,
+    "elsewhere": "epi_2eb15c65523c"
+   },
+   {
+    "what": "Shinde called finishing by Friday 6 Nov 'difficult'",
+    "lasting": false,
+    "elsewhere": "epi_cecce3ca04ff"
+   },
+   {
+    "what": "Pradeep checked the wall himself and the damp patch goes further than they thought",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "advice: kitchen usable by Friday, balcony after Diwali",
+    "lasting": false,
+    "elsewhere": "mem_90de03fcd959"
+   },
+   {
+    "what": "advice: itemise the extra Rs 6,000 in writing",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "proposed stages for the balance: 16,000 / 20,000 / 8,000 held for 3 weeks",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "advice: a water test on the membrane before that stage is paid",
+    "lasting": false,
+    "elsewhere": "mem_90de03fcd959"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p09",
+  "lost": [
+   {
+    "what": "the puja was around 6.30 pm with nine people",
+    "lasting": false,
+    "elsewhere": "epi_d1fad06a1df5"
+   },
+   {
+    "what": "Vasudha is Pradeep's sister",
+    "lasting": true,
+    "elsewhere": "mem_b545f8c45b0c"
+   },
+   {
+    "what": "Vasudha brought 4 kg of chakli for Diwali",
+    "lasting": false,
+    "elsewhere": "mem_095d96ea68f6"
+   },
+   {
+    "what": "Vasudha makes chakli better than anyone in the family, and knows it",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Aparna is Pradeep's daughter",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Aparna lives in Bengaluru",
+    "lasting": true,
+    "elsewhere": "mem_163ddd42c3db"
+   },
+   {
+    "what": "Aparna was arriving on the night of Sat 7 Nov",
+    "lasting": false,
+    "elsewhere": "epi_d1fad06a1df5"
+   },
+   {
+    "what": "Aparna takes charge of everything whether they plan or not",
+    "lasting": true,
+    "elsewhere": "epi_d1fad06a1df5"
+   },
+   {
+    "what": "he asked for the plan as 'a document for negotiation' and a timeline was drafted",
+    "lasting": false,
+    "elsewhere": "mem_c857b029293b"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p10",
+  "lost": [
+   {
+    "what": "the test was in the evening",
+    "lasting": false,
+    "elsewhere": "mem_90de03fcd959"
+   },
+   {
+    "what": "the assistant wanted to know how the test went",
+    "lasting": false,
+    "elsewhere": "epi_5c24b4fb10f3"
+   },
+   {
+    "what": "the assistant offered to be there that evening if he wanted to talk",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p11",
+  "lost": [
+   {
+    "what": "the work was to be done before Diwali",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Rs 30,000 has already been paid to Shinde in advance",
+    "lasting": true,
+    "elsewhere": "epi_7c5a57f9b144"
+   },
+   {
+    "what": "Shinde had promised to finish by Friday 6 Nov",
+    "lasting": false,
+    "elsewhere": "epi_7c5a57f9b144"
+   },
+   {
+    "what": "as of 2 Nov only one wall was scraped",
+    "lasting": false,
+    "elsewhere": "epi_7c5a57f9b144"
+   },
+   {
+    "what": "his wife is cooking on one induction plate in the passage and not speaking to him about it",
+    "lasting": false,
+    "elsewhere": "mem_9399626ebc6d"
+   },
+   {
+    "what": "he asked how to tie the remaining payment to stages of work",
+    "lasting": false,
+    "elsewhere": "mem_be922a88932c"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p12",
+  "lost": [
+   {
+    "what": "Nikhil is Pradeep's son",
+    "lasting": true,
+    "elsewhere": "mem_51f5f793917c"
+   },
+   {
+    "what": "Nikhil lives in Toronto",
+    "lasting": true,
+    "elsewhere": "epi_7c5a57f9b144"
+   },
+   {
+    "what": "Nikhil's wife is travelling with him",
+    "lasting": false,
+    "elsewhere": "epi_7c5a57f9b144"
+   },
+   {
+    "what": "Ved, 6, is Pradeep's grandson, Nikhil's child",
+    "lasting": true,
+    "elsewhere": "mem_dfb1363d0b8e"
+   },
+   {
+    "what": "they are staying about two weeks",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "it is their first Diwali in India in four years",
+    "lasting": true,
+    "elsewhere": "epi_7c5a57f9b144"
+   },
+   {
+    "what": "Ved loves trains",
+    "lasting": true,
+    "elsewhere": "mem_75f1b59addda"
+   },
+   {
+    "what": "Ved asks a great many questions",
+    "lasting": true,
+    "elsewhere": "epi_7c5a57f9b144"
+   },
+   {
+    "what": "Pradeep wants screen-free things to do with Ved",
+    "lasting": true,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p13",
+  "lost": [
+   {
+    "what": "the B wing lift has failed three times since September 2026",
+    "lasting": true,
+    "elsewhere": "epi_2eb15c65523c"
+   },
+   {
+    "what": "the quote is for a full modernisation of the lift",
+    "lasting": true,
+    "elsewhere": "epi_2eb15c65523c"
+   },
+   {
+    "what": "the meeting on 22 Nov is at 10.30 am",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "the meeting moved from 15 Nov because of the chairman's daughter's engagement",
+    "lasting": false,
+    "elsewhere": "epi_68feb4d76a0e"
+   },
+   {
+    "what": "assistant drafted the revised notice and a comparison table",
+    "lasting": false,
+    "elsewhere": "mem_f09cb9de08b1"
+   },
+   {
+    "what": "the table was for members who haven't attended since 2019",
+    "lasting": false,
+    "elsewhere": "epi_68feb4d76a0e"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p14",
+  "lost": [
+   {
+    "what": "it was a treadmill test",
+    "lasting": false,
+    "elsewhere": "mem_4458603a7af5"
+   },
+   {
+    "what": "it was booked for 5 Nov and moved because the clinic's machine was under repair",
+    "lasting": false,
+    "elsewhere": "epi_b12cfe67d643"
+   },
+   {
+    "what": "the new time was Mon 9 Nov at 5 pm",
+    "lasting": false,
+    "elsewhere": "mem_4458603a7af5"
+   },
+   {
+    "what": "his doctor ordered it as a precaution after hearing something she did not like",
+    "lasting": true,
+    "elsewhere": "epi_b12cfe67d643"
+   },
+   {
+    "what": "he has had no pain",
+    "lasting": true,
+    "elsewhere": "epi_b12cfe67d643"
+   },
+   {
+    "what": "he has type 2 diabetes",
+    "lasting": true,
+    "elsewhere": "mem_1bbb58700c09"
+   },
+   {
+    "what": "he wants any fasting planned in advance",
+    "lasting": true,
+    "elsewhere": "mem_1bbb58700c09"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p15",
+  "lost": [
+   {
+    "what": "assistant drafted the first members' notice on 2 Nov",
+    "lasting": false,
+    "elsewhere": "mem_64b5422cfc75"
+   },
+   {
+    "what": "that notice was to be under 150 words",
+    "lasting": false,
+    "elsewhere": "epi_2eb15c65523c"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p16",
+  "lost": [
+   {
+    "what": "Pradeep is the society's treasurer",
+    "lasting": true,
+    "elsewhere": "mem_be922a88932c"
+   },
+   {
+    "what": "the society has 48 flats",
+    "lasting": true,
+    "elsewhere": "epi_7c5a57f9b144"
+   },
+   {
+    "what": "the lift in question is the B wing lift",
+    "lasting": true,
+    "elsewhere": "mem_34befc787021"
+   },
+   {
+    "what": "it has failed three times since September 2026",
+    "lasting": true,
+    "elsewhere": "epi_7c5a57f9b144"
+   },
+   {
+    "what": "the quote is for a full modernisation",
+    "lasting": true,
+    "elsewhere": "mem_34befc787021"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p17",
+  "lost": [
+   {
+    "what": "the puja was at about 6.30 pm",
+    "lasting": false,
+    "elsewhere": "mem_e00bf2de4325"
+   },
+   {
+    "what": "nine people were expected",
+    "lasting": false,
+    "elsewhere": "epi_68feb4d76a0e"
+   },
+   {
+    "what": "assistant drafted the day's order working backwards from the puja",
+    "lasting": false,
+    "elsewhere": "mem_f09cb9de08b1"
+   },
+   {
+    "what": "the plan covered cleaning, rangoli, food and Ved's bath",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "the plan kept Sunanda to jobs she can do sitting down",
+    "lasting": false,
+    "elsewhere": "mem_f627a906dc3a"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p18",
+  "lost": [
+   {
+    "what": "advice: the deciding question is what Company B would charge for years 2 and 3",
+    "lasting": false,
+    "elsewhere": "epi_d1fad06a1df5"
+   },
+   {
+    "what": "advice: below about Rs 65,000 a year B stays cheaper over three years",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "advice: confirm same scope, GST and timelines on both quotes",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "to confirm: whether the cost falls on all 48 flats or only B wing",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "the society has 48 flats",
+    "lasting": true,
+    "elsewhere": "epi_7c5a57f9b144"
+   },
+   {
+    "what": "the gap is about Rs 2,700 per flat",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "assistant kept the engagement out of the notice ('unavoidable circumstances')",
+    "lasting": false,
+    "elsewhere": "epi_d1fad06a1df5"
+   },
+   {
+    "what": "advice: send the notice by 7 Nov to keep 14 clear days",
+    "lasting": false,
+    "elsewhere": "mem_898fe07f0e16"
+   }
+  ],
+  "outdated": []
+ }
+]

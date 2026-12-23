@@ -1,0 +1,742 @@
+[
+ {
+  "pair": "p01",
+  "lost": [
+   {
+    "what": "The old fitting slot was Thursday at 17:00",
+    "lasting": false,
+    "elsewhere": "mem_9434b6ce0eeb"
+   },
+   {
+    "what": "Kinga mentioned the jacket idea only last week, 'as if it was a button'",
+    "lasting": false,
+    "elsewhere": "epi_cc591de442e8"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p02",
+  "lost": [
+   {
+    "what": "The contract arrived Mon 9 Nov at 8:00",
+    "lasting": false,
+    "elsewhere": "epi_f7590445a6c7"
+   },
+   {
+    "what": "The back-window clause is in the contract and correct",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "The index clause had never been discussed",
+    "lasting": false,
+    "elsewhere": "epi_f7590445a6c7"
+   },
+   {
+    "what": "She wouldn't sign until the clause was removed",
+    "lasting": false,
+    "elsewhere": "epi_f7590445a6c7"
+   },
+   {
+    "what": "Assistant drafted a short polite Polish email asking for its removal",
+    "lasting": false,
+    "elsewhere": "mem_e30f7fe70f6a"
+   },
+   {
+    "what": "Emails to the landlord: no exclamation marks, no smiling, short and polite",
+    "lasting": true,
+    "elsewhere": "mem_3bd7adf4e825"
+   },
+   {
+    "what": "The landlord likes to forward emails to his wife",
+    "lasting": true,
+    "elsewhere": "mem_3bd7adf4e825"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p03",
+  "lost": [
+   {
+    "what": "Reasons for cutting back: binding looks like a repair, white satins never match",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The worn strip is 2 cm; cutting back follows the lace motifs",
+    "lasting": false,
+    "elsewhere": "mem_4040ab0fe964"
+   },
+   {
+    "what": "For the fitting: show both options, one on each side, and let Kinga choose in the mirror",
+    "lasting": false,
+    "elsewhere": "epi_63cb376c07ea"
+   },
+   {
+    "what": "Check on her that the lost width doesn't change how it sits",
+    "lasting": false,
+    "elsewhere": "mem_4040ab0fe964"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p04",
+  "lost": [
+   {
+    "what": "The fitting was at 11:00",
+    "lasting": false,
+    "elsewhere": "mem_6e15f67bde01"
+   },
+   {
+    "what": "The fitting had been moved from Thu 5 Nov 17:00",
+    "lasting": false,
+    "elsewhere": "mem_cadc787ca42d"
+   },
+   {
+    "what": "The move was because Kinga had training at work",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The move cost Agnieszka two days",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The dress is lace over satin",
+    "lasting": false,
+    "elsewhere": "mem_3c3cb50ed8ad"
+   },
+   {
+    "what": "The dress is hand-stitched at the neckline",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Agnieszka doesn't work Sundays",
+    "lasting": true,
+    "elsewhere": "mem_cf1494bb8abc"
+   },
+   {
+    "what": "Final fitting was planned for Wed 11 Nov, a holiday, so it had to move",
+    "lasting": false,
+    "elsewhere": "mem_20fa20858115"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p05",
+  "lost": [
+   {
+    "what": "The landlord is raising the rent",
+    "lasting": false,
+    "elsewhere": "mem_9434b6ce0eeb"
+   },
+   {
+    "what": "The text to her son's father was about money he owes",
+    "lasting": false,
+    "elsewhere": "mem_b8c22ac19029"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p06",
+  "lost": [
+   {
+    "what": "The schedule was the assistant's own proposal, not confirmed by Agnieszka",
+    "lasting": false,
+    "elsewhere": "mem_84a71364d98c"
+   }
+  ],
+  "outdated": [
+   {
+    "quote": "Kinga second fitting Tue 10 Nov, collection Thu 12 (proposed)",
+    "why": "2026-11-09 09:30: Kinga was fitted on Saturday and collects on Thursday at six; the collection is settled, no longer proposed, and the proposed plan with a Tuesday fitting is superseded",
+    "from_old": true
+   }
+  ]
+ },
+ {
+  "pair": "p07",
+  "lost": [
+   {
+    "what": "Beata and all her family have flu",
+    "lasting": false,
+    "elsewhere": "mem_d6ba1bc87bce"
+   },
+   {
+    "what": "Five people at the table instead of 8",
+    "lasting": false,
+    "elsewhere": "mem_d6ba1bc87bce"
+   },
+   {
+    "what": "The butcher swapped the 5 kg goose for a 2.5 kg duck",
+    "lasting": false,
+    "elsewhere": "mem_d6ba1bc87bce"
+   },
+   {
+    "what": "Duck pickup Tuesday 10 Nov",
+    "lasting": false,
+    "elsewhere": "mem_6d2f2fd81904"
+   },
+   {
+    "what": "Eating at 14:00",
+    "lasting": false,
+    "elsewhere": "mem_1d37d50e00fa"
+   },
+   {
+    "what": "Menu: red cabbage, potato dumplings, gravy",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "One of the five is a growing boy who eats like two",
+    "lasting": true,
+    "elsewhere": "epi_432e7d61b9ef"
+   },
+   {
+    "what": "Her mother's oven is hotter at the back",
+    "lasting": true,
+    "elsewhere": "epi_432e7d61b9ef"
+   },
+   {
+    "what": "The duck timetable the assistant gave",
+    "lasting": false,
+    "elsewhere": "epi_432e7d61b9ef"
+   },
+   {
+    "what": "Dumpling dough: about 1.3 kg potatoes and 300 g starch",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p08",
+  "lost": [
+   {
+    "what": "Arrival time was 9:00",
+    "lasting": false,
+    "elsewhere": "mem_d335676c64d8"
+   },
+   {
+    "what": "Her mother isn't to cook or go to the shop that day",
+    "lasting": false,
+    "elsewhere": "mem_38492cdb6555"
+   },
+   {
+    "what": "Her mother may set the table",
+    "lasting": false,
+    "elsewhere": "mem_38492cdb6555"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p09",
+  "lost": [
+   {
+    "what": "The shop's back window leaks",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "The back window is the landlord's responsibility",
+    "lasting": true,
+    "elsewhere": "mem_d29169c37a5e"
+   },
+   {
+    "what": "She doesn't want to pay a lawyer for two pages unless something is really dangerous",
+    "lasting": false,
+    "elsewhere": "mem_d29169c37a5e"
+   },
+   {
+    "what": "Assistant gave her a lease checklist on 6 Nov",
+    "lasting": false,
+    "elsewhere": "mem_d29169c37a5e"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p10",
+  "lost": [
+   {
+    "what": "The meeting was Wed 4 Nov at 16:00",
+    "lasting": false,
+    "elsewhere": "mem_1a254b4da20c"
+   },
+   {
+    "what": "Assistant asked her to tell how it went",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p11",
+  "lost": [
+   {
+    "what": "The shop's back window leaks",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "The back window is the landlord's to fix",
+    "lasting": true,
+    "elsewhere": "mem_a2f9473cf084"
+   },
+   {
+    "what": "She doesn't want to pay a lawyer for two pages unless something is really dangerous",
+    "lasting": false,
+    "elsewhere": "epi_63cb376c07ea"
+   },
+   {
+    "what": "Assistant offered to read the draft with her",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p12",
+  "lost": [
+   {
+    "what": "Tymek is Agnieszka's son",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Marek is Tymek's father",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "She and Marek are separated",
+    "lasting": true,
+    "elsewhere": "mem_9e9e948314d5"
+   },
+   {
+    "what": "Marek is supposed to pay half of the costs",
+    "lasting": true,
+    "elsewhere": "mem_c4ab718edaec"
+   },
+   {
+    "what": "It is a class trip, 7-11 Dec 2026",
+    "lasting": true,
+    "elsewhere": "mem_c4ab718edaec"
+   },
+   {
+    "what": "The trip costs 1,150 zł",
+    "lasting": true,
+    "elsewhere": "mem_c4ab718edaec"
+   },
+   {
+    "what": "The 400 zł deposit is due Friday 6 Nov",
+    "lasting": false,
+    "elsewhere": "mem_c4ab718edaec"
+   },
+   {
+    "what": "Marek 'goes deaf' when she's angry",
+    "lasting": true,
+    "elsewhere": "epi_d241c09ff1e3"
+   },
+   {
+    "what": "She can't stand exclamation marks; they look like shouting",
+    "lasting": true,
+    "elsewhere": "mem_cfce529b1ace"
+   },
+   {
+    "what": "Tymek is very excited, 'already packed in his head'",
+    "lasting": false,
+    "elsewhere": "mem_c4ab718edaec"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p13",
+  "lost": [
+   {
+    "what": "Marek paid his 200 zł for the deposit, before the Thursday deadline",
+    "lasting": false,
+    "elsewhere": "mem_20fd04f03db7"
+   },
+   {
+    "what": "He paid the same evening; 'I nearly fell off the chair'",
+    "lasting": false,
+    "elsewhere": "mem_20fd04f03db7"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p14",
+  "lost": [
+   {
+    "what": "11 Nov is a public holiday, shops are shut",
+    "lasting": false,
+    "elsewhere": "mem_84a71364d98c"
+   },
+   {
+    "what": "The Saint Martin goose at her mother's is a yearly tradition",
+    "lasting": true,
+    "elsewhere": "mem_22e1d138d540"
+   },
+   {
+    "what": "Agnieszka cooks because her mother's hands shake",
+    "lasting": true,
+    "elsewhere": "mem_a24d0e996f80"
+   },
+   {
+    "what": "Her mother's oven is small",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "The goose timetable the assistant gave (in 9:30, out about 13:05)",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p15",
+  "lost": [
+   {
+    "what": "She planned to open at 3,000 zł",
+    "lasting": false,
+    "elsewhere": "mem_1d37d50e00fa"
+   },
+   {
+    "what": "She wanted two years so no new increase letter comes next autumn",
+    "lasting": false,
+    "elsewhere": "epi_56a995d440e9"
+   },
+   {
+    "what": "The meeting was on 4 Nov at 16:00",
+    "lasting": false,
+    "elsewhere": "mem_35c17317e1a3"
+   },
+   {
+    "what": "She slept badly, arguing with him in her head until 2am",
+    "lasting": false,
+    "elsewhere": "epi_56a995d440e9"
+   },
+   {
+    "what": "She was brought up to apologise before asking and it costs her money",
+    "lasting": true,
+    "elsewhere": "mem_8575383005b3"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p16",
+  "lost": [],
+  "outdated": []
+ },
+ {
+  "pair": "p17",
+  "lost": [
+   {
+    "what": "The fitting was at 11:00",
+    "lasting": false,
+    "elsewhere": "mem_a2794077bb37"
+   },
+   {
+    "what": "How to show the options: satin strip pinned on part, a test section cut back",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Assistant recommended cutting back along the motifs",
+    "lasting": false,
+    "elsewhere": "mem_a2794077bb37"
+   },
+   {
+    "what": "Reasons: binding draws a hard line and adds weight",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Applique leftover motifs if width is needed",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p18",
+  "lost": [
+   {
+    "what": "The goose's own times and temperatures (in 9:40 at 160, 200 at 12:50, rest 30 min)",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Check beforehand that her mother's tin fits the oven",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p19",
+  "lost": [],
+  "outdated": []
+ },
+ {
+  "pair": "p20",
+  "lost": [
+   {
+    "what": "The overlocker is 14 years old",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "It died Saturday 31 Oct mid-hem, with loud noise then smoke",
+    "lasting": false,
+    "elsewhere": "epi_d241c09ff1e3"
+   },
+   {
+    "what": "The used Juki cost 1,900 zł, seller in Gniezno",
+    "lasting": false,
+    "elsewhere": "mem_cadc787ca42d"
+   },
+   {
+    "what": "She is left-handed",
+    "lasting": true,
+    "elsewhere": "mem_e4992e083212"
+   },
+   {
+    "what": "She is slow to adapt to new machines",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "On the rack: a wedding dress and eleven pairs of trousers",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p21",
+  "lost": [
+   {
+    "what": "The duck is 2.5 kg",
+    "lasting": false,
+    "elsewhere": "mem_d6ba1bc87bce"
+   },
+   {
+    "what": "Assistant suggested asking for neck, giblets and maybe two extra legs",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "2.5 kg is tight for five",
+    "lasting": false,
+    "elsewhere": "epi_432e7d61b9ef"
+   },
+   {
+    "what": "One of the five is a big eater",
+    "lasting": true,
+    "elsewhere": "epi_432e7d61b9ef"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p22",
+  "lost": [
+   {
+    "what": "Her mother hosts this dinner every year",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Assistant gave her a goose timetable",
+    "lasting": false,
+    "elsewhere": "mem_7321fd1067df"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p23",
+  "lost": [
+   {
+    "what": "The fitting had been moved from Thu 5 Nov to Saturday",
+    "lasting": false,
+    "elsewhere": "mem_1d37d50e00fa"
+   },
+   {
+    "what": "The move was because Kinga had training at work",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The fitting was at 11:00",
+    "lasting": false,
+    "elsewhere": "mem_4040ab0fe964"
+   },
+   {
+    "what": "The wedding is Sat 14 Nov",
+    "lasting": false,
+    "elsewhere": "mem_29a721348990"
+   },
+   {
+    "what": "Work: sleeves off and made into a bolero",
+    "lasting": false,
+    "elsewhere": "mem_84a71364d98c"
+   },
+   {
+    "what": "Bodice to be taken in about 2 cm at the sides",
+    "lasting": false,
+    "elsewhere": "mem_9434b6ce0eeb"
+   },
+   {
+    "what": "The dress is lace over satin",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The dress is hand-stitched at the neckline",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Agnieszka loses two days",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Her idea: build the bolero on the mannequin first",
+    "lasting": false,
+    "elsewhere": "epi_56a995d440e9"
+   },
+   {
+    "what": "Her idea: leave the sides only basted",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p24",
+  "lost": [
+   {
+    "what": "The lease arrived Mon 9 Nov at 8:00",
+    "lasting": false,
+    "elsewhere": "epi_432e7d61b9ef"
+   },
+   {
+    "what": "The rent is 3,200 zł for two years",
+    "lasting": true,
+    "elsewhere": "mem_5d5bd3c2f6ad"
+   },
+   {
+    "what": "The back window is included in the lease",
+    "lasting": true,
+    "elsewhere": "epi_432e7d61b9ef"
+   },
+   {
+    "what": "Yearly indexation had never been discussed",
+    "lasting": false,
+    "elsewhere": "epi_432e7d61b9ef"
+   },
+   {
+    "what": "Assistant drafted a short polite Polish email asking to remove it",
+    "lasting": false,
+    "elsewhere": "mem_d6ba1bc87bce"
+   },
+   {
+    "what": "No exclamation marks in what is written for her",
+    "lasting": true,
+    "elsewhere": "mem_587f32f38f4e"
+   },
+   {
+    "what": "The landlord prefers email because he forwards things to his wife",
+    "lasting": true,
+    "elsewhere": "mem_7d83aca372d0"
+   },
+   {
+    "what": "The proposed replacement sentence saying the rent stays unchanged",
+    "lasting": false,
+    "elsewhere": "epi_432e7d61b9ef"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p25",
+  "lost": [
+   {
+    "what": "A second fitting was proposed for Tue 10 Nov",
+    "lasting": false,
+    "elsewhere": "mem_84a71364d98c"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p26",
+  "lost": [
+   {
+    "what": "Tymek is Agnieszka's son",
+    "lasting": true,
+    "elsewhere": "mem_0a8247389312"
+   },
+   {
+    "what": "Marek is Tymek's father",
+    "lasting": true,
+    "elsewhere": "mem_587f32f38f4e"
+   },
+   {
+    "what": "Marek is supposed to pay half",
+    "lasting": true,
+    "elsewhere": "mem_b8c22ac19029"
+   },
+   {
+    "what": "It is a class trip, 7-11 Dec 2026",
+    "lasting": true,
+    "elsewhere": "mem_b8c22ac19029"
+   },
+   {
+    "what": "The trip costs 1,150 zł",
+    "lasting": true,
+    "elsewhere": "mem_b8c22ac19029"
+   },
+   {
+    "what": "The deposit is 400 zł in all, due Friday 6 Nov",
+    "lasting": false,
+    "elsewhere": "mem_b8c22ac19029"
+   },
+   {
+    "what": "The remaining 750 zł (375 each) is due later, date unknown",
+    "lasting": true,
+    "elsewhere": "mem_b8c22ac19029"
+   },
+   {
+    "what": "Tymek is very excited, 'has already packed in his head'",
+    "lasting": false,
+    "elsewhere": "mem_b8c22ac19029"
+   }
+  ],
+  "outdated": []
+ }
+]

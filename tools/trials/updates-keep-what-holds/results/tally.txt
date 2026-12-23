@@ -1,0 +1,6 @@
+one {'settles': 10, 'sent': 105, 'memories': 753, 'updates': 105, 'length': 30401, 'old_length': 33162, 'open': 3, 'replaced': 102, 'buries': 32, 'facts buried': 58, 'buries, chapters not a place': 47, 'harm': 6, 'outdated, any source': 6} {'agnieszka': '2/15', 'bashir': '5/14', 'caio': '7/19', 'dorothy': '4/13', 'pradeep': '3/10', 'rhys': '5/13', 'tendai': '2/13', 'valerie': '4/8'}
+two {'settles': 9, 'sent': 98, 'memories': 719, 'updates': 97, 'length': 32837, 'old_length': 34158, 'open': 0, 'replaced': 97, 'buries': 29, 'facts buried': 47, 'buries, chapters not a place': 45, 'harm': 2, 'outdated, any source': 2} {'agnieszka': '5/11', 'bashir': '3/11', 'caio': '5/16', 'dorothy': '5/13', 'pradeep': '0/8', 'rhys': '4/10', 'tendai': '3/19', 'valerie': '4/9'}
+MISS buried share at most half 30.5% -> 29.9%
+PASS harm at most 1 more 6 -> 2
+PASS length at most +40% 290 -> 339 (+17%)
+PASS updates at most -20% 105 -> 97 (-8%)
