@@ -51,6 +51,7 @@ import {
 } from "./server-args.js";
 import type { FeelingsRead, ReminderRead, AboutRead, TraitsRead, FactsRead, TagsRead } from "./server-args.js";
 import type { McpServer } from "./server.js";
+import { LEAVES_VIEW, leavingEcho } from "./leaves-view.js";
 
 /** What a wordless entry is told (review of #822): every entry needs its words, a close too. */
 export const ENTRY_CONTENT_REQUIRED =
@@ -383,6 +384,8 @@ export async function depositEntries(
   const outcomes: Record<string, unknown>[] = [];
   let deposited = 0;
   let duplicates = 0;
+  /** Each outcome's deposit, by its place. */
+  const results: (DepositResult | undefined)[] = [];
   // The ids this call has written so far, and how many neighbours it listed (M1).
   const batch: string[] = [];
   let listed = 0;
@@ -487,6 +490,7 @@ export async function depositEntries(
       outcomes.push({ stored: false, reason: "threw", detail: threwDetail(err), ...notes.payload(factsDropped(facts)) });
       continue;
     }
+    results[outcomes.length] = result;
     relayDiffers(result, relayOf[n] ?? null, notes);
     if (result.deposited) deposited += 1;
     // A settled entry says by whom, on the row (`SETTLE` on only).
@@ -564,6 +568,19 @@ export async function depositEntries(
       // What this entry's cleaning dropped or read as something else (2026-11-13).
       ...notes.payload(factsDropped(facts)),
     });
+  }
+  // WHAT THE UPDATES TOOK OUT OF VIEW (`leaves-view.ts`, off by default): read once every
+  // entry is in, so what a later one says is not called missing. Not on a write-up:
+  // its writer keeps another session's words, and a granted one can't `remember`.
+  if (writeUp === undefined && scope === undefined) {
+    let shown = 0;
+    for (const [i, result] of results.entries()) {
+      if (result === undefined || shown >= LEAVES_VIEW.PER_CALL) continue;
+      const leaving = server["leavingOf"](result);
+      if (leaving === null) continue;
+      shown += 1;
+      Object.assign(outcomes[i] as Record<string, unknown>, leavingEcho(leaving));
+    }
   }
   return { outcomes, deposited, duplicates, entries, notes: notesOf };
 }

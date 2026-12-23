@@ -98,6 +98,23 @@ export interface Reached {
 /** Letters and digits only, one space between: for "does it already say this?". */
 const plain = (s: string): string => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
 
+/** Nothing it was made from, however far back, was since removed or held for deletion: it may still say that one's words. */
+export function sourcesStand(store: Pick<Store, "row">, denied: ReadonlySet<string>, id: string): boolean {
+  const from = new Set<string>([id]);
+  for (const x of from) {
+    const row = denied.has(x) ? undefined : store.row(x);
+    if (row === undefined) return false;
+    if (row.origin_ref !== null && row.origin_ref.startsWith("epi_")) from.add(row.origin_ref);
+    const meta = JSON.parse(row.meta) as Record<string, unknown>;
+    for (const key of ["mergedFrom", "sources", "cites"]) {
+      const v = meta[key];
+      // A chapter is cited as `epi_…#N`.
+      if (Array.isArray(v)) for (const y of v) from.add(String(y).split("#")[0] as string);
+    }
+  }
+  return true;
+}
+
 /**
  * For a summary on the page and the folded memories that matched (id to score),
  * the one to show under it, or null. `named`: ids a `part:` line already titles.
@@ -164,23 +181,6 @@ export function partFinder(input: PartInput): (summary: string, matched: Readonl
     return true;
   };
 
-  /** Nothing it was made from, however far back, was since removed or held for deletion: it may still say that one's words. */
-  const sourcesStand = (id: string): boolean => {
-    const from = new Set<string>([id]);
-    for (const x of from) {
-      const row = denied.has(x) ? undefined : store.row(x);
-      if (row === undefined) return false;
-      if (row.origin_ref !== null && row.origin_ref.startsWith("epi_")) from.add(row.origin_ref);
-      const meta = JSON.parse(row.meta) as Record<string, unknown>;
-      for (const key of ["mergedFrom", "sources", "cites"]) {
-        const v = meta[key];
-        // A chapter is cited as `epi_…#N`.
-        if (Array.isArray(v)) for (const y of v) from.add(String(y).split("#")[0] as string);
-      }
-    }
-    return true;
-  };
-
   /** Is there a newer word on it than the summary's: something settled over it or a summary it went into, or its own text rewritten since? */
   const movedOn = (id: string): boolean => {
     const seen = new Set<string>([id]);
@@ -195,7 +195,7 @@ export function partFinder(input: PartInput): (summary: string, matched: Readonl
   /** This asker may see it, and nothing it was made from is gone. */
   const opens = new Map<string, boolean>();
   const open = (id: string): boolean => {
-    const known = opens.get(id) ?? (sourcesStand(id) && (input.mayShow === undefined || input.mayShow(id)));
+    const known = opens.get(id) ?? (sourcesStand(store, denied, id) && (input.mayShow === undefined || input.mayShow(id)));
     opens.set(id, known);
     return known;
   };
