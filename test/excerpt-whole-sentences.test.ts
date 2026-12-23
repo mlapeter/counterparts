@@ -197,7 +197,7 @@ describe("through MCP recall", () => {
       const lengths = new Set<number>();
       let shownAtAll = 0;
       for (let n = 7; n <= 70; n += 3) {
-        const page = { ...r, tail: [], memories: Array.from({ length: n }, (_, k) => ({ ...(of[k % 7] as (typeof of)[number]) })) };
+        const page = { ...r, tail: [], memories: Array.from({ length: n }, (_, k) => of[k % 7] as (typeof of)[number]) };
         const text = renderFacts(page);
         expect(text.length).toBeLessThanOrEqual(RECALL_RESULT_CHARS);
         const lines = text.split("\n").filter((l) => l.includes(SECRET));

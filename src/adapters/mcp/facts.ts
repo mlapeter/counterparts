@@ -2784,8 +2784,9 @@ export function renderFactsShown(r: FactsResult): {
     if (text.length <= RECALL_RESULT_CHARS || excerpt === 0) {
       const shown = withBefore ? items.filter((m) => withEdge || m.edge !== true) : [];
       const page = text.length <= RECALL_RESULT_CHARS ? text : cutExcerpt(text, RECALL_RESULT_CHARS);
-      const whole = wholeInRoom([...r.memories, ...shown], excerpt, fill, RECALL_RESULT_CHARS - page.length);
-      const plain = whole.size === 0 ? page : renderAt(r, r.today, excerpt, fill, withTail, withAlso, withBefore, withEdge, whole);
+      let whole = wholeInRoom([...r.memories, ...shown], excerpt, fill, RECALL_RESULT_CHARS - page.length);
+      let plain = whole.size === 0 ? page : renderAt(r, r.today, excerpt, fill, withTail, withAlso, withBefore, withEdge, whole);
+      if (plain.length > RECALL_RESULT_CHARS) [whole, plain] = [NONE_WHOLE, page];
       // The step is chosen; now the folded memories, under summaries shown with their words.
       const parts = excerpt === 0 ? new Map<string, string>() : partLines([...r.memories, ...shown], r.today, page.length);
       return {
