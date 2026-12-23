@@ -174,11 +174,11 @@ describe("WK-feel: claude.ai's and ChatGPT's wake ask for feelings", () => {
     for (const [host, w] of Object.entries(got)) assert.ok(!w.includes(CHAT_FEELINGS_LINE), `${host}: no line`);
     const shas = Object.fromEntries(Object.entries(got).map(([k, v]) => [k, sha(v)]));
     assert.deepEqual(shas, MASTER_WAKES);
-    assert.equal(sha(toolDefinitions("claude-ai")), "795cde5cdb45e84c"); // #1076: remember's updates say leaving out feelings carries them (was ce0312d31bb439f2)
-    assert.equal(sha(toolDefinitions("claude-code")), "c1ba45ccc6b9b3e6"); // #1076: remember's updates say leaving out feelings carries them (was 91b2b673c60ca6f5)
-    assert.equal(sha(toolDefinitions("claude-desktop")), "6fd75e5c5a1e3730"); // #1076: remember's updates say leaving out feelings carries them (was 9aeb2e0987104322)
-    assert.equal(sha(toolDefinitions("codex")), "c1ba45ccc6b9b3e6"); // #1076: remember's updates say leaving out feelings carries them (was 91b2b673c60ca6f5)
-    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "99fa6b20c1bbb43d"); // #1076: remember's updates say leaving out feelings carries them (was 90880a444f499f2b)
+    assert.equal(sha(toolDefinitions("claude-ai")), "cca9db04d8187d36"); // a fix: `how: resolved`, said in remember's and session_end's updates and how (was 795cde5cdb45e84c)
+    assert.equal(sha(toolDefinitions("claude-code")), "299d46a9f8d4ab60"); // a fix: `how: resolved`, said in remember's and session_end's updates and how (was c1ba45ccc6b9b3e6)
+    assert.equal(sha(toolDefinitions("claude-desktop")), "619f522510a42c0a"); // a fix: `how: resolved`, said in remember's and session_end's updates and how (was 6fd75e5c5a1e3730)
+    assert.equal(sha(toolDefinitions("codex")), "299d46a9f8d4ab60"); // a fix: `how: resolved`, said in remember's and session_end's updates and how (was c1ba45ccc6b9b3e6)
+    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "58779f447a01cb89"); // a fix: `how: resolved`, said in remember's and session_end's updates and how (was 99fa6b20c1bbb43d)
   });
 
   test("the demo's model, through /demo/turn, never sees the line (its wake is a night's own)", async () => {
