@@ -1,0 +1,28 @@
+/**
+ * WHICH ROWS ARE A PERSON CARD'S FACTS (`../person-card.ts`). Here because the
+ * nightly duplicate check asks too, and `sleep/` reads nothing above the store.
+ */
+import type { MemoryRow } from "./index.js";
+
+/** What a card fact's own row says of itself, or null when the row is not one. */
+export function cardFactOf(row: Pick<MemoryRow, "meta"> | undefined | null): { person: string; run: string; at: Record<string, number>; sources: string[] } | null {
+  if (row === undefined || row === null || !row.meta.includes('"card"')) return null;
+  let meta: Record<string, unknown>;
+  try {
+    meta = (JSON.parse(row.meta) as Record<string, unknown> | null) ?? {};
+  } catch {
+    return null;
+  }
+  const card = meta["card"];
+  if (card === null || typeof card !== "object") return null;
+  const c = card as Record<string, unknown>;
+  if (typeof c["person"] !== "string") return null;
+  const at = c["at"] !== null && typeof c["at"] === "object" ? (c["at"] as Record<string, number>) : {};
+  const sources = Array.isArray(meta["sources"]) ? meta["sources"].filter((x): x is string => typeof x === "string") : [];
+  return { person: c["person"], run: typeof c["run"] === "string" ? c["run"] : "", at, sources };
+}
+
+/** Is this row a fact the night wrote for a card? Never merged, folded or summarised (`dream/index.ts#showable`). */
+export function isCardFact(row: Pick<MemoryRow, "meta"> | undefined | null): boolean {
+  return cardFactOf(row) !== null;
+}
