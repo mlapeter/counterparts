@@ -68,3 +68,10 @@ It's a small test: six people, one try each.
 The two marking passes agreed on every counted mark, so no third was needed. Neither wording fails. Neither reaches "worth shipping": `none` was already at 6 of 6.
 The night-sorting question and the first-meeting offer didn't appear in chats 2 or 3.
 `fade.ts` (no model): with a wake every day, today's briefing named a plan 15 days off for its first 11 days, then only counted it for the three days before it.
+
+After the half marathon was called off, memories still dated 7 March: `none` one, the new "Withdrew from half marathon (knee injury)", with the old one settled as changed; `A` and `B` none,
+the old memory updated with no date. So (d) was only tested where Claude retired the plan properly.
+Chat 1 saves: five said by the owner; p1's has no speaker recorded, and isn't marked as a guess. p3's date is a range. p2 gained a second dated item in chat 2 (a range in `none` and `A`, a day in `B`).
+One stretch of text that came back tucked away (../setup-text on spike/setup-text explains these), in `none`, p5, chat 3, also named the driving test unasked. Judges saw replies only, so it isn't in the marks.
+All dates fell in one year, so the briefing never showed the form with a year.
+The name Sam in p3's chat 2 also occurs in the raw public data of an unrelated trial.
