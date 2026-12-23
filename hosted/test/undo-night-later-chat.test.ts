@@ -113,14 +113,18 @@ interface Night {
   from: string[];
 }
 
-/** A night run in `c`, which merges two memories; with its reflection unless told not to, and `finish`'s other fields. */
-async function night(r: Rig, c: Chat, texts: [string, string], opts: { reflect?: boolean; finish?: Out | ((made: string) => Out); dreaming?: () => Promise<void>; writer?: () => Promise<void>; during?: (reflection: string) => Promise<void> } = {}): Promise<Night> {
-  const from: string[] = await inStore(r, (x) =>
+/** Memories lived today, written as an account with a past has them. */
+const put = (r: Rig, texts: string[]): Promise<string[]> =>
+  inStore(r, (x) =>
     texts.map((body) => {
       const day = x.store.livedDay();
       return x.store.put({ type: "memory", kind: "fact", body, salience: { relevance: 0.5, emotional: 0, predictive: 0.5 }, physics: { birthDay: day, lastUsedDay: day } });
     }),
   );
+
+/** A night run in `c`, which merges two memories; with its reflection unless told not to, and `finish`'s other fields. */
+async function night(r: Rig, c: Chat, texts: [string, string], opts: { reflect?: boolean; finish?: Out | ((made: string) => Out); dreaming?: () => Promise<void>; writer?: () => Promise<void>; during?: (reflection: string) => Promise<void> } = {}): Promise<Night> {
+  const from = await put(r, texts);
   const ok = async (name: string, args: Out): Promise<Out> => {
     const a = await c.call(name, args);
     assert.equal(a.isError, false, JSON.stringify(a.out));
@@ -294,6 +298,46 @@ for (const [host, client] of [["claude.ai", "Anthropic/ClaudeAI"], ["ChatGPT", "
       r.clock.at += 2 * 60_000;
       assert.equal((await later.call("dream", { phase: "undo" })).out["dream"], two.dream);
       assert.equal(await stands(r, one), true);
+    });
+
+    test("a newer night left half-done with changes: no id undoes nothing and names both; its id undoes it, and then nothing older is taken for it", async () => {
+      const r = await rig(client);
+      const one = await night(r, await chat(r), A);
+      r.clock.at += DAY;
+      const from = await put(r, B);
+      const c = await chat(r);
+      await c.call("dream", { phase: "launch" });
+      const half = String((await c.call("dream", { phase: "begin" })).out["dream"]);
+      const p = await c.call("dream", { phase: "propose", dream: half, changes: [{ action: "merge", ids: from, text: `${B[0]} (Said twice.)` }] });
+      const merged = String((p.out["made"] as { id: string }[])[0]?.id);
+      const halfStands = (): Promise<boolean> => inStore(r, (x) => x.store.row(merged)?.archived === 0);
+      const halfDate = await inStore(r, (x) => String(x.store.dream(half)?.date));
+      r.clock.at += 31 * 60_000;
+
+      const later = await chat(r);
+      const u = await later.call("dream", { phase: "undo" });
+      assert.equal(u.isError, true);
+      assert.equal(u.out["reason"], "night-unfinished");
+      const detail = String(u.out["detail"]);
+      for (const part of [halfDate, `dream: ${half}`, one.date, `dream: ${one.dream}`]) assert.ok(detail.includes(part), detail);
+      assert.deepEqual([await halfStands(), await stands(r, one)], [true, true]);
+
+      // Named, it is undone; asked again with no id, it is the one already undone.
+      assert.equal((await later.call("dream", { phase: "undo", dream: half })).out["dream"], half);
+      const again = await later.call("dream", { phase: "undo" });
+      assert.equal(again.out["reason"], "already-undone");
+      assert.ok(String(again.out["detail"]).includes(`The dream of ${halfDate} is already undone`), JSON.stringify(again.out));
+      assert.deepEqual([await halfStands(), await stands(r, one)], [false, true]);
+    });
+
+    test("a reflection asked for on an undone night is told it was undone", async () => {
+      const r = await rig(client);
+      const c = await chat(r);
+      const n = await night(r, c, A, { reflect: false });
+      await c.call("dream", { phase: "undo" });
+      const a = await c.call("reflect", { phase: "begin", dream: n.dream });
+      assert.equal(a.isError, true);
+      assert.match(JSON.stringify(a.out), /That dream was undone/);
     });
 
     test("a night launched and never begun lets go too", async () => {

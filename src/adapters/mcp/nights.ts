@@ -432,11 +432,11 @@ export function readableDreams(store: Store, readable: DreamReadable | undefined
   }
 }
 
-/** The newest night `want` takes that finished: journaled or undone, never one closed before its journal (the engine marks those undone too). */
+/** The newest night `want` takes that finished or was undone; never one the engine closed because it changed nothing (marked undone too). */
 function newestFinished(store: Store, readable: DreamReadable | undefined, want: (d: DreamRow) => boolean): DreamRow | undefined {
   for (let limit = 20; ; limit *= 4) {
     const rows = store.dreams({ limit });
-    const found = rows.find((d) => (d.state === "journaled" || (d.state === "undone" && d.finished_at !== null)) && readableBy(readable, d.scope) && want(d));
+    const found = rows.find((d) => (d.state === "journaled" || (d.state === "undone" && (d.finished_at !== null || store.dreamChanges(d.id).length > 0))) && readableBy(readable, d.scope) && want(d));
     if (found !== undefined || rows.length < limit) return found;
   }
 }
@@ -446,11 +446,17 @@ function newestFinished(store: Store, readable: DreamReadable | undefined, want:
  * folder rule: only ever the newest that finished. There is no redo, so when
  * that one is undone already, however long ago, nothing else is taken for it:
  * `standing` is the one before that still stands, for the answer to name.
+ * `halfDone` is a newer one left unfinished whose changes stand: it is as
+ * likely the one meant, so the caller takes back neither until one is named.
  */
-export function nightToUndo(store: Store, readable?: DreamReadable, running?: string | null): { newest?: DreamRow; standing?: DreamRow } {
+export function nightToUndo(store: Store, readable?: DreamReadable, running?: string | null): { newest?: DreamRow; standing?: DreamRow; halfDone?: DreamRow } {
   const newest = newestFinished(store, readable, (d) => d.id !== running);
   const standing = newest?.state === "journaled" ? newest : newestFinished(store, readable, (d) => d.id !== running && d.state === "journaled");
-  return { ...(newest === undefined ? {} : { newest }), ...(standing === undefined ? {} : { standing }) };
+  // Only the few newest: an unfinished one is resumed or closed by the next night's `begin`.
+  const halfDone = store
+    .dreams({ limit: 20 })
+    .find((d) => d.state === "begun" && d.id !== running && (newest === undefined || d.started_at > newest.started_at) && readableBy(readable, d.scope) && store.dreamChanges(d.id).some((c) => c.undone === 0));
+  return { ...(newest === undefined ? {} : { newest }), ...(standing === undefined ? {} : { standing }), ...(halfDone === undefined ? {} : { halfDone }) };
 }
 
 /**

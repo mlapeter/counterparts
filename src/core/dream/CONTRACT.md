@@ -164,8 +164,9 @@ dreamer is the model (a background agent the session launches), outside this pro
   undone already, however long ago; when a memory was deleted since (`McpServer.deletedSince`:
   one this conversation was shown, or any deleted in the last 15 minutes: "undo that" is then
   the memory's); and while a night is running, from its launch to its reflection's finish
-  (`nights.ts#nightRunning`; one left behind lets go after `ABANDONED_AFTER_MS`). Each answer
-  names the night that still stands, with its id: an id undoes any night but one running. What
+  (`nights.ts#nightRunning`; one left behind lets go after `ABANDONED_AFTER_MS`); and when a
+  newer night was left half-done with its changes standing. Each answer names the nights that
+  still stand, with their ids: an id undoes any night but one running. What
   the reflection added to a memory the night made is archived with it, and the answer says so.
   `off`: nothing.
 - **`auto` from before 2026-09-29 is reset once** (owner decision A): its meaning changed,

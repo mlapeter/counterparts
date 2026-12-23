@@ -134,24 +134,28 @@ export function dreamTool(server: McpServer, args: Record<string, unknown>): Too
         // so it has no id to pass. There is no redo, so nothing is guessed:
         // it is the newest finished night or none. None while a night is
         // running, none when a memory was deleted since ("undo that" is then
-        // the memory's), and none when that newest one is undone already.
+        // the memory's), none when that newest one is undone already, and none
+        // when a newer one was left half-done with its changes standing.
         // Each answer names the night an id would undo, by its date.
         const store = server.counterpart.store;
         const running = nightRunning(server.counterpart);
-        const { newest, standing } = nightToUndo(store, server["dreamReadable"](), running?.dream);
+        const { newest, standing, halfDone } = nightToUndo(store, server["dreamReadable"](), running?.dream);
         const night = named.length > 0 ? store.dream(named) : newest;
         const dreamOf = (d: DreamRow): string => `the dream of ${d.date ?? "a recent night"}`;
-        const byId = standing === undefined ? "" : ` Only if the person wants ${dreamOf(standing)} undone, send this again with dream: ${standing.id}. An undo can't be taken back.`;
+        const both = halfDone === undefined ? null : `${dreamOf(halfDone)}, left half-done, is dream: ${halfDone.id}${standing === undefined ? "" : `; ${dreamOf(standing)}, the last that finished and still stands, is dream: ${standing.id}`}`;
+        const byId = both !== null ? ` To undo one, ask the person which they mean and send this again with its id: ${both}. An undo can't be taken back.` : standing === undefined ? "" : ` Only if the person wants ${dreamOf(standing)} undone, send this again with dream: ${standing.id}. An undo can't be taken back.`;
         if (named.length > 0 && night === undefined) return refused("unknown-dream", `No dream ${named} in this memory.`);
-        if (named.length === 0 && newest !== undefined && server["deletedSince"](newest.undone_at ?? newest.finished_at ?? newest.started_at)) {
+        const last = halfDone ?? newest;
+        if (named.length === 0 && last !== undefined && server["deletedSince"](last.undone_at ?? last.finished_at ?? last.started_at)) {
           return refused(
             "deleted-since",
-            `A memory was deleted since ${dreamOf(newest)}${newest.state === "undone" ? " was undone" : ""}, so no night was undone. If the person means that memory, bring it back: ${server["host"] === CLAUDE_AI_HOST ? "delete_memory with" : "remember with remove:"} {id, undo: true} (recall "${DELETED_HANDLE}" lists it).${byId}`,
+            `A memory was deleted since ${dreamOf(last)}${last.state === "undone" ? " was undone" : ""}, so no night was undone. If the person means that memory, bring it back: ${server["host"] === CLAUDE_AI_HOST ? "delete_memory with" : "remember with remove:"} {id, undo: true} (recall "${DELETED_HANDLE}" lists it).${byId}`,
           );
         }
         if (running !== null && (named.length === 0 || named === running.dream)) {
           return refused("night-under-way", `A night's sorting is running, or about to, so nothing was undone. Once it has finished, it can be undone.${byId}`);
         }
+        if (named.length === 0 && halfDone !== undefined) return refused("night-unfinished", `The last night's sorting stopped before it finished, and what it changed still stands, so nothing was undone.${byId}`);
         if (night === undefined) return refused("no-dream", "No night is left to undo: none has finished here. Nothing was changed.");
         if (named.length === 0 && night.state === "undone") {
           return refused("already-undone", `${dreamOf(night).replace(/^t/, "T")} is already undone, and nothing more was changed.${standing === undefined ? " No other night is left to undo." : byId}`);
@@ -499,6 +503,8 @@ export function reflectTool(server: McpServer, sent: Record<string, unknown>): T
               ? "A reflection already finished today."
               : out.reason === "dream-not-journaled"
                 ? "That dream has not written its journal yet."
+                : out.reason === "dream-undone"
+                  ? "That dream was undone."
                 : "The reflection did not begin.",
           );
         }
