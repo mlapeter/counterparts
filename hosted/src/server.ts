@@ -537,6 +537,6 @@ export function clientWord(raw: string | null | undefined): string {
 }
 
 /** The no-token counts a 401 line is said at (GAUNTLET-R4 E): 1, 10, 100, 1,000, then every 1,000th. */
-function saidAt(n: number): boolean {
+export function saidAt(n: number): boolean {
   return n === 1 || n === 10 || n === 100 || (n > 0 && n % 1000 === 0);
 }

@@ -27,7 +27,7 @@ import { Accounts } from "./accounts.js";
 import type { Mailer } from "./egress.js";
 import type { CimdFetch } from "./egress.js";
 import { createOAuth } from "./oauth.js";
-import type { OAuth } from "./oauth.js";
+import type { ConnectionEvent, OAuth } from "./oauth.js";
 import { accountPages } from "./pages.js";
 import { dashboardRoute } from "./dashboard.js";
 import { faviconRoute } from "./favicon.js";
@@ -150,9 +150,11 @@ export interface AppOptions {
    * wait (when that count changes). UP1's move-in by `storeTag`, with a
    * `detail`: a refusal's word, a failure's `stage=<step> error=<class>`.
    * `/readyz`'s fresh look (`readyz.look.failed`): the check's name, and the
-   * error's code as `detail`.
+   * error's code as `detail`. `hooks.setting-unreadable`: by `storeTag`, a store's memory setting the hook wake
+   * couldn't read (`hooks-door.ts`). A connection that ends at the token doors or a refresh refused
+   * (`oauth.ts#ConnectionEvent`): `none`, and `client=<word>` with a refusal's error word.
    */
-  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "store.waiting-empty" | "readyz.look.failed" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent | DemoEvent | ResidentEvent, store: string, detail?: string) => void;
+  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "hooks.setting-unreadable" | ConnectionEvent | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "store.waiting-empty" | "readyz.look.failed" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent | DemoEvent | ResidentEvent, store: string, detail?: string) => void;
   /** The clock for accounts (a pending delete's deadline, sessions, links), the pages, the limits and the sweeps. */
   readonly now?: () => number;
   /** How often the server finishes deletes while it runs: erases that were cut short, pending deletes now due, and a chat's deletes whose 24-hour hold has passed (HD1). Ten minutes by default. */
@@ -692,6 +694,7 @@ export function createApp(opts: AppOptions): App {
       }
       errors.count(oauthKind(event, code) ?? "other");
     },
+    onConnection: (event, detail) => opts.onEvent?.(event, "none", detail),
   });
   // PLG1: the hooks door is made after the tenants; until then a close has nothing of it to drop.
   let hooksForget: (storeId: string) => void = () => undefined;
@@ -1272,6 +1275,7 @@ export function createApp(opts: AppOptions): App {
           // A wake answered is a use of the memory, as `/mcp`'s tool call is (the onboarding nudge reads it).
           onAnswered: (personId) => seen(personId),
           onError,
+          onSettingUnreadable: (store) => opts.onEvent?.("hooks.setting-unreadable", store),
           // PL2: each wake request's one log line.
           ...(opts.onHooks === undefined ? {} : { onWakeDone: (e) => opts.onHooks?.({ what: "hooks.wake", ...e, at: (opts.now ?? Date.now)() }) }),
         })

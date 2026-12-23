@@ -363,15 +363,18 @@ export class KeySealed extends Error {
   }
 }
 
-/** One `litestream <args>` run, to its exit: the restore command's seam (a stand-in binary in tests). */
-export type LitestreamRun = (args: string[]) => Promise<{ code: number; stderr: string }>;
+/** One `litestream <args>` run, to its exit, or killed after `timeoutMs` (code 1): the restore command's seam (a stand-in binary in tests). */
+export type LitestreamRun = (args: string[], opts?: { readonly timeoutMs?: number }) => Promise<{ code: number; stderr: string }>;
+
+/** How long one restore that proves a control re-key may take: a small database's takes seconds, and one past this counts as not proven. */
+export const REKEY_RESTORE_MS = 5 * 60_000;
 
 /** The real runner: the binary, with only the given environment (the R2 credentials and PATH). */
 export function litestreamRunner(binary: string, env: Record<string, string>): LitestreamRun {
-  return (args) =>
+  return (args, opts = {}) =>
     new Promise((done) => {
       let stderr = "";
-      const child = spawn(binary, args, { stdio: ["ignore", "ignore", "pipe"], env });
+      const child = spawn(binary, args, { stdio: ["ignore", "ignore", "pipe"], env, ...(opts.timeoutMs === undefined ? {} : { timeout: opts.timeoutMs, killSignal: "SIGKILL" as const }) });
       child.stderr.on("data", (d: Buffer) => {
         stderr = (stderr + d.toString("utf8")).slice(-4000);
       });
@@ -900,7 +903,7 @@ export class Backups {
    * whole time (`bucketProven`, `control-key-in-bucket`). A start while step 1-4
    * is unfinished refuses (`CONTROL_REKEY_PENDING`). Returns what it did.
    */
-  async rekeyControl(o: { sidecar: (configPath: string) => Sidecar; run: LitestreamRun; proveMs?: number }): Promise<"done" | "not-due"> {
+  async rekeyControl(o: { sidecar: (configPath: string) => Sidecar; run: LitestreamRun; proveMs?: number; restoreMs?: number }): Promise<"done" | "not-due"> {
     if (!this.controlRekeyDue()) return "not-due";
     const paths = this.dbPaths(CONTROL_KEY_ID);
     for (const p of paths) if (!existsSync(p)) throw new Error("a control re-key needs both control databases on this volume: restore them first");
@@ -927,7 +930,7 @@ export class Backups {
     await this.writeKeyFile(CONTROL_NEXT_ID);
     writeFileSync(yml, this.rekeyConfig(base), { mode: 0o600 });
     try {
-      if (!(await this.rekeyProven(base, yml, o.run))) {
+      if (!(await this.rekeyProven(base, yml, o.run, o.restoreMs))) {
         // Whatever is at the new base is unproven: it goes, and Litestream starts a fresh snapshot there.
         for (const db of CONTROL_DATABASES) await this.opts.objects.deletePrefix(`${base}${db}/`);
         for (const p of paths) rmSync(join(dirname(p), `.${basename(p)}-litestream`), { recursive: true, force: true });
@@ -943,7 +946,7 @@ export class Backups {
           const until = Date.now() + (o.proveMs ?? 120_000);
           while (!proven && Date.now() < until) {
             await new Promise((r) => setTimeout(r, 1000));
-            proven = await this.rekeyProven(base, yml, o.run);
+            proven = await this.rekeyProven(base, yml, o.run, o.restoreMs);
           }
         } finally {
           await sidecar.stop();
@@ -998,18 +1001,19 @@ export class Backups {
   }
 
   /** The control databases restored from `base` (the re-key's config) equal the files here: the new snapshot is proven. */
-  private async rekeyProven(base: string, yml: string, run: LitestreamRun): Promise<boolean> {
+  private async rekeyProven(base: string, yml: string, run: LitestreamRun, restoreMs = REKEY_RESTORE_MS): Promise<boolean> {
     for (const db of CONTROL_DATABASES) if ((await this.opts.objects.list(`${base}${db}/`)).length === 0) return false;
     const server = this.rekeyServer();
     for (const rel of server) if ((await this.opts.objects.list(serverDatabasePrefix(base, rel))).length === 0) return false;
     for (const path of [...this.dbPaths(CONTROL_KEY_ID), ...server.map((rel) => this.serverPath(rel))]) {
       const out = `${path}.rekey-proof`;
       const clean = (): void => {
-        for (const f of [out, `${out}-wal`, `${out}-shm`]) rmSync(f, { force: true });
+        // Litestream restores into `<out>.tmp` first, and one stopped at its limit doesn't remove it.
+        for (const f of [out, `${out}.tmp`]) for (const end of ["", "-wal", "-shm"]) rmSync(`${f}${end}`, { force: true });
       };
       clean();
       try {
-        const r = await run(["restore", "-config", yml, "-o", out, "-if-replica-exists", path]);
+        const r = await run(["restore", "-config", yml, "-o", out, "-if-replica-exists", path], { timeoutMs: restoreMs });
         if (r.code !== 0 || !existsSync(out)) return false;
         if (databaseDigest(out) !== databaseDigest(path)) return false;
       } catch {
