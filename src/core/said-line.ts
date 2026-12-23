@@ -21,6 +21,9 @@ import { flattenKeepingBreaks, limitsSharing, requestsIn, unbroken } from "./exc
 /** What a list says of a memory whose request doesn't fit beside its words. Its id follows. */
 export const CONDITION_LINE = "a memory with a condition: open it first";
 
+/** The same for a handoff. */
+export const HANDOFF_CONDITION_LINE = "a handoff with a condition: open it first";
+
 /** The most bytes a line takes to carry a request with its words (`self/tunables.ts#WAKE_LINE_BYTES`). */
 export const SAID_LINE_BYTES = 240;
 
@@ -36,6 +39,11 @@ const oneLine = (s: string | null | undefined): string => (s ?? "").replace(/\s+
 const bytes = (s: string): number => new TextEncoder().encode(s).length;
 /** Words compared without their last stop: a title is often its body without one. */
 const bare = (s: string): string => s.replace(/[.…\s]+$/u, "");
+
+/** Words quoted in a room too small for a request: as they are, with "…" when the memory says more, or `CONDITION_LINE`. */
+export function quoted(src: { readonly title?: string | null; readonly body: string }, words: string): string {
+  return saidLine(src, { lead: words, max: 0 }).text;
+}
 
 export interface SaidOptions {
   /** What the list prints of it: its title, its first sentence, its first paragraph. */

@@ -130,7 +130,7 @@ export interface ShapedWake {
 }
 
 /** The splitter lives in `time.ts` (2026-11-17), beside the dated-sentence pick that reads the same sentences. */
-import { CONDITION_LINE, saidLine } from "./said-line.js";
+import { CONDITION_LINE, HANDOFF_CONDITION_LINE, saidLine } from "./said-line.js";
 import type { SaidLine } from "./said-line.js";
 import { datedSentence, firstSentence } from "./time.js";
 export { firstSentence };
@@ -164,7 +164,6 @@ function handoffSaid(body: string, lead: string): string {
   const s = saidLine({ title: null, body }, { lead });
   return s.text === CONDITION_LINE ? HANDOFF_CONDITION_LINE : s.text;
 }
-const HANDOFF_CONDITION_LINE = "a handoff with a condition: open it first";
 
 /** A sentence as an untitled row's line: whole when it fits, else cut at a word's end with "…". */
 function untitledLine(sentence: string): string {

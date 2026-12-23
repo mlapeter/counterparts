@@ -57,6 +57,7 @@
 import type { LastHere, LaterHere } from "./last-here.js";
 import type { MemoryStatus, ProseDoc, Store } from "../store/index.js";
 import { isKnownSession, isModelId } from "../types.js";
+import { CONDITION_LINE, HANDOFF_CONDITION_LINE, quoted, saidLine } from "../said-line.js";
 import { flattenKeepingBreaks, limitsSharing, requestsIn, unbroken } from "../excerpt.js";
 
 /** The `meta.role` that makes a schema row a handoff. One per scope and session. */
@@ -1318,7 +1319,7 @@ function entryWords(e: Entry, reader: string | null): { head: string; lead: read
     const h = handoff.h;
     const when = whenWords(h.handoff, h.since);
     const lines = handoffLead(h.handoff.body, handoff.lead);
-    const open = `${parts.length === 0 ? `a handoff from ${who},` : "Its handoff,"} ${h.since === null ? `on ${when}` : when} (${h.handoff.id})`;
+    const open = `${parts.length === 0 ? `a handoff from ${who},` : "Its handoff,"} ${h.since === null ? `on ${when}` : when} (${h.handoff.id}${limitPast(h.handoff.body, lines) ? "; it holds a condition further down, open it first" : ""})`;
     // One line of it stays on the head's line; more go under it, indented.
     const words = lines.length === 1 ? `${open}: ${lines[0] ?? ""}` : `${open}:`;
     if (lines.length > 1) lead = lines.map((l) => `  ${l}`);
@@ -1328,10 +1329,16 @@ function entryWords(e: Entry, reader: string | null): { head: string; lead: read
   return { head: parts.join(" "), lead, handoffId: handoff?.h.handoff.id ?? null, handoffBytes, chapterBytes };
 }
 
+/** Another handoff's first sentence, as `core/said-line.ts` says a memory's. */
+function handoffQuoted(body: string): string {
+  const s = saidLine({ body }, { lead: excerpt(body), max: 0 });
+  return s.text === CONDITION_LINE ? HANDOFF_CONDITION_LINE : s.text;
+}
+
 /** One other live handoff's line: who, the day, its first sentence and its id. No staleness sentence: the day says it. */
 function otherLine(h: Handoff, reader: string | null): string {
   const on = /^\d{4}-(\d{2}-\d{2})$/.exec(h.writtenOn.trim())?.[1];
-  return flatten(`- ${sessionWords(h.session, null, reader)}${on === undefined ? "" : `, ${on}`}: ${excerpt(h.body)} (${h.id})`);
+  return flatten(`- ${sessionWords(h.session, null, reader)}${on === undefined ? "" : `, ${on}`}: ${handoffQuoted(h.body)} (${h.id})`);
 }
 
 /** The block's tail: the handoffs it does not show, by count and handle, and how to expand and retire. */
@@ -1964,7 +1971,7 @@ export class Handoffs {
         const word = planWord(row.status ?? null, doc.meta["unresolved"] === true);
         if (word === null) continue;
         const title = flatten(doc.title ?? "");
-        const text = excerpt(title.length > 0 ? title : doc.body, SINCE_TITLE_BYTES);
+        const text = quoted(doc, excerpt(title.length > 0 ? title : doc.body, SINCE_TITLE_BYTES));
         if (text.length === 0) continue;
         found.push({ id, title: text, word });
       }

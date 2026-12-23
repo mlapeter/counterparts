@@ -157,6 +157,7 @@ import { CLAIM_CHAPTER, askFromStretch, chapterClaims, claimUnwritten, sessionSt
 import { DAY_SUMMARY_HELD_EVENT, ELSEWHERE_TITLES_MAX, elsewhereNamedIn, LAST_HERE_LIFE_DAYS, LAST_HERE_NOROOM_EVENT, chaptersBySession, chaptersHere, chaptersOn, chaptersWrittenOn, elsewhereLine, LATER_HERE_TRIED, sinceElsewhereLines, stampWords, todayElsewhereLines, todaySoFarForms, todaySoFarSummaryForms, YESTERDAY_UNDATED_AT_START, yesterdayLine, yesterdayShorter, yesterdaySummaryForms } from "./handoff/last-here.js";
 import type { DaySummaryHeldWhat, DaySummaryHeldWhy } from "./handoff/last-here.js";
 import type { ChaptersOnDate, TodayChapter } from "./handoff/last-here.js";
+import { quoted, saidLine } from "./said-line.js";
 import type { ChapterHere, HereSession, LastHere, LaterHere, MemoryHere, SinceElsewhere, TodayElsewhere } from "./handoff/last-here.js";
 import { LAST_EXCHANGE_HANDLE, LAST_EXCHANGE_LINE_MAX_BYTES, exchangeLikely, lastExchange, quoteOf } from "./handoff/last-exchange.js";
 import type { LastExchange } from "./handoff/last-exchange.js";
@@ -466,7 +467,10 @@ function plainWhat(doc: Parameters<typeof recurrenceOf>[0] & { readonly title?: 
   const line = doc.body.split("\n").map((l) => l.trim()).find((l) => l.length > 0) ?? "";
   const lead = (title.length > 0 ? title : line).replace(/\s+/g, " ").trim();
   if (lead.length === 0) return lead;
-  return datedSentence(doc.body, eventDate, title, { recurring: recurrenceOf(doc) }) ?? lead;
+  const what = datedSentence(doc.body, eventDate, title, { recurring: recurrenceOf(doc) }) ?? lead;
+  // A request about who may be told is said with it, however long (2026-12-23): a reminder is never left out.
+  const said = saidLine(doc, { lead: what, max: Number.POSITIVE_INFINITY });
+  return said.held ? said.text : what;
 }
 
 /** An unordered pair's key (`rateShown`'s once-per-stretch co-use links). */
@@ -1381,9 +1385,15 @@ export class Counterpart {
     const chosen = new Map<string, MemoryHere[]>();
     for (const [key, held] of out) {
       held.sort((a, b) => a.tier - b.tier || b.at - a.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-      chosen.set(key, held.slice(0, ELSEWHERE_TITLES_MAX).map(({ id, title, at }) => ({ id, title, at })));
+      chosen.set(key, held.slice(0, ELSEWHERE_TITLES_MAX).map(({ id, title, at }) => this.memoryHere(id, title, at)));
     }
     return chosen;
+  }
+
+  /** A memory another folder's or session's line names, and what the line may say of it (`core/said-line.ts`). */
+  private memoryHere(id: string, title: string, at: number): MemoryHere {
+    const row = this.store.row(id);
+    return { id, title, at, ...(row === undefined ? {} : { says: (words: string) => quoted(row, words) }) };
   }
 
   /**
@@ -1438,7 +1448,7 @@ export class Counterpart {
         model: s.model ?? null,
         startedAt: opts.startedSince && s.startedAt < since ? null : s.startedAt,
         lastAt: s.lastAt,
-        titles: held.slice(0, ELSEWHERE_TITLES_MAX).map(({ id: mid, title, at }) => ({ id: mid, title, at })),
+        titles: held.slice(0, ELSEWHERE_TITLES_MAX).map(({ id: mid, title, at }) => this.memoryHere(mid, title, at)),
       });
     }
     return out;

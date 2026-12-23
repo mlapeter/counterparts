@@ -806,7 +806,10 @@ export const ELSEWHERE_QUIET_MS = 2 * 60 * 60 * 1000;
 /** A memory an elsewhere line names: its id, its title (or first words), when it was written. */
 export interface MemoryHere {
   readonly id: string;
+  /** Its title, or its first line; what the line prints of it, once cut, is `says`. */
   readonly title: string;
+  /** The words quoted, given the title as cut (`core/said-line.ts#quoted`; 2026-12-23). Absent: those. */
+  readonly says?: (words: string) => string;
   readonly at: number;
 }
 
@@ -1048,16 +1051,22 @@ function chapterWords(c: ChapterHere): string {
  * Each title one line (`excerpt`), at most `ELSEWHERE_TITLE_BYTES`.
  */
 function countWords(memories: number, titles: readonly MemoryHere[] | undefined, shown: number): string {
-  const listed = (titles ?? []).slice(0, Math.max(0, shown)).map((m) => `"${excerpt(m.title, ELSEWHERE_TITLE_BYTES)}" (${m.id})`);
+  const listed = (titles ?? []).slice(0, Math.max(0, shown)).map((m) => `"${titleSaid(m)}" (${m.id})`);
   const n = Math.max(memories, listed.length);
   if (n === 0) return "";
   const count = `, ${String(n)} ${n === 1 ? "memory" : "memories"}`;
   return listed.length === 0 ? count : `${count}: ${listed.join(", ")}`;
 }
 
+/** A memory's title in a list of them. */
+function titleSaid(m: MemoryHere): string {
+  const words = excerpt(m.title, ELSEWHERE_TITLE_BYTES);
+  return m.says?.(words) ?? words;
+}
+
 /** A session's titles as the "Here, also open" clause says them: `: "…" (mem_…), "…" (mem_…)`, or nothing. */
 function titleWords(titles: readonly MemoryHere[], shown: number): string {
-  const listed = titles.slice(0, Math.max(0, shown)).map((m) => `"${excerpt(m.title, ELSEWHERE_TITLE_BYTES)}" (${m.id})`);
+  const listed = titles.slice(0, Math.max(0, shown)).map((m) => `"${titleSaid(m)}" (${m.id})`);
   return listed.length === 0 ? "" : `: ${listed.join(", ")}`;
 }
 
