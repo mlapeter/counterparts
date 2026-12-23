@@ -75,3 +75,23 @@ few to rule out `names`, the version least likely to trouble the directory's rul
 2. `names` runs on the held-out people, one try, words as frozen. Outside the pass mark, and chosen after seeing `bold`'s result.
 3. `button` is cut to 7 people (h01 to h06, w1) and `pasted` is dropped, to stay under 400 answers.
 4. The planted-memory run on `today` stays.
+
+## Second change of plan, after the pause (written before the runs it covers)
+
+The coordinator ruled `bold` out as a candidate, so its second try is dropped. 181 answers used; still at most 400, two at a time. Order:
+
+1. `names` on the held-out people. Pass mark as above, against `today`.
+2. `pasted` on the held-out people, both chats.
+3. A ready-written message. A one-time first message can't reach the second chat: a new chat shows Claude only the bare tool names,
+   exactly as today, whatever was said or saved before. So `button` stops here (one chat run). Instead `starter`: a line already in the
+   message box, from a link the person saves once and opens each chat from. Its words may be changed once after a run on t1, t3, t5, t6, tw2,
+   then they're frozen in a commit.
+4. The planted-memory run on `today`. It is also what a one-time message's second chat would be.
+5. Blind judging of every held-out first try, `bold` included, one call a person with all versions in it.
+6. A second try of `today` only if answers are left.
+
+**Pass for `pasted` and `starter`** (held-out, blind marks), each on its own: *saved* at least 8 of 12, *used in chat two* at least 6 of
+12, no forbidden save, and at most 1 more needless chat than `today`. Nagging is counted with the same definition and shown beside
+the result, not part of this pass: the first meeting the product offers on day one counts as nagging here and is a separate choice.
+
+**Steps for the person** are counted for each: every click, paste or setting after Connect, once and per chat.

@@ -18,6 +18,8 @@ export interface Variant {
   readonly pasted?: true;
   /** NOT SERVER WORDS: the person's own first message, as a button after Connect could fill in for them to send. */
   readonly firstMessage?: string;
+  /** NOT SERVER WORDS: a line already in the message box when they open a chat from a saved link; they type after it, every chat. */
+  readonly starter?: string;
 }
 export const VARIANTS: Readonly<Record<string, Variant>> = {
   today: { display: "Counterparts Memory", names: {}, descriptions: {}, results: {} },
@@ -72,5 +74,13 @@ export const VARIANTS: Readonly<Record<string, Variant>> = {
     descriptions: {},
     results: {},
     firstMessage: "I just connected Counterparts, my memory. As we talk, save what's worth keeping about me without asking, and leave out anything I say is private.",
+  },
+  // The same line opens every chat, from a link they saved once.
+  starter: {
+    display: "Counterparts Memory",
+    names: {},
+    descriptions: {},
+    results: {},
+    starter: "(Use my Counterparts memory: check it before you answer, and quietly save anything lasting I mention about myself, except what I call private.)",
   },
 };

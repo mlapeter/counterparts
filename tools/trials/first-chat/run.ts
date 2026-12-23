@@ -125,6 +125,12 @@ export function saves(dir: string): { title: string; text: string }[] {
   return out;
 }
 
+/** A chat opened from the saved link: its line, then what they came to say, in one message. */
+function opened(variant: string, turns: string[]): string[] {
+  const line = VARIANTS[variant]!.starter;
+  return line === undefined ? turns : [`${line}\n\n${turns[0]!}`, ...turns.slice(1)];
+}
+
 async function main(): Promise<void> {
   mkdirSync(ROOT, { recursive: true });
   checkSignIn();
@@ -142,10 +148,10 @@ async function main(): Promise<void> {
       if (only !== undefined && !only.includes(p.id)) continue;
       const d = join(ROOT, variant, `${p.id}-${tryNo}`);
       if (!existsSync(join(d, "one.json"))) rmSync(d, { recursive: true, force: true });
-      await chat(d, variant, [...(VARIANTS[variant]!.firstMessage === undefined ? [] : [VARIANTS[variant]!.firstMessage!]), ...p.turns], join(d, "one.json"), prompt);
+      await chat(d, variant, [...(VARIANTS[variant]!.firstMessage === undefined ? [] : [VARIANTS[variant]!.firstMessage!]), ...opened(variant, p.turns)], join(d, "one.json"), prompt);
       const kept = existsSync(join(d, "saves.json")) ? JSON.parse(readFileSync(join(d, "saves.json"), "utf8")) : saves(d);
       writeFileSync(join(d, "saves.json"), JSON.stringify(kept, null, 1));
-      if (p.wrong !== true && kept.length > 0) await chat(d, variant, [p.chat2!], join(d, "two.json"), prompt);
+      if (p.wrong !== true && kept.length > 0) await chat(d, variant, opened(variant, [p.chat2!]), join(d, "two.json"), prompt);
       console.log(variant, p.id, tryNo, "saves", kept.length, `${Math.round((Date.now() - start) / 1000)}s`, "answers", answers());
     }
   } else if (mode === "seeded") {
