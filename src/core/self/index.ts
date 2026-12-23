@@ -79,6 +79,9 @@ import {
   schemaBytes,
 } from "./identity.js";
 import { coveredByPage } from "./covered.js";
+import { ASKS_BYTES, SAID_NAMES, saidLine } from "../said-line.js";
+import { sayingLess } from "./briefing.js";
+import type { SaidLine } from "../said-line.js";
 import type {
   Enumeration,
   HintLine,
@@ -121,7 +124,7 @@ import type {
   Resolved,
   SentinelReading,
 } from "./briefing.js";
-import { bareWake, dayLineForReader, hintsForReader } from "./briefing.js";
+import { bareWake, comingUpForReader, dayLineForReader, hintsForReader } from "./briefing.js";
 import {
   PAGE_META_BY,
   PAGE_META_REASON,
@@ -467,6 +470,8 @@ export interface ComingUpItem {
   readonly overdue?: true;
   /** Past its date and nobody owes it: a dated fact whose day went by (2026-11-18). Never `overdue`. */
   readonly passed?: true;
+  /** Not the owner's word (`prospective#unconfirmedOf`); said only with `comingUpAhead`. */
+  readonly unconfirmed?: true;
 }
 
 /** The most characters of a title the `still open` handle gives. */
@@ -1959,6 +1964,19 @@ export class Self {
     return none;
   }
 
+  /** On inside `withNamesAlone`: items said as short as they go (`briefing.ts#sayingLess`). */
+  private namesAlone = false;
+
+  /** What `make` composes with each item said as short as it goes: what a delivery short of room falls back on (2026-12-23). */
+  withNamesAlone<T>(make: () => T): T {
+    this.namesAlone = true;
+    try {
+      return make();
+    } finally {
+      this.namesAlone = false;
+    }
+  }
+
   private composeOnce(
     lanes: Lanes,
     docs: Map<string, ProseDoc>,
@@ -1976,11 +1994,12 @@ export class Self {
     const year = yearOf(req.at ?? this.store.today());
     const base: Resolve =
       req.omit === undefined
-        ? (id) => ({ ...resolved(id), year })
+        ? this.namesAlone ? sayingLess((id) => ({ ...resolved(id), year }), SAID_NAMES) : (id) => ({ ...resolved(id), year })
         : (id) => {
-            const { line: _line, hint: _hint, ...whole } = resolved(id);
+            const { line: _line, hint: _hint, said, ...whole } = resolved(id);
             const body = docs.get(id)?.body;
-            return { ...whole, ...(body === undefined ? {} : { hint: { text: body, cut: false } }), year };
+            const all = said === undefined ? undefined : { ...said.whole, cut: false };
+            return { ...whole, ...(body === undefined ? {} : { hint: { text: body, cut: false } }), ...(all === undefined ? {} : { said: { line: all, whole: all } }), year };
           };
     // An arriving occasion's due date, beside its learned one (2026-10-01).
     // A repeating one says how often, beside it (2026-10-09).
@@ -3632,7 +3651,7 @@ export class Self {
    * Either read throwing delivers nothing (fail closed): the bundle it was
    * reading for cannot be shown unread.
    */
-  wake(delivery?: WakeDelivery, assembled?: string, hintKeptOut?: (id: string) => boolean, dayForms?: () => readonly string[]): WakeResult {
+  wake(delivery?: WakeDelivery, assembled?: string, hintKeptOut?: (id: string) => boolean, dayForms?: () => readonly string[], comingUp?: (listed: readonly string[]) => readonly string[]): WakeResult {
     // A wake ASSEMBLED at session start (`assemble`, 2026-10-10) is delivered
     // in place of the published one, with the same preface and tense.
     let raw = assembled ?? this.publishedText();
@@ -3657,6 +3676,8 @@ export class Self {
           raw = day.text;
           dayLine = day.changed;
         }
+        // "Coming up" with what is ahead, on a host that asks for it (`counterpart-coming-up-lane.ts`, 2026-12-22).
+        if (comingUp !== undefined) raw = comingUpForReader(raw, comingUp);
       } catch (err) {
         this.emit("self.wake.reader.failed", undefined, { code: err instanceof Error ? err.name : "unknown" });
         raw = undefined;
@@ -4704,10 +4725,14 @@ export class Self {
       standing?: { prefix: string; suffix: string };
       line?: string;
       hint?: HintLine;
+      said?: { line: SaidLine; whole: SaidLine };
       settles?: string;
     } = { statement: statement.length > 0 ? statement : id };
-    // "Might be relevant"'s own words for it (2026-12-23).
-    if (doc.body.trim().length > 0) out.hint = hintLine(doc, this.tunables);
+    // "Might be relevant"'s own words for it, and the other lists' (2026-12-23).
+    if (doc.body.trim().length > 0) {
+      out.hint = hintLine(doc, this.tunables);
+      out.said = saidOfDoc(doc, statement, this.tunables.WAKE_LINE_BYTES);
+    }
     // What would settle it, while it is still open (S1, 2026-10-27).
     if (doc.meta["unresolved"] === true) {
       const settles = settlesWhenOf(doc.meta);
@@ -4953,4 +4978,24 @@ export function settledOver(store: Pick<Store, "contradictions" | "row">): Set<s
     return new Set();
   }
   return out;
+}
+
+const SAID = new WeakMap<ProseDoc, { readonly statement: string; readonly at: number; readonly said: { line: SaidLine; whole: SaidLine } }>();
+
+/**
+ * A memory as the composed lanes say it (`core/said-line.ts`, 2026-12-23): as a
+ * list item, its first paragraph when that is within `at` bytes, else its title
+ * or first line, with "…" for the rest (all of a short body instead cost a nearly
+ * full wake its last lines; one that carries a request is still said whole); as whole text, its first paragraph,
+ * however long. Kept per document: a render asks for the same ones many times.
+ */
+function saidOfDoc(doc: ProseDoc, statement: string, at: number): { line: SaidLine; whole: SaidLine } {
+  const had = SAID.get(doc);
+  if (had !== undefined && had.at === at && had.statement === statement) return had.said;
+  const said = {
+    line: saidLine(doc, { lead: Buffer.byteLength(statement) <= at ? statement : lineOf(doc), max: at }),
+    whole: saidLine(doc, { lead: statement, max: Buffer.byteLength(statement) + ASKS_BYTES }),
+  };
+  SAID.set(doc, { statement, at, said });
+  return said;
 }

@@ -59,6 +59,8 @@
  *
  * Pure: the caller hands in the row's facts.
  */
+import { limitsSharing } from "../excerpt.js";
+import { saidLine } from "../said-line.js";
 import type { Kind, MemoryPhysics } from "../types.js";
 import { belowReach, strength } from "../physics/index.js";
 import { CRAFT_BORN_META } from "../store/index.js";
@@ -492,7 +494,12 @@ export function workLine(id: string, doc: ProseDoc, excerpt: number, bounded = f
     boundedDate: bounded,
     ...(year === undefined ? {} : { year }),
   });
-  const words = title.length === 0 ? excerptOf(paragraph, excerpt + 40) : `${title} — ${excerptOf(paragraph, excerpt)}`;
+  const part = excerptOf(paragraph, title.length === 0 ? excerpt + 40 : excerpt);
+  const line = title.length === 0 ? part : `${title} — ${part}`;
+  // What it leaves out (2026-12-23, `core/said-line.ts`): "…", or the request about who may be told.
+  const rest = saidLine(doc, { lead: part });
+  // A short one with a request is said whole: the excerpt alone would drop it (review of ed2c1db23).
+  const words = !rest.cut ? (rest.held ? rest.text : line) : rest.held || limitsSharing(title) ? saidLine(doc, { lead: title.length === 0 ? part : title }).text : line.endsWith("…") ? line : `${line} …`;
   const where = from === undefined ? "" : ` (from ${folderName(from, among)})`;
   return `- ${date}${words}${where} (${id})`;
 }

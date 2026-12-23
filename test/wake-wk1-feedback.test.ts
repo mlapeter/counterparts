@@ -144,12 +144,12 @@ describe("2 and 3. Coming up, through the session-start hook", () => {
     c.close();
     const block = section(hook(), "Coming up:");
     const lines = block.split("\n");
-    expect(lines[1]).toBe(`- Due today (${md(addDays(today, -6))}–${md(today)}) · Send the seed catalogue order [${closing}]`);
+    expect(lines[1]).toBe(`- Due today (${md(addDays(today, -6))}–${md(today)}) · Send the seed catalogue order … [${closing}]`);
     expect(lines[2]).toBe(`- 2 days overdue · Fix the cold frame hinge [${late}]`);
     expect(lines[3]).toBe(`- ${md(addDays(today, 2))} · Pick up the frost cloth [${soon}]`);
-    expect(lines[4]).toBe(`- Due by ${md(addDays(today, 28))} (window open) · Decide on the retirement plan [${window}]`);
+    expect(lines[4]).toBe(`- Due by ${md(addDays(today, 28))} (window open) · Decide on the retirement plan … [${window}]`);
     expect(block).not.toMatch(/Due today \([^)]*\) · Decide/);
-    expect(lines[5]).toBe(`- Was ${md(addDays(today, -6))} · Claim 1 hit: took the neighbour's story as mine [${result}]`);
+    expect(lines[5]).toBe(`- Was ${md(addDays(today, -6))} · Claim 1 hit: took the neighbour's story as mine … [${result}]`);
     expect(block).not.toContain(older);
     expect(block).toContain('1 passed; recall "coming up")');
   });
@@ -158,7 +158,7 @@ describe("2 and 3. Coming up, through the session-start hook", () => {
     const { c, today } = brain();
     const trip = memory(c, "The coast trip runs over the long weekend.", { title: "Coast trip", eventDate: `${addDays(today, -1)}..${addDays(today, 3)}`, learnedOn: addDays(today, -20) });
     c.close();
-    expect(section(hook(), "Coming up:").split("\n")[1]).toBe(`- Through ${md(addDays(today, 3))} · Coast trip [${trip}]`);
+    expect(section(hook(), "Coming up:").split("\n")[1]).toBe(`- Through ${md(addDays(today, 3))} · Coast trip … [${trip}]`);
   });
 
   test("an overdue open item leads; a passed result beside it reads Was after it, nothing hidden", () => {
@@ -170,7 +170,7 @@ describe("2 and 3. Coming up, through the session-start hook", () => {
     const lines = block.split("\n");
     // Open, so it says when it was last written (P8 §4).
     expect(lines[1]).toMatch(new RegExp(`^- 3 days overdue · Hear back about the hinge part · updated \\d\\d-\\d\\d \\[${open}\\]$`));
-    expect(lines[2]).toMatch(/^- Was \d\d-\d\d · Claim 2 can't fail, says the reviewer \[mem_/);
+    expect(lines[2]).toMatch(/^- Was \d\d-\d\d · Claim 2 can't fail, says the reviewer … \[mem_/);
   });
 });
 
@@ -194,10 +194,10 @@ describe("2 and 3. Coming up, through claude.ai's wake tool", () => {
     await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "claude-ai", version: "0.1.0" } });
     const woke = (await rpc("tools/call", { name: "wake", arguments: {} }))["result"] as { content: { text: string }[] };
     const text = woke.content[0]?.text ?? "";
-    expect(text).toContain(`- Due by ${md(addDays(today, 28))} (window open) · Decide on the retirement plan [${window}]`);
+    expect(text).toContain(`- Due by ${md(addDays(today, 28))} (window open) · Decide on the retirement plan … [${window}]`);
     expect(text).not.toContain(`Due today (${md(addDays(today, -18))}`);
     // The result is listed, last, as what it was.
-    expect(text).toContain(`- Was ${md(addDays(today, -7))} · Claim 1 hit: took the neighbour's story as mine [${result}]`);
+    expect(text).toContain(`- Was ${md(addDays(today, -7))} · Claim 1 hit: took the neighbour's story as mine … [${result}]`);
     expect(text.indexOf(`[${window}]`)).toBeLessThan(text.indexOf(`[${result}]`));
   });
 });

@@ -662,19 +662,49 @@ export function hintsForReader(text: string, listed: readonly string[] | null, k
 }
 
 /**
+ * THE PUBLISHED BUNDLE'S "COMING UP", MADE AGAIN AT DELIVERY (2026-12-22, `counterpart-coming-up-lane.ts`). `make` is
+ * handed the lane's listed lines (none when it has no lane, or only its count) and answers the whole lane, heading
+ * and all, or nothing for no lane. It takes the lane's own place, else the foot, where the lane is composed. Found
+ * as `hintsForReader` finds its lane: below the page's end line, after a blank one. Counts restated. Pure.
+ */
+export function comingUpForReader(text: string, make: (listed: readonly string[]) => readonly string[]): string {
+  const lines = text.split("\n");
+  const pageEnds = new Set<string>(Object.values(PAGE_END_LINES));
+  const floor = lines.reduce((at, l, i) => (pageEnds.has(l) ? i : at), 0);
+  const heads = headingsOf("horizon");
+  let h = -1;
+  for (let i = lines.length - 2; i > floor && h < 0; i--) {
+    const l = lines[i] ?? "";
+    if (lines[i - 1] === "" && (heads.includes(l) || collapsedLane(l) === "horizon")) h = i;
+  }
+  let end = h;
+  while (h > 0 && end < lines.length && lines[end] !== "") end++;
+  const bullets = (ls: readonly string[]): string[] => ls.filter((l) => l.startsWith("- "));
+  const was = h < 0 ? [] : bullets(lines.slice(h, end));
+  const made = make(was);
+  if (h < 0 && made.length === 0) return text;
+  let body: string[];
+  if (h < 0) {
+    const foot = lines.length - 1;
+    body = [...lines.slice(0, foot), ...(lines[foot - 1] === "" ? [] : [""]), ...made, "", ...lines.slice(foot)];
+  } else body = made.length === 0 ? [...lines.slice(0, h - 1), ...lines.slice(end)] : [...lines.slice(0, h), ...made, ...lines.slice(end)];
+  return restated(text, body, was.length - bullets(made).length, "horizon");
+}
+
+/**
  * A published bundle's lines, changed for one reader, joined again: on a
  * clean render both byte counts re-solved, and `elements=` and the
- * sentinel's `hints=` lowered by `gone` listed hints; on a damaged one the
+ * sentinel's `hints=` (or `lane`'s) lowered by `gone` listed items (raised by a negative one); on a damaged one the
  * stated counts left as they were, so the damage stays readable
  * (`applyPreface`'s reason). Pure.
  */
-function restated(original: string, body: readonly string[], gone: number): string {
+function restated(original: string, body: readonly string[], gone: number, lane: "hints" | "horizon" = "hints"): string {
   const intact = readSentinel(original).intact && OPEN_RE.test(original.split("\n", 1)[0] ?? "");
   if (!intact) return body.join("\n");
   const lower = (line: string, field: string): string =>
     gone === 0 ? line : line.replace(new RegExp(`\\b${field}=(\\d+)`), (_m, n: string) => `${field}=${String(Math.max(0, Number(n) - gone))}`);
   const open = lower(body[0] ?? "", "elements");
-  const tail = lower(lower(body[body.length - 1] ?? "", "elements"), "hints");
+  const tail = lower(lower(body[body.length - 1] ?? "", "elements"), lane);
   const build = (stated: string): string[] => [
     open.replace(BYTES_FIELD, `bytes=${stated}`),
     ...body.slice(1, -1),

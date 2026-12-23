@@ -3905,6 +3905,38 @@ behind. A second chat within the day had none of the first one's facts; the thir
 - **Hosted only, by an option (`keepsWakeFresh`), not by the host's name:** the local remote door is `claude-ai` too, and
   local installs keep their wakes as they were.
 
+## 2026-12-23 — one rule for what a list leaves out
+
+- **Titles stay titles.** The rule asked for was "whole if it fits". Printing whole every body of 240 bytes or less cost
+  a nearly full wake on the older road its "Work here", "Today, elsewhere" and two "Coming up" lines, and 2,870 bytes a
+  week. So a memory is said whole only when it is short AND limits who may be told; the rest keep their title or first
+  paragraph, with "…" and the id. WF1's "titles and ages" for "Since the last night" stands, with the id it lacked.
+- **Measured** on an invented store with a page, seven session starts, nine page sizes and mixes, both roads: no section
+  has fewer lines than before in any. The shape: 72 of 292 lines differ, about 115 bytes a wake (220 with private
+  memories in the lists); the older road: 42 of 261, about 26 bytes.
+- **Short of room, in the shape,** a section first turns a long request into `CONDITION_LINE`, then drops the "…" and
+  the new ids (`terse`), and its extra room for them (`MARKS_ROOM`) with it.
+- **On the older road** the same is done twice. In the composition (`briefing.ts#render`), when an item would be trimmed for
+  the marks. And at the delivery (`Counterpart#leanerWake`), because "Work here" and the folder's block are spliced in after
+  it: when something was trimmed or doesn't fit, the wake is assembled again with names alone, and that one is taken if it
+  carries more. The second assembly costs 40-60 ms on 6,000 memories; a wake with room for everything skips it.
+- **The newest handoff** says its words with the request after them ("(further down) …"), up to `ASKS_BYTES`, or the neutral
+  line for both. A note ("it holds a condition further down") stood there first: the words were still bare beside it, and its
+  47 bytes, reserved with the block, pushed an item due today out of a nearly full wake. The reserve is now sized to the words
+  alone (`standsLadder`'s `bare`), so what this rule adds takes the block's own room.
+- **Searched once.** The shape lays its sections out dozens of times; searching each handoff each time made a wake with three
+  of them take 233 ms where it took 19 (review). Remembered (`asksPast`, `sayHandoff`, `plainWords`): 18, against 13 before.
+- **Items are counted, not lines**, when a section is asked whether it lost one: "(1 more here; recall …)" is a line too.
+- **What is left.** 176 wakes, eleven page sizes, four ceilings: every dated, open and "Elsewhere" item listed before is
+  listed now. Two lose a "Work here" line.
+- **The phrases** (`core/excerpt.ts`) decide all of this, and a review found they knew 11 of its 33 plain requests. Widened,
+  they knew 43 of 60 written by somebody who hadn't seen them (28 before), and took 5 of that set's 60 ordinary sentences
+  for requests (8 before). Those misses were then added too, so expect about three in four of what people really write.
+  A wrong yes shows a sentence more; a wrong no shows a private fact bare. `needs` skips a pattern whose words aren't there.
+- **A reminder's own line** ("Their reminder — …") is cut at 120 characters by the host, so the request is added after the cut
+  (`PlainReminder.asks`); joined before it, as first written, it was cut off again. Past `ASKS_BYTES` (a body with no stops is
+  one sentence) the model's copy is the neutral line and the person's their own words. No "…": it is passed on as said.
+
 ## 2026-12-23 — a store with no page fills "Might be relevant" from below the floor
 
 (Second review.) Leaving a memory out of the hints is not enough: "Where this folder stands: …, no chapter — "…""
