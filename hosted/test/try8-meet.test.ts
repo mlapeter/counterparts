@@ -274,11 +274,11 @@ describe("TRY8: every host's tool list unchanged", () => {
   test("claude.ai, Claude Code, Desktop, Codex and the demo", () => {
     // GAUNTLET-R2 (item 4b): remember's admission says "nothing here asks", not "nothing on claude.ai asks" (-8 bytes);
     // was 65861f8ef3f2adc6 / 30849.
-    assert.equal(sha(toolDefinitions("claude-ai")), "ce0312d31bb439f2"); // #847: recall says facts is the default (was 9c64f0f3f9cf5b51)
-    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 30725); // #847: -110 B (was 30835)
-    assert.equal(sha(toolDefinitions("claude-code")), "91b2b673c60ca6f5"); // #847: recall says facts is the default (was 9aad08fa6c5e48d4)
-    assert.equal(sha(toolDefinitions("claude-desktop")), "9aeb2e0987104322"); // #847: recall says facts is the default (was a737354b808308b9)
-    assert.equal(sha(toolDefinitions("codex")), "91b2b673c60ca6f5"); // #847: recall says facts is the default (was 9aad08fa6c5e48d4)
-    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "90880a444f499f2b"); // #847: the demo serves the same recall words (was eaa85e441f5d6e2c)
+    assert.equal(sha(toolDefinitions("claude-ai")), "d340ff0a0009ef5b"); // `updates` says the old text leaves view (was ce0312d31bb439f2)
+    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 30827); // `updates` says the old text leaves view (was 30725)
+    assert.equal(sha(toolDefinitions("claude-code")), "a993523fd66089c8"); // `updates` says the old text leaves view (was 91b2b673c60ca6f5)
+    assert.equal(sha(toolDefinitions("claude-desktop")), "8524d1ce514e916e"); // `updates` says the old text leaves view (was 9aeb2e0987104322)
+    assert.equal(sha(toolDefinitions("codex")), "a993523fd66089c8"); // `updates` says the old text leaves view (was 91b2b673c60ca6f5)
+    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "6e47218175c672b5"); // `updates` says the old text leaves view (was 90880a444f499f2b)
   });
 });

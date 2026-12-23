@@ -2947,3 +2947,9 @@ memory went out of view with it. The field now adds "The old text leaves view: r
 
 The trim of 2026-11-13 cut `how`'s "the old one fades once and is shown as earlier" for size, not because it misled.
 The risk to watch is the opposite slip: an outdated detail repeated as if it still held.
+
+**Tried the same day, and it didn't do its job** (eight invented people, same chats on master and with the sentence,
+blind marks; branch `spike/keepholds-trial`). Updates that buried a lasting fact found nowhere else: 32 of 105 on
+master, 29 of 97 with it. The bar was half. Nothing got worse: no new memory's text repeated an outdated detail on
+either side. The outdated details found (6 and 2) were all in titles: an update sent without a title keeps the old one
+(`carryTitle`), so a title can say a plan is on over a text saying it is off.
