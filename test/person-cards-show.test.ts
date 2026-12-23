@@ -283,11 +283,13 @@ describe("a card's facts are on the card and nowhere else", () => {
     expect(s.search("Odalys walnuts", 3, undefined, { without: s.cardFactIds() })[0]?.id).toBe(mine);
   });
 
-  test("told in confidence later: off the card, out of recall, and its id opens nothing", async () => {
+  // Said in full, and in a few words that only may cover it.
+  for (const later of ["Odalys asked me not to tell anyone she is allergic to walnuts and pecans.", "Please don't mention the walnuts to anyone."])
+  test(`told in confidence later: off the card, out of recall, and its id opens nothing: ${later}`, async () => {
     const id = w.person("Odalys");
     const made = w.card(id, { facts: [{ text: FACT, source: ORIGIN }, "Keeps bees."] });
     const fact = made.facts[0] as string;
-    w.show("named");
+    w.show("named-and-start");
     const server = new McpServer({ counterpart: w.c, session: WRITER, scope: w.here });
     // While the card shows it, its id opens it.
     expect(JSON.stringify(await server.call("recall", { ids: [fact] }))).toContain(FACT);
@@ -295,7 +297,7 @@ describe("a card's facts are on the card and nowhere else", () => {
     // The record was looked through before the confidence came.
     const key = `person.card.${id}`;
     w.c.store.setMeta(key, JSON.stringify({ ...(JSON.parse(w.c.store.getMeta(key) ?? "{}") as object), checkedAt: Date.now() - 60_000 }));
-    const told = JSON.stringify(await server.call("remember", { content: "Odalys asked me not to tell anyone she is allergic to walnuts and pecans.", said_by: "owner" }));
+    const told = JSON.stringify(await server.call("remember", { content: later, said_by: "owner" }));
     expect(told).not.toContain(fact);
     const got = await doors(S2);
     for (const [door, text] of Object.entries(got)) {
