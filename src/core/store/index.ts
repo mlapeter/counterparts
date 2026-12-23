@@ -5658,6 +5658,15 @@ export class Store {
     );
   }
 
+  /** `memoryTexts`, only the ones written or reworded after `at` (epoch ms): what a person's card has not been checked against (`person-card.ts`). */
+  memoryTextsSince(at: number): { id: string; title: string | null; body: string }[] {
+    return this.ops.all<{ id: string; title: string | null; body: string }>(
+      "SELECT id, title, body FROM memories WHERE type = 'memory' AND body != '' AND (source IS NULL OR source != 'told') AND (created_at > ? OR updated_at > ?) ORDER BY id",
+      at,
+      at,
+    );
+  }
+
   /**
    * The LIVE memories with words, with the lived day each was written on and
    * its kind — the night's name tally reads these (`schemas/names.ts`,
