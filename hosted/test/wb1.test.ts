@@ -520,7 +520,7 @@ describe("WB1: migrate-keys, from HOSTED_KEKS to the volume KEK, sealed key obje
     const hung = join(o.dataRoot, "..", "hung-litestream.sh");
     writeFileSync(hung, `#!/bin/sh\necho $$ >> "${pids}"\nexec sleep 600\n`, { mode: 0o755 });
     const began = Date.now();
-    await assert.rejects(migrateKeys(o.dataRoot, backupOf(objectsOf(o.s3)), { recoveryFingerprint: RECOVERY.fingerprint, litestream: { sidecar, run: litestreamRunner(hung, { PATH: "/usr/bin:/bin" }), proveMs: 6000, restoreMs: 300 } }), /didn't prove[^\n]*nothing was switched/);
+    await assert.rejects(migrateKeys(o.dataRoot, backupOf(objectsOf(o.s3)), { recoveryFingerprint: RECOVERY.fingerprint, litestream: { sidecar, run: litestreamRunner(hung, { PATH: "/usr/bin:/bin" }), proveMs: 1500, restoreMs: 300 } }), /didn't prove[^\n]*nothing was switched/);
     assert.ok(Date.now() - began < 60_000);
     const ran = readFileSync(pids, "utf8").trim().split("\n").map(Number);
     assert.ok(ran.length > 0, "the restore ran");

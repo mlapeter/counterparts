@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
@@ -168,6 +168,17 @@ describe("the hook wake follows a place's setting", () => {
       plain(await tool("scope"));
     }
     writeFileSync(file, JSON.stringify({ version: 1, scopes: {} }));
+    // A folder it can't write in (not when the tests run as root, who can).
+    if (process.getuid?.() !== 0) {
+      chmodSync(dir, 0o500);
+      try {
+        const set = await tool("scope", { mode: "on" });
+        assert.equal(set.out["reason"], "registry-unwritable", set.text);
+        plain(set);
+      } finally {
+        chmodSync(dir, 0o700);
+      }
+    }
     assert.equal((await tool("scope", { mode: "on" })).out["set"], true);
   });
 
