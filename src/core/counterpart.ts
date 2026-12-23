@@ -1647,16 +1647,13 @@ export class Counterpart {
         this.namesAlone = false;
       }
     };
-    const lean = alone(() => this.self.withNamesAlone(() => this.assembleWake(delivery, here, relaxed)));
-    if (lean === null || lean.text === first.text) return null;
-    if (!listsAsMany(first, lean)) return lean;
     // What the preface and its counts add is the same for both.
     const added = result.bytes - first.bytes;
-    const carries = (b: BriefingResult): { rung: number; work: number } => {
+    const carries = (b: BriefingResult): { rung: number; work: number; all: boolean } => {
       this.reportedBudget = budget - added;
       try {
         const plan = this.pointerPlan({ ...result, text: b.text, bytes: b.bytes }, here);
-        if (plan.kind === "as-found") return { rung: 0, work: 0 };
+        if (plan.kind === "as-found") return { rung: 0, work: 0, all: true };
         const rungs = plan.kind === "full" ? plan.rungs : [];
         const at = plan.kind === "full" ? rungs.findIndex((r) => plan.fits(r.block) !== null) : -1;
         const block = rungs[at]?.block;
@@ -1667,13 +1664,19 @@ export class Counterpart {
         };
         let work = plan.work.lines.length;
         while (work > 0 && !fits(work)) work -= 1;
-        return { rung: at < 0 ? rungs.length : at, work };
+        return { rung: at < 0 ? rungs.length : at, work, all: at <= 0 && (at === 0 || rungs.length === 0) && work === plan.work.lines.length };
       } finally {
         this.reportedBudget = budget;
       }
     };
     try {
-      const [a, b] = [carries(first), alone(() => carries(lean))];
+      const a = carries(first);
+      // Nothing trimmed and all of it fits: no second assembly.
+      if (a.all && first.trimmed.length === 0) return null;
+      const lean = alone(() => this.self.withNamesAlone(() => this.assembleWake(delivery, here, relaxed)));
+      if (lean === null || lean.text === first.text) return null;
+      if (!listsAsMany(first, lean)) return lean;
+      const b = alone(() => carries(lean));
       return b.rung < a.rung || (b.rung === a.rung && b.work > a.work) ? lean : null;
     } catch {
       return null;

@@ -3915,9 +3915,16 @@ behind. A second chat within the day had none of the first one's facts; the thir
   has fewer lines than before in any. The shape: 72 of 292 lines differ, about 115 bytes a wake (220 with private
   memories in the lists); the older road: 42 of 261, about 26 bytes.
 - **Short of room, in the shape,** a section first turns a long request into `CONDITION_LINE`, then drops the "…" and
-  the new ids (`terse`). The older road has no such step: a wake within a few bytes of its ceiling could still give up
-  a line to the marks. None did here.
-- **A reminder's own line** ("Their reminder — …") carries the request at any length, and no "…": it is passed on as said.
+  the new ids (`terse`), and its extra room for them (`MARKS_ROOM`) with it.
+- **On the older road** the same is done twice. In the composition (`briefing.ts#render`), when an item would be trimmed for
+  the marks. And at the delivery (`Counterpart#leanerWake`), because "Work here" and the folder's block are spliced in after
+  it: when something was trimmed or doesn't fit, the wake is assembled again with names alone, and that one is taken if it
+  carries more. The second assembly costs 40-60 ms on 6,000 memories; a wake with room for everything skips it.
+- **What is left.** 294 wakes with pages of 4,400 to 7,400 bytes, most of them close to the ceiling: 7 list fewer lines in some
+  section than before. In the four shaped ones a private title gave way to `CONDITION_LINE`, which is longer. The three older
+  ones move between two rungs of the page or of "Coming up".
+- **A reminder's own line** ("Their reminder — …") is cut at 120 characters by the host, so the request is added after the cut
+  (`PlainReminder.asks`); joined before it, as first written, it was cut off again. No "…": it is passed on as said.
 
 ## 2026-12-23 — a store with no page fills "Might be relevant" from below the floor
 

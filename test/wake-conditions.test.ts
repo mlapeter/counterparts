@@ -245,6 +245,35 @@ test("what was planned since a handoff, on the older road: the neutral line", as
   expect(wake).toContain(`Since this handoff: ${CONDITION_LINE} (planned, ${id}).`);
 });
 
+test("near the ceiling, on the older road, a longer line doesn't cost the wake one of \"Work here\"", async () => {
+  shape(false);
+  start(0);
+  for (let i = 0; i < 4; i++) {
+    await remember(0, `Shelf ${String(i)} is up. ${MORE}`, { about: "work", title: `Shelf ${String(i)} is up, and level with the one beside it` });
+    await remember(0, `Shelf ${String(i)} is to be looked at again. ${MORE}`, { title: `Look at shelf ${String(i)} again`, eventDate: new Date(clock + (i + 1) * 86_400_000).toISOString().slice(0, 10) });
+    clock += 1_000;
+  }
+  await turnEnd(0);
+  clock += 60_000;
+  const real = Object.getPrototypeOf(c) as { leanerWake: unknown };
+  const seam = c as unknown as { leanerWake: unknown };
+  const listed = (wake: string): number => wake.split("\n").filter((l) => l.includes(" · ") && /shelf \d/i.test(l)).length;
+  let kept = 0;
+  let n = 1;
+  for (let size = 5_600; size <= 7_600; size += 40) {
+    c.self.revisePage(`## Core\n\n${"I keep the bench tidy. ".repeat(400).slice(0, size)}`, { by: "owner", reason: `size ${String(size)}` });
+    c.rebrief({ budgetBytes: BUDGET, at: today() });
+    seam.leanerWake = () => null;
+    const without = listed(start(n++));
+    seam.leanerWake = real.leanerWake;
+    const wake = start(n++);
+    expect(Buffer.byteLength(wake)).toBeLessThanOrEqual(BUDGET + 200);
+    expect([size, listed(wake) >= without]).toEqual([size, true]);
+    if (listed(wake) > without) kept += 1;
+  }
+  expect(kept).toBeGreaterThan(0);
+}, 60_000);
+
 describe("the rule itself", () => {
   test("nothing left out is as it was; a request is never dropped; the line keeps to its bytes", () => {
     expect(saidLine({ body: "The kettle is violet." }, { lead: "The kettle is violet" })).toEqual({ text: "The kettle is violet", cut: false, held: false });
