@@ -53,7 +53,7 @@ import { lastExchange, quoteOf, LAST_EXCHANGE_HANDLE } from "./handoff/last-exch
 import { LAST_HERE_LIFE_DAYS, chaptersOn, placeWords } from "./handoff/last-here.js";
 import type { ChapterHere } from "./handoff/last-here.js";
 import { SHAPED_CONTEXT, WAKE_BYTE_COUNTS, flatten, fixedPointTotal, prefaceLine, WAKE_SYSTEM } from "./self/briefing.js";
-import { byteLength, hintWithheld } from "./self/identity.js";
+import { byteLength } from "./self/identity.js";
 import { readSentinel, settledOver } from "./self/index.js";
 import { WAKE_SHAPE_LIMITS as SHAPE } from "./self/tunables.js";
 import type { WakeDelivery, WakeResult } from "./self/index.js";
@@ -572,13 +572,7 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
   );
   const retold = new Set([...toldToday].filter((id) => !shownEarlier.has(id)));
   const later = scope.length === 0 ? null : safe(() => sinceHere(cp, scope, since, { handoffSession: newest?.session ?? null, handoffAt: newestAt, reader, lead: lead5, chapters: chaptersHere, skip: cueIds, folders: hereFolders, closing: sunkClosing }), null);
-  // With no page, "Since, here" leaves to the hints what they list; one they leave out for its request about who may be told isn't said here instead (2026-12-23).
-  const noPage = safe(() => cp.self.page() === null, false);
-  const leftOut = (id: string): boolean => {
-    const r = noPage ? store.row(id) : undefined;
-    return r !== undefined && hintWithheld({ body: r.body, ...(r.title === null ? {} : { title: r.title }) }, cp.self.tunables);
-  };
-  const sinceAged = (later?.items ?? []).filter((s) => s.chapter || !leftOut(s.id)).map((s) => ({ ...s, age: ageOf(s.chapter ? s.at : Math.min(s.at, factAt(s.id))) }));
+  const sinceAged = (later?.items ?? []).map((s) => ({ ...s, age: ageOf(s.chapter ? s.at : Math.min(s.at, factAt(s.id))) }));
   const open = safe(() => cp.self.stillOpen(day, cp["threadReader"](here?.scope, here?.exportsFrom), ownerParked(store, day)), { items: [], parked: 0 });
   const lane = safe(() => laneHeld(store, day), (_id: string) => null as "waiting" | "parked" | null);
   const folders = ourFolders;
@@ -660,10 +654,11 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
   const spareOn = new Set<SectionKey>();
   // WHAT A LINE LEAVES OUT (2026-12-23, `said-line.ts`): "…" and the id, and a
   // request about who may be told stays with the words or stands in their place.
-  // A section in `terse` is short of room: its lines are the names alone, as they
-  // were, so no line is lost to a longer one; a memory with such a request is then
-  // `CONDITION_LINE`, never its name.
-  const terse = new Set<SectionKey>();
+  // A section short of room says less, so no line is lost to a longer one (`terse`):
+  // at 1, a request is `CONDITION_LINE` and the rest keep "…" and the id; at 2 the
+  // rest are the names alone, as they were. Never a private memory's name.
+  const terse = new Map<SectionKey, number>();
+  const terseAt = (key: SectionKey): number => terse.get(key) ?? 0;
   const saidMemo = new Map<string, SaidLine | null>();
   const say = (key: SectionKey, id: string, lead: string): string => {
     const at = `${id} ${lead}`;
@@ -674,8 +669,9 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
       saidMemo.set(at, s);
     }
     if (s === null) return lead;
-    if (!terse.has(key)) return s.text;
-    return s.held ? (byteLength(s.text) <= byteLength(CONDITION_LINE) ? s.text : CONDITION_LINE) : lead;
+    if (terseAt(key) === 0) return s.text;
+    if (s.held) return byteLength(s.text) <= byteLength(CONDITION_LINE) ? s.text : CONDITION_LINE;
+    return terseAt(key) === 1 ? s.text : lead;
   };
   const holds = (id: string, lead: string): boolean => {
     say("coming", id, lead);
@@ -683,10 +679,11 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
   };
   const sayHandoff = (key: SectionKey, body: string, lead: string): string => {
     const s = saidLine({ title: null, body }, { lead });
-    return !terse.has(key) ? handoffSaid(body, lead) : s.held ? HANDOFF_CONDITION_LINE : lead;
+    if (terseAt(key) === 0 || (terseAt(key) === 1 && !s.held)) return handoffSaid(body, lead);
+    return s.held ? HANDOFF_CONDITION_LINE : lead;
   };
   /** The id a line gained with this rule: left off again, with the "…", when its section is short of room. */
-  const idTail = (key: SectionKey, id: string, lead: string): string => (id.startsWith("mem_") && (!terse.has(key) || saidMemo.get(`${id} ${lead}`)?.held === true) ? ` [${id}]` : "");
+  const idTail = (key: SectionKey, id: string, lead: string): string => (id.startsWith("mem_") && (terseAt(key) < 2 || saidMemo.get(`${id} ${lead}`)?.held === true) ? ` [${id}]` : "");
   // What the handoff lines this compose shows name (B2): read by Still open alone.
   let handoffNamed: ReadonlySet<string> = new Set();
   const blockOf = (lines: readonly string[]): string => (lines.length === 0 ? "" : `${lines.join("\n")}\n\n`);
@@ -1127,9 +1124,8 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
   // A plain reminder's room: its whole body, or its title when told in another session (WK3).
   const plainBytes = cues.filter((c) => c.plain && saysHere(c) && !shownEarlier.has(c.id)).reduce((n, c) => n + byteLength(`- Due today · ${retold.has(c.id) ? say("coming", c.id, c.title) : c.body}${updatedWords(c.id)}${c.settles === null ? "" : ` · settles when ${flatten(c.settles)}`} [${c.id}]\n`), byteLength("Coming up:\n\n"));
   const summaryBytes = dayEnd === null ? 0 : byteLength(`Yesterday, in day's end's words: ${flatten(dayEnd)}\n\n`);
-  const layout = (short: Iterable<SectionKey>): Record<SectionKey, Sec> => {
-    terse.clear();
-    for (const k of short) terse.add(k);
+  const layout = (level: (k: SectionKey) => number): Record<SectionKey, Sec> => {
+    for (const k of ORDER) terse.set(k, level(k));
     spareOn.clear();
     const budgets: Budgets = { ...SHAPE.ROOM, coming: Math.max(SHAPE.ROOM.coming, plainBytes + SHAPE.COMING_PAST_PLAIN), yesterday: Math.max(SHAPE.ROOM.yesterday, summaryBytes) };
     let sec = compose(budgets);
@@ -1169,15 +1165,18 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
     return sec;
   };
   // NO LINE LOST TO A LONGER ONE (2026-12-23): a section that would say more lines
-  // with its names alone says those; were that not enough, every section does.
+  // with its names alone says less of each, a step at a time; were that not enough,
+  // every section says its names alone.
   const linesIn = (s: Sec): number => (s.text.length === 0 ? 0 : s.text.trimEnd().split("\n").length);
-  let sec = layout([]);
-  const brief = layout(ORDER);
-  const fewer = (s: Record<SectionKey, Sec>): SectionKey[] => ORDER.filter((k) => linesIn(s[k]) < linesIn(brief[k]));
-  const short = fewer(sec);
-  if (short.length > 0) {
-    sec = layout(short);
-    if (fewer(sec).length > 0) sec = layout(ORDER);
+  const brief = layout(() => 2);
+  const levels = new Map<SectionKey, number>();
+  let sec = layout(() => 0);
+  for (const last of [false, true]) {
+    const fewer = ORDER.filter((k) => linesIn(sec[k]) < linesIn(brief[k]));
+    if (fewer.length === 0) break;
+    for (const k of fewer) levels.set(k, (levels.get(k) ?? 0) + 1);
+    sec = layout((k) => levels.get(k) ?? 0);
+    if (last && ORDER.some((k) => linesIn(sec[k]) < linesIn(brief[k]))) sec = layout(() => 2);
   }
 
   // ── the wake ──

@@ -4956,16 +4956,17 @@ const SAID = new WeakMap<ProseDoc, { readonly statement: string; readonly at: nu
 
 /**
  * A memory as the composed lanes say it (`core/said-line.ts`, 2026-12-23): as a
- * list item, all of it within `at` bytes, else its first paragraph when that is
- * within them, else its title or first line; as whole text, its first paragraph,
+ * list item, its first paragraph when that is within `at` bytes, else its title
+ * or first line, with "…" for the rest (all of a short body instead cost a nearly
+ * full wake its last lines; one that carries a request is still said whole); as whole text, its first paragraph,
  * however long. Kept per document: a render asks for the same ones many times.
  */
 function saidOfDoc(doc: ProseDoc, statement: string, at: number): { line: SaidLine; whole: SaidLine } {
   const had = SAID.get(doc);
   if (had !== undefined && had.at === at && had.statement === statement) return had.said;
   const said = {
-    line: saidLine(doc, { lead: Buffer.byteLength(statement) <= at ? statement : lineOf(doc), whole: at, max: at }),
-    whole: saidLine(doc, { lead: statement, whole: at, max: Number.POSITIVE_INFINITY }),
+    line: saidLine(doc, { lead: Buffer.byteLength(statement) <= at ? statement : lineOf(doc), max: at }),
+    whole: saidLine(doc, { lead: statement, max: Number.POSITIVE_INFINITY }),
   };
   SAID.set(doc, { statement, at, said });
   return said;

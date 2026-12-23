@@ -56,9 +56,8 @@
  */
 import type { LastHere, LaterHere } from "./last-here.js";
 import type { MemoryStatus, ProseDoc, Store } from "../store/index.js";
-import { limitsSharing } from "../excerpt.js";
 import { isKnownSession, isModelId } from "../types.js";
-import { flattenKeepingBreaks, requestsIn, unbroken } from "../excerpt.js";
+import { flattenKeepingBreaks, limitsSharing, requestsIn, unbroken } from "../excerpt.js";
 
 /** The `meta.role` that makes a schema row a handoff. One per scope and session. */
 export const HANDOFF_ROLE = "handoff";

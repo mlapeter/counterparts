@@ -650,7 +650,7 @@ export const WAKE_SHAPE_KEY = "self.wake_shape";
  */
 export const WAKE_SHAPE_LIMITS = {
   /** Each section's first budget, before the one pass. Draft 5's table; Last night's is above its 350, which a 300-byte line and two titles passed on every case. "Since the last night" (WF1): a heading and three titles of about 90 bytes. */
-  ROOM: { news: 430, folder: 1_380, elsewhere: 600, coming: 700, open: 500, yesterday: 600, night: 450 },
+  ROOM: { news: 440, folder: 1_380, elsewhere: 600, coming: 700, open: 500, yesterday: 600, night: 450 },
   /** Coming up's room past its plain reminders: its door's line, so a plain reminder whole doesn't cost the door. */
   COMING_PAST_PLAIN: 80,
   /** Lead lines, and the bytes they may come to: five lines of about 120 characters, since a handoff is as often one paragraph as a list. */
