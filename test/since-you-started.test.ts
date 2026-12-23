@@ -247,7 +247,7 @@ describe("Since you started", () => {
     // This folder is not named by path; its other open session is (2026-10-20),
     // without its chapter's copy.
     expect(line).toBe(
-      `Since you started (10:00): ${place(THERE)} open since 10:10, 2 memories: "WORKTITLE-oven-offset" (${worktitle}). ` +
+      `Since you started (10:00): ${place(THERE)} open since 10:10, 2 memories: "WORKTITLE-oven-offset …" (${worktitle}). ` +
         "Here, also open: session b0b0b0b3 open since 10:15.",
     );
     for (const never of ["WORKCHAPTER", "proofing timer", "SPANWORDS", "HANDOFFBODY", "NOTNAMED", place(WATCH), place(REST), place(FAR), place(HERE) + " ", place(storeDir)]) {

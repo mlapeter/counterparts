@@ -27,6 +27,11 @@ export const HANDOFF_CONDITION_LINE = "a handoff with a condition: open it first
 /** The most bytes a line takes to carry a request with its words (`self/tunables.ts#WAKE_LINE_BYTES`). */
 export const SAID_LINE_BYTES = 240;
 
+/** How much a section short of room says of each line: all this module gives it, a request as `CONDITION_LINE`, or the names alone. */
+export const SAID_WHOLE = 0;
+export const SAID_SHORT = 1;
+export const SAID_NAMES = 2;
+
 export interface SaidLine {
   readonly text: string;
   /** Something is left out, or stands in for it: the line needs its id. */

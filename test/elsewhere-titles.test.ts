@@ -162,7 +162,7 @@ describe("Today, elsewhere names titles", () => {
     memory(w, at(D2, 8, 30), { session: A, scope: THERE, title: "CHITCHAT the weather turned", body: "It rained.", about: "world" });
     w.set(at(D2, 9));
     expect(wakeLine(w)).toBe(
-      `Today, elsewhere: ${place(THERE)} open since 08:02 (live), 3 memories: "Wake check from the bakery" (${planned}), "Oven seven offset" (${work}).`,
+      `Today, elsewhere: ${place(THERE)} open since 08:02 (live), 3 memories: "Wake check from the bakery …" (${planned}), "Oven seven offset …" (${work}).`,
     );
   });
 
@@ -187,12 +187,12 @@ describe("Today, elsewhere names titles", () => {
     const ok = memory(w, at(D2, 8, 20), { session: A, scope: THERE, title: "The one that may cross", body: "Fine.", about: "work" });
     w.set(at(D2, 9));
     const line = wakeLine(w) ?? "";
-    expect(line).toContain(`"The one that may cross" (${ok})`);
+    expect(line).toContain(`"The one that may cross …" (${ok})`);
     for (const never of ["OFFFOLDER", "PAUSEDFOLDER", "OWNERMARK", "USMARK", "MEMARK", "NIGHTLY", "COPY", "CHITCHAT", "DATED", "OWNSESSION", place(FAR), place(REST)]) {
       expect(line).not.toContain(never);
     }
     // The count is every memory written there today; the titles left out stay home.
-    expect(line).toMatch(/, \d+ memories: "The one that may cross"/);
+    expect(line).toMatch(/, \d+ memories: "The one that may cross …"/);
   });
 
   test("what \"Still open\" lists in this wake is that lane's to name", () => {
@@ -203,7 +203,7 @@ describe("Today, elsewhere names titles", () => {
     w.set(at(D2, 9));
     const line = wakeLine(w) ?? "";
     expect(line).not.toContain("OPENTHREAD");
-    expect(line).toContain(`"Scored the loaves" (${done})`);
+    expect(line).toContain(`"Scored the loaves …" (${done})`);
   });
 
   test("a long title is cut, and with many folders every form stays within its bytes, titles giving way first", () => {
@@ -273,19 +273,19 @@ describe("Since you started names only what is new", () => {
     // The session starts: its wake names the memory already written.
     w.set(at(D2, 10));
     hooks(w).sessionStart({ sessionId: S, scope: HERE, at: D2 } as HookInput);
-    expect(wakeLine(w)).toContain(`"TOLDATWAKE the starter was fed" (${before})`);
+    expect(wakeLine(w)).toContain(`"TOLDATWAKE the starter was fed …" (${before})`);
     expect(prompt(w, at(D2, 10, 1))).toBeUndefined(); // arms
     // Nothing new: no line, however long.
     expect(prompt(w, at(D2, 10, 30))).toBeUndefined();
     // Something new: named, and only it.
     const fresh = memory(w, at(D2, 10, 40), { session: A, scope: THERE, title: "Scored the loaves", body: "Scored.", about: "work", status: "done" });
     const first = prompt(w, at(D2, 10, 45)) ?? "";
-    expect(first).toBe(`Since you started (10:00): ${place(THERE)} open, 1 memory: "Scored the loaves" (${fresh}).`);
+    expect(first).toBe(`Since you started (10:00): ${place(THERE)} open, 1 memory: "Scored the loaves …" (${fresh}).`);
     expect(first).not.toContain("TOLDATWAKE");
     // An hour on: only what came after that line.
     const later = memory(w, at(D2, 11, 0), { session: A, scope: THERE, title: "Second proof started", body: "Proofing.", about: "work" });
     const second = prompt(w, at(D2, 11, 50)) ?? "";
-    expect(second).toBe(`Since 10:45: ${place(THERE)} open, 1 memory: "Second proof started" (${later}).`);
+    expect(second).toBe(`Since 10:45: ${place(THERE)} open, 1 memory: "Second proof started …" (${later}).`);
     expect(second).not.toContain("Scored the loaves");
     // And nothing new after it: nothing.
     expect(prompt(w, at(D2, 13))).toBeUndefined();
@@ -320,10 +320,10 @@ describe("Here, also open: the other sessions in this folder", () => {
     const theirs2 = memory(w, at(D2, 8, 25), { session: P, scope: HERE, title: "Dream throughput numbers", body: "Numbers.", about: "work" });
     w.set(at(D2, 9));
     const forS = hereLine(wakeOf(w, S)) ?? "";
-    expect(forS).toBe(`Here, also open: session 25e12e7d on Fable 5 since 08:10: "Roadmap: the notes module" (${theirs}), "Dream throughput numbers" (${theirs2}).`);
+    expect(forS).toBe(`Here, also open: session 25e12e7d on Fable 5 since 08:10: "Roadmap: the notes module …" (${theirs}), "Dream throughput numbers …" (${theirs2}).`);
     expect(forS).not.toContain(mine);
     const forP = hereLine(wakeOf(w, P)) ?? "";
-    expect(forP).toBe(`Here, also open: session 5e550000 on Opus 5.5 since 08:05: "Reading the wake check" (${mine}).`);
+    expect(forP).toBe(`Here, also open: session 5e550000 on Opus 5.5 since 08:05: "Reading the wake check …" (${mine}).`);
     expect(forP).not.toContain(theirs);
     // With another folder too, the clause follows the folders, and is kept longest.
     recordSession(storeDir, { sessionId: A, scope: THERE, phase: "start", at: at(D2, 8, 40) });
@@ -331,7 +331,7 @@ describe("Here, also open: the other sessions in this folder", () => {
     w.set(at(D2, 9, 5));
     const both = hereLine(wakeOf(w, S)) ?? "";
     expect(both).toStartWith(`Today, elsewhere: ${place(THERE)} open since 08:40 (live)`);
-    expect(both).toContain(`. Here, also open: session 25e12e7d on Fable 5 since 08:10: "Roadmap: the notes module" (${theirs})`);
+    expect(both).toContain(`. Here, also open: session 25e12e7d on Fable 5 since 08:10: "Roadmap: the notes module …" (${theirs})`);
   });
 
   test("the same title gates: no me/us/owner, dated, open-thread, nightly or chit-chat title; an ended session, or one in another folder, is not here", () => {
@@ -351,7 +351,7 @@ describe("Here, also open: the other sessions in this folder", () => {
     const ok = memory(w, at(D2, 8, 40), { session: P, scope: HERE, title: "The one that may show", body: "Fine.", about: "work" });
     w.set(at(D2, 9));
     const line = hereLine(wakeOf(w, S)) ?? "";
-    expect(line).toBe(`Here, also open: session 25e12e7d since 08:10: "The one that may show" (${ok}).`);
+    expect(line).toBe(`Here, also open: session 25e12e7d since 08:10: "The one that may show …" (${ok}).`);
     for (const never of ["OWNERMARK", "USMARK", "CHITCHAT", "OPENTHREAD", "NIGHTLY", "DATED", "ENDEDSESSION", "3c3c3c3c"]) {
       expect(line).not.toContain(never);
     }
@@ -415,7 +415,7 @@ describe("Here, also open: the other sessions in this folder", () => {
     };
     w.set(at(D2, 10));
     const woke = hooks().sessionStart({ sessionId: S, scope: HERE, at: D2 } as HookInput).injection;
-    expect(woke).toContain(`Here, also open: session 25e12e7d since 09:00: "TOLDATWAKE roadmap draft" (${before}).`);
+    expect(woke).toContain(`Here, also open: session 25e12e7d since 09:00: "TOLDATWAKE roadmap draft …" (${before}).`);
     expect(prompt(at(D2, 10, 1))).toBeUndefined(); // arms
     // P is still open and busy with nothing new: no line.
     recordSession(storeDir, { sessionId: P, scope: HERE, phase: "boundary", at: at(D2, 10, 20) });
@@ -423,7 +423,7 @@ describe("Here, also open: the other sessions in this folder", () => {
     // P writes something: named, and only it.
     const fresh = memory(w, at(D2, 10, 40), { session: P, scope: HERE, title: "Roadmap: notes module first", body: "Notes first.", about: "work", status: "planned" });
     const first = prompt(at(D2, 10, 45)) ?? "";
-    expect(first).toBe(`Since you started (10:00): here, also open: session 25e12e7d: "Roadmap: notes module first" (${fresh}).`);
+    expect(first).toBe(`Since you started (10:00): here, also open: session 25e12e7d: "Roadmap: notes module first …" (${fresh}).`);
     expect(first).not.toContain("TOLDATWAKE");
     // A new session opens here: said with its start, an hour on.
     recordSession(storeDir, { sessionId: Q, scope: HERE, phase: "start", at: at(D2, 11, 0) });

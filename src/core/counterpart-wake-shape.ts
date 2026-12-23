@@ -130,7 +130,7 @@ export interface ShapedWake {
 }
 
 /** The splitter lives in `time.ts` (2026-11-17), beside the dated-sentence pick that reads the same sentences. */
-import { CONDITION_LINE, HANDOFF_CONDITION_LINE, saidLine } from "./said-line.js";
+import { CONDITION_LINE, HANDOFF_CONDITION_LINE, SAID_NAMES, SAID_SHORT, SAID_WHOLE, saidLine } from "./said-line.js";
 import type { SaidLine } from "./said-line.js";
 import { datedSentence, firstSentence } from "./time.js";
 export { firstSentence };
@@ -654,10 +654,10 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
   // WHAT A LINE LEAVES OUT (2026-12-23, `said-line.ts`): "…" and the id, and a
   // request about who may be told stays with the words or stands in their place.
   // A section short of room says less, so no line is lost to a longer one (`terse`):
-  // at 1, a request is `CONDITION_LINE` and the rest keep "…" and the id; at 2 the
+  // first a request is `CONDITION_LINE` and the rest keep "…" and the id; then the
   // rest are the names alone, as they were. Never a private memory's name.
   const terse = new Map<SectionKey, number>();
-  const terseAt = (key: SectionKey): number => terse.get(key) ?? 0;
+  const terseAt = (key: SectionKey): number => terse.get(key) ?? SAID_WHOLE;
   const saidMemo = new Map<string, SaidLine | null>();
   const say = (key: SectionKey, id: string, lead: string): string => {
     const at = `${id} ${lead}`;
@@ -668,9 +668,9 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
       saidMemo.set(at, s);
     }
     if (s === null) return lead;
-    if (terseAt(key) === 0) return s.text;
+    if (terseAt(key) === SAID_WHOLE) return s.text;
     if (s.held) return byteLength(s.text) <= byteLength(CONDITION_LINE) ? s.text : CONDITION_LINE;
-    return terseAt(key) === 1 ? s.text : lead;
+    return terseAt(key) === SAID_SHORT ? s.text : lead;
   };
   const holds = (id: string, lead: string): boolean => {
     say("coming", id, lead);
@@ -678,11 +678,11 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
   };
   const sayHandoff = (key: SectionKey, body: string, lead: string): string => {
     const s = saidLine({ title: null, body }, { lead });
-    if (terseAt(key) === 0 || (terseAt(key) === 1 && !s.held)) return handoffSaid(body, lead);
+    if (terseAt(key) === SAID_WHOLE || (terseAt(key) === SAID_SHORT && !s.held)) return handoffSaid(body, lead);
     return s.held ? HANDOFF_CONDITION_LINE : lead;
   };
   /** The id a line gained with this rule: left off again, with the "…", when its section is short of room. */
-  const idTail = (key: SectionKey, id: string, lead: string): string => (id.startsWith("mem_") && (terseAt(key) < 2 || saidMemo.get(`${id} ${lead}`)?.held === true) ? ` [${id}]` : "");
+  const idTail = (key: SectionKey, id: string, lead: string): string => (id.startsWith("mem_") && (terseAt(key) < SAID_NAMES || saidMemo.get(`${id} ${lead}`)?.held === true) ? ` [${id}]` : "");
   // What the handoff lines this compose shows name (B2): read by Still open alone.
   let handoffNamed: ReadonlySet<string> = new Set();
   const blockOf = (lines: readonly string[]): string => (lines.length === 0 ? "" : `${lines.join("\n")}\n\n`);
@@ -1167,15 +1167,15 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
   // with its names alone says less of each, a step at a time; were that not enough,
   // every section says its names alone.
   const linesIn = (s: Sec): number => (s.text.length === 0 ? 0 : s.text.trimEnd().split("\n").length);
-  const brief = layout(() => 2);
+  const brief = layout(() => SAID_NAMES);
   const levels = new Map<SectionKey, number>();
-  let sec = layout(() => 0);
+  let sec = layout(() => SAID_WHOLE);
   for (const last of [false, true]) {
     const fewer = ORDER.filter((k) => linesIn(sec[k]) < linesIn(brief[k]));
     if (fewer.length === 0) break;
-    for (const k of fewer) levels.set(k, (levels.get(k) ?? 0) + 1);
-    sec = layout((k) => levels.get(k) ?? 0);
-    if (last && ORDER.some((k) => linesIn(sec[k]) < linesIn(brief[k]))) sec = layout(() => 2);
+    for (const k of fewer) levels.set(k, (levels.get(k) ?? SAID_WHOLE) + 1);
+    sec = layout((k) => levels.get(k) ?? SAID_WHOLE);
+    if (last && ORDER.some((k) => linesIn(sec[k]) < linesIn(brief[k]))) sec = layout(() => SAID_NAMES);
   }
 
   // ── the wake ──
