@@ -711,7 +711,8 @@ const REMEMBER: ToolSpec = {
       about: ABOUT_PROPERTY,
       kind: KIND_PROPERTY,
       salience: { type: "number", minimum: 0, maximum: 1, description: SALIENCE_TEXT },
-      updates: { type: "string", description: UPDATES_TEXT },
+      // `remember` alone carries feelings across a revision (`server.ts#carryFeelings`); session_end's entries don't.
+      updates: { type: "string", description: `${UPDATES_TEXT} Leave out feelings to carry its feelings over (a correction asks again).` },
       how: HOW_PROPERTY,
       eventDate: EVENT_DATE_PROPERTY,
       remind: REMIND_PROPERTY,

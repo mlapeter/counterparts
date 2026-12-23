@@ -1,1 +1,0 @@
-- **When a saved memory replaces something you said, your counterpart is told those were your words,** so a guess doesn't quietly take their place. The night sees which memories are your words too.

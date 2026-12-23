@@ -32,9 +32,9 @@ export function emotionCensus(store: Store, opts: { sinceDay?: number } = {}): {
   const since = opts.sinceDay ?? Number.MIN_SAFE_INTEGER;
   const row = store["ops"].get<{ with_feelings: number | null; weighted: number | null }>(
     `SELECT
-         SUM(CASE WHEN EXISTS (SELECT 1 FROM feelings f WHERE f.memory_id = m.id) THEN 1 ELSE 0 END) AS with_feelings,
+         SUM(CASE WHEN EXISTS (SELECT 1 FROM feelings f WHERE f.memory_id = m.id${store["notCarriedOn"]("f", "m")}) THEN 1 ELSE 0 END) AS with_feelings,
          SUM(CASE WHEN m.emotional > 0
-                    OR EXISTS (SELECT 1 FROM feelings f WHERE f.memory_id = m.id AND f.strength > 0)
+                    OR EXISTS (SELECT 1 FROM feelings f WHERE f.memory_id = m.id AND f.strength > 0${store["notCarriedOn"]("f", "m")})
                   THEN 1 ELSE 0 END) AS weighted
          FROM memories m
         WHERE m.archived = 0 AND m.superseded_by IS NULL AND m.birth_day >= ?${store["notMergedAway"]("m")}`,

@@ -5322,6 +5322,237 @@ capture); spans' own observer-set-later and wandered-into-an-off-subfolder cases
   raises the note and counts as paused, not late. A second pause before any ask widens the note (over-asking is
   intended); SessionEnd drops it.
 
+### Decided by the C1 builder, 2026-12-16, lightly held (near-copies and re-saves)
+
+- Mike, 2026-12-16 (option 1): at very low novelty the engine keeps the new memory and fades the
+  older as `changed`, recorded, shown in the result, and undoable by the session. Built as
+  `reconsolidation.ts#detectRetelling`, called in core deposit before the slot detector, so
+  `remember`, `session_end`, write-ups and the CLI all get it.
+- Decided by the C1 builder, lightly held: the bar is cos ≥ 0.895 (`RETELL_COSINE`), not 0.9. The
+  /try/ pair the decision was made on measured 0.898 (novelty 0.10 as shown) on the static table,
+  body only. The ROADMAP note's pair "B" (the short "trying to get back into running" against the
+  ankle superset) is 0.725 (novelty 0.28): the stored 0.10 and 0.03 were A1→A2 and A2→B2, which both
+  settle. B as labelled does not.
+- **C1 is now narrower than "novelty under ~0.1": it settles only same-words retellings** (for Mike).
+  A telling that adds one content word ("Prefers aisle seats on long flights." → "…, always.", cos
+  0.968) is not settled, nor one that adds a modal, an amount or an approximation ("might move",
+  "less meat", "almost quit", "about done"), and plain synonyms under the word bar don't count as
+  the same word (car/automobile, sofa/couch, spouse/partner, job/work): those stay two memories.
+  That is the safe side, and the reviews chose it; Mike's one-week review reads how many such
+  near-copies were left standing.
+- The review of #1016 and its delta review (lightly held): meaning and word overlap alone settled
+  different facts at cos 0.90–0.99: son/daughter, mother/father (0.899 even with titles of their
+  own), he/she, his/her, our/their, up/down, before/after, in/out, on/off, over/under, must/might,
+  some/all, are/were, husband/wife, boyfriend/girlfriend, uncle/aunt, grandma/grandpa,
+  yesterday/tomorrow, today/tomorrow, Tuesday/Thursday, kitchen/bathroom tasks, like/don't like,
+  will/won't, can/cannot, is/isn't, two/three, first/second, a done run faded under a plan,
+  Anna/Ben, hijo/hija, hermano/hermana, a Russian line read by its ASCII words alone, and the same
+  project note across two folders. A pair now settles only when also:
+  - neither is an open item (`meta.unresolved`), and both were written in the same folder
+    (`origin_scope`; on /try/ and claude.ai there is one);
+  - neither body has a letter outside ASCII: the word rules read English only, and comparing just
+    the ASCII words of a mixed line called a changed Russian line a copy at words 1.00. Skipping is
+    the safe choice over tokenising every script, since the negations and the closed classes below
+    would still be English only;
+  - negation is the same on both sides (not, no, never, n't, cannot…);
+  - no substitution in a closed class: person (pronouns, possessives), place and order (in/out,
+    up/down, before/after…), amount (some/all…), modal, tense (is/are/was/were, has/had…), kin and
+    gender, day and time (weekdays, months, yesterday/today/tomorrow/tonight), count (numbers in
+    digits or words, first/second). A word on one side only is still a retelling ("after breaking
+    their ankle"; "(around August 2026)" dropped); "about"/"around" right before a day or number
+    reads as part of it;
+  - modal, amount and approximation words (might, less, almost, nearly, about…) block when EITHER
+    side has one the other lacks (the third delta review); "about"/"around" right before a day or
+    number is still read as part of it;
+  - every other word either side lacks meets one on the other side by its root (an irregular past
+    to its base, then `store/stem.ts`: broke/breaking, month/months) or by the embedder's word
+    cosine at `RETELL_WORD_MATCH` 0.79 (children/kids 0.87, photo/picture 0.799 pass; hijo/hija
+    0.78, boyfriend/girlfriend 0.72, husband/wife 0.72 do not). The meaning arm reads only words
+    that are whole entries in the English table (`wordNorm`), and only when the table is there
+    (`wordNorm("the")`): off the table, subword pieces read ragazzo/ragazza at 0.93 and
+    esposo/esposa at 0.87, so those match by root or not at all. The margin is thin on both
+    sides, which is why kin words are a class too. Two different words with one vector don't
+    match. Only articles and pure connectives (a, an, the, and, of, to, that, which) are let go.
+  - Spanish kin words (hijo/hija, hermano/hermana) are in the kin class by name. Other
+    unaccented non-English pairs are not covered by any rule written for them.
+- The closest copy wins, the session's own only on a tie (an older exact copy over a same-session
+  0.93).
+- Deleting the newer memory leaves the older faded until the sweep erases the newer: that is how
+  `headOf` reads any settle.
+- Decided by the ROADMAP seat, confirmed 12-16: a deleted memory frees its words only for an awake
+  write. A write-up and the night's catch-up still treat them as said.
+- Not changed: `detectSlot` reads `about` off the row, which the door marks after the deposit, so a
+  sent `about` is not yet there when the slot detector reads it. `detectRetelling` is told the mark
+  the door will write. The slot detector's same blind spot is left for its own change.
+- **For the review, about a week after hosted (Mike 12-16: ship narrow, lightly held; "maybe
+  there's a more elegant way than just trying to match exact words, like by meaning instead or
+  combined with words"). Not built, written down only.** C1 already decides by meaning first (cos
+  ≥ 0.895) and then checks the words as a safety layer. The more elegant direction is to let meaning
+  carry more of the decision and catch only the differences that make two things out of one, as
+  differing particulars: who (kin, gender, pronouns, names), when (days, dates, today/tomorrow), how
+  many (numbers, quantifiers) and whether (negation, modals). That would replace requiring the same
+  words: a retelling with a synonym or an added detail would settle, and "her husband" / "her wife"
+  would not. The other option is to leave more to the awake writer, who already sees the neighbours
+  with the settle hint, so C1 stays only a backstop for the copies nobody settled.
+- **The human-memory shape, for the same review** (Mike 12-16: "a human wouldn't mix up son and
+  daughter, or husband and wife, so there's gotta be a way"; not built, written down only). People
+  keep the gist (fuzzy) and the referents (who, when, how many, yes or no) as separate, bound slots.
+  Two tellings merge when the gist matches AND the referents agree. Embeddings blur exactly the
+  referents, because "son" and "daughter" share their contexts. So the direction is: meaning cosine
+  for the gist, then a referent check over both texts — people and roles (kin, gender, names, and
+  the person memories they link to), dates and days, numbers and quantities, and polarity (negation
+  and modality). The referents must agree, and a referent missing on one side counts as agreement,
+  not conflict. "Miles broke his arm skiing" and "my son fractured his arm on the slopes" would then
+  merge, if Miles is known to be their son; son and daughter, or Tuesday and Thursday, never would.
+  That replaces today's same-words safety layer with a referent layer.
+- **A third step: who it matters to** (Mike's essay: a memory system "needs to decide why it matters,
+  and who it matters to"; lightly held, for the design discussion, not built). In general "son" and
+  "daughter" are close words, but "my son" and "my daughter" are particular people, which is a
+  different thing. So after the gist by cosine and the referents agreeing, the referents are
+  resolved to the store's own people where possible: "my son", "Miles" and "he" (in context) reach
+  the same person memory, through kind `person`, the about-link and the edges; "my daughter" reaches
+  a different person memory, or none. Then people are compared, not words. Two memories about
+  different people never merge, whatever the cosine, and an unsure resolution means no merge. This
+  ties to weight: who it matters to is part of why it matters.
+
+### Decided by the FL3 builder, 2026-12-16, lightly held (a rule or fact that holds until something)
+
+- The fluid-memory proposal's part E and its verification note ("let a rule or fact memory carry
+  `holdsUntil`, parsed like `settlesWhen`"). Mike, 12-15: "simple and elegant, lightly held".
+- **No new tool field: `settlesWhen` is reused.** Sent without `unresolved: true` it used to be dropped.
+  With the switch on it is kept as `meta.holdsUntil`. A `holdsUntil` field would have changed
+  `tools/list` and claude.ai's words while the connector is under directory review. `tools/list` is
+  byte-identical on every host (claude.ai 30,849 B before and after; the drift guard is unchanged).
+  The cost is discoverability: the field still reads "With unresolved: what would settle it", so
+  few writers will send it bare. Teaching it (the field's words, `docs/manual.md`'s Fields section,
+  the Stop ask) is the step that comes with turning it on.
+- **Its own meta key, not `settlesWhen`.** Readers treat any `settlesWhen` as an open item
+  (`prospective/index.ts`, `self/identity.ts`), so a rule must not carry one.
+- **The switch is `remember.HOLDS_UNTIL`, off.** The design said nothing about a default, and the
+  builder's brief said off in that case. The harness can turn it on (`--set remember.HOLDS_UNTIL=true`, checked
+  with `applySettings`).
+  Live, turning it on is a one-line change. Off, a sent phrase is dropped exactly as before, and
+  nothing new is shown, offered or counted. A `holdsUntil` stored while it was on is still shown on
+  recall's line, since it is what the memory says.
+- **Version and PR conditions reuse the close hint's matcher.** `close-hint.ts#triggerMet` is now
+  shared by an open item's `settlesWhen` and a rule's `holdsUntil`, with the same fences. The answer
+  lists them apart (`mayNoLongerHold`) because the action differs: revise a rule, close an item.
+  Nothing lapses on its own.
+- **A date is read the way an `eventDate` in words is read, at the door.** The phrase, whole or after one
+  until/till/through/by, read by `time.ts#readLooseDate` (leaning ahead: "2027-01-15", "next Friday", "late
+  October"), is sent on as the `eventDate` by the MCP cleaning (`server-args.ts#readHoldsDate`) when none was sent,
+  it is not past, the write is not open or `done`, and it doesn't revise an open item. It is said back (`readAs`, the usual `reminder` echo), and every date door (date hint, same
+  dated, still dated) sees it as sent. It is quiet, or plain if `remind: "plain"` was sent. A date inside a
+  sentence is not read, so this keeps the rule that nothing reads prose for a date. Not for a revision of an open
+  item: UR1 carries the thread on, and its phrase stays a trigger. A past date only stays as the phrase.
+- **A dated rule is held from fading until its date (F9, review of #1022).** A derived `eventDate` is an
+  `eventDate` like any other, so physics holds the memory against decay until the date passes
+  (`prospective/CONTRACT.md`: "decay IS exempted before arrival"), and the salience floor doesn't apply.
+  That suits a rule whose condition is a date, but it is a side effect: a long "until 2028" keeps the rule
+  alive that long.
+- **What the review of #1022 fixed before this can be turned on.** F1: `unresolved` sent as a word ("true")
+  is read as open before the date leg runs. F2: a revision is checked for an open item the way
+  `carryThread` follows the thread (`openThreadOf`). F3: the night neither offers nor marks a rule a later
+  revision settled over (`headOf`). F4: a write that closes an open item, or is `done`, keeps no
+  `holdsUntil`. F5: the close hint's tie order is restored, so with the switch off its behaviour, telemetry
+  included, is byte-identical. F6: a date phrase that was past, or beside a sent `eventDate`, is said in
+  `readAs`. F7: recall shows the day a date in words named, read against the day the rule was written (the
+  door read it the same way), so no second field is stored.
+- **Left as notes.** The night's marks keep the newest 200 (`HOLDS_ENDED_MAX`), so an older mark can drop
+  off and its rule be offered again. The holds read has no index (see above).
+- **Free text goes to the night, through `close`.** The reflection is offered at most 6 (`holdsOpen`).
+  An id it puts in its existing `close` list is marked "may have happened" on one store meta row,
+  and recall's line says so. No new reflect field (that would be a `tools/list` change). Nothing on
+  the memory changes, and a marked rule is not offered again.
+- **The read has no index** (`Store#holdsUntilHeads`, a `meta LIKE` over live rows, on `memories_birth`). On a
+  read-only copy of the owner's store (16,001 live rows, 12-16) it took 12.9 ms p50 and 15.2 ms max. It runs only for
+  a write whose headline says a version or PR was done, with the switch on (the close hint saw 8 such writes in 9
+  days), and once a night. A partial index would be a schema change (batch store-format changes), so none was added.
+- **A revision does not carry `holdsUntil` over**, unlike a thread's `settlesWhen`: the revision
+  that says the condition happened must not inherit it. A revision that only rewords a rule has to
+  send it again.
+- **Not gated on kind.** There is no `rule` kind, so any memory that isn't open may carry it.
+- **A writer who forgot `unresolved: true`** now gets a holds-until rather than a silent drop. The
+  answer says so (`holdsUntilNote`: "If it is open, update it with unresolved: true"). Today's drops
+  are not recorded per field, so a store replay could not count how often this happens. The
+  CHECK-AFTER read counts it after turn-on.
+
+### Decided by the TRY7 builder, 2026-12-17, lightly held (the demo's starter notes and first meeting)
+
+- Mike's OK 12-17 10:16 (relayed by ROADMAP), brief `TRY7-seed-step1.md`, plan `DEMO-SEED-plan.md`.
+- **A third surface in `toldSet`, `demo`, inside v3.** No set version bump: local's and hosted's words are
+  unchanged (sha snapshot in `hosted/test/try7-seed.test.ts`), and a bump would send every store through a revision
+  pass for nothing. A later change to the demo's words is a new set like any other.
+- **A demo store's words are never switched by an open.** Demo stores open with `toldSurface: "hosted"` like every
+  hosted store; `reviseTold` leaves a store whose surface is `demo` alone, and never switches a store to the demo's.
+- **Save is the surface switch said as rows, not `reviseTold` itself.** The demo's Save copies the panel's memories
+  into a new account whose store `startNewStore` has already planted with hosted's factual set; the demo store is
+  never opened on hosted's surface. So `toldToCarry` (demo side, read only) and `plantCarried` (account side) carry
+  ONLY "who made me" and Étienne's note, never two of one title, never rewriting a row the account holds. Review of
+  #1033: carrying "any starter whose words differ" would carry stale demo words into accounts after any rewording
+  (demo stores get no revision pass), so it is the two and nothing else.
+- **The two shared guidance notes ("show memory", "a life of my own") don't come on Save.** A new account gets the
+  factual set only (DIR3b). Open for Mike: carry them too.
+- **Dreaming is off in a demo store.** True there (no night runs), so the meeting's close promises no dream.
+- **The meeting's offer rides the demo's own wake block** (its wake is quiet, `night: true`), once ever, in the demo's
+  words (`offerLine`'s `demo`: "came to this demo" for "added a connector"), only in a wake made for a turn that offers
+  `meet`, and `meet` is offered only to a store TRY7 started. Once a meet call is made the cached wake drops the offer.
+- **The meet tool's answer is rewritten in the demo** (`demoMeetText`): the script's claude.ai lines to say word for word
+  (Counterparts never receives our conversations; remove the connector) become the demo's (kept 14 days, may be read,
+  "Clear this counterpart"), and the finish step's write-up with `session_end`/`chapter` is taken out. Core untouched.
+- **A remember that `updates` a starter note** writes the visitor's memory; in the demo it loses the "Told: " title.
+- **Meet answers are ordinary keeps on the panel**: listed in `kept`, shown as `remember` steps, carried in the next
+  conversation's wake, moved on Save.
+
+### Decided by the P2 builder, 2026-12-17, lightly held (the writer tier)
+
+- Decided by the P2 builder, 2026-12-17, lightly held: a smaller writer is keyed on a tier the install declares,
+  `"writer": {"tier": "small"}` (or a host's `--writer-tier`), never on a model name sniffed at runtime. Why: the
+  model is unknown when `tools/list` is served, and on hosted not known at all.
+- Decided by the P2 builder, 2026-12-17, lightly held: the `small` words are today's words plus one appended block,
+  on Claude Code and Codex only; Desktop's chat and claude.ai (hosted) keep theirs. Why: one source can't drift into
+  two copies, `standard` stays byte-identical, and claude.ai's list has no room and no way to key a tier.
+
+### Decided by the TRY8 builder, 2026-12-17, lightly held (the first meeting's name, one memory per answer, the demo's intro and starter notes)
+
+- From ROADMAP's prod walk of TRY7 (ledger 12-17 12:30). Every host's `tools/list` is byte-identical before and after
+  (sha256 of each host's list, with and without transcripts and the small writer tier, and the demo's tools).
+- **The name is cut back to the name in core** (`onboarding.ts#meetName`), for every host: a leading "their/my name
+  is", "call me", "I'm", "it's", "they go by", the template's own "they like to be called", a greeting, the quotes
+  and the trailing punctuation come off. A name of several words, or with a period inside ("Dr. Okafor"), stays
+  whole. "J.R." loses its last period, and the template's own period puts it back. What's left must be able to be a
+  name: when it is one of a short list of words that are never names ("Hey there", "It's me"; not recall's stopwords,
+  which hold Will and May), the answer stays as said.
+- **One answer, one memory: the meet step skips, rather than the script telling the model to use meet instead of
+  remember.** `meet`'s schema has no feelings or salience, and every host's tool list is held byte for byte (claude.ai's
+  is at its ceiling), so "meet instead" would make the poorer memory the only one. Instead an open-question step
+  (week, work, origin, saturday, the retired love; never name, style or address) whose answer says what a memory kept
+  in the last 30 minutes already says keeps nothing new, records that memory as the step's answer (the second session's
+  line reads it), and says so (`stored: 0`, `already: <id>`, "Nothing new stored: <id> ... ("<its words>") ... If their
+  answer is a different thing, keep it with remember."). Candidates: live and current (not replaced or settled over,
+  `headOf`), about the owner or unmarked, not a starter note, not a meeting answer (marked, or already recorded as
+  another step's answer), not held.
+- **"Says the same" is a cosine over content words only, at 0.8** (review of #1036, FIX FIRST). The first round used
+  the store's `updates` similarity at 0.45, which counts every word: the script's own "They're ..., and they're ..."
+  phrasing scored different things 0.48–0.66 (a teacher against two cats, a Japan trip against a mother's surgery),
+  and through Claude Code's door the work, week and origin answers were all skipped and lost. Now recall's
+  `STOPWORDS` and the tails of contractions are left out (`onboarding.ts#contentSimilarity`), one memory at a time
+  (the read-together check is gone). Measured on reconstructions of the review's pairs: 0.00 (teacher/cats), 0.00
+  (Japan/surgery), 0.45 (tired/looking forward, both "this week ... ready"), 0.00 (nurse/night shifts); the same week
+  retold 0.86; the same words 1.00 (what the demo's frame asks for). **A paraphrase under the bar is kept twice**
+  (a finished bathroom retold in other words scores 0.53): a copy is the safe side, a lost answer is not.
+- The window is the store's clock (`created_at`), not a session, because `remember` and `meet` can name different
+  sessions on the same host. A skipped step's recorded answer is remember's row: it has no "(from onboarding)" mark and
+  whatever `saidBy` the remember call gave.
+- **Not covered: meet first, then remember.** The script (every host) now says one memory per answer, not to keep it
+  again with remember after meet has, and name and style go to meet only; the demo's frame says remember first (with
+  feelings) then meet in the same words, for the four open questions only. A model that ignores both still makes two.
+- **The demo's step 1 is the choice only** (`demo.ts#DEMO_MEET_FIRST_STEP`), matched on core's own `firstStep(true)`
+  lines: the demo's wake offer already introduced it. Hosted's script is unchanged here; its offer line asks the
+  model to make the offer through `meet`, so the script's introduction is the first one there.
+- **The demo's frame names the starter notes by title** (`DEMO_TOLD_LINE`), from `toldSet("demo")` (pure), the demo's
+  own four first. The scripted test proves the frame's bytes, not that a real model recalls; that is the next live walk.
+
 ### Also noted
 
 - **A read-without-crediting mode for audits.** A way to read memories (a review, a rules

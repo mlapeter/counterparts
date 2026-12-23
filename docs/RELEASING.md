@@ -15,7 +15,8 @@ sets the version in five places, moves one example, and sets the release date in
   an open session compares it to say "Counterparts was updated");
 - `"version"` in `.claude-plugin/plugin.json`;
 - both `"version"`s in `server.json` (the MCP Registry listing; `test/mcp.test.ts` holds them
-  to package.json). Publishing the listing is a step after npm: `mcp-publisher publish`;
+  to package.json). Publishing the listing is the owner's step after npm (`mcp-publisher
+  publish`), and section 5, step 5 checks it;
 - the marketplace entry's `"ref"` in `.claude-plugin/marketplace.json`, as `v<version>`.
   Since 0.3.22 the entry's `url` is the bundle repository,
   `https://github.com/counterparts-ai/counterparts-plugin.git` (3b), so the ref names
@@ -101,7 +102,9 @@ on the pull request tests a merge of the branch into master. Push once `binaries
 committed (section 3). The push run is:
 
 - the typecheck, the changelog check, the Node smokes on 22.15 and 24, and the hosted tests;
-- the suite, on Linux in `America/Denver` and `Pacific/Kiritimati` and on macOS in Denver;
+- the suite, on Linux in `America/Denver` and `Pacific/Kiritimati` and on macOS in Denver, each in
+  four parts, and `all passed`, which is red unless every job before it succeeded and every test
+  file ran once in each;
 - then, once those pass, the `release` jobs, all on one tarball packed once in the run:
   - the package scan (`tools/audit/scan-personal.ts --tarball`), against the highest version
     below this one on npm. Its verdict is at the bottom of the step and in the summary. A new
@@ -134,7 +137,7 @@ So does a test the release doesn't touch that has also failed on master: `test/p
 runs the `release` jobs it skipped. Report both numbers.
 
 **Before the push, on the laptop, the release job's quick steps.** Nothing runs them on a pull
-request, and in CI they come after about 15 minutes of suites, so whatever master has gathered
+request, and in CI they come after about 10 minutes of suites, so whatever master has gathered
 since the last release turns up here. Pack the commit (`npm pack`; it has matched CI's hash),
 then:
 
@@ -398,6 +401,20 @@ tarball too, if the new run's hash differs), then fetch from the new commit's gr
    `claude plugin list` shows the sidebar at the new version and counterparts at
    `<version>-<sha>`. A missing `counterparts--v<version>` tag shows here as "has no git tag
    satisfying" (split.sh scenario 5).
+
+   **The MCP Registry.** It is a listing of its own, and npm doesn't move it. Publishing there
+   (`mcp-publisher publish`, from a checkout of the tag) is the owner's own step, and it is
+   easy to miss: on 2026-12-22 npm had 0.4.10 and the registry 0.3.47. So read what it says after
+   every publish, once the owner has done that step, and put the answer in the handoff:
+
+   ```sh
+   curl -s 'https://registry.modelcontextprotocol.io/v0.1/servers/ai.counterparts%2Fmemory/versions/latest' |
+     bun -e 'const { server } = await new Response(Bun.stdin.stream()).json(); console.log(server.version, server.packages[0].version)'
+   ```
+
+   Both should be `<version>`. An older one means the step is still to do: say so to the owner,
+   and don't publish there for him. `server.json` names no optional settings (environment
+   variables): the defaults are right for someone installing from a listing.
 6. Move hosted onto the release. Since 2026-11-04 (Mike, via ROADMAP) Railway's
    `fabulous-recreation / production` environment deploys `app.counterparts.ai` from the
    `hosted-live` branch, not master, so merging the release PR doesn't redeploy it and this
