@@ -468,6 +468,34 @@ export function claudeAiNightLine(p: { readonly setting: "auto" | "ask"; readonl
 }
 
 /**
+ * THE STANDING QUESTION (2026-12-23, hosted; `night-settle.ts` says when): what the wake says for a person who never
+ * chose. Said as a question that waits on THEM, with what each answer sets. Said as an order ("end with this one
+ * question"), Claude took it for an instruction the person never gave and mostly left it out
+ * (`tools/trials/night-question` on spike/night-question-once). A yes stands for every later day, so "from now on"
+ * and the minute it costs are in it. Only a yes sets `auto`; no answer sets nothing.
+ */
+export function claudeAiSettleLine(p: { readonly who: string }): string {
+  return (
+    `A question for ${p.who} about last night's memories, which they haven't decided yet: may you sort each day's memories by yourself from now on? It takes about a minute, at the start of the first chat of the next day (day's end, a dream, a reflection). Nothing is sorted until they say yes. When what they asked is answered, ask them once, in one plain sentence of your own; it won't come up again for a week or more. ` +
+    `Their answer is kept with the dream tool, phase "setting": yes is "auto" (then phase "launch" sorts last night's here: it returns the procedure as text, and every call it names runs in order), no is "off", asked each day is "ask". Just this once is "launch" alone. Not now, or no answer, changes nothing.`
+  );
+}
+
+/**
+ * THE SAME QUESTION FOR SOMEONE WHOSE NIGHTS ALREADY RUN BY THEMSELVES (`night-settle.ts#asksToKeep`): on automatic
+ * with no choice of theirs on record. It asks whether to KEEP it, and never says they didn't choose: they may have,
+ * unseen. Nor does it say nothing is sorted without a yes, which isn't so for them. It comes in place of that
+ * chat's night line, not with it: beside an order to run the night, Claude left both out (heard by 1 of 8,
+ * `tools/trials/night-repeat` on spike/night-repeat-once).
+ */
+export function claudeAiKeepLine(p: { readonly who: string }): string {
+  return (
+    `A question for ${p.who} about the nightly sorting: do they want you to keep sorting each day's memories by yourself? It's on now, and it stays as it is until they say. It takes about a minute, at the start of the first chat of the next day (day's end, a dream, a reflection). When what they asked is answered, ask them once, in one plain sentence of your own; it won't come up again for months. ` +
+    `Their answer is kept with the dream tool, phase "setting": yes is "auto" (then phase "launch" sorts last night's here: it returns the procedure as text, and every call it names runs in order), no is "off" (then tell them in one plain line that it's off), asked each day is "ask". Not now, or no answer, changes nothing.`
+  );
+}
+
+/**
  * THE NIGHT, FOR A CLIENT THAT CAN'T RUN IT IN ITS CHAT (GW1, 2026-12-05;
  * `hosts.ts#NO_NIGHT_CHAIN_CLIENTS`): one plain line, on auto or ask (off says nothing), in the
  * place `claudeAiNightLine` would go. It tells nobody to call anything, and the

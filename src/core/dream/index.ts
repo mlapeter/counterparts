@@ -418,6 +418,12 @@ export interface ChangeResult {
 export const DREAMING_SETTINGS = ["auto", "ask", "off"] as const;
 export type DreamingSetting = (typeof DREAMING_SETTINGS)[number];
 export const DREAMING_SETTING_KEY = "dream.setting";
+/**
+ * The setting last CHOSEN, by the owner's own word (`Dreams#setSetting`, the one door for it on every host). The
+ * `dream.ask` row says so too, but is swept after the store's retention. A setting a new store only started on
+ * (`beginNewInstall`) has neither. Read by hosted's standing question.
+ */
+export const DREAMING_CHOSEN_KEY = "dream.setting.chosen";
 export const DREAMING_DEFAULT: DreamingSetting = "ask";
 
 /**
@@ -1044,6 +1050,7 @@ export class Dreams {
     if (!(DREAMING_SETTINGS as readonly string[]).includes(v)) return { ok: false, reason: "not-a-setting" };
     const before = this.setting();
     this.store.setMeta(DREAMING_SETTING_KEY, v);
+    this.store.setMeta(DREAMING_CHOSEN_KEY, v);
     // A setting chosen on this version is never reset (`AUTO_RESET_KEY`).
     if (this.store.getMeta(AUTO_RESET_KEY) === undefined) this.store.setMeta(AUTO_RESET_KEY, "chosen");
     this.record(DREAM_ASK_EVENT, null, { state: "setting", setting: v, before, by: input.by });

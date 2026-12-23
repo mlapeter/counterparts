@@ -37,6 +37,8 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 
 | Experiment | Started | Check | Section / source |
 |---|---|---|---|
+| The night question, asked once to settle it (hosted only): trying one question ("may I sort each day's memories by myself from now on?") to someone who never chose, then after a week, then monthly, in place of one each day, to see whether people answer it | the hosted push carrying it | ship + 14 days: how many who were asked now have a setting, and how many nights run | [below](#the-night-question-asked-once-to-settle-it) |
+| Coming up names what is ahead (hosted only): trying the next 3 dated plans within 60 days, by date and title, in a hosted briefing, to see whether a new person's later chats know a plan they mentioned once without raising it unasked | the hosted push carrying it | ship + 14 days: do chats use the plan when it fits, and leave it alone when it doesn't | [below](#coming-up-names-what-is-ahead) |
 | A writer's checklist for a smaller model (P2): `"writer": {"tier": "small"}` (or `--writer-tier small`) appends one block to `remember`/`session_end`, `how`, the chapter fields and the settle hints on Claude Code and Codex; `standard` byte-identical | built (feat/p2-writer-tier), off unless an install declares it | after the bench bridge ports the words: one W re-ingest of LoCoMo and BEAM paired against 87.40 / 72.71, HaluMem W in full; on the first real small install, a week in: the store read by pattern | "A writer's checklist for a smaller model (P2)" below; `docs/decisions.d/feat-p2-writer-tier.md` |
 | A rule or fact holds until something (FL3): `settlesWhen` without `unresolved` kept as `meta.holdsUntil`; a done version/PR lists it (`mayNoLongerHold`, close-hint matcher), a date phrase ahead is sent on as a quiet `eventDate`, free text goes to the night (`holdsOpen`, marked via `close`); switch `remember.HOLDS_UNTIL`, **off** | built (feat/fl3-holds-until), off until turned on | ~1 week after the release that turns it on: holds written, hints shown vs revised, night marks, mistaken sends | "A rule or fact holds until something (FL3)" below; `docs/decisions.d/feat-fl3-holds-until.md` |
 | Near-copies settle themselves (C1): a new memory at cos ≥ 0.895 and words ≥ 0.55 to an older one (same kind, `about` and folder; neither dated, open, protected or core; ASCII only) that tells the same thing word by word (same negation, no substitution among pronouns, prepositions, quantifiers, modals, tense, kin, days or numbers, every other unshared word matched by root or word cos ≥ 0.79) is settled `changed` at the write by `detector`, source `retell`; the session can undo it. Narrower than "novelty under 0.1" on purpose: same-words retellings only | next release after 0.4.9 (feat/c1-dedupe); Mike 12-16: ship narrow, lightly held | about one week after C1 reaches hosted: (1) how many C1 settled (`retell` pairs, owner's store and a hosted sample); (2) how many near-copies it missed: low-novelty pairs (novelty under ~0.1) left unsettled side by side; (3) any wrong settles, found by hand-reading every `retell` pair. Then decide with Mike whether to move toward meaning-led gates (decision note, "For the review") | [below](#near-copies-settle-themselves-c1) |
@@ -4634,3 +4636,51 @@ have no `lineEnough`): the `line y/n/?` column per lane and the `line alone enou
 or more answered, with some "no": keep. Under 30%, or still all yes: revert the clause to its old words (both files and
 the pinned tests in `stop-ask-quiet.test.ts`, `footnote-ratings.test.ts`), and drop the 1,000-character ceiling back to
 970. **Dated reminder:** set at merge, a week after the release, for the coordinator.
+
+## Coming up names what is ahead
+
+2026-12-22, the coordinator's revision of the 2026-10-16 rule, lightly held (`docs/IMPROVEMENTS.md`). Hosted only.
+
+**Trying** the next 3 dated items within 60 days, by date and title, under "Coming up" in a hosted briefing, **to see**
+whether a new person's later chats know a plan mentioned once, without bringing it up when it doesn't fit. The line above
+them: "(Ahead, each by the date it's for: good to know, not a reminder. Don't bring it up unless it fits the chat.)".
+The rest are counted; past 60 days, with the nearest date. Naming is a read: nothing is told, fired or strengthened by it.
+
+**Read, ship + 14 days** (date to be set at the push). On test accounts and with people who agree to say, never by opening
+someone's store:
+
+- **Before the push:** a new chat given the briefing of chat 2 and of chat 3, before and after, with an opening message
+  that has nothing to do with the plan, and one that does.
+- **Good:** asked about that week, the chat knows the plan; on anything else it isn't mentioned; moved and called-off
+  plans are never named by their old date.
+- **Bad:** the plan raised in chats where it doesn't fit, or in chat after chat; someone says it nags; a plan named after
+  it was called off, moved, finished or deleted; a wake noticeably slower on a store with very many dated plans.
+
+**What would change it:** raised unasked: try the other wording ("(Further off, for context only; no need to mention these
+yet.)"), then fewer named, or a shorter look-ahead (`COMING_UP_AHEAD`, `src/core/self/tunables.ts`). Good for two weeks:
+ask whether local installs should have it.
+
+**Revert:** drop the `comingUpAhead` line in `hosted/src/tenants.ts` (the briefing and the recall handles both go back), or
+revert the briefing's own commit and keep the handles. Nothing is stored.
+
+## The night question, asked once to settle it
+
+2026-12-23, lightly held. Hosted only. Why it asks at all: DIR2 (2026-12-01), no night in a chat without the person's yes.
+
+**Trying** one question whose yes or no stands, to someone who never chose a dreaming setting, at the first chat that owes a
+night, then 7 days later, then every 30, **to see** whether it's answered, where one a day about that day's night mostly
+wasn't.
+
+**Read, ship + 14 days** (date to be set at the push), from the hosted call log and totals over stores, never by opening
+someone's store: `dream` calls with phase `setting` after a wake that carried the question, and stores with a night since.
+
+- **Good:** most people who were asked have an answer within two askings, and those who said yes have nights.
+- **Also:** how many days a store on `auto` was used and had no night. In a trial with invented people Claude skipped the
+  automatic night on many of them, with today's code as well.
+- **Bad:** a night on a store with no yes; someone surprised that the first chat of a day takes a minute longer; most
+  still unasked or unanswered after two askings, so their memory is still never sorted.
+
+**What would change it:** few answers: other words, or a switch on the account page as well. Someone says it nags: longer
+waits (`SETTLE_WAIT_DAYS`, `src/adapters/mcp/night-settle.ts`).
+
+**Revert:** drop the `settleNight` line in `hosted/src/tenants.ts`. Undecided people are asked daily again; answers stay.

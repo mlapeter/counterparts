@@ -398,8 +398,10 @@ describe("v2 → v3: local #10 no longer teaches the passphrase on the command l
       const was = toldSetV2(surface);
       const now = toldSet(surface);
       expect(now.map((m) => m.title)).toEqual(was.map((m) => m.title));
+      // The standing question (2026-12-23) reworded hosted's #2 the same way: DIR2's words are kept as planted.
+      if (surface === "hosted") expect(HOSTED_NIGHTS_V2_AUTO_WORDS.get(HOW)).toContain(was.find((m) => m.title === HOW)!.body);
       // GAUNTLET-R1 reworded hosted's "how I differ" for new stores, keeping the old words as "as planted" (below).
-      expect(now.filter((m, i) => m.body !== was[i]!.body).map((m) => m.title)).toEqual(surface === "local" ? [TAKE] : [DIFFER]);
+      expect(now.filter((m, i) => m.body !== was[i]!.body).map((m) => m.title)).toEqual(surface === "local" ? [TAKE] : [HOW, DIFFER]);
       if (surface === "hosted") expect(HOSTED_NIGHTS_V2_AUTO_WORDS.get(DIFFER)).toEqual([was.find((m) => m.title === DIFFER)!.body]);
     }
     const take = toldSet("local").find((m) => m.title === TAKE)!.body;

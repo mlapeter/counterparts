@@ -48,9 +48,10 @@ import { openEmbedder } from "../../src/adapters/claude-code/embed-client.js";
 import { withEmbedderDefault } from "../../src/adapters/config.js";
 import { ENCRYPTED_EXPORT_HEAD } from "../../src/adapters/cli/export.js";
 import { MOVE_UP_VERSION_KEY } from "../../src/adapters/cli/move-up.js";
-import { AUTO_RESET_KEY, AUTO_RESET_NOTICE_KEY, DREAMING_SETTING_KEY } from "../../src/core/dream/index.js";
+import { AUTO_RESET_KEY, AUTO_RESET_NOTICE_KEY, DREAMING_CHOSEN_KEY, DREAMING_SETTING_KEY } from "../../src/core/dream/index.js";
 import { BIRTH_ROUTES, DATABASE_FILE, PROSE_TYPES, SCHEMA_VERSION, SUBJECT_KINDS, Store } from "../../src/core/store/index.js";
 import { openDb, runtimeIsBun } from "../../src/core/store/db.js";
+import { SETTLE_ASKED_KEY } from "../../src/adapters/mcp/night-settle.js";
 import { HOSTED_NIGHTS_V2_AUTO_WORDS, LOCAL_V2_EARLIER_WORDS, TOLD_BODY_PREFIX, TOLD_REVISE_REASONS, toldSet, toldV1Words } from "../../src/core/told.js";
 import { MEMORY_SOURCES } from "../../src/core/types.js";
 import type { Band, Kind } from "../../src/core/types.js";
@@ -245,7 +246,7 @@ function badRow(raw: RawDb, tables: ReadonlySet<string>, columns: ReadonlyMap<st
 // ── staging ──────────────────────────────────────────────────────────────────
 
 /** The `meta` keys that never travel: the fresh store's own stamp, and the night setting hosted owns. */
-export const META_KEPT_HERE: readonly string[] = ["schemaVersion", DREAMING_SETTING_KEY, AUTO_RESET_KEY, AUTO_RESET_NOTICE_KEY];
+export const META_KEPT_HERE: readonly string[] = ["schemaVersion", DREAMING_SETTING_KEY, DREAMING_CHOSEN_KEY, AUTO_RESET_KEY, AUTO_RESET_NOTICE_KEY, SETTLE_ASKED_KEY];
 
 /** Tables whose rows never travel: per-session recall state. */
 const NOT_COPIED = new Set(["gate_session"]);

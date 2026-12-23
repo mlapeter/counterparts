@@ -4,8 +4,8 @@
  * the person says yes. Day two for a new person, through the hosted server's
  * real /mcp socket, with nothing written behind the door:
  *
- *   - a fresh account, woken on a later day, is ASKED (one plain question, the
- *     claude.ai ask line), never told to run the night; the day is offered,
+ *   - a fresh account, woken on a later day, is ASKED (one plain question; since
+ *     2026-12-23 the one that settles it, `night-settle.test.ts`), never told to run the night; the day is offered,
  *     not launched; a wake past the quiet window that relaunches an unrun
  *     `auto` claim asks nothing again that day;
  *   - after a yes, the night runs as it does today: launch, writer, begin,
@@ -24,7 +24,7 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
-import { CLAUDE_AI_NIGHT_SAID, claudeAiNightLine } from "../../src/adapters/mcp/server-words.js";
+import { CLAUDE_AI_NIGHT_SAID, claudeAiKeepLine, claudeAiNightLine, claudeAiSettleLine } from "../../src/adapters/mcp/server-words.js";
 import { DREAM_TUNABLES } from "../../src/core/dream/tunables.js";
 import { createHostedServer } from "../src/server.js";
 import type { Caller } from "../src/server.js";
@@ -127,7 +127,7 @@ async function firstDay(r: Rig, opts: { met?: boolean } = {}): Promise<void> {
   }
   const again = await call(r, "wake", {});
   await workerRuns(r);
-  assert.doesNotMatch(again.text, /dreaming asks first|Run it now, before you reply/);
+  assert.doesNotMatch(again.text, /haven't decided yet|dreaming asks first|Run it now, before you reply/);
 }
 
 async function meta(r: Rig, key: string): Promise<string | undefined> {
@@ -140,7 +140,7 @@ async function dayRow(r: Rig): Promise<{ state: string; session: string | null }
 
 /** The run-the-night instruction (`auto`'s line) and the ask (`ask`'s), by words each alone carries. */
 const RUNS = /Run it now, before you reply/;
-const ASKS = /dreaming asks first\. After you answer .*, ask once, in one plain sentence of your own/;
+const ASKS = /which they haven't decided yet: may you sort each day's memories by yourself from now on\?/;
 
 describe("DIR2: a new hosted account starts on dreaming ask", () => {
   for (const met of [false, true]) {
@@ -150,13 +150,12 @@ describe("DIR2: a new hosted account starts on dreaming ask", () => {
     assert.equal(await meta(r, "dream.setting"), undefined);
     await nextDay(r);
     const woke = await call(r, "wake", {});
-    const session = String(woke.out["session"]);
-    assert.ok(woke.text.includes(claudeAiNightLine({ session, setting: "ask", reflects: null, who: "the person" })), woke.text);
+    assert.ok(woke.text.includes(claudeAiSettleLine({ who: "the person" })), woke.text);
     assert.match(woke.text, ASKS);
     assert.doesNotMatch(woke.text, RUNS);
     assert.equal(woke.text.includes(CLAUDE_AI_NIGHT_SAID), false);
     // One question: the ask line is said once in the wake.
-    assert.equal(woke.text.split("ask once, in one plain sentence").length - 1, 1);
+    assert.equal(woke.text.split("ask them once, in one plain sentence").length - 1, 1);
     assert.equal((await dayRow(r))?.state, "offered");
     // Once per night: a second chat that day is asked nothing, nor one after the quiet window that relaunches an
     // unrun `auto` claim (an ask nobody answered is not asked again).
@@ -241,8 +240,11 @@ describe("DIR2: a new hosted account starts on dreaming ask", () => {
     await nextDay(r);
     const woke = await call(r, "wake", {});
     const session = String(woke.out["session"]);
-    assert.ok(woke.text.includes(claudeAiNightLine({ session, setting: "auto", reflects: null, who: "the person" })), woke.text);
-    assert.match(woke.text, RUNS);
+    // With no choice on record, the first chat asks whether to keep it (`night-keep.test.ts`); the next runs the night as before.
+    assert.ok(woke.text.includes(claudeAiKeepLine({ who: "the person" })), woke.text);
+    const again = await call(r, "wake", {});
+    assert.ok(again.text.includes(claudeAiNightLine({ setting: "auto", reflects: null, who: "the person" })), again.text);
+    assert.match(again.text, RUNS);
     assert.equal((await dayRow(r))?.state, "launched");
     assert.equal(await meta(r, "dream.setting"), "auto");
     assert.equal(await meta(r, "dream.setting.headless-reset"), "chosen");
