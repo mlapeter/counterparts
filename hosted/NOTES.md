@@ -1710,3 +1710,16 @@ Rendering at the wake whatever the size would hold everyone up for about 0.67 s 
 process: about 0.35 s and 190 MB for a small store, 0.4 to 1.2 s and up to 270 MB at 15,000 (3.5 s and 410 MB for a store's
 first run). A burst of saves costs one more such run, or none if another wake got there first. An unchanged store costs
 two meta reads a call (0.02 ms).
+
+## "Coming up" names what is ahead (2026-12-22)
+
+- **What broke:** a plan 23 days off had no line of its own in the next chat's briefing; from three days before it was
+  "Coming up: 1". Two rules made it so: the 10-16 "due today only", and the 3-day window nothing earlier enters.
+- **Made at delivery, not in the bundle.** The worker writes the bundle in its own process and can lag a write; read at the
+  wake, a plan that moved or was called off is gone at once, and the reader's own fence applies. The cost is the dated
+  memories, not the store.
+- **Measured** on the author's laptop, bun, invented memories, the core wake alone (median of 30), without and with it: 200
+  memories, 20 dated: 0.9 and 2.5 ms; 15,000, 20 dated: 5.6 and 7.2 ms; 15,000, 500 dated: 5.7 and 44 ms. If people come to
+  hold hundreds of dated plans, read the nearest first and count the rest from the index.
+- **Not for a store with a wake budget** (the demo, a resident): those have the shaped wake, which names later items itself.
+- **A month ("in April") is named too**, by its month, though it never enters the horizon.
