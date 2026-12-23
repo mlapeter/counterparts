@@ -246,6 +246,9 @@ export const STILL_OPEN_PAGE = 20;
 /** What `updated` on an open or state item means, said once in a handle's note (P8 §4). */
 const UPDATED_NOTE = "updated: the day it was last written, not a check that it still holds.";
 
+/** The refusal where the setting's file can't be read and its person can't open it (`hosts.ts#scopeShowsRegistry`): no path, no console command. */
+const SETTING_UNREADABLE = "The memory setting could not be read, so nothing was changed. The person can't repair it from here: tell them to write to the people who run this server.";
+
 /**
  * The facts questions that ask for the list itself (2026-10-25, the O1
  * builder): on the owner's 10-25 snapshot these matched none of 156 open
@@ -1566,7 +1569,7 @@ export class McpServer {
   private nightHeld(tool: string, phase: unknown): ToolResult | null {
     if (this.scopesFile === null) return null;
     const read = readScopes(this.scopesFile);
-    return read.error === null ? null : this.refuse(tool, "folder-setting-unreadable", { phase, detail: nightHeldWords(this.scopesFile, read.error) });
+    return read.error === null ? null : this.refuse(tool, "folder-setting-unreadable", { phase, detail: wordingFor(this.placeHost).scopeShowsRegistry ? nightHeldWords(this.scopesFile, read.error) : SETTING_UNREADABLE });
   }
 
   /** The named refusal every tool but `scope` gets in a directory set `off`. */
@@ -1724,8 +1727,10 @@ export class McpServer {
     }
     if (read !== null && read.error !== null) {
       return this.refuse("scope", "registry-unreadable", {
-        registry: file,
-        detail: `The registry could not be read — ${read.error}. Nothing was changed; a person has to fix it (\`counterparts scope <path> --off --force\` replaces it).`,
+        ...registry,
+        detail: words.scopeShowsRegistry
+          ? `The registry could not be read — ${read.error}. Nothing was changed; a person has to fix it (\`counterparts scope <path> --off --force\` replaces it).`
+          : SETTING_UNREADABLE,
       });
     }
     // ENTRIES THIS READ REFUSED (#92 review, F2). The file parses, so this tool
@@ -1735,9 +1740,11 @@ export class McpServer {
     // person at the console (`counterparts scope <path> --off --force`).
     if (read !== null && read.refused.length > 0) {
       return this.refuse("scope", "registry-partly-unreadable", {
-        registry: file,
+        ...registry,
         refused: read.refused.map((r) => `${r.key} (${r.detail})`),
-        detail: `${String(read.refused.length)} ${read.refused.length === 1 ? "entry" : "entries"} in this registry could not be read, and every write rewrites the whole file — so writing here would drop ${read.refused.length === 1 ? "it" : "them"}. Nothing was changed. Tell the user; fixing the file, or \`counterparts scope <path> --<mode> --force\`, is a person's call.`,
+        detail: !words.scopeShowsRegistry
+          ? SETTING_UNREADABLE
+          : `${String(read.refused.length)} ${read.refused.length === 1 ? "entry" : "entries"} in this registry could not be read, and every write rewrites the whole file — so writing here would drop ${read.refused.length === 1 ? "it" : "them"}. Nothing was changed. Tell the user; fixing the file, or \`counterparts scope <path> --<mode> --force\`, is a person's call.`,
       });
     }
 
@@ -1776,8 +1783,9 @@ export class McpServer {
       else writeScopes(file, next, { basedOn: read, reapply: apply });
     } catch (err) {
       return this.refuse("scope", "registry-unwritable", {
-        registry: file,
-        detail: `The registry could not be written (${err instanceof Error ? err.message : String(err)}). Nothing was changed.`,
+        ...registry,
+        // The error's message names the file.
+        detail: words.scopeShowsRegistry ? `The registry could not be written (${err instanceof Error ? err.message : String(err)}). Nothing was changed.` : "The setting could not be saved. Nothing was changed; tell the person, and try again later.",
       });
     }
     this.emit("mcp.scope.set", undefined, { mode: target, scope: this.scope });
