@@ -421,7 +421,7 @@ export const DREAMING_SETTING_KEY = "dream.setting";
 /**
  * The setting last CHOSEN, by the owner's own word (`Dreams#setSetting`, the one door for it on every host). The
  * `dream.ask` row says so too, but is swept after the store's retention. A setting a new store only started on
- * (`beginNewInstall`) has neither. Read by hosted's standing question (`adapters/mcp/night-settle.ts`).
+ * (`beginNewInstall`) has neither. Read by hosted's standing question.
  */
 export const DREAMING_CHOSEN_KEY = "dream.setting.chosen";
 export const DREAMING_DEFAULT: DreamingSetting = "ask";
