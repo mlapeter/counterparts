@@ -488,8 +488,8 @@ ${copyBox("cp-mcp", mcp, "connector address")}
  * chat, "what's on for this week?", called wake unprompted), so the steps give the block and keep "name it" only
  * as the fold's fallback. The clicks follow OpenAI's help article "Connecting custom MCP servers in ChatGPT"
  * (12584461, updated 12-01, read by the roadmap seat): +, Add custom MCP server, the risk warning, Create as a
- * plugin; on the web; no developer mode. Plans: the 12-01 run was on the Free plan (Mike), so that one is named; no
- * claim about others.
+ * plugin; on the web; no developer mode. Plans: the 12-01 run was on the Free plan (Mike), so that one was
+ * named; Plus was tested later in December, so both are.
  */
 /** ChatGPT's instructions block (CG3, tested 12-05), word for word; for Settings > Personalization > Custom instructions.
  *  GAUNTLET-R2 (12-19, item 3): point 3 says "or tell me": the round-1c ChatGPT chat said "I've saved ..." in almost
@@ -538,7 +538,7 @@ function chatgptStepsHtml(mcp: string, from = 0): string {
 <p>On <a href="https://chatgpt.com/plugins"${OUT}>chatgpt.com/plugins</a>, click <strong>Add</strong> at the top right (not a <strong>+</strong> beside another plugin), then <strong>Add custom MCP server</strong>. Name it <strong>${CONNECTOR_NAME}</strong> and paste this address:</p>
 ${copyBox("cp-mcp-chatgpt", mcp, "connector address for ChatGPT")}
 <p>Leave <strong>OAuth</strong> as it is. ChatGPT then shows a red box, &ldquo;Custom MCP servers introduce risk&rdquo;: it says that about every server you add yourself, and ${CONNECTOR_NAME} only works on your own memory. Tick <strong>I understand and want to continue</strong> to accept the warning, then click <strong>Create as a plugin</strong> (scroll down if you don&rsquo;t see it).</p>
-<p>In the window or tab that opens, click <strong>Continue to ${CONNECTOR_NAME}</strong>, then <strong>Allow</strong>.</p>
+<p>In the window or tab that opens, click <strong>Continue to ${CONNECTOR_NAME}</strong>, sign in with your email if it asks, then click <strong>Allow</strong>.</p>
 <p><strong>ChatGPT won&rsquo;t let you add it?</strong> It worked on both Free and Plus when we tested it in December 2026. Write to <a href="mailto:${QUOTA_CONTACT}">${QUOTA_CONTACT}</a> and tell us which plan you&rsquo;re on. You can still try the demo at <a href="${SITE_URL}/try/"${OUT}>counterparts.ai/try</a>.</p>
 ${COME_BACK}`,
       fold: why(

@@ -109,7 +109,7 @@ describe("SU2: the account page with nothing connected", () => {
     assert.ok(gpt.includes('On <a href="https://chatgpt.com/plugins" target="_blank" rel="noopener">chatgpt.com/plugins</a>, click <strong>Add</strong> at the top right (not a <strong>+</strong> beside another plugin), then <strong>Add custom MCP server</strong>. Name it <strong>Counterparts</strong> and paste this address:'));
     assert.ok(gpt.includes("&ldquo;Custom MCP servers introduce risk&rdquo;: it says that about every server you add yourself"));
     assert.ok(gpt.includes("Tick <strong>I understand and want to continue</strong> to accept the warning, then click <strong>Create as a plugin</strong>"));
-    assert.ok(gpt.includes("click <strong>Continue to Counterparts</strong>, then <strong>Allow</strong>."));
+    assert.ok(gpt.includes("click <strong>Continue to Counterparts</strong>, sign in with your email if it asks, then click <strong>Allow</strong>."));
     // CG3 (board #87): the block tested 12-05, word for word (escaped), in its own scrolling box, after the connector.
     const esc = CHATGPT_INSTRUCTIONS.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     assert.ok(gpt.includes(`<pre class="cp-paste cp-scroll" id="cp-instructions-chatgpt" tabindex="0" aria-label="instructions for ChatGPT">${esc}</pre>`));
