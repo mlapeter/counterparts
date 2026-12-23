@@ -3929,6 +3929,10 @@ behind. A second chat within the day had none of the first one's facts; the thir
 - **Items are counted, not lines**, when a section is asked whether it lost one: "(1 more here; recall …)" is a line too.
 - **What is left.** 176 wakes, eleven page sizes, four ceilings: every dated, open and "Elsewhere" item listed before is
   listed now. Two lose a "Work here" line.
+- **The phrases** (`core/excerpt.ts`) decide all of this, and a review found they knew 11 of its 33 plain requests. Widened,
+  they knew 43 of 60 written by somebody who hadn't seen them (28 before), and took 5 of that set's 60 ordinary sentences
+  for requests (8 before). Those misses were then added too, so expect about three in four of what people really write.
+  A wrong yes shows a sentence more; a wrong no shows a private fact bare. `needs` skips a pattern whose words aren't there.
 - **A reminder's own line** ("Their reminder — …") is cut at 120 characters by the host, so the request is added after the cut
   (`PlainReminder.asks`); joined before it, as first written, it was cut off again. Past `ASKS_BYTES` (a body with no stops is
   one sentence) the model's copy is the neutral line and the person's their own words. No "…": it is passed on as said.

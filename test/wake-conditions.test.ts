@@ -14,7 +14,7 @@ import type { HookInput } from "../src/adapters/claude-code/hooks.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import type { ScopeVerdict } from "../src/adapters/scopes.js";
 import { Counterpart } from "../src/core/counterpart.js";
-import { CONDITION_LINE, HANDOFF_CONDITION_LINE, SAID_LINE_BYTES, saidLine } from "../src/core/said-line.js";
+import { CONDITION_LINE, HANDOFF_CONDITION_LINE, SAID_LINE_BYTES, saidLine, sharingAsks } from "../src/core/said-line.js";
 import { WAKE_SHAPE_KEY } from "../src/core/self/tunables.js";
 
 const DAY = 86_400_000;
@@ -309,14 +309,14 @@ describe("from the review of ed2c1db23", () => {
       const near = section(start(1), "Where this folder stands:");
       expect(near).toContain("Rosa is leaving the choir");
       expect(near).toContain(ASK);
-      // Split over a paragraph's end, no one sentence says it: the words give way.
+      // Split over a paragraph's end: joined, and said.
       await handoff(2, `Rosa is leaving the choir, so plan for it.\n${STEPS}\nPlease do not\n\nmention this to Mark.`);
-      const wake = start(3);
-      expect(section(wake, "Where this folder stands:")).toContain(NEUTRAL_HANDOFF);
-      never(wake);
+      expect(section(start(3), "Where this folder stands:")).toContain("(further down) Please do not mention this to Mark.");
       // Too long to stand beside.
       await handoff(4, `Rosa is leaving the choir, so plan for it.\n${STEPS}\nPlease don't mention this to Mark, ${"nor to anybody who sings with him at the hall by the river, ".repeat(9)}until spring.`);
-      never(start(5));
+      const wake = start(5);
+      expect(section(wake, "Where this folder stands:")).toContain(NEUTRAL_HANDOFF);
+      never(wake);
       // Nothing asked: as it was.
       await handoff(6, `The hinge is oiled.\n${STEPS}`);
       expect(section(start(7), "Where this folder stands:")).toContain("The hinge is oiled.");
@@ -367,6 +367,8 @@ describe("from the review of ed2c1db23", () => {
         c.rebrief({ budgetBytes: BUDGET, at: today() });
         return start(n++);
       };
+      // An item counted in "(1 more here; …)" is a lost one, though the section has as many lines.
+      if (on) for (const size of [7_300, 7_350, 7_400]) expect(section(read(size), "Coming up:").split("\n").filter((l) => l.startsWith("- "))).toHaveLength(2);
       const lost: string[] = [];
       const sizes = [6_600, 6_800, 7_000, 7_050, 7_100, 7_200];
       const withIt = sizes.map(read);
@@ -424,15 +426,22 @@ describe("from the review of ed2c1db23", () => {
     page();
     for (let i = 0; i < 3; i++) await handoff(i * 2, `Board ${String(i)} is next.\n${"Plane it along the grain, wait until it is dry, then oil it and set it by the window. ".repeat(20)}`);
     let scans = 0;
-    const real = RegExp.prototype.test;
+    const { test: asks, exec } = RegExp.prototype;
+    const count = (r: RegExp, s: string): void => {
+      if (r.source.includes("under wraps") && s.length > 1_000) scans += 1;
+    };
     RegExp.prototype.test = function (this: RegExp, s: string) {
-      if (this.source.includes("under wraps") && s.length > 1_000) scans += 1;
-      return real.call(this, s);
+      count(this, s);
+      return asks.call(this, s);
+    };
+    RegExp.prototype.exec = function (this: RegExp, s: string) {
+      count(this, s);
+      return exec.call(this, s);
     };
     try {
       start(99);
     } finally {
-      RegExp.prototype.test = real;
+      Object.assign(RegExp.prototype, { test: asks, exec });
     }
     expect(scans).toBeGreaterThan(0);
     expect(scans).toBeLessThan(40);
@@ -450,6 +459,26 @@ describe("the rule itself", () => {
         expect(new TextEncoder().encode(s.text).length).toBeLessThanOrEqual(SAID_LINE_BYTES);
       }
     }
-    expect(saidLine({ title: "Don't tell Mark", body: "Rosa left the choir." }, { lead: "Rosa left the choir." }).text).toBe(CONDITION_LINE);
+    expect(saidLine({ title: "Don't tell Mark", body: "Rosa left the choir." }, { lead: "Rosa left the choir." }).text).toBe("Rosa left the choir. — Don't tell Mark");
+    expect(saidLine({ title: "Don't tell Mark", body: "Rosa left the choir." }, { lead: "Rosa left the choir.", max: 0 }).text).toBe(CONDITION_LINE);
+  });
+
+  test("the title asks one thing and the body another: both are said, or neither", () => {
+    const title = "Rosa's pay (don't tell Mark)";
+    for (const more of ["", ` ${MORE}`, ` ${MORE.repeat(4)}`]) {
+      const body = `Rosa's pay is cut.${more} Please don't mention it to Ines.`;
+      expect(sharingAsks({ title, body })).toEqual(["Please don't mention it to Ines.", title]);
+      for (const lead of [title, "Rosa's pay is cut.", "Rosa's pay…", body]) for (const max of [SAID_LINE_BYTES, 60, 0]) {
+        const { text } = saidLine({ title, body }, { lead, max });
+        expect(text === CONDITION_LINE || (text.includes("don't tell Mark") && text.includes("mention it to Ines"))).toBe(true);
+      }
+    }
+    // The same one twice is said once.
+    expect(sharingAsks({ title, body: "Rosa's pay is cut, so don't tell Mark." })).toEqual(["Rosa's pay is cut, so don't tell Mark."]);
+  });
+
+  test("a request split over a paragraph's end is one, beside another too; two items of a list are none", () => {
+    expect(sharingAsks({ body: "Rosa left.\n\nDon't tell Ines.\n\nPlease do not\n\nmention this to Mark." })).toEqual(["Don't tell Ines.", "Please do not mention this to Mark."]);
+    expect(sharingAsks({ body: "- don't push the branch\n- tell Rosa it is done" })).toEqual([]);
   });
 });

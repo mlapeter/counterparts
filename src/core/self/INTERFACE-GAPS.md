@@ -419,7 +419,8 @@ Every list now says what it leaves out by one rule (`core/said-line.ts`; CONTRAC
 
 - **Chapters.** A chapter's title in quotes ("Yesterday here", "Last here", Elsewhere) prints as it did, as do a dream's
   and a reflection's titles, "Last said" and day's end's words. A chapter is long and would match the phrases often.
-- **The phrases are a list of English ones** (`core/excerpt.ts`): another wording, or language, gets the "…" and the id.
+- **The phrases are a list of English ones** (`core/excerpt.ts`), which know about three in four plain requests (NOTES,
+  2026-12-23): another wording, or language, gets the "…" and the id.
 - **The doors** (recall's "still open", "coming up", "elsewhere", "handoffs") list by title with an id, unmarked.
 - **The line that says what changed elsewhere mid-session** ("Since you started") does follow the rule, by sharing the
   same titles. Memories brought up on a prompt have their own excerpts.
