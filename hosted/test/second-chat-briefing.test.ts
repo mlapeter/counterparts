@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { openServer } from "../../src/adapters/mcp/index.js";
 import { CLAUDE_AI_HOST, DESKTOP_HOST } from "../../src/adapters/hosts.js";
-import { WAKE_CATCH_UP_MAX_MEMORIES } from "../../src/core/counterpart.js";
+import { WAKE_CATCH_UP_MAX_MEMORIES } from "../../src/core/self/behind.js";
 import { wakeBehind } from "../../src/core/self/index.js";
 import { createApp } from "../src/app.js";
 import { memoryMailer } from "../src/egress.js";
