@@ -431,6 +431,8 @@ describe("two states of one thing, a night between them", () => {
     expect(r.ids).toEqual([broken]);
     stands(r, broken, f, "glasshouse is cold");
     expect(r.of(mended)).toBe("");
+    expect(r.of(broken)).toContain(`folded into ${f} (a later summary, not shown here; open it before relying on this)`);
+    expect(r.text).not.toContain("mended by Friday");
   });
 
   test("a question that is only a time reads by its summaries, as before", async () => {

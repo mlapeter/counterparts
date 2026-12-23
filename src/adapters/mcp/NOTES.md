@@ -2957,3 +2957,8 @@ Test: `test/they-said.test.ts`.
   -24% to +6% against before, over nine kinds of question. The rule itself is asked only of what matched.
 - **Crowding,** same store, 120 questions: a summary and its own part shared page 1 in 74, three or more parts of one
   summary in 26 (four at most; folds of five), each time said in the header. Both are kept for now.
+- **After review: the older state could be the only answer.** Two states folded in one night, the question in the older one's
+  words, and only the older showed, with a bare id for the rest. Now the line warns, names the summary and gives its opening.
+  An opening misses a change told further on (two of the four pairs in the tests whose summary is off the page). Cost on
+  the same store, 120 questions: answers 2.1% longer in all, 17% at most (a short answer); 32 carried a warning.
+- **`via` is not read:** a pair closed through another names no memory as over or holding.

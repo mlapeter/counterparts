@@ -1074,6 +1074,18 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   rule) or has moved on (Monday's fault, mended by Friday), so the line says which of the two is the
   later word and leaves the rest to the reader. On a fold of a fold it names the summary that
   gathered it, not the one on top, which never read it. On the item: `folded`, `now`, `part`.
+  **The summary not on the page** (page 2 included, and once the before-block is dropped for room):
+  the line reads `folded into mem_… "<title>" (a later summary, not shown here; open it before relying
+  on this)`, and under the first of that summary's parts comes its opening, about 120 characters closed
+  on a sentence (`FACTS_SUMMARY_CHARS`): `that later summary begins: … [812 more characters: open it]`. Its
+  other parts say `its opening is above`. Its opening, never a guess at which sentence is the newer one.
+  The opening goes when the results' own excerpts fall below 150 characters. No title and no words, only the warning, when
+  the summary was made from a memory since removed or held for it, is closed by the folder setting,
+  is another project's, or was written after an "as of" day. An excerpt so quoted is not in `ids`.
+  **Of one summary's parts on a page the newest (by when it was learned) takes the first of the
+  places they hold;** nothing else moves, and none crosses a window's edge. **A folded memory hides
+  nothing as new as itself, or newer, as a near-duplicate.** A summary made from a memory since
+  removed, or held for it, never stands on its own beside the one it went into.
   A summary is a result when it matched too, beside its parts. When `FACTS_SAME_SUMMARY` (3) or more
   of a page's results went into one summary the header says so (`4 of the 10 shown went into one
   summary, mem_…`). A summary forgotten, corrected, held for deletion or closed to this asker: its

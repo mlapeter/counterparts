@@ -1898,6 +1898,8 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     const into = partOf(id);
     if (into === null) return null;
     if (tellsRemoved(into) || (ctx.mayQuote !== undefined && !safe(() => ctx.mayQuote?.(into) === true, false))) return { into };
+    // "As of" a day before it was written: what it says was not known then, and stays out.
+    if (capFold !== null && afterWindow(rows.get(into) as RecallRow, capFold, zone)) return { into };
     const doc = read(into);
     if (doc === null) return { into };
     const title = shownTitle(rows.get(into)?.title ?? doc.title);
