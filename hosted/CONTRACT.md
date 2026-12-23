@@ -1309,6 +1309,22 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     share as it was. `/demo/state` says `devicesJoined: true` to every browser of a visitor a link has joined, while
     sharing is on. Test: `demo2-keep.test.ts`.
   - The erase drops the link and every joined browser.
+  - **A write names its chat (TRY-CHAT-ID, 12-23).** A browser's tabs share one cookie, and a join in one tab moves it
+    under the others. `chat`, in the answers of `/demo/state`, `/demo/turn`, `/demo/new` and `/demo/adopt` (absent with
+    no visitor), names the visitor, so both browsers of a shared chat read the same one and it outlives a restart. It is
+    a labelled one-way hash of the person id (128 random bits, never sent to a visitor's browser), needs no column,
+    opens nothing and is only compared. The page sends it with turn, new, erase, keep and share.
+    - Another chat's id, any id when the cookie names no visitor, or an id that isn't a string: 409
+      `{error: "chat-changed", reply}`, no Set-Cookie, nothing done or counted. It comes before the off, resting, proof
+      and limit answers, with no await up to the door's `busy`. Only a turn with no id may make a visitor.
+    - No id (a page from before the check): as before, until a link of the chat lives or has joined a browser; then the
+      same 409, from the browser that made the chat too.
+    - An answer still out when its browser joins sets no cookie, neither the old one again nor the erase's clearing one:
+      `adopt` remembers the replaced cookie's hash in memory for `DEMO_REPLACED_COOKIE_MS`, past the longest turn.
+    - Not closed: a browser's FIRST message still out when that browser joins. The join's request carries no cookie to
+      tie the two together, so the message's new cookie can land over the joined one. The joined tab's writes are then
+      refused, never misdelivered.
+    - Test: `try-chat-id.test.ts`.
   - The token is never in a log, event, count, email, error or debug field.
 
   Test: `try6d-share.test.ts`.

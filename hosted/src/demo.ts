@@ -22,6 +22,10 @@
  *   POST /demo/share       "Continue on another device" (TRY6-D): → {url}, a NEW share link (any older one dies)
  *   POST /demo/adopt       {k, replace?}: this browser joins the visitor the link names (TRY6-D)
  *
+ * WHICH CHAT A WRITE IS FOR (TRY-CHAT-ID): `chat`, an opaque id of the visitor, is in the answers of state, turn, new and
+ * adopt, and the page sends it with turn, new, erase, keep and share: 409 `chat-changed` when it isn't this browser's
+ * (`Demo#refuseMoved`).
+ *
  * WHO A VISITOR IS: a random cookie (HttpOnly, Secure, SameSite=Lax, 14 days, host-only on
  * app.counterparts.ai), and a person made by `Accounts#signUpWithIdentity` with identity
  * `demo` = SHA-256 of the cookie and `people.kind = 'demo'` in the same INSERT: never in
@@ -280,6 +284,12 @@ export const DEMO_CHALLENGE_TTL_MS = 10 * 60 * 1000;
 export const DEMO_SITE_ORIGIN = "https://counterparts.ai";
 /** Each model call's own clock (no retry: one reservation covers one request), so a stuck call can't hold a visitor's turn for the SDK's 10 minutes. */
 export const DEMO_CALL_TIMEOUT_MS = 60_000;
+
+/**
+ * How long a cookie a join replaced is remembered (`Demo#cookieReplaced`): past the longest turn, whose model calls alone
+ * can take `DEMO_MAX_ROUNDS` times `DEMO_CALL_TIMEOUT_MS`, four times over.
+ */
+export const DEMO_REPLACED_COOKIE_MS = 4 * DEMO_MAX_ROUNDS * DEMO_CALL_TIMEOUT_MS;
 /**
  * TRY10: the room the engine's per-turn recall gets on a visitor's message, in bytes: recall's own default (2 KB, as
  * Claude Code's hook gives it), at most ~500 input tokens a turn; most turns bring less or nothing.
@@ -404,6 +414,8 @@ export const DEMO_WORDS = {
   adoptAsk: "This browser has its own demo counterpart. Switch to the shared one? Your own one here is left as it is, and erased 14 days after its last message.",
   adoptLimit: "Too many tries from this network today. Try the link again tomorrow.",
   devices: "This counterpart is already open on as many devices as the demo allows.",
+  /** A write for another chat than this browser's, or for one that's gone (TRY-CHAT-ID): true of both. */
+  chatChanged: "This page is out of date with the chat in this browser, so nothing was done. Reload the page to go on.",
   keepOtherBrowser: "This counterpart is being saved from another browser. Finish there, or wait until that sign-up link runs out.",
 } as const;
 
@@ -2136,6 +2148,8 @@ export class Demo {
   private readonly ipSalt = randomBytes(16).toString("hex");
   private readonly usedTokens = new Map<string, number>();
   private readonly busy = new Set<string>();
+  /** Cookies a join replaced: their SHA-256, and until when an answer still out may not touch the browser's cookie. In memory: no answer outlives the process. */
+  private readonly replacedCookies = new Map<string, number>();
   /** CRISIS-DOWN: the crisis check's current failure streak (none while it works), and whether it was called down. */
   private checkStreak: { n: number; since: number; down: boolean; mailed: boolean } | null = null;
   /** CRISIS-DOWN: when a down email last went (confirmed), for its one-an-hour floor. In memory: a restart may send again. */
@@ -2379,6 +2393,55 @@ export class Demo {
     return this.liveVisitor(personId);
   }
 
+  // ── which chat a write is for (TRY-CHAT-ID) ────────────────────────────────
+
+  /**
+   * The visitor's chat id, `chat` on the wire: which chat a page shows, so a write can say which one it is for. Every tab
+   * shares one cookie, and a join in one tab moves it under the others. It names the VISITOR (both browsers of a shared
+   * chat read the same one), not the conversation, and is stable across restarts, or every open page would be refused
+   * after a deploy. A labelled one-way hash of the person id, not a column: that id is 128 random bits, is never sent to
+   * a visitor's browser and never logged by the demo. It opens nothing: no visitor is looked up by it, only compared.
+   */
+  private chatId(personId: string): string {
+    return sha256hex(`counterparts-demo-chat:${personId}`).slice(0, 32);
+  }
+
+  /**
+   * Refuse a write meant for another chat than the one this browser's cookie names (`v`): 409 `chat-changed`, no cookie,
+   * nothing done. Each writing door (message, new conversation, erase, keep, share) asks it first, with the visitor it
+   * then acts on, before anything counts and with no await up to the door's `busy`.
+   *  - `chat` sent: it must be this visitor's. No visitor (erased elsewhere, sharing turned off, expired) is a no too:
+   *    words written into a shared chat must not quietly start a private one. Not a string is a no.
+   *  - No `chat` (a page from before the check): as before while the chat is one browser's; refused once a share link of
+   *    it lives or has joined a browser, or when a join has just replaced this request's own cookie.
+   */
+  private refuseMoved(req: IncomingMessage, res: ServerResponse, v: VisitorRow | null, body: Record<string, unknown>): boolean {
+    const sent = body["chat"];
+    const moved =
+      sent !== undefined
+        ? v === null || sent !== this.chatId(v.person_id)
+        : v === null
+          ? this.cookieReplaced(req)
+          : this.deps.accounts.demoSwitch().share && (this.shareExists(v.person_id) || this.devicesJoined(v.person_id));
+    if (moved) this.json(req, res, 409, { error: "chat-changed", reply: DEMO_WORDS.chatChanged });
+    return moved;
+  }
+
+  /**
+   * Did a join (`adopt`) replace this request's cookie while the request was out? Then its answer sets no cookie: neither
+   * the old one again (`slideCookie`) nor the erase's clearing one, either of which would undo the join in the browser.
+   */
+  private cookieReplaced(req: IncomingMessage): boolean {
+    const token = this.cookieToken(req);
+    return token !== null && (this.replacedCookies.get(sha256hex(token)) ?? 0) > this.now();
+  }
+
+  private noteReplaced(token: string): void {
+    const now = this.now();
+    for (const [hash, until] of this.replacedCookies) if (until <= now) this.replacedCookies.delete(hash);
+    this.replacedCookies.set(sha256hex(token), now + DEMO_REPLACED_COOKIE_MS);
+  }
+
   /** This demo person's visitor row, when they are live (active, with a store); else null. */
   private liveVisitor(personId: string): VisitorRow | null {
     const p = this.deps.accounts.person(personId);
@@ -2414,7 +2477,7 @@ export class Demo {
   /** The cookie's 14 days start again at each message: it lives as long as the store it opens. */
   private slideCookie(req: IncomingMessage, res: ServerResponse): void {
     const token = this.cookieToken(req);
-    if (token !== null && !res.hasHeader("Set-Cookie")) res.setHeader("Set-Cookie", cookie(this.cookieName, token, { secure: this.secure, maxAgeS: DEMO_COOKIE_MAX_AGE_S }));
+    if (token !== null && !this.cookieReplaced(req) && !res.hasHeader("Set-Cookie")) res.setHeader("Set-Cookie", cookie(this.cookieName, token, { secure: this.secure, maxAgeS: DEMO_COOKIE_MAX_AGE_S }));
   }
 
   private lines(v: VisitorRow): { role: "user" | "assistant"; text: string }[] {
@@ -3493,10 +3556,10 @@ export class Demo {
         return this.json(req, res, 400, { error: "body" }), true;
       }
       if (url.pathname === "/demo/turn") await this.turn(req, res, body, debugOn(body["debug"]) || debugOn(url.searchParams.get("debug")));
-      else if (url.pathname === "/demo/new") await this.newConversation(req, res);
-      else if (url.pathname === "/demo/erase") await this.erase(req, res);
-      else if (url.pathname === "/demo/keep") this.keep(req, res);
-      else if (url.pathname === "/demo/share" && this.shareOn()) this.share(req, res, from as string);
+      else if (url.pathname === "/demo/new") await this.newConversation(req, res, body);
+      else if (url.pathname === "/demo/erase") await this.erase(req, res, body);
+      else if (url.pathname === "/demo/keep") this.keep(req, res, body);
+      else if (url.pathname === "/demo/share" && this.shareOn()) this.share(req, res, body, from as string);
       else if (url.pathname === "/demo/adopt" && this.shareOn()) this.adopt(req, res, body);
       else this.json(req, res, 404, { error: "not-found" });
       return true;
@@ -3546,6 +3609,7 @@ export class Demo {
     return {
       state,
       visitor: true,
+      chat: this.chatId(v.person_id),
       conversation: v.conversation,
       firstLine: DEMO_FIRST_LINE,
       lines,
@@ -3579,12 +3643,14 @@ export class Demo {
   }
 
   private async turn(req: IncomingMessage, res: ServerResponse, body: Record<string, unknown>, debug = false): Promise<void> {
+    let v = this.visitorOf(req);
+    // First, before even a refusal at rest or off is noted for the visitor: that note would be another chat's.
+    if (this.refuseMoved(req, res, v, body)) return;
     const refused = this.refuseUnlessOn(req, res);
     if (refused !== false) {
       // TRY-REVIEW: a known visitor's message refused at rest or off, noted for them; the day's count either way.
       if (refused === "off") this.count(DEMO_COUNT.off);
-      const known = this.visitorOf(req);
-      if (known !== null) this.noteStatus(known, refused === "off" ? "off" : "rest");
+      if (v !== null) this.noteStatus(v, refused === "off" ? "off" : "rest");
       return;
     }
     // The honeypot: a field the page never fills. A form-filling script does.
@@ -3593,7 +3659,6 @@ export class Demo {
     if (text.length === 0) return this.json(req, res, 400, { error: "empty" });
     if (text.length > this.caps.messageChars) return this.json(req, res, 400, { error: "too-long", reply: DEMO_WORDS.tooLong });
     const ip = this.ipKey(req);
-    let v = this.visitorOf(req);
     // A NEW VISITOR'S HOLD: before any person or store is made, one call's worst case is reserved against today's cap
     // (released when the turn ends). A day at its cap makes no store: a store costs disk whether or not a reply follows.
     let hold: { period: string; micros: number } | null = null;
@@ -3760,6 +3825,7 @@ export class Demo {
         cameToMind: this.cameToMind(v, v.conversation, turn),
         inView: this.inView(v, v.conversation, turn),
         turn,
+        chat: this.chatId(v.person_id),
         conversation: after.conversation,
         left: this.left(after),
         help: verdict === "risk" ? DEMO_HELP : null,
@@ -3791,9 +3857,10 @@ export class Demo {
     return u === null ? null : u.total - u.used;
   }
 
-  private async newConversation(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    if (this.refuseUnlessOn(req, res)) return;
+  private async newConversation(req: IncomingMessage, res: ServerResponse, body: Record<string, unknown>): Promise<void> {
     const v = this.visitorOf(req);
+    if (this.refuseMoved(req, res, v, body)) return;
+    if (this.refuseUnlessOn(req, res)) return;
     if (v === null) return this.json(req, res, 404, { error: "no-visitor", reply: DEMO_WORDS.noVisitor });
     if (this.busy.has(v.person_id)) return this.json(req, res, 429, { error: "busy", reply: DEMO_WORDS.busy });
     if (v.day_news >= this.caps.newPerDay) return this.json(req, res, 429, { error: "limit", reply: DEMO_WORDS.newLimit, left: this.left(v) });
@@ -3829,20 +3896,23 @@ export class Demo {
       this.db.run("INSERT OR REPLACE INTO came (person_id, conversation, turn, ids, view, at) VALUES (?, ?, 0, '[]', ?, ?)", fresh.person_id, fresh.conversation, JSON.stringify(openerView), this.now());
       const steps = this.turnSteps(fresh, fresh.conversation, 0, false);
       this.slideCookie(req, res);
-      this.json(req, res, 200, { opener, conversation: fresh.conversation, kept: this.kept(v.person_id), told: await this.toldFor(fresh), forgotten: this.forgottenOf(fresh), steps, cameToMind: this.cameToMind(fresh, fresh.conversation, 0), inView: this.inView(fresh, fresh.conversation, 0), ...this.quietBody(fresh), left: this.left(fresh) });
+      this.json(req, res, 200, { opener, chat: this.chatId(fresh.person_id), conversation: fresh.conversation, kept: this.kept(v.person_id), told: await this.toldFor(fresh), forgotten: this.forgottenOf(fresh), steps, cameToMind: this.cameToMind(fresh, fresh.conversation, 0), inView: this.inView(fresh, fresh.conversation, 0), ...this.quietBody(fresh), left: this.left(fresh) });
     } finally {
       this.busy.delete(v.person_id);
     }
   }
 
-  private async erase(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  private async erase(req: IncomingMessage, res: ServerResponse, body: Record<string, unknown>): Promise<void> {
     const v = this.visitorOf(req);
-    const clear = cookie(this.cookieName, "", { secure: this.secure, maxAgeS: 0 });
-    if (v === null) return this.json(req, res, 200, { erased: false }, { "Set-Cookie": clear });
+    // Before the clearing cookie of either answer below: it would throw away the one another tab's join just got.
+    if (this.refuseMoved(req, res, v, body)) return;
+    // Read as the answer goes out: a join in another tab may have replaced the cookie while the erase ran.
+    const clear = (): Record<string, string> => (this.cookieReplaced(req) ? {} : { "Set-Cookie": cookie(this.cookieName, "", { secure: this.secure, maxAgeS: 0 }) });
+    if (v === null) return this.json(req, res, 200, { erased: false }, clear());
     // Never under a turn that is still answering: its calls would reach a store being erased.
     if (!(await this.eraseVisitor(v.person_id))) return this.json(req, res, 409, { error: "busy", reply: DEMO_WORDS.busy });
     this.count("erased-now");
-    this.json(req, res, 200, { erased: true }, { "Set-Cookie": clear });
+    this.json(req, res, 200, { erased: true }, clear());
   }
 
   /**
@@ -3919,8 +3989,9 @@ export class Demo {
    * shown again). The token goes into this answer and nowhere else. `origin` is the request's, already one of the
    * demo's (every POST is checked), so the link opens the page that asked.
    */
-  private share(req: IncomingMessage, res: ServerResponse, origin: string): void {
+  private share(req: IncomingMessage, res: ServerResponse, body: Record<string, unknown>, origin: string): void {
     const v = this.visitorOf(req);
+    if (this.refuseMoved(req, res, v, body)) return;
     if (v === null) return this.json(req, res, 404, { error: "no-visitor", reply: DEMO_WORDS.noVisitor });
     // Not while a turn answers or an erase runs (both hold `busy`): a link minted mid-erase would outlive nothing.
     if (this.busy.has(v.person_id)) return this.json(req, res, 409, { error: "busy", reply: DEMO_WORDS.busy });
@@ -3967,7 +4038,7 @@ export class Demo {
       return this.json(req, res, 404, { error: "no-link", reply: DEMO_WORDS.noLink });
     }
     const own = this.visitorOf(req);
-    if (own !== null && own.person_id === target.person_id) return this.json(req, res, 200, { adopted: true, same: true });
+    if (own !== null && own.person_id === target.person_id) return this.json(req, res, 200, { adopted: true, same: true, chat: this.chatId(target.person_id) });
     if (own !== null && body["replace"] !== true) return this.json(req, res, 409, { error: "own-visitor", ask: DEMO_WORDS.adoptAsk });
     const joined = this.db.get<{ n: number }>("SELECT count(*) AS n FROM devices WHERE person_id = ?", target.person_id)?.n ?? 0;
     if (joined >= this.caps.devicesPerVisitor) return this.json(req, res, 429, { error: "devices", reply: DEMO_WORDS.devices });
@@ -3982,10 +4053,12 @@ export class Demo {
       // own nests as a savepoint): the join and the cancel happen together or not at all.
       this.cancelKeep(target.person_id, null);
     });
+    // An answer still out to another tab of this browser must not put the old cookie back (`cookieReplaced`).
+    if (was !== null) this.noteReplaced(was);
     this.count("adopted");
     // A browser that had its own visitor: that one is left to the sweep (14 days after its last message), as any
     // visitor whose cookie was lost is.
-    this.json(req, res, 200, { adopted: true }, { "Set-Cookie": cookie(this.cookieName, cookieToken, { secure: this.secure, maxAgeS: DEMO_COOKIE_MAX_AGE_S }) });
+    this.json(req, res, 200, { adopted: true, chat: this.chatId(target.person_id) }, { "Set-Cookie": cookie(this.cookieName, cookieToken, { secure: this.secure, maxAgeS: DEMO_COOKIE_MAX_AGE_S }) });
   }
 
   // ── keep this one (DEMO D2) ──────────────────────────────────────────────
@@ -4045,8 +4118,9 @@ export class Demo {
   }
 
   /** `POST /demo/keep`: refused while a turn answers (as erase is); else marked, and where to sign up. Works resting or off too. */
-  private keep(req: IncomingMessage, res: ServerResponse): void {
+  private keep(req: IncomingMessage, res: ServerResponse, body: Record<string, unknown>): void {
     const v = this.visitorOf(req);
+    if (this.refuseMoved(req, res, v, body)) return;
     if (v === null) return this.json(req, res, 404, { error: "no-visitor", reply: DEMO_WORDS.noVisitor });
     if (this.busy.has(v.person_id)) return this.json(req, res, 409, { error: "busy", reply: DEMO_WORDS.busy });
     // TRY6-D round 2: THE KEEP IS THE ASKING BROWSER'S. A browser a share link joined is anyone the link reached, so

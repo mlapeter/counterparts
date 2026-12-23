@@ -97,6 +97,8 @@ async function rig(o: { demo?: Partial<DemoOptions>; model?: ScriptedModel; app?
 /** A browser on the site: keeps the demo cookie, sends the site's Origin. */
 class Browser {
   cookie: string | null = null;
+  /** The chat the page shows (`chat`, TRY-CHAT-ID), sent with every write as the page does. */
+  private chat: string | null = null;
   private readonly r: Rig;
   constructor(r: Rig) {
     this.r = r;
@@ -106,14 +108,17 @@ class Browser {
     const headers: Record<string, string> = { origin: SITE };
     if (this.cookie !== null) headers["cookie"] = this.cookie;
     if (body !== undefined) headers["content-type"] = "application/json";
-    const res = await fetch(`${this.r.base}${path}`, { method: body === undefined ? "GET" : "POST", headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(20_000) });
+    const res = await fetch(`${this.r.base}${path}`, { method: body === undefined ? "GET" : "POST", headers, ...(body === undefined ? {} : { body: JSON.stringify(this.chat === null ? body : { chat: this.chat, ...body }) }), signal: AbortSignal.timeout(20_000) });
     const set = res.headers.get("set-cookie");
     if (set !== null) {
       const m = /^(cp_demo)=([^;]*)/.exec(set);
       if (m !== null) this.cookie = m[2] === "" ? null : `${m[1]!}=${m[2]!}`;
     }
     const text = await res.text();
-    return { status: res.status, body: text.length === 0 ? {} : (JSON.parse(text) as Record<string, unknown>), setCookie: set };
+    const answer = text.length === 0 ? {} : (JSON.parse(text) as Record<string, unknown>);
+    if (typeof answer["chat"] === "string") this.chat = answer["chat"];
+    else if (answer["visitor"] === false || answer["erased"] !== undefined) this.chat = null;
+    return { status: res.status, body: answer, setCookie: set };
   }
 
   async say(text: string): Promise<{ status: number; body: Record<string, unknown> }> {
@@ -399,7 +404,7 @@ describe("the share link (TRY6-D)", () => {
     assert.deepEqual(userLines((await b.state()).body), ["I'm trying to get back into running."]);
     // Off again: the joined browser can't clear the shared counterpart either.
     r.app.accounts.setDemoSwitch({ share: false });
-    assert.equal((await b.go("/demo/erase", {})).body["erased"], false);
+    assert.equal((await b.go("/demo/erase", {})).body["error"], "chat-changed", "TRY-CHAT-ID: it names a chat this browser no longer has");
     assert.equal((await c.state()).body["visitor"], true);
   });
 
