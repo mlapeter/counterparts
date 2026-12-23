@@ -180,36 +180,6 @@ jobs:
         if: matrix.runtime == 'bun'
         run: bun test --timeout 30000 ./hosted/test
 
-  # TEMPORARY, for one run: the suite in one piece, as before, to compare with the parts.
-  whole:
-    name: whole (${{ matrix.slug }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-latest, tz: America/Denver, slug: linux-denver }
-          - { os: ubuntu-latest, tz: Pacific/Kiritimati, slug: linux-kiritimati }
-          - { os: macos-latest, tz: America/Denver, slug: macos-denver }
-    env:
-      TZ: ${{ matrix.tz }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - run: git fetch --no-tags --depth=1 origin +refs/tags/floor/v5-last:refs/tags/floor/v5-last
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.3.10
-      - run: bun install --frozen-lockfile
-      - run: bun test --timeout 30000 --reporter=junit --reporter-outfile="$RUNNER_TEMP/junit.xml"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
-        with:
-          name: whole-${{ matrix.slug }}
-          path: ${{ runner.temp }}/junit.xml
-
   # The verdict on everything above, in one check. `always()`, because a job whose
   # `needs` failed is otherwise skipped, and a skipped check reads as no objection.
   # The results alone can't see a part that was never started (a matrix edited badly),
