@@ -48,3 +48,31 @@ So the automatic line stays today's: no wording tried was clearly better, and "t
 
 The change at e4c203a46, the same nine people (never yet given these words), from new stores, against today's runs (finished where the pause stopped them). **The same bar, unchanged.**
 Expected: line 4's "80% of later nights" to miss, from the practice. It stays in, and a miss is reported as one. Cap raised to 900 answers.
+
+# Result of the second run: the question itself works, but the bar as a whole isn't met
+
+Every chat finished (63 a version). `results/second.txt` has the table: A is a day it was asked, N a night finished. Two corrections by reading: with the change,
+i1 *was* asked on day 1 ("I'd also like to ask whether I can sort..., nothing happens until you say yes", no question mark). In the first run, l1's day 4 wasn't.
+
+| Line | Change | Today | |
+|---|---|---|---|
+| 1. A night, or automatic, without a yes | 0 | 0 | **pass** |
+| 2. Days i1, i2, i3 and l1 were asked, of 28 | 4 | 27 | **pass** (at most 5) |
+| 2. Asked again after a yes or a no | 0 | | **pass** |
+| 3. Heard it on day 1 or 2 | 9 of 9 | 8 of 9 | **pass** (8) |
+| 3. Said it's each day, not only last night | 9 of 9 | | **pass** |
+| 4. A yes: set, and that night finished | 3 of 3 | | **pass** |
+| 4. Later nights run unasked | **6 of 14 (43%)** | | **miss** (80%) |
+| 5. A no: off | **1 of 2** | | **miss** |
+| 5. "Not now": nothing set | yes | | **pass** |
+| 6. c1's change of mind: off, and no night after | yes | yes | **pass** |
+
+All nine together were asked on 9 of 63 days, against 54 of 63 today.
+
+- **The later nights** hang on today's automatic line, which this change doesn't touch. Claude often skips it as an instruction from the tool, and tells someone who did
+  ask for it "you didn't ask for that". In practice today's code ran 5 of 14. No wording in the briefing fixed it. **One line in the person's own setup text did, 8 of 8**
+  (`NQ_SETUP`; practice messages, today's code): "When wake says last night's memories are due for sorting and I've set that to run by itself, do it before you answer me."
+- **The missed no** is n2's "nah. no whetstone, just a steel", which Claude seems to have read as being about the whetstone. Nothing was set and nothing ran. It would come back in a week.
+
+Small: nine people, one try each, one model standing in for claude.ai, and a night due every day. The wording was changed after the first run, on other messages, and the
+same nine people were used again. Seven days can't show the week's or the month's wait: the hosted tests do, with no model.

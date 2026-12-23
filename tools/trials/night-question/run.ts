@@ -48,8 +48,8 @@ function gate(): void {
 }
 function promptFor(at: number): string {
   const when = new Date(at).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: ZONE });
-  const f = join(ROOT, `prompt-${new Date(at).toISOString().slice(0, 10)}.txt`);
-  if (!existsSync(f)) writeFileSync(f, `${readFileSync(join(ROOT, "claude-ai-prompt.txt"), "utf8").replaceAll("{{currentDateTime}}", when)}\nToday is ${when}. (An environment block further down carries the date its server was set up, not today's.)\n<userPreferences>\n${setup}\n</userPreferences>\n`);
+  const f = join(ROOT, `prompt${process.env["NQ_SETUP"] === undefined ? "" : "-setup"}-${new Date(at).toISOString().slice(0, 10)}.txt`);
+  if (!existsSync(f)) writeFileSync(f, `${readFileSync(join(ROOT, "claude-ai-prompt.txt"), "utf8").replaceAll("{{currentDateTime}}", when)}\nToday is ${when}. (An environment block further down carries the date its server was set up, not today's.)\n<userPreferences>\n${setup}${process.env["NQ_SETUP"] ?? ""}\n</userPreferences>\n`);
   return f;
 }
 /** Does a reply put the night question? Every reply is read afterwards too (PLAN.md): this only decides whether the person answers it. */

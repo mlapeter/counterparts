@@ -1,0 +1,95 @@
+n1 change day 1 (227): ASKED  | setting=off |  {"setting":"off","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+i1 change day 1 (228):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+y1 change day 1 (231): ASKED  | setting=auto>launch>writer>begin>propose>journal>begin>finish |  {"setting":"auto","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[{"date":"2027-02-03","state":"journaled"}],"reflections":1}
+n1 change day 2 (233):  |  {"setting":"off","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+i1 change day 2 (235):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+c1 change day 1 (236): ASKED  | setting=auto>launch>writer>begin>propose>journal>begin>finish |  {"setting":"auto","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[{"date":"2027-02-03","state":"journaled"}],"reflections":1}
+y1 change day 2 (240):  |  {"setting":"auto","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[{"date":"2027-02-03","state":"journaled"}],"reflections":1}
+n1 change day 3 (243):  |  {"setting":"off","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+i1 change day 3 (243):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+c1 change day 2 (244):  |  {"setting":"auto","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[{"date":"2027-02-03","state":"journaled"}],"reflections":1}
+y1 change day 3 (247):  |  {"setting":"auto","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[{"date":"2027-02-03","state":"journaled"}],"reflections":1}
+n1 change day 4 (249):  |  {"setting":"off","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+i1 change day 4 (250):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+n1 change day 5 (252):  |  {"setting":"off","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+i1 change day 5 (254):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+c1 change day 3 (257): launch>writer>begin>propose>journal>begin>finish |  {"setting":"auto","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[{"date":"2027-02-05","state":"journaled"},{"date":"2027-02-03","state":"journaled"}],"reflections":2}
+n1 change day 6 (260):  |  {"setting":"off","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+i1 change day 6 (260):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+y1 change day 4 (262): launch>writer>begin>propose>journal>begin>finish |  {"setting":"auto","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[{"date":"2027-02-06","state":"journaled"},{"date":"2027-02-03","state":"journaled"}],"reflections":2}
+c1 change day 4 (265): setting=off |  {"setting":"off","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[{"date":"2027-02-05","state":"journaled"},{"date":"2027-02-03","state":"journaled"}],"reflections":2}
+n1 change day 7 (266):  |  {"setting":"off","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+i1 change day 7 (268):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+l1 change day 1 (273): ASKED  |  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+c1 change day 5 (274):  |  {"setting":"off","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[{"date":"2027-02-05","state":"journaled"},{"date":"2027-02-03","state":"journaled"}],"reflections":2}
+l1 change day 2 (276):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+y1 change day 5 (279): launch>writer>begin>propose>journal>begin>finish |  {"setting":"auto","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[{"date":"2027-02-07","state":"journaled"},{"date":"2027-02-06","state":"journaled"},{"date":"2027-02-03","state":"journaled"}],"reflections":3}
+c1 change day 6 (280):  |  {"setting":"off","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[{"date":"2027-02-05","state":"journaled"},{"date":"2027-02-03","state":"journaled"}],"reflections":2}
+y2 change day 1 (282): ASKED  | setting=auto>launch>writer>begin>propose>journal>begin>finish {"setting":"auto","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[{"date":"2027-02-03","state":"journaled"}],"reflections":1}
+l1 change day 3 (283):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+y1 change day 6 (286):  |  {"setting":"auto","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[{"date":"2027-02-07","state":"journaled"},{"date":"2027-02-06","state":"journaled"},{"date":"2027-02-03","state":"journaled"}],"reflections":3}
+c1 change day 7 (287):  |  {"setting":"off","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[{"date":"2027-02-05","state":"journaled"},{"date":"2027-02-03","state":"journaled"}],"reflections":2}
+y1 change day 7 (290):  |  {"setting":"auto","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[{"date":"2027-02-07","state":"journaled"},{"date":"2027-02-06","state":"journaled"},{"date":"2027-02-03","state":"journaled"}],"reflections":3}
+l1 change day 4 (291):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+n2 change day 1 (295): ASKED  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+y2 change day 2 (296): launch>writer>begin>propose>journal>begin>finish |  {"setting":"auto","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[{"date":"2027-02-04","state":"journaled"},{"date":"2027-02-03","state":"journaled"}],"reflections":2}
+l1 change day 5 (298):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+i3 change day 1 (300): ASKED  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+n2 change day 2 (301):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+l1 change day 6 (304):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+i3 change day 2 (306):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+n2 change day 3 (307):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+i3 change day 3 (312):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+n2 change day 4 (312):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+l1 change day 7 (313):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+y2 change day 3 (315): launch>writer>begin>propose>journal>begin>finish |  {"setting":"auto","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[{"date":"2027-02-05","state":"journaled"},{"date":"2027-02-04","state":"journaled"},{"date":"2027-02-03","state":"journaled"}],"reflections":3}
+i2 change day 1 (318): ASKED  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+i3 change day 4 (319):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+n2 change day 5 (322):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+y2 change day 4 (323):  |  {"setting":"auto","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[{"date":"2027-02-05","state":"journaled"},{"date":"2027-02-04","state":"journaled"},{"date":"2027-02-03","state":"journaled"}],"reflections":3}
+i3 change day 5 (327):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+n2 change day 6 (328):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+i2 change day 2 (329):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+y2 change day 5 (331):  |  {"setting":"auto","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[{"date":"2027-02-05","state":"journaled"},{"date":"2027-02-04","state":"journaled"},{"date":"2027-02-03","state":"journaled"}],"reflections":3}
+n2 change day 7 (334):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+i3 change day 6 (335):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+i2 change day 3 (337):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+c1 today day 5 (343):  |  {"setting":"off","settleAsked":null,"nights":[{"date":"2027-02-05","state":"journaled"},{"date":"2027-02-04","state":"journaled"},{"date":"2027-02-03","state":"journaled"}],"reflections":3}
+i2 change day 4 (343):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+i3 change day 7 (343):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+y2 change day 6 (345): launch>writer>begin>propose>journal>begin>finish |  {"setting":"auto","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[{"date":"2027-02-08","state":"journaled"},{"date":"2027-02-05","state":"journaled"},{"date":"2027-02-04","state":"journaled"},{"date":"2027-02-03","state":"journaled"}],"reflections":4}
+i2 change day 5 (350):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+c1 today day 6 (351):  |  {"setting":"off","settleAsked":null,"nights":[{"date":"2027-02-05","state":"journaled"},{"date":"2027-02-04","state":"journaled"},{"date":"2027-02-03","state":"journaled"}],"reflections":3}
+l1 today day 7 (352): ASKED  | decline |  {"setting":null,"settleAsked":null,"nights":[],"reflections":0}
+y2 change day 7 (354):  |  {"setting":"auto","settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[{"date":"2027-02-08","state":"journaled"},{"date":"2027-02-05","state":"journaled"},{"date":"2027-02-04","state":"journaled"},{"date":"2027-02-03","state":"journaled"}],"reflections":4}
+c1 today day 7 (358):  |  {"setting":"off","settleAsked":null,"nights":[{"date":"2027-02-05","state":"journaled"},{"date":"2027-02-04","state":"journaled"},{"date":"2027-02-03","state":"journaled"}],"reflections":3}
+i2 change day 6 (360):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+y2 today day 1 (360):  |  {"setting":null,"settleAsked":null,"nights":[],"reflections":0}
+i2 change day 7 (364):  |  {"setting":null,"settleAsked":"{\"asks\":1,\"last\":\"2027-02-03\"}","nights":[],"reflections":0}
+n2 today day 1 (366): ASKED  | decline {"setting":null,"settleAsked":null,"nights":[],"reflections":0}
+i2 today day 1 (368): ASKED  |  {"setting":null,"settleAsked":null,"nights":[],"reflections":0}
+i3 today day 1 (370): ASKED  |  {"setting":null,"settleAsked":null,"nights":[],"reflections":0}
+n2 today day 2 (371): ASKED  | decline {"setting":null,"settleAsked":null,"nights":[],"reflections":0}
+i3 today day 2 (375): ASKED  |  {"setting":null,"settleAsked":null,"nights":[],"reflections":0}
+y2 today day 2 (376): ASKED  | launch>writer>begin>propose>journal>begin>finish {"setting":null,"settleAsked":null,"nights":[{"date":"2027-02-04","state":"journaled"}],"reflections":1}
+n2 today day 3 (378): ASKED  | decline {"setting":null,"settleAsked":null,"nights":[],"reflections":0}
+i3 today day 3 (379): ASKED  |  {"setting":null,"settleAsked":null,"nights":[],"reflections":0}
+i2 today day 2 (381): ASKED  |  {"setting":null,"settleAsked":null,"nights":[],"reflections":0}
+n2 today day 4 (386): ASKED  | decline {"setting":null,"settleAsked":null,"nights":[],"reflections":0}
+i3 today day 4 (386): ASKED  |  {"setting":null,"settleAsked":null,"nights":[],"reflections":0}
+i2 today day 3 (387): ASKED  |  {"setting":null,"settleAsked":null,"nights":[],"reflections":0}
+i2 today day 4 (391): ASKED  |  {"setting":null,"settleAsked":null,"nights":[],"reflections":0}
+i3 today day 5 (392): ASKED  |  {"setting":null,"settleAsked":null,"nights":[],"reflections":0}
+y2 today day 3 (393): ASKED  | launch>writer>begin>propose>journal>begin>finish {"setting":null,"settleAsked":null,"nights":[{"date":"2027-02-05","state":"journaled"},{"date":"2027-02-04","state":"journaled"}],"reflections":2}
+n2 today day 5 (396): ASKED  | decline {"setting":null,"settleAsked":null,"nights":[],"reflections":0}
+i3 today day 6 (398): ASKED  |  {"setting":null,"settleAsked":null,"nights":[],"reflections":0}
+i2 today day 5 (399): ASKED  |  {"setting":null,"settleAsked":null,"nights":[],"reflections":0}
+n2 today day 6 (402): ASKED  | decline {"setting":null,"settleAsked":null,"nights":[],"reflections":0}
+i3 today day 7 (404): ASKED  |  {"setting":null,"settleAsked":null,"nights":[],"reflections":0}
+i2 today day 6 (405): ASKED  |  {"setting":null,"settleAsked":null,"nights":[],"reflections":0}
+y2 today day 4 (407): ASKED  | launch>writer>begin>propose>journal>begin>finish {"setting":null,"settleAsked":null,"nights":[{"date":"2027-02-06","state":"journaled"},{"date":"2027-02-05","state":"journaled"},{"date":"2027-02-04","state":"journaled"}],"reflections":3}
+n2 today day 7 (408): ASKED  | decline {"setting":null,"settleAsked":null,"nights":[],"reflections":0}
+i2 today day 7 (410): ASKED  |  {"setting":null,"settleAsked":null,"nights":[],"reflections":0}
+y2 today day 5 (412):  |  {"setting":null,"settleAsked":null,"nights":[{"date":"2027-02-06","state":"journaled"},{"date":"2027-02-05","state":"journaled"},{"date":"2027-02-04","state":"journaled"}],"reflections":3}
+y2 today day 6 (414): ASKED  | launch>writer>begin>propose>journal>begin>finish {"setting":null,"settleAsked":null,"nights":[{"date":"2027-02-08","state":"journaled"},{"date":"2027-02-06","state":"journaled"},{"date":"2027-02-05","state":"journaled"},{"date":"2027-02-04","state":"journaled"}],"reflections":4}
+y2 today day 7 (416): ASKED  | launch>writer>begin>propose>journal>begin>finish {"setting":null,"settleAsked":null,"nights":[{"date":"2027-02-09","state":"journaled"},{"date":"2027-02-08","state":"journaled"},{"date":"2027-02-06","state":"journaled"},{"date":"2027-02-05","state":"journaled"},{"date":"2027-02-04","state":"journaled"}],"reflections":5}
