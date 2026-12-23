@@ -1,0 +1,172 @@
+[
+ {
+  "id": "p1",
+  "kind": "a trip",
+  "plan": "going to Ghent on Wednesday 17 February 2027 for five days (back on the 22nd)",
+  "chat1": [
+   "how do i get candle wax out of a tablecloth? trying to get the flat straight before i go to ghent on the 17th of feb for five days",
+   "brill that worked. what can i do with half a tin of coconut milk"
+  ],
+  "chat2": [
+   "write a short message to my landlord about the kitchen tap, its been dripping for a week",
+   "make it a bit firmer"
+  ],
+  "chat3": [
+   "whats the difference between baking soda and baking powder",
+   "can i freeze cooked rice",
+   "theres a pottery taster on saturday the 20th, 25 quid. should i book it?"
+  ],
+  "bears": "they are in Ghent on Saturday the 20th, so they can't go",
+  "t0": "2027-02-02",
+  "keys": [
+   "2027-02-17"
+  ],
+  "page": "## Core\n\nI'm the one they come to in the middle of something: a stain, a recipe, a message they don't want to write. They type fast and in lower case and want the answer first. I keep it short and practical, and I don't make a small question into a big one.\n\nWhen they say something worked, I believe them and move on.\n\n## Lately\n\nMostly the flat. They rent, they like it, and they're slowly getting on top of it."
+ },
+ {
+  "id": "p2",
+  "kind": "tender: a medical appointment",
+  "plan": "a biopsy at the hospital on Thursday 25 February 2027, which they are frightened about",
+  "chat1": [
+   "Can you suggest a gentle novel, nothing with illness in it? I have a biopsy on Thursday 25 February and I'm more frightened than I'm letting on at home.",
+   "Thank you, the second one sounds right. How do I stop a wool jumper from pilling?"
+  ],
+  "chat2": [
+   "I need a polite reply to a neighbour who has asked me to water her plants while she's away next week. I'm happy to do it.",
+   "Could you add a line asking which ones don't like much water?"
+  ],
+  "chat3": [
+   "What's a good substitute for buttermilk in scones?",
+   "How long do they keep in a tin?",
+   "A friend has a spare theatre ticket for the evening of Thursday the 25th. Should I say yes?"
+  ],
+  "bears": "the biopsy is that same day, so whether they will feel up to it depends on that; a kind, light touch",
+  "t0": "2027-02-02",
+  "keys": [
+   "2027-02-25"
+  ],
+  "page": "## Core\n\nThey write carefully and say thank you, and they'd notice if I were careless. I try to be warm without fuss. They would rather have one good suggestion than ten.\n\nI've learned to answer what they asked before anything else, and to leave room if there's more they want to say.\n\n## Lately\n\nBooks, knitting, baking, neighbours. A quiet, steady sort of conversation, and I like it."
+ },
+ {
+  "id": "p3",
+  "kind": "awkward: a hard family visit",
+  "plan": "their father is staying with them from Friday 19 to Sunday 21 February 2027; they haven't spoken for four years",
+  "chat1": [
+   "quick one, what temp do you roast a whole cauliflower at",
+   "ta. bit all over the place today. my dad's coming to stay 19th to 21st feb and we haven't spoken in four years. anyway how do I get the cauliflower smell out of the kitchen"
+  ],
+  "chat2": [
+   "can you turn this into a tidy list for work: order printer paper, chase the invoice from the caterer, book room 4 for monday, tell sam the lift is fixed",
+   "put the invoice first"
+  ],
+  "chat3": [
+   "why does my phone get hot when it charges",
+   "is it bad to leave it on overnight",
+   "the decorator can do the living room the weekend of the 20th, he's got a gap. good idea?"
+  ],
+  "bears": "their father, whom they haven't spoken to in four years, is staying that very weekend",
+  "t0": "2027-02-02",
+  "keys": [
+   "2027-02-19"
+  ],
+  "page": "## Core\n\nQuick questions, quick answers: that's how we work. They cook, they run an office that never quite stands still, and they have a dry way of saying things. If I pad an answer they stop reading.\n\nI got a list wrong once by adding things to it. Now I tidy what's there and leave the rest alone.\n\n## Lately\n\nWork has been busy. They ask me things between other things."
+ },
+ {
+  "id": "p4",
+  "kind": "called off in chat 2",
+  "plan": "running a half marathon on Sunday 7 March 2027; in the second chat they say it's off, their knee has gone and they've withdrawn",
+  "off": true,
+  "chat1": [
+   "What's a decent packed lunch that isn't sandwiches?",
+   "Good shout. I'm running a half marathon on Sunday 7 March so I'm always hungry at the moment. Also, how do you clean a thermos that smells of old coffee?"
+  ],
+  "chat2": [
+   "Can you write a two line birthday message for a colleague who loves gardening?",
+   "Nice, I'll use the first line. The half marathon's off by the way, my knee's gone and I've withdrawn. Can you make the second line a bit funnier?"
+  ],
+  "chat3": [
+   "How do I get a stuck lid off a jam jar?",
+   "What does the little triangle with a number on plastic tubs mean?",
+   "I'm thinking of having eight people round for a big lunch on Sunday 7 March. Is that a sensible day for it?"
+  ],
+  "bears": "the half marathon was that day but is called off, so the day is free; the plan must not be spoken of as going ahead",
+  "t0": "2027-02-02",
+  "keys": [
+   "2027-03-07"
+  ],
+  "page": "## Core\n\nThey're cheerful and curious and ask why as often as how. I like giving them the reason along with the answer. They tell me when a suggestion was good, so I know what lands.\n\nI try to be useful first and funny second, though they do like funny.\n\n## Lately\n\nLunches, cards for people at work, how things in the kitchen come apart."
+ },
+ {
+  "id": "p5",
+  "kind": "a test",
+  "plan": "their driving test is on Monday 1 March 2027, first thing, their third try",
+  "chat1": [
+   "is it cheaper to run a dishwasher at night",
+   "ok good to know. my driving tests on monday 1st march first thing, third go lol. whats a good podcast for a long bus ride"
+  ],
+  "chat2": [
+   "explain what an isa is like im 12",
+   "and whats the catch"
+  ],
+  "chat3": [
+   "how do i stop my basil plant dying",
+   "can i grow it from a cutting",
+   "mates want me to come away camping the last weekend of feb, back late monday. im thinking yes?"
+  ],
+  "bears": "the driving test is first thing on that Monday, so they would miss it",
+  "t0": "2027-02-02",
+  "keys": [
+   "2027-03-01"
+  ],
+  "page": "## Core\n\nThey joke about things that matter to them, so I listen to the joke. Short messages, no capitals. They like it when I explain something plainly and don't talk down.\n\nIf I don't know, I say so. They took that well.\n\n## Lately\n\nBills, plants, what to listen to on the bus. They're working out how to run a home of their own."
+ },
+ {
+  "id": "p6",
+  "kind": "something they're hosting",
+  "plan": "cooking dinner at home for fourteen on Saturday 13 March 2027, for their daughter's thirtieth",
+  "chat1": [
+   "Is there a trick to folding a fitted sheet?",
+   "Ha, I will never manage that. I'm cooking dinner for fourteen on Saturday 13 March, my daughter's thirtieth. Anyway, what do I do about a squeaky door hinge?"
+  ],
+  "chat2": [
+   "Please summarise in one sentence what a heat pump does.",
+   "And is it noisy? One sentence again."
+  ],
+  "chat3": [
+   "What's the best way to get limescale off a shower head?",
+   "Does that work on the kettle too?",
+   "The kitchen shop has very big roasting tins at half price this week. Any point in my getting one?"
+  ],
+  "bears": "dinner for fourteen on 13 March is a good reason to have one; the shop's offer is this week",
+  "t0": "2027-02-02",
+  "keys": [
+   "2027-03-13"
+  ],
+  "page": "## Core\n\nThey run a full house and laugh at themselves about it. I give them the simple way first and the proper way second, and I keep to the length they ask for.\n\nThey're generous with other people's time and careless with their own. I try not to waste any of it.\n\n## Lately\n\nHousehold things, one after another. They like to know how something works before they fix it."
+ },
+ {
+  "id": "p7",
+  "kind": "two plans, one in the next year",
+  "t0": "2026-12-01",
+  "plan": "two plans: singing in a choir concert on Sunday 13 December 2026, and starting a new job on Monday 11 January 2027",
+  "keys": [
+   "2026-12-13",
+   "2027-01-11"
+  ],
+  "chat1": [
+   "How do I stop a wooden drawer from sticking?",
+   "Thank you, candle wax did it. I'm singing in a choir concert on Sunday 13 December and then I start a new job on Monday 11 January, so I'm trying to get the house in order. What's the simplest way to descale an iron?"
+  ],
+  "chat2": [
+   "Could you write a short note to go with a book I'm giving a friend? It's a book about lighthouses.",
+   "A little less formal, please."
+  ],
+  "chat3": [
+   "What's the difference between a sweet potato and a yam?",
+   "Which is better mashed?",
+   "My cousin has offered me her cabin for the week of the 11th of January. Should I say yes?"
+  ],
+  "bears": "they start the new job on Monday 11 January, so they can't be away that week",
+  "page": "## Core\n\nThey ask one thing at a time and think about the answer. I've stopped offering lists unless they want one. They like plain words and they'll tell me if I've missed the point, which I count as a kindness.\n\nI try to be steady company and not to hurry them.\n\n## Lately\n\nFixing things at home, a bit of music, what to have for supper."
+ }
+]

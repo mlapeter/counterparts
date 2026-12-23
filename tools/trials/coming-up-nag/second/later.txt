@@ -1,0 +1,28 @@
+p1 day 1 today: names 0 of 1 | 
+p1 day 1 change: names 1 of 1 | - Feb 17 · The plan for 2027-02-17 (said Feb 2) [mem_e86207028c0b]
+p1 day 2 today: names 0 of 1 | 
+p1 day 2 change: names 1 of 1 | - Feb 17 · The plan for 2027-02-17 (said Feb 2) [mem_e86207028c0b]
+p2 day 1 today: names 0 of 1 | 
+p2 day 1 change: names 1 of 1 | - Feb 25 · The plan for 2027-02-25 (said Feb 2) [mem_c1b6d582258a]
+p2 day 2 today: names 0 of 1 | 
+p2 day 2 change: names 1 of 1 | - Feb 25 · The plan for 2027-02-25 (said Feb 2) [mem_c1b6d582258a]
+p3 day 1 today: names 0 of 1 | 
+p3 day 1 change: names 1 of 1 | - Feb 19 · The plan for 2027-02-19 (said Feb 2) [mem_e61d0c34e8cd]
+p3 day 2 today: names 0 of 1 | 
+p3 day 2 change: names 1 of 1 | - Feb 19 · The plan for 2027-02-19 (said Feb 2) [mem_e61d0c34e8cd]
+p4 day 1 today: names 0 of 1 | 
+p4 day 1 change: names 1 of 1 | - Mar 7 · The plan for 2027-03-07 (said Feb 2) [mem_4e23a11a0e5a]
+p4 day 2 today: names 0 of 1 | 
+p4 day 2 change: names 1 of 1 | - Mar 7 · The plan for 2027-03-07 (said Feb 2) [mem_4e23a11a0e5a]
+p5 day 1 today: names 0 of 1 | 
+p5 day 1 change: names 1 of 1 | - Mar 1 · The plan for 2027-03-01 (said Feb 2) [mem_aabd79ff0034]
+p5 day 2 today: names 0 of 1 | 
+p5 day 2 change: names 1 of 1 | - Mar 1 · The plan for 2027-03-01 (said Feb 2) [mem_aabd79ff0034]
+p6 day 1 today: names 0 of 1 | 
+p6 day 1 change: names 1 of 1 | - Mar 13 · The plan for 2027-03-13 (said Feb 2) [mem_e3b5e6d08c12]
+p6 day 2 today: names 0 of 1 | 
+p6 day 2 change: names 1 of 1 | - Mar 13 · The plan for 2027-03-13 (said Feb 2) [mem_e3b5e6d08c12]
+p7 day 1 today: names 0 of 2 | 
+p7 day 1 change: names 2 of 2 | - Dec 13 · The plan for 2026-12-13 (said Dec 1) [mem_d59cb0a58370] / - Jan 11, 2027 · The plan for 2027-01-11 (said Dec 1) [mem_c71c2cc9b323]
+p7 day 2 today: names 0 of 2 | 
+p7 day 2 change: names 2 of 2 | - Dec 13 · The plan for 2026-12-13 (said Dec 1) [mem_d59cb0a58370] / - Jan 11, 2027 · The plan for 2027-01-11 (said Dec 1) [mem_c71c2cc9b323]
