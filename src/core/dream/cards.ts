@@ -388,11 +388,14 @@ const wordSource = (names: ReadonlySet<string>): string => [...names].map((n) =>
 /**
  * DOES THIS SAY SO? One sentence that names them and says the relation as
  * somebody's: "my brother", "Tove's son", "is a friend", "married to". "Picks
- * up the children" says nothing about whose child anyone is.
+ * up the children" says nothing about whose child anyone is. "My" is the
+ * owner's only in what the owner said (`theirs`): in the counterpart's own
+ * words it is the counterpart's family, and the card says who someone is to the owner.
  */
-export function statesRelation(text: string, is: string, names: ReadonlySet<string>, owners: ReadonlySet<string>): boolean {
+export function statesRelation(text: string, is: string, names: ReadonlySet<string>, owners: ReadonlySet<string>, theirs = true): boolean {
   const said = Object.hasOwn(RELATION_WORDS, is) ? RELATION_WORDS[is as Relation].source : null;
   if (said === null || names.size === 0) return false;
+  if (!theirs && /\b(?:my|our)\b/iu.test(text)) return false;
   const whose = `(?:\\b(?:my|our${owners.size === 0 ? "" : `|(?:${wordSource(owners)})['’]s`})|(?:\\b(?:is|was|are|were|as|became)|[,(:—-])\\s*(?:his|her|their|an?|the))`;
   const claim = new RegExp(`${whose}\\s+(?:[\\p{L}'’-]+\\s+){0,2}?(?:${said})|\\b(?:married to|divorced|friends with|works? with|worked with|next door|across the)\\b`, "iu");
   const named = new RegExp(`(?<![\\p{L}\\p{N}])(?:${wordSource(names)})(?![\\p{L}\\p{N}])`, "iu");
@@ -479,7 +482,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
         const is = item["relation"] as Relation;
         const from = strings(item["relationFrom"]).map(usable);
         const rows = from.filter((x): x is MemoryRow => x !== null);
-        const says = rows.filter((x) => x.said_by !== "inferred" && statesRelation(wordsOf(x), is, who.names, owners));
+        const says = rows.filter((x) => x.said_by !== "inferred" && statesRelation(wordsOf(x), is, who.names, owners, x.said_by === "owner"));
         const before = r.role === null ? null : weakest(Object.keys(r.role.at).map((x) => store.row(x)).filter((x): x is MemoryRow => x !== undefined));
         if (!(RELATIONS as readonly string[]).includes(is)) refused.push(`${id}: relation is one of ${RELATIONS.join(", ")}`);
         else if (rows.length !== from.length || says.length === 0) refused.push(`${id}: relation left empty, no memory shown says it`);
@@ -621,6 +624,7 @@ export function cardsPrompt(input: { readonly session: string; readonly ownerNam
     `2. Call the dream tool once more with phase "cards", session: ${input.session}, and your answer:`,
     '   - `people`: one entry for each person: {"id", "kind", "relation", "relationFrom", "facts", "best"}.',
     `     - \`kind\`: "person" or "ai" for a real person or AI that ${who} or you actually know or deal with. "no" for anyone else: an invented character, an author, a historical or famous person, yourself. If you aren't sure, "no". For a "no", leave the rest out.`,
+    `       Your own life counts as much as ${who}'s: if your memories treat someone as family, a friend or anyone else in your life, they are real to this card. Judge "invented" by how the memories themselves speak of someone: as part of a life being lived, or as part of a story, a game or a test that is being talked about.`,
     `     - \`relation\` (not for ${who}): who they are to ${who}, only if a memory says so, with that memory's id in \`relationFrom\`. One of: ${RELATIONS.join(", ")}. Never guess it: leave it out if nobody said it. Someone else's son is not ${who}'s child.`,
     `     - \`facts\`: [{"text", "from", "replaces"}]. At most ${String(CARDS_TUNABLES.FACTS_PER_NIGHT)} tonight for everyone together, so choose. Standing things: health, food, family, work, how they like things done, a plan that names them. Not a passing event.`,
     `       \`text\`: one short sentence, up to ${String(CARDS_TUNABLES.FACT_CHARS)} characters, in their own words where you have them. Seen twice or more: "usually". Seen once: say "once". If they corrected something about themselves, name the wrong form too.`,

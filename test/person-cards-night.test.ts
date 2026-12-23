@@ -444,6 +444,26 @@ describe("who gets a card", () => {
     const n = await night(() => ({ people: [] }));
     expect(n.read).not.toContain(hero);
   });
+  test("someone in the counterpart's own life gets a card, and isn't called the owner's family", async () => {
+    switchOn();
+    const ilse = person("Ilse");
+    const a = await remember("My sister Ilse called; she is learning to weld.", { saidBy: "self", about: "me" });
+    await remember("Ilse and I grew up above the ferry office.", { saidBy: "self", about: "me" });
+    const n = await night(() => one(ilse, { relation: "sibling", relationFrom: [a], facts: [{ text: "Learning to weld.", from: [a] }], best: [a] }));
+    expect(n.read).toContain("My sister Ilse called");
+    expect(n.asks.at(-1)?.prompt).toContain("Your own life counts as much as Tove's");
+    expect(card(ilse)).toMatchObject({ kind: "person", role: null, facts: [{ text: "Learning to weld.", saidBy: "self" }], best: [{ id: a }] });
+  });
+  test("someone in a story the two of them talk about gets none: the night is shown the words that say it is a story, and told to judge by them", async () => {
+    switchOn();
+    const oskar = person("Oskar");
+    const a = await remember("In the story we are making up, Oskar has a sister who welds.", { saidBy: "self", about: "us" });
+    await remember("Oskar dies in the second act; Tove wants him back.", { saidBy: "self", about: "us" });
+    const n = await night(() => ({ people: [{ id: oskar, kind: "no", facts: [{ text: "Has a sister who welds.", from: [a] }], best: [a] }] }));
+    expect(n.read).toContain("In the story we are making up");
+    expect(n.asks.at(-1)?.prompt).toContain("a story, a game or a test that is being talked about");
+    expect(card(oskar)).toBeNull();
+  });
   test("a kind nobody said is no card", async () => {
     switchOn();
     const wen = person("Wennick");
