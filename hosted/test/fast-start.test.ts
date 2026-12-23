@@ -13,6 +13,7 @@
  * delay and fail calls; the sidecar is a stub. No network.
  */
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -20,7 +21,8 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
-import { Backups, CONTROL_KEY_ID, STARTUP_READS_IN_FLIGHT, keyObject, readsInOrder, tombstoneObject } from "../src/backup.js";
+import { Backups, CONTROL_KEY_ID, LitestreamSidecar, STARTUP_READS_IN_FLIGHT, keyObject, readsInOrder, tombstoneObject } from "../src/backup.js";
+import type { Sidecar } from "../src/backup.js";
 import { memoryMailer, memoryObjectStore } from "../src/egress.js";
 import type { ObjectStore } from "../src/egress.js";
 import { EnvKeyWrapper, KeyStore } from "../src/keys.js";
@@ -310,7 +312,7 @@ describe("ensureAll: the key-object GETs, bounded; every write still serial", ()
 // ── through the app ────────────────────────────────────────────────────────────
 
 describe("app.start: the order around the bounded reads", () => {
-  function app(objects: ObjectStore, wrapper: EnvKeyWrapper, events: string[] = []): App {
+  function app(objects: ObjectStore, wrapper: EnvKeyWrapper, events: string[] = [], sidecar: Sidecar = { reload: () => void events.push("sidecar.reload "), stop: async () => undefined }): App {
     const a = createApp({
       dataRoot: join(tmp.root, "data"),
       publicOrigin: "http://127.0.0.1:1",
@@ -325,7 +327,7 @@ describe("app.start: the order around the bounded reads", () => {
         objects,
         bucket: "bkt",
         endpoint: "https://acct.r2.cloudflarestorage.com",
-        sidecar: { reload: () => void events.push("sidecar.reload "), stop: async () => undefined },
+        sidecar,
       },
     });
     closers.push(() => a.close());
@@ -417,5 +419,66 @@ describe("app.start: the order around the bounded reads", () => {
     assert.equal(w.state.log.some((l) => l.startsWith("start get keys/")), false, "no key pass");
     assert.equal(w.state.log.some((l) => l.startsWith("start put")), false, "nothing put");
     assert.equal(events.includes("sidecar.reload "), false, "the sidecar never started");
+  });
+
+  /** The real sidecar on a program that isn't there, each try at it logged beside the bucket's calls. */
+  function noLitestream(log: string[]): LitestreamSidecar {
+    const sidecar = new LitestreamSidecar({
+      binary: join(tmp.root, "no-such-litestream"),
+      configPath: join(tmp.root, "data", "litestream.yml"),
+      env: {},
+      spawnFn: (cmd, args, env) => {
+        log.push("launch");
+        return spawn(cmd, args, { stdio: "ignore", env });
+      },
+    });
+    closers.push(() => sidecar.stop());
+    return sidecar;
+  }
+
+  test("a Litestream that can't be started: launched only once every read is back, the start refused, nothing put, no later try; the next start is whole", async () => {
+    const w = watched();
+    const wrapper = new EnvKeyWrapper(new Map([["v1", randomBytes(32)]]), "v1");
+    const first = app(w.store, wrapper);
+    await first.start();
+    const who = await people(first, 40);
+    await first.close();
+    // Slow, and answering out of order: a launch that didn't wait would come among them.
+    w.state.delayMs = () => 5 + Math.floor(Math.random() * 20);
+    w.state.log.length = 0;
+    w.state.maxInFlight = 0;
+    const second = app(w.store, wrapper, [], noLitestream(w.state.log));
+    await assert.rejects(second.start(), /Litestream couldn't be started \(ENOENT\)/);
+    assert.ok(w.state.maxInFlight > 1, "the reads did run together");
+    assert.equal(w.state.inFlight, 0, "no read outlives the refusal");
+    const launch = w.state.log.indexOf("launch");
+    for (const p of who) for (const key of [tombstoneObject(p.storeId), keyObject(p.storeId)]) {
+      const end = w.state.log.indexOf(`end get ${key}`);
+      assert.ok(end >= 0 && end < launch, "every store's two reads were back before the launch");
+    }
+    assert.equal(w.state.log.some((l) => /^start (put|delete)/.test(l)), false, "nothing written to the bucket");
+    // The first retry would come after 1 s: the refusal stopped the sidecar.
+    await sleep(1300);
+    assert.equal(w.state.log.filter((l) => l === "launch").length, 1);
+    await second.close();
+    const third = app(w.store, wrapper);
+    await third.start();
+    for (const p of who) assert.equal(third.accounts.person(p.personId)!.state, "active");
+    assert.equal(third.keys!.storeIds().length, who.length + 1, "every store's key, and control's");
+  });
+
+  test("a failed read and a Litestream that can't be started: the read's error, and no launch at all", async () => {
+    const w = watched();
+    const wrapper = new EnvKeyWrapper(new Map([["v1", randomBytes(32)]]), "v1");
+    const first = app(w.store, wrapper);
+    await first.start();
+    const who = await people(first, 20);
+    await first.close();
+    w.state.failGet.set(keyObject(who[5]!.storeId), new Error("the bucket didn't answer"));
+    w.state.log.length = 0;
+    const second = app(w.store, wrapper, [], noLitestream(w.state.log));
+    await assert.rejects(second.start(), /the bucket didn't answer/);
+    assert.equal(w.state.inFlight, 0);
+    assert.equal(w.state.log.includes("launch"), false);
   });
 });
