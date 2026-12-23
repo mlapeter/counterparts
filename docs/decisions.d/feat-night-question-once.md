@@ -16,3 +16,8 @@
 - Gemini is told nothing while it's unsettled: its line says the night "will run", which isn't so before a yes.
 - No schema change: one meta row. Rolled back, the version before asks daily again; answers given stay.
 - Hosted's starter note on nights says this for new stores; notes already planted keep their words (as DIR2's did).
+- Accounts given automatic when they were made, with no choice on record, are asked whether to keep it (ROADMAP and
+  COORDINATOR, 12-23). Their nights carry on meanwhile. With no answer: once more after 90 days, then never. Someone
+  undecided gets no nights until they answer, so asking again is for them; someone on automatic loses nothing by silence.
+- The choice is kept in its own meta row now, because the log row that held it is swept after 90 active days. A store that
+  can't be read counts as chosen: nobody is asked on a failure.

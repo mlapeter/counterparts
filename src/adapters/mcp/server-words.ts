@@ -448,7 +448,7 @@ export const CLAUDE_AI_NIGHT_SAID = "I sorted yesterday's memories just now. Tel
  * was cut off (`reflects`) gets the reflection alone. Every call named the session until GAUNTLET-R4 (with two chats
  * open, an unnamed call filed under the newest one); now an unnamed night call files under the day's claim.
  */
-export function claudeAiNightLine(p: { readonly setting: "auto" | "ask"; readonly reflects: string | null; readonly who: string; /** Unused since GAUNTLET-R4: the line names no session. */ readonly session?: string }): string {
+export function claudeAiNightLine(p: { readonly setting: "auto" | "ask"; readonly reflects: string | null; readonly who: string; /** Unused since GAUNTLET-R4: the line names no session. */ readonly session?: string; /** The keep question comes with it (`claudeAiKeepLine`). */ readonly keep?: boolean }): string {
   // NO SESSION ID IN THE NIGHT'S WORDS (GAUNTLET-R4, 2026-12-20): ChatGPT read the id spelled on every call as
   // "access secrets". The night's calls name none; the server files them under the session holding today's night
   // (`server.ts#nightClaimSession`), which is this conversation's: its wake claimed the day.
@@ -458,6 +458,9 @@ export function claudeAiNightLine(p: { readonly setting: "auto" | "ask"; readonl
       : `call the reflect tool with phase "launch", dream: ${p.reflects}; it returns the reflection's procedure as text, and every call it names runs here, in order`;
   const what = p.reflects === null ? "Last night's sorting is due" : "Last night's reflection was cut off";
   const later = `If ${p.who} says "ask first", call the dream tool with phase "setting", value: "ask"; if "no dreams", value: "off".`;
+  if (p.setting === "auto" && p.keep === true) {
+    return `Counterparts: ${what}, and this conversation runs it (the first today; no other conversation is told). Run it now, before you reply: ${start}. The prompt's "final message" rule is for a night routine, not this chat: your final message is your reply to ${p.who}, with the dream's line shown once as it came back.\n\n${claudeAiKeepLine(p)}`;
+  }
   if (p.setting === "auto") {
     return `Counterparts: ${what}, and this conversation runs it (the first today; no other conversation is told). Run it now, before you reply: ${start}. The prompt's "final message" rule is for a night routine, not this chat: your final message is your reply to ${p.who}, with the dream's line shown once as it came back. Then write that reply: answer what they said, and say this line once — "${CLAUDE_AI_NIGHT_SAID}" ${later}`;
   }
@@ -478,6 +481,19 @@ export function claudeAiSettleLine(p: { readonly who: string }): string {
   return (
     `A question for ${p.who} about last night's memories, which they haven't decided yet: may you sort each day's memories by yourself from now on? It takes about a minute, at the start of the first chat of the next day (day's end, a dream, a reflection). Nothing is sorted until they say yes. When what they asked is answered, ask them once, in one plain sentence of your own; it won't come up again for a week or more. ` +
     `Their answer is kept with the dream tool, phase "setting": yes is "auto" (then phase "launch" sorts last night's here: it returns the procedure as text, and every call it names runs in order), no is "off", asked each day is "ask". Just this once is "launch" alone. Not now, or no answer, changes nothing.`
+  );
+}
+
+/**
+ * THE SAME QUESTION FOR SOMEONE WHOSE NIGHTS ALREADY RUN BY THEMSELVES (`night-settle.ts#asksToKeep`): on automatic
+ * with no choice of theirs on record. It asks whether to KEEP it, and never says they didn't choose: they may have,
+ * unseen. Nor does it say nothing is sorted without a yes, which isn't so for them. It follows the night's own line
+ * (`claudeAiNightLine`, `keep`), in place of that line's scripted sentence.
+ */
+export function claudeAiKeepLine(p: { readonly who: string }): string {
+  return (
+    `A question for ${p.who} about the nightly sorting: do they want you to keep sorting each day's memories by yourself? It's on now, and it stays as it is until they say. It takes about a minute, at the start of the first chat of the next day (day's end, a dream, a reflection). When what they asked is answered, ask them once, in one plain sentence of your own; it won't come up again for months. ` +
+    `Their answer is kept with the dream tool, phase "setting": yes is "auto" (then, if last night's hasn't been sorted yet, phase "launch" sorts it here), no is "off" (then tell them in one plain line that it's off), asked each day is "ask". Not now, or no answer, changes nothing.`
   );
 }
 

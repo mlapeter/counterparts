@@ -240,7 +240,7 @@ describe("DIR2: a new hosted account starts on dreaming ask", () => {
     await nextDay(r);
     const woke = await call(r, "wake", {});
     const session = String(woke.out["session"]);
-    assert.ok(woke.text.includes(claudeAiNightLine({ session, setting: "auto", reflects: null, who: "the person" })), woke.text);
+    assert.ok(woke.text.includes(claudeAiNightLine({ session, setting: "auto", reflects: null, who: "the person", keep: true })), woke.text); // its night as before, and, with no choice on record, whether to keep it
     assert.match(woke.text, RUNS);
     assert.equal((await dayRow(r))?.state, "launched");
     assert.equal(await meta(r, "dream.setting"), "auto");

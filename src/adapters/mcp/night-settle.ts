@@ -10,16 +10,25 @@
  * WHO "never chose" is: no setting written. An `ask` that IS written is someone's word ("ask first", or "ask me each
  * day"), and keeps the daily question.
  *
+ * ON AUTOMATIC WITH NO CHOICE ON RECORD (`asksToKeep`): accounts made before 2026-12-01 were given `auto`, so nobody
+ * knows whether they want it, and Claude skips their nights far more than those of people who asked for it. They are
+ * asked whether to KEEP it (`claudeAiKeepLine`). Their nights go on as they are until they answer; yes records the
+ * choice, no turns it off. No answer is asked once more after about three months, then never: unlike the undecided,
+ * who get no nights until they say yes, they lose nothing by not answering. The record can miss a real choice, so the
+ * words never say there was none.
+ *
  * KEPT as one meta row, the times asked and the last day. No schema change; an older build ignores the row and asks
  * daily, as it did, and a newer one after it goes on from where the row stands.
  */
-import { DREAMING_SETTING_KEY, DREAMING_SETTINGS } from "../../core/dream/index.js";
+import { DREAM_ASK_EVENT, DREAMING_CHOSEN_KEY, DREAMING_SETTING_KEY, DREAMING_SETTINGS } from "../../core/dream/index.js";
 import type { DreamOffer } from "../../core/dream/index.js";
+import type { Store } from "../../core/store/index.js";
 
 interface Meta {
   getMeta(key: string): string | undefined;
   setMeta(key: string, value: string): unknown;
 }
+type Log = Pick<Store, "eventLog">;
 
 /** `{ asks, last }`: how many times the standing question went out, and the last local day it did. */
 export const SETTLE_ASKED_KEY = "dream.settle-asked";
@@ -34,6 +43,40 @@ export const SETTLE_WAIT_DAYS: readonly number[] = [7, 30];
 export function asksToSettle(store: Pick<Meta, "getMeta">, offer: Pick<DreamOffer, "setting" | "resumes" | "reflects" | "priorAt">): boolean {
   if (offer.setting !== "ask" || offer.resumes !== null || offer.reflects !== null || offer.priorAt !== null) return false;
   return !(DREAMING_SETTINGS as readonly string[]).includes((store.getMeta(DREAMING_SETTING_KEY) ?? "").trim());
+}
+
+/** Quiet days before someone already on automatic is asked again; after the last of these, never. CAL. */
+export const KEEP_WAIT_DAYS: readonly number[] = [90];
+
+/**
+ * Did the person choose the setting they are on, as far as this store knows? The kept word first (`DREAMING_CHOSEN_KEY`);
+ * for a choice made before that key, the `dream.ask` row (`by`: a chat's or the owner's own, never an upgrade's).
+ * Throws nothing: a log that won't read counts as chosen, so nobody is asked on a failure.
+ */
+export function choiceOnRecord(store: Meta & Log): boolean {
+  try {
+    if (store.getMeta(DREAMING_CHOSEN_KEY) !== undefined) return true;
+    const found = store.eventLog({ name: DREAM_ASK_EVENT }).some((e) => {
+      const p = JSON.parse(e.payload ?? "null") as { state?: unknown; by?: unknown } | null;
+      return p?.state === "setting" && (p.by === "session" || p.by === "owner");
+    });
+    // Kept from here on, before the log's sweep takes the row.
+    if (found) store.setMeta(DREAMING_CHOSEN_KEY, store.getMeta(DREAMING_SETTING_KEY) ?? "");
+    return found;
+  } catch {
+    return true;
+  }
+}
+
+/** Is this offer a night on automatic that nobody is on record as having chosen, with its question due on day `at`? */
+export function asksToKeep(store: Meta & Log, offer: Pick<DreamOffer, "headless" | "resumes" | "reflects" | "priorAt" | "at">): boolean {
+  if (!offer.headless || offer.resumes !== null || offer.reflects !== null || offer.priorAt !== null) return false;
+  const was = asked(store);
+  if (was !== null) {
+    const wait = KEEP_WAIT_DAYS[was.asks - 1];
+    if (wait === undefined || Math.round((Date.parse(offer.at) - Date.parse(was.last)) / 86_400_000) < wait) return false;
+  }
+  return !choiceOnRecord(store);
 }
 
 /** The row, or null when it was never asked (or the row won't read). */
