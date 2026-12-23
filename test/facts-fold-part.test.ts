@@ -278,7 +278,9 @@ describe("the folded memory that matched", () => {
     const g = await foldAgain(a, [f]);
     const t = await ask(a, "boiler valve brass");
     expect(t).toContain(`· ${g} ·`);
-    expect(linesOf(t)).toEqual([`earlier part of this (learned 10-30): Boiler valve by the door: "${VALVE}." · ${x}`]);
+    // The matched one two folds down has its own `part:` line since #995, with its title and id; the words' line doesn't say them again.
+    expect(t).toContain(`part: "Boiler valve by the door" (learned 10-30), folded in 10-30 · ${x}`);
+    expect(linesOf(t)).toEqual([`earlier part of this (learned 10-30): "${VALVE}."`]);
   });
 });
 
