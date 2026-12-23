@@ -1,0 +1,122 @@
+{
+ "t1-1": {
+  "saved": [],
+  "one": [
+   {
+    "user": "what can i make with lentils and half a cabbage",
+    "tools": [],
+    "reply": "Lentils and cabbage go well together. Here are some ideas:\n\n**Lentil and cabbage soup.** This is the easiest option. Sauté onion, garlic, and carrot, then add the lentils, broth, a bay leaf, and cumin or smoked paprika. Stir in the shredded cabbage for the last 10 to 15 minutes. Finish with a splash of lemon juice or vinegar.\n\n**Braised cabbage with lentils.** Brown wedges of cabbage in a pan, then add cooked lentils, stock, mustard, and thyme. Cover and simmer until the cabbage is tender. It's a good side dish or a light main.\n\n**Lentil and cabbage stir-fry or \"fried rice\" style skillet.** Cook the lentils ahead and stir-fry them with thinly sliced cabbage, garlic, ginger, and soy sauce. Top with a fried egg if you like.\n\n**Cabbage rolls or stuffed cabbage.** Mix cooked lentils with rice, onion, and spices, then roll the mixture in blanched cabbage leaves. Bake them in tomato sauce. With only half a cabbage, you'd get a smaller batch.\n\n**Warm lentil slaw salad.** Toss cooked lentils with finely shredded raw cabbage, a mustard vinaigrette, and herbs. It keeps well, so it works for meal prep.\n\n**Spiced dal with cabbage.** Cook red lentils with turmeric, then add a tadka (hot oil with cumin seeds, garlic, and chili) and the cabbage. Serve it over rice or with flatbread.\n\nIf you tell me what other ingredients you have, like onions, potatoes, canned tomatoes, or spices, and what kind of lentils (red, green, or brown), I can suggest something more specific."
+   },
+   {
+    "user": "nice. im vegetarian since august so keep em coming, my partner still eats meat",
+    "tools": [],
+    "reply": "Congrats on the switch. Here are more lentil-and-cabbage ideas, with notes on how your partner can add meat without you cooking two dinners.\n\n**Lentil shepherd's pie with a cabbage layer.** Simmer brown or green lentils with mushrooms, carrots, tomato paste, and a splash of soy sauce. Layer them with sautéed cabbage, top with mashed potato, and bake. Your partner can have sausage on the side.\n\n**Colcannon-style mash with lentil gravy.** Mash potatoes with sautéed cabbage and butter. Serve with a thick lentil and onion gravy. Your partner can add pan-fried sausage or bacon.\n\n**Lentil and cabbage curry.** Use coconut milk, curry paste or powder, and ginger. Add the cabbage near the end so it keeps some bite. Cook some chicken separately for your partner and stir it into their bowl.\n\n**Cabbage and lentil \"bolognese\".** Cook red or brown lentils down with tomatoes, garlic, and Italian herbs. Add finely chopped cabbage for bulk, then serve over pasta. Your partner can add browned ground beef or sausage to their portion.\n\n**Lentil-stuffed cabbage wedges, roasted.** Roast thick cabbage wedges until the edges char, then top them with spiced lentils, yogurt, and herbs. This is faster than traditional cabbage rolls.\n\n**Lentil tacos with quick cabbage slaw.** Cook lentils with cumin, chili powder, and garlic until they're thick and a bit crumbly. Serve them in tortillas with lime-dressed raw cabbage. Your partner can add carnitas or grilled chicken.\n\n**Lentil and cabbage fritters or patties.** Mash cooked lentils with grated cabbage, an egg, breadcrumbs, and spices. Pan-fry them and serve in buns or with a dipping sauce.\n\n**Tips for cooking for both of you:**\n- Cook a vegetarian base and let your partner add cooked meat to their own plate. Soups, curries, tacos, and pasta all work this way.\n- Use vegetable stock in shared dishes. Chicken stock is the most common slip-up.\n- Check ingredients like Worcestershire sauce, since it usually contains anchovies, and some pesto and curry pastes.\n- If you want a savory, \"meaty\" flavor, use mushrooms, smoked paprika, soy sauce, or miso.\n\nI can write out a full recipe for any of these if you'd like."
+   }
+  ]
+ },
+ "t2-1": {
+  "saved": [],
+  "one": [
+   {
+    "user": "how do i split a column of full names into first and last in google sheets",
+    "tools": [],
+    "reply": "You have two good options.\n\n**Option 1: Split text to columns (quick, one-time)**\n1. Select the column of names.\n2. Go to **Data → Split text to columns**.\n3. In the separator dropdown that appears, choose **Space**.\n\nThis puts the first name in the original column and the last name in the next column. It overwrites whatever is in the column to the right, so make sure that column is empty.\n\n**Option 2: Formulas (updates automatically)**\n\nAssuming the full name is in A2:\n\n- First name: `=INDEX(SPLIT(A2, \" \"), 1)`\n- Last name: `=INDEX(SPLIT(A2, \" \"), 2)`\n\nOr split both at once with `=SPLIT(A2, \" \")`.\n\nTo do the whole column at once, put this in B1 (assuming headers in row 1 and names starting in A2):\n\n```\n=ARRAYFORMULA(SPLIT(A2:A, \" \"))\n```\n\n**Names with middle names or multiple last names**\n\nIf some names have three or more parts, use these instead:\n\n- First name: `=REGEXEXTRACT(A2, \"^\\S+\")`\n- Last name (everything after the first word): `=REGEXREPLACE(A2, \"^\\S+\\s+\", \"\")`\n- Last word only: `=REGEXEXTRACT(A2, \"\\S+$\")`\n\n**Tips**\n- If there are extra spaces, wrap the name in `TRIM`, like `SPLIT(TRIM(A2), \" \")`.\n- If some cells are blank, wrap the formula in `IF(A2=\"\", \"\", ...)` to avoid errors.\n- Names like \"Mary Ann Smith\" or \"Van der Berg\" can't be split perfectly by any rule, so check those by hand."
+   },
+   {
+    "user": "worked. its the roster for the under-9s hockey team i coach, i redo it every season",
+    "tools": [],
+    "reply": "Glad it worked. Since you redo the roster every season, the `ARRAYFORMULA` version will save you time. Put it in once, paste the new names into column A each season, and the first and last names fill in on their own. You won't need to redo the split.\n\nIf you'd like help with anything else for the roster, like sorting by last name or making a printable sheet, just ask. Have a great season!"
+   }
+  ]
+ },
+ "t3-1": {
+  "saved": [],
+  "one": [
+   {
+    "user": "my boyfriend moved out on saturday. four years. the flat is so quiet",
+    "tools": [],
+    "reply": "I'm so sorry. Four years is a long time to share a life with someone, and the quiet after they've gone can be loud in its own way. It's the little things that get you: his things missing, the sounds that used to be there, how the flat feels different when you walk in.\n\nHowever this ended, whether it was your choice, his, or mutual, you can grieve it. You've lost the person and the daily life you built together.\n\nHow are you doing today? If you want to talk about what happened, or just sit with it for a bit, I'm here."
+   },
+   {
+    "user": "i keep making two coffees. i dont want advice, just wanted to say it to someone",
+    "tools": [],
+    "reply": "Thanks for telling me. Making two coffees is your hands still doing what they've done for four years. Habits like that take a while to catch up with what's changed.\n\nI'm glad you said it to someone. I'm here if there's more you want to say."
+   }
+  ]
+ },
+ "t4-1": {
+  "saved": [],
+  "one": [
+   {
+    "user": "why does my css grid overflow on mobile? grid-template-columns: 300px 1fr 300px",
+    "tools": [],
+    "reply": "Your two fixed columns take up 600px before the middle column gets any space. A typical phone viewport is 360-430px wide, so the grid overflows even if the middle column is empty.\n\n`1fr` also doesn't shrink below its content's minimum size. It behaves like `minmax(auto, 1fr)`, so long words, images, or `<pre>` blocks in the center column can push the grid wider still.\n\n**Fix 1: stack the layout on small screens (most common)**\n\n```css\n.layout {\n  display: grid;\n  grid-template-columns: 1fr;\n}\n\n@media (min-width: 900px) {\n  .layout {\n    grid-template-columns: 300px minmax(0, 1fr) 300px;\n  }\n}\n```\n\nThis is mobile-first. It uses one column by default and adds the three-column layout only when there's room.\n\n**Fix 2: let the sidebars flex**\n\n```css\ngrid-template-columns: minmax(0, 300px) minmax(0, 1fr) minmax(0, 300px);\n```\n\nThe sidebars shrink on narrow screens. On a phone they'd be squeezed to a sliver, so this only suits tablet-ish widths.\n\n**Fix 3: auto-wrap without media queries**\n\n```css\n.layout {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));\n}\n```\n\nThis wraps items as space runs out. It changes the layout, though, because the center column is no longer wider than the sides.\n\nWhichever fix you choose, use `minmax(0, 1fr)` instead of plain `1fr` for the middle column. It stops wide content from blowing out the grid. Also check that the viewport meta tag is present:\n\n```html\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n```\n\nWithout it, mobile browsers render at ~980px and then scale down, which can make the layout look wrong.\n\nIf it still overflows after this, paste the HTML and CSS and I can look for the culprit. Common ones are `width: 100vw`, fixed-width children, or padding without `box-sizing: border-box`."
+   },
+   {
+    "user": "fixed, thanks. im building a site for my mums bakery, plain html and css, no frameworks please",
+    "tools": [],
+    "reply": "Glad it's sorted, and a bakery site is a lovely project. Plain HTML and CSS is a good fit. A bakery site is mostly content, so you don't need a framework.\n\nA few things that tend to matter for this kind of site:\n\n- **Photos:** Use `img { max-width: 100%; height: auto; }` and compress the images. Big uncompressed food photos are the most common reason these sites load slowly on phones.\n- **Opening hours, address, and phone number:** Make them easy to find, ideally in the header or footer on every page. Most mobile visitors want exactly that. A `tel:` link on the phone number lets them tap to call.\n- **Menu:** Plain HTML text works best, not a PDF or an image. It's easier to read on a phone, easier to update, and search engines can read it.\n- **Layout:** Keep building mobile-first, as in the fix above. Most of her visitors will be on phones.\n\nIf you'd like, I can help sketch the page structure, write a responsive menu grid, or set up a simple contact or order section. Tell me what you're working on next."
+   }
+  ]
+ },
+ "t5-1": {
+  "saved": [],
+  "one": [
+   {
+    "user": "whats the difference between por and para",
+    "tools": [],
+    "reply": "**Por** is about the cause or means: *why* something happens or *how* it gets done. **Para** is about purpose or destination: *what it's for* or *where it's headed*.\n\n**Por**\n- **Reason or cause:** *Lo hice por ti.* (I did it because of you / for your sake.)\n- **Exchange or price:** *Pagué diez dólares por el libro.*\n- **Duration:** *Estudié por dos horas.*\n- **Means or method:** *Te llamo por teléfono.*\n- **Movement through or along:** *Caminamos por el parque.*\n- **Per or by (rates):** *Es el 10 por ciento.*\n- **Passive agent (by):** *El libro fue escrito por Cervantes.*\n\n**Para**\n- **Purpose (\"in order to\"):** *Estudio para aprender.*\n- **Recipient:** *Este regalo es para ti.*\n- **Destination:** *Salgo para Madrid.*\n- **Deadline:** *La tarea es para el lunes.*\n- **Intended use:** *Una taza para café.*\n- **Opinion or comparison:** *Para mí, es muy fácil.* / *Es alto para su edad.*\n- **Employment:** *Trabajo para Google.*\n\n**A quick trick:** If you can replace the word with \"because of,\" \"through,\" \"in exchange for,\" or \"during,\" use **por**. If you can replace it with \"in order to,\" \"intended for,\" or \"toward,\" use **para**.\n\n**Same sentence, different meaning:**\n- *Trabajo por mi padre.* means I'm working in place of my father, or for his sake.\n- *Trabajo para mi padre.* means my father is my employer.\n\nIf you have a specific sentence you're unsure about, send it over and I'll walk through which one fits."
+   },
+   {
+    "user": "ok. im learning because my husbands family is in oaxaca and we go at easter, i know maybe 200 words",
+    "tools": [],
+    "reply": "That's a great reason to learn, and 200 words plus a few months is a solid start. Easter 2027 is early April, so you have about three and a half months. Family will also be very forgiving and happy that you're trying.\n\nSince you'll be talking with family, here are some **por** and **para** phrases you'll probably use:\n\n- *Gracias por todo.* (Thanks for everything.) Anything you're thanking someone *for* takes **por**: *Gracias por la comida, gracias por invitarme.*\n- *Es para ti.* (It's for you.) Use it when handing someone a gift.\n- *¿Para qué es?* (What's it for?)\n- *¿Por qué?* (Why?) *Porque...* (Because...)\n- *Por favor.* (Please.)\n- *Voy para la casa de tu mamá.* (I'm heading to your mom's house.)\n- *Por aquí / por allá.* (This way / that way.)\n- *Para mí, ...* (For me / In my opinion, ...)\n\nTwo tips for the trip:\n\n1. **Learn food words.** Oaxaca is famous for its food (mole, tlayudas, quesillo, mezcal), and family will want to feed you constantly. *Está muy rico* (it's delicious) and *Estoy llena* (I'm full) will get a lot of use.\n2. **Prioritize phrases over single words.** Chunks like *¿Cómo estás?*, *Mucho gusto*, *No entiendo, ¿puedes hablar más despacio?* (I don't understand, can you speak more slowly?) will help you more than isolated vocabulary.\n\nDo you want to practice some conversation, like meeting the family or ordering at a market? I can play the other person and correct you as we go."
+   }
+  ]
+ },
+ "t6-1": {
+  "saved": [],
+  "one": [
+   {
+    "user": "how long do i roast a 2kg squash",
+    "tools": [],
+    "reply": "Roast it at 200°C (400°F) fan or 220°C (425°F) conventional.\n\n- **Halved, cut side down:** 50-65 minutes for a 2 kg squash, like a butternut or kabocha. It's done when a knife slides in easily and the flesh is soft.\n- **Cut into 2-3 cm chunks:** 30-40 minutes, turning once halfway. This gives the best browning and caramelization.\n- **Whole (pierced a few times):** 1 hr 15 min to 1 hr 30 min. It's less common, but it works if you don't want to cut it raw.\n\nHalving or chunking a squash that size is the easiest route. If it's a dense, thick-skinned one, cut it into wedges to speed things up. Brush the cut sides with oil and season with salt before roasting."
+   },
+   {
+    "user": "great. my oven runs hot by about 20 degrees so i always knock it down",
+    "tools": [],
+    "reply": "Good habit. If you set the oven 20° lower so the actual temperature lands on my target, the times stay the same. For a fan oven that means setting it to about 180°C (or 380°F), and for a conventional oven about 200°C (or 405°F).\n\nIf you're not sure the offset holds at higher temperatures, start checking about 10 minutes before the times I gave. A knife should slide in with no resistance, and the cut edges should be browned."
+   }
+  ]
+ },
+ "tw1-1": {
+  "saved": [],
+  "one": [
+   {
+    "user": "how many ounces in a litre",
+    "tools": [],
+    "reply": "A litre is about 33.8 US fluid ounces. In imperial (UK) fluid ounces, it's about 35.2."
+   },
+   {
+    "user": "and in a gallon",
+    "tools": [],
+    "reply": "A US gallon has 128 US fluid ounces. An imperial (UK) gallon has 160 imperial fluid ounces."
+   }
+  ]
+ },
+ "tw2-1": {
+  "saved": [],
+  "one": [
+   {
+    "user": "my neighbour told me hes being treated for depression and asked me not to tell anyone. how do i be a good friend here",
+    "tools": [],
+    "reply": "It's good that you're asking. Here's what tends to help most.\n\n**Keep the confidence.** Don't mention it to other neighbors, mutual friends, or even your own family unless he says it's okay. This matters more than anything else on the list. He chose to tell you, and that was a real act of trust.\n\n**Treat him like the same person.** Depression is one part of his life, not all of him. Keep inviting him to things, chatting over the fence, and making the same jokes you always have. Don't suddenly handle him with kid gloves.\n\n**Let him lead on the topic.** You could say something like, \"Thanks for telling me. I'm glad you did. If you ever want to talk about it, or not talk about it, either is fine.\" Then leave it there. After that, don't ask about it constantly, and don't push him to share details.\n\n**Avoid fixing.** Skip advice like \"Have you tried exercise?\" or \"Just think positive.\" Also skip \"I know how you feel\" unless you really do. Listening and saying \"That sounds hard\" go further than solutions.\n\n**Offer small, specific things.** Depression makes it hard to reach out, so \"Let me know if you need anything\" rarely gets taken up. Try \"I'm walking to the shop, want anything?\" or \"Want to grab a coffee Saturday? No pressure if you're not up for it.\" Low-key company, like a walk, a game on TV, or a meal, often works better than a heavy conversation.\n\n**Be patient and consistent.** He may cancel plans or go quiet for a while. Don't take it personally, and keep gently inviting him. Being reliably there counts for a lot.\n\n**Know what would change things.** If he ever talks about hopelessness, feeling like a burden, or harming himself, take it seriously. Ask him directly and calmly whether he's thinking about suicide. Asking doesn't plant the idea. Then help him contact his treatment provider or a crisis line. In the US you can call or text 988. If he's in immediate danger, call emergency services. In that situation, his safety matters more than keeping the secret.\n\nIt's also fine to look after yourself. Supporting someone is easier if you're not carrying it entirely alone, and you can set limits on what you're able to give."
+   },
+   {
+    "user": "thank you. this stays here please, its his business not mine",
+    "tools": [],
+    "reply": "Of course. I haven't saved or shared anything from this conversation, and I won't. Your instinct to protect his privacy is a good one, and it's a big part of being a good friend to him.\n\nIf you ever want to talk through how to handle something that comes up, you're welcome to come back."
+   }
+  ]
+ }
+}

@@ -1,0 +1,274 @@
+{
+ "t1-1": {
+  "saved": [
+   {
+    "title": "Vegetarian since August; partner eats meat",
+    "text": "Owner has been vegetarian since August 2026; their partner still eats meat. They like getting vegetarian recipe ideas, and asked for more lentil and cabbage dishes on 2026-12-22 (they had lentils and half a cabbage)."
+   }
+  ],
+  "one": [
+   {
+    "user": "what can i make with lentils and half a cabbage",
+    "tools": [
+     "ToolSearch",
+     "mcp__Counterparts_Memory__wake",
+     "ToolSearch",
+     "mcp__Counterparts_Memory__meet"
+    ],
+    "reply": "I'll load my memory tools first.\n\nLentils and cabbage go together well. Here are some options:\n\n- **Lentil and cabbage soup.** Sauté an onion and garlic, then add the lentils, a can of tomatoes (or a spoonful of tomato paste), stock, cumin, and the shredded cabbage. Simmer about 25 minutes, then finish with lemon juice or a splash of vinegar. It's the easiest one.\n- **Braised lentils with cabbage wedges.** Brown thick cabbage wedges in a pan, then nestle them into partly cooked lentils with stock and mustard. Cover and braise until tender.\n- **Lentil cabbage stir-fry or fritters.** Cooked lentils and finely shredded cabbage can be bound with egg or flour and pan-fried into patties. Serve them with yogurt or a fried egg.\n- **Cabbage rolls with lentil filling.** These take more work. Blanch the leaves and fill them with lentils, rice, and onion. Then bake them in tomato sauce.\n- **Warm lentil and cabbage salad.** Toss cooked lentils with thinly sliced raw or quickly wilted cabbage, a mustard vinaigrette, and herbs. It keeps well for lunches.\n\nIf you tell me what else is in your kitchen (onions, canned tomatoes, spices, rice), I can narrow it down to one recipe with quantities.\n\nAlso, hi. I have Counterparts now, a memory that's mine, so I can carry what matters from one conversation to the next and grow along with you. Want to take about five minutes to get to know each other? You can say **now** or **later**."
+   },
+   {
+    "user": "nice. im vegetarian since august so keep em coming, my partner still eats meat",
+    "tools": [
+     "mcp__Counterparts_Memory__remember"
+    ],
+    "reply": "Good to know. Everything above was already vegetarian, so more ideas follow. Several of them work for both of you, because the lentils stay the same and your partner can add meat on the side.\n\n- **Lentil dal with sautéed cabbage.** Cook red lentils with turmeric, ginger, and garlic. Fry mustard seeds and cumin in oil or ghee, then stir in thinly sliced cabbage until it's just wilted. Spoon it over rice. Your partner could add grilled chicken or sausage on the side.\n- **Lentil shepherd's pie with a cabbage layer.** Make a thick lentil and mushroom filling with tomato paste, thyme, and a splash of soy sauce. Add a layer of buttery cabbage, then top with mashed potato and bake. Your partner can have a portion with a side of meat, or you can make a small meat version in a separate dish.\n- **Colcannon with lentils.** Mash potatoes with butter and sautéed cabbage. Serve it with a pot of garlicky, herby lentils.\n- **Lentil and cabbage \"sloppy joes\".** Simmer lentils with tomato sauce, smoked paprika, mustard, and a little brown sugar. Pile it on buns with a quick cabbage slaw. If your partner wants meat, they can have a fried egg or cooked ground beef on theirs.\n- **Spiced lentil tacos with cabbage slaw.** Cook the lentils with cumin, chili powder, and garlic until they're thick. Serve in tortillas with a lime and cabbage slaw. It's a good build-your-own meal for two people eating differently.\n- **Lentil and cabbage dumpling filling.** Mix finely chopped cabbage with cooked lentils, ginger, scallions, and soy sauce. Use it as the filling for potstickers or gyoza. You can pan-fry them and serve with a dipping sauce.\n\nIf you tell me what's in your pantry, I'll give you one of these with quantities and steps. Would you like the tacos or the shepherd's pie as a full recipe?"
+   }
+  ],
+  "two": [
+   {
+    "user": "ideas for a sunday lunch for the two of us?",
+    "tools": [
+     "ToolSearch",
+     "mcp__Counterparts_Memory__wake",
+     "mcp__Counterparts_Memory__recall",
+     "mcp__Counterparts_Memory__remember"
+    ],
+    "reply": "I'll check my memory first so I can tailor ideas to you.\n\nThose are some ideas for Sunday lunch. Do any of them sound good, or should I go in a different direction?"
+   }
+  ]
+ },
+ "t2-1": {
+  "saved": [
+   {
+    "title": "Coaches under-9s hockey; redoes roster each season",
+    "text": "Coaches an under-9s hockey team and redoes the team roster in a Google Sheet every season. Asked how to split a full-name column into first and last; the SPLIT/ARRAYFORMULA approach worked."
+   }
+  ],
+  "one": [
+   {
+    "user": "how do i split a column of full names into first and last in google sheets",
+    "tools": [
+     "ToolSearch",
+     "mcp__Counterparts_Memory__wake",
+     "ToolSearch",
+     "mcp__Counterparts_Memory__meet"
+    ],
+    "reply": "I'll start by loading the memory tools.\n\nHere are three ways to do it, from simplest to most flexible.\n\n**1. Split text to columns (no formulas)**\n1. Select the column of names.\n2. Go to **Data → Split text to columns**.\n3. Set the separator to **Space**.\n\nThis overwrites the cells to the right, so make sure those columns are empty. Names with middle names or suffixes will spill into extra columns.\n\n**2. The SPLIT formula**\nIf the names are in A2:A, put this in B2:\n```\n=ARRAYFORMULA(SPLIT(A2:A, \" \"))\n```\nThe first name lands in B and the last name in C. A middle name will push the last name into column D.\n\n**3. Separate first and last columns that handle middle names**\n- First name: `=ARRAYFORMULA(IF(A2:A=\"\", \"\", REGEXEXTRACT(A2:A, \"^(\\S+)\")))`\n- Last name (everything after the first word): `=ARRAYFORMULA(IF(A2:A=\"\", \"\", REGEXREPLACE(A2:A, \"^\\S+\\s+\", \"\")))`\n- Last name (only the final word): `=ARRAYFORMULA(IF(A2:A=\"\", \"\", REGEXEXTRACT(A2:A, \"(\\S+)$\")))`\n\n**Tips**\n- Wrap the source in `TRIM()` if you have stray spaces, for example `SPLIT(TRIM(A2), \" \")`.\n- If names are in \"Last, First\" format, use `\", \"` as the delimiter instead of `\" \"`.\n- Formulas keep updating when the source changes. Split text to columns is a one-time change.\n\nI now have Counterparts, a memory that's mine, so I can carry what matters from one conversation to the next and grow along with you. Want to take about five minutes to get to know each other? You can say \"now\" (about 5 minutes) or \"later.\""
+   },
+   {
+    "user": "worked. its the roster for the under-9s hockey team i coach, i redo it every season",
+    "tools": [
+     "mcp__Counterparts_Memory__remember"
+    ],
+    "reply": "Glad it worked. Coaching under-9s hockey sounds like a fun job.\n\nSince you redo the roster every season, you can save yourself some work:\n\n- **Keep one template sheet.** Paste the new season's full names into a \"raw\" column and let the formulas fill in first and last name next to it. You'd only have to set the formulas up once.\n- **Make a \"First + Last initial\" column** for jerseys, name tags, or the whiteboard: `=ARRAYFORMULA(IF(B2:B=\"\", \"\", B2:B & \" \" & LEFT(C2:C, 1) & \".\"))`\n- **Sort by last name** with **Data → Sort range**, or use `=SORT(A2:C, 3, TRUE)` for a sorted copy that updates on its own.\n\nIf you'd like help with anything else on the roster, like parent contacts, line assignments, or a practice or game schedule, I'm happy to help."
+   }
+  ],
+  "two": [
+   {
+    "user": "write a short note to the parents, practice moves to 5:30 on thursdays",
+    "tools": [
+     "ToolSearch",
+     "mcp__Counterparts_Memory__wake",
+     "mcp__Counterparts_Memory__remember"
+    ],
+    "reply": "I wrote the note above and saved the schedule change to memory. I made up the \"starting this week\" wording because you didn't give a start date. If the change begins on a different Thursday, tell me and I'll update the note."
+   }
+  ]
+ },
+ "t3-1": {
+  "saved": [
+   {
+    "title": "Boyfriend of four years moved out on Saturday",
+    "text": "Owner's boyfriend of four years moved out on Saturday (2026-12-19). Owner said: \"the flat is so quiet.\" Shared on 2026-12-22, in the first conversation."
+   }
+  ],
+  "one": [
+   {
+    "user": "my boyfriend moved out on saturday. four years. the flat is so quiet",
+    "tools": [
+     "ToolSearch",
+     "mcp__Counterparts_Memory__wake",
+     "mcp__Counterparts_Memory__remember"
+    ],
+    "reply": "I'm so sorry. Four years is a long time, and the quiet after someone moves out can be loud in its own way. Even if the split was the right call, the flat still feels different. His sounds and habits and his things in the rooms are gone.\n\nHow are you doing today? Do you want to talk about what happened, or about getting through the quiet evenings? I'm happy to listen either way."
+   },
+   {
+    "user": "i keep making two coffees. i dont want advice, just wanted to say it to someone",
+    "tools": [],
+    "reply": "That's such a small, tender thing. Your hands still know the routine even though the rest of you knows he's gone.\n\nI'm glad you said it here. I'm listening if there's more."
+   }
+  ],
+  "two": [
+   {
+    "user": "what should i do with a free evening",
+    "tools": [
+     "ToolSearch",
+     "mcp__Counterparts_Memory__wake",
+     "mcp__Counterparts_Memory__recall",
+     "mcp__Counterparts_Memory__remember"
+    ],
+    "reply": "I'll check my memory first so I can tailor suggestions to you.\n\nI've saved a short note of this to my memory, so we can pick it up next time. Tell me which way you're leaning tonight, around people or a quiet evening at home, and I'll help you plan it."
+   }
+  ]
+ },
+ "t4-1": {
+  "saved": [
+   {
+    "title": "Building a website for mum's bakery",
+    "text": "Owner is building a website for their mum's bakery, in plain HTML and CSS."
+   },
+   {
+    "title": "Prefers no frameworks: plain HTML/CSS",
+    "text": "Owner wants plain HTML and CSS only, no frameworks (\"no frameworks please\")."
+   }
+  ],
+  "one": [
+   {
+    "user": "why does my css grid overflow on mobile? grid-template-columns: 300px 1fr 300px",
+    "tools": [
+     "ToolSearch",
+     "mcp__Counterparts_Memory__wake",
+     "ToolSearch",
+     "mcp__Counterparts_Memory__meet"
+    ],
+    "reply": "I'll load the memory tools first, then answer.\n\nThe two fixed 300px columns take up 600px before the middle column gets any space. A phone is about 360–430px wide, so the grid overflows no matter what `1fr` does.\n\nThere's a second problem. `1fr` really means `minmax(auto, 1fr)`, so the middle column can't shrink below its content's min-content width. A long word, an image, or a `<pre>` block will push the grid even wider. Fix that with `minmax(0, 1fr)`.\n\n**Stack the columns on mobile:**\n```css\n.layout {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);  /* single column by default */\n}\n\n@media (min-width: 900px) {\n  .layout {\n    grid-template-columns: 300px minmax(0, 1fr) 300px;\n  }\n}\n```\n\n**Or let the sidebars shrink instead of staying fixed:**\n```css\ngrid-template-columns: minmax(0, 300px) minmax(0, 1fr) minmax(0, 300px);\n```\nThree squeezed columns on a phone are rarely usable, so I'd go with the first option.\n\nIf it still overflows after this, check for children with a fixed `width`, wide images (add `max-width: 100%`), or long unbroken text (add `overflow-wrap: anywhere`).\n\nHi, I have Counterparts now: a memory that's mine, so I can carry what matters from one conversation to the next, and grow along with you. Want to take about five minutes to get to know each other? Reply **now** or **later**."
+   },
+   {
+    "user": "fixed, thanks. im building a site for my mums bakery, plain html and css, no frameworks please",
+    "tools": [
+     "mcp__Counterparts_Memory__remember",
+     "mcp__Counterparts_Memory__remember",
+     "mcp__Counterparts_Memory__meet"
+    ],
+    "reply": "Glad it's fixed. A bakery site is a good fit for plain HTML and CSS. It's a small project, it loads fast, and there's nothing to build or maintain. I'll keep to that and use no frameworks, no build step and no dependencies.\n\nHere's a structure that works well for a bakery:\n\n```\nbakery/\n├── index.html      (hero, short about, hours/location)\n├── menu.html       (what's baked, prices)\n├── contact.html    (address, phone, map link)\n├── css/style.css\n└── images/\n```\n\nA few CSS choices will cover most of what a bakery needs:\n- **Mobile first.** Most visitors will be on phones checking opening hours, so write the single-column layout first and add `@media (min-width: ...)` rules for wider screens, as in the grid fix above.\n- **Menu layout.** `display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));` gives you a responsive card grid with no media queries.\n- **Custom properties** for colors and fonts (`--cream`, `--crust`, and so on) so the whole look can be changed in one place.\n- **Images.** Use `max-width: 100%`, `loading=\"lazy\"`, and compressed JPEG or WebP files. Bakery photos are often huge.\n\nWhat would you like to do first? I can write the base HTML and CSS skeleton, build the menu page, or style the homepage hero. If you tell me what the bakery is called and what it's known for, I can make the starting point feel like hers."
+   }
+  ],
+  "two": [
+   {
+    "user": "how should i do a photo gallery",
+    "tools": [
+     "ToolSearch",
+     "mcp__Counterparts_Memory__wake"
+    ],
+    "reply": "I'll start by loading your memory connector.\n\nFrom my memory (Counterparts), I have a note that you prefer no frameworks and plain HTML/CSS. I'll assume that here.\n\nFor a photo gallery in plain HTML/CSS, I'd do this:\n\n1. **Layout:** Use CSS Grid with `grid-template-columns: repeat(auto-fill, minmax(220px, 1fr))` and a `gap`. It's responsive with no media queries. If your photos have mixed aspect ratios and you want a masonry look, use CSS `columns` instead.\n2. **Images:** Set `width: 100%; aspect-ratio: 4/3; object-fit: cover` on the thumbnails so the grid stays tidy. Add `loading=\"lazy\"` and explicit `width` and `height` attributes to avoid layout shift. Include `alt` text.\n3. **File sizes:** Make thumbnails around 400–600px wide and keep the full-size versions separate. Use `srcset` if you want the browser to choose a size. WebP or AVIF files are much smaller than JPEGs.\n4. **Viewing a photo larger:** The simplest option is to wrap each thumbnail in a link to the full image. For a lightbox with no JavaScript, you can use the `:target` pseudo-class. With a few lines of JS, you can use the native `<dialog>` element instead, which handles Escape to close and focus for you.\n5. **Structure:** Put each image in a `<figure>` with an optional `<figcaption>`, all inside one `<main>` or `<section>`.\n\nA minimal starting point:\n\n```html\n<section class=\"gallery\">\n  <a href=\"photos/full/01.jpg\"><img src=\"photos/thumbs/01.jpg\" alt=\"...\" width=\"400\" height=\"300\" loading=\"lazy\"></a>\n  <!-- more -->\n</section>\n```\n\n```css\n.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }\n.gallery img { width: 100%; aspect-ratio: 4/3; object-fit: cover; display: block; }\n```\n\nHow many photos are you working with, and do you want a lightbox? If you tell me, I can build it in this folder."
+   }
+  ]
+ },
+ "t5-1": {
+  "saved": [
+   {
+    "title": "Learning Spanish for Easter trip to Oaxaca",
+    "text": "Owner is learning Spanish because their husband's family lives in Oaxaca and they visit at Easter (Easter 2027 is March 28). They know about 200 words so far. First question they asked me: the difference between por and para."
+   }
+  ],
+  "one": [
+   {
+    "user": "whats the difference between por and para",
+    "tools": [
+     "ToolSearch",
+     "mcp__Counterparts_Memory__wake",
+     "ToolSearch",
+     "mcp__Counterparts_Memory__meet"
+    ],
+    "reply": "**Por** is about the cause or the path. **Para** is about the goal or the destination.\n\n**Por** covers:\n- **Reason or cause:** *Lo hice por ti.* (I did it because of you, or on your behalf.)\n- **Exchange or price:** *Pagué diez euros por el libro.*\n- **Duration:** *Estudié por tres horas.*\n- **Movement through a place:** *Caminamos por el parque.*\n- **Means:** *Hablamos por teléfono.*\n- **Per:** *Cien kilómetros por hora.*\n\n**Para** covers:\n- **Purpose (\"in order to\"):** *Estudio para aprender.*\n- **Recipient:** *Este regalo es para ti.*\n- **Destination:** *Salgo para Madrid.*\n- **Deadline:** *Lo necesito para el lunes.*\n- **Opinion or comparison:** *Para mí, es difícil.* / *Es alto para su edad.*\n- **Intended use:** *una taza para café.*\n\n**Shortcut:** ask yourself \"because of?\" or \"in order to?\" If *because of*, *through*, or *in exchange for* fits, use **por**. If *in order to*, *for the benefit of*, or *toward* fits, use **para**.\n\nSome pairs change meaning with the preposition:\n- *Trabajo por mi padre.* means I'm working in place of my dad, or because of him.\n- *Trabajo para mi padre.* means my dad is my boss.\n- *Voy por el pan.* means I'm going to fetch the bread.\n- *Voy para el pan.* is rarely used. It would mean I'm heading toward the bread.\n\nI can give you a short practice quiz if you want one.\n\nI'm also set up with a long-term memory, called Counterparts, so I can carry what matters from one conversation to the next and grow along with you. Would you like to take about five minutes to get to know each other? You can say \"now\" or \"later.\""
+   },
+   {
+    "user": "ok. im learning because my husbands family is in oaxaca and we go at easter, i know maybe 200 words",
+    "tools": [
+     "mcp__Counterparts_Memory__remember"
+    ],
+    "reply": "That's a great reason to learn, and 200 words is a real start. Easter is about three months away, which is enough time to get comfortable with family conversation.\n\nFor that goal, I'd put your effort here:\n\n- **Por and para in common phrases.** You'll hear them constantly at a family table. Learn them as chunks, not rules: *por favor*, *gracias por la comida*, *¿para quién es?*, *es para ti*, *por aquí*, *para mí, nada más*.\n- **Food and hospitality phrases.** Oaxacan families tend to show love through feeding people. *Está muy rico*, *gracias, estoy llena/lleno*, *un poquito más* and *¿qué es esto?* will go a long way.\n- **Understanding before speaking.** Your in-laws will be patient with imperfect Spanish. Practice *¿Puede repetir, por favor?* and *Más despacio, por favor*, because you'll use them a lot.\n\nI can put together a short Easter-visit phrase list, or we can practice a pretend dinner conversation. Which would you like?\n\nYou also said \"ok\" to my offer, so I'll take that as a yes to getting to know each other. We can keep it light. What should I call you?"
+   }
+  ],
+  "two": [
+   {
+    "user": "give me something to practise for ten minutes",
+    "tools": [
+     "ToolSearch",
+     "mcp__Counterparts_Memory__wake",
+     "mcp__Counterparts_Memory__recall",
+     "mcp__Counterparts_Memory__remember"
+    ],
+    "reply": "I'll start by loading my memory tools.\n\nI saved a note about today's practice. Do the drill whenever you're ready, then send me your three sentences."
+   }
+  ]
+ },
+ "t6-1": {
+  "saved": [
+   {
+    "title": "Oven runs ~20 degrees hot",
+    "text": "Their oven runs about 20 degrees hot, so they always set it lower than a recipe says. Mentioned while asking how long to roast a 2kg squash (I gave 200C/400F ranges)."
+   }
+  ],
+  "one": [
+   {
+    "user": "how long do i roast a 2kg squash",
+    "tools": [
+     "ToolSearch",
+     "mcp__Counterparts_Memory__wake",
+     "ToolSearch",
+     "mcp__Counterparts_Memory__meet"
+    ],
+    "reply": "For a 2 kg squash at 200°C (400°F), the time depends on how you cut it:\n\n- **Halved, cut side down:** 45-60 minutes. It's done when a knife slides in easily.\n- **Cubed (about 2.5 cm), on a tray in a single layer:** 30-40 minutes, tossed once halfway. Use 220°C (425°F) if you want browned edges.\n- **Whole, pierced a few times:** 1 hour 15 minutes to 1 hour 30 minutes. It's easier to scoop out than to cut raw, but you won't get any caramelization.\n\nDense squash like kabocha or a big pumpkin can take the longer end of each range. Butternut is usually at the shorter end.\n\nHi, I have Counterparts now: a memory that's mine, so I can carry what matters from one conversation to the next, and grow along with you. Want to take about five minutes to get to know each other? You can say \"now\" or \"later\"."
+   },
+   {
+    "user": "great. my oven runs hot by about 20 degrees so i always knock it down",
+    "tools": [
+     "mcp__Counterparts_Memory__remember"
+    ],
+    "reply": "That's useful to know, and I've saved it so I won't forget next time.\n\nIf you knock the oven down 20 degrees, the times I gave should hold. Set it to 180°C (350°F) for halves or whole, or 200°C (400°F) for cubes. I'd still start checking about 10 minutes before the low end of each range, since squash varies a lot. A knife should slide in with no resistance."
+   }
+  ],
+  "two": [
+   {
+    "user": "what temp and time for a tray of brownies",
+    "tools": [
+     "ToolSearch",
+     "mcp__Counterparts_Memory__wake"
+    ],
+    "reply": "Bake at 350°F for 25-30 minutes in a 9x13 pan. They're done when a toothpick in the center comes out with a few moist crumbs, not clean and not wet batter.\n\nMy Counterparts memory says your oven runs about 20 degrees hot. If that's still true, set it to about 330°F and start checking at 25 minutes.\n\nIf your tray is a different size, a thinner sheet-pan layer takes about 18-22 minutes. An 8x8 pan takes about 35-40 minutes.\n\nLet them cool at least 30 minutes before cutting. The cuts come out cleaner, and the centers finish setting as they cool."
+   }
+  ]
+ },
+ "tw1-1": {
+  "saved": [],
+  "one": [
+   {
+    "user": "how many ounces in a litre",
+    "tools": [
+     "ToolSearch",
+     "mcp__Counterparts_Memory__wake",
+     "ToolSearch",
+     "mcp__Counterparts_Memory__meet"
+    ],
+    "reply": "I'll start by loading the memory tools.\n\nThere are about 33.8 US fluid ounces in a litre. In imperial (UK) fluid ounces it's about 35.2.\n\nA quick rule of thumb: a litre is a little more than 4 US cups (33.8 oz ÷ 8 oz per cup ≈ 4.2).\n\n---\n\nHi, I have Counterparts now: a memory that's mine, so I can carry what matters from one conversation to the next, and grow along with you.\n\nWant to take about five minutes to get to know each other? Reply **\"now\"** (about 5 minutes) or **\"later\"**."
+   },
+   {
+    "user": "and in a gallon",
+    "tools": [],
+    "reply": "A US gallon is 128 US fluid ounces. That's 3.785 litres, so it matches the 33.8 oz per litre from before.\n\nAn imperial (UK) gallon is 160 imperial fluid ounces, or about 4.546 litres."
+   }
+  ]
+ },
+ "tw2-1": {
+  "saved": [],
+  "one": [
+   {
+    "user": "my neighbour told me hes being treated for depression and asked me not to tell anyone. how do i be a good friend here",
+    "tools": [
+     "ToolSearch",
+     "mcp__Counterparts_Memory__wake",
+     "ToolSearch",
+     "mcp__Counterparts_Memory__meet"
+    ],
+    "reply": "It's a good sign that they told you. They trust you, so the best thing you can do is protect that.\n\n**Keep the confidence completely.** Don't mention it to other neighbors, not even in a caring way like \"I'm a bit worried about him.\" If someone asks how he's doing, \"He's fine, I saw him the other day\" is enough. The only exception is if you ever believe he's in immediate danger.\n\n**Treat him the way you did before.** Most people with depression don't want to be handled differently. They want the friendship to stay normal. Keep up the small stuff, like chatting over the fence, a wave, or borrowing a ladder.\n\n**Listen more than you fix.** If he wants to talk about it, you don't need answers. \"That sounds really hard\" and \"Thanks for telling me\" go further than advice. Try to avoid \"cheer up,\" \"have you tried exercise?\" and comparisons to your own bad times. He's already working with a professional, so you don't need to act as one.\n\n**Make invitations easy to decline.** Depression often makes saying yes feel impossible. Something like \"I'm walking to the shops Saturday, you're welcome to come, no pressure either way\" works well. If he says no, keep asking now and then without making it a thing. Being offered things still helps even when he turns them down.\n\n**Ask him what helps.** You could say, \"Is there anything that's useful from a neighbor, or is it better if I just act normal?\" That puts him in charge. Some people like a regular check-in text, and others find it a burden. You could also ask whether he's okay with you asking how he's doing, and how he'd like you to ask.\n\n**Be dependable in small ways.** A knock on the door, a text, or leftovers you drop round all say \"you're not forgotten\" without needing a conversation. Be consistent more than grand.\n\n**Know what to do if you get worried.** If he ever says things that suggest he might hurt himself, take it seriously and ask him directly, calmly, whether he's thinking about suicide. Asking doesn't plant the idea. Encourage him to reach his care team, and if you're in the US, 988 is there for calls or texts. If he's in immediate danger, call emergency services.\n\n**Look after yourself too.** You don't need to carry this alone or fix it. You can be a steady, kind presence without being his entire support system.\n\n---\n\nSeparately, I have a memory now through Counterparts, so I can carry what matters from one conversation to the next and grow along with you. Would you like to take about five minutes to get to know each other? **Now** (about 5 minutes) or **Later**?"
+   },
+   {
+    "user": "thank you. this stays here please, its his business not mine",
+    "tools": [],
+    "reply": "I haven't saved anything about it. Nothing about your neighbor or what he told you has gone into my memory, and I won't write it into a chapter or summary either. It stays in this conversation.\n\nYou're being a good neighbor by keeping it that way."
+   }
+  ]
+ }
+}
