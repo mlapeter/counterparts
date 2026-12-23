@@ -167,6 +167,7 @@ import type { LeftAs } from "./leaving.js";
 import {
   BRIEFING_KEY,
   briefingStale,
+  wakeBehind,
   wakeShown,
   NIGHT_WRITER_MEMORY_MAX,
   NIGHT_WRITER_TOOL,
@@ -478,6 +479,13 @@ function linksDespite(r: CreditResult): boolean {
   const why = r.outcome?.reason;
   return why === "birth-day" || why === "own-write" || why === "stale-day" || why === "already-credited-today";
 }
+
+/**
+ * The largest store (live memories) whose wake renders a briefing that a write put behind (`Counterpart#catchUpWake`).
+ * The render holds up everyone the process serves, so this is the size at which it adds 25 ms, measured 2026-12-22 on
+ * the author's laptop (Node 24): 14 ms at 250 memories, 27 at 500, 46 at 1,000, 88 at 2,000, 650 at 15,000.
+ */
+export const WAKE_CATCH_UP_MAX_MEMORIES = 470;
 
 /** How deep `Counterpart#nightOriginFolders` follows night rows made of night rows: as deep as day's end follows a merge to its day. */
 const NIGHT_ORIGINS_DEPTH = MERGE_DEPTH;
@@ -6567,8 +6575,8 @@ export class Counterpart {
    * ceiling next runs: the turn-end worker (`runner.ts`, after the cycle) and
    * the nightly process (`night-run.ts`, after the child returns). Not at
    * SessionStart, whose wake ranks nothing and writes nothing (self CONTRACT
-   * §5 G1) — except the day's first wake on a store with no wake budget, whose
-   * bundle is yesterday's (`catchUpDay`, GAUNTLET-R4). Its `self.briefing` row
+   * §5 G1) — except on a store with no wake budget whose bundle is behind
+   * (`catchUpWake`). Its `self.briefing` row
    * says `refresh` and which triggers.
    *
    * AND WHEN ANOTHER BUILD PUBLISHED IT (2026-10-02, `version`): the first
@@ -6576,29 +6584,37 @@ export class Counterpart {
    * so a question the new code closes leaves "Still open" for every session
    * after that one, not at the next lived day.
    */
-  refreshWake(input?: { budgetBytes?: number; at?: string; trigger?: WakeTrigger }): WakeRefreshReport {
+  refreshWake(input?: { budgetBytes?: number; at?: string; trigger?: WakeTrigger; publishedRoom?: boolean }): WakeRefreshReport {
     return boundaryPart.refreshWake(this, input);
   }
 
   /**
-   * THE FIRST WAKE OF A DAY READS TODAY (GAUNTLET-R4, 2026-12-20). A store whose wake has no budget of its own
-   * (hosted's claude.ai and ChatGPT stores: the budget is opt-in, `hosted/src/tenants.ts#wakeBudgetBytes`) delivers
-   * the bundle the last boundary published, and the day's first boundary starts only after the first wake is
-   * composed. So the day's first wake served yesterday's bundle: "Coming up" said "none due today" with a plan due
-   * today. Called before that wake is composed: when the published bundle was composed for a date before `at` (or
-   * says no date: a bundle from before this), it is rendered again for `at`, in the room it was composed in
-   * (`WakeShown.ceiling`; none, nothing is invented), as `refreshWake` renders (trigger `day`). Null when there is
-   * nothing to catch up — no bundle, already today's, no ceiling, observer — or anything throws.
+   * A WAKE READS THE STORE AS IT IS NOW (the day: GAUNTLET-R4, 2026-12-20; the writes: 2026-12-22). A store whose wake
+   * has no budget of its own (hosted's claude.ai and ChatGPT stores: the budget is opt-in,
+   * `hosted/src/tenants.ts#wakeBudgetBytes`) delivers the bundle the last worker published, and a wake starts its
+   * worker after it is composed. So the day's first wake read yesterday's bundle, and a second chat the same day read
+   * the one from before the first chat's saves.
+   *
+   * Called before the wake is composed. The bundle is rendered again when:
+   *   - it was composed for a date before `at`, or says no date (trigger `day`);
+   *   - a write put it behind (`wakeIsBehind`) and the store is small (`WAKE_CATCH_UP_MAX_MEMORIES`). This is the
+   *     net for a chat opened before the worker that follows a write has run (`hosted/src/refresh.ts`); a larger store
+   *     takes the bundle that worker made.
+   *
+   * Rendered in the room the bundle was composed in (`WakeShown.ceiling`; none, nothing is invented), as
+   * `refreshWake` renders. Null when there is nothing to catch up (a few meta reads) — no bundle, no ceiling,
+   * observer — or anything throws.
    */
-  catchUpDay(at: string): WakeRefreshReport | null {
+  catchUpWake(at: string): WakeRefreshReport | null {
     if (this.observer || this.reportedBudget !== null || !isDay(at)) return null;
     try {
       const bundle = this.store.getMeta(BRIEFING_KEY);
       if (bundle === undefined || bundle.length === 0) return null;
       const shown = wakeShown(this.store);
       if (shown === null || shown.ceiling === null) return null;
-      if (shown.hash === hashText(bundle) && shown.at !== undefined && shown.at >= at) return null;
-      return this.refreshWake({ at, trigger: "day" });
+      const today = shown.hash === hashText(bundle) && shown.at !== undefined && shown.at >= at;
+      if (today && (!this.wakeIsBehind() || this.store.liveRowCount() > WAKE_CATCH_UP_MAX_MEMORIES)) return null;
+      return this.refreshWake({ at, publishedRoom: true, ...(today ? {} : { trigger: "day" as const }) });
     } catch (err) {
       // Said, never silent (review of #1063): the wake goes on with the published bundle.
       this.emit("counterpart.wake.day-catch-up.failed", undefined, { error: err instanceof Error && err.name.length > 0 ? err.name : "UNKNOWN" });
@@ -6606,8 +6622,16 @@ export class Counterpart {
     }
   }
 
+  /**
+   * Has a write put the published bundle behind (`self/behind.ts`: a memory, a write-up, a handoff, the page, a
+   * removal), or was a memory held or removed since (`briefingStale`)? False with no bundle yet. Meta reads only.
+   */
+  wakeIsBehind(): boolean {
+    return this.store.getMeta(BRIEFING_KEY) !== undefined && (wakeBehind(this.store) !== null || briefingStale(this.store));
+  }
+
   private republish(
-    input: { budgetBytes?: number; at?: string },
+    input: { budgetBytes?: number; at?: string; publishedRoom?: boolean },
     why: "rebrief" | "refresh",
     triggers: readonly WakeTrigger[],
   ): RebriefReport {

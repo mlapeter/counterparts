@@ -2774,10 +2774,29 @@ export class McpServer {
         // From a reader host the core refuses any settle touching the counterpart's identity (option B).
         ...(this.readerHost() ? { readerHost: true } : {}),
       });
-      return { ...out };
+      return this.settled({ ...out });
     } catch (err) {
       return { ok: false, reason: "threw", detail: String((err as Error).message ?? err) };
     }
+  }
+
+  /**
+   * On the online door a settle that landed puts the stored briefing behind: one of its two memories no longer reads as
+   * it did, and that door's wake is the stored briefing. Not on a local host, whose settles leave no mark (2026-12-22).
+   */
+  private settled(out: Record<string, unknown>): Record<string, unknown> {
+    if (this.host === CLAUDE_AI_HOST && out["ok"] === true) markWakeBehind(this.counterpart.store, "memory");
+    return out;
+  }
+
+  /**
+   * START THE STORE'S WORKER, for a host that keeps the stored briefing fresh between wakes (`hosted/src/refresh.ts`):
+   * the one a wake starts, with no session behind it. False when it didn't start: an observer, a place set off or
+   * paused, or the spawn's own refusal.
+   */
+  startWorker(): boolean {
+    if (this.observer || ["off", "paused", "observer"].includes(this.scopeVerdict().mode)) return false;
+    return this.lifecycle().spawnWorker().started;
   }
 
   /**
@@ -2815,7 +2834,7 @@ export class McpServer {
         actorId: this.session ?? null,
         why: typeof arg["why"] === "string" && arg["why"].trim().length > 0 ? arg["why"] : "not a retelling: two different things",
       });
-      return { ...out, undo: true };
+      return this.settled({ ...out, undo: true });
     } catch (err) {
       return { ok: false, undo: true, reason: "threw", detail: String((err as Error).message ?? err) };
     }
@@ -4637,12 +4656,12 @@ export class McpServer {
     // its wake says nothing of one, nor of another open session (journal finding 18).
     // A resident's wake (`code`) keeps them: Claude Code's shape, and its own continuity.
     const composeInput = { ...input, ...(this.nights === "host" && !code ? { withoutHandoffs: true } : {}), ...(defer ? { deferStillOpen: true } : {}) };
-    // THE FIRST WAKE OF A DAY READS TODAY (GAUNTLET-R4): with no wake budget (the remote door's default), the
-    // published bundle is delivered as it is, so yesterday's is rendered again for today first
-    // (`Counterpart#catchUpDay`; a no-op once today's is published). The budget stays opt-in.
+    // A WAKE READS THE STORE AS IT IS NOW: with no wake budget (the remote door's default), the published bundle is
+    // delivered as it is, so one from an earlier day, or (on a small store) from before a write, is rendered again
+    // first (`Counterpart#catchUpWake`; a no-op otherwise). The budget stays opt-in.
     if (this.host === CLAUDE_AI_HOST && this.lifecycleOpts.config?.injectionBudgetBytes === undefined && input.at !== undefined) {
-      const caught = this.counterpart.catchUpDay(input.at);
-      if (caught !== null) this.emit("mcp.wake.day-caught-up", undefined, { reason: caught.reason, bytes: caught.bytes });
+      const caught = this.counterpart.catchUpWake(input.at);
+      if (caught !== null) this.emit(caught.triggers.includes("day") ? "mcp.wake.day-caught-up" : "mcp.wake.caught-up", undefined, { reason: caught.reason, bytes: caught.bytes });
     }
     const woke = lc.composeWake(composeInput, this.lifecycleOpts.config?.injectionBudgetBytes, () => [lc.onboardingMarker(input)]);
     const stillOpenShown = (): void => lc.noteStillOpenShownFor(input, woke);

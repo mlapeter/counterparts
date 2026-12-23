@@ -1495,6 +1495,14 @@ export function createApp(opts: AppOptions): App {
           /* a log, not a gate */
         }
       }
+      // The briefings a stop cut off before their refresh (`refresh.ts`).
+      tenants.resumeRefreshes(
+        accounts.liveStoreIds().filter((id) => !accounts.storeLocked(id)),
+        (id) => {
+          const zone = accounts.person(accounts.personOfStore(id) ?? "")?.timeZone ?? null;
+          return zone === null ? {} : { timeZone: zone };
+        },
+      );
       const clientsSwept = o.store.sweepClients();
       endExpiredReviewers();
       // RES1e: open conversations that kept their lines come back after a restart (a resident with transcripts on).

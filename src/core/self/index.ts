@@ -359,7 +359,7 @@ export interface WakeShown {
   readonly ceiling: number | null;
   /**
    * The date the render was composed for (GAUNTLET-R4, 2026-12-20): what "Coming up" read as today. Absent on a
-   * record written before it, or a render that named no date. `Counterpart#catchUpDay` reads it.
+   * record written before it, or a render that named no date. `Counterpart#catchUpWake` reads it.
    */
   readonly at?: string;
   /** The composition's budget (`BriefingRequest.budgetBytes`). */
