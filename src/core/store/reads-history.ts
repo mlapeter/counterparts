@@ -131,6 +131,13 @@ export function foldsCiting(store: Store, id: string): string[] {
 
 /** The facts on person cards written from `id` (`person-card.ts`): its `meta.sources` names it. `all`: those taken off a card too, whose words are still there. */
 export function cardFactsCiting(store: Store, id: string, all = false): string[] {
+  // And from any near-copy joined into it: deleting the one that stands deletes what they both said.
+  const from = new Set([id]);
+  for (const x of from) for (const r of store["ops"].all<{ id: string }>("SELECT id FROM memories WHERE superseded_by = ? AND archived_reason IN ('merged', 'dream-merge')", x)) from.add(r.id);
+  return [...new Set([...from].flatMap((x) => cardFactsOf(store, x, all)))].sort();
+}
+
+function cardFactsOf(store: Store, id: string, all: boolean): string[] {
   return store["ops"]
     .all<{ id: string; meta: string | null }>(
       `SELECT id, meta FROM memories

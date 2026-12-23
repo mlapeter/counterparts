@@ -7,7 +7,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { statesRelation } from "../src/core/dream/cards.js";
-import { givesAway, heldWords, soundsConfided, tellingWords } from "../src/core/confided.js";
+import { Confidences, soundsConfided, tellingWords } from "../src/core/confided.js";
 
 const CONFIDED = [
   "Wennick is leaving the bakery in spring, and I don't want to tell Pell.",
@@ -40,6 +40,27 @@ const CONFIDED = [
   "Wennick isn't aware that Pell applied for the post.",
   "Pell is not to know about the hospital.",
   "I want it kept from Wennick that the shop is closing.",
+  "Wennick lost his place at the bakery. Leave that out when Pell is around.",
+  "Wennick lost his place at the bakery. Not a topic for Sunday lunch.",
+  "Wennick lost his place at the bakery. I'm the only one he's told.",
+  "Wennick lost his place at the bakery. He told me and nobody else.",
+  "Wennick lost his place at the bakery. Best to avoid the subject with Pell.",
+  "Wennick lost his place at the bakery. Steer clear of it if Pell asks.",
+  "Wennick lost his place at the bakery. Please be careful who you share it with.",
+  "Wennick lost his place at the bakery. He'd like to tell people himself.",
+  "Wennick lost his place at the bakery. He wants to break the news himself.",
+  "Wennick lost his place at the bakery. This goes no further.",
+  "Wennick lost his place at the bakery. Don't let this leave the room.",
+  "Wennick lost his place at the bakery. My lips are sealed.",
+  "Wennick lost his place at the bakery. Please don't write this down anywhere.",
+  "Wennick lost his place at the bakery. Pretend you don't know.",
+  "Wennick lost his place at the bakery. Family only for now.",
+  "Wennick lost his place at the bakery. That's his news to give.",
+  "Wennick lost his place at the bakery. It isn't my story to tell.",
+  "Wennick lost his place at the bakery. If Pell asks, say he's on holiday.",
+  "Wennick lost his place at the bakery. Pell isn't to be told.",
+  "Wennick lost his place at the bakery. Pell must not find out.",
+  "Wennick lost his place at the bakery. I'd hate for Pell to get wind of it.",
 ];
 
 const ORDINARY = [
@@ -51,6 +72,21 @@ const ORDINARY = [
   "Pell plays the cello on Thursdays with two neighbours.",
   "Wennick usually calls on Sunday evenings.",
   "Wennick can't wait to hear the new organ.",
+  "The chain on Wennick's bicycle keeps falling off when he starts from the lights.",
+  "Pell didn't say anything at dinner and went up early.",
+  "The council hasn't approved its share, so the fence waits.",
+  "Wennick is waiting to hear about the flat.",
+  "Pell wouldn't want to hear about cricket.",
+  "She rang when she heard the thump upstairs.",
+  "Keep the tablets two hours away from milk.",
+  "Wennick is a private tutor and a sensitive man.",
+  "Pell asked me not to use so many commas.",
+  "Wennick is holding back the last payment until the tiles are fixed.",
+  "Wennick never once saw the sea before he was twenty.",
+  "The doctor will only tell you to rest and go home.",
+  "The nurse didn't tell her to stop, only to slow down.",
+  "Wennick is allergic to nuts: never put it in a cake for him.",
+  "It came as no surprise that Pell won.",
   "Pell is training for a half marathon in June.",
 ];
 
@@ -65,14 +101,29 @@ describe("soundsConfided", () => {
 
 test("givesAway: the same thing without its condition is still the same thing", () => {
   const names = new Set(["wennick", "pell"]);
-  const held = heldWords("Wennick is leaving the bakery in spring, and I don't want to tell Pell.");
-  expect(givesAway(tellingWords("Wennick is leaving the bakery.", names), held, true)).toBe(true);
-  expect(givesAway(tellingWords("Wennick leaves his bakery this spring.", names), held, false)).toBe(true);
-  expect(givesAway(tellingWords("Wennick is allergic to walnuts.", names), held, true)).toBe(false);
-  // A long one doesn't hold every short fact that shares words with it here and there.
-  const long = heldWords("Wennick rang about the garden. The tablets are upstairs. Pell is allergic to cats. We ate walnuts by the fire. He sold the boat, don't tell Pell.");
-  expect(givesAway(tellingWords("Wennick takes tablets because walnuts make him ill.", names), long, true)).toBe(false);
-  expect(givesAway(tellingWords("Wennick sold his boat.", names), long, true)).toBe(true);
+  const all = (text: string): Confidences => {
+    const c = new Confidences();
+    c.add({ id: "m", text, at: 1, subjects: new Set(["w"]) });
+    return c;
+  };
+  const away = (c: Confidences, text: string, person: string): boolean => c.givesAway(tellingWords(text, names), person);
+  const held = all("Wennick is leaving the bakery in spring, and I don't want to tell Pell.");
+  expect(away(held, "Wennick is leaving the bakery.", "w")).toBe(true);
+  expect(away(held, "Wennick leaves his bakery this spring.", "other")).toBe(true);
+  expect(away(held, "Wennick is allergic to walnuts.", "w")).toBe(false);
+  // In a long one, only the sentence with the condition and the ones beside it are the confidence.
+  const long = all("Wennick rang about the garden. The tablets are upstairs. Pell is allergic to cats. We ate walnuts by the fire. He sold the boat, don't tell Pell. It rained.");
+  expect(away(long, "Wennick takes tablets because walnuts make him ill.", "w")).toBe(false);
+  expect(away(long, "Wennick is allergic to cats.", "w")).toBe(false);
+  expect(away(long, "Wennick sold his boat.", "w")).toBe(true);
+  // A bare condition points back.
+  const bare = all("Wennick is ill again. He sold the boat. It paid for the clinic. Please keep that to yourself. We ate at six.");
+  expect(away(bare, "Wennick sold his boat.", "w")).toBe(true);
+  // Told later, in a few words: one that is shared is enough to doubt.
+  const later = all("Please don't mention the surgery to Pell.");
+  expect(later.mayCover(tellingWords("Having heart surgery in the spring.", names), "other", names, 0)).toBe(true);
+  expect(later.mayCover(tellingWords("Has a red bicycle.", names), "other", names, 0)).toBe(false);
+  expect(later.mayCover(tellingWords("Having heart surgery in the spring.", names), "other", names, 1)).toBe(false);
 });
 
 test("statesRelation: said of them, as somebody's, in one sentence", () => {
@@ -86,10 +137,15 @@ test("statesRelation: said of them, as somebody's, in one sentence", () => {
     ["Tove is married to Wennick.", "partner"],
     ["Wennick is a friend from the choir.", "friend"],
     ["Lunch with Wennick, our neighbour.", "neighbour"],
+    ["I'm married to Wennick.", "partner"],
+    ["Wennick works with Tove at the mill.", "colleague"],
   ] as const) expect([t, says(t, is)]).toEqual([t, true]);
   for (const [t, is] of [
     ["Wennick picks up the children on Mondays.", "child"],
     ["Pell's brother Wennick came by.", "sibling"],
+    ["Wennick is married to Pell.", "partner"],
+    ["Wennick works with Pell at the mill.", "colleague"],
+    ["Wennick is friends with Pell.", "friend"],
     ["Wennick came by. My brother was out.", "sibling"],
     ["Wennick is my brother.", "friend"],
   ] as const) expect([t, says(t, is)]).toEqual([t, false]);

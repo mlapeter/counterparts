@@ -147,7 +147,8 @@ export function releaseHold(store: Store, id: string, opts: { actor?: string } =
   // Its card facts come back with it, unless another memory they came from is still held.
   for (const fact of store.cardFactsCiting(id, true)) {
     const sources = cardFactOf(store.row(fact))?.sources ?? [];
-    if (sources.some((s) => store.deniedIds().includes(s))) continue;
+    const denied = new Set(store.deniedIds());
+    if (sources.some((s) => denied.has(s) || denied.has(store.row(s)?.superseded_by ?? ""))) continue;
     store.appendRemovalRecord({ memoryId: fact, stage: "released", actor: opts.actor ?? "self", reason: HOLD_WHY }, { unless: () => !store.isHeld(fact) });
   }
   return { ok: true, reason: "released", id, title: doc === null ? id : heldTitle(doc) };
