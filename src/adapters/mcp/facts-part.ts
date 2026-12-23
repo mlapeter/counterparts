@@ -14,14 +14,15 @@
  *
  * NEVER AN OLD STATE AS THE ONLY WORD: when a newer memory in the same summary
  * matched too, the line names it, dated, after the best match's words. The two
- * go together or not at all.
+ * go together or not at all, and not at all when that newer one is itself in
+ * doubt or was changed since.
  */
 import { flattenKeepingBreaks, leftOut, unbroken } from "../../core/excerpt.js";
 import { FORGOTTEN_REASONS, isFoldPair } from "../../core/recall/standing.js";
 import { STOPWORDS } from "../../core/recall/reference.js";
 import { tokenize } from "../../core/store/index.js";
 import type { ContradictionRow, RecallRow, Store } from "../../core/store/index.js";
-import { localDate } from "../../core/time.js";
+import { localDate, parseCalendarDate } from "../../core/time.js";
 import { focusWithRequest } from "./deliberate.js";
 
 /** A folded memory's words are whole up to this. */
@@ -63,8 +64,8 @@ export interface FoldPart extends PartFacts, PartWords {
   readonly title?: string;
   /** When it, or the summary it is in, went into the one above. */
   readonly foldedOn: string;
-  /** The newest of the others that matched, when written after this one: its title, or its opening. */
-  readonly later?: PartFacts & PartWords;
+  /** The best match of the others from after this one: its title, or its opening; and how many more there are. */
+  readonly later?: PartFacts & PartWords & { readonly more: number };
 }
 
 export interface PartInput {
@@ -91,16 +92,22 @@ const plain = (s: string): string => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}]+
 /**
  * For a summary on the page and the folded memories that matched (id to score),
  * the one to show under it, or null. `named`: ids a `part:` line already titles.
+ * `reached`: did the question reach this one, wherever the page put it since?
  * Never throws.
  */
-export function partFinder(input: PartInput): (summary: string, matched: ReadonlyMap<string, number>, named: ReadonlySet<string>) => FoldPart | null {
+export function partFinder(input: PartInput): (summary: string, matched: ReadonlyMap<string, number>, named: ReadonlySet<string>, reached: (id: string) => boolean) => FoldPart | null {
   const { store, rows, denied } = input;
   /** Something other than a fold was settled over it. */
   const replaced = new Set<string>();
   /** It is the older of an unsettled pair, or disagrees with another: a label this one line has no room for. */
   const doubted = new Set<string>();
+  /** Either side of a pair nobody has settled, or settled as open. */
+  const disputed = new Set<string>();
   const folds = new Map<string, ContradictionRow[]>();
+  /** What went into each summary, by any fold. */
+  const inside = new Map<string, string[]>();
   for (const p of input.pairs) {
+    if (p.state === "unsettled" || (p.state === "settled" && p.how === "open")) disputed.add(p.a).add(p.b);
     if (p.state === "unsettled") doubted.add(p.a);
     if (p.state !== "settled") continue;
     if (p.how === "open") {
@@ -109,7 +116,10 @@ export function partFinder(input: PartInput): (summary: string, matched: Readonl
     }
     if (p.over === null || p.holds === null) continue;
     if (!isFoldPair(p)) replaced.add(p.over);
-    else folds.set(p.over, [...(folds.get(p.over) ?? []), p]);
+    else {
+      folds.set(p.over, [...(folds.get(p.over) ?? []), p]);
+      inside.set(p.holds, [...(inside.get(p.holds) ?? []), p.over]);
+    }
   }
 
   /** The folds from `id` up to `summary`, first to last, by the page's own steps; null when anything else is on the way. */
@@ -156,15 +166,48 @@ export function partFinder(input: PartInput): (summary: string, matched: Readonl
     return true;
   };
 
+  /** Is there a newer word on it than the summary's: something settled over it or a summary it went into, or its own text rewritten since? */
+  const movedOn = (id: string): boolean => {
+    const seen = new Set<string>([id]);
+    for (const x of seen) {
+      if (replaced.has(x)) return true;
+      for (const p of folds.get(x) ?? []) seen.add(p.holds as string);
+    }
+    return rewritten(id, folds.get(id)?.[0]);
+  };
+  const rewritten = (id: string, fold: ContradictionRow | undefined): boolean => fold !== undefined && store.versions(id).some((v) => v.archived_at > fold.created_at);
+
+  /** This asker may see it, and nothing it was made from is gone. */
+  const open = (id: string): boolean => sourcesStand(id) && (input.mayShow === undefined || input.mayShow(id));
+
+  /** Saved after `than`, and not about a time before it. */
+  const isLater = (x: RecallRow, than: RecallRow): boolean => {
+    if ((x.created_at ?? 0) <= (than.created_at ?? 0)) return false;
+    const at = parseCalendarDate(x.occurred_on);
+    const from = parseCalendarDate(than.occurred_on)?.first ?? input.learnedOf(than);
+    return at === null || from === null || at.last >= from;
+  };
+
+  /** A later one the question reached, open to this asker, that is itself in dispute or has moved on: nothing true to say in one line. */
+  const unsure = (summary: string, than: RecallRow, reached: (id: string) => boolean): boolean => {
+    const seen = new Set<string>([summary]);
+    for (const s of seen) for (const x of inside.get(s) ?? []) seen.add(x);
+    seen.delete(summary);
+    return [...seen].some((x) => {
+      if (!disputed.has(x) && !movedOn(x)) return false;
+      const row = rows.get(x) ?? (denied.has(x) ? undefined : store.row(x));
+      return row !== undefined && isLater(row, than) && reached(x) && open(x);
+    });
+  };
+
   /** Its folds up to `summary`, when it may be shown under it; else null. */
   const passes = (id: string, summary: string): ContradictionRow[] | null => {
     if (doubted.has(id)) return null;
     const steps = chain(id, summary);
     const first = steps?.[0];
-    if (steps === null || first === undefined || !nothingSince(id) || !sourcesStand(id)) return null;
+    if (steps === null || first === undefined || !nothingSince(id)) return null;
     // Rewritten in place after it was folded: the summary above is not the later word then.
-    if (store.versions(id).some((v) => v.archived_at > first.created_at)) return null;
-    return input.mayShow === undefined || input.mayShow(id) ? steps : null;
+    return !rewritten(id, first) && open(id) ? steps : null;
   };
 
   const flatOf = (body: string): string => flattenKeepingBreaks(body.replace(/^[ \t]*#{1,6}[ \t]+/gm, ""));
@@ -187,7 +230,7 @@ export function partFinder(input: PartInput): (summary: string, matched: Readonl
     named: named.has(row.id),
   });
 
-  return (summary, matched, named) => {
+  return (summary, matched, named, reached) => {
     try {
       const over = input.read(summary);
       const born = (id: string): number => rows.get(id)?.created_at ?? 0;
@@ -203,16 +246,15 @@ export function partFinder(input: PartInput): (summary: string, matched: Readonl
         if (plain(`${over.title ?? ""}\n${over.body}`).includes(plain(flat))) return null;
         const title = row.title ?? doc.title;
         const titled = title !== null && title.trim().length > 0 && !named.has(id) && !plain(flat).includes(plain(title));
-        const later = [...matched.keys()]
-          .filter((x) => born(x) > born(id))
-          .sort(newest)
-          .find((x) => passes(x, summary) !== null && input.read(x) !== null);
+        if (unsure(summary, row, reached)) return null;
+        // `best` order: the highest score, the newest on ties.
+        const later = best.map(([x]) => x).filter((x) => isLater(rows.get(x) as RecallRow, row) && passes(x, summary) !== null && input.read(x) !== null);
         return {
           ...factsOf(row, named),
           ...(titled ? { title: title.replace(/\s+/g, " ").trim() } : {}),
           ...wordsOf(flat, input.weights, flat.length <= FACTS_PART_CHARS ? FACTS_PART_CHARS : PART_CUT_CHARS, title),
           foldedOn: localDate((steps[steps.length - 1] as ContradictionRow).updated_at, input.zone),
-          ...(later === undefined ? {} : { later: laterOf(later, named) }),
+          ...(later[0] === undefined ? {} : { later: { ...laterOf(later[0], named), more: later.length - 1 } }),
         };
       }
       return null;
@@ -221,7 +263,7 @@ export function partFinder(input: PartInput): (summary: string, matched: Readonl
     }
   };
 
-  /** The newer one, short: its title when that says something, else its opening. */
+  /** The later one, short: its title when that says something, else its opening. */
   function laterOf(id: string, named: ReadonlySet<string>): PartFacts & PartWords {
     const row = rows.get(id) as RecallRow;
     const doc = input.read(id) as { readonly title: string | null; readonly body: string };

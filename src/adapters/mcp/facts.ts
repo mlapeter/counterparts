@@ -1790,18 +1790,33 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   // `ok` takes: a page's own were all inside its window. A question that is only
   // a time asked for no words, so it gets none.
   let finder: ReturnType<typeof partFinder> | null = null;
-  const withPart = (item: FactItem, c: Candidate, ok: (r: RecallRow) => boolean = () => true): FactItem => {
+  /** The share of the question's words a memory outside the index says, by their weight. */
+  const wordsIn = (id: string): number => {
+    const doc = read(id);
+    const said = new Set(contentTokens(`${doc?.title ?? ""} ${doc?.body ?? ""}`).map(stemTerm));
+    let sum = 0;
+    for (const [term, weight] of w.weights) if (said.has(term)) sum += weight;
+    return w.idfTotal > 0 ? sum / w.idfTotal : 0;
+  };
+  const withPart = (item: FactItem, c: Candidate, ok?: (r: RecallRow) => boolean): FactItem => {
     if (onlyTime || !ctx.counterpart.recall.tunables.FACTS_FOLD_PART) return item;
     const inside = pool.has(c.id) && thin === null;
     const matched = new Map<string, number>();
     for (const [id, score] of [...(thin === null ? [] : (outsideParts.get(c.id) ?? [])), ...c.foldedEarlier]) {
       const r = rows.get(id);
       const bar = inside ? topLived : topAllLived;
-      if (r !== undefined && score >= FACTS_WEAK_FRACTION * bar && ok(r)) matched.set(id, score);
+      if (r !== undefined && score >= FACTS_WEAK_FRACTION * bar && ok?.(r) !== false) matched.set(id, score);
     }
     if (matched.size === 0) return item;
     finder ??= partFinder({ store, zone, pairs: allPairs, nowOf, rows, denied, read, learnedOf: (r) => learnedOf(r, zone), readerOf: (id) => readerOf(store.row(id)), weights: w.weights, ...(ctx.mayShow === undefined ? {} : { mayShow: ctx.mayShow }) });
-    const part = finder(c.id, matched, new Set(item.earlier.flatMap((e) => (e.id === undefined ? [] : [e.id]))));
+    const part = finder(c.id, matched, new Set(item.earlier.flatMap((e) => (e.id === undefined ? [] : [e.id]))), (id) => {
+      // One changed since stands under its newer word, and one corrected is in no index: weighed here by the same words.
+      const live = rows.get(id);
+      const r = live ?? (denied.has(id) ? undefined : (store.row(id) as RecallRow | undefined));
+      if (r === undefined || !(ok === undefined ? window === null || inWindow(r, window, time?.clock ?? null, zone, chapterDates, due) !== null : ok(r))) return false;
+      const score = (live === undefined ? wordsIn(id) : (w.scores.get(id) ?? 0)) + (meaningScore.get(id) ?? 0) + (subjectScore.get(id) ?? 0);
+      return score > 0 && score >= FACTS_WEAK_FRACTION * (inside ? topLived : topAllLived);
+    });
     return part === null ? item : { ...item, part };
   };
   const memories = shown.map((c) =>
@@ -2756,7 +2771,7 @@ function partLines(items: readonly FactItem[], today: string, page: number): Map
   for (const m of items) {
     const p = m.part;
     if (p === undefined) continue;
-    const later = p.later === undefined ? "" : `; later: "${p.later.words}"${partTail(p.later)} (${partSaid(p.later, today)})`;
+    const later = p.later === undefined ? "" : `; later: "${p.later.words}"${partTail(p.later)} (${partSaid(p.later, today)})${p.later.more === 0 ? "" : `; ${p.later.more} more newer ${p.later.more === 1 ? "one" : "ones"} in it matched`}`;
     const line = `   earlier (${partSaid(p, today)}), folded into the memory above on ${shortDate(p.foldedOn, today)}; the memory above is later: ${p.title === undefined ? "" : `${p.title}: `}"${p.words}"${partTail(p)}${later}`;
     // One too long for what is left doesn't end it: a shorter one below may still
     // fit, and takes nothing from the better results, whose turn came first.

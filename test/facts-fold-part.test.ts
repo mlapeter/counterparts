@@ -306,22 +306,20 @@ describe("the newer one beside it", () => {
     expect(line).toEndWith(`; later: "${LIBRARY}" (speaker unknown · status unknown · learned 10-29)`);
   });
 
-  test("by its title, when that says it; and the newest of several", async () => {
+  test("by its title, when that says it", async () => {
     const a = adapter();
     on("2026-10-25");
     const first = await save(a, "Robin's mill job", "Robin swept floors at the paper mill for a while.");
     on("2026-10-26");
     const old = await save(a, "Robin's job", "Robin works at the harbour bakery on the early shift.");
-    on("2026-10-28");
-    const mid = await save(a, "Robin at the garage", "Robin was at the garage for a day.");
     on("2026-10-29");
     const now = await save(a, "Robin began at the town library", `${LIBRARY} It was raining.`);
     on("2026-10-31");
-    await fold(a, [first, old, mid, now], "That stretch", "Robin was busy, and slept well.");
+    await fold(a, [first, old, now], "That stretch", "Robin was busy, and slept well.");
     const line = linesOf(await ask(a, ASK))[0] as string;
     expect(line).toContain(OLD);
     expect(line).toMatch(/; later: "Robin began at the town library"(?: · mem_[a-f0-9]+)? \(speaker/);
-    expect(line).not.toContain("garage");
+    expect(line).not.toContain("mill");
     // The newest matches best: nothing is later than it.
     expect(linesOf(await ask(a, "is Robin at the town library in the raining week?"))[0]).not.toContain("; later:");
   });
@@ -334,7 +332,7 @@ describe("the newer one beside it", () => {
     expect(line).not.toContain("; later:");
   });
 
-  test("held for deletion, corrected, or closed by its folder: not named as the later one", async () => {
+  test("held for deletion, or closed by its folder: not named as the later one, and no hint of it; corrected: no line", async () => {
     for (const how of ["held", "corrected", "closed"] as const) {
       const a = adapter();
       const shut = folder("office");
@@ -347,8 +345,9 @@ describe("the newer one beside it", () => {
         writeScopes(file, setScope(readScopes(file).registry, shut, "off", { at: new Date().toISOString() }));
       }
       const t = await ask(a, ASK);
-      expect(shows(t, OLD)).toBe(true);
+      expect(shows(t, OLD)).toBe(how !== "corrected");
       expect(shows(t, "town library")).toBe(false);
+      expect(shows(t, "matched")).toBe(false);
       a.counterpart.close();
       rmSync(join(root, "store"), { recursive: true, force: true });
       writeFileSync(join(root, "config.json"), "{}\n");
@@ -374,6 +373,97 @@ describe("the newer one beside it", () => {
       expect(shows(t, "attic6")).toBe(false);
     });
   }
+
+  test("of several newer ones, the best match is named, and the rest counted: only those this asker may see", async () => {
+    const a = adapter();
+    const shut = folder("office");
+    on("2026-10-26");
+    const old = await save(a, "Robin's job", "Robin works at the harbour bakery on the early shift.");
+    on("2026-10-27");
+    const now = await save(a, "Robin's new job", "Robin has work at the town library these days, over by the tram stop.");
+    on("2026-10-28");
+    const parcel = await save(a, "Robin's parcel", "Robin got a parcel of seeds in the post, from a cousin over the hills, with a long letter.");
+    on("2026-10-29");
+    const third = await save(a, "Robin's hat", "Robin lost a hat on the ferry, the grey one with a ribbon, and was sorry for a week.", { about: "owner" }, shut);
+    on("2026-10-31");
+    await fold(a, [old, now, parcel, third], "That stretch", "Robin was busy, and slept well.");
+    const question = ASK;
+    const line = linesOf(await ask(a, question))[0] as string;
+    expect(line).toContain(OLD);
+    expect(line).toEndWith('; later: "Robin has work at the town library these days, over by the tram stop." (speaker unknown · status unknown · learned 10-27); 2 more newer ones in it matched');
+    const file = scopesPath(join(root, "config.json"));
+    writeScopes(file, setScope(readScopes(file).registry, shut, "off", { at: new Date().toISOString() }));
+    expect(linesOf(await ask(a, question))[0]).toEndWith("; 1 more newer one in it matched");
+  });
+
+  for (const [when, extra, named] of [
+    ["an event before the first one was learned", { occurredOn: "2019" }, false],
+    ["an event in the first one's own month", { occurredOn: "2026-10" }, true],
+  ] as const) {
+    test(`saved later, about ${when}: ${named ? "named" : "not later, not counted"}`, async () => {
+      const a = adapter();
+      await silent(a, ["Robin's other job", LIBRARY, extra]);
+      const line = linesOf(await ask(a, ASK))[0] as string;
+      expect(line).toContain(OLD);
+      expect(line.includes("; later:")).toBe(named);
+      expect(line).not.toContain("matched");
+    });
+  }
+
+  test("before the first one's own event date, though after it was learned: not later", async () => {
+    const a = adapter();
+    on("2026-10-20");
+    const old = await save(a, "Robin's job", "Robin works at the harbour bakery on the early shift.", { occurredOn: "2026-10-28" });
+    on("2026-10-29");
+    const now = await save(a, "Robin's other job", LIBRARY, { occurredOn: "2026-10-24" });
+    on("2026-10-31");
+    await fold(a, [old, now], "That stretch", "Robin was busy, and slept well.");
+    const line = linesOf(await ask(a, ASK))[0] as string;
+    expect(line).toContain(OLD);
+    expect(line).not.toContain("; later:");
+  });
+
+  for (const how of ["changed", "changed, the newest word held", "unsettled, the older side", "unsettled, the newer side", "open", "rewritten"]) {
+    test(`the newer one is itself in doubt or was changed since (${how}): no line`, async () => {
+      const a = adapter();
+      on("2026-10-25");
+      const before = await save(a, "Glasshouse fittings", "Fittings were counted.");
+      const { now } = await silent(a, ["Robin's new job", LIBRARY]);
+      expect(linesOf(await ask(a, ASK))[0]).toContain("town library");
+      on("2026-11-02");
+      const store = a.counterpart.store;
+      if (how.startsWith("changed")) {
+        const n = await save(a, "The library closed", "The town library is shut for good, and its staff let go.", { updates: now, how: "changed" });
+        if (how !== "changed") await hold(a, n);
+      } else if (how === "rewritten") store.revise(now, { body: "Robin began at the town archive this week." } as never);
+      else {
+        const other = how.endsWith("newer side") ? before : await save(a, "Glasshouse shelves", "Shelves were painted.");
+        if (how === "open") expect(settle(store, { holds: other, over: now, how: "open", actor: "owner", why: "both may be so" }).ok).toBe(true);
+        else flag(store, { x: now, y: other, source: "test", day: store.livedDay() });
+      }
+      const t = await ask(a, ASK);
+      expect(t).toContain("slept well");
+      expect(shows(t, OLD)).toBe(false);
+    });
+  }
+
+  test("one the question doesn't reach was changed since: the line stays", async () => {
+    const a = adapter();
+    const { now } = await silent(a, ["Hoses", "The hoses are coiled by the tap, all of them."]);
+    await save(a, "Hoses, moved", "They hang on the wall instead, in two loops.", { updates: now, how: "changed" });
+    expect(shows(await ask(a, ASK), OLD)).toBe(true);
+  });
+
+  test("a closed folder's one was changed since: no hint, the line stays", async () => {
+    const a = adapter();
+    const shut = folder("office");
+    const { now } = await silent(a, ["Robin's new job", LIBRARY, { about: "owner" }], shut);
+    await save(a, "The library closed", "The town library is shut for good, and its staff let go.", { updates: now, how: "changed", about: "owner" }, shut);
+    expect(shows(await ask(a, ASK), OLD)).toBe(false);
+    const file = scopesPath(join(root, "config.json"));
+    writeScopes(file, setScope(readScopes(file).registry, shut, "off", { at: new Date().toISOString() }));
+    expect(shows(await ask(a, ASK), OLD)).toBe(true);
+  });
 
   test("who said it, and that it was only proposed, as a result says it", async () => {
     const a = adapter();
