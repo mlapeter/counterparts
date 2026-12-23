@@ -11,6 +11,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { openDb } from "../../src/core/store/db.js";
 import { eventLine } from "../src/main.js";
 import { rpc, tempRoot } from "./helpers.js";
+import { KNOWN_CLIENTS, appWord } from "../src/oauth.js";
 import { bearer, connect, rig } from "./oauth-rig.js";
 import type { Connected, Rig } from "./oauth-rig.js";
 
@@ -134,4 +135,17 @@ test("many refusals: said at 1, 10 and 100, an unknown app's apart from a known 
   assert.equal((await refresh(c, "made-up-token")).body.error, "invalid_grant");
   assert.equal(lines.at(-1)!.split(":")[0], said(1, "claude.ai", "invalid_grant"));
   clean([c.access, c.refresh, ...idsOf(c)]);
+});
+
+test("an app is named only when it is one we know; any other is 'other', wherever it returns to", async () => {
+  for (const redirectUri of ["https://jane-doe-family.example/cb", "https://203.0.113.7/cb"]) {
+    const c = await connect(r, { email: `${String(lines.length)}@example.com`, invite: r.app.accounts.createInvite().code, redirectUri });
+    assert.equal((await post("/oauth/revoke", { client_id: c.clientId, token: c.refresh })).status, 200);
+    assert.equal(lines.at(-1), "[hosted] oauth.revoked client=other: an app cancelled its own token\n");
+  }
+  assert.equal(lines.length, 2);
+  assert.deepEqual(Object.keys(KNOWN_CLIENTS).map((id) => appWord(id, [])), ["claude.ai", "Claude-Code", "ChatGPT"]);
+  assert.equal(appWord("abc", ["https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-1"]), "Gemini");
+  assert.equal(appWord("https://jane-doe-family.example/client.json", ["https://claude.ai/cb"]), "other");
+  assert.equal(appWord("abc", ["https://claude.ai/cb", "https://jane-doe-family.example/cb"]), "other");
 });

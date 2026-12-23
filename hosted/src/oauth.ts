@@ -37,7 +37,7 @@ import { OidcStore } from "./oauth-adapter.js";
 import { CLAUDE_INSTRUCTIONS_STEP, CLAUDE_PERMISSIONS_STEP, CLAUDE_STEP_TITLES, setupFinished } from "./pages.js";
 import type { ConnectionView, Pages } from "./pages.js";
 import { OAUTH_EVENTS, OAUTH_KINDS } from "./errors.js";
-import { clientWord, saidAt, resourceMetadataUrl, resourceUrl } from "./server.js";
+import { saidAt, resourceMetadataUrl, resourceUrl } from "./server.js";
 import type { Authenticate, Caller, Route } from "./server.js";
 import { COPY_SCRIPT, RateLimit, clientIp, escapeHtml, page, pageCsp, pageHtml, parseCookies, readForm, redirect, sameOrigin } from "./web.js";
 
@@ -281,6 +281,17 @@ export function connectionName(clientId: string, redirectUris: readonly string[]
   if (Object.hasOwn(KNOWN_CLIENTS, clientId)) return KNOWN_CLIENTS[clientId]!;
   if (isGeminiRelay(clientId, redirectUris)) return "Gemini";
   return clientLabel(clientId, redirectUris, clientName);
+}
+
+/** The hosts of the apps in `KNOWN_CLIENTS`: one that registered instead returns to its own. */
+const KNOWN_HOSTS: ReadonlySet<string> = new Set(Object.keys(KNOWN_CLIENTS).map((id) => new URL(id).host));
+
+/** An app as a log line says it: a known one's name, else `other`. Where any other app returns to can be a person's own address. */
+export function appWord(clientId: string, redirectUris: readonly string[]): string {
+  if (connectionKind(clientId, redirectUris) !== undefined) return connectionName(clientId, redirectUris).replace(/ /g, "-");
+  const hosts = new Set(/^https:\/\//i.test(clientId) ? [] : redirectUris.map(returnsTo));
+  const [host] = hosts;
+  return hosts.size === 1 && host !== undefined && KNOWN_HOSTS.has(host) ? host : "other";
 }
 
 /** The Allow page's name for Gemini, by Google's relay (EXP1). */
@@ -544,7 +555,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     }
   });
   // Log only: when a connection ends here, or a refresh is refused (`onConnection`). Read inside the library: never throw.
-  // The app's word is from what it registered; one the library doesn't know is `unknown`, never what its request said.
+  // The app's word is one of ours (`appWord`); an app the library doesn't know is `unknown`, never what its request said.
   // Refusals are thinned as the door's no-token 401s are (`saidAt`), known apps and unknown ones counted apart (`n=`).
   if (opts.onConnection !== undefined) {
     const told = opts.onConnection;
@@ -552,7 +563,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     const refused = { known: 0, unknown: 0 };
     const say = (event: ConnectionEvent, ctx: Seen, error?: unknown): void => {
       const c = ctx.oidc?.client;
-      const client = c === undefined ? "unknown" : clientWord(connectionName(c.clientId, c.redirectUris ?? [], c.clientName));
+      const client = c === undefined ? "unknown" : appWord(c.clientId, c.redirectUris ?? []);
       if (event !== "oauth.refresh.refused") return told(event, `client=${client}`);
       const n = (refused[c === undefined ? "unknown" : "known"] += 1);
       if (!saidAt(n)) return;
