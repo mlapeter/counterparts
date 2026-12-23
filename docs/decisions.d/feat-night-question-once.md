@@ -6,10 +6,11 @@
 - **How often:** 7 days, then every 30, with no end. Why no end: the count moves when the wake carries the question,
   which isn't proof the person heard it, and someone who never does would never have a night. Twelve a year at most.
 - **The model's own sentence, with what it must carry:** a yes stands for every later day, so the line says "from now
-  on" and the minute it costs before a day's first answer. Tried first with the sentence fixed word for word: Claude
-  read that as an instruction the person never gave, and mostly didn't ask.
+  on" and the minute it costs before a day's first answer. It's put as a question waiting on the person. A first
+  version put it as an order ("end with this one question"): Claude read that as an instruction the person never gave,
+  and mostly didn't ask. One fixed sentence in today's framing was asked as reliably (8 of 8), and is the other choice.
 - **Not changed: the line that runs the night on `auto`.** In the same trial Claude often skipped it for the same
-  reason, on today's code too. Saying "they agreed to this" in the wake made it skip more, not less.
+  reason, on today's code too. Saying "they agreed to this" in the wake didn't help (1 of 8).
 - **"Not now" writes nothing.** It waits as no answer does.
 - A quiet day claims nothing, so a routine or their word can still run that night, and it writes no row.
 - Gemini is told nothing while it's unsettled: its line says the night "will run", which isn't so before a yes.

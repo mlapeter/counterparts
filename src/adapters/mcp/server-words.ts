@@ -469,10 +469,10 @@ export function claudeAiNightLine(p: { readonly setting: "auto" | "ask"; readonl
 
 /**
  * THE STANDING QUESTION (2026-12-23, hosted; `night-settle.ts` says when): what the wake says for a person who never
- * chose. Said as a question that waits on THEM, with what each answer sets, and put in the model's own sentence: given
- * the sentence word for word ("end with this one question, in these words"), Claude took it for an instruction the
- * person never gave and mostly left it out (`tools/trials/night-question` on spike/night-question-once). A yes stands
- * for every later day, so "from now on" and the minute it costs are in it. Only a yes sets `auto`; no answer sets nothing.
+ * chose. Said as a question that waits on THEM, with what each answer sets. Said as an order ("end with this one
+ * question"), Claude took it for an instruction the person never gave and mostly left it out
+ * (`tools/trials/night-question` on spike/night-question-once). A yes stands for every later day, so "from now on"
+ * and the minute it costs are in it. Only a yes sets `auto`; no answer sets nothing.
  */
 export function claudeAiSettleLine(p: { readonly who: string }): string {
   return (
