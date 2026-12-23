@@ -2252,6 +2252,10 @@ were refined by b2+f8 at the review of #369, named where they were):
   own: a date cues recall around it (`prospective.arrivals()` → recall's temporal cues), and a
   plain reminder is said outright on its day (`Counterpart#plainDueToday`). Revert:
   `COMING_UP_TODAY_ONLY: false` (`src/core/self/tunables.ts`).
+- COORDINATOR, 2026-12-22, an experiment, lightly held: **on hosted, `recall "coming up"` lists what is dated within 60
+  days** and counts what is after, with the nearest date; `still open` lists both, at most the nearest 20 ahead. It said
+  "Nothing dated is coming up here." of a visit three weeks off. Revert: the `comingUpAhead` line in
+  `hosted/src/tenants.ts`.
 - Measured 2026-10-16 on a copy of the owner's store at 9,000: the session-start wake listed 3
   items before (1 open, 2 coming up) and 4 after with today's 5,525-byte page; with a page at
   4,600 it lists 9 (5 open, 1 nearby, 3 coming up). The hermetic production-scale test

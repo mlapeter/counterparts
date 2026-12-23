@@ -372,6 +372,12 @@ export interface CounterpartOptions extends Stance {
    */
   sameLinks?: "on" | "off";
   /**
+   * "COMING UP" LOOKS WEEKS AHEAD (2026-12-22, an experiment; `counterpart-coming-up.ts`): `recall "coming up"` and
+   * `"still open"` list the dated items weeks out. Reads only: when a reminder fires and what fades are untouched.
+   * Absent: the handles as before. Only hosted sets it, on its stores with no wake budget.
+   */
+  comingUpAhead?: boolean;
+  /**
    * At most this many morning shares offered a week — by the reflections dated
    * in the last 7 calendar days, in the store's zone
    * (`REFLECT_TUNABLES.SHARE_WEEK_DAYS`); past it, none is offered

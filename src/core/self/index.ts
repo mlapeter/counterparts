@@ -458,6 +458,8 @@ export interface ComingUpItem {
   readonly overdue?: true;
   /** Past its date and nobody owes it: a dated fact whose day went by (2026-11-18). Never `overdue`. */
   readonly passed?: true;
+  /** Not the owner's word (`prospective#unconfirmedOf`); said only with `comingUpAhead`. */
+  readonly unconfirmed?: true;
 }
 
 /** The most characters of a title the `still open` handle gives. */

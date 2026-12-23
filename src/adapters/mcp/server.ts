@@ -68,6 +68,7 @@ import type { Counterpart, DepositResult, SentFacts } from "../../core/counterpa
 import { LAST_EXCHANGE_HANDLE, lastExchangeAnswer } from "../../core/handoff/last-exchange.js";
 import { HANDOFFS_HERE_HANDLE } from "../../core/handoff/index.js";
 import { COMING_UP_HANDLE, ELSEWHERE_HANDLE, HANDOFFS_HANDLE, forgetOwedItems } from "../../core/counterpart-wake-shape.js";
+import { aheadSaid } from "../../core/counterpart-coming-up.js";
 import type { Cue } from "../../core/counterpart-wake-shape.js";
 import { placeWords } from "../../core/handoff/last-here.js";
 import { loadGateState } from "../../core/recall/index.js";
@@ -245,6 +246,9 @@ export const STILL_OPEN_PAGE = 20;
 /** What `updated` on an open or state item means, said once in a handle's note (P8 §4). */
 const UPDATED_NOTE = "updated: the day it was last written, not a check that it still holds.";
 
+/** What `unconfirmed` on a dated item means, said once in a handle's note (hosted, `comingUpAhead`). */
+const UNCONFIRMED_NOTE = " unconfirmed: the owner hasn't confirmed it.";
+
 /**
  * The facts questions that ask for the list itself (2026-10-25, the O1
  * builder): on the owner's 10-25 snapshot these matched none of 156 open
@@ -299,7 +303,7 @@ import { mentionCount, mentionPlaces, mentionWords, undoMentionWords } from "../
 import { titleCutWords } from "../../core/self/deleted-titles.js";
 import { SET_DOWN_HANDLE, lineOnPage, preparePage, readSetDowns } from "../../core/self/set-down.js";
 import { nominateStory } from "../../core/self/stories.js";
-import { SET_DOWN_LIMITS } from "../../core/self/tunables.js";
+import { COMING_UP_AHEAD, SET_DOWN_LIMITS } from "../../core/self/tunables.js";
 import { REMOVAL_HOLD_MS } from "../../core/store/index.js";
 import type { ManualAsk } from "./manual.js";
 import { writeUpDoor } from "./write-up.js";
@@ -3706,7 +3710,7 @@ export class McpServer {
   private comingUpTool(): ToolResult {
     const on = this.folderOn();
     const closed = this.nightClosed();
-    const list = this.counterpart.comingUp({ scope: this.scope, ...(on === undefined ? {} : { exportsFrom: on }) });
+    const list = this.counterpart.comingUp({ scope: this.scope, ...(on === undefined ? {} : { exportsFrom: on }) }, closed);
     // A folder by its name; by its path only when another the door names, or this one, has the same name (FS1).
     const among = [this.scope, ...[...list.today, ...list.overdue, ...list.passed, ...list.later, ...list.otherFolders].flatMap((c) => (c.folder === null ? [] : [c.folder]))];
     const shown = (cs: readonly Cue[]): Record<string, unknown>[] =>
@@ -3719,6 +3723,7 @@ export class McpServer {
           ...(c.due === null ? {} : { due: c.due }),
           ...(c.every === null ? {} : { every: c.every }),
           ...(c.settles === null ? {} : { settlesWhen: c.settles }),
+          ...(list.ahead !== undefined && c.unconfirmed === true ? { unconfirmed: true } : {}),
           ...(c.folder === null ? {} : { folder: placeWords(c.folder, among) }),
           ...this.updatedField(c.id),
         }));
@@ -3729,21 +3734,28 @@ export class McpServer {
     const otherFolders = shown(list.otherFolders);
     const total = today.length + overdue.length + passed.length + later.length + otherFolders.length;
     this.emit("mcp.recall.comingup", undefined, { total });
+    // With `comingUpAhead` (hosted, 2026-12-22): the nearest ahead are listed and the rest counted, those past the look-ahead with the nearest one's date.
+    const ahead = list.ahead;
+    const said = ahead === undefined ? null : aheadSaid(ahead, false);
     return this.result(
       {
         path: "handle",
         reason: "coming-up",
         handle: COMING_UP_HANDLE,
-        total,
+        total: ahead === undefined ? total : total + ahead.within - ahead.listed,
+        ...(said?.atLeast === true ? { atLeast: true } : {}),
         today,
         overdue,
         passed,
         later,
         otherFolders,
+        ...(said?.further === undefined ? {} : { further: said.further }),
         note:
           total === 0
-            ? "Nothing dated is coming up here."
-            : `What's due: today, then overdue (what's owed, newest first), then passed (dated facts whose day went by, nobody owing them; newest first), then later (soonest first), this folder's and what's about you or the owner; then other folders'. Recall an id to read it whole. ${UPDATED_NOTE}`,
+            ? said === null || said.words === ""
+              ? "Nothing dated is coming up here."
+              : `Nothing dated in the next ${String(COMING_UP_AHEAD.DAYS)} days.${said.words}`
+            : `What's due: today, then overdue (what's owed, newest first), then passed (dated facts whose day went by, nobody owing them; newest first), then later (soonest first), this folder's and what's about you or the owner; then other folders'. Recall an id to read it whole. ${UPDATED_NOTE}${said?.words ?? ""}${[...today, ...overdue, ...passed, ...later, ...otherFolders].some((c) => c["unconfirmed"] === true) ? UNCONFIRMED_NOTE : ""}`,
       },
       false,
     );
@@ -3836,7 +3848,7 @@ export class McpServer {
     // the personal ones after, another folder's work not listed or counted;
     // a joined folder the setting has off is not this one's (`folderOn`).
     const on = this.folderOn();
-    const open = this.counterpart.stillOpen({ scope: this.scope, ...(on === undefined ? {} : { exportsFrom: on }) });
+    const open = this.counterpart.stillOpen({ scope: this.scope, ...(on === undefined ? {} : { exportsFrom: on }) }, closed);
     const items = closed.size === 0 ? open.items : open.items.filter((i) => !closed.has(i.id));
     const parked = closed.size === 0 ? open.parked : items.filter((i) => i.parked === true).length;
     const comingUp = closed.size === 0 ? open.comingUp : open.comingUp.filter((i) => !closed.has(i.id));
@@ -3886,7 +3898,9 @@ export class McpServer {
         })),
         // "COMING UP", BY TITLE (WK1, 2026-10-30): the wake lists what is due
         // today and the oldest overdue and counts the rest, naming this
-        // handle as their door. On the first page only; it is short.
+        // handle as their door. On the first page only. What is due today and the overdue are listed
+        // whole; with `comingUpAhead` (hosted) what is ahead is the nearest `COMING_UP_AHEAD.LISTED`,
+        // the rest counted in the note; without it, it is the few days the horizon holds.
         ...(comingUp.length === 0 || at !== 1
           ? {}
           : {
@@ -3897,6 +3911,7 @@ export class McpServer {
                 ...(c.every === undefined ? {} : { every: c.every }),
                 ...(c.overdue === true ? { overdue: true } : {}),
                 ...(c.passed === true ? { passed: true } : {}),
+                ...(c.unconfirmed === true ? { unconfirmed: true } : {}),
                 ...this.updatedField(c.id),
               })),
             }),
@@ -3910,7 +3925,7 @@ export class McpServer {
             : ` ${maybeShown === 1 ? "One is" : `${String(maybeShown)} are`} marked mayBeDone: the night thought it may be done but wasn't sure enough to close it, and the memory in brackets is why. If it is done, close it (a write that updates it with unresolved: false); nobody is asked. A question to the owner (status asked) closes only on the owner's answer, never on this mark.`) +
           (comingUp.length === 0 || at !== 1
             ? ""
-            : ` comingUp: what the wake's "Coming up" lists or counts, the overdue first (overdue: true, what someone owes; the longest past its date first), then what passed (passed: true, a dated fact nobody owes), then by date.`),
+            : ` comingUp: what the wake's "Coming up" lists or counts, the overdue first (overdue: true, what someone owes; the longest past its date first), then what passed (passed: true, a dated fact nobody owes), then by date.${open.ahead === undefined ? "" : aheadSaid(open.ahead, true).words}${comingUp.some((c) => c.unconfirmed === true) ? UNCONFIRMED_NOTE : ""}`),
       },
       false,
     );

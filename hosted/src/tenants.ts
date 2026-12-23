@@ -656,6 +656,8 @@ export class Tenants {
       sameLinks,
       // Its wakes are the published bundle, which a write must not leave behind (`refresh.ts`).
       ...(budget === undefined ? { keepsWakeFresh: true } : {}),
+      // An experiment (2026-12-22): `recall "coming up"` looks 60 days ahead. Undo: drop this line.
+      ...(budget === undefined ? { comingUpAhead: true } : {}),
       lifecycle: {
         config,
         configPath,

@@ -5043,6 +5043,11 @@ export class Store {
     return memoryReads.datedMemories(this, from, to, opts);
   }
 
+  /** The nearest live one-offs dated after `at`, soonest first, at most `limit` (`reads-memories.ts#datedAhead`, 2026-12-22). */
+  datedAhead(at: string, limit: number, skip?: Iterable<string>): DatedMemory[] {
+    return memoryReads.datedAhead(this, at, limit, skip);
+  }
+
   /**
    * LIVE memories whose reminder date REPEATS (`RECURRING_META`, 2026-10-09):
    * a day `event_date` and a recurrence word in meta. `datedMemories` asks

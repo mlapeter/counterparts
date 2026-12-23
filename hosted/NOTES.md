@@ -1710,3 +1710,13 @@ Rendering at the wake whatever the size would hold everyone up for about 0.67 s 
 process: about 0.35 s and 190 MB for a small store, 0.4 to 1.2 s and up to 270 MB at 15,000 (3.5 s and 410 MB for a store's
 first run). A burst of saves costs one more such run, or none if another wake got there first. An unchanged store costs
 two meta reads a call (0.02 ms).
+
+## "Coming up" looks weeks ahead (2026-12-22)
+
+- **What broke:** `recall "coming up"` answered "Nothing dated is coming up here." with a visit 23 days off. The handle read
+  the reminder window, which nothing enters until three days before.
+- **Bounded** (review of #1129): the stores share one process, so the ids come off the date index and the nearest 100 ahead
+  are read in full, once (`COMING_UP_AHEAD.READ`); past them a count says "at least". The handles list the nearest 20
+  ahead, about 4 KB at any size. What is due today or overdue is outside both.
+- **What the bound doesn't cover:** the reminder window itself (three days ahead) is read whole, as reminders always were.
+- **A month ("in April") is listed too**, by its month, though it never enters that window.

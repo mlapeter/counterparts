@@ -446,6 +446,12 @@ export function parseCalendarDate(text: unknown): CalendarDate | null {
   return null;
 }
 
+/** Where a stated date stands among what is ahead of `at`: by its start, or by its last day when it is a month already under way. */
+export function aheadKey(date: string, at: string): string {
+  const d = date === at.slice(0, "YYYY-MM".length) ? parseCalendarDate(date) : null;
+  return d === null ? date : d.last;
+}
+
 /**
  * The days a DAY or a RANGE covers, first and last (the same day twice for a
  * day); null for a month, a year or anything unreadable. What "Coming up"
