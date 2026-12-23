@@ -1,0 +1,404 @@
+/**
+ * A FOLDED MEMORY ANSWERS FOR ITSELF IN FACTS MODE (2026-12-22,
+ * `adapters/mcp/facts.ts#standsIn`). A night's fold used to take the place of
+ * the memory that matched, and show the summary's opening words instead.
+ *
+ * Through the doors: saves, changes and deletes by `remember`, folds by the
+ * dream tool, questions by the recall tool. EVERY TEST HOLDS A MEMORY THAT
+ * STANDS, so every one fails without the change, those about what must not
+ * stand included. No model is called. Hermetic: a temp dir made and removed
+ * here; everything in it invented.
+ */
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { openAdapter } from "../src/adapters/claude-code/index.js";
+import { FACTS_SAME_SUMMARY } from "../src/adapters/mcp/facts.js";
+import { McpServer } from "../src/adapters/mcp/index.js";
+import { readScopes, scopesPath, setScope, writeScopes } from "../src/adapters/scopes.js";
+import { settle, supersede, undo } from "../src/core/reconsolidation.js";
+import { PRUNE_ARCHIVE_REASON } from "../src/core/sleep/index.js";
+import { FOLD_SOURCE } from "../src/core/types.js";
+import { findable } from "./store-fixture.js";
+
+const ZONE = "UTC";
+const WRITER = "a7a7a7a7-0000-4000-8000-000000000003";
+const ASKER = "c9c9c9c9-0000-4000-8000-000000000001";
+const NIGHT = "b8b8b8b8-0000-4000-8000-0000000000ab";
+
+let root: string;
+let HERE: string;
+const closers: { close(): void }[] = [];
+
+/** Noon on a day; 2026-10-30 is a Friday. */
+const on = (day: string): void => {
+  setSystemTime(new Date(`${day}T12:00:00.000Z`));
+};
+
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(existsSync("/tmp") ? "/tmp" : tmpdir(), "cp-fold-stands-")));
+  writeFileSync(join(root, "config.json"), "{}\n");
+  HERE = join(root, "greenhouse");
+  mkdirSync(HERE, { recursive: true });
+  on("2026-10-30");
+});
+
+afterEach(() => {
+  setSystemTime();
+  for (const c of closers.splice(0)) {
+    try {
+      c.close();
+    } catch {
+      /* already closed */
+    }
+  }
+  rmSync(root, { recursive: true, force: true });
+});
+
+type Adapter = ReturnType<typeof openAdapter>;
+
+function adapter(): Adapter {
+  const a = openAdapter(
+    { dataDir: join(root, "store"), injectionBudgetBytes: 9_000, timeZone: ZONE },
+    { command: "/bin/true", args: ["runner"], spawner: () => ({ pid: 1 }), embedder: null, configPath: join(root, "config.json") },
+  );
+  closers.push(a.counterpart);
+  const store = findable(a.counterpart.store);
+  for (let i = 0; i < 60; i++) store.put({ type: "memory", kind: "fact", body: `Unrelated record ${String(i)} about item${String(i)} and widget${String(i)}.` });
+  return a;
+}
+
+function server(a: Adapter, session = WRITER, opts: { env?: Record<string, string>; scope?: string } = {}): McpServer {
+  const night = opts.env === undefined ? {} : { env: opts.env, scopesFile: scopesPath(join(root, "config.json")) };
+  return new McpServer({ counterpart: a.counterpart, session, scope: opts.scope ?? HERE, registryDir: root, ...night });
+}
+
+async function save(a: Adapter, title: string, text: string, extra: Record<string, unknown> = {}, scope = HERE): Promise<string> {
+  const r = await server(a, WRITER, { scope }).call("remember", { title, text, salience: 0.7, ...extra });
+  expect(r.isError === true ? r.structuredContent : null).toBeNull();
+  const id = r.structuredContent["id"] as string;
+  if ((r.structuredContent["settled"] as { held?: boolean } | undefined)?.held === true) {
+    const done = await server(a).call("remember", { settle: { holds: id, over: extra["updates"], how: extra["how"], why: "it moved" } });
+    expect(done.isError).not.toBe(true);
+  }
+  return id;
+}
+
+const NIGHT_ENV = { COUNTERPARTS_NIGHT_CHILD: "dream", COUNTERPARTS_NIGHT_RUN: "1" };
+
+/** One night's fold of `sources`; the summary's id. Its words share nothing with the questions here. */
+async function fold(a: Adapter, sources: readonly string[], title = "What that stretch came to", text = "Everything ran as it should."): Promise<string> {
+  const s = server(a, NIGHT, { env: NIGHT_ENV });
+  const dream = String((await s.call("dream", { phase: "begin", session: NIGHT })).structuredContent["dream"]);
+  const change = { action: "gist", fold: true, sources, title, text };
+  const out = (await s.call("dream", { phase: "propose", session: NIGHT, dream, changes: [change] })).structuredContent;
+  expect(out["refused"] ?? []).toEqual([]);
+  await s.call("dream", { phase: "close", session: NIGHT, dream, title: "A quiet night", journal: "Folded a few things." });
+  const ref = String(a.counterpart.store.dreamChanges(dream).at(-1)?.ref);
+  for (const id of sources) expect(a.counterpart.store.contradictionBetween(ref, id)?.source).toBe("fold");
+  lastDream = dream;
+  return ref;
+}
+let lastDream = "";
+
+interface Answer {
+  readonly text: string;
+  /** The ids shown as results, in order. */
+  readonly ids: string[];
+  /** A result's own lines, or "" when it is not one. */
+  of(id: string): string;
+}
+
+async function ask(a: Adapter, question: string, night = false): Promise<Answer> {
+  const s = night ? server(a, NIGHT, { env: NIGHT_ENV }) : server(a, ASKER);
+  const r = await s.call("recall", { question, mode: "facts" });
+  expect(r.isError).not.toBe(true);
+  const text = String(r.structuredContent["answer"]);
+  const blocks = text.split(/\n(?=\d+\. |- |\n)/).map((b) => b.replace(/^\n+/, ""));
+  const headed = blocks.filter((b) => /^(\d+\.|-) /.test(b) && b.includes("\n   "));
+  const idOf = (b: string): string => /· (mem_[a-f0-9]+)/.exec(b.split("\n")[0] ?? "")?.[1] ?? "";
+  return { text, ids: headed.map(idOf), of: (id) => headed.find((b) => idOf(b) === id) ?? "" };
+}
+
+const said = (into: string): string => `folded into ${into} (a later summary; newer where they differ)`;
+
+/** `id` is a result of its own under `into`: its words shown, and never as current. */
+function stands(r: Answer, id: string, into: string, words: string): void {
+  const own = r.of(id);
+  expect(own).toContain(said(into));
+  expect(own).toContain(words);
+  expect(own).not.toContain("CURRENT");
+  expect(own).not.toContain("earlier — ");
+}
+
+const VALVE = "The boiler valve is a brass quarter-turn, left of the door";
+const PUMP = "The boiler pump hums when its filter clogs";
+const ASK = "boiler valve and boiler pump";
+const valve = (a: Adapter): Promise<string> => save(a, "Boiler valve by the door", `${VALVE}.`);
+const pump = (a: Adapter): Promise<string> => save(a, "Boiler pump and its filter", `${PUMP}.`);
+
+describe("folded, and nothing else since", () => {
+  test("the memory that matched shows its own words, and says which summary it went into", async () => {
+    const a = adapter();
+    const [x, y] = [await valve(a), await pump(a)];
+    const f = await fold(a, [x, y]);
+    const r = await ask(a, ASK);
+    stands(r, x, f, VALVE);
+    stands(r, y, f, PUMP);
+    // It took no one's place: the summary shares no word with the question, so it is not a result.
+    expect(r.ids.sort()).toEqual([x, y].sort());
+  });
+
+  test("a summary that matched too is a result beside its part, current, the matched part named first", async () => {
+    const a = adapter();
+    const [x, y] = [await valve(a), await pump(a)];
+    const f = await fold(a, [y, x], "The boiler, that week", "The boiler was looked over and left running.");
+    const r = await ask(a, "boiler valve");
+    stands(r, x, f, VALVE);
+    expect(r.of(f)).toContain("CURRENT");
+    expect(r.of(f).split("\n").find((l) => l.trimStart().startsWith("part:"))).toContain(x);
+  });
+
+  test("a fold of a fold: each part names the summary that gathered it, not the one on top", async () => {
+    const a = adapter();
+    const [x, y] = [await valve(a), await pump(a)];
+    const f = await fold(a, [x, y], "The boiler, that week", "The boiler was looked over.");
+    const z = await save(a, "Benches scrubbed", "The potting benches were scrubbed with soda.");
+    on("2026-10-31");
+    // A night keeps a dream's own words out of its folds, so this one is made at the door it would use.
+    const g = await save(a, "The month so far", "A month of upkeep, with nothing left undone at the end.");
+    const store = a.counterpart.store;
+    for (const over of [f, z]) {
+      expect(supersede(store, { holds: g, over, how: "changed", source: FOLD_SOURCE, actor: "dream", actorId: lastDream, why: "folded", day: store.livedDay(), closeFlags: false }).ok).toBe(true);
+    }
+    const r = await ask(a, ASK);
+    stands(r, x, f, VALVE);
+    expect(r.of(f)).toContain(said(g));
+    // The top one changed: it may be about any of them, so none stands, and what holds now leads.
+    const n = await save(a, "The boiler was taken out", "The boiler is gone; a heat pump does its work.", { updates: g, how: "changed" });
+    const after = await ask(a, ASK);
+    expect(after.of(n)).toContain("CURRENT");
+    for (const id of [x, y, f]) expect(after.of(id)).toBe("");
+  });
+
+  test("three or more of a page's results out of one summary: said once, at the top", async () => {
+    const a = adapter();
+    const ids: string[] = [];
+    for (const what of ["Valve painted red", "Flue swept clear", "Gauge reads low", "Lagging replaced"]) ids.push(await save(a, `${what} on the boiler`, `${what}, on the boiler, by the greenhouse crew.`));
+    const f = await fold(a, ids);
+    const r = await ask(a, "boiler");
+    expect(r.ids.length).toBeGreaterThanOrEqual(FACTS_SAME_SUMMARY);
+    expect(r.text).toContain(`${String(ids.length)} of the ${String(ids.length)} shown went into one summary, ${f}`);
+    expect((await ask(a, "boiler flue")).text.split("went into one summary").length).toBe(2);
+  });
+});
+
+describe("changed, corrected or taken away: the newer one leads as before, and only its neighbour stands", () => {
+  test("changed before the fold: the old one stays under the new, which stands", async () => {
+    const a = adapter();
+    const x = await valve(a);
+    const now = await save(a, "Boiler valve replaced", "The boiler valve is a steel gate valve now.", { updates: x, how: "changed" });
+    const f = await fold(a, [now, await pump(a)]);
+    const r = await ask(a, ASK);
+    stands(r, now, f, "steel gate valve");
+    expect(r.of(x)).toBe("");
+    expect(r.of(now)).toContain("earlier: \"Boiler valve by the door\"");
+  });
+
+  test("corrected before the fold: the wrong one is named as wrong, under the right one", async () => {
+    const a = adapter();
+    const x = await valve(a);
+    const now = await save(a, "Boiler valve is right of the door", "The boiler valve sits right of the door.", { updates: x, how: "corrected" });
+    const f = await fold(a, [now, await pump(a)]);
+    const r = await ask(a, ASK);
+    stands(r, now, f, "right of the door");
+    expect(r.of(x)).toBe("");
+    expect(r.text).not.toContain(VALVE);
+  });
+
+  for (const how of ["changed", "corrected"] as const) {
+    test(`${how} after the fold: what holds now leads`, async () => {
+      const a = adapter();
+      const [x, y] = [await valve(a), await pump(a)];
+      const f = await fold(a, [x, y]);
+      const now = await save(a, "Boiler valve, as it is", "The boiler valve is a steel gate valve now.", { updates: x, how });
+      const r = await ask(a, ASK);
+      expect(r.of(now)).toContain("CURRENT");
+      expect(r.of(x)).toBe("");
+      expect(r.text).not.toContain(VALVE);
+      stands(r, y, f, PUMP);
+    });
+  }
+
+  test("held for deletion: gone from every line", async () => {
+    const a = adapter();
+    const [x, y] = [await valve(a), await pump(a)];
+    const f = await fold(a, [x, y]);
+    const s = server(a);
+    await s.call("recall", { ids: [x] });
+    await s.call("remember", { remove: { id: x } });
+    expect(a.counterpart.store.holdState(x)).not.toBeNull();
+    const r = await ask(a, ASK);
+    expect(r.text).not.toContain(x);
+    expect(r.text).not.toContain("quarter-turn");
+    stands(r, y, f, PUMP);
+  });
+
+  test("closed by the folder setting (a night's own question): not shown, nor the summary that read it; the other part is alone, folded into one it may not name", async () => {
+    const a = adapter();
+    const shut = join(root, "office");
+    mkdirSync(shut, { recursive: true });
+    const x = await save(a, "Boiler valve by the door", `${VALVE}.`, {}, shut);
+    const y = await pump(a);
+    const f = await fold(a, [x, y]);
+    stands(await ask(a, ASK, true), x, f, VALVE);
+    const file = scopesPath(join(root, "config.json"));
+    writeScopes(file, setScope(readScopes(file).registry, shut, "off", { at: new Date().toISOString() }));
+    const r = await ask(a, ASK, true);
+    expect(r.ids).toEqual([y]);
+    expect(r.text).not.toContain("quarter-turn");
+    expect(r.text).not.toContain(f);
+    expect(r.of(y)).toContain("folded into a later version\n");
+  });
+
+  test("the summary replaced by a real change: it may be about any part, so the new one leads and none stands", async () => {
+    const a = adapter();
+    const [x, y] = [await valve(a), await pump(a)];
+    const f = await fold(a, [x, y]);
+    stands(await ask(a, ASK), x, f, VALVE);
+    const n = await save(a, "The boiler was taken out", "A heat pump does its work.", { updates: f, how: "changed" });
+    const r = await ask(a, ASK);
+    expect(r.ids).toEqual([n]);
+    expect(r.of(n)).toContain("CURRENT");
+  });
+
+  test("the summary corrected, or forgotten: the parts read as they did before this change, on their own, with no label", async () => {
+    const a = adapter();
+    const [x, y] = [await valve(a), await pump(a)];
+    const f = await fold(a, [x, y]);
+    stands(await ask(a, ASK), x, f, VALVE);
+    await save(a, "Not everything ran", "One bench heater failed.", { updates: f, how: "corrected" });
+    expect((await ask(a, ASK)).of(x)).toContain("CURRENT");
+    const [p, q] = [await save(a, "Kiln shelf cracked", "The kiln shelf has a hairline crack."), await save(a, "Kiln cone six", "The kiln fires to cone six.")];
+    const g = await fold(a, [p, q], "The other room");
+    stands(await ask(a, "kiln shelf"), p, g, "hairline crack");
+    a.counterpart.store.archive(g, PRUNE_ARCHIVE_REASON);
+    expect((await ask(a, "kiln shelf")).of(p)).toContain("CURRENT");
+  });
+});
+
+describe("a person's or a session's own settle", () => {
+  test("over a part, by a memory outside the fold: that one leads", async () => {
+    const a = adapter();
+    const [x, y] = [await valve(a), await pump(a)];
+    const f = await fold(a, [x, y]);
+    const n = await save(a, "Heating, from November", "A heat pump warms the glasshouse.");
+    expect(settle(a.counterpart.store, { holds: n, over: x, how: "changed", actor: "owner", why: "moved on" }).ok).toBe(true);
+    const r = await ask(a, ASK);
+    expect(r.of(x)).toBe("");
+    expect(r.of(n)).toContain("CURRENT");
+    stands(r, y, f, PUMP);
+  });
+
+  test("on the fold's own pair, the same way round: the summary was ruled to replace it, so it leads", async () => {
+    const a = adapter();
+    const [x, y] = [await valve(a), await pump(a)];
+    const f = await fold(a, [x, y]);
+    const store = a.counterpart.store;
+    expect(undo(store, { pair: store.contradictionBetween(f, x)?.id as string, actor: "owner", why: "look again" }).ok).toBe(true);
+    expect(settle(store, { holds: f, over: x, how: "changed", actor: "owner", why: "it did replace it" }).ok).toBe(true);
+    expect(store.contradictionBetween(f, x)?.source).not.toBe(FOLD_SOURCE);
+    const r = await ask(a, ASK);
+    expect(r.of(x)).toBe("");
+    expect(r.of(f)).not.toBe("");
+    stands(r, y, f, PUMP);
+  });
+
+  test("on the fold's own pair, turned round: the part is current, and the summary does not stand under it", async () => {
+    const a = adapter();
+    const [x, y] = [await valve(a), await pump(a)];
+    const f = await fold(a, [x, y], "The boiler, that week", "The boiler was looked over.");
+    stands(await ask(a, ASK), y, f, PUMP);
+    expect(settle(a.counterpart.store, { holds: x, over: f, how: "changed", actor: "owner", why: "this one holds" }).ok).toBe(true);
+    const r = await ask(a, ASK);
+    expect(r.of(x)).toContain("CURRENT");
+    expect(r.of(f)).toBe("");
+  });
+
+  test("a fold undone: its parts are current again, with no label", async () => {
+    const a = adapter();
+    const [x, y] = [await valve(a), await pump(a)];
+    const f = await fold(a, [x, y]);
+    stands(await ask(a, ASK), x, f, VALVE);
+    expect(a.counterpart.dreams.undo(lastDream)).toMatchObject({ ok: true, kept: 0 });
+    const r = await ask(a, ASK);
+    for (const id of [x, y]) expect(r.of(id)).toContain("CURRENT");
+    expect(r.text).not.toContain("folded into");
+    expect(r.text).not.toContain(f);
+  });
+});
+
+describe("two states of one thing, a night between them", () => {
+  /** Monday broken, Friday mended, folded Friday night; the summary is written Saturday 31 October. */
+  async function week(a: Adapter): Promise<{ broken: string; mended: string; f: string }> {
+    on("2026-10-26");
+    const broken = await save(a, "Boiler is broken", "The boiler is broken and the glasshouse is cold.");
+    on("2026-10-30");
+    const mended = await save(a, "Boiler is mended", "The boiler is mended and holds eighteen degrees.");
+    on("2026-10-31");
+    const f = await fold(a, [broken, mended], "The boiler, end of October", "The boiler failed on Monday and was mended by Friday.");
+    return { broken, mended, f };
+  }
+
+  test("how do things stand: neither old state reads as current, each is dated, and only the summary holds", async () => {
+    const a = adapter();
+    const { broken, mended, f } = await week(a);
+    const r = await ask(a, "How do things stand with the boiler?");
+    stands(r, broken, f, "glasshouse is cold");
+    expect(r.of(broken)).toContain("learned 10-26");
+    stands(r, mended, f, "eighteen degrees");
+    expect(r.of(mended)).toContain("learned 10-30");
+    expect(r.of(f)).toContain("CURRENT");
+    expect(r.text.split("CURRENT").length).toBe(2);
+  });
+
+  test("a stated window that leaves the summary just outside: it still shows beside its part", async () => {
+    const a = adapter();
+    const { broken, mended, f } = await week(a);
+    const r = await ask(a, "boiler on 2026-10-26");
+    stands(r, broken, f, "glasshouse is cold");
+    expect(r.of(f)).toContain("CURRENT");
+    expect(r.of(mended)).toBe("");
+  });
+
+  test("last week: the parts, dated, with the summary", async () => {
+    const a = adapter();
+    const { broken, mended, f } = await week(a);
+    on("2026-11-04");
+    const r = await ask(a, "what happened with the boiler last week?");
+    stands(r, broken, f, "glasshouse is cold");
+    stands(r, mended, f, "eighteen degrees");
+    expect(r.of(f)).toContain("CURRENT");
+  });
+
+  test("as of a day before the summary: what was known then, and no later state", async () => {
+    const a = adapter();
+    const { broken, mended, f } = await week(a);
+    const r = await ask(a, "boiler as of 2026-10-28");
+    expect(r.ids).toEqual([broken]);
+    stands(r, broken, f, "glasshouse is cold");
+    expect(r.of(mended)).toBe("");
+  });
+
+  test("a question that is only a time reads by its summaries, as before", async () => {
+    const a = adapter();
+    const { broken, mended, f } = await week(a);
+    stands(await ask(a, "boiler broken"), broken, f, "glasshouse is cold");
+    on("2026-11-01");
+    const r = await ask(a, "what happened on 2026-10-31?");
+    expect(r.of(broken)).toBe("");
+    expect(r.of(mended)).toBe("");
+  });
+});

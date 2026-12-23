@@ -243,7 +243,9 @@ describe("a fold goes through the one door", () => {
     // The hidden third is a part, said so, not "more earlier".
     expect(answer).toContain("+1 more part\n");
     expect(answer).not.toContain("more earlier");
-    const ruleLine = answer.split("\n").find((l) => l.includes(rule)) ?? "";
+    // Since 2026-12-22 the part is a result of its own too (`facts-folded-stands.test.ts`).
+    expect(answer).toContain(`folded into ${fold} (a later summary`);
+    const ruleLine = answer.split("\n").find((l) => l.includes(rule) && l.trimStart().startsWith("part:")) ?? "";
     expect(ruleLine.trimStart()).toStartWith('part: "No zqshellfish on the zqmarquee menu"');
     expect(ruleLine).toContain(", folded in ");
     expect(ruleLine).not.toContain("changed");

@@ -1350,9 +1350,9 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
    * a result of its own while nothing but folds was ever settled over it, or
    * over any summary it went into, up the chain. Any change or correction there,
    * by anyone, and the newer one leads as ever: a change to a summary may be
-   * about this very part. A settle a person or a session made on the fold's own
-   * pair is such a change (the pair keeps its source, `fold`), so the trail is
-   * read. Asked only of what matched, never of every fold.
+   * about this very part. (A pair of source `fold` is always the night's own
+   * settle: undoing one withdraws the pair, and a settle made after it writes
+   * another.) Asked only of what matched, never of every fold.
    */
   const standsHeld = new Map<string, string | null>();
   const standsIn = (id: string): string | null => {
@@ -1365,7 +1365,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
       for (const x of seen) {
         if (replaced.has(x) || (x !== id && !stillSays(x))) return false;
         for (const p of foldsOver.get(x) ?? []) {
-          if (p.holds === id || !byTheNight(p)) return false;
+          if (p.holds === id) return false;
           seen.add(p.holds as string);
         }
       }
@@ -1380,11 +1380,6 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     if (rows.has(id)) return true;
     const r = safe(() => store.row(id), undefined);
     return r !== undefined && r.superseded_by === null && (r.archived === 0 || FORGOTTEN_REASONS.has(r.archived_reason ?? ""));
-  };
-  /** The night's own settle is all that ever happened to this fold's pair. */
-  const byTheNight = (p: ContradictionRow): boolean => {
-    const trail = safe(() => store.contradictionSettles({ pairId: p.id }), []);
-    return trail.length === 1 && trail[0]?.actor === "dream";
   };
   const due =
     ahead === null ? undefined : (r: RecallRow): string | null => (nowOf.has(r.id) ? null : dueIn(r, ahead, today, repeats(), closedOccurrence, happened));
