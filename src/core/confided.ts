@@ -40,7 +40,7 @@ const CONDITIONS: readonly RegExp[] = [
   /\b(?:unaware|in the dark|no idea|kept? from (?:her|him|them|the|his|my|our)|behind \w+(?:'s)? back|without \w+(?: \w+)? (?:knowing|finding))\b/iu,
   // "tell anyone but X", "you can tell X once…", "only tell X"
   /\b(?:tell|share|mention|say|discuss)\b[^.!?\n]{0,60}\b(?:but|except|only|apart from|other than|unless|until|once|if)\b/iu,
-  /\bonly (?:\w+ ){0,2}(?:tell|telling|share|sharing|mention|say|discuss)\b/iu,
+  /\bonly (?:\w+ ){0,2}(?:tell|telling|share|sharing|mention|say|discuss|bring|raise)\b/iu,
   // in confidence, between us, secret, private, kept quiet
   /\bin (?:strict |strictest |total |full |complete |the strictest )?confidence\b|\bconfid(?:ed?|es|ing|ential|entially|entiality)\b/iu,
   /\bbetween (?:just |only )?(?:us|ourselves|you and (?:me|i)|me and you|the (?:two|three|four) of us|[\p{L}'’-]+ and (?:me|you|i|us)|(?:me|you|us) and [\p{L}'’-]+)\b/iu,

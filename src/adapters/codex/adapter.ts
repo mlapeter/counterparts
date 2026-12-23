@@ -28,6 +28,7 @@ import {
   INJECTION_OVERBUDGET_EVENT,
   WAKE_INJECTED_EVENT,
 } from "../../core/counterpart.js";
+import { TUNABLES as RECALL_TUNABLES } from "../../core/recall/tunables.js";
 import type { BoundaryKind } from "../../core/remember/index.js";
 import { isDirectoryScope, projectFolder } from "../../core/self/work.js";
 import { CODEX_HOST } from "../hosts.js";
@@ -142,11 +143,14 @@ export class CodexAdapter extends Lifecycle {
       if (text.trim().length === 0) return { ...out, ok: true, reason: "empty-prompt", injection: this.nowLine() };
       const result = this.recallTurn(input, text, { startedBy: input.attended === false ? "unattended" : "person" });
       const decision = result.decision;
+      // Who was just named (PEOPLE-2, off by default), in the room recall left.
+      const cards = this.personCardsNamed(input, text, result, (this.config.injectionBudgetBytes ?? RECALL_TUNABLES.BUDGET_BYTES) - Buffer.byteLength(result.injection, "utf8") - 1, input.attended === false ? "unattended" : "person");
+      const under = cards.length === 0 ? "" : `\n${cards}`;
       return {
         ...out,
         ok: true,
         reason: decision.reason,
-        injection: result.injection.length === 0 ? this.nowLine() : `${this.nowLine()}\n${result.injection}`,
+        injection: result.injection.length === 0 ? `${this.nowLine()}${under}` : `${this.nowLine()}\n${result.injection}${under}`,
         bytes: decision.bytes,
         sentinel: decision.sentinel,
       };

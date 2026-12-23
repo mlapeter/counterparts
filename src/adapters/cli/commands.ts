@@ -120,7 +120,7 @@ import {
   coreCommand,
   claimsEraCommand,
   settleCommand,
-  aboutCommand, pageFormCommand, wakeShapeCommand,
+  aboutCommand, pageFormCommand, personCardsShowCommand, wakeShapeCommand,
 } from "./commands-self.js";
 import { projectCommand } from "./commands-project.js";
 import {
@@ -256,6 +256,8 @@ export const COMMANDS = [
   // The page's own form, one store at a time (PF1, 2026-11-01): read it, or set it.
   // Reads and writes, like `wake-shape`; the write refuses under observer.
   "page-form",
+  // Whether person cards are shown, one store at a time (PEOPLE-2): read it, or set it.
+  "person-cards-show",
   // Contradictions (2026-09-29): what is unsettled and what was settled, and
   // the owner's settle and undo. Reads and writes, like `dream`; the write
   // refuses at the core's own seam under observer.
@@ -628,6 +630,7 @@ export const COMMAND_FLAGS: Record<Command, readonly string[]> = {
   about: ["why"],
   "wake-shape": [],
   "page-form": [],
+  "person-cards-show": [],
   project: [],
   coverage: ["date"],
   // `--config` because the store it opens is the one the configuration names,
@@ -714,6 +717,8 @@ export const COMMAND_BLURB: Record<Command, string> = {
     "Last night, read-only: what a dream did and what the waking self made of it. It changes nothing — it opens the store as an observer, so it runs the same under --observer. With nothing after it (or list), the recent dreams and reflections, newest first (--all for every dream); last prints the newest dream — its journal, every change it made, and the reflection after it (last-reflection: the newest reflection); an id (drm_… or rfl_…) prints that one, and show <id|last> means the same. Undoing a dream stays on `counterparts dream`, the owner's door.",
   "wake-shape":
     "The wake's shape for this store: on, off, or the build's default. With nothing after it, says which this store has. On: a session start reads the wake top-down, one question per section and no item twice; off: as it has been. Takes effect at the next session start; it writes one setting in the store and nothing else. Reading works under observer; setting refuses there.",
+  "person-cards-show":
+    "Whether what this memory keeps about people is shown to the model, for this store: off (the default), named (the first time you name someone in a session), or named-and-start (also you and the people closest to you when a session starts). With nothing after it, says which this store has. It writes one setting in the store and nothing else. Reading works under observer; setting refuses there.",
   "page-form":
     "How this store's nightly writers treat the self page: own, or the build's default. With nothing after it, says which this store has. Own: day's end and the reflection are told to amend the page in its own form, keeping its sections and headings, dated stories where it tells stories, instead of keeping \"## How I work\" as a few short lessons. Default: as it has been. Takes effect at the next night; it writes one setting in the store and nothing else. Reading works under observer; setting refuses there.",
   core:
@@ -760,6 +765,7 @@ const COMMAND_ARGS: Partial<Record<Command, string>> = {
   about: " <id> [me|us|owner|work|world] [--why \"...\"]",
   "wake-shape": " [on|off|default]",
   "page-form": " [own|default]",
+  "person-cards-show": " [off|named|named-and-start|default]",
   project: " [list | join <folder> <project name or folder> | leave <folder>]",
   coverage: " [--date YYYY-MM-DD]",
 };
@@ -1836,6 +1842,8 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
         return nightCommand(dir, io, parsed, typeof parsed.flags["dir"] === "string");
       case "wake-shape":
         return wakeShapeCommand(dir, io, parsed, observer, typeof parsed.flags["dir"] === "string");
+      case "person-cards-show":
+        return personCardsShowCommand(dir, io, parsed, observer, typeof parsed.flags["dir"] === "string");
       case "page-form":
         return pageFormCommand(dir, io, parsed, observer, typeof parsed.flags["dir"] === "string");
       case "core":

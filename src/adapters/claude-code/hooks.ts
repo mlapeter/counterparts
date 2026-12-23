@@ -1211,6 +1211,11 @@ export class ClaudeCodeAdapter extends Lifecycle {
       const spent = Buffer.byteLength(`${this.nowLine()}\n${context}`, "utf8") + recallBytes;
       const since = this.sinceLine(input, Math.min(recallBudget - recallBytes, TUNABLES.HOST_OUTPUT_CHARS - spent));
       const lines = since.length === 0 ? context : `${context}${since}\n`;
+      // WHO WAS JUST NAMED (PEOPLE-2, off by default), under the recall block and
+      // last of all: only what recall and the line above left, so it gives way first.
+      const taken = since.length === 0 ? 0 : Buffer.byteLength(`${since}\n`, "utf8");
+      const cards = this.personCardsNamed(input, text, result, Math.min(recallBudget - recallBytes, TUNABLES.HOST_OUTPUT_CHARS - spent) - taken - 1, !isInteractive(input) ? "unattended" : byHost ? "host" : "person");
+      const under = cards.length === 0 ? "" : `\n${cards}`;
       return {
         ...out,
         ok: true,
@@ -1222,8 +1227,8 @@ export class ClaudeCodeAdapter extends Lifecycle {
         // sentinel stand; alone when recall surfaced nothing.
         injection:
           result.injection.length === 0
-            ? `${this.nowLine()}${lines.length === 0 ? "" : `\n${lines.trimEnd()}`}`
-            : `${this.nowLine()}\n${lines}${result.injection}`,
+            ? `${this.nowLine()}${lines.length === 0 ? "" : `\n${lines.trimEnd()}`}${under}`
+            : `${this.nowLine()}\n${lines}${result.injection}${under}`,
         bytes: decision.bytes,
         sentinel: decision.sentinel,
         // The footnote tier is carried SEPARATELY from the loud one, because the

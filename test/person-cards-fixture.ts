@@ -1,0 +1,183 @@
+/**
+ * Person cards for the showing tests (`person-cards-show.test.ts`,
+ * `person-cards-start.test.ts`): a store seeded as the night leaves it, and the
+ * real hooks run as child processes on it. Every name and word is made up.
+ */
+import { Database } from "bun:sqlite";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { setScope, writeScopes } from "../src/adapters/scopes.js";
+import type { ScopeMode } from "../src/adapters/scopes.js";
+import { Counterpart } from "../src/core/counterpart.js";
+import { OWNER_CARD_ID, PERSON_CARD_PREFIX } from "../src/core/person-card.js";
+import type { Relation } from "../src/core/person-card.js";
+import { CARDS_SHOW_KEY } from "../src/core/person-cards-show.js";
+import type { CardsShow } from "../src/core/person-cards-show.js";
+import { DATABASE_FILE } from "../src/core/store/index.js";
+
+const CLAUDE_HOOK = new URL("../src/adapters/claude-code/bin/hook.ts", import.meta.url).pathname;
+const CODEX_HOOK = new URL("../src/adapters/codex/bin/hook.ts", import.meta.url).pathname;
+
+export const NOW = Date.now();
+export const WRITER = "bbbb2222-0000-4000-8000-000000000002";
+
+/** What a card says, as a test writes it. A fact is its words, or its words with where they came from. */
+export interface CardSpec {
+  readonly who?: "person" | "ai";
+  readonly role?: Relation;
+  readonly facts?: readonly (string | { readonly text: string; readonly source?: string; readonly saidBy?: "owner" | "self" | "inferred"; readonly scope?: string })[];
+  readonly best?: readonly string[];
+}
+
+export class CardWorld {
+  readonly root = realpathSync(mkdtempSync(join(existsSync("/tmp") ? "/tmp" : tmpdir(), "cp-cards-")));
+  readonly store = join(this.root, "store");
+  readonly conf = join(this.root, "conf");
+  readonly here = join(this.root, "garden");
+  readonly there = join(this.root, "bakery");
+  private live: Counterpart | null = null;
+
+  constructor() {
+    for (const d of [this.here, this.there, this.conf, join(this.root, "home")]) mkdirSync(d, { recursive: true });
+    this.scopes({ [this.here]: "on", [this.there]: "on" });
+  }
+
+  scopes(modes: Readonly<Record<string, ScopeMode>>): void {
+    let reg = null;
+    for (const [dir, mode] of Object.entries(modes)) reg = setScope(reg, dir, mode, { at: "2026-09-22" });
+    if (reg !== null) writeScopes(join(this.conf, "scopes.json"), reg);
+  }
+
+  /** The store, open; the hooks may run beside it. */
+  get c(): Counterpart {
+    this.live ??= Counterpart.open({ dir: this.store, timeZone: "UTC" });
+    return this.live;
+  }
+
+  done(): void {
+    try {
+      this.live?.close();
+    } catch {
+      /* already closed */
+    }
+    rmSync(this.root, { recursive: true, force: true });
+  }
+
+  show(mode: CardsShow): void {
+    this.c.store.setMeta(CARDS_SHOW_KEY, mode);
+  }
+
+  memory(body: string, more: { title?: string; scope?: string; saidBy?: "owner" | "self" | "inferred"; meta?: Record<string, unknown>; status?: "planned" | "asked"; eventDate?: string } = {}): string {
+    return this.c.store.put({
+      type: "memory",
+      kind: "fact",
+      body,
+      ...(more.title === undefined ? {} : { title: more.title }),
+      ...(more.meta === undefined ? {} : { meta: more.meta }),
+      ...(more.status === undefined ? {} : { status: more.status }),
+      ...(more.eventDate === undefined ? {} : { eventDate: more.eventDate }),
+      ...(more.saidBy === undefined ? {} : { saidBy: more.saidBy }),
+      about: "owner",
+      salience: { relevance: 0.6, emotional: 0.3, predictive: 0.4 },
+      origin: { session: WRITER, scope: more.scope ?? this.here },
+    });
+  }
+
+  /** A person's card row, as a mention makes it. */
+  person(name: string, aliases: readonly string[] = []): string {
+    return this.c.schemas.mention({ name, kind: "person", source: [name, ...aliases].join(" and "), chunkRef: name, aliases, day: this.c.store.livedDay() }).id as string;
+  }
+
+  /** The night's work for one person: the facts as memories with their sources, and the record. */
+  card(person: string, spec: CardSpec): { facts: string[]; sources: string[]; best: string[] } {
+    const sources: string[] = [];
+    const facts = (spec.facts ?? []).map((f) => {
+      const text = typeof f === "string" ? f : f.text;
+      const from: { source?: string; saidBy?: "owner" | "self" | "inferred"; scope?: string } = typeof f === "string" ? {} : f;
+      const src = this.memory(from.source ?? `A note behind it, number ${String(sources.length + 1)}.`, from.scope === undefined ? {} : { scope: from.scope });
+      sources.push(src);
+      const at = { [src]: this.c.store.row(src)?.revision };
+      return this.c.store.put({
+        type: "memory",
+        kind: "fact",
+        body: text,
+        source: "dreamed",
+        ...(from.saidBy === undefined ? {} : { saidBy: from.saidBy }),
+        meta: { sources: [src], card: { person, run: "t", at } },
+        about: "owner",
+        salience: { relevance: 0.6, emotional: 0.3, predictive: 0.4 },
+        origin: { session: WRITER, scope: from.scope ?? this.here },
+      });
+    });
+    const best = (spec.best ?? []).map((t) => this.memory(`${t}, told at more length than its title.`, { title: t }));
+    const roleFrom = spec.role === undefined ? null : this.memory("A note that says who they are.");
+    this.c.store.setMeta(
+      `${PERSON_CARD_PREFIX}${person}`,
+      JSON.stringify({
+        who: person === OWNER_CARD_ID ? null : (spec.who ?? "person"),
+        role: roleFrom === null ? null : { is: spec.role, at: { [roleFrom]: this.c.store.row(roleFrom)?.revision } },
+        facts,
+        best: best.map((id) => ({ id, since: 0 })),
+        read: [],
+        checkedAt: Date.now() + 1,
+      }),
+    );
+    return { facts, sources, best };
+  }
+
+  private env(extra: Readonly<Record<string, string>>): Record<string, string> {
+    return {
+      PATH: "/usr/bin:/bin",
+      HOME: join(this.root, "home"),
+      CODEX_HOME: join(this.root, "codex"),
+      COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1",
+      COUNTERPARTS_DATA_DIR: this.store,
+      COUNTERPARTS_CONFIG: join(this.conf, "claude-code.json"),
+      ...extra,
+    };
+  }
+
+  /** One hook event through the real entry, as its own process; what the model is handed. */
+  hook(event: "SessionStart" | "UserPromptSubmit", session: string, more: Record<string, unknown> = {}, opts: { env?: Record<string, string>; budget?: number; codex?: boolean } = {}): string {
+    writeFileSync(join(this.conf, "claude-code.json"), JSON.stringify({ dataDir: this.store, timeZone: "UTC", embedder: { enabled: false }, ...(opts.budget === undefined ? {} : { injectionBudgetBytes: opts.budget }) }));
+    const r = spawnSync(process.execPath, ["run", opts.codex === true ? CODEX_HOOK : CLAUDE_HOOK], {
+      encoding: "utf8",
+      input: JSON.stringify({ session_id: session, hook_event_name: event, cwd: this.here, ...(opts.codex === true ? { transcript_path: null, model: "gpt-5.5", permission_mode: "default", turn_id: "t1" } : {}), ...more }),
+      env: this.env({ ...(opts.codex === true ? {} : { CLAUDE_CODE_SESSION_ATTENDED: "1", CLAUDE_CODE_ENTRYPOINT: "cli" }), ...(opts.env ?? {}) }),
+      timeout: 60_000,
+    });
+    if (r.status !== 0) throw new Error(`hook exit ${String(r.status)}: ${r.stderr}`);
+    if (!r.stdout.startsWith("{")) return r.stdout;
+    return String((JSON.parse(r.stdout) as { hookSpecificOutput?: { additionalContext?: string } }).hookSpecificOutput?.additionalContext ?? "");
+  }
+
+  start(session: string, opts: { env?: Record<string, string>; budget?: number; codex?: boolean; source?: string } = {}): string {
+    return this.hook("SessionStart", session, { source: opts.source ?? "startup" }, opts);
+  }
+
+  say(session: string, prompt: string, opts: { env?: Record<string, string>; budget?: number; codex?: boolean } = {}): string {
+    return this.hook("UserPromptSubmit", session, { prompt }, opts);
+  }
+
+  rows<T>(sql: string): T[] {
+    const db = new Database(join(this.store, DATABASE_FILE), { readonly: true });
+    try {
+      return db.query(sql).all() as T[];
+    } finally {
+      db.close();
+    }
+  }
+
+  /** The measuring rows, oldest first. */
+  shown(): Record<string, unknown>[] {
+    return this.rows<{ payload: string }>("select payload from events where name = 'person.cards.shown' order by seq").map((r) => JSON.parse(r.payload) as Record<string, unknown>);
+  }
+}
+
+/** The clock line changes by the minute; everything else must not. */
+export function still(text: string): string {
+  return text.replace(/^Now: .*$/mu, "Now:");
+}

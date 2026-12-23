@@ -4,6 +4,7 @@ import { localDate } from "../../core/time.js";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { Counterpart } from "../../core/counterpart.js";
+import { CARDS_SHOW_KEY, CARDS_SHOW_MODES, cardsShow } from "../../core/person-cards-show.js";
 import { WAKE_SHAPE_KEY } from "../../core/counterpart-wake-shape.js";
 import { NO_PAGE_VERSION, PAGE_FORM_KEY, pageFormOf } from "../../core/self/index.js";
 import { REFLECTED_FEELING_KEY } from "../../core/sleep/index.js";
@@ -413,6 +414,31 @@ export function wakeShapeCommand(dir: string, io: Io, parsed: Parsed, observer: 
     else if (word !== undefined) counterpart.store.setMeta(WAKE_SHAPE_KEY, word);
     const said = (counterpart.store.getMeta(WAKE_SHAPE_KEY) ?? "").trim();
     io.out(`The wake's shape here: ${counterpart.wakeShapeOn() ? "on" : "off"}${said === "" ? " (the build's default)" : ""}.`);
+    return EXIT.ok;
+  } finally {
+    counterpart.close();
+  }
+}
+
+/** WHETHER PERSON CARDS ARE SHOWN, for one store (PEOPLE-2, 2026-12-23): one meta row, `core/person-cards-show.ts#CARDS_SHOW_KEY`. */
+export function personCardsShowCommand(dir: string, io: Io, parsed: Parsed, observer: boolean, namedDir: boolean): number {
+  if (!storeExists(dir)) {
+    io.err(`No store at ${dir}. Run 'counterparts init${namedDir ? ` --dir ${dir}` : ""}' to create one.`);
+    return EXIT.usage;
+  }
+  const [word, ...rest] = parsed.positional;
+  if (rest.length > 0 || (word !== undefined && word !== "default" && !(CARDS_SHOW_MODES as readonly string[]).includes(word))) {
+    io.err("refused: counterparts person-cards-show [off|named|named-and-start|default].");
+    return EXIT.usage;
+  }
+  if (word !== undefined && observer) {
+    io.err("refused: this console has stood down (observer), so person cards stay as they are.");
+    return EXIT.usage;
+  }
+  const counterpart = openCounterpart(dir, word === undefined || observer);
+  try {
+    if (word !== undefined) counterpart.store.setMeta(CARDS_SHOW_KEY, word === "default" ? "" : word);
+    io.out(`Person cards here: ${cardsShow(counterpart.store)}.`);
     return EXIT.ok;
   } finally {
     counterpart.close();

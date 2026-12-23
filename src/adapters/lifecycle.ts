@@ -123,6 +123,7 @@ import {
   writeUpPlan,
 } from "./sessions.js";
 import type { ElsewhereListed } from "../core/counterpart-wake-shape.js";
+import { namedCards } from "../core/person-cards-show.js";
 import type { FolderOn, SessionPhase } from "./sessions.js";
 import { planSpawn, spawnDetached } from "./spawn.js";
 import type { SpawnOutcome, Spawner } from "./spawn.js";
@@ -1678,6 +1679,26 @@ export class Lifecycle implements HostLifecycle {
       ...(opts.startedBy === undefined ? {} : { startedBy: opts.startedBy }),
     });
     return result;
+  }
+
+  /**
+   * WHO THIS PROMPT NAMES (PEOPLE-2; `core/person-cards-show.ts`): their cards,
+   * in the room the host has left once everything else on the turn is placed.
+   * Only a prompt a person typed: "" for one relayed from another session, an
+   * agent or a notification, for a session nobody attends, and with the store's switch off.
+   */
+  personCardsNamed(input: SessionInput, text: string, recalled: ReturnType<Counterpart["recallForTurn"]>, room: number, startedBy: "person" | "host" | "unattended"): string {
+    if (input.nightRun === true || startedBy !== "person" || !(room > 0)) return "";
+    const foldersOn = this.writeUpFolders();
+    return namedCards(this.counterpart, {
+      text,
+      session: input.sessionId,
+      room,
+      turn: recalled.decision.turn,
+      beside: recalled.injection,
+      scope: input.scope,
+      ...(foldersOn === undefined ? {} : { foldersOn }),
+    });
   }
 
   /**
