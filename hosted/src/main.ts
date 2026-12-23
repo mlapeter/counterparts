@@ -184,6 +184,8 @@ export function demoEnv(env: Record<string, string | undefined>): { options: Dem
  * RES1b (2026-12-17), each OFF unless set:
  *   RESIDENT_SCHEDULE=on         the app-wide switch: the 10-minute timer runs the residents' tick (idle closes, owed
  *                                nights, and beats for residents whose `beats` is on). Anything else: nothing scheduled.
+ *   RESIDENT_OWN_TIME=on         RES2: beside RESIDENT_SCHEDULE=on, the tick also gives residents their own time: those
+ *                                whose pace isn't `none` (`resident <name> wakes <pace>`; every one starts at `none`)
  *   RESIDENT_PHONE_KEY_<NAME>    a resident's own AI Phone key (`cp_...`; <NAME> its name, upper-case, `-` as `_`).
  *                                Unset: it has no phone tools. Never printed.
  *   RESIDENT_PHONE_ORIGIN        where AI Phone answers (default https://counterparts.ai)
@@ -218,6 +220,7 @@ export function residentsEnv(env: Record<string, string | undefined>): { options
     }
   }
   const schedule = (env["RESIDENT_SCHEDULE"] ?? "").trim() === "on";
+  const ownTime = (env["RESIDENT_OWN_TIME"] ?? "").trim() === "on";
   const steward = (env["RESIDENT_STEWARD_EMAIL"] ?? "").trim();
   const chatOrigins = residentOrigins(env, warnings);
   return {
@@ -225,6 +228,7 @@ export function residentsEnv(env: Record<string, string | undefined>): { options
       model: keySet ? new AnthropicModel({ apiKey: key, timeoutMs: RESIDENT_CALL_TIMEOUT_MS, maxRetries: 0, serverFallback: false }) : null,
       ...(keys.size === 0 ? {} : { phone: { origin, keys } }),
       ...(schedule ? { schedule: true } : {}),
+      ...(ownTime ? { ownTime: true } : {}),
       ...(steward === "" ? {} : { stewardTo: steward }),
       chat: { origins: chatOrigins },
     },
@@ -1539,7 +1543,8 @@ async function main(): Promise<void> {
       // RES1c: a chat link opens the site's page; the site's own origin when RESIDENT_ORIGINS names it, else its first.
       const origins = residentOrigins(env);
       const siteOrigin = origins.includes(DEMO_SITE_ORIGIN) ? DEMO_SITE_ORIGIN : (origins[0] ?? DEMO_SITE_ORIGIN);
-      const out = residentCommand(accounts, rest, Date.now(), { workRoot: residentWorkRoot(read.dataRoot), siteOrigin });
+      const on = residentsEnv(env).options;
+      const out = residentCommand(accounts, rest, Date.now(), { workRoot: residentWorkRoot(read.dataRoot), siteOrigin, ownTimeOn: on.schedule === true && on.ownTime === true });
       (out.ok ? process.stdout : process.stderr).write(`${out.ok ? "" : "[hosted] "}${out.text}\n`);
       if (!out.ok) process.exitCode = 1;
     } finally {
@@ -1837,7 +1842,7 @@ async function main(): Promise<void> {
   for (const w of demo.warnings) process.stderr.write(`[hosted] warning: ${w}\n`);
   // RES1a: the residents; off without their own key. RES1b: the scheduler (RESIDENT_SCHEDULE); RES1c: the private chat doors.
   const residents = residentsEnv(env);
-  process.stderr.write(`[hosted] residents: ${residents.keySet ? "key set" : "off (RESIDENT_ANTHROPIC_API_KEY is not set)"}; schedule ${residents.schedule ? "on" : "off"}; phones: ${residents.phones.length === 0 ? "none" : residents.phones.join(", ")}\n`);
+  process.stderr.write(`[hosted] residents: ${residents.keySet ? "key set" : "off (RESIDENT_ANTHROPIC_API_KEY is not set)"}; schedule ${residents.schedule ? "on" : "off"}${residents.options.ownTime === true ? "; own time on" : ""}; phones: ${residents.phones.length === 0 ? "none" : residents.phones.join(", ")}\n`);
   for (const w of residents.warnings) process.stderr.write(`[hosted] ${w}\n`);
   // RES1c: the private chat's origins (a localhost one only while a local site page is in use; remove it after).
   process.stderr.write(`[hosted] resident chat origins: ${(residents.options.chat?.origins ?? []).join(", ")}\n`);

@@ -157,6 +157,11 @@ export class MeteredModel implements Model {
     try {
       res = await this.inner.create(req);
     } catch (err) {
+      // RES2: a metered model inside this one refused before anything was sent (a day's cap around a month's): nothing spent.
+      if (err instanceof OverCap || err instanceof SpendClosed) {
+        this.ledger.settle(this.pot, period, held, 0, false);
+        throw err;
+      }
       // Spent at its worst case: a call cut off by a timeout or a dropped connection may have been billed in full.
       // With `apiErrorsBillNothing`, an error the API answered with a status was not billed: settled at nothing.
       const status = err !== null && typeof err === "object" ? (err as { status?: unknown }).status : undefined;

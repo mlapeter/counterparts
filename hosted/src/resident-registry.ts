@@ -15,6 +15,7 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import type { Db } from "../../src/core/store/db.js";
+import { OwnTime } from "./resident-own-time.js";
 
 /**
  * The table, made if missing. RES1a's columns arrived with its first CREATE; RES1b's are also added to a table made
@@ -312,6 +313,8 @@ function rowOf(r: Raw): ResidentRow {
 
 export class ResidentRegistry {
   private readonly db: Db;
+  /** RES2: each resident's own time: its switches and the record of its wakes (`resident-own-time.ts`). */
+  readonly ownTime: OwnTime;
 
   constructor(db: Db) {
     this.db = db;
@@ -320,6 +323,7 @@ export class ResidentRegistry {
     for (const [col, type] of [...RESIDENT_REGISTRY_RES1B_COLUMNS, ...RESIDENT_REGISTRY_RES1E_COLUMNS]) if (!have.has(col)) this.db.exec(`ALTER TABLE residents ADD COLUMN ${col} ${type}`);
     this.db.exec(RESIDENT_CHAT_LINKS_SCHEMA);
     this.db.exec(RESIDENT_CONVERSATIONS_SCHEMA);
+    this.ownTime = new OwnTime(db);
   }
 
   // ── RES1e: the kept conversations' ledger (no words) ─────────────────────
