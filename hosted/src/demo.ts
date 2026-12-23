@@ -414,7 +414,7 @@ export const DEMO_WORDS = {
   adoptAsk: "This browser has its own demo counterpart. Switch to the shared one? Your own one here is left as it is, and erased 14 days after its last message.",
   adoptLimit: "Too many tries from this network today. Try the link again tomorrow.",
   devices: "This counterpart is already open on as many devices as the demo allows.",
-  /** A write for another chat than this browser's, or for one that's gone (TRY-CHAT-ID): true of both. */
+  /** A write for another chat than this browser's, or one from an old page while the chat is shared (TRY-CHAT-ID): true of both. */
   chatChanged: "This page is out of date with the chat in this browser, so nothing was done. Reload the page to go on.",
   keepOtherBrowser: "This counterpart is being saved from another browser. Finish there, or wait until that sign-up link runs out.",
 } as const;
@@ -2410,18 +2410,20 @@ export class Demo {
    * Refuse a write meant for another chat than the one this browser's cookie names (`v`): 409 `chat-changed`, no cookie,
    * nothing done. Each writing door (message, new conversation, erase, keep, share) asks it first, with the visitor it
    * then acts on, before anything counts and with no await up to the door's `busy`.
-   *  - `chat` sent: it must be this visitor's. No visitor (erased elsewhere, sharing turned off, expired) is a no too:
-   *    words written into a shared chat must not quietly start a private one. Not a string is a no.
+   *  - No live visitor (expired, erased, sharing turned off): there is no other chat to write into, so each door answers
+   *    as it always has and the page starts again by itself. Only a request whose own cookie a join has just replaced is
+   *    refused: that browser does have another chat.
+   *  - `chat` sent: it must be this visitor's. Not a string is a no.
    *  - No `chat` (a page from before the check): as before while the chat is one browser's; refused once a share link of
-   *    it lives or has joined a browser, or when a join has just replaced this request's own cookie.
+   *    it lives or has joined a browser.
    */
   private refuseMoved(req: IncomingMessage, res: ServerResponse, v: VisitorRow | null, body: Record<string, unknown>): boolean {
     const sent = body["chat"];
     const moved =
-      sent !== undefined
-        ? v === null || sent !== this.chatId(v.person_id)
-        : v === null
-          ? this.cookieReplaced(req)
+      v === null
+        ? this.cookieReplaced(req)
+        : sent !== undefined
+          ? sent !== this.chatId(v.person_id)
           : this.deps.accounts.demoSwitch().share && (this.shareExists(v.person_id) || this.devicesJoined(v.person_id));
     if (moved) this.json(req, res, 409, { error: "chat-changed", reply: DEMO_WORDS.chatChanged });
     return moved;

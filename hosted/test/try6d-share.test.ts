@@ -404,7 +404,7 @@ describe("the share link (TRY6-D)", () => {
     assert.deepEqual(userLines((await b.state()).body), ["I'm trying to get back into running."]);
     // Off again: the joined browser can't clear the shared counterpart either.
     r.app.accounts.setDemoSwitch({ share: false });
-    assert.equal((await b.go("/demo/erase", {})).body["error"], "chat-changed", "TRY-CHAT-ID: it names a chat this browser no longer has");
+    assert.equal((await b.go("/demo/erase", {})).body["erased"], false);
     assert.equal((await c.state()).body["visitor"], true);
   });
 

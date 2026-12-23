@@ -1314,9 +1314,12 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     no visitor), names the visitor, so both browsers of a shared chat read the same one and it outlives a restart. It is
     a labelled one-way hash of the person id (128 random bits, never sent to a visitor's browser), needs no column,
     opens nothing and is only compared. The page sends it with turn, new, erase, keep and share.
-    - Another chat's id, any id when the cookie names no visitor, or an id that isn't a string: 409
+    - Another chat's id, or an id that isn't a string, while the cookie names a live visitor: 409
       `{error: "chat-changed", reply}`, no Set-Cookie, nothing done or counted. It comes before the off, resting, proof
-      and limit answers, with no await up to the door's `busy`. Only a turn with no id may make a visitor.
+      and limit answers, with no await up to the door's `busy`.
+    - The cookie names no live visitor (expired, erased, sharing turned off): the id is not looked at and each door
+      answers as before, so the page starts again by itself. A request whose own cookie a join has just replaced is
+      still refused: that browser has another chat.
     - No id (a page from before the check): as before, until a link of the chat lives or has joined a browser; then the
       same 409, from the browser that made the chat too.
     - An answer still out when its browser joins sets no cookie, neither the old one again nor the erase's clearing one:

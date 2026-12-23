@@ -7,8 +7,8 @@
  *   - The id: the same on every door and in both browsers of a shared chat, across a new conversation and a restart;
  *     absent with no visitor; not the person id, nor any cookie's or token's hash.
  *   - Refused, with every row of the demo's and the accounts' databases as it was, no model call and no cookie: a tab
- *     behind a join (message, new, erase, keep, share), the reverse (the old cookie back), an id with no visitor (sharing
- *     turned off, erased elsewhere), an id that isn't a string.
+ *     behind a join (message, new, erase, keep, share), the reverse (the old cookie back), an id that isn't a string.
+ *   - The chat gone (expired, erased elsewhere, sharing turned off): no refusal; the page starts again, as before.
  *   - No id (a page from before the check): as before, until the chat is shared.
  *   - The late answer: one still out when the browser joins sets no cookie, neither the old one nor the erase's clearing.
  *
@@ -337,25 +337,44 @@ describe("a write names its chat (TRY-CHAT-ID)", () => {
     assert.equal((await host.write("/demo/erase", none)).body["erased"], false, "and with no visitor");
   });
 
-  test("an id with no visitor (erased elsewhere, sharing turned off): refused, never a new chat; the same puzzle still opens one with no id", async () => {
+  test("an id with no live chat behind the cookie (expired, erased elsewhere, sharing turned off): every door answers as with no id, and a message starts again", async () => {
     const r = await rig();
+    /** The doors as a page meets them once its chat is gone, its id still sent: never `chat-changed`. */
+    const startsAgain = async (t: Tab, why: string): Promise<void> => {
+      const old = t.chat!;
+      const cookie = t.jar.cookie;
+      const first = await t.write("/demo/turn");
+      assert.equal(first.status, 403, why);
+      assert.equal(first.body["error"], "proof", `${why}: the page's own way to start again`);
+      for (const path of ["/demo/new", "/demo/keep"]) assert.equal((await t.write(path)).body["error"], "no-visitor", `${why} ${path}`);
+      assert.deepEqual((await t.write("/demo/erase")).body, { erased: false }, why);
+      assert.equal(t.jar.cookie, null, `${why}: a cookie that opens nothing is cleared, as before`);
+      t.jar.cookie = cookie;
+      assert.equal((await t.write("/demo/turn", { text: "A new start.", ...(await t.proof()) })).status, 200, why);
+      assert.notEqual(t.chat, old, `${why}: a chat of its own`);
+      assert.deepEqual(said(await t.load()), ["A new start."], why);
+    };
+
+    // Someone who never shares: 14 days later, the page still open.
+    const alone = new Tab(r);
+    await alone.start("I'm learning the cello.");
+    r.clock.at += 15 * 24 * 60 * 60 * 1000;
+    await r.app.demo!.sweep();
+    assert.equal(r.app.accounts.peopleOfKind("demo").length, 0);
+    await startsAgain(alone, "expired");
+
     const host = new Tab(r);
     await host.start("Odile is visiting from Lyon.");
     const guest = new Tab(r);
     await guest.join(await host.link());
     assert.equal((await host.write("/demo/erase")).body["erased"], true);
-    const proof = await guest.proof();
-    await refusedUntouched(guest, WRITES, proof);
-    assert.equal(r.app.accounts.peopleOfKind("demo").length, 0, "no private chat quietly started");
-    assert.equal((await guest.load())["visitor"], false);
-    assert.equal((await guest.write("/demo/turn", proof)).status, 200, "the refusals didn't use the puzzle up");
+    await startsAgain(guest, "erased elsewhere");
 
     const second = new Tab(r);
     await second.join(await guest.link());
     r.app.accounts.setDemoSwitch({ share: false });
-    await second.raw("/demo/state"); // the first request that sees sharing off drops the links and joins
-    await refusedUntouched(second, ["/demo/turn", "/demo/new", "/demo/erase", "/demo/keep"], await second.proof());
-    assert.equal((await guest.write("/demo/turn")).status, 200, "the browser that made it goes on");
+    await startsAgain(second, "sharing turned off");
+    assert.deepEqual(said(await guest.load()), ["A new start."], "nothing of it reached the chat it had joined");
   });
 
   test("an id that isn't one is a no, not a missing one", async () => {
@@ -367,15 +386,16 @@ describe("a write names its chat (TRY-CHAT-ID)", () => {
 
   test("the demo off or at its cap: a write for another chat is refused before the refusal is noted for that chat", async () => {
     const r = await rig();
-    const { stale, fresh } = await behindAJoin(r);
+    const { stale, fresh, ownCookie } = await behindAJoin(r);
     r.app.accounts.setDemoSwitch({ capCents: 0 });
     await refusedUntouched(stale);
     assert.equal((await fresh.write("/demo/turn")).body["state"], "resting", "the right tab hears why");
+    // Off, a joined cookie opens nothing: that browser hears the demo is off, as before.
     r.app.accounts.setDemoSwitch({ on: false });
-    await refusedUntouched(stale, ["/demo/turn", "/demo/new", "/demo/erase", "/demo/keep"]);
-    // Off, a joined cookie opens nothing, so the joined tab is told its chat isn't here; the state says the demo is off.
-    assert.equal((await fresh.write("/demo/turn")).body["error"], "chat-changed");
-    assert.equal((await fresh.load())["state"], "off");
+    assert.equal((await fresh.write("/demo/turn")).body["state"], "off");
+    // The old cookie back under the tab that shows the shared chat: the browser's own chat gets no note of it.
+    fresh.jar.cookie = ownCookie;
+    await refusedUntouched(fresh, ["/demo/turn", "/demo/new", "/demo/erase", "/demo/keep"]);
   });
 });
 
