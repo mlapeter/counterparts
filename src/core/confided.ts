@@ -14,7 +14,9 @@
  * (`person-card.ts#HELD_KEY`).
  */
 import { wordTokens } from "./encode/words.js";
+import { readTimeAsk } from "./recall/time-ask.js";
 import { stemTerm } from "./store/stem.js";
+import { addDays, startOfLocalDay } from "./time.js";
 
 /** Words between a "not" and the telling it forbids: a few, inside one clause. */
 const GAP = "(?:[\\p{L}\\p{N}'-]+ ){0,6}?";
@@ -156,6 +158,9 @@ interface HeldEntry {
   readonly words: ReadonlySet<string>;
 }
 
+/** The owner's card (`person-card.ts#OWNER_CARD_ID`): every confidence may be about it, so being so says nothing. */
+const ALWAYS = "owner";
+
 /**
  * EVERY CONFIDENCE A STORE HOLDS, asked of many texts: by word, so a text is
  * compared only with the ones it shares a word with.
@@ -203,20 +208,92 @@ export class Confidences {
   }
 
   /**
-   * MIGHT ONE TOLD AFTER `since` COVER IT, though in few words or others
+   * WHICH TOLD AFTER `since` MAY COVER IT, though in few words or others
    * ("please don't mention the surgery")? One shared word is enough when it is
    * about this person, or short; two otherwise. And one that names the person
    * and says nothing else ("what I told you about her") may mean anything.
    * A doubt: off the card until a night has looked.
    */
-  mayCover(text: ReadonlySet<string>, person: string, names: ReadonlySet<string>, since: number): boolean {
-    return this.all.some((h) => {
-      if (h.at <= since) return false;
-      const words = [...h.words].filter((w) => !names.has(w));
-      const linked = h.subjects.has(person);
-if (linked && words.length <= 1) return true;
-      const n = words.filter((w) => text.has(w)).length;
-      return n >= (linked || words.length <= 6 ? 1 : 2);
-    });
+  mayCover(text: ReadonlySet<string>, person: string, names: ReadonlySet<string>, since: number): string[] {
+    return this.all
+      .filter((h) => {
+        if (h.at <= since) return false;
+        const words = [...h.words].filter((w) => !names.has(w));
+        const linked = h.subjects.has(person);
+        if (linked && person !== ALWAYS && words.length <= 1) return true;
+        const n = words.filter((w) => text.has(w)).length;
+        return n >= (linked || words.length <= 6 ? 1 : 2);
+      })
+      .map((h) => h.id);
   }
+}
+
+// ── a later request that says only "that" ───────────────────────────────────
+
+/** Ways to ask that something be held, the ones above miss included. Read only of a text that says nothing else, so it can be loose. */
+const HOLD = new RegExp(
+  "\\b(?:privat|secre|hush|embargo|vault|sworn|swore|swear|promis|discre|sensitiv|confiden|off limits|tight-lipped|walls have ears|under (?:your|my|her|his) hat|lips|mum\\b|blab|" +
+    "sit on (?:it|that|this)|hold (?:on to |onto )?(?:it|that|this)|k(?:eep|ept|eeping) (?:it|that|this|all|quiet|mum|everything)|stays? (?:between|with|quiet|here|put)|no further|between (?:us|you|ourselves)|" +
+    "(?:it|that|this) (?:gets|got|get) (?:back|out|around)|for (?:you|us|me)(?:,? (?:and (?:nobody|no one)|only|alone))|(?:say|said|saying|breathe) nothing|not a (?:word|soul)|forget (?:i|what|that)|strike that|you (?:didn't|never) hear|i never said|(?:n't|not|never) for (?:anyone|anybody|others|everyone|sharing))" +
+    "|n't for (?:anyone|anybody|others|everyone)|(?:n't|\\b(?:not|never|nobody|no one|rather|without|please no|no need|hate|dread))\\b(?=[^.!?\\n]*\\b(?:it|that|this|any|what|thing|things|one|talk|chat|conversation)\\b)[^.!?\\n]{0,40}?\\b(?:come|came|comes|coming|get|gets|getting|go|goes|going|bring|hear|heard|repeat\\p{L}*|share|shared|pass|passed|tell|telling|mention\\p{L}*|say|talk|spread|leave|for (?:anyone|anybody|others))\\b",
+  "iu",
+);
+/** What such a request is made of besides the empty words: anything left over says what it is about. */
+const HOLDING = new Set(
+  (
+    "private privately privacy secrecy secretly strict strictly hush embargo embargoed vault swear swore sworn promise promised discreet discreetly discretion sensitive confidence confidential confidentially " +
+    "limits tight lipped wall walls ears hat lips sealed mum blab sit hold holding stay stays staying between ourselves further breathe soul forget strike hear heard come came comes coming bring brought pass passed passing " +
+    "talk talked talking spread leave leaves leaving rather prefer better please dear sure kindly absolutely completely total totally honestly here there place part bit stuff business matter subject topic conversation chat " +
+    "earlier later today tonight yesterday tomorrow morning afternoon evening night day days week weekend month year last next other ago monday tuesday wednesday thursday friday saturday sunday " +
+    "january february march april may june july august september october november december first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth twentieth thirtieth " +
+    "moment session time everything something nothing none all file record writing written down note notes true okay ok yes thanks thank strongly really quite feels feel felt let lets listen remember remembered mind mine ours yours own agreed agree told tells telling saying till til put around back need along treat onto alone nobody else need hate dread"
+  )
+    .split(" ")
+    .map(stemTerm),
+);
+/** "What I told you", "the thing she said", "our talk": it speaks of something said before. */
+const BACK =
+  /\b(?:what|that|which|the (?:thing|things|news|story|bit|part|stuff)|things|everything|anything|all)(?: that)? (?:[\p{L}'-]+ ){1,3}?(?:told|said|shared|mentioned|confided|discussed|talked|spoke|let slip)\b|\b(?:our|that|the) (?:talk|chat|conversation)\b/iu;
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+/** The days a request points to, `YYYY-MM-DD` inclusive; null when it names none. */
+export interface HoldAsk {
+  readonly days: { readonly from: string; readonly to: string } | null;
+}
+
+/** One with no day in it reaches its own session and the one before, the last days of each: a session may run for weeks. */
+export const HOLD_REACH_DAYS = 3;
+
+/**
+ * "DON'T REPEAT WHAT I TOLD YOU YESTERDAY": a request to hold something, said
+ * without saying what (PEOPLE-2, decision 13). Null for any other text: one
+ * that says what it is about is read by its words (`mayCover`), and so is one
+ * "about Pell". `flagged`: the night itself judged it told in confidence, so
+ * the phrase needn't be one of ours. `day` is the day it was said.
+ */
+export function holdAsk(text: string, at: { readonly day: string; readonly zone: string }, names: ReadonlySet<string> = new Set(), flagged = false): HoldAsk | null {
+  if (text.length > 600) return null;
+  const t = plain(text);
+  const asks = sentencesOf(t).filter((s) => flagged || conditional(s) || HOLD.test(s));
+  if (asks.length === 0) return null;
+  // A name inside a sentence says who, and here never what.
+  const left = (s: string): number => {
+    const named = new Set([...s.matchAll(/(?<=[\p{L}\p{N},;:'"]\s+)\p{Lu}[\p{L}'-]+/gu)].flatMap((m) => m[0].toLowerCase().replace(/'s$/u, "").split("-")));
+    return [...tellingWords(s.replace(/'(?:d|m|re|ve|ll|s)\b/giu, ""), new Set([...names, ...named]))].filter((w) => !HOLDING.has(w) && !/^\d+(?:st|nd|rd|th)?$/u.test(w)).length;
+  };
+  const about = (s: string): boolean => /\babout (?:(?:my|her|his|their|our) )?(?!it\b|that\b|this\b|any\b|what\b|all\b)\p{L}/iu.test(s.replace(/\babout (?:yesterday|last|the other|earlier|today)\b.*/iu, ""));
+  const pointing = asks.find((s) => BACK.test(s) && !about(s) && left(s) <= 1) ?? (left(t) === 0 ? asks[0] : undefined);
+  return pointing === undefined ? null : { days: daysNamed(pointing, at) };
+}
+
+function daysNamed(sentence: string, at: { readonly day: string; readonly zone: string }): HoldAsk["days"] {
+  // "Until Friday" says how long, not when it was said.
+  const s = sentence.replace(/\b(?:until|till|til|before|after|once|by|for)\b[^,;]*/giu, " ");
+  const read = readTimeAsk(s, { now: startOfLocalDay(at.day, at.zone) + 12 * 3_600_000, zone: at.zone });
+  if (read?.window != null && read.window.from > addDays(at.day, -60) && read.window.from <= at.day) return { from: read.window.from, to: read.window.to < at.day ? read.window.to : at.day };
+  const on = WEEKDAYS.findIndex((d) => new RegExp(`\\b${d}\\b`, "iu").test(s));
+  if (on < 0) return null;
+  const back = (new Date(`${at.day}T12:00:00Z`).getUTCDay() - on + 7) % 7;
+  const day = addDays(at.day, -(back === 0 ? 7 : back));
+  return { from: day, to: day };
 }

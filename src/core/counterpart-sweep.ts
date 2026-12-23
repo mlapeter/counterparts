@@ -881,7 +881,7 @@ export async function resolveUpdatesFor(
     },
     candidates: (query): Candidate[] => {
       const out: Candidate[] = [];
-      for (const hit of cp.store.search(query.content, query.limit)) {
+      for (const hit of cp.store.search(query.content, query.limit, undefined, { without: cp.store.cardFactIds() })) {
         try {
           const doc = cp.store.readProse(hit.id);
           // Nor a content match: a handoff is never what a memory updates.

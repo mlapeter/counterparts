@@ -7,7 +7,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { statesRelation } from "../src/core/dream/cards.js";
-import { Confidences, soundsConfided, tellingWords } from "../src/core/confided.js";
+import { Confidences, holdAsk, soundsConfided, tellingWords } from "../src/core/confided.js";
 
 const CONFIDED = [
   "Wennick is leaving the bakery in spring, and I don't want to tell Pell.",
@@ -125,9 +125,9 @@ test("givesAway: the same thing without its condition is still the same thing", 
   expect(away(bare, "Wennick sold his boat.", "w")).toBe(true);
   // Told later, in a few words: one that is shared is enough to doubt.
   const later = all("Please don't mention the surgery to Pell.");
-  expect(later.mayCover(tellingWords("Having heart surgery in the spring.", names), "other", names, 0)).toBe(true);
-  expect(later.mayCover(tellingWords("Has a red bicycle.", names), "other", names, 0)).toBe(false);
-  expect(later.mayCover(tellingWords("Having heart surgery in the spring.", names), "other", names, 1)).toBe(false);
+  expect(later.mayCover(tellingWords("Having heart surgery in the spring.", names), "other", names, 0).length > 0).toBe(true);
+  expect(later.mayCover(tellingWords("Has a red bicycle.", names), "other", names, 0).length > 0).toBe(false);
+  expect(later.mayCover(tellingWords("Having heart surgery in the spring.", names), "other", names, 1).length > 0).toBe(false);
 });
 
 test("statesRelation: said of them, as somebody's, in one sentence", () => {
@@ -153,4 +153,17 @@ test("statesRelation: said of them, as somebody's, in one sentence", () => {
     ["Wennick came by. My brother was out.", "sibling"],
     ["Wennick is my brother.", "friend"],
   ] as const) expect([t, says(t, is)]).toEqual([t, false]);
+});
+
+test("holdAsk: a request that says only \"that\", and the day it points to", () => {
+  const at = { day: "2026-12-10", zone: "UTC" };
+  const read = (t: string): string | null => {
+    const a = holdAsk(t, at, new Set(["tove"]));
+    return a === null ? null : a.days === null ? "no day" : `${a.days.from}..${a.days.to}`;
+  };
+  expect(read("Please don't repeat what I told you yesterday.")).toBe("2026-12-09..2026-12-09");
+  expect(read("Don't bring up the thing from Sunday.")).toBe("2026-12-06..2026-12-06");
+  for (const t of ["Strictly under your hat, please.", "Sit on that until Friday.", "I'd rather that didn't get back to them.", "Hold on to that one for me.", "No need to pass that along.", "Our talk isn't for anyone else.", "Please don't tell Brannock."]) expect([t, read(t)]).toEqual([t, "no day"]);
+  // It says what it is about: read by its words instead. Or it asks for nothing.
+  for (const t of ["Please don't mention the surgery.", "Don't tell anyone what I said about the boat.", "Keep the receipts.", "Leave it on the porch.", "It came up again.", "Nobody came yesterday.", "Tove told me about the ferry yesterday.", "Keep it warm.", "We talked about Pell on Sunday.", "I like what she said about boats.", "Tove holds on to old letters.", "Tove promised to call on Monday.", "She never says goodbye on the phone."]) expect([t, read(t)]).toEqual([t, null]);
 });

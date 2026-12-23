@@ -95,7 +95,7 @@ import {
   settingsInForce,
   withBuild,
 } from "./operational.js";
-import { isCardFact } from "./card-fact.js";
+import { NOT_CARD_FACT, isCardFact } from "./card-fact.js";
 import type { BuildLogLine } from "./operational.js";
 import type {
   ContradictionRow,
@@ -5692,19 +5692,24 @@ export class Store {
    * (`dream/cards.ts`), in one read: where it came from, when its words last
    * changed, whose it is, and whether an earlier memory may stand behind it.
    */
-  memoryTextsForCards(): { id: string; title: string | null; body: string; source: string | null; origin_ref: string | null; at: number; about: string | null; archived: number; created_at: number | null; birth_day: number; later: number }[] {
+  memoryTextsForCards(): { id: string; title: string | null; body: string; source: string | null; origin_ref: string | null; at: number; about: string | null; archived: number; created_at: number | null; birth_day: number; later: number; origin_session: string | null; origin_scope: string | null; learned_on: string | null }[] {
     const pairs = this.hasTable("contradictions") ? " OR EXISTS (SELECT 1 FROM contradictions c WHERE c.holds = m.id)" : "";
     return this.ops.all(
-      `SELECT id, title, body, source, origin_ref, about, archived, created_at, birth_day, MAX(COALESCE(created_at, 0), COALESCE(updated_at, 0)) AS at,
+      `SELECT id, title, body, source, origin_ref, about, archived, created_at, birth_day, origin_session, origin_scope, learned_on, MAX(COALESCE(created_at, 0), COALESCE(updated_at, 0)) AS at,
               (meta LIKE '%"updates"%'${pairs}) AS later
          FROM memories m WHERE type = 'memory' AND body != '' AND (source IS NULL OR source != 'told') ORDER BY id`,
     );
   }
 
+  /** The last other session that wrote a memory before `at` (epoch ms), and when, in `scope` when given: the night's own aside. */
+  sessionBefore(at: number, session: string | null, scope?: string): { session: string; at: number } | null {
+    return memoryReads.sessionBefore(this, at, session, scope);
+  }
+
   /** `memoryTexts`, only the ones written or reworded after `at` (epoch ms): what a person's card has not been checked against (`person-card.ts`). */
-  memoryTextsSince(at: number): { id: string; title: string | null; body: string; source: string | null; origin_ref: string | null }[] {
-    return this.ops.all<{ id: string; title: string | null; body: string; source: string | null; origin_ref: string | null }>(
-      "SELECT id, title, body, source, origin_ref FROM memories WHERE type = 'memory' AND body != '' AND (source IS NULL OR source != 'told') AND (created_at > ? OR updated_at > ?) ORDER BY id",
+  memoryTextsSince(at: number): { id: string; title: string | null; body: string; source: string | null; origin_ref: string | null; created_at: number | null; origin_session: string | null; origin_scope: string | null; learned_on: string | null }[] {
+    return this.ops.all<{ id: string; title: string | null; body: string; source: string | null; origin_ref: string | null; created_at: number | null; origin_session: string | null; origin_scope: string | null; learned_on: string | null }>(
+      "SELECT id, title, body, source, origin_ref, created_at, origin_session, origin_scope, learned_on FROM memories WHERE type = 'memory' AND body != '' AND (source IS NULL OR source != 'told') AND (created_at > ? OR updated_at > ?) ORDER BY id",
       at,
       at,
     );
@@ -5715,11 +5720,11 @@ export class Store {
    * its kind — the night's name tally reads these (`schemas/names.ts`,
    * 2026-10-11). A chased removal is archived and blank, so it is not here; one
    * still dark is, and the caller drops it by `deniedIds()`. Never a starter
-   * memory (S1), as `memoryTexts`.
+   * memory (S1), as `memoryTexts`, nor a person card's fact, which only says a memory again.
    */
   liveMemoryTexts(): { id: string; title: string | null; body: string; day: number; kind: string }[] {
     return this.ops.all<{ id: string; title: string | null; body: string; day: number; kind: string }>(
-      "SELECT id, title, body, birth_day AS day, kind FROM memories WHERE type = 'memory' AND archived = 0 AND body != '' AND (source IS NULL OR source != 'told') ORDER BY id",
+      `SELECT id, title, body, birth_day AS day, kind FROM memories WHERE type = 'memory' AND archived = 0 AND body != '' AND (source IS NULL OR source != 'told') AND ${NOT_CARD_FACT} ORDER BY id`,
     );
   }
 

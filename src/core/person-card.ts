@@ -15,12 +15,13 @@
  * EVERYTHING IS CHECKED WHEN IT IS READ, so nothing has to be marked when a
  * memory is corrected, deleted or confided: the card is right on the next read.
  */
-import { Confidences, soundsConfided, tellingWords } from "./confided.js";
+import { Confidences, HOLD_REACH_DAYS, holdAsk, soundsConfided, tellingWords } from "./confided.js";
 import { SAME_SAID_SOURCES, unsettledAmong } from "./recall/standing.js";
 import { cardFactOf } from "./store/card-fact.js";
 import type { SaidBy, Store } from "./store/index.js";
 import type { ContradictionRow, MemoryRow } from "./store/index.js";
 import { saidByOf } from "./store/index.js";
+import { isDay, localDate } from "./time.js";
 
 export { cardFactOf, isCardFact } from "./store/card-fact.js";
 
@@ -107,6 +108,8 @@ export interface CardRecord {
    * not shown until a night has looked, and taken off then unless it says they may stay.
    */
   readonly doubt: readonly string[];
+  /** For each of those, the confidences and requests that may cover it, by id: what the night has to see before it may keep it. */
+  readonly why: Readonly<Record<string, readonly string[]>>;
   /** The memories the cards step has already shown the night in full, so the next night reads others. */
   readonly read: readonly string[];
   /** When every memory was last looked through for a confidence that covers this card (epoch ms). */
@@ -122,7 +125,7 @@ export interface ReadCardOptions {
   readonly allow?: (memoryId: string) => boolean;
 }
 
-type CardStore = Pick<Store, "getMeta" | "row" | "deniedIds" | "contradictionsOf" | "memoryTextsSince" | "subjectsOf" | "metaWithPrefix">;
+type CardStore = Pick<Store, "getMeta" | "row" | "deniedIds" | "contradictionsOf" | "memoryTextsSince" | "subjectsOf" | "metaWithPrefix" | "sessionBefore" | "zone" | "list">;
 
 export const BEST_PER_PERSON = 3;
 const BEST_TITLE_CHARS = 100;
@@ -137,7 +140,7 @@ function metaOf(row: Pick<MemoryRow, "meta">): Record<string, unknown> {
 }
 
 export function cardRecord(store: Pick<Store, "getMeta">, personId: string): CardRecord {
-  const none: CardRecord = { who: null, role: null, facts: [], best: [], doubt: [], read: [], checkedAt: 0 };
+  const none: CardRecord = { who: null, role: null, facts: [], best: [], doubt: [], why: {}, read: [], checkedAt: 0 };
   try {
     const raw = store.getMeta(`${PERSON_CARD_PREFIX}${personId}`);
     if (raw === undefined) return none;
@@ -147,6 +150,7 @@ export function cardRecord(store: Pick<Store, "getMeta">, personId: string): Car
       who: r.who === "person" || r.who === "ai" || r.who === "no" ? r.who : null,
       role: role !== null && (RELATIONS as readonly string[]).includes(role.is) && role.at !== null && typeof role.at === "object" ? role : null,
       doubt: Array.isArray(r.doubt) ? r.doubt.filter((x): x is string => typeof x === "string") : [],
+      why: r.why !== null && typeof r.why === "object" ? r.why : {},
       read: Array.isArray(r.read) ? r.read.filter((x): x is string => typeof x === "string") : [],
       facts: Array.isArray(r.facts) ? r.facts.filter((x): x is string => typeof x === "string") : [],
       best: Array.isArray(r.best) ? r.best.filter((b): b is { id: string; since: number } => typeof b?.id === "string") : [],
@@ -300,6 +304,78 @@ export class CardChecks {
   }
 }
 
+/** One telling, as `Requests` reads it. */
+interface Told {
+  readonly id: string;
+  readonly title: string | null;
+  readonly body: string;
+  readonly created_at: number | null;
+  readonly origin_session: string | null;
+  readonly origin_scope: string | null;
+  readonly learned_on: string | null;
+}
+
+/**
+ * THE REQUESTS THAT SAY ONLY "THAT" ("don't repeat what I told you yesterday",
+ * `confided.ts#holdAsk`; PEOPLE-2, decision 13), and which memories each may
+ * mean: the ones learned on the day it points to; with no day in it, in its own
+ * session or the one before (the last days of each). Only what was told before it. A doubt, never a verdict.
+ */
+export class Requests {
+  readonly all: { readonly id: string; readonly at: number; readonly told: number; readonly covers: (row: MemoryRow) => boolean }[] = [];
+  private readonly store: Pick<Store, "sessionBefore" | "zone">;
+  private readonly owners: ReadonlySet<string>;
+
+  constructor(store: Pick<Store, "sessionBefore" | "zone">, owners: ReadonlySet<string> = new Set()) {
+    this.store = store;
+    this.owners = owners;
+  }
+
+  /** `at`: when it counts from, against a card's last look. `flagged`: the night judged it told in confidence. True when it is one. */
+  add(m: Told, at: number, flagged = false): boolean {
+    const zone = this.store.zone();
+    const told = m.created_at ?? 0;
+    const said = m.learned_on !== null && isDay(m.learned_on) ? m.learned_on : localDate(told, zone);
+    const ask = holdAsk(wordsOf(m), { day: said, zone }, this.owners, flagged);
+    if (ask === null) return false;
+    const days = ask.days;
+    // Which sessions, and from when in each: one that runs for weeks isn't all of it.
+    let sessions: Map<string, number> | null = null;
+    this.all.push({
+      id: m.id,
+      at,
+      told,
+      covers: (row) => {
+        const learned = row.created_at ?? 0;
+        if (row.id === m.id || learned > told) return false;
+        if (days !== null) {
+          const on = row.learned_on !== null && isDay(row.learned_on) ? row.learned_on : localDate(learned, zone);
+          return on >= days.from && on <= days.to;
+        }
+        if (sessions === null) {
+          const from = (last: number): number => last - HOLD_REACH_DAYS * 86_400_000;
+          sessions = new Map(m.origin_session === null ? [] : [[m.origin_session, from(told)]]);
+          // The one before, wherever it was, and the one before in the same folder.
+          for (const b of [this.store.sessionBefore(told, m.origin_session), m.origin_scope === null ? null : this.store.sessionBefore(told, m.origin_session, m.origin_scope)]) if (b !== null) sessions.set(b.session, from(b.at));
+        }
+        return learned >= (sessions.get(row.origin_session ?? "") ?? Infinity);
+      },
+    });
+    return true;
+  }
+
+  /** The requests told after `since` that may mean any of these. */
+  covering(rows: readonly (MemoryRow | undefined)[], since: number): string[] {
+    return this.all.filter((q) => q.at > since && rows.some((r) => r !== undefined && q.covers(r))).map((q) => q.id);
+  }
+}
+
+/** The memories an item on a card stands on: a fact's sources, or the best memory itself. */
+export function standsOn(store: Pick<Store, "row">, id: string): (MemoryRow | undefined)[] {
+  const row = store.row(id);
+  return cardFactOf(row)?.sources.map((s) => store.row(s)) ?? [row];
+}
+
 /** A best memory's title, or its opening words. */
 export function cardTitle(row: Pick<MemoryRow, "title" | "body">): string {
   const line = (row.title ?? "").trim() || (row.body.split("\n").find((l) => l.trim().length > 0) ?? "");
@@ -338,21 +414,25 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
     // CONFIDED SINCE THE NIGHT LOOKED: "don't tell anyone about that" said this
     // morning covers what the card has held for a week.
     const since = new Confidences();
+    const asked = new Requests(store, ownerWords(store));
     for (const m of store.memoryTextsSince(rec.checkedAt)) {
-      if (confidenceRow(m) && checks.confided(m.id)) since.add({ id: m.id, text: wordsOf(m), at: 1, subjects: aboutWhom(store, m.id) });
+      if (!confidenceRow(m)) continue;
+      asked.add(m, 1);
+      if (checks.confided(m.id)) since.add({ id: m.id, text: wordsOf(m), at: 1, subjects: aboutWhom(store, m.id) });
     }
     const doubt = new Set(rec.doubt);
     const names = personId === OWNER_CARD_ID ? new Set<string>() : nameWords(store.row(personId));
-    const givenAway = (text: string): boolean => {
+    const givenAway = (id: string, text: string): boolean => {
+      if (asked.covering(standsOn(store, id), 0).length > 0) return true;
       if (since.all.length === 0) return false;
       const words = tellingWords(text, names);
-      return since.givesAway(words, personId) || since.mayCover(words, personId, names, 0);
+      return since.givesAway(words, personId) || since.mayCover(words, personId, names, 0).length > 0;
     };
     const facts: PersonCardFact[] = [];
     for (const id of rec.facts) {
       if (doubt.has(id) || checks.factBlocked(id, allow) !== null) continue;
       const row = store.row(id) as MemoryRow;
-      if (givenAway(row.body)) continue;
+      if (givenAway(id, row.body)) continue;
       facts.push({ id, text: row.body, saidBy: saidByOf(row.said_by), date: row.learned_on ?? null });
     }
     facts.sort((a, b) => (a.date === b.date ? 0 : (a.date ?? "") < (b.date ?? "") ? 1 : -1));
@@ -361,7 +441,7 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
       if (best.length >= BEST_PER_PERSON) break;
       if (doubt.has(b.id) || checks.bestBlocked(b.id, allow) !== null) continue;
       const title = cardTitle(store.row(b.id) as MemoryRow);
-      if (title.length === 0 || givenAway(title)) continue;
+      if (title.length === 0 || givenAway(b.id, title)) continue;
       best.push({ id: b.id, title });
     }
     if (facts.length === 0 && best.length === 0) return null;
@@ -393,6 +473,12 @@ export function confidenceRow(row: { readonly source: string | null; readonly or
 /** The cards a confided memory may be about: those it names, and always the owner's ("I'm leaving, don't tell X" names only X). */
 export function aboutWhom(store: Pick<Store, "subjectsOf">, id: string): Set<string> {
   return new Set([...store.subjectsOf(id), OWNER_CARD_ID]);
+}
+
+/** The owner's names in lower-case words: who asks, never what about. */
+export function ownerWords(store: Pick<Store, "list" | "row">): Set<string> {
+  const core = ownerCoreId(store);
+  return core === null ? new Set() : nameWords(store.row(core));
 }
 
 /** The words of a person's name and other names, lower case: they say who, not what. */

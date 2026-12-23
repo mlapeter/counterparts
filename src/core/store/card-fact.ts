@@ -26,3 +26,6 @@ export function cardFactOf(row: Pick<MemoryRow, "meta"> | undefined | null): { p
 export function isCardFact(row: Pick<MemoryRow, "meta"> | undefined | null): boolean {
   return cardFactOf(row) !== null;
 }
+
+/** The same in SQL, for a read of many: not a card fact. Unambiguous over `memories` alone or joined to a table with no `meta` or `source`. */
+export const NOT_CARD_FACT = `NOT (COALESCE(source, '') = 'dreamed' AND instr(meta, '"card":{') > 0)`;
