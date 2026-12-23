@@ -266,6 +266,7 @@ import { TUNABLES as PHYSICS, band as bandOf, fadeOf } from "./physics/index.js"
 import type { UseTier } from "./physics/index.js";
 import type { Kind } from "./types.js";
 import { settlesWhenOf } from "./types.js";
+import { withNewer } from "./recall/standing.js";
 import { isKnownSession, livedOn } from "./types.js";
 import {
   SELF_BRIEFING_EVENT,
@@ -1405,7 +1406,8 @@ export class Counterpart {
 
   /** A memory another folder's or session's line names, and what the line may say of it (`core/said-line.ts`). */
   private memoryHere(id: string, title: string, at: number): MemoryHere {
-    const row = this.store.row(id);
+    const found = this.store.row(id);
+    const row = found === undefined ? undefined : withNewer(this.store, id, found);
     return { id, title, at, ...(row === undefined ? {} : { says: (words: string) => (this.namesAlone && quoted(row, words) !== CONDITION_LINE ? words : quoted(row, words)) }) };
   }
 
@@ -2439,7 +2441,7 @@ export class Counterpart {
         const born = row.created_at ?? 0;
         if (born <= at) continue;
         // Nor one whose request about who may be told the quote would drop: the next newest, or none (2026-12-23).
-        const quote = laterQuote(row);
+        const quote = laterQuote(withNewer(this.store, id, row));
         if (quote === null) {
           unquoted = true;
           continue;
@@ -4035,7 +4037,7 @@ export class Counterpart {
         try {
           const doc = this.store.readProse(due.memoryId);
           what = plainWhat(doc, due.eventDate);
-          asks = sharingAsks(doc);
+          asks = sharingAsks(withNewer(this.store, due.memoryId, doc));
         } catch {
           continue;
         }
@@ -4156,7 +4158,7 @@ export class Counterpart {
           const doc = this.store.readProse(due.memoryId);
           title = doc.title?.trim() ?? "";
           what = plainWhat(doc, due.eventDate);
-          asks = sharingAsks(doc);
+          asks = sharingAsks(withNewer(this.store, due.memoryId, doc));
           settles = settlesWhenOf(doc.meta) ?? "";
         } catch {
           continue;

@@ -110,9 +110,17 @@ const THEN_DO = `[^.!?]{1,60}(?:, then|,? and then|\\bbefore you)\\b(?![^.!?]{0,
 const SELF = "to (?:your|my|him|her|them|our)sel(?:f|ves)";
 
 /** One way of putting it. `needs`: small letters it can't be without, one of them; looked for first, which costs a long text next to nothing. */
-interface Phrase { readonly needs: readonly string[] | null; readonly re: RegExp }
-const phrase = (p: string | { needs: string; is: string }): Phrase =>
-  typeof p === "string" ? { needs: null, re: new RegExp(p, "iu") } : { needs: p.needs.split("|"), re: new RegExp(p.is, "iu") };
+interface Phrase {
+  readonly needs: readonly string[] | null;
+  readonly re: RegExp;
+  /** How every match opens. One that opens by looking around itself is slow to try at every letter, so it is tried only where this is: the same matches, ten times sooner. */
+  readonly opens?: RegExp;
+}
+const phrase = (p: string | { needs?: string; is: string; opens?: string }): Phrase => {
+  if (typeof p === "string") return { needs: null, re: new RegExp(p, "iu") };
+  const needs = p.needs?.split("|") ?? null;
+  return p.opens === undefined ? { needs, re: new RegExp(p.is, "iu") } : { needs, re: new RegExp(p.is, "iuy"), opens: new RegExp(`\\b(?:${p.opens})`, "giu") };
+};
 
 /** Somebody it is kept from: a name by its capital, so these are read with case. */
 const WHOM = "(?:\\p{Lu}[\\p{L}'’-]{1,20}|him|her|them|everyone|everybody|anyone|anybody|(?:my|our|his|her|their|your|the) (?:\\p{L}{1,12} )?(?:mother|father|mum|mom|dad|parents?|sister|brother|kids|children|son|daughter|wife|husband|partner|family|boss|manager|team|landlord|clients?|others|press))\\b";
@@ -128,8 +136,8 @@ const NAMED = [
 const ASKS = [
   // "Don't tell", not "I don't tell"; "not to tell"; "you can't tell".
   // "Don't forget to tell Anna" asks for the telling.
-  { needs: "do not|don't|don’t|dont", is: `(?<!\\b(?:I|we|he|she|they|it|who) )\\b(?:do not|don['’]?t)\\b(?! (?:forget|hesitate|fail|be afraid) to\\b)[^.!?]{0,60}\\b${PASS_ON}\\b` },
-  `\\b(?:(?<!\\b(?:could|would|can|have|I|we|he|she|they|it|who) )never|(?:not|never) (?:ever )?to|rather not) (?:\\p{L}{1,20} )?${PASS_ON}\\b`,
+  { needs: "do not|don't|don’t|dont", opens: `do not|don['’]?t`, is: `(?<!\\b(?:I|we|he|she|they|it|who) )\\b(?:do not|don['’]?t)\\b(?! (?:forget|hesitate|fail|be afraid) to\\b)[^.!?]{0,60}\\b${PASS_ON}\\b` },
+  { opens: `never|not|rather not`, is: `\\b(?:(?<!\\b(?:could|would|can|have|I|we|he|she|they|it|who) )never|(?:not|never) (?:ever )?to|rather not) (?:\\p{L}{1,20} )?${PASS_ON}\\b` },
   `\\b(?:(?:must|should|need|ought|may)(?:n['’]?t| not| never)|you (?:can['’]t|cannot|won['’]t)|you['’]ll not)\\b[^.!?]{0,40}\\b${PASS_ON}\\b`,
   // "I wouldn't tell him yet": advice to wait, apart from "she wouldn't tell us".
   `\\bI (?:wouldn['’]t|would not)\\b[^.!?]{0,20}\\b${PASS_ON}\\b[^.!?]{0,40}\\b(?:yet|until|till|if I were you)\\b`,
@@ -145,10 +153,10 @@ const ASKS = [
   `\\bmake sure\\b[^.!?]{0,30}\\b(?:does not|doesn['’]?t|do not|don['’]?t|never|nobody|no one)\\b[^.!?]{0,20}\\b(?:finds? out|hears?|knows?|learns?)\\b`,
   "\\b(?:(?:can|could|will|would) you (?:please )?not|let['’]?s not|better not) (?:please )?(?:tell|say|mention|repeat|share)\\b|\\bnot to be (?:told|said|mentioned|repeated|shared|passed on)\\b",
   // Not being able to yet: "we can't tell Tom yet", not "I can't tell yet whether it rose".
-  { needs: "can't|can’t|cant|cannot|can not", is: `\\b${CANT} (?:(?:tell|mention|share) (?!yet\\b|if\\b|whether\\b|how\\b|wh\\p{L}{1,4}\\b|the difference\\b)|(?:say|repeat) (?:anything|it|this|that|so)\\b)[^.!?]{0,40}\\b(?:yet|until|till)\\b|(?<!\\b(?:I|we|you) )\\b${CANT} (?:know|find out|hear|learn)(?= ?(?:[.,;:!?)]|$)| (?:about|of|yet|until|till|that|it|this|any)\\b)` },
-  { needs: "tell no|say nothing|hold off|holding off", is: "(?<!\\b(?:I|we|he|she|they|you|also|would|could|did) )\\b(?:tell (?:no one|nobody)|say nothing (?:to|of|about|until|before|yet|for now))\\b|\\bhold(?:ing)? off (?:on )?(?:telling|saying|mentioning|sharing)\\b" },
+  { needs: "can't|can’t|cant|cannot|can not", opens: `${CANT} `, is: `\\b${CANT} (?:(?:tell|mention|share) (?!yet\\b|if\\b|whether\\b|how\\b|wh\\p{L}{1,4}\\b|the difference\\b)|(?:say|repeat) (?:anything|it|this|that|so)\\b)[^.!?]{0,40}\\b(?:yet|until|till)\\b|(?<!\\b(?:I|we|you) )\\b${CANT} (?:know|find out|hear|learn)(?= ?(?:[.,;:!?)]|$)| (?:about|of|yet|until|till|that|it|this|any)\\b)` },
+  { needs: "tell no|say nothing|hold off|holding off", opens: `tell no|say nothing|hold(?:ing)? off`, is: "(?<!\\b(?:I|we|he|she|they|you|also|would|could|did) )\\b(?:tell (?:no one|nobody)|say nothing (?:to|of|about|until|before|yet|for now))\\b|\\bhold(?:ing)? off (?:on )?(?:telling|saying|mentioning|sharing)\\b" },
   // Not "split the bill between us".
-  { needs: "between|just for you", is: "\\bbetween (?:us|you and me|the two of us|ourselves)\\b(?<!\\b(?:split|divided?)\\b[^.!?]{0,40})|\\bjust for you\\b" },
+  { needs: "between|just for you", opens: `between|just for you`, is: "\\bbetween (?:us|you and me|the two of us|ourselves)\\b(?<!\\b(?:split|divided?)\\b[^.!?]{0,40})|\\bjust for you\\b" },
   "\\bin (?:strict |the strictest )?confidence\\b|\\bconfidential(?:ly)?\\b|\\boff the record\\b",
   `\\bkeep (?:${IT} ${QUIET}|quiet|secret|private|between)\\b|\\bkeep ${IT} ${SELF}\\b`,
   // What is kept, named: "keep her diagnosis private", "keep the news to yourself".
@@ -166,18 +174,18 @@ const ASKS = [
   `\\b(?:promised?(?: \\p{L}{1,20}){0,2}?(?: that)? (?:I|we)${WONT}|(?:said|swore|agreed)(?: that)? (?:I|we)${WONT}\\b[^.!?]{0,40}\\b${PASS_ON})\\b`,
   "\\bI(?:['’]ve| have| had|['’]d)? promised (?:him|her|them)(?= ?(?:[.,;:!?]|$))",
   // A request to wait, not a wait that happened: "it was not until May", "we had to wait until noon".
-  { needs: "wait |not until|not till", is: `(?<!\\b(?:had|have|has) to )(?<!n['’]t )\\bwait (?:until|till)\\b(?!${THEN_DO})|(?<!\\b(?:was|is|were|did|had|has) )\\bnot (?:until|till)\\b` },
+  { needs: "wait |not until|not till", opens: `(?:wait|not) (?:until|till)`, is: `(?<!\\b(?:had|have|has) to )(?<!n['’]t )\\bwait (?:until|till)\\b(?!${THEN_DO})|(?<!\\b(?:was|is|were|did|had|has) )\\bnot (?:until|till)\\b` },
   "\\bnot before\\b[^.!?]{0,60}\\b(?:knows?|told|hears?|heard)\\b",
   "\\bnot a (?:word|peep) (?:to|of|about)\\b|\\b(?:breathe|utter|say) a word\\b|\\b(?:keep|stay) mum\\b|\\blips (?:are )?sealed\\b|\\bspoil(?:ing)? (?:it|this|that|the surprise)\\b|\\bunder embargo\\b|\\bembargoed\\b|\\bneed[- ]to[- ]know\\b|\\bbehind (?:his|her|their|\\p{L}{1,20}['’]s) back\\b|\\b(?:do not|don['’]?t|never) (?:post|publish|announce|advertise|broadcast) (?:it|this|that|any of (?:it|this|that)|about|anything)\\b|\\bmum['’]s the word\\b|\\bforget you heard\\b|\\bstays? that way\\b|\\bsit(?:ting)? on (?:it|this|that|the news)\\b|\\bhold(?:ing)? (?:off on )?the (?:news|announcement)\\b|\\bno spoilers\\b|\\bbe the one to (?:tell|break|say|announce)\\b|\\bstays? (?:in (?:this room|here|the family|the room|house|the team)|with (?:us|me)|inside the)\\b|\\bif [\\p{L}'’-]{1,20} asks?\\b|\\b(?:not|never|n['’]t) come up (?:with|around|at|in front)\\b",
 ].map(phrase).concat(NAMED.map((p) => ({ needs: null, re: new RegExp(p, "u") })));
 
 /** A sign that something is kept from somebody. */
 const HELD = [
-  `(?!(?:nobody|no one) told (?:me|us)\\b|(?<=\\bI(?: have|['’]ve) )never heard of\\b)\\b${NOT_SILENT}\\b(?![^.!?]{0,60}\\bsay(?:ing)?\\b)[^.!?]{0,60}\\b${PASS_ON}\\b`,
+  { opens: `(?:wo|should|must|have|has|had|is|are|was|were|need|ought|might)n['’]?t|not|never|nobody|no one`, is: `(?!(?:nobody|no one) told (?:me|us)\\b|(?<=\\bI(?: have|['’]ve) )never heard of\\b)\\b${NOT_SILENT}\\b(?![^.!?]{0,60}\\bsay(?:ing)?\\b)[^.!?]{0,60}\\b${PASS_ON}\\b` },
   { needs: "know|no idea", is: "\\b(?:nobody|no one|only (?:you|I|we)|just (?:you|us))\\b[^.!?]{0,20}\\bknows?\\b|\\b(?:has|have) no idea\\b" },
   // Somebody who doesn't know: "Mark doesn't know yet".
-  { needs: " know", is: "\\b(?:does not|doesn['’]?t|did not|didn['’]?t) know(?= ?(?:[.,;:!?)]|$)| (?:yet|about|that|it|any|I|we|you|he|she|they|my|our)\\b)|(?<!\\b(?:I|we|you|who) )\\bdon['’]?t know (?:yet|about (?:it|this|that))\\b" },
-  { needs: "confided|secre", is: "\\bconfided\\b|(?<!\\b(?:client|API|the) )\\bsecret(?:ly)?\\b(?! santa\\b)|\\bthe secret\\b(?! (?:to|santa)\\b)|\\bsecrecy\\b" },
+  { needs: " know", opens: `(?:does not|doesn['’]?t|did not|didn['’]?t|don['’]?t) know`, is: "\\b(?:does not|doesn['’]?t|did not|didn['’]?t) know(?= ?(?:[.,;:!?)]|$)| (?:yet|about|that|it|any|I|we|you|he|she|they|my|our)\\b)|(?<!\\b(?:I|we|you|who) )\\bdon['’]?t know (?:yet|about (?:it|this|that))\\b" },
+  { needs: "confided|secre", opens: `confided|the secret|secre`, is: "\\bconfided\\b|(?<!\\b(?:client|API|the) )\\bsecret(?:ly)?\\b(?! santa\\b)|\\bthe secret\\b(?! (?:to|santa)\\b)|\\bsecrecy\\b" },
   { needs: "in the dark", is: "\\bin the dark (?:about|on|until|till|for now)\\b" },
   { needs: "unaware", is: "\\bunaware\\b" },
   { needs: "still think", is: "\\bstill thinks (?:I|we|it|he|she|they)(?:['’]\\p{L}{1,2})?\\b" },
@@ -202,10 +210,22 @@ export function lineShown(text: string, limit: number): string {
   return end === text.length ? text : `${text.slice(0, end)}${mid ? MORE : " (more)"}`;
 }
 
+function firstOf({ re, opens }: Phrase, words: string): RegExpExecArray | null {
+  if (opens === undefined) return re.exec(words);
+  opens.lastIndex = 0;
+  for (let at = opens.exec(words); at !== null; at = opens.exec(words)) {
+    re.lastIndex = at.index;
+    const m = re.exec(words);
+    if (m !== null) return m;
+    opens.lastIndex = at.index + 1;
+  }
+  return null;
+}
+
 function matchOf(list: readonly Phrase[], words: string): RegExpExecArray | null {
   const small = words.toLowerCase();
-  for (const { needs, re } of list) {
-    const m = needs === null || needs.some((n) => small.includes(n)) ? re.exec(words) : null;
+  for (const p of list) {
+    const m = p.needs === null || p.needs.some((n) => small.includes(n)) ? firstOf(p, words) : null;
     if (m !== null) return m;
   }
   return null;

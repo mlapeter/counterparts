@@ -3924,6 +3924,16 @@ behind. A second chat within the day had none of the first one's facts; the thir
   line for both. A note ("it holds a condition further down") stood there first: the words were still bare beside it, and its
   47 bytes, reserved with the block, pushed an item due today out of a nearly full wake. The reserve is now sized to the words
   alone (`standsLadder`'s `bare`), so what this rule adds takes the block's own room.
+- **Versions.** A `changed` or `open` update leaves the older memory live, and "Where this folder stands", the shape's
+  "Since …" lists and "Here, also open" quoted it by its own title when the request was only in the newer one (review). So
+  the rule takes a memory with its newer versions (`recall/standing.ts#withNewer`): what any live one asks holds for the
+  older words. A dream's fold asks what its parts ask, one part not what another does. Not the other way round: an update
+  that says nothing of the older one's request is shown without it, since it may be lifting it.
+- **"settles when …"** is dropped beside the neutral line, which it would undo.
+- **Recall's lists** remember what each memory asks until it or a newer version is written (`recall/standing.ts#requestsOf`),
+  and ask only for the page shown: twice an item, every call, took "still open" from 0.1 s to 3-4 on 300 memories of 58 KB
+  (review). Now 0.1, and 0.7-1 the first time a process lists them. Nine phrases that open by looking around themselves are
+  tried only where they can open (`excerpt.ts`, `opens`): the same answers on 160,000 texts, in under half the time.
 - **Searched once.** The shape lays its sections out dozens of times; searching each handoff each time made a wake with three
   of them take 233 ms where it took 19 (review). Remembered (`asksPast`, `sayHandoff`, `plainWords`): 18, against 13 before.
 - **Items are counted, not lines**, when a section is asked whether it lost one: "(1 more here; recall …)" is a line too.
@@ -3931,7 +3941,7 @@ behind. A second chat within the day had none of the first one's facts; the thir
   listed now. Two lose a "Work here" line.
 - **The phrases** (`core/excerpt.ts`) decide all of this, and a review found they knew 11 of its 33 plain requests. Widened,
   they knew 43 of 60 written by somebody who hadn't seen them (28 before), and took 5 of that set's 60 ordinary sentences
-  for requests (8 before). Those misses were then added too, so expect about three in four of what people really write.
+  for requests (8 before). Those misses were then added too, and a second unseen set, of what people type, gave 21 of 40: expect about half.
   A wrong yes shows a sentence more; a wrong no shows a private fact bare. `needs` skips a pattern whose words aren't there.
 - **A reminder's own line** ("Their reminder — …") is cut at 120 characters by the host, so the request is added after the cut
   (`PlainReminder.asks`); joined before it, as first written, it was cut off again. Past `ASKS_BYTES` (a body with no stops is
