@@ -133,7 +133,7 @@ export const TUNABLES = {
    * `session_end` entry whose `updates` settled as changed shows the sentences
    * of the old text that neither the new one nor another live memory states,
    * and asks the writer to keep what still holds
-   * (`adapters/mcp/leaves-view.ts`). Off: the answers are as before, byte for byte.
+   * (the MCP adapter's `leaves-view.ts`). Off: the answers are as before, byte for byte.
    */
   SHOW_LEAVING: false as boolean,
 } as const;
