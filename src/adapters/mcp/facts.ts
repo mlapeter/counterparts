@@ -1144,7 +1144,9 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   const page = opts.page !== undefined && Number.isInteger(opts.page) && opts.page >= 1 ? opts.page : 1;
 
   // ── the rows, once ──────────────────────────────────────────────────────
-  const denied = new Set([...safe(() => store.deniedIds(), [] as string[]), ...(ctx.closed ?? [])]);
+  // A person card's facts are on their card, never in an answer (PEOPLE-2); their originals are here.
+  const cardFacts = safe(() => store.cardFactIds(), new Set<string>());
+  const denied = new Set([...safe(() => store.deniedIds(), [] as string[]), ...(ctx.closed ?? []), ...cardFacts]);
   const rows = new Map<string, RecallRow>();
   for (const r of safe(() => store.recallRows(), [] as RecallRow[])) {
     if (denied.has(r.id)) continue;
@@ -1197,7 +1199,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
       if (n <= 0 || idf <= 0) continue;
       idfTotal += idf;
       weights.set(stemTerm(forms[0] as string), idf);
-      const hits = safe(() => store.search(tok, n), []);
+      const hits = safe(() => store.search(tok, n, undefined, { without: cardFacts }), []);
       const top = hits[0]?.score ?? 0;
       for (const h of hits) {
         const shade = top > 0 ? 0.5 + 0.5 * (h.score / top) : 1;
@@ -1354,7 +1356,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   const meaningScore = new Map<string, number>();
   let meaningCapped = false;
   if (ctx.vector !== null && ctx.vector.length > 0 && !onlyTime) {
-    const hits = safe(() => store.nearestTo(ctx.vector as number[], FACTS_MEANING_CAP), []);
+    const hits = safe(() => store.nearestTo(ctx.vector as number[], FACTS_MEANING_CAP, { without: cardFacts }), []);
     const tuning = semanticTuning(ctx.counterpart.recall.tunables, safe(() => store.rankingIdentity(), null), "inline");
     const floor = tuning.floor;
     for (const h of hits) {

@@ -46,7 +46,9 @@ A night's order (`adapters/claude-code/night-run.ts#runNight`):
 3. the reflection, unless the dream exited at once having begun nothing, or a reflection
    already finished today;
 4. the tagging (2026-10-21), on the host's fastest model, unless `schemas.TAGS_NIGHT` is off
-   or there is nothing to ask. Its exit is never the run's.
+   or there is nothing to ask. Its exit is never the run's;
+5. the person cards (2026-12-23), on the night's own model, only where the store's
+   `dream.cards` is `on` (off by default). Its exit is never the run's.
 
 ## In-session acts: the host's model drives
 

@@ -812,6 +812,12 @@ export const NARRATORS = {
     return calm("The wake's project line had nowhere to go in this wake, so it was left off.");
   },
 
+  "person.cards.shown": (t) => {
+    const when = s(t, "via") === "start" ? "A session started" : "Someone was named";
+    if (s(t, "reason") === "no-room") return calm(`${when} and there was a person card to show, but no room for it.`);
+    return calm(`${when}, and what I keep about ${s(t, "via") === "start" ? "the people close by" : "them"} was shown (${num(n(t, "bytes") ?? 0, 0)} bytes).`);
+  },
+
   // ── what a delivery could not carry (durable since 2026-10-02) ─────────────
   "adapter.envelope.overcap": (t) =>
     amber(`A hook's output came to ${num(n(t, "chars") ?? 0, 0)} characters, past the host's cap of ${num(n(t, "limitChars") ?? 0, 0)}, so the host showed only a preview of it.`),
@@ -1330,6 +1336,8 @@ export const REF_KIND = {
   // The project line's ref is the project card, not a memory; the belief ids
   // it showed are in its payload.
   "self.project.line": "none",
+  // Names no memory as its ref; the people and memories are in its payload.
+  "person.cards.shown": "none",
   // Both prospective rows point at the MEMORY whose window it is: the window
   // key is a derived address on that row, not an entity of its own.
   "prospective.fire": "memory",

@@ -3886,3 +3886,12 @@ Two more things the first wake now does, both through `refreshWake`'s render (re
   `counterparts rebrief` ran it.
 - A sample-seeded store whose door handle has `reportedBudget` set (the sample seeder's `rebrief` sets it) is skipped
   while that handle stays open: `catchUpDay` leaves a store with a reported budget alone, since its wake assembles.
+
+## 2026-12-23 — person cards at the start (PEOPLE-2, off by default)
+
+`core/person-cards-start.ts`. Cards that waited for spare room would almost never show, since a start is nearly always
+full, so they get up to 1,075 bytes of their own: spare room, then other folders' news, then "Still open" down to what
+waits on the owner, anything due and its door. The shaped composer re-renders those two sections after its own passes,
+under the claims it already made, so no other section moves. The older road takes lines out of the finished text
+(`makeRoom`) and solves the tags again (`resealed`). What went is on `person.cards.shown`, and a line that went isn't
+a raise. Test: `test/person-cards-start.test.ts`.

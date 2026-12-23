@@ -31,6 +31,7 @@ import type {
 import { aboutMarkOf, CORE_ABOUT_MARKS, STATUSES } from "./marks.js";
 import type { MemoryStatus } from "./marks.js";
 import type { Store } from "./index.js";
+import { NOT_CARD_FACT } from "./card-fact.js";
 import { BELIEF_SUPPORT_META_PREFIX } from "./wave2.js";
 
 /** `LATER_FEELING_SOURCES` as a SQL list — the sources `feeling_peak_lived` leaves out. Constants only, never input. */
@@ -589,7 +590,8 @@ export function doneWrittenSince(store: Store, since: number, limit: number): Me
 export function countWrittenHereSince(store: Store, scope: string, since: number, until: number): number {
   return (
     store["ops"].all<{ n: number }>(
-      `SELECT COUNT(*) AS n FROM memories WHERE type = 'memory' AND created_at IS NOT NULL AND created_at > ? AND created_at <= ? AND origin_scope = ?`,
+      `SELECT COUNT(*) AS n FROM memories WHERE type = 'memory' AND created_at IS NOT NULL AND created_at > ? AND created_at <= ? AND origin_scope = ?
+          AND ${NOT_CARD_FACT}`,
       since,
       until,
       scope,
@@ -1025,6 +1027,19 @@ export function openThreadsOfSession(store: Store, session: string, limit: numbe
       Math.floor(limit),
     )
     .map((r) => ({ id: r.id, title: (r.title ?? "").trim() || (r.body.split("\n").find((l) => l.trim().length > 0) ?? "").trim() }));
+}
+
+export function sessionBefore(store: Store, at: number, session: string | null, scope?: string): { session: string; at: number } | null {
+  const row = store["ops"].get<{ origin_session: string; created_at: number }>(
+    `SELECT origin_session, created_at FROM memories
+      WHERE type = 'memory' AND origin_session IS NOT NULL AND origin_session != ? AND created_at IS NOT NULL AND created_at < ?
+        ${scope === undefined ? "" : "AND origin_scope = ?"} AND COALESCE(source, '') != 'told' AND NOT ${NIGHTLY_SQL}
+      ORDER BY created_at DESC, id LIMIT 1`,
+    session ?? "",
+    at,
+    ...(scope === undefined ? [] : [scope]),
+  );
+  return row === undefined ? null : { session: row.origin_session, at: row.created_at };
 }
 
 export function memoriesOfSession(store: Store, session: string): { id: string; session: string; at: number; bornDay: number }[] {

@@ -24,7 +24,7 @@
 import { SELF_TUNABLES } from "./self/tunables.js";
 
 /** What is asked: a write-up owed from a session that ended unwritten, the night's dream (with the page writer's phase), the reflection, or the night's tagging (wave 2 lane B, 2026-10-21). */
-export type SeatAct = "catch-up" | "writer" | "dream" | "reflection" | "tags";
+export type SeatAct = "catch-up" | "writer" | "dream" | "reflection" | "tags" | "cards";
 
 /** The memory's tools an answer goes through, by the memory's own names (a host prefixes them as it names tools). */
 export type SeatTool = "session_end" | "dream" | "reflect" | "self_page" | "recall";
@@ -44,6 +44,8 @@ export const SEAT_TOOLS: Readonly<Record<SeatAct, { readonly tools: readonly Sea
   reflection: { tools: ["dream", "reflect", "self_page", "recall"], withhold: [] },
   // The tagging child answers through the dream tool's `tags` phase alone (`dream/tags.ts`).
   tags: { tools: ["dream"], withhold: ["reflect", "self_page"] },
+  // The person cards' child, the same way through its `cards` phase (`dream/cards.ts`, 2026-12-23; off by default).
+  cards: { tools: ["dream"], withhold: ["reflect", "self_page"] },
 };
 
 /**

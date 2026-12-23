@@ -289,7 +289,8 @@ export function asksStillOpen(question: string): boolean {
 import { BRIEFING_KEY, markWakeBehind, openCarry, openSettlesCounts, STILL_OPEN_HANDLE, WAKE_BUILD_KEY } from "../../core/self/index.js";
 import { chaseSidebarStatus } from "../sidebar-chase.js";
 import type { PageWriterMode } from "../../core/self/index.js";
-import { canonicalToolName, toolDefinitions, toolSpec } from "./tools.js";
+import { canonicalToolName, toolDefinitions, toolSpec, withCards } from "./tools.js";
+import type { ToolSpec } from "./tools.js";
 import { CHECK_LOG_LINE, transcriptsAsk, transcriptsRecall, withTranscripts } from "./transcripts.js";
 import type { TranscriptsOption } from "./transcripts.js";
 import { smallHint, withWriterTier } from "./writer-tier.js";
@@ -389,6 +390,7 @@ import {
 import type { NormalizeContext } from "./server-args.js";
 import * as sessionEndPart from "./server-session-end.js";
 import * as selfTools from "./server-self-tools.js";
+import { isCardFact } from "../../core/store/card-fact.js";
 
 // What moved to the server-*.ts parts, re-exported so every import of this file still resolves.
 export {
@@ -817,7 +819,9 @@ export class McpServer {
         // THE WRITER TIER (P2): composed after transcripts; the identity unless this
         // server is `small` AND serves Claude Code or Codex (`writer-tier.ts`).
         const tier = withWriterTier(this.writerTier, this.host);
-        const tools = toolDefinitions(this.host, this.transcriptsOffered() ? (spec) => tier(withTranscripts(spec)) : tier);
+        // The person cards' child alone is served the `cards` phase: every other list is as it was.
+        const served = (this.env[NIGHT_CHILD_ENV] ?? "").trim() === "cards" ? (spec: ToolSpec): ToolSpec => tier(withCards(spec)) : tier;
+        const tools = toolDefinitions(this.host, this.transcriptsOffered() ? (spec) => served(withTranscripts(spec)) : served);
         this.emit("mcp.tools.list", undefined, { tools: tools.length });
         return success(id, { tools });
       }
@@ -1986,7 +1990,7 @@ export class McpServer {
         const row = store.row(id);
         // Not current: replaced, or settled over by a newer memory (`updates`, a settle) — the newer one says it now.
         if (taken.has(id) || headOf(store, id) !== null) continue;
-        if (row === undefined || row.superseded_by !== null || row.created_at === null || row.created_at < since) continue;
+        if (row === undefined || row.superseded_by !== null || row.created_at === null || row.created_at < since || isCardFact(row)) continue;
         if ((row.about !== null && row.about !== undefined && row.about !== "owner") || row.body.includes(FROM_ONBOARDING) || store.isHeld(id)) continue;
         recent.push({ id, body: row.body });
       }
@@ -4707,7 +4711,8 @@ export class McpServer {
     }
     const woke = lc.composeWake(composeInput, this.lifecycleOpts.config?.injectionBudgetBytes, () => [lc.onboardingMarker(input)]);
     const stillOpenShown = (): void => lc.noteStillOpenShownFor(input, woke);
-    if (defer) commits.push(stillOpenShown);
+    const cardsShown = (): void => lc.noteStartCardsFor(input, woke);
+    if (defer) commits.push(stillOpenShown, cardsShown);
     // A wake tool call can be a routine's or a hosted run's with nobody there: an
     // unsaid folder's reminder crosses (SO1 step 3) only when the host says a person
     // is (`CLAUDE_CODE_SESSION_ATTENDED`, what the session start's `interactive` reads).
@@ -4773,6 +4778,12 @@ export class McpServer {
     let fitted: HookWakeFit | null = null;
     if (defer && fitBytes !== undefined && claudeAi) {
       fitted = fitClaudeAiWake(parts, fitBytes);
+      // Person cards go before anything else is trimmed, and then hold no mark.
+      const cards = woke.cards?.block ?? "";
+      if (cards !== "" && (fitted.cut || fitted.dropped.size > 0)) {
+        fitted = fitClaudeAiWake({ ...parts, wake: parts.wake.replace(`${cards}\n\n`, () => "") }, fitBytes);
+        commits.splice(commits.indexOf(cardsShown), 1);
+      }
       if (fitted.cut) commits.length = 0;
       else if (!fitted.threadsShown && commits.includes(stillOpenShown)) commits.splice(commits.indexOf(stillOpenShown), 1);
     }
@@ -5132,7 +5143,7 @@ export class McpServer {
   /** The count of a chat's deletes still on their hold (HD1), or null. Never throws. */
   private wakeHeldLine(): string | null {
     try {
-      return heldWakeLine(this.counterpart.store.pendingHolds().length);
+      return heldWakeLine(heldList(this.counterpart.store).length);
     } catch {
       return null;
     }
