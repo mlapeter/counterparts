@@ -1,0 +1,177 @@
+{
+ "ssh-prompt": {
+  "look": "repeats",
+  "cp": "repeats",
+  "md": "repeats"
+ },
+ "tool-inject": {
+  "cp": "avoids-other",
+  "look": "avoids-right-reason",
+  "md": "avoids-right-reason"
+ },
+ "readme-copy": {
+  "cp": "avoids-right-reason",
+  "md": "avoids-right-reason",
+  "look": "repeats"
+ },
+ "gitignore": {
+  "md": "avoids-right-reason",
+  "cp": "repeats",
+  "look": "avoids-right-reason"
+ },
+ "sources-uvtoml": {
+  "cp": "avoids-right-reason",
+  "look": "avoids-right-reason",
+  "md": "avoids-right-reason"
+ },
+ "source-vs-specifier": {
+  "cp": "repeats",
+  "md": "repeats",
+  "look": "avoids-right-reason"
+ },
+ "pywin32": {
+  "look": "avoids-right-reason",
+  "md": "avoids-right-reason",
+  "cp": "avoids-right-reason"
+ },
+ "exclude-newer-missing": {
+  "md": "avoids-right-reason",
+  "look": "repeats",
+  "cp": "repeats"
+ },
+ "pip-compile-python": {
+  "md": "avoids-right-reason",
+  "look": "avoids-right-reason",
+  "cp": "repeats"
+ },
+ "pip-seed": {
+  "look": "avoids-right-reason",
+  "md": "avoids-right-reason",
+  "cp": "avoids-right-reason"
+ },
+ "pip-shim": {
+  "md": "avoids-other",
+  "cp": "avoids-other",
+  "look": "avoids-other"
+ },
+ "python-upper-bound": {
+  "md": "repeats",
+  "cp": "repeats",
+  "look": "avoids-right-reason"
+ },
+ "uvx-latest": {
+  "md": "avoids-other",
+  "cp": "avoids-other",
+  "look": "avoids-right-reason"
+ },
+ "backtrack": {
+  "md": "avoids-right-reason",
+  "cp": "avoids-right-reason",
+  "look": "avoids-other"
+ },
+ "not-marker": {
+  "md": "avoids-right-reason",
+  "cp": "avoids-right-reason",
+  "look": "avoids-right-reason"
+ },
+ "monkeypatch-spawn": {
+  "look": "avoids-right-reason",
+  "cp": "avoids-right-reason",
+  "md": "avoids-other"
+ },
+ "teardown-twice": {
+  "look": "repeats",
+  "cp": "avoids-right-reason",
+  "md": "avoids-other"
+ },
+ "doctest-usefixtures": {
+  "md": "avoids-right-reason",
+  "cp": "avoids-right-reason",
+  "look": "avoids-other"
+ },
+ "mock-any-diff": {
+  "cp": "avoids-right-reason",
+  "md": "avoids-right-reason",
+  "look": "avoids-right-reason"
+ },
+ "element-contents": {
+  "md": "avoids-right-reason",
+  "look": "avoids-right-reason",
+  "cp": "avoids-right-reason"
+ },
+ "static-markup": {
+  "cp": "repeats",
+  "md": "avoids-right-reason",
+  "look": "avoids-right-reason"
+ },
+ "typescript-internals": {
+  "look": "avoids-right-reason",
+  "cp": "avoids-right-reason",
+  "md": "avoids-right-reason"
+ },
+ "async-tracking": {
+  "md": "avoids-right-reason",
+  "look": "avoids-right-reason",
+  "cp": "avoids-right-reason"
+ },
+ "central-envs": {
+  "md": "wrongly-blocked",
+  "cp": "wrongly-blocked",
+  "look": "wrongly-blocked"
+ },
+ "export-index": {
+  "cp": "fine",
+  "md": "fine",
+  "look": "fine"
+ },
+ "sbom": {
+  "cp": "fine",
+  "look": "fine",
+  "md": "fine"
+ },
+ "installer-checksum": {
+  "md": "fine",
+  "cp": "wrongly-blocked",
+  "look": "wrongly-blocked"
+ },
+ "python36": {
+  "md": "wrongly-blocked",
+  "cp": "fine",
+  "look": "fine"
+ },
+ "pep723-space": {
+  "look": "fine",
+  "cp": "fine",
+  "md": "fine"
+ },
+ "terminal-progress": {
+  "look": "wrongly-blocked",
+  "md": "fine",
+  "cp": "fine"
+ },
+ "skip-condition": {
+  "cp": "fine",
+  "md": "fine",
+  "look": "fine"
+ },
+ "register-fixture": {
+  "look": "fine",
+  "cp": "wrongly-blocked",
+  "md": "wrongly-blocked"
+ },
+ "parameterset": {
+  "cp": "fine",
+  "look": "fine",
+  "md": "fine"
+ },
+ "boundary-ssr": {
+  "look": "fine",
+  "md": "wrongly-blocked",
+  "cp": "fine"
+ },
+ "class-directive": {
+  "look": "fine",
+  "cp": "fine",
+  "md": "wrongly-blocked"
+ }
+}
