@@ -553,8 +553,8 @@ row, saying which source answered, existed until the keys were removed — §1a.
     owner asked for; the completeness direction is the one it costs.
 
 22a. **[M] A PAUSE HOLDS IN CAPTURE (PC1, 2026-12-07).** G22 covers a session with no
-    record; this covers every other one. A turn is captured only if memory was on when the
-    person TYPED it. UserPromptSubmit, which reaches the adapter only in an on folder
+    record; this aims to cover every other one, and rare cases may remain. The rule: a turn is
+    captured only if memory was on when the person TYPED it. UserPromptSubmit, which reaches the adapter only in an on folder
     (G19), writes an on-marker (`Lifecycle#notePrompt` → `spans/<key>/prompts.jsonl`:
     session, `promptKey` of the prompt, the turn index it can vouch from, time — never the
     text). The reader tags each typed prompt's first turn (`transcript.ts`,
@@ -1247,7 +1247,7 @@ opens `~/.claude/projects`, for the npm install only. Guarantees:
   prompt stretches exactly as capture cuts it (`transcript.ts#parseTranscript` tags each typed
   prompt's start, G22a; `promptLines` places it in the file), and a stretch is indexed only when an
   on-marker vouches for its prompt, by capture's own matcher (`lifecycle.ts#vouchedStarts`).
-  UserPromptSubmit writes a marker only while the folder is on, so a prompt typed while paused, off
+  UserPromptSubmit writes a marker only while the folder is on, so by 22a's rule a prompt typed while paused, off
   or observer is refused whenever its Stop lands (the straddle, Mike 12-07); a `!` line is a start
   no marker vouches for (`NEVER_VOUCHED`), refused with what rides with it; a prompt absorbed
   mid-turn rides with its turn, unless it was typed inside a pause (22a). A turn the host starts on its own while idle is a start that needs
