@@ -235,8 +235,9 @@ dreamer is the model (a background agent the session launches), outside this pro
   since it only raises a doubt) reaches what was learned on the day it points to, or else in its own
   session and the one before (`person-card.ts#Requests`). Each doubt keeps what raised it (`why`); the
   night is shown that whole, and a `keep` without it is refused and the fact stays in doubt. What was kept,
-  and despite what, is on the run's row (`kept`: ids only). Short things the owner said lately that name nobody are
-  shown too, for a request in words the code doesn't know.
+  and despite what, is on the run's row (`kept`, and `dropped` for what was let go; ids only), and `counterparts
+  night` and `dream --show` print it. What is let go only for a request that said "that" has its memories
+  read again. Short things the owner said lately of nobody asked about are shown too, for a request in words the code doesn't know.
   Then the night's model, shown the confidences beside each card, takes off what they cover; what it takes
   off or flags is remembered (`person.held`). The run's row keeps what each changed card was
   and became (`before`, `after`: ids only), and `undoCardsNight` puts one back: with its night's dream

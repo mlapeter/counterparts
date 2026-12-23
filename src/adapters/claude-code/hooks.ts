@@ -87,7 +87,7 @@ import { SESSION_NOTICE_BUDGET_MS, checkoutIsGraded, doctorFindings, noticeMessa
 import type { CheckoutReading } from "./doctor.js";
 import { staleWindowsLine as staleWindowsSaid } from "./stale-windows.js";
 import { upperFirst, windowStep } from "../update-words.js";
-import { heldWakeLine } from "../../core/removal-hold.js";
+import { heldList, heldWakeLine } from "../../core/removal-hold.js";
 import { UPDATE_ROOM_MARGIN, updateLineInputHere, pluginUpdateLine, updateNoticeLine, urgentUpdateLine } from "../update-check.js";
 import { projectSlug } from "../transcripts-switch.js";
 import { CHECK_LOG_WAKE_LINE, TRANSCRIPTS_NOTICE, TRANSCRIPTS_NOTICE_KEY, TRANSCRIPTS_OFF_KEY, hostTranscripts, transcriptIndexExists } from "../transcripts-switch.js";
@@ -2175,7 +2175,7 @@ export class ClaudeCodeAdapter extends Lifecycle {
   /** The count of a chat's deletes still on their hold (HD1), or null. Never throws. */
   heldLine(): string | null {
     try {
-      return heldWakeLine(this.counterpart.store.pendingHolds().length);
+      return heldWakeLine(heldList(this.counterpart.store).length);
     } catch {
       return null;
     }

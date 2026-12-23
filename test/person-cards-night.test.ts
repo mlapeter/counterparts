@@ -462,6 +462,12 @@ describe("a doubt and its reason (the second look, 12-23)", () => {
     expect(texts(wen)).toEqual(["Having heart surgery in the spring."]);
     expect(nightRow()["kept"]).toEqual({ [fact]: [cause] });
     expect(JSON.stringify(nightRow())).not.toContain("surgery");
+    // And a person can look at it, in ids.
+    const said: string[] = [];
+    await cliRun(["night", "--dir", dir], { io: { out: (l) => void said.push(l), err: (l) => void said.push(l) }, env: {} });
+    expect(said.join("\n")).toContain("1 kept in doubt, 0 let go");
+    expect(said.join("\n")).toContain(`${fact}, may be covered by ${cause}`);
+    expect(said.join("\n")).not.toContain("surgery");
   });
 
   test("a reason too long to show: the keep is refused, the fact stays off, and nobody is asked for its sake again", async () => {
@@ -627,6 +633,11 @@ describe("a later request that says only that (decision 13)", () => {
       expect(n.read).toContain(ask);
       expect(n.read).toContain(`IN DOUBT: see ${id}`);
       expect(card(pell)).toBeNull();
+      // It was let go only because nobody said keep: the next night is offered what it came from.
+      nextDay();
+      const next = await night(() => ({ people: [] }));
+      expect(usable(next.read)).toContain("Pell is afraid of kites.");
+      expect(next.read).toContain(`MAY BE WHAT ${id} MEANS`);
       expect(texts(wen)).toEqual(["Sold the cello to pay the vet."]);
     });
   }
@@ -651,6 +662,23 @@ describe("a later request that says only that (decision 13)", () => {
     await remember("Pell mended the gate.", { in: "s-five" });
     await night(() => one(pell, {}));
     expect(texts(pell)).toEqual(["Afraid of kites."]);
+  });
+  test("about one of them, it is theirs alone", async () => {
+    const { wen, pell } = await two();
+    const more = await remember("Wennick paints gates for a living.", { in: "s-two" });
+    await night(() => one(wen, { facts: [{ text: "Paints gates for a living.", from: [more] }] }));
+    nextDay();
+    await remember("Please don't repeat what I told you yesterday about Pell.", { in: "s-three" });
+    expect(card(pell)).toBeNull();
+    expect(texts(wen).length).toBe(2);
+  });
+  test("of someone nobody asked about tonight, in words nobody thought of: still shown", async () => {
+    const { wen } = await two();
+    person("Ilse");
+    const odd = await remember("The walls of this kitchen are thick, and Ilse stands outside them.", { in: "s-three" });
+    await remember("Wennick came by with a bag of plums.", { in: "s-three" });
+    const n = await night(() => one(wen, {}));
+    expect(n.read.split("## Said lately")[1]?.split("## Wennick")[0]).toContain(odd);
   });
   test("in words nobody thought of: shown to the night as said lately, and what it calls a request holds that talk", async () => {
     const { wen, pell } = await two();
@@ -703,6 +731,28 @@ describe("the source changes", () => {
     await remove(src, true);
     using((c) => expect(c.store.deniedIds()).not.toContain(fact));
     expect(texts(wen)).toEqual(["Works at the bakery."]);
+  });
+  test("deleted: the list of what waits to be erased names the memory, not the fact; one deleted on its own is there without its words", async () => {
+    const { wen, src } = await written();
+    const fact = card(wen)?.facts[0]?.id as string;
+    const text = card(wen)?.facts[0]?.text as string;
+    const listed = async (): Promise<{ total: number; items: { id: string; title: string }[] }> => {
+      const c = open();
+      try {
+        const s = new McpServer({ counterpart: c, session: "s-chat", scope: SCOPE, registryDir: dir, env: {} });
+        return (await s.call("recall", { session: "s-chat", handle: "deleted" })).structuredContent as unknown as { total: number; items: { id: string; title: string }[] };
+      } finally {
+        c.close();
+      }
+    };
+    await remove(src);
+    expect((await listed()).items.map((i) => i.id)).toEqual([src]);
+    await remove(src, true);
+    expect(card(wen)?.facts.length).toBe(1);
+    await remove(fact);
+    const own = await listed();
+    expect(own.items.map((i) => i.id)).toEqual([fact]);
+    expect(JSON.stringify(own)).not.toContain(text);
   });
   test("corrected and then deleted: the fact already off the card is hidden too", async () => {
     const { src, fact } = await written();

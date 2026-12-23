@@ -23,7 +23,7 @@ import { dreamingSettingWords, dreamShowLines, dreamListLines, coreListLines } f
 import { settleListLines } from "./settle.js";
 import { reoweCommand, catchUpCommand } from "./catch-up.js";
 import { setCardsWriting } from "../../core/person-card.js";
-import { DREAMING_SETTINGS, NIGHT_RUN_FINISHES, cardsUndoneLine, undoCardsNight, undoTagNight } from "../../core/dream/index.js";
+import { DREAMING_SETTINGS, NIGHT_RUN_FINISHES, cardsNightLines, cardsUndoneLine, undoCardsNight, undoTagNight } from "../../core/dream/index.js";
 import { EXIT, openCounterpart, openRefusalLine, hostConfigFor } from "./commands-shared.js";
 import type { Io, Parsed, RunOptions } from "./commands-shared.js";
 
@@ -284,6 +284,9 @@ export function nightCommand(dir: string, io: Io, parsed: Parsed, namedDir: bool
   try {
     if (listing) {
       for (const line of dreamListLines(counterpart, parsed.flags["all"] === true ? "all" : undefined, "night")) io.out(line);
+      // The newest night's person cards, whether or not it dreamed.
+      const cards = cardsNightLines(counterpart.store);
+      if (cards.length > 0) for (const line of ["", ...cards]) io.out(line);
       return EXIT.ok;
     }
     const asked = (words[0] ?? "").trim();

@@ -144,26 +144,33 @@ describe("no reader but the cards' own is given a card fact", () => {
 /**
  * WHERE MANY LIVE MEMORIES ARE READ AT ONCE, by file: how often, and how card
  * facts stay out. "skips" is checked below; the rest say why they needn't.
+ *
+ * The dashboard and the command line are a person's own screen, and aren't read
+ * here. WHAT THIS CAN'T SEE: a new query inside `core/store`, which is skipped
+ * (its own reads are named here where they are called); one of the store's methods
+ * not in this pattern; and whether a listed reader really skips. The
+ * whole-night test above sees all three, but only for what a night child reads.
  */
-const WIDE = /\.(?:list\(\{[^}]*type: "memory"|liveMemoryTexts\(|memoryTexts\w*\(|newMemoryIds\(|memoriesNaming\(|nearestTo\(|untaggedMemories\(|unkindedCards\(|memoriesWritten\w*\(|recallRows\(|standingSkills\()|[sS]tore\.search\(/gu;
+const WIDE =
+  /\.(?:list\((?!\)|[a-zA-Z_]|\{[^}]*type: "(?:schema|episode)"|\d|limit)|liveMemoryTexts\(|memoryTexts\w*\(|newMemoryIds\(|memoriesNaming\(|nearestTo\(|untaggedMemories\(|unkindedCards\(|memoriesWritten\w*\(|recallRows\(|standingSkills\(|search\((?!\/|closeRe|[A-Z_]+\)))|[sS]tore\.list\(\)/gu;
 const READERS: Readonly<Record<string, readonly [number, string]>> = {
   "adapters/claude-code/doctor-open.ts": [1, "chapters' memories only"],
-  "adapters/cli/commands-remove.ts": [1, "no model: the owner's own search"],
-  "adapters/cli/removal.ts": [1, "no model: a removal's check for copies"],
-  "adapters/dashboard/web/views/search.ts": [1, "no model: the owner's own page"],
-  "adapters/dashboard/web/views/subjects.ts": [2, "no model: the owner's own page"],
+  "adapters/fired.ts": [1, "counts"],
+  "adapters/mcp/deliberate.ts": [4, "by exact title, which a card fact hasn't; counts"],
   "adapters/mcp/facts.ts": [4, "skips"],
   "adapters/mcp/meaning.ts": [5, "skips"],
-  "adapters/mcp/server.ts": [1, "skips"],
+  "adapters/mcp/server.ts": [2, "skips; the last counts"],
   "adapters/mcp/transcripts.ts": [1, "skips"],
+  "adapters/transcripts.ts": [1, "what was said, not memories"],
   "core/counterpart-boundary.ts": [1, "counts, and marks the night's own"],
   "core/counterpart-deposit.ts": [2, "by a proposal's own id"],
   "core/counterpart-sweep.ts": [1, "skips"],
   "core/counterpart-wake-shape.ts": [4, "skips"],
-  "core/counterpart.ts": [4, "skips; the last two give no words"],
+  "core/counterpart.ts": [5, "skips; the last three give no words, or the core's only"],
   "core/dream/cards.ts": [2, "the cards' own"],
   "core/dream/index.ts": [3, "skips, in `showable`"],
   "core/dream/reflect.ts": [2, "skips, in `showable` and by source"],
+  "core/dream/slices.ts": [1, "ids only"],
   "core/dream/tags.ts": [3, "skips, in the store's read"],
   "core/person-card.ts": [1, "the card's own"],
   "core/recall/activate.ts": [2, "skips"],
@@ -172,18 +179,25 @@ const READERS: Readonly<Record<string, readonly [number, string]>> = {
   "core/same-links.ts": [1, "no words: links, and never the night's own"],
   "core/schemas/index.ts": [8, "names and links; the name tally skips, in the store's read"],
   "core/self/deleted-titles.ts": [1, "chapters' memories only"],
-  "core/self/identity.ts": [1, "skips"],
+  "core/self/identity.ts": [5, "skips; the rest are the core and what is protected"],
+  "core/self/measures.ts": [1, "counts"],
   "core/self/mentions.ts": [3, "counts, and chapters' memories"],
   "core/self/set-down.ts": [2, "never the night's own (`newMemoryIds`), and set-down lines"],
   "core/self/summaries.ts": [2, "chapters' memories only"],
   "core/self/writer.ts": [2, "skips"],
+  "core/sleep/consolidate.ts": [1, "no words: ids for promotion"],
+  "core/sleep/cycle.ts": [1, "counts"],
+  "core/sleep/decay.ts": [2, "no words"],
+  "core/sleep/dedup.ts": [1, "skips"],
+  "core/sleep/prune.ts": [1, "no words"],
+  "core/sleep/upgrade.ts": [1, "no words"],
   "core/write-up-check.ts": [1, "skips"],
 };
 
 test("a new reader of many memories says how it leaves card facts out", () => {
   const src = join(import.meta.dir, "../src");
   const found: Record<string, number> = {};
-  for (const f of readdirSync(src, { recursive: true, encoding: "utf8" }).filter((x) => x.endsWith(".ts") && !x.startsWith("core/store/"))) {
+  for (const f of readdirSync(src, { recursive: true, encoding: "utf8" }).filter((x) => x.endsWith(".ts") && !/^(?:core\/store|adapters\/dashboard|adapters\/cli)\//u.test(x))) {
     const code = readFileSync(join(src, f), "utf8").split("\n").filter((l) => !/^\s*(?:\*|\/\/|\/\*)/u.test(l)).join("\n");
     const n = [...code.matchAll(WIDE)].length;
     if (n > 0) found[relative(src, join(src, f))] = n;

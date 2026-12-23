@@ -5143,7 +5143,7 @@ export class McpServer {
   /** The count of a chat's deletes still on their hold (HD1), or null. Never throws. */
   private wakeHeldLine(): string | null {
     try {
-      return heldWakeLine(this.counterpart.store.pendingHolds().length);
+      return heldWakeLine(heldList(this.counterpart.store).length);
     } catch {
       return null;
     }

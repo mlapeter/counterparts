@@ -79,7 +79,7 @@ export const CARDS_TUNABLES = {
   CONFIDED_ONE: 500,
   /** One that raised a doubt is listed whole, up to this; a longer one can't be shown, and what it covers stays off. */
   CONFIDED_CAUSE: 2_000,
-  /** What the owner said since the last ask that names nobody, shown in case it asks for something to be held. */
+  /** What the owner said since the last ask of nobody asked about tonight, shown in case it asks for something to be held. */
   HEARD_CHARS: 2_000,
   HEARD_ONE: 300,
   /** One that names nobody asked about is listed when it was told in the last days. */
@@ -124,7 +124,7 @@ interface AskRecord {
   readonly people: Readonly<Record<string, AskPerson>>;
   /** The confidences and requests it showed whole: the only ones a "keep" may answer. */
   readonly seen: readonly string[];
-  /** What the owner said that names nobody: the night may call one a request. */
+  /** What the owner said of nobody asked about: the night may call one a request. */
   readonly heard: readonly string[];
 }
 
@@ -228,6 +228,15 @@ class Night {
   /** The confidences and requests told after `since` that may cover this: `text` for what it says, `id` for the memories behind it. */
   causes(id: string, text: string, person: string, names: ReadonlySet<string>, since: number): string[] {
     return [...new Set([...this.confidences.mayCover(tellingWords(text, names), person, names, since), ...this.requests.covering(standsOn(this.store, id), since)])];
+  }
+
+  /** Is each of these over it only as a request that said "that", and none by its words? */
+  onlyAsked(id: string, person: string, names: ReadonlySet<string>, by: readonly string[]): boolean {
+    const row = this.store.row(id);
+    if (row === undefined || by.length === 0) return false;
+    const words = new Set(this.confidences.mayCover(tellingWords(isCardFact(row) ? row.body : cardTitle(row), names), person, names, -1));
+    const asked = new Set(this.requests.covering(standsOn(this.store, id), -1));
+    return by.every((c) => asked.has(c) && !words.has(c));
   }
 
   /** May it be listed for the night to keep the cards clear of? Not one deleted, nor of a folder kept shut. */
@@ -468,7 +477,7 @@ interface Beside {
  * WHAT MUST STAY OFF, for the night to read beside the cards. First what raised
  * each doubt, and each request that may mean a memory shown tonight, whole;
  * then the other confidences about tonight's people, and the last days', newest
- * first. After them, what the owner said lately that names nobody: a request in
+ * first. After them, what the owner said lately of anyone else, or of nobody: a request in
  * words `confided.ts` doesn't know is in there.
  */
 function confidedList(ctx: CardsContext, b: CardsBundle, night: Night): Beside {
@@ -507,7 +516,7 @@ function confidedList(ctx: CardsContext, b: CardsBundle, night: Night): Beside {
     more -= 1;
   }
   const out = lines.length === 0 ? [] : ["## Told in confidence, or asked to be held: never on a card, nor anything that hints at it", ...lines, ...(more > 0 ? [`(${String(more)} older, not listed)`] : []), ""];
-  // SAID LATELY, NAMING NOBODY.
+  // SAID LATELY, of nobody asked about tonight: what is said of them is shown under their name.
   let last = night.at - RECENT_ASK_MS;
   try {
     const at = (JSON.parse(store.getMeta(CARDS_ASK_KEY) ?? "null") as Partial<AskRecord> | null)?.at;
@@ -518,18 +527,17 @@ function confidedList(ctx: CardsContext, b: CardsBundle, night: Night): Beside {
   const heard: string[] = [];
   const saying: string[] = [];
   room = T.HEARD_CHARS;
-  const people = new Set(store.subjectsOfKind("person"));
   const lately = [...night.light].filter(([id, m]) => m.at > last && m.chars <= T.HEARD_ONE && !done.has(id)).sort((x, y) => y[1].at - x[1].at || (x[0] < y[0] ? -1 : 1));
   for (const [id] of lately) {
     const row = store.row(id);
-    if (row === undefined || row.said_by !== "owner" || !night.listable(id) || store.subjectsOf(id).some((x) => people.has(x) || store.row(x)?.kind === "person")) continue;
+    if (row === undefined || row.said_by !== "owner" || !night.listable(id) || store.subjectsOf(id).some((x) => asked.has(x))) continue;
     const line = `- ${id} | ${row.learned_on ?? "no date"} | ${flat(row.body)}`;
     if (line.length > room) break;
     room -= line.length;
     heard.push(id);
     saying.push(line);
   }
-  if (saying.length > 0) out.push("## Said lately, naming nobody: does any of it ask for something to be held?", ...saying, "");
+  if (saying.length > 0) out.push("## Said lately, of nobody below: does any of it ask for something to be held?", ...saying, "");
   return { lines: out, seen, heard };
 }
 
@@ -697,6 +705,8 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
   const added: string[] = [];
   /** What stayed or was written though something may cover it, and what that was: ids only. */
   const kept: Record<string, readonly string[]> = {};
+  /** What came off because the night didn't say it may stay, and what may cover it. */
+  const dropped: Record<string, readonly string[]> = {};
   /** A fact written tonight, and the one it took the place of. */
   const replaced: Record<string, string> = {};
   const done = new Set<string>();
@@ -729,8 +739,15 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
       for (const x of waits) if (keep.has(x)) refused.push(`${id}: keep ${x}: what raised the doubt wasn't shown, so it stays off`);
       for (const x of r.doubt) {
         if (waits.includes(x) || off.has(x)) continue;
-        if (keep.has(x)) kept[x] = r.why[x] ?? [];
-        else off.add(x);
+        const by = r.why[x] ?? [];
+        if (keep.has(x)) {
+          kept[x] = by;
+          continue;
+        }
+        off.add(x);
+        dropped[x] = by;
+        // Dropped only for a request that said "that": it may have meant something else, so what it came from is read again.
+        if (night.onlyAsked(x, id, who.names, by)) for (const s of standsOn(store, x)) if (s !== undefined) again.add(s.id);
       }
       for (const x of r.facts) if (off.has(x) && store.row(x)?.archived === 0) store.archive(x, CARD_FACT_REASON);
       r = { ...r, doubt: waits, why: Object.fromEntries(waits.map((x) => [x, r.why[x] ?? []])), facts: r.facts.filter((x) => !off.has(x)), best: r.best.filter((b) => !off.has(b.id)) };
@@ -894,7 +911,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
   }
   // The dream of the same night, so undoing it takes this back too.
   const dream = store.dreams({ limit: 5 }).find((d) => d.session === opts.session && d.state !== "undone")?.id ?? null;
-  store.setMeta(`${CARDS_NIGHT_PREFIX}${opts.run}`, JSON.stringify({ before: was, after: now, replaced, dream, at: store.now(), date: store.today(), people, facts: added, best: bestSet, kept, refused: refused.length } satisfies CardsNight));
+  store.setMeta(`${CARDS_NIGHT_PREFIX}${opts.run}`, JSON.stringify({ before: was, after: now, replaced, dream, at: store.now(), date: store.today(), people, facts: added, best: bestSet, kept, dropped, refused: refused.length } satisfies CardsNight));
   return { on: true, people, facts, best: bestSet, kept: Object.keys(kept).length, refused };
 }
 
@@ -913,6 +930,7 @@ interface CardsNight {
   readonly facts: readonly string[];
   readonly best: number;
   readonly kept: Readonly<Record<string, readonly string[]>>;
+  readonly dropped: Readonly<Record<string, readonly string[]>>;
   readonly refused: number;
   readonly undone?: string;
 }
@@ -928,6 +946,27 @@ export interface CardsUndone {
   readonly back: number;
   /** Left as they are: a later night changed them, or what they stood on has gone, changed or was told in confidence. */
   readonly left: number;
+}
+
+/**
+ * WHAT A CARDS NIGHT DID, for a person to look at: counts and ids, no words.
+ * What it kept, or let go, though something may cover it is the part to check:
+ * a wrong keep shows someone's secret. The night of that dream, or the newest.
+ */
+export function cardsNightLines(store: Store, dream?: string): string[] {
+  const found = cardNights(store).filter((n) => dream === undefined || n.night.dream === dream).at(-1);
+  if (found === undefined) return [];
+  const { run, night } = found;
+  const n = (k: number, one: string, many = `${one}s`): string => `${String(k)} ${k === 1 ? one : many}`;
+  const each = (r: Readonly<Record<string, readonly string[]>> | undefined): string[] => Object.entries(r ?? {}).map(([id, by]) => `    ${id}, may be covered by ${by.join(", ")}`);
+  const kept = each(night.kept);
+  const dropped = each(night.dropped);
+  return [
+    `Person cards, ${night.date}: ${n(night.people, "person", "people")} answered about, ${n(night.facts.length, "fact")} written, ${n(night.best, "best memory", "best memories")} chosen, ${String(kept.length)} kept in doubt, ${String(dropped.length)} let go, ${String(night.refused)} refused${night.undone === undefined ? "" : `; taken back ${night.undone}`}`,
+    ...(kept.length === 0 ? [] : ["  Kept though something told in confidence may cover it:", ...kept]),
+    ...(dropped.length === 0 ? [] : ["  Let go, because the night didn't say it may stay:", ...dropped]),
+    ...(night.undone === undefined ? [`  Take it back: counterparts dream --undo-cards ${run}`] : []),
+  ];
 }
 
 /** What a taken-back night came to, said. */

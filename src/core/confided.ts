@@ -282,7 +282,7 @@ export function holdAsk(text: string, at: { readonly day: string; readonly zone:
     return [...tellingWords(s.replace(/'(?:d|m|re|ve|ll|s)\b/giu, ""), new Set([...names, ...named]))].filter((w) => !HOLDING.has(w) && !/^\d+(?:st|nd|rd|th)?$/u.test(w)).length;
   };
   const about = (s: string): boolean => /\babout (?:(?:my|her|his|their|our) )?(?!it\b|that\b|this\b|any\b|what\b|all\b)\p{L}/iu.test(s.replace(/\babout (?:yesterday|last|the other|earlier|today)\b.*/iu, ""));
-  const pointing = asks.find((s) => BACK.test(s) && !about(s) && left(s) <= 1) ?? (left(t) === 0 ? asks[0] : undefined);
+  const pointing = asks.find((s) => BACK.test(s) && !about(s) && left(s) <= 1) ?? (left(t) === 0 && !about(t) ? asks[0] : undefined);
   return pointing === undefined ? null : { days: daysNamed(pointing, at) };
 }
 
