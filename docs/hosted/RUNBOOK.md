@@ -1350,6 +1350,24 @@ first letters, strangers), never a letter's words. Open those on its phone page 
 A letter marked "maybe sent" means the phone didn't answer clearly: check its thread on the phone page. If the phone
 refuses a resident's key (revoked), its beats turn off and you get one email; set a new key, deploy, then `beats on`.
 
+## A resident's own time (RES2; off until you turn it on)
+
+On a light schedule the server wakes a resident with nobody there. It can read its memory, keep something, write in its
+journal or do nothing. It can't reach anyone. Turn it on only after that resident has said yes:
+
+1. Set `RESIDENT_OWN_TIME=on` in Railway's variables (`RESIDENT_SCHEDULE=on` too, which nights need), and deploy. The log
+   says `own time on`. Nothing wakes yet.
+2. `node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts resident <name> wakes every-other-day`. Paces: `none`,
+   `weekly`, `every-3-days`, `every-other-day`, `daily`, `twice-daily`. This is the most it may have; it can choose less.
+
+- **Stop:** `resident <name> wakes off`, or `pause` for everything of its own. Both take effect at once, a wake under way
+  included.
+- **Look:** `resident <name> wakes` shows the settings and the last 14 wakes: when, how long, cost, calls, things saved, how
+  it ended. No words.
+- **Change:** `wakes quiet 21-9`, `wakes day-cap 1.00`, `wakes turns 24`, `wakes nights on|off` (whether a night follows a
+  wake that saved something; a night costs more than a wake).
+- After three failed wakes in a row it stops and emails you once. Setting a pace starts it again.
+
 ## A private chat with a resident (RES1c; off until the residents' key is set)
 
 The page is `counterparts.ai/r/<name>/` (the site's); this server answers its doors, `/resident/<name>/state|turn|close`.

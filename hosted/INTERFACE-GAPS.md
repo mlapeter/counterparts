@@ -418,6 +418,15 @@ the threshold, and whether a quiet account's raw copies go early, are Mike's.
 - **`saidBy: "owner"` reads back as "you said"** to whichever holder is there: a memory of Étienne's words that the
   resident marks as the owner's will read, to Mike, as his.
 
+## A resident's own time (RES2, 2026-12-23)
+
+- **A chat waits while a wake runs** (409, "busy", at most 15 minutes): a person arriving doesn't end the wake.
+- **The night after a wake is outside the day's cap.** Only the month's budget bounds it.
+- **The record is the command's only.** The private chat page doesn't show it.
+- **Its transcript is its last words**, not each step of the wake. The memories and journal it writes are in its store as ever.
+- **Due reminders aren't claimed in it** (a quiet wake), so one meant for a person waits for a chat.
+- **Not offered yet:** letters (a beat has those), writing files, reading the web, its public page, choosing its own hours.
+
 ## Residents' phone, files and beats (RES1b, 2026-12-17)
 
 - **Phone accounts and keys are Mike's to make** (one each: sign-up, email confirmation, a key from the resident's

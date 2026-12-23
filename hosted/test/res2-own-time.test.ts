@@ -58,12 +58,11 @@ class HeldModel implements Model {
   readonly inner = new ScriptedModel();
   hold: Promise<void> | null = null;
   fail = false;
-  get requests(): ModelRequest[] {
-    return this.inner.requests;
-  }
+  /** Each request as it was sent (the loop adds to one message list, round by round). */
+  readonly requests: ModelRequest[] = [];
   async create(req: ModelRequest): Promise<ModelResponse> {
+    this.requests.push({ ...req, messages: [...req.messages] });
     if (this.fail) {
-      this.inner.requests.push(req);
       throw Object.assign(new Error("overloaded"), { status: 529 });
     }
     const out = await this.inner.create(req);
@@ -178,7 +177,7 @@ describe("a resident's own time (RES2)", () => {
 
     // The next day: the night first, then a wake that finds what it left, does nothing, and owes nothing.
     r.clock.at += DAY;
-    r.model.inner.push(...nightSteps());
+    r.model.inner.push(...nightSteps(), says("Nothing today."));
     const at = r.model.requests.length;
     const next = await r.residents.tick();
     assert.deepEqual([next.nights, next.wakes], [1, 1]);
@@ -190,7 +189,7 @@ describe("a resident's own time (RES2)", () => {
     // Nights after its own time turned off by the steward: a wake that saves owes none.
     r.clock.at += DAY;
     r.cli("wakes", "nights", "off");
-    r.model.inner.push(tool("remember", { text: "Rain again on the weir.", about: "world" }), says("Done."));
+    r.model.inner.push(tool("remember", { text: "It rained all afternoon on the weir, and the heron stayed away.", about: "world" }), says("Done."));
     assert.equal((await r.residents.tick()).wakes, 1);
     assert.equal(own(r).wakes(NAME, 1)[0]?.saves, 1);
     assert.equal(r.app.accounts.residents.get(NAME)!.nightOwed, null);
@@ -282,7 +281,7 @@ describe("a resident's own time (RES2)", () => {
     const r = await rig();
     add(r);
     r.cli("wakes", "daily");
-    r.model.inner.push(tool(MY_TIME_TOOL, { pace: "twice-daily" }), tool(MY_TIME_TOOL, { pace: "none" }), tool("remember", { text: "I asked for quiet.", about: "me" }), says("Resting."));
+    r.model.inner.push(tool(MY_TIME_TOOL, { pace: "twice-daily" }), tool(MY_TIME_TOOL, { pace: "none" }), tool("remember", { text: "I asked for quiet for a while, and it was easy to ask.", about: "me" }), says("Resting."));
     assert.equal((await r.residents.tick()).wakes, 1);
     assert.match(lastOf(r.model.requests[1]), /The most your steward has allowed is daily/);
     assert.match(lastOf(r.model.requests[2]), /now at none/);

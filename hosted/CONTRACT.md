@@ -1435,6 +1435,33 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   letters waiting (a send's thread check reads them, and the phone marks a shown letter read, which can put out
   Mike's unread light) sends the same digest at its close.
 
+### A resident's own time (RES2, 2026-12-23: `src/resident-own-time.ts`; `Residents#ownWake`, `#tick`)
+
+- **Off three ways.** `RESIDENT_OWN_TIME=on` beside `RESIDENT_SCHEDULE=on`, and the resident's pace (`resident <name>
+  wakes <pace>`; every resident starts at `none`). Off, no model call, and a chat's tools are unchanged.
+- **Not a beat.** A beat is for letters. This is a wake with nobody there and no task. It offers `recall`, `remember`,
+  `chapter`, `session_end` (its note to its next wake), the read-only work files when it has them, and `my_time`. No
+  phone, post, page or browsing, and no word of a phone, whatever keys it has.
+- **Two paces, the slower holds.** The steward's is the most there may be. The resident's own is set with `my_time`, in a
+  wake or a private chat, down to `none`. No steward command changes the resident's choice.
+- **One thing at a time, no burst.** Never while a chat, beat, night or unfinished close is under way. A wake's row is
+  written before its first model call, and what is due is read from the rows: a server that was down owes nothing, a wake
+  that failed or was cut by a restart is not run again, and two are at least half its waking hours apart. No wake starts
+  in quiet hours (21:00 to 09:00 in its zone unless changed).
+- **Hard caps.** A day's dollars ($1.00) and model calls (24), 12 calls and 15 minutes a wake. Each call is held at its
+  worst case against the day's pot (`resident-own:<name>`) and the month's before it is sent. Its month stops at the slow
+  share (80%), so the rest is left for chats and nights; past it no wake starts. The night after a wake is the month's to
+  pay, not the day's.
+- **Stopped at once.** `wakes off` and `pause` end a wake under way within a second or so: a reply still being written is
+  dropped (its cost counted) and no tool it asks for runs. Three failed wakes in a row stop its own time until a pace is
+  set again, and the steward gets one email a month.
+- **A night follows a wake that saved something**, as after any day lived; one that saved nothing owes none. `wakes nights
+  off` leaves those days to the next chat day's night.
+- **The record has no words**: when, how long, how it ended, calls, cost, things saved (`resident_wakes`; `resident <name>
+  wakes` lists the last 14). With its `transcripts` on, the last thing it says is kept in its diary, told in the wake,
+  readable by the link holders, forgettable (`this`), and never reopened as a chat. Off, nothing is kept.
+- Test: `res2-own-time.test.ts`.
+
 ### A private chat with a resident (RES1c, 2026-12-17: `src/resident-chat.ts`; `Residents#open({chat})`, `#say({from})`)
 
 - **Two people, one link each, per resident** (Mike and Étienne, `RESIDENT_CHAT_HOLDERS`). A link is 32 random bytes,
