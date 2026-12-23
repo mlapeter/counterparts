@@ -22,6 +22,7 @@
  */
 import { basename } from "node:path";
 
+import { redactSecrets } from "./encode/secrets.js";
 import { isDirectoryScope, projectFolder } from "./self/index.js";
 import type { Store } from "./store/index.js";
 
@@ -177,7 +178,8 @@ function releaseIfEmpty(store: Store, id: string): void {
 }
 
 /** The project card for `name`: one that has folders, else a live project card, else one minted. */
-function projectCard(store: Store, name: string): { id: string; born: boolean } {
+function projectCard(store: Store, sent: string): { id: string; born: boolean } {
+  const name = redactSecrets(sent);
   const key = name.trim().toLowerCase();
   const same = (id: string): boolean => cardName(store, id).trim().toLowerCase() === key;
   // A project that has folders, its card archived or not (a faded card is the same project).

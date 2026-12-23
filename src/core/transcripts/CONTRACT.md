@@ -76,7 +76,8 @@ was read from (P8 §5).
 - **One engine.** SQLite FTS5 with porter; a runtime without FTS5 gets
   `fts5-unavailable` and the surface says "search unavailable". Every text crosses
   `redactSecrets`, then `strip.ts#redactLogExtras` (card numbers by Luhn, US SSNs; lane
-  S2), before it is written.
+  S2), before it is written. Since 2026-12-22 `redactSecrets` takes both itself, more
+  narrowly; the second pass stays, being looser, over a search copy nothing is lost from.
 - **Our words never enter** (`strip.ts`): a turn carrying one of this memory's markers
   is dropped whole (unless its source says a person typed it: then only the injected text
   is cut, lane S2), `<system-reminder>` blocks and footnote lines are cut, as the

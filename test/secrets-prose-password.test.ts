@@ -462,3 +462,72 @@ describe("how much is taken: the value, never the rest of the line", () => {
     }
   });
 });
+
+describe("a value with brackets, = or ; in it", () => {
+  test("goes whole after 'my password is', without the punctuation that closes the sentence", () => {
+    const M = "[REDACTED:password]";
+    for (const [text, out] of [
+      ["my password is P@ss(w0rd)!", `my password is ${M}!`],
+      ["my password is Tr0ub4dor=3", `my password is ${M}`],
+      ["My wifi password is Kx7;mPq2.", `My wifi password is ${M}.`],
+      ["the password is a<b>c9d, thanks", `the password is ${M}, thanks`],
+      ["my password was x[9]yZ! before", `my password was ${M}! before`],
+      ["(the password is P@ss(w0rd))", `(the password is ${M})`],
+      ["I changed my netflix password to P@ss(w0rd)! yesterday", `I changed my netflix password to ${M}! yesterday`],
+      ['my password is "P@ss(w0rd)!"', `my password is ${M}`],
+      ["my password's Tr0ub4dor=3 lol", `my password's ${M} lol`],
+      ["my password is Summer(2024)!", `my password is ${M}!`],
+      ["my password is Kitty[1234] and it works", `my password is ${M} and it works`],
+      ["my password is Kitty=1234", `my password is ${M}`],
+      ["my password is:\nZq7[vR=9xK", `my password is:\n${M}`],
+      ["the lake house, password - Zq7[vR=9xK and it works", `the lake house, password - ${M} and it works`],
+    ] as const) {
+      expect({ text, out: redactSecrets(text) }).toEqual({ text, out });
+    }
+  });
+
+  test("code and settings in the same place stay", () => {
+    for (const text of [
+      "the password is flags[\"x\"]",
+      "the password is flags[0]",
+      "the password is String(1024)",
+      "the password is VARCHAR(2555)",
+      "the password is getPass(1234)",
+      "the password is:\nconst Zq7 = input[1];",
+      "the password is getPass(input)",
+      "the password is getPass(input2)",
+      "the password is sha256(salt+pw)",
+      "the password is bcrypt(pw,10)",
+      "the password is hashed(bcrypt)",
+      "the password is min=8",
+      "the password is len>=12",
+      "the password is len<=64",
+      "the password is <password>",
+      "the password is <b>required</b>",
+      "the password is ${PASS1}",
+      "the password is {pw}",
+      "the password is process.env.PW1",
+      "the password is x=>x+1",
+      "the password is null;",
+      "the password is required (8+ chars)",
+      "the password is required(8+)",
+      "the password is optional;see 4.2",
+      "the password is (required)",
+      "the password is base64(utf8)",
+      "the password is stored[1] in the vault",
+      "the password is encrypted(AES256)",
+      "the password is wrong;try again",
+      "the password is cfg.pass[0]",
+      "the password is a[i]",
+      "the password is user.pass==input1",
+      "the password is maxLength=64",
+      "the password is type=\"password\"",
+      "The password is argon2id(m=65536,t=3)",
+      "the password is hunter(see note 2)",
+      "the password is set[2]",
+      "the password is getPass(input2, 3)",
+    ]) {
+      expect({ text, out: redactSecrets(text) }).toEqual({ text, out: text });
+    }
+  });
+});
