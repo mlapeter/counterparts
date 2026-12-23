@@ -395,14 +395,18 @@ describe("two states of one thing, a night between them", () => {
     expect(r.text).not.toContain("CURRENT");
   });
 
-  test("a part from before the window, its summary inside it: under the block that says so, never a result", async () => {
+  test("a part from before the window, its summary inside it: the summary answers for both, the part is not counted again outside", async () => {
     const a = adapter();
-    const { broken, f } = await week(a);
+    on("2026-10-26");
+    const broken = await save(a, "Boiler is broken", "The boiler is broken and the glasshouse is cold.");
+    const damp = await save(a, "Boiler room is damp", "The boiler room is damp in the corner.");
+    on("2026-10-31");
+    const f = await fold(a, [broken, await save(a, "Hoses", "The hoses hang by the tap, coiled.")], "The boiler, end of October", "The boiler was mended by Friday.");
     on("2026-11-04");
     const r = await ask(a, "boiler on 2026-10-31");
-    stands(r, broken, f, "glasshouse is cold");
-    expect(r.of(broken)).toStartWith("- ");
-    expect(r.of(f)).toStartWith("1. ");
+    expect(r.ids).toEqual([f, damp]);
+    expect(r.of(damp)).toStartWith("- ");
+    expect(r.text).toContain("1 more match outside it");
   });
 
   test("a stated window that leaves the summary just outside: it still shows beside its part", async () => {
@@ -542,6 +546,67 @@ describe("the older state is never the last word", () => {
     expect([...r.ids].sort()).toEqual([old, now, other].sort());
     expect(r.ids.indexOf(now)).toBeLessThan(r.ids.indexOf(old));
     expect(r.ids.indexOf(other)).not.toBe(2);
+  });
+});
+
+describe("a folded memory never takes a live one's place", () => {
+  const THINGS = ["gauge", "flue", "lagging", "thermostat", "burner", "casing", "ladder", "drain", "timer", "funnel", "hatch", "lamp"];
+  /** `n` live memories that match "boiler" once, among other words, and five folded ones that match it better. */
+  async function shelf(a: Adapter, n: number): Promise<{ live: string[]; parts: string[]; f: string }> {
+    const live: string[] = [];
+    for (const [i, t] of THINGS.slice(0, n).entries()) live.push(await save(a, `The ${t}, as found`, `On the ${t} of the boiler somebody wrote number ${String(i + 40)} in chalk, and it has been left there ever since the ${t} was put in.`));
+    const parts: string[] = [];
+    for (const [i, t] of ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"].entries()) {
+      on(`2026-11-0${String(i + 2)}`);
+      parts.push(await save(a, `Boiler on ${t}`, `Boiler ${t}: boiler ${["lit", "drained", "cleaned", "painted", "tested"][i] as string}.`));
+    }
+    on("2026-11-07");
+    return { live, parts, f: await fold(a, parts) };
+  }
+  async function pageOf(a: Adapter, question: string, page: number): Promise<{ text: string; ids: string[] }> {
+    const text = String((await server(a, ASKER).call("recall", { question, mode: "facts", page })).structuredContent["answer"]);
+    return { text, ids: [...text.matchAll(/^\d+\. .*? · (mem_[a-f0-9]+) · (?:words|meaning|subject|time)/gm)].map((m) => m[1] as string) };
+  }
+
+  test("a full page: every live memory is there, one part has the summary's place, the others come after", async () => {
+    const a = adapter();
+    const { live, parts, f } = await shelf(a, 9);
+    const one = await pageOf(a, "boiler", 1);
+    expect(one.ids).toHaveLength(10);
+    for (const id of live) expect(one.ids).toContain(id);
+    expect(one.ids.filter((id) => parts.includes(id))).toHaveLength(1);
+    // They matched best, so that place is the first.
+    expect(parts).toContain(one.ids[0] as string);
+    expect(one.text).toContain(`folded into ${f}`);
+    // Page 2 has what is left, each once, and the count is the sum.
+    const two = await pageOf(a, "boiler", 2);
+    expect([...one.ids, ...two.ids].sort()).toEqual([...live, ...parts].sort());
+    expect(one.text).toStartWith("14 match · showing 10 · 4 more → page 2");
+    expect(two.text).toStartWith("14 match · page 2 · showing 11–14");
+  });
+
+  test("room for some: the live ones, the best part, then the newest of the others", async () => {
+    const a = adapter();
+    const { live, parts } = await shelf(a, 7);
+    const one = await pageOf(a, "boiler", 1);
+    for (const id of live) expect(one.ids).toContain(id);
+    const there = one.ids.filter((id) => parts.includes(id));
+    expect(there).toHaveLength(3);
+    // Among the places they hold, newest first.
+    expect(there).toEqual([...parts].reverse().filter((id) => there.includes(id)));
+  });
+
+  test("a summary that matches better than its parts keeps its place, and they wait", async () => {
+    const a = adapter();
+    const { live } = await shelf(a, 9);
+    const [p, q] = [await save(a, "Kettle", "The kettle whistles; it stands on the boiler lid most mornings while the crew has breakfast and reads the paper."), await save(a, "Teapot", "The teapot has a chip in it.")];
+    const g = await fold(a, [p, q], "Boiler boiler", "Boiler, boiler: boiler.");
+    const one = await pageOf(a, "boiler", 1);
+    expect(one.ids).toContain(g);
+    expect(one.ids).not.toContain(p);
+    expect(one.ids.filter((id) => live.includes(id))).toHaveLength(8);
+    const two = await pageOf(a, "boiler", 2);
+    expect(two.ids).toContain(p);
   });
 });
 

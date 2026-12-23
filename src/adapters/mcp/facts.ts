@@ -833,6 +833,10 @@ interface Candidate {
    * D (`FACTS_EDGE_LEAD`). Never moves a bar, a count or what is kept.
    */
   lead?: number;
+  /** The folded memories that matched and stand under this summary (`standsIn`), each as it matched. */
+  parts?: Map<string, Candidate>;
+  /** With `parts`: this summary as it matched itself; absent when only its parts did. */
+  own?: Candidate;
 }
 
 /** The row's learned moment and dates in the store's zone. */
@@ -1526,24 +1530,44 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   // ever, the current version leading: there a time is often only a cue, and
   // the person wants the state now (coordinator's ruling, 2026-12-02).
   const capFold = window !== null && window.from === OPEN_START && window.to !== OPEN_END && !lookAhead ? window : null;
+  // A summary its night folded memories into heads them here as any newer version does, so every bar,
+  // place and count below is the summary's; the parts are kept beside it (`parts`), and take its place
+  // on the page after that (`slotOf`).
   const foldEarlier = (into: Map<string, Candidate>, capped: DayWindow | null): void => {
+    const made = (id: string, c: Candidate): Candidate => ({ id, score: 0, ways: new Set<FactWay>(), foldedEarlier: new Map<string, number>(), ...(c.timeBy === undefined ? {} : { timeBy: c.timeBy }) });
+    const merge = (to: Candidate, c: Candidate): void => {
+      to.score = Math.max(to.score, c.score);
+      for (const way of c.ways) to.ways.add(way);
+      if (to.id !== c.id) to.foldedEarlier.set(c.id, Math.max(to.foldedEarlier.get(c.id) ?? 0, c.score));
+    };
     for (const [id, c] of [...into]) {
       let head = id;
+      /** The first memory on the way up that still answers for itself. Not when the question is only a time: no words of its own were asked for. */
+      let part: string | null = null;
       for (let i = 0; i < 8; i += 1) {
         const next = nowOf.get(head);
         if (next === undefined || visible(next) === undefined) break;
-        // A folded memory still answers for itself (`standsIn`). Not when the question is only a time:
-        // no words of its own were asked for, and its days read shorter by their summaries.
-        if (!onlyTime && standsIn(head) !== null) break;
         const nextRow = rows.get(next);
         if (capped !== null && nextRow !== undefined && afterWindow(nextRow, capped, zone)) break;
+        if (part === null && !onlyTime && standsIn(head) !== null) part = head;
         head = next;
       }
       if (head === id) continue;
-      const to = into.get(head) ?? { id: head, score: 0, ways: new Set<FactWay>(), foldedEarlier: new Map<string, number>(), ...(c.timeBy === undefined ? {} : { timeBy: c.timeBy }) };
-      to.score = Math.max(to.score, c.score);
-      for (const way of c.ways) to.ways.add(way);
-      to.foldedEarlier.set(id, Math.max(to.foldedEarlier.get(id) ?? 0, c.score));
+      const had = into.get(head);
+      const to = had ?? made(head, c);
+      if (part === null) {
+        // An older version of the summary itself: its match is the summary's own.
+        if (to.parts !== undefined) merge((to.own ??= made(head, c)), c);
+      } else {
+        if (to.parts === undefined) {
+          to.parts = new Map();
+          if (had !== undefined) to.own = { ...had, ways: new Set(had.ways), foldedEarlier: new Map(had.foldedEarlier) };
+        }
+        const under = to.parts.get(part) ?? made(part, c);
+        merge(under, c);
+        to.parts.set(part, under);
+      }
+      merge(to, c);
       into.set(head, to);
       into.delete(id);
     }
@@ -1552,20 +1576,12 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   foldEarlier(pool, capFold);
   foldCopies(beyond);
   foldEarlier(beyond, null);
-  // A window never parts a folded memory from the summary that matched beside it: written the
-  // night after, it often falls just outside, and it is the newer word on the same thing (the
-  // ruling above). Not under a cutoff ("as of"): there the later one stays out.
-  if (window !== null && capFold === null) {
-    for (const id of pool.keys()) {
-      const into = standsIn(id);
-      const c = into === null ? undefined : beyond.get(into);
-      if (c !== undefined) pool.set(c.id, c);
-    }
-  }
-  // Under a summary, the parts that matched are still named first.
+  // A summary written the night after its part often falls just outside a window the part is in: when it
+  // matched itself it is still its own match, and may show beside it (the ruling above).
   for (const [id, c] of pool) {
-    const into = standsIn(id);
-    if (into !== null) pool.get(into)?.foldedEarlier.set(id, c.score);
+    const out = c.parts === undefined || c.own !== undefined ? undefined : beyond.get(id);
+    const own = out === undefined ? undefined : out.parts === undefined ? out : out.own;
+    if (own !== undefined) c.own = own;
   }
   // A fact the window brought in (its chapter, its current version) is not also outside it.
   for (const id of pool.keys()) beyond.delete(id);
@@ -1690,9 +1706,26 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   // One ranking: a faded match is ranked with the live ones by how strongly
   // it matched, and only labeled (revised 2026-10-10, see the header's FADED).
   const main: Candidate[] = [...pool.values()];
+  /** A summary's group, best match first: its parts, and itself when it matched. Weak ones are left out. */
+  const groups = new Map<string, Candidate[]>();
+  for (const c of [...main, ...beyond.values()]) {
+    if (c.parts === undefined) continue;
+    const all = [...c.parts.values(), ...(c.own === undefined ? [] : [c.own])];
+    const inPool = pool.get(c.id) === c;
+    const strong = all.filter((x) => x.score >= FACTS_WEAK_FRACTION * (inPool && thin === null ? topLived : topAllLived));
+    if (inPool) weak += all.length - strong.length;
+    // Its newest state goes first of those that match alike.
+    const learned = (x: Candidate): number => rows.get(x.id)?.created_at ?? 0;
+    strong.sort((a, b) => b.score - a.score || learned(b) - learned(a) || (a.id < b.id ? -1 : 1));
+    for (const x of strong) if (x === c.own) for (const [e, n] of c.foldedEarlier) x.foldedEarlier.set(e, n);
+    groups.set(c.id, strong);
+  }
+  /** Outside the window: what shows in a match's place, the best of a summary's group that `ok` takes. */
+  const inPlace = (c: Candidate, ok: (r: RecallRow) => boolean = () => true): Candidate =>
+    groups.get(c.id)?.find((x) => ok(rows.get(x.id) as RecallRow) && read(x.id) !== null) ?? c;
   const fadedIds = new Set<string>();
   // Read together: a common word on a large store matches thousands (2026-12-22). No physics row: not faded.
-  const mine = main.filter((c) => rows.get(c.id)?.type === "memory").map((c) => c.id);
+  const mine = [...new Set(main.flatMap((c) => [c, ...(groups.get(c.id) ?? [])]).map((c) => c.id))].filter((id) => rows.get(id)?.type === "memory");
   for (let i = 0; i < mine.length; i += 1_000) {
     for (const r of safe(() => store.rowsOf(mine.slice(i, i + 1_000)), [])) {
       if (safe(() => hasFaded(rowToPhysics(r), day), false)) fadedIds.add(r.id);
@@ -1774,8 +1807,8 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
    * itself or newer (2026-12-22): "with sugar" folded beside "never with sugar"
    * is alike in every word but the one that changed.
    */
-  const saidAlready = (id: string, like: Likeness): boolean =>
-    keptLikeness.some((k) => alike(k.like, like) >= FACTS_NEAR_DUPLICATE && !(standsIn(k.id) !== null && moment(id) >= moment(k.id)));
+  const saidAlready = (id: string, like: Likeness, among: readonly { readonly id: string; readonly like: Likeness }[] = keptLikeness): boolean =>
+    among.some((k) => alike(k.like, like) >= FACTS_NEAR_DUPLICATE && !(standsIn(k.id) !== null && moment(id) >= moment(k.id)));
   // "SAME AS" LINKS (S2, 2026-12-20): both memories stay, and a link never
   // hides words. A matched memory linked to a result already kept is never
   // left out as a near-duplicate: it is a result of its own, each marked
@@ -1783,7 +1816,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   // (`sameTogether`). Only a true near-copy folds (`sameWordsExactly`): the
   // same words in the same order, the same title, speaker, status and dates;
   // it is named under the result ("also heard via"), its words being there.
-  const sameOf = safe(() => store.sameLinksOf(main.map((c) => c.id)), new Map<string, SameLink[]>());
+  const sameOf = safe(() => store.sameLinksOf(mine), new Map<string, SameLink[]>());
   const keptIds = new Set<string>();
   /** What a fold compares beside the words: the row's facts and whether it is an open item. */
   const foldFacts = (id: string): (RecallRow & { readonly open: boolean }) | undefined => {
@@ -1807,6 +1840,10 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   // for near-duplicates too; the order, and so every page, is unchanged.
   const need = page * FACTS_PAGE_SIZE + FACTS_TAIL_SIZE;
   let walked = 0;
+  /** Alike to an older folded memory only: shown after what has a place. */
+  const late: Candidate[] = [];
+  /** Summaries left out as near-duplicates whose parts matched. */
+  const orphans: string[] = [];
   for (const c of main) {
     if (kept.length >= need) break;
     walked += 1;
@@ -1840,15 +1877,92 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
       keptIds.add(c.id);
       continue;
     }
-    if (saidAlready(c.id, toks)) {
-      duplicates += 1;
+    if (keptLikeness.some((k) => alike(k.like, toks) >= FACTS_NEAR_DUPLICATE)) {
+      if (saidAlready(c.id, toks)) duplicates += 1;
+      else late.push(c);
+      // Its parts may still say something else.
+      if (groups.has(c.id)) orphans.push(c.id);
       continue;
     }
     kept.push(c);
     keptLikeness.push({ id: c.id, like: toks });
     keptIds.add(c.id);
   }
-  const matched = kept.length + (main.length - walked);
+  // ── a folded memory in its summary's place, never in a live one's ─────
+  // (2026-12-22, lightly held.) `kept` is the page as the summaries stand on
+  // it. In each summary's place goes what matched best of it and its parts; the
+  // others wait for room (`behind`), after everything that has a place, so no
+  // part ever takes a live memory's. First of those the summaries that lost
+  // their place, which are live; then, last to be dropped first, a part with
+  // no newer part beside it, an older part, and a part whose summary or newer
+  // part is already shown.
+  const places: Candidate[] = [];
+  const waiting: Candidate[] = [...late];
+  const placedLike: { readonly id: string; readonly like: Likeness }[] = [];
+  for (const c of [...kept, ...main.slice(walked)]) {
+    const group = groups.get(c.id) ?? [];
+    let first = group[0] ?? c;
+    if (places.length < need) {
+      // One alike to what is placed already would waste the place: the next, else the summary, as it stood.
+      const like = (x: Candidate): Likeness | null => {
+        const doc = read(x.id);
+        return doc === null ? null : likeness(doc);
+      };
+      const fits = (x: Candidate): boolean => {
+        const l = like(x);
+        return l !== null && !saidAlready(x.id, l, placedLike);
+      };
+      if (group.length > 0) first = group.find(fits) ?? c;
+      const l = like(first);
+      if (l !== null) placedLike.push({ id: first.id, like: l });
+    }
+    places.push(first);
+    if (thin !== null && thin.ids.includes(c.id)) {
+      // What lies inside a window lifted for want of matches is shown before a line; the others would fall behind it.
+      thin = { ...thin, ids: [...thin.ids, first.id] };
+      continue;
+    }
+    waiting.push(...group.filter((x) => x.id !== first.id));
+  }
+  for (const id of orphans) waiting.push(...(groups.get(id) ?? []).filter((x) => x.id !== id));
+  const placed = new Set(places.map((c) => c.id));
+  const newerIn = (c: Candidate, ids: Iterable<string>): boolean => {
+    const into = standsIn(c.id);
+    for (const id of ids) if (id !== c.id && standsIn(id) === into && moment(id) > moment(c.id)) return true;
+    return false;
+  };
+  const siblings = new Map<string, string[]>();
+  for (const c of [...places, ...waiting]) {
+    const into = standsIn(c.id);
+    if (into !== null) siblings.set(into, [...(siblings.get(into) ?? []), c.id]);
+  }
+  const turn = new Map<string, number>();
+  for (const c of waiting) {
+    const into = standsIn(c.id);
+    const kin = into === null ? [] : (siblings.get(into) ?? []);
+    turn.set(
+      c.id,
+      into === null || groups.has(c.id) ? 0 : placed.has(into) || newerIn(c, kin.filter((id) => placed.has(id))) ? 3 : newerIn(c, kin) ? 2 : 1,
+    );
+  }
+  waiting.sort((a, b) => (turn.get(a.id) ?? 0) - (turn.get(b.id) ?? 0) || order(a, b));
+  const behind: Candidate[] = [];
+  for (const c of waiting) {
+    // Near-duplicates are looked for as far as this page needs, as above.
+    if (places.length + behind.length < need) {
+      const doc = read(c.id);
+      if (doc === null) continue;
+      const like = likeness(doc);
+      if (saidAlready(c.id, like, placedLike)) {
+        duplicates += 1;
+        continue;
+      }
+      placedLike.push({ id: c.id, like });
+    }
+    behind.push(c);
+  }
+  const listed = [...places, ...behind];
+  const matched = listed.length;
   if (unreadable > 0) blocked("unreadable");
   if (duplicates > 0) blockedBy["near-duplicate"] = duplicates;
   if (weak > 0) blockedBy["weak"] = weak;
@@ -1872,15 +1986,14 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     }
     return out;
   };
-  const inside = new Set(thin?.ids ?? []);
   const shown = newestPartFirst(
-    sameTogether(kept.slice((page - 1) * FACTS_PAGE_SIZE, page * FACTS_PAGE_SIZE), sameOf),
-    (c) => `${String(inside.has(c.id))} ${String(outsideAhead(c))}`,
+    sameTogether(listed.slice((page - 1) * FACTS_PAGE_SIZE, page * FACTS_PAGE_SIZE), sameOf),
+    (c) => `${String(thin?.ids.includes(c.id) === true)} ${String(outsideAhead(c))}`,
   );
   const pages = Math.max(1, Math.ceil(matched / FACTS_PAGE_SIZE));
   // Faded among the matched: those kept, and those past the walk (not yet
   // checked for near-duplicates, as `matched` counts them).
-  const fadedMatched = [...kept, ...main.slice(walked)].filter((c) => fadedIds.has(c.id)).length;
+  const fadedMatched = listed.filter((c) => fadedIds.has(c.id)).length;
 
   /**
    * May this asker be told this id exists? A pair line names its other side
@@ -2002,7 +2115,8 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
       keptLikeness.push({ id: c.id, like: toks });
       picks.push(c);
     }
-    for (const c of picks) {
+    for (const pick of picks) {
+      const c = inPlace(pick);
       const r = rows.get(c.id) as RecallRow;
       const faded = r.type === "memory" && safe(() => hasFaded(store.physicsOf(c.id), day), false);
       before.push(factItem(ctx, c, r, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, null, canName, faded, partInfo(c.id), dueLine(r, undefined)));
@@ -2098,11 +2212,12 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
         for (const c of picks) tw1.add(c);
       }
     }
-    for (const c of picks) {
+    for (const pick of picks) {
+      const c = inPlace(pick, (x) => (after ? afterWindow(x, window as DayWindow, zone) : beforeWindow(x, window as DayWindow, zone, chapterDates, repeats)));
       const r = rows.get(c.id) as RecallRow;
       const faded = r.type === "memory" && safe(() => hasFaded(store.physicsOf(c.id), day), false);
       const item = factItem(ctx, c, r, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, null, canName, faded, partInfo(c.id), dueLine(r, undefined));
-      before.push(tw1.has(c) ? item : { ...item, edge: true });
+      before.push(tw1.has(pick) ? item : { ...item, edge: true });
     }
   }
   // ── a window still to come that holds nothing (OM27-A fix round) ──────
@@ -2152,7 +2267,8 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     if (picks.length > 0) {
       beforeOf = earlier.length;
       toldAhead = true;
-      for (const c of picks) {
+      for (const pick of picks) {
+        const c = inPlace(pick, (x) => beforeWindow(x, fenced, zone, chapterDates, repeats));
         const r = rows.get(c.id) as RecallRow;
         const faded = r.type === "memory" && safe(() => hasFaded(store.physicsOf(c.id), day), false);
         before.push(factItem(ctx, c, r, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, null, canName, faded, partInfo(c.id), dueLine(r, undefined)));
@@ -2160,7 +2276,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     }
   }
   // The title tail: the next matches, one line each, from what the walk kept.
-  const tail: FactTailItem[] = kept.slice(page * FACTS_PAGE_SIZE, page * FACTS_PAGE_SIZE + FACTS_TAIL_SIZE).map((c) => {
+  const tail: FactTailItem[] = listed.slice(page * FACTS_PAGE_SIZE, page * FACTS_PAGE_SIZE + FACTS_TAIL_SIZE).map((c) => {
     const r = rows.get(c.id) as RecallRow;
     const doc = read(c.id) as { title: string | null; body: string };
     const title = shownTitle(r.title ?? doc.title);
