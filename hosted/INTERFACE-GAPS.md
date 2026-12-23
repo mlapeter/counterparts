@@ -81,6 +81,23 @@
      configured; their 0.5 names unverified without the binary);
    - **whether the real binary's TXID rises within one look** after a heartbeat: the drill saw rises within 60 s, so
      ten minutes is wide, but the first deploy should show `backups: ok` past the 30-minute mark (RUNBOOK §5.6).
+   - **Closed 2026-12-22: what the real binary does with a `-wal` folded or cut while it was down.** It notices, and
+     nothing was lost. Closing a store folds its `-wal` into the file and empties it (`db.ts#foldWal`), and with no
+     Litestream holding the file nothing stops that, so the frames written meanwhile are gone from the `-wal` before
+     Litestream sees them. Tried with the pinned 0.5.17 in this image against the drill's local S3 (SSE-C): Litestream
+     killed (SIGKILL) and kept from starting, memories and invites written, the store closed by the server's own idle
+     close (set to 3 s for this), `accounts.sqlite` folded, Litestream let back, its upload waited for, the container
+     killed, the volume deleted, and everything restored with `recover-keys` and `RESTORE_ON_BOOT=1`. Every row of
+     the control databases and both stores (the full-text index's own tables aside) was then compared with the lost
+     volume's.
+     - `-wal` shorter afterwards than Litestream's old position: 4 trials. Gone or empty: 3. Longer, where an old
+       position could look right: 5. Litestream never stopped: 3.
+     - The server from before the failed-launch fix, with Litestream killed six times in a row and the server's own
+       waits of 1 to 32 s: 3 trials, 18 exits.
+     - Every trial gave back every answered memory, person and invite. The one row that differed was the
+       `accounts.sqlite` heartbeat, a time the restored server writes itself.
+     - Not tried: R2 itself, the full 60 s wait, a fold of `oauth.sqlite`, and a volume lost BEFORE Litestream is back
+       and has uploaded. What was written while it was down is then on the volume only, and is lost with it.
 8. **Alerts** (DESIGN §7.1: lag, volume full, 5xx rate, sidecar restarts), and the Fly fallback. Railway's built-in
    notifications (crash, failed deploy, usage, monitors) are the first layer (RUNBOOK, "Railway's notifications"); no
    sender of our own. The `backup.uploads.stale` line is there for a log alert when one exists; nothing reads it yet.

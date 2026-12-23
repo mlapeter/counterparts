@@ -657,6 +657,16 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       and memories outside the 24 h purge. `overrides/` is never touched.
 
     The restore CLI never restores a tombstoned store.
+31a2. **A server never starts without Litestream, and never stops for it** (2026-12-22; `backup.ts#LitestreamSidecar`,
+    `Backups#release`). "Can't be started" is a missing program, one it may not run, or no memory or process for it.
+    - Every start with backups on refuses (`did not start: Litestream couldn't be started (<code>)`), before it
+      listens: a first start, a restart and a `RESTORE_ON_BOOT` start alike. `migrate-keys`' control re-key stops too.
+      `BACKUPS=off` starts no Litestream.
+    - A server already running stays up. A failed launch is an exit: the same back-off (1 s, doubling to a minute, by
+      the last hour's count), one timer however many reloads ask. `/readyz` says `backups: down` until it runs. The log
+      has one `sidecar.launch.failed code=<code>` when it begins or the code changes, and `sidecar.start` when it's over.
+    - Meanwhile a new store's key goes to the bucket as always (we put it, not Litestream), and the configuration is
+      rewritten; the next launch reads it as it is then.
 31b. **No sidecar until start-up's restores are done** (`Backups.hold`/`release`): a pending delete finished at
     start-up writes the configuration but starts nothing.
 31c. **Account events and a deleted account's tombstone are kept 365 days, then erased** (AR1, Mike 2026-11-10;
@@ -726,10 +736,13 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       `App.nothingToRestore(storeId, rel?)` answers the same for a product's own door (replica objects only, one
       LIST; with `rel`, one of its `tenantDatabases`). With backups off it answers FALSE and the start says nothing:
       with no bucket to look in it can't tell, and "can't tell" never reads as "nothing to lose".
-33. **`/readyz`** answers `200` only when start-up finished, the control databases answer, the key ring opened every
-    key, and (with backups on) the sidecar is up or reloading AND uploads are landing. Otherwise it answers `503`.
+33. **`/readyz`** answers `200` only when start-up finished, the control databases answer, their files and
+    `keys.sqlite` can still be opened and read (a fresh, read-only look), the key ring opened every key, and (with
+    backups on) the sidecar is up or reloading AND uploads are landing. Otherwise it answers `503`.
     The body is the check names and their words (`ok`, `off`, `down`, `starting`, `stale`): no id, no key, no
     message. `/healthz` stays liveness only.
+    - A fresh look that fails logs `[hosted] error readyz.look.failed check=<control|keys> code=<SQLite's>` once,
+      when it starts or its code changes: never the message, which can hold a path.
     - `backups: stale` (G3, 2026-11-04; `backup.ts#UploadWatch`): every 10 minutes the server LISTs
       `control/accounts.sqlite/` for its highest LTX TXID, then writes one row of `accounts.sqlite` (`heartbeat`,
       no person in it) for the next look to find. No rise for 30 minutes is `stale`. A start's grace: the clock
