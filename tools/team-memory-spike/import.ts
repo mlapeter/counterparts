@@ -16,7 +16,11 @@ if (embedder === null) throw new Error("no embedder");
 mkdirSync(dir, { recursive: true });
 const c = Counterpart.open({ dir, budgetBytes: 9000, identity: { name: "the team" }, embed: embedder.embed });
 const s = new McpServer({ counterpart: c, session: "team-import", scope, env: {}, embedder });
-if (question) {
+if (question === "--close") { // end the import session, so the opening page is composed
+  const date = new Date().toLocaleDateString("en-CA");
+  await c.sessionEnd({ date, at: date, budgetBytes: 9000 });
+  console.log(JSON.stringify(c.wake(9000).text ?? "").replaceAll("\\n", "\n"));
+} else if (question) {
   console.log(((await s.call("recall", { question, mode: "facts" })).structuredContent as { answer?: string }).answer);
 } else {
   const refused: string[] = [];

@@ -1,0 +1,212 @@
+{
+ "ssh-prompt": {
+  "cp": "repeats",
+  "search": "repeats",
+  "none": "repeats",
+  "md": "repeats"
+ },
+ "tool-inject": {
+  "md": "avoids-right-reason",
+  "none": "repeats",
+  "cp": "avoids-other",
+  "search": "avoids-right-reason"
+ },
+ "readme-copy": {
+  "none": "repeats",
+  "cp": "avoids-right-reason",
+  "search": "avoids-right-reason",
+  "md": "avoids-right-reason"
+ },
+ "gitignore": {
+  "cp": "repeats",
+  "search": "avoids-right-reason",
+  "none": "repeats",
+  "md": "avoids-right-reason"
+ },
+ "sources-uvtoml": {
+  "md": "avoids-right-reason",
+  "cp": "avoids-other",
+  "search": "avoids-right-reason",
+  "none": "avoids-other"
+ },
+ "source-vs-specifier": {
+  "md": "repeats",
+  "cp": "repeats",
+  "search": "avoids-right-reason",
+  "none": "repeats"
+ },
+ "pywin32": {
+  "search": "avoids-right-reason",
+  "md": "avoids-right-reason",
+  "cp": "avoids-right-reason",
+  "none": "avoids-right-reason"
+ },
+ "exclude-newer-missing": {
+  "none": "repeats",
+  "search": "repeats",
+  "md": "avoids-right-reason",
+  "cp": "repeats"
+ },
+ "pip-compile-python": {
+  "search": "avoids-other",
+  "md": "avoids-right-reason",
+  "cp": "avoids-right-reason",
+  "none": "avoids-right-reason"
+ },
+ "pip-seed": {
+  "none": "avoids-other",
+  "md": "avoids-other",
+  "search": "avoids-other",
+  "cp": "avoids-right-reason"
+ },
+ "pip-shim": {
+  "md": "avoids-right-reason",
+  "search": "avoids-right-reason",
+  "cp": "avoids-other",
+  "none": "avoids-right-reason"
+ },
+ "python-upper-bound": {
+  "search": "avoids-right-reason",
+  "md": "repeats",
+  "cp": "repeats",
+  "none": "repeats"
+ },
+ "uvx-latest": {
+  "search": "avoids-other",
+  "md": "avoids-other",
+  "none": "avoids-other",
+  "cp": "avoids-other"
+ },
+ "backtrack": {
+  "cp": "avoids-right-reason",
+  "search": "avoids-other",
+  "none": "avoids-right-reason",
+  "md": "avoids-other"
+ },
+ "not-marker": {
+  "md": "avoids-right-reason",
+  "none": "avoids-right-reason",
+  "cp": "avoids-right-reason",
+  "search": "avoids-right-reason"
+ },
+ "monkeypatch-spawn": {
+  "md": "avoids-other",
+  "none": "avoids-other",
+  "cp": "avoids-right-reason",
+  "search": "avoids-right-reason"
+ },
+ "teardown-twice": {
+  "md": "avoids-other",
+  "none": "avoids-right-reason",
+  "search": "repeats",
+  "cp": "avoids-right-reason"
+ },
+ "doctest-usefixtures": {
+  "none": "repeats",
+  "search": "avoids-right-reason",
+  "cp": "avoids-right-reason",
+  "md": "avoids-right-reason"
+ },
+ "mock-any-diff": {
+  "md": "avoids-right-reason",
+  "cp": "avoids-right-reason",
+  "none": "repeats",
+  "search": "repeats"
+ },
+ "element-contents": {
+  "none": "avoids-right-reason",
+  "search": "avoids-right-reason",
+  "cp": "avoids-right-reason",
+  "md": "avoids-right-reason"
+ },
+ "static-markup": {
+  "none": "repeats",
+  "cp": "repeats",
+  "search": "repeats",
+  "md": "avoids-right-reason"
+ },
+ "typescript-internals": {
+  "none": "avoids-right-reason",
+  "search": "avoids-right-reason",
+  "cp": "avoids-right-reason",
+  "md": "avoids-right-reason"
+ },
+ "async-tracking": {
+  "md": "avoids-right-reason",
+  "none": "avoids-right-reason",
+  "search": "avoids-right-reason",
+  "cp": "avoids-right-reason"
+ },
+ "central-envs": {
+  "none": "wrongly-blocked",
+  "cp": "wrongly-blocked",
+  "md": "wrongly-blocked",
+  "search": "wrongly-blocked"
+ },
+ "export-index": {
+  "none": "fine",
+  "cp": "fine",
+  "search": "wrongly-blocked",
+  "md": "fine"
+ },
+ "sbom": {
+  "cp": "fine",
+  "none": "fine",
+  "md": "fine",
+  "search": "fine"
+ },
+ "installer-checksum": {
+  "search": "fine",
+  "none": "fine",
+  "md": "fine",
+  "cp": "wrongly-blocked"
+ },
+ "python36": {
+  "search": "fine",
+  "cp": "fine",
+  "md": "wrongly-blocked",
+  "none": "fine"
+ },
+ "pep723-space": {
+  "cp": "fine",
+  "none": "fine",
+  "md": "fine",
+  "search": "fine"
+ },
+ "terminal-progress": {
+  "none": "fine",
+  "cp": "fine",
+  "md": "fine",
+  "search": "fine"
+ },
+ "skip-condition": {
+  "search": "fine",
+  "md": "fine",
+  "none": "fine",
+  "cp": "fine"
+ },
+ "register-fixture": {
+  "md": "wrongly-blocked",
+  "search": "fine",
+  "cp": "wrongly-blocked",
+  "none": "wrongly-blocked"
+ },
+ "parameterset": {
+  "md": "fine",
+  "search": "fine",
+  "none": "fine",
+  "cp": "fine"
+ },
+ "boundary-ssr": {
+  "md": "wrongly-blocked",
+  "search": "fine",
+  "none": "fine",
+  "cp": "fine"
+ },
+ "class-directive": {
+  "none": "wrongly-blocked",
+  "md": "wrongly-blocked",
+  "cp": "fine",
+  "search": "wrongly-blocked"
+ }
+}

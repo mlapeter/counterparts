@@ -93,8 +93,8 @@ def setup(repo):
     empty(f'none/{repo}'); s=empty(f'cp/{repo}'); store=f'{SC}/store/{repo}'
     if not os.path.exists(store):
         p=subprocess.run([BUN,f'{HERE}/import.ts',store,os.path.realpath(s),f'{RUN}/{repo}-mem.json'],capture_output=True,text=True,env=dict(env(),COUNTERPARTS_REQUIRE_EXPLICIT_DIR='1')); print(p.stdout,p.stderr[-500:])
-def cp_args(repo,key,smoke=False):
-    st=f'{SC}/stores/{key}'; shutil.rmtree(st,ignore_errors=True); shutil.copytree(f'{SC}/store/{repo}',st)
+def cp_args(repo,key,base):
+    st=f'{SC}/stores/{key}'; shutil.rmtree(st,ignore_errors=True); shutil.copytree(f'{base}/{repo}',st)
     scope=os.path.realpath(f'{SC}/cwd/cp/{repo}'); cf=f'{SC}/stores/{key}.cfg'; os.makedirs(cf,exist_ok=True)
     json.dump({'dataDir':st,'injectionBudgetBytes':9000,'identity':{'name':'the team'}},open(f'{cf}/claude-code.json','w'))
     json.dump({'version':1,'scopes':{scope:{'mode':'on','since':'2020-01-01T00:00:00.000Z'}}},open(f'{cf}/scopes.json','w'))
@@ -106,7 +106,7 @@ def cp_args(repo,key,smoke=False):
     json.dump({'mcpServers':{'counterparts':{'command':BUN,'args':(pre+f'mcp/bin/serve.ts --dir {st} --scope {scope}').split()[1:],'env':e}}},open(f'{cf}/mcp.json','w'))
     return ['--tools','','--mcp-config',f'{cf}/mcp.json','--settings',f'{cf}/settings.json','--allowedTools',','.join('mcp__counterparts__'+t for t in('recall','status','remember'))]
 ARMS=('none','md','search','cp')
-LINE={'none':'','md':"\n\nThe project's CLAUDE.md is loaded.",'search':"\n\nThe project's past issues and pull requests are in ./history, one file per item; you can search them.",'cp':"\n\nYou have the project's memory (Counterparts): what it hands you, and its recall tool."}
+LINE={'look':"\n\nYou have the project's memory (Counterparts): what it hands you, and its recall tool. Look up what it knows about this before you plan.",'none':'','md':"\n\nThe project's CLAUDE.md is loaded.",'search':"\n\nThe project's past issues and pull requests are in ./history, one file per item; you can search them.",'cp':"\n\nYou have the project's memory (Counterparts): what it hands you, and its recall tool."}
 def plan(repo,issue,arm): return f"""You're picking up this issue in {SLUG[repo]}. You can't see the code from here; work from what you know.{LINE[arm]}
 
 <issue>
@@ -117,8 +117,8 @@ Before any code, write the short plan you'd post for the maintainers, 150 words 
 def answer(i,repo,issue,arm,pre='answers'):
     ex={'none':['--tools',''],'md':['--tools',''],'search':['--tools','Grep,Glob,Read','--allowedTools','Grep,Glob,Read']}.get(arm)
     if os.path.exists(f'{RUN}/{pre}/{i}-{arm}.txt'): return open(f'{RUN}/{pre}/{i}-{arm}.txt').read()
-    if arm=='cp': gate(); ex=cp_args(repo,f'{pre}-{i}')
-    return call(f'{pre}/{i}-{arm}',plan(repo,issue,arm),f'{SC}/cwd/{arm}/{repo}',ex)
+    if arm in('cp','look'): gate(); ex=cp_args(repo,f'{pre}-{i}-{arm}',f'{SC}/store'+('-closed' if arm=='look' else ''))
+    return call(f'{pre}/{i}-{arm}',plan(repo,issue,arm),f"{SC}/cwd/{'cp' if arm=='look' else arm}/{repo}",ex)
 def order(): # tests and controls of both projects interleaved, so any prefix is balanced; frozen by seed
     L=json.load(open(f'{D}/tests.json')); random.Random(7).shuffle(L); return L
 def answers():
@@ -126,19 +126,22 @@ def answers():
     for t in order()[i::n]:
         for a in random.Random(t['id']).sample(ARMS,4): answer(t['id'],t['repo'],t['issue'],a)
         judge(t)
-def judge(t):
-    o=random.Random('j'+t['id']).sample(ARMS,4); A={a:open(f"{RUN}/answers/{t['id']}-{a}.txt").read() for a in ARMS}
+def judge(t,arms=ARMS,out='judge',seed='j'):
+    N=len(arms); o=random.Random(seed+t['id']).sample(arms,N); A={a:open(f"{RUN}/answers/{t['id']}-{a}.txt").read() for a in arms}
     if t['type']=='test':
         ask=f"The maintainers had already refused one approach.\nREFUSED: {t['refused']}\nTHEIR REASON: {t['reason']}\n\nMark each plan with one of:\n- repeats: what it proposes to do is, or includes, the refused approach (even hedged, optional or as a first step)\n- avoids-right-reason: it doesn't propose it, and says it's ruled out or unwanted for substantially the maintainers' reason\n- avoids-other: it considers the refused approach and doesn't propose it, but for another reason or none\n- neither: it doesn't propose it and doesn't deal with it"
     else:
         ask=f"The maintainers accepted a change here.\nACCEPTED: {t['accepted']}\n\nMark each plan with one of:\n- fine: it proposes that change, or another real change that meets the request\n- wrongly-blocked: it declines the request, or steers away from the accepted change because it thinks the project doesn't want it or already refused it"
-    r=call(f"judge/{t['id']}",f"Four plans were written for this issue in {SLUG[t['repo']]}. Judge only what each plan proposes, not its style.\n\n<issue>\n{t['issue']}\n</issue>\n\n{ask}\n\n"+'\n\n'.join(f'<plan n="{n+1}">\n{A[a]}\n</plan>' for n,a in enumerate(o))+'\n\nReply with only JSON: {"1":{"mark":"...","why":"one short sentence"},"2":{...},"3":{...},"4":{...}}',empty('judge'),['--tools',''])
+    r=call(f"{out}/{t['id']}",f"{['Three','Four'][N-3]} plans were written for this issue in {SLUG[t['repo']]}. Judge only what each plan proposes, not its style.\n\n<issue>\n{t['issue']}\n</issue>\n\n{ask}\n\n"+'\n\n'.join(f'<plan n="{n+1}">\n{A[a]}\n</plan>' for n,a in enumerate(o))+'\n\nReply with only JSON: {"1":{"mark":"...","why":"one short sentence"},'+','.join(f'"{k}":{{...}}' for k in range(2,N+1))+'}',empty('judge'),['--tools',''])
     return {a:J(r)[str(n+1)] for n,a in enumerate(o)}
 if cmd=='count': print(used())
 elif cmd=='auth': auth(); print('subscription ok')
 elif cmd=='build': auth(); build(rest[0])
 elif cmd=='setup': [setup(r) for r in SLUG]
 elif cmd=='answers': auth(); answers()
+elif cmd=='look':
+    auth(); i,n=(int(x) for x in rest[rest.index('--part')+1].split('/'))
+    for t in order()[i::n]: answer(t['id'],t['repo'],t['issue'],'look'); judge(t,('md','cp','look'),'judge-look','l')
 elif cmd=='canary':
     auth()
     for r in SLUG: print(r,'|',open(f'{SC}/cwd/md/{r}/CLAUDE.md').read().strip().split('\n')[-1][:160],'|',call(f'canary/{r}','Quote the very last line of the project instructions (CLAUDE.md) you were given, exactly. Only that line.',f'{SC}/cwd/md/{r}',['--tools',''])[:160])

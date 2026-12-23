@@ -48,3 +48,15 @@ pytest gave 19. Tests that exist only as a pull request, and three more, have th
 controls are ideas the maintainers were cool about, or hadn't agreed to, before the cut-off and accepted after it. One
 test is "same thread" (the pytest diff of mock.ANY). The shared history is 1,026 items for uv, 429 for pytest, about 400
 for svelte.
+
+---
+# Added after the result (the verdict above stands)
+
+First run: Counterparts repeated 6 of 23 refused ideas, the CLAUDE.md 3, search 5, nothing 10. Fail. With the CLAUDE.md at 3, no
+version of Counterparts could lead by 15 points on these tests. Two things to learn from, run once, exploratory only:
+- **My setup mistake:** the import never closed a session, so Counterparts' opening page was empty ("No briefing has been
+  composed yet"). The follow-up closes one, so the page is composed.
+- **It rarely looked:** the refusal was in memory for 22 of 23 tests, but the agent called recall in 5.
+Follow-up arm `look`: same entries, page composed, and one more sentence in the prompt: "Look up what it knows about this
+before you plan." All 35 issues, one answer each; a new judge call sees `look` beside the first run's CLAUDE.md and
+Counterparts plans, shuffled. Both changes are made together, so it can't say which one helped.
