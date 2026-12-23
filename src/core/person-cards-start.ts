@@ -17,8 +17,9 @@
 import type { Counterpart } from "./counterpart.js";
 import type { CardsAtStart } from "./counterpart-types.js";
 import { laneHeading, moreLine, resealed } from "./self/briefing.js";
-import { OWNER_CARD_ID, cardPeople, cardRecord, ownerCoreId, quietPeople, readPersonCard } from "./person-card.js";
+import { OWNER_CARD_ID, cardPeople, cardRecord, confidenceRow, isCardFact, nameWords, ownerCoreId, quietPeople, readPersonCard } from "./person-card.js";
 import type { PersonCard, PersonCardFact, QuietPeople, Relation } from "./person-card.js";
+import { FAMILY, Holds, cardsStart, holding } from "./person-hold.js";
 import { CARDS_START_HEADER, CARD_LIMITS, contentWords, factLine, openHere, shared, usable } from "./person-cards-show.js";
 import type { Picked } from "./person-cards-show.js";
 import { byteLength } from "./self/identity.js";
@@ -36,9 +37,6 @@ export interface ClosePerson {
   readonly all: number;
   readonly card: PersonCard;
 }
-
-/** Who is always near, whatever the month held: partner, then children. */
-const FAMILY: readonly (Relation | null)[] = ["partner", "child"];
 
 /**
  * WHO IS CLOSE, nearest first: partner and children, then the people most of
@@ -110,14 +108,40 @@ export interface StartSeats {
 export function startSeats(cp: Counterpart, wake: string, at: CardsAtStart & { readonly scope?: string }): StartSeats {
   const allow = openHere(cp.store, at.scope, at.foldersOn);
   const said = saidIn(`${wake}\n${cp.selfPage()?.body ?? ""}`);
-  const keep = (f: PersonCardFact, name: string): boolean => !said(f, name);
+  const keep = (f: PersonCardFact, name: string): boolean => !said(f, name) && fresh?.(f, name) !== true;
   const row = ownerCoreId(cp.store);
   const name = row === null ? "" : (cp.schemas.entity(row)?.name.trim() ?? "");
-  const quiet = quietPeople(cp.store, { atStart: true });
+  const quiet = new Map(quietPeople(cp.store, { atStart: true }));
+  let news: ((f: PersonCardFact, card: string) => boolean) | null = null;
+  if (holding(cp.store)) {
+    // Not before the nights have read what was told of the people here before the switch (decision 24).
+    if (cardsStart(cp.store).ready === undefined) return { people: [] };
+    const holds = new Holds(cp.store);
+    const carded = holds.carded();
+    // Held: left out whole, and off everybody else's card, as someone is whose loss no night has read.
+    for (const id of carded) {
+      if (!quiet.has(id) && holds.of(id).length > 0) quiet.set(id, { state: "waiting", names: nameWords(cp.store.row(id)), since: 0, why: [], read: false, loss: [], held: false });
+    }
+    news = (f, card) => toldSince(cp, f, card, new Set([...carded, row ?? ""]));
+  }
+  const fresh = news;
   const own = name.length === 0 ? [] : (readPersonCard(cp.store, OWNER_CARD_ID, { allow, quiet })?.facts ?? []).filter((f) => usable(f) && keep(f, name));
   return {
     people: [...(own.length === 0 ? [] : [{ id: OWNER_CARD_ID, name, facts: own }]), ...closestPeople(cp, { allow, keep, quiet }).map((p) => ({ id: p.id, name: p.name, facts: p.card.facts }))],
   };
+}
+
+/** Does this fact name someone with no card of their own, of whom something was told since it was written? No night reads that for them. */
+function toldSince(cp: Counterpart, f: PersonCardFact, name: string, cards: ReadonlySet<string>): boolean {
+  const at = cp.store.row(f.id)?.created_at ?? 0;
+  return cp.schemas.subjectsIn(f.text).some((id) => {
+    const row = cp.store.row(id);
+    if (cards.has(id) || row === undefined || cardRecord(cp.store, id).who === "no" || (row.kind !== "person" && row.subject_kind !== "person") || cp.schemas.entity(id)?.name.trim() === name) return false;
+    return cp.store.memoriesNaming(id).some((m) => {
+      const told = cp.store.row(m);
+      return told !== undefined && confidenceRow(told) && told.source !== "episode" && !isCardFact(told) && Math.max(told.created_at ?? 0, told.updated_at ?? 0) > at;
+    });
+  });
 }
 
 /**

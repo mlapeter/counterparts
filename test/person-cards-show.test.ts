@@ -318,6 +318,8 @@ describe("a card's facts are on the card and nowhere else", () => {
     w.c.store.setMeta(key, JSON.stringify({ ...(JSON.parse(w.c.store.getMeta(key) ?? "{}") as object), checkedAt: Date.now() - 60_000 }));
     const told = JSON.stringify(await server.call("remember", { content: later, said_by: "owner" }));
     expect(told).not.toContain(fact);
+    // As once a night has said it changes nothing else here.
+    w.read();
     const got = await doors(S2);
     for (const [door, text] of Object.entries(got)) {
       expect(`${door} ${text}`).not.toContain(FACT);

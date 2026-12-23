@@ -54,6 +54,8 @@ export function setCardsWriting(store: Pick<Store, "getMeta" | "setMeta">, value
 export const OWNER_CARD_ID = "owner";
 /** One person's record: `person.card.<id>`. */
 export const PERSON_CARD_PREFIX = "person.card.";
+/** The store's own word for the showing switch (`person-cards-show.ts`); anything but the two modes reads as off. */
+export const CARDS_SHOW_KEY = "people.cards.show";
 /** Memories the night judged confided that the words alone don't show (a JSON list of ids). */
 export const HELD_KEY = "person.held";
 /** Things said lately that the night read as "don't repeat that", in words of no list (a JSON list of ids). */
@@ -412,6 +414,35 @@ const wordsOf = (r: { readonly title: string | null; readonly body: string }): s
 
 /** Archived because it was joined to a near-copy, by a night or by the duplicate check: the same thing, said once. */
 const joined = (row: MemoryRow): boolean => row.archived === 1 && ["merged", "dream-merge"].includes(row.archived_reason ?? "");
+
+/** A memory as it stands now: itself, or what replaced it, however many times. */
+export function standing(store: Pick<Store, "row" | "contradictionsOf">, id: string): string {
+  let now = id;
+  for (let k = 0; k < 12; k += 1) {
+    const next = store.row(now)?.superseded_by ?? (store.contradictionsOf([now]).get(now) ?? []).find((p) => p.state === "settled" && p.how !== "open" && p.via === null && p.over === now && p.holds !== null)?.holds ?? null;
+    if (next === null) break;
+    now = next;
+  }
+  return now;
+}
+
+export const NOT_SURNAMES = new Set("I Monday Tuesday Wednesday Thursday Friday Saturday Sunday January February March April May June July August September October November December".split(" "));
+
+/**
+ * IS THIS CLEARLY ABOUT THEM? A card called by one name ("Theo") is linked to
+ * every Theo. A memory that gives that name a surname the card doesn't have
+ * ("Theo Vance's new record") may be about somebody else: left out.
+ */
+export function clearlyAbout(text: string, name: string, aliases: readonly string[]): boolean {
+  if (/\s/u.test(name.trim())) return true;
+  const known = new Set(aliases.flatMap((a) => a.toLowerCase().split(/\s+/u)));
+  const esc = name.trim().replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  for (const m of text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${esc}[^\\S\\n]+(\\p{Lu}[\\p{L}'’-]+)`, "gu"))) {
+    const next = (m[1] as string).replace(/['’]s$/u, "");
+    if (!NOT_SURNAMES.has(next) && !known.has(next.toLowerCase())) return false;
+  }
+  return true;
+}
 
 /**
  * ONE READER OVER ONE STORE, for a card and for the night: the removed and held

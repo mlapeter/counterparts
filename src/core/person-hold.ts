@@ -1,0 +1,226 @@
+/**
+ * NEWS NO NIGHT HAS READ HOLDS THE CARD (PEOPLE-2, decision 24; only for
+ * `named-and-start`). A card is what a night wrote. Told something since, it may
+ * be wrong, in words no list knows. So for each person with a card, not for the
+ * card's last reading: is there a memory about them, as it reads now, that no
+ * night has answered for?
+ *
+ *   - AT THE START they are left out whole, and other cards don't speak of them.
+ *   - NAMED, one line says the card may not be current, the same whatever the
+ *     reason, with what was told since if all of it can be shown.
+ *
+ * What a night can read is released once the night has read it and given them an
+ * entry. What it can't write from (told in confidence, unclear who is meant, too
+ * long) is released only by its answer: it changes nothing. Summaries, dreams
+ * and reflections hold nobody, and neither does what a night wrote.
+ *
+ * The record keeps ids, a hash of the words and the answer: never the words.
+ */
+import { namesPerson } from "./card-words.js";
+import { CARDS_SHOW_KEY, CardChecks, OWNER_CARD_ID, cardPeople, cardRecord, clearlyAbout, confidenceRow, isCardFact, nameWords, quietPeople, standing } from "./person-card.js";
+import type { Relation } from "./person-card.js";
+import { isReaderHostRow } from "./store/index.js";
+import type { MemoryRow, Store } from "./store/index.js";
+import { isTold } from "./told.js";
+
+export const HOLD_PREFIX = "person.hold.";
+/** When the switch was first seen by a night, when what was older had been read, and when names were last looked for. */
+export const CARDS_START_KEY = "people.cards.start";
+
+export const HOLD_LIMITS = {
+  /** A longer memory isn't offered to be written from: the night is only asked whether it changes anything. */
+  READ_CHARS: 4_000,
+  /** What a night is asked that of, in characters, everyone together; one longer waits for the owner. */
+  ASK_CHARS: 8_000,
+  /** Memories kept as maybe meaning someone, the newest. */
+  MAYBE: 200,
+} as const;
+
+export const SAYS = ["nothing", "something", "unclear"] as const;
+export type Says = (typeof SAYS)[number];
+export interface Answered {
+  readonly hash: string;
+  readonly says: Says;
+  readonly at: number;
+  /** The night that said it; none when the owner did. */
+  readonly run?: string;
+}
+export interface HoldRecord {
+  /** What a night read and answered for: each memory, with the words it had. */
+  readonly read: Readonly<Record<string, string>>;
+  readonly says: Readonly<Record<string, Answered>>;
+  /** Memories that say their name but belong to nobody: it may be them. */
+  readonly maybe: readonly string[];
+}
+
+const record = (v: unknown): Record<string, never> => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, never>) : {});
+
+export function holdRecord(store: Pick<Store, "getMeta">, id: string): HoldRecord {
+  try {
+    const v = record(JSON.parse(store.getMeta(`${HOLD_PREFIX}${id}`) ?? "null"));
+    const maybe = v["maybe"] as unknown;
+    return { read: record(v["read"]), says: record(v["says"]), maybe: Array.isArray(maybe) ? maybe.filter((x): x is string => typeof x === "string") : [] };
+  } catch {
+    return { read: {}, says: {}, maybe: [] };
+  }
+}
+export function saveHold(store: Pick<Store, "setMeta">, id: string, r: HoldRecord): void {
+  store.setMeta(`${HOLD_PREFIX}${id}`, JSON.stringify(r));
+}
+
+/** Is this rule on? Every part of it asks this first. */
+export function holding(store: Pick<Store, "getMeta">): boolean {
+  return (store.getMeta(CARDS_SHOW_KEY) ?? "").trim() === "named-and-start";
+}
+
+export interface CardsStart {
+  readonly since?: number;
+  readonly ready?: number;
+  readonly looked?: number;
+}
+export function cardsStart(store: Pick<Store, "getMeta">): CardsStart {
+  try {
+    return record(JSON.parse(store.getMeta(CARDS_START_KEY) ?? "null")) as CardsStart;
+  } catch {
+    return {};
+  }
+}
+
+/** One memory that holds someone. */
+export interface News {
+  readonly id: string;
+  readonly row: MemoryRow;
+  /** A night can read it and write from it. Otherwise it is asked only whether it changes anything. */
+  readonly plain: boolean;
+  /** What a night said of it as it reads now; null: nothing yet. */
+  readonly said: Answered | null;
+}
+
+type Told = ReturnType<Store["memoryTextsSince"]>[number];
+
+/** One reader over one store, for a start, a prompt, a night or the list. Make a new one for each. */
+export class Holds {
+  private readonly store: Store;
+  private readonly checks: CardChecks;
+  private readonly closed: ReadonlySet<string>;
+  private readonly givenAway: (text: string, person: string, names: ReadonlySet<string>) => boolean;
+  private texts: readonly Told[] | null = null;
+
+  constructor(store: Store, o: { readonly closed?: ReadonlySet<string>; readonly givenAway?: (text: string, person: string, names: ReadonlySet<string>) => boolean; readonly texts?: readonly Told[] } = {}) {
+    this.store = store;
+    this.checks = new CardChecks(store);
+    this.closed = o.closed ?? new Set();
+    this.givenAway = o.givenAway ?? (() => false);
+    this.texts = o.texts ?? null;
+  }
+
+  /** Who may be held: someone a night has written a card on. The owner isn't. */
+  carded(): string[] {
+    return cardPeople(this.store).filter((id) => {
+      const r = cardRecord(this.store, id);
+      return id !== OWNER_CARD_ID && (r.who === "person" || r.who === "ai") && r.facts.length + r.best.length > 0;
+    });
+  }
+
+  /** What holds this person, oldest first. */
+  of(id: string): News[] {
+    const { store, checks } = this;
+    const person = store.row(id);
+    if (person === undefined || id === OWNER_CARD_ID) return [];
+    const rec = holdRecord(store, id);
+    const names = nameWords(person);
+    const out = new Map<string, News>();
+    const add = (mid: string, linked: boolean): void => {
+      if (out.has(mid)) return;
+      const row = store.row(mid);
+      if (row === undefined || row.archived === 1 || !counts(row) || checks.gone(mid)) return;
+      const s = rec.says[mid];
+      const said = s !== undefined && s.hash === row.content_hash ? s : null;
+      if (said?.says === "nothing" || (linked && said === null && rec.read[mid] === row.content_hash)) return;
+      const plain = linked && said === null && !isReaderHostRow(row) && row.body.length <= HOLD_LIMITS.READ_CHARS && !this.closed.has(mid) && !checks.overtaken(mid) && !checks.confided(mid) && clearlyAbout(wordsOf(row), nameOf(person), aliasesOf(person)) && !this.givenAway(row.body, id, names);
+      out.set(mid, { id: mid, row, plain, said });
+    };
+    const linked = store.memoriesNamingAs(id);
+    const mine = new Set(linked.map((m) => m.id));
+    for (const m of linked) {
+      // Settled as it reads now: the row needn't be looked at.
+      if (rec.says[m.id]?.hash === m.hash ? rec.says[m.id]?.says === "nothing" : m.archived === 0 && rec.read[m.id] === m.hash) continue;
+      if (m.archived === 0) add(m.id, true);
+      else if (rec.says[m.id]?.hash === m.hash && m.superseded_by === null) {
+        // Faded, and a night had said it changes something: that doesn't fade with it.
+        const row = store.row(m.id);
+        if (row !== undefined && row.archived_reason === "pruned" && counts(row) && !checks.gone(m.id)) out.set(m.id, { id: m.id, row, plain: false, said: rec.says[m.id] ?? null });
+      }
+      else if (m.superseded_by !== null) {
+        // Replaced by words that may not name them ("he ..."): those are about them all the same.
+        const now = standing(store, m.id);
+        if (now !== m.id && !mine.has(now)) add(now, false);
+      }
+    }
+    for (const mid of [...rec.maybe, ...this.unlinked(id, names).map((m) => m.id)]) if (!mine.has(mid)) add(mid, false);
+    return [...out.values()].sort((a, b) => (a.row.created_at ?? 0) - (b.row.created_at ?? 0) || (a.id < b.id ? -1 : 1));
+  }
+
+  /** Memories that say this name and are linked to nobody it could be: "Sam", when two are called Sam. */
+  unlinked(id: string, names: ReadonlySet<string>): Told[] {
+    this.texts ??= this.store.memoryTextsSince(cardsStart(this.store).looked ?? this.store.now());
+    const words = [...names].filter((n) => n.length > 2);
+    return this.texts.filter((m) => {
+      const text = wordsOf(m);
+      const low = text.toLowerCase();
+      if (!words.some((n) => low.includes(n)) || !confidenceRow(m) || !namesPerson(text, words)) return false;
+      return !this.store.subjectsOf(m.id).some((s) => s === id || [...nameWords(this.store.row(s))].some((n) => names.has(n)));
+    });
+  }
+}
+
+/** Something told, that can hold somebody: not a chapter, a dream's or a reflection's words, a starter note or a card's own fact. */
+function counts(row: MemoryRow): boolean {
+  return row.type === "memory" && row.body !== "" && row.source !== "episode" && confidenceRow(row) && !isTold(row) && !isCardFact(row);
+}
+
+const wordsOf = (r: { readonly title: string | null; readonly body: string }): string => (r.title === null || r.title.length === 0 ? r.body : `${r.title}\n${r.body}`);
+const metaOf = (row: Pick<MemoryRow, "meta">): Record<string, unknown> => {
+  try {
+    return record(JSON.parse(row.meta ?? "{}"));
+  } catch {
+    return {};
+  }
+};
+const nameOf = (row: MemoryRow): string => {
+  const n = metaOf(row)["name"];
+  return typeof n === "string" ? n : (row.title ?? "");
+};
+const aliasesOf = (row: MemoryRow): string[] => {
+  const a = metaOf(row)["aliases"];
+  return Array.isArray(a) ? a.filter((x): x is string => typeof x === "string") : [];
+};
+
+/** THE OWNER LIFTS IT: what holds this person now changes nothing on their card. A night still reads it. */
+export function liftHold(store: Store, id: string): number {
+  const news = new Holds(store).of(id);
+  if (news.length === 0) return 0;
+  const r = holdRecord(store, id);
+  const at = store.now();
+  saveHold(store, id, { ...r, says: { ...r.says, ...Object.fromEntries(news.map((n) => [n.id, { hash: n.row.content_hash, says: "nothing" as const, at }])) } });
+  return news.length;
+}
+
+/** Who is always near, whatever the month held: partner, then children. */
+export const FAMILY: readonly (Relation | null)[] = ["partner", "child"];
+
+/** Who would have a place at the start, were nobody held: the order a night reads people in. Ids, from the record alone. */
+export function seatOrder(store: Store, recentDays: number, limit: number): string[] {
+  const quiet = quietPeople(store, { atStart: true });
+  const use = new Map(store.peopleUse(store.livedDay() - recentDays).map((p) => [p.id, p]));
+  const ids = cardPeople(store)
+    .filter((id) => {
+      const r = cardRecord(store, id);
+      const state = quiet.get(id)?.state;
+      return id !== OWNER_CARD_ID && r.who === "person" && r.facts.length > 0 && (state === undefined || state === "waiting");
+    })
+    .sort((a, b) => (use.get(b)?.recent ?? 0) - (use.get(a)?.recent ?? 0) || (use.get(b)?.all ?? 0) - (use.get(a)?.all ?? 0) || (a < b ? -1 : 1));
+  const role = (id: string): number => FAMILY.indexOf(cardRecord(store, id).role?.is ?? null);
+  const family = ids.filter((id) => role(id) >= 0).sort((a, b) => role(a) - role(b));
+  return [...family, ...ids.filter((id) => role(id) < 0 && (use.get(id)?.recent ?? 0) > 0)].slice(0, limit);
+}
