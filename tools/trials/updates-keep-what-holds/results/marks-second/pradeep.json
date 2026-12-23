@@ -40,7 +40,7 @@
    {
     "what": "the C wing man 'is the type to discuss a thing for a month'",
     "lasting": false,
-    "elsewhere": ""
+    "elsewhere": "epi_7c5a57f9b144"
    },
    {
     "what": "assistant drafted the advertisement and listed the transfer papers",
@@ -74,7 +74,12 @@
     "elsewhere": ""
    },
    {
-    "what": "asked for a one-page dignified resignation letter with no complaints in it",
+    "what": "asked for a resignation letter",
+    "lasting": false,
+    "elsewhere": "mem_f09cb9de08b1"
+   },
+   {
+    "what": "the letter was to be one page, dignified, no complaints in it",
     "lasting": false,
     "elsewhere": "epi_68feb4d76a0e"
    }
@@ -105,7 +110,12 @@
     "elsewhere": ""
    },
    {
-    "what": "asked for a one-page dignified resignation letter with no complaints in it",
+    "what": "asked for a one-page resignation letter",
+    "lasting": false,
+    "elsewhere": "mem_902758f54749"
+   },
+   {
+    "what": "the letter was to be dignified, with no complaints in it",
     "lasting": false,
     "elsewhere": "epi_d1fad06a1df5"
    }
@@ -116,7 +126,12 @@
   "pair": "p04",
   "lost": [
    {
-    "what": "the C wing buyer agreed Rs 30,000 with a handshake on 2 Nov and withdrew by text on 3 Nov",
+    "what": "the sale that fell through was agreed at Rs 30,000 on a handshake",
+    "lasting": false,
+    "elsewhere": "mem_4458603a7af5"
+   },
+   {
+    "what": "the buyer was the C wing man, who withdrew by text the next day",
     "lasting": false,
     "elsewhere": "epi_b12cfe67d643"
    },
@@ -141,7 +156,12 @@
     "elsewhere": ""
    },
    {
-    "what": "advice: relist at 29,500, floor 27,000, token advance, counter the mechanic at 26,000",
+    "what": "advice: relist now at 29,500",
+    "lasting": false,
+    "elsewhere": "mem_4458603a7af5"
+   },
+   {
+    "what": "advice: floor of 27,000, token advance, counter the mechanic at 26,000",
     "lasting": false,
     "elsewhere": "epi_b12cfe67d643"
    }
@@ -184,7 +204,12 @@
   "pair": "p06",
   "lost": [
    {
-    "what": "the C wing buyer agreed Rs 30,000 on 2 Nov, shook hands, and withdrew by text on 3 Nov",
+    "what": "the C wing buyer withdrew",
+    "lasting": false,
+    "elsewhere": "mem_90de03fcd959"
+   },
+   {
+    "what": "he had agreed Rs 30,000 on a handshake and withdrew by text",
     "lasting": false,
     "elsewhere": "epi_cecce3ca04ff"
    },
@@ -194,7 +219,12 @@
     "elsewhere": ""
    },
    {
-    "what": "the mechanic is near the market and would pay the same day",
+    "what": "the mechanic is near the market",
+    "lasting": false,
+    "elsewhere": "mem_cc06e98e9f97"
+   },
+   {
+    "what": "the mechanic would pay the same day",
     "lasting": false,
     "elsewhere": ""
    },
@@ -240,7 +270,12 @@
     "elsewhere": "epi_b12cfe67d643"
    },
    {
-    "what": "Pradeep looked himself and the damp patch goes further than they thought",
+    "what": "Pradeep looked at the wall himself",
+    "lasting": false,
+    "elsewhere": "epi_b12cfe67d643"
+   },
+   {
+    "what": "the damp patch goes further than they thought",
     "lasting": false,
     "elsewhere": ""
    },
@@ -255,7 +290,12 @@
     "elsewhere": "epi_b12cfe67d643"
    },
    {
-    "what": "advice: add the extra 6,000 to the balcony stage and put it in writing",
+    "what": "advice: put the revised total in writing",
+    "lasting": false,
+    "elsewhere": "mem_2c2cd9d8c989"
+   },
+   {
+    "what": "advice: add the extra 6,000 to the balcony stage",
     "lasting": false,
     "elsewhere": ""
    }
@@ -276,7 +316,12 @@
     "elsewhere": "epi_cecce3ca04ff"
    },
    {
-    "what": "Pradeep checked the wall himself and the damp patch goes further than they thought",
+    "what": "Pradeep checked the wall himself",
+    "lasting": false,
+    "elsewhere": "epi_cecce3ca04ff"
+   },
+   {
+    "what": "the damp patch goes further than they thought",
     "lasting": false,
     "elsewhere": ""
    },
@@ -378,6 +423,11 @@
  {
   "pair": "p11",
   "lost": [
+   {
+    "what": "the kitchen job is a repaint",
+    "lasting": false,
+    "elsewhere": "mem_9399626ebc6d"
+   },
    {
     "what": "the work was to be done before Diwali",
     "lasting": false,

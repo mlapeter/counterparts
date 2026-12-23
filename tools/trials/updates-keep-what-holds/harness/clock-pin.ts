@@ -1,5 +1,5 @@
 // Preloaded into Counterparts processes (hook, MCP server) so their clock reads the pinned time
-// plus time elapsed. RVM_CLOCK_OFFSET_MS = pinned - real, in ms. (Copied from ~/random/knows-me-test/clock-pin.ts.)
+// plus time elapsed. RVM_CLOCK_OFFSET_MS = pinned - real, in ms.
 const off = Number(process.env.RVM_CLOCK_OFFSET_MS ?? "0");
 if (Number.isFinite(off) && off !== 0) {
   const RealDate = Date;

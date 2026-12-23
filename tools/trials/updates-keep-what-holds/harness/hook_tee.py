@@ -6,8 +6,7 @@
    send time against the on-marker the UserPromptSubmit hook wrote (story time, 5 s window), so every prompt read as
    "late" and was refused: nothing captured, nothing searchable. Before the hook runs, every real-time `"timestamp"`
    in the session's transcript is moved by this call's offset (RVM_CLOCK_OFFSET_MS) into story time, in place and at
-   the same length (same inode, so Claude Code's appends land after it). Story years are < 2000, so a line already
-   moved is never moved twice. As if the host's own clock were pinned too.
+   the same length (same inode, so Claude Code's appends land after it). A line already moved is never moved twice. As if the host's own clock were pinned too.
 2. $HOOK_TEE_LOG: what the hook was given and answered, one JSON line per event (evidence only).
 """
 import json, os, re, subprocess, sys, time

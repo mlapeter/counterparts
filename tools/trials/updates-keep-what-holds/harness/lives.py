@@ -1,5 +1,5 @@
 """lives.py <arm: one|two> <person> : five chat days of four messages for one invented person, on one build.
-Copied from the story bench's lost_where.py and cut down: no nights, no questions afterwards.
+No nights, no questions afterwards.
 Real hooks and tools; the system prompt adds only who is speaking and the time. Everything is written under
 $KH_RUNS/<arm>/<person>, a fresh store named with --dir; nothing here is ever deleted."""
 import json,os,sys,time,uuid

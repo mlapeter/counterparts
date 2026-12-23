@@ -1,38 +1,23 @@
-"""The Counterparts arm's hermetic pieces (adapted from the 12-16 pilot's harness/common.py,
-~/distribution/research/pilot-unasked-2026-12/harness/). Everything lives under story/work/wd/cp/:
-
-  store/     the one Counterparts store (explicit --dir, COUNTERPARTS_REQUIRE_EXPLICIT_DIR=1)
-  cfg/       claude-code.json + scopes.json (COUNTERPARTS_CONFIG)
-  home/      ONE throwaway HOME for the chat's `claude -p`, the hooks, the MCP server and the nightly run's own
-             `claude -p` children (only link back: Library/Keychains, so the night's children can log in too).
-             Shared on purpose: Counterparts' transcript search reads <HOME>/.claude/projects, where her sessions are.
-  days/, scenes-cp/   per-session settings, mcp configs, streams
-
-The clock: clock-pin.ts is preloaded into every bun process Counterparts starts (BUN_OPTIONS), including the detached
-nightly runner and its children's MCP servers (env is inherited). `claude` itself ignores BUN_OPTIONS (checked 12-17),
-so only Counterparts sees story time. Times are Europe/London (config timeZone), the story's own zone.
-"""
+"""One hermetic Counterparts life: its own store, configuration and HOME; the product's hooks and server on a pinned clock."""
 import json, os, shlex, sqlite3, subprocess, time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import common as C
 
-# Bench copy of the installed 0.4.9 with ONE patch (transcripts search: pre-1970 story times; see work/pkg/PATCH.md)
-PKG = os.environ.get("STORY_CP_PKG") or os.path.join(C.WORK, "pkg", "node_modules", "counterparts")
+PKG = os.environ["STORY_CP_PKG"]
 HOOK = f"{PKG}/src/adapters/claude-code/bin/hook.ts"
 SERVE = f"{PKG}/src/adapters/mcp/bin/serve.ts"
 CLI = f"{PKG}/src/adapters/cli/bin/counterparts.ts"
 PIN = os.path.join(C.H, "clock-pin.ts")
-ZONE = "Etc/GMT"  # Europe/London is LMT (GMT-0:01:15) in 1822; plain GMT reads cleaner
+ZONE = "Etc/GMT"
 TZ = ZoneInfo(ZONE)
 CLAUDE_DIR = os.path.dirname(os.path.realpath(os.path.expanduser("~/.local/bin/claude")))
 CLAUDE_BIN_DIR = os.path.expanduser("~/.local/bin")
 REAL_STORE = os.path.expanduser("~/.counterparts")
 
-# Outside every repo, no CLAUDE.md up the tree (checked 12-17). The same folder for her days and her scenes, so the
-# product's folder rules (scope, transcript search) see one life.
-SCOPE = os.environ.get("STORY_CP_SCOPE", "/private/tmp/claude-501/s/031342698792/scratchpad/story-scope")
+# Outside every repo, no CLAUDE.md up the tree.
+SCOPE = os.environ["STORY_CP_SCOPE"]
 
 MEM_ALL = ["remember", "recall", "status", "session_end", "chapter", "scope", "self_page", "dream", "reflect", "meet"]
 MEM_TOOLS = [f"mcp__counterparts__{t}" for t in MEM_ALL]
