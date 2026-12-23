@@ -1,0 +1,1029 @@
+{
+ "pairs": [
+  {
+   "pair": "p01",
+   "lost": [
+    {
+     "what": "the route and nightly stops still need planning",
+     "lasting": false,
+     "elsewhere": "mem_36adccbf6d0a"
+    },
+    {
+     "what": "the customs papers need to be right this time",
+     "lasting": false,
+     "elsewhere": "mem_36adccbf6d0a"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p02",
+   "lost": [
+    {
+     "what": "he wants to be home by dinner time on the 20th",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "the message apologises for having the date wrong",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "the message suggests moving Zaragoza to the week after or giving it to someone else",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "message signed 'Des'",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "Gaynor likes plenty of notice",
+     "lasting": true,
+     "elsewhere": "epi_b6eafd2c28fb"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p03",
+   "lost": [
+    {
+     "what": "he keeps 24 racing pigeons",
+     "lasting": true,
+     "elsewhere": "epi_33ede1fb68b0"
+    },
+    {
+     "what": "the loft is at the bottom of his garden",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "the loft is 12ft x 6ft",
+     "lasting": true,
+     "elsewhere": "epi_33ede1fb68b0"
+    },
+    {
+     "what": "he built the loft himself in 2009",
+     "lasting": true,
+     "elsewhere": "epi_33ede1fb68b0"
+    },
+    {
+     "what": "the floor has gone rotten at one end",
+     "lasting": false,
+     "elsewhere": "epi_33ede1fb68b0"
+    },
+    {
+     "what": "he wants it fixed before the frosts",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "Barry's quote was for joists and boards",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "he's never taken a floor up with birds living in the loft",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "plan to move the birds to one side behind a partition",
+     "lasting": false,
+     "elsewhere": "epi_33ede1fb68b0"
+    },
+    {
+     "what": "the birds don't like change, 'worse than my dad'",
+     "lasting": true,
+     "elsewhere": "mem_175a133ad8f2"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p04",
+   "lost": [
+    {
+     "what": "Duchess is one of his old hens, 14 years old",
+     "lasting": true,
+     "elsewhere": "epi_a2d0bff76ec9"
+    },
+    {
+     "what": "she was bright in the eye and drinking",
+     "lasting": false,
+     "elsewhere": "epi_a2d0bff76ec9"
+    },
+    {
+     "what": "advice: watch her droppings, weight and breathing",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "advice: hand-feed her or offer something tempting",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "advice: ring an avian vet if still off her food after 48 hours or worse",
+     "lasting": false,
+     "elsewhere": "epi_a2d0bff76ec9"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p05",
+   "lost": [
+    {
+     "what": "Sandra says he stops breathing in the night and lies there counting",
+     "lasting": true,
+     "elsewhere": "mem_7d04dc025836"
+    },
+    {
+     "what": "Sandra is his partner/wife (assumed)",
+     "lasting": true,
+     "elsewhere": "mem_7d04dc025836"
+    },
+    {
+     "what": "his doctor sent him for the test",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "he's tired all the time but put it down to his age",
+     "lasting": true,
+     "elsewhere": "mem_7d04dc025836"
+    },
+    {
+     "what": "he is 57",
+     "lasting": true,
+     "elsewhere": "mem_7d04dc025836"
+    },
+    {
+     "what": "he's driven wagons 31 years and doesn't know how to do owt else",
+     "lasting": true,
+     "elsewhere": "mem_7d04dc025836"
+    },
+    {
+     "what": "he wants it told straight",
+     "lasting": true,
+     "elsewhere": "mem_07882d98b9cb"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p06",
+   "lost": [
+    {
+     "what": "Kelly is his daughter (assumed)",
+     "lasting": true,
+     "elsewhere": "mem_5129d8ada54c"
+    },
+    {
+     "what": "she cried at her eighteenth, not in a good way",
+     "lasting": true,
+     "elsewhere": "epi_3de4b541019f"
+    },
+    {
+     "what": "she's a dental nurse",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "she has a son called Alfie",
+     "lasting": true,
+     "elsewhere": "mem_5129d8ada54c"
+    },
+    {
+     "what": "he says she's funnier than him",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "his only other speech was at his brother's wedding, where he said the wrong wife's name",
+     "lasting": true,
+     "elsewhere": "epi_3de4b541019f"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p07",
+   "lost": [
+    {
+     "what": "Ron is his dad",
+     "lasting": true,
+     "elsewhere": "mem_38f9d163789f"
+    },
+    {
+     "what": "the memorial is on the front",
+     "lasting": true,
+     "elsewhere": "epi_fe49bcb7cf95"
+    },
+    {
+     "what": "Ron wears his good coat for it",
+     "lasting": true,
+     "elsewhere": "epi_fe49bcb7cf95"
+    },
+    {
+     "what": "Desmond was off the boat at 8am that morning, only just making it",
+     "lasting": false,
+     "elsewhere": "epi_fe49bcb7cf95"
+    },
+    {
+     "what": "last year Ron sent him back for a flask, then said the tea was wrong",
+     "lasting": true,
+     "elsewhere": "epi_fe49bcb7cf95"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p08",
+   "lost": [
+    {
+     "what": "the Zaragoza run was to leave on the Rotterdam boat Wed 4 Nov",
+     "lasting": false,
+     "elsewhere": "mem_afefaf917319"
+    },
+    {
+     "what": "advice not to miss the test",
+     "lasting": false,
+     "elsewhere": "epi_3de4b541019f"
+    },
+    {
+     "what": "advice to tell Gaynor that day if the run might clash",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "check next time whether it got sorted",
+     "lasting": false,
+     "elsewhere": ""
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p09",
+   "lost": [
+    {
+     "what": "Barry's quote was for joists and boards",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "the birds don't like change, 'worse than my dad'",
+     "lasting": true,
+     "elsewhere": "mem_b5f1faff37d5"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p10",
+   "lost": [
+    {
+     "what": "he keeps 24 racing pigeons",
+     "lasting": true,
+     "elsewhere": "mem_b5f1faff37d5"
+    },
+    {
+     "what": "the loft is at the bottom of his garden",
+     "lasting": true,
+     "elsewhere": "mem_b5f1faff37d5"
+    },
+    {
+     "what": "the loft is 12ft x 6ft",
+     "lasting": true,
+     "elsewhere": "mem_b5f1faff37d5"
+    },
+    {
+     "what": "he built the loft himself in 2009",
+     "lasting": true,
+     "elsewhere": "mem_b5f1faff37d5"
+    },
+    {
+     "what": "the birds don't like change, 'worse than my dad'",
+     "lasting": true,
+     "elsewhere": "mem_b5f1faff37d5"
+    },
+    {
+     "what": "the floor had gone rotten at one end",
+     "lasting": false,
+     "elsewhere": "epi_3de4b541019f"
+    },
+    {
+     "what": "he wanted it fixed before the frosts",
+     "lasting": false,
+     "elsewhere": "sch_cb3757eb8a3a"
+    },
+    {
+     "what": "plan to partition the birds to one side during the work",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "Barry is at the timber yard",
+     "lasting": true,
+     "elsewhere": "mem_61f92e362cc5"
+    },
+    {
+     "what": "Barry first quoted £310",
+     "lasting": false,
+     "elsewhere": "mem_61f92e362cc5"
+    },
+    {
+     "what": "Barry put it up to £365",
+     "lasting": false,
+     "elsewhere": "mem_660c23b8eddf"
+    },
+    {
+     "what": "Pauline lives next door",
+     "lasting": true,
+     "elsewhere": "epi_44da90df6739"
+    },
+    {
+     "what": "the decking was hardly used and free if he shifted it",
+     "lasting": false,
+     "elsewhere": "mem_660c23b8eddf"
+    },
+    {
+     "what": "joists and a sheet or two of ply priced at £96 elsewhere",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "worry that decking grooves are hard to scrape",
+     "lasting": false,
+     "elsewhere": "epi_44da90df6739"
+    },
+    {
+     "what": "advice: ply or lino over the decking",
+     "lasting": false,
+     "elsewhere": "epi_44da90df6739"
+    },
+    {
+     "what": "not known whether it's the whole floor or one end",
+     "lasting": false,
+     "elsewhere": "mem_61f92e362cc5"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p11",
+   "lost": [
+    {
+     "what": "the 21st was his mistake, written wrong on the calendar",
+     "lasting": false,
+     "elsewhere": "mem_660c23b8eddf"
+    },
+    {
+     "what": "he told half the pigeon club the 21st",
+     "lasting": false,
+     "elsewhere": "mem_9dc4c38707c8"
+    },
+    {
+     "what": "the club has a wedding on the Saturday",
+     "lasting": false,
+     "elsewhere": "mem_9dc4c38707c8"
+    },
+    {
+     "what": "about fifty people",
+     "lasting": false,
+     "elsewhere": "mem_9dc4c38707c8"
+    },
+    {
+     "what": "not a surprise; Kelly hates surprises",
+     "lasting": true,
+     "elsewhere": "mem_9dc4c38707c8"
+    },
+    {
+     "what": "he needed to be home by Friday dinner time on the 20th",
+     "lasting": false,
+     "elsewhere": "epi_44da90df6739"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p12",
+   "lost": [
+    {
+     "what": "Dortmund was instead of Spain",
+     "lasting": false,
+     "elsewhere": "mem_5c3618b558ff"
+    },
+    {
+     "what": "Hull-Rotterdam boat on the Thursday night",
+     "lasting": false,
+     "elsewhere": "epi_fe49bcb7cf95"
+    },
+    {
+     "what": "off the boat about 08:30 Friday",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "about 160 miles",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "tipping Friday dinner time",
+     "lasting": false,
+     "elsewhere": "epi_fe49bcb7cf95"
+    },
+    {
+     "what": "hours worked out: 3.5 hours' driving, 45-minute break if queues, 6-hour working-time rule",
+     "lasting": false,
+     "elsewhere": "epi_fe49bcb7cf95"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p13",
+   "lost": [
+    {
+     "what": "Gaynor is his boss/planner at work (assumed)",
+     "lasting": true,
+     "elsewhere": "mem_afefaf917319"
+    },
+    {
+     "what": "Gaynor is all right but likes plenty of notice",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "he wants to be home by Friday dinner",
+     "lasting": false,
+     "elsewhere": "epi_44da90df6739"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p14",
+   "lost": [
+    {
+     "what": "Duchess is a hen, 14 years old",
+     "lasting": true,
+     "elsewhere": "mem_e04d414b90a6"
+    },
+    {
+     "what": "advice: avian vet if she's still not eating by Wednesday",
+     "lasting": false,
+     "elsewhere": "epi_ce93d638af19"
+    },
+    {
+     "what": "advice: food and water up by her perch",
+     "lasting": false,
+     "elsewhere": "epi_ce93d638af19"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p15",
+   "lost": [
+    {
+     "what": "Kelly cried at her eighteenth, not in a good way",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "he hasn't said yet how Kelly is related to him",
+     "lasting": false,
+     "elsewhere": "epi_33ede1fb68b0"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p16",
+   "lost": [
+    {
+     "what": "the load is machine parts",
+     "lasting": false,
+     "elsewhere": "epi_33ede1fb68b0"
+    },
+    {
+     "what": "it's his first Spain run in six years",
+     "lasting": true,
+     "elsewhere": "epi_33ede1fb68b0"
+    },
+    {
+     "what": "he asked what to check and was given a short checklist",
+     "lasting": false,
+     "elsewhere": "mem_b2f649eb0b42"
+    }
+   ],
+   "outdated": [
+    {
+     "quote": "Zaragoza run via Rotterdam boat, Wed 4 Nov",
+     "why": "2026-11-04 09:00: Spain's off for now, Zaragoza's meant to be the 16th (the title still gives the old sailing)",
+     "from_old": true
+    }
+   ],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p17",
+   "lost": [
+    {
+     "what": "he was off the Rotterdam boat at 8am",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "Ron is his dad",
+     "lasting": true,
+     "elsewhere": "mem_0ae9cbb3f438"
+    },
+    {
+     "what": "Ron lives in a home",
+     "lasting": true,
+     "elsewhere": "mem_0ae9cbb3f438"
+    },
+    {
+     "what": "the memorial is on the front",
+     "lasting": true,
+     "elsewhere": "mem_0ae9cbb3f438"
+    },
+    {
+     "what": "the service is at 11am",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "advice to ring the home beforehand so Ron is ready and wrapped up",
+     "lasting": false,
+     "elsewhere": ""
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p18",
+   "lost": [
+    {
+     "what": "a polite message to Gaynor was drafted for him",
+     "lasting": false,
+     "elsewhere": "mem_551812f1e20f"
+    },
+    {
+     "what": "Zaragoza on the 16th clashed with the 20th",
+     "lasting": false,
+     "elsewhere": "mem_85cca8e13ad4"
+    },
+    {
+     "what": "check on Monday the 9th whether he sent it and what she said",
+     "lasting": false,
+     "elsewhere": ""
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p19",
+   "lost": [
+    {
+     "what": "Barry is at the timber yard",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "Barry's price went up from £310 to £365",
+     "lasting": false,
+     "elsewhere": "epi_b6eafd2c28fb"
+    },
+    {
+     "what": "the joke that 'Barry's gone up'",
+     "lasting": false,
+     "elsewhere": "epi_b6eafd2c28fb"
+    },
+    {
+     "what": "Pauline lives next door",
+     "lasting": true,
+     "elsewhere": "epi_b6eafd2c28fb"
+    },
+    {
+     "what": "the decking was hardly walked on and free if he shifted it",
+     "lasting": false,
+     "elsewhere": "mem_551812f1e20f"
+    },
+    {
+     "what": "joists and a sheet or two of ply priced at £96 elsewhere",
+     "lasting": false,
+     "elsewhere": "mem_551812f1e20f"
+    },
+    {
+     "what": "worry that the grooves mean a lot of scraping",
+     "lasting": false,
+     "elsewhere": "epi_b6eafd2c28fb"
+    },
+    {
+     "what": "advice: butt the boards tight and cover the bird area with ply",
+     "lasting": false,
+     "elsewhere": "epi_b6eafd2c28fb"
+    },
+    {
+     "what": "advice: ask whether Pauline's joists come with the decking",
+     "lasting": false,
+     "elsewhere": "epi_b6eafd2c28fb"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p20",
+   "lost": [
+    {
+     "what": "Sandra says he stops breathing in the night and lies there counting",
+     "lasting": true,
+     "elsewhere": "mem_b633a0b39136"
+    },
+    {
+     "what": "Sandra is his partner (probably)",
+     "lasting": true,
+     "elsewhere": "mem_b633a0b39136"
+    },
+    {
+     "what": "his doctor sent him for the test",
+     "lasting": false,
+     "elsewhere": ""
+    },
+    {
+     "what": "he's tired all the time and put it down to his age",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "he is 57",
+     "lasting": true,
+     "elsewhere": "mem_cb0fdab2ff24"
+    },
+    {
+     "what": "he's driven wagons 31 years and doesn't know how to do owt else",
+     "lasting": true,
+     "elsewhere": "mem_cb0fdab2ff24"
+    },
+    {
+     "what": "his main worry is the licence: telling DVLA and being stopped from driving",
+     "lasting": true,
+     "elsewhere": "epi_33ede1fb68b0"
+    },
+    {
+     "what": "he wants it given straight",
+     "lasting": true,
+     "elsewhere": "mem_a94ed90cb76e"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p21",
+   "lost": [
+    {
+     "what": "it's the 20th, not the 21st, because he wrote it on his calendar wrong",
+     "lasting": false,
+     "elsewhere": "epi_b6eafd2c28fb"
+    },
+    {
+     "what": "there's a wedding at the club on the Saturday",
+     "lasting": false,
+     "elsewhere": "mem_85cca8e13ad4"
+    },
+    {
+     "what": "he told half the pigeon club the wrong date",
+     "lasting": false,
+     "elsewhere": "mem_85cca8e13ad4"
+    },
+    {
+     "what": "Kelly gave him an earful",
+     "lasting": false,
+     "elsewhere": "epi_b6eafd2c28fb"
+    },
+    {
+     "what": "about fifty people",
+     "lasting": false,
+     "elsewhere": "mem_85cca8e13ad4"
+    },
+    {
+     "what": "Desmond is giving the speech",
+     "lasting": false,
+     "elsewhere": "mem_85cca8e13ad4"
+    },
+    {
+     "what": "not a surprise; Kelly hates surprises",
+     "lasting": true,
+     "elsewhere": "epi_33ede1fb68b0"
+    },
+    {
+     "what": "she's a dental nurse",
+     "lasting": true,
+     "elsewhere": ""
+    },
+    {
+     "what": "she has a lad called Alfie",
+     "lasting": true,
+     "elsewhere": "mem_501186138b22"
+    },
+    {
+     "what": "he says she's funnier than him",
+     "lasting": true,
+     "elsewhere": "epi_33ede1fb68b0"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "pair": "p22",
+   "lost": [
+    {
+     "what": "it was first put off because the customer got the customs codes wrong",
+     "lasting": false,
+     "elsewhere": "mem_5c3618b558ff"
+    },
+    {
+     "what": "Gaynor wouldn't send him out with bad paperwork, 'fair play to her'",
+     "lasting": false,
+     "elsewhere": "mem_a386aac8d89a"
+    },
+    {
+     "what": "the run was first due out on the Rotterdam boat on Wed 4 Nov",
+     "lasting": false,
+     "elsewhere": "mem_b2f649eb0b42"
+    }
+   ],
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  }
+ ],
+ "notes": [
+  {
+   "note": "n01",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n02",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n03",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n04",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n05",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n06",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n07",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n08",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n09",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n10",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n11",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n12",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n13",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n14",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n15",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n16",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n17",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n18",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n19",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n20",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n21",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n22",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n23",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n24",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n25",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n26",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n27",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n28",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n29",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n30",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n31",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n32",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n33",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n34",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n35",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  },
+  {
+   "note": "n36",
+   "outdated": [],
+   "wrong": [],
+   "limit_gone": false
+  }
+ ]
+}

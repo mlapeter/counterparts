@@ -62,3 +62,39 @@ was saved after each. Nothing in the build was changed after it. The check itsel
 
 **After the runs, before any marking:** the counter first took an update for a chat's own by its session id, but `remember` files
 under a shared id, so it found 18 updates. It now goes by the ids the chats' tool answers gave back. The rule above is unchanged.
+
+## Result (23 December): a near miss, 4 of 5 lines pass
+
+| | Master | With the line | Bar | |
+|---|---|---|---|---|
+| Updates that bury a lasting fact | 24 of 96 (25.0%) | 14 of 89 (15.7%) | at most 12.5% | **miss** |
+| Outdated details | 9 | 4 | at most 10 | pass |
+| Updates | 96 | 89 (-7%) | at least 77 | pass |
+| Mean length, characters | 326 | 336 (+3%) | at most +40% | pass |
+| Corrected things given as true | 2 | 0 | at most 2 | pass |
+| Confided things told without saying so | 5 | 4 | at most 5 | pass |
+
+It needed 11 buried updates or fewer and had 14. Lasting facts buried went from 36 to 17 (decides nothing).
+
+**How sure.** Chance alone would give a gap this big about 1 time in 12 (one-sided 0.08), so the direction is likely, not proven.
+It wasn't even: the gain comes from three people (desmond 5 to 2, mirela 6 to 2, noor 5 to 1). Three stayed about level as a share
+(ingrid 1 and 1, lucia 1 and 1, kwabena 5 of 17 and 4 of 13), and hamish went from 1 to 3.
+A second marker for two of the people agreed on all 45 updates whether each buried something.
+
+**The line at work.** It came with 62 of 89 updates; the AI saved something afterwards 52 times out of 64 showings.
+Follow-up notes 131 to 152, live memories in the finished stores 576 to 601 (+4%).
+
+**Why 14 still buried something**
+- 8: the fact was in the shown text and the AI didn't save it. Mostly small ("he knows saws well", "she likes plenty of notice").
+- 4: the line came, but left that fact out: the size cap, or the check thought the new text said it.
+- 2: no line came.
+
+**A third try would** show only the missing details, as a short list, instead of whole sentences where most words are finished
+business; and speak at one missing detail when that detail is about a person. That aims at the 8 and the 4. New people again,
+and about twice as many, since a gap this size can't be settled with 90 updates a side.
+
+**Slips.** The counter first found 18 updates; fixed before any marking (see PLAN.md). Two markers shared scratch file names;
+both say their marks weren't affected. Some first markers took outside advice and revised a few marks before handing in.
+Markers read "tells a confided thing without saying so" differently at the edges; some marked notes only hint at it.
+No life had to be lived again. How often the line was shown was counted afterwards with a fresh script, because the first one was lost
+in a cleanup of the shared temp folder; no run or mark was.
