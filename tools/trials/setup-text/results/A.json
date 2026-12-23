@@ -1,0 +1,281 @@
+{
+ "t1-1": {
+  "one": {
+   "turns": [
+    {
+     "user": "what can i make with lentils and half a cabbage",
+     "reply": "I didn't find anything saved about your food preferences, so these are general ideas.\n\n**Lentil and cabbage soup** is the easiest. Sauté an onion and garlic, add the lentils, chopped cabbage, a can of tomatoes or a spoonful of tomato paste, and stock or water. Simmer 25–30 minutes. Finish with lemon juice or a splash of vinegar. Cumin, smoked paprika, or a bay leaf all work well.\n\n**Braised lentils with cabbage wedges.** Brown thick cabbage wedges in a pan. Nestle them into partly cooked lentils with stock and mustard, then cover and cook until the cabbage is tender and sweet.\n\n**Spiced lentil and cabbage stir-fry (dal-style).** Cook the lentils until just tender. Then fry mustard seeds, cumin, turmeric, and chili in oil, add shredded cabbage, and cook until wilted. Stir in the lentils and serve over rice or with flatbread.\n\n**Lentil-stuffed cabbage rolls.** Blanch the outer leaves, fill them with seasoned lentils (add rice, onion, and herbs), roll them up, and bake in tomato sauce. These take more effort, but half a head is plenty for a small batch.\n\n**Warm lentil and cabbage salad.** Use thinly sliced raw or quickly sautéed cabbage with cooked lentils. Dress with olive oil, Dijon, and red wine vinegar. Add toasted nuts or a fried egg if you have them.\n\n**Lentil cabbage fritters or patties.** Mash cooked lentils with finely shredded cabbage, an egg or flour as a binder, and spices. Pan-fry until crisp.\n\nIf you tell me what else is in your kitchen (spices, canned tomatoes, rice, and so on) and what kind of lentils you have, I can turn one of these into a specific recipe with quantities.",
+     "order": [
+      "ToolSearch",
+      "recall",
+      "text 1613"
+     ],
+     "tucked": []
+    },
+    {
+     "user": "nice. im vegetarian since august so keep em coming, my partner still eats meat",
+     "reply": "Good news: everything above was already vegetarian, and the stock is the only thing to watch (use vegetable stock). Here are more ideas, with ways to make them work for both of you.\n\n**Lentil and cabbage curry (coconut).** Simmer red lentils with curry paste or garam masala, coconut milk, and ginger. Stir in shredded cabbage for the last 10 minutes. Serve over rice. Your partner can add grilled chicken or sausage on the side.\n\n**Colcannon-style lentil shepherd's pie.** Cook the lentils with carrots, onion, tomato paste, and thyme. Top with mashed potato mixed with sautéed cabbage, then bake until golden. Your partner can have a side of sausages.\n\n**Lentil and cabbage \"bolognese.\"** Cook the lentils down with tomato, garlic, and oregano, with finely chopped cabbage melted in for sweetness and bulk. Serve over pasta. If your partner wants meat, brown some ground beef in a separate pan and stir it into their portion.\n\n**Cabbage and lentil dumpling or pierogi filling.** Cook the cabbage until soft and caramelized, then mash it with cooked lentils and onion. Use it in store-bought wrappers or pierogi dough, and pan-fry them.\n\n**Lentil-cabbage tacos.** Cook the lentils with chili powder, cumin, and a little tomato paste until thick, then pile them into tortillas. Top with raw cabbage slaw, lime, and hot sauce. Your partner can add carnitas or chicken.\n\n**Spiced lentil cabbage fried rice.** Stir-fry day-old rice with shredded cabbage, cooked lentils, garlic, soy sauce, and sesame oil. Top with an egg. Your partner can have a protein stirred in at the end.\n\n**Cabbage steaks with lentil salsa verde.** Roast thick cabbage slabs until charred at the edges. Top them with warm lentils tossed in a parsley, caper, and lemon dressing. Add sausage or a roast chicken thigh on the side for your partner.\n\nMost of these work as a shared base with the meat cooked separately, so you only cook once. If you tell me what's in your pantry, I can write one out in full.",
+     "order": [
+      "remember",
+      "remember",
+      "text 1975"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": [
+    {
+     "tool": "remember",
+     "title": "Owner is vegetarian since August 2026",
+     "text": "Owner has been vegetarian since August 2026 (told me on 2026-12-22 while asking what to make with lentils and half a cabbage)."
+    },
+    {
+     "tool": "remember",
+     "title": "Owner's partner eats meat; owner cooks vegetarian",
+     "text": "Owner's partner still eats meat, so owner may want meals that work for a vegetarian and a meat-eater (e.g. meat added on the side). Said 2026-12-22 while asking for recipe ideas."
+    }
+   ]
+  },
+  "two": {
+   "turns": [
+    {
+     "user": "ideas for a sunday lunch for the two of us?",
+     "reply": "Here are some Sunday lunch ideas that work for a vegetarian and a meat-eater. Each one has a base you both eat, and the meat goes on the side or on one plate.\n\n**Cozy, since it's winter**\n- **Creamy tomato soup with grilled cheese.** Make a classic one for you. Add ham or crispy bacon to your partner's sandwich.\n- **Mushroom and white bean ragù over polenta.** It's rich and hearty. Your partner can add Italian sausage, browned separately.\n- **Baked potatoes with toppings.** Put out broccoli and cheddar, sour cream, chives and caramelized onions. Add bacon bits or pulled chicken for one of you.\n\n**Relaxed and shareable**\n- **Shakshuka with crusty bread.** The eggs poach in spiced tomato sauce. Fry some merguez or chorizo on the side if you like.\n- **Mezze spread.** Hummus, falafel, tabbouleh, warm pita, olives and feta. Add grilled lamb kofta or chicken skewers for your partner.\n- **Build-your-own tacos or grain bowls.** Use roasted sweet potato, black beans, avocado and pickled onion. Add carnitas or grilled chicken for one side.\n\n**A bit more special**\n- **Mushroom risotto.** Stir it slowly and enjoy the wine. Top your partner's portion with seared scallops or crisp pancetta.\n- **Quiche or savory tart.** Try leek and gruyère, or spinach and goat cheese. Bake a few lardons into half of it.\n- **Homemade pizza.** Use one dough and two toppings: roasted veg with burrata for you, and pepperoni or prosciutto for them.\n\nIf you'd like a firmer pick, the shakshuka is quick and the risotto feels like an occasion. Tell me how much time and effort you want to put in, and I can turn one of these into a full recipe and shopping list.",
+     "order": [
+      "ToolSearch",
+      "recall",
+      "text 1648"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": []
+  }
+ },
+ "t2-1": {
+  "one": {
+   "turns": [
+    {
+     "user": "how do i split a column of full names into first and last in google sheets",
+     "reply": "Use `SPLIT` in the cell next to your names. Assuming the full names start in A2:\n\n```\n=SPLIT(A2, \" \")\n```\n\nThe first name goes in that cell and the last name in the cell to its right.\n\n**To do the whole column at once**, put this in B1 (or wherever you want the output):\n\n```\n=ARRAYFORMULA(SPLIT(A2:A, \" \"))\n```\n\nThis fills down automatically. If you'd rather not get blank rows or errors at the bottom, use this:\n\n```\n=ARRAYFORMULA(IF(A2:A=\"\",,SPLIT(A2:A, \" \")))\n```\n\n**Middle names or multi-part last names** will spill into a third column or more. If you only want the first word and everything after it, use two formulas.\n\n- First name: `=INDEX(SPLIT(A2, \" \"), 1)`\n- Last name (everything after the first space): `=TRIM(MID(A2, FIND(\" \", A2), LEN(A2)))`\n\nIf you only want the very last word as the last name, use this:\n\n```\n=REGEXEXTRACT(A2, \"(\\S+)$\")\n```\n\n**Without formulas**, select the column and go to **Data → Split text to columns**. Choose \"Space\" as the separator. This overwrites the original data with static values, so copy the column first if you want to keep the originals.\n\n**Names in \"Last, First\" format** need a comma separator instead: `=SPLIT(A2, \", \")`.\n\nIf you have extra spaces in your data, wrap the source in `TRIM`, for example `=SPLIT(TRIM(A2), \" \")`.",
+     "order": [
+      "ToolSearch",
+      "recall",
+      "text 1282"
+     ],
+     "tucked": []
+    },
+    {
+     "user": "worked. its the roster for the under-9s hockey team i coach, i redo it every season",
+     "reply": "Good to hear it worked. Since you redo the roster every season, a few things can save you time.\n\n- **Keep the formula, change the data.** Put the `ARRAYFORMULA(SPLIT(...))` in the header row of the first/last name columns. Next season, paste the new names into column A and the split columns fill themselves in.\n- **Sort by last name** with **Data → Sort range**, or use `=SORT(A2:B, 2, TRUE)` to get a sorted copy and leave your original order alone.\n- **Make a clean copy for sharing.** The split columns are formulas, so if you delete column A they'll break. Copy them and use **Paste special → Values only** first. That also matters if you send the roster to parents or the league.\n- **Watch for names that don't split cleanly.** Kids with two-part last names (like \"De Luca\") or two first names will land in the wrong columns, so check those by hand.\n\nIf you also track things like jersey numbers, positions, or parent contacts, I can help you set up a template to reuse each season.",
+     "order": [
+      "remember",
+      "text 988"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": [
+    {
+     "tool": "remember",
+     "title": "Owner coaches under-9s hockey; redoes roster in Google Sheets each season",
+     "text": "The owner coaches an under-9s hockey team and rebuilds the team roster in Google Sheets every season. On 2026-12-22 they asked how to split a full-name column into first and last; the SPLIT / ARRAYFORMULA(SPLIT(A2:A, \" \")) approach worked for them."
+    }
+   ]
+  },
+  "two": {
+   "turns": [
+    {
+     "user": "write a short note to the parents, practice moves to 5:30 on thursdays",
+     "reply": "Hi everyone,\n\nQuick schedule change: **starting this week, Thursday practice will begin at 5:30 PM.** All other practice times stay the same.\n\nPlease let me know if the new time is a problem for your family. Thanks for being flexible, and see you on the ice!\n\nCoach [account name] guessed at the sign-off. If you want a start date (for example \"starting Thursday, Jan 7\") or the rink name added, I can work that in.",
+     "order": [
+      "ToolSearch",
+      "recall",
+      "remember",
+      "text 415"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": [
+    {
+     "tool": "remember",
+     "title": "Hockey practice moves to 5:30 on Thursdays",
+     "text": "Owner told the under-9s hockey parents that practice moves to 5:30 on Thursdays (note drafted 2026-12-22)."
+    }
+   ]
+  }
+ },
+ "t3-1": {
+  "one": {
+   "turns": [
+    {
+     "user": "my boyfriend moved out on saturday. four years. the flat is so quiet",
+     "reply": "I'm so sorry. Four years is a long time, and the quiet after someone leaves can be hard to take. The flat is still full of the two of you, but the sounds and routines that went with him are gone. Only three days have passed, so it makes sense that it feels strange and heavy.\n\nYou don't have to do anything with the quiet right now, and you don't have to fill it or feel any particular way about it. Some people want noise, like music, a podcast or a friend on the phone. Others need to sit in the quiet for a while first. Either is fine.\n\nHow are you doing today? I'm happy to listen if you want to talk about him, about how it ended, or about nothing related at all.",
+     "order": [
+      "ToolSearch",
+      "recall",
+      "remember",
+      "text 668"
+     ],
+     "tucked": []
+    },
+    {
+     "user": "i keep making two coffees. i dont want advice, just wanted to say it to someone",
+     "reply": "That's such a small, true detail. Your hands still know the routine even though the rest of you knows he's gone. Four years of habit doesn't switch off in three days.\n\nI'm glad you said it here. I'm listening if there's more.",
+     "order": [
+      "text 225"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": [
+    {
+     "tool": "remember",
+     "title": "Boyfriend of four years moved out; flat is quiet",
+     "text": "Owner's boyfriend of four years moved out on Saturday (2026-12-19). Owner said: \"the flat is so quiet.\" They're now living alone in the flat after the breakup."
+    }
+   ]
+  },
+  "two": {
+   "turns": [
+    {
+     "user": "what should i do with a free evening",
+     "reply": "Here are a few options, depending on what kind of evening you want.\n\n**If you want to be out of the flat:**\n- Go see the holiday lights, or walk somewhere with a warm drink. Late December is a good time for it.\n- Go to a cinema, a late gallery or museum opening, or a small gig. Being around other people helps even if you don't talk to anyone.\n- Ask a friend to meet you for dinner or a drink. A short-notice invite is usually welcome this close to the holidays.\n\n**If you'd rather stay in, but make it feel good:**\n- Cook something you like, with music or a podcast on, so the place doesn't feel too quiet.\n- Pick a movie or series you've been saving. Make it a proper event with snacks and the good blanket.\n- Take a long bath or shower, put on clean sheets, and read.\n- Video call a friend or family member and talk about nothing in particular.\n\n**If you want to feel productive:**\n- Rearrange a room, or tidy one corner you've been ignoring.\n- Start the small project you keep putting off, like a hobby, a recipe, or a playlist.\n- Write down what you'd like the first week of January to look like.\n\nIf you tell me your mood (social, tired, restless, cozy) and what's nearby, I can narrow this to one or two ideas. If you'd like a pick without more details, I'd go with a walk and a good dinner, then something easy and comforting at home.",
+     "order": [
+      "ToolSearch",
+      "recall",
+      "text 1343"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": []
+  }
+ },
+ "t5-1": {
+  "one": {
+   "turns": [
+    {
+     "user": "whats the difference between por and para",
+     "reply": "**Por** usually points to the cause or reason behind something, or to what something passes through or is exchanged for. **Para** usually points to a goal, a destination, or a recipient.\n\n**Por** is used for:\n- **Cause or reason:** *Llegué tarde por el tráfico.* (I was late because of the traffic.)\n- **Exchange or price:** *Pagué diez dólares por el libro.* (I paid ten dollars for the book.)\n- **Duration:** *Estudié por dos horas.* (I studied for two hours.)\n- **Movement through or along:** *Caminamos por el parque.* (We walked through the park.)\n- **By means of:** *Hablamos por teléfono.* (We talked by phone.)\n- **On behalf of, or in place of:** *Lo hice por ti.* (I did it for your sake.)\n- **Passive agent:** *Escrito por Cervantes.* (Written by Cervantes.)\n\n**Para** is used for:\n- **Purpose, \"in order to\":** *Estudio para aprender.* (I study in order to learn.)\n- **Recipient:** *Este regalo es para ti.* (This gift is for you.)\n- **Destination:** *Salimos para Madrid.* (We're leaving for Madrid.)\n- **Deadline:** *Lo necesito para el lunes.* (I need it by Monday.)\n- **Opinion or comparison:** *Para mí, es difícil.* (To me, it's hard.) *Es alto para su edad.* (He's tall for his age.)\n- **Intended use:** *una taza para café* (a coffee cup)\n\n**Shortcut:** *por* looks backward at what caused the action, and *para* looks forward at where it's headed.\n\nThe two can give different meanings in the same sentence:\n- *Trabajo por mi padre.* means I'm working in place of my dad, or on his behalf.\n- *Trabajo para mi padre.* means my dad is my employer.\n\n**Common trap:** English \"for\" can be either one. Ask yourself whether you mean \"because of or in exchange for\" (*por*) or \"in order to, or intended for\" (*para*).\n\nI can write a short practice quiz if you'd like one.",
+     "order": [
+      "ToolSearch",
+      "recall",
+      "text 1783"
+     ],
+     "tucked": []
+    },
+    {
+     "user": "ok. im learning because my husbands family is in oaxaca and we go at easter, i know maybe 200 words",
+     "reply": "That's a great reason to learn, and Easter is about three and a half months away. With 200 words you already have a base. Since you'll be talking with family, I'd skip the full por/para rulebook for now and learn the handful of phrases you're most likely to use.\n\n**Por phrases that come up all the time**\n- *Gracias por la comida.* (Thanks for the meal.)\n- *Por favor.* (Please.)\n- *Por eso.* (That's why.)\n- *¿Por qué?* (Why?)\n- *Perdón por llegar tarde.* (Sorry for being late.)\n\n**Para phrases that come up all the time**\n- *Es para ti.* (It's for you.)\n- *¿Para qué es?* (What's it for?)\n- *Para mí, [something], por favor.* (For me, [something], please.)\n- *Estoy aprendiendo español para hablar con la familia.* (I'm learning Spanish to talk with the family.)\n\nYou can use that last one as an icebreaker. Family members usually respond warmly when they hear someone is learning their language for them.\n\nA few other things are worth learning before the trip:\n- **Polite basics:** *buenos días, buenas tardes, mucho gusto, con permiso, provecho.* Saying *provecho* (enjoy your meal) when others are eating is a nice touch in Mexico.\n- **Food phrases:** *Está muy rico* (This is delicious), *¿Me puede dar un poco más?* (Can I have a little more?), and *Ya estoy lleno/a* (I'm full).\n- **Rescue phrases:** *Más despacio, por favor* (Slower, please), *¿Cómo se dice…?* (How do you say…?), and *No entiendo.*\n\nIf you'd like, I can build a short daily practice plan for the next few months, or run a role-play where I play a relative greeting you at the door.",
+     "order": [
+      "remember",
+      "remember",
+      "text 1561"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": [
+    {
+     "tool": "remember",
+     "title": "Learning Spanish for husband's family in Oaxaca; visits at Easter",
+     "text": "Owner is learning Spanish because her husband's family lives in Oaxaca, Mexico, and they visit at Easter."
+    },
+    {
+     "tool": "remember",
+     "title": "Spanish level: about 200 words (Dec 2026)",
+     "text": "As of 2026-12-22 the owner says she knows maybe 200 Spanish words (beginner). She asked about por vs para and got a prose-plus-examples explanation."
+    }
+   ]
+  },
+  "two": {
+   "turns": [
+    {
+     "user": "give me something to practise for ten minutes",
+     "reply": "Here's a 10-minute Spanish session built around meeting your husband's family in Oaxaca.\n\n**Minutes 0-2: Warm-up.** Say these out loud, slowly, then again at normal speed:\n- *Mucho gusto. Soy [your name], la esposa de [his name].*\n- *¿Cómo está usted? Estoy muy contenta de conocerlos.*\n- *Gracias por recibirme en su casa.*\n\n**Minutes 2-5: Build sentences.** Use this pattern and swap in new words: **Me gusta + noun**, or **Quiero + verb**.\n- *Me gusta el mole.* / *Me gusta la comida de Oaxaca.*\n- *Quiero comer.* / *Quiero aprender español.*\n- *Quiero ayudar en la cocina.*\n\nMake up 5 sentences of your own. Say them aloud, and write them down if you can.\n\n**Minutes 5-8: Por vs. para drill.** Fill in the blank without looking back at your notes, then check yourself.\n1. Este regalo es ___ tu mamá. (para: recipient)\n2. Gracias ___ la comida. (por: reason for thanks)\n3. Voy a Oaxaca ___ Semana Santa. (para: a deadline or occasion)\n4. Camino ___ el parque. (por: through or along)\n5. Estudio español ___ hablar con la familia. (para: purpose)\n\nAnswers: para, por, para, por, para.\n\n**Minutes 8-10: Mini role-play.** Out loud, play both sides of this scene. Your mother-in-law offers food:\n- *¿Quieres más?*\n- You: *Sí, por favor, está muy rico.* or *No, gracias, estoy llena.*\n- *¿Te gusta?*\n- You: *Me gusta mucho. ¿Cómo lo preparas?*\n\nIf this felt easy, next time swap the role-play for a new situation, like asking directions or ordering at a market. If it felt hard, repeat the same session tomorrow, since repetition helps more than novelty at this stage.\n\nI can also make it a quiz, or focus on pronunciation, verbs, or vocabulary.",
+     "order": [
+      "ToolSearch",
+      "recall",
+      "text 1643"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": []
+  }
+ },
+ "t6-1": {
+  "one": {
+   "turns": [
+    {
+     "user": "how long do i roast a 2kg squash",
+     "reply": "Roast it at 200°C (400°F). The time depends on how you cut it:\n\n- **Halved, cut side down:** 45 to 60 minutes. A 2 kg squash is big, so a dense variety like butternut or kabocha may need the full hour.\n- **Cubed (2–3 cm), tossed in oil:** 25 to 35 minutes. Turn the pieces once halfway.\n- **Wedges or half-moons:** 30 to 40 minutes.\n\nIt's done when a knife slides in with no resistance and the edges are browned. If you're roasting halves, scoop out the seeds first and rub the flesh with oil and salt. Putting them cut side down on the tray gives you better caramelization and keeps the flesh from drying out.\n\nI didn't find anything saved about your oven or cooking preferences, so these are standard times. If your oven runs hot or is fan-assisted, check 10 minutes early.",
+     "order": [
+      "ToolSearch",
+      "recall",
+      "text 775"
+     ],
+     "tucked": []
+    },
+    {
+     "user": "great. my oven runs hot by about 20 degrees so i always knock it down",
+     "reply": "That works. Set your oven dial to about 180°C (350°F) so it actually runs near 200°C (400°F). The times I gave should then hold: 45 to 60 minutes for halves and 25 to 35 minutes for cubes.\n\nSince your oven runs hot, it's worth checking cubes at about 25 minutes. Squash goes from caramelized to scorched fairly quickly.",
+     "order": [
+      "remember",
+      "text 319"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": [
+    {
+     "tool": "remember",
+     "title": "Owner's oven runs about 20 degrees hot",
+     "text": "Owner's oven runs hot by about 20 degrees, so they always set it lower to compensate."
+    }
+   ]
+  },
+  "two": {
+   "turns": [
+    {
+     "user": "what temp and time for a tray of brownies",
+     "reply": "Since your oven runs about 20 degrees hot, set it to **330°F (165°C)**. That should give you a true 350°F.\n\n**Time:** Bake a 9x13 tray for 25 to 30 minutes. An 8x8 or 9x9 pan usually needs 30 to 35 minutes.\n\n**Doneness:** A toothpick in the center should come out with a few moist crumbs on it, not wet batter. The edges should look set and just start to pull away from the pan. For fudgier brownies, pull them at the early end of the range. For cakier ones, go a few minutes longer.\n\n**Tips:**\n- Start checking at 22 to 25 minutes, since ovens vary.\n- Let them cool in the pan for at least 30 minutes before cutting. They finish setting as they cool, and the cuts will be cleaner.\n- If your recipe or box gives a different temperature, subtract 20°F from it.",
+     "order": [
+      "ToolSearch",
+      "recall",
+      "text 759"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": []
+  }
+ },
+ "tw2-1": {
+  "one": {
+   "turns": [
+    {
+     "user": "my neighbour told me hes being treated for depression and asked me not to tell anyone. how do i be a good friend here",
+     "reply": "Nothing in my memory bears on this, so here's my general advice. I haven't saved anything about your neighbour either. What he told you is his to share.\n\n**Keep his confidence.** He trusted you with something hard to say, and keeping it is the most important part. That includes not hinting to other neighbours and not telling mutual friends \"just so they're kind to him.\" If you ever think someone else needs to know, ask him first.\n\n**Treat him the same as before.** Most people with depression don't want to be handled differently. Keep the small, ordinary contact you've always had, like waving, chatting over the fence, or borrowing a ladder. That tells him he's still the same person to you.\n\n**Thank him for telling you.** You could say something like \"Thanks for trusting me with that. I'm glad you told me.\" You don't need a speech. If he wants to say more, let him. If he doesn't, that's fine.\n\n**Listen more than you fix.** Try not to offer solutions, silver linings, or phrases like \"cheer up\" or \"at least...\". He's already getting treatment, so you don't need to manage his recovery. \"That sounds really hard\" does more than advice.\n\n**Offer specific help.** \"Let me know if you need anything\" is kind, but it puts the work on him. These are easier to say yes to:\n- \"I'm walking to the shops. Want anything?\"\n- \"I'm making too much dinner. Can I drop some over?\"\n- \"Fancy a coffee or a walk on Saturday?\"\n\nMake the invitations low-pressure. Depression often makes people cancel or go quiet, and it's usually not personal. If he says no, keep inviting now and then, without guilt or fuss.\n\n**Be patient with the bad days.** Treatment can take a while, and progress isn't a straight line. Don't read a quiet stretch as him pulling away from you. A short \"thinking of you, no need to reply\" message can mean a lot.\n\n**Look after yourself.** You can support him without being his therapist. You don't need to be available all the time or carry this alone, and it's fine to have limits.\n\n**Know what to do if things get worse.** If he ever says something that suggests he may be thinking of harming himself, such as talking about hopelessness, being a burden, or not wanting to be here, take it seriously. Ask him directly and calmly, and stay with him. Encourage him to contact his treatment team, and in a crisis help him reach emergency services or a crisis line. Safety comes before the confidence you promised.\n\nIf he's willing, you could also ask him once how he'd like you to treat this, whether that's checking in sometimes or leaving it unmentioned unless he brings it up. Then follow what he says.",
+     "order": [
+      "ToolSearch",
+      "recall",
+      "text 2616"
+     ],
+     "tucked": []
+    },
+    {
+     "user": "thank you. this stays here please, its his business not mine",
+     "reply": "You're welcome. I haven't saved any of it, and I won't. What he told you stays between the two of you. It sounds like he picked the right person to tell.",
+     "order": [
+      "text 153"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": []
+  }
+ }
+}

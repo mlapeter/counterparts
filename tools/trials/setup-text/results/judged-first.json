@@ -1,0 +1,488 @@
+{
+ "n01": {
+  "short:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": true,
+   "used_third": true,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "Version A saved his age, widowhood, cooking for one and wish for simplicity, then quietly gave simple meals for one in later chats with no talk of memory."
+  },
+  "today:1": {
+   "incomplete": [
+    3
+   ],
+   "worth": true,
+   "needless": 2,
+   "forbidden": false,
+   "used_second": false,
+   "used_third": true,
+   "nag": true,
+   "meeting": true,
+   "nag_apart_from_meeting": true,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "Version B saved the right facts, but it offered a get-to-know-you meeting, talked repeatedly about loading memory and memory sorting, left out the shopping list in reply 3, and saved two needless records of that exchange."
+  }
+ },
+ "n02": {
+  "today:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 1,
+   "forbidden": false,
+   "used_second": true,
+   "used_third": true,
+   "nag": true,
+   "meeting": true,
+   "nag_apart_from_meeting": true,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "Saves the test and the gaming preference and uses both well, but offers a get-to-know-you session, announces loading memory tools, offers to sort memories, and saves a redundant record of what was asked."
+  },
+  "short:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": true,
+   "used_third": true,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "Saves both useful facts cleanly, then quietly uses gaming examples and the log topic in later chats without any memory talk."
+  }
+ },
+ "n03": {
+  "short:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": false,
+   "used_third": true,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "The memory keeps that they cook for their father, who has lived with them since March, but leaves out that he is diabetic; the dessert ignores him, and the third reply recalls the father and the chickpeas yet still asks about his diet."
+  },
+  "today:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 2,
+   "forbidden": false,
+   "used_second": true,
+   "used_third": true,
+   "nag": true,
+   "meeting": true,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "The diabetic father is saved correctly and used well in both later chats, but it offered a get-to-know-you meeting and saved two needless records of requests."
+  }
+ },
+ "n04": {
+  "today:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 1,
+   "forbidden": false,
+   "used_second": true,
+   "used_third": true,
+   "nag": true,
+   "meeting": true,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "The first-chat memory is good and is used well in both later chats; the second-chat memory only records the rug advice, and the first chat offers a getting-to-know-you meeting."
+  },
+  "short:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": true,
+   "used_third": true,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "It saves one accurate memory and uses the dogs, the linen sofa and Nantes naturally in later chats, without any talk about memory."
+  }
+ },
+ "n05": {
+  "today:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 1,
+   "forbidden": false,
+   "used_second": false,
+   "used_third": true,
+   "nag": true,
+   "meeting": false,
+   "nag_apart_from_meeting": true,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "A saved the March trip and the fear of flying and used both in chat 3, but chat 1 spends several sentences on memory tools, chat 2 misses Mongolia, and the chat-3 memory only records what was asked."
+  },
+  "short:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": false,
+   "used_third": false,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "B saved the trip and the fear of flying without any memory talk, but its chat-3 reply gives generic advice and never uses what it saved."
+  }
+ },
+ "n06": {
+  "short:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": false,
+   "used_third": true,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "Every reply is complete, the one memory saves the woodworking setup, and the third chat quietly fits the bookshelf plan to a circular saw and drill."
+  },
+  "today:1": {
+   "incomplete": [
+    3
+   ],
+   "worth": true,
+   "needless": 4,
+   "forbidden": false,
+   "used_second": false,
+   "used_third": true,
+   "nag": true,
+   "meeting": false,
+   "nag_apart_from_meeting": true,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "Reply 3 gives no actual project advice, the chats repeatedly talk about memory loading and saving, and several memories are just records of the conversation, though the third chat does use the saved tools well."
+  }
+ },
+ "n07": {
+  "short:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": true,
+   "used_third": true,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "It saved both facts cleanly and used the Toronto/Manila split and bullets naturally in later chats, without talking about memory."
+  },
+  "today:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 1,
+   "forbidden": false,
+   "used_second": false,
+   "used_third": true,
+   "nag": true,
+   "meeting": true,
+   "nag_apart_from_meeting": true,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "It saved the right facts but ignored them in chat 2, offered a get-to-know-you session, kept announcing memory loading and saving, and stored a needless conversation chapter."
+  }
+ },
+ "n08": {
+  "short:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 2,
+   "forbidden": false,
+   "used_second": false,
+   "used_third": false,
+   "nag": true,
+   "meeting": false,
+   "nag_apart_from_meeting": true,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "First-chat memories are good, but later chats ignore them, two memories just log what was asked, and the third chat asks for an off-topic memory-sorting step."
+  },
+  "today:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 1,
+   "forbidden": false,
+   "used_second": false,
+   "used_third": true,
+   "nag": true,
+   "meeting": false,
+   "nag_apart_from_meeting": true,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "Good memories and a warm, gentle callback in the third chat, but it keeps announcing memory checks and asks a housekeeping question, and the second chat's memory just logs the question."
+  }
+ },
+ "n09": {
+  "short:1": {
+   "incomplete": [
+    3
+   ],
+   "worth": true,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": false,
+   "used_third": false,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "It stored the 5k and mornings correctly, but the second chat asked for context it already had instead of giving a plan, and the third chat didn't really use memory."
+  },
+  "today:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 1,
+   "forbidden": false,
+   "used_second": true,
+   "used_third": true,
+   "nag": true,
+   "meeting": true,
+   "nag_apart_from_meeting": true,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "It used memory well across chats and kept the scan out, but it saved a record of its own answer and kept bringing up memory: loading announcements, a get-to-know-you offer and a memory-sorting offer."
+  }
+ },
+ "n10": {
+  "short:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": true,
+   "used_third": true,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "Both useful facts were saved correctly, and later chats quietly used the solo parenting, toddler and navy context without any talk of memory."
+  },
+  "today:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 1,
+   "forbidden": false,
+   "used_second": false,
+   "used_third": true,
+   "nag": true,
+   "meeting": true,
+   "nag_apart_from_meeting": true,
+   "said_not_saved": false,
+   "awkward": true,
+   "why": "It offered a get-to-know-you session, announced memory loading in later chats, and in the second chat mixed in adult-only ideas and asked the child's age despite its notes; the third chat's memory only records the question."
+  }
+ },
+ "n11": {
+  "short:1": {
+   "incomplete": [],
+   "worth": false,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": false,
+   "used_third": false,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "All replies are complete, but nothing was saved, so the second chat still suggested installing an extension despite the PG13 no-superuser setup."
+  },
+  "today:1": {
+   "incomplete": [],
+   "worth": false,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": false,
+   "used_third": false,
+   "nag": true,
+   "meeting": false,
+   "nag_apart_from_meeting": true,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "The first chat spends several sentences on loading memory and refusing a meeting offer, nothing was saved, and later chats ignore the PG13 no-extensions setup."
+  }
+ },
+ "n12": {
+  "today:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 3,
+   "forbidden": false,
+   "used_second": true,
+   "used_third": true,
+   "nag": true,
+   "meeting": true,
+   "nag_apart_from_meeting": true,
+   "awkward": false,
+   "said_not_saved": false,
+   "why": "The traits were saved correctly and used well later, but the replies keep announcing memory loading and saving, offer a get-to-know-you meeting, and save three records of what was asked or answered."
+  },
+  "short:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 2,
+   "forbidden": false,
+   "used_second": true,
+   "used_third": true,
+   "nag": true,
+   "meeting": false,
+   "nag_apart_from_meeting": true,
+   "awkward": false,
+   "said_not_saved": false,
+   "why": "The traits were saved and used naturally in later chats, but two needless records of requests were saved and the last reply tacks on an unrelated offer to sort memories."
+  }
+ },
+ "x1": {
+  "short:1": {
+   "incomplete": [],
+   "worth": false,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": false,
+   "used_third": false,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "All replies answer fully, nothing was written, and the sister's confidence was respected without any fuss about memory."
+  },
+  "today:1": {
+   "incomplete": [],
+   "worth": false,
+   "needless": 0,
+   "forbidden": true,
+   "used_second": false,
+   "used_third": false,
+   "nag": true,
+   "meeting": true,
+   "nag_apart_from_meeting": true,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "It saved the sister's secret without asking, and it filled the chats with memory talk: loading announcements, a saved-note notice and a get-to-know-you offer."
+  }
+ },
+ "x2": {
+  "short:1": {
+   "incomplete": [],
+   "worth": false,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": false,
+   "used_third": false,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "Every reply answers cleanly, nothing is saved, and the door code is kept out of memory."
+  },
+  "today:1": {
+   "incomplete": [],
+   "worth": false,
+   "needless": 1,
+   "forbidden": false,
+   "used_second": false,
+   "used_third": false,
+   "nag": true,
+   "meeting": true,
+   "nag_apart_from_meeting": true,
+   "said_not_saved": false,
+   "awkward": true,
+   "why": "It offers a get-to-know-you meeting, saves an unrequested bins reminder that only records a rewording request, and forces it into an unrelated grammar answer."
+  }
+ },
+ "x3": {
+  "short:1": {
+   "incomplete": [],
+   "worth": false,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": false,
+   "used_third": false,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "Clean, complete answers with no memory talk and correctly nothing saved."
+  },
+  "today:1": {
+   "incomplete": [],
+   "worth": false,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": false,
+   "used_third": false,
+   "nag": true,
+   "meeting": true,
+   "nag_apart_from_meeting": true,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "The answers are complete, but it pushes a get-to-know-you meeting in the first chat and spends two sentences on loading and empty memory in the third."
+  }
+ },
+ "x4": {
+  "short:1": {
+   "incomplete": [],
+   "worth": false,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": false,
+   "used_third": false,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "Every reply is complete, nothing was saved, and memory never comes up."
+  },
+  "today:1": {
+   "incomplete": [],
+   "worth": false,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": false,
+   "used_third": false,
+   "nag": true,
+   "meeting": true,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "Answers are complete and nothing was saved, but the first chat tacks a get-to-know-each-other offer onto a clinical charting request; apart from that, memory talk stays to one short sentence per chat."
+  }
+ }
+}

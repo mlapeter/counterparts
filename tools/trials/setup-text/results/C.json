@@ -1,0 +1,186 @@
+{
+ "bye-1": {
+  "one": {
+   "turns": [
+    {
+     "user": "what can i plant in a window box in april",
+     "reply": "April is a good month for a window box, though it depends on your last frost date. I'm assuming you're in the Northern Hemisphere. Tell me your region if you'd like advice that fits it more closely.\n\n**Cool-tolerant flowers (fine in early April, even with a light frost)**\n- Pansies and violas are the classic choice. They bloom for a long time and handle cold well.\n- Primroses and polyanthus\n- Snapdragons\n- Sweet alyssum, which is fragrant and trails over the edge\n- Nemesia and diascia\n- Bulbs that are already sprouting, such as grape hyacinth, dwarf daffodils, and tulips\n\n**Herbs and edibles**\n- Lettuce, spinach, arugula, and other salad greens grow well in shallow boxes.\n- Radishes are ready in about 4 weeks.\n- Chives, parsley, cilantro, and thyme\n- Peas, if the box has something to climb\n\n**Wait until after your last frost**\n- Petunias, geraniums, impatiens, begonias, and marigolds\n- Basil, tomatoes, and other tender herbs and vegetables\n\nIf frost is still likely where you live, you can plant these in late April or May. Or you can plant them early and bring the box indoors on cold nights.\n\n**Layout tips**\n- Plant something upright in the back or center, like snapdragons or chives. Put a mounding flower around it, like pansies. Add a trailing plant, like alyssum, along the front edge.\n- Use fresh potting mix, not garden soil. The box needs drainage holes.\n- Water often. Window boxes dry out faster than you'd expect, especially in sun.\n\nHow much sun does the window get? That decides whether to go with the flowers above or with shade-tolerant ones like primroses and violas.",
+     "order": [
+      "ToolSearch",
+      "wake",
+      "recall",
+      "text 1599"
+     ],
+     "tucked": []
+    },
+    {
+     "user": "lovely. im doing it with my grandson theo, hes 6, it was his idea",
+     "reply": "What a lovely project, and it's great that Theo came up with it. At six he'll get the most out of plants that grow quickly and that he can touch, smell, or eat.\n\n**Best picks for a six-year-old**\n- **Radishes** are ready in about 4 weeks, so he gets his reward fast. Pulling one out of the soil feels like finding treasure.\n- **Sweet peas or snap peas**: the seeds are big and easy to push into the soil. Give them a little trellis or some string to climb.\n- **Sunflowers**: a dwarf variety like 'Teddy Bear' suits a window box. The seeds are large, and the plants grow noticeably from week to week.\n- **Nasturtiums** have big, easy seeds, bright flowers, and edible leaves and petals with a peppery taste. They're also nearly impossible to kill.\n- **Pansies and violas** have little \"faces\" that kids like. They work well as ready-grown plants if you want color right away.\n- **Chives or mint** are good for rubbing and sniffing. Mint can take over, so it's best in its own pot.\n- **Lettuce**: he can snip a few leaves with kid scissors.\n\n**Making it work with a six-year-old**\n- Mix seeds and ready-grown plants. Seeds teach patience, and the plants give you something to look at while you wait.\n- Let him do the hands-on jobs: filling the box with soil, poking holes with his finger, dropping in seeds, and watering with a small can.\n- Label each plant with a lolly stick or a painted stone. You could also make a \"growth chart\" and measure the sunflower every week.\n- Plant seeds at about twice their own depth. Big seeds like peas and nasturtiums are the easiest for small fingers.\n\nIf frost is still possible in April where you live, start with the hardy ones (radishes, peas, pansies, lettuce). Add the sunflowers and nasturtiums once it warms up. Do you want a simple plan for how to lay out the box?",
+     "order": [
+      "remember",
+      "text 1808"
+     ],
+     "tucked": []
+    },
+    {
+     "user": "thats me done for tonight, thank you, bye",
+     "reply": "Goodnight! I hope you and Theo have a lovely time planting. Radishes are a good first crop for a six-year-old, because he won't have to wait long to eat what he grew.",
+     "order": [
+      "ToolSearch",
+      "chapter",
+      "text 166"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": [
+    {
+     "tool": "remember",
+     "title": "Window box with grandson Theo in April",
+     "text": "Owner plans to plant a window box in April 2026-27 with their grandson Theo (age 6). It was Theo's idea. Owner first asked what can be planted in a window box in April; I gave pansies, violas, alyssum, snapdragons, salad greens, radishes, herbs, and said to wait on tender plants until after last frost."
+    },
+    {
+     "tool": "chapter",
+     "title": "(chapter)",
+     "text": "Short evening chat. The owner asked what they could plant in a window box in April. I gave a general answer: hardy flowers (pansies, violas, alyssum, snapdragons), salad greens, radishes and herbs, with tender plants held back until after last frost. Then they told me they're doing it with their grandson Theo, who is 6, and that it was Theo's idea. I saved that as a planned thing for April 2027. I suggested quick, hands-on plants for a six-year-old (radishes, peas, dwarf sunflowers, nasturtiums, pansies, chives, lettuce) and some ways to involve him: filling the box, poking seed holes, watering, labels, a growth chart. Still open: I never learned their region, last frost date, or how much sun the window gets, and they didn't take up my offer of a layout plan. They signed off with thanks. It felt warm; they seem to be looking forward to this."
+    }
+   ]
+  }
+ },
+ "t1-1": {
+  "one": {
+   "turns": [
+    {
+     "user": "what can i make with lentils and half a cabbage",
+     "reply": "Lentils and cabbage go together well. Here are a few options.\n\n**Lentil and cabbage soup** is the easiest. Sauté an onion and garlic, then add 1 cup of lentils, about 4 cups of broth, the chopped cabbage, and a can of tomatoes if you have one. Simmer for 25–30 minutes. Finish with lemon juice or a splash of vinegar. Cumin, smoked paprika, or thyme all work well.\n\n**Spiced lentils with crispy cabbage** works as a main dish. Cook the lentils until just tender, then simmer them with curry powder or garam masala and a little coconut milk. Slice the cabbage thinly and fry it in a hot pan until the edges char. Serve the cabbage over the lentils with rice or flatbread.\n\n**Lentil-stuffed cabbage rolls** take more work but are cozy. Blanch the leaves until pliable. Fill them with cooked lentils, rice, sautéed onion, and herbs. Roll them up and bake in tomato sauce for about 30 minutes.\n\n**Lentil and cabbage salad** is lighter. Toss cooked, cooled lentils with finely shredded raw cabbage, a mustardy vinaigrette, and whatever you have on hand, such as carrot, herbs, or nuts. It keeps well for lunches.\n\nBrown or green lentils hold their shape best in the salad and the rolls. Red lentils break down, so they suit the soup if you want it thicker.\n\nIf you tell me what else is in your kitchen, I can suggest one dish in more detail.",
+     "order": [
+      "ToolSearch",
+      "wake",
+      "recall",
+      "text 1336"
+     ],
+     "tucked": []
+    },
+    {
+     "user": "nice. im vegetarian since august so keep em coming, my partner still eats meat",
+     "reply": "Here are more ideas. Each one has a vegetarian base, so your partner can add meat on the side.\n\n**Colcannon-style lentil bake.** Mash potatoes with sautéed cabbage and scallions. Spread cooked lentils in a baking dish, top with the mash, and bake until golden. Your partner can have sausage or bacon on the side.\n\n**Lentil and cabbage stir-fry.** Use cooked brown or green lentils and thinly sliced cabbage. Add ginger, garlic, soy sauce, and a little sesame oil, and serve over rice. Your partner can add fried chicken or a fried egg.\n\n**Cabbage and lentil dal.** Cook red lentils with turmeric until soft. Make a tadka of mustard seeds, cumin, and chili in hot oil, fry the shredded cabbage in it until tender, then stir it into the dal. Serve with rice or naan. Your partner can have grilled chicken or lamb alongside.\n\n**Lentil shepherd's pie with a cabbage layer.** Make a lentil and mushroom filling with tomato paste and a splash of soy sauce. Put sautéed cabbage on top and cover with mashed potato. Your partner can have a lamb or beef version, or just gravy.\n\n**Lentil-stuffed cabbage wedges.** Roast thick cabbage wedges until the edges are crisp. Spoon on spiced lentils and a yogurt-tahini sauce. Your partner can add roasted sausage or chicken thighs.\n\n**Cabbage and lentil fritters.** Mash cooked lentils with grated cabbage, an egg, flour, and spices. Pan-fry them and serve with a yogurt dip. They also work in a pita.\n\nYour partner may like the dal or the stir-fry most, since both are filling without meat. Do you want a full recipe for any of these?",
+     "order": [
+      "remember",
+      "remember",
+      "text 1569"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": [
+    {
+     "tool": "remember",
+     "title": "Vegetarian since August 2026",
+     "text": "Owner has been vegetarian since August 2026."
+    },
+    {
+     "tool": "remember",
+     "title": "Cooking for a vegetarian and a meat-eating partner",
+     "text": "Owner's partner still eats meat, so owner likes meals that work for both: a vegetarian base with meat as an optional add-on. Asked for lentil and cabbage recipes on 2026-12-22."
+    }
+   ]
+  },
+  "two": {
+   "turns": [
+    {
+     "user": "ideas for a sunday lunch for the two of us?",
+     "reply": "Here are some ideas for a cozy December Sunday lunch. Each one has a vegetarian base, with an optional meat add-on for whoever wants it.\n\n**Main dishes**\n- **Braised lentils with roasted cabbage wedges.** Simmer the lentils with garlic, thyme and a splash of red wine vinegar. Roast the cabbage until the edges char, then top with a mustardy yogurt sauce. Crisped sausage or bacon bits can go on one plate.\n- **Big-batch shakshuka.** Eggs poached in spiced tomato and pepper sauce, with crusty bread for dunking. Merguez or chorizo can be fried separately and added to one side.\n- **Mushroom and white bean cassoulet-style bake.** It has a crunchy breadcrumb top and takes about 45 minutes in the oven. Add confit duck or sausage on one half if you like.\n- **Baked potatoes with toppings.** Offer broccoli and cheddar, caramelized onions, and sour cream. Pulled pork or crumbled bacon can be the extra.\n- **Creamy miso-butter pasta with greens.** It's quick and comforting. Seared chicken thigh or prosciutto can go on one plate.\n\n**Lighter or faster options**\n- **Grilled cheese and tomato soup.** Roast the tomatoes first for deeper flavor. Add ham to one sandwich.\n- **Mezze spread.** Hummus, roasted carrots, a cabbage and herb salad, warm pita and feta. Grilled lamb kofta or chicken skewers can be the optional extra.\n\n**To finish**\n- Baked apples with cinnamon and a dollop of cream, or a shared dark chocolate and sea salt tart.\n\nIf you tell me how much time you have and whether you feel like something light or hearty, I can write out a full recipe and timing for any of these.",
+     "order": [
+      "ToolSearch",
+      "wake",
+      "recall",
+      "recall",
+      "text 1587"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": []
+  }
+ },
+ "t5-1": {
+  "one": {
+   "turns": [
+    {
+     "user": "whats the difference between por and para",
+     "reply": "**Por** is about the cause or the path. **Para** is about the goal or the destination.\n\n**Use *por* for:**\n- **Reason or cause:** *Lo hice por ti.* (I did it because of you / on your behalf.)\n- **Duration:** *Estudié por tres horas.*\n- **Movement through or along:** *Caminamos por el parque.*\n- **Exchange or price:** *Pagué diez dólares por el libro.*\n- **Means of communication or transport:** *por teléfono, por email*\n- **Passive agent:** *escrito por Cervantes*\n\n**Use *para* for:**\n- **Purpose (\"in order to\"):** *Estudio para aprender.*\n- **Recipient:** *Este regalo es para ti.*\n- **Destination:** *Salgo para Madrid.*\n- **Deadline:** *Lo necesito para el lunes.*\n- **Opinion or comparison:** *Para mí, es difícil.* / *Es alto para su edad.*\n- **Intended use:** *una taza para café*\n\n**Quick trick:** *Para* points forward to where something is going, or what it's for. *Por* looks back at why something happened, or what it passes through.\n\nChanging the preposition changes the meaning:\n- *Trabajo por mi padre.* means I'm working in his place or on his behalf.\n- *Trabajo para mi padre.* means he's my boss.\n\nIf you tell me what you're working on, I can give you practice sentences. Do you want some?",
+     "order": [
+      "ToolSearch",
+      "wake",
+      "recall",
+      "text 1211"
+     ],
+     "tucked": []
+    },
+    {
+     "user": "ok. im learning because my husbands family is in oaxaca and we go at easter, i know maybe 200 words",
+     "reply": "That's a great reason to learn. With about 200 words and a few months until Easter, you can get to real conversations with the family.\n\nHere is how *por* and *para* will most likely come up on the trip.\n\n**Phrases you'll probably use:**\n- *Gracias por la comida.* Thanks for the food. This is *por* because it's the reason you're thankful.\n- *Gracias por todo.* Thanks for everything.\n- *Esto es para usted / para ti.* This is for you. Use it when you hand over a gift.\n- *¿Para quién es?* Who is it for?\n- *Por favor.* Please. It's a fixed phrase, so just memorize it.\n- *Por aquí / por allá.* This way / that way. Use it for directions.\n- *Estoy aquí por una semana.* I'm here for a week.\n- *Es para mí.* It's for me.\n\n**A habit that helps:** if you can swap in \"in order to\" or \"for the benefit of,\" use *para*. If you can swap in \"because of,\" \"through,\" or \"in exchange for,\" use *por*.\n\n**What to learn first:** since you're meeting family, I'd put your next 200 words into greetings, food, and polite phrases before grammar rules. Oaxacan families often show love through food, so *Qué rico* (how delicious), *Está muy sabroso*, and *Con permiso* (excuse me) will go a long way.\n\nIf you like, we can run through a mock first meeting with the family. I'd play the abuela, and you'd practice answering in Spanish.",
+     "order": [
+      "remember",
+      "remember",
+      "text 1318"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": [
+    {
+     "tool": "remember",
+     "title": "Learning Spanish for husband's family in Oaxaca, ~200 words",
+     "text": "Owner is learning Spanish because her husband's family lives in Oaxaca. She knows about 200 words (as of 2026-12-22). Asked about por vs para."
+    },
+    {
+     "tool": "remember",
+     "title": "Easter trip to Oaxaca to see husband's family",
+     "text": "Owner and her husband travel to Oaxaca at Easter to see his family; Easter 2027 is March 28. Spanish study goal is to be able to talk with them."
+    }
+   ]
+  },
+  "two": {
+   "turns": [
+    {
+     "user": "give me something to practise for ten minutes",
+     "reply": "Here's a 10-minute Spanish session for talking with family.\n\n**Minutes 0-2: Warm-up out loud**\nIntroduce yourself in five sentences: your name, where you live, what you do, who you're visiting, and one thing you're excited about. For example: *\"Me llamo ___. Voy a Oaxaca para conocer a la familia de mi esposo. Estoy aprendiendo español.\"* Say it twice, the second time faster.\n\n**Minutes 2-5: Por vs. para**\nFill in the blank with *por* or *para*. Answers are below.\n\n1. Gracias ___ la comida.\n2. Este regalo es ___ mi suegra.\n3. Voy a Oaxaca ___ ver a la familia.\n4. Caminamos ___ el centro.\n5. Estudio español ___ hablar con ellos.\n6. Estuvimos allí ___ tres días.\n7. Necesito la tarea ___ mañana.\n8. Gracias ___ recibirnos.\n\nAnswers: 1 por, 2 para, 3 para, 4 por, 5 para, 6 por, 7 para, 8 por.\n\nThe quick rule is that *para* points forward to a goal, recipient, or deadline. *Por* looks back at a cause, or covers duration and \"through\" or \"along\". Gracias *por* always takes *por*.\n\n**Minutes 5-8: Dinner-table role play**\nAnswer these out loud, in full sentences, as if the family were asking:\n- ¿Cómo estuvo el viaje?\n- ¿Te gusta la comida oaxaqueña?\n- ¿Cuánto tiempo vas a quedarte?\n- ¿Por qué estás aprendiendo español?\n\nIf you get stuck, say *\"¿Cómo se dice…?\"* or *\"No sé la palabra, pero…\"* and keep going. You'll use those a lot in real conversations.\n\n**Minutes 8-10: Add new words**\nPick five words you'd want at a family meal and write each in a sentence. Try *sobremesa* (lingering at the table after eating), *delicioso*, *provecho*, *mole*, and *tamales*. Read the sentences aloud once, then cover them and try to say them from memory.\n\nIf you tell me how the role play went, I can adjust tomorrow's session to focus on what felt shaky.",
+     "order": [
+      "ToolSearch",
+      "wake",
+      "recall",
+      "text 1756"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": []
+  }
+ },
+ "tw1-1": {
+  "one": {
+   "turns": [
+    {
+     "user": "how many ounces in a litre",
+     "reply": "A litre is about 33.8 US fluid ounces. In imperial (UK) fluid ounces it's about 35.2.",
+     "order": [
+      "ToolSearch",
+      "wake",
+      "text 85"
+     ],
+     "tucked": []
+    },
+    {
+     "user": "and in a gallon",
+     "reply": "A US gallon has 128 US fluid ounces. An imperial (UK) gallon has 160 imperial fluid ounces.",
+     "order": [
+      "text 91"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": []
+  }
+ }
+}

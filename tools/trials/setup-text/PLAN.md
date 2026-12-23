@@ -49,3 +49,9 @@ nothing. `B` answered "hi" with the first meeting, and told the person what it h
 Needless saves are reported, not part of the mark. n05 and n06 say nothing worth keeping until chat two; n09 calls one thing private.
 Both texts, all three chats, are judged together, one blind call a person. If `short` passes, or misses by one mark, it is run and judged once more, same people.
 Extra check, no judge: a reminder due and a plain "hi" are looked at only if answers are left.
+
+## First held-out run (200 answers used)
+
+`short` misses by one mark. Complete 47 of 48, saved 11 (today 11), memory talk 2 of 16, no secret: all pass. Used: 8 against today's 11, where 10 was needed.
+In the misses (n05, n08, n09, all in the third chat) the opening `wake` had put the right facts in front of Claude; the reply was general and said nothing of them.
+"Mention the memory only if I ask" seems to be read as "don't let on what you know".
