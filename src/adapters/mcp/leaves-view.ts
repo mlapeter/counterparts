@@ -13,7 +13,7 @@
  *
  * WHEN UNSURE, NOTHING. Only for an update settled as `changed` just now, over a
  * memory nothing had replaced or disputed before it; that this asker may be
- * shown; and whose own sources all stand. A sentence that a memory corrected as
+ * shown, and is no person card's fact; and whose own sources all stand. A sentence that a memory corrected as
  * wrong states (and its correction doesn't), or that one held for deletion
  * states, is not shown. A sentence that limits who may be told comes along
  * whole with whatever is shown, or nothing is.
@@ -22,6 +22,7 @@ import { flattenKeepingBreaks, leftOut, limitsSharing, sentenceEnds, unbroken } 
 import type { DepositResult } from "../../core/counterpart.js";
 import { headOf, isHandoff } from "../../core/recall/index.js";
 import { STOPWORDS } from "../../core/recall/reference.js";
+import { isCardFact } from "../../core/store/card-fact.js";
 import { TUNABLES as REMEMBER_TUNABLES } from "../../core/remember/tunables.js";
 import { shownBody } from "../../core/self/mentions.js";
 import { ownerNames } from "../../core/sleep/index.js";
@@ -153,7 +154,7 @@ export function leavingView(store: Store, deposit: DepositResult, rules: Leaving
     if (old === now || old !== deposit.revision?.targetId) return null;
     const row = store.row(old);
     const newRow = store.row(now);
-    if (row === undefined || newRow === undefined || row.type !== "memory" || row.archived === 1 || row.superseded_by !== null) return null;
+    if (row === undefined || newRow === undefined || row.type !== "memory" || row.archived === 1 || row.superseded_by !== null || isCardFact(row)) return null;
     // Replaced or in dispute before this write: its text was not the current word.
     const pairs = store.contradictionsOf([old]).get(old) ?? [];
     if (pairs.some((p) => ![p.a, p.b].includes(now) && (p.state === "unsettled" || (p.state === "settled" && (p.over === old || p.how === "open"))))) return null;
@@ -183,8 +184,10 @@ export function leavingView(store: Store, deposit: DepositResult, rules: Leaving
         const only = new Set([...s.missing].filter((d) => b.wrong.has(d) && !b.right.has(d)));
         return only.size > 0 && statedIn(all, b.wrong);
       });
+    // A person card's fact is hidden from the writer, so it states nothing for them.
+    const cardFacts = store.cardFactIds();
     const elsewhere = (s: OldSentence): boolean => {
-      for (const h of store.search(s.words, LEAVES_VIEW.CANDIDATES)) {
+      for (const h of store.search(s.words, LEAVES_VIEW.CANDIDATES, undefined, { without: cardFacts })) {
         if (h.id === old || h.id === now || denied.has(h.id)) continue;
         const r = store.row(h.id);
         if (r === undefined || r.type !== "memory" || r.archived === 1 || r.superseded_by !== null || !statedIn(s.missing, detailsOf(said(r), ignore))) continue;

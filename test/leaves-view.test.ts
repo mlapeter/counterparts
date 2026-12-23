@@ -71,6 +71,28 @@ describe("the switch", () => {
   });
 });
 
+describe("a person card's fact", () => {
+  // The night's own row, which reaches no model but the cards' own ask.
+  const fact = (c: Counterpart): string =>
+    c.store.put({ type: "memory", kind: "fact", source: "dreamed", body: TOOTH, meta: { card: { person: "p-vera", run: "r-1", at: {} } } });
+
+  test("an update of one shows none of its words", async () => {
+    const c = brain();
+    const s = seat(c);
+    const b = await remember(s, { text: MOVED, updates: fact(c) });
+    expect(view(b)).toBeUndefined();
+    expect(JSON.stringify(b)).not.toContain("tram");
+  });
+
+  test("one doesn't count as another memory stating a sentence", async () => {
+    const c = brain();
+    const s = seat(c);
+    const a = await remember(s, { text: TOOTH });
+    fact(c);
+    expect(view(await remember(s, { text: MOVED, updates: a["id"] }))?.text).toContain("tram");
+  });
+});
+
 describe("remember", () => {
   test("shows the sentence that left view, dated, with the one line; stores and blocks nothing", async () => {
     const c = brain();
