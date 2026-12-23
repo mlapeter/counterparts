@@ -220,6 +220,29 @@ describe("then named", () => {
   }, 60_000);
 });
 
+describe("the turn after", () => {
+  test("a start's cards leave the first prompt's recall as it is with the switch off", () => {
+    const turn = (mode: "off" | "named-and-start"): string => {
+      const from = w.copy();
+      try {
+        from.show(mode);
+        const start = from.start(S(1), { budget: BUDGET });
+        expect(cards(start) !== "").toBe(mode !== "off");
+        const out = still(from.say(S(1), "Did the trellis get its battens, and what of the attic door?"));
+        return out.split(`\n${CARDS_NAMED_HEADER}`)[0] as string;
+      } finally {
+        from.done();
+      }
+    };
+    household();
+    crowded();
+    lived();
+    const off = turn("off");
+    expect(off).toContain("counterparts:recall t=1");
+    expect(turn("named-and-start")).toBe(off);
+  }, 60_000);
+});
+
 describe("who is closest", () => {
   test("recent use or all-time use, one function; a relative with nothing to say gives up the seat", () => {
     const ids = household();

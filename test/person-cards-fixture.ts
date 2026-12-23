@@ -5,7 +5,7 @@
  */
 import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -39,14 +39,25 @@ export class CardWorld {
   readonly root = realpathSync(mkdtempSync(join(existsSync("/tmp") ? "/tmp" : tmpdir(), "cp-cards-")));
   readonly store = join(this.root, "store");
   readonly conf = join(this.root, "conf");
-  readonly here = join(this.root, "garden");
-  readonly there = join(this.root, "bakery");
+  readonly here: string;
+  readonly there: string;
   private live: Counterpart | null = null;
   private notes = 0;
 
-  constructor() {
+  constructor(folders?: { readonly here: string; readonly there: string }) {
+    this.here = folders?.here ?? join(this.root, "garden");
+    this.there = folders?.there ?? join(this.root, "bakery");
     for (const d of [this.here, this.there, this.conf, join(this.root, "home")]) mkdirSync(d, { recursive: true });
     this.scopes({ [this.here]: "on", [this.there]: "on" });
+  }
+
+  /** The same store in a world of its own; the folders are this one's. */
+  copy(): CardWorld {
+    this.live?.close();
+    this.live = null;
+    const other = new CardWorld({ here: this.here, there: this.there });
+    cpSync(this.store, other.store, { recursive: true });
+    return other;
   }
 
   scopes(modes: Readonly<Record<string, ScopeMode>>): void {
