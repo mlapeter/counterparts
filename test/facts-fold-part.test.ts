@@ -12,7 +12,7 @@ import { join } from "node:path";
 
 import { openAdapter } from "../src/adapters/claude-code/index.js";
 import { ownerRemoval } from "../src/adapters/cli/removal.js";
-import { FACTS_PARTS_ROOM, FACTS_PARTS_SHARE } from "../src/adapters/mcp/facts.js";
+import { FACTS_PARTS_SHARE } from "../src/adapters/mcp/facts.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { readScopes, scopesPath, setScope, writeScopes } from "../src/adapters/scopes.js";
 import { flag, settle, supersede } from "../src/core/reconsolidation.js";
@@ -255,7 +255,7 @@ describe("the folded memory that matched", () => {
     await fold(a, [y, await save(a, "Kiln cone six", "The kiln fires to cone six.")], "The kiln", "The kiln was fired.");
     const cut = linesOf(await ask(a, "kiln grey wheel"))[0] as string;
     expect(cut).toMatch(new RegExp(`and wait\\." \\[\\d+ more characters: recall ${y}\\]$`));
-    expect(cut.length).toBeLessThan(FACTS_PARTS_ROOM);
+    expect(cut.length).toBeLessThan(1_650);
   });
 
   test("a question with only a time: as it was", async () => {
@@ -299,9 +299,8 @@ describe("the rest of the page", () => {
         const t = await ask(a, q, { page });
         lit += linesOf(t).length;
         longest = Math.max(longest, without(t).length);
-        // Their room, and their share of the page; a first line always has its place.
+        // Their share of the page; a first line always has its place.
         const added = t.length - without(t).length;
-        expect(added).toBeLessThanOrEqual(FACTS_PARTS_ROOM);
         if (linesOf(t).length > 1) {
           expect(added).toBeLessThanOrEqual(without(t).length * FACTS_PARTS_SHARE);
           several += 1;
@@ -314,7 +313,7 @@ describe("the rest of the page", () => {
     expect(longest).toBeGreaterThan(9_000);
   });
 
-  test("the lines stop at their own room", async () => {
+  test("long lines stop at their own room", async () => {
     const a = adapter();
     for (const [i, t] of ["anvil", "bucket", "chisel", "dibber", "easel", "funnel"].entries()) {
       const x = await save(a, `Log of the ${t}`, Array.from({ length: 13 }, (_, n) => `By lamplight the ${t} was ${t}${String(n)} marked, ${t}s${String(n)} counted and dialled${String(i * 50 + n)}.`).join(" "));
@@ -323,7 +322,6 @@ describe("the rest of the page", () => {
     const t = await ask(a, "lamplight");
     expect(t).toStartWith("6 match");
     expect(linesOf(t)).toHaveLength(1);
-    expect(t.length - without(t).length).toBeLessThanOrEqual(FACTS_PARTS_ROOM);
   });
 
   test("a short page: a first line always, and no more than its share after that", async () => {

@@ -2944,7 +2944,7 @@ Test: `test/they-said.test.ts`.
   were often not on the page. Letting parts stand as results (#1123) found more, but hid newer memories and showed old
   states alone. A line under the summary moves nothing, and always has the later word above it.
 - **Its own room.** Counted in the 12,000, the lines would step the page's excerpts down. With no limit of their own
-  they added 19 to 25% on invented stores; at 18% of the page and 1,900 characters at most, 13 to 16% on average, and
+  they added 19 to 25% on invented stores; at 18% of the page, 13 to 16% on average, and
   about a third of the lines, mostly those under the lower-ranked summaries, are left out. A short page's one line can
   be more than the share (63% at worst): it would show none otherwise.
 - **Checks run on the page's summaries only**, best match first, up to the first part that passes; so what it costs goes

@@ -167,7 +167,7 @@
  * so ("speaker unknown"): most rows predate v12. The whole answer stays under
  * `RECALL_RESULT_CHARS`, but for the line under a summary: the folded memory
  * in it that matched best, `earlier (learned …), folded into the memory above
- * on …` (`facts-part.ts`, 2026-12-22), in a room of its own (`FACTS_PARTS_ROOM`).
+ * on …` (`facts-part.ts`, 2026-12-22), in a room of its own (`FACTS_PARTS_SHARE`).
  *
  * Pure: reads only, writes nothing — the console's `ask` runs it on a
  * read-only store. NO MODEL CALL.
@@ -236,13 +236,11 @@ export const FACTS_MEANING_CAP = 100;
  */
 export const FACTS_WEAK_FRACTION = 0.2;
 /**
- * What the lines under a page's summaries (`facts-part.ts`) may add to it, in
- * characters, past the page as it is without them (2026-12-22, lightly held).
- * The page picks its own step first and never gives up a word for one: a line
- * that doesn't fit in this is left out whole.
+ * What the lines under a page's summaries (`facts-part.ts`) may add to it, as a
+ * share of the page without them (2026-12-22, lightly held). The page picks its
+ * own step first and never gives up a word for one: a line that doesn't fit is
+ * left out whole. The first always has its place, on a short page too.
  */
-export const FACTS_PARTS_ROOM = 1_900;
-/** And at most this share of the page, a short one's first line apart: it always has its place. */
 export const FACTS_PARTS_SHARE = 0.18;
 /** Earlier versions shown under a result; the rest are counted. */
 export const FACTS_EARLIER_SHOWN = 2;
@@ -2748,14 +2746,14 @@ export function renderFactsShown(r: FactsResult): {
 
 /**
  * The line under each summary that has one (`FactItem.part`), by the summary's
- * id, in page order while they fit their room (`FACTS_PARTS_ROOM`,
- * `FACTS_PARTS_SHARE` of a `page` this long):
+ * id, in page order: the first, then those that fit `FACTS_PARTS_SHARE` of a
+ * `page` this long:
  *
  *      earlier (learned 10-26), folded into the memory above on 10-31; the memory above is later: "…"
  */
 function partLines(items: readonly FactItem[], today: string, page: number): Map<string, string> {
   const out = new Map<string, string>();
-  const most = Math.min(FACTS_PARTS_ROOM, Math.floor(page * FACTS_PARTS_SHARE));
+  const most = Math.floor(page * FACTS_PARTS_SHARE);
   let used = 0;
   for (const m of items) {
     const p = m.part;
@@ -2766,7 +2764,7 @@ function partLines(items: readonly FactItem[], today: string, page: number): Map
       ...(p.reader === undefined ? [] : [p.reader]),
     ];
     const line = `   earlier${dates.length === 0 ? "" : ` (${dates.join(" · ")})`}, folded into the memory above on ${shortDate(p.foldedOn, today)}; the memory above is later: ${p.title === undefined ? "" : `${p.title}: `}"${p.words}"${partLeftOut(p)}${p.asked === undefined ? "" : ` ${p.asked}`}`;
-    if (used + line.length + 1 > (used === 0 ? FACTS_PARTS_ROOM : most)) continue;
+    if (used > 0 && used + line.length + 1 > most) continue;
     used += line.length + 1;
     out.set(m.id, line);
   }
