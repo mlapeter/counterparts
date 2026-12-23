@@ -246,7 +246,7 @@ async function shareRig(): Promise<{ r: Rig; a: Browser; b: Browser; k: string; 
   const shared = await a.demo("/demo/share", {});
   assert.equal(shared.body["said"], DEMO_WORDS.shareMade);
   assert.equal(DEMO_WORDS.shareMade, "Anyone with this link can see this chat and what it kept, continue it, save what it kept to a new account of their own, or erase it. Anyone who already opened it stays in.");
-  assert.equal(shared.body["saidSmall"], "Erasing or saving ends it for everyone.");
+  assert.equal(shared.body["saidSmall"], "Erasing or saving ends this chat for everyone in it.");
   const k = /#k=([A-Za-z0-9_-]{43})$/.exec(shared.body["url"] as string)![1]!;
   const b = new Browser(r.origin);
   assert.equal((await b.demo("/demo/adopt", { k })).status, 200);
