@@ -327,7 +327,9 @@ export interface LaterHere {
    * own output, though a night files those under the session it launched in
    * (L2, 2026-10-26). The id is the door to the rest.
    */
-  readonly memory: { readonly id: string; readonly title: string } | null;
+  readonly memory: { readonly id: string; readonly title: string; /** Its body says more than the line quotes: "…" (2026-12-23). */ readonly more?: boolean } | null;
+  /** It kept something here, and all of it limits who may be told, so none is quoted (`handoff/index.ts#laterQuote`). */
+  readonly unquoted?: boolean;
   /** Epoch ms of its last turn-end here (WK1: the "where this folder stands" order). */
   readonly at?: number;
 }
