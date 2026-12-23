@@ -1,6 +1,6 @@
 /**
  * WHAT A FORGET CLEARS AT /try/, in the log of a message that also made the memory: its earlier versions' steps are in
- * fixed words too, in the answer, at a reload and after the erase.
+ * fixed words too, in the answer, at a reload and after the erase; and so is what was looked for.
  *
  * Through the real doors (`/demo/*`) with a scripted model and the real engine. Hermetic: a temp root per test, removed
  * after; a stub spawner; every word is invented.
@@ -137,6 +137,17 @@ describe("a forget leaves no words in the log", () => {
     await v.nowhere("Brindlewick");
     v.clock.at += 25 * HOUR;
     await v.app.finishDueHolds();
+    await v.nowhere("Brindlewick");
+  });
+
+  test("looked for by its words, then forgotten: the question goes too, this message's and an earlier one's", async () => {
+    const v = await visitor();
+    const a = kept(await v.say("Two hens.", remember({ text: A }))).find((k) => k.text === A)!.id;
+    const ask = (question: string): Tool => ({ name: "recall", input: { question, mode: "facts" } });
+    const before = await v.say("Who are my hens?", ask('hens called "Brindlewick": and Tansy'));
+    assert.ok(JSON.stringify(before["steps"]).includes("Brindlewick"), "said while it is kept");
+    const said = await v.say("Forget the hens.", ask("two hens called Brindlewick"), forget(a));
+    assert.deepEqual((said["steps"] as Body[]).map((x) => x["summary"]), ["looked through its memories: 1 found", "forgot a memory"]);
     await v.nowhere("Brindlewick");
   });
 

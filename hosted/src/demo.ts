@@ -947,6 +947,10 @@ export interface DemoStepFull {
   readonly shows: string | null;
 }
 
+/** A recall step that says its question, and one that doesn't (none asked, or something was forgotten since). */
+const RECALL_ASKED = "looked for ";
+const RECALL_PLAIN = "looked through its memories: ";
+
 /** A step's fixed words when its call didn't work: never the engine's own text (it can carry ids and internals). */
 export const DEMO_STEP_WORDS = {
   rememberFailed: "couldn't keep that",
@@ -1882,7 +1886,7 @@ export function demoStepsFull(
       // might have pasted in are taken out all the same (a step carries no ids but `replaced`).
       const q = (session !== null && session.length > 0 ? asked.split(session).join(" ") : asked).replace(/\bmem_[0-9a-z]+\b/gi, " ");
       const found = `${n} found`;
-      push({ tool: "recall", ok: true, summary: q.trim().length > 0 ? `looked for "${oneLine(q, 80)}": ${found}` : `looked through its memories: ${found}` });
+      push({ tool: "recall", ok: true, summary: q.trim().length > 0 ? `${RECALL_ASKED}"${oneLine(q, 80)}": ${found}` : `${RECALL_PLAIN}${found}` });
     } else if (c.name === "delete_memory") {
       const title = s["title"];
       // The guard (TRY4): a memory carried in from an earlier conversation is looked up before it goes. Not a failure.
@@ -2940,9 +2944,19 @@ export class Demo {
 
   /**
    * A forgotten memory's words leave the log at once (TRY3): each step whose summary shows them keeps its place, tool,
-   * ok and outcome (ids and codes), in fixed words; the last turn's `steps` too.
+   * ok and outcome (ids and codes), in fixed words; the last turn's `steps` too. What was looked for goes as well, in
+   * every recall step they have (12-23): a memory is looked up before it is forgotten, and the question can say it.
    */
   private forgetInLog(personId: string, id: string): void {
+    for (const r of this.db.all<{ rowid: number; step: string }>("SELECT rowid, step FROM step_log WHERE person_id = ? AND instr(step, ?) > 0", personId, RECALL_ASKED)) {
+      try {
+        const step = JSON.parse(r.step) as DemoStep;
+        if (step.tool !== "recall" || !step.summary.startsWith(RECALL_ASKED)) continue;
+        this.db.run("UPDATE step_log SET step = ? WHERE rowid = ?", JSON.stringify({ ...step, summary: `${RECALL_PLAIN}${step.summary.slice(step.summary.lastIndexOf('": ') + 3)}` }), r.rowid);
+      } catch {
+        /* not a step */
+      }
+    }
     const rows = this.db.all<{ rowid: number; step: string }>("SELECT rowid, step FROM step_log WHERE person_id = ? AND shows = ?", personId, id);
     for (const r of rows) {
       let step: DemoStep;
