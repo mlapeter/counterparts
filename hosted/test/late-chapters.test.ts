@@ -142,6 +142,27 @@ describe("a chat that names its own id, after four quiet hours", () => {
     });
   }
 
+  test("and the rest: each other tool naming the quiet chat's id runs as that chat", async () => {
+    const tools: readonly (readonly [string, Record<string, unknown>])[] = [
+      ["status", {}],
+      ["recall", { question: "Where is the kiln?", mode: "facts" }],
+      ["self_page", { body: "## Lately\nThe kiln is warm.\n", reason: "Robin asked" }],
+      ["dream", { phase: "launch" }],
+      ["reflect", { phase: "begin" }],
+      ["meet", {}],
+    ];
+    for (const [name, args] of tools) {
+      const r = await rig();
+      const old = await wake(r, r.robin);
+      r.clock.at += 5 * HOUR;
+      await wake(r, r.robin);
+      const out = await call(r, r.robin, name, { session: old, ...args });
+      assert.equal(out.out["sessionRefused"], undefined, `${name}: ${out.text.slice(0, 300)}`);
+      assert.ok(!/^session-/.test(String(out.out["reason"] ?? "")), `${name}: ${String(out.out["reason"])}`);
+      assert.equal(await inStore(r, r.robin, (s) => readSession(s.counterpart.store.dir, old)?.lastBoundaryAt), r.clock.at, name);
+    }
+  });
+
   test("past a week: refused, says so plainly, and says to call wake", async () => {
     const r = await rig();
     const old = await wake(r, r.robin);

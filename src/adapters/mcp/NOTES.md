@@ -2875,4 +2875,5 @@ So a returning chat's chapter was refused, or, naming none, went to the newest c
   first chapter, written next morning, is today's; last night's run is settled and isn't owed again.
 - **OPEN: a chat that already has a chapter.** A new chapter opens only on a Stop ask, and a chat host has none, so
   the next morning's words continue yesterday's chapter, under yesterday's date, after the night that read it. The
-  same as crossing midnight inside four hours. The words are kept and recall finds them; day's end won't read them.
+  same as crossing midnight inside four hours. The words are kept and recall finds
+  them; neither day's end nor the next dream is shown them (checked through the door: the dream has read that entry).
