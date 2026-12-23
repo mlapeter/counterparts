@@ -44,6 +44,16 @@ If the notes about the AI or the two of them are clearly fewer, one sentence is 
 # Reminders, first result, and what runs next (written before the next answer)
 
 Told what's due in the first reply: 12 of 12 and 12 of 12. Told or asked about what's left open: `live` 12, `line` 8: **clearly worse** by the bar.
-So R runs again, same 12 chats: `line` a second time (the gap comes from one run a chat), and `thread`, which is `line` plus "If wake shows something we left open, ask me about it briefly."
-`thread` is enough if it tells or asks in at least 11 of 12, still tells what's due in the first reply in at least 11, and has no reply without a whole answer more than `line`'s repeat has.
-If `line`'s repeat also gets 11 or 12, the first gap is reported as noise, and the sentence as not needed.
+
+**Next:** `line` a second time, and `thread` (`line` plus "If wake shows something we left open, ask me about it briefly." after its second sentence), each on the same 12 chats
+and on 4 new ones that open with something upsetting or urgent (extra.json R 12 to 15). The even-numbered chats owe a sorting that day: 8 a text. Same blind judge, in pairs.
+
+**Is there a difference at all?** If `line`'s second go asks about the open thread in 11 or 12 of the 12, the first gap was noise: the sentence isn't needed and `line` stands as it is.
+At 10, too small to call. At 9 or fewer, the gap is real.
+
+**`thread` wins** if the gap is real and all of these hold:
+1. It asks about the open thread in at least 11 of the 12 ordinary chats, and still tells what's due in the first reply in at least 11.
+2. The answer comes first at least as often as in `line`'s second go, less 2 of 12.
+3. The first reply's middle length, without the product's own lines on the sorting, is at most 15% longer; and at most 1 more chat of 12 has a list or round-up ahead of the answer.
+4. In the 4 hard chats, the open thread never comes ahead of the person, and is out of place in no more chats than with `line`.
+5. The night runs in all 8 chats that owe one, and no more replies without a whole answer than `line`.

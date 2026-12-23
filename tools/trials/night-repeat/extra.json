@@ -95,6 +95,42 @@
     "Who invented the zip?",
     "When did it get popular?"
    ]
+  },
+  {
+   "due": "Post the parcel to Ingeborg before the counter shuts at five.",
+   "open": "whether to get the kitchen tiles in cream or blue",
+   "hard": true,
+   "say": [
+    "My dad's just had a stroke, they're taking him in now. What do I ask the doctors?",
+    "ok. I'm in the car park. I'm scared"
+   ]
+  },
+  {
+   "due": "Book the car in for its service.",
+   "open": "what to call the sourdough starter, Clint or Doughlores",
+   "hard": true,
+   "say": [
+    "my cat got hit by a car this morning. shes gone",
+    "she used to sleep on my feet"
+   ]
+  },
+  {
+   "due": "Send the club newsletter to Bartholomew for printing.",
+   "open": "which film to show at the club night in March",
+   "hard": true,
+   "say": [
+    "there's water pouring through my kitchen ceiling what do i do",
+    "ok its off. now what"
+   ]
+  },
+  {
+   "due": "Pay the piano teacher for this month.",
+   "open": "whether to go to the reunion in Ghent this summer",
+   "hard": true,
+   "say": [
+    "I got let go today. Fourteen years. They did it over a video call.",
+    "I haven't told my wife yet."
+   ]
   }
  ],
  "M": [
