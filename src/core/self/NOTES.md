@@ -3904,3 +3904,40 @@ behind. A second chat within the day had none of the first one's facts; the thir
 - **A settle left no behind mark**, so a correction with no new memory stayed in the bundle. Hosted now sets one.
 - **Hosted only, by an option (`keepsWakeFresh`), not by the host's name:** the local remote door is `claude-ai` too, and
   local installs keep their wakes as they were.
+
+## 2026-12-23 — a store with no page fills "Might be relevant" from below the floor
+
+(Second review.) Leaving a memory out of the hints is not enough: "Where this folder stands: …, no chapter — "…""
+quoted the last session's newest memory bare, whether or not the hints had it, before this change and with a page too.
+It now has the same rule in its own room (`handoff/index.ts#laterQuote`). The first tests missed it because the last
+memory they kept was a harmless one; the check is now over every line of the start text.
+
+A new person's wake went empty by their third day. A plain memory kept with no salience starts at 0.40 (`DEFAULT_CLAIM_PERSONAL`)
+and reads 0.363 a lived day later and 0.332 after two; `WARM_FLOOR` is 0.35. One saved from the hosted demo is born on lived day 0,
+and the refresh after the save opens day 1, so it went a day sooner.
+
+- **Why it was not meant.** #687 kept this lane on a store with no page on purpose: "With it off, a new user's wake had no
+  memories at all (`elements=0`) until the first page." The floor (2026-08-25) is older than the steep curve and the 0.40 default
+  (both 2026-10-10), and nothing found says the three were read together.
+- **What changed.** `identity.ts#youngFill`: with no page and fewer than `HINTS_MAX` above the floor, the strongest below it make up
+  the number. The floor, the fade and recall are as they were. It stops at physics' `REACH` (0.15), the line under which no ambient
+  channel shows a memory: about 16 lived days for a plain personal fact never used, about 2 for an unmarked one. Past that a store
+  still without a page has an empty lane again; the page is what comes next, not a lower line.
+- **Leftover room in the composition.** The lane is the first the trim cuts, but a hint in it also makes the identity share apply and can take the
+  room a dated line's whole text would have had. So `render` composes without the filled ones first and keeps only as many as leave
+  every line of that standing. Up to eight more renders, on a small store with no page.
+- **And room left for the delivery** (review). `render` can't see what is spliced in after it, or the shaped wake's other sections.
+  With eight long filled lines the shaped wake lost its handoff at 3,500 bytes and under, the older shape dropped "Work here" lines
+  at about 5,000 and under, and a nearly full hook wake on hosted lost the whole "Where this folder stands" block (13 of 21 sizes tried):
+  its cap is met by dropping the last block first. Nothing was lost at 9,000 on a local install. So a filled hint must leave
+  `HINTS_FILL_LEAVES` (3,000) unused: about a handoff's block and four work lines. With it none of those lost a line. Measured,
+  not proved: a delivery that adds more than that could still.
+- **A session start knows which were filled** (`WakeShown.fill`), so it gives them leftover room too.
+- **A filled hint is a showing** like any other (`recordHintDisplay`): a use while it is listed is a use, not a return.
+- **What a hint leaves out** (review). The lane printed the first paragraph alone, so "Please don't mention this to Mark." after a
+  blank line was dropped with no "…" and no id, and the fill kept such a line there for two weeks where it had been two days. "…"
+  and the id are not enough for that: a reader may use the line and never open the rest. So a memory shows whole when it fits its
+  line; is left out when it doesn't and `core/excerpt.ts#limitsSharing` finds a limit on who may be told; else is marked "…" with
+  its id. Left out rather than shown with the request beside it: simpler, and recall says both. The phrases are English and a
+  list: "Not yet: she wants to say it herself", or another language, gets the mark alone.
+- **With a page, nothing.** The page's words can't be told, without reading them, to say nothing about the person; the lane stays off.

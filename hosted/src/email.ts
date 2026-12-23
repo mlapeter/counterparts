@@ -280,6 +280,13 @@ export const WELCOME_CLAUDE_STEPS = [
   `Last, ${WELCOME_INSTRUCTIONS}`,
 ] as const;
 
+/**
+ * ChatGPT's line, in the plain welcome and the day-two email, right after the button ("that page" is the account page).
+ * Mike's words (12-23): it changes only with him.
+ */
+export const CHATGPT_LINE =
+  "Using ChatGPT? Do this on a computer, and pick the ChatGPT tab on that page. ChatGPT will show a warning about adding a server yourself. If it won't let you, reply and tell me which plan you're on.";
+
 export function welcomeMail(origin: string, unsubscribe: string, directory?: { readonly plugin: boolean }): { subject: string; text: string; html: string } {
   // DIR3 (12-15): a sign-up that didn't come through the site (`directory-arrival.ts`) also gets where the
   // instructions block is and, when it's offered to them, the plugin: one line each, after the button. That breaks
@@ -304,6 +311,7 @@ export function welcomeMail(origin: string, unsubscribe: string, directory?: { r
       ["Hi,"],
       ["Thanks for signing up for Counterparts. Your memory is ready. Connecting it to the AI you use takes a few short steps, and your account page walks you through each one, for claude.ai, ChatGPT or Gemini (beta):"],
       [{ link: accountOf(origin), button: "Connect your AI" }],
+      ...(directory === undefined ? [[CHATGPT_LINE] as Para] : []),
       ...steps,
       ...pointer,
       ["If anything gets stuck, just reply to this email."],
@@ -355,6 +363,7 @@ export function nudgeMail(origin: string, unsubscribe: string): { subject: strin
       ["Hi,"],
       ["You signed up for Counterparts two days ago, and nothing has connected to it yet, so your AI has no memory to read. Your account page has the steps for claude.ai, ChatGPT and Gemini (beta):"],
       [{ link: accountOf(origin), button: "Connect your AI" }],
+      [CHATGPT_LINE],
       ["Stuck? Just reply and tell me where. This is the only reminder I'll send."],
     ],
     sign: SIGN,

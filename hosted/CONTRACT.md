@@ -952,7 +952,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     - **Reply-To is `support@counterparts.ai`** (`Mail.replyTo`, Resend's `reply_to`), which reaches a person, so
       both say "just reply". The sender is `MAIL_FROM`. Links are the server's own origin (`/mcp`,
       `/account#setup`, `/account#chatgpt`) and the site's setup and support pages. Text and HTML are built from one
-      list of paragraphs. No plan claim for claude.ai; ChatGPT "works on the free plan, on the web" (SU2's run).
+      list of paragraphs. No plan claim for claude.ai; ChatGPT's step 1 on
+      /account says to use a computer, and that it worked on Free (12-01) and Plus (12-20) when tested, with no claim about another plan (GPT1).
     - A tombstone never keeps `onboard_mail` (`markDeleted`, and the open's clean-up, as `last_seen_on`).
     - The welcome carries no steps (WARM1): one link to /account. (Before WARM1 it listed steps 2 to 5 and told
       ChatGPT users to start with @Counterparts; CG3 retired that.)
