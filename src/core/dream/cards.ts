@@ -599,7 +599,7 @@ const holdsAt = (store: Store, night: Night): Holds => new Holds(store, { closed
 function toAsk(news: readonly News[], who: Known, night: Night): News[] {
   const told = (since: number): boolean => who.memories.some((id) => (night.light.get(id)?.at ?? 0) > since) || news.some((n) => (n.row.created_at ?? 0) > since);
   return news
-    .filter((n) => !n.plain && night.listable(n.id) && wordsOf(n.row).length <= HOLD_LIMITS.ASK_CHARS / 2 && (n.said === null || told(n.said.at)))
+    .filter((n) => !n.plain && night.listable(n.id) && wordsOf(n.row).length + 60 <= HOLD_LIMITS.ASK_CHARS && (n.said === null || told(n.said.at)))
     .sort((a, b) => Number(a.said !== null) - Number(b.said !== null) || (b.row.created_at ?? 0) - (a.row.created_at ?? 0));
 }
 

@@ -245,6 +245,18 @@ describe("what a night can't write from", () => {
     }
   }, 120_000);
 
+  test("too long to write from: the night is asked whether it changes anything", async () => {
+    const { kitto } = await family();
+    const long = w.memory(`Kitto and the regatta. ${"The boats went round the island again. ".repeat(140)}`, { saidBy: "owner" });
+    w.c.store.linkSubjects([{ memoryId: long, subjectId: kitto }], "write");
+    const asked = await night(only(kitto));
+    expect(asked.read).toContain("DOES IT CHANGE THIS CARD?");
+    expect(asked.read).toContain(long);
+    expect(start()).not.toContain("Kitto");
+    await night(only(kitto, { changes: [{ id: long, says: "nothing" }] }));
+    expect(start()).toContain("Kitto:");
+  }, 120_000);
+
   test("a name two people share: held for everyone it could mean, until the night says", async () => {
     const { odalind } = await family();
     const lee = w.person("Sam Lee");
