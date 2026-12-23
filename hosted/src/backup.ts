@@ -1008,7 +1008,8 @@ export class Backups {
     for (const path of [...this.dbPaths(CONTROL_KEY_ID), ...server.map((rel) => this.serverPath(rel))]) {
       const out = `${path}.rekey-proof`;
       const clean = (): void => {
-        for (const f of [out, `${out}-wal`, `${out}-shm`]) rmSync(f, { force: true });
+        // Litestream restores into `<out>.tmp` first, and one stopped at its limit doesn't remove it.
+        for (const f of [out, `${out}.tmp`]) for (const end of ["", "-wal", "-shm"]) rmSync(`${f}${end}`, { force: true });
       };
       clean();
       try {
