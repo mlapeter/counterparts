@@ -230,7 +230,12 @@ decided twice.)*
 
    **Not carried across a revision.** Feelings belong to a memory id. A supersede
    mints a new id, so the successor starts without them (and without their lift).
-   Named, not solved — revisit with the self/schemas work.
+   Named, not solved — revisit with the self/schemas work. *Since 2026-12-21 the MCP `remember` door carries them on an update that sends no
+   `feelings` (`server.ts#carryFeelings`): on a `changed` settle (the default) or a
+   replace, copied onto the new id with each one's own `created_at` and `recorded_day`,
+   so softening keeps its clock, and counted once by the store-wide reads
+   (`Store#notCarriedOn`); on a `corrected` one, not copied: the answer lists them
+   and asks for the ones that still hold. Other write doors are unchanged.*
 
 ## Returns, core lanes and the v8 upgrade (2026-09-26)
 
