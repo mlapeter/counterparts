@@ -768,7 +768,8 @@ already in the session; a turn that reached only the earlier one is shown its he
 [id])`), left out of the turn's background. A head the turn reached only through a link
 (a quiet pointer) counts as not reached: it is brought in to stand for the earlier one and
 its pointer candidate dropped (2026-10-11, Group 2b), so the two never show side by side. The
-deliberate path is unchanged: facts mode already folds a chain under its head, meaning mode
+deliberate path is unchanged: facts mode already folds a chain under its head (since 2026-12-22 not
+a part under its night's summary, `adapters/mcp/CONTRACT.md` §6f), meaning mode
 marks an earlier moment `earlier (now [id])` (Group 2b), and every other answer carries the
 label.
 

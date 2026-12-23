@@ -3113,3 +3113,17 @@ describe("vectors are float32 BLOBs (cache v4)", () => {
     expect(report.keptVectors).toBe(0);
   });
 });
+
+describe("rowsOf: many rows in one read", () => {
+  test("each reads as `row` reads it, feelings and all; an unknown id is absent", () => {
+    const s = store();
+    const ids = s.putMany([mem("one"), mem("two"), mem("three")]);
+    s.addFeelings(ids[1] as string, [{ whose: "self", core: "warm", emotion: "tender", strength: 0.6 }]);
+    s.archive(ids[2] as string, "pruned");
+    const got = new Map(s.rowsOf([...ids, "mem_000000000000"]).map((r) => [r.id, r]));
+    expect([...got.keys()].sort()).toEqual([...ids].sort());
+    for (const id of ids) expect(got.get(id)).toEqual(s.row(id) as never);
+    expect(got.get(ids[1] as string)?.feeling_peak).toBe(0.6);
+    expect(s.rowsOf([])).toEqual([]);
+  });
+});

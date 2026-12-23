@@ -2661,3 +2661,10 @@ same order on every one, no footnote lost, +0.9 bytes on average and +56 at most
 recorded turns the labels would have added 0.17 bytes a turn: 12 turns showed such a memory. A lookup
 takes about 0.1 ms, only for a memory something replaced.
 Test: `test/earlier-after-fade.test.ts`. Check: `docs/CHECK-AFTER.md`.
+
+## 2026-12-22 — the 11-14 note on folded parts, checked
+
+"Words only … we check its effect later" (a fold's part reads folded, not earlier). The check: on replays of two
+invented stores, facts mode still gave a matched part's place to its summary, and the needed words were shown for 42 of
+121 questions. Changed there only (`src/adapters/mcp/NOTES.md`, same date). `standing.ts`, ambient recall, meaning mode
+and the wake are as they were.

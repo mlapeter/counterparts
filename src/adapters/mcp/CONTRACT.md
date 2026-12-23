@@ -1014,7 +1014,7 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   event date" only when it has neither, since a memory with a reminder date read as
   having none); `learned <date> in <dir> · <who> · CURRENT`; earlier versions folded
   (in-place `versions`, and `changed` pairs — an earlier one that matched brings its
-  current one in); corrected ones never results, but named under the one that corrected
+  current one in, a night's fold excepted, below); corrected ones never results, but named under the one that corrected
   them — `corrected (was wrong): "…" (learned <date>), corrected <date> · mem_…`, the
   ones the question's words reach first, then the latest, three at most and the rest
   counted (2026-10-09: archived, a corrected memory is out of the word index, and a wrong
@@ -1064,6 +1064,24 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   without a margin, dropping the head) moved 1,423 of 1,540 questions' excerpts for net +11
   at about twice the noise. Lightly held: kept if the OM-3 re-run helps or is neutral and
   it reads well to a strong reader.
+- **[M]** **A folded memory answers for itself** (2026-12-22, lightly held; `facts.ts#standsIn`).
+  A night's fold gathers its parts, it does not replace them, so a part that matched is a result of
+  its own, with its own words, and no longer brings the summary in its place. ONLY while nothing but
+  folds was ever settled over it, or over any summary it went into, up the chain: after any change
+  or correction there the version that holds now leads, as for every `changed` pair (a change to a
+  summary may be about this very part). Its line reads `folded into mem_… (a later summary; newer
+  where they differ)`, never `CURRENT`: nothing on record says whether a part still holds (a standing
+  rule) or has moved on (Monday's fault, mended by Friday), so the line says which of the two is the
+  later word and leaves the rest to the reader. On a fold of a fold it names the summary that
+  gathered it, not the one on top, which never read it. On the item: `folded`, `now`, `part`.
+  A summary is a result when it matched too, beside its parts. When `FACTS_SAME_SUMMARY` (3) or more
+  of a page's results went into one summary the header says so (`4 of the 10 shown went into one
+  summary, mem_…`). A summary forgotten, corrected, held for deletion or closed to this asker: its
+  parts stood alone already and read as they did. **Times:** a question that is only a time still
+  reads by its summaries (no words of a part's own were asked for). In a window, a summary that
+  matched but falls outside it is shown beside its part inside (it is often written the night
+  after), except under a cutoff ("as of", "until", "before"), where the later one stays out. A part's
+  reminder date is still not read. By id, ambient recall, meaning mode and the wake are unchanged.
 - **[M]** The header counts distinct facts; "may not be everything" only when the meaning
   cap cut or weak matches (below a fifth of the best score) were left out. Faded matches
   (below reach — `deliberate.ts#hasFaded`, the rule meaning mode shares) are ranked with

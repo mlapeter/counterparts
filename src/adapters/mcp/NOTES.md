@@ -2937,3 +2937,23 @@ Test: `test/they-said.test.ts`.
   (none before), and the thing was still passed on six times in ten (eight before).
 - **Line breaks:** a paragraph or list break ends a sentence (`BREAK`, carried through the flattening); a single line
   break doesn't, since text wrapped by hand breaks inside sentences.
+
+## 2026-12-22 — a folded memory answers for itself in facts mode (lightly held)
+
+- **What was wrong.** `foldEarlier` read a night's fold like a replacement: the summary took the matched memory's place
+  and score, then showed its own opening words. On a replay of an invented store the words needed were shown for 42 of 121
+  questions; with parts standing, 81 (40 gained, one false match lost). On a second, 23 of 31 became 25, none lost. It shows
+  the words reach the reader, not that answers improve.
+- **Tried and left out:** the part's words quoted under the summary (76), and ranking by the best sentence (no gain).
+- **"Nothing but folds, up the chain"** and not only "its own newest settle is a fold": a change to the summary says something
+  in it moved, and not which part.
+- **The label's words.** `CURRENT` would claim what nobody checked; `earlier` says replaced, which is what 11-14 took away.
+  Two states of one thing can be folded together with no settle between them, so both can show: each has its date, neither
+  reads as current, and both point at the later summary. The tie still goes to the newer.
+- **Only-time questions keep the old way.** Otherwise "what happened last week?" lists every part beside its summary.
+- **`due` still reads `nowOf`,** so a part's reminder date stays unread, as before.
+- **Cost.** On an invented store of 15,000 memories, 40% folded, words only: a common word went from 8,313 matches to 13,100
+  and took 39% longer, nearly all of it the faded check, one row read per match. `Store#rowsOf` reads them together: now
+  -24% to +6% against before, over nine kinds of question. The rule itself is asked only of what matched.
+- **Crowding,** same store, 120 questions: a summary and its own part shared page 1 in 74, three or more parts of one
+  summary in 26 (four at most; folds of five), each time said in the header. Both are kept for now.

@@ -358,6 +358,9 @@ export function isFoldPair(p: Pick<ContradictionRow, "how" | "source">): boolean
  * holds, and "earlier"/"changed" told the reader it was replaced. Words only:
  * the part still fades and still reads as not current everywhere it did; a
  * part settled over again later by a real change reads earlier as before.
+ * (2026-12-22: the check found one thing beyond words. Asked in facts mode, the
+ * summary took its part's place; a part now answers for itself there:
+ * `facts.ts#standsIn`. The words here are unchanged.)
  * Never throws.
  */
 export function foldedOver(store: HeadStore, id: string, head: string | null): boolean {

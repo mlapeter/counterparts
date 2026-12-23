@@ -2661,3 +2661,9 @@ cache to answer questions about ~1,200 rows).
 - **Not done here:** the covering partial index (`memories_schema_rows`, the open to ~32 ms cold) waits on a
   removal-chase test that proves its copy of `body` is scrubbed; moving `refileStrayV10Cores`' `feelings` scan off the
   open (~4 ms cold).
+
+## 2026-12-22 — `rowsOf`: `row` for many ids
+
+Facts mode checks every match for having faded, and a common word on a large store matches thousands, each its own read.
+`rowsOf` is `row`'s own SELECT with a list of ids (`rowSelect`, shared, so the two cannot drift): on 13,100 rows about
+95 ms less a question. It returns whole rows, so ask for a thousand or so at a time.
