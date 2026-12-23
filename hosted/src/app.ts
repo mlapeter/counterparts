@@ -1497,8 +1497,9 @@ export function createApp(opts: AppOptions): App {
       }
       // The briefings a stop cut off before their refresh (`refresh.ts`).
       tenants.resumeRefreshes(
-        accounts.liveStoreIds().filter((id) => !accounts.storeLocked(id)),
+        accounts.liveStoreIds(),
         (id) => {
+          if (accounts.storeLocked(id)) return null;
           const zone = accounts.person(accounts.personOfStore(id) ?? "")?.timeZone ?? null;
           return zone === null ? {} : { timeZone: zone };
         },

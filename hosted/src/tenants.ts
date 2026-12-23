@@ -49,6 +49,7 @@ import { UPDATE_CHECK_ENV } from "../../src/adapters/update-check.js";
 import { CONFIG_ENV, DATA_DIR_ENV, SCOPE_ENV, SESSION_ENV, STORE_CLOCK_OFFSET_ENV, WATCHDOG_ENV, WORKER_RUNNER_PATH } from "../../src/adapters/spawn.js";
 import type { SpawnPlan, Spawner } from "../../src/adapters/spawn.js";
 import { scriptArgs } from "../../src/adapters/runtime.js";
+import { TUNABLES as SPAWN_TUNABLES } from "../../src/adapters/config.js";
 import type { AdapterConfig } from "../../src/adapters/config.js";
 import { DATABASE_FILE, isWithin } from "../../src/core/store/paths.js";
 import { ONBOARDING_MEET_KEY, beginNewInstall } from "../../src/core/onboarding.js";
@@ -417,13 +418,15 @@ export class Tenants {
 
   /**
    * Start-up: the refreshes a stop cut off (`REFRESH_MARKER`), each after its quiet again. `as` says how each store is
-   * opened (its person's time zone).
+   * opened (its person's time zone), or null for one that mustn't be (locked). One look at the disk a store.
    */
-  resumeRefreshes(storeIds: readonly string[], as: (storeId: string) => TenantOptions): number {
+  resumeRefreshes(storeIds: readonly string[], as: (storeId: string) => TenantOptions | null): number {
     let n = 0;
     for (const id of storeIds) {
       if (!existsSync(join(tenantDir(this.root, id), REFRESH_MARKER))) continue;
-      this.refreshAs.set(id, as(id));
+      const tenant = as(id);
+      if (tenant === null) continue;
+      this.refreshAs.set(id, tenant);
       this.refreshes.note(id);
       n += 1;
     }
@@ -480,7 +483,15 @@ export class Tenants {
     );
     const pool = this.spawner as Partial<WorkerPool>;
     // Queued or running: the pool may hold it for a wake's.
-    if (typeof pool.settled === "function") await pool.settled(join(tenantDir(this.root, storeId), "store"));
+    if (typeof pool.settled === "function") {
+      // Not for ever: every other store's refresh is waiting behind this one.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const enough = new Promise<void>((r) => void (timer = setTimeout(r, SPAWN_TUNABLES.WATCHDOG_MS)).unref?.());
+      await Promise.race([pool.settled(join(tenantDir(this.root, storeId), "store")), enough]);
+      clearTimeout(timer);
+    }
+    // Shut down, or the account went, meanwhile: the store isn't opened again.
+    if (this.refreshes.stopped || !this.refreshAs.has(storeId)) return;
     const left = await this.withTenant(storeId, tenant, (t, server) => t.serial(async () => behind(server.counterpart.store)));
     // Written to while the worker ran: `noteBehind` has asked again, and that refresh needs the marker.
     if (left === null && !this.refreshes.has(storeId)) this.forgetRefresh(storeId);
@@ -630,6 +641,8 @@ export class Tenants {
       ...(this.opts.shares === undefined ? {} : { shares: this.opts.shares }),
       ...(this.opts.sharesPerWeek === undefined ? {} : { sharesPerWeek: this.opts.sharesPerWeek }),
       sameLinks,
+      // Its wakes are the published bundle, which a write must not leave behind (`refresh.ts`).
+      ...(budget === undefined ? { keepsWakeFresh: true } : {}),
       lifecycle: {
         config,
         configPath,

@@ -3901,5 +3901,6 @@ behind. A second chat within the day had none of the first one's facts; the thir
   round size. Measure again if the render changes.
 - **The demo's setting wasn't the answer.** A wake budget assembles from reads, which carries plans and open questions
   but not ordinary facts.
-- **A settle left no behind mark**, so a correction with no new memory stayed in the bundle. The online door now sets
-  one; local hosts don't, so their wakes stay as they were.
+- **A settle left no behind mark**, so a correction with no new memory stayed in the bundle. Hosted now sets one.
+- **Hosted only, by an option (`keepsWakeFresh`), not by the host's name:** the local remote door is `claude-ai` too, and
+  local installs keep their wakes as they were.

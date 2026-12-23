@@ -680,7 +680,7 @@ export function republish(
   // published bundle was composed under is the one it is republished to.
   // So may A WAKE'S CATCH-UP (`Counterpart#catchUpWake`, `publishedRoom`): a store whose wake has no budget of its
   // own (hosted) is rendered again in the room its last bundle was composed in.
-  const budgetBytes = input.budgetBytes ?? cp["reportedBudget"] ?? (triggers.includes("removal") || input.publishedRoom === true ? (wakeShown(cp.store)?.ceiling ?? null) : null);
+  const budgetBytes = input.budgetBytes ?? cp["reportedBudget"] ?? (triggers.includes("removal") || triggers.includes("day") || input.publishedRoom === true ? (wakeShown(cp.store)?.ceiling ?? null) : null);
   if (input.budgetBytes !== undefined) cp["reportedBudget"] = input.budgetBytes;
   const day = cp.store.livedDay();
   if (budgetBytes === null) {

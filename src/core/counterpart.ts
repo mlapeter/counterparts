@@ -6597,7 +6597,7 @@ export class Counterpart {
    *
    * Called before the wake is composed. The bundle is rendered again when:
    *   - it was composed for a date before `at`, or says no date (trigger `day`);
-   *   - a write put it behind (`wakeIsBehind`) and the store is small (`WAKE_CATCH_UP_MAX_MEMORIES`). This is the
+   *   - `writes` is set (a host that refreshes after a write), a write put it behind (`wakeIsBehind`), and the store is small (`WAKE_CATCH_UP_MAX_MEMORIES`). This is the
    *     net for a chat opened before the worker that follows a write has run (`hosted/src/refresh.ts`); a larger store
    *     takes the bundle that worker made.
    *
@@ -6605,7 +6605,7 @@ export class Counterpart {
    * `refreshWake` renders. Null when there is nothing to catch up (a few meta reads) — no bundle, no ceiling,
    * observer — or anything throws.
    */
-  catchUpWake(at: string): WakeRefreshReport | null {
+  catchUpWake(at: string, writes = false): WakeRefreshReport | null {
     if (this.observer || this.reportedBudget !== null || !isDay(at)) return null;
     try {
       const bundle = this.store.getMeta(BRIEFING_KEY);
@@ -6613,7 +6613,7 @@ export class Counterpart {
       const shown = wakeShown(this.store);
       if (shown === null || shown.ceiling === null) return null;
       const today = shown.hash === hashText(bundle) && shown.at !== undefined && shown.at >= at;
-      if (today && (!this.wakeIsBehind() || this.store.liveRowCount() > WAKE_CATCH_UP_MAX_MEMORIES)) return null;
+      if (today && (!writes || !this.wakeIsBehind() || this.store.liveRowCount() > WAKE_CATCH_UP_MAX_MEMORIES)) return null;
       return this.refreshWake({ at, publishedRoom: true, ...(today ? {} : { trigger: "day" as const }) });
     } catch (err) {
       // Said, never silent (review of #1063): the wake goes on with the published bundle.

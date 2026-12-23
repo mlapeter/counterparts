@@ -28,7 +28,7 @@ export class RefreshQueue {
   /** Due, in order. A Set: a store is in it once. */
   private readonly due = new Set<string>();
   private running = false;
-  private stopped = false;
+  stopped = false;
   private readonly opts: RefreshQueueOptions;
 
   constructor(opts: RefreshQueueOptions) {

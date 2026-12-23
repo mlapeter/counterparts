@@ -15,9 +15,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { openServer } from "../../src/adapters/mcp/index.js";
-import { DESKTOP_HOST } from "../../src/adapters/hosts.js";
+import { CLAUDE_AI_HOST, DESKTOP_HOST } from "../../src/adapters/hosts.js";
 import { WAKE_CATCH_UP_MAX_MEMORIES } from "../../src/core/counterpart.js";
 import { wakeBehind } from "../../src/core/self/index.js";
+import { createApp } from "../src/app.js";
+import { memoryMailer } from "../src/egress.js";
 import { RefreshQueue } from "../src/refresh.js";
 import { createHostedServer } from "../src/server.js";
 import type { Caller } from "../src/server.js";
@@ -178,6 +180,32 @@ describe("a small store: the wake sees to it", () => {
   });
 });
 
+describe("nothing new, nothing done", () => {
+  test("a plan due today and a delete still held: wakes after the first render nothing and start only their own workers", async () => {
+    const r = await rig({ refresh: { quietMs: 100 } });
+    const s = await firstChat(r);
+    const today = await r.tenants.withTenant(r.id, {}, async (_t, server) => server.counterpart.store.today());
+    await save(r, s, "The flour delivery arrives at the bakery.", { when: today });
+    const id = await save(r, s, "They keep a spare key under the blue pot.");
+    await r.call("recall", { ids: [id], session: s });
+    assert.equal((await r.call("delete_memory", { id, session: s })).out["ok"], true);
+    assert.ok((await r.call("wake")).text.includes("flour delivery"));
+    await until("the refresh", () => !existsSync(marker(r.id)));
+    await r.idle();
+    const rendered = async (): Promise<number> => (await count(r, "mcp.wake.caught-up")) + (await count(r, "mcp.wake.day-caught-up"));
+    const [before, runs] = [await rendered(), r.exits.length];
+    for (let i = 0; i < 3; i += 1) {
+      const woke = await r.call("wake");
+      assert.ok(!woke.text.includes("blue pot"));
+      await r.idle();
+    }
+    await new Promise((res) => setTimeout(res, 400));
+    assert.equal(await rendered(), before);
+    assert.equal(r.exits.length, runs + 3, "each wake's own worker, as before, and none after");
+    assert.equal(existsSync(marker(r.id)), false);
+  });
+});
+
 describe("a larger store: the worker after a write", () => {
   test("a wake right after a save takes the stored briefing; once the store is quiet, one worker, and the next chat has it", async () => {
     const r = await rig({ refresh: { quietMs: 1_500 } });
@@ -220,6 +248,44 @@ describe("a larger store: the worker after a write", () => {
     assert.equal(await count(again, "mcp.wake.caught-up"), 0);
   });
 
+  test("the app's start picks up the marker, in the person's zone, and leaves a locked store alone", async () => {
+    const make = (): ReturnType<typeof createApp> => {
+      const a = createApp({ dataRoot: join(tmp.root, "data"), publicOrigin: "http://127.0.0.1:1", mailer: memoryMailer(), embedder: null, spawner: () => ({ pid: 1 }), finishEveryMs: 3_600_000 });
+      closers.push(() => a.close());
+      return a;
+    };
+    const a = make();
+    await a.start();
+    const people = [];
+    for (const [i, timeZone] of ["Europe/Paris", "UTC", "UTC"].entries()) {
+      const link = a.accounts.requestLink({ email: `p${String(i)}@example.com`, inviteCode: a.accounts.createInvite().code, timeZone, browser: "browser-1" });
+      assert.ok(link.send);
+      const used = a.accounts.useLink({ token: link.token, browser: "browser-1" });
+      assert.ok(used.ok);
+      people.push({ personId: used.personId, storeId: a.accounts.person(used.personId)!.storeId! });
+    }
+    const [paris, locked, quiet] = people.map((p) => p.storeId) as [string, string, string];
+    for (const p of people) {
+      await a.tenants.withTenant(p.storeId, {}, async (_t, s) => {
+        const session = ((await s.call("wake", {})) as unknown as { structuredContent: { session: string } }).structuredContent.session;
+        if (p.storeId !== quiet) await s.call("remember", { session, text: "They keep bees behind the shed." });
+      });
+    }
+    await a.close();
+    const b = make();
+    b.accounts.markDeleting(people[1]!.personId);
+    const asked: [string, unknown][] = [];
+    const real = b.tenants.resumeRefreshes.bind(b.tenants);
+    b.tenants.resumeRefreshes = (ids, as) => real(ids, (id) => {
+      const tenant = as(id);
+      asked.push([id, tenant]);
+      return tenant;
+    });
+    await b.start();
+    assert.deepEqual(asked.filter(([id]) => id !== locked), [[paris, { timeZone: "Europe/Paris" }]]);
+    assert.ok(asked.every(([id, tenant]) => id !== locked || tenant === null));
+  });
+
   test("a worker that fails: the mark and the marker stay, and it isn't started over and over", async () => {
     let starts = 0;
     const failing = workerPool({ max: 2, run: () => spawn(process.execPath, ["-e", `process.exit(${String((starts += 1))})`], { stdio: "ignore" }) });
@@ -235,15 +301,15 @@ describe("a larger store: the worker after a write", () => {
     assert.ok(existsSync(marker(r.id)));
   });
 
-  test("the day turned over first: no worker, so no day is opened that the person wasn't here for", async () => {
+  for (const [turned, starts_] of [[true, 1], [false, 2]] as const) test(turned ? "the day turned over first: no worker, so no day is opened that the person wasn't here for" : "the same evening, the day not over: the worker runs", async () => {
     const clock = { at: Date.parse("2026-12-18T23:59:50Z") };
     let starts = 0;
     const r = await rig({ refresh: { quietMs: 200 }, storeClock: () => clock.at, spawner: () => ({ pid: (starts += 1) }) });
     const woke = await r.call("wake");
     await save(r, String(woke.out["session"]), "They keep bees behind the shed.");
-    clock.at += 60_000;
+    clock.at += turned ? 60_000 : 5_000;
     await new Promise((res) => setTimeout(res, 600));
-    assert.equal(starts, 1, "the wake's own");
+    assert.equal(starts, starts_);
   });
 
   test("a place that was paused starts no worker", async () => {
@@ -330,8 +396,9 @@ describe("everyone else is left as they were", () => {
     assert.equal(await count(r, "mcp.wake.caught-up"), 0);
   });
 
-  test("a local chat host with no budget: a wake after a save renders nothing, and a settle leaves no mark", async () => {
-    const server = openServer({ dir: join(tmp.root, "local", "store"), host: DESKTOP_HOST, env: {}, embedder: null, lifecycle: { config: { dataDir: join(tmp.root, "local", "store") }, spawner: () => ({ pid: 1 }) } });
+  // The second is the local remote door (`src/adapters/remote/bin/serve-http.ts`): the online host, on a person's own machine.
+  for (const host of [DESKTOP_HOST, CLAUDE_AI_HOST]) test(`a local ${host} server with no budget: a wake after a save renders nothing, and a settle leaves no mark`, async () => {
+    const server = openServer({ dir: join(tmp.root, "local", "store"), host, env: {}, embedder: null, lifecycle: { config: { dataDir: join(tmp.root, "local", "store") }, spawner: () => ({ pid: 1 }) } });
     closers.push(() => server.counterpart.close());
     const store = server.counterpart.store;
     const call = async (name: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> => ((await server.call(name, args)) as { structuredContent: Record<string, unknown> }).structuredContent;

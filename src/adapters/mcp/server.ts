@@ -483,6 +483,8 @@ export class McpServer {
   private readonly scopeCommandCtx: ScopeCommandContext | undefined;
   private readonly install: InstallRoute;
   private readonly sessionTtlMs: number;
+  /** `McpServerOptions.keepsWakeFresh`. */
+  private readonly keepsWakeFresh: boolean;
   private readonly resultCeilingChars: number;
   private readonly onEvent: ((e: McpEvent) => void) | undefined;
   private readonly afterCall: ((tool: string) => void) | undefined;
@@ -556,6 +558,7 @@ export class McpServer {
     this.scopeCommandCtx = opts.scopeCommand;
     this.install = opts.install ?? "either";
     this.sessionTtlMs = opts.sessionTtlMs ?? SESSION_TTL_MS;
+    this.keepsWakeFresh = opts.keepsWakeFresh === true;
     this.resultCeilingChars = opts.resultCeilingChars ?? TOOL_RESULT_CEILING.CHARS;
     this.host = opts.host ?? DEFAULT_HOST;
     this.transcripts = opts.transcripts ?? null;
@@ -2781,11 +2784,11 @@ export class McpServer {
   }
 
   /**
-   * On the online door a settle that landed puts the stored briefing behind: one of its two memories no longer reads as
-   * it did, and that door's wake is the stored briefing. Not on a local host, whose settles leave no mark (2026-12-22).
+   * With `keepsWakeFresh` a settle that landed puts the stored briefing behind: one of its two memories no longer reads
+   * as it did, and that host's wake is the stored briefing. Elsewhere a settle leaves no mark (2026-12-22).
    */
   private settled(out: Record<string, unknown>): Record<string, unknown> {
-    if (this.host === CLAUDE_AI_HOST && out["ok"] === true) markWakeBehind(this.counterpart.store, "memory");
+    if (this.keepsWakeFresh && out["ok"] === true) markWakeBehind(this.counterpart.store, "memory");
     return out;
   }
 
@@ -4657,10 +4660,10 @@ export class McpServer {
     // A resident's wake (`code`) keeps them: Claude Code's shape, and its own continuity.
     const composeInput = { ...input, ...(this.nights === "host" && !code ? { withoutHandoffs: true } : {}), ...(defer ? { deferStillOpen: true } : {}) };
     // A WAKE READS THE STORE AS IT IS NOW: with no wake budget (the remote door's default), the published bundle is
-    // delivered as it is, so one from an earlier day, or (on a small store) from before a write, is rendered again
-    // first (`Counterpart#catchUpWake`; a no-op otherwise). The budget stays opt-in.
+    // delivered as it is, so one from an earlier day is rendered again first, and with `keepsWakeFresh` one from
+    // before a write, on a small store (`Counterpart#catchUpWake`; a no-op otherwise). The budget stays opt-in.
     if (this.host === CLAUDE_AI_HOST && this.lifecycleOpts.config?.injectionBudgetBytes === undefined && input.at !== undefined) {
-      const caught = this.counterpart.catchUpWake(input.at);
+      const caught = this.counterpart.catchUpWake(input.at, this.keepsWakeFresh);
       if (caught !== null) this.emit(caught.triggers.includes("day") ? "mcp.wake.day-caught-up" : "mcp.wake.caught-up", undefined, { reason: caught.reason, bytes: caught.bytes });
     }
     const woke = lc.composeWake(composeInput, this.lifecycleOpts.config?.injectionBudgetBytes, () => [lc.onboardingMarker(input)]);
