@@ -156,3 +156,40 @@ describe("a request about who may be told is never dropped from a hint without a
     });
   }
 });
+
+/** Every line of the whole start text with `fact` in it says the request too; how many there are. */
+function saidWithIt(wake: string, fact: string, at: string): number {
+  const lines = wake.split("\n").filter((l) => l.includes(fact));
+  for (const l of lines) assert.ok(l.includes(ASK), `${at}: ${l}`);
+  return lines.length;
+}
+
+describe("anywhere in the start text, not only in the hints", () => {
+  // The older half: a memory shown whole as a hint was said again, without its request, as the last session's.
+  const ORDERS: readonly { readonly name: string; readonly kept: readonly Kept[]; readonly fact: string; readonly lines: number; readonly quoted: string | null }[] = [
+    { name: "a long one kept last", kept: [{ text: PLAIN }, LONG], fact: "Rosa", lines: 0, quoted: PLAIN },
+    { name: "a long one kept first", kept: [LONG, { text: PLAIN }], fact: "Rosa", lines: 0, quoted: PLAIN },
+    { name: "a long one, alone", kept: [LONG], fact: "Rosa", lines: 0, quoted: null },
+    { name: "a titled one, alone", kept: [TITLED], fact: "Ines", lines: 0, quoted: null },
+    { name: "a short one kept last", kept: [{ text: PLAIN }, SHORT], fact: "Dana", lines: 1, quoted: PLAIN },
+    { name: "a short one, alone", kept: [SHORT], fact: "Dana", lines: 1, quoted: null },
+  ];
+  for (const from of ["demo", "remember"] as const) {
+    for (const o of ORDERS) {
+      test(`${o.name}, by ${from}, on day 0 and day 4`, async () => {
+        const b = new Browser(r.origin);
+        await keepAll(b, from, o.kept);
+        for (const at of [0, 4]) {
+          day = at;
+          const wake = (await (await tools(b))("wake")).text;
+          await until("the worker", idle);
+          assert.equal(saidWithIt(wake, o.fact, `day ${String(at)}`), o.lines, wake);
+          if (from === "demo") continue;
+          const stands = wake.split("\n").find((l) => l.startsWith("Where this folder stands:")) ?? "";
+          if (o.quoted === null) assert.match(stands, /, no chapter\.$/, wake);
+          else assert.ok(stands.includes(`no chapter — "${o.quoted}" (mem_`), wake);
+        }
+      });
+    }
+  }
+});

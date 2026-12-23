@@ -210,6 +210,53 @@ describe("a memory too long for its line", () => {
   });
 });
 
+describe("a memory the hints leave out isn't said bare by another line instead", () => {
+  const MORE = "There was a good deal more about the hall and the songs. ".repeat(6);
+  const ASK = "Please don't mention this to Mark.";
+  const withIt = (wake: string): number => {
+    const lines = wake.split("\n").filter((l) => l.includes("Rosa"));
+    for (const l of lines) expect(l).toContain(ASK);
+    return lines.length;
+  };
+
+  test("the last session's line quotes the next one, or none, with a page and without", async () => {
+    c.store.setMeta(WAKE_SHAPE_KEY, "off");
+    const stands = (wake: string): string => wake.split("\n").find((l) => l.startsWith("Where this folder stands:")) ?? "";
+    start(0);
+    await remember(0, `Rosa is leaving the choir. ${MORE}${ASK}`);
+    clock += 1_000;
+    for (const page of [false, true]) {
+      if (page) expect(c.self.revisePage("## Who I am\n\nI am new here.", { by: "session", reason: "first" }).reason).toBe("created");
+      await turnEnd(0);
+      const wake = start(page ? 2 : 1);
+      expect([page, withIt(wake)]).toEqual([page, 0]);
+      expect(stands(wake)).toMatch(/, no chapter\.$/);
+    }
+    const boat = await remember(0, `Anselm took the boat out. ${MORE}`);
+    clock += 1_000;
+    await remember(0, `Rosa sings alto.\n\n${ASK}`);
+    clock += 1_000;
+    await turnEnd(0);
+    const wake = start(3);
+    withIt(wake);
+    expect(stands(wake)).toContain(`no chapter — "Anselm took the boat out. …" (${boat})`);
+  });
+
+  test("\"Since yesterday, here\" doesn't take up what the hints left out", async () => {
+    c.store.setMeta(WAKE_SHAPE_KEY, "on");
+    start(0);
+    const more = { about: "world", status: "done", salience: 0.8 };
+    await remember(0, `Rosa left the choir. ${MORE}${ASK}`, { ...more, title: "Rosa left the choir" });
+    clock += 1_000;
+    await remember(0, `The hall was painted. ${MORE}`, { ...more, title: "The hall is painted" });
+    await turnEnd(0);
+    clock += 60_000;
+    const wake = start(1);
+    expect(wake).toContain("The hall is painted");
+    expect(withIt(wake)).toBe(0);
+  });
+});
+
 describe("only in room nothing else wants", () => {
   test("at every budget, each line of the wake without them still stands, and nothing more is trimmed", () => {
     const words = "with a good many plain words after it so that the line is long ".repeat(3);

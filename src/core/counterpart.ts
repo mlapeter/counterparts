@@ -146,7 +146,7 @@ import {
   HANDOFF_RESERVE_MARGIN_BYTES,
   reserveBytes,
   Handoffs,
-  excerpt as handoffExcerpt,
+  laterQuote,
   isHandoffRow,
   staleWords,
 } from "./handoff/index.js";
@@ -2302,6 +2302,7 @@ export class Counterpart {
       if (++tried > LATER_HERE_TRIED) return null;
       denied ??= new Set(this.store.deniedIds());
       let memory: LaterHere["memory"] = null;
+      let unquoted = false;
       let at = -Infinity;
       for (const id of this.store.list({ type: "memory", archived: false, originSession: s.session })) {
         if (denied.has(id)) continue;
@@ -2323,14 +2324,20 @@ export class Counterpart {
         if (folder === null || norm(folder) !== norm(scope)) continue;
         const born = row.created_at ?? 0;
         if (born <= at) continue;
+        // Nor one whose request about who may be told the quote would drop: the next newest, or none (2026-12-23).
+        const quote = laterQuote(row);
+        if (quote === null) {
+          unquoted = true;
+          continue;
+        }
         at = born;
-        memory = { id, title: row.title !== null && row.title.trim().length > 0 ? row.title : handoffExcerpt(row.body) };
+        memory = { id, ...quote };
       }
       // Something to show for it: words still held here, or a memory. A
       // session that only ended a turn here (nothing captured) is passed over.
-      if (!s.held && memory === null) continue;
+      if (!s.held && memory === null && !unquoted) continue;
       const zone = this.store.zone();
-      return { session: s.session, when: `${stampWords(localStamp(s.firstAt, zone))}–${stampWords(localStampAfter(s.lastAt, s.firstAt, zone))}`, memory, at: s.lastAt };
+      return { session: s.session, when: `${stampWords(localStamp(s.firstAt, zone))}–${stampWords(localStampAfter(s.lastAt, s.firstAt, zone))}`, memory, ...(memory === null && unquoted ? { unquoted } : {}), at: s.lastAt };
     }
     return null;
   }
