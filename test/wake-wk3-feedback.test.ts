@@ -192,7 +192,7 @@ describe("1. \"shown earlier\" points at something", () => {
     expect(section(woke.text, "Coming up:")).toBe(`Coming up:\n(3 due today, shown earlier in this session; recall "coming up")`);
     // The same read for another session shows them by title.
     const other = again.wake(BUDGET, { date: today }, { scope: HERE, session: READER, source: "startup", sessions, exportsFrom: () => true });
-    expect(section(other.text, "Coming up:")).toContain(`- Due today · Tray one [${ids[0] ?? ""}]`);
+    expect(section(other.text, "Coming up:")).toContain(`- Due today · Tray one … [${ids[0] ?? ""}]`);
   });
 });
 

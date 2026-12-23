@@ -146,10 +146,10 @@ describe("2 and 3. Coming up, through the session-start hook", () => {
     const lines = block.split("\n");
     expect(lines[1]).toBe(`- Due today (${md(addDays(today, -6))}–${md(today)}) · Send the seed catalogue order … [${closing}]`);
     expect(lines[2]).toBe(`- 2 days overdue · Fix the cold frame hinge [${late}]`);
-    expect(lines[3]).toBe(`- ${md(addDays(today, 2))} · Pick up the frost cloth … [${soon}]`);
+    expect(lines[3]).toBe(`- ${md(addDays(today, 2))} · Pick up the frost cloth [${soon}]`);
     expect(lines[4]).toBe(`- Due by ${md(addDays(today, 28))} (window open) · Decide on the retirement plan … [${window}]`);
     expect(block).not.toMatch(/Due today \([^)]*\) · Decide/);
-    expect(lines[5]).toBe(`- Was ${md(addDays(today, -6))} · Claim 1 hit: took the neighbour's story as mine [${result}]`);
+    expect(lines[5]).toBe(`- Was ${md(addDays(today, -6))} · Claim 1 hit: took the neighbour's story as mine … [${result}]`);
     expect(block).not.toContain(older);
     expect(block).toContain('1 passed; recall "coming up")');
   });
