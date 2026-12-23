@@ -2944,11 +2944,11 @@ Test: `test/they-said.test.ts`.
   were often not on the page. Letting parts stand as results (#1123) found more, but hid newer memories and showed old
   states alone. A line under the summary moves nothing, and always has the later word above it.
 - **Its own room.** Counted in the 12,000, the lines would step the page's excerpts down. With no limit of their own
-  they added 19 to 25% on invented stores; at 18% of the page, 13 to 16% on average, and
+  they added 19 to 25% on invented stores; at 18% of the page, 13 to 18% on average, and
   about a third of the lines, mostly those under the lower-ranked summaries, are left out. A short page's one line can
-  be more than the share (63% at worst): it would show none otherwise.
+  be more than the share (67% at worst): it would show none otherwise.
 - **The best match can be the outdated one** (review of 836b9a948: an old and a new state under a summary silent on
-  the change showed the old one alone, six pairs of six). Hence `later`. The score still picks the line.
+  the change showed the old one alone, six pairs of six). Hence `later`, on about a third of the lines. The score still picks the line.
 - **A line that doesn't fit doesn't stop the ones after it**: its room is no use to it, and theirs came after its turn.
 - **Checks run on the page's summaries only**, best match first, up to the first part that passes; so what it costs goes
   by the page, not by how many memories matched, on a store with deletions too.

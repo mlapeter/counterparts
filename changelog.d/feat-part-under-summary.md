@@ -3,4 +3,4 @@
   without the words that matched. Now the folded memory that matched best is shown under it, in its
   own words, with who said it and when, marked as the earlier word; if a newer one in the same summary
   matched too, the line names that as well. One that was changed, corrected or deleted since
-  is not shown. The rest of the answer is the same; it is about 15% longer when there is something to add.
+  is not shown. The rest of the answer is the same; it is about 15 to 18% longer when there is something to add.
