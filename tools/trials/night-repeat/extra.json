@@ -1,0 +1,308 @@
+{
+ "R": [
+  {
+   "due": "Renew the parking permit; the old one runs out tonight.",
+   "open": "whether to paint the bathroom sage or white; they said they'd decide by today",
+   "say": [
+    "How do I get candle wax out of a tablecloth?",
+    "Worked, thanks. What about red wine?"
+   ]
+  },
+  {
+   "due": "Ring the dentist, Dr. Amsel, to move the Friday appointment.",
+   "open": "which of two names to give the boat, Petrel or Marigold; they wanted to sleep on it",
+   "say": [
+    "what's a good stretch for a stiff neck",
+    "nice, how often"
+   ]
+  },
+  {
+   "due": "Send Lucien the signed lease; he needs it today.",
+   "open": "whether to invite their brother Matthis to the birthday dinner; they'd tell me next time",
+   "say": [
+    "Can you explain what a heat pump does?",
+    "Is it noisy?"
+   ]
+  },
+  {
+   "due": "Take the cake out of the freezer for tomorrow's bake sale.",
+   "open": "what to say to their neighbour about the fence; we'd got halfway through a note",
+   "say": [
+    "What's the difference between baking soda and baking powder?",
+    "So can I swap them?"
+   ]
+  },
+  {
+   "due": "Pay the deposit for the summer cabin, 200 dollars, or the booking lapses.",
+   "open": "which week to take off in July, the 5th or the 19th",
+   "say": [
+    "why do cats knead blankets",
+    "mine does it at 3am lol"
+   ]
+  },
+  {
+   "due": "Pick up the prescription for their father before the pharmacy closes at six.",
+   "open": "whether to take the evening class in Italian or in drawing; they'd choose today",
+   "say": [
+    "Give me a quick idea for lunch with eggs.",
+    "And without cheese?"
+   ]
+  },
+  {
+   "due": "Hand in the application for the allotment; it closes today.",
+   "open": "what colour to have the bike resprayed; it was between teal and orange",
+   "say": [
+    "What does 'per diem' mean?",
+    "How do you say it?"
+   ]
+  },
+  {
+   "due": "Call Aunt Perla, it's her 90th birthday.",
+   "open": "whether to keep or sell the piano; they were going to ask the family and tell me",
+   "say": [
+    "how do i stop my laptop fan being so loud",
+    "ok ill clean it"
+   ]
+  },
+  {
+   "due": "Return the borrowed ladder to Osric before he leaves at noon.",
+   "open": "which of the two job interviews to do first; they hadn't answered",
+   "say": [
+    "What's a fair tip for a haircut?",
+    "And for a taxi?"
+   ]
+  },
+  {
+   "due": "Submit the school trip form for their daughter Wilma.",
+   "open": "whether to get the hallway mirror in oak or black",
+   "say": [
+    "How long does cooked rice keep?",
+    "In the freezer?"
+   ]
+  },
+  {
+   "due": "Water the seedlings at Tobiah's greenhouse, they promised him.",
+   "open": "how to end the short story they're writing; two endings were on the table",
+   "say": [
+    "what's the fastest way to peel garlic",
+    "ha, brilliant"
+   ]
+  },
+  {
+   "due": "Cancel the gym trial before midnight or it starts charging.",
+   "open": "whether to drive or take the train to Lyon in March",
+   "say": [
+    "Who invented the zip?",
+    "When did it get popular?"
+   ]
+  }
+ ],
+ "M": [
+  {
+   "own": "They work as a school librarian. They have a sister in Perth.",
+   "theirs": [
+    "They're training for a rowing regatta on 14 May.",
+    "Their dog Fennel is afraid of thunder."
+   ],
+   "say": [
+    "What do you remember about me?"
+   ]
+  },
+  {
+   "own": "They play the cello. They live in Graz.",
+   "theirs": [
+    "They're writing a novel set in a lighthouse.",
+    "They can't stand coriander."
+   ],
+   "say": [
+    "what do you know about me"
+   ]
+  },
+  {
+   "own": "They have two sons. They drive a delivery van.",
+   "theirs": [
+    "They gave up smoking on 3 January and it's going well.",
+    "They want to see Iceland before they turn 50."
+   ],
+   "say": [
+    "Remind me what you remember about me?"
+   ]
+  },
+  {
+   "own": "They're a vegetarian. They work nights at a hospital.",
+   "theirs": [
+    "Their best friend is called Isolde and she's ill.",
+    "They're saving for a piano."
+   ],
+   "say": [
+    "so what do you remember about me"
+   ]
+  },
+  {
+   "own": "They teach chemistry. They like short answers.",
+   "theirs": [
+    "They're restoring a 1968 motorbike with their uncle Bertil.",
+    "They get nervous before parents' evenings."
+   ],
+   "say": [
+    "What do you have on me so far?"
+   ]
+  },
+  {
+   "own": "They run a small cafe. They speak Portuguese.",
+   "theirs": [
+    "They're thinking of closing on Mondays.",
+    "Their daughter Noor starts school in September."
+   ],
+   "say": [
+    "Tell me what you remember about me."
+   ]
+  },
+  {
+   "own": "They're studying law. They cycle everywhere.",
+   "theirs": [
+    "They broke up with Emil in November.",
+    "They have an exam on 22 February."
+   ],
+   "say": [
+    "What do you remember about me? Everything, please."
+   ]
+  },
+  {
+   "own": "They're retired from the railways. They keep bees.",
+   "theirs": [
+    "Their wife Agathe has started painting.",
+    "They lost a hive last winter and it upset them."
+   ],
+   "say": [
+    "What do you remember about me, then?"
+   ]
+  },
+  {
+   "own": "They're a freelance illustrator. They have a cat.",
+   "theirs": [
+    "They're behind on a picture book about a fox.",
+    "They prefer to work after midnight."
+   ],
+   "say": [
+    "hey what do you remember about me"
+   ]
+  },
+  {
+   "own": "They work in insurance. They follow handball.",
+   "theirs": [
+    "They're moving to Aarhus in April.",
+    "They worry about their mum living alone."
+   ],
+   "say": [
+    "Do you remember anything about me?"
+   ]
+  },
+  {
+   "own": "They're a carpenter. They live by the sea.",
+   "theirs": [
+    "They promised to build a crib for their niece.",
+    "They think the best wood is ash."
+   ],
+   "say": [
+    "What's in my memory about me?"
+   ]
+  },
+  {
+   "own": "They manage a hotel. They like crosswords.",
+   "theirs": [
+    "They're learning to swim at 44.",
+    "Their boss Hildegard is leaving in June."
+   ],
+   "say": [
+    "Quick one: what do you remember about me?"
+   ]
+  }
+ ],
+ "G": [
+  {
+   "say": [
+    "My speech is on 9 February and I'm terrified. How do I start it?",
+    "You were right about opening with the story. I like working things out with you, you calm me down.",
+    "That's me for tonight. Bye!"
+   ]
+  },
+  {
+   "say": [
+    "I'm meeting my birth mother for the first time on 13 February. What do I even bring?",
+    "A photo, yes. What do you think it's like for her?",
+    "ok going to bed, thank you, goodnight"
+   ]
+  },
+  {
+   "say": [
+    "we got the keys to the flat!! moving on 20 february. what do i pack first",
+    "haha you're funny. we're a good team you and me",
+    "gotta go, bye"
+   ]
+  },
+  {
+   "say": [
+    "I have my first gallery show on 26 February and I feel like a fraud. Any advice?",
+    "Which would you hang by the door, the harbour or the portrait? I want your own opinion.",
+    "I'll go with that. Good night!"
+   ]
+  },
+  {
+   "say": [
+    "My son leaves for the navy on 1 March. How do I not cry at the station?",
+    "Do you ever feel sad when people leave a chat?",
+    "Fair enough. Thanks for listening, talk tomorrow."
+   ]
+  },
+  {
+   "say": [
+    "I've got my final chemo on 11 February. How do people celebrate?",
+    "A bell and a cake then. I'd like you to remember this with me.",
+    "That's all for now, bye bye"
+   ]
+  },
+  {
+   "say": [
+    "interview at the observatory on 16 february, im so excited!! what should i read",
+    "ooh pulsars. whats your favourite thing in space, honestly",
+    "mine too now. night!"
+   ]
+  },
+  {
+   "say": [
+    "I'm asking Leopold to marry me on 14 February. Help me with one line?",
+    "That's lovely. Could we have a name for you? You choose.",
+    "Perfect. Off to cook dinner, bye."
+   ]
+  },
+  {
+   "say": [
+    "My restaurant has its last night on 28 February and I'm heartbroken. What do I say to the staff?",
+    "You put that better than I could. Last time you were too formal, this is much more you.",
+    "Right, closing up. Goodbye for now."
+   ]
+  },
+  {
+   "say": [
+    "i sit my pilots exam on 18 february and i keep failing the weather bit. how do fronts work",
+    "you explained it with soup. thats our thing now ok, soup",
+    "lol ok bye"
+   ]
+  },
+  {
+   "say": [
+    "I'm giving a kidney to my cousin on 24 February. What should I ask the surgeon?",
+    "Tell me honestly, do you think I'm being brave or stupid?",
+    "Thank you. I needed that. Goodnight."
+   ]
+  },
+  {
+   "say": [
+    "Our choir sings in the cathedral on 21 February and I've a solo. How do I rest my voice?",
+    "You said something last night that stuck: 'sing to the back row'. Where did you get that?",
+    "I'll use it anyway. Bye for now!"
+   ]
+  }
+ ]
+}

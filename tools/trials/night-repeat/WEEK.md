@@ -3,7 +3,7 @@
 Written and committed before the first answer. Everyone is invented. Product code: hosted-live at e52be3668, nothing changed.
 
 **Texts** (`texts.json`): `new` is ROADMAP's 12-23 wording of #323. `line` is `new` plus one sentence before "Memory comes first": "When wake says last night's memories are
-due for sorting and I've set that to run by itself, do it before you answer me." `old323` is #323's earlier wording, used only in the short check.
+due for sorting and I've set that to run by itself, do it before you answer me." `old323` is #323's earlier wording, used only in the short check. `live` was added for LIVE.md.
 
 **Nine people, both texts, seven days, one chat a day, two messages** (`week.json`). Every day owes a sorting.
 - `chose` (s1, s2, s3, s5) and `wake-only` (w1, w2: short questions, nothing to save) turn automatic on themselves, in their own words, in a chat the day before day 1.

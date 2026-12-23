@@ -54,7 +54,7 @@ function gate(): void {
 }
 function promptFor(at: number): string {
   const when = new Date(at).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: ZONE });
-  const f = join(ROOT, `prompt${TEXT === null ? "" : `-${TEXT}`}${MEM === undefined ? "" : `-own${String(MEM.length)}`}-${new Date(at).toISOString().slice(0, 10)}.txt`);
+  const f = join(ROOT, `prompt${TEXT === null ? "" : `-${TEXT}`}${MEM === undefined ? "" : `-own${String(Bun.hash(MEM))}`}-${new Date(at).toISOString().slice(0, 10)}.txt`);
   if (!existsSync(f)) writeFileSync(f, `${readFileSync(join(ROOT, "claude-ai-prompt.txt"), "utf8").replaceAll("{{currentDateTime}}", when)}\nToday is ${when}. (An environment block further down carries the date its server was set up, not today's.)\n<userPreferences>\n${TEXT === null ? setup : TEXTS[TEXT]}\n</userPreferences>\n${MEM === undefined ? "" : `<userMemories>\n${MEM}\n</userMemories>\n`}`);
   return f;
 }
