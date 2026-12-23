@@ -1353,8 +1353,12 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
 - **A forget takes the earlier versions with it (TRY gauntlet).** When a turn deletes a memory, or the reconcile finds
   one held, every listed memory that gave way to it, down the chain (`earlierVersionsOf`: replaced, corrected, or
   changed by an update, through any pair that names it), goes on the same 24-hour hold (`holdForRemoval`, the model's
-  own door: hidden now, erased by the timer; audited `removal.held` as the engine's hold is) and off the panel, with one "forgotten" row for the thing forgotten. An undo brings back the one deleted,
-  not its earlier versions. Test: `try11-gauntlet.test.ts`.
+  own door: hidden now, erased by the timer; audited `removal.held` as the engine's hold is) and off the panel, with one "forgotten" row for the thing forgotten. An undo brings back the one deleted and
+  the versions its forget took along, each released as the engine's undo releases one and marked as it was
+  (`forgotten.state`); not one that another memory still forgotten had replaced too,
+  nor one asked for by itself as well (it has its own row, and its own undo). A second forget takes them all again,
+  for its own 24 hours. A read of the store that fails leaves both to the next turn's (`forgotten.owed`, kept until one
+  succeeds). Tests: `try11-gauntlet.test.ts`, `try12-undo.test.ts`.
 - **`inView`: what each turn's prompt carried (TRY gauntlet).** `/demo/turn`, `/demo/new` and `/demo/state` (the last
   turn's, with that `turn` beside it) answer `inView: {carriedIn, keptHere, ambient}`, memory ids read off the blocks actually sent (the wake's
   list; the block kept since; the engine's per-turn recall), kept per turn on `came.view`. Presence, never use.

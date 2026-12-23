@@ -237,6 +237,11 @@ describe("TRY4 2: the delete guard is a neutral step, not a failure", () => {
       ),
     );
   });
+
+  test("the frame says a changed memory's earlier version stays on file: only delete_memory makes one go", () => {
+    assert.ok(DEMO_FRAME.includes("The earlier version stays on file, marked as replaced: after a change, never say the old one is gone, deleted or forgotten. Only delete_memory makes a memory go."));
+    assert.ok(DEMO_FRAME.includes("The wrong one stays on file, marked as corrected, so don't say it's gone."));
+  });
 });
 
 describe("TRY4 3: a forgotten memory leaves a wordless row", () => {
