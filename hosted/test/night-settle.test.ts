@@ -8,8 +8,10 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import { SETTLE_ASKED_KEY } from "../../src/adapters/mcp/night-settle.js";
-import { SETTLE_QUESTION } from "../../src/adapters/mcp/server-words.js";
+import { claudeAiSettleLine } from "../../src/adapters/mcp/server-words.js";
 import { rig } from "./night-settle-rig.js";
+
+const QUESTION = claudeAiSettleLine({ who: "the person" });
 
 const row = async (r: Awaited<ReturnType<typeof rig>>): Promise<unknown> => JSON.parse((await r.read((s) => s.counterpart.store.getMeta(SETTLE_ASKED_KEY))) ?? "null");
 
@@ -21,9 +23,9 @@ describe("someone who never answers", () => {
       const c = await r.chatOn(day);
       if (c.said === "settle") {
         asked.push(day);
-        assert.equal(c.text.split(SETTLE_QUESTION).length, 2, "said once");
+        assert.equal(c.text.split(QUESTION).length, 2, "said once");
         const again = await r.call("wake");
-        assert.equal(again.text.includes(SETTLE_QUESTION), false, "a second chat that day");
+        assert.equal(again.text.includes(QUESTION), false, "a second chat that day");
       } else {
         assert.equal(c.said, "nothing", `day ${String(day)}`);
         // A quiet day claims nothing: it's still free for their routine, or their word.
@@ -53,10 +55,10 @@ describe("someone who never answers", () => {
     assert.equal((await r.call("scope", { mode: "pause" })).isError, false);
     const paused = await r.call("wake");
     assert.match(paused.text, /paused/);
-    assert.equal(paused.text.includes(SETTLE_QUESTION), false);
+    assert.equal(paused.text.includes(QUESTION), false);
     assert.equal(await row(r), null);
     await r.call("scope", { mode: "resume" });
-    assert.equal((await r.call("wake")).text.includes(SETTLE_QUESTION), true);
+    assert.equal((await r.call("wake")).text.includes(QUESTION), true);
     assert.deepEqual(await row(r), { asks: 1, last: "2026-03-03" });
   });
 
@@ -65,6 +67,6 @@ describe("someone who never answers", () => {
     assert.equal((await r.chatOn(1, await r.connect("Gemini"))).said, "nothing");
     assert.equal(await row(r), null);
     const claude = await r.call("wake", {}, await r.connect("claude-ai"));
-    assert.equal(claude.text.includes(SETTLE_QUESTION), true);
+    assert.equal(claude.text.includes(QUESTION), true);
   });
 });

@@ -127,7 +127,7 @@ async function firstDay(r: Rig, opts: { met?: boolean } = {}): Promise<void> {
   }
   const again = await call(r, "wake", {});
   await workerRuns(r);
-  assert.doesNotMatch(again.text, /dreaming asks first|Run it now, before you reply/);
+  assert.doesNotMatch(again.text, /haven't decided yet|dreaming asks first|Run it now, before you reply/);
 }
 
 async function meta(r: Rig, key: string): Promise<string | undefined> {
@@ -140,7 +140,7 @@ async function dayRow(r: Rig): Promise<{ state: string; session: string | null }
 
 /** The run-the-night instruction (`auto`'s line) and the ask (`ask`'s), by words each alone carries. */
 const RUNS = /Run it now, before you reply/;
-const ASKS = /dreaming asks first\. After you answer .*, end with this one question/;
+const ASKS = /which they haven't decided yet: may you sort each day's memories by yourself from now on\?/;
 
 describe("DIR2: a new hosted account starts on dreaming ask", () => {
   for (const met of [false, true]) {
@@ -155,7 +155,7 @@ describe("DIR2: a new hosted account starts on dreaming ask", () => {
     assert.doesNotMatch(woke.text, RUNS);
     assert.equal(woke.text.includes(CLAUDE_AI_NIGHT_SAID), false);
     // One question: the ask line is said once in the wake.
-    assert.equal(woke.text.split("end with this one question").length - 1, 1);
+    assert.equal(woke.text.split("ask them once, in one plain sentence").length - 1, 1);
     assert.equal((await dayRow(r))?.state, "offered");
     // Once per night: a second chat that day is asked nothing, nor one after the quiet window that relaunches an
     // unrun `auto` claim (an ask nobody answered is not asked again).

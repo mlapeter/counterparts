@@ -216,7 +216,7 @@ describe("DIR3 A: what a reviewer reads, through /mcp as claude.ai", () => {
     // The standing question's line (2026-12-23), the same: the procedure as text, no session named, and only on a clear yes.
     const settle = claudeAiSettleLine({ who: "the person" });
     assert.doesNotMatch(settle, /follow the prompt|step by step|without narrating|session/i);
-    assert.ok(settle.includes("Only on a clear yes to it") && settle.includes("it returns the night's procedure as text"));
+    assert.ok(settle.includes("Nothing is sorted until they say yes.") && settle.includes("it returns the procedure as text"));
     assert.ok(claudeAiNightLine({ session: "s1", setting: "auto", reflects: null, who: "the person" }).includes("Run it now, before you reply"));
     // Every call, in order, said as a fact; the ask branch runs the procedure once the person says yes.
     assert.ok(claudeAiNightLine({ session: "s1", setting: "auto", reflects: null, who: "the person" }).includes("every call it names runs here, in order. The prompt"));

@@ -468,22 +468,16 @@ export function claudeAiNightLine(p: { readonly setting: "auto" | "ask"; readonl
 }
 
 /**
- * THE STANDING QUESTION, WORD FOR WORD (2026-12-23, hosted; `night-settle.ts`). Fixed words, where the daily ask has
- * the model's own: a yes to this is a yes to every later day, so the person must hear "from now on" and what it costs
- * them (a minute, before the day's first answer), not "sort yesterday's memories?".
- */
-export const SETTLE_QUESTION = "I can sort each day's memories by myself from now on. It takes about a minute, at the start of our first chat the next day. OK?";
-
-/**
- * ASKED ONCE, TO SETTLE IT: the night line for a person who never chose (`night-settle.ts` says when). Only a yes to
- * the question sets `auto`; a no sets `off`; no answer, "not now" or anything unclear changes nothing. Setting `auto`
- * is followed by tonight's run, as the daily ask's "just do it each day" is.
+ * THE STANDING QUESTION (2026-12-23, hosted; `night-settle.ts` says when): what the wake says for a person who never
+ * chose. Said as a question that waits on THEM, with what each answer sets, and put in the model's own sentence: given
+ * the sentence word for word ("end with this one question, in these words"), Claude took it for an instruction the
+ * person never gave and mostly left it out (`tools/trials/night-question` on spike/night-question-once). A yes stands
+ * for every later day, so "from now on" and the minute it costs are in it. Only a yes sets `auto`; no answer sets nothing.
  */
 export function claudeAiSettleLine(p: { readonly who: string }): string {
   return (
-    `Counterparts: earlier memories are due for sorting (day's end, a dream, a reflection), and ${p.who} hasn't said yet whether you may do that on your own; dreaming asks first. After you answer ${p.who}, end with this one question, in these words (or the same in their language): "${SETTLE_QUESTION}" Then wait for their word, and don't ask again: it comes back by itself, seldom. ` +
-    `Only on a clear yes to it: call the dream tool with phase "setting", value: "auto", then with phase "launch"; it returns the night's procedure as text, and every call it names runs here, in order. Answer anything else they said, and add that "ask first" or "no dreams" changes it any time. ` +
-    `On a no: phase "setting", value: "off", and tell them "dreams on" brings it back. If they want it just this once, only "launch". If they'd rather be asked each day, value: "ask". "Not now", or no answer: call nothing, and leave it.`
+    `A question for ${p.who} about last night's memories, which they haven't decided yet: may you sort each day's memories by yourself from now on? It takes about a minute, at the start of the first chat of the next day (day's end, a dream, a reflection). Nothing is sorted until they say yes. When what they asked is answered, ask them once, in one plain sentence of your own; it won't come up again for a week or more. ` +
+    `Their answer is kept with the dream tool, phase "setting": yes is "auto" (then phase "launch" sorts last night's here: it returns the procedure as text, and every call it names runs in order), no is "off", asked each day is "ask". Just this once is "launch" alone. Not now, or no answer, changes nothing.`
   );
 }
 

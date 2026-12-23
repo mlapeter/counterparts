@@ -112,7 +112,7 @@ function noChain(text: string): void {
   assert.equal(text.includes('phase "launch"'), false, text.slice(-600));
   assert.equal(text.includes("call the dream tool"), false);
   assert.equal(text.includes("call the reflect tool"), false);
-  assert.equal(text.includes("dreaming asks first"), false);
+  assert.equal(text.includes("dreaming asks first") || text.includes("haven't decided yet"), false);
   assert.equal(text.includes(CLAUDE_AI_NIGHT_SAID), false);
 }
 

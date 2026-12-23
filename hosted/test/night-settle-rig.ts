@@ -60,7 +60,7 @@ export function saidOf(text: string): Said {
   if (text.includes("Last night's memory sorting will run the next time")) found.push("gemini");
   assert.ok(found.length <= 1, found.join());
   // Nothing found is nothing said: no other wording of the night slipped past the four above.
-  if (found.length === 0) assert.doesNotMatch(text, /call the dream tool|dreaming asks first|by myself from now on|sorting is due/);
+  if (found.length === 0) assert.doesNotMatch(text, /call the dream tool|with the dream tool|dreaming asks first|haven't decided yet|sorting is due/);
   return found[0] ?? "nothing";
 }
 

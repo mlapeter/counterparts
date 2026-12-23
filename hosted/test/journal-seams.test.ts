@@ -162,7 +162,7 @@ async function owed(app: App, storeId: string): Promise<string> {
   });
 }
 
-const told = (text: string): boolean => text.includes(CLAUDE_AI_NIGHT_SAID) || text.includes("dreaming asks first");
+const told = (text: string): boolean => text.includes(CLAUDE_AI_NIGHT_SAID) || text.includes("dreaming asks first") || text.includes("haven't decided yet");
 const JOURNAL_STARTER = "The journal keeps every entry in its own words.";
 
 describe("who runs the night, and how a new store starts (JS1)", () => {
