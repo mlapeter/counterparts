@@ -66,7 +66,7 @@ import { ownerNames } from "../sleep/index.js";
 import { isReaderHostRow, saidByOf } from "../store/index.js";
 import type { MemoryRow, SaidBy, Store } from "../store/index.js";
 import { isTold } from "../told.js";
-import { HEALTH_SAID_BY_OWNER, heardFrom, intimate, leaveLasts, looksLikeLoss, mayMean, maySayTurn, pastTense, saysEnded, saysTogetherAgain, saysWhose, sensitive, unfair } from "../card-words.js";
+import { HEALTH_SAID_BY_OWNER, heardFrom, intimate, leaveLasts, looksLikeLoss, mayMean, maySayTurn, namesThem, pastTense, saysEnded, saysTogetherAgain, saysWhose, sensitive, unfair } from "../card-words.js";
 import { isNightRow } from "./slices.js";
 
 export const CARDS_TUNABLES = {
@@ -240,7 +240,7 @@ class Night {
       const own = known !== null && m.at < known.at ? known.said.has(m.id) : soundsConfided(wordsOf(m));
       if (own) said.push(m.id);
       const at = flagged.has(m.id) ? Infinity : m.at;
-      this.requests.add(m, at);
+      this.requests.add(m, at, own);
       if (this.checks.confided(m.id, { own, later: m.later })) this.confidences.add({ id: m.id, text: wordsOf(m), at, subjects: aboutWhom(ctx.store, m.id) });
     }
     this.mine = mine;
@@ -723,7 +723,7 @@ function renderCards(ctx: CardsContext, b: CardsBundle, night: Night, beside: Be
     lines.push(`## ${flat(p.name)} (id: ${p.id})${p.id === OWNER_CARD_ID ? ", the owner" : p.aliases.length > 0 ? `, also ${p.aliases.map(flat).join(", ")}` : ""}`);
     if (p.id !== OWNER_CARD_ID) lines.push(`So far: ${r.who === null ? "not judged yet" : r.who === "no" ? "judged to need no card" : `${r.who}${r.role === null ? "" : `, ${owner}'s ${r.role.is}`}`}.`);
     if (r.over?.how === "held") {
-      lines.push("HELD: a memory about them was erased, so nothing on this card is shown until you have read something newer about them and given them an entry. If a memory here tells of an ending, say `ended`.");
+      lines.push("HELD: a memory about them was erased, and nothing on this card is shown. If a memory newer than that plainly shows them as they are now (you met, they rang, something they did), say `ended` \"no\" with it in `endedFrom`. What somebody else did, a relative or a neighbour, is not that. If you aren't sure, leave `ended` out. If a memory tells of an ending, say so.");
     } else if (r.over?.sure === false) {
       const what = r.over.how === "died" ? "DIED" : "ENDED";
       const told = Object.keys(r.over.at);
@@ -952,14 +952,14 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
       const atOf = (ids: readonly string[]): SourcesAt => Object.fromEntries(ids.flatMap((x) => (store.row(x) === undefined ? [] : [[x, store.row(x)?.content_hash as string]])));
       const how = item["ended"] === "died" ? "died" : item["ended"] === "over" ? "ended" : item["ended"] === "no" ? "no" : null;
       const read = (e: Pick<Ending, "how" | "at">): CardRecord => ({ ...r, over: e.how === "no" ? { ...e, sure: true } : { ...e, sure: true, known: true, since: was?.sure === true && was.how === e.how ? (was.since ?? store.now()) : store.now() } });
-      // HELD since a memory was erased: something newer about them has now been read, or nothing changes.
-      const newer = was?.how === "held" && [...shown.shown, ...cited].some((x) => usable(x) !== null && (store.row(x)?.created_at ?? 0) > (was.heldAt ?? 0));
+      // HELD since a memory was erased: only a newer memory of them, themselves, that the night names. "Kitto's cousin brought soup" is not one.
+      const newer = was?.how === "held" && cited.some((x) => usable(x) !== null && (store.row(x)?.created_at ?? 0) > (was.heldAt ?? 0) && namesThem(wordsOf(store.row(x) as MemoryRow), who.names));
       if (isOwner) {
         // The owner's own card has no ending.
       } else if (item["ended"] !== undefined && item["ended"] !== "" && how === null) refused.push(`${id}: ended is died, over or no`);
       else if (how === "no") {
         // Once read as an ending, only a memory brings them back: one it wasn't read from, or the one that was changed.
-        if (was?.how === "held" && !newer) refused.push(`${id}: ended "no": nothing newer about them has been read yet`);
+        if (was?.how === "held" && !newer) refused.push(`${id}: ended "no": name the newer memory that shows them as they are now, in endedFrom`);
         else if (was?.known === true && !cited.some((x) => !was.sure || !Object.hasOwn(was.at, x))) refused.push(`${id}: ended "no": name the memory that says so, in endedFrom`);
         else r = read({ how, at: { ...(was?.at ?? {}), ...atOf([...tells, ...shown.shown.filter((x) => looks(x) !== null)]) } });
       } else if (how !== null) {
@@ -970,7 +970,6 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
         else r = read({ how, at: atOf(tells) });
       } else {
         const unsaid = shown.shown.filter((x) => looks(x) !== null);
-        if (newer && unsaid.length === 0) r = { ...r, over: null };
         if (unsaid.length > 0 && was?.sure !== true) r = { ...r, over: { how: was?.how === "died" || unsaid.some((x) => looks(x) === "died") ? "died" : "ended", sure: false, at: { ...(was?.sure === false ? was.at : {}), ...atOf(unsaid) }, ...(was?.known === true ? { known: true } : {}), ...(was?.since === undefined ? {} : { since: was.since }) } };
       }
       const over = r.over !== null && r.over.sure && r.over.how !== "no" ? r.over : null;

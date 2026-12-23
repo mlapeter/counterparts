@@ -23,7 +23,7 @@ import { dreamingSettingWords, dreamShowLines, dreamListLines, coreListLines } f
 import { chaseWriteAheadLog } from "./removal.js";
 import { settleListLines } from "./settle.js";
 import { reoweCommand, catchUpCommand } from "./catch-up.js";
-import { cardPeople, cardRecord, cardsWriting, clearGuess, ownerCoreId, quietPeople, readPersonCard, setCardsWriting, setOut } from "../../core/person-card.js";
+import { CardChecks, cardPeople, cardRecord, cardsWriting, clearGuess, ownerCoreId, quietPeople, readPersonCard, setCardsWriting, setOut } from "../../core/person-card.js";
 import type { Quiet } from "../../core/person-card.js";
 import { DREAMING_SETTINGS, NIGHT_RUN_FINISHES, cardsNightLines, cardsUndoneLine, forgetCards, undoCardsNight, undoTagNight } from "../../core/dream/index.js";
 import { EXIT, openCounterpart, openRefusalLine, hostConfigFor } from "./commands-shared.js";
@@ -527,7 +527,9 @@ function sayShown(counterpart: Counterpart, io: Io, id: string, name: string): n
     if (q.read) io.out(`${name}'s card still isn't shown: ${whyQuiet(store, q)}`);
     else {
       // Whoever reads this may have just lost someone.
-      const when = cardsWriting(store) === "on" ? "until I've read it properly tonight" : "until I've read it properly, once card writing is on (counterparts dream --cards on)";
+      // Told in confidence, no night is shown it.
+      const seen = q.loss.some((x) => !new CardChecks(store).confided(x));
+      const when = !seen ? "until you tell me otherwise, or I've read something newer" : cardsWriting(store) === "on" ? "until I've read it properly tonight" : "until I've read it properly, once card writing is on (counterparts dream --cards on)";
       const days = [...new Set(q.loss.flatMap((x) => store.row(x)?.learned_on ?? []))].sort();
       const said = days.length === 0 ? "Something you told me" : `Something you told me on ${days.map((d) => readableDate(d)).join(" and ")}`;
       io.out(q.loss.length === 0 && q.held ? `${name}'s card is put away since a memory was erased, until I've read something newer. You don't need to do anything.` : `${said} sounded like a loss, so ${name}'s card is put away ${when}. You don't need to do anything.`);
@@ -554,6 +556,7 @@ function whyQuiet(store: Counterpart["store"], q: Quiet): string {
   if (q.state === "died" || q.state === "ended") return `a night read that ${q.state === "died" ? "they have died" : "it has ended between you"}${told}. A newer memory that says otherwise lifts it, at the next night.`;
   if (q.read) return `a night read of a death or an ending, and the memory that told it was changed or deleted since${told}. The next night reads it again; a newer memory that says otherwise lifts it.`;
   if (q.held && q.loss.length === 0) return `held since a memory about them was erased. A night that reads something newer about them lifts it.`;
+  if (q.loss.every((x) => new CardChecks(store).confided(x))) return `${lossTold(store, q)}. No night is shown it: it waits until you say otherwise (unhide <name> --not-a-loss), or a night has read something newer.`;
   return `${lossTold(store, q)}. The next night reads it${cardsWriting(store) === "on" ? "" : ", but card writing is off here (counterparts dream --cards on)"}.`;
 }
 

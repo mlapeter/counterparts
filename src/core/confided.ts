@@ -276,15 +276,17 @@ export const HOLD_REACH_DAYS = 3;
  * that says what it is about is read by its words (`mayCover`). `flagged`: the
  * night itself read it as such a request, so the phrase needn't be one of ours,
  * and a month it names is not a reach (decision 14): one day at the most.
- * `day` is the day it was said.
+ * `day` is the day it was said. `confided`: what `soundsConfided` said of the same words, where it's known.
  */
-export function holdAsk(text: string, at: { readonly day: string; readonly zone: string }, names: ReadonlySet<string> = new Set(), flagged = false): HoldAsk | null {
+export function holdAsk(text: string, at: { readonly day: string; readonly zone: string }, names: ReadonlySet<string> = new Set(), flagged = false, confided?: boolean): HoldAsk | null {
   if (text.length > 600) return null;
   const t = plain(text);
   if (flagged) {
     const days = daysNamed(t, at);
     return { days: days !== null && days.from === days.to ? days : null, about: null };
   }
+  // Most say nothing of the kind: known before they are taken apart.
+  if (confided === false && !HOLD.test(t)) return null;
   const asks = sentencesOf(t).filter((s) => (conditional(s) || HOLD.test(s)) && !TELLS.test(s));
   if (asks.length === 0) return null;
   // A name inside a sentence says who, and here never what.

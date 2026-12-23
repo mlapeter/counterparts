@@ -568,11 +568,11 @@ export class Requests {
   }
 
   /** `at`: when it counts from, against a card's last look. True when it is one, by its words or as a night read it. */
-  add(m: Told, at: number): boolean {
+  add(m: Told, at: number, confided?: boolean): boolean {
     const zone = this.zone;
     const told = m.created_at ?? 0;
     const said = m.learned_on !== null && isDay(m.learned_on) ? m.learned_on : localDate(told, zone);
-    const ask = holdAsk(wordsOf(m), { day: said, zone }, this.owners, this.asked.has(m.id));
+    const ask = holdAsk(wordsOf(m), { day: said, zone }, this.owners, this.asked.has(m.id), confided);
     if (ask === null) return false;
     const days = ask.days;
     // Which sessions, and from when in each: one that runs for weeks isn't all of it.

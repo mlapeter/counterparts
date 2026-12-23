@@ -23,6 +23,9 @@ const NOT_SURNAME = /^(?:I|I'(?:m|ll|ve|d)|Monday|Tuesday|Wednesday|Thursday|Fri
 /** Where the person stands in a marked text. */
 const P = "§";
 
+/** Are they named themselves, and not only as whose someone is ("Kitto's cousin")? */
+export const namesThem = (text: string, names: Iterable<string>): boolean => new RegExp(`${P}(?!'s)`, "u").test(markPerson(text, names));
+
 /** The text with each mention of the person as `§`. "Sam Vance" is not our Sam, nor is "will this work" our Will. */
 export function markPerson(text: string, names: Iterable<string>): string {
   const own = [...new Set([...names].map((n) => plain(n).trim()).filter((n) => n.length > 0))].sort((a, b) => b.length - a.length);

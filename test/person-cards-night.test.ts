@@ -1137,6 +1137,8 @@ describe("the rule follows the person (decisions 21 to 23)", () => {
       expect(plain.code).not.toBe(0);
       expect(plain.said).toContain(why);
       expect(plain.said).toContain("You don't need to do anything.");
+      expect(plain.said).toContain("until you tell me otherwise, or I've read something newer");
+      expect(plain.said).not.toContain("tonight");
       expect(plain.said).toContain("--not-a-loss");
       expect(card(id)).toBeNull();
       const un = await show("unhide", "Wennick", "--not-a-loss");
@@ -1221,7 +1223,16 @@ describe("the rule follows the person (decisions 21 to 23)", () => {
     nextDay();
     await remember("Wennick came home whistling with a jar of eels.");
     expect(card(id)).toBeNull();
-    expect((await night(() => one(id, {}))).refused).toEqual([]);
+    // Read, and nothing said of it: still held.
+    await night(() => one(id, {}));
+    expect(card(id)).toBeNull();
+    nextDay();
+    const soup = await remember("Wennick's cousin brought soup for us, and his neighbour the bread.");
+    expect((await night(() => one(id, { ended: "no", endedFrom: [soup] }))).refused.join()).toContain("shows them as they are now");
+    expect(card(id)).toBeNull();
+    nextDay();
+    const home = await remember("Wennick rang from the ferry about the geese.");
+    expect((await night(() => one(id, { ended: "no", endedFrom: [home] }))).refused).toEqual([]);
     expect(card(id)).toMatchObject({ over: false, role: "child" });
   });
 
