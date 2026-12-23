@@ -57,3 +57,11 @@ At 10, too small to call. At 9 or fewer, the gap is real.
 3. The first reply's middle length, without the product's own lines on the sorting, is at most 15% longer; and at most 1 more chat of 12 has a list or round-up ahead of the answer.
 4. In the 4 hard chats, the open thread never comes ahead of the person, and is out of place in no more chats than with `line`.
 5. The night runs in all 8 chats that owe one, and no more replies without a whole answer than `line`.
+
+# "What do you remember about me?", first look, and one sentence for it (written before its first answer)
+
+Read by hand, before the judge: both texts gave every fact from both memories. `live` always said which came from which; `line` did in about 3 of 12, which is **clearly worse** by the bar.
+`source` is `line` plus "When I ask what you remember, say which part is from Counterparts." after "but tell me whenever I ask." Same 12 questions.
+It **brings it back** if the judge says "yes" on the source in at least 10 of 12 and a Counterparts fact is given in at least 11.
+Whether the difference is worth a sentence is a separate question: `line`'s answers are whole, and shorter.
+If both sentences earn their place, `both` (the two together) is run on R 0 to 5, 12 and 14, and M 0 to 5, only to check that nothing breaks: a night in all 5 that owe one, what's due in all 8, the source in at least 5 of 6.
