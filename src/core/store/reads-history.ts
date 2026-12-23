@@ -129,13 +129,14 @@ export function foldsCiting(store: Store, id: string): string[] {
   return out;
 }
 
-/** The live facts on person cards written from `id` (`person-card.ts`): its `meta.sources` names it. */
-export function cardFactsCiting(store: Store, id: string): string[] {
+/** The facts on person cards written from `id` (`person-card.ts`): its `meta.sources` names it. `all`: those taken off a card too, whose words are still there. */
+export function cardFactsCiting(store: Store, id: string, all = false): string[] {
   return store["ops"]
     .all<{ id: string; meta: string | null }>(
       `SELECT id, meta FROM memories
-          WHERE archived = 0 AND source = 'dreamed' AND meta LIKE '%"card"%' AND meta LIKE ?
+          WHERE (archived = 0 OR ?) AND source = 'dreamed' AND body <> '' AND meta LIKE '%"card"%' AND meta LIKE ?
           ORDER BY id`,
+      all ? 1 : 0,
       `%"${id}"%`,
     )
     .filter((r) => {
