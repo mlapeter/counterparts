@@ -181,6 +181,9 @@ export function heldIds(store: Pick<Store, "getMeta">): Set<string> {
 const SAME = (p: ContradictionRow): boolean => p.source !== null && SAME_SAID_SOURCES.has(p.source);
 const wordsOf = (r: { readonly title: string | null; readonly body: string }): string => (r.title === null || r.title.length === 0 ? r.body : `${r.title}\n${r.body}`);
 
+/** Archived because it was joined to a near-copy, by a night or by the duplicate check: the same thing, said once. */
+const joined = (row: MemoryRow): boolean => row.archived === 1 && ["merged", "dream-merge"].includes(row.archived_reason ?? "");
+
 /**
  * ONE READER OVER ONE STORE, for a card and for the night: the removed and held
  * ids are read once. Make a new one for each read.
@@ -231,8 +234,8 @@ export class CardChecks {
     seen.add(id);
     const row = this.store.row(id);
     if (row === undefined) return true;
-    if (row.superseded_by !== null) return true;
-    if (row.archived === 1 && !["pruned", "merged", "dream-merge"].includes(row.archived_reason ?? "")) return true;
+    if (row.superseded_by !== null && !(joined(row) && !this.overtaken(row.superseded_by, seen))) return true;
+    if (row.archived === 1 && row.archived_reason !== "pruned" && !joined(row)) return true;
     if (unsettledAmong(this.store, [id]).has(id)) return true;
     for (const p of this.pairs(id)) {
       if (p.over !== id || p.holds === null) continue;
@@ -259,7 +262,9 @@ export class CardChecks {
   sourcesBlocked(sources: readonly string[], at: Readonly<Record<string, number>>, allow: (id: string) => boolean = () => true): string | null {
     for (const s of sources) {
       if (this.gone(s)) return "source-deleted";
-      if (this.overtaken(s) || this.store.row(s)?.revision !== at[s]) return "source-corrected";
+      // Joined to a copy of itself, a memory's revision goes up by one and its words are the same.
+      const row = this.store.row(s);
+      if (this.overtaken(s) || (row?.revision !== at[s] && !(row !== undefined && joined(row) && row.revision === (at[s] ?? NaN) + 1))) return "source-corrected";
       if (this.confided(s)) return "confided";
       if (!allow(s)) return "not-allowed";
     }
@@ -348,11 +353,9 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
   }
 }
 
-/** The cards a memory is about: those it names, and the owner's when it is marked as about the owner. */
-export function aboutWhom(store: Pick<Store, "row" | "subjectsOf">, id: string): Set<string> {
-  const out = new Set(store.subjectsOf(id));
-  if (store.row(id)?.about === "owner") out.add(OWNER_CARD_ID);
-  return out;
+/** The cards a confided memory may be about: those it names, and always the owner's ("I'm leaving, don't tell X" names only X). */
+export function aboutWhom(store: Pick<Store, "subjectsOf">, id: string): Set<string> {
+  return new Set([...store.subjectsOf(id), OWNER_CARD_ID]);
 }
 
 /** The words of a person's name and other names, lower case: they say who, not what. */

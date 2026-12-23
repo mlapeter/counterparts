@@ -263,7 +263,8 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
       .filter((row) => (who.id === OWNER_CARD_ID || clearlyAbout(row.body, who.name, who.aliases)) && !night.givenAway(row.body, who.id, who.names));
     const unread = rows.filter((row) => !read.has(row.id) && row.body.length <= T.MEMORY_CHARS);
     if (unread.length === 0 || rows.length < T.MIN_MEMORIES) continue;
-    if (r.who === "no" && unread.length < T.ASK_AGAIN) continue;
+    // One with a card already is asked about again as anyone is: a single "no" may be a slip.
+    if (r.who === "no" && r.facts.length + r.best.length === 0 && unread.length < T.ASK_AGAIN) continue;
     // The people of the last days first, then whoever has most nobody has read.
     const recent = unread.filter((row) => day - row.birth_day < T.RECENT_DAYS).length;
     waiting.push({ who, rows, unread, rank: who.id === OWNER_CARD_ID ? Infinity : recent * 3 + Math.min(unread.length, 30) });
@@ -382,6 +383,22 @@ const RELATION_WORDS: Readonly<Record<Relation, RegExp>> = {
   professional: /\b(?:doctor|dentist|lawyer|attorney|therapist|accountant|bookkeeper|nurse|vet|teacher|coach|tutor|plumber|electrician|contractor|mechanic|landlord|agent|surgeon|physio(?:therapist)?|barber|hairdresser|babysitter|nanny)\b/iu,
 };
 
+const wordSource = (names: ReadonlySet<string>): string => [...names].map((n) => n.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")).join("|");
+
+/**
+ * DOES THIS SAY SO? One sentence that names them and says the relation as
+ * somebody's: "my brother", "Tove's son", "is a friend", "married to". "Picks
+ * up the children" says nothing about whose child anyone is.
+ */
+export function statesRelation(text: string, is: string, names: ReadonlySet<string>, owners: ReadonlySet<string>): boolean {
+  const said = Object.hasOwn(RELATION_WORDS, is) ? RELATION_WORDS[is as Relation].source : null;
+  if (said === null || names.size === 0) return false;
+  const whose = `(?:\\b(?:my|our${owners.size === 0 ? "" : `|(?:${wordSource(owners)})['’]s`})|(?:\\b(?:is|was|are|were|as|became)|[,(:—-])\\s*(?:his|her|their|an?|the))`;
+  const claim = new RegExp(`${whose}\\s+(?:[\\p{L}'’-]+\\s+){0,2}?(?:${said})|\\b(?:married to|divorced|friends with|works? with|worked with|next door|across the)\\b`, "iu");
+  const named = new RegExp(`(?<![\\p{L}\\p{N}])(?:${wordSource(names)})(?![\\p{L}\\p{N}])`, "iu");
+  return text.split(/(?<=[.!?])\s+|\n+/u).some((s) => named.test(s) && claim.test(s) && RELATION_WORDS[is as Relation].test(s));
+}
+
 export interface CardsAnswer {
   readonly people?: unknown;
   readonly confided?: unknown;
@@ -429,6 +446,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
   const known = new Map(everyone(ctx).map((k) => [k.id, k]));
   // One line of the page or the wake at a time: what the owner's card needn't repeat.
   const page = `${ctx.page() ?? ""}\n${ctx.wake() ?? ""}`.split(/(?<=[.!?])\s+|\n+/u).map((s) => tellingWords(s));
+  const owners = known.get(OWNER_CARD_ID)?.names ?? new Set<string>();
   const links: { a: string; b: string }[] = [];
   let facts = 0;
   let bestSet = 0;
@@ -447,6 +465,8 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
     done.add(id);
     people += 1;
     const isOwner = id === OWNER_CARD_ID;
+    // What only the night's limit kept off is read again another night.
+    const again = new Set<string>();
     let r: CardRecord = cardRecord(store, id);
     r = { ...r, read: [...new Set([...r.read, ...shown.shown])], who: isOwner ? "person" : item["kind"] === "person" || item["kind"] === "ai" ? item["kind"] : "no" };
     const usable = (mid: string): MemoryRow | null => {
@@ -459,7 +479,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
         const is = item["relation"] as Relation;
         const from = strings(item["relationFrom"]).map(usable);
         const rows = from.filter((x): x is MemoryRow => x !== null);
-        const says = rows.filter((x) => x.said_by !== "inferred" && Object.hasOwn(RELATION_WORDS, is) && RELATION_WORDS[is].test(wordsOf(x)));
+        const says = rows.filter((x) => x.said_by !== "inferred" && statesRelation(wordsOf(x), is, who.names, owners));
         const before = r.role === null ? null : weakest(Object.keys(r.role.at).map((x) => store.row(x)).filter((x): x is MemoryRow => x !== undefined));
         if (!(RELATIONS as readonly string[]).includes(is)) refused.push(`${id}: relation is one of ${RELATIONS.join(", ")}`);
         else if (rows.length !== from.length || says.length === 0) refused.push(`${id}: relation left empty, no memory shown says it`);
@@ -469,6 +489,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
       for (const f of objects(item["facts"])) {
         const no = (why: string): void => void refused.push(`${id}: a fact from ${strings(f["from"]).join(", ") || "nothing"}: ${why}`);
         if (facts >= T.FACTS_PER_NIGHT) {
+          for (const x of strings(f["from"])) again.add(x);
           no(`${String(T.FACTS_PER_NIGHT)} facts a night is the most`);
           continue;
         }
@@ -569,7 +590,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
       }
       r = { ...r, best: best.sort((a, b) => order(wanted, a.id) - order(wanted, b.id)) };
     }
-    saveRecord(store, id, { ...r, checkedAt: store.now() });
+    saveRecord(store, id, { ...r, read: r.read.filter((x) => !again.has(x)), checkedAt: store.now() });
   }
   // What the ask showed was read, whether or not the answer spoke of them: the next night reads others.
   for (const [id, p] of Object.entries(ask.people)) {

@@ -98,7 +98,7 @@ export function holdForRemoval(store: Store, id: string, opts: { actor?: string 
   if (already === null) {
     store.appendRemovalRecord({ memoryId: id, stage: "held", actor: opts.actor ?? "self", reason: HOLD_WHY });
     // WHAT A PERSON'S CARD SAYS FROM IT GOES THE SAME WAY (2026-12-23): it is this memory's words again.
-    for (const fact of store.cardFactsCiting(id)) {
+    for (const fact of store.cardFactsCiting(id, true)) {
       if (store.holdState(fact) === null) store.appendRemovalRecord({ memoryId: fact, stage: "held", actor: opts.actor ?? "self", reason: HOLD_WHY });
     }
   }
@@ -145,7 +145,7 @@ export function releaseHold(store: Store, id: string, opts: { actor?: string } =
     return { ok: false, reason: store.deniedIds().includes(id) ? "already-removed" : "not-held", id };
   }
   // Its card facts come back with it, unless another memory they came from is still held.
-  for (const fact of store.cardFactsCiting(id)) {
+  for (const fact of store.cardFactsCiting(id, true)) {
     const sources = cardFactOf(store.row(fact))?.sources ?? [];
     if (sources.some((s) => store.deniedIds().includes(s))) continue;
     store.appendRemovalRecord({ memoryId: fact, stage: "released", actor: opts.actor ?? "self", reason: HOLD_WHY }, { unless: () => !store.isHeld(fact) });
