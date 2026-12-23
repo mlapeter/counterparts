@@ -41,7 +41,7 @@ describe("an answer settles it", () => {
       await r.to(day);
       const woke = await r.call("wake");
       last = String(woke.out["session"]);
-      assert.doesNotMatch(woke.text, /by myself from now on|dreaming asks first|call the dream tool/, `day ${String(day)}`);
+      assert.doesNotMatch(woke.text, /haven't decided yet|dreaming asks first|call the dream tool/, `day ${String(day)}`);
     }
     const launch = await r.call("dream", { phase: "launch", session: last });
     assert.equal(launch.out["reason"], "dreaming-off");
@@ -80,7 +80,7 @@ describe("an answer settles it", () => {
     await set(r, four.session, "off");
     await r.to(5);
     const five = await r.call("wake");
-    assert.doesNotMatch(five.text, /by myself from now on|dreaming asks first|call the dream tool/);
+    assert.doesNotMatch(five.text, /haven't decided yet|dreaming asks first|call the dream tool/);
     await set(r, String(five.out["session"]), "auto");
     assert.equal((await r.chatOn(40)).said, "runs");
   });
@@ -90,7 +90,7 @@ describe("an answer settles it", () => {
     await r.keepThree();
     await r.to(1);
     await runNight(r, String((await r.call("wake", { night: true })).out["session"]));
-    assert.doesNotMatch((await r.call("wake")).text, /by myself from now on/);
+    assert.doesNotMatch((await r.call("wake")).text, /haven't decided yet/);
     assert.equal(await r.read((s) => s.counterpart.store.getMeta(SETTLE_ASKED_KEY)), undefined);
   });
 

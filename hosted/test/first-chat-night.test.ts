@@ -118,7 +118,7 @@ async function dayRow(r: Rig, today: string): Promise<{ state: string; session: 
   return r.tenants.withTenant(r.caller.storeId, {}, async (_t, server) => server.counterpart.store.dreamAsk(today));
 }
 
-const told = (text: string): boolean => text.includes(CLAUDE_AI_NIGHT_SAID) || text.includes("dreaming asks first");
+const told = (text: string): boolean => text.includes(CLAUDE_AI_NIGHT_SAID) || text.includes("dreaming asks first") || text.includes("haven't decided yet");
 
 describe("the first chat of the day runs the night (HN1)", () => {
   test("the first wake with a night owed carries the instruction and claims the day; a second wake that day carries nothing", async () => {

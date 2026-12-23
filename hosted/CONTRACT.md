@@ -368,8 +368,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     runs it, an `auto` account unchanged (`night-ask-default.test.ts`).
   - **The standing question** (2026-12-23, lightly held; `McpServerOptions.settleNight`, `src/adapters/mcp/night-settle.ts`).
     Nothing runs without a yes, as before; what changed is that a person who never chose is asked something an answer
-    settles, in fixed words (`server-words.ts#SETTLE_QUESTION`), because a yes to it stands: yes writes `auto`, no
-    writes `off`. No answer: again after 7 days, then every 30, each time only on a day that owes a night. The wait is
+    settles (`server-words.ts#claudeAiSettleLine`), saying it's from now on and what it costs, because a yes to it
+    stands: yes writes `auto`, no writes `off`. No answer: again after 7 days, then every 30, each time only on a day that owes a night. The wait is
     one meta row (`dream.settle-asked`), written with the day's claim; a day inside it says nothing and claims nothing.
     A Gemini chat is told nothing while it's unsettled (the night won't run "next time"). An `ask` that is written is
     the person's word and keeps the daily question, as does a night they started that was cut off. An account that was
