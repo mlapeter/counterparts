@@ -344,6 +344,7 @@ describe("what is counted", () => {
     await call(r, r.robin, "chapter", { text: "Robin and I sorted the glazes." });
     await call(r, r.robin, "remember", { text: "Robin's kiln runs on Sundays." });
     await call(r, r.robin, "remember", { session: "not-a-chat", text: "Robin's wheel is by the door." });
+    for (const args of [{}, { session: "not-a-chat" }]) await call(r, r.robin, "status", args); // read-only: not counted
     await call(r, r.robin, "remember", { session: first, text: "Robin's apron is blue." });
     const { since, ...rest } = await counts(r, r.robin);
     assert.match(String(since), /^\d{4}-\d{2}-\d{2}$/);

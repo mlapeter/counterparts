@@ -2855,3 +2855,24 @@ block and the reflection still say it). Its CHECK-AFTER rule said drop it if not
 of refusals, and nothing did (`docs/CHECK-AFTER.md`, D-CRAFT). `beforeYouCut` stays for the story reserve's
 `STORY_RESERVE_FIRST_CUT` (A, review of #946), under the same gate (day's end, own form, past-room) and only the night
 the reserve is newly held (`firstCutAtRefusal`, was `firstCutToo`); otherwise the field is absent.
+
+## 2026-12-23 — Late chapters: a remote chat back after four quiet hours
+
+The four hours (`SESSION_TTL_MS`) were Claude Code's: a leftover server must not claim last night's session. The remote
+door took them over with Desktop's per-call binding (#294), where nobody weighed them for a chat that passes its own id.
+So a returning chat's chapter was refused, or, naming none, went to the newest chat. CONTRACT question 5 has the rule.
+
+- **A week, not for ever:** the record is all that ties an id to this store, and it is pruned a week after its last
+  write. The age is read off `lastBoundaryAt`, so the answer doesn't depend on whether a wake has pruned yet.
+- **Why a quiet chat makes a nameless write-up ambiguous:** nameless calls never refresh a record (#294), so a chat that
+  never names itself looks quiet while it is talking. Refusing costs one more call; a chapter in another chat's journal
+  can't be moved. Someone with several chats a week is asked every time the id is left out: lightly held, and
+  `adapter.chat.binds` counts it.
+- **Not `remember`:** an ordinary save keeps filing under the most recent chat, and saying so.
+- **The night** calls neither `chapter` nor `session_end`, and `nightClaimSession` keeps the four hours: a nameless night
+  call is not evidence that its chat came back (#740, #1062).
+- **The day.** A chapter is headed the day it is WRITTEN (self CONTRACT 14, handoff CONTRACT 12), so an evening chat's
+  first chapter, written next morning, is today's; last night's run is settled and isn't owed again.
+- **OPEN: a chat that already has a chapter.** A new chapter opens only on a Stop ask, and a chat host has none, so
+  the next morning's words continue yesterday's chapter, under yesterday's date, after the night that read it. The
+  same as crossing midnight inside four hours. The words are kept and recall finds them; day's end won't read them.

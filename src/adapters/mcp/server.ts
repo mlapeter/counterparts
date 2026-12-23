@@ -153,6 +153,8 @@ import type { Spawner } from "../spawn.js";
 import {
   NIGHT_RUNNER_PREFIX,
   SERVER_HEARTBEAT_MS,
+  CHAT_BINDS_KEY,
+  SESSION_PRUNE_MS,
   SESSION_TTL_MS,
   DESKTOP_WAKE_KEY,
   canonicalScope,
@@ -176,7 +178,7 @@ import {
   touchDesktopSession,
   versionNewer,
 } from "../sessions.js";
-import type { ServerRecord } from "../sessions.js";
+import type { ServerRecord, SessionRecord } from "../sessions.js";
 import {
   JOURNAL_GLOSS,
   RECALL_BODY_CHARS,
@@ -327,6 +329,7 @@ import {
   ANSWERS_HINT,
   STILL_DATED_SHOWN,
   TITLE_ASKED_NOTE,
+  WHICH_CONVERSATION,
   chatWordsFor,
   claudeAiInstructions,
   SHOWN_BEFORE_NOTE,
@@ -988,6 +991,10 @@ export class McpServer {
    * that need a session refuse by name (`requireBoundSession`), and say to call
    * `wake`; the ones that do not (`remember`, `recall`, `status`, …) run unbound, as
    * they always could. Reads only.
+   *
+   * THE REMOTE DOOR (2026-12-23) differs twice: a named id is taken after the four hours too (`mayComeBack`), and a
+   * nameless `chapter` or `session_end` is filed only when no other chat could have sent it (`couldBeAnother`), else
+   * refused `session-ambiguous` and asked for its id.
    */
   private bindDesktopCall(args: Record<string, unknown>, tool?: string): void {
     const now = this.nowFn();
@@ -998,7 +1005,7 @@ export class McpServer {
       if (this.host !== DESKTOP_HOST && (record === null || hostOf(record) !== this.host)) {
         this.callRefusal = {
           reason: "session-unknown",
-          detail: `No ${chatWordsFor(this.host).sessionWords} by that id is recorded. Use the id \`wake\` returned for this conversation, exactly, or call \`wake\` to start one.`,
+          detail: `No ${chatWordsFor(this.host).sessionWords} by that id is recorded. (One quiet for more than a week is let go.) Use the id \`wake\` returned for this conversation, exactly, or call \`wake\` to start one.`,
         };
         return;
       }
@@ -1025,10 +1032,15 @@ export class McpServer {
         };
         return;
       }
-      if (!isLive(record, now, this.sessionTtlMs)) {
+      if (!(this.host === CLAUDE_AI_HOST ? this.mayComeBack(record, now) : isLive(record, now, this.sessionTtlMs))) {
         this.callRefusal = {
           reason: "session-not-live",
-          detail: "That session has been quiet too long to still be this chat's. Call `wake` for a fresh session id, and use that one.",
+          detail:
+            this.host !== CLAUDE_AI_HOST
+              ? "That session has been quiet too long to still be this chat's. Call `wake` for a fresh session id, and use that one."
+              : record.endedAt !== null
+                ? "That session has ended. Call `wake` for a fresh session id, and use that one."
+                : "That conversation has been quiet for more than a week, so its session has been let go. Call `wake` for a fresh session id, and use that one from here.",
         };
         return;
       }
@@ -1043,6 +1055,10 @@ export class McpServer {
       return;
     }
     const latest = latestLiveSession(this.registryDir, this.host, now, this.sessionTtlMs);
+    if (this.host === CLAUDE_AI_HOST && (tool === "chapter" || tool === "session_end") && this.couldBeAnother(latest, now)) {
+      this.callRefusal = { reason: "session-ambiguous", detail: WHICH_CONVERSATION };
+      return;
+    }
     if (latest === null) {
       this.callRefusal = {
         reason: "session-required",
@@ -1052,6 +1068,42 @@ export class McpServer {
     }
     this.callSession = latest.sessionId;
     this.callBoundBy = "most-recent";
+  }
+
+  /**
+   * MAY THIS CHAT STILL SPEAK UNDER ITS OWN ID, on the remote door (2026-12-23)? `SESSION_TTL_MS` is for a server that
+   * outlives its session and could claim a dead one's day. Here the chat itself passes the id, so an old id is evidence
+   * the old chat is back: it is taken for as long as its record is kept (`SESSION_PRUNE_MS` since its last named call,
+   * or a host's longer `sessionTtlMs`), and `afterDesktopCall` wakes the record. An ENDED one never. By the record's
+   * own clock, since the prune only runs at a wake. Only a NAMED call asks this: what a nameless one binds to
+   * (`latestLiveSession`, `nightClaimSession`) keeps the four hours.
+   */
+  private mayComeBack(record: SessionRecord, now: number): boolean {
+    return isLive(record, now, Math.max(this.sessionTtlMs, SESSION_PRUNE_MS));
+  }
+
+  /** Could a nameless write-up be from a chat other than `latest` (or, with none live, from a quiet one)? Any chat a
+   *  named call would still bind to counts: the wire can't say which one is speaking. */
+  private couldBeAnother(latest: SessionRecord | null, now: number): boolean {
+    return listSessions(this.registryDir).some((r) => hostOf(r) === this.host && r.sessionId !== latest?.sessionId && this.mayComeBack(r, now));
+  }
+
+  /**
+   * COUNTED, AS CONTRACT question 5 asks (2026-12-23): on the remote door, each call refused its session and each one
+   * filed under the most recent chat, by tool and reason, in one meta row of the store (`CHAT_BINDS_KEY`). Numbers and
+   * the day counting began; no id, no text. Not `status` or `recall`: claude.ai is told they change nothing (DIR1), and a
+   * count is a write. Evidence only: a failure costs the count.
+   */
+  private countChatBind(tool: string): void {
+    const reason = this.callRefusal?.reason ?? (this.callBoundBy === "most-recent" ? "most-recent" : null);
+    if (this.host !== CLAUDE_AI_HOST || reason === null || tool === "status" || tool === "recall") return;
+    this.telemetry(() => {
+      const store = this.counterpart.store;
+      const held = JSON.parse(store.getMeta(CHAT_BINDS_KEY) ?? "{}") as Record<string, unknown>;
+      const key = `${tool} ${reason}`;
+      const n = held[key];
+      store.setMeta(CHAT_BINDS_KEY, JSON.stringify({ since: store.today(), ...held, [key]: (typeof n === "number" ? n : 0) + 1 }));
+    });
   }
 
   /**
@@ -1129,6 +1181,7 @@ export class McpServer {
    * not write costs the refresh, never the call.
    */
   private afterDesktopCall(name: string, result: ToolResult): ToolResult {
+    this.countChatBind(name);
     const session = this.callSession;
     if (session === null) return this.withUnboundReason(result);
     const writing = name === "session_end" || name === "chapter";
