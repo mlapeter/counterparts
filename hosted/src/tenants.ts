@@ -54,8 +54,6 @@ import type { AdapterConfig } from "../../src/adapters/config.js";
 import { DATABASE_FILE, isWithin } from "../../src/core/store/paths.js";
 import { ONBOARDING_MEET_KEY, beginNewInstall } from "../../src/core/onboarding.js";
 import { wakeBehind } from "../../src/core/self/index.js";
-import type { WakeBehind } from "../../src/core/self/index.js";
-import type { Store } from "../../src/core/store/index.js";
 import { localDate } from "../../src/core/time.js";
 import { DREAMING_SETTING_KEY } from "../../src/core/dream/index.js";
 import { plantTold } from "../../src/core/told.js";
@@ -450,7 +448,8 @@ export class Tenants {
     try {
       if (h.closing !== null || this.retired.has(h.storeId) || this.budgetOf(h.storeId) !== undefined) return;
       const behind = wakeBehind(h.server.counterpart.store)?.raw ?? null;
-      if (behind === null || behind === h.behind) return;
+      // Off or paused, nothing is asked for: the first call once it's on again does (the one that resumed it).
+      if (behind === null || behind === h.behind || !h.server.placeOn()) return;
       if (!this.refreshAs.has(h.storeId)) writeFileSync(join(tenantDir(this.root, h.storeId), REFRESH_MARKER), "", { mode: 0o600 });
       h.behind = behind;
       this.refreshAs.set(h.storeId, h.tenant);
@@ -467,19 +466,24 @@ export class Tenants {
   private async refresh(storeId: string): Promise<void> {
     const tenant = this.refreshAs.get(storeId);
     if (tenant === undefined) return;
-    /** Still behind? Said on the handle too, which may be a new one, so that this call isn't read as a write. */
-    const behind = (store: Store): WakeBehind | null => {
-      const mark = wakeBehind(store);
+    /**
+     * The mark this refresh saw, said on the handle (which may be a new one), so its own calls aren't read as a write.
+     * A write since then left another, and `noteBehind` asks again. None for a place off or paused: its refresh is
+     * still to be asked for.
+     */
+    let seen: string | null = null;
+    const say = (): void => {
       const h = this.open.get(storeId);
-      if (h !== undefined) h.behind = mark?.raw ?? null;
-      return mark;
+      if (h !== undefined) h.behind = seen;
     };
     await this.withTenant(storeId, tenant, (t, server) =>
       t.serial(async () => {
         // A write from before midnight: a worker now would open a day the person hasn't come back on. The new day's
         // first wake renders for its own day (`Counterpart#catchUpWake`).
         const store = server.counterpart.store;
-        const mark = behind(store);
+        const mark = wakeBehind(store);
+        seen = server.placeOn() ? (mark?.raw ?? null) : null;
+        say();
         if (mark !== null && localDate(mark.at, store.zone()) === store.today()) server.startWorker();
       }),
     );
@@ -494,7 +498,12 @@ export class Tenants {
     }
     // Shut down, or the account went, meanwhile: the store isn't opened again.
     if (this.refreshes.stopped || !this.refreshAs.has(storeId)) return;
-    const left = await this.withTenant(storeId, tenant, (t, server) => t.serial(async () => behind(server.counterpart.store)));
+    const left = await this.withTenant(storeId, tenant, (t, server) =>
+      t.serial(async () => {
+        say();
+        return wakeBehind(server.counterpart.store);
+      }),
+    );
     // Written to while the worker ran: `noteBehind` has asked again, and that refresh needs the marker.
     if (left === null && !this.refreshes.has(storeId)) this.forgetRefresh(storeId);
   }

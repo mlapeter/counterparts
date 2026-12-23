@@ -183,7 +183,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     at most ten after the first; one such run at a time over all stores, so a worker slot is left for wakes. None for a
     paused place, a retired store, or a write from before the person's midnight (the next day's first wake renders for
     its own day). `wake-refresh.due` beside the store outlives a restart, and `Tenants#resumeRefreshes` reads it at
-    start-up. A failed run isn't repeated until the next write, wake or start. A chat opened sooner is covered by its
+    start-up. One refused while the place was off or paused is asked for by the call that turns it on again; a write
+    that lands while a refresh runs asks for another. Every open has the person's zone (`TenantsOptions.zoneFor`), so a
+    refresh is for their day. A failed run isn't repeated until the next write, wake or start. A chat opened sooner is covered by its
     own wake on a small store (`Counterpart#catchUpWake`); a larger store's reads the bundle as published.
 
 ### OAuth 2.1 (step 4: `src/oauth.ts`, `src/oauth-adapter.ts`, `src/app.ts`, `src/main.ts`)

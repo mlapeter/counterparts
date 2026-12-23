@@ -2792,13 +2792,18 @@ export class McpServer {
     return out;
   }
 
+  /** Is this server's place on: not off, paused or observing? Read fresh. */
+  placeOn(): boolean {
+    return !["off", "paused", "observer"].includes(this.scopeVerdict().mode);
+  }
+
   /**
    * START THE STORE'S WORKER, for a host that keeps the stored briefing fresh between wakes (`hosted/src/refresh.ts`):
    * the one a wake starts, with no session behind it. False when it didn't start: an observer, a place set off or
    * paused, or the spawn's own refusal.
    */
   startWorker(): boolean {
-    if (this.observer || ["off", "paused", "observer"].includes(this.scopeVerdict().mode)) return false;
+    if (this.observer || !this.placeOn()) return false;
     return this.lifecycle().spawnWorker().started;
   }
 

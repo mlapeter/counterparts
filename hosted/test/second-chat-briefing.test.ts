@@ -10,7 +10,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
@@ -282,8 +282,11 @@ describe("a larger store: the worker after a write", () => {
       return tenant;
     });
     await b.start();
-    assert.deepEqual(asked.filter(([id]) => id !== locked), [[paris, { timeZone: "Europe/Paris" }]]);
+    assert.deepEqual(asked.filter(([id]) => id !== locked).map(([id]) => id), [paris]);
     assert.ok(asked.every(([id, tenant]) => id !== locked || tenant === null));
+    // An open that names no zone (a refresh, an export, a restore, an erase) has the person's, and so has its worker.
+    assert.equal(await b.tenants.withTenant(paris, {}, async (_t, s) => s.counterpart.store.zone()), "Europe/Paris");
+    assert.equal(JSON.parse(readFileSync(join(tenantDir(b.tenants.root, paris), "config.json"), "utf8")).timeZone, "Europe/Paris");
   });
 
   test("a worker that fails: the mark and the marker stay, and it isn't started over and over", async () => {
@@ -312,16 +315,41 @@ describe("a larger store: the worker after a write", () => {
     assert.equal(starts, starts_);
   });
 
-  test("a place that was paused starts no worker", async () => {
+  for (const [set, back] of [["pause", "resume"], ["off", "on"]] as const) test(`${set}: no worker; ${back}: the refresh that was refused is asked for`, async () => {
     let starts = 0;
     const r = await rig({ refresh: { quietMs: 200 }, spawner: () => ({ pid: (starts += 1) }) });
     const woke = await r.call("wake");
     await save(r, String(woke.out["session"]), "They keep bees behind the shed.");
-    await r.tenants.withTenant(r.id, {}, async (_t, s) => {
-      (s as unknown as { scopeVerdict: () => unknown }).scopeVerdict = () => ({ mode: "paused", matched: null, entry: null });
-    });
+    await r.call("scope", { mode: set });
     await new Promise((res) => setTimeout(res, 600));
     assert.equal(starts, 1);
+    assert.ok(existsSync(marker(r.id)));
+    await r.call("scope", { mode: back });
+    await until("the refresh", () => starts === 2);
+  });
+
+  test("a save whose answer is still being sent when a refresh ends has a refresh of its own", async () => {
+    let starts = 0;
+    let workerDone: () => void = () => undefined;
+    const spawner = Object.assign(() => ({ pid: (starts += 1) }), { settled: () => new Promise<void>((res) => (workerDone = res)) });
+    const r = await rig({ refresh: { quietMs: 100 }, spawner });
+    const session = String((await r.call("wake")).out["session"]);
+    await save(r, session, "They keep bees behind the shed.");
+    await until("the first refresh", () => starts === 2);
+    let sent: () => void = () => undefined;
+    let landed: () => void = () => undefined;
+    const saved = new Promise<void>((res) => (landed = res));
+    const held = r.tenants.withTenant(r.id, {}, async (t, s) => {
+      await t.serial(() => s.call("remember", { session, text: "They play chess on Thursdays with Omar." }));
+      landed();
+      await new Promise<void>((res) => (sent = res));
+    });
+    await saved;
+    workerDone();
+    await until("the refresh that ran to end", async () => r.tenants.withTenant(r.id, {}, async () => starts === 3));
+    sent();
+    await held;
+    workerDone();
   });
 
   test("a store whose account goes: its refresh is forgotten", async () => {
@@ -334,6 +362,67 @@ describe("a larger store: the worker after a write", () => {
     assert.equal(existsSync(marker(r.id)), false);
     await new Promise((res) => setTimeout(res, 500));
     assert.equal(starts, 1);
+  });
+});
+
+describe("a store just over the limit, with the real worker", () => {
+  const SECRET = "They keep a spare key under the blue pot.";
+  /** A larger store whose first chat has saved SECRET, published; its session and that memory's id. */
+  async function large(): Promise<{ r: Rig; s: string; id: string; refreshed: () => Promise<void> }> {
+    const r = await rig({ refresh: { quietMs: 400 } });
+    await r.call("wake");
+    await grow(r);
+    const s = await firstChat(r);
+    const refreshed = async (): Promise<void> => {
+      await until("the refresh", async () => !existsSync(marker(r.id)) && !(await behind(r)));
+      await r.idle();
+    };
+    const id = await save(r, s, SECRET, { unresolved: true });
+    await refreshed();
+    assert.ok((await r.call("wake")).text.includes("blue pot"), "the control: it is in the briefing");
+    await r.idle();
+    return { r, s, id, refreshed };
+  }
+
+  test("deleted, with a save beside it: gone at once, and still gone after the refresh", async () => {
+    const { r, s, id, refreshed } = await large();
+    await r.call("recall", { ids: [id], session: s });
+    assert.equal((await r.call("delete_memory", { id, session: s })).out["ok"], true);
+    await save(r, s, "They plan to paint the bakery door green.", { unresolved: true });
+    assert.ok(!(await r.call("wake")).text.includes("blue pot"));
+    await refreshed();
+    const next = (await r.call("wake")).text;
+    assert.ok(next.includes("door green") && !next.includes("blue pot"), next);
+    assert.equal(await count(r, "mcp.wake.caught-up"), 0, "no wake rendered");
+  });
+
+  for (const [set, back] of [["pause", "resume"], ["off", "on"]] as const) test(`${set} right after a save: nothing said or run; ${back}: the next chat has it`, async () => {
+    const { r, s, refreshed } = await large();
+    await save(r, s, "They plan to paint the bakery door green.", { unresolved: true });
+    await r.call("scope", { mode: set });
+    const runs = r.exits.length;
+    const shut = (await r.call("wake")).text;
+    assert.ok(!shut.includes("blue pot") && !shut.includes("door green"), shut);
+    await new Promise((res) => setTimeout(res, 900));
+    assert.equal(r.exits.length, runs, "no worker");
+    await r.call("scope", { mode: back });
+    await refreshed();
+    const next = (await r.call("wake")).text;
+    assert.ok(next.includes("blue pot") && next.includes("door green"), next);
+  });
+
+  test("two chats at once, both saving: the stored briefing now, both saves after one refresh", async () => {
+    const { r, refreshed } = await large();
+    const [a, b] = await Promise.all([r.call("wake"), r.call("wake")]);
+    assert.notEqual(a.out["session"], b.out["session"]);
+    await r.idle();
+    const runs = r.exits.length;
+    await Promise.all([save(r, String(a.out["session"]), "They plan to paint the bakery door green.", { unresolved: true }), save(r, String(b.out["session"]), "They wonder whether to hire a second baker.", { unresolved: true })]);
+    await refreshed();
+    assert.equal(r.exits.length, runs + 1);
+    const next = (await r.call("wake")).text;
+    for (const word of ["blue pot", "door green", "second baker"]) assert.ok(next.includes(word), `${word}\n${next}`);
+    assert.equal(await count(r, "mcp.wake.caught-up"), 0);
   });
 });
 
