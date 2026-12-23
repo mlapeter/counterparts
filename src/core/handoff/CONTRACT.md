@@ -192,7 +192,9 @@ the fortnight: one to three lines, no row and no durable event (§5 G11).
     names it first — "Last here: session …, <when>, no chapter — "<its newest memory>"
     (mem_…)." (a night's write-up of it, or a note it made — filed in THIS folder only: a
     session at work in two folders never has the other folder's memory quoted here, S2
-    review), or "…, no chapter, not written up yet." — and the newest chapter after it as "Before it" (`laterHereLadder`); the
+    review; since 2026-12-23 with "…" when the memory says more than the quote, and never one whose
+    title or body limits who may be told unless the quote is all of it: the next newest is quoted, or
+    none and the line stops at "no chapter.", `laterQuote`), or "…, no chapter, not written up yet." — and the newest chapter after it as "Before it" (`laterHereLadder`); the
     narrowest rung is the session alone. A chapter puts the wake BEHIND (`self/behind.ts`, trigger `write-up`), so the
     turn-end worker's refresh reserves the line's room on a store whose lanes fill the
     ceiling. It is spliced above the handoff pointer and shares its reserve and share rule

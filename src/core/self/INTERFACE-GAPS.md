@@ -426,7 +426,13 @@ private is in its second paragraph, probed on 2026-12-23:
   print the title or the first sentence, with the id and no "…"; a plain reminder due today prints its whole body.
   "Since yesterday" prints the same with NO id, and "Elsewhere" likewise; what either names is skipped as a hint, so
   a line there can stand in place of a hint that would have said the whole.
-- "Work here" (`work.ts#workLine`) and "Where this folder stands": a title or an excerpt of the first paragraph, with
-  the id.
+- "Work here" (`work.ts#workLine`) and the lines of "Where this folder stands" made from handoffs: a title or an
+  excerpt, with the id. The last session's memory there is done (`handoff/index.ts#laterQuote`).
+
+**A line that prints a memory only because no other line named it** can say what a hint left out. Read for on both
+shapes and both deliveries, 2026-12-23: one asks what the hints list, "Since yesterday, here" / "Since, here" in the
+shape, and with no page it leaves out what `hintWithheld` does (`counterpart-wake-shape.ts#shapedDelivery`). Every
+other section either says its item whatever the hints list, and they skip it ("Since yesterday", "Elsewhere",
+"Coming up", "Still open"), or never asks ("Work here", the last session's line, "Today, elsewhere").
 
 A self page is the counterpart's own words and is printed whole, or by its own short version.

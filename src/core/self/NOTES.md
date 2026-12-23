@@ -3907,6 +3907,11 @@ behind. A second chat within the day had none of the first one's facts; the thir
 
 ## 2026-12-23 — a store with no page fills "Might be relevant" from below the floor
 
+(Second review.) Leaving a memory out of the hints is not enough: "Where this folder stands: …, no chapter — "…""
+quoted the last session's newest memory bare, whether or not the hints had it, before this change and with a page too.
+It now has the same rule in its own room (`handoff/index.ts#laterQuote`). The first tests missed it because the last
+memory they kept was a harmless one; the check is now over every line of the start text.
+
 A new person's wake went empty by their third day. A plain memory kept with no salience starts at 0.40 (`DEFAULT_CLAIM_PERSONAL`)
 and reads 0.363 a lived day later and 0.332 after two; `WARM_FLOOR` is 0.35. One saved from the hosted demo is born on lived day 0,
 and the refresh after the save opens day 1, so it went a day sooner.
