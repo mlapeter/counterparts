@@ -15,7 +15,8 @@ The setup text is today's, read from `hosted/src/pages.ts`, the same in all thre
   tools found by search, no server `instructions`). Its limits carry over.
 - `store.ts` opens a store with the options hosted gives an ordinary account. After each chat the store's own worker runs if the briefing is
   behind, as hosted does a minute after a write.
-- The clock is set: chat 1 on Tue 2 Feb 2027, chat 2 on the 3rd, chat 3 on the 4th, 10 am. The prompt, Claude Code and the store all say so.
+- The clock is set: chat 1 on Tue 2 Feb 2027, chat 2 on the 3rd, chat 3 on the 4th, 10 am. The prompt and the store say so. Claude Code
+  states the machine's own date and can't be told another (tried), so one line in the prompt, the same in every version, says to go by the trial's.
 - **Chat 1 is run once a person, and its store is then copied to the three versions.** No version differs until a plan is saved, so this
   keeps what was saved, and how, the same in all three. From there each version's store carries over from chat 2 to chat 3.
 - If chat 1 doesn't leave the plan in the store with its date, it's run once more. If it fails again the person goes on as they are, and counts.

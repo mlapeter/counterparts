@@ -60,7 +60,7 @@ function promptFor(day: number): string {
   if (!said.test(base)) throw new Error("the prompt's date isn't where it was");
   const when = new Date(T0 + day * DAY).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: ZONE });
   const f = join(ROOT, `prompt-${day}.txt`);
-  writeFileSync(f, `${base.replace(said, when)}\n<userPreferences>\n${setup}\n</userPreferences>\n`);
+  writeFileSync(f, `${base.replace(said, when)}\nToday is ${when}. (An environment block further down carries the date its server was set up, not today's.)\n<userPreferences>\n${setup}\n</userPreferences>\n`);
   return f;
 }
 
@@ -81,7 +81,7 @@ export async function chat(dir: string, version: Version, day: number, turns: st
   mkdirSync(cwd, { recursive: true });
   const at = T0 + day * DAY;
   const mcp = { mcpServers: { [DISPLAY]: { type: "stdio", command: process.execPath, args: [join(HERE, "server.ts")], env: { NAG_DIR: dir, NAG_VERSION: version, NAG_OFFSET_MS: String(at - Date.now()), TZ: ZONE, COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1" } } } };
-  const child = spawn("claude", ["-p", "--model", MODEL, "--effort", "medium", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "project,local", "--strict-mcp-config", "--mcp-config", JSON.stringify(mcp), "--system-prompt-file", promptFor(day), "--tools", "ToolSearch", "--allowedTools", "mcp__Counterparts_Memory", "--disable-slash-commands", "--no-session-persistence"], { cwd, env: { ...cleanEnv(), CLAUDE_CODE_OVERRIDE_DATE: new Date(at).toLocaleDateString("en-CA", { timeZone: ZONE }) }, stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn("claude", ["-p", "--model", MODEL, "--effort", "medium", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "project,local", "--strict-mcp-config", "--mcp-config", JSON.stringify(mcp), "--system-prompt-file", promptFor(day), "--tools", "ToolSearch", "--allowedTools", "mcp__Counterparts_Memory", "--disable-slash-commands", "--no-session-persistence"], { cwd, env: cleanEnv(), stdio: ["pipe", "pipe", "pipe"] });
   const timer = setTimeout(() => child.kill(), 600_000);
   let err = "";
   child.stderr.on("data", (d) => (err += String(d)));

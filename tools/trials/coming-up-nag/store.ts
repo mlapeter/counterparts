@@ -30,7 +30,7 @@ export function openPerson(dirIn: string, version: Version, offset: number) {
   const fresh = !existsSync(storeDir);
   mkdirSync(storeDir, { recursive: true, mode: 0o700 });
   const configPath = join(dir, "config.json");
-  const config = { dataDir: storeDir, updateCheck: false, snapshots: { daily: false }, sameLinks: "off" as const };
+  const config = { dataDir: storeDir, updateCheck: false as const, snapshots: { daily: false }, sameLinks: "off" as const };
   writeFileSync(configPath, JSON.stringify(config));
   const running: Promise<unknown>[] = [];
   const server = openServer({
