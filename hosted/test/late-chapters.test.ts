@@ -3,20 +3,26 @@
  * hosted server's real /mcp socket, two accounts on one server, the stores' clock moved and never waited:
  *   - a chat that names its own id is served after 5 hours and after 2 days, and its record is awake again; past a
  *     week it is told so, and to call `wake`;
- *   - a chapter or session_end naming none is filed only when one chat could be meant; otherwise it asks for the id,
- *     writes nothing and names no other chat;
+ *   - a chapter naming none is filed only when one chat could be meant; otherwise it asks for the id, writes nothing
+ *     and names no other chat; a session_end naming none always keeps its memories, and sent again saves them once;
  *   - another account's id reads exactly as an unknown one, and that account is untouched;
- *   - a chapter the morning after a night: headed the day it was written, and the night isn't owed again;
+ *   - a chapter the morning after a night: headed the day it was written, a second one if yesterday has one already,
+ *     and the night isn't owed again; every reader of the journal takes two chapters of one chat;
  *   - refusals and most-recent filings are counted by tool and reason, and nothing else.
  * Hermetic: a temp root per test; a stub spawner; invented people and words.
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import type { McpServer } from "../../src/adapters/mcp/server.js";
+import { exportStore } from "../../src/adapters/cli/export.js";
+import { sourceOf } from "../../src/adapters/dashboard/source.js";
+import { mindView } from "../../src/adapters/dashboard/web/views/mind.js";
 import { listSessions, readSession } from "../../src/adapters/sessions.js";
+import { Counterpart } from "../../src/core/counterpart.js";
 import { chaptersOn } from "../../src/core/handoff/last-here.js";
 import { addDays } from "../../src/core/time.js";
 import { createHostedServer } from "../src/server.js";
@@ -184,21 +190,15 @@ describe("a chat that names its own id, after four quiet hours", () => {
   });
 });
 
-describe("a chapter or session_end that names no chat", () => {
-  const nameless: readonly (readonly [string, Record<string, unknown>])[] = [
-    ["chapter", { text: "Robin and I sorted the glazes." }],
-    ["session_end", { memories: [{ content: "Robin keeps the green glaze apart." }], handoff: "label the glazes" }],
-  ];
+describe("a chapter that names no chat", () => {
+  const CHAPTER = { text: "Robin and I sorted the glazes." };
 
   test("one live chat and no other: filed there, and says so, as before", async () => {
     const r = await rig();
     const only = await wake(r, r.robin);
-    for (const [name, args] of nameless) {
-      const out = await call(r, r.robin, name, args);
-      assert.equal(out.isError, false, out.text);
-      assert.equal(out.out["boundTo"], only, name);
-      assert.equal(out.out["boundBy"], "most-recent", name);
-    }
+    const out = await call(r, r.robin, "chapter", CHAPTER);
+    assert.equal(out.isError, false, out.text);
+    assert.deepEqual([out.out["boundTo"], out.out["boundBy"]], [only, "most-recent"]);
   });
 
   for (const [label, gap, after] of [
@@ -212,32 +212,88 @@ describe("a chapter or session_end that names no chat", () => {
       r.clock.at += gap;
       const second = await wake(r, r.robin);
       r.clock.at += after;
-      for (const [name, args] of nameless) {
-        const out = await call(r, r.robin, name, args);
-        assert.equal(out.isError, true, `${name}: ${out.text}`);
-        assert.equal(out.out["reason"], "session-ambiguous", name);
-        assert.match(String(out.out["detail"]), /the id `wake` returned/);
-        assert.match(String(out.out["detail"]), /Nothing was saved/);
-        assert.ok(!out.text.includes(first) && !out.text.includes(second), out.text);
-        assert.doesNotMatch(out.text, /claude/i);
-      }
+      const out = await call(r, r.robin, "chapter", CHAPTER);
+      assert.equal(out.isError, true, out.text);
+      assert.equal(out.out["reason"], "session-ambiguous");
+      assert.match(String(out.out["detail"]), /the id `wake` returned/);
+      assert.match(String(out.out["detail"]), /isn't saved yet/);
+      assert.ok(!out.text.includes(first) && !out.text.includes(second), out.text);
+      assert.doesNotMatch(out.text, /claude/i);
       assert.deepEqual(await journal(r, r.robin), []);
-      assert.equal(await inStore(r, r.robin, (s) => s.counterpart.store.list({ type: "memory" }).filter((id) => /glaze/.test(s.counterpart.store.row(id)?.body ?? "")).length), 0);
-      for (const [name, args] of nameless) assert.equal((await call(r, r.robin, name, { session: first, ...args })).isError, false, name);
+      assert.equal((await call(r, r.robin, "chapter", { session: first, ...CHAPTER })).isError, false);
       assert.deepEqual((await journal(r, r.robin)).map((e) => e.session), [first]);
     });
   }
 
   test("the only chat, gone quiet: asked for its id too", async () => {
     const r = await rig();
-    const only = await wake(r, r.robin);
+    await wake(r, r.robin);
     r.clock.at += 5 * HOUR;
-    const out = await call(r, r.robin, "chapter", { text: "Robin and I sorted the glazes." });
-    assert.equal(out.out["reason"], "session-ambiguous", out.text);
-    assert.equal((await call(r, r.robin, "chapter", { session: only, text: "Robin and I sorted the glazes." })).isError, false);
+    assert.equal((await call(r, r.robin, "chapter", CHAPTER)).out["reason"], "session-ambiguous");
+  });
+});
+
+describe("a session_end that names no chat keeps its memories", () => {
+  const SENT = {
+    memories: [{ content: "Robin keeps the green glaze apart." }, { content: "Robin fires the glaze tests on Fridays.", feelings: ["owner: content"] }],
+    handoff: "Robin still has to label the green glaze jars.",
+    drewOn: ["mem_none"],
+    rated: [{ id: "mem_none", score: 1 }],
+  };
+  const glazes = (r: Rig): Promise<(string | null)[]> =>
+    inStore(r, r.robin, (s) => {
+      const st = s.counterpart.store;
+      return st.list({ type: "memory" }).map((id) => st.row(id)).filter((x) => /glaze/.test(x?.body ?? "")).map((x) => x?.origin_session ?? null);
+    });
+  const handoffs = (r: Rig): Promise<number> => inStore(r, r.robin, (s) => s.counterpart.handoffsHere(s.scope).length);
+
+  for (const [label, chats, after] of [
+    ["one live chat", 1, 0],
+    ["two live chats", 2, 0],
+    ["two quiet chats and none live", 2, 5 * HOUR],
+    ["no chat at all", 0, 0],
+  ] as const) {
+    test(`${label}: kept, and says how; only the handoff needs the id; the whole call sent again with one saves nothing twice`, async () => {
+      const r = await rig();
+      const ids: string[] = [];
+      for (let i = 0; i < chats; i += 1) {
+        ids.push(await wake(r, r.robin));
+        r.clock.at += 60_000;
+      }
+      r.clock.at += after;
+      const out = await call(r, r.robin, "session_end", SENT);
+      assert.equal(out.isError, false, out.text);
+      assert.equal(out.out["deposited"], 2, out.text);
+      assert.match(String(out.out["savedNote"]), /don't send them again/);
+      assert.equal((out.out["handoff"] as Record<string, unknown>)["reason"], "session-unnamed");
+      assert.equal((out.out["drewOn"] as Record<string, unknown>)["reason"], "session-unnamed");
+      assert.equal((out.out["rated"] as Record<string, unknown>)["reason"], "session-unnamed");
+      assert.doesNotMatch(out.text, /claude/i);
+      // Filed as `remember` files one: under the most recent live chat, or under none.
+      const live = chats > 0 && after === 0 ? ids.at(-1)! : null;
+      if (live === null) assert.equal(out.out["sessionRefused"], "session-required", out.text);
+      else assert.equal(out.out["boundTo"], live);
+      assert.deepEqual(await glazes(r), [live ?? "mcp", live ?? "mcp"]);
+      assert.equal(await handoffs(r), 0);
+      const mine = ids[0] ?? (await wake(r, r.robin));
+      const again = await call(r, r.robin, "session_end", { session: mine, ...SENT });
+      assert.equal(again.isError, false, again.text);
+      assert.equal(again.out["deposited"], 0, again.text);
+      assert.equal((again.out["handoff"] as Record<string, unknown>)["written"], true, again.text);
+      assert.equal((await glazes(r)).length, 2);
+      assert.equal(await inStore(r, r.robin, (s) => s.counterpart.store.list({ type: "memory" }).reduce((n, id) => n + s.counterpart.store.feelingsFor(id).length, 0)), 1);
+      assert.equal(await handoffs(r), 1);
+    });
+  }
+
+  test("nothing to keep, no live chat: asked for the id, as before; a wrong id is refused by name, as before", async () => {
+    const r = await rig();
+    assert.equal((await call(r, r.robin, "session_end", { memories: [], handoff: "Robin still has to label the green glaze jars." })).out["reason"], "session-required");
+    assert.equal((await call(r, r.robin, "session_end", { session: "not-a-chat", ...SENT })).out["reason"], "session-unknown");
+    assert.deepEqual(await glazes(r), []);
   });
 
-  test("an ordinary save that names none is still kept, under the most recent chat, and says so", async () => {
+  test("a remember that names none is as it was", async () => {
     const r = await rig();
     await wake(r, r.robin);
     r.clock.at += 60_000;
@@ -342,17 +398,113 @@ describe("the morning after, with a night in between", () => {
     assert.ok(!(await call(r, r.robin, "wake", {})).text.includes("Last night's sorting is due"));
   });
 
-  test("a chat with a chapter from yesterday continues that one, as it does inside four hours; last night isn't owed again", async () => {
-    // What a chat host does today (no Stop ask opens a second chapter there). Pinned so a change to it is on purpose.
+  test("a chat with a chapter from yesterday opens a second one, headed today; yesterday's stays as it was, and tonight's run is shown the new one", async () => {
     const r = await rig();
     const { evening, yesterday, today } = await eveningThenNight(r, true);
     const before = await nightState(r, yesterday);
-    const out = await call(r, r.robin, "chapter", { session: evening, text: "And this morning Robin ordered a new shelf." });
+    const [was] = await journal(r, r.robin);
+    const out = await call(r, r.robin, "chapter", { session: evening, text: "This morning Robin ordered a new shelf.", summary: "Robin ordered a new shelf." });
     assert.equal(out.isError, false, out.text);
-    const days = await inStore(r, r.robin, (s) => ({ yesterday: chaptersOn(s.counterpart.store, yesterday).length, today: chaptersOn(s.counterpart.store, today).length }));
-    assert.deepEqual(days, { yesterday: 1, today: 0 });
+    assert.equal(out.out["chapter"], 2);
+    assert.match(String(out.out["next"]), /only what's new/);
+    assert.equal((await call(r, r.robin, "chapter", { session: evening, text: "And Robin chose a tin of beeswax for the shelf." })).out["chapter"], 2, "the same day continues it");
+    const [now, ...more] = await journal(r, r.robin);
+    assert.equal(more.length, 0, "one journal row for the chat");
+    assert.ok(now!.body.startsWith(was!.body), "yesterday's chapter, byte for byte");
+    const days = await inStore(r, r.robin, (s) => ({ yesterday: chaptersOn(s.counterpart.store, yesterday).map((c) => c.chapters), today: chaptersOn(s.counterpart.store, today).map((c) => c.chapters) }));
+    assert.deepEqual(days, { yesterday: [1], today: [1] });
     assert.deepEqual(await nightState(r, yesterday), before);
-    assert.ok(!(await call(r, r.robin, "wake", {})).text.includes("Last night's sorting is due"));
+    const next = await call(r, r.robin, "wake", {});
+    assert.ok(!next.text.includes("Last night's sorting is due"));
+    // Tomorrow's run: about today, and handed the new chapter, not the old one.
+    for (const text of ["Robin's cat slept on the wedging table.", "Robin swapped the kiln elements.", "Robin fired the blue bowls.", "Robin sold two jugs at the fair."]) await call(r, r.robin, "remember", { session: String(next.out["session"]), text });
+    r.clock.at += DAY;
+    assert.ok((await call(r, r.robin, "wake", {})).text.includes("Last night's sorting is due"));
+    await call(r, r.robin, "dream", { phase: "launch" });
+    const writer = await call(r, r.robin, "dream", { phase: "writer" });
+    assert.equal(writer.out["about"], today);
+    assert.ok(writer.text.includes("ordered a new shelf") && !writer.text.includes("An evening on the kiln shelf."), writer.text);
+    const begun = await call(r, r.robin, "dream", { phase: "begin" });
+    assert.ok(begun.text.includes("ordered a new shelf"), begun.text);
+  });
+});
+
+describe("two chapters of one chat", () => {
+  /** 23:50 and 00:20 by the store's clock, no wake between. */
+  async function overMidnight(r: Rig): Promise<{ session: string; episode: string; first: string; second: string; summary: string }> {
+    r.clock.at = noon() + 11 * HOUR + 50 * 60_000;
+    const session = await wake(r, r.robin);
+    const one = await call(r, r.robin, "chapter", { session, title: "The kiln shelf", text: "Late on, Robin and I drew the kiln shelf.", summary: "Robin and I drew the kiln shelf late in the evening." });
+    assert.equal(one.isError, false, one.text);
+    const first = await inStore(r, r.robin, (s) => s.counterpart.store.today());
+    r.clock.at += 30 * 60_000;
+    const two = await call(r, r.robin, "chapter", { session, text: "Past midnight Robin chose cedar over pine for the shelf.", summary: "Past midnight, Robin chose cedar for the kiln shelf." });
+    assert.equal(two.isError, false, two.text);
+    assert.deepEqual([one.out["chapter"], two.out["chapter"]], [1, 2]);
+    assert.equal(two.out["episodeId"], one.out["episodeId"]);
+    return { session, episode: String(one.out["episodeId"]), first, second: await inStore(r, r.robin, (s) => s.counterpart.store.today()), summary: String((two.out["summary"] as Record<string, unknown>)["memoryId"]) };
+  }
+
+  test("23:50 then 00:20: the day turns at the person's midnight, so the second is the next day's", async () => {
+    const r = await rig();
+    const { first, second } = await overMidnight(r);
+    assert.equal(second, addDays(first, 1));
+    const on = await inStore(r, r.robin, (s) => [first, second].map((d) => chaptersOn(s.counterpart.store, d).map((c) => c.chapters)));
+    assert.deepEqual(on, [[1], [1]]);
+  });
+
+  test("recall, Yesterday, the dashboard and the readable export each show both", async () => {
+    const r = await rig();
+    const { episode, first, second } = await overMidnight(r);
+    const whole = await call(r, r.robin, "recall", { ids: [episode] });
+    assert.ok(whole.text.includes("drew the kiln shelf") && whole.text.includes("chose cedar over"), whole.text);
+    const part = await call(r, r.robin, "recall", { ids: [`${episode}#2`] });
+    assert.ok(part.text.includes("chose cedar over") && !part.text.includes("Late on"), part.text);
+    // "Yesterday here", read on each of the two next days.
+    const yesterday = (): Promise<string[]> => inStore(r, r.robin, (s) => s.counterpart.sinceNewestHere(s.scope).yesterday.map((c) => c.id));
+    assert.deepEqual(await yesterday(), [episode]);
+    r.clock.at += DAY;
+    assert.deepEqual(await yesterday(), [episode]);
+    r.clock.at += DAY;
+    assert.deepEqual(await yesterday(), []);
+    const dir = await inStore(r, r.robin, (s) => s.counterpart.store.dir);
+    const out = await inStore(r, r.robin, (s) => exportStore(s.counterpart.store, { target: join(tmp.root, "out"), markdown: true, plaintext: true }));
+    assert.equal(out.ok, true, out.reason);
+    const files = readdirSync(join(tmp.root, "out"), { recursive: true }).map(String).filter((f) => /journal\/.*\.md$/.test(f));
+    assert.equal(files.length, 1, files.join());
+    const text = readFileSync(join(tmp.root, "out", files[0]!), "utf8");
+    assert.ok(text.includes("## chapter 1 — ") && text.includes("## chapter 2 — ") && text.includes("chose cedar over"), text);
+    await r.tenants.closeAll();
+    const c = Counterpart.open({ dir, observer: true, timeZone: "UTC", now: () => r.clock.at });
+    try {
+      const shown = mindView(sourceOf(c)).journal.flatMap((d) => d.chapters.map((x) => ({ n: x.chapter, text: x.text, day: d.iso })));
+      assert.deepEqual(shown.map((x) => [x.n, x.day]), [[2, second], [1, first]]);
+    } finally {
+      c.close();
+    }
+  });
+
+  test("deleting the second one's summary leaves the first's; deleting the journal entry takes both", async () => {
+    const r = await rig();
+    const { session, episode, summary } = await overMidnight(r);
+    await call(r, r.robin, "recall", { session, ids: [summary, episode] });
+    const one = await call(r, r.robin, "delete_memory", { session, id: summary, now: true });
+    assert.equal(one.isError, false, one.text);
+    const read = (): Promise<{ first: number; body: string }> =>
+      inStore(r, r.robin, (s) => {
+        const st = s.counterpart.store;
+        const denied = new Set(st.deniedIds());
+        return { first: st.list({ type: "memory" }).filter((id) => !denied.has(id) && /I drew the kiln shelf late in/.test(st.row(id)?.body ?? "")).length, body: st.row(episode)?.body ?? "" };
+      });
+    const after = await read();
+    assert.equal(after.first, 1);
+    assert.ok(after.body.includes("Late on, Robin and I drew the kiln shelf."), after.body);
+    const both = await call(r, r.robin, "delete_memory", { session, id: episode });
+    assert.equal(both.out["reason"], "held", both.text);
+    for (const id of [episode, `${episode}#1`, `${episode}#2`]) {
+      const gone = await call(r, r.robin, "recall", { session, ids: [id] });
+      assert.ok(!gone.text.includes("Late on") && !gone.text.includes("cedar over pine"), gone.text);
+    }
   });
 });
 

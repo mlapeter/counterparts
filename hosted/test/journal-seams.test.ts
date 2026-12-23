@@ -278,11 +278,9 @@ describe("a host's evening session and its wakes (2026-11-16)", () => {
   const close = (r: Rig, storeId: string, session: string): Promise<Answer> =>
     call(r.app, storeId, "session_end", { session, memories: [], handoff: "The seed swap moved to Saturday." });
 
-  test("absent: a close naming the evening's session 7 hours on is not refused either (2026-12-23); one naming none is asked for its id", async () => {
+  test("absent: a close naming the evening's session 7 hours on is not refused either (2026-12-23)", async () => {
     const r = await rig({ nights: "host" });
     const { storeId, session } = await evening(r, "invented-ttl-default");
-    const nameless = await call(r.app, storeId, "session_end", { memories: [], handoff: "The seed swap moved to Saturday." });
-    assert.equal(nameless.out["reason"], "session-ambiguous", nameless.text);
     const ended = await close(r, storeId, session);
     assert.equal(ended.isError, false, ended.text);
   });

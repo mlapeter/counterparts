@@ -1185,8 +1185,8 @@ const CHAPTER: ToolSpec = {
     },
     {
       claim:
-        "A second call inside the same chapter continues it rather than starting another — that is what appending in the moment means, and the heading is emitted only when a new ask has opened one.",
-      mechanizedBy: "src/core/self/episodes.ts#appendChapter (opens on asks > appendedAtAsk)",
+        "A second call inside the same chapter continues it rather than starting another — that is what appending in the moment means, and the heading is emitted only when a new ask has opened one (on the remote door, which has no ask: when the day has turned).",
+      mechanizedBy: "src/core/self/episodes.ts#appendChapter (opens on asks > appendedAtAsk, or newDayOpens)",
     },
     {
       claim:

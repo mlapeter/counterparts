@@ -2864,16 +2864,24 @@ So a returning chat's chapter was refused, or, naming none, went to the newest c
 
 - **A week, not for ever:** the record is all that ties an id to this store, and it is pruned a week after its last
   write. The age is read off `lastBoundaryAt`, so the answer doesn't depend on whether a wake has pruned yet.
-- **Why a quiet chat makes a nameless write-up ambiguous:** nameless calls never refresh a record (#294), so a chat that
+- **Why a quiet chat makes a nameless chapter ambiguous:** nameless calls never refresh a record (#294), so a chat that
   never names itself looks quiet while it is talking. Refusing costs one more call; a chapter in another chat's journal
   can't be moved. Someone with several chats a week is asked every time the id is left out: lightly held, and
   `adapter.chat.binds` counts it.
-- **Not `remember`:** an ordinary save keeps filing under the most recent chat, and saying so.
+- **Memories are not refused for it** (`remember`, `session_end`): one filed under the wrong chat is a small mistake, a
+  lost one can't be put right. A `session_end` with no live chat used to be refused whole; its memories are now kept
+  under no chat. Sent again with the id, the content ledger answers `duplicate-content` for each, which is no error on
+  this door. The ledger goes by the words: a reworded resend lands beside the first, and so does an entry the secrets
+  scan cut (its rule since before this), so the result says the memories are saved.
 - **The night** calls neither `chapter` nor `session_end`, and `nightClaimSession` keeps the four hours: a nameless night
   call is not evidence that its chat came back (#740, #1062).
 - **The day.** A chapter is headed the day it is WRITTEN (self CONTRACT 14, handoff CONTRACT 12), so an evening chat's
   first chapter, written next morning, is today's; last night's run is settled and isn't owed again.
-- **OPEN: a chat that already has a chapter.** A new chapter opens only on a Stop ask, and a chat host has none, so
-  the next morning's words continue yesterday's chapter, under yesterday's date, after the night that read it. The
-  same as crossing midnight inside four hours. The words are kept and recall finds
-  them; neither day's end nor the next dream is shown them (checked through the door: the dream has read that entry).
+- **A chat that already has a chapter** used to continue it whatever the day, since only a Stop ask opens another and a
+  chat host has none: the morning's words sat under yesterday's heading, after the night that read it, and neither day's
+  end nor the next dream was shown them. Now a later calendar day opens a new one (`newDayOpens`). The day turns at the
+  person's midnight, as the journal and the night count it: 23:50 then 00:20 is two chapters, on two dates.
+- **Only what's new:** every chapter's answer there ends with one sentence for the chat's next one (`NEXT_CHAPTER_NOTE`);
+  the tool list is at its ceiling, so not there.
+- **The dashboard's journal** grouped chapters by lived day alone, and only a wake moves that, so a second chapter
+  written before the day's first wake pulled yesterday's under today's date. Two headed dates are now two groups.

@@ -546,6 +546,10 @@ proposals and their archive; render and delivery telemetry.
     continues the chapter it is part of — appending in the moment is the doctrine's headline
     case (§13 G2), not an edge. Measured 2026-09-04: with the ask advancing the chapter
     count, the hook's number reached 7 in a session whose episode held nothing.
+    **Where no Stop asks (the remote door: claude.ai, ChatGPT), a later calendar day opens one too**
+    (2026-12-23, `newDayOpens`): an append on a later day, by the store's zone and midnight, than the
+    last chapter's heading starts a new chapter headed that day, so the day's night reads it. The
+    chapters before it stay byte for byte. Every other host: an ask only, as before.
     A chapter's heading carries the calendar date it was written on and, when the
     caller knows it, the model that wrote it; the episode's meta keeps `sessionId`,
     `chapters`, and `models` (chapter number → model id) (NOTES §24).

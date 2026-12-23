@@ -993,8 +993,8 @@ export class McpServer {
    * they always could. Reads only.
    *
    * THE REMOTE DOOR (2026-12-23) differs twice: a named id is taken after the four hours too (`mayComeBack`), and a
-   * nameless `chapter` or `session_end` is filed only when no other chat could have sent it (`couldBeAnother`), else
-   * refused `session-ambiguous` and asked for its id.
+   * nameless `chapter` is filed only when no other chat could have sent it (`couldBeAnother`), else refused
+   * `session-ambiguous` and asked for its id. A nameless `session_end` always keeps its memories, as `remember` does.
    */
   private bindDesktopCall(args: Record<string, unknown>, tool?: string): void {
     const now = this.nowFn();
@@ -1055,7 +1055,7 @@ export class McpServer {
       return;
     }
     const latest = latestLiveSession(this.registryDir, this.host, now, this.sessionTtlMs);
-    if (this.host === CLAUDE_AI_HOST && (tool === "chapter" || tool === "session_end") && this.couldBeAnother(latest, now)) {
+    if (this.host === CLAUDE_AI_HOST && tool === "chapter" && this.couldBeAnother(latest, now)) {
       this.callRefusal = { reason: "session-ambiguous", detail: WHICH_CONVERSATION };
       return;
     }
@@ -1082,7 +1082,7 @@ export class McpServer {
     return isLive(record, now, Math.max(this.sessionTtlMs, SESSION_PRUNE_MS));
   }
 
-  /** Could a nameless write-up be from a chat other than `latest` (or, with none live, from a quiet one)? Any chat a
+  /** Could a nameless chapter be from a chat other than `latest` (or, with none live, from a quiet one)? Any chat a
    *  named call would still bind to counts: the wire can't say which one is speaking. */
   private couldBeAnother(latest: SessionRecord | null, now: number): boolean {
     return listSessions(this.registryDir).some((r) => hostOf(r) === this.host && r.sessionId !== latest?.sessionId && this.mayComeBack(r, now));

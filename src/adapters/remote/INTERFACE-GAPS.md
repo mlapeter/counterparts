@@ -5,7 +5,7 @@
    `401` with `resource_metadata`).
 2. **A conversation's calls, bound by its connection.** A call that names no session falls
    back to the most recent claude.ai session, which may be another conversation's (Desktop
-   has the same gap). Since 2026-12-23 a nameless `chapter` or `session_end` asks for the id instead
+   has the same gap). Since 2026-12-23 a nameless `chapter` asks for the id instead
    when another chat could have sent it (mcp CONTRACT question 5). If the trial shows one `Mcp-Session-Id` per conversation, the
    connection could carry its wake's session instead.
 3. **The night for claude.ai sessions.** There is no transcript, so the catch-up has

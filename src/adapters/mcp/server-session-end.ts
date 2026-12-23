@@ -3,6 +3,8 @@ import { CLAIM_NOTHING_NEW, claimUnwritten } from "../../core/coverage/index.js"
 import { DREW_ON_MAX_PER_BOUNDARY, RECALL_CREDIT_EVENT } from "../../core/counterpart.js";
 import type { ChapterResult, Counterpart, DepositResult } from "../../core/counterpart.js";
 import { CONTRADICTION_TUNABLES, NEIGHBOURS_HINT } from "../../core/reconsolidation.js";
+import { UNBOUND_SESSION } from "../../core/types.js";
+import { CLAUDE_AI_HOST } from "../hosts.js";
 import { installedVersion, isSessionId, markNothingNew, readSession, sameScope } from "../sessions.js";
 import { writeUpDoor } from "./write-up.js";
 import { WRITE_UP_SETTLED_BY_META, writeUpCheck, writeUpMaybeNote, writeUpSettledNote, writeUpSkippedDetail } from "../../core/write-up-check.js";
@@ -29,7 +31,7 @@ import {
   threadOf,
   holdsEcho,
 } from "./server-args.js";
-import { TITLE_ASKED_NOTE, chatWordsFor, threwDetail } from "./server-words.js";
+import { MEMORIES_SAVED_NOTE, NEXT_CHAPTER_NOTE, TITLE_ASKED_NOTE, chatWordsFor, threwDetail } from "./server-words.js";
 import {
   WriteNotes,
   dropDimensions,
@@ -67,7 +69,7 @@ export const ENTRY_CONTENT_REQUIRED =
 export async function sessionEndTool(server: McpServer, args: Record<string, unknown>): Promise<ToolResult> {
   if (server.observer) return server["standDown"]("session_end");
   const bound = server["requireBoundSession"](args["session"], "session_end");
-  if (bound !== null) return bound;
+  if (bound !== null && !keepsUnnamed(server, args)) return bound;
 
   // THE WRITE-UP DOOR (roadmap C2) — diverted HERE, after the bind (the
   // WRITING session is this one, bound exactly as always) and before anything
@@ -103,7 +105,7 @@ export async function sessionEndTool(server: McpServer, args: Record<string, unk
   // a handoff is keyed by its session, so chat A's would revise or clear
   // chat B's. Both fields are refused by name; the rest of the call, the
   // memories included, goes through as it always did.
-  const unnamed = server["callBoundBy"] === "most-recent";
+  const unnamed = isUnnamed(server);
   const handoff = unnamed ? server["unnamedHandoffField"](args["handoff"]) : server["writeHandoffField"](args["handoff"]);
   // Retiring others' handoffs here by id (2026-09-30) rides the same rules:
   // it lands before the memories check, it counts as landing something, and
@@ -179,7 +181,7 @@ export async function sessionEndTool(server: McpServer, args: Record<string, unk
   // answer" is already read from. Every success with no memories leaves it,
   // handoff-only included. It does not move pacing and does not need to — the
   // pacer advanced when the ask went out (`self/index.ts#openChapter`).
-  const session = server.session as string;
+  const session = server.session ?? UNBOUND_SESSION;
   const landed =
     (handoff !== null && handoff["written"] === true) ||
     (retired !== null && retired.some((r) => r["written"] === true));
@@ -232,7 +234,9 @@ export async function sessionEndTool(server: McpServer, args: Record<string, unk
       ...extra,
     });
   }
-  const { outcomes, deposited, entries, notes } = await server["depositEntries"](raw, session);
+  // Kept under no chat (`keepsUnnamed`): the shared id's spans are other calls', so it covers none of them.
+  const { outcomes, deposited, duplicates, entries, notes } = await server["depositEntries"](raw, session, server.session === null ? false : undefined);
+  const remote = server.host === CLAUDE_AI_HOST;
   server["emit"]("mcp.session_end", session, {
     entries: entries.length,
     deposited,
@@ -258,11 +262,39 @@ export async function sessionEndTool(server: McpServer, args: Record<string, unk
       ...(retired === null ? {} : { retired }),
       ...extra,
       ...memoriesReadAs,
+      ...(remote && unnamed && deposited > 0 ? { savedNote: MEMORIES_SAVED_NOTE } : {}),
     },
-    deposited === 0,
+    // On the remote door a call sent again with its id (2026-12-23), every memory saved the first time, is no error.
+    deposited === 0 && !(remote && duplicates === entries.length),
   );
   server["noteWrite"]("session_end", answer, notes, outcomes);
   return answer;
+}
+
+/**
+ * IS THIS CALL FROM A CHAT NOBODY NAMED? Bound to the most recent one, which may be another's, or (`keepsUnnamed`) to
+ * none: nothing keyed by a chat (a handoff, `drewOn`, `rated`) is written for it.
+ */
+function isUnnamed(server: McpServer): boolean {
+  return server["callBoundBy"] === "most-recent" || server.session === null;
+}
+
+/** Where an unnamed call was filed, for its refusals; nothing when it was filed under no chat. */
+function filedUnder(server: McpServer): string {
+  return server.session === null ? "" : `, so it was filed under the most recent ${chatWordsFor(server.host).sessionWords} (${server.session}), which may be another chat's`;
+}
+
+/**
+ * A `session_end` WITH MEMORIES AND NO ID LOSES NONE OF THEM ON THE REMOTE DOOR (2026-12-23): with no live chat to file
+ * them under, they are kept under none, as `remember` keeps one there, and the result says so (`withUnboundReason`).
+ * Only when it named no chat, and has memories to keep; a write-up of another session still needs its writer.
+ */
+function keepsUnnamed(server: McpServer, args: Record<string, unknown>): boolean {
+  const { session, writeUp } = args;
+  if (server.host !== CLAUDE_AI_HOST || (typeof session === "string" && session.length > 0)) return false;
+  if (typeof writeUp === "string" && writeUp.length > 0) return false;
+  const { list } = readMemoriesList(args["memories"]);
+  return Array.isArray(list) && list.length > 0;
 }
 
 /** One flat count per refusal code (`refused.<code>`), for the log line: its values are scalars only. */
@@ -639,11 +671,11 @@ export function drewOnField(server: McpServer, raw: unknown, via: "session_end" 
   // as it leaves no handoff: it was bound to the most recent live Desktop
   // session, which may be another chat's, and the guard would read THAT
   // chat's shown set and spend its boundary's cap.
-  if (server["callBoundBy"] === "most-recent") {
+  if (isUnnamed(server)) {
     return {
       credited: [],
       reason: "session-unnamed",
-      detail: `Name your session to say what you drew on: session: <the id wake gave this chat>. This call named none, so it was filed under the most recent ${chatWordsFor(server.host).sessionWords} (${server.session ?? "none"}), which may be another chat's.`,
+      detail: `Name your session to say what you drew on: session: <the id wake gave this chat>. This call named none${filedUnder(server)}.`,
     };
   }
   const session = server.session as string;
@@ -719,7 +751,7 @@ export function ratedField(server: McpServer, raw: unknown, drewOnOutcome: Recor
   if (raw.length === 0) return null;
   // A DESKTOP CALL THAT NAMED NO SESSION rates nothing, as it credits nothing
   // through `drewOn`: the shown set it would read may be another chat's.
-  if (server["callBoundBy"] === "most-recent") {
+  if (isUnnamed(server)) {
     return { rated: 0, reason: "session-unnamed", detail: "Name your session to rate what you were shown: session: <the id wake gave this chat>." };
   }
   const session = server.session as string;
@@ -829,7 +861,7 @@ export function writeHandoffField(server: McpServer, raw: unknown): Record<strin
 export function unnamedHandoffField(server: McpServer, raw: unknown): Record<string, unknown> | null {
   if (raw === undefined || raw === null) return null;
   const words = chatWordsFor(server.host);
-  const detail = `Name your session to leave or retire a handoff: session: <the id wake gave this chat>${words.codeTabClause}. This call named none, so it was filed under the most recent ${words.sessionWords} (${server.session ?? "none"}), which may be another chat's.`;
+  const detail = `Name your session to leave or retire a handoff: session: <the id wake gave this chat>${words.codeTabClause}. This call named none${filedUnder(server)}.`;
   try {
     const out = server.counterpart.refuseHandoff("session-unnamed", { session: server.session });
     server["emit"]("mcp.handoff", undefined, { written: false, reason: out.reason, bytes: 0 });
@@ -930,6 +962,8 @@ export async function chapterTool(server: McpServer, args: Record<string, unknow
       // Which reader host wrote it (option B): the page writer never reads it as the counterpart's day.
       ...(server["readerHost"]() ? { host: server["host"] } : {}),
       ...(typeof summary === "string" && summary.trim().length > 0 ? { summary } : {}),
+      // No Stop ask opens a chapter in a remote chat, so a later day does (2026-12-23): its words are that day's.
+      ...(server.host === CLAUDE_AI_HOST ? { newDayOpens: true } : {}),
     });
   } catch (err) {
     // A journal that throws must not look like a journal that refused.
@@ -955,6 +989,7 @@ export async function chapterTool(server: McpServer, args: Record<string, unknow
       ...(chapterAbout === null || !written.appended ? {} : { about: chapterAbout }),
       ...(readerDrops && written.appended ? { aboutDropped: { mark: about.mark, reason: "reader-host", note: `Not marked about ${String(about.mark)}: in this memory that is the counterpart's, and this chapter was written from another host.` } } : {}),
       ...(written.summary === null ? {} : { summary: summaryAnswer(written.summary) }),
+      ...(server.host === CLAUDE_AI_HOST && written.appended ? { next: NEXT_CHAPTER_NOTE } : {}),
       ...withDrewOn,
     },
     !written.appended,
