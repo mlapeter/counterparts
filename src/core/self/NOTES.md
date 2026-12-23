@@ -3924,6 +3924,12 @@ behind. A second chat within the day had none of the first one's facts; the thir
   line for both. A note ("it holds a condition further down") stood there first: the words were still bare beside it, and its
   47 bytes, reserved with the block, pushed an item due today out of a nearly full wake. The reserve is now sized to the words
   alone (`standsLadder`'s `bare`), so what this rule adds takes the block's own room.
+- **Versions.** A `changed` or `open` update leaves the older memory live, and "Where this folder stands", the shape's
+  "Since …" lists and "Here, also open" quoted it by its own title when the request was only in the newer one (review). So
+  the rule takes a memory with its newer versions (`recall/standing.ts#withNewer`): what any live one asks holds for the
+  older words. A dream's fold asks what its parts ask, one part not what another does. Not the other way round: an update
+  that says nothing of the older one's request is shown without it, since it may be lifting it.
+- **"settles when …"** is dropped beside the neutral line, which it would undo.
 - **Searched once.** The shape lays its sections out dozens of times; searching each handoff each time made a wake with three
   of them take 233 ms where it took 19 (review). Remembered (`asksPast`, `sayHandoff`, `plainWords`): 18, against 13 before.
 - **Items are counted, not lines**, when a section is asked whether it lost one: "(1 more here; recall …)" is a line too.

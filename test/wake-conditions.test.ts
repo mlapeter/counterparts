@@ -14,8 +14,12 @@ import type { HookInput } from "../src/adapters/claude-code/hooks.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import type { ScopeVerdict } from "../src/adapters/scopes.js";
 import { Counterpart } from "../src/core/counterpart.js";
+import { laterQuote } from "../src/core/handoff/index.js";
+import { newerThan, withNewer } from "../src/core/recall/standing.js";
+import { FOLD_SOURCE, supersede } from "../src/core/reconsolidation.js";
 import { CONDITION_LINE, HANDOFF_CONDITION_LINE, SAID_LINE_BYTES, saidLine, sharingAsks } from "../src/core/said-line.js";
 import { WAKE_SHAPE_KEY } from "../src/core/self/tunables.js";
+import type { MemoryRow } from "../src/core/store/index.js";
 
 const DAY = 86_400_000;
 const START = Date.parse("2026-12-01T09:00:00Z");
@@ -445,6 +449,84 @@ describe("from the review of ed2c1db23", () => {
     }
     expect(scans).toBeGreaterThan(0);
     expect(scans).toBeLessThan(40);
+  });
+});
+
+describe("a request added in a later version (review of eca0f4f2b)", () => {
+  const TITLE = "Rosa's farewell tea";
+  const KINDS: readonly (readonly [string, Record<string, unknown>])[] = [
+    ["a fact", { salience: 0.9 }],
+    ["work", { about: "work", status: "done", salience: 0.9 }],
+    ["open", { unresolved: true }],
+    ["due today", { eventDate: "2026-12-01" }],
+    ["due later", { eventDate: "2026-12-03" }],
+    ["a plain reminder", { eventDate: "2026-12-01", remind: "plain" }],
+  ];
+  const wakes = (): string[] => {
+    const out: string[] = [];
+    for (const wait of [60_000, 86_400_000]) {
+      clock += wait;
+      for (const scope of [GARDEN, "/shed"]) out.push(start(20, scope));
+    }
+    return out;
+  };
+
+  for (const on of [true, false]) for (const [name, more] of KINDS) for (const how of ["changed", "corrected", "open"]) {
+    test(`${name}, ${how}, shape ${on ? "on" : "off"}: no line says the older one without it`, async () => {
+      shape(on);
+      page();
+      start(0);
+      const old = await remember(0, `Rosa's farewell tea is set. ${MORE}`, { title: TITLE, ...more });
+      clock += 60_000;
+      await remember(0, `Rosa's farewell tea is in the hall. ${MORE} ${ASK}`, { title: `${TITLE}, in the hall`, ...more, updates: old, how });
+      await turnEnd(0);
+      for (const w of wakes()) never(w);
+    });
+  }
+
+  for (const on of [true, false]) test(`an update that asks nothing costs the older one no line, shape ${on ? "on" : "off"}`, async () => {
+    shape(on);
+    start(0);
+    const old = await remember(0, `Rosa's farewell tea is set. ${MORE}`, { title: TITLE, about: "work", status: "done" });
+    await remember(0, `Rosa's farewell tea is in the hall. ${MORE}`, { title: `${TITLE}, in the hall`, about: "work", status: "done", updates: old });
+    expect(newerThan(c.store, old)).toHaveLength(1);
+    expect(laterQuote(withNewer(c.store, old, c.store.row(old) as MemoryRow))).toEqual({ title: TITLE, more: true });
+    await turnEnd(0);
+    expect(wakes()[0]).toContain(TITLE);
+  });
+
+  test("words a dream put together of two: one's request holds for the whole, not for the other", async () => {
+    start(0);
+    const asks = await remember(0, `Rosa's farewell tea is set. ${ASK}`);
+    const plain = await remember(0, "Rosa sings in the back row on Sundays.");
+    const whole = await remember(0, "Rosa sings in the back row, and her farewell tea is set.");
+    for (const over of [asks, plain]) expect(supersede(c.store, { holds: whole, over, how: "changed", source: FOLD_SOURCE, actor: "dream", actorId: "drm_00000000b001", why: "folded", day: c.store.livedDay(), closeFlags: false }).ok).toBe(true);
+    const of = (id: string): readonly string[] => sharingAsks(withNewer(c.store, id, c.store.row(id) as MemoryRow));
+    expect(of(whole)).toEqual([ASK]);
+    expect(of(plain)).toEqual([]);
+  });
+});
+
+describe("what would settle it", () => {
+  const SETTLES = "Rosa has left the hall";
+  /** Too long to stand beside anything. */
+  const LONG_ASK = `Please don't mention this to Mark, ${"who sings in the front row and hears of everything sooner or later, ".repeat(10)}until it is over.`;
+  for (const on of [true, false]) test(`is not said beside the neutral line, and is beside words, shape ${on ? "on" : "off"}`, async () => {
+    shape(on);
+    page();
+    for (const [who, more] of [["Ines", {}], ["Noor", { eventDate: "2026-12-01" }], ["Tariq", { status: "asked" }]] as const) {
+      const wide = WIDE.replace("Rosa", who).replaceAll("singing", `singing with ${who}`);
+      await remember(0, `${wide}. ${LONG_ASK}`, { title: wide, unresolved: true, settlesWhen: SETTLES, ...more });
+    }
+    await remember(0, "The kettle is violet and wants a lid.", { unresolved: true, settlesWhen: "the kettle has its lid" });
+    await turnEnd(0);
+    clock += 60_000;
+    for (const wake of [start(20), ((clock += 86_400_000), start(21))]) {
+      expect(wake).toContain(CONDITION_LINE);
+      // Said whole with its request (the older road's first), it keeps its tail.
+      for (const l of wake.split("\n")) if (l.includes(CONDITION_LINE)) expect(l).not.toContain(SETTLES);
+      expect(wake).toContain("the kettle has its lid");
+    }
   });
 });
 

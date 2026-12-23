@@ -57,7 +57,9 @@
 import type { LastHere, LaterHere } from "./last-here.js";
 import type { MemoryStatus, ProseDoc, Store } from "../store/index.js";
 import { isKnownSession, isModelId } from "../types.js";
-import { CONDITION_LINE, HANDOFF_CONDITION_LINE, SAID_BARE, SAID_NAMES, SAID_WHOLE, asksPast, quoted, saidLine } from "../said-line.js";
+import { CONDITION_LINE, HANDOFF_CONDITION_LINE, SAID_BARE, SAID_NAMES, SAID_WHOLE, asksPast, quoted, saidLine, sharingAsks } from "../said-line.js";
+import type { SaidSource } from "../said-line.js";
+import { withNewer } from "../recall/standing.js";
 import { limitsSharing } from "../excerpt.js";
 
 /** The `meta.role` that makes a schema row a handoff. One per scope and session. */
@@ -800,16 +802,16 @@ function laterWords(m: { readonly title: string; readonly more?: boolean }): str
  * WHAT THAT LINE MAY QUOTE OF A MEMORY (2026-12-23), or null: a reader may use
  * the quote and never open the rest, so a memory whose title or body limits who
  * may be told (`excerpt.ts#limitsSharing`) is quoted only when the quote is all
- * of it. `hintWithheld`'s rule, in a line with less room. Pure.
+ * of it; what a newer version of it asks counts too. `hintWithheld`'s rule, in a line with less room. Pure.
  */
-export function laterQuote(m: { readonly title: string | null; readonly body: string }): { title: string; more: boolean } | null {
+export function laterQuote(m: SaidSource & { readonly title: string | null }): { title: string; more: boolean } | null {
   const own = (m.title ?? "").trim();
   const title = own.length > 0 ? own : excerpt(m.body);
   const bare = (s: string): string => flatten(s).replace(/[.…\s]+$/u, "");
   const words = excerpt(title, LAST_HERE_TITLE_BYTES);
   const more = bare(words) !== bare(m.body);
   const limited = more ? limitsSharing(flatten(own)) || limitsSharing(flatten(m.body)) : limitsSharing(flatten(own)) && !limitsSharing(words);
-  return limited ? null : { title, more };
+  return limited || (m.newer !== undefined && sharingAsks(m).length > 0) ? null : { title, more };
 }
 
 /**
@@ -1983,7 +1985,7 @@ export class Handoffs {
         const word = planWord(row.status ?? null, doc.meta["unresolved"] === true);
         if (word === null) continue;
         const title = flatten(doc.title ?? "");
-        const text = quoted(doc, excerpt(title.length > 0 ? title : doc.body, SINCE_TITLE_BYTES));
+        const text = quoted(withNewer(this.store, id, doc), excerpt(title.length > 0 ? title : doc.body, SINCE_TITLE_BYTES));
         if (text.length === 0) continue;
         found.push({ id, title: text, word });
       }

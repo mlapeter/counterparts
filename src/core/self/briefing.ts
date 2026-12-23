@@ -1350,7 +1350,7 @@ export function elementLine(item: Ranked, resolve: Resolve): string {
   // statement does not, and a standing qualifier would come between.
   const learned = (r.learnedOn ?? "").trim();
   if (standing === "" && learned !== "" && date === `${shortOrWhole(learned, r.year)}${DATE_SEP}` && statement.startsWith(learned)) date = "";
-  const settles = item.lane === "threads" || item.lane === "horizon" ? settlesTail(r.settles) : "";
+  const settles = item.lane === "threads" || item.lane === "horizon" ? (said?.text === CONDITION_LINE ? "" : settlesTail(r.settles)) : "";
   return `- ${date}${standing}${statement}${r.standing?.suffix ?? ""}${settles}`;
 }
 
