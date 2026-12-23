@@ -1,0 +1,156 @@
+[
+ {
+  "person": "desmond",
+  "side": "p",
+  "arm": "two",
+  "memories": 103,
+  "live": 79,
+  "updates": 10,
+  "resent": 0,
+  "night_updates": 0,
+  "after": 23
+ },
+ {
+  "person": "desmond",
+  "side": "q",
+  "arm": "one",
+  "memories": 88,
+  "live": 74,
+  "updates": 12,
+  "resent": 0,
+  "night_updates": 0,
+  "after": 13
+ },
+ {
+  "person": "hamish",
+  "side": "p",
+  "arm": "one",
+  "memories": 110,
+  "live": 84,
+  "updates": 13,
+  "resent": 0,
+  "night_updates": 0,
+  "after": 25
+ },
+ {
+  "person": "hamish",
+  "side": "q",
+  "arm": "two",
+  "memories": 126,
+  "live": 98,
+  "updates": 15,
+  "resent": 0,
+  "night_updates": 0,
+  "after": 27
+ },
+ {
+  "person": "ingrid",
+  "side": "p",
+  "arm": "two",
+  "memories": 93,
+  "live": 75,
+  "updates": 10,
+  "resent": 1,
+  "night_updates": 0,
+  "after": 20
+ },
+ {
+  "person": "ingrid",
+  "side": "q",
+  "arm": "one",
+  "memories": 96,
+  "live": 76,
+  "updates": 11,
+  "resent": 0,
+  "night_updates": 0,
+  "after": 14
+ },
+ {
+  "person": "kwabena",
+  "side": "p",
+  "arm": "one",
+  "memories": 93,
+  "live": 71,
+  "updates": 17,
+  "resent": 1,
+  "night_updates": 0,
+  "after": 13
+ },
+ {
+  "person": "kwabena",
+  "side": "q",
+  "arm": "two",
+  "memories": 97,
+  "live": 74,
+  "updates": 13,
+  "resent": 0,
+  "night_updates": 0,
+  "after": 19
+ },
+ {
+  "person": "lucia",
+  "side": "p",
+  "arm": "one",
+  "memories": 118,
+  "live": 96,
+  "updates": 13,
+  "resent": 0,
+  "night_updates": 0,
+  "after": 19
+ },
+ {
+  "person": "lucia",
+  "side": "q",
+  "arm": "two",
+  "memories": 109,
+  "live": 90,
+  "updates": 10,
+  "resent": 0,
+  "night_updates": 0,
+  "after": 9
+ },
+ {
+  "person": "mirela",
+  "side": "p",
+  "arm": "one",
+  "memories": 110,
+  "live": 83,
+  "updates": 17,
+  "resent": 0,
+  "night_updates": 0,
+  "after": 25
+ },
+ {
+  "person": "mirela",
+  "side": "q",
+  "arm": "two",
+  "memories": 116,
+  "live": 92,
+  "updates": 17,
+  "resent": 0,
+  "night_updates": 0,
+  "after": 38
+ },
+ {
+  "person": "noor",
+  "side": "p",
+  "arm": "two",
+  "memories": 112,
+  "live": 93,
+  "updates": 14,
+  "resent": 1,
+  "night_updates": 0,
+  "after": 16
+ },
+ {
+  "person": "noor",
+  "side": "q",
+  "arm": "one",
+  "memories": 105,
+  "live": 92,
+  "updates": 13,
+  "resent": 0,
+  "night_updates": 0,
+  "after": 22
+ }
+]

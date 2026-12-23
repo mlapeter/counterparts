@@ -16,14 +16,22 @@ def read(p, side):
          for r in c.execute("select id,title,body,meta,archived,created_at,type,origin_session from memories")}
     S = c.execute("select a,b,how,over,source,state from contradictions").fetchall()
     over = {r[3] for r in S if r[5] == "settled" and r[2] in ("changed", "corrected") and r[3]}
-    chats = set()
-    for f in glob.glob(f"{R}/lives/{p}-{side}/days/*/m1.jsonl"):
+    # saved in a chat: its id came back in one of the chat's own tool answers (`remember` files under "mcp", not the chat's id)
+    mine = set()
+    for f in glob.glob(f"{R}/lives/{p}-{side}/days/*/m?.jsonl"):
         for l in open(f):
-            if '"init"' in l:
-                chats.add(json.loads(l)["session_id"])
-                break
-    inchat = lambda m: m["ses"] in chats and m["type"] == "memory"
-    same = lambda a, b: a["ses"] == b["ses"] and abs(a["at"] - b["at"]) < SAME_TURN
+            e = json.loads(l) if l.startswith("{") else {}
+            if e.get("type") == "user" and isinstance(e["message"]["content"], list):
+                for x in e["message"]["content"]:
+                    if x.get("type") == "tool_result":
+                        t = x["content"] if isinstance(x["content"], str) else "".join(y.get("text", "") for y in x["content"])
+                        try:
+                            v = json.loads(t)
+                        except Exception:
+                            continue
+                        mine |= {o["id"] for o in [v, *(v.get("outcomes") or [])] if isinstance(o, dict) and o.get("stored") is True and "id" in o}
+    inchat = lambda m: m["id"] in mine and m["type"] == "memory"
+    same = lambda a, b: abs(a["at"] - b["at"]) < SAME_TURN
     ups, resent, night = [], {}, 0
     for m in sorted(M.values(), key=lambda m: m["at"] or 0):
         o = M.get(m["meta"].get("updates") or "")

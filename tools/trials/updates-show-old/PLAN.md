@@ -59,3 +59,6 @@ seen, less can't be told from chance. "Lasting" is a judgment.
 ## Before the first counted run
 Setup check on one person of the first trial, on `two` only, three days, 12 calls: the line came with 4 of 4 updates and something
 was saved after each. Nothing in the build was changed after it. The check itself was set by hand on the first trial's marked pairs.
+
+**After the runs, before any marking:** the counter first took an update for a chat's own by its session id, but `remember` files
+under a shared id, so it found 18 updates. It now goes by the ids the chats' tool answers gave back. The rule above is unchanged.
