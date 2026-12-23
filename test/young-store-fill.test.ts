@@ -1,0 +1,191 @@
+/**
+ * "Might be relevant" on a store with no self page, filled from below the warm
+ * floor (2026-12-23, `self/identity.ts#youngFill`, `HINTS_YOUNG_FILL`):
+ *
+ *   - a local store's first days, through SessionStart and the turn-end;
+ *   - byte for byte as with the switch off when there is a page, or eight above
+ *     the floor;
+ *   - what is never filled in;
+ *   - the order, and that a filled line never costs one that stood without it.
+ *
+ * Hermetic: a fresh temp store per test, removed after; every word is invented.
+ */
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { ClaudeCodeAdapter } from "../src/adapters/claude-code/hooks.js";
+import type { HookInput } from "../src/adapters/claude-code/hooks.js";
+import { McpServer } from "../src/adapters/mcp/index.js";
+import type { ScopeVerdict } from "../src/adapters/scopes.js";
+import { Counterpart } from "../src/core/counterpart.js";
+import { TUNABLES as PHYSICS, strength } from "../src/core/physics/index.js";
+import { holdForRemoval } from "../src/core/removal-hold.js";
+import { SELF_TUNABLES, Self } from "../src/core/self/index.js";
+import type { BoundaryRequest } from "../src/core/self/index.js";
+import type { PutInput } from "../src/core/store/index.js";
+
+const DAY = 86_400_000;
+const START = Date.parse("2026-12-01T09:00:00Z");
+const BUDGET = 9_000;
+const GARDEN = "/garden";
+const FACTS = [
+  "They run a small bakery with two ovens.",
+  "Their daughter Priya is learning the cello.",
+  "Their dog Biscuit hates thunder.",
+  "They are planning a trip to Lisbon in May.",
+  "They repaint the shop sign each spring.",
+];
+
+let root: string;
+let clock: number;
+let c: Counterpart;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "counterparts-young-"));
+  clock = START;
+  c = Counterpart.open({ dir: join(root, "store"), snapshotsDir: join(root, "snaps"), budgetBytes: BUDGET, now: () => clock, timeZone: "UTC" });
+});
+afterEach(() => {
+  c.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+const today = (): string => new Date(clock).toISOString().slice(0, 10);
+const session = (n: number): string => `d0d0d0d0-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const lane = (wake: string): string => wake.split("\n\n").find((p) => p.startsWith("Might be relevant:")) ?? "";
+const count = (wake: string, words: readonly string[]): number => words.filter((w) => lane(wake).includes(w)).length;
+
+function start(n: number, scope = GARDEN): string {
+  const adapter = new ClaudeCodeAdapter({
+    counterpart: c,
+    config: { dataDir: join(root, "store"), injectionBudgetBytes: BUDGET },
+    configPath: join(root, "claude-code.json"),
+    now: () => clock,
+    scope: { mode: "on", matched: scope, entry: null } as ScopeVerdict,
+    command: "/bin/true",
+    args: ["runner"],
+    spawner: () => ({ pid: 4242 }),
+  });
+  return adapter.sessionStart({ sessionId: session(n), scope, at: today() } as HookInput).injection;
+}
+const turnEnd = async (n: number): Promise<void> => {
+  await c.sessionEnd({ session: session(n), at: today() });
+};
+async function remember(n: number, text: string, more: Record<string, unknown> = {}, scope = GARDEN): Promise<string> {
+  const s = new McpServer({ counterpart: c, session: session(n), scope, registryDir: join(root, "registry"), now: () => clock });
+  const out = (await s.call("remember", { text, about: "owner", ...more })).structuredContent;
+  expect(out["stored"]).toBe(true);
+  return String(out["id"]);
+}
+
+/** A plain fact at a claimed salience, born on lived day 0. */
+function put(body: string, claimed: number, more: Partial<PutInput> = {}): string {
+  return c.store.put({ type: "memory", kind: "fact", body, about: "owner", salience: { novelty: null, relevance: 0, emotional: 0, predictive: 0, claimed }, physics: { birthDay: 0, lastUsedDay: 0 }, ...more });
+}
+/** One composition, with the switch on or off; pure. */
+const build = (on: boolean, req: Partial<BoundaryRequest> = {}) =>
+  new Self({ store: c.store, tunables: { HINTS_YOUNG_FILL: on } }).build({ budgetBytes: BUDGET, day: 3, at: today(), ...req });
+
+describe("a local store's first days, with no self page", () => {
+  test("each day's session start and publish list what was kept, a day off in between", async () => {
+    start(0);
+    for (const f of FACTS) await remember(0, f);
+    await turnEnd(0);
+    for (const d of [1, 2, 4, 5, 6]) {
+      clock = START + d * DAY;
+      expect([d, count(start(d), FACTS)]).toEqual([d, 5]);
+      await turnEnd(d);
+      expect([d, count(c.store.getMeta("self.briefing") ?? "", FACTS)]).toEqual([d, 5]);
+    }
+  });
+});
+
+describe("byte for byte as before", () => {
+  test("a store with a page: every composition and every session start", async () => {
+    start(0);
+    for (const f of FACTS) await remember(0, f);
+    expect(c.self.revisePage("## Who I am\n\nI am new here, and careful with small things.", { by: "session", reason: "first" }).reason).toBe("created");
+    expect(c.self.page()).not.toBeNull();
+    for (const d of [0, 1, 2, 3]) {
+      clock = START + d * DAY;
+      const wake = start(d);
+      expect(lane(wake)).toBe("");
+      await turnEnd(d);
+      expect(build(true, { day: c.store.livedDay() })).toEqual(build(false, { day: c.store.livedDay() }));
+      expect(c.store.getMeta("self.briefing.shown")).not.toContain('"fill"');
+    }
+  });
+
+  test("eight or more above the floor, with weaker ones below it", () => {
+    for (let i = 0; i < 9; i++) put(`A strong thing, number ${String(i)}, about the harbour.`, 0.7);
+    for (const f of FACTS) put(f, 0.4);
+    const on = build(true);
+    expect(on.kept.hints.length).toBe(SELF_TUNABLES.HINTS_MAX);
+    expect(on).toEqual(build(false));
+  });
+
+  test("a composition that filters is never filled: it has no reader a folder's setting could be asked for", () => {
+    for (const f of FACTS) put(f, 0.4);
+    expect(build(true, { omit: () => false })).toEqual(build(false, { omit: () => false }));
+  });
+});
+
+describe("which are filled in", () => {
+  test("after those above the floor: strongest first, the newest on a tie, up to eight", () => {
+    const strong = put("The strong one.", 0.7);
+    const ids: string[] = [];
+    for (let i = 0; i < 9; i++) {
+      clock += 1_000;
+      ids.push(put(`Tied fact ${String(i)}.`, 0.38));
+    }
+    const better = put("A little stronger than the ties.", 0.4);
+    expect(build(true).kept.hints).toEqual([strong, better, ...ids.slice(3).reverse()]);
+  });
+
+  test("never archived, deleted and still held, replaced, a skill, or below reach", async () => {
+    const plain = put("The kettle is violet.", 0.4);
+    const archived = put("The gate squeaks at dusk.", 0.4);
+    c.store.archive(archived, "test");
+    const held = put("The spare key is under the blue pot.", 0.4);
+    expect(holdForRemoval(c.store, held).ok).toBe(true);
+    const corrected = put("The dog is called Bristle.", 0.4);
+    const changed = put("The bus leaves at nine.", 0.4);
+    await remember(0, "The dog is called Biscuit.", { updates: corrected, how: "corrected" });
+    await remember(0, "The bus leaves at ten.", { updates: changed, how: "changed" });
+    const skill = put("Knead the dough twice.", 0.3, { kind: "skill" });
+    const faded = put("A passing cloud.", 0.2);
+    expect(strength(c.store.physicsOf(faded), 3)).toBeLessThan(PHYSICS.REACH);
+    const hints = build(true).kept.hints;
+    expect(hints).toContain(plain);
+    for (const id of [archived, held, corrected, changed, skill, faded]) expect(hints).not.toContain(id);
+  });
+});
+
+describe("only in room nothing else wants", () => {
+  test("at every budget, each line of the wake without them still stands, and nothing more is trimmed", () => {
+    const words = "with a good many plain words after it so that the line is long ".repeat(3);
+    for (let i = 0; i < 4; i++) put(`I am steady about thing ${String(i)}, ${words}.`, 0.9, { kind: "self", band: "identity", physics: { birthDay: 0, lastUsedDay: 0, promotedIdentity: true } });
+    for (let i = 0; i < 3; i++) put(`Whether to paint door ${String(i)}, ${words}.`, 0.6, { meta: { unresolved: true } });
+    for (let i = 0; i < 3; i++) put(`A strong thing ${String(i)}, ${words}.`, 0.7);
+    for (let i = 0; i < 6; i++) put(`A weak thing ${String(i)}, ${words}.`, 0.4);
+    expect(build(false).kept.identity.length).toBe(4);
+    let filled = 0;
+    let partly = 0;
+    for (let budgetBytes = 300; budgetBytes <= 7_000; budgetBytes += 50) {
+      const off = build(false, { budgetBytes });
+      const on = build(true, { budgetBytes });
+      const lines = new Set(on.text.split("\n"));
+      for (const l of off.text.split("\n")) if (l !== off.header && l !== off.sentinel) expect([budgetBytes, l, lines.has(l)]).toEqual([budgetBytes, l, true]);
+      expect(on.trimmed).toEqual(off.trimmed);
+      expect(on.overBudget).toBe(off.overBudget);
+      if (!on.overBudget) expect(on.bytes).toBeLessThanOrEqual(budgetBytes);
+      const n = on.kept.hints.length - off.kept.hints.length;
+      if (n > 0) filled += 1;
+      if (n > 0 && n < 5) partly += 1;
+    }
+    expect(filled).toBeGreaterThan(0);
+    expect(partly).toBeGreaterThan(0);
+  });
+});
