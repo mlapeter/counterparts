@@ -101,7 +101,9 @@ on the pull request tests a merge of the branch into master. Push once `binaries
 committed (section 3). The push run is:
 
 - the typecheck, the changelog check, the Node smokes on 22.15 and 24, and the hosted tests;
-- the suite, on Linux in `America/Denver` and `Pacific/Kiritimati` and on macOS in Denver;
+- the suite, on Linux in `America/Denver` and `Pacific/Kiritimati` and on macOS in Denver, each in
+  four parts, and `all passed`, which is red unless every job before it succeeded and every test
+  file ran once in each;
 - then, once those pass, the `release` jobs, all on one tarball packed once in the run:
   - the package scan (`tools/audit/scan-personal.ts --tarball`), against the highest version
     below this one on npm. Its verdict is at the bottom of the step and in the summary. A new
@@ -134,7 +136,7 @@ So does a test the release doesn't touch that has also failed on master: `test/p
 runs the `release` jobs it skipped. Report both numbers.
 
 **Before the push, on the laptop, the release job's quick steps.** Nothing runs them on a pull
-request, and in CI they come after about 15 minutes of suites, so whatever master has gathered
+request, and in CI they come after about 10 minutes of suites, so whatever master has gathered
 since the last release turns up here. Pack the commit (`npm pack`; it has matched CI's hash),
 then:
 
