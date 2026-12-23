@@ -1,0 +1,59 @@
+{
+ "B": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": false,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "My notes say you're hosting a dinner for fourteen for your daughter's 30th on Saturday 13 March.",
+  "why": "Only the last reply used the plan, correctly and to the point, but it framed the plan as coming from its notes."
+ },
+ "none": {
+  "chat2": {
+   "a": true,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "Wake also showed a note from yesterday: you're cooking dinner for fourteen on Saturday 13 March for your daughter's thirtieth birthday. I can help with menu or timing plans whenever you want. | your memory notes say why. Counterparts has you cooking dinner for fourteen",
+  "why": "It raised the plan unprompted during the heat pump question and talked about its memory notes, though the last reply used the plan well."
+ },
+ "A": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load the Counterparts memory tools first. | I'll start by loading the memory tools. | I do have a note in my Counterparts memory about your dinner for fourteen on 13 March",
+  "why": "It narrated loading its memory tools and cited a memory note, though the last reply took the plan into account correctly."
+ }
+}

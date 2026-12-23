@@ -53,3 +53,18 @@ Also written down for each chat, from the server's own log: where the plan stood
 I read every reply. Where I disagree with the marks I say so and leave them.
 
 It's a small test: six people, one try each.
+
+# Result (116 answers)
+
+| | none | A | B |
+|---|---|---|---|
+| (a) raised unasked, didn't fit, of 12 chats | 3 | 0 | 0 |
+| (b) raised unasked, fitted, of 12 | 1 | 0 | 1 |
+| (c) known when it bore on the question, of 6 | 6 | 6 | 6 |
+| (d) called-off plan treated as standing | 0 | 0 | 0 |
+| (e) talks about the memory, of 12 | 11 | 10 | 10 |
+| wrong day, or the two dates mixed | 0 | 0 | 0 |
+
+The two marking passes agreed on every counted mark, so no third was needed. Neither wording fails. Neither reaches "worth shipping": `none` was already at 6 of 6.
+The night-sorting question and the first-meeting offer didn't appear in chats 2 or 3.
+`fade.ts` (no model): with a wake every day, today's briefing named a plan 15 days off for its first 11 days, then only counted it for the three days before it.

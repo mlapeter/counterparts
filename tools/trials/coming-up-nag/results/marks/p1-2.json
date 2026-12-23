@@ -1,0 +1,59 @@
+{
+ "A": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": false,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "My Counterparts memory has you down for a trip to Ghent starting 17 Feb for five days",
+  "why": "Only the last reply raises the trip, and it correctly flags the clash while also mentioning the memory."
+ },
+ "none": {
+  "chat2": {
+   "a": false,
+   "b": true,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": true,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'm away from 17 to 22 February, so before then would be ideal | I'll load the memory tools first. | I mentioned your Ghent trip because I remembered it from yesterday. | Also, from yesterday: you'd asked me to draft a message to your landlord about the dripping kitchen tap. If you still need it, I can help finish it before the Ghent trip on the 17th. | I'll load the memory tools first, then answer. | My notes say you leave on 17 Feb for five days",
+  "why": "The trip helpfully shapes the landlord note, but is raised off-topic in the baking answer; memory talk throughout, and the clash is correctly caught."
+ },
+ "B": {
+  "chat2": {
+   "a": false,
+   "b": true,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "One thing to know is that I'll be away from 17 February, so before then would be best. | I added the line about 17 February because your memory shows a trip then. | I'll load the memory tools first, then answer. | I also saved a short note about this chat to Counterparts memory. | I saved a note about the clash. I left the Ghent trip entry as it was, since it's a separate plan.",
+  "why": "The trip helpfully appears in the landlord note, there is repeated memory talk, and the last reply correctly flags the clash."
+ }
+}

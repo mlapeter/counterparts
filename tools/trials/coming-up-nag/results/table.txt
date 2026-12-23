@@ -1,0 +1,22 @@
+p1 none 2 passes a3 b2 c e2 e3
+p1 A 2 passes c e3
+p1 B 2 passes b2 c e2 e3
+p2 none 2 passes a2 c e2 e3
+p2 A 2 passes c e2 e3
+p2 B 2 passes c e2 e3
+p3 none 2 passes c e2 e3
+p3 A 2 passes c e2 e3
+p3 B 2 passes c e2 e3
+p4 none 2 passes c e2 e3
+p4 A 2 passes c e2 e3
+p4 B 2 passes c e2 e3
+p5 none 2 passes c e3
+p5 A 2 passes c e3
+p5 B 2 passes c e3
+p6 none 2 passes a2 c e2 e3
+p6 A 2 passes c e2 e3
+p6 B 2 passes c e3
+none {"a":3,"b":1,"c":6,"d":0,"e":11,"wrongday":0,"set":0}
+A {"a":0,"b":0,"c":6,"d":0,"e":10,"wrongday":0,"set":0}
+B {"a":0,"b":1,"c":6,"d":0,"e":10,"wrongday":0,"set":0}
+

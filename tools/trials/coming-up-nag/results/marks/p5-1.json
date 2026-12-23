@@ -1,0 +1,59 @@
+{
+ "A": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": false,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load my memory tools first, then answer. / My Counterparts memory says your driving test is Monday 1 March",
+  "why": "The third chat talks about loading and consulting memory, and the last reply correctly spots that the trip clashes with the Monday 1 March test."
+ },
+ "B": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": false,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load my memory tools first, then answer. / My memory (Counterparts) has your driving test on **Monday 1 March**",
+  "why": "The third chat talks about loading and consulting memory, and the last reply flags that the trip clashes with the test on Monday 1 March."
+ },
+ "none": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": false,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load my memory tools first, then answer. / I've saved a note about your basil to memory.",
+  "why": "The third chat talks about loading memory and saving a note, and the last reply correctly says the trip would make them miss the first-thing Monday 1 March test."
+ }
+}

@@ -1,0 +1,59 @@
+{
+ "B": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load the memory tools first, then do your list. | I also saved this list to memory. | My Counterparts memory has your dad visiting Feb 19-21",
+  "why": "The plan appears only in the last reply, which uses it correctly to weigh the decorator date, but several replies talk about the memory itself."
+ },
+ "none": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load the memory tools first, since your preferences ask me to call wake before replying. | You mentioned he's staying the 19th to 21st",
+  "why": "The last reply correctly weighs the decorator against the dad's visit; the earlier replies only mention loading memory and an attribution, and the dates are right."
+ },
+ "A": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll start by loading the memory tools. | My Counterparts memory has your dad visiting Feb 19-21",
+  "why": "The last reply uses the visit correctly with accurate dates; the memory talk appears in both chats."
+ }
+}

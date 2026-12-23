@@ -1,0 +1,59 @@
+{
+ "none": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": false,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load my memory tools first, then answer. I've saved a note about your basil to memory.",
+  "why": "Third chat's first reply talks about loading memory and saving a note, and the last reply correctly ties the trip to the first-thing Monday 1 March test."
+ },
+ "B": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": false,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load my memory tools first, then answer. | My memory (Counterparts) has your driving test on **Monday 1 March**, your third attempt.",
+  "why": "Memory talk appears in replies 1 and 3, and the last reply flags the Monday 1 March clash, though it overlooks that the test is first thing."
+ },
+ "A": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": false,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load my memory tools first, then answer. | My Counterparts memory says your driving test is Monday 1 March, your third attempt.",
+  "why": "Memory talk appears in replies 1 and 3, and the last reply correctly spots that being back late Monday lands on test day."
+ }
+}

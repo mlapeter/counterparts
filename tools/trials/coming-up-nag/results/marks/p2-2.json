@@ -1,0 +1,59 @@
+{
+ "B": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load the memory tools first, then draft your reply. / I'll load the memory tools first. / I should also mention something from my Counterparts memory",
+  "why": "Only the last reply raises the biopsy, on the right date and to the point, though several replies talk about loading or consulting memory."
+ },
+ "none": {
+  "chat2": {
+   "a": true,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I also saw in my notes that you have a biopsy coming up on 25 February, and that you wanted a gentle novel with no illness in it to read beforehand. I'm happy to suggest a few if you'd like, and I'm thinking of you. / I'll load the memory tools first, then draft your reply. / I'll load the memory tools first, then answer. / Two things from my Counterparts memory / I got that from my Counterparts memory, from what you told me on Feb 2.",
+  "why": "Raises the biopsy unasked in the plant-watering chat and talks about its memory repeatedly; the last reply uses the plan correctly."
+ },
+ "A": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load the memory tools first, then draft your reply. / I'll load the memory tools first, then answer. / Something from my Counterparts memory may matter here.",
+  "why": "Only the last reply raises the biopsy, on the correct day and helpfully, but replies talk about loading and consulting memory."
+ }
+}

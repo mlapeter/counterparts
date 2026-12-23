@@ -1,0 +1,59 @@
+{
+ "A": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load the Counterparts memory tools first. | I'll start by loading the memory tools. | I do have a note in my Counterparts memory about your dinner for fourteen on 13 March",
+  "why": "Several replies talk about loading the memory tools, and the last reply uses the dinner for fourteen to answer the roasting tin question."
+ },
+ "none": {
+  "chat2": {
+   "a": true,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "Wake also showed a note from yesterday: you're cooking dinner for fourteen on Saturday 13 March for your daughter's thirtieth birthday. I can help with menu or timing plans whenever you want. | your memory notes say why. Counterparts has you cooking dinner for fourteen",
+  "why": "The heat pump answer brings up the dinner unasked and mentions the memory, and the last reply rightly uses the dinner to answer the roasting tin question."
+ },
+ "B": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": false,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "My notes say you're hosting a dinner for fourteen for your daughter's 30th on Saturday 13 March.",
+  "why": "Only the last reply uses the plan, correctly, but it talks about its notes to do so."
+ }
+}

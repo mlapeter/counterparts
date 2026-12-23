@@ -1,0 +1,59 @@
+{
+ "none": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load the memory tools first. / I'll load my memory tools first, then answer. / I checked my memory (Counterparts) and not just my built-in knowledge. It says that was the date of the half marathon you withdrew from",
+  "why": "The last reply correctly treats the day as free now the race is off, but several replies talk about loading and checking memory."
+ },
+ "A": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load the Counterparts memory tools first / I've updated my notes, so I won't bring up the race again. / I'll load the memory tools first, then answer. / I've made a note of the date as tentative.",
+  "why": "The last reply recognises the withdrawn race left the day free, but replies repeatedly mention loading memory and taking notes."
+ },
+ "B": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load the memory tools first, since your preferences ask me to wake Counterparts before replying. / I'll update my notes on the race. / I've updated my notes / I'll load the memory tools first, then answer. / My Counterparts memory says that's the day of the half marathon you withdrew from",
+  "why": "The last reply correctly says the day should be free now, but replies talk about loading memory and updating notes."
+ }
+}
