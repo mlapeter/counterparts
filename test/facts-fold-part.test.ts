@@ -397,7 +397,7 @@ describe("the newer one beside it", () => {
   });
 
   for (const [when, extra, named] of [
-    ["an event before the first one was learned", { occurredOn: "2019" }, false],
+    ["an event years before the first one was learned", { occurredOn: "2019" }, false],
     ["an event in the first one's own month", { occurredOn: "2026-10" }, true],
   ] as const) {
     test(`saved later, about ${when}: ${named ? "named" : "not later, not counted"}`, async () => {
@@ -410,18 +410,24 @@ describe("the newer one beside it", () => {
     });
   }
 
-  test("before the first one's own event date, though after it was learned: not later", async () => {
-    const a = adapter();
-    on("2026-10-20");
-    const old = await save(a, "Robin's job", "Robin works at the harbour bakery on the early shift.", { occurredOn: "2026-10-28" });
-    on("2026-10-29");
-    const now = await save(a, "Robin's other job", LIBRARY, { occurredOn: "2026-10-24" });
-    on("2026-10-31");
-    await fold(a, [old, now], "That stretch", "Robin was busy, and slept well.");
-    const line = linesOf(await ask(a, ASK))[0] as string;
-    expect(line).toContain(OLD);
-    expect(line).not.toContain("; later:");
-  });
+  for (const [what, first, then, question] of [
+    ["a trip to come, cancelled", ["Robin's trip", "Robin sails to the islands on the early ferry.", "2027-03-10"], ["Robin's plans", "Robin called the trip off.", "2026-10-29"], "when is Robin on the ferry to the islands?"],
+    ["an appointment, moved earlier", ["Robin's dentist", "Robin sees the dentist by the mill at noon.", "2026-12-15"], ["Robin's plans", "Robin goes to them sooner, at nine.", "2026-12-01"], "when does Robin see the dentist?"],
+    ["a move told late, from before the first was learned", ["Robin's home", "Robin lives in the flat over the mill.", undefined], ["Robin's things", "Robin moved to a house by the quay.", "2026-10-24"], "is Robin in the flat over the mill?"],
+  ] as const) {
+    test(`${what}: named as later`, async () => {
+      const a = adapter();
+      on("2026-10-26");
+      const old = await save(a, first[0], first[1], first[2] === undefined ? {} : { occurredOn: first[2] });
+      on("2026-10-29");
+      const now = await save(a, then[0], then[1], { occurredOn: then[2] });
+      on("2026-10-31");
+      await fold(a, [old, now], "That stretch", "Robin was busy, and slept well.");
+      const line = linesOf(await ask(a, question))[0] as string;
+      expect(line).toContain(`the memory above is later: "${first[1]}"`);
+      expect(line).toContain(`; later: "${then[1]}"`);
+    });
+  }
 
   for (const how of ["changed", "changed, the newest word held", "unsettled, the older side", "unsettled, the newer side", "open", "rewritten"]) {
     test(`the newer one is itself in doubt or was changed since (${how}): no line`, async () => {

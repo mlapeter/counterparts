@@ -1084,8 +1084,9 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   matched and passes every rule here, the best match of them (the newest on ties) is in the same line, `; later: "…"
   (you said · done · learned 10-29)`, by its title, or about 90 characters of its opening when
   the title says little; the two are shown together or not at all. When more passed, their
-  number: `; 1 more newer one in it matched`. Newer is saved later and not about a time before
-  the first one's event date (else the day it was learned). One that matched but is itself in an
+  number: `; 1 more newer one in it matched`. Newer is saved later and not about a time more
+  than 30 days before the day the first one was learned; the first one's event date is not
+  asked (a trip still to come is cancelled before it). One that matched but is itself in an
   unsettled pair, disagrees with another or was changed since: no line. One withheld from this
   asker (held, closed, another project, outside the window) is not hinted at.
   **The page is otherwise the same, byte for byte**: it chooses its step first, and the

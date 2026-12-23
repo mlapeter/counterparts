@@ -22,7 +22,7 @@ import { FORGOTTEN_REASONS, isFoldPair } from "../../core/recall/standing.js";
 import { STOPWORDS } from "../../core/recall/reference.js";
 import { tokenize } from "../../core/store/index.js";
 import type { ContradictionRow, RecallRow, Store } from "../../core/store/index.js";
-import { localDate, parseCalendarDate } from "../../core/time.js";
+import { addDays, localDate, parseCalendarDate } from "../../core/time.js";
 import { focusWithRequest } from "./deliberate.js";
 
 /** A folded memory's words are whole up to this. */
@@ -33,6 +33,8 @@ const PART_CUT_CHARS = 800;
 const LATER_CHARS = 90;
 /** A title with fewer content words than this says little ("Robin's new job"). */
 const TITLE_SAYS = 4;
+/** One about a time more than this many days before the first was learned isn't later than it (an old job, told afterwards). */
+const LATER_SLACK_DAYS = 30;
 /** The page's own bound on a chain of folds (`facts.ts`, "current first"). */
 const CHAIN_STEPS = 8;
 
@@ -180,12 +182,15 @@ export function partFinder(input: PartInput): (summary: string, matched: Readonl
   /** This asker may see it, and nothing it was made from is gone. */
   const open = (id: string): boolean => sourcesStand(id) && (input.mayShow === undefined || input.mayShow(id));
 
-  /** Saved after `than`, and not about a time before it. */
+  /**
+   * Saved after `than`, and not about a time well before `than` was learned.
+   * Never by `than`'s event date: a trip still to come is cancelled before it.
+   */
   const isLater = (x: RecallRow, than: RecallRow): boolean => {
     if ((x.created_at ?? 0) <= (than.created_at ?? 0)) return false;
     const at = parseCalendarDate(x.occurred_on);
-    const from = parseCalendarDate(than.occurred_on)?.first ?? input.learnedOf(than);
-    return at === null || from === null || at.last >= from;
+    const learned = input.learnedOf(than);
+    return at === null || learned === null || at.last >= addDays(learned, -LATER_SLACK_DAYS);
   };
 
   /** A later one the question reached, open to this asker, that is itself in dispute or has moved on: nothing true to say in one line. */
