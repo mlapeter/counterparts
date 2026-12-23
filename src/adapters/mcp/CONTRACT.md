@@ -1175,7 +1175,8 @@ is theirs (`whoSaid`: from you, user turn (unverified), pasted or long enough to
 message (not the person)); `who: "owner"` returns only the first two. The fence is in
 the search query (a temporary table of allowed sessions), so a busier folder can't crowd this one out. A night run's session is
 refused. Where it is not offered (no wiring, another host) these calls answer exactly as before the
-lane (`mode-unknown`; a memory titled "transcripts" opens by its handle); no FTS5 answers "search
+lane (`mode-unknown`; a memory titled "transcripts" opens by its handle); a search with no match
+adds that a memory may still have it (`MEMORY_MAY_LINE`, 2026-12-22; weak matches are not told apart from good ones, so nothing is said of them); no FTS5 answers "search
 unavailable". Answer room is counted in wire characters (`fit#wireChars` of the escaped text).
 The `still open` handle carries the check-before-advising line when it is offered.
 

@@ -19,7 +19,7 @@ import { claudeCodeTranscripts, projectSlug } from "../src/adapters/claude-code/
 import { claudeCodeHost } from "../src/adapters/claude-code/transcripts-wiring.js";
 import { transcriptsFindings } from "../src/adapters/claude-code/doctor-transcripts.js";
 import { McpServer } from "../src/adapters/mcp/server.js";
-import { TRANSCRIPTS_CLAIM, memoryNewer } from "../src/adapters/mcp/transcripts.js";
+import { MEMORY_MAY_LINE, TRANSCRIPTS_CLAIM, memoryNewer } from "../src/adapters/mcp/transcripts.js";
 import { CLAUDE_AI_HOST, DESKTOP_HOST } from "../src/adapters/hosts.js";
 import { toolDefinitions } from "../src/adapters/mcp/tools.js";
 import { recordSession } from "../src/adapters/sessions.js";
@@ -172,8 +172,10 @@ describe("recall transcripts, through MCP", () => {
     live(c, now, "sess-beta", B, [typed("The quokka ledger reconciliation is due Thursday.", T0 + 2000, B)]);
     const here = await recall(server(c, () => now.t, A), { mode: "transcripts", question: "quokka ledger" });
     expect(here["reason"]).toBe("no-match");
+    expect(String(here["answer"])).toContain(MEMORY_MAY_LINE);
     expect(String(here["answer"])).not.toContain("quokka");
     const fromB = await recall(server(c, () => now.t, B), { mode: "transcripts", question: "quokka ledger" });
+    expect(String(fromB["answer"])).not.toContain(MEMORY_MAY_LINE);
     expect(fromB["reason"]).toBe("found");
     const everywhere = await recall(server(c, () => now.t, A, { everywhere: true }), { mode: "transcripts", question: "quokka ledger" });
     expect(everywhere["reason"]).toBe("found");
