@@ -4733,7 +4733,8 @@ memories, in room nothing else used (`core/person-cards-show.ts`).
 
 **Look at:** `person.cards.shown` rows: how often a turn shows one, `no-room`, bytes; by hand, whether the first fact
 fits what was said, whether anything there was told in confidence, and whether the wrong person's card came up for a
-shared first name.
+shared first name. At the start (`via: start`, `core/person-cards-start.ts`): `displaced` (open threads and other
+folders' news that gave way, by id), who had a seat, and whether an answer needed something that gave way.
 
 **What would change it:** anything confided shown: off, and fix the read first. Facts that don't fit: `FIT_COSINE`
 and `SHARED_WORD` in `CARD_LIMITS`. **Revert:** `counterparts person-cards-show off`.

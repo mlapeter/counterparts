@@ -5279,6 +5279,11 @@ export class Store {
     return markReads.memoriesNaming(this, subjectId, opts);
   }
 
+  /** How many memories each live person card has, in all and written or used since `sinceDay` (who is closest, `person-cards-show.ts`). */
+  peopleUse(sinceDay: number): { id: string; all: number; recent: number }[] {
+    return markReads.peopleUse(this, sinceDay);
+  }
+
   // ── wave 2 (v14, 2026-10-21): tags, subjects, beliefs, projects ──────────
   //
   // Pre-provisioned with the one bump: nothing calls these yet. Lanes B–G

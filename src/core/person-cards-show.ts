@@ -34,6 +34,7 @@ import { byteLength, clipTitle } from "./recall/render.js";
 import { CARD_KIND } from "./recall/session.js";
 import type { MemoryRow, Store } from "./store/index.js";
 import { stemTerm } from "./store/stem.js";
+import type { StartCardsShown } from "./person-cards-start.js";
 import { isKnownSession } from "./types.js";
 
 /** The store's own word for the showing switch; anything but the two modes reads as off. */
@@ -48,6 +49,9 @@ export const CARD_LIMITS = {
   /** Named: bytes a person's lines may take, and people a turn. */
   NAMED_BYTES: 500,
   NAMED_PEOPLE: 2,
+  /** At the start: the whole block with its blank line, and people beside the owner. */
+  START_BYTES: 1_075,
+  START_PEOPLE: 5,
   /** A fact longer than this is passed over for the next one, never cut: a cut can drop a "not". */
   FACT_BYTES: 200,
   TITLE_BYTES: 60,
@@ -55,9 +59,14 @@ export const CARD_LIMITS = {
   FIT_COSINE: 0.45,
   /** What each shared word adds to a fact's rank. */
   SHARED_WORD: 0.2,
+  /** The share of a fact's words one sentence must hold for the fact to be said there already. */
+  SAID_SHARE: 0.8,
+  /** Lived days "recent use" looks back: four weeks. */
+  RECENT_DAYS: 28,
 } as const;
 
 export const CARDS_NAMED_HEADER = "Who you just named, from memory:";
+export const CARDS_START_HEADER = "People close by, from memory (background; no need to bring it up):";
 
 /** A turn or a session start that had a card to give: who, what, by id, and whether it fitted. */
 export const CARDS_SHOWN_EVENT = "person.cards.shown";
@@ -114,7 +123,7 @@ export function readsAsHeld(text: string): boolean {
  * MAY THIS MEMORY'S FOLDER BE READ HERE? `readPersonCard` asks it of each fact,
  * its sources and each best memory. A row that won't read is a no.
  */
-function openHere(store: Store, scope: string | undefined, foldersOn: FolderOn | undefined): (id: string) => boolean {
+export function openHere(store: Store, scope: string | undefined, foldersOn: FolderOn | undefined): (id: string) => boolean {
   if (foldersOn === undefined) return () => true;
   return (id) => {
     try {
@@ -129,7 +138,7 @@ function openHere(store: Store, scope: string | undefined, foldersOn: FolderOn |
 // ── which facts ─────────────────────────────────────────────────────────────
 
 /** A text's content words, stemmed, without the names in `without`. */
-function contentWords(text: string, without: ReadonlySet<string> = new Set()): Set<string> {
+export function contentWords(text: string, without: ReadonlySet<string> = new Set()): Set<string> {
   const out = new Set<string>();
   for (const w of text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) {
     if (w.length < 2 || STOPWORDS.has(w)) continue;
@@ -139,7 +148,7 @@ function contentWords(text: string, without: ReadonlySet<string> = new Set()): S
   return out;
 }
 
-function shared(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
+export function shared(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
   let n = 0;
   for (const w of a) if (b.has(w)) n += 1;
   return n;
@@ -181,14 +190,14 @@ function flat(text: string): string {
 }
 
 /** A fact as it is said: whole, closed, and marked when nobody said it. */
-function factLine(f: CardFact): string {
+export function factLine(f: CardFact): string {
   const text = flat(f.text);
   if (f.saidBy === "inferred") return `${text.replace(/[.!]+$/u, "")} (inferred).`;
   return /[.!?…]$/u.test(text) ? text : `${text}.`;
 }
 
 /** Short enough to say whole, and nothing in it reads as held. */
-function usable(f: CardFact): boolean {
+export function usable(f: CardFact): boolean {
   const t = flat(f.text);
   return t.length > 0 && byteLength(t) <= CARD_LIMITS.FACT_BYTES && !readsAsHeld(t);
 }
@@ -215,14 +224,14 @@ function shownCards(store: Store, session: string): Map<string, ShownCard> {
   return out;
 }
 
-interface Picked {
+export interface Picked {
   readonly id: string;
   readonly facts: readonly string[];
   readonly memories: readonly string[];
 }
 
 /** The session's record of what a card showed, then the measuring row. False when the record didn't land. */
-function record(cp: Counterpart, session: string, via: ShownVia, picked: readonly Picked[], turn: number, bytes: number, room: number): boolean {
+function record(cp: Counterpart, session: string, via: ShownVia, picked: readonly Picked[], turn: number, bytes: number, room: number, more: Record<string, unknown> = {}): boolean {
   if (cp.observer) return false;
   const day = cp.store.livedDay();
   if (picked.length > 0) {
@@ -246,12 +255,23 @@ function record(cp: Counterpart, session: string, via: ShownVia, picked: readonl
         memories: picked.flatMap((p) => p.memories),
         bytes,
         room,
+        ...more,
       },
     });
   } catch {
     /* it still showed, or did not */
   }
   return true;
+}
+
+/**
+ * A START'S CARDS, once the wake that carries them is delivered: who was shown
+ * what, so a prompt that names them doesn't say it again, and what gave way for
+ * them. Nothing under observer, or for a session with no name.
+ */
+export function recordStartCards(cp: Counterpart, session: string, s: StartCardsShown): void {
+  if (!isKnownSession(session)) return;
+  record(cp, session, "start", s.picked, 0, s.bytes, s.room, { displaced: s.displaced });
 }
 
 // ── named ───────────────────────────────────────────────────────────────────

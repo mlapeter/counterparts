@@ -4702,7 +4702,8 @@ export class McpServer {
     }
     const woke = lc.composeWake(composeInput, this.lifecycleOpts.config?.injectionBudgetBytes, () => [lc.onboardingMarker(input)]);
     const stillOpenShown = (): void => lc.noteStillOpenShownFor(input, woke);
-    if (defer) commits.push(stillOpenShown);
+    const cardsShown = (): void => lc.noteStartCardsFor(input, woke);
+    if (defer) commits.push(stillOpenShown, cardsShown);
     // A wake tool call can be a routine's or a hosted run's with nobody there: an
     // unsaid folder's reminder crosses (SO1 step 3) only when the host says a person
     // is (`CLAUDE_CODE_SESSION_ATTENDED`, what the session start's `interactive` reads).
@@ -4768,6 +4769,12 @@ export class McpServer {
     let fitted: HookWakeFit | null = null;
     if (defer && fitBytes !== undefined && claudeAi) {
       fitted = fitClaudeAiWake(parts, fitBytes);
+      // Person cards go before anything else is trimmed, and then hold no mark.
+      const cards = woke.cards?.block ?? "";
+      if (cards !== "" && (fitted.cut || fitted.dropped.size > 0)) {
+        fitted = fitClaudeAiWake({ ...parts, wake: parts.wake.replace(`${cards}\n\n`, () => "") }, fitBytes);
+        commits.splice(commits.indexOf(cardsShown), 1);
+      }
       if (fitted.cut) commits.length = 0;
       else if (!fitted.threadsShown && commits.includes(stillOpenShown)) commits.splice(commits.indexOf(stillOpenShown), 1);
     }

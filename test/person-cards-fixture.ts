@@ -32,6 +32,9 @@ export interface CardSpec {
   readonly best?: readonly string[];
 }
 
+/** Different enough that nothing merges them. */
+const NOTES = ["over soup at the long table", "while the kettle was on", "from the back of a van", "at the bus stop in sleet", "during the quiz interval", "beside the broken swing", "queueing for stamps", "on the ferry ramp", "under the station clock", "by the allotment tap", "after the fire drill", "halfway up the ladder", "in the seed aisle", "between two parades", "on a crackling phone line", "at the tyre place", "behind the marquee", "near the duck pond", "outside the locksmith", "in the lift"] as const;
+
 export class CardWorld {
   readonly root = realpathSync(mkdtempSync(join(existsSync("/tmp") ? "/tmp" : tmpdir(), "cp-cards-")));
   readonly store = join(this.root, "store");
@@ -39,6 +42,7 @@ export class CardWorld {
   readonly here = join(this.root, "garden");
   readonly there = join(this.root, "bakery");
   private live: Counterpart | null = null;
+  private notes = 0;
 
   constructor() {
     for (const d of [this.here, this.there, this.conf, join(this.root, "home")]) mkdirSync(d, { recursive: true });
@@ -97,7 +101,7 @@ export class CardWorld {
     const facts = (spec.facts ?? []).map((f) => {
       const text = typeof f === "string" ? f : f.text;
       const from: { source?: string; saidBy?: "owner" | "self" | "inferred"; scope?: string } = typeof f === "string" ? {} : f;
-      const src = this.memory(from.source ?? `A note behind it, number ${String(sources.length + 1)}.`, from.scope === undefined ? {} : { scope: from.scope });
+      const src = this.memory(from.source ?? `Heard ${String((this.notes += 1))}: ${NOTES[this.notes % NOTES.length] as string}`, from.scope === undefined ? {} : { scope: from.scope });
       sources.push(src);
       const at = { [src]: this.c.store.row(src)?.revision };
       return this.c.store.put({
@@ -113,7 +117,7 @@ export class CardWorld {
       });
     });
     const best = (spec.best ?? []).map((t) => this.memory(`${t}, told at more length than its title.`, { title: t }));
-    const roleFrom = spec.role === undefined ? null : this.memory("A note that says who they are.");
+    const roleFrom = spec.role === undefined ? null : this.memory(`Introduced ${String((this.notes += 1))}: ${NOTES[this.notes % NOTES.length] as string}`);
     this.c.store.setMeta(
       `${PERSON_CARD_PREFIX}${person}`,
       JSON.stringify({
@@ -166,6 +170,16 @@ export class CardWorld {
     const db = new Database(join(this.store, DATABASE_FILE), { readonly: true });
     try {
       return db.query(sql).all() as T[];
+    } finally {
+      db.close();
+    }
+  }
+
+  /** A write no door makes: an old day, for a test of time. */
+  sql(statement: string): void {
+    const db = new Database(join(this.store, DATABASE_FILE));
+    try {
+      db.exec(statement);
     } finally {
       db.close();
     }

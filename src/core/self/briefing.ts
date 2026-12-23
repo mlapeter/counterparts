@@ -1185,7 +1185,7 @@ function sentinelLine(
   return `<!-- counterparts:wake/end day=${day} ${lanes} elements=${elements} bytes=${bytes} -->`;
 }
 
-function laneHeading(lane: LaneName): string {
+export function laneHeading(lane: LaneName): string {
   switch (lane) {
     case "identity":
       return FRAMING.identity;

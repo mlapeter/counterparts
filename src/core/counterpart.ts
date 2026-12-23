@@ -162,6 +162,10 @@ import { LAST_EXCHANGE_HANDLE, LAST_EXCHANGE_LINE_MAX_BYTES, exchangeLikely, las
 import type { LastExchange } from "./handoff/last-exchange.js";
 import { addDays, datedSentence, daySpan, daysBetween, isDay, localDate, localStamp, localStampAfter, startOfLocalDay, yearOf } from "./time.js";
 import type { Recurrence } from "./time.js";
+import { CARD_LIMITS } from "./person-cards-show.js";
+import { NOTHING_DISPLACED, OPEN_HEADING, makeRoom, startCards, startSeats } from "./person-cards-start.js";
+import type { StartCardsShown } from "./person-cards-start.js";
+import { WAKE_BYTE_COUNTS } from "./self/briefing.js";
 import { EPISODE_REGROWN_REASON, leftAs } from "./leaving.js";
 import type { LeftAs } from "./leaving.js";
 import {
@@ -298,6 +302,7 @@ import type {
   AtWritePass,
   RebriefReport,
   WakeRefreshReport,
+  CardsAtStart,
   SweepEntry,
   SweepSkipped,
   SweepWake,
@@ -925,6 +930,7 @@ export class Counterpart {
           threads: shaped.threads,
           stillOpenShown: shaped.threads,
           ...(shaped.tagged ? { tagged: true } : {}),
+          ...(shaped.cards === undefined ? {} : { cards: shaped.cards }),
           shape: { sections: shaped.sections, page: shaped.page, assembled: true },
         };
       }
@@ -949,6 +955,7 @@ export class Counterpart {
     let tagged = false;
     let assembledHere = false;
     let openShown: readonly string[] = [];
+    let cards: StartCardsShown | null = null;
     this.delivering = delivery !== undefined;
     try {
       this.yesterdayLeftOut = null;
@@ -1003,6 +1010,18 @@ export class Counterpart {
       withPointer = delivery === undefined ? result : this.addHandoffPointer(result, here);
       // THE PROJECT LINE (lane E, an experiment): last, in what room is left.
       if (delivery !== undefined) withPointer = this.withProjectLine(withPointer, here);
+      // PERSON CARDS (PEOPLE-2; off by default), in their own room.
+      if (delivery !== undefined && here?.cards !== undefined && withPointer.ok) {
+        const placed = this.withStartCards(withPointer, here, here.cards, openShown);
+        withPointer = placed.result;
+        cards = placed.cards;
+        const took = new Set(cards?.displaced.open.ids ?? []);
+        if (took.size > 0) {
+          lined = lined.filter((id) => !took.has(id));
+          threads = threads.filter((id) => !took.has(id));
+          openShown = openShown.filter((id) => !took.has(id));
+        }
+      }
       // ONE TAG (2026-10-20): the host's fields go into the head tag AFTER
       // the furniture is spliced, and only when the whole still fits the
       // ceiling; otherwise the head is left as it was and the host carries
@@ -1042,6 +1061,7 @@ export class Counterpart {
       threads,
       ...(delivery === undefined ? {} : { stillOpenShown: openShown }),
       ...(tagged ? { tagged } : {}),
+      ...(cards === null ? {} : { cards }),
       ...(delivery === undefined ? {} : { shape: { ...boundaryPart.wakeShape(withPointer.text), assembled: assembledHere } }),
     };
   }
@@ -2123,6 +2143,40 @@ export class Counterpart {
     this.emit("counterpart.project.noroom", undefined, { lines: lines.length, budget, was: result.bytes });
     note(null, "no-room");
     return result;
+  }
+
+  /**
+   * PERSON CARDS ON THIS ROAD (`person-cards-start.ts`): under everything else,
+   * in spare room, then in what "Today, elsewhere" and "Still open" can give.
+   * No ceiling reported: nothing gives way. Never throws.
+   */
+  private withStartCards(result: WakeResult, here: WakeHere, on: CardsAtStart, open: readonly string[]): { result: WakeResult; cards: StartCardsShown | null } {
+    const none = { result, cards: null };
+    try {
+      const seats = startSeats(this, result.text, { ...on, ...(here.scope === undefined ? {} : { scope: here.scope }) });
+      if (seats.people.length === 0) return none;
+      const fields = here.headFields ?? [];
+      const headCost = fields.length === 0 ? 0 : byteLength(`${fields.join(" ")} `) + WAKE_BYTE_COUNTS;
+      const most = this.reportedBudget === null ? Infinity : Math.min(this.reportedBudget, on.ceiling ?? Infinity);
+      const spare = Math.max(0, most - result.bytes - headCost - WAKE_BYTE_COUNTS);
+      const today = this.store.today();
+      const held = (id: string): boolean => (this.store.row(id)?.event_date ?? "9999") <= today;
+      const give = (need: number): ReturnType<typeof makeRoom> => makeRoom(result.text, need, open, { open: OPEN_HEADING, elsewhere: "Today, elsewhere:" }, held);
+      // The most those two can give: all they have, found by asking for less until they can.
+      let room: number = CARD_LIMITS.START_BYTES;
+      while (room > spare && give(room - spare) === null) room -= 50;
+      room = Math.max(room, Math.min(spare, CARD_LIMITS.START_BYTES));
+      const made = startCards(seats, room);
+      if (made === null) return { result, cards: { picked: [], block: "", bytes: 0, room, displaced: { open: NOTHING_DISPLACED, elsewhere: NOTHING_DISPLACED } } };
+      const bytes = byteLength(`${made.block}\n\n`);
+      const from = bytes > spare ? give(bytes - spare) : { text: result.text, open: NOTHING_DISPLACED, elsewhere: NOTHING_DISPLACED };
+      if (from === null) return none;
+      const s = spliceBeforeSentinel(from.text, made.block);
+      if (!s.applied || (this.reportedBudget !== null && s.bytes > this.reportedBudget)) return none;
+      return { result: { ...result, text: s.text, bytes: s.bytes, sentinel: s.sentinel }, cards: { picked: made.picked, block: made.block, bytes, room, displaced: { open: from.open, elsewhere: from.elsewhere } } };
+    } catch {
+      return none;
+    }
   }
 
   /** The project line's durable row (`PROJECT_LINE_EVENT`). Never under observer; an append that fails costs the row, never the wake. */
