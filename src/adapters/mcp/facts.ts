@@ -242,6 +242,8 @@ export const FACTS_WEAK_FRACTION = 0.2;
  * that doesn't fit in this is left out whole.
  */
 export const FACTS_PARTS_ROOM = 1_900;
+/** And at most this share of the page, a short one's first line apart: it always has its place. */
+export const FACTS_PARTS_SHARE = 0.18;
 /** Earlier versions shown under a result; the rest are counted. */
 export const FACTS_EARLIER_SHOWN = 2;
 /**
@@ -2732,7 +2734,7 @@ export function renderFactsShown(r: FactsResult): {
       const shown = withBefore ? items.filter((m) => withEdge || m.edge !== true) : [];
       const plain = text.length <= RECALL_RESULT_CHARS ? text : cutExcerpt(text, RECALL_RESULT_CHARS);
       // The step is chosen; now the folded memories, under summaries shown with their words.
-      const parts = excerpt === 0 ? new Map<string, string>() : partLines([...r.memories, ...shown], r.today);
+      const parts = excerpt === 0 ? new Map<string, string>() : partLines([...r.memories, ...shown], r.today, plain.length);
       return {
         text: parts.size === 0 ? plain : renderAt(r, r.today, excerpt, fill, withTail, withAlso, withBefore, withEdge, parts),
         plain,
@@ -2746,13 +2748,15 @@ export function renderFactsShown(r: FactsResult): {
 
 /**
  * The line under each summary that has one (`FactItem.part`), by the summary's
- * id, in page order while they fit `FACTS_PARTS_ROOM`:
+ * id, in page order while they fit their room (`FACTS_PARTS_ROOM`,
+ * `FACTS_PARTS_SHARE` of a `page` this long):
  *
  *      earlier (learned 10-26), folded into the memory above on 10-31; the memory above is later: "…"
  */
-function partLines(items: readonly FactItem[], today: string): Map<string, string> {
+function partLines(items: readonly FactItem[], today: string, page: number): Map<string, string> {
   const out = new Map<string, string>();
-  let room = FACTS_PARTS_ROOM;
+  const most = Math.min(FACTS_PARTS_ROOM, Math.floor(page * FACTS_PARTS_SHARE));
+  let used = 0;
   for (const m of items) {
     const p = m.part;
     if (p === undefined) continue;
@@ -2762,8 +2766,8 @@ function partLines(items: readonly FactItem[], today: string): Map<string, strin
       ...(p.reader === undefined ? [] : [p.reader]),
     ];
     const line = `   earlier${dates.length === 0 ? "" : ` (${dates.join(" · ")})`}, folded into the memory above on ${shortDate(p.foldedOn, today)}; the memory above is later: ${p.title === undefined ? "" : `${p.title}: `}"${p.words}"${partLeftOut(p)}${p.asked === undefined ? "" : ` ${p.asked}`}`;
-    if (line.length + 1 > room) continue;
-    room -= line.length + 1;
+    if (used + line.length + 1 > (used === 0 ? FACTS_PARTS_ROOM : most)) continue;
+    used += line.length + 1;
     out.set(m.id, line);
   }
   return out;

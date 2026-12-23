@@ -1080,7 +1080,8 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   already had: `earlier (learned 10-26), folded into the memory above on 10-31; the memory
   above is later: "…"`. Whole up to 1,200 characters, then cut at a sentence end with its id.
   **The page is otherwise the same, byte for byte**: it chooses its step first, and the
-  lines have their own room, 1,900 characters a page (`FACTS_PARTS_ROOM`), in page order; one that
+  lines have their own room, in page order: 18% of the page (`FACTS_PARTS_SHARE`) and 1,900
+  characters at most (`FACTS_PARTS_ROOM`), a page's first line apart from the share; one that
   doesn't fit is left out whole. They are in no count and not in `ids`, so showing or
   quoting one credits nothing, and they go first if the whole result has no room. **When
   unsure, no line.** Never for a question that is only a time; a weak match; words the

@@ -12,7 +12,7 @@ import { join } from "node:path";
 
 import { openAdapter } from "../src/adapters/claude-code/index.js";
 import { ownerRemoval } from "../src/adapters/cli/removal.js";
-import { FACTS_PARTS_ROOM } from "../src/adapters/mcp/facts.js";
+import { FACTS_PARTS_ROOM, FACTS_PARTS_SHARE } from "../src/adapters/mcp/facts.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { readScopes, scopesPath, setScope, writeScopes } from "../src/adapters/scopes.js";
 import { flag, settle, supersede } from "../src/core/reconsolidation.js";
@@ -293,15 +293,23 @@ describe("the rest of the page", () => {
     }
     let lit = 0;
     let longest = 0;
+    let several = 0;
     for (const q of ["shed", "shed hook wall", "which hook is the anvil on?", "cleaned with soda", "kettle handle", "shed last week", "shed after 2026-10-15", "shed before 2026-10-16", "shed lately", "handle down in the shed", "spare ladder"]) {
       for (const page of [1, 2]) {
         const t = await ask(a, q, { page });
         lit += linesOf(t).length;
         longest = Math.max(longest, without(t).length);
-        expect(t.length - without(t).length).toBeLessThanOrEqual(FACTS_PARTS_ROOM + 1);
+        // Their room, and their share of the page; a first line always has its place.
+        const added = t.length - without(t).length;
+        expect(added).toBeLessThanOrEqual(FACTS_PARTS_ROOM);
+        if (linesOf(t).length > 1) {
+          expect(added).toBeLessThanOrEqual(without(t).length * FACTS_PARTS_SHARE);
+          several += 1;
+        }
       }
     }
     expect(lit).toBeGreaterThan(40);
+    expect(several).toBeGreaterThan(5);
     // Some of them stepped their excerpts back for room: the new lines had no say in that.
     expect(longest).toBeGreaterThan(9_000);
   });
