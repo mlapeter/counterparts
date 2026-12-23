@@ -2533,7 +2533,7 @@ function sameWords(a: string, b: string): boolean {
  * who said it and when, earlier and corrected versions, then the words — left
  * out when the head line already said them whole (`sameWords`).
  */
-function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: number, fill: boolean, time: string | undefined, window: DayWindow | null): string[] {
+function itemLines(m: FactItem, i: number | "-", today: string, step: ItemStep, time: string | undefined, window: DayWindow | null): string[] {
   const out: string[] = [];
   const mark = m.journal ? "[journal] " : "";
   const ch = m.chapter === undefined ? "" : ` (chapter ${String(m.chapter.n)} of ${String(m.chapter.of)})`;
@@ -2595,7 +2595,13 @@ function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: nu
   // The head line stays — rank, id and ways ride on it. A title that is only
   // the start of the words keeps them.
   if (!m.journal && m.whole && m.block === undefined && sameWords(m.line, m.body)) return out;
-  const { words, cut, mid, asked } = shownAt(m, excerptChars, fill);
+  out.push(wordsLine(m, step));
+  return out;
+}
+
+/** A result's last line: its words at a step, what they leave out, and a request among it. */
+function wordsLine(m: FactItem, step: ItemStep): string {
+  const { words, cut, mid, asked } = shownAt(m, step);
   // The verbatim trial (2026-10-11): a list or a table kept word for word is
   // flattened into the excerpt; saying it is there tells a reader the rest is
   // worth the read by id.
@@ -2603,11 +2609,23 @@ function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: nu
   // What is left out, said in words (2026-12-22; the id is on the head line): "…" by
   // itself was passed over, and half a confidence passed on. At 0 no words
   // are shown at all, and the foot says how to read them.
-  const left = cut > 0 && excerptChars > 0 ? ` ${leftOut(cut, mid)}` : "";
+  const left = cut > 0 && step.chars > 0 ? ` ${leftOut(cut, mid)}` : "";
   // A list closed after a whole item still goes on: "…" says so in front of its label.
   const on = block.length > 0 && cut > 0 && !words.endsWith("…") ? "…" : "";
-  out.push(`   ${words}${on}${block}${left}${asked === undefined ? "" : ` ${asked}`}`);
-  return out;
+  return `   ${words}${on}${block}${left}${asked === undefined ? "" : ` ${asked}`}`;
+}
+
+/** The room one result's words have (`FACTS_WHOLE_CHARS` and the steps below it), and whether little left is shown too. */
+interface ItemStep {
+  readonly chars: number;
+  readonly fill: boolean;
+}
+
+interface Shown {
+  readonly words: string;
+  readonly cut: number;
+  readonly mid: boolean;
+  readonly asked?: string;
 }
 
 /**
@@ -2618,7 +2636,8 @@ function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: nu
  * runs past its step to finish a sentence. `fill`: a memory with little left is
  * shown whole. `asked`: a request the words shown leave out.
  */
-function shownAt(m: FactItem, excerptChars: number, fill: boolean): { readonly words: string; readonly cut: number; readonly mid: boolean; readonly asked?: string } {
+function shownAt(m: FactItem, step: ItemStep): Shown {
+  const { chars: excerptChars, fill } = step;
   const from: ItemCut = (excerptChars <= RECALL_EXCERPT_CHARS ? m.short : m.middle?.[excerptChars]) ?? m;
   const at: FocusedExcerpt = excerptChars >= RECALL_EXCERPT_CHARS ? { text: from.body, ...(from.mid === true ? { mid: true } : {}) } : refocus(from.body, from.focus, excerptChars, from.mid === true, from.match);
   if (at.text.length === m.wordChars && at.mid !== true) return { words: at.text, cut: 0, mid: false };
@@ -2629,6 +2648,54 @@ function shownAt(m: FactItem, excerptChars: number, fill: boolean): { readonly w
   const cut = Math.max(1, m.wordChars - at.text.length + marks - (asked === null ? 0 : asked.length));
   if (fill && excerptChars > 0 && m.full !== undefined && cut < FACTS_FILL_CHARS) return { words: m.full, cut: 0, mid: false };
   return { words: at.text, cut, mid: at.mid === true, ...(asked === null ? {} : { asked }) };
+}
+
+type Raised = ReadonlyMap<FactItem, ItemStep>;
+const NONE_RAISED: Raised = new Map();
+
+/** The step a result has when the whole page is at one: what an open end added past TW1's picks stays at 300 (HR2, after LC1). */
+function pageStep(m: FactItem, chars: number, fill: boolean): ItemStep {
+  return { chars: m.edge === true ? Math.min(chars, RECALL_EXCERPT_CHARS) : chars, fill };
+}
+
+/**
+ * THE ROOM A STEP LEAVES (2026-12-23). Every excerpt steps back together, so a
+ * page stops at the first step where all of them fit, with room to spare. That
+ * room goes to the results one at a time, the best first: each gets the
+ * longest excerpt that still fits, or all its words when little would be left
+ * out (`FACTS_FILL_CHARS`). So the lowest-ranked are the ones that stay short.
+ * No result is ever shown less than the page's own step shows it: an excerpt that
+ * would drop any of those words (a longer one can open elsewhere) is not taken.
+ */
+function raisedInRoom(items: readonly FactItem[], chars: number, fill: boolean, room: number): Raised {
+  const out = new Map<FactItem, ItemStep>();
+  let left = room;
+  const sizes = [FACTS_WHOLE_CHARS, ...FACTS_MIDDLE_CHARS, RECALL_EXCERPT_CHARS, 150].filter((n) => n >= chars);
+  for (const m of items) {
+    const at = pageStep(m, chars, fill);
+    const was = shownAt(m, at);
+    if (was.cut === 0) continue;
+    const length = wordsLine(m, at).length;
+    for (const n of sizes) {
+      if (m.edge === true && n > RECALL_EXCERPT_CHARS) continue;
+      const step = [true, false].map((f) => ({ chars: n, fill: f })).find((s) => {
+        const more = wordsLine(m, s).length - length;
+        return more > 0 && more <= left && keepsWords(was, shownAt(m, s));
+      });
+      if (step === undefined) continue;
+      left -= wordsLine(m, step).length - length;
+      out.set(m, step);
+      break;
+    }
+  }
+  return out;
+}
+
+/** Every word `was` shows is in `now` too, each stretch of them unbroken. */
+function keepsWords(was: Shown, now: Shown): boolean {
+  if (now.cut === 0) return true;
+  const all = `${now.words} ${now.asked ?? ""}`;
+  return [was.words, was.asked ?? ""].every((w) => w.split("…").every((s) => all.includes(s.trim())));
 }
 
 /** List items and table rows: a line led by a bullet or a number, or a line between pipes. */
@@ -2749,11 +2816,14 @@ export function renderFactsShown(r: FactsResult): {
     const text = fill ? filled : renderAt(r, r.today, excerpt, false, withTail, withAlso, withBefore, withEdge);
     if (text.length <= RECALL_RESULT_CHARS || excerpt === 0) {
       const shown = withBefore ? items.filter((m) => withEdge || m.edge !== true) : [];
-      const plain = text.length <= RECALL_RESULT_CHARS ? text : cutExcerpt(text, RECALL_RESULT_CHARS);
+      const page = text.length <= RECALL_RESULT_CHARS ? text : cutExcerpt(text, RECALL_RESULT_CHARS);
+      // What the step left of the room goes to the best results first; every other word of the page stays.
+      const raised = excerpt === 0 ? NONE_RAISED : raisedInRoom([...r.memories, ...shown], excerpt, fill, RECALL_RESULT_CHARS - page.length);
+      const plain = raised.size === 0 ? page : renderAt(r, r.today, excerpt, fill, withTail, withAlso, withBefore, withEdge, raised);
       // The step is chosen; now the folded memories, under summaries shown with their words.
-      const parts = excerpt === 0 ? new Map<string, string>() : partLines([...r.memories, ...shown], r.today, plain.length);
+      const parts = excerpt === 0 ? new Map<string, string>() : partLines([...r.memories, ...shown], r.today, page.length);
       return {
-        text: parts.size === 0 ? plain : renderAt(r, r.today, excerpt, fill, withTail, withAlso, withBefore, withEdge, parts),
+        text: parts.size === 0 ? plain : renderAt(r, r.today, excerpt, fill, withTail, withAlso, withBefore, withEdge, raised, parts),
         plain,
         fromBeforeShown: shown.length > 0,
         fromBeforeIds: shown.map((m) => m.id),
@@ -2867,7 +2937,7 @@ function alsoDueLines(r: FactsResult, today: string): string[] {
  *      you said · done · happened 2034-05-06
  *      …
  */
-function beforeLines(r: FactsResult, today: string, excerpt: number, fill: boolean, withEdge = true, parts?: ReadonlyMap<string, string>): string[] {
+function beforeLines(r: FactsResult, today: string, stepOf: (m: FactItem) => ItemStep, withEdge = true, parts?: ReadonlyMap<string, string>): string[] {
   const b = (r.fromBefore?.items ?? []).filter((m) => withEdge || m.edge !== true);
   if (b.length === 0) return [];
   const of = Math.max(b.length, r.fromBefore?.of ?? 0);
@@ -2881,17 +2951,17 @@ function beforeLines(r: FactsResult, today: string, excerpt: number, fill: boole
           ? `nothing is dated or due then; the best ${String(b.length)} of ${String(of)} told before it (not in the time asked):`
         : `outside the window, from before it (the best ${String(b.length)} of ${String(of)}; not in the time asked):`,
   ];
-  // What the open end added past TW1's picks is shown at 300 (HR2, after LC1).
   for (const m of b) {
-    out.push(...itemLines(m, "-", today, m.edge === true ? Math.min(excerpt, RECALL_EXCERPT_CHARS) : excerpt, fill, undefined, null));
+    out.push(...itemLines(m, "-", today, stepOf(m), undefined, null));
     const part = parts?.get(m.id);
     if (part !== undefined) out.push(part);
   }
   return out;
 }
 
-function renderAt(r: FactsResult, today: string, excerpt: number, fill: boolean, withTail = true, withAlso = true, withBefore = true, withEdge = true, parts?: ReadonlyMap<string, string>): string {
+function renderAt(r: FactsResult, today: string, excerpt: number, fill: boolean, withTail = true, withAlso = true, withBefore = true, withEdge = true, raised: Raised = NONE_RAISED, parts?: ReadonlyMap<string, string>): string {
   const lines: string[] = [];
+  const stepOf = (m: FactItem): ItemStep => raised.get(m) ?? pageStep(m, excerpt, fill);
   const first = (r.page - 1) * FACTS_PAGE_SIZE;
   const shown = r.memories.length;
   const after = Math.max(0, r.matched - first - shown);
@@ -2953,7 +3023,7 @@ function renderAt(r: FactsResult, today: string, excerpt: number, fill: boolean,
     lines.push(`${String(r.duplicates)} near-duplicate${r.duplicates === 1 ? "" : "s"} of a result shown left out`);
   }
   const also = withAlso ? alsoDueLines(r, today) : [];
-  const earlier = withBefore ? beforeLines(r, today, excerpt, fill, withEdge, parts) : [];
+  const earlier = withBefore ? beforeLines(r, today, stepOf, withEdge, parts) : [];
   if (r.matched === 0 && earlier.length === 0) {
     lines.push("");
     lines.push("Nothing matched. Try the words the memory itself would use, a person or project it names, or a wider time.");
@@ -2977,7 +3047,7 @@ function renderAt(r: FactsResult, today: string, excerpt: number, fill: boolean,
       lines.push("", `${insideIds.size === 0 ? "nothing" : "nothing more"} inside the time asked; outside it, ranked by match:`);
     }
     lines.push("");
-    lines.push(...itemLines(m, first + i + 1, today, excerpt, fill, times.get(m.id), asked));
+    lines.push(...itemLines(m, first + i + 1, today, stepOf(m), times.get(m.id), asked));
     const part = parts?.get(m.id);
     if (part !== undefined) lines.push(part);
   });
@@ -2991,9 +3061,8 @@ function renderAt(r: FactsResult, today: string, excerpt: number, fill: boolean,
   lines.push("");
   const foot: string[] = [];
   // A memory whole at 700 but stepped back for room is cut, and says so (LC1).
-  const cut = (m: FactItem): boolean => m.chapter !== undefined || shownAt(m, excerpt, fill).cut > 0;
-  const cutBefore = (m: FactItem): boolean => m.chapter !== undefined || shownAt(m, m.edge === true ? Math.min(excerpt, RECALL_EXCERPT_CHARS) : excerpt, fill).cut > 0;
-  if (r.memories.some(cut) || tail.length > 0 || shownBefore.some(cutBefore)) foot.push(`read any whole with ids: [...] (up to ${String(RECALL_MAX_IDS)})`);
+  const cut = (m: FactItem): boolean => m.chapter !== undefined || shownAt(m, stepOf(m)).cut > 0;
+  if (r.memories.some(cut) || tail.length > 0 || shownBefore.some(cut)) foot.push(`read any whole with ids: [...] (up to ${String(RECALL_MAX_IDS)})`);
   if (r.page < r.pages) foot.push(`page: ${String(r.page + 1)} for the next`);
   if (foot.length > 0) lines.push(`${foot.join(" · ")}.`);
   if (r.memories.some((m) => m.journal) || (tail.length > 0 && r.tail.some((t) => t.journal)) || shownBefore.some((m) => m.journal)) lines.push(FACTS_JOURNAL_GLOSS);
