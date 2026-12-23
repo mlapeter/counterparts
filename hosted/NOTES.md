@@ -1690,3 +1690,20 @@ before EM1 deploys.
   line. That does tell a live invite from a dead one, but only to someone holding the code, which is random and long.
 - **What was typed isn't written back.** Send again carries the box's text only when it's a live invite: a box named
   "Password" will sometimes hold a real one.
+
+## The briefing after a write (2026-12-22)
+
+Measured on the author's laptop, Node 24, invented memories; a second chat's wake right after a save, in the shared
+process (median of seven):
+
+| memories | before | now |
+| --- | --- | --- |
+| 20 | 4 ms | 8 ms |
+| 250 | 4 ms | 19 ms |
+| 440 | 4 ms | 26 ms |
+| 15,000 | 13 ms | 17 ms, with nothing rendered (within the noise) |
+
+Rendering at the wake whatever the size would hold everyone up for about 0.67 s at 15,000. The worker does it in its own
+process: about 0.35 s and 190 MB for a small store, 0.4 to 1.2 s and up to 270 MB at 15,000 (3.5 s and 410 MB for a store's
+first run). A burst of saves costs one more such run, or none if another wake got there first. An unchanged store costs
+two meta reads a call (0.02 ms).
