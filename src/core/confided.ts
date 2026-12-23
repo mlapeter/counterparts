@@ -45,17 +45,15 @@ const CONDITIONS: readonly RegExp[] = [
   /\bbehind [\p{L}'-]+ back\b|\bwithout (?:[\p{L}'-]+ ){1,3}(?:knowing|finding out)\b|\bin the dark about\b/iu,
   // "hurt if she knew", "if X finds out", "not a word to X", "say nothing to X"
   /\bif (?:[\p{L}'-]+ ){1,4}(?:knew|finds? out|found out|got wind|gets wind)\b/iu,
-  /\bnot a (?:word|soul|peep)\b|\b(?:say|tell) (?:\w+ )?nothing (?:to|about)\b|\bnothing (?:gets|goes) out\b/iu,
+  /\bonly (?:bring (?:it|this|that) up|raise (?:it|this|that)|mention (?:it|this|that))\b|\b(?:will|should|to|must) hear (?:it|this|that) from (?:him|her|them|me|us)\b|\bnot a (?:word|soul|peep)\b|\b(?:say|tell) (?:\w+ )?nothing (?:to|about)\b|\bnothing (?:gets|goes) out\b/iu,
   // "tell X but no one else", "tell X only once it is signed", "told me and nobody else"
   /\b(?:tell|told|shared? (?:it|this|that)? ?with)\b[^.!?\n]{0,40}?\b(?:(?:but|and) (?:no one|nobody|not)|except|other than|apart from|only (?:once|if|when|after)|unless|until i|until he|until she|until they)\b/iu,
   /\bonly (?:going to |want to |planning to )?(?:tell|telling|told|share|sharing) (?!(?:you|me|us|him|her|them) (?:to|that|about)\b)|\b(?:only|first) (?:one|person)(?: \w+)?(?: \w+)?(?:'s| has| have|'ve| had) told\b/iu,
-  // "only bring it up if he does", "only raise that with me"
-  /\bonly (?:ever )?(?:bring|raise|mention) (?:it|this|that)(?: up)? (?:if|when|once|after|to|with)\b/iu,
   // in confidence, between us, secret
   /(?<!\b(?:grow|grows|grew|grown|growing|gain|gained|up|lacking) )\bin (?:strict |strictest |total |full |complete |the strictest )?confidence\b|\bconfid(?:ed|es|ing) (?:in|to|that|he|she|they)\b|\bconfidential(?:ly)?\b/iu,
   /\bbetween (?:just |only )?(?:us|ourselves|you and (?:me|i)|me and you|the (?:two|three|four) of us)\b|\bjust (?:for |between )?(?:us|you and me)(?: two)?(?=\s*(?:[.,;:!)]|$))|\bfor your (?:ears|eyes)\b|\b(?:ears|eyes) only\b/iu,
   /\b(?:stays?|staying) (?:here|between|with (?:us|you|me)|in this room|private)\b|\bgo(?:es)? no further\b|\bleave (?:this|the) room\b|\blips are sealed\b/iu,
-  /(?<!\bno )\bsecrets?\b(?! (?:meaning|ingredient|sauce|recipe|santa|garden|agent|to ))|\bsecret(?:ly|ive)\b|\bsecrecy\b|\bhush\b|\bunder wraps\b|\boff the record\b|\bon the quiet\b|\bon the down ?low\b|\bmum's the word\b|\b(?:keep|stay)(?:ing)? mum\b|\bsworn? (?:[\p{L}'-]+ )?to silence\b/iu,
+  /(?<!\bno )\bsecrets?\b(?! (?:meaning|ingredient|sauce|recipe|santa|garden|agent|to ))|\bsecret(?:ly|ive)\b|\bsecrecy\b|\bhush\b|\bunder wraps\b|\boff the record\b|\bon the quiet\b|\bon the down ?low\b|\bmum's the word\b|\b(?:keep|stay)(?:ing)? mum\b|\bsw(?:ore|orn|ears?) (?:[\p{L}'-]+ )?to silence\b/iu,
   /\b(?:plan\p{L}*|is|it's|as|for|have|got) (?:\w+ )?(?:a|the|her|his|their|our) surprise\b(?! (?:that|to (?:me|us|him|her|them)|when|how)\b)(?<!\bas a surprise)|\bsurprise (?:party|trip|gift|present|visit|birthday)\b|\bspoil the surprise\b|\bact surprised\b/iu,
   /\b(?:it|this|that)(?:'s| is| was| has to stay| must stay)(?: \w+)? (?:private|sensitive)\b|\bin private\b|(?:n't|\bnot)(?: yet)? (?:public|common knowledge|official)(?: yet)?\b/iu,
   // keep it quiet, to yourself, from X
