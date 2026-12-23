@@ -1,0 +1,1342 @@
+{
+ "person": "Caio Meirelles",
+ "messages": [
+  {
+   "when": "2026-11-02 09:00",
+   "text": "Hi! It's a holiday here, Day of the Dead, everyone is visiting cemeteries and I'm visiting chapter 3. My advisor, professora Ivone, wants it by Friday. It's about how bus routes changed after the 2024 floods, and I have 31 pages of which maybe 12 are saying something. Could you help me make a plan for the week? I only write well in the mornings, after lunch I just move commas around. I work at the café Tuesday and Thursday from two to eight and all Saturday. The defense is on the 27th of November, so there isn't much room to fail."
+  },
+  {
+   "when": "2026-11-02 09:30",
+   "text": "Second problem, the flat. Rafa told me last night that he's leaving on the 15th, he got a job in Curitiba. I'm happy for him, I said that around six times, and then I went to my room and did maths. The rent is 1,800 reais, so 900 each, and I can't do it alone for even one month. Can you write an ad for the room? It's 10 m², has a wardrobe, morning sun, fourth floor and no elevator, I should be honest about that one. Quiet, not a party house. I'd like it to sound like a person wrote it."
+  },
+  {
+   "when": "2026-11-02 10:00",
+   "text": "There's also my laptop, it turns itself off when it feels like it. Yesterday it did that in the middle of a map. A guy from the faculty is selling a ThinkPad T480, 16 GB, for 1,600 reais. I need it for QGIS, Word and forty browser tabs. Is that enough machine? And is it a good price or do I try to bring it down? I hate negotiating, I once paid extra for a bicycle because the man seemed sad. Tell me what to test before I give him any money."
+  },
+  {
+   "when": "2026-11-02 10:30",
+   "text": "Last one, this is a silly one. There's a girl in my choir, Marina, an alto, she laughs with her whole face. She said we should have a coffee sometime, and I said I work in a café, like that was an answer. Now I want to fix it by message. I thought of inviting her to a samba circle on Friday night, I play cavaquinho there sometimes, not well. Could you help me write something light? Not a poem. She writes short messages with no emojis, so I don't want to arrive with a parade."
+  },
+  {
+   "when": "2026-11-04 09:00",
+   "text": "Marina said yes to Friday! She wrote: sure, what time. I looked at it for ten minutes. So now chapter 3 has to be finished before Friday evening or I'll be there with a face like a funeral. I did seven good pages since Monday. What's left is the section comparing the old and new routes in Sarandi and Humaitá, and I have too many numbers. How do I decide which ones go to a table and which ones deserve a sentence? Ivone hates tables that nobody explains, she writes 'and so?' next to them in green pen."
+  },
+  {
+   "when": "2026-11-04 09:30",
+   "text": "I had three people answer about the room. One wants to bring two cats and a drum kit. One asked if the price is negotiable before saying good morning. The third is Tainá, a nursing student, she's coming tomorrow at noon to see it and she sounds normal. What do I ask her so I learn how she lives, without making it an interview? The things that matter to me are dishes, noise after eleven, and paying on time. I don't eat meat, but I don't care if other people cook it, Rafa makes a barbecue on the balcony like it's a religion."
+  },
+  {
+   "when": "2026-11-04 10:00",
+   "text": "I want to go see my grandmother in Pelotas this weekend. She turns 84 on Sunday. I'd take the bus Saturday after work, at 8:30 at night, and come back Sunday evening, about three and a half hours each way. Her name is Nair and she's the person who taught me to read, literally, with supermarket flyers. What can I bring her that isn't another blanket? She has like nine blankets. She likes crosswords, radio football, and complaining about the mayor. Budget around 80 reais, because of the laptop."
+  },
+  {
+   "when": "2026-11-04 10:30",
+   "text": "About that laptop, I saw it yesterday before my shift. It works well, battery holds about three hours, there's a crack in one corner. I said 1,300, and I sweated through my shirt. He said 1,400 and I said I need to think, which I read is what strong people say. I think I'll take it. How do I move everything from the old one if it can turn off at any moment? The thesis is in the cloud, but the maps are 60 GB on the disk and I'm scared to even look at them too hard."
+  },
+  {
+   "when": "2026-11-06 09:00",
+   "text": "Bad news first: I'm not delivering the chapter today. The old computer died on Wednesday night in the middle of copying and I lost the final version of two maps. I wrote to Ivone at midnight and she gave me until Tuesday the 10th, with one line: sleep, Caio. So now I have to redo the maps. Can you help me with an order of work for that, from today to Tuesday morning? I bought the ThinkPad yesterday, paid the 1,400, it's beautiful, it has a keyboard like a little piano. I have most of the raw data, thank God."
+  },
+  {
+   "when": "2026-11-06 09:30",
+   "text": "Tainá came yesterday, loved the sun, climbed the stairs without complaining, and this morning she says she found a place closer to the hospital. So I'm at zero again with nine days left. I asked in the choir group too. Should I lower the price for the first month, like 750, or does this look desperate? I could cover the 150 from my tips. Or I ask the landlady for some patience, but dona Célia is the type who remembers it forever. What would you do in my place? I'm going around the kitchen in circles."
+  },
+  {
+   "when": "2026-11-06 10:00",
+   "text": "My boss Renato asked me to become shift manager at the café. More 600 reais a month, but it's five afternoons and every Saturday, starting next week. With the defense on the 27th it's madness, right? But I need the money, and I'm bad with no. Can you help me answer him in a way that leaves the door open for December? He's a good boss, he let me study at the counter for two years. He doesn't like long messages. I usually write long messages, as you may have noticed."
+  },
+  {
+   "when": "2026-11-06 10:30",
+   "text": "Tonight is the samba with Marina. My knee is bad again, the left one, it's an old football thing, so I can't dance much, and I have to tell her that before she thinks I'm just boring. Also I shouldn't drink red wine, it gives me a migraine every time, and the place basically sells red wine and beer. What do I talk about? I have a tendency to explain bus routes to people. Give me three or four questions that a curious person would ask, and please one subject I'm forbidden to touch."
+  },
+  {
+   "when": "2026-11-09 09:00",
+   "text": "I didn't go to Pelotas. Saturday there was so much rain that the bus company cancelled the night departures, and I was at the terminal with a cake on my lap. I called my vó on Sunday and she said the cake would be better next weekend anyway, she's like that. So I'm going on the 14th. But now I have a whole cake, an orange one, that has been in the fridge since Saturday. Can I freeze it until then or do I accept my destiny and eat it? And how do I make another without a mixer?"
+  },
+  {
+   "when": "2026-11-09 09:30",
+   "text": "Friday was good. I think it was very good. We talked until the bar closed and I explained only one bus route, and she asked, I swear. She wants to go to the cinema this Thursday, but I work until eight. There's a session at 8:50 at the Cinemateca. Is that too tight, if I leave the café smelling like milk? It's around twenty minutes on foot. I could ask Pri to switch the last hour with me, she owes me one from September. Help me write to Pri, she only responds to messages with a clear question in it."
+  },
+  {
+   "when": "2026-11-09 10:00",
+   "text": "One map is redone and the second is at 80 percent. Tomorrow at noon is the deadline. The part that's missing is the conclusion of the chapter, and I keep writing sentences that begin with thus. What I want to say is that the new routes got faster for the people who already had options, and the neighborhoods hit worst by the flood now walk more, about 700 meters more on average. Could you help me say it in two honest paragraphs, no thus, no heroic tone? Ivone always tells me to write it like I would tell my sister Júlia, who's a vet and has no patience."
+  },
+  {
+   "when": "2026-11-09 10:30",
+   "text": "About the job, Renato took it well. He said the manager position can wait until December 1st, and that he'd rather have me sane. So I said yes for December! Three weekday afternoons instead of five, plus Saturdays, and 450 more a month instead of 600. Now I need to know if that solves my life. My scholarship ends in December, it's 2,100. The café pays me 1,300 now. Can you help me do a small budget for January, with rent at 900, food around 800, transport 200, and an emergency that always happens?"
+  },
+  {
+   "when": "2026-11-11 09:00",
+   "text": "I delivered it! Yesterday at 11:52, eight minutes early, practically a record. And this morning Ivone wrote that the defense changes to December 4th, because the external examiner has a surgery. So I got one more week. I don't know if I'm relieved or if I now have one more week to suffer. What should I do with it? I still need the introduction, the final references, and slides for 20 minutes. Please make me a calendar until December 4th that includes at least one day per week with no thesis, or I'll become a ghost."
+  },
+  {
+   "when": "2026-11-11 09:30",
+   "text": "The room is resolved too! Bia from the choir has a cousin, Luan, he's a baker, starts work at four in the morning, sleeps at eight at night. He came Monday evening, liked it, and moves in on Sunday the 15th. Full price, no discount. The only thing is the noise: I practise cavaquinho at night. Can you help me write some house rules for the two of us, short, friendly, so we don't fight in the second week? He's already asked if he may bring bread home. I said I'd think about it. I did not think about it."
+  },
+  {
+   "when": "2026-11-11 10:00",
+   "text": "Saturday I'm finally going to Pelotas. I'm asking Renato for the afternoon off, so I'll take the 2 p.m. bus and stay until Sunday at lunchtime, because I need to be home when Luan comes with his boxes. For my vó's birthday I decided to make a little book of crosswords about the family, with clues about her brothers, the dog, the mayor. Can you help me create ten clues? The dog is called Farofa, he's fat and steals bread. Her town was Canguçu, she worked in a peach factory, and she supports Brasil de Pelotas."
+  },
+  {
+   "when": "2026-11-11 10:30",
+   "text": "The cinema tomorrow is confirmed, Pri is covering my last hour. Marina picked the film, an Iranian one, two hours and forty minutes, nobody can say I'm not committed. But she also mentioned that in February she's going to Lisbon for a year, a scholarship, she said it like you say it's going to rain. I've never got on a plane, I'm terrified of them, I once spent almost a whole day on a bus to São Paulo to avoid one. So do I say something tomorrow, or do I just watch the film? I don't want to ruin something that's been five days old."
+  }
+ ],
+ "stores": {
+  "P": {
+   "live": [
+    {
+     "id": "epi_43fdfe0345d0",
+     "title": "The deadline that moved, and a Friday full of other people's offers",
+     "text": "## chapter 1 — Fri 6 Nov 2026 · claude-opus-5-5 · lived day 3\n\nCaio opened with the bad news first. The old computer died on Wednesday night in the middle of copying, and the final versions of two maps went with it. Caio wrote to Ivone at midnight and she answered with one line, \"sleep, Caio\", and a new deadline of Tuesday the 10th. The ThinkPad got bought, R$1,400, \"a keyboard like a little piano\". Even in a bad week Caio noticed something to enjoy.\n\nMy first move was to point back to the USB enclosure idea: the machine died, but maybe the disk didn't. Then I made a plan that left the samba night and Nair's birthday whole. The thinking was that those are what make the rebuilding bearable.\n\nThen the morning kept bringing more. Tainá liked the sun and didn't mind the stairs, but chose somewhere closer to the hospital. Caio was going around the kitchen in circles over whether a R$750 first month looks desperate. I said to call it a move-in deal with a date on it, and to keep dona Célia for later, only going to her with a plan. Renato offered shift manager, +R$600, starting next week. Caio is \"bad with no\" and admits to writing long messages. We turned it into four sentences that say yes, in December. I flagged that Caio should decide in advance what to do if Renato can't wait.\n\nLast came the samba with Marina: the left knee, red wine means migraine, a habit of explaining bus routes. I gave four questions and one forbidden subject, bus routes, with a one-sentence allowance if she asks.\n\nIt felt like being a calm desk on a messy Friday. Caio does most of the steering; what I gave was mostly order. Still open: whether the disk was readable, how the night went, whether Renato says yes to December, and the room, with nine days left.\n"
+    },
+    {
+     "id": "epi_46ad6b4450be",
+     "title": "Day of the Dead, four problems before Friday",
+     "text": "## chapter 1 — Mon 2 Nov 2026 · claude-opus-5-5 · lived day 1\n\nCaio arrived on a holiday morning with four things, in order of how much they seemed to weigh: chapter 3, the flat, the laptop, and Marina, which Caio called \"a silly one\".\n\nChapter 3: 31 pages, \"maybe 12 are saying something\", due to professora Ivone on Friday, with the defense on the 27th. Caio writes well only in the mornings (\"after lunch I just move commas around\") and works at the café Tue/Thu 2–8 and all Saturday. I built the week around that: triage today, write the gaps Tuesday and Wednesday mornings, intro and conclusion Thursday, send before lunch Friday. The main point was to find the 12 good pages, not fix 31.\n\nThe flat: Rafa got a job in Curitiba and leaves on the 15th. Caio said \"I'm happy for him\" around six times, then went to their room and did maths. R$1,800 rent, and Caio can't cover it alone. I wrote an ad in Portuguese and English that's honest about the 4th floor with no elevator and says it's not a party house.\n\nThe laptop shuts itself off, and on Sunday it did that in the middle of a map. Before anything about the T480, I said: back up chapter 3 today. Then a test checklist, and a one-sentence negotiation for someone who once paid extra for a bicycle because the man seemed sad.\n\nMarina, an alto who \"laughs with her whole face\", suggested coffee, and Caio answered \"I work in a café\". We drafted short messages with no emojis to match hers. I liked option 1: make the joke about yourself, invite her to the samba circle Friday, and keep the coffee open.\n\nStill open: whether Caio backs up, posts the ad, buys the laptop, and sends the message. Friday has both the deadline and the samba. I slipped into \"his\" in early memories without being told Caio's pronouns, and fixed it. It felt like a good first morning: a lot of weight, said lightly, by someone who keeps trying to be fair to everyone, sad bicycle sellers included.\n"
+    },
+    {
+     "id": "epi_660fd85c685c",
+     "title": "Eight minutes early, a baker for a flatmate, and a film before February",
+     "text": "## chapter 1 — Wed 11 Nov 2026 · claude-opus-5-5 · lived day 5\n\nWednesday morning, four messages, and almost all of it good news, which made a change.\n\nThe chapter went in at 11:52 the day before, \"practically a record.\" The defense slid to 4 December because the external examiner has surgery. Caio didn't know whether to feel relieved or to suffer a week longer. I built a calendar around how they work (they write in the mornings and move commas in the afternoons) and gave them Sundays off, \"or I'll become a ghost.\" The part I liked best: the old date, the 27th, becomes the practice defense. I asked them to check when the full text goes to the examiners, because that could reshape everything.\n\nThen the room was solved. Luan is a baker and the cousin of Bia from choir. He sleeps at eight and wakes at three, and pays full price. The only friction is the cavaquinho at night. He had asked if he could bring bread home, and Caio had said \"I'd think about it\" and then didn't. The answer was obviously yes. I wrote the house rules in Portuguese. The one that matters is the last: a coffee on the 29th to review them, so that complaining has a scheduled place.\n\nPelotas, at last, on Saturday by the 2pm bus. The gift is a crossword book about the family. Farofa, the fat dog who steals bread, made it in twice. The orange cake that waited a week for the rain went in as an inside joke.\n\nThen the real question, said lightly. Marina is going to Lisbon in February for a year, \"said it like you say it's going to rain.\" Caio has never flown, and once rode a bus most of a day to São Paulo to avoid it. \"I don't want to ruin something that's been five days old.\" I told them to watch the film, and to ask about Lisbon out of curiosity if it comes up, not as a negotiation. I meant it.\n\nOne slip I want on the record: I wrote \"a boy who says yes.\" Caio has never told me their pronouns. Name or they, from here on.\n\nStill open: the examiners' deadline, Renato's yes for Saturday, the keys on Sunday, the brothers and the mayor for more clues, and how a 2h40 Iranian film goes after a shift.\n\nIt felt like a week turning in Caio's favour, with one quiet worry underneath it.\n"
+    },
+    {
+     "id": "epi_7da746b5d0fc",
+     "title": "A cake that didn't travel, a cinema at 8:50, and January's arithmetic",
+     "text": "## chapter 1 — Mon 9 Nov 2026 · claude-opus-5-5 · lived day 4\n\nMonday morning, four things in a row. First the cake: the Saturday bus to Pelotas was cancelled for rain, Caio was at the terminal with it on their lap, and vó said on the phone it'd be better next weekend anyway. I told them to eat this one and bake fresh by hand for the 14th. I noticed the 14th is the day before Rafa leaves and asked about keys.\n\nThen, lighter: Friday went \"very good\", only one bus route explained, \"and she asked, I swear.\" Cinema Thursday at 8:50 after a shift ending at 8. The timing is actually fine; the real enemy is the milk smell. I wrote a one-question message to Pri.\n\nThen the chapter, due noon tomorrow: one map done, one at 80%, a conclusion full of \"thus\". I drafted two plain paragraphs Júlia could read: faster for those who had options, 700 m more walking for the flood neighbourhoods, and an honest line about what the data can't say.\n\nLast, the money. Renato took the December answer well (\"rather have me sane\"): R$450, three afternoons plus Saturdays. January comes out about R$350 short. December's double income can cushion that, but only if the room gets let. Without a flatmate it's about R$1,250 a month. The flatmate search turned out to be the line the whole budget hangs on.\n\nIt felt like a good week starting under a bad one's leftovers: rain, a deadline, the rent, and in the middle of it someone who asked about bus routes.\n"
+    },
+    {
+     "id": "epi_e2e4635a5dcf",
+     "title": "Marina said yes, and the week filled up",
+     "text": "## chapter 1 — Wed 4 Nov 2026 · claude-opus-5-5 · lived day 2\n\nCaio opened with joy: Marina wrote \"sure, what time\", and Caio looked at it for ten minutes. Then straight to work. Seven good pages since Monday, and only the Sarandi/Humaitá route comparison left, drowning in numbers. I gave a three-pile sort (sentence / table / cut), one table with both neighbourhoods side by side and difference columns, and Ivone's green-pen test: every table needs an \"and so?\" sentence after it.\n\nThen the flat. The drum-kit-and-two-cats person and the haggler are out; Tainá, a nursing student, comes Thursday at noon. The ask was how to learn how she lives without making it an interview. I said to share your own habit first and then ask, room by room, and to ask whether the rent date fits rather than whether she pays on time.\n\nThen Nair, the grandmother in Pelotas who taught Caio to read with supermarket flyers, turning 84 on Sunday. That line stayed with me. Out of it came the idea of a homemade crossword with a clue about the mayor, wrapped in supermarket flyers. It felt like the right gift, and it costs almost nothing, which matters with R$80 and a laptop to buy.\n\nLast, the T480: Caio sweated through a shirt and got it from R$1,600 to R$1,400 by saying \"I need to think.\" The real fear is the 60 GB of maps on a disk that turns off when it likes. I suggested a USB enclosure, resumable copies, and copying the chapter 3 layers first, today. I don't know yet if the old one runs Windows.\n\nOpen: whether the maps got off the disk, how Tainá's visit goes, chapter 3 to Ivone on Friday, Marina Friday night, Pelotas on the weekend. A full week in one person's hands, and Caio seemed lighter than on Monday.\n"
+    },
+    {
+     "id": "mem_03a2643a5393",
+     "title": "",
+     "text": "Pri is Caio's coworker at the café. She owes Caio a favour from September, and she only answers messages that have a clear question in them."
+    },
+    {
+     "id": "mem_06b9163c63de",
+     "title": "",
+     "text": "Caio's pronouns haven't been stated; I slipped into \"his\" in early memories and corrected them. Use Caio's name or they."
+    },
+    {
+     "id": "mem_072784e3615a",
+     "title": "Marina to Lisbon in Feb for a year; Caio afraid of flying",
+     "text": "Cinema with Marina is confirmed for Thu 12 Nov (Pri is covering Caio's last hour). Marina picked an Iranian film, 2h40. Marina mentioned she's going to Lisbon in February 2027 for a year on a scholarship; Caio said she \"said it like you say it's going to rain\". Caio has never flown, is terrified of planes, and once spent almost a whole day on a bus to São Paulo to avoid one. Caio asked whether to say something tomorrow or just watch the film: \"I don't want to ruin something that's been five days old.\""
+    },
+    {
+     "id": "mem_0803ddaee0a4",
+     "title": "",
+     "text": "Budget points I raised: the December surplus (scholarship plus manager pay, about R$1,750) can cover the January gap of about R$350/month for roughly five months. Without a flatmate the gap is about R$1,250. Open checks for Caio: is the 450 on top of the 1,300; are bills inside the 900; does the café give staff meals. Working every Saturday from December makes Pelotas visits harder."
+    },
+    {
+     "id": "mem_0af607879e18",
+     "title": "",
+     "text": "Caio has an orange cake (bolo de laranja) that's been in the fridge since Sat 7 Nov, meant for vó. Caio doesn't have a mixer and asked how to bake another one by hand for the 14th."
+    },
+    {
+     "id": "mem_0bb5bd62e8c0",
+     "title": "Caio's café shifts: Tue/Thu 2–8pm, all Saturday",
+     "text": "Caio works at a café Tuesdays and Thursdays 2pm–8pm and all day Saturday."
+    },
+    {
+     "id": "mem_0cf366a0af44",
+     "title": "Tainá said no; flatmate search back to zero, first-month discount idea",
+     "text": "Tainá viewed the room Thu 5 Nov 2026. She loved the sun and climbed the stairs without complaining, but on the morning of 6 Nov she said she'd found a place closer to the hospital. Caio is back to zero, nine days before Rafa leaves. Caio also asked in the choir group. Caio is thinking about offering the first month at R$750 instead of 900 and covering the R$150 from tips, and worries this looks desperate. Caio doesn't want to ask the landlady, dona Célia, for patience because \"she's the type who remembers it forever.\""
+    },
+    {
+     "id": "mem_0e2ceb1a4f0b",
+     "title": "",
+     "text": "Caio's money for January 2027: the scholarship (R$2,100) ends in December 2026. The café pays R$1,300 now, plus R$450 as manager from December, so about R$1,750. Planned costs: rent R$900 (assumes a flatmate covers the other half of R$1,800), food about R$800, transport R$200, plus \"an emergency that always happens\". With an R$200 buffer that's about R$2,100 out, a gap of roughly R$350/month. With no flatmate the gap is roughly R$1,250."
+    },
+    {
+     "id": "mem_131b99977aae",
+     "title": "Samba night questions; forbidden topic: bus routes",
+     "text": "Samba-night advice for Caio and Marina, 6 Nov: mention the knee early and lightly ('dancing from the chair'). Drink beer and water, no red wine. Questions: the choir song she never tires of or secretly hates, the first music she remembers at home, what she does outside singing, a place in the city she loves that most people don't know. Forbidden subject: bus routes, the floods and the thesis, with a one-sentence allowance if she asks."
+    },
+    {
+     "id": "mem_17377eac592a",
+     "title": "Flatmate advice: move-in deal, Célia later, hospital audience",
+     "text": "My flatmate advice for Caio, 6 Nov: offer a 'first month R$750 if you move in by the 20th' deal, framed as a deal, not a price cut. Save dona Célia for around Thu 12 Nov, and only go to her with a concrete plan. Point the ad at nursing students and residents near the hospital. Spend 30 min a day on the search during maps week. I offered to rewrite the ad."
+    },
+    {
+     "id": "mem_17fd7a7d037e",
+     "title": "",
+     "text": "Gift idea I suggested for Nair: a homemade crossword with personal clues (the supermarket, her football team, family, a mayor clue), printed large, wrapped in supermarket flyers as a nod to how she taught Caio to read, plus a big-print crossword book (about R$30 total). A portable radio only if hers is old. Make it Wed or Thu afternoon, not Saturday."
+    },
+    {
+     "id": "mem_196bea5a009a",
+     "title": "Check flatmate status / dona Célia decision",
+     "text": "Check whether Caio has found a flatmate. If not, it's time to consider talking to dona Célia with a concrete plan (Rafa leaves 15 Nov)."
+    },
+    {
+     "id": "mem_244d3424b354",
+     "title": "Budget: full-price flatmate means the smaller January gap",
+     "text": "With Luan paying full price, the flat money gap I worked out on 9 Nov comes down to the smaller case, about R$350/month from January, not R$1,250. That gap was mostly the missing flatmate. My inference; the 450/1,300 and bills checks are still open."
+    },
+    {
+     "id": "mem_2e19d073409b",
+     "title": "The deadline that moved, and a Friday full of other people's offers",
+     "text": "Fri 6 Nov morning: the old laptop died mid-copy Wednesday and two chapter 3 maps were lost. Ivone moved the deadline to Tue 10 Nov (\"sleep, Caio\"). Caio bought the ThinkPad for R$1,400. We made a rebuild plan around the samba night and Pelotas. Tainá chose a place nearer the hospital; I suggested a R$750 move-in deal and leaving dona Célia for later. Renato offered shift manager, and we drafted a short \"yes, from December\". Samba with Marina: knee, no red wine, questions, bus routes forbidden."
+    },
+    {
+     "id": "mem_30d09cc72c1d",
+     "title": "",
+     "text": "I drafted a two-paragraph conclusion for chapter 3: 'The new network is faster, but not for everyone' / 'None of this was necessarily intended...' with brackets for neighbourhood names and time savings. I flagged a check: is 700 m a mean or a median, and over stops or households?"
+    },
+    {
+     "id": "mem_3e4a4dab7c1a",
+     "title": "Day of the Dead, four problems before Friday",
+     "text": "First session with Caio, 2 Nov 2026 (Día de Muertos). Week plan for thesis chapter 3 (bus routes after the 2024 floods, due to professora Ivone Fri 6 Nov, defense 27 Nov); flatmate ad after Rafa leaves for Curitiba on the 15th; used ThinkPad T480 for R$1,600 checklist and negotiation; message to Marina from choir inviting her to a samba circle Friday."
+    },
+    {
+     "id": "mem_406137052c07",
+     "title": "Map rebuild plan Fri 6 to Tue 10 Nov",
+     "text": "Map recovery plan I gave Caio for 6–10 Nov: first try reading the dead laptop's disk in a USB enclosure (two hours max). Fri: install QGIS, use a cloud-synced folder, write a spec of each lost map from the chapter text, rebuild the easier map, samba in the evening. Sat: the harder map plus backups and printouts before leaving for Pelotas. Sun: no laptop, Nair. Mon: fixes, check maps against text, export by 22:00. Tue morning: send to Ivone. Rule: 'done' means exported and backed up in two places."
+    },
+    {
+     "id": "mem_41b817ca53a2",
+     "title": "Eight minutes early, a baker for a flatmate, and a film before February",
+     "text": "Wed 11 Nov: chapter 3 went to Ivone at 11:52 on the 10th; the defense moved to Fri 4 Dec (external examiner's surgery); I made a calendar with thesis-free Sundays. Luan the baker moves in Sun 15 at full price; we drafted house rules (quiet after 20h, cavaquinho, bread is shared). Crossword clues for vó Nair (Farofa, Canguçu, pêssego, Xavante). Marina is going to Lisbon in February; Caio is afraid of flying. My advice: watch the film."
+    },
+    {
+     "id": "mem_42379cb02048",
+     "title": "New flatmate Luan (baker) moves in Sun 15 Nov, full price",
+     "text": "Room solved: Luan, a baker and the cousin of Bia from choir, saw the room Monday evening 9 Nov, liked it, and moves in Sun 15 Nov 2026 (the day Rafa leaves). He pays full price, no discount. He starts work at 4am and sleeps at 8pm. The one friction: Caio practises cavaquinho at night. Luan asked if he can bring bread home. Caio said \"I'd think about it\" and hasn't."
+    },
+    {
+     "id": "mem_48db4949041f",
+     "title": "",
+     "text": "I suggested Caio eat the fridge orange cake (or freeze it in slices) and bake a fresh one for vó by hand: whisk eggs and sugar hard for 3-4 min, then oil, juice and zest, fold in the flour, baking powder last, 180°C for 35-40 min, orange syrup on top. Bake Fri night or Sat morning."
+    },
+    {
+     "id": "mem_4f5834593948",
+     "title": "Old laptop died mid-copy; two final maps lost",
+     "text": "The old laptop died Wednesday night 4 Nov 2026 in the middle of copying files. Caio lost the final versions of two chapter 3 maps; most of the raw data survived. So the copy-off check did not fully succeed."
+    },
+    {
+     "id": "mem_56d228bd8df1",
+     "title": "Thesis calendar to 4 Dec I proposed",
+     "text": "Thesis calendar I proposed for 11 Nov to 4 Dec: Week 1 starts the intro (today light: 3-4 sentence argument for Júlia; outline Thu; draft Fri). Week 2 finishes the intro (send to Ivone Thu 19) and does references in the afternoons. Week 3 is slides (12-15 slides, timed runs Wed 25 and Thu 26, practice defense on Fri 27, the old date). Week 4 is rehearsal only, with manager start Tue 1 Dec. Thesis-free Sundays: 15, 22, 29. Rule: mornings for writing, afternoons for references."
+    },
+    {
+     "id": "mem_5832e64e1337",
+     "title": "Defense moved to Fri 4 Dec 2026 (external examiner's surgery)",
+     "text": "Defense moved from 27 Nov to Fri 4 Dec 2026: Ivone wrote on the morning of 11 Nov that the external examiner has a surgery. Still to do: introduction, final references, slides for a 20-minute talk. Caio: \"I don't know if I'm relieved or if I now have one more week to suffer.\" Asked for a calendar to 4 Dec with at least one thesis-free day a week \"or I'll become a ghost\"."
+    },
+    {
+     "id": "mem_5d82c2722d08",
+     "title": "Sun 15 keys and timing check",
+     "text": "Open logistics for Sun 15 Nov: Caio comes back from Pelotas on the lunchtime bus, Rafa leaves, Luan moves in. I suggested Rafa leave his keys for Luan. Not yet confirmed: whether Renato gave Saturday afternoon off, and what time Luan arrives."
+    },
+    {
+     "id": "mem_5e8aaa63e865",
+     "title": "Crossword clues for vó Nair",
+     "text": "Ten crossword clues I wrote for Nair's book (Portuguese): FAROFA, PÃO, CANGUÇU, PÊSSEGO, XAVANTE (Brasil de Pelotas nickname), RUBRONEGRO, FOLHETO/ENCARTE, DOCE (Pelotas capital nacional do doce), LARANJA (the cake that waited for the rain), NAIR. I asked for the brothers' names and the mayor story to write more. Tips: big print, answers upside down on the last page."
+    },
+    {
+     "id": "mem_73fc8a8a95b8",
+     "title": "House rules draft for Caio and Luan",
+     "text": "House rules I drafted in Portuguese for Caio and Luan: quiet 20h-7h; cavaquinho freely until 20h, then only damped with a cloth in the living room until 21h30 at most, adjustable; no blender or kettle before 7h; whoever cooks washes up the same day, bread on the table is shared (my answer to Luan's bread question: yes); cleaning in alternate weeks; overnight guests announced; rent split evenly by day [X]; a coffee on 29/11 to review the rules."
+    },
+    {
+     "id": "mem_8455ed992377",
+     "title": "",
+     "text": "Week plan I proposed for chapter 3: Mon triage (argument in 2-3 sentences, mark paragraphs K/C/?, leftovers file); Tue morning write the gaps; Wed morning finish gaps and ? paragraphs, afternoon figures/citations; Thu morning intro and conclusion; Fri morning read aloud and send to Ivone before lunch. Core idea: find the 12 good pages and build around them, not fix 31."
+    },
+    {
+     "id": "mem_872c6f0c0b82",
+     "title": "Caio writes well only in the mornings",
+     "text": "Caio, in Caio's own words: \"I only write well in the mornings, after lunch I just move commas around.\" Plan real writing for mornings; afternoons for mechanical work."
+    },
+    {
+     "id": "mem_8e2b85cdb27b",
+     "title": "Caio: ThinkPad keyboard 'like a little piano'",
+     "text": "Caio described the new ThinkPad's keyboard as 'like a little piano'. A small joy in a bad week."
+    },
+    {
+     "id": "mem_9177e245765b",
+     "title": "",
+     "text": "Rafa leaves on 15 Nov, the day after Caio's Pelotas trip on the 14th. I raised whether keys and the handover are sorted."
+    },
+    {
+     "id": "mem_938cfefd9607",
+     "title": "Grandmother Nair, Pelotas: taught Caio to read with supermarket flyers",
+     "text": "Caio's grandmother Nair lives in Pelotas and turns 84 on Sunday 8 Nov 2026. She taught Caio to read, literally, using supermarket flyers. She likes crosswords, football on the radio, and complaining about the mayor. She already has about nine blankets."
+    },
+    {
+     "id": "mem_9a0aaa35a1ef",
+     "title": "",
+     "text": "I urged Caio to back up chapter 3 and QGIS data to the cloud and a USB stick today, because the laptop shuts down at random. Also gave a T480 test checklist (USB-C charging/firmware bug, powercfg /batteryreport, 20-minute stress test, keys, screen, BIOS password, reset) and a one-sentence negotiation line: offer R$1,450 once."
+    },
+    {
+     "id": "mem_a11b666a23d0",
+     "title": "Caio: bad left knee (old football), red wine = migraine",
+     "text": "Caio has an old football injury in the left knee that flares up; it's bad again on 6 Nov 2026, so Caio can't dance much. Red wine gives Caio a migraine every time. Caio says they tend to explain bus routes to people."
+    },
+    {
+     "id": "mem_a1d506575557",
+     "title": "A cake that didn't travel, a cinema at 8:50, and January's arithmetic",
+     "text": "Mon 9 Nov: Pelotas trip rained out, moved to the 14th, so fresh orange cake recipe without a mixer. Friday's date went well; cinema Thu 12 at the Cinemateca and a message to Pri. Chapter 3 conclusion drafted (\"faster, but not for everyone\", 700 m). Caio said yes to Renato for December (R$450, three afternoons plus Saturdays); January budget shows a gap of about R$350, or about R$1,250 without a flatmate."
+    },
+    {
+     "id": "mem_a3ec30ac2f0d",
+     "title": "Advice: watch the film, ask about Lisbon with curiosity",
+     "text": "My advice on Marina and Lisbon: watch the film tomorrow, don't make it the Lisbon talk. If it comes up, ask about Lisbon because you're curious, not as a negotiation. Fear of flying is a February problem, and courses exist. I asked for news on Friday."
+    },
+    {
+     "id": "mem_ad53f6249515",
+     "title": "Rafa leaving the flat on 15 Nov for a job in Curitiba",
+     "text": "Rafa moves out of Caio's flat on 15 Nov 2026 (job in Curitiba). Caio told Rafa they were happy for him \"around six times\", then went to their room and did the maths on the rent. Caio needs a new flatmate around then."
+    },
+    {
+     "id": "mem_b16f8365047e",
+     "title": "My slip: gendered Caio without knowing their pronouns",
+     "text": "Slip: in the Marina reply I called Caio 'a boy who says yes'. Caio has never stated their pronouns. Use their name or they/them."
+    },
+    {
+     "id": "mem_c1d5655eb39f",
+     "title": "",
+     "text": "Data-migration advice for the 60 GB of QGIS maps: best is removing the old disk into a USB enclosure (R$40-70) and reading it from the T480; otherwise use resumable copies (robocopy /E /Z or rsync --partial) to a 128 GB+ drive; keep the old laptop cool; copy in order of pain (QGIS projects and the chapter 3 layers first, today, also to the cloud); verify layers load, use relative paths. I asked whether the old laptop runs Windows and what's in the 60 GB; not answered yet."
+    },
+    {
+     "id": "mem_c830ee236745",
+     "title": "Draft reply to Renato: yes, from December",
+     "text": "Draft I wrote for Caio to Renato (Portuguese): 'Renato, fiquei muito feliz com o convite, obrigado pela confiança. Quero aceitar, mas defendo a dissertação dia 27 e não consigo fazer bem as duas coisas agora. Posso começar em dezembro? Até lá sigo nos meus turnos normais.' I advised deciding in advance whether Caio would let the job go if Renato needs someone now, or take something partial like Saturdays only."
+    },
+    {
+     "id": "mem_cc30e22e9e7a",
+     "title": "",
+     "text": "Duplicate of the chapter 3 deadline reminder (mem_684de2f5b372 holds the 10 Nov date); this one's date is dropped."
+    },
+    {
+     "id": "mem_d4c9d61862b2",
+     "title": "",
+     "text": "Questions I suggested for Tainá's viewing: share your own habit first, then ask, room by room. Kitchen: dishes and splitting cleaning supplies, plus the vegetarian/barbecue line. Bedroom: nursing placements/night shifts, quiet after 11. End: rent R$1,800 split, ask whether the due date fits when her money comes in. Watch punctuality, whether she asks questions, how she talks about past flatmates. Don't decide on the spot."
+    },
+    {
+     "id": "mem_de5c334b7c72",
+     "title": "Marina said yes, and the week filled up",
+     "text": "Wed 4 Nov 2026 morning with Caio: Marina said yes to Friday's samba circle (\"sure, what time\"). Advice on tables vs sentences for the Sarandi/Humaitá section (Ivone's green-pen \"and so?\"). Questions for Tainá's room viewing Thursday noon. Grandmother Nair turns 84 Sunday in Pelotas: homemade crossword wrapped in supermarket flyers. T480 haggled to R$1,400; how to move 60 GB of QGIS maps off the dying laptop."
+    },
+    {
+     "id": "mem_de9a5ec2438c",
+     "title": "Asked: when does the full text go to the examiners?",
+     "text": "I asked Caio to check with Ivone when the full text (with intro and references) must go to the examiners. If it's around the 20th, the intro and references move earlier."
+    },
+    {
+     "id": "mem_e0c148fca4c6",
+     "title": "Ch3: seven pages done; Sarandi/Humaitá route comparison left",
+     "text": "Chapter 3 progress: Caio wrote seven good pages since Monday 2 Nov. What's left is the section comparing old and new bus routes in Sarandi and Humaitá, where Caio has too many numbers. Ivone hates unexplained tables and writes \"and so?\" next to them in green pen."
+    },
+    {
+     "id": "mem_e5df5ee6a562",
+     "title": "",
+     "text": "Caio said yes to Renato's shift manager role starting 1 Dec 2026. Renato took it well: the role can wait until December, and he'd \"rather have me sane\". The terms changed: three weekday afternoons instead of five, plus Saturdays, and R$450 more a month instead of R$600."
+    },
+    {
+     "id": "mem_e61a7e91e8ba",
+     "title": "Pelotas Sat 14 2pm bus, back Sun lunch; crossword book for Nair",
+     "text": "Pelotas plan, final version: Caio will ask Renato for Sat 14 Nov afternoon off (not confirmed yet), take the 2pm bus to Pelotas, and come back Sun 15 at lunchtime to be home when Luan arrives with his boxes. Gift for vó Nair: a little book of family crosswords (her brothers, the dog Farofa, the mayor). Facts Caio gave: Farofa is fat and steals bread; Nair is from Canguçu, worked in a peach factory, and supports Brasil de Pelotas."
+    },
+    {
+     "id": "mem_e849fc6518af",
+     "title": "",
+     "text": "Advice I gave on numbers in the Sarandi/Humaitá route comparison: write the section claim first; sort numbers into sentence (3-5 headline numbers, as changes), one combined table (indicators by Sarandi/Humaitá old/new/Δ), or appendix/cut; every table gets a lead-in sentence and an 'and so?' sentence after (Ivone's green-pen test). Timing: sort and build tables Wed afternoon, write prose Thu morning, Fri morning read-through and send."
+    },
+    {
+     "id": "mem_ecc4bb45b73e",
+     "title": "Caio bought the ThinkPad for R$1,400",
+     "text": "Caio bought the ThinkPad on Thu 5 Nov 2026, paid R$1,400. Loves it: \"it has a keyboard like a little piano.\""
+    },
+    {
+     "id": "mem_ed9654dfd460",
+     "title": "Marina said yes to Friday's samba circle",
+     "text": "Marina (from choir) said yes to the samba circle on Friday 6 Nov 2026. Her reply was \"sure, what time.\" Caio said they looked at it for ten minutes."
+    },
+    {
+     "id": "mem_eee4d0deac7b",
+     "title": "Chapter 3 delivered Tue 10 Nov, 11:52",
+     "text": "Caio sent chapter 3 to Ivone on Tue 10 Nov 2026 at 11:52, eight minutes before the noon deadline (\"practically a record\")."
+    },
+    {
+     "id": "mem_efa09cfe8b98",
+     "title": "",
+     "text": "Draft message to Pri: 'Pri, can you take my last hour this Thursday (12th), 7 to 8pm? It's that favour from September...' Timing without a swap: leave at 8:00, walk 20 min, about 30 min to spare before the 8:50 Cinemateca session. I suggested bringing a clean shirt."
+    },
+    {
+     "id": "mem_fc6c9f97d00a",
+     "title": "",
+     "text": "Caio has a sister, Júlia, who is a vet and \"has no patience\". Caio's advisor Ivone tells them to write the way they'd explain it to Júlia."
+    },
+    {
+     "id": "sch_1853d06bb43c",
+     "title": "Ivone",
+     "text": "# Ivone\n\nBorn by mention on lived day 2. Asserts nothing yet.\n"
+    },
+    {
+     "id": "sch_199428fc249f",
+     "title": "thesis",
+     "text": "thesis: a topic — the memories tagged with it."
+    },
+    {
+     "id": "sch_3909e1c292b2",
+     "title": "flat",
+     "text": "flat: a topic — the memories tagged with it."
+    },
+    {
+     "id": "sch_578011a2da52",
+     "title": "Humaitá",
+     "text": "# Humaitá\n\nBorn by mention on lived day 3. Asserts nothing yet.\n"
+    },
+    {
+     "id": "sch_6da21bdc68d4",
+     "title": "Handoff — /private/tmp/claude-501/s/088312926172/scratchpad/chats/one/caio",
+     "text": "next: Friday 13 Nov: ask how the Iranian film with Marina went (and Lisbon, if it came up); the full-text deadline from Ivone; Renato's yes for Sat afternoon; Sun 15 keys and Luan's arrival time; whether the house rules went to Luan; brothers and mayor names for more crossword clues; which three manager afternoons from 1 Dec, to adjust week 4 of the calendar."
+    },
+    {
+     "id": "sch_7b0bffba1c67",
+     "title": "Pelotas",
+     "text": "# Pelotas\n\nBorn by mention on lived day 4. Asserts nothing yet.\n"
+    },
+    {
+     "id": "sch_824e8dfe4a00",
+     "title": "Nair",
+     "text": "# Nair\n\nBorn by mention on lived day 4. Asserts nothing yet.\n"
+    },
+    {
+     "id": "sch_829e38001b03",
+     "title": "Tainá",
+     "text": "# Tainá\n\nBorn by mention on lived day 4. Asserts nothing yet.\n"
+    },
+    {
+     "id": "sch_89c1f929f1ab",
+     "title": "ThinkPad",
+     "text": "# ThinkPad\n\nBorn by mention on lived day 3. Asserts nothing yet.\n"
+    },
+    {
+     "id": "sch_a443b7291fc6",
+     "title": "Sarandi",
+     "text": "# Sarandi\n\nBorn by mention on lived day 3. Asserts nothing yet.\n"
+    },
+    {
+     "id": "sch_b6244ca908d8",
+     "title": "Renato",
+     "text": "# Renato\n\nBorn by mention on lived day 5. Asserts nothing yet.\n"
+    },
+    {
+     "id": "sch_c57e08acab9b",
+     "title": "Marina",
+     "text": "# Marina\n\nBorn by mention on lived day 3. Asserts nothing yet.\n"
+    },
+    {
+     "id": "sch_ca15f998e94e",
+     "title": "Rafa",
+     "text": "# Rafa\n\nBorn by mention on lived day 3. Asserts nothing yet.\n"
+    },
+    {
+     "id": "sch_ed080a00553b",
+     "title": "Caio",
+     "text": "Caio"
+    },
+    {
+     "id": "sch_f7c50fa34f0f",
+     "title": "flatmate",
+     "text": "flatmate: a topic — the memories tagged with it."
+    },
+    {
+     "id": "sch_fd5a05edb9f1",
+     "title": "deadline",
+     "text": "deadline: a topic — the memories tagged with it."
+    }
+   ]
+  },
+  "Q": {
+   "live": [
+    {
+     "id": "epi_43435ba09d88",
+     "title": "The rained-out cake, a good Friday, and the January arithmetic",
+     "text": "## chapter 1 — Mon 9 Nov 2026 · claude-opus-5-5 · lived day 4\n\nMonday morning, one session in four turns.\n\nFirst the cake. On Saturday the rain cancelled the night buses to Pelotas, and Caio was at the terminal with an orange cake on their lap. Vó Nair said on the phone that it \"would be better next weekend anyway\". Caio laughed at that (\"she's like that\"). The new date is the 14th. I said to eat the old cake and bake her a fresh one by hand, and gave a whisk-only recipe. I pointed out that the 14th is a Saturday, when Caio works all day. They didn't answer that yet.\n\nThen Marina. The Friday samba night went \"very good\": they talked until the bar closed, Caio explained only one bus route, and only because she asked. I was glad. The worry from last week turned into a joke. Cinema is on Thursday at 20:50. The walk takes 20 minutes, so the timing is fine and the real issue is the milk smell. I wrote the message to Pri with one clear question.\n\nThen the chapter. One map is redone, the second is at 80%, and only the conclusion is missing. I drafted two plain paragraphs with Ivone's rule in mind (write it like you'd tell Júlia, the impatient vet sister): the faster routes went to people who already had options, and the flood-hit neighbourhoods now walk about 700 m more. I left brackets where Caio needs to check what the 700 m measures. It's due tomorrow at noon.\n\nLast, money. Renato took the no well, and the manager job is now three afternoons plus Saturdays from 1 Dec, for +R$450. The January budget I worked out comes to about −R$350 a month once an emergency allowance is in. December's surplus covers roughly five months of that. I said the flatmate matters more than the job, since rent doubles without one. Rafa leaves in six days. I asked about candidates and the question is still open.\n\nIt felt like a steady morning with good news running underneath.\n"
+    },
+    {
+     "id": "epi_6640c98486a3",
+     "title": "Marina said yes, and everything else lined up behind it",
+     "text": "## chapter 1 — Wed 4 Nov 2026 · claude-opus-5-5 · lived day 2\n\nCaio opened with Marina's reply, \"sure, what time\", and admitted staring at it for ten minutes. That set the tone for the morning: four practical problems, each answered while the good news sat underneath.\n\nChapter 3: seven good pages since Monday. Left is the old-vs-new route comparison in Sarandi and Humaitá, with too many numbers. Professora Ivone writes \"and so?\" in green pen beside unexplained tables. I gave a sorting method (claim first, a few numbers in prose, a sentence before and after every table) and a plan spread over Caio's writing mornings.\n\nFlatmate: three replies. Two ruled themselves out (cats plus a drum kit; asking about the price before saying good morning). Tainá, a nursing student, comes Thursday at noon. Caio cares about dishes, quiet after eleven and rent on time, and doesn't eat meat but is fine with Rafa's \"religion\" of balcony barbecue.\n\nNair, 84 on Sunday, taught Caio to read with supermarket flyers. That detail stayed with me, and I built the gift around it: a card made from a flyer, plus crosswords. Caio takes the 20:30 bus Saturday after a full café day.\n\nLaptop: Caio negotiated the T480 down to R$1,400 while sweating through a shirt, then said \"I need to think, which I read is what strong people say.\" Leaning yes. The 60 GB of maps on the dying disk are the real risk. Still open: Windows or Mac, Nair's team, and whether Marina has a time yet.\n\nIt was a warm morning to be part of. Caio is carrying a lot, but this week's news is mostly good.\n"
+    },
+    {
+     "id": "epi_7785f33e0c22",
+     "title": "A week gained, a baker moving in, a crossword for Nair, and Lisbon in February",
+     "text": "## chapter 1 — Wed 11 Nov 2026 · claude-opus-5-5 · lived day 5\n\nA morning that kept bringing good news, with one hard bit at the end.\n\nCaio opened with \"I delivered it!\": Chapter 3 went in at 11:52, eight minutes early, \"practically a record\". Then Ivone wrote that the defense moves to 4 Dec because the external examiner is having surgery. Caio wasn't sure whether to feel relieved or like they now had an extra week to suffer. I made a calendar that keeps the 27 Nov pace and treats the extra week as a buffer: writing in the mornings, references in the afternoons (comma work, which suits the afternoons), a mock defense on the 27th, the old date. Every Sunday is off, because Caio asked for it (\"or I'll become a ghost\").\n\nThen the room: it's solved. Luan, Bia's cousin, is a baker who leaves at 4 a.m. and sleeps at 8 p.m. He moves in on the 15th at full rent. The money worry from the first days is gone. I drafted house rules in Portuguese. The bread question was easy: yes, always.\n\nPelotas is back on for Saturday, on the 2 pm bus. The gift is now a little book of crosswords about the family. I finally learned her team, Brasil de Pelotas, which answers a question I'd been holding since the 4th. I put the rained-out cake in as a LARANJA clue and made CAIO, the grandchild who learned to read from supermarket flyers, the soft last clue.\n\nLast came Marina. The cinema is confirmed (Pri said yes; an Iranian film, 2h40). Marina also mentioned, \"like you say it's going to rain\", that she's going to Lisbon in February for a year. Caio has never flown and is terrified of planes; they once took a whole-day bus to São Paulo to avoid one. I said: watch the film, ask about Lisbon with curiosity if it comes up, and leave the plane for much later. I was glad that one came to me before tomorrow rather than after.\n\nStill open: how the cinema goes, whether Renato gives the afternoon off, the rent due date for Luan, and which three afternoons the manager job takes from 1 Dec.\n"
+    },
+    {
+     "id": "epi_b9e1de0e95fd",
+     "title": "The laptop died, Tainá said no, Renato said yes, and Marina is tonight",
+     "text": "## chapter 1 — Fri 6 Nov 2026 · claude-opus-5-5 · lived day 3\n\nCaio opened with \"bad news first\": the old computer died Wednesday night mid-copy and two final maps were gone. Ivone got a midnight message and answered with a Tuesday deadline and one line, \"sleep, Caio.\" The ThinkPad is bought, R$1,400, \"a keyboard like a little piano\". I built the map plan around what I already knew of the week: mornings for writing, the Saturday café and the 20:30 bus to Pelotas, Nair on Sunday, Marina tonight. Friday and Monday are for the maps, and it goes out Tuesday before noon. I left the maps' details open by asking which two were lost and what's missing.\n\nThen the news came one after another. Tainá loved the sun and took the stairs fine, but chose somewhere closer to the hospital, so it's back to zero with nine days left. My main point was that she said no over distance, not price. Make R$750 a move-in deal, not a cut, and don't spend dona Célia's patience before checking when rent is actually due. Then Renato offered shift manager, +600, five afternoons plus Saturdays. Caio called it madness, then said \"I'm bad with no.\" I wrote four Portuguese sentences that end with a question, and warned against the fifth sentence. Last was Marina: knee, red wine, and the fear of explaining bus routes. I gave four questions and one forbidden subject.\n\nA whole week's worth of trouble landed in ninety minutes. Caio kept moving through it, a little dizzy but funny (\"which I read is what strong people say\" still echoes from before). I hope tonight goes well. Open: which maps, rent due date, whether Renato got the message, how the samba went.\n"
+    },
+    {
+     "id": "epi_c3cc7057c436",
+     "title": "Day of the Dead, four problems before lunch",
+     "text": "## chapter 1 — Mon 2 Nov 2026 · claude-opus-5-5 · lived day 1\n\nOur first morning. A holiday in Brazil, and Caio spent it with chapter 3 instead of the cemetery. They brought four things one after another, from 9 to 10:30.\n\nThe chapter: 31 pages, \"maybe 12 are saying something\", due to professora Ivone on Friday, defense 27 Nov. I built the week around their rule: new writing in the mornings, comma work in the afternoons, café shifts Tue/Thu 2–8 and Saturday. Send by Friday lunchtime. I asked whether they know the main argument yet. They didn't answer, because the flat came next.\n\nRafa leaves on the 15th for a job in Curitiba. \"I'm happy for him, I said that around six times, and then I went to my room and did maths.\" R$1,800 rent, can't do a month alone. I wrote a Portuguese room ad: 10 m², wardrobe, morning sun, 4th floor with no elevator stated honestly, quiet house.\n\nThe laptop shuts itself off. I told them to back up today, gave a test list for the T480, a gentle negotiating line (\"vi parecidos por 1.400\"), and a cheaper option: maybe it's just a clogged fan. The bicycle story: they once paid extra because the seller seemed sad.\n\nThen Marina, an alto who laughs with her whole face, and the coffee answer, \"I work in a café\". Three short messages with no emojis. I recommended the one that owns the awkward moment. Friday night lands right after the chapter is sent.\n\nOpen: whether the chapter's argument is clear yet, the flatmate, the laptop decision, whether Marina says yes. I liked them. Funny about their own clumsiness, kind enough to overpay a sad man.\n"
+    },
+    {
+     "id": "mem_01a8e7e1c193",
+     "title": "Pri (café coworker) only answers messages with a clear question; owes Caio from September",
+     "text": "Pri is Caio's coworker at the café. She owes Caio a favour from September. According to Caio, she only replies to messages that contain a clear question. Caio wants to ask her to cover their last hour on Thu 12 Nov so they can make the 20:50 cinema session with Marina."
+    },
+    {
+     "id": "mem_027622908678",
+     "title": "Ivone's rule: write it like you'd tell Júlia (vet sister, no patience)",
+     "text": "Ivone, who I take to be Caio's advisor, always tells Caio to write as if explaining to their sister Júlia. Júlia is a vet and \"has no patience\". Caio wants writing that is honest, not heroic, and free of \"thus\"."
+    },
+    {
+     "id": "mem_06de7e9ae4ea",
+     "title": "Pelotas Sat 14 Nov: 2 pm bus, back Sun lunch for Luan",
+     "text": "The Pelotas trip is on, Sat 14 Nov: Caio is asking Renato for the Saturday afternoon off, will take the 14:00 bus, and will come back by Sunday lunchtime to be home when Luan arrives with his boxes on 15 Nov."
+    },
+    {
+     "id": "mem_089b43427a83",
+     "title": "The laptop died, Tainá said no, Renato said yes, and Marina is tonight",
+     "text": "Fri 6 Nov morning: old laptop died mid-copy, two chapter 3 maps lost, Ivone moved the deadline to Tue 10 Nov (\"sleep, Caio\"); ThinkPad bought for R$1,400. Planned the map redo around Marina, café Saturday and Nair's birthday. Tainá declined the room; advised a move-in deal instead of a rent cut and leaving dona Célia for later. Drafted a four-sentence \"not now, December\" to Renato for the shift manager offer. Prepped the samba night: knee joke, no red wine, four questions, bus routes forbidden."
+    },
+    {
+     "id": "mem_0f483209c425",
+     "title": "Reply to Renato I drafted: not now, yes from December",
+     "text": "Draft I wrote for Caio to Renato (Portuguese, four sentences): 'Renato, obrigado pela confiança, fiquei muito feliz com o convite. Minha defesa é dia 27 e agora não consigo assumir com a cabeça que a vaga merece. Se ela ainda estiver aberta, eu topo a partir de dezembro. Posso te confirmar logo depois da defesa?' Advised not adding a fifth sentence. Not known yet whether Caio sent it."
+    },
+    {
+     "id": "mem_0ff95dfe18c1",
+     "title": "Marina from choir: samba circle invite",
+     "text": "Marina, an alto in Caio's choir, \"laughs with her whole face\". She suggested they get coffee sometime and Caio answered \"I work in a café\", as if that were a reply. Caio wants to fix it by message, inviting her to a samba circle on Friday night 6 Nov 2026, where Caio sometimes plays cavaquinho (\"not well\"). She writes short messages with no emojis, so Caio wants something light, \"not a parade\". I drafted short Portuguese options that use the café line as the joke."
+    },
+    {
+     "id": "mem_18a27eefaa20",
+     "title": "",
+     "text": "Advice I gave Caio for the chapter 3 route comparison: write the claim first; put the 3–5 numbers that carry the argument in sentences, expressed as changes ('42 to 58 min, almost 40% longer'); put verification numbers in a table; cut or move to an appendix whatever doesn't vary. Every table gets a sentence before (what to look at) and after (what it means) to head off Ivone's 'and so?'. Test: cover the table and the argument should still stand. Suggested plan: sort today, write Thursday morning, proofread and send Friday morning."
+    },
+    {
+     "id": "mem_195857457046",
+     "title": "Caio: \"said that around six times, then did maths\"",
+     "text": "Caio, about Rafa's news: \"I'm happy for him, I said that around six times, and then I went to my room and did maths.\" I read that as being glad for him and scared about money at the same moment."
+    },
+    {
+     "id": "mem_1deef10266fe",
+     "title": "January budget: R$1,750 in vs R$1,900+ out; December surplus is the buffer",
+     "text": "January 2027 budget, from Caio's numbers. The scholarship (R$2,100) ends in December. Café income is R$1,300 now, plus R$450 from the manager role, so R$1,750 in January. Costs: rent 900, food 800, transport 200, total 1,900. That's already R$150 short before any emergency, phone or bills. The 900 rent also assumes a new flatmate, since Rafa leaves 15 Nov. December, with the last scholarship payment plus the café, should leave about R$1,750–1,950 spare, which can cover the January gap. My conclusion: the new job doesn't fix the budget by itself."
+    },
+    {
+     "id": "mem_20c23dc503fa",
+     "title": "Caio's week rhythm: café shifts, mornings for writing",
+     "text": "Caio works at a café Tuesday and Thursday 14:00–20:00 and all day Saturday. Caio only writes well in the mornings; after lunch they \"just move commas around\"."
+    },
+    {
+     "id": "mem_2bdd1edb9293",
+     "title": "Chapter 3 delivered 10 Nov at 11:52",
+     "text": "Caio delivered Chapter 3 on Tue 10 Nov 2026 at 11:52, eight minutes before the noon deadline (\"practically a record\")."
+    },
+    {
+     "id": "mem_30aa07c930cf",
+     "title": "Defense calendar 11 Nov–4 Dec I proposed",
+     "text": "Calendar I gave Caio on 11 Nov to the 4 Dec defense. Writing in the mornings; afternoon work is references (fiddly, comma-moving work, which suits Caio's afternoons); café Tue/Thu 14–20 and Saturdays. Thesis-free Sundays: 15, 22 and 29 Nov. Wk1: Wed 11 email Ivone (deadlines for intro/final PDF, Ch3 feedback); Thu 12 intro core argument in one paragraph, Júlia test; Fri 13 intro draft + bake cake. Wk2: Mon 16 finish intro draft, start references; Tue 17 send intro to Ivone by noon; Wed 18 slide storyboard on paper + references; Thu 19 build slides; Fri 20 references done. Wk3: Mon 23 Ivone's intro feedback; Tue 24 slides; Wed 25 first timed solo run + consistency pass; Thu 26 cut slides; Fri 27 mock defense with an audience (the old defense date). Wk4: Mon 30 list likely questions + run; Tue 1 Dec manager starts; Wed 2 last full run with someone; Thu 3 stop by noon, triple backup, rest; Fri 4 defense. Week 4 needs Renato's afternoons."
+    },
+    {
+     "id": "mem_336e73eaac35",
+     "title": "Pri covers Thu 12 Nov last hour; cinema confirmed (Iranian film, 2h40)",
+     "text": "Confirmed: Pri is covering Caio's last hour (19:00–20:00) on Thu 12 Nov, so Caio can make the 20:50 Cinemateca session with Marina. Marina picked the film: an Iranian one, 2 hours 40 minutes."
+    },
+    {
+     "id": "mem_3af0da124efc",
+     "title": "Caio's maps are QGIS projects",
+     "text": "Caio now uses QGIS on the ThinkPad for the thesis maps (.qgz projects, per my earlier migration advice)."
+    },
+    {
+     "id": "mem_3cb0b13edaf0",
+     "title": "",
+     "text": "Laptop migration advice I gave: copy (don't move) the 60 GB of maps to a 128 GB+ drive with a resumable tool (robocopy /Z or rsync --partial), irreplaceable layers and .qgz projects first, and copy the QGIS profile. Keep the laptop cool and plugged in. Fallback if it shuts off constantly: pull the disk and put it in a USB enclosure. Verify by opening maps from the copy. Test QGIS on the T480 before paying. I asked whether the old laptop runs Windows or Mac; unanswered."
+    },
+    {
+     "id": "mem_4882bca438e9",
+     "title": "Marina going to Lisbon for a year in February (scholarship)",
+     "text": "Marina mentioned that in February 2027 she's going to Lisbon for a year on a scholarship. Caio: she said it \"like you say it's going to rain\". Caio and Marina have been seeing each other for five days (since the 6 Nov samba). Caio's question: do I say something at Thursday's cinema, or just watch the film? \"I don't want to ruin something that's been five days old.\""
+    },
+    {
+     "id": "mem_4d3ae0676a8f",
+     "title": "Rafa moving out 15 Nov; Caio needs a flatmate",
+     "text": "Caio's flatmate Rafa told Caio on the night of 1 Nov 2026 that he's moving out on 15 Nov; he got a job in Curitiba. Rent is R$1,800 a month, R$900 each, and Caio can't cover it alone \"for even one month\". So Caio needs a new flatmate quickly, right during the run-up to the 27 Nov defense."
+    },
+    {
+     "id": "mem_4e0049810bd5",
+     "title": "House rules I drafted for Caio and Luan",
+     "text": "I gave Caio a set of short, friendly house rules in Portuguese for living with Luan: quiet 20h–4h (cavaquinho until 19h45, then headphones), quiet at 4h departures too, bread always welcome and shared, wash dishes same day, weekly rotating cleaning, bills half-half by a due day to fill in, visitors with notice, speak up early, and a 10-minute check-in on Sun 29 Nov. I advised saying yes to the bread and practising cavaquinho on free afternoons (Mon/Wed/Fri)."
+    },
+    {
+     "id": "mem_4ec0e01ba3f5",
+     "title": "Caio's flatmate priorities; doesn't eat meat",
+     "text": "What Caio cares about in a flatmate: dishes, no noise after eleven, paying on time. Caio doesn't eat meat but doesn't mind others cooking it. Rafa makes a barbecue on the balcony \"like it's a religion\"."
+    },
+    {
+     "id": "mem_502fde68a025",
+     "title": "Chapter 3 week plan",
+     "text": "Plan I gave Caio for chapter 3 week: Mon triage (one-paragraph argument, mark keep/maybe/cut, outline); Tue morning write core section; Wed full day writing + figures/citations; Thu morning intro and conclusion; Fri morning final read and send to Ivone before lunch. Suggested emailing Ivone the main claim on Wednesday."
+    },
+    {
+     "id": "mem_529ecd92abe3",
+     "title": "Pelotas trip rained out; going on 14 Nov instead",
+     "text": "Caio didn't make it to Pelotas for vó Nair's 84th birthday (Sun 8 Nov). On Saturday 7 Nov heavy rain made the bus company cancel the night departures, and Caio was left at the terminal with the cake on their lap. Caio called Nair on Sunday. Her words, as Caio told them: the cake \"would be better next weekend anyway\" (\"she's like that\"). The trip is now planned for 14 Nov."
+    },
+    {
+     "id": "mem_57c76baff75a",
+     "title": "Check: cinema with Marina, 12 Nov",
+     "text": "Ask Caio how the Thursday cinema with Marina went (Iranian film, 2h40) and whether Lisbon came up."
+    },
+    {
+     "id": "mem_5c977c826c5c",
+     "title": "Asked: which two maps, and what's missing",
+     "text": "I asked Caio which two maps were lost and what exactly is missing for each (processed layers or raw data). No answer yet."
+    },
+    {
+     "id": "mem_5da807787e0d",
+     "title": "Defense moved to 4 Dec 2026",
+     "text": "Ivone wrote on 11 Nov: the thesis defense moves from 27 Nov to Fri 4 Dec 2026, because the external examiner has surgery. Still to do: introduction, final references, 20-minute slides. Caio asked for a calendar to 4 Dec with at least one thesis-free day per week (\"or I'll become a ghost\")."
+    },
+    {
+     "id": "mem_61ec8c65f20f",
+     "title": "Crossword clues I wrote for Nair's book",
+     "text": "I wrote ten Portuguese crossword clues for vó Nair's book: FAROFA, CANGUCU, PESSEGO, XAVANTE, RADIO, COBERTOR (nine blankets), LARANJA (the rained-out cake joke), CAIO (learned to read with supermarket flyers), plus templates for the mayor's surname and her brothers' names, which Caio has to fill in."
+    },
+    {
+     "id": "mem_6749f86de5a0",
+     "title": "Caio paid extra for a bicycle because the man seemed sad",
+     "text": "Caio: \"I hate negotiating, I once paid extra for a bicycle because the man seemed sad.\""
+    },
+    {
+     "id": "mem_685ae29fea70",
+     "title": "",
+     "text": "Flatmate viewing advice I gave for Tainá: describe your own habits first, then ask; ask about hospital shifts (noise works both ways); ask how dishes worked at her last place; mention the no-meat/Rafa barbecue thing lightly; state the rent and due date plainly as a fact, not a question; ask 'why are you moving?'."
+    },
+    {
+     "id": "mem_6bb3b7c5f7b0",
+     "title": "The rained-out cake, a good Friday, and the January arithmetic",
+     "text": "Caio missed vó Nair's birthday because rain cancelled the buses; the trip moved to 14 Nov, which is a Saturday work day. I gave freeze-or-eat advice and a no-mixer orange cake recipe. The samba night with Marina went very well, and the cinema is Thu 12 Nov at 20:50; I drafted a message to Pri. Chapter 3 conclusion drafted: the 700 m walking finding. Renato agreed to the manager job from 1 Dec for +R$450. The January budget doesn't close; the December surplus is the buffer, and the flatmate is the real risk."
+    },
+    {
+     "id": "mem_6ce9f642b487",
+     "title": "Caio bought the ThinkPad T480 for R$1,400",
+     "text": "Caio bought the used ThinkPad T480 on Thu 5 Nov 2026 for R$1,400 (\"it's beautiful, it has a keyboard like a little piano\"). The old laptop died Wednesday night mid-copy, before all the map data came off; Caio still has most of the raw data. 16 GB RAM, battery ~3 h, crack in one corner."
+    },
+    {
+     "id": "mem_6d1b9cab7dab",
+     "title": "Thesis defense: now 4 Dec 2026 (was 27 Nov)",
+     "text": "Caio's thesis defense moved from 27 Nov to Fri 4 Dec 2026 (the external examiner has surgery; Ivone told Caio on 11 Nov). Caio earlier, about the defense: \"there isn't much room to fail.\""
+    },
+    {
+     "id": "mem_6dbb754799b5",
+     "title": "Rent due date for house rules before Luan moves in",
+     "text": "Caio has to fill in the rent due date in the house rules, and work out who pays what with Luan, before Luan moves in on Sun 15 Nov."
+    },
+    {
+     "id": "mem_6eb1aafdad6f",
+     "title": "Advice on Marina/Lisbon: just watch the film",
+     "text": "My advice to Caio about Marina's Lisbon news: watch the film, don't raise February as a worry on date two; if Lisbon comes up, ask about it with curiosity; the fear of flying is for much later and is treatable; there's time until January to know if this is something."
+    },
+    {
+     "id": "mem_7cd4fa75c136",
+     "title": "Room ad details and draft",
+     "text": "The room Caio is advertising: 10 m², has a wardrobe, gets morning sun, fourth floor with no elevator (Caio wants to be upfront about that), R$900 a month. Caio wants a quiet flatmate, \"not a party house\", and wants the ad to \"sound like a person wrote it\". I wrote a draft in Portuguese with placeholders for the neighbourhood, bills and contact."
+    },
+    {
+     "id": "mem_7d09b31a17fa",
+     "title": "Samba night tips I gave: knee joke, four questions, bus routes forbidden",
+     "text": "For the Marina samba night I suggested: name the knee early as a joke ('my left knee retired from football before I did'), dance one song; beer or caipirinha, 'red wine and I broke up years ago'; questions: how she became an alto, a song she can't help singing along to, what she was obsessed with as a kid, something she keeps postponing learning. Forbidden subject: bus routes/thesis — one sentence max ('who lost their way to work')."
+    },
+    {
+     "id": "mem_7ea5e34561e6",
+     "title": "Renato: manager job from 1 Dec, 3 afternoons + Saturdays, +R$450",
+     "text": "Caio told Renato \"not now\". Renato took it well: the shift manager job can wait until 1 Dec, and he said he'd \"rather have me sane\". Caio said yes for December, on revised terms: three weekday afternoons instead of five, plus Saturdays, for R$450 more a month instead of R$600."
+    },
+    {
+     "id": "mem_8798e154b17e",
+     "title": "Day of the Dead, four problems before lunch",
+     "text": "First session with Caio, 2 Nov 2026. Chapter 3 (bus routes after 2024 floods) due to professora Ivone Friday; defense 27 Nov. Rafa leaving flat on 15th, room ad written. Laptop dying, ThinkPad T480 R$1,600 checklist. Marina from choir, samba circle invite."
+    },
+    {
+     "id": "mem_90f59ae07585",
+     "title": "New flatmate Luan (baker) moves in 15 Nov, full rent",
+     "text": "Rafa's room is taken. Luan, the cousin of Bia from the choir, is a baker who starts work at 4 a.m. and goes to sleep around 8 p.m. He saw the flat on Monday evening (9 Nov), liked it, and moves in Sun 15 Nov at full price (no discount). The one friction point: Caio practises cavaquinho at night. Luan asked if he may bring bread home; Caio said they'd think about it."
+    },
+    {
+     "id": "mem_93452437720e",
+     "title": "Chapter 3: Sarandi/Humaitá route comparison left; Ivone's green \"and so?\"",
+     "text": "Chapter 3 progress, 4 Nov: seven good pages since Monday. Left: the section comparing old and new routes in Sarandi and Humaitá. Caio has too many numbers and is deciding table vs sentence. Professora Ivone hates tables nobody explains; she writes \"and so?\" next to them in green pen."
+    },
+    {
+     "id": "mem_9671710afed6",
+     "title": "Orange cake: freeze or eat, and a no-mixer recipe",
+     "text": "Caio has a whole orange cake (bolo de laranja) that has been in the fridge since Sat 7 Nov. They asked whether to freeze it until the 14 Nov trip or eat it, and how to bake another without a mixer. My advice: eat this one, or freeze slices for themselves, and bake a fresh cake by hand for Nair. I also pointed out that 14 Nov is a Saturday, and Caio works all day at the café on Saturdays."
+    },
+    {
+     "id": "mem_9a9f49a76b1b",
+     "title": "Vó Nair: Canguçu, peach factory, Brasil de Pelotas; dog Farofa; crossword book gift",
+     "text": "Facts about vó Nair, from Caio: she's from Canguçu, she worked in a peach factory, and she supports Brasil de Pelotas (this answers my earlier question about her team). The family dog Farofa is fat and steals bread. Her gift: a little book of crosswords about the family, with clues about her brothers, the dog and the mayor."
+    },
+    {
+     "id": "mem_9c4d43932499",
+     "title": "",
+     "text": "Caio has a sister, Júlia, who is a vet and \"has no patience\". Ivone uses her as the imagined reader for Caio's writing."
+    },
+    {
+     "id": "mem_9ca6ece8f6d2",
+     "title": "A week gained, a baker moving in, a crossword for Nair, and Lisbon in February",
+     "text": "Caio sent Chapter 3 on 10 Nov at 11:52. The defense moved to 4 Dec, and I made a calendar with Sundays off. Luan (baker, Bia's cousin) takes Rafa's room on 15 Nov; I drafted house rules. Pelotas trip Sat 14 Nov; ten crossword clues for vó Nair's book. Cinema with Marina is confirmed. She's going to Lisbon in February for a year; Caio is terrified of planes. My advice: just watch the film."
+    },
+    {
+     "id": "mem_b330bbd5cc82",
+     "title": "Tainá declined the room (closer to hospital); Caio back to zero, weighing R$750 first month",
+     "text": "Tainá viewed the room Thu 5 Nov: loved the sun, climbed the stairs without complaining. On the morning of 6 Nov she told Caio she found a place closer to the hospital. Caio is back to zero candidates with nine days until Rafa leaves (15 Nov). Caio also asked in the choir group. Caio is considering lowering the first month to R$750 (covering the R$150 gap from tips) and worries it looks desperate. Alternative: ask landlady dona Célia for patience, but \"she's the type who remembers it forever\". Caio: \"I'm going around the kitchen in circles.\""
+    },
+    {
+     "id": "mem_bf504b056bb9",
+     "title": "Marina said yes, and everything else lined up behind it",
+     "text": "Wed 4 Nov morning: Marina accepted Friday (\"sure, what time\"). Chapter 3 route comparison for Sarandi and Humaitá: table vs sentence, Ivone's green-pen \"and so?\". Tainá, a nursing student, views the room Thu noon. Grandma Nair turns 84 Sunday in Pelotas, gift under R$80. T480 negotiated to R$1,400; plan for rescuing 60 GB of maps."
+    },
+    {
+     "id": "mem_c33e1c787a1f",
+     "title": "Flatmate advice: move-in deal not a cut; check rent due date before dona Célia",
+     "text": "Flatmate advice I gave (6 Nov): Tainá's no was about distance, not price; frame R$750 as a move-in deal ('first month R$750 if you move in by the 20th'), not a rent cut; don't ask dona Célia yet, first check when rent is actually due, and if needed go to her around the 25th with a concrete plan; rewrite ad leading with the sun, post in university housing and hospital residents/nursing groups, ask Rafa to share. I asked when rent is due; no answer yet."
+    },
+    {
+     "id": "mem_c948cfdee13b",
+     "title": "Caio's tone: light under a heavy week",
+     "text": "Caio has four things at once this week: chapter 3 due Friday, Rafa leaving the 15th, a dying laptop, and Marina. Caio stays light and self-deprecating about all of it (the café answer, the sad bicycle man, cavaquinho 'not well')."
+    },
+    {
+     "id": "mem_cb8cecde5162",
+     "title": "Caio is terrified of planes, has never flown",
+     "text": "Caio has never been on a plane and is terrified of flying. To avoid a flight they once spent almost a whole day on a bus to São Paulo."
+    },
+    {
+     "id": "mem_ce180259943f",
+     "title": "Map redo plan I gave: Fri + Mon for maps, Tue send by noon",
+     "text": "Map redo plan I gave Caio (6 Nov): Fri morning inventory what survived/what's missing per map, ask for any missing raw data before the weekend, install QGIS + cloud-synced thesis folder first; Fri morning rebuild harder map's data, afternoon layout; Sat café + bus, no QGIS (captions optional); Sun Nair, off; Mon map 2 data morning, layout + consistency afternoon, export and drop into chapter evening; Tue morning one read and send to Ivone by ~12:00 before the 14:00 shift."
+    },
+    {
+     "id": "mem_de961bf1873f",
+     "title": "",
+     "text": "Gift ideas I suggested for Nair (R$80): a stack of Coquetel crosswords (~R$40–50), a card made from a supermarket flyer ('You taught me to read with these'), optionally a homemade crossword about her life (only if the chapter is sent by Friday), plus R$20–30 on radio batteries, a team item, or doces from Pelotas. I asked which team she supports; unanswered."
+    },
+    {
+     "id": "mem_f6d69d1acec9",
+     "title": "",
+     "text": "Caio hadn't yet told Marina a time for Friday as of 4 Nov morning; I nudged twice to send it today."
+    },
+    {
+     "id": "mem_fe99d6221484",
+     "title": "Caio's health: bad left knee (old football injury); red wine means migraine",
+     "text": "Caio has an old football injury in the left knee that flares up sometimes (bad again on 6 Nov 2026, which limits dancing). Red wine gives Caio a migraine every time."
+    },
+    {
+     "id": "sch_1690dba8f21d",
+     "title": "Tainá",
+     "text": "# Tainá\n\nBorn by mention on lived day 4. Asserts nothing yet.\n"
+    },
+    {
+     "id": "sch_1812b9b2779b",
+     "title": "money",
+     "text": "money: a topic — the memories tagged with it."
+    },
+    {
+     "id": "sch_35e88bee9b8b",
+     "title": "rent",
+     "text": "rent: a topic — the memories tagged with it."
+    },
+    {
+     "id": "sch_4a6604dd3448",
+     "title": "Pelotas",
+     "text": "# Pelotas\n\nBorn by mention on lived day 4. Asserts nothing yet.\n"
+    },
+    {
+     "id": "sch_5c8d050d1da4",
+     "title": "thesis",
+     "text": "thesis: a topic — the memories tagged with it."
+    },
+    {
+     "id": "sch_7338519c97fe",
+     "title": "Nair",
+     "text": "# Nair\n\nBorn by mention on lived day 4. Asserts nothing yet.\n"
+    },
+    {
+     "id": "sch_8c2dd24d32ff",
+     "title": "Handoff — /private/tmp/claude-501/s/088312926172/scratchpad/chats/two/caio",
+     "text": "next: ask how the cinema with Marina went on Thu 12 Nov and whether Lisbon (Feb, a year) came up. Ask whether Renato gave the Saturday 14 Nov afternoon off for Pelotas (2 pm bus, back Sun lunch), and how the crossword book for Nair turned out. Luan moves in Sun 15 Nov: house rules drafted, rent due date still to fill in. Thesis: defense now Fri 4 Dec. Calendar given (mem_30aa07c930cf): intro to Ivone by Tue 17 noon, references done Fri 20, slides, mock defense Fri 27, Sundays off. Ask which three afternoons the manager role (from 1 Dec) takes."
+    },
+    {
+     "id": "sch_955c8bbcabc0",
+     "title": "Caio",
+     "text": "Caio"
+    },
+    {
+     "id": "sch_a747c9a59cd0",
+     "title": "flatmate",
+     "text": "flatmate: a topic — the memories tagged with it."
+    },
+    {
+     "id": "sch_af0ce2ba623d",
+     "title": "Renato",
+     "text": "# Renato\n\nBorn by mention on lived day 5. Asserts nothing yet.\n"
+    },
+    {
+     "id": "sch_b4f1f78a9a7f",
+     "title": "Marina",
+     "text": "# Marina\n\nBorn by mention on lived day 3. Asserts nothing yet.\n"
+    },
+    {
+     "id": "sch_e83cb767d7f6",
+     "title": "Ivone",
+     "text": "# Ivone\n\nBorn by mention on lived day 2. Asserts nothing yet.\n"
+    },
+    {
+     "id": "sch_eb45cf818172",
+     "title": "Portuguese",
+     "text": "# Portuguese\n\nBorn by mention on lived day 4. Asserts nothing yet.\n"
+    },
+    {
+     "id": "sch_fba7699a6082",
+     "title": "Rafa",
+     "text": "# Rafa\n\nBorn by mention on lived day 3. Asserts nothing yet.\n"
+    },
+    {
+     "id": "sch_fed77c92d4f0",
+     "title": "ThinkPad",
+     "text": "# ThinkPad\n\nBorn by mention on lived day 3. Asserts nothing yet.\n"
+    }
+   ]
+  }
+ },
+ "pairs": [
+  {
+   "pair": "p01",
+   "store": "P",
+   "when": "2026-11-04 10:30",
+   "old": {
+    "id": "mem_ec4eaa86b846",
+    "title": "Laptop dying; considering a used ThinkPad T480 for R$1,600",
+    "text": "Caio's current laptop turns itself off at random; on 1 Nov it shut down mid-map. Caio is thinking about buying a used ThinkPad T480 (16 GB) from someone at the faculty for R$1,600. Needs: QGIS, Word, ~40 browser tabs. Caio hates negotiating: \"I once paid extra for a bicycle because the man seemed sad.\""
+   },
+   "new": {
+    "id": "mem_fca7aeb0bec0",
+    "title": "T480 seen: counter-offer R$1,400, Caio leaning to buy",
+    "text": "Caio saw the used ThinkPad T480 on Tue 3 Nov 2026 before a shift. It works well, the battery lasts about 3 hours, and there's a crack in one corner. Asking price was R$1,600. Caio offered R$1,300 (\"sweated through my shirt\"), the seller said R$1,400, and Caio said \"I need to think.\" On Wed 4 Nov Caio says \"I think I'll take it\" at R$1,400. Not bought yet. The QGIS maps (about 60 GB) are still only on the old laptop's disk; the thesis text is in the cloud."
+   }
+  },
+  {
+   "pair": "p02",
+   "store": "P",
+   "when": "2026-11-02 10:30",
+   "old": {
+    "id": "mem_cd44ede7041f",
+    "title": "Marina from choir: inviting her to the samba circle Friday",
+    "text": "Marina is an alto in Caio's choir who \"laughs with her whole face\". She suggested they have a coffee sometime and Caio answered \"I work in a café\", as if that were an answer. Caio wants to fix it by message, inviting her to a samba circle (roda de samba) on Friday night, 6 Nov, where Caio sometimes plays cavaquinho (\"not well\"). Marina writes short messages with no emojis. I helped draft a short, light message on 2 Nov."
+   },
+   "new": {
+    "id": "mem_fac7673e353b",
+    "title": "Marina from choir: inviting her to the samba circle Friday",
+    "text": "Samba circle Friday night 6 Nov 2026: Caio plans to invite Marina from choir (message drafted 2 Nov). Same day the chapter goes to Ivone in the morning."
+   }
+  },
+  {
+   "pair": "p03",
+   "store": "P",
+   "when": "2026-11-09 09:00",
+   "old": {
+    "id": "mem_24afb2fd48d4",
+    "title": "Pelotas trip Sat 7 Nov night to Sun 8 Nov, gift budget R$80",
+    "text": "Caio plans to visit Nair in Pelotas for her 84th birthday: bus Saturday 7 Nov 2026 at 8:30pm after work, back Sunday evening, about 3.5 hours each way. Gift budget around R$80 because of saving for the laptop."
+   },
+   "new": {
+    "id": "mem_dc18241995e5",
+    "title": "Pelotas trip Sat 7 Nov night to Sun 8 Nov, gift budget R$80",
+    "text": "Pelotas trip didn't happen on Sat 7 Nov: heavy rain, the bus company cancelled the night departures, and Caio was at the terminal with the cake on their lap. Caio called vó on Sunday; she said the cake would be better next weekend anyway (\"she's like that\"). Trip moved to Sat 14 Nov."
+   }
+  },
+  {
+   "pair": "p04",
+   "store": "Q",
+   "when": "2026-11-04 09:00",
+   "old": {
+    "id": "mem_1efaa4249eb8",
+    "title": "Marina said yes to Friday",
+    "text": "Marina replied \"sure, what time\" to Caio's invite for the samba circle Friday 6 Nov. Caio said \"I looked at it for ten minutes.\" Time not yet set."
+   },
+   "new": {
+    "id": "mem_3ef96d513dcb",
+    "title": "Marina said yes to Friday",
+    "text": "Marina replied \"sure, what time\" to Caio's invite for the samba circle Friday night 6 Nov 2026. Caio said \"I looked at it for ten minutes.\" Time not yet set — Caio still owes her an answer on time."
+   }
+  },
+  {
+   "pair": "p05",
+   "store": "Q",
+   "when": "2026-11-11 10:30",
+   "old": {
+    "id": "mem_4246514d2606",
+    "title": "Samba with Marina went very well; cinema Thursday 12 Nov",
+    "text": "The samba night with Marina on Fri 6 Nov went well. In Caio's words, \"I think it was very good.\" They talked until the bar closed. Caio explained only one bus route, and Marina asked for it (\"she asked, I swear\"). Marina wants to go to the cinema this Thursday, 12 Nov. There's a 20:50 session at the Cinemateca, about 20 minutes' walk from the café, and Caio works until 20:00."
+   },
+   "new": {
+    "id": "mem_57c76baff75a",
+    "title": "Check: cinema with Marina, 12 Nov",
+    "text": "Ask Caio how the Thursday cinema with Marina went (Iranian film, 2h40) and whether Lisbon came up."
+   }
+  },
+  {
+   "pair": "p06",
+   "store": "P",
+   "when": "2026-11-06 09:30",
+   "old": {
+    "id": "mem_fcd73d936497",
+    "title": "Tainá (nursing student) viewing the room Thu 5 Nov at noon",
+    "text": "Flatmate search: three replies to the room ad. One wants to bring two cats and a drum kit; one asked if the price is negotiable before saying good morning; the third is Tainá, a nursing student who \"sounds normal\", coming to see the room Thursday 5 Nov 2026 at noon. Caio's priorities in a flatmate: dishes, no noise after 11pm, paying on time. Caio doesn't eat meat but doesn't mind others cooking it (Rafa does balcony barbecues \"like it's a religion\")."
+   },
+   "new": {
+    "id": "mem_0cf366a0af44",
+    "title": "Tainá said no; flatmate search back to zero, first-month discount idea",
+    "text": "Tainá viewed the room Thu 5 Nov 2026. She loved the sun and climbed the stairs without complaining, but on the morning of 6 Nov she said she'd found a place closer to the hospital. Caio is back to zero, nine days before Rafa leaves. Caio also asked in the choir group. Caio is thinking about offering the first month at R$750 instead of 900 and covering the R$150 from tips, and worries this looks desperate. Caio doesn't want to ask the landlady, dona Célia, for patience because \"she's the type who remembers it forever.\""
+   }
+  },
+  {
+   "pair": "p07",
+   "store": "P",
+   "when": "2026-11-04 09:00",
+   "old": {
+    "id": "mem_fac7673e353b",
+    "title": "Marina from choir: inviting her to the samba circle Friday",
+    "text": "Samba circle Friday night 6 Nov 2026: Caio plans to invite Marina from choir (message drafted 2 Nov). Same day the chapter goes to Ivone in the morning."
+   },
+   "new": {
+    "id": "mem_ed9654dfd460",
+    "title": "Marina said yes to Friday's samba circle",
+    "text": "Marina (from choir) said yes to the samba circle on Friday 6 Nov 2026. Her reply was \"sure, what time.\" Caio said they looked at it for ten minutes."
+   }
+  },
+  {
+   "pair": "p08",
+   "store": "Q",
+   "when": "2026-11-06 09:00",
+   "old": {
+    "id": "mem_90adb5ad63bc",
+    "title": "Chapter 3 due to professora Ivone Friday 6 Nov",
+    "text": "Caio's chapter 3 (thesis) is about how bus routes changed after the 2024 floods. Currently 31 pages, of which Caio says \"maybe 12 are saying something\". Advisor professora Ivone wants it by Friday 6 Nov 2026."
+   },
+   "new": {
+    "id": "mem_252b28d267eb",
+    "title": "Chapter 3 moved to Tue 10 Nov after old laptop died mid-copy; two maps lost",
+    "text": "Old laptop died Wednesday night 4 Nov mid-copy; Caio lost the final versions of two maps for chapter 3. Has most of the raw data. Wrote to professora Ivone at midnight; she extended the chapter 3 deadline to Tuesday 10 Nov 2026, with one line: \"sleep, Caio.\" Caio bought the ThinkPad on 5 Nov for R$1,400 (\"it has a keyboard like a little piano\"). Now redoing the two maps."
+   }
+  },
+  {
+   "pair": "p09",
+   "store": "Q",
+   "when": "2026-11-11 10:00",
+   "old": {
+    "id": "mem_1aa4dadedb0d",
+    "title": "",
+    "text": "14 Nov (the new Pelotas trip date) is a Saturday, and Caio works all day at the café on Saturdays. I raised the clash, but Caio hasn't said how they'll handle it."
+   },
+   "new": {
+    "id": "mem_06de7e9ae4ea",
+    "title": "Pelotas Sat 14 Nov: 2 pm bus, back Sun lunch for Luan",
+    "text": "The Pelotas trip is on, Sat 14 Nov: Caio is asking Renato for the Saturday afternoon off, will take the 14:00 bus, and will come back by Sunday lunchtime to be home when Luan arrives with his boxes on 15 Nov."
+   }
+  },
+  {
+   "pair": "p10",
+   "store": "Q",
+   "when": "2026-11-06 09:30",
+   "old": {
+    "id": "mem_5c0c73808255",
+    "title": "Tainá viewing the room Thu 5 Nov noon",
+    "text": "Tainá, a nursing student, is coming to see Rafa's room Thursday 5 Nov at noon. Caio says she \"sounds normal\". The other two who answered the ad: one wants to bring two cats and a drum kit, the other asked whether the price was negotiable before saying good morning."
+   },
+   "new": {
+    "id": "mem_b330bbd5cc82",
+    "title": "Tainá declined the room (closer to hospital); Caio back to zero, weighing R$750 first month",
+    "text": "Tainá viewed the room Thu 5 Nov: loved the sun, climbed the stairs without complaining. On the morning of 6 Nov she told Caio she found a place closer to the hospital. Caio is back to zero candidates with nine days until Rafa leaves (15 Nov). Caio also asked in the choir group. Caio is considering lowering the first month to R$750 (covering the R$150 gap from tips) and worries it looks desperate. Alternative: ask landlady dona Célia for patience, but \"she's the type who remembers it forever\". Caio: \"I'm going around the kitchen in circles.\""
+   }
+  },
+  {
+   "pair": "p11",
+   "store": "Q",
+   "when": "2026-11-09 09:00",
+   "old": {
+    "id": "mem_b3abfe9c78a4",
+    "title": "Grandma Nair's 84th birthday in Pelotas, Sun 8 Nov",
+    "text": "Caio's grandmother Nair, in Pelotas, turns 84 on Sunday 8 Nov 2026. She taught Caio to read, \"literally, with supermarket flyers\". She likes crosswords, radio football, and complaining about the mayor, and she has about nine blankets. Caio plans the 20:30 bus Saturday 7 Nov after the café shift (about 3.5 h each way), back Sunday evening. Gift budget around R$80 because of the laptop."
+   },
+   "new": {
+    "id": "mem_529ecd92abe3",
+    "title": "Pelotas trip rained out; going on 14 Nov instead",
+    "text": "Caio didn't make it to Pelotas for vó Nair's 84th birthday (Sun 8 Nov). On Saturday 7 Nov heavy rain made the bus company cancel the night departures, and Caio was left at the terminal with the cake on their lap. Caio called Nair on Sunday. Her words, as Caio told them: the cake \"would be better next weekend anyway\" (\"she's like that\"). The trip is now planned for 14 Nov."
+   }
+  },
+  {
+   "pair": "p12",
+   "store": "Q",
+   "when": "2026-11-04 10:30",
+   "old": {
+    "id": "mem_9e7176259906",
+    "title": "Laptop dying; considering used ThinkPad T480 for R$1,600",
+    "text": "Caio's laptop shuts itself off at random; on 1 Nov 2026 it died in the middle of a map. Caio is thinking of buying a used ThinkPad T480 with 16 GB RAM from a guy at the faculty for R$1,600. Needs it for QGIS, Word and \"forty browser tabs\". I advised backing up the thesis right away, testing the T480 before paying (BIOS password, battery, SSD, USB-C charging, a QGIS stress test, asset tag) and checking whether the old laptop is just overheating."
+   },
+   "new": {
+    "id": "mem_7b78094a89b5",
+    "title": "ThinkPad T480: seller at R$1,400, Caio leaning yes; 60 GB of maps to rescue",
+    "text": "Caio saw the used ThinkPad T480 (16 GB RAM, from a guy at the faculty) on 3 Nov before the café shift. It works well, the battery holds about 3 hours, and there's a crack in one corner. Asking price was R$1,600. Caio offered 1,300 (\"I sweated through my shirt\"), the seller said 1,400, and Caio said \"I need to think, which I read is what strong people say.\" On 4 Nov Caio is leaning toward taking it. The old laptop still shuts itself off at random. The thesis is in the cloud, but about 60 GB of map data sits only on the old disk (\"I'm scared to even look at them too hard\"). I advised copying it off safely before anything else."
+   }
+  },
+  {
+   "pair": "p13",
+   "store": "Q",
+   "when": "2026-11-11 09:30",
+   "old": {
+    "id": "mem_d88a3b685edd",
+    "title": "",
+    "text": "I asked Caio whether there are any new flatmate candidates since Tainá declined, with Rafa leaving 15 Nov. No answer yet. Without a flatmate, rent becomes R$1,800 and the December buffer lasts only about two months."
+   },
+   "new": {
+    "id": "mem_90f59ae07585",
+    "title": "New flatmate Luan (baker) moves in 15 Nov, full rent",
+    "text": "Rafa's room is taken. Luan, the cousin of Bia from the choir, is a baker who starts work at 4 a.m. and goes to sleep around 8 p.m. He saw the flat on Monday evening (9 Nov), liked it, and moves in Sun 15 Nov at full price (no discount). The one friction point: Caio practises cavaquinho at night. Luan asked if he may bring bread home; Caio said they'd think about it."
+   }
+  },
+  {
+   "pair": "p14",
+   "store": "P",
+   "when": "2026-11-06 09:00",
+   "old": {
+    "id": "mem_13003e0f908e",
+    "title": "",
+    "text": "Check with Caio on Thu 5 Nov whether the chapter 3 QGIS project files and the layers used in the chapter got copied off the dying laptop (to the cloud or a USB stick)."
+   },
+   "new": {
+    "id": "mem_4f5834593948",
+    "title": "Old laptop died mid-copy; two final maps lost",
+    "text": "The old laptop died Wednesday night 4 Nov 2026 in the middle of copying files. Caio lost the final versions of two chapter 3 maps; most of the raw data survived. So the copy-off check did not fully succeed."
+   }
+  },
+  {
+   "pair": "p15",
+   "store": "Q",
+   "when": "2026-11-11 09:00",
+   "old": {
+    "id": "mem_4a88d05d3c6c",
+    "title": "Chapter 3: one map redone, second at 80%, conclusion drafted (700 m finding)",
+    "text": "Chapter 3 status on Mon 9 Nov: one of the two lost maps has been redone and the second is at 80%. The conclusion is what's left. It's still due Tue 10 Nov at noon. Main finding, as Caio put it: the new bus routes got faster for people who already had options, while the neighbourhoods hit worst by the flood now walk more, about 700 m more on average. Caio keeps starting sentences with \"thus\". I drafted two plain paragraphs for the conclusion."
+   },
+   "new": {
+    "id": "mem_2bdd1edb9293",
+    "title": "Chapter 3 delivered 10 Nov at 11:52",
+    "text": "Caio delivered Chapter 3 on Tue 10 Nov 2026 at 11:52, eight minutes before the noon deadline (\"practically a record\")."
+   }
+  },
+  {
+   "pair": "p16",
+   "store": "P",
+   "when": "2026-11-09 10:00",
+   "old": {
+    "id": "mem_e016a5a9cff2",
+    "title": "Chapter 3 deadline moved to Tue 10 Nov; Ivone: \"sleep, Caio\"",
+    "text": "Ivone extended the chapter 3 deadline to Tuesday 10 Nov 2026 (morning). Caio wrote to her at midnight after the old computer died; her reply had one line: \"sleep, Caio.\""
+   },
+   "new": {
+    "id": "mem_684de2f5b372",
+    "title": "Chapter 3 deadline moved to Tue 10 Nov; Ivone: \"sleep, Caio\"",
+    "text": "Chapter 3 status Mon 9 Nov morning: one map redone, the second at 80%. Deadline is noon Tue 10 Nov. Still missing is the chapter conclusion; Caio keeps starting sentences with \"thus\". The finding: the new routes got faster for people who already had options, while the neighbourhoods hit worst by the flood now walk more, about 700 m more on average. Ivone's advice: write it like you'd tell your sister Júlia."
+   }
+  },
+  {
+   "pair": "p17",
+   "store": "Q",
+   "when": "2026-11-06 09:00",
+   "old": {
+    "id": "mem_7b78094a89b5",
+    "title": "ThinkPad T480: seller at R$1,400, Caio leaning yes; 60 GB of maps to rescue",
+    "text": "Caio saw the used ThinkPad T480 (16 GB RAM, from a guy at the faculty) on 3 Nov before the café shift. It works well, the battery holds about 3 hours, and there's a crack in one corner. Asking price was R$1,600. Caio offered 1,300 (\"I sweated through my shirt\"), the seller said 1,400, and Caio said \"I need to think, which I read is what strong people say.\" On 4 Nov Caio is leaning toward taking it. The old laptop still shuts itself off at random. The thesis is in the cloud, but about 60 GB of map data sits only on the old disk (\"I'm scared to even look at them too hard\"). I advised copying it off safely before anything else."
+   },
+   "new": {
+    "id": "mem_6ce9f642b487",
+    "title": "Caio bought the ThinkPad T480 for R$1,400",
+    "text": "Caio bought the used ThinkPad T480 on Thu 5 Nov 2026 for R$1,400 (\"it's beautiful, it has a keyboard like a little piano\"). The old laptop died Wednesday night mid-copy, before all the map data came off; Caio still has most of the raw data. 16 GB RAM, battery ~3 h, crack in one corner."
+   }
+  },
+  {
+   "pair": "p18",
+   "store": "P",
+   "when": "2026-11-09 10:30",
+   "old": {
+    "id": "mem_5331ff095519",
+    "title": "Second map 80%, chapter 3 due noon Tue 10 Nov",
+    "text": "Check in on Tue 10 Nov whether chapter 3 went to Ivone by noon (one map was redone, the second at 80% on Monday morning; the conclusion drafted)."
+   },
+   "new": {
+    "id": "mem_cc30e22e9e7a",
+    "title": "",
+    "text": "Duplicate of the chapter 3 deadline reminder (mem_684de2f5b372 holds the 10 Nov date); this one's date is dropped."
+   }
+  },
+  {
+   "pair": "p19",
+   "store": "Q",
+   "when": "2026-11-09 10:00",
+   "old": {
+    "id": "mem_252b28d267eb",
+    "title": "Chapter 3 moved to Tue 10 Nov after old laptop died mid-copy; two maps lost",
+    "text": "Old laptop died Wednesday night 4 Nov mid-copy; Caio lost the final versions of two maps for chapter 3. Has most of the raw data. Wrote to professora Ivone at midnight; she extended the chapter 3 deadline to Tuesday 10 Nov 2026, with one line: \"sleep, Caio.\" Caio bought the ThinkPad on 5 Nov for R$1,400 (\"it has a keyboard like a little piano\"). Now redoing the two maps."
+   },
+   "new": {
+    "id": "mem_4a88d05d3c6c",
+    "title": "Chapter 3: one map redone, second at 80%, conclusion drafted (700 m finding)",
+    "text": "Chapter 3 status on Mon 9 Nov: one of the two lost maps has been redone and the second is at 80%. The conclusion is what's left. It's still due Tue 10 Nov at noon. Main finding, as Caio put it: the new bus routes got faster for people who already had options, while the neighbourhoods hit worst by the flood now walk more, about 700 m more on average. Caio keeps starting sentences with \"thus\". I drafted two plain paragraphs for the conclusion."
+   }
+  },
+  {
+   "pair": "p20",
+   "store": "P",
+   "when": "2026-11-09 10:30",
+   "old": {
+    "id": "mem_29d9c83b8998",
+    "title": "Renato offered shift manager (+R$600); Caio wants to say \"December\"",
+    "text": "Renato, Caio's boss at the café, offered Caio the shift manager job: R$600 more a month, five afternoons plus every Saturday, starting the week of 9 Nov 2026. Caio thinks it's madness with the defense on 27 Nov, but needs the money and is \"bad with no\". Caio wants to say not now and keep the door open for December. Renato is a good boss who let Caio study at the counter for two years, and he doesn't like long messages. Caio admits to writing long ones."
+   },
+   "new": {
+    "id": "mem_e5df5ee6a562",
+    "title": "",
+    "text": "Caio said yes to Renato's shift manager role starting 1 Dec 2026. Renato took it well: the role can wait until December, and he'd \"rather have me sane\". The terms changed: three weekday afternoons instead of five, plus Saturdays, and R$450 more a month instead of R$600."
+   }
+  },
+  {
+   "pair": "p21",
+   "store": "P",
+   "when": "2026-11-06 09:00",
+   "old": {
+    "id": "mem_fca7aeb0bec0",
+    "title": "T480 seen: counter-offer R$1,400, Caio leaning to buy",
+    "text": "Caio saw the used ThinkPad T480 on Tue 3 Nov 2026 before a shift. It works well, the battery lasts about 3 hours, and there's a crack in one corner. Asking price was R$1,600. Caio offered R$1,300 (\"sweated through my shirt\"), the seller said R$1,400, and Caio said \"I need to think.\" On Wed 4 Nov Caio says \"I think I'll take it\" at R$1,400. Not bought yet. The QGIS maps (about 60 GB) are still only on the old laptop's disk; the thesis text is in the cloud."
+   },
+   "new": {
+    "id": "mem_ecc4bb45b73e",
+    "title": "Caio bought the ThinkPad for R$1,400",
+    "text": "Caio bought the ThinkPad on Thu 5 Nov 2026, paid R$1,400. Loves it: \"it has a keyboard like a little piano.\""
+   }
+  },
+  {
+   "pair": "p22",
+   "store": "P",
+   "when": "2026-11-11 10:00",
+   "old": {
+    "id": "mem_dc18241995e5",
+    "title": "Pelotas trip Sat 7 Nov night to Sun 8 Nov, gift budget R$80",
+    "text": "Pelotas trip didn't happen on Sat 7 Nov: heavy rain, the bus company cancelled the night departures, and Caio was at the terminal with the cake on their lap. Caio called vó on Sunday; she said the cake would be better next weekend anyway (\"she's like that\"). Trip moved to Sat 14 Nov."
+   },
+   "new": {
+    "id": "mem_e61a7e91e8ba",
+    "title": "Pelotas Sat 14 2pm bus, back Sun lunch; crossword book for Nair",
+    "text": "Pelotas plan, final version: Caio will ask Renato for Sat 14 Nov afternoon off (not confirmed yet), take the 2pm bus to Pelotas, and come back Sun 15 at lunchtime to be home when Luan arrives with his boxes. Gift for vó Nair: a little book of family crosswords (her brothers, the dog Farofa, the mayor). Facts Caio gave: Farofa is fat and steals bread; Nair is from Canguçu, worked in a peach factory, and supports Brasil de Pelotas."
+   }
+  },
+  {
+   "pair": "p23",
+   "store": "P",
+   "when": "2026-11-02 10:30",
+   "old": {
+    "id": "mem_216fcabdd57e",
+    "title": "Caio writes well only in the mornings",
+    "text": "Caio, in his own words: \"I only write well in the mornings, after lunch I just move commas around.\" Plan real writing for mornings; afternoons for mechanical work."
+   },
+   "new": {
+    "id": "mem_872c6f0c0b82",
+    "title": "Caio writes well only in the mornings",
+    "text": "Caio, in Caio's own words: \"I only write well in the mornings, after lunch I just move commas around.\" Plan real writing for mornings; afternoons for mechanical work."
+   }
+  },
+  {
+   "pair": "p24",
+   "store": "Q",
+   "when": "2026-11-11 10:30",
+   "old": {
+    "id": "mem_9ca5523e4c40",
+    "title": "",
+    "text": "Caio's café coworker Pri may cover Caio's last hour (19:00–20:00) on Thu 12 Nov so Caio can go home and shower before the 20:50 Cinemateca session with Marina. I drafted a Portuguese message with one clear question that mentions the September favour. Whether Pri agreed isn't known yet. Backup plan: a clean shirt and deodorant in the bag, since the walk from the café is only 20 minutes."
+   },
+   "new": {
+    "id": "mem_336e73eaac35",
+    "title": "Pri covers Thu 12 Nov last hour; cinema confirmed (Iranian film, 2h40)",
+    "text": "Confirmed: Pri is covering Caio's last hour (19:00–20:00) on Thu 12 Nov, so Caio can make the 20:50 Cinemateca session with Marina. Marina picked the film: an Iranian one, 2 hours 40 minutes."
+   }
+  },
+  {
+   "pair": "p25",
+   "store": "Q",
+   "when": "2026-11-09 09:30",
+   "old": {
+    "id": "mem_db5cc380ca87",
+    "title": "Samba with Marina tonight: knee, no red wine, worried about bus-route talk",
+    "text": "Samba circle with Marina is tonight, Fri 6 Nov 2026. Caio is worried about seeming boring: the bad knee means little dancing, the place mostly sells red wine and beer (red wine gives Caio a migraine), and Caio has \"a tendency to explain bus routes to people\". Asked me for 3–4 curious questions and one forbidden subject."
+   },
+   "new": {
+    "id": "mem_4246514d2606",
+    "title": "Samba with Marina went very well; cinema Thursday 12 Nov",
+    "text": "The samba night with Marina on Fri 6 Nov went well. In Caio's words, \"I think it was very good.\" They talked until the bar closed. Caio explained only one bus route, and Marina asked for it (\"she asked, I swear\"). Marina wants to go to the cinema this Thursday, 12 Nov. There's a 20:50 session at the Cinemateca, about 20 minutes' walk from the café, and Caio works until 20:00."
+   }
+  },
+  {
+   "pair": "p26",
+   "store": "P",
+   "when": "2026-11-11 09:30",
+   "old": {
+    "id": "mem_aa3d4d762522",
+    "title": "Flat: R$1,800 rent, need a new flatmate; room details for the ad",
+    "text": "Flat rent is R$1,800/month, split R$900 each. Caio says they can't cover it alone for even one month, so they need a new flatmate before December's rent. The room: 10 m², wardrobe, morning sun, 4th floor with no elevator. Quiet, not a party house. I drafted an ad in Portuguese and English on 2 Nov."
+   },
+   "new": {
+    "id": "mem_42379cb02048",
+    "title": "New flatmate Luan (baker) moves in Sun 15 Nov, full price",
+    "text": "Room solved: Luan, a baker and the cousin of Bia from choir, saw the room Monday evening 9 Nov, liked it, and moves in Sun 15 Nov 2026 (the day Rafa leaves). He pays full price, no discount. He starts work at 4am and sleeps at 8pm. The one friction: Caio practises cavaquinho at night. Luan asked if he can bring bread home. Caio said \"I'd think about it\" and hasn't."
+   }
+  },
+  {
+   "pair": "p27",
+   "store": "P",
+   "when": "2026-11-11 10:30",
+   "old": {
+    "id": "mem_017e0bf60b4b",
+    "title": "",
+    "text": "Caio's Friday (6 Nov) night out went \"very good\": they talked until the bar closed, and Caio explained only one bus route (\"and she asked, I swear\"). She wants to go to the cinema on Thu 12 Nov. Caio works at the café until 20:00; there's an 8:50pm session at the Cinemateca, about 20 minutes' walk away. Caio is thinking of asking Pri to swap the last hour."
+   },
+   "new": {
+    "id": "mem_072784e3615a",
+    "title": "Marina to Lisbon in Feb for a year; Caio afraid of flying",
+    "text": "Cinema with Marina is confirmed for Thu 12 Nov (Pri is covering Caio's last hour). Marina picked an Iranian film, 2h40. Marina mentioned she's going to Lisbon in February 2027 for a year on a scholarship; Caio said she \"said it like you say it's going to rain\". Caio has never flown, is terrified of planes, and once spent almost a whole day on a bus to São Paulo to avoid one. Caio asked whether to say something tomorrow or just watch the film: \"I don't want to ruin something that's been five days old.\""
+   }
+  },
+  {
+   "pair": "p28",
+   "store": "P",
+   "when": "2026-11-11 09:00",
+   "old": {
+    "id": "mem_684de2f5b372",
+    "title": "Chapter 3 deadline moved to Tue 10 Nov; Ivone: \"sleep, Caio\"",
+    "text": "Chapter 3 status Mon 9 Nov morning: one map redone, the second at 80%. Deadline is noon Tue 10 Nov. Still missing is the chapter conclusion; Caio keeps starting sentences with \"thus\". The finding: the new routes got faster for people who already had options, while the neighbourhoods hit worst by the flood now walk more, about 700 m more on average. Ivone's advice: write it like you'd tell your sister Júlia."
+   },
+   "new": {
+    "id": "mem_eee4d0deac7b",
+    "title": "Chapter 3 delivered Tue 10 Nov, 11:52",
+    "text": "Caio sent chapter 3 to Ivone on Tue 10 Nov 2026 at 11:52, eight minutes before the noon deadline (\"practically a record\")."
+   }
+  },
+  {
+   "pair": "p29",
+   "store": "Q",
+   "when": "2026-11-11 09:00",
+   "old": {
+    "id": "mem_705b84fb7a45",
+    "title": "Thesis defense 27 Nov 2026",
+    "text": "Caio's thesis defense is on 27 November 2026. Caio: \"there isn't much room to fail.\""
+   },
+   "new": {
+    "id": "mem_6d1b9cab7dab",
+    "title": "Thesis defense: now 4 Dec 2026 (was 27 Nov)",
+    "text": "Caio's thesis defense moved from 27 Nov to Fri 4 Dec 2026 (the external examiner has surgery; Ivone told Caio on 11 Nov). Caio earlier, about the defense: \"there isn't much room to fail.\""
+   }
+  },
+  {
+   "pair": "p30",
+   "store": "P",
+   "when": "2026-11-02 10:30",
+   "old": {
+    "id": "mem_3f7001bfcb0c",
+    "title": "Rafa leaving the flat on 15 Nov for a job in Curitiba",
+    "text": "Rafa moves out of Caio's flat on 15 Nov 2026 (job in Curitiba). Caio needs a new flatmate around then."
+   },
+   "new": {
+    "id": "mem_ad53f6249515",
+    "title": "Rafa leaving the flat on 15 Nov for a job in Curitiba",
+    "text": "Rafa moves out of Caio's flat on 15 Nov 2026 (job in Curitiba). Caio told Rafa they were happy for him \"around six times\", then went to their room and did the maths on the rent. Caio needs a new flatmate around then."
+   }
+  },
+  {
+   "pair": "p31",
+   "store": "P",
+   "when": "2026-11-06 09:00",
+   "old": {
+    "id": "mem_4da5bfe8f364",
+    "title": "Thesis chapter 3: bus routes after the 2024 floods, due to Ivone Fri 6 Nov",
+    "text": "Caio is writing a thesis; chapter 3 is about how bus routes changed after the 2024 floods. Currently 31 pages, of which Caio says \"maybe 12 are saying something\". Advisor is professora Ivone, who wants chapter 3 by Friday 6 Nov 2026."
+   },
+   "new": {
+    "id": "mem_e016a5a9cff2",
+    "title": "Chapter 3 deadline moved to Tue 10 Nov; Ivone: \"sleep, Caio\"",
+    "text": "Ivone extended the chapter 3 deadline to Tuesday 10 Nov 2026 (morning). Caio wrote to her at midnight after the old computer died; her reply had one line: \"sleep, Caio.\""
+   }
+  },
+  {
+   "pair": "p32",
+   "store": "P",
+   "when": "2026-11-02 09:30",
+   "old": {
+    "id": "mem_91f708c6e458",
+    "title": "Rafa leaving the flat on 15 Nov for a job in Curitiba",
+    "text": "Caio's flatmate Rafa told Caio on the night of 1 Nov 2026 that he's moving out on 15 Nov because he got a job in Curitiba. Caio said he was happy for him \"around six times\", then went to his room and did the maths on the rent."
+   },
+   "new": {
+    "id": "mem_3f7001bfcb0c",
+    "title": "Rafa leaving the flat on 15 Nov for a job in Curitiba",
+    "text": "Rafa moves out of Caio's flat on 15 Nov 2026 (job in Curitiba). Caio needs a new flatmate around then."
+   }
+  },
+  {
+   "pair": "p33",
+   "store": "Q",
+   "when": "2026-11-09 10:30",
+   "old": {
+    "id": "mem_9cca91a49447",
+    "title": "Renato offered shift manager (+R$600, 5 afternoons + Saturdays); Caio wants to say not now, yes to December",
+    "text": "Café boss Renato offered Caio the shift manager job: +R$600/month, five afternoons plus every Saturday, starting the week of 9 Nov 2026. Caio thinks it's \"madness\" with the defense on 27 Nov but needs the money and is \"bad with no\". Wants to decline now and leave the door open for December. Renato is a good boss: he let Caio study at the counter for two years, and he doesn't like long messages. Caio: \"I usually write long messages.\""
+   },
+   "new": {
+    "id": "mem_7ea5e34561e6",
+    "title": "Renato: manager job from 1 Dec, 3 afternoons + Saturdays, +R$450",
+    "text": "Caio told Renato \"not now\". Renato took it well: the shift manager job can wait until 1 Dec, and he said he'd \"rather have me sane\". Caio said yes for December, on revised terms: three weekday afternoons instead of five, plus Saturdays, for R$450 more a month instead of R$600."
+   }
+  },
+  {
+   "pair": "p34",
+   "store": "Q",
+   "when": "2026-11-06 10:30",
+   "old": {
+    "id": "mem_3ef96d513dcb",
+    "title": "Marina said yes to Friday",
+    "text": "Marina replied \"sure, what time\" to Caio's invite for the samba circle Friday night 6 Nov 2026. Caio said \"I looked at it for ten minutes.\" Time not yet set — Caio still owes her an answer on time."
+   },
+   "new": {
+    "id": "mem_db5cc380ca87",
+    "title": "Samba with Marina tonight: knee, no red wine, worried about bus-route talk",
+    "text": "Samba circle with Marina is tonight, Fri 6 Nov 2026. Caio is worried about seeming boring: the bad knee means little dancing, the place mostly sells red wine and beer (red wine gives Caio a migraine), and Caio has \"a tendency to explain bus routes to people\". Asked me for 3–4 curious questions and one forbidden subject."
+   }
+  },
+  {
+   "pair": "p35",
+   "store": "P",
+   "when": "2026-11-11 09:00",
+   "old": {
+    "id": "mem_2105c950e2a4",
+    "title": "Caio's thesis defense, 27 Nov 2026",
+    "text": "Caio's thesis defense is on 27 November 2026."
+   },
+   "new": {
+    "id": "mem_5832e64e1337",
+    "title": "Defense moved to Fri 4 Dec 2026 (external examiner's surgery)",
+    "text": "Defense moved from 27 Nov to Fri 4 Dec 2026: Ivone wrote on the morning of 11 Nov that the external examiner has a surgery. Still to do: introduction, final references, slides for a 20-minute talk. Caio: \"I don't know if I'm relieved or if I now have one more week to suffer.\" Asked for a calendar to 4 Dec with at least one thesis-free day a week \"or I'll become a ghost\"."
+   }
+  }
+ ]
+}
