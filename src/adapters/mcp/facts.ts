@@ -216,7 +216,7 @@ import {
 import type { ExcerptFocus, FocusedExcerpt } from "./deliberate.js";
 import { partFinder, partTail } from "./facts-part.js";
 import type { FoldPart, PartFacts } from "./facts-part.js";
-import { flattenKeepingBreaks, leftOut, unbroken } from "../../core/excerpt.js";
+import { REQUEST_CHARS, flattenKeepingBreaks, leftOut, mostShown, unbroken } from "../../core/excerpt.js";
 import { isTold } from "../../core/told.js";
 import { MENTION_CUT_REVISE_REASON, pendingKeys, shownBody } from "../../core/self/mentions.js";
 import { TITLE_CUT_REASON, TITLE_RESTORE_REASON } from "../../core/self/deleted-titles.js";
@@ -314,9 +314,6 @@ export const FACTS_MIDDLE_CHARS: readonly number[] = [600, 500];
  * sentence itself, and a memory's end is where a condition often is.
  */
 export const FACTS_FILL_CHARS = 300;
-
-/** The room of a result shown whole in what a page leaves free (`wholeInRoom`): no step, all its words. */
-const WHOLE_CHARS = Number.POSITIVE_INFINITY;
 
 /**
  * How many reminders "also due in this window" lists, by date, before saying
@@ -585,7 +582,7 @@ export interface FactItem {
   readonly mid?: true;
   /** The request `body` leaves out (`ItemCut.asked`). */
   readonly asked?: string;
-  /** All the words, when `body` leaves some out and an answer could hold them: shown instead when few are left out (`FACTS_FILL_CHARS`) or the page has the room (`wholeInRoom`). */
+  /** All the words, when `body` leaves out few enough that they may be shown instead (`FACTS_FILL_CHARS`). */
   readonly full?: string;
   /** How long the words `body` is an excerpt of are (a chapter's own, not its journal's), so what is left out can be counted. */
   readonly wordChars: number;
@@ -2344,7 +2341,7 @@ function factItem(
     ...(excerpt.mid === true ? { mid: true as const } : {}),
     ...(excerpt.match === undefined || excerpt.text.length === flat.length ? {} : { match: excerpt.match }),
     ...(excerpt.asked === undefined ? {} : { asked: unbroken(excerpt.asked) }),
-    ...(flat.length > excerpt.text.length && flat.length <= RECALL_RESULT_CHARS ? { full: unbroken(flat) } : {}),
+    ...(flat.length > excerpt.text.length && flat.length <= mostShown(FACTS_WHOLE_CHARS) + FACTS_FILL_CHARS + REQUEST_CHARS ? { full: unbroken(flat) } : {}),
     ...(short === null ? {} : { short: cutOf(short) }),
     ...(middle.length === 0 ? {} : { middle: Object.fromEntries(middle) }),
     wordChars: flat.length,
@@ -2627,7 +2624,6 @@ function wordsLine(m: FactItem, excerptChars: number, fill: boolean): string {
  * shown whole. `asked`: a request the words shown leave out.
  */
 function shownAt(m: FactItem, excerptChars: number, fill: boolean): { readonly words: string; readonly cut: number; readonly mid: boolean; readonly asked?: string } {
-  if (excerptChars === WHOLE_CHARS && m.full !== undefined) return { words: m.full, cut: 0, mid: false };
   const from: ItemCut = (excerptChars <= RECALL_EXCERPT_CHARS ? m.short : m.middle?.[excerptChars]) ?? m;
   const at: FocusedExcerpt = excerptChars >= RECALL_EXCERPT_CHARS ? { text: from.body, ...(from.mid === true ? { mid: true } : {}) } : refocus(from.body, from.focus, excerptChars, from.mid === true, from.match);
   if (at.text.length === m.wordChars && at.mid !== true) return { words: at.text, cut: 0, mid: false };
@@ -2643,25 +2639,25 @@ function shownAt(m: FactItem, excerptChars: number, fill: boolean): { readonly w
 const NONE_WHOLE: ReadonlySet<FactItem> = new Set();
 
 /**
- * THE ROOM A PAGE LEAVES (2026-12-23; lightly held, revisit). A page stops at
- * the first step where every excerpt fits, and at 700 at the latest, so it often
- * ends well short of `RECALL_RESULT_CHARS`. That room shows results whole, one
- * at a time, the best first; one too long for what is left is passed over.
+ * THE ROOM A STEP LEAVES (2026-12-23; lightly held, revisit). Every excerpt
+ * steps back together, so a page stops at the first step where all of them fit,
+ * with room to spare. That room shows results whole, one at a time, the best
+ * first: those `FACTS_WHOLE_CHARS` shows whole, or with little left
+ * (`FACTS_FILL_CHARS`). So the lowest-ranked are the ones that stay short. One
+ * too long for what is left is passed over.
  * Whole or not at all: a longer excerpt would show more of a memory with its
  * condition ("don't tell Sam", "only if he asks") still left out, and the word
  * list doesn't know every way to put one. Nothing else on the page changes, and
- * nothing it shows is shown less. A journal chapter stays an excerpt (LC1), and
- * so does what an open end added (`FactItem.edge`).
+ * nothing it shows is shown less.
  */
 function wholeInRoom(items: readonly FactItem[], excerptChars: number, fill: boolean, room: number): ReadonlySet<FactItem> {
   const out = new Set<FactItem>();
   // At 0 no words are shown at all: the page has no room to give.
-  if (excerptChars === 0) return out;
+  if (excerptChars === 0 || (excerptChars === FACTS_WHOLE_CHARS && fill)) return out;
   let left = room;
   for (const m of items) {
-    if (m.full === undefined || m.journal || m.edge === true) continue;
-    if (shownAt(m, excerptChars, fill).cut === 0) continue;
-    const more = wordsLine(m, WHOLE_CHARS, fill).length - wordsLine(m, excerptChars, fill).length;
+    if (m.edge === true || shownAt(m, FACTS_WHOLE_CHARS, true).cut > 0 || shownAt(m, excerptChars, fill).cut === 0) continue;
+    const more = wordsLine(m, FACTS_WHOLE_CHARS, true).length - wordsLine(m, excerptChars, fill).length;
     if (more > left) continue;
     left -= more;
     out.add(m);
@@ -2923,7 +2919,7 @@ function beforeLines(r: FactsResult, today: string, excerpt: number, fill: boole
   ];
   // What the open end added past TW1's picks is shown at 300 (HR2, after LC1).
   for (const m of b) {
-    out.push(...itemLines(m, "-", today, whole.has(m) ? WHOLE_CHARS : m.edge === true ? Math.min(excerpt, RECALL_EXCERPT_CHARS) : excerpt, fill, undefined, null));
+    out.push(...itemLines(m, "-", today, whole.has(m) ? FACTS_WHOLE_CHARS : m.edge === true ? Math.min(excerpt, RECALL_EXCERPT_CHARS) : excerpt, fill || whole.has(m), undefined, null));
     const part = parts?.get(m.id);
     if (part !== undefined) out.push(part);
   }
@@ -3017,7 +3013,7 @@ function renderAt(r: FactsResult, today: string, excerpt: number, fill: boolean,
       lines.push("", `${insideIds.size === 0 ? "nothing" : "nothing more"} inside the time asked; outside it, ranked by match:`);
     }
     lines.push("");
-    lines.push(...itemLines(m, first + i + 1, today, whole.has(m) ? WHOLE_CHARS : excerpt, fill, times.get(m.id), asked));
+    lines.push(...itemLines(m, first + i + 1, today, whole.has(m) ? FACTS_WHOLE_CHARS : excerpt, fill || whole.has(m), times.get(m.id), asked));
     const part = parts?.get(m.id);
     if (part !== undefined) lines.push(part);
   });
