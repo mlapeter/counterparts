@@ -1086,8 +1086,11 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   the title says little; the two are shown together or not at all. When more passed, their
   number: `; 1 more newer one in it matched`. Newer is saved later and not about a time more
   than 30 days before the day the first one was learned; the first one's event date is not
-  asked (a trip still to come is cancelled before it). One that matched but is itself in an
-  unsettled pair, disagrees with another or was changed since: no line. One withheld from this
+  asked (a trip still to come is cancelled before it). For one that matched but was
+  changed since, what holds now is named, by the page's own steps and at the match's score;
+  nothing is added when that is the summary above. When it may not be named (not this
+  asker's, held, outside the window, not later), or the one that matched is in an unsettled
+  pair or disagrees with another: no line. A speaker or status nobody recorded is left out. One withheld from this
   asker (held, closed, another project, outside the window) is not hinted at.
   **The page is otherwise the same, byte for byte**: it chooses its step first, and the
   lines have their own room, in page order: the first always, then up to 18% of the page

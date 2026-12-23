@@ -1809,13 +1809,19 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     }
     if (matched.size === 0) return item;
     finder ??= partFinder({ store, zone, pairs: allPairs, nowOf, rows, denied, read, learnedOf: (r) => learnedOf(r, zone), readerOf: (id) => readerOf(store.row(id)), weights: w.weights, ...(ctx.mayShow === undefined ? {} : { mayShow: ctx.mayShow }) });
-    const part = finder(c.id, matched, new Set(item.earlier.flatMap((e) => (e.id === undefined ? [] : [e.id]))), (id) => {
-      // One changed since stands under its newer word, and one corrected is in no index: weighed here by the same words.
-      const live = rows.get(id);
-      const r = live ?? (denied.has(id) ? undefined : (store.row(id) as RecallRow | undefined));
-      if (r === undefined || !(ok === undefined ? window === null || inWindow(r, window, time?.clock ?? null, zone, chapterDates, due) !== null : ok(r))) return false;
-      const score = (live === undefined ? wordsIn(id) : (w.scores.get(id) ?? 0)) + (meaningScore.get(id) ?? 0) + (subjectScore.get(id) ?? 0);
-      return score > 0 && score >= FACTS_WEAK_FRACTION * (inside ? topLived : topAllLived);
+    const within = (id: string): boolean => {
+      const r = rows.get(id) ?? (denied.has(id) ? undefined : (store.row(id) as RecallRow | undefined));
+      return r !== undefined && (ok === undefined ? window === null || inWindow(r, window, time?.clock ?? null, zone, chapterDates, due) !== null : ok(r));
+    };
+    const part = finder(c.id, matched, new Set(item.earlier.flatMap((e) => (e.id === undefined ? [] : [e.id]))), {
+      score: (id) => {
+        // One changed since stands under its newer word, and one corrected is in no index: weighed here by the same words.
+        const live = rows.get(id);
+        if (!within(id)) return null;
+        const score = (live === undefined ? wordsIn(id) : (w.scores.get(id) ?? 0)) + (meaningScore.get(id) ?? 0) + (subjectScore.get(id) ?? 0);
+        return score > 0 && score >= FACTS_WEAK_FRACTION * (inside ? topLived : topAllLived) ? score : null;
+      },
+      within,
     });
     return part === null ? item : { ...item, part };
   };
@@ -2771,8 +2777,12 @@ function partLines(items: readonly FactItem[], today: string, page: number): Map
   for (const m of items) {
     const p = m.part;
     if (p === undefined) continue;
-    const later = p.later === undefined ? "" : `; later: "${p.later.words}"${partTail(p.later)} (${partSaid(p.later, today)})${p.later.more === 0 ? "" : `; ${p.later.more} more newer ${p.later.more === 1 ? "one" : "ones"} in it matched`}`;
-    const line = `   earlier (${partSaid(p, today)}), folded into the memory above on ${shortDate(p.foldedOn, today)}; the memory above is later: ${p.title === undefined ? "" : `${p.title}: `}"${p.words}"${partTail(p)}${later}`;
+    const said = (x: PartFacts): string => {
+      const all = partSaid(x, today);
+      return all === "" ? "" : ` (${all})`;
+    };
+    const later = p.later === undefined ? "" : `; later: "${p.later.words}"${partTail(p.later)}${said(p.later)}${p.later.more === 0 ? "" : `; ${p.later.more} more newer ${p.later.more === 1 ? "one" : "ones"} in it matched`}`;
+    const line = `   earlier${said(p)}, folded into the memory above on ${shortDate(p.foldedOn, today)}; the memory above is later: ${p.title === undefined ? "" : `${p.title}: `}"${p.words}"${partTail(p)}${later}`;
     // One too long for what is left doesn't end it: a shorter one below may still
     // fit, and takes nothing from the better results, whose turn came first.
     if (used > 0 && used + line.length + 1 > most) continue;
@@ -2782,10 +2792,11 @@ function partLines(items: readonly FactItem[], today: string, page: number): Map
   return out;
 }
 
-/** Who said it, whether it is done or only proposed, and when: a folded memory's facts as a result's own lines word them. */
+/** Who said it, whether it is done or only proposed, and when: a folded memory's facts as a result's own lines word them, but for what isn't known. */
 function partSaid(p: PartFacts, today: string): string {
   return [
-    saidWords(p.saidBy, p.status),
+    ...(p.saidBy === null ? [] : [SAID[p.saidBy] ?? p.saidBy]),
+    ...(p.status === null ? [] : [p.status]),
     ...(p.occurredOn === null || p.occurredOn.length === 0 ? [] : [`${happenedWord(p.status)} ${shortDateWithWeekday(p.occurredOn, today)}`]),
     ...(p.learned === null ? [] : [`learned ${shortDate(p.learned, today)}`]),
     ...(p.reader === undefined ? [] : [p.reader]),
