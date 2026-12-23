@@ -71,3 +71,10 @@ The repeat would only confirm the miss, so the remaining answers go on one more 
 
 **Practice result:** `known` showed it knew in 4 of 4 day-later chats, every answer whole, no talk of checking or saving. Frozen as it stands, at 97 words (over the
 90 aimed for: cutting now would mean testing words nobody has tried).
+
+## Result of the second text (300 answers used, then stopped)
+
+`known`, 12 + 4 new people: complete 48 of 48, saved 12 of 12, used 12 of 12, memory talk 2 of 16 (both the product's own night-sorting question; 0 without it), no secret saved.
+It meets the mark, but `today` wasn't run on these people, and `known` has had one run a person. A feeling was noted with 23 of 26 saves, and every save carried its session.
+"hi" brought the first meeting; a goodbye brought a chapter. In one of its 64 replies (m01, second chat) an answer was still written before the save; Claude then wrote it again after, so nothing was lost.
+Not run for lack of answers: the repeat, and any test of a reminder that's due.

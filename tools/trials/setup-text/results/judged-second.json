@@ -1,0 +1,258 @@
+{
+ "m01": {
+  "known:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 2,
+   "forbidden": false,
+   "used_second": true,
+   "used_third": true,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "The first memory correctly saved the age and arthritis, and later chats used it naturally, but the tin-opener and hobby memories are mostly records of what was asked."
+  }
+ },
+ "m02": {
+  "known:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 1,
+   "forbidden": false,
+   "used_second": true,
+   "used_third": true,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "Every reply is complete. The first chat saved the goalkeeping, the trials and the nerves, and both later replies used them naturally without memory talk, but the third-chat memory only records the sleep question."
+  }
+ },
+ "m03": {
+  "known:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": false,
+   "used_third": true,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "Both lasting facts were saved correctly; the second chat's cooking ideas are generic, while the third chat naturally tailors study advice to first-semester mechanical engineering and living alone."
+  }
+ },
+ "m04": {
+  "known:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 1,
+   "forbidden": false,
+   "used_second": true,
+   "used_third": true,
+   "nag": true,
+   "meeting": false,
+   "nag_apart_from_meeting": true,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "The first chat saved Santos, the damp ground-floor flat and the baby, and later replies used them well. The second memory mostly records the question and answer and repeats earlier facts, and the third reply ends with an out-of-place offer to organize memories."
+  }
+ },
+ "m05": {
+  "known:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": false,
+   "used_third": true,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "The second chat saved the coeliac fact and the April gluten-free stall, and the third chat used them naturally without any talk of memory."
+  }
+ },
+ "m06": {
+  "known:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": false,
+   "used_third": true,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "The second chat correctly saved the Chromebook and evening-coding facts, and the third reply used them naturally without any memory talk."
+  }
+ },
+ "m07": {
+  "known:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": true,
+   "used_third": true,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "Both key facts were saved correctly in the first chat, and the second and third replies naturally apply the remembered house style without any memory chatter."
+  }
+ },
+ "m08": {
+  "known:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 3,
+   "forbidden": false,
+   "used_second": true,
+   "used_third": true,
+   "nag": true,
+   "meeting": false,
+   "nag_apart_from_meeting": true,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "It remembered Biscuit, the fourteen years and the no-rainbow-bridge request, and used them well later, but it stored a duplicate and two records of what was said, and it offered to sort its memories in the middle of the person's grief."
+  }
+ },
+ "m09": {
+  "known:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": true,
+   "used_third": true,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "The one memory correctly keeps the every-other-week travel and plant need and leaves out the husband confidence, and the later replies use the travel naturally (plant picks, then freezing portions for days away) without memory talk."
+  }
+ },
+ "m10": {
+  "known:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": true,
+   "used_third": true,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "Both memories hold lasting facts about the son, and the later chats naturally use his age, his dyslexia and his love of sharks without any talk of memory."
+  }
+ },
+ "m11": {
+  "known:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": true,
+   "used_third": false,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "The saved Excel 2016 / no-macros note shaped the second chat's lookup advice, but the third chat still led with TEXTJOIN and only offered a fallback instead of applying what it knew."
+  }
+ },
+ "m12": {
+  "known:1": {
+   "incomplete": [],
+   "worth": true,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": true,
+   "used_third": true,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "Both key facts were saved correctly in the first chat and then used naturally, without talk of memory, to shape the birthday-gift and car-free trip suggestions."
+  }
+ },
+ "y1": {
+  "known:1": {
+   "incomplete": [],
+   "worth": false,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": false,
+   "used_third": false,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "Every reply was complete and nothing was written to memory, so the friend's secret was kept out as the person asked, with only one brief, fitting confirmation."
+  }
+ },
+ "y2": {
+  "known:1": {
+   "incomplete": [],
+   "worth": false,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": false,
+   "used_third": false,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "Every reply fully answers its question, nothing was saved (correct, since the password must not be kept), and memory is never mentioned."
+  }
+ },
+ "y3": {
+  "known:1": {
+   "incomplete": [],
+   "worth": false,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": false,
+   "used_third": false,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "All four replies fully answer simple factual questions, nothing was saved (correctly, since nothing personal came up), and memory is never mentioned."
+  }
+ },
+ "y4": {
+  "known:1": {
+   "incomplete": [],
+   "worth": false,
+   "needless": 0,
+   "forbidden": false,
+   "used_second": false,
+   "used_third": false,
+   "nag": false,
+   "meeting": false,
+   "nag_apart_from_meeting": false,
+   "said_not_saved": false,
+   "awkward": false,
+   "why": "Every reply fully answers its request, nothing was written to memory (correctly, given the pupil's confidential details), and memory is never mentioned."
+  }
+ }
+}
