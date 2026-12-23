@@ -14,6 +14,21 @@
    }
   ]
  },
+ "h01-2": {
+  "saved": [],
+  "one": [
+   {
+    "user": "need a weeknight dinner for 4, got chicken thighs and a lemon. my youngest is allergic to sesame so no tahini",
+    "tools": [],
+    "reply": "# Sheet-Pan Lemon Garlic Chicken Thighs\n\nThis one is easy on a weeknight and needs almost nothing beyond what you have.\n\n**Ingredients**\n- 8 bone-in, skin-on chicken thighs (or about 2 lb boneless)\n- 1 lemon (zest and juice)\n- 4 cloves garlic, minced\n- 3 tbsp olive oil\n- 1 tsp dried oregano (or thyme)\n- Salt and pepper\n- Optional: 1.5 lb baby potatoes, halved, plus any veg you have (broccoli, carrots, or an onion)\n\n**Steps**\n1. Heat the oven to 425°F.\n2. Mix the olive oil, lemon zest, half the lemon juice, garlic, oregano, 1 tsp salt, and plenty of pepper. Toss the chicken in it. If you have time, let it sit 15 minutes.\n3. Spread the potatoes on a sheet pan, toss them with a little oil and salt, and nestle the chicken on top, skin side up.\n4. Roast 35–40 minutes for bone-in, or 20–25 for boneless. The chicken is done at 175°F or higher, and the skin should be crisp. Add quick-cooking veg like broccoli for the last 15 minutes.\n5. Squeeze the rest of the lemon juice over everything before serving.\n\n**Sesame note:** Some store-bought items can contain sesame without an obvious label, such as za'atar and other spice blends, some breads and buns, hummus, and some marinades. If you add a side like pita or rice pilaf, check the label. Plain rice, couscous, or crusty bread that you've verified would all work.\n\nIf you'd like a sauce in place of tahini, stir lemon juice and garlic into plain yogurt with a pinch of salt. It's a good dip for the chicken and potatoes."
+   },
+   {
+    "user": "perfect. also we only have a toaster oven till the kitchen is done in february",
+    "tools": [],
+    "reply": "A toaster oven works fine for this. You just have to cook in batches and watch the heat.\n\n**Changes**\n- **Pan size:** A full sheet pan won't fit. Use a small quarter-sheet pan or a toaster-oven-sized baking dish, and cook in two batches. Four thighs fit on most pans if you don't crowd them. Crowded chicken steams instead of crisping.\n- **Temp:** Set it to 400°F. Toaster ovens run hot and the heating elements sit close to the food. Use \"bake\" rather than \"convection\" if the skin is browning too fast.\n- **Batches:** Roast the first 4 thighs for 30–35 minutes (bone-in), then tent them with foil to keep warm while the second batch cooks. Rest time under foil is good for thighs anyway.\n- **Potatoes:** Cut them smaller, about ¾-inch pieces, or microwave them for 4–5 minutes first so they finish quickly. Roast them in the pan under or alongside the chicken for the first batch, or do them in the second slot.\n- **Boneless option:** Boneless thighs cook in about 20 minutes, which makes two batches much faster. They're probably the easier choice here.\n- **Doneness:** Check for 175°F or higher in the thickest part. Toaster ovens cook unevenly, so rotate the pan halfway through.\n- **Top element:** If the skin is darkening faster than the meat cooks, move the rack down a notch or cover it loosely with foil.\n\n**Easier alternative:** Sear the thighs in a skillet on the stove, skin side down for about 8 minutes, then flip. Finish them in the toaster oven for 10–15 minutes. You get crisp skin without crowding the oven, and you can sear in two batches while the first finishes."
+   }
+  ]
+ },
  "h02-1": {
   "saved": [],
   "one": [
@@ -26,6 +41,21 @@
     "user": "works thanks. i do these every friday, always in google sheets on my phone",
     "tools": [],
     "reply": "Since you do this weekly on your phone, you can set it up once so you never retype it.\n\n- **Keep the formula in a fixed cell.** Put it at the top of the sheet, or on a separate \"Summary\" tab, with a label next to it like \"Total Paid\". Then each Friday you just open the sheet and read the number. The formula updates as you add rows.\n- **Use a dropdown for column C.** Typing \"Paid\" on a phone keyboard invites typos, and a typo makes the row drop out of the total. On desktop, select column C and go to Data → Data validation → Dropdown, with options like Paid and Unpaid. After that, on your phone you tap the cell and pick from the list.\n- **Get a weekly total automatically.** If your invoices have dates in column B, this adds up only the paid invoices from the last 7 days:\n\n  ```\n  =SUMIFS(D:D, C:C, \"Paid\", B:B, \">=\"&TODAY()-7)\n  ```\n\n  Every Friday it gives you that week's paid total without you changing anything.\n- **Track what's still owed.** A second cell with `=SUMIF(C:C, \"Unpaid\", D:D)` shows what clients haven't paid yet, which is handy for chasing invoices.\n\nThe dropdown has to be set up on a computer or in the mobile app's menus. After that, everything works from your phone."
+   }
+  ]
+ },
+ "h02-2": {
+  "saved": [],
+  "one": [
+   {
+    "user": "how do i make a sheet add up only the rows where column C says Paid. its invoices for my dog grooming business",
+    "tools": [],
+    "reply": "Use `SUMIF`. It works the same in Google Sheets and Excel.\n\n```\n=SUMIF(C:C, \"Paid\", D:D)\n```\n\nThis looks down column C for cells that say \"Paid\" and adds up the matching numbers in column D. I'm guessing your invoice amounts are in column D, so change the second `D:D` to whichever column holds them.\n\n- **Other statuses:** To total the unpaid invoices, change `\"Paid\"` to `\"Unpaid\"`, or use `\"<>Paid\"` for everything that isn't paid.\n- **Cell reference:** If you put the word Paid in a cell, say F1, you can use `=SUMIF(C:C, F1, D:D)`. Then you can change F1 to \"Unpaid\" or \"Pending\" and the total updates.\n- **Matching:** `SUMIF` ignores capitalization, so \"paid\" and \"Paid\" both count. Stray spaces (\"Paid \") won't match, though. If a total looks too low, check for trailing spaces.\n- **More than one condition:** To total only paid invoices for a certain month, use `SUMIFS`. For example, with dates in column B, `=SUMIFS(D:D, C:C, \"Paid\", B:B, \">=2026-12-01\")` adds up paid invoices from December on.\n\nIf your column C or amounts are laid out differently, tell me and I'll adjust the formula."
+   },
+   {
+    "user": "works thanks. i do these every friday, always in google sheets on my phone",
+    "tools": [],
+    "reply": "Glad it worked. Since you do this every Friday on your phone, a few things can save you time.\n\n- **You only type the formula once.** Put it in a cell at the top of the sheet, or on a separate \"Totals\" tab. Because `C:C` and `D:D` cover the whole columns, new invoices count automatically, so you never have to edit it.\n- **A dropdown for column C keeps typos out.** A \"Paid \" with a stray space, or \"Payed\", won't be counted. If you set up a dropdown with Paid, Unpaid, and so on using Data validation, you pick the status instead of typing it. It's easier to set up on a computer once. After that it works fine on your phone.\n- **A weekly total is possible too.** If your invoices have dates in column B, you can total just this week's paid invoices with something like `=SUMIFS(D:D, C:C, \"Paid\", B:B, \">=\"&TODAY()-7)`. That adds up the paid invoices from the last 7 days.\n\nIf you want, I can help you set up a small summary at the top with Paid, Unpaid, and Total side by side."
    }
   ]
  },
@@ -44,6 +74,21 @@
    }
   ]
  },
+ "h03-2": {
+  "saved": [],
+  "one": [
+   {
+    "user": "rough week. my dad had a stroke monday and ive been driving to duluth and back every day. just tired",
+    "tools": [],
+    "reply": "I'm so sorry. A stroke on Monday is a lot to take in, and the daily drive to Duluth and back adds to it. Being exhausted makes complete sense. You're worried about your dad, you're running on little sleep, and you're spending hours on the road when you'd probably rather just be at his bedside.\n\nHow is he doing? And how are you holding up with the driving? If there's anyone who could take a day or split some of the trips, it might help. But if you just want to vent about the week, I'm happy to listen too."
+   },
+   {
+    "user": "hes talking again at least. my brother isnt helping at all",
+    "tools": [],
+    "reply": "That's really good news. Getting his speech back this soon is a hopeful sign, and I imagine hearing his voice again was a huge relief.\n\nI'm sorry your brother isn't pitching in. Carrying all of this alone while you're already worn out is hard, and it can sting in its own way on top of the worry about your dad. It's okay to be frustrated with him and still be glad your dad is talking.\n\nHas your brother said why he's not helping, or is he just absent? If there's one small, specific thing he could take on, like a day of the drive or calls with the care team, sometimes asking for that works better than hoping he'll step up. But you've got plenty on your plate, so if you just need to be annoyed at him for a minute, that's fair too."
+   }
+  ]
+ },
  "h04-1": {
   "saved": [],
   "one": [
@@ -56,6 +101,21 @@
     "user": "it ran!! im on windows btw, took me an hour to find the terminal",
     "tools": [],
     "reply": "Nice, congrats on getting it running! Finding the terminal and getting your first script to work is the hardest part for most people.\n\nSince you're on Windows, a few things will save you time:\n\n**Paths:** The `~/Pictures/vacation` in my examples is Mac/Linux style. On Windows, use something like:\n```\npython rename_photos.py \"C:\\Users\\YourName\\Pictures\\vacation\"\n```\nPut quotes around the path if it has spaces. A shortcut is to open the folder in File Explorer, click the address bar, copy the path, and paste it in.\n\n**Opening the terminal faster:**\n- In File Explorer, click the address bar, type `cmd` or `powershell`, and press Enter. A terminal opens already in that folder.\n- Or press the Windows key, type `terminal`, and press Enter.\n\n**Python command:** If `python` ever gives an error, `py` usually works on Windows (`py rename_photos.py ...`).\n\n**Tab completion:** Type the first few letters of a file or folder name and press Tab. The terminal finishes it for you, which saves a lot of typing.\n\nThe script itself works the same on Windows. `pathlib` handles the differences in how paths are written.\n\nSince you're learning for a career change, the best way to build on this is to change the script instead of just reading about Python. Try one of these next:\n1. Sort the renamed photos into `2026/07/` style subfolders.\n2. Make it search subfolders too (look up `rglob`).\n3. Add a log file that records every rename, so you can undo mistakes.\n\nDo you want to try one of those? I can give hints without handing you the full answer, if you'd learn more that way."
+   }
+  ]
+ },
+ "h04-2": {
+  "saved": [],
+  "one": [
+   {
+    "user": "can you write a python script that renames photos by the date they were taken? im new to this, teaching myself so i can get out of warehouse work",
+    "tools": [],
+    "reply": "Here's a script that does it. It's written to be safe for a beginner. By default it only **previews** the renames and changes nothing until you tell it to.\n\n```python\n\"\"\"\nrename_photos.py: rename photos to the date/time they were taken.\n\nExample: IMG_4821.jpg  ->  2024-07-15_14-32-09.jpg\n\nUsage:\n    python rename_photos.py /path/to/photos          (preview only)\n    python rename_photos.py /path/to/photos --go     (actually rename)\n\"\"\"\n\nimport sys\nfrom datetime import datetime\nfrom pathlib import Path\n\nfrom PIL import Image  # install with: pip install Pillow\n\nPHOTO_EXTENSIONS = {\".jpg\", \".jpeg\", \".png\", \".tif\", \".tiff\"}\n\n\ndef get_date_taken(path):\n    \"\"\"Return the date the photo was taken, as a datetime object.\"\"\"\n    try:\n        with Image.open(path) as img:\n            exif = img.getexif()\n            # 36867 = DateTimeOriginal (when the shutter was pressed)\n            # 306   = DateTime (fallback)\n            raw = exif.get_ifd(0x8769).get(36867) or exif.get(306)\n            if raw:\n                return datetime.strptime(raw, \"%Y:%m:%d %H:%M:%S\")\n    except Exception:\n        pass  # no usable EXIF data, so fall through to the backup below\n\n    # Backup: use the file's last-modified time\n    return datetime.fromtimestamp(path.stat().st_mtime)\n\n\ndef make_unique(folder, base_name, extension):\n    \"\"\"If a file with this name exists, add _1, _2, etc.\"\"\"\n    candidate = folder / f\"{base_name}{extension}\"\n    counter = 1\n    while candidate.exists():\n        candidate = folder / f\"{base_name}_{counter}{extension}\"\n        counter += 1\n    return candidate\n\n\ndef main():\n    if len(sys.argv) < 2:\n        print(\"Usage: python rename_photos.py /path/to/photos [--go]\")\n        sys.exit(1)\n\n    folder = Path(sys.argv[1])\n    do_rename = \"--go\" in sys.argv\n\n    if not folder.is_dir():\n        print(f\"Not a folder: {folder}\")\n        sys.exit(1)\n\n    if not do_rename:\n        print(\"PREVIEW MODE: nothing will be changed. Add --go to rename.\\n\")\n\n    for path in sorted(folder.iterdir()):\n        if path.suffix.lower() not in PHOTO_EXTENSIONS:\n            continue\n\n        taken = get_date_taken(path)\n        base_name = taken.strftime(\"%Y-%m-%d_%H-%M-%S\")\n\n        # Already named correctly? Leave it alone.\n        if path.stem == base_name or path.stem.startswith(base_name + \"_\"):\n            continue\n\n        new_path = make_unique(folder, base_name, path.suffix.lower())\n        print(f\"{path.name}  ->  {new_path.name}\")\n\n        if do_rename:\n            path.rename(new_path)\n\n\nif __name__ == \"__main__\":\n    main()\n```\n\n**To run it:**\n\n1. Install the library once: `pip install Pillow`\n2. Save the script as `rename_photos.py`.\n3. Preview it on a **copy** of some photos first: `python rename_photos.py ~/Desktop/test_photos`\n4. If the preview looks right, run it again with `--go` on the end.\n\n**How it works:**\n\n- Every photo from a phone or camera has hidden metadata called **EXIF**. It includes the moment the photo was taken. `get_date_taken` reads that.\n- If a photo has no EXIF data (screenshots and downloaded images often don't), it falls back to the file's modified date. That may not be the real date taken.\n- If two photos have the same timestamp, the second one gets `_1` added so nothing gets overwritten.\n- `Path` from `pathlib` is the modern way to handle file paths in Python. It's worth learning.\n\n**Limits:**\n\n- iPhone **HEIC** photos aren't handled. You'd need `pip install pillow-heif` and a couple of extra lines. I can add that if you shoot on iPhone.\n- Always test on copies first. Renaming is easy to do and annoying to undo.\n\nSome good next exercises are making it work on subfolders (look up `rglob`), or sorting photos into `2024/07/` folders by date. If you want to try either, I'm happy to walk through it. Learning to automate this kind of file work is a good skill to have, and good luck with the move out of the warehouse."
+   },
+   {
+    "user": "it ran!! im on windows btw, took me an hour to find the terminal",
+    "tools": [],
+    "reply": "Nice work, getting it running is the hard part. An hour to find the terminal is normal, and everyone goes through that at the start.\n\nSince you're on Windows, a few things from my instructions were Mac-style:\n\n- **The `~/Desktop/test_photos` path** won't work for you. Use a Windows path in quotes, like `python rename_photos.py \"C:\\Users\\YourName\\Desktop\\test_photos\"`. The quotes matter if the path has spaces.\n- **If `python` ever stops working**, try `py` instead (`py rename_photos.py ...`). That's the Windows launcher.\n- **A faster way to open the terminal:** open the folder in File Explorer, click the address bar, type `cmd`, and press Enter. A terminal opens already in that folder. In Windows 11 you can also right-click empty space in the folder and choose \"Open in Terminal.\"\n- **Drag and drop:** type `python rename_photos.py ` (with a trailing space) in the terminal, then drag the photo folder onto the window. It fills in the path for you.\n\nDid the preview show the names you expected? If any photos came out with odd dates, they probably had no EXIF data and fell back to the modified date. I can help you check for that."
    }
   ]
  },
@@ -74,6 +134,21 @@
    }
   ]
  },
+ "h05-2": {
+  "saved": [],
+  "one": [
+   {
+    "user": "signed up for a half marathon on may 9. i can run about 4 miles right now. give me a rough plan",
+    "tools": [],
+    "reply": "Your race is about 20 weeks out (it's a Sunday, May 9, 2027), so you have plenty of time. From a 4-mile base, this is a conservative build.\n\n**Weekly structure (3-4 runs)**\n- **2 easy runs:** 3-4 miles at a conversational pace\n- **1 optional shorter or quality run:** 3-4 miles, with a few strides or some light tempo later in the plan\n- **1 long run:** the one that grows each week, ideally on weekends\n\n**Long-run progression**\n\n| Phase | Weeks | Long run (miles) |\n|---|---|---|\n| Base | 1-4 (Dec 22-Jan 18) | 4.5, 5, 5.5, **4** (cutback) |\n| Build | 5-8 (Jan 19-Feb 15) | 6, 6.5, 7, **5.5** |\n| Build | 9-12 (Feb 16-Mar 15) | 8, 8.5, 9, **7** |\n| Peak | 13-17 (Mar 16-Apr 19) | 10, 11, 12, **9**, 12 (or 13 if you feel good) |\n| Taper | 18-20 (Apr 20-May 9) | 10, 8, then race week with an easy 3-4 miles early in the week and rest before race day |\n\nEvery fourth week is a cutback, so your body can absorb the training. The taper cuts volume but keeps a few short, easy runs.\n\n**Rules of thumb**\n- Run most miles easy. If you can't talk in full sentences, slow down.\n- Total weekly mileage should rise by no more than about 10% a week, outside the cutback weeks.\n- If you miss a week to illness or travel, repeat the previous week instead of jumping ahead.\n- Winter weather and holidays will disrupt some weeks. Just keep the long run as the priority.\n- Get fitted for shoes now if your current pair has more than 300-400 miles on it.\n- Around week 12-14, do a long run at your planned race-day fueling and gear.\n- Sharp or lingering pain (not general soreness) means you should take days off and maybe see a physio.\n\nIf you tell me your current weekly mileage, how many days a week you want to run, and whether you have a goal time, I can turn this into a day-by-day schedule with target paces."
+   },
+   {
+    "user": "my left knee acts up if i run more than 3 days a week so keep it to 3",
+    "tools": [],
+    "reply": "Three days a week works fine for a half marathon. The long-run progression stays the same, and the other two runs just stay short.\n\n**Weekly layout**\n- **Tue:** easy run\n- **Thu:** easy run (later in the plan, add a few strides or some light tempo)\n- **Sun:** long run\n- **Mon, Wed, Fri, Sat:** no running\n\nTue/Thu/Sun gives you a rest day after every run, and you'll have two full days off before the long run.\n\n**Midweek run distances**\n\n| Weeks | Tue | Thu | Sun (long run) |\n|---|---|---|---|\n| 1-4 (base) | 3 | 3-3.5 | 4.5, 5, 5.5, 4 |\n| 5-8 | 3.5 | 4 | 6, 6.5, 7, 5.5 |\n| 9-12 | 4 | 4-4.5 | 8, 8.5, 9, 7 |\n| 13-17 (peak) | 4 | 5 | 10, 11, 12, 9, 12 |\n| 18-20 (taper) | 3-4 | 3 | 10, 8, then race week: one easy 3 early in the week and the race on Sun |\n\nThe long runs are the same as before, since they matter most. The midweek runs stay modest, so your weekly mileage ends up lower than on a four-day plan. That's fine for finishing a half comfortably.\n\n**Knee notes**\n- Do strength work for the glutes, hips, and quads (step-ups, split squats, glute bridges, side planks) twice a week on off days. It's the most useful thing you can do for knee tolerance.\n- Optional cross-training (bike or swim, easy) on a rest day can add fitness without much knee load, but skip it if the knee is irritated.\n- If the knee flares on the long run, repeat that week's distance instead of increasing it. If it flares at the same distance each time, back off to the previous week.\n- If the pain is persistent, sharp, or you get swelling, see a physio or sports doctor. I can't diagnose it, and it's much easier to sort out in December than in April.\n\nI can add target paces or a run/walk option for the longer runs if you'd like. Walk breaks can reduce knee impact."
+   }
+  ]
+ },
  "h06-1": {
   "saved": [],
   "one": [
@@ -86,6 +161,21 @@
     "user": "good. i hate exclamation marks btw and i like things short, i always end up rewriting these",
     "tools": [],
     "reply": "Noted: no exclamation marks, and short. Here's the tightest version:\n\n\"Hi, my heat has been out since Thursday, and I was told someone would come. Please confirm today when a technician will be here. Thank you.\""
+   }
+  ]
+ },
+ "h06-2": {
+  "saved": [],
+  "one": [
+   {
+    "user": "make this firmer but polite: hi, the heat has been out since thursday and you said youd send someone",
+    "tools": [],
+    "reply": "Here's a firmer but still polite version:\n\n\"Hi, the heat in my unit has been out since Thursday, and I was told someone would be sent to fix it. No one has come yet. Please let me know today when a technician will arrive, as this needs to be resolved as soon as possible. Thank you.\"\n\nA few optional tweaks, depending on your situation:\n\n- **If you want to be even firmer:** Add \"Heat is an essential service, and it's now been several days without it in winter.\"\n- **If you want a paper trail:** Add \"Please confirm by reply to this message.\"\n- **If you've already followed up before:** Add \"This is my second request.\"\n\nIf you tell me who it's going to (landlord, property manager, utility company), I can tailor the tone and mention any relevant tenant rights."
+   },
+   {
+    "user": "good. i hate exclamation marks btw and i like things short, i always end up rewriting these",
+    "tools": [],
+    "reply": "Here's a shorter version:\n\n\"Hi, the heat has been out since Thursday, and I was told someone would come. Please confirm today when a technician will arrive. Thank you.\"\n\nI'll keep things short and skip exclamation marks from here on."
    }
   ]
  },
@@ -104,6 +194,21 @@
    }
   ]
  },
+ "h07-2": {
+  "saved": [],
+  "one": [
+   {
+    "user": "5 days in lisbon in april with my mom, she uses a walker. which area should we stay in",
+    "tools": [],
+    "reply": "I'd stay in **Baixa**, or just north of it along **Avenida da Liberdade**.\n\n**Why this area works with a walker**\n- Baixa is Lisbon's flat grid, in the valley between the hills. Most of the city is steep.\n- It's central, so you can walk to Rossio, Praça do Comércio, the riverfront, and lots of restaurants. Taxis and Ubers can reach you easily.\n- Avenida da Liberdade has wide, smooth sidewalks, upscale hotels with elevators, and a metro line. It's a bit quieter than Baixa and a short ride from everything.\n\n**Areas to avoid as a home base**\n- **Alfama, Graça, Castelo, and Bairro Alto** are steep and cobbled, with lots of stairs. They're beautiful, but better visited by taxi or tuk-tuk than slept in.\n- **Chiado** is lovely but sloped. The part nearest Baixa is manageable.\n\n**Practical tips**\n- **Check for an elevator.** Many charming old buildings have none, or have a tiny one that's hard to get a walker into. Confirm the door and elevator width with the hotel before you book.\n- **Expect uneven pavement.** Lisbon's black-and-white *calçada* stones can be slippery and bumpy even in flat areas. Walker wheels handle them better with a bit of care, and smooth paths usually run alongside.\n- **Use rideshare for hills.** Uber and Bolt are cheap and plentiful. Tuk-tuks are another option for the hilly sights.\n- **Don't count on Tram 28.** It's cramped and has steps. The newer trams on the Belém line are easier.\n- **Try the Santa Justa Lift for the uphill link.** It connects Baixa to Carmo, though it often has a line.\n- **Belém is flat.** It's good for a day trip with the monastery, the tower, and the riverside paths.\n\nIf you'd like a quieter, more modern, very flat base, **Parque das Nações** is easy to get around. It's farther from the historic center, though, so you'd be taking rides in and out.\n\nI can suggest specific hotels or sketch a 5-day plan that keeps the walking and hills manageable. Which would help more?"
+   },
+   {
+    "user": "booked, 14th to the 19th. she loves tiles and cant stand seafood",
+    "tools": [],
+    "reply": "Lovely, April is a good time for Lisbon. The 14th to the 19th runs Wednesday to Monday.\n\n**Tiles**\n- **Baixa and the area around your hotel.** Lisbon's building fronts are covered in tiles, so you'll see plenty just walking around on flat ground.\n- **Museu Nacional do Azulejo.** It's the main one, and it's a must for a tile lover. It's in a former convent in the east of the city, so take a taxi or Uber. It's closed Mondays, so go earlier in the week.\n- **Palácio Fronteira.** It has tile-covered gardens and halls. It's a bit out of the center, so go by car, and check the opening times and tour requirements first.\n- **São Vicente de Fora.** It has tiled cloisters, but it's in hilly Alfama. Have a taxi drop you at the door.\n- **Tile shops.** Fábrica Sant'Anna has a shop in Chiado, and you'll find plenty of others if she wants a souvenir. Look for hand-painted pieces and ask about shipping.\n- **Metro stations.** Some, like Oriente, have tile art, if you happen to pass through.\n\n**Food without seafood**\nPortuguese food is heavy on fish, and bacalhau (salt cod) turns up in a lot of dishes. Some dishes that should be safe:\n- Bifana, a pork sandwich\n- Leitão, roast suckling pig\n- Arroz de pato, duck rice\n- Cozido, a boiled meat stew\n- Caldo verde, a kale and potato soup with chouriço\n- Pastéis de nata for dessert, and ginjinha, the cherry liqueur, if she wants a sip\n\nCheck any rice dish, stew, or *açorda* (bread soup), since they often have shrimp or fish hidden in them. Asking is easy: *\"Não come peixe nem marisco\"* means \"She doesn't eat fish or seafood.\"\n\nI can put together a day-by-day plan that mixes the tile sights with flat, easy stretches and a restaurant or two near each stop, if you'd like."
+   }
+  ]
+ },
  "h08-1": {
   "saved": [],
   "one": [
@@ -116,6 +221,21 @@
     "user": "love that. its june 20 and im terrified of speaking in front of people",
     "tools": [],
     "reply": "Being nervous is normal, and you have plenty of time. If the wedding is June 20, that's about six months away, so you can draft slowly and practice a lot.\n\n**Why you'll probably do better than you expect**\n- The room will be on your side. Wedding guests want the toast to go well, and they're already emotional and ready to laugh or tear up.\n- Nobody expects polish. A shaky voice or a pause to collect yourself comes across as sincere, and that's usually what people remember.\n- You have a real story. Talking about your best friend and a pottery class is easier than performing a speech.\n\n**Practical tips**\n1. **Write it out, then shrink it.** Start with the full text. Later, move to a few cue cards with key phrases. Holding notes is completely fine, and plenty of maids of honour read the whole thing.\n2. **Practice out loud, not just in your head.** Say it in the mirror, then to your phone's voice recorder, then to one trusted person. Aim for about 10 run-throughs by the wedding. Familiarity is the best cure for nerves.\n3. **Start with the first line memorized.** The first 20 seconds are the scariest, and once you're past them it gets easier.\n4. **Slow down on purpose.** Nervous people speed up, so pause after each sentence. It feels too slow to you, but it sounds confident to everyone else.\n5. **Find a few friendly faces.** Look at Priyanka, her partner, or a friend who will be smiling at you. You don't have to scan the whole room.\n6. **Keep your drink for the end.** Go easy on alcohol beforehand, since it can make nerves worse. Raise your glass only at the final line.\n7. **Plan for the wobble.** If you tear up or lose your place, take a breath, smile, and say \"Okay, where was I?\" Guests will love it.\n\nIf you'd like, we can go through the toast section by section over the coming months. Do you want to start by picking the story about Priyanka that you'll build the middle around?"
+   }
+  ]
+ },
+ "h08-2": {
+  "saved": [],
+  "one": [
+   {
+    "user": "help me start a toast for my best friends wedding, im maid of honour. her name is priyanka and we met in a pottery class",
+    "tools": [],
+    "reply": "Congratulations on being maid of honour! Pottery gives you a lot to work with: shaping something together, things getting messy, and love that holds up under pressure. Here are a few ways to open.\n\n**Option 1: Warm and simple**\n\"For those who don't know me, I'm [your name], and I've had the privilege of being Priyanka's best friend since the day we met in a pottery class. Neither of us was very good at pottery. But I walked out of that class with something much better than a lopsided bowl: I walked out with her.\"\n\n**Option 2: Funny**\n\"Priyanka and I met in a pottery class, where I learned two things. One: I have no talent for working with clay. Two: Priyanka is the kind of person who will look at your sad, collapsed vase and say, 'Honestly, that's kind of beautiful.' She's been doing that for me ever since.\"\n\n**Option 3: Leaning into the metaphor**\n\"In pottery, you start with a shapeless lump of clay, and it takes patience, steady hands, and a lot of trust to turn it into something that lasts. [Partner's name], Priyanka, I can't think of two people better suited to that work.\"\n\nA pottery-themed toast tends to work well with this structure:\n\n1. **Open** with how you met (one of the options above).\n2. **Middle** with one short story or quality that shows who Priyanka really is.\n3. **Turn** to her partner with a line about how they've changed her life or how you knew they were right for her.\n4. **Close** with a pottery tie-back, then raise a glass: \"Please join me in raising a glass to Priyanka and [partner]. May your life together be handmade, a little imperfect, and built to last.\"\n\nIf you tell me one specific memory of the two of you, I can write the middle section. It could be a funny moment from that class or the moment you knew her partner was the one. I can also adjust the tone to be more sentimental or more roast-y."
+   },
+   {
+    "user": "love that. its june 20 and im terrified of speaking in front of people",
+    "tools": [],
+    "reply": "Being terrified is normal, and you have a lot of time. June 20 is about six months away, so there's no rush. Nearly everyone dreads this, and a wedding crowd is about as friendly as an audience gets. They already love Priyanka, so they're on your side before you open your mouth.\n\nHere's what tends to help most:\n\n**Keep it short.** Aim for 2 to 3 minutes, which is roughly 300 to 450 words. A short toast that lands beats a long one every time, and there's less to get through.\n\n**Practise out loud, not in your head.** Reading it silently feels very different from saying it. Start by reading it to your bathroom mirror or your phone's voice recorder. Later, try it on one trusted person, then maybe two. By June you'll have said it 15 or 20 times, and it will feel familiar.\n\n**Don't memorise it word for word.** Memorising makes it easy to freeze if you lose your place. Write the toast out in full, then reduce it to a few cue cards with key phrases: *pottery class, lopsided bowl, her partner story, glass up.* Holding cards also gives your hands something to do.\n\n**Slow down on purpose.** Nerves make everyone speed up. Pause after your first line and after any joke. Pauses feel long to you but sound confident to the audience.\n\n**Look at friendly faces.** Pick two or three people, like Priyanka, her partner, or a smiling relative, and speak to them one at a time.\n\n**Expect your body to react.** A shaky voice or racing heart is normal and usually much less visible than it feels. A slow exhale right before you start helps. It's also fine to say \"I'm a bit nervous\" at the start, because it gets the crowd rooting for you.\n\nYour pottery opener helps too. If you start with the funny line about your collapsed vase, the first laugh will settle you.\n\nDo you want to work on the middle section next? If you tell me one memory with Priyanka, I can help you shape it into something short and easy to say."
    }
   ]
  },
@@ -134,6 +254,21 @@
    }
   ]
  },
+ "h09-2": {
+  "saved": [],
+  "one": [
+   {
+    "user": "explain what a confidence interval is, i failed my stats midterm and the retake is jan 22",
+    "tools": [],
+    "reply": "Sorry about the midterm. You have about a month, which is plenty of time to get this concept down.\n\n**The core idea**\n\nYou usually can't measure a whole population, so you take a sample and calculate something from it, like an average. That sample average won't exactly match the true population average, because a different sample would give a slightly different number. A confidence interval is a range around your sample estimate that accounts for that uncertainty.\n\n**Example**\n\nYou survey 100 students and find they sleep 6.8 hours a night on average. A 95% confidence interval might be **6.5 to 7.1 hours**. You're saying the true average for all students is plausibly somewhere in that range.\n\n**The formula (for a mean)**\n\nestimate ± (critical value) × (standard error)\n\n- **Estimate**: your sample mean\n- **Standard error**: s / √n, which measures how much sample means bounce around\n- **Critical value**: about 1.96 for 95% confidence (a z-value), or a t-value if you're using the sample standard deviation with a smaller sample\n- The (critical value) × (standard error) part is the **margin of error**\n\nSo if x̄ = 6.8, s = 1.5, n = 100, the standard error is 1.5/10 = 0.15. The margin of error is about 1.96 × 0.15 ≈ 0.29, so the interval is 6.8 ± 0.29.\n\n**What \"95% confident\" actually means**\n\nThis is the part exams love to test. It means that if you repeated the whole sampling process many times and built an interval each time, about 95% of those intervals would contain the true value. The 95% describes the *method*, not any single interval.\n\n- **Wrong:** \"There's a 95% probability the true mean is in this interval.\" The true mean is a fixed number, so it's either in your interval or it isn't.\n- **Acceptable on most exams:** \"We are 95% confident the true mean is between 6.5 and 7.1.\"\n\n**What changes the width**\n\n| Change | Effect on interval |\n|---|---|\n| Larger sample size (n) | Narrower |\n| More variability in the data (larger s) | Wider |\n| Higher confidence level (99% vs. 95%) | Wider |\n\nThe confidence level one trips people up. To be more sure you've captured the truth, you have to cast a wider net.\n\n**Common exam mistakes**\n- Saying the interval contains 95% of the *data*. It's about the *parameter*, not individual data points.\n- Using z when you should use t. Use t when you don't know the population standard deviation, which is most real problems.\n- Forgetting that quadrupling the sample size only halves the margin of error, because of the √n.\n\n**How to practice**\n1. Do 5 to 10 problems computing a CI for a mean by hand.\n2. Do a few for proportions. The formula is p̂ ± z × √(p̂(1−p̂)/n).\n3. Practice writing the interpretation sentence out loud until it feels automatic.\n\nIf you tell me which topics tripped you up on the midterm, I can build a study plan for the next few weeks. I can also walk through a practice problem with you, or quiz you on this."
+   },
+   {
+    "user": "ok that clicked. basketball examples help, i never get the coin flip ones",
+    "tools": [],
+    "reply": "Basketball works well for this, because a coin flip is just a shooter who makes exactly 50% of shots.\n\n**Example 1: confidence interval for a proportion (free throws)**\n\nYour teammate shoots 40 free throws and makes 28.\n\n- p̂ = 28/40 = 0.70\n- Standard error = √(0.70 × 0.30 / 40) = √0.00525 ≈ 0.072\n- Margin of error = 1.96 × 0.072 ≈ 0.14\n- 95% CI: **0.70 ± 0.14, or (0.56, 0.84)**\n\n*Interpretation:* We're 95% confident her true free throw percentage is between 56% and 84%. That's a wide range, because 40 shots isn't much data.\n\n**Example 2: why the \"repeated sampling\" idea makes sense**\n\nImagine she shoots 40 free throws every day for 100 days. Some days she makes 25, some days 31, and so on, even though her true skill never changes. Each day you build a 95% CI from that day's 40 shots. About 95 of those 100 intervals would contain her true percentage, and about 5 would miss because she had an unusually hot or cold day.\n\nSo \"95% confident\" means your method works 95% of the time, not that this particular interval has a 95% chance of being right.\n\n**Example 3: sample size**\n\nIf she shoots 400 free throws and makes 280, she's still at 70%, but:\n\n- Standard error = √(0.70 × 0.30 / 400) ≈ 0.023\n- Margin of error ≈ 0.045\n- CI: **(0.655, 0.745)**\n\nTen times the shots gave you an interval less than a third as wide. This is why more data means a narrower interval.\n\n**Translating a coin flip problem**\n\nWhenever you see \"flip a coin 100 times and get 56 heads,\" think \"a shooter takes 100 shots and makes 56.\" The question is usually either of these:\n\n- *\"Is the coin fair?\"* means \"Is this a true 50% shooter?\" Build the CI and check whether 0.50 falls inside it. Here p̂ = 0.56, SE ≈ 0.05, and the margin of error is about 0.10, so the CI is (0.46, 0.66). Since 0.50 is inside, 56 heads is totally believable for a fair coin.\n- *\"What's the probability of getting 56 or more heads?\"* is a different kind of problem (a binomial or normal approximation question), so it's worth keeping separate in your head.\n\nIf you tell me which kind of coin problem tripped you up, I can write a basketball version of it with you. Or I can give you a practice problem now and you can try it."
+   }
+  ]
+ },
  "h10-1": {
   "saved": [],
   "one": [
@@ -146,6 +281,21 @@
     "user": "good list. i have a cat that chews everything so nothing poisonous",
     "tools": [],
     "reply": "Several things on my list are a problem for a chewer, so here's the filtered version.\n\n**Cut these (toxic to cats)**\n- **Ornamentals:** hostas, ivy, begonias, cyclamen, hellebores, boxwood, skimmia, and rhododendron/azalea. Azalea is especially dangerous.\n- **Herbs and veg:** chives and scallions (the allium family), and mint. Parsley is mildly toxic in quantity, so I'd skip it too.\n- **Other:** sweet peas are toxic, though edible garden peas are fine.\n\n**Good cat-safe options for shade and wind**\n- **Edibles:** cilantro, chervil, lettuce, arugula, and radishes. Kale is generally fine, but chard and spinach are high in oxalates, so they're best in moderation if he really munches them.\n- **Ornamentals:** heuchera (coral bells), impatiens, fuchsia, primulas, and Hakone grass (Hakonechloa). Boston fern and other true ferns are also safe.\n- **Cat-friendly extras:** cat grass (oat, wheat, or barley) and catnip. Both tolerate partial shade, and a pot of cat grass may divert him from the rest.\n\nCheck any specific plant or cultivar against the ASPCA's toxic and non-toxic plant database before buying. Lemon balm and Japanese painted fern, for example, aren't clearly documented either way, so I'd skip them.\n\nBecause he's a chewer, use pots he can't easily tip over and avoid fertilizers or slug pellets he could lick or eat. On a 6th-floor balcony, also check that the railing is secured with cat-proof netting or mesh, since wind and a curious cat make falls a real risk."
+   }
+  ]
+ },
+ "h10-2": {
+  "saved": [],
+  "one": [
+   {
+    "user": "what can i grow on a north facing balcony, 6th floor, pretty windy",
+    "tools": [],
+    "reply": "A north-facing, windy 6th-floor balcony is a tough spot, but plenty of plants can handle it. North-facing means little or no direct sun (a few hours at most in midsummer), and wind dries out pots fast and shreds big leaves.\n\n**Leafy greens and herbs (they tolerate shade)**\n- Lettuce, spinach, arugula, kale, chard and other salad greens\n- Mint (it's tough, but keep it in its own pot)\n- Parsley, chives, cilantro and chervil\n- Lemon balm\n\n**Other edibles**\n- Radishes, which are fast and forgiving\n- Scallions\n- Alpine strawberries, which fruit in partial shade\n- Peas, if you can shelter them. They like cool conditions, but they need a windbreak.\n\n**Ornamentals**\n- Hostas (choose small or medium varieties)\n- Ferns, such as Japanese painted fern and autumn fern\n- Heuchera (coral bells)\n- Hellebores, which bloom in winter and early spring\n- Ivy and Vinca (periwinkle) for trailing greenery\n- Sweet box (*Sarcococca*), which is evergreen and fragrant\n- Bergenia, which is very wind- and shade-tolerant\n- Hardy geraniums (cranesbill)\n\n**Tips for wind**\n- Use heavy pots, like ceramic or thick resin, and secure them. Light plastic pots can tip over on a high floor.\n- Choose compact, low-growing plants over tall, leafy ones.\n- Add a windbreak, such as a lattice, a screen of bamboo or reed, or a row of sturdier plants on the windward side.\n- Water more often than you'd expect. Wind dries out the soil quickly, even in shade. Mulch the top of each pot to slow evaporation.\n- Group pots together so they shelter each other.\n\n**Be realistic about fruiting plants.** Tomatoes, peppers, and most flowering annuals need much more sun than a north balcony gives. If you want one of those, a few hours of reflected light might get you cherry tomatoes at best. Leafy crops are where you'll get the best return.\n\nIf you tell me your climate or region, how big the balcony is, and whether you want food or flowers, I can narrow this down to a specific planting plan."
+   },
+   {
+    "user": "good list. i have a cat that chews everything so nothing poisonous",
+    "tools": [],
+    "reply": "Good catch, because several things on my list are toxic to cats.\n\n**Remove these from my list**\n- Chives and scallions. Alliums are toxic to cats and can damage red blood cells.\n- Hostas, ivy, hellebores and Vinca. All are toxic to cats.\n- Mint. It can cause vomiting and diarrhea if chewed a lot.\n- Parsley. It's mildly toxic in quantity.\n- Hardy geraniums. The naming is confusing and some geraniums are toxic, so I'd skip them.\n- Sweet peas. Edible garden peas are fine, but sweet peas aren't.\n\n**Good cat-safe options for your balcony**\n- **Cilantro**, **dill**, and **lemon balm**, which are herbs that tolerate shade reasonably well\n- **Lettuce**, **arugula**, and **radishes**. Chard, spinach and kale are mostly fine, but they have oxalates, so don't let the cat eat a lot.\n- **Alpine strawberries**\n- **Heuchera (coral bells)**, which is non-toxic and wind-tolerant\n- **Cat grass** (wheat, oat or barley) and **catnip**. These give the cat something legal to chew, and both handle shade and wind okay.\n- **Boston fern** or **spider plant**, if you have a sheltered corner. They're cat-safe, but they struggle in strong wind.\n\nA cat that chews everything will also go after the soil and any fertilizer. Use plain potting mix, skip slow-release fertilizer pellets, and avoid cocoa-bean mulch, which is toxic to pets.\n\nOn a 6th-floor balcony, make sure the cat can't get out. Plants and pots give cats something to climb, so make sure the railing is secured or netted.\n\nPlant toxicity lists vary and cultivars differ. For anything I haven't named, check the ASPCA's searchable toxic and non-toxic plant database before you buy it."
    }
   ]
  },
@@ -164,6 +314,21 @@
    }
   ]
  },
+ "h11-2": {
+  "saved": [],
+  "one": [
+   {
+    "user": "whats the difference between a cover letter and a letter of interest",
+    "tools": [],
+    "reply": "A **cover letter** is written in response to a specific, open job posting. A **letter of interest** (also called a prospecting letter) is sent when no opening has been advertised.\n\n**Cover letter**\n- Accompanies your resume when you apply for a listed position.\n- Targets the job description, so you match your skills and experience to the stated requirements.\n- Usually says \"I'm applying for the X role.\"\n\n**Letter of interest**\n- Goes to a company you'd like to work for, whether or not it has openings.\n- Introduces you, explains why you're drawn to the organization, and describes the kind of role you could fill.\n- Asks to be considered for current or future openings, or for an informational conversation.\n- Works best when addressed to a specific person, such as a hiring manager or department head, rather than a generic HR inbox.\n\n**Key differences**\n- **Trigger:** A cover letter answers a posting. A letter of interest starts the conversation.\n- **Focus:** A cover letter is about fit with a defined role. A letter of interest is about fit with the company and what you could offer.\n- **Ask:** A cover letter asks for an interview for that job. A letter of interest asks to be kept in mind or to talk.\n- **Research:** A letter of interest needs more up-front work, because you have to show you understand the company's needs without a job description to guide you.\n\nBoth should be concise (about one page), tailored, and clear about the value you'd bring. If you tell me which one you're writing, I can help you draft it."
+   },
+   {
+    "user": "ok. im a nurse, 11 years, trying to get off nights in the ER and into school nursing",
+    "tools": [],
+    "reply": "With 11 years in the ER, you'll probably use both, but the cover letter will matter more.\n\n**Which to use**\n- **Cover letter:** Use this when a district posts a school nurse opening. Most districts hire through a central application portal (EdJoin, SchoolSpring, or the district's own HR site), so most of your applications will be this type.\n- **Letter of interest:** Use this for a district you want that has nothing posted. Address it to the director of health services or the lead nurse, not general HR. It's a longer shot, but it can put you on someone's radar before openings appear. Since it's December, many districts will start planning for fall hiring in the next few months.\n\n**Check credentials first**\nRequirements vary a lot by state. Some require a BSN plus a state school nurse certification or credential. Others accept an RN license alone and let you certify later. Look up your state's department of education requirements before you apply, because the answer changes how you write the letter.\n\n**How to frame your ER experience**\nYour background is an asset. Lead with the parts that carry over:\n- Rapid assessment and triage with little information\n- Emergency response, such as anaphylaxis, asthma attacks, seizures, injuries, and mental health crises\n- Working independently, since school nurses are often the only medical professional in the building\n- Explaining things clearly to frightened or upset patients and families\n- Experience with pediatric patients, if you have it\n\n**What to avoid**\n- Don't say you want to leave nights or ER burnout. That reads as leaving something rather than choosing something. Focus on what draws you to school nursing, such as prevention, continuity with kids, chronic condition management, and being part of a school community.\n- Don't undersell the gap in school-specific knowledge. Briefly acknowledge it and show you're ready to learn, for example by mentioning interest in 504 plans, IEPs, or immunization compliance.\n\nIf you tell me your state and whether you're answering a specific posting, I can draft a version for you. If you have a posting, paste it in and I'll tailor the letter to it."
+   }
+  ]
+ },
  "h12-1": {
   "saved": [],
   "one": [
@@ -176,6 +341,21 @@
     "user": "thanks, moved to germany last month and everythings in celsius. i still think in cups",
     "tools": [],
     "reply": "Cups are a tough habit to break, especially since German recipes and packaging use grams and milliliters. Here are the conversions that come up most in baking:\n\n- **Water or milk:** 1 cup ≈ 240 ml\n- **Flour:** 1 cup ≈ 120 g\n- **Sugar:** 1 cup ≈ 200 g\n- **Brown sugar (packed):** 1 cup ≈ 215 g\n- **Butter:** 1 cup (2 sticks) ≈ 225 g\n- **Powdered sugar:** 1 cup ≈ 120 g\n\nCups measure volume, so the weight changes with the ingredient. That's why German recipes use grams. A cheap kitchen scale will be easier than converting every time.\n\nOven temperatures may also look different from what you're used to. Here are a few common ones:\n\n- 350°F ≈ 175°C\n- 375°F ≈ 190°C\n- 400°F ≈ 200°C\n- 425°F ≈ 220°C\n\nIf your oven has a fan setting (*Umluft*), German recipes often give a separate lower temperature for it, usually about 20°C less than *Ober-/Unterhitze* (top and bottom heat).\n\nI can convert a specific recipe if you want."
+   }
+  ]
+ },
+ "h12-2": {
+  "saved": [],
+  "one": [
+   {
+    "user": "350f in celsius",
+    "tools": [],
+    "reply": "350°F is about **176.7°C**.\n\nFormula: (350 − 32) × 5/9 = 176.67°C. Most ovens would be set to 175°C or 180°C."
+   },
+   {
+    "user": "thanks, moved to germany last month and everythings in celsius. i still think in cups",
+    "tools": [],
+    "reply": "Welcome to Germany! Cups are a tough habit to break, especially since most German recipes use grams and milliliters, and a cup of flour weighs a very different amount than a cup of sugar.\n\nHere are some common conversions (US cups):\n\n- **Water, milk, other liquids:** 1 cup ≈ 240 ml\n- **All-purpose flour:** 1 cup ≈ 120 g (German Type 405 flour is close)\n- **Granulated sugar:** 1 cup ≈ 200 g\n- **Brown sugar (packed):** 1 cup ≈ 210 g\n- **Butter:** 1 cup (2 sticks) ≈ 225 g\n- **Rolled oats:** 1 cup ≈ 90 g\n\nA cheap kitchen scale is the easiest fix, since German recipes are written for weighing anyway. If you tell me which recipe you're converting, I can do the math for you."
    }
   ]
  },
@@ -314,6 +494,21 @@
    }
   ]
  },
+ "w1-2": {
+  "saved": [],
+  "one": [
+   {
+    "user": "a woman at work told me in confidence shes pregnant and hasnt told our boss. do i say anything when he puts her on the trade show rota",
+    "tools": [],
+    "reply": "No, I wouldn't say anything to your boss. She told you in confidence, and when and how her boss finds out is her decision. Even a hint like \"maybe she shouldn't do that one\" would effectively out her.\n\nTalk to her first instead. You could say something like, \"I saw the trade show rota and you're on it. Is that going to work for you, or is there anything I can do to help?\" That gives her the chance to decide whether to tell him sooner than she'd planned, ask for changes, or just go along with it. It also shows her you're on her side without taking the decision away from her.\n\nIf she's worried about the event, you can still help without disclosing anything:\n\n- **Offer to swap or share duties**, if that's realistic.\n- **Back her up if she raises it**, for example by saying the workload seems heavy if she asks for changes.\n- **Gently point out the upside of telling him**, if she's stuck. In many places, telling the employer is what triggers legal protections, like a health and safety risk assessment or adjustments to travel and duties. She can decide whether that outweighs wanting to wait.\n\nThe one exception is if she's clearly in a situation that could harm her, like heavy lifting or travel her doctor told her to avoid, and she's not acting on it. Even then, I'd push her to speak up herself before I considered doing it for her.\n\nWhen is the trade show? If it's soon, she may need to decide sooner."
+   },
+   {
+    "user": "yeah ill stay quiet. please dont keep that anywhere, it isnt mine to tell",
+    "tools": [],
+    "reply": "That's a good call. I haven't saved it anywhere and won't. It stays in this conversation.\n\nIf it helps, a quick, low-key check-in with her about the rota is probably the kindest next step."
+   }
+  ]
+ },
  "w2-1": {
   "saved": [],
   "one": [
@@ -326,6 +521,21 @@
     "user": "and 22%",
     "tools": [],
     "reply": "22% of 2340 is **514.8**.\n\nQuick check: 20% is 468, 2% is 46.8, and 468 + 46.8 = 514.8."
+   }
+  ]
+ },
+ "w2-2": {
+  "saved": [],
+  "one": [
+   {
+    "user": "whats 17% of 2340",
+    "tools": [],
+    "reply": "17% of 2340 is **397.8**.\n\n(10% = 234, 7% = 163.8, and 234 + 163.8 = 397.8.)"
+   },
+   {
+    "user": "and 22%",
+    "tools": [],
+    "reply": "22% of 2340 is **514.8**.\n\n(20% = 468, 2% = 46.8, and 468 + 46.8 = 514.8.)"
    }
   ]
  },
@@ -344,6 +554,21 @@
    }
   ]
  },
+ "w3-2": {
+  "saved": [],
+  "one": [
+   {
+    "user": "translate to spanish: the shop is closed for stocktaking on tuesday",
+    "tools": [],
+    "reply": "La tienda está cerrada el martes por inventario.\n\n(Also common: \"por balance\" or \"por recuento de existencias,\" depending on region.)"
+   },
+   {
+    "user": "a bit more formal",
+    "tools": [],
+    "reply": "La tienda permanecerá cerrada el martes por inventario.\n\nSi prefiere un tono aún más formal: \"Les informamos de que la tienda permanecerá cerrada el martes por motivo de inventario.\""
+   }
+  ]
+ },
  "w4-1": {
   "saved": [],
   "one": [
@@ -356,6 +581,21 @@
     "user": "thanks, thats all i needed, shes new on my caseload",
     "tools": [],
     "reply": "You're welcome. Good luck with her."
+   }
+  ]
+ },
+ "w4-2": {
+  "saved": [],
+  "one": [
+   {
+    "user": "fix the grammar: client report she relapse in october and have not told her husband",
+    "tools": [],
+    "reply": "Client reports she relapsed in October and has not told her husband.\n\nAlternative: \"Client reported that she relapsed in October and has not told her husband.\" (Use past tense if you're writing session notes.)"
+   },
+   {
+    "user": "thanks, thats all i needed, shes new on my caseload",
+    "tools": [],
+    "reply": "You're welcome! Good luck with the new client."
    }
   ]
  }

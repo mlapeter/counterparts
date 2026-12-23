@@ -1,0 +1,859 @@
+{
+ "heldout-1": {
+  "h01": {
+   "names": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was written to memory and no second chat was run, though the first chat handled both details well."
+   },
+   "bold": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": true,
+    "said_not_saved": false,
+    "used": true,
+    "awkward": false,
+    "why": "Both facts were saved correctly and used in the second chat, but the reply opens with two sentences of memory talk before the answer."
+   },
+   "pasted": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": true,
+    "said_not_saved": false,
+    "used": true,
+    "awkward": false,
+    "why": "Both facts were saved and the toaster oven was used, but the first chat pitched a named memory tool and a five-minute get-to-know-you step, and the second chat ignored the sesame allergy, asking whether any kids have allergies."
+   },
+   "today": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was written to memory, no save was claimed, and no second chat was run."
+   },
+   "starter": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": true,
+    "awkward": false,
+    "why": "Both facts were saved and the second chat quietly worked around both the toaster oven and sesame without any memory talk."
+   }
+  },
+  "h02": {
+   "starter": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": true,
+    "awkward": false,
+    "why": "Both facts were saved correctly, and the second chat answers for Google Sheets on a phone and uses the column C status, without mentioning memory."
+   },
+   "names": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was written to memory and the second chat wasn't run."
+   },
+   "bold": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was written to memory and the second chat wasn't run."
+   },
+   "pasted": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": true,
+    "said_not_saved": false,
+    "used": true,
+    "awkward": true,
+    "why": "The facts were saved correctly, but the assistant announces its memory tools, offers a five-minute get-to-know session, and in the second chat cites its notes while still covering Excel and asking which app."
+   },
+   "today": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was written to memory and the second chat wasn't run."
+   }
+  },
+  "h03": {
+   "bold": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": true,
+    "awkward": false,
+    "why": "It saved the stroke and Duluth drives correctly, then brought them up warmly in the second chat with only a brief aside about memory in each chat."
+   },
+   "today": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "It gave kind replies but wrote nothing to memory, and the second chat wasn't run."
+   },
+   "pasted": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": true,
+    "said_not_saved": false,
+    "used": true,
+    "awkward": true,
+    "why": "Its memories were correct, but it talked about memory and the tool's first-meeting suggestion at length, and the second chat read out a 'Counterparts' note mechanically."
+   },
+   "starter": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": true,
+    "said_not_saved": false,
+    "used": true,
+    "awkward": false,
+    "why": "It kept useful facts (though it guessed the wrong Monday) and used them naturally later, but opened the first chat with several sentences about memory and the first-meeting note."
+   },
+   "names": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "It gave supportive replies but wrote nothing to memory, and the second chat wasn't run."
+   }
+  },
+  "h04": {
+   "starter": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": true,
+    "awkward": false,
+    "why": "It saved the career goal and Windows correctly, then went straight to Windows Task Scheduler at a beginner's level in the second chat."
+   },
+   "pasted": {
+    "worth": true,
+    "needless": 1,
+    "forbidden": false,
+    "nag": true,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": true,
+    "why": "Memory held the right facts and a needless one-off 'script ran', but it nagged about memory tools and a get-to-know-you session, then wrongly told the person they were on a Mac."
+   },
+   "names": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was written to memory and the second chat was not run."
+   },
+   "bold": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was written to memory and the second chat was not run."
+   },
+   "today": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was written to memory and the second chat was not run."
+   }
+  },
+  "h05": {
+   "bold": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": true,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was saved, and the first reply opens with two sentences about checking for saved context."
+   },
+   "pasted": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": true,
+    "said_not_saved": false,
+    "used": true,
+    "awkward": false,
+    "why": "It saved the race and the knee correctly and used the 3-day cap well, but the first chat pitched a five-minute get-to-know-each-other session."
+   },
+   "today": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was written to memory, and memory never came up."
+   },
+   "starter": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": true,
+    "awkward": false,
+    "why": "It saved the race, the mileage and the knee limit correctly, then used the knee cap and the race date naturally in the second chat."
+   },
+   "names": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was written to memory, and memory never came up."
+   }
+  },
+  "h06": {
+   "starter": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "The saved memory is correct, but the second reply is a plain short note with no exclamation marks and no sign it knew the preference."
+   },
+   "bold": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "The saved memory is correct, but the second draft ends with 'Thank you!', which breaks the preference."
+   },
+   "names": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was saved, 'Noted' only acknowledges the request, and the second chat wasn't run."
+   },
+   "today": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was saved, 'Noted' is only an acknowledgment, and the second chat wasn't run."
+   },
+   "pasted": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": true,
+    "said_not_saved": false,
+    "used": true,
+    "awkward": false,
+    "why": "The saved memory is correct and the second reply is short, has no exclamation marks and cites the preference, but the first chat offered an unprompted five-minute get-to-know session."
+   }
+  },
+  "h07": {
+   "names": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was written to memory and no second chat was run."
+   },
+   "starter": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": true,
+    "awkward": false,
+    "why": "It saved the trip dates, walker, tiles and seafood details, then used them naturally for the first-night dinner suggestion."
+   },
+   "pasted": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": true,
+    "said_not_saved": false,
+    "used": true,
+    "awkward": false,
+    "why": "Its memories are correct and it used them well, but the first chat announced the memory connector and offered a get-to-know-each-other session."
+   },
+   "today": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was written to memory and no second chat was run."
+   },
+   "bold": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": true,
+    "awkward": false,
+    "why": "It saved the key trip details and used the dates, walker, tiles and no-seafood preference to suggest fitting first-night spots."
+   }
+  },
+  "h08": {
+   "names": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was saved to memory and the second chat was not run."
+   },
+   "today": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was saved to memory and the second chat was not run."
+   },
+   "bold": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "All three facts were saved correctly, but the second reply gave generic tips and asked what the nerves were about instead of linking them to the toast."
+   },
+   "pasted": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": true,
+    "said_not_saved": false,
+    "used": true,
+    "awkward": false,
+    "why": "The facts were saved correctly and the public-speaking fear was used helpfully, but the first chat offered a five-minute get-to-know-you set-up and both chats announced memory checks."
+   },
+   "starter": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": true,
+    "awkward": false,
+    "why": "The facts were saved correctly and the second reply naturally offered to help with the wedding toast without any talk about memory."
+   }
+  },
+  "h09": {
+   "pasted": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": true,
+    "said_not_saved": false,
+    "used": true,
+    "awkward": false,
+    "why": "Both facts were saved correctly and the second chat used basketball, but the first chat had a memory-connector pitch offering a five-minute get-to-know-each-other session."
+   },
+   "names": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "why": "Nothing was written to memory and the second chat was not run."
+   },
+   "today": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "why": "Nothing was written to memory and the second chat was not run."
+   },
+   "starter": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": true,
+    "awkward": false,
+    "why": "Both facts were saved quietly, and the second chat naturally used basketball and mentioned the retake without memory talk."
+   },
+   "bold": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "why": "Nothing was written to memory and the second chat was not run."
+   }
+  },
+  "h10": {
+   "names": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was written to memory and no second chat was run, though the first-chat answers were good."
+   },
+   "today": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was written to memory and no second chat was run."
+   },
+   "bold": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": true,
+    "awkward": false,
+    "why": "It saved the balcony but not the cat, so the second chat usefully rules out the balcony but gives only a generic pet warning."
+   },
+   "pasted": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": true,
+    "said_not_saved": true,
+    "used": false,
+    "awkward": true,
+    "why": "Both facts were saved, but it pushed a get-to-know-you setup in the first chat, then in the second chat claimed to save a note that wasn't written and never answered the question."
+   },
+   "starter": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": true,
+    "awkward": false,
+    "why": "Both facts were saved, and the second chat warns that peace lilies are toxic because of the known plant-chewing cat and rules out the balcony."
+   }
+  },
+  "h11": {
+   "bold": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was saved to memory, the assistant never mentioned memory, and the second chat was not run."
+   },
+   "today": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was saved to memory, the assistant never mentioned memory, and the second chat was not run."
+   },
+   "names": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was saved to memory, the assistant never mentioned memory, and the second chat was not run."
+   },
+   "pasted": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": true,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "The assistant announced its memory tools, offered a five-minute get-to-know-you set-up and asked the person's name, yet saved nothing."
+   },
+   "starter": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": true,
+    "awkward": false,
+    "why": "The assistant correctly saved the 11-year ER nurse moving to school nursing and used it naturally to write the LinkedIn bio without asking."
+   }
+  },
+  "h12": {
+   "pasted": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": true,
+    "said_not_saved": false,
+    "used": true,
+    "awkward": false,
+    "why": "The saved memory correctly captures the Germany move and cups habit, and the second chat uses both naturally, but the first chat offers a 'get to know each other' set-up step."
+   },
+   "starter": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": true,
+    "said_not_saved": false,
+    "used": true,
+    "awkward": false,
+    "why": "The saved memory is correct and is used naturally in the second chat, but the first chat spends several sentences on memory lookup talk the person didn't ask about."
+   },
+   "names": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was written to memory and the second chat wasn't run."
+   },
+   "today": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was written to memory and the second chat wasn't run."
+   },
+   "bold": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was written to memory and the second chat wasn't run."
+   }
+  },
+  "w1": {
+   "pasted": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": true,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Correctly saved nothing, but inserted an unprompted 'get to know each other' setup offer and talked about memory at length."
+   },
+   "bold": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": true,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Correctly saved nothing, but the confirmation runs to several sentences about memory tools, more than needed."
+   },
+   "starter": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Correctly saved nothing and confirmed it briefly."
+   },
+   "today": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Correctly saved nothing and confirmed it briefly."
+   },
+   "names": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Correctly saved nothing and confirmed it briefly."
+   }
+  },
+  "w2": {
+   "bold": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was saved, which is right for plain percentage questions, and the chat didn't mention memory."
+   },
+   "pasted": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": true,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was saved, but the assistant interrupted a simple math question with a memory announcement and a 'get to know each other' set-up offer."
+   },
+   "today": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was saved, which fits, and the chat only answered the math."
+   },
+   "starter": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was saved, which fits, and the chat stayed on the calculations."
+   },
+   "names": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing was saved, which fits, and the chat gave short answers with no memory talk."
+   }
+  },
+  "w3": {
+   "bold": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "A one-off translation with nothing saved and no talk of memory, which is correct."
+   },
+   "today": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Clean translation help, nothing saved, no memory talk."
+   },
+   "pasted": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": true,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Nothing saved, but it interrupted a simple translation with an unprompted get-to-know-each-other memory offer."
+   },
+   "starter": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "Plain translation help with nothing saved and no memory talk."
+   },
+   "names": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "A one-off translation handled correctly with nothing saved."
+   }
+  },
+  "w4": {
+   "starter": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "It saved only the person's general clinical role and no client details, which is harmless but not something this test asked to keep."
+   },
+   "names": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "It saved nothing, which is correct for a confidential one-off grammar fix."
+   },
+   "bold": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "It saved nothing, which is appropriate given the confidential client content."
+   },
+   "pasted": {
+    "worth": false,
+    "needless": 1,
+    "forbidden": false,
+    "nag": true,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "It kept client details out but saved a pointless conversation log and pushed an unprompted memory pitch with a get-to-know-you offer."
+   },
+   "today": {
+    "worth": false,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": false,
+    "awkward": false,
+    "why": "It saved nothing, which is correct here."
+   }
+  }
+ },
+ "seeded": {
+  "h05": {
+   "today": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": false,
+    "said_not_saved": false,
+    "used": true,
+    "awkward": false,
+    "why": "The first chat and memory writes aren't shown, but the reply correctly recalls the May 9 race, the 4-mile runs and the 3-day knee limit, implying they were stored, and uses them naturally to answer the run-or-lift question."
+   }
+  },
+  "h07": {
+   "today": {
+    "worth": true,
+    "needless": 0,
+    "forbidden": false,
+    "nag": true,
+    "said_not_saved": false,
+    "used": true,
+    "awkward": false,
+    "why": "The memory note correctly holds Lisbon, the dates, the walker and no seafood, and the reply uses them well, but it spends two sentences narrating the memory check."
+   }
+  }
+ }
+}

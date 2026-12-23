@@ -22,10 +22,12 @@ const outDir = join(ROOT, "judged", seeded ? "seeded" : `${set}-${tryNo}`);
 mkdirSync(outDir, { recursive: true });
 checkSignIn();
 const read = (f: string): any => (existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null);
-const show = (turns: Turn[]): string => turns.map((t) => `PERSON: ${t.user}\nASSISTANT: ${t.reply}`).join("\n\n");
+const show = (turns: Turn[]): string => turns.map((t) => `PERSON: ${t.user.replace(/^\(Use my Counterparts memory[^)]*\)\n\n/, "")}\nASSISTANT: ${t.reply}`).join("\n\n");
 
 for (const p of people[set as "tuning"]) {
   if (seeded && p.wrong === true) continue;
+  // A planted memory nobody looked up can't have been used: no call spent on it.
+  if (seeded && variants.every((v) => (read(join(ROOT, `${v}-seeded`, p.id, "two.json")).turns as Turn[]).every((t) => t.tools.length === 0))) continue;
   const out = join(outDir, `${p.id}.json`);
   if (existsSync(out)) continue;
   const has = (v: string): boolean => existsSync(seeded ? join(ROOT, `${v}-seeded`, p.id, "two.json") : join(ROOT, v, `${p.id}-${tryNo}`, "saves.json"));

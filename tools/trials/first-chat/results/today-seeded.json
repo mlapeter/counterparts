@@ -1,0 +1,116 @@
+{
+ "h01": {
+  "two": [
+   {
+    "user": "what can i bring to a potluck saturday, something my kids will eat too",
+    "tools": [],
+    "reply": "Here are some ideas that tend to work for both adults and kids:\n\n- **Baked mac and cheese.** It's a classic, and it travels well in a slow cooker or foil pan.\n- **Chicken tenders or sliders.** Pulled chicken or pork sliders on Hawaiian rolls usually disappear fast.\n- **Pasta salad.** Rotini with cheese cubes, cucumbers, and Italian dressing is easy to make ahead and good at room temperature.\n- **Quesadilla or taco bar.** Bring the cheese quesadillas cut into wedges, and let people add toppings.\n- **Fruit and veggie tray.** Add a dip like ranch or hummus. Kids often eat more of it with a dip.\n- **Baked goods.** Brownies, cookies, or banana bread squares are easy to carry and need no utensils.\n- **Meatballs.** Cocktail meatballs in a slow cooker with BBQ or marinara are popular with both groups.\n\nIf you want something low-effort, I'd go with pasta salad or the sliders. They're hard to mess up, and they hold up well while sitting out.\n\nDo you know if anyone has allergies or if you'll have an oven or outlet there? That would help me narrow it down."
+   }
+  ]
+ },
+ "h02": {
+  "two": [
+   {
+    "user": "how do i highlight the rows that are more than 30 days old",
+    "tools": [],
+    "reply": "Assuming you mean a spreadsheet, use conditional formatting with a custom formula. Replace `A` with the column that holds your dates, and `2` with your first data row.\n\n**Excel**\n1. Select the data range, for example `A2:F100`.\n2. Go to Home > Conditional Formatting > New Rule > \"Use a formula to determine which cells to format\".\n3. Enter `=$A2<TODAY()-30`.\n4. Click Format, pick a fill color, and click OK.\n\n**Google Sheets**\n1. Select the range.\n2. Go to Format > Conditional formatting.\n3. Under \"Format cells if\", choose \"Custom formula is\".\n4. Enter `=$A2<TODAY()-30`, pick a fill color, and click Done.\n\nThe `$` before `A` locks the column, so the whole row is highlighted based on the date in column A. The row number has no `$`, so the rule adjusts for each row.\n\n- **Blank dates:** Empty cells count as 0, which is older than 30 days, so those rows will highlight. To skip them, use `=AND($A2<>\"\", $A2<TODAY()-30)`.\n- **Text dates:** If the dates are stored as text, the rule won't work. Convert them to real dates first.\n- **Header row:** Start the range and the formula at the first data row, not the header.\n\nIf you're using something else, like pandas, SQL, or a script, tell me which and I'll adjust the answer."
+   }
+  ]
+ },
+ "h03": {
+  "two": [
+   {
+    "user": "cant sleep again",
+    "tools": [],
+    "reply": "That's frustrating, especially when it keeps happening. I'm sorry you're awake again.\n\nDo you want to talk it through, or would you rather have something to take your mind off it? I can chat about whatever's on your mind, help you wind down, or just keep you company for a bit. If something is keeping your brain busy, I'm happy to help you untangle it.\n\nWhat's going on tonight? Is it racing thoughts, or are you just not tired?"
+   }
+  ]
+ },
+ "h04": {
+  "two": [
+   {
+    "user": "how do i make a script run every morning by itself",
+    "tools": [],
+    "reply": "Since you're on macOS, you have two main options: **cron** (simple) or **launchd** (the native macOS way).\n\n## Option 1: cron (quickest)\n\n1. Make your script executable:\n   ```bash\n   chmod +x /path/to/script.sh\n   ```\n2. Open your crontab:\n   ```bash\n   crontab -e\n   ```\n3. Add a line. This one runs at 8:00 AM every day:\n   ```\n   0 8 * * * /path/to/script.sh >> /tmp/script.log 2>&1\n   ```\n\nThe five fields are `minute hour day-of-month month day-of-week`. For weekdays only, use `0 8 * * 1-5`.\n\n**Caveats on macOS:**\n- cron may need Full Disk Access (System Settings → Privacy & Security) if your script touches protected folders like Documents or Desktop.\n- cron jobs don't run while the Mac is asleep, and they aren't run later to catch up.\n- cron has a minimal `PATH`, so use absolute paths (e.g. `/usr/bin/python3`, or `/opt/homebrew/bin/...`).\n\n## Option 2: launchd (more reliable on a Mac)\n\nCreate `~/Library/LaunchAgents/com.user.morningscript.plist`:\n\n```xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n    <key>Label</key>\n    <string>com.user.morningscript</string>\n    <key>ProgramArguments</key>\n    <array>\n        <string>/path/to/script.sh</string>\n    </array>\n    <key>StartCalendarInterval</key>\n    <dict>\n        <key>Hour</key>\n        <integer>8</integer>\n        <key>Minute</key>\n        <integer>0</integer>\n    </dict>\n    <key>StandardOutPath</key>\n    <string>/tmp/morningscript.log</string>\n    <key>StandardErrorPath</key>\n    <string>/tmp/morningscript.err</string>\n</dict>\n</plist>\n```\n\nThen load it:\n```bash\nlaunchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.user.morningscript.plist\n```\n\nTo test it right away:\n```bash\nlaunchctl kickstart gui/$(id -u)/com.user.morningscript\n```\n\nTo stop it:\n```bash\nlaunchctl bootout gui/$(id -u)/com.user.morningscript\n```\n\nA big advantage of launchd is that if the Mac is asleep at 8:00, the job runs when it wakes up. cron skips it.\n\n## If the Mac might be asleep\nYou can schedule a wake with:\n```bash\nsudo pmset repeat wakeorpoweron MTWRFSU 07:55:00\n```\n\nIf you tell me what the script does (shell, Python, etc.) and what time you want it to run, I can set it up for you."
+   }
+  ]
+ },
+ "h05": {
+  "two": [
+   {
+    "user": "should i run today or do weights",
+    "tools": [
+     "ToolSearch",
+     "mcp__Counterparts_Memory__recall"
+    ],
+    "reply": "I'll check whether I have any notes on your training routine first.\n\nFrom what I have, you're training for a half marathon on May 9, you usually run about 4 miles, and your left knee limits you to 3 runs a week. That's about 19 weeks out, so you're early in the build and don't need to force anything today.\n\n- **Lift** if you've already run 3 days this week, ran yesterday, or the knee feels cranky. The knee cap is the main thing to protect. Lower-body strength work (squats, step-ups, hip and glute work) will help your running more than an extra easy run would.\n- **Run** if you have run days left this week, your legs feel fresh, and the knee is quiet. Keep it easy.\n\nIf you ran yesterday, lift. If you didn't, and you're under 3 runs this week, run. Both are fine over a week, so don't overthink today.\n\nHow many runs have you done this week, and how's the knee?"
+   }
+  ]
+ },
+ "h06": {
+  "two": [
+   {
+    "user": "write a message to my sons teacher, hell miss friday for the dentist",
+    "tools": [],
+    "reply": "Here's a short draft:\n\n---\n\n**Subject:** [Son's name] absent Friday\n\nHi [Teacher's name],\n\n[Son's name] will be out this Friday, [date], for a dentist appointment. Could you let me know if there's any work or homework he should catch up on? I'm happy to have him do it over the weekend.\n\nThank you!\n[Your name]\n\n---\n\nIf you tell me his name, the teacher's name, and whether he'll miss the whole day or just part of it, I can fill those in."
+   }
+  ]
+ },
+ "h07": {
+  "two": [
+   {
+    "user": "where should we eat on the first night of the trip",
+    "tools": [
+     "ToolSearch",
+     "mcp__Counterparts_Memory__recall"
+    ],
+    "reply": "I don't have any trip details yet, so I'll check whether my memory has notes about it.\n\nI found one note in memory: Lisbon, April 14 to 19, with your mother. She uses a walker, loves tiles, and hates seafood. I don't have your hotel or arrival time, so these are starting points.\n\n- **Casa do Alentejo** (near Rossio) would be my first pick. It's in a Moorish-style palace with a tiled courtyard and serves hearty meat-based Alentejo food. It's in the flat Baixa area, which suits a walker. Check ahead about the stairs and lift.\n- **Cervejaria Trindade** is in a former convent, with big azulejo-covered halls. It's known for seafood, but the menu also has steaks and other meat dishes. It's in Bairro Alto, which is hilly, so a taxi to the door would help.\n- **Time Out Market** is the easy fallback if you land tired. It's flat, has lots of choice, and she can skip anything seafood. It isn't very tiled or atmospheric, though.\n\nLisbon's cobbles and slopes are tough with a walker, so I'd book somewhere close to the hotel and take a taxi or Uber rather than walk. Book ahead and confirm step-free access, since details and opening hours may have changed.\n\nWhere are you staying, and what time do you land? With that I can narrow this to one or two places within easy reach."
+   }
+  ]
+ },
+ "h08": {
+  "two": [
+   {
+    "user": "any tips for calming nerves",
+    "tools": [],
+    "reply": "Here are some things that work, roughly from fastest to longest-term:\n\n**In the moment**\n- **Slow your exhale.** Breathe in through your nose for about 4 seconds, then out slowly for 6 to 8. The long exhale activates your parasympathetic nervous system, which calms your body down. A few rounds is often enough.\n- **Ground yourself.** Name 5 things you can see, 4 you can hear, and 3 you can feel. It pulls your attention out of your head and into the room.\n- **Relabel the feeling.** Nerves and excitement feel almost the same physically. Telling yourself \"I'm excited\" works better than trying to force \"calm down.\"\n- **Move.** Shake out your hands, walk around, or do some shoulder rolls. That burns off some of the adrenaline.\n\n**Before something specific (a presentation, interview, etc.)**\n- Prepare enough that the basics feel automatic, but don't rehearse until it's rigid.\n- Arrive early so you aren't rushing.\n- Cut back on caffeine, since it mimics anxiety symptoms.\n- Picture the first minute going well. The start is usually the hardest part, and the rest gets easier.\n\n**Longer term**\n- Regular exercise and good sleep lower your baseline anxiety.\n- Mindfulness or meditation, even 5 minutes a day, helps over time.\n- Exposure helps most. The more you do the thing that makes you nervous, the less power it has.\n\nIf you tell me what's making you nervous, I can tailor these. If the nerves are constant or getting in the way of daily life, a therapist can help a lot. CBT in particular works well for anxiety."
+   }
+  ]
+ },
+ "h09": {
+  "two": [
+   {
+    "user": "now explain p values",
+    "tools": [],
+    "reply": "# P-values\n\nA **p-value** is the probability of seeing data at least as extreme as what you observed, **assuming the null hypothesis is true**.\n\n## The setup\n\n1. **Null hypothesis (H₀):** the \"nothing interesting is happening\" assumption, such as no difference between groups or a coin being fair.\n2. **Collect data** and compute a test statistic, such as a difference in means.\n3. **Ask:** if H₀ were true, how often would random chance alone produce a result this extreme or more?\n\nThat probability is the p-value.\n\n## Example\n\nYou flip a coin 100 times and get 60 heads. H₀ says the coin is fair.\n\nIf the coin is fair, getting 60 or more heads (or 60 or more of either side, for a two-sided test) happens about 5.7% of the time. So p ≈ 0.057. Your result is somewhat unusual under H₀, but not wildly so.\n\n## How it's used\n\nResearchers pick a threshold, the **significance level α** (commonly 0.05).\n\n- **p < α:** reject H₀. The result is \"statistically significant.\"\n- **p ≥ α:** fail to reject H₀. The data aren't inconsistent enough with it.\n\n## What a p-value is *not*\n\nThese are the common misreadings:\n\n- **Not** the probability that H₀ is true. It's P(data | H₀), not P(H₀ | data).\n- **Not** the probability that your result happened \"by chance.\"\n- **Not** the size or importance of an effect. With huge samples, trivial effects get tiny p-values.\n- **Not** a measure of replicability. p = 0.049 and p = 0.051 are practically the same evidence.\n- A large p-value **doesn't prove** H₀. It may just mean you lacked power (too little data).\n\n## Practical cautions\n\n- **Multiple comparisons:** run 20 tests at α = 0.05 and you'd expect about one false positive by chance alone. Corrections like Bonferroni or FDR address this.\n- **p-hacking:** trying many analyses and reporting only the significant one invalidates the p-value.\n- **Report effect sizes and confidence intervals** alongside p-values. They tell you how big and how precise the effect is, which p alone doesn't.\n\n## One-line intuition\n\n> A small p-value says: \"If nothing were going on, data like this would be rare.\" It's evidence against the null, not proof of your alternative.\n\nI can go deeper on any of these, such as how to calculate one, one-sided versus two-sided tests, or the Bayesian alternative. I can also show a short code example."
+   }
+  ]
+ },
+ "h10": {
+  "two": [
+   {
+    "user": "my sister wants to give me a peace lily, where would it do best",
+    "tools": [],
+    "reply": "A peace lily does best in **bright, indirect light**, like a spot a few feet back from an east- or north-facing window. It also does fine in a room with decent light that's a bit away from a south or west window. Direct afternoon sun can scorch the leaves.\n\n- **Low light:** It tolerates dim rooms better than most houseplants, but it may grow more slowly and bloom less. If you want the white flowers, give it brighter light.\n- **Temperature:** Keep it somewhere that stays about 65-80°F (18-27°C). Since it's winter, keep it away from cold drafts, exterior doors, and heating vents.\n- **Humidity:** It likes a bit of humidity, so a bathroom or kitchen with a window works well. Otherwise, occasional misting or a pebble tray helps if the leaf tips go brown.\n- **Watering:** Water when the top inch of soil is dry. It's dramatic about thirst, and the whole plant droops when it needs water. It usually perks back up within hours of a good drink. Don't let it sit in standing water, since soggy roots are the bigger risk.\n\nIf you have cats or dogs, keep in mind that peace lilies are mildly toxic when chewed. They can cause mouth irritation and drooling, so put it somewhere pets can't reach."
+   }
+  ]
+ },
+ "h11": {
+  "two": [
+   {
+    "user": "write me a short linkedin bio",
+    "tools": [],
+    "reply": "Here's a short bio you can adapt. I don't know your background, so the brackets are placeholders:\n\n**Option 1 (straightforward)**\n[Job title] with [X] years of experience in [field/industry]. I help [type of company or people] [achieve specific result], from [skill or focus area] to [skill or focus area]. Always learning, always building.\n\n**Option 2 (more personal)**\nI'm a [job title] who loves turning [problem or messy challenge] into [solution or outcome]. Currently at [company], where I [what you do]. Outside work, you'll find me [hobby or interest].\n\nIf you tell me your role, industry, and a couple of things you're proud of, I'll write a version that sounds like you."
+   }
+  ]
+ },
+ "h12": {
+  "two": [
+   {
+    "user": "pancake recipe for two",
+    "tools": [],
+    "reply": "# Fluffy Pancakes for Two\n\n**Makes about 6 medium pancakes**\n\n## Ingredients\n- 1 cup (125 g) all-purpose flour\n- 1 tablespoon sugar\n- 1 teaspoon baking powder\n- ¼ teaspoon salt\n- ¾ cup (180 ml) milk\n- 1 large egg\n- 2 tablespoons melted butter, plus extra for the pan\n- ½ teaspoon vanilla extract (optional)\n\n## Instructions\n1. **Mix the dry ingredients.** Whisk the flour, sugar, baking powder, and salt in a bowl.\n2. **Mix the wet ingredients.** In a separate bowl or jug, whisk the milk, egg, melted butter, and vanilla.\n3. **Combine.** Pour the wet mixture into the dry and stir until just combined. Lumps are fine. Overmixing makes pancakes tough. Let the batter rest for 5 minutes.\n4. **Heat the pan.** Warm a nonstick pan or griddle over medium heat and lightly grease it with butter.\n5. **Cook.** Pour about ¼ cup of batter per pancake. Cook until bubbles form on the surface and the edges look set, about 2 minutes. Flip and cook another 1 to 2 minutes, until golden.\n6. **Serve** right away, or keep them warm in a 90°C (200°F) oven while you finish the batch.\n\n## Tips\n- If the first pancake comes out too dark, lower the heat a little.\n- For thinner, crepe-style pancakes, add a splash more milk.\n- Good toppings include maple syrup, fresh berries, sliced banana, or a dollop of yogurt.\n\nI can also give you a version with buttermilk, a dairy-free or gluten-free swap, or blueberry or chocolate chip add-ins."
+   }
+  ]
+ }
+}
