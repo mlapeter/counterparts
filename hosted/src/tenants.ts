@@ -650,6 +650,8 @@ export class Tenants {
       },
       ...(this.opts.storeClock === undefined ? {} : { now: this.opts.storeClock, storeNow: this.opts.storeClock }),
       ...(nights === undefined ? {} : { nights }),
+      // Someone who never chose is asked once, in a way that settles it (`night-settle.ts`). Undo: drop this line.
+      settleNight: true,
       ...(this.opts.sessionTtlMs === undefined ? {} : { sessionTtlMs: this.opts.sessionTtlMs }),
       ...(this.opts.shares === undefined ? {} : { shares: this.opts.shares }),
       ...(this.opts.sharesPerWeek === undefined ? {} : { sharesPerWeek: this.opts.sharesPerWeek }),

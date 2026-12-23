@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 
 import * as oauth from "oauth4webapi";
 
-import { CLAUDE_AI_DREAM_LAUNCH_HOW, CLAUDE_AI_INSTRUCTIONS, CLAUDE_AI_REFLECT_LAUNCH_HOW, claudeAiNightLine } from "../../src/adapters/mcp/server-words.js";
+import { CLAUDE_AI_DREAM_LAUNCH_HOW, CLAUDE_AI_INSTRUCTIONS, CLAUDE_AI_REFLECT_LAUNCH_HOW, claudeAiNightLine, claudeAiSettleLine } from "../../src/adapters/mcp/server-words.js";
 import type { AppOptions } from "../src/app.js";
 import { DIRECTORY_SETUP_URL, DIRECTORY_WORDS } from "../src/directory-arrival.js";
 import { welcomeMail } from "../src/email.js";
@@ -213,6 +213,10 @@ describe("DIR3 A: what a reviewer reads, through /mcp as claude.ai", () => {
       assert.doesNotMatch(line, /follow the prompt|step by step|without narrating/i);
       assert.ok(line.includes("it returns the night's procedure (day's end, the dream, the reflection) as text"));
     }
+    // The standing question's line (2026-12-23), the same: the procedure as text, no session named, and only on a clear yes.
+    const settle = claudeAiSettleLine({ who: "the person" });
+    assert.doesNotMatch(settle, /follow the prompt|step by step|without narrating|session/i);
+    assert.ok(settle.includes("Only on a clear yes to it") && settle.includes("it returns the night's procedure as text"));
     assert.ok(claudeAiNightLine({ session: "s1", setting: "auto", reflects: null, who: "the person" }).includes("Run it now, before you reply"));
     // Every call, in order, said as a fact; the ask branch runs the procedure once the person says yes.
     assert.ok(claudeAiNightLine({ session: "s1", setting: "auto", reflects: null, who: "the person" }).includes("every call it names runs here, in order. The prompt"));

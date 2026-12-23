@@ -135,9 +135,11 @@ export interface ToldMemory {
  * was planted under — so these say both ways, not the default. The words
  * before DIR2 (which said the first chat runs it) are frozen below
  * (`HOSTED_NIGHTS_V2_AUTO_WORDS`), so a store still holding them is "as planted".
+ * Since 2026-12-23 the question is asked once, to settle it (`mcp/night-settle.ts`): #2's words before that, which had
+ * me ask about each day's night, are frozen there too.
  */
 export const HOSTED_NIGHTS_TIP = '"Just do it each day" has me sort yesterday\'s memories in our first chat of the day without asking; "ask first" brings the question back; "no dreams" turns the nights off.';
-export const HOSTED_NIGHTS_HOW = "After a day of use, a night pass is due in the next day's first chat: I ask whether to run it, or, if they told me to just do it each day, run it before I answer. It sorts that day, connects things, settles what changed, and writes a short dream and reflection. A nightly routine they set up runs it instead, when it comes first.";
+export const HOSTED_NIGHTS_HOW = "After a day of use, a night pass sorts that day at the start of the next day's first chat, before I answer, once they've said I may do that each day; if they told me to ask first, I ask that day. When the question is due it comes with my wake, and I don't raise it otherwise. The pass connects things, settles what changed, and writes a short dream and reflection. A nightly routine they set up runs it instead, when it comes first.";
 /*
  * SHIPPED (HD1, 2026-11-04): one memory is deleted from chat, held 24 hours
  * for an undo, then erased (`core/removal-hold.ts`). Memory 9 reads this on
@@ -421,6 +423,11 @@ const HOSTED_V2_AUTO_HOW =
   "Told, not lived: I keep what something meant and how it went, in my own words, not a transcript. What isn't used fades, on purpose, so the important things stay easy to find. If I can't find something, I try other words before saying it's gone. " +
   "After a day of use, the next day's first chat runs a night pass before I answer: it sorts that day, connects things, settles what changed, and writes a short dream and reflection. A nightly routine they set up runs it instead, when it comes first. " +
   "The person owns all of it. It lives on Counterparts' server, with encrypted backups.";
+/* Hosted #2 as DIR2 planted it (2026-12-01 to 2026-12-23), when the question came with every day's night. */
+const HOSTED_V3_ASK_HOW =
+  "Told, not lived: I keep what something meant and how it went, in my own words, not a transcript. What isn't used fades, on purpose, so the important things stay easy to find. If I can't find something, I try other words before saying it's gone. " +
+  "After a day of use, a night pass is due in the next day's first chat: I ask whether to run it, or, if they told me to just do it each day, run it before I answer. It sorts that day, connects things, settles what changed, and writes a short dream and reflection. A nightly routine they set up runs it instead, when it comes first. " +
+  "The person owns all of it. It lives on Counterparts' server, with encrypted backups.";
 /*
  * HOSTED "how I differ from built-in memory" AS PLANTED BEFORE GAUNTLET-R1 (to 2026-12-19), frozen the same way: it
  * named Claude's built-in memory alone; GAUNTLET-R1 named the AI they use, for new stores, without a set version.
@@ -435,7 +442,7 @@ const HOSTED_V3_CLAUDE_DIFFER =
 /** Earlier hosted v2 bodies that still count as "as planted", by title. */
 export const HOSTED_NIGHTS_V2_AUTO_WORDS: ReadonlyMap<string, readonly string[]> = new Map([
   ["Told: tips to offer once", [HOSTED_V2_AUTO_TIPS]],
-  ["Told: how my memory works", [HOSTED_V2_AUTO_HOW]],
+  ["Told: how my memory works", [HOSTED_V2_AUTO_HOW, HOSTED_V3_ASK_HOW]],
   ["Told: how I differ from built-in memory", [HOSTED_V3_CLAUDE_DIFFER]],
 ]);
 

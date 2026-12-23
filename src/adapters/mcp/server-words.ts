@@ -468,6 +468,26 @@ export function claudeAiNightLine(p: { readonly setting: "auto" | "ask"; readonl
 }
 
 /**
+ * THE STANDING QUESTION, WORD FOR WORD (2026-12-23, hosted; `night-settle.ts`). Fixed words, where the daily ask has
+ * the model's own: a yes to this is a yes to every later day, so the person must hear "from now on" and what it costs
+ * them (a minute, before the day's first answer), not "sort yesterday's memories?".
+ */
+export const SETTLE_QUESTION = "I can sort each day's memories by myself from now on. It takes about a minute, at the start of our first chat the next day. OK?";
+
+/**
+ * ASKED ONCE, TO SETTLE IT: the night line for a person who never chose (`night-settle.ts` says when). Only a yes to
+ * the question sets `auto`; a no sets `off`; no answer, "not now" or anything unclear changes nothing. Setting `auto`
+ * is followed by tonight's run, as the daily ask's "just do it each day" is.
+ */
+export function claudeAiSettleLine(p: { readonly who: string }): string {
+  return (
+    `Counterparts: earlier memories are due for sorting (day's end, a dream, a reflection), and ${p.who} hasn't said yet whether you may do that on your own; dreaming asks first. After you answer ${p.who}, end with this one question, in these words (or the same in their language): "${SETTLE_QUESTION}" Then wait for their word, and don't ask again: it comes back by itself, seldom. ` +
+    `Only on a clear yes to it: call the dream tool with phase "setting", value: "auto", then with phase "launch"; it returns the night's procedure as text, and every call it names runs here, in order. Answer anything else they said, and add that "ask first" or "no dreams" changes it any time. ` +
+    `On a no: phase "setting", value: "off", and tell them "dreams on" brings it back. If they want it just this once, only "launch". If they'd rather be asked each day, value: "ask". "Not now", or no answer: call nothing, and leave it.`
+  );
+}
+
+/**
  * THE NIGHT, FOR A CLIENT THAT CAN'T RUN IT IN ITS CHAT (GW1, 2026-12-05;
  * `hosts.ts#NO_NIGHT_CHAIN_CLIENTS`): one plain line, on auto or ask (off says nothing), in the
  * place `claudeAiNightLine` would go. It tells nobody to call anything, and the

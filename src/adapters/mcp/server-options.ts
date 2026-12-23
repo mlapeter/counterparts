@@ -175,6 +175,13 @@ export interface McpServerOptions {
    * `WakeHere.withoutHandoffs`). `session_end`'s handoff field is unchanged.
    */
   nights?: "first-chat" | "host";
+  /**
+   * ONE QUESTION THAT SETTLES IT (2026-12-23, hosted; `night-settle.ts`). True: on claude.ai's wake, a person who never
+   * chose a dreaming setting is asked once whether the nights may run on their own from now on; with no answer, again
+   * after a week, then monthly. Absent: today's question on every day that owes a night. A setting they chose
+   * (`auto`, `ask`, `off`) reads the same either way.
+   */
+  settleNight?: boolean;
   /** The package version on disk now (`sessions.ts#manifestVersionOnDisk`),
    *  injectable so the update line is provable without reinstalling. */
   manifestVersion?: () => string | null;

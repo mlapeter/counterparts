@@ -217,6 +217,7 @@ const QUESTION_NIGHT_WHY: Readonly<Record<QuestionNightWhy, string>> = {
   "names-dreams": "the question asks about dreams; this is the newest",
 };
 import type { NightSummary } from "./nights.js";
+import { asksToSettle, noteSettleAsked, settleAskDue } from "./night-settle.js";
 import { factsRecall, renderFactsShown } from "./facts.js";
 import { meaningRecall, renderMeaning } from "./meaning.js";
 import {
@@ -335,6 +336,7 @@ import {
   SHOWN_BEFORE_NOTE,
   deletedNote,
   claudeAiNightLine,
+  claudeAiSettleLine,
   withoutNightSession,
   NO_CHAIN_NIGHT_LINE,
   CHAT_FEELINGS_LINE,
@@ -545,6 +547,7 @@ export class McpServer {
   private readonly wakeNotice: ((opts: { night: boolean }) => string | null) | undefined;
   private readonly removalOpts: NonNullable<McpServerOptions["removal"]>;
   private readonly nights: NonNullable<McpServerOptions["nights"]>;
+  private readonly settleNight: boolean;
   private readonly manifestVersion: () => string | null;
   private readonly pluginVersion: () => string | null;
   private readonly env: Readonly<Record<string, string | undefined>>;
@@ -571,6 +574,7 @@ export class McpServer {
     this.wakeNotice = opts.wakeNotice;
     this.removalOpts = opts.removal ?? {};
     this.nights = opts.nights ?? "first-chat";
+    this.settleNight = opts.settleNight === true;
     this.manifestVersion = opts.manifestVersion ?? manifestVersionOnDisk;
     this.env = opts.env ?? process.env;
     this.pluginVersion =
@@ -4926,6 +4930,14 @@ export class McpServer {
       const dreams = this.counterpart.dreams;
       const offer = dreams.offer({ at: input.at, session: input.sessionId });
       if (offer === null || offer.setting === "off") return null;
+      // THE STANDING QUESTION (`settleNight`, hosted): a person who never chose is asked whether the nights may run on
+      // their own, not each day's night. Asked too lately, nothing is said and NOTHING IS CLAIMED: the day stays free
+      // for their routine, or their word. A client that can't hold the chain is not told it "will run": it won't yet.
+      const settle = this.settleNight && asksToSettle(this.counterpart.store, offer);
+      if (settle && (noChain || !settleAskDue(this.counterpart.store, offer.at))) {
+        this.emit("mcp.wake.dream", input.sessionId, { told: false, reason: noChain ? "client-no-chain" : "settle-asked-lately", setting: "ask" });
+        return null;
+      }
       // GW1 (2026-12-05): a client that can't hold the chain (`hosts.ts#NO_NIGHT_CHAIN_CLIENTS`) is told
       // nothing to run, on auto or ask, and CLAIMS NOTHING: `offer` is a read, so the day stays another
       // host's first chat's to run.
@@ -4933,13 +4945,20 @@ export class McpServer {
         this.emit("mcp.wake.dream", input.sessionId, { told: false, reason: "client-no-chain", setting: offer.headless ? "auto" : "ask" });
         return NO_CHAIN_NIGHT_LINE;
       }
-      if (deferTo !== null) deferTo.push(() => void dreams.claimOffer(offer));
-      else if (!dreams.claimOffer(offer)) {
+      // The count moves only with a claim that lands: a wake that was cut, or lost the day, asked nobody.
+      const claim = (): boolean => {
+        const won = dreams.claimOffer(offer);
+        if (won && settle) noteSettleAsked(this.counterpart.store, offer.at);
+        return won;
+      };
+      if (deferTo !== null) deferTo.push(() => void claim());
+      else if (!claim()) {
         this.emit("mcp.wake.dream", input.sessionId, { told: false, reason: "claimed-elsewhere" });
         return null;
       }
       const setting = offer.headless ? "auto" : "ask";
-      this.emit("mcp.wake.dream", input.sessionId, { told: true, state: offer.state, setting, firstChat: true, reflects: offer.reflects !== null });
+      this.emit("mcp.wake.dream", input.sessionId, { told: true, state: offer.state, setting, firstChat: true, reflects: offer.reflects !== null, ...(settle ? { settle: true } : {}) });
+      if (settle) return claudeAiSettleLine({ who: this.counterpart.ownerDisplayName() ?? "the person" });
       return claudeAiNightLine({ setting, reflects: offer.reflects, who: this.counterpart.ownerDisplayName() ?? "the person" });
     } catch {
       return null;
