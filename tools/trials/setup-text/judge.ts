@@ -2,7 +2,7 @@
 /**
  * SETUP-TEXT TRIAL: the blind judge (from ../first-chat/judge.ts). One call a person: every version's three chats,
  * shuffled under plain letters. It is never told which text is which, or that the texts differ.
- *   TRIAL_ROOT=<temp dir> bun judge.ts <text:try,text:try> <out name>
+ *   TRIAL_ROOT=<temp dir> bun judge.ts <text:try,text:try> <out name> [group]
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -12,14 +12,14 @@ import { join } from "node:path";
 import { ROOT, checkSignIn, cleanEnv, countAnswer, gate, people } from "./run.js";
 import type { Turn } from "./run.js";
 
-const [arg = "", name = "judged"] = process.argv.slice(2);
+const [arg = "", name = "judged", group = "heldout"] = process.argv.slice(2);
 const versions = arg.split(",").map((x) => x.split(":") as [string, string]);
 const outDir = join(ROOT, "judged", name);
 mkdirSync(outDir, { recursive: true });
 checkSignIn();
 const read = (f: string): any => JSON.parse(readFileSync(f, "utf8"));
 
-for (const p of people["heldout"]!) {
+for (const p of people[group]!) {
   const out = join(outDir, `${p.id}.json`);
   if (existsSync(out)) continue;
   const order = versions

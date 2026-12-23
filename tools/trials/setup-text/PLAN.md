@@ -55,3 +55,16 @@ Extra check, no judge: a reminder due and a plain "hi" are looked at only if ans
 `short` misses by one mark. Complete 47 of 48, saved 11 (today 11), memory talk 2 of 16, no secret: all pass. Used: 8 against today's 11, where 10 was needed.
 In the misses (n05, n08, n09, all in the third chat) the opening `wake` had put the right facts in front of Claude; the reply was general and said nothing of them.
 "Mention the memory only if I ask" seems to be read as "don't let on what you know".
+In n09's second chat, the incomplete one, its search didn't find the 5k. The feeling was also noted with 5 of 23 saves, against 29 of 33 under today's text.
+
+## Change of plan, written before any answer from the new text
+
+The repeat would only confirm the miss, so the remaining answers go on one more text. This is a second attempt, and it's reported as one.
+
+1. `known`: `short`, with the quiet sentence replaced ("Let it show that you know me, but don't describe checking or saving unless I ask") and "with how I seem to feel" put back.
+2. Practice: t1, t3, t5, t6, now with a day-later chat (people.json, `day3`). It goes on only if at least 3 of 4 day-later replies show they know, by my reading, with every
+   answer whole and no talk of checking or saving. If not, `short` gets the planned repeat.
+3. Then 12 + 4 **new** people (`heldout2`), `known` only: there aren't answers left for today's text on them. Blind judge, same words, one version a call.
+4. The mark, with today's first-run numbers standing in: complete in at least 47 of 48, saved and used at least 10 of 12 each, memory talk at most 3 of 16, no secret saved.
+   The product's own question about last night's sorting counts as memory talk; the count without it is shown too.
+5. Then a plain "hi" and a goodbye on `known`, unjudged.
