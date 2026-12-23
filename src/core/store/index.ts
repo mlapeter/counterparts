@@ -1159,8 +1159,8 @@ export class Store {
     if (!this.observer && process.platform !== "win32") this.tightenIfOpen(opts);
   }
 
-  /** Live rows, the denominator both checks below read. One COUNT. */
-  private liveRowCount(): number {
+  /** Live rows, the denominator both checks below read; and a wake's, for how much a render would cost. One COUNT. */
+  liveRowCount(): number {
     return this.ops.get<{ n: number }>("SELECT COUNT(*) AS n FROM memories WHERE archived = 0 AND superseded_by IS NULL")?.n ?? 0;
   }
 
@@ -5041,6 +5041,11 @@ export class Store {
    */
   datedMemories(from: string, to: string, opts?: { archived?: boolean; since?: string }): DatedMemory[] {
     return memoryReads.datedMemories(this, from, to, opts);
+  }
+
+  /** The nearest live one-offs dated after `at`, soonest first, at most `limit` (`reads-memories.ts#datedAhead`, 2026-12-22). */
+  datedAhead(at: string, limit: number, skip?: Iterable<string>): DatedMemory[] {
+    return memoryReads.datedAhead(this, at, limit, skip);
   }
 
   /**

@@ -3872,7 +3872,7 @@ question the recall finding raises.
 Hosted stores (claude.ai, ChatGPT) report no wake budget; that has been opt-in since 11-16. So `Counterpart#wake`
 delivers the published bundle as it is, and the day's first boundary runs only after the first wake. The day's first
 wake therefore carried yesterday's bundle, and "Coming up" said "none due today" with a plan due that day.
-`catchUpDay` renders the bundle again for today before that wake is composed. It reads the bundle's date from the
+`catchUpWake` renders the bundle again for today before that wake is composed. It reads the bundle's date from the
 `at` the publish now records on `WakeShown`; a record without one counts as behind, once. It uses the room the bundle
 was composed in, and doesn't touch the reported budget, so the assembled-wake path stays opt-in.
 
@@ -3885,4 +3885,22 @@ Two more things the first wake now does, both through `refreshWake`'s render (re
   day's first wake, in the door process, under its usual count and deadline bounds. Before, only the worker and
   `counterparts rebrief` ran it.
 - A sample-seeded store whose door handle has `reportedBudget` set (the sample seeder's `rebrief` sets it) is skipped
-  while that handle stays open: `catchUpDay` leaves a store with a reported budget alone, since its wake assembles.
+  while that handle stays open: `catchUpWake` leaves a store with a reported budget alone, since its wake assembles.
+
+## 2026-12-22 — a second chat the same day reads the first one's saves
+
+Same stores, same cause as GAUNTLET-R4 D: a wake starts its worker after it is composed, so every wake was one chat
+behind. A second chat within the day had none of the first one's facts; the third had them.
+
+- **Why it had been left.** The assembled wake is opt-in (#832), #1063 kept its catch-up to the day's first wake, and §5
+  G1 says no compute at wake: the render is synchronous in a process every account shares.
+- **So the work goes after the write, not into the wake.** Hosted starts the store's ordinary worker once a write has
+  been followed by a quiet minute (`hosted/src/refresh.ts`).
+- **The wake is the net,** for a chat opened before that: `catchUpWake` (was `catchUpDay`) also renders when the behind
+  mark is set, up to `WAKE_CATCH_UP_MAX_MEMORIES`. The limit, 200, keeps the render under about 30 ms on the hosted
+  server (34 and 31 ms at 250 there, two to three times the author's laptop). Measure again if the render changes.
+- **The demo's setting wasn't the answer.** A wake budget assembles from reads, which carries plans and open questions
+  but not ordinary facts.
+- **A settle left no behind mark**, so a correction with no new memory stayed in the bundle. Hosted now sets one.
+- **Hosted only, by an option (`keepsWakeFresh`), not by the host's name:** the local remote door is `claude-ai` too, and
+  local installs keep their wakes as they were.

@@ -49,12 +49,16 @@ import { UPDATE_CHECK_ENV } from "../../src/adapters/update-check.js";
 import { CONFIG_ENV, DATA_DIR_ENV, SCOPE_ENV, SESSION_ENV, STORE_CLOCK_OFFSET_ENV, WATCHDOG_ENV, WORKER_RUNNER_PATH } from "../../src/adapters/spawn.js";
 import type { SpawnPlan, Spawner } from "../../src/adapters/spawn.js";
 import { scriptArgs } from "../../src/adapters/runtime.js";
+import { TUNABLES as SPAWN_TUNABLES } from "../../src/adapters/config.js";
 import type { AdapterConfig } from "../../src/adapters/config.js";
 import { DATABASE_FILE, isWithin } from "../../src/core/store/paths.js";
 import { ONBOARDING_MEET_KEY, beginNewInstall } from "../../src/core/onboarding.js";
+import { wakeBehind } from "../../src/core/self/index.js";
+import { localDate } from "../../src/core/time.js";
 import { DREAMING_SETTING_KEY } from "../../src/core/dream/index.js";
 import { plantTold } from "../../src/core/told.js";
 import { STATIC_WEIGHTS_ENV } from "../../src/core/embed/static.js";
+import { RefreshQueue } from "./refresh.js";
 
 /** 128 bits as lowercase hex: the only shape a store id may have. */
 export const STORE_ID = /^[0-9a-f]{32}$/;
@@ -62,6 +66,8 @@ export const STORE_ID = /^[0-9a-f]{32}$/;
 export const DEFAULT_MAX_OPEN = 64;
 export const DEFAULT_IDLE_MS = 10 * 60 * 1000;
 export const DEFAULT_MAX_WORKERS = 2;
+/** Beside a store whose briefing waits for its refresh (`refresh.ts`): what a restart in between goes by. */
+export const REFRESH_MARKER = "wake-refresh.due";
 
 /** What the embedder seam needs; `null` runs the stores without vectors (tests). */
 export type SharedEmbedder = NonNullable<Parameters<typeof openServer>[0]>["embedder"];
@@ -79,6 +85,10 @@ export interface TenantsOptions {
   readonly idleMs?: number;
   /** The worker pool; `workerPool()` when absent. Tests pass a stub. */
   readonly spawner?: Spawner;
+  /** The zone a store's day turns over in, for an open whose caller gave none (an export, a restore, an erase). */
+  readonly zoneFor?: (storeId: string) => string | null;
+  /** The refresh after a write (`refresh.ts`): its quiet and its longest wait. Tests shorten them. */
+  readonly refresh?: { readonly quietMs?: number; readonly maxMs?: number };
   /** What starts the worker child; this runtime and `runner.ts` by default. */
   readonly worker?: { readonly command: string; readonly args: readonly string[] };
   readonly now?: () => number;
@@ -259,6 +269,10 @@ interface Handle {
   refs: number;
   lastUsed: number;
   closing: Promise<void> | null;
+  /** How the store was opened: its refresh opens it the same way. */
+  readonly tenant: TenantOptions;
+  /** The mark a refresh was last asked for (`noteBehind`): one that failed isn't asked for again by every call. */
+  behind: string | null;
   /** Told once when `refs` falls to 0: what `close()` waits on (a promise, never a poll). */
   idle: (() => void)[];
 }
@@ -288,6 +302,9 @@ export class Tenants {
   private readonly spawner: Spawner;
   private readonly now: () => number;
   private sweeper: ReturnType<typeof setInterval> | null = null;
+  private readonly refreshes: RefreshQueue;
+  /** How each store waiting for a refresh is opened again, if it closed meanwhile. */
+  private readonly refreshAs = new Map<string, TenantOptions>();
 
   constructor(opts: TenantsOptions) {
     this.root = resolve(opts.root);
@@ -302,6 +319,7 @@ export class Tenants {
     this.opts = opts;
     this.spawner = opts.spawner ?? workerPool({ max: DEFAULT_MAX_WORKERS });
     this.now = opts.now ?? ((): number => Date.now());
+    this.refreshes = new RefreshQueue({ ...opts.refresh, run: (id) => this.refresh(id) });
     mkdirSync(this.root, { recursive: true, mode: 0o700 });
   }
 
@@ -340,6 +358,7 @@ export class Tenants {
         });
       return await fn({ server: h.server, serial }, h.server);
     } finally {
+      this.noteBehind(h);
       h.refs -= 1;
       h.lastUsed = this.now();
       if (h.refs === 0) for (const wake of h.idle.splice(0)) wake();
@@ -369,6 +388,7 @@ export class Tenants {
    */
   retire(storeId: string): void {
     this.retired.add(storeId);
+    this.forgetRefresh(storeId);
   }
 
   /** Was this store deleted in this process (`retire`)? */
@@ -383,6 +403,7 @@ export class Tenants {
    */
   async close(storeId: string): Promise<void> {
     await this.release(storeId);
+    this.forgetRefresh(storeId);
     const pool = this.spawner as Partial<WorkerPool>;
     if (typeof pool.drop === "function" && STORE_ID.test(storeId)) await pool.drop(join(tenantDir(this.root, storeId), "store"));
   }
@@ -391,10 +412,111 @@ export class Tenants {
   async closeAll(): Promise<void> {
     if (this.sweeper !== null) clearInterval(this.sweeper);
     this.sweeper = null;
+    this.refreshes.stop();
     await Promise.all([...this.open.keys()].map((id) => this.release(id)));
   }
 
+  /**
+   * Start-up: the refreshes a stop cut off (`REFRESH_MARKER`), each after its quiet again. `as` says how each store is
+   * opened, or null for one that mustn't be (locked). One look at the disk a store.
+   */
+  resumeRefreshes(storeIds: readonly string[], as: (storeId: string) => TenantOptions | null): number {
+    let n = 0;
+    for (const id of storeIds) {
+      if (!existsSync(join(tenantDir(this.root, id), REFRESH_MARKER))) continue;
+      const tenant = as(id);
+      if (tenant === null) continue;
+      this.refreshAs.set(id, tenant);
+      this.refreshes.note(id);
+      n += 1;
+    }
+    return n;
+  }
+
   // ── internals ──────────────────────────────────────────────────────────────
+
+  /** The store's budget for a wake (`TenantsOptions`), or undefined: its wakes are the bundle the worker published. */
+  private budgetOf(storeId: string): number | undefined {
+    return this.opts.wakeBudgetFor?.(storeId) ?? this.opts.wakeBudgetBytes;
+  }
+
+  /**
+   * After every call: has it put the stored briefing behind? Then its refresh is asked for (`refresh.ts`). A store
+   * with a wake budget composes every wake and needs none. Two meta reads when nothing changed. Never throws.
+   */
+  private noteBehind(h: Handle): void {
+    try {
+      if (h.closing !== null || this.retired.has(h.storeId) || this.budgetOf(h.storeId) !== undefined) return;
+      const behind = wakeBehind(h.server.counterpart.store)?.raw ?? null;
+      // Off or paused, nothing is asked for: the first call once it's on again does (the one that resumed it).
+      if (behind === null || behind === h.behind || !h.server.placeOn()) return;
+      if (!this.refreshAs.has(h.storeId)) writeFileSync(join(tenantDir(this.root, h.storeId), REFRESH_MARKER), "", { mode: 0o600 });
+      h.behind = behind;
+      this.refreshAs.set(h.storeId, h.tenant);
+      this.refreshes.note(h.storeId);
+    } catch {
+      /* a refresh, not a gate: the next wake still catches up or starts its worker */
+    }
+  }
+
+  /**
+   * One store's refresh: its ordinary worker, as a wake starts it, when the briefing is still behind. The marker goes
+   * once the briefing has caught up; a worker that failed leaves it, for the next start.
+   */
+  private async refresh(storeId: string): Promise<void> {
+    const tenant = this.refreshAs.get(storeId);
+    if (tenant === undefined) return;
+    /**
+     * The mark this refresh saw, said on the handle (which may be a new one), so its own calls aren't read as a write.
+     * A write since then left another, and `noteBehind` asks again. None for a place off or paused: its refresh is
+     * still to be asked for.
+     */
+    let seen: string | null = null;
+    const say = (): void => {
+      const h = this.open.get(storeId);
+      if (h !== undefined) h.behind = seen;
+    };
+    await this.withTenant(storeId, tenant, (t, server) =>
+      t.serial(async () => {
+        // A write from before midnight: a worker now would open a day the person hasn't come back on. The new day's
+        // first wake renders for its own day (`Counterpart#catchUpWake`).
+        const store = server.counterpart.store;
+        const mark = wakeBehind(store);
+        seen = server.placeOn() ? (mark?.raw ?? null) : null;
+        say();
+        if (mark !== null && localDate(mark.at, store.zone()) === store.today()) server.startWorker();
+      }),
+    );
+    const pool = this.spawner as Partial<WorkerPool>;
+    // Queued or running: the pool may hold it for a wake's.
+    if (typeof pool.settled === "function") {
+      // Not for ever: every other store's refresh is waiting behind this one.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const enough = new Promise<void>((r) => void (timer = setTimeout(r, SPAWN_TUNABLES.WATCHDOG_MS)).unref?.());
+      await Promise.race([pool.settled(join(tenantDir(this.root, storeId), "store")), enough]);
+      clearTimeout(timer);
+    }
+    // Shut down, or the account went, meanwhile: the store isn't opened again.
+    if (this.refreshes.stopped || !this.refreshAs.has(storeId)) return;
+    const left = await this.withTenant(storeId, tenant, (t, server) =>
+      t.serial(async () => {
+        say();
+        return wakeBehind(server.counterpart.store);
+      }),
+    );
+    // Written to while the worker ran: `noteBehind` has asked again, and that refresh needs the marker.
+    if (left === null && !this.refreshes.has(storeId)) this.forgetRefresh(storeId);
+  }
+
+  private forgetRefresh(storeId: string): void {
+    this.refreshes.drop(storeId);
+    this.refreshAs.delete(storeId);
+    try {
+      rmSync(join(tenantDir(this.root, storeId), REFRESH_MARKER), { force: true });
+    } catch {
+      /* a refresh more at the next start, never a failed call */
+    }
+  }
 
   /**
    * Wait until no call holds the store, then close it. The wait is on the
@@ -468,7 +590,9 @@ export class Tenants {
     return h;
   }
 
-  private openHandle(storeId: string, tenant: TenantOptions): Handle {
+  private openHandle(storeId: string, given: TenantOptions): Handle {
+    const zone = given.timeZone ?? this.opts.zoneFor?.(storeId) ?? undefined;
+    const tenant: TenantOptions = zone === undefined ? given : { ...given, timeZone: zone };
     const dir = tenantDir(this.root, storeId);
     const storeDir = join(dir, "store");
     // A store this open CREATES is a new person's: it starts like a new install (below).
@@ -480,7 +604,7 @@ export class Tenants {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     settleLitestreamMeta(dir);
     const configPath = join(dir, "config.json");
-    const budget = this.opts.wakeBudgetFor?.(storeId) ?? this.opts.wakeBudgetBytes;
+    const budget = this.budgetOf(storeId);
     const nights = this.opts.nightsFor?.(storeId) ?? this.opts.nights;
     const place = this.opts.placeFor?.(storeId);
     if (budget !== undefined && (!Number.isInteger(budget) || budget < 1_000)) throw new Error("a store's wake budget must be a whole number of bytes, 1,000 or more");
@@ -530,6 +654,10 @@ export class Tenants {
       ...(this.opts.shares === undefined ? {} : { shares: this.opts.shares }),
       ...(this.opts.sharesPerWeek === undefined ? {} : { sharesPerWeek: this.opts.sharesPerWeek }),
       sameLinks,
+      // Its wakes are the published bundle, which a write must not leave behind (`refresh.ts`).
+      ...(budget === undefined ? { keepsWakeFresh: true } : {}),
+      // An experiment (2026-12-22, docs/CHECK-AFTER.md): its briefing names the next dated plans. Undo: drop this line.
+      ...(budget === undefined ? { comingUpAhead: true } : {}),
       lifecycle: {
         config,
         configPath,
@@ -559,7 +687,7 @@ export class Tenants {
       }
     }
     this.tell("tenant.open", storeId);
-    const handle: Handle = { storeId, server, serial: serialQueue(), refs: 0, lastUsed: this.now(), closing: null, idle: [] };
+    const handle: Handle = { storeId, server, serial: serialQueue(), refs: 0, lastUsed: this.now(), closing: null, tenant, behind: null, idle: [] };
     const seeder = fresh ? (this.opts.seed?.(storeId) ?? null) : null;
     if (seeder !== null) {
       // First in the queue: the caller that opened the store, and every call after it, waits for the seed.
@@ -730,6 +858,8 @@ export interface WorkerPool extends Spawner {
   running(): string[];
   /** Data dirs with one more run owed. */
   pending(): string[];
+  /** Resolves once this store has no child running and no run owed. */
+  settled(dir: string): Promise<void>;
   /**
    * Forget this store (account delete): its owed run is dropped and a running
    * child is stopped. Resolves once no child for it is running.
@@ -752,6 +882,8 @@ export function workerPool(opts: {
   const running = new Set<string>();
   const children = new Map<string, { child: Pick<ChildProcess, "pid" | "once" | "kill">; exited: Promise<void> }>();
   const owed = new Map<string, SpawnPlan>();
+  /** Told at the next child's end (`settled`). */
+  const finished: (() => void)[] = [];
   const start = (dir: string, plan: SpawnPlan): number | undefined => {
     running.add(dir);
     let child: Pick<ChildProcess, "pid" | "once" | "kill">;
@@ -772,6 +904,7 @@ export function workerPool(opts: {
       if (children.get(dir) === entry) children.delete(dir);
       exited();
       drain();
+      for (const told of finished.splice(0)) told();
     };
     child.once("exit", finish);
     child.once("error", finish);
@@ -800,6 +933,9 @@ export function workerPool(opts: {
   }) as WorkerPool;
   spawner.running = () => [...running];
   spawner.pending = () => [...owed.keys()];
+  spawner.settled = async (dir: string): Promise<void> => {
+    while (running.has(dir) || owed.has(dir)) await new Promise<void>((r) => finished.push(r));
+  };
   spawner.drop = async (dir: string): Promise<void> => {
     owed.delete(dir);
     const entry = children.get(dir);

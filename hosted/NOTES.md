@@ -1690,3 +1690,51 @@ before EM1 deploys.
   line. That does tell a live invite from a dead one, but only to someone holding the code, which is random and long.
 - **What was typed isn't written back.** Send again carries the box's text only when it's a live invite: a box named
   "Password" will sometimes hold a real one.
+
+## The briefing after a write (2026-12-22)
+
+Measured on the author's laptop, Node 24, invented memories; a second chat's wake right after a save, in the shared
+process (median of seven):
+
+| memories | before | now |
+| --- | --- | --- |
+| 20 | 4 ms | 8 ms |
+| 250 | 4 ms | 19 ms |
+| 440 | 4 ms | 26 ms |
+| 15,000 | 13 ms | 17 ms, with nothing rendered (within the noise) |
+
+The hosted server is slower: the render alone took 7 and 8 ms at 20 memories, 34 and 31 at 250, 74 and 41 at 470 (the
+medians of two runs, low priority). So the limit is 200, and the 250 and 440 rows above now take the stored bundle.
+
+Rendering at the wake whatever the size would hold everyone up for about 0.67 s at 15,000. The worker does it in its own
+process: about 0.35 s and 190 MB for a small store, 0.4 to 1.2 s and up to 270 MB at 15,000 (3.5 s and 410 MB for a store's
+first run). A burst of saves costs one more such run, or none if another wake got there first. An unchanged store costs
+two meta reads a call (0.02 ms).
+
+## "Coming up" names what is ahead (2026-12-22)
+
+- **What broke:** a plan 23 days off had no line of its own in the next chat's briefing; from three days before it was
+  "Coming up: 1". Two rules made it so: the 10-16 "due today only", and the 3-day window nothing earlier enters.
+- **Made at delivery, not in the bundle.** The worker writes the bundle in its own process and can lag a write; read at the
+  wake, a plan that moved or was called off is gone at once, and the reader's own fence applies. The cost is the dated
+  memories, not the store.
+- **Bounded** (review of #1129): the stores share one process, and the first version read every dated plan in full, twice a
+  wake (37 ms at 500, 400 at 5,000). Now the ids come off the date index and the nearest 100 ahead are read once
+  (`COMING_UP_AHEAD.READ`); past them a count says "at least". The two recall handles list the nearest 20 ahead. What is
+  due today or overdue is outside both.
+- **Measured** on the author's laptop, bun, invented memories, the core alone (median of 15), the wake without and with it,
+  then the replies of `coming up` and `still open`:
+
+| dated plans | wake | `coming up` | `still open` |
+| --- | --- | --- | --- |
+| 20 | 0.5, 2.5 ms | 3.8 KB | 3.7 KB |
+| 100 | 0.4, 7.8 ms | 4.0 KB | 3.7 KB |
+| 500 | 0.4, 8.6 ms | 4.0 KB | 3.7 KB |
+| 5,000 over 700 days | 1.0, 10.6 ms | 4.0 KB | 3.8 KB |
+| 5,000 within 60 days | 1.0, 19 ms | 4.0 KB | 3.8 KB |
+
+  The last row is the horizon reading each of the 250 in its own three-day window, which the bound doesn't touch: 5,000
+  plans all in the next three days cost a wake 270 ms. A plan-by-plan bound there belongs in `Prospective#arrive`, beside
+  what is due today and overdue, which must all be read; left until a store looks like that.
+- **Not for a store with a wake budget** (the demo, a resident): those have the shaped wake, which names later items itself.
+- **A month ("in April") is named too**, by its month, though it never enters the horizon.

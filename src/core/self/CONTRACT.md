@@ -51,12 +51,17 @@ counted by doctor, and said in the next morning share).
   model, no network, no scan of the store, no state written.* *One exception since
   2026-12-20 (GAUNTLET-R4, a working default): on a store whose wake has no budget (hosted's
   remote door), the first wake of a day whose published bundle was composed for an earlier
-  date renders and publishes it again for today first (`Counterpart#catchUpDay`, the
+  date renders and publishes it again for today first (`Counterpart#catchUpWake`, the
   `refreshWake` render, trigger `day`), so its "Coming up" reads today. Once a day per store.
   Its cost grows with the store, about 40 µs a memory (measured: ~17 ms more at 400 memories,
   ~110 ms at 3,000, ~310 ms at 10,000, ~1 s at 25,000). The render is synchronous in the shared
   door process, so a large store's first wake briefly holds up every account's calls. Every
-  later wake is as above.*
+  later wake is as above, but one: since 2026-12-22, on a hosted store (`keepsWakeFresh`,
+  which a local remote door doesn't set), a wake whose bundle a write put
+  behind (`self/behind.ts`) renders it again the same way, only up to `WAKE_CATCH_UP_MAX_MEMORIES` live
+  memories (200: on the hosted server a render took 7 and 8 ms at 20 memories, 34 and 31 at 250,
+  74 and 41 at 470). Above it the wake takes the published bundle, which
+  hosted's worker refreshes after a write (`hosted/CONTRACT.md` 15d).*
 - **A composed byte budget, a declared trim order (v1: hints → craft → threads → horizon →
   identity last), and untrimmable riders.** A budget on a sub-lane is not a budget, and trim
   order *within* a lane is policy too: *truncation must never be iteration luck.* [v1 §1 G3,
@@ -780,6 +785,7 @@ of them a budget. The composed budget is the caller's and lives nowhere in this 
 | `PAGE_SHORT_PAST_ROOM` | true | A page past `PAGE_ROOM_BYTES` with a short version shows the short version, even where the whole page fits (2026-10-20, with the hold; §16). Off: the whole page whenever it fits. |
 | `CRAFT_IN_WAKE` | false | Whether the store-wide "How I work:" list (skill-kind above the warm floor, not this directory's work) is a lane of the wake (2026-10-16, the wake trims, lightly held). Off: in no lane, listed or counted; the page's "## How I work" says the lessons, and a craft memory still comes up per turn as a footnote. |
 | `COMING_UP_TODAY_ONLY` | true | "Coming up" lists what is due the day the wake is for or past its date, and a plain reminder due the day it is read; the later dates are counted in the lane's one line with their recall ids, and are in no other lane (2026-10-16, the wake trims, lightly held). Off: the lane by date, as before. |
+| `COMING_UP_AHEAD` | 3 named, 60 days, 100 read, 20 listed | Hosted only (`CounterpartOptions.comingUpAhead`, 2026-12-22, an experiment): the published wake's "Coming up", remade at delivery, also names the next dated items this far out, as something to know, and counts the rest with the nearest date past it (`counterpart-coming-up-lane.ts`). Of what is ahead only the nearest 100 are read in full (then a count is "at least") and a recall handle lists the nearest 20; due today and overdue are outside both. A read: nothing told, fired or strengthened. |
 | `PAGE_STALE_DAYS` | 14 | Calendar days after which the wake says the page has not been revised. Calendar, not lived: the lived clock has run 7 days across 15 calendar ones here. |
 | `PAGE_EMPTY_SHOWS_LIST` | true | What "Who I am" shows while NO page has been written: `true` keeps the rotating list exactly as it is today, `false` prints the still-forming line instead. A page that exists replaces the list under both. The owner's choice, unmade; the default changes nothing until a page is written. |
 | `PAGE_ON_EGRESS` | true | Whether a composition that FILTERS (`omit` — the crash fallback woken as the self) carries the page. The owner's decision of 2026-09-17; `false` gives that composition no page and the identity list the filter left standing. |

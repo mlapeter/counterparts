@@ -167,6 +167,7 @@ import type { LeftAs } from "./leaving.js";
 import {
   BRIEFING_KEY,
   briefingStale,
+  wakeBehind,
   wakeShown,
   NIGHT_WRITER_MEMORY_MAX,
   NIGHT_WRITER_TOOL,
@@ -200,6 +201,7 @@ import {
   isDirectoryScope,
   threadPlace,
   folderName,
+  STILL_OPEN_TITLE_CHARS,
 } from "./self/index.js";
 import type {
   BriefingResult,
@@ -239,7 +241,10 @@ import { NOTHING_CLOSED, closedToNight, isNightRow, memoryClosedTo, memoryFolder
 import type { FolderOn } from "./dream/slices.js";
 import { DREAM_TUNABLES } from "./dream/tunables.js";
 import { SELF_TUNABLES } from "./self/tunables.js";
-import { UNDATED_LAST, WAKE_SHAPE_KEY, headlessOf, owedForTurn, readCues, readElsewhere, shapedDelivery, sinceHere, summaryLessPage } from "./counterpart-wake-shape.js";
+import { UNDATED_LAST, WAKE_SHAPE_KEY, headlessOf, owedForTurn, readCues, readElsewhere, shapedDelivery, sinceHere, readCuesAhead, summaryLessPage } from "./counterpart-wake-shape.js";
+import { listedCues } from "./counterpart-coming-up.js";
+import { comingUpAt } from "./counterpart-coming-up-lane.js";
+import type { AheadListed } from "./counterpart-coming-up.js";
 import { happenedAlready } from "./counterpart-wake-news.js";
 import type { Cue, ElsewhereListed, SinceItem } from "./counterpart-wake-shape.js";
 import type { CoreDecision, CoreDecisionActor } from "./sleep/index.js";
@@ -479,6 +484,13 @@ function linksDespite(r: CreditResult): boolean {
   return why === "birth-day" || why === "own-write" || why === "stale-day" || why === "already-credited-today";
 }
 
+/**
+ * The largest store (live memories) whose wake renders a briefing that a write put behind (`Counterpart#catchUpWake`).
+ * The render holds up everyone the process serves, so it stays under about 30 ms. Measured on the hosted server,
+ * 2026-12-22 (the medians of two runs): 20 memories 7 and 8 ms, 250 34 and 31 ms, 470 74 and 41 ms.
+ */
+export const WAKE_CATCH_UP_MAX_MEMORIES = 200;
+
 /** How deep `Counterpart#nightOriginFolders` follows night rows made of night rows: as deep as day's end follows a merge to its day. */
 const NIGHT_ORIGINS_DEPTH = MERGE_DEPTH;
 
@@ -505,6 +517,8 @@ export class Counterpart {
   private readonly pageWriterModeOpt: PageWriterMode;
   /** "Same as" links on (S2; `CounterpartOptions.sameLinks`): false on a host that set them off. */
   readonly sameLinksOn: boolean;
+  /** "Coming up" names the next dated items (`CounterpartOptions.comingUpAhead`): false everywhere but hosted. */
+  readonly comingUpAhead: boolean;
   /** The package version this process runs, when the adapter said (`CounterpartOptions.build`). */
   private readonly build: string | null;
   private reportedBudget: number | null;
@@ -561,6 +575,7 @@ export class Counterpart {
     this.observer = isObserver(opts);
     this.pageWriterModeOpt = opts.pageWriterMode ?? "session";
     this.sameLinksOn = opts.sameLinks !== "off";
+    this.comingUpAhead = opts.comingUpAhead === true;
     this.build = typeof opts.build === "string" && opts.build.length > 0 ? opts.build : null;
     this.onEvent = opts.onEvent;
     this.nowFn = opts.now ?? ((): number => Date.now());
@@ -965,7 +980,9 @@ export class Counterpart {
       // same "Might be relevant" read as the assembly: a chapter's summary
       // from a folder this reader may not be shown is taken out. A delivery
       // that names no folder fails closed (`hintKeptOut` with nothing known).
-      const keptOut = (id: string): boolean => this.hintKeptOut(id, here ?? {});
+      // What "Coming up" names (`comingUpAhead`) is said there, not under "Might be relevant" too.
+      const coming = this.comingUpAhead && assembled === null && delivery?.date !== undefined ? comingUpAt(this, delivery.date, here) : null;
+      const keptOut = (id: string): boolean => coming?.named.has(id) === true || this.hintKeptOut(id, here ?? {});
       // And its Yesterday line (review of P1; self INTERFACE-GAPS §14): the
       // published one names every folder's chapters, for no reader; this
       // reader's gated line takes its place (`yesterdayFor` with a reader, the
@@ -975,7 +992,7 @@ export class Counterpart {
         const y = this.yesterdayFor(delivery?.date, { here });
         return y.yesterday === undefined ? [] : [y.yesterday, ...(y.yesterdayShorter ?? [])];
       };
-      let result = delivery === undefined ? this.self.wake() : this.self.wake(delivery, assembled?.text, keptOut, dayForms);
+      let result = delivery === undefined ? this.self.wake() : this.self.wake(delivery, assembled?.text, keptOut, dayForms, coming?.lane);
       this.deliveredThreads = assembled === null ? null : new Set(assembled.kept.threads);
       // AT LEAST ONCE (review of #536): the Yesterday line left its newest
       // episode to "Last here", but when the splice will carry no "Last here"
@@ -1799,7 +1816,7 @@ export class Counterpart {
    * 2026-10-26): the folder asking and the host's setting, read as the wake
    * there reads them (`threadReader`); absent, every folder's threads.
    */
-  stillOpen(here?: { scope?: string; exportsFrom?: (scope: string) => boolean }): { items: StillOpenItem[]; parked: number; comingUp: ComingUpItem[] } {
+  stillOpen(here?: { scope?: string; exportsFrom?: (scope: string) => boolean }, closed: ReadonlySet<string> = NOTHING_CLOSED): { items: StillOpenItem[]; parked: number; comingUp: ComingUpItem[]; ahead?: AheadListed } {
     let open: { items: StillOpenItem[]; parked: number };
     try {
       const day = this.store.livedDay();
@@ -1807,7 +1824,7 @@ export class Counterpart {
     } catch {
       open = { items: [], parked: 0 };
     }
-    return { ...open, comingUp: this.comingUpList(here) };
+    return { ...open, ...(this.comingUpAhead ? this.comingUpAheadList(here, closed) : { comingUp: this.comingUpList(here) }) };
   }
 
   /**
@@ -1818,10 +1835,11 @@ export class Counterpart {
    * counted. Each by whole title. Reads only; empty on a store that cannot
    * answer; never throws.
    */
-  comingUp(here?: { scope?: string; exportsFrom?: (scope: string) => boolean }): { today: Cue[]; overdue: Cue[]; passed: Cue[]; later: Cue[]; otherFolders: Cue[] } {
+  comingUp(here?: { scope?: string; exportsFrom?: (scope: string) => boolean }, closed: ReadonlySet<string> = NOTHING_CLOSED): { today: Cue[]; overdue: Cue[]; passed: Cue[]; later: Cue[]; otherFolders: Cue[]; ahead?: AheadListed } {
     try {
       // A told plain reminder past its day is still owed here (2026-11-18): the lookup lists it, the wake doesn't.
-      const all = readCues(this, this.store.today(), here, { includeTold: true });
+      const at = this.store.today();
+      const { cues: all, ahead } = this.comingUpAhead ? this.aheadListed(at, here, closed, false) : { cues: readCues(this, at, here, { includeTold: true }), ahead: undefined };
       const by = (c: Cue): string => c.due ?? UNDATED_LAST;
       const lastBy = (c: Cue): string => (c.due === null ? UNDATED_LAST : (daySpan(c.due)?.last ?? c.due));
       return {
@@ -1830,8 +1848,9 @@ export class Counterpart {
         // Only what someone owes is overdue (`Cue#owed`, 2026-11-18); a dated fact whose day went by is `passed`, in the same order.
         overdue: all.filter((c) => c.past && c.mine && c.owed).sort((a, b) => lastBy(b).localeCompare(lastBy(a))),
         passed: all.filter((c) => c.past && c.mine && !c.owed).sort((a, b) => lastBy(b).localeCompare(lastBy(a))),
-        later: all.filter((c) => !c.today && !c.past && c.mine).sort((a, b) => by(a).localeCompare(by(b))),
+        later: all.filter((c) => !c.today && !c.past && c.mine).sort((a, b) => (ahead === undefined ? by(a).localeCompare(by(b)) : 0)),
         otherFolders: all.filter((c) => !c.mine),
+        ...(ahead === undefined ? {} : { ahead }),
       };
     } catch {
       return { today: [], overdue: [], passed: [], later: [], otherFolders: [] };
@@ -1896,6 +1915,34 @@ export class Counterpart {
       return list.filter((c) => open.has(c.id));
     } catch {
       return [];
+    }
+  }
+
+  /** What a handle lists with `comingUpAhead`, read once and bounded (`listedCues`); `closed`: what this night may not read. */
+  private aheadListed(at: string, here: { scope?: string; exportsFrom?: (scope: string) => boolean } | undefined, closed: ReadonlySet<string>, far: boolean): { cues: Cue[]; ahead: AheadListed } {
+    const read = readCuesAhead(this, at, here, { includeTold: true });
+    return listedCues({ cues: read.cues.filter((c) => !closed.has(c.id)), rest: read.rest }, at, { far });
+  }
+
+  /** `comingUpList` with `comingUpAhead` (2026-12-22): the overdue, then what passed, then today's, then the nearest ahead, past the look-ahead too. */
+  private comingUpAheadList(here: { scope?: string; exportsFrom?: (scope: string) => boolean } | undefined, closed: ReadonlySet<string>): { comingUp: ComingUpItem[]; ahead?: AheadListed } {
+    try {
+      const { cues, ahead } = this.aheadListed(this.store.today(), here, closed, true);
+      const lastDay = (c: Cue): string => daySpan(c.due)?.last ?? c.due ?? "";
+      const past = cues.filter((c) => c.past).sort((a, b) => lastDay(a).localeCompare(lastDay(b)) || (a.id < b.id ? -1 : 1));
+      const inOrder = [...past.filter((c) => c.owed), ...past.filter((c) => !c.owed), ...cues.filter((c) => c.today), ...cues.filter((c) => !c.today && !c.past)];
+      const comingUp = inOrder.map((c) => ({
+        id: c.id,
+        title: c.title.length <= STILL_OPEN_TITLE_CHARS ? c.title : `${c.title.slice(0, STILL_OPEN_TITLE_CHARS - 1).trimEnd()}…`,
+        ...(c.due === null ? {} : { due: c.due }),
+        ...(c.every === null ? {} : { every: c.every }),
+        ...(c.past && c.owed ? { overdue: true as const } : {}),
+        ...(c.past && !c.owed ? { passed: true as const } : {}),
+        ...(c.unconfirmed === true ? { unconfirmed: true as const } : {}),
+      }));
+      return { comingUp, ahead };
+    } catch {
+      return { comingUp: [] };
     }
   }
 
@@ -6567,8 +6614,8 @@ export class Counterpart {
    * ceiling next runs: the turn-end worker (`runner.ts`, after the cycle) and
    * the nightly process (`night-run.ts`, after the child returns). Not at
    * SessionStart, whose wake ranks nothing and writes nothing (self CONTRACT
-   * §5 G1) — except the day's first wake on a store with no wake budget, whose
-   * bundle is yesterday's (`catchUpDay`, GAUNTLET-R4). Its `self.briefing` row
+   * §5 G1) — except on a store with no wake budget whose bundle is behind
+   * (`catchUpWake`). Its `self.briefing` row
    * says `refresh` and which triggers.
    *
    * AND WHEN ANOTHER BUILD PUBLISHED IT (2026-10-02, `version`): the first
@@ -6576,29 +6623,37 @@ export class Counterpart {
    * so a question the new code closes leaves "Still open" for every session
    * after that one, not at the next lived day.
    */
-  refreshWake(input?: { budgetBytes?: number; at?: string; trigger?: WakeTrigger }): WakeRefreshReport {
+  refreshWake(input?: { budgetBytes?: number; at?: string; trigger?: WakeTrigger; publishedRoom?: boolean }): WakeRefreshReport {
     return boundaryPart.refreshWake(this, input);
   }
 
   /**
-   * THE FIRST WAKE OF A DAY READS TODAY (GAUNTLET-R4, 2026-12-20). A store whose wake has no budget of its own
-   * (hosted's claude.ai and ChatGPT stores: the budget is opt-in, `hosted/src/tenants.ts#wakeBudgetBytes`) delivers
-   * the bundle the last boundary published, and the day's first boundary starts only after the first wake is
-   * composed. So the day's first wake served yesterday's bundle: "Coming up" said "none due today" with a plan due
-   * today. Called before that wake is composed: when the published bundle was composed for a date before `at` (or
-   * says no date: a bundle from before this), it is rendered again for `at`, in the room it was composed in
-   * (`WakeShown.ceiling`; none, nothing is invented), as `refreshWake` renders (trigger `day`). Null when there is
-   * nothing to catch up — no bundle, already today's, no ceiling, observer — or anything throws.
+   * A WAKE READS THE STORE AS IT IS NOW (the day: GAUNTLET-R4, 2026-12-20; the writes: 2026-12-22). A store whose wake
+   * has no budget of its own (hosted's claude.ai and ChatGPT stores: the budget is opt-in,
+   * `hosted/src/tenants.ts#wakeBudgetBytes`) delivers the bundle the last worker published, and a wake starts its
+   * worker after it is composed. So the day's first wake read yesterday's bundle, and a second chat the same day read
+   * the one from before the first chat's saves.
+   *
+   * Called before the wake is composed. The bundle is rendered again when:
+   *   - it was composed for a date before `at`, or says no date (trigger `day`);
+   *   - `writes` is set (a host that refreshes after a write), a write put it behind (`wakeIsBehind`), and the store is small (`WAKE_CATCH_UP_MAX_MEMORIES`). This is the
+   *     net for a chat opened before the worker that follows a write has run (`hosted/src/refresh.ts`); a larger store
+   *     takes the bundle that worker made.
+   *
+   * Rendered in the room the bundle was composed in (`WakeShown.ceiling`; none, nothing is invented), as
+   * `refreshWake` renders. Null when there is nothing to catch up (a few meta reads) — no bundle, no ceiling,
+   * observer — or anything throws.
    */
-  catchUpDay(at: string): WakeRefreshReport | null {
+  catchUpWake(at: string, writes = false): WakeRefreshReport | null {
     if (this.observer || this.reportedBudget !== null || !isDay(at)) return null;
     try {
       const bundle = this.store.getMeta(BRIEFING_KEY);
       if (bundle === undefined || bundle.length === 0) return null;
       const shown = wakeShown(this.store);
       if (shown === null || shown.ceiling === null) return null;
-      if (shown.hash === hashText(bundle) && shown.at !== undefined && shown.at >= at) return null;
-      return this.refreshWake({ at, trigger: "day" });
+      const today = shown.hash === hashText(bundle) && shown.at !== undefined && shown.at >= at;
+      if (today && (!writes || !this.wakeIsBehind() || this.store.liveRowCount() > WAKE_CATCH_UP_MAX_MEMORIES)) return null;
+      return this.refreshWake({ at, publishedRoom: true, ...(today ? {} : { trigger: "day" as const }) });
     } catch (err) {
       // Said, never silent (review of #1063): the wake goes on with the published bundle.
       this.emit("counterpart.wake.day-catch-up.failed", undefined, { error: err instanceof Error && err.name.length > 0 ? err.name : "UNKNOWN" });
@@ -6606,8 +6661,16 @@ export class Counterpart {
     }
   }
 
+  /**
+   * Has a write put the published bundle behind (`self/behind.ts`: a memory, a write-up, a handoff, the page, a
+   * removal), or was a memory held or removed since (`briefingStale`)? False with no bundle yet. Meta reads only.
+   */
+  wakeIsBehind(): boolean {
+    return this.store.getMeta(BRIEFING_KEY) !== undefined && (wakeBehind(this.store) !== null || briefingStale(this.store));
+  }
+
   private republish(
-    input: { budgetBytes?: number; at?: string },
+    input: { budgetBytes?: number; at?: string; publishedRoom?: boolean },
     why: "rebrief" | "refresh",
     triggers: readonly WakeTrigger[],
   ): RebriefReport {
