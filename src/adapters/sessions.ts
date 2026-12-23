@@ -110,6 +110,10 @@ export const SESSIONS_DIR = "sessions";
  * think-time (a session left open over lunch still binds) and comfortably short
  * of a day, so a session that died last night cannot be claimed into today's
  * memory by a server that outlived it.
+ *
+ * On the remote door (claude.ai, ChatGPT) a chat passes its own id, so a NAMED
+ * id is taken past this, for as long as its record is kept
+ * (`mcp/server.ts#mayComeBack`, 2026-12-23).
  */
 export const SESSION_TTL_MS = 4 * 60 * 60 * 1000;
 
@@ -871,6 +875,12 @@ export function sessionOfHost(
  * store rather than read off the registry, because the registry keeps a week.
  */
 export const DESKTOP_WAKE_KEY = "adapter.desktop.wake.at";
+
+/**
+ * HOW OFTEN A REMOTE CHAT'S CALL WAS REFUSED ITS SESSION, OR FILED UNDER THE MOST RECENT ONE (2026-12-23), in box 2's
+ * meta: `{"since": "YYYY-MM-DD", "<tool> <reason>": n}`. Numbers only (`mcp/server.ts#countChatBind`).
+ */
+export const CHAT_BINDS_KEY = "adapter.chat.binds";
 
 /**
  * ONE TOOL CALL FROM A CLAUDE DESKTOP SESSION (2026-09-30): the record's

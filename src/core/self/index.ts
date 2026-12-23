@@ -3942,6 +3942,15 @@ export class Self {
     return loadEpisodeState(this.store, sessionId, d).state;
   }
 
+  /** The state a chapter is appended by. An entry the person deleted (held or erased) takes no more chapters: the state
+   *  forgets it, so the next one starts a new entry (2026-12-23). Read here, not in `episodeState`, so an undo before
+   *  any new chapter still finds the old entry the session's own. */
+  private openEntryState(sessionId: string, day: number): EpisodeState {
+    const state = this.episodeState(sessionId, day);
+    if (state.episodeId === null || !this.store.deniedIds().includes(state.episodeId)) return state;
+    return { ...state, episodeId: null, chapters: 0, ingestedKey: null, ingestedMemoryId: null, firstIngestDay: null };
+  }
+
   /** Pure: is a chapter due? No state advances, nothing is written. Reads the
    *  watermark `openChapter` would re-base to, so the two agree. */
   askDue(sessionId: string, substance: Substance, day?: number, opts: PaceOptions = {}): AskVerdict {
@@ -4052,7 +4061,7 @@ export class Self {
      *  episode's meta, and on the chapter's summary (2026-10-01; the copy
      *  until 2026-10-15). `summary`: the chapter's summary memory, in the
      *  session's own words (2026-10-15) — written once per chapter. */
-    opts: { day?: number; title?: string; happenedOn?: string; model?: string; scope?: string; about?: AboutMark; summary?: string; host?: string } = {},
+    opts: { day?: number; title?: string; happenedOn?: string; model?: string; scope?: string; about?: AboutMark; summary?: string; host?: string; newDayOpens?: boolean } = {},
   ): ChapterAppend {
     const d = opts.day ?? this.store.livedDay();
     if (sessionId.trim().length === 0) {
@@ -4080,7 +4089,7 @@ export class Self {
     // written into its heading moves whole to the head of the text, before
     // the gate, and keeps its first clause (`chapterTitleLine`). A later
     // chapter's title is not stored, so it is left as it came.
-    if (opts.title !== undefined && this.episodeState(sessionId, d).episodeId === null) {
+    if (opts.title !== undefined && this.openEntryState(sessionId, d).episodeId === null) {
       const line = chapterTitleLine(opts.title, text);
       if (line.title !== opts.title) {
         text = line.text;
@@ -4096,7 +4105,7 @@ export class Self {
       return { episodeId: null, chapter: 0, created: false, heading: false, reason: "gate-refused", copy: null, summary: null };
     }
     const gatedText = verdict.text ?? text;
-    const state = this.episodeState(sessionId, d);
+    const state = this.openEntryState(sessionId, d);
     // The calendar day the chapter is written on, in the person's own zone —
     // the heading prints it beside the lived day (owner, 2026-09-24).
     const append: Parameters<typeof appendChapter>[3] = {
@@ -4109,6 +4118,7 @@ export class Self {
     if (opts.scope !== undefined && opts.scope.length > 0) append.scope = opts.scope;
     if (opts.about !== undefined) append.about = opts.about;
     if (opts.host !== undefined && opts.host.length > 0) append.host = opts.host;
+    if (opts.newDayOpens === true) append.newDayOpens = true;
     const written = appendChapter(this.store, state, gatedText, append);
     // WHICH CHAPTER THIS IS, by place among the engine headings — the number
     // a summary carries and an address names (`epi_…#N`).
