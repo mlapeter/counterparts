@@ -58,6 +58,9 @@
  * private chat's lines are kept in its diary as they are said (`keepLines`; from switch-on only), the frame says so,
  * recall searches the diary and `forget_conversation` is offered; an open kept conversation comes back after a restart
  * (`reopenKept`); a forgotten one is erased a day later (`eraseForgotten`). Off: every word and tool here is RES1c's.
+ *
+ * ITS OWN TIME (RES2, 2026-12-23; `resident-own-time.ts`): `ownWake`, a wake with nobody there and no errand, on a light
+ * schedule both the steward and the resident can turn down to none. Off app-wide (`RESIDENT_OWN_TIME`) and per resident.
  */
 import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync } from "node:fs";
@@ -70,7 +73,9 @@ import { PRICES } from "./model.js";
 import type { Model } from "./model.js";
 import { MODEL_ID, PLACE, RESIDENT_CHAT_HOLDERS, RESIDENT_NAME, chatTokenHash, newChatToken, residentChatUrl } from "./resident-registry.js";
 import type { ResidentNights, ResidentRow } from "./resident-registry.js";
-import { MeteredModel, OverCap } from "./spend.js";
+import { MY_TIME_DEF, OWN_COMMAND_WORDS, OWN_DIARY_FROM, OWN_DIARY_LINE, OWN_MAX_FAILS, OWN_MAX_MS, OWN_MAX_TOKENS, OWN_POLL_MS, OWN_ROUNDS, OWN_WITH, localTime, myTime, ownAsk, ownCommand, ownDue, ownKeptWith, ownPotOf } from "./resident-own-time.js";
+import type { OwnOutcome } from "./resident-own-time.js";
+import { MeteredModel, OverCap, SpendClosed } from "./spend.js";
 import { copyWorkIn, workDirOf, workTools } from "./resident-files.js";
 import { PhoneSession, beatDigest } from "./resident-phone.js";
 import { RESIDENT_BACKUP_PURGE_WORDS, RESIDENT_EARLIER_FRAME, RESIDENT_FORGET_DEF, RESIDENT_FORGET_HOLD_MS, RESIDENT_KEPT_FRAME, RESIDENT_KEPT_WITH, ResidentDiary, diaryDatabase, diaryDir, diaryRecallTool, isDiaryAsk } from "./resident-transcripts.js";
@@ -114,7 +119,7 @@ export function residentBackoffMs(tries: number): number {
   return Math.min(24, 2 ** Math.max(0, tries - 1)) * 60 * 60 * 1000;
 }
 
-export type ResidentAsk = "converse" | "chat" | "beat" | "close" | "night";
+export type ResidentAsk = "converse" | "chat" | "beat" | "own" | "close" | "night";
 
 /** RES1b: a beat every this long at the `on` pace (about three a week); `slow` waits `RESIDENT_SLOW_BEAT_FACTOR` times as long. */
 export const RESIDENT_BEAT_EVERY_MS = 56 * 60 * 60 * 1000;
@@ -128,15 +133,17 @@ export const RESIDENT_TOOLS: Readonly<Record<ResidentAsk, readonly string[]>> = 
   // RES1c: the private chat. Memory tools only (settling is `remember`'s), and its page; no phone, no work files.
   chat: ["remember", "recall", "delete_memory", "self_page"],
   beat: ["remember", "recall"],
+  // RES2: its own time: its memory, its journal, a note for its next wake (`session_end`'s handoff). Nothing that reaches anyone.
+  own: ["recall", "remember", "chapter", "session_end"],
   close: ["session_end", "chapter", "remember", "recall"],
   night: ["dream", "reflect", "self_page", "recall", "remember"],
 };
 
 /** The most model calls in one ask (the journal's: chat 8, close 12, night 60). */
-export const RESIDENT_ROUNDS: Readonly<Record<ResidentAsk, number>> = { converse: 8, chat: 8, beat: 24, close: 12, night: 60 };
+export const RESIDENT_ROUNDS: Readonly<Record<ResidentAsk, number>> = { converse: 8, chat: 8, beat: 24, own: OWN_ROUNDS, close: 12, night: 60 };
 
 /** Each call's cap on thinking plus reply. A night's dream journal and page are long. */
-export const RESIDENT_MAX_TOKENS: Readonly<Record<ResidentAsk, number>> = { converse: 8000, chat: 8000, beat: 8000, close: 8000, night: 16_000 };
+export const RESIDENT_MAX_TOKENS: Readonly<Record<ResidentAsk, number>> = { converse: 8000, chat: 8000, beat: 8000, own: OWN_MAX_TOKENS, close: 8000, night: 16_000 };
 
 // ── the words (drafts: Étienne's and Mike's to rewrite before a first wake) ─────
 
@@ -301,6 +308,9 @@ export type ResidentEvent =
   | "resident.beat"
   | "resident.beat.failed"
   | "resident.digest.failed"
+  | "resident.own"
+  | "resident.own.failed"
+  | "resident.own.stopped"
   | "resident.phone.refused"
   | "resident.transcript.failed"
   | "resident.transcript.erased"
@@ -319,6 +329,8 @@ export interface ResidentsOptions {
   readonly phone?: { readonly origin: string; readonly keys: ReadonlyMap<string, string>; readonly pairCap?: number; readonly timeoutMs?: number; readonly page?: (name: string) => string };
   /** RES1b: the app-wide switch (`RESIDENT_SCHEDULE=on`): `tick` runs the sweep and the beats. Default OFF. */
   readonly schedule?: boolean;
+  /** RES2: the app-wide switch for residents' own time (`RESIDENT_OWN_TIME=on`), beside `schedule`. Default OFF. */
+  readonly ownTime?: boolean;
   /** RES1b: the beat's spacing at the `on` pace (`RESIDENT_BEAT_EVERY_MS`) and its local hours (`RESIDENT_BEAT_HOURS`). */
   readonly beatEveryMs?: number;
   readonly beatHours?: readonly [number, number];
@@ -392,6 +404,8 @@ interface Conversation {
    * appends chapters, so a second would land twice in one episode; `session_end`'s memories dedupe on their own).
    */
   chapterLanded: boolean;
+  /** RES2: a wake of its own time: its record, the local day its caps count in, its turns, and whether it may go on. */
+  readonly own?: { readonly id: string; readonly day: string; readonly turns: number; readonly live: () => boolean };
 }
 
 export interface ResidentReply {
@@ -443,6 +457,13 @@ export interface ResidentBeat {
   readonly digest: boolean;
 }
 
+/** What a wake of its own time did (`Residents#ownWake`). */
+export interface ResidentOwnWake {
+  readonly ran: boolean;
+  /** Why not (`app-off`, `off`, `paused`, `resting`, `slow`, `busy`, or `ownDue`'s word), or how it ended (`OwnOutcome`). */
+  readonly reason: string;
+}
+
 export class Residents {
   private readonly deps: ResidentsDeps;
   private readonly opts: ResidentsOptions;
@@ -464,6 +485,12 @@ export class Residents {
     const month = utcMonth(this.now());
     for (const r of deps.accounts.residents.list()) {
       if (deps.accounts.spend.settleLeftovers(potOf(r.name), month) > 0) this.event("resident.leftovers");
+      // RES2: a wake the last process left running is over, its cost what its day's pot holds.
+      deps.accounts.residents.ownTime.closeCut(r.name, this.now(), (day) => {
+        deps.accounts.spend.settleLeftovers(ownPotOf(r.name), day);
+        const s = deps.accounts.spend.row(ownPotOf(r.name), day);
+        return { micros: s.spent, calls: s.calls };
+      });
     }
   }
 
@@ -506,7 +533,7 @@ export class Residents {
    * resident's Claude Code-shaped wake is composed (`residentWake`), and the budget is read once for its frame.
    * `withWhom`: who it is with, in plain words ("Mike, your steward, here live").
    */
-  async open(name: string, withWhom: string, o: { phone?: PhoneSession | null; beat?: boolean; chat?: boolean; keptWithWhom?: string } = {}): Promise<{ conversation: string; pace: ResidentPace }> {
+  async open(name: string, withWhom: string, o: { phone?: PhoneSession | null; beat?: boolean; chat?: boolean; keptWithWhom?: string; own?: NonNullable<Conversation["own"]> } = {}): Promise<{ conversation: string; pace: ResidentPace }> {
     const r = this.row(name);
     const pace = this.pace(name);
     if (pace === "off") throw new ResidentRefused("off", RESIDENT_WORDS.off);
@@ -522,7 +549,8 @@ export class Residents {
     try {
       if (pace === "slow") this.slowed(name);
       const where = this.where(r);
-      const { session, wake } = await this.wakeOf(where, false);
+      // RES2: its own time wakes quiet: a reminder is left for a wake with someone there to tell.
+      const { session, wake } = await this.wakeOf(where, o.own !== undefined);
       const b = this.budget(name);
       const id = randomUUID();
       // RES1c: a private chat has no hands (no phone, no work files) and says none.
@@ -544,7 +572,8 @@ export class Residents {
         history: [],
         session,
         lastAt: this.now(),
-        busy: false,
+        // RES2: a wake of its own time is `ownWake`'s to end: never the sweep's to close, nor written to.
+        busy: o.own !== undefined,
         overTold: false,
         livedDay: null,
         pending: null,
@@ -556,6 +585,7 @@ export class Residents {
         keptWithWhom: o.keptWithWhom ?? null,
         firstFrom: null,
         forgetAsked: false,
+        ...(o.own === undefined ? {} : { own: o.own }),
       });
       return { conversation: id, pace };
     } catch (err) {
@@ -958,7 +988,7 @@ export class Residents {
    * each resident whose `beats` is on and whose beat is due (`beatDue`), one resident at a time. A tick under way makes
    * the next one a no-op. Never throws.
    */
-  async tick(): Promise<{ off: boolean; closed: number; nights: number; beats: number }> {
+  async tick(): Promise<{ off: boolean; closed: number; nights: number; beats: number; wakes?: number }> {
     if (this.opts.schedule !== true || this.opts.model === null) return { off: true, closed: 0, nights: 0, beats: 0 };
     if (this.ticking) return { off: false, closed: 0, nights: 0, beats: 0 };
     this.ticking = true;
@@ -973,9 +1003,155 @@ export class Residents {
           /* the next tick */
         }
       }
-      return { off: false, closed: swept.closed, nights: swept.nights, beats };
+      if (this.opts.ownTime !== true) return { off: false, closed: swept.closed, nights: swept.nights, beats };
+      // RES2: then its own time, for each resident whose pace makes one due.
+      let wakes = 0;
+      for (const r of this.deps.accounts.residents.list()) {
+        try {
+          if ((await this.ownWake(r.name)).ran) wakes += 1;
+        } catch {
+          /* the next tick */
+        }
+      }
+      return { off: false, closed: swept.closed, nights: swept.nights, beats, wakes };
     } finally {
       this.ticking = false;
+    }
+  }
+
+  /**
+   * A WAKE OF ITS OWN TIME (RES2; the rules and words in `resident-own-time.ts`). Starts only with both app-wide switches
+   * on, the resident on, its pace due, nothing else of its under way (a chat, a beat, a night, a close waiting to be
+   * tried again), and the month under the slow share: past it, what is left is for its chats and nights.
+   *
+   * ONE ASK, NO CLOSE: a close that fails keeps a resident busy for hours, and here it would keep a person from
+   * talking to it. So its journal and its note to itself are tools of the ask, and it is over when the ask is.
+   *
+   * STOPPED AT ONCE: `live` is read before every model call and every tool call, and each second while a model call is
+   * out. The wake then ends there: a reply still being written is dropped (its cost is counted), and no tool it asks
+   * for runs. What stops it: `wakes off`, `pause`, the time limit. The resident's own `my_time` isn't one of them: it
+   * decides the next wake and may finish this one.
+   *
+   * SPEND: each call is held against the day's cap and the month's, at its worst case, before it is sent.
+   */
+  async ownWake(name: string): Promise<ResidentOwnWake> {
+    const skip = (reason: string): ResidentOwnWake => ({ ran: false, reason });
+    if (this.opts.schedule !== true || this.opts.ownTime !== true) return skip("app-off");
+    const r = this.row(name);
+    const own = this.deps.accounts.residents.ownTime;
+    const spend = this.deps.accounts.spend;
+    const pace = this.pace(name);
+    if (pace !== "on") return skip(pace);
+    if (this.busyNames.has(name)) return skip("busy");
+    const where = this.where(r);
+    const zone = where.timeZone ?? "UTC";
+    const began = this.now();
+    const { day } = localTime(began, zone);
+    const settings = own.get(name);
+    const before = spend.row(ownPotOf(name), day);
+    const why = ownDue({ settings, recent: own.wakes(name, 8), now: began, zone, dayMicros: before.spent + before.reserved, dayCalls: before.calls });
+    if (why !== "due") return skip(why);
+    const id = randomUUID();
+    // Its row first: whatever happens from here, this was the slot's wake.
+    own.begin(id, name, day, began);
+    let halted: "stopped" | "time" | null = null;
+    const live = (): boolean => {
+      if (halted !== null) return false;
+      if (this.now() - began >= OWN_MAX_MS) halted = "time";
+      else if (own.get(name).pace === "none" || this.deps.accounts.residents.get(name)?.state !== "on") halted = "stopped";
+      return halted === null;
+    };
+    let c: Conversation | undefined;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let outcome: OwnOutcome = "error";
+    try {
+      const turns = Math.min(RESIDENT_ROUNDS.own, settings.dayTurns - before.calls);
+      const { conversation } = await this.open(name, OWN_WITH, { phone: null, keptWithWhom: ownKeptWith(Object.values(RESIDENT_CHAT_HOLDERS)), own: { id, day, turns, live } });
+      c = this.conversations.get(conversation) as Conversation;
+      // The transcripts switch, read once: what the wake is told and what is kept agree, however it is flipped meanwhile.
+      const keeps = this.keeps(name);
+      const turn = this.ask(c, "own", c.modelId, ownAsk({ steps: turns, work: c.work !== null }), [], RESIDENT_TOOLS.own, this.diaryState(name, keeps));
+      // It may end after the wake was stopped: heard by nobody then.
+      turn.catch(() => undefined);
+      const stop = new Promise<never>((_, reject) => {
+        timer = setInterval(() => {
+          try {
+            if (!live()) reject(new SpendClosed());
+          } catch (err) {
+            reject(err);
+          }
+        }, OWN_POLL_MS);
+        timer.unref?.();
+      });
+      const result = await Promise.race([turn, stop]);
+      outcome = result.ended === "rounds" ? "turns" : result.ended === "refusal" ? "error" : "done";
+      if (outcome === "done" && keeps) await this.keepOwnTime(c, result.text, began);
+    } catch (err) {
+      outcome = halted ?? (err instanceof OverCap ? "capped" : "error");
+    } finally {
+      clearInterval(timer);
+      // Nothing of it goes on from here, a reply still out included.
+      halted ??= "stopped";
+      if (c !== undefined) {
+        const ended = c;
+        await this.inStore(ended, async (server) => server.residentSessionEnd(ended.session)).catch(() => undefined);
+        // What it saved, in the wake it has next (store work only, no model).
+        await this.renderAgain(where, began);
+        this.conversations.delete(ended.id);
+        this.busyNames.delete(name);
+      }
+      const after = spend.row(ownPotOf(name), day);
+      const fails = own.end(id, { at: this.now(), outcome, turns: after.calls - before.calls, micros: after.spent + after.reserved - before.spent - before.reserved });
+      this.afterSpend(name);
+      this.event(outcome === "error" ? "resident.own.failed" : "resident.own");
+      if (outcome === "error" && fails >= OWN_MAX_FAILS) this.ownStopped(name);
+    }
+    return { ran: true, reason: outcome };
+  }
+
+  /**
+   * RES2: with its transcripts on, a wake that finished by itself keeps its last words in the diary, as an exchange with
+   * the server, and is over in the ledger at once (a restart must never bring it back to the page as an open chat).
+   * Searched, listed and forgotten as any kept conversation. Off, or asked to forget: nothing. Never throws.
+   */
+  private async keepOwnTime(c: Conversation, words: string, began: number): Promise<void> {
+    // Turned off since it began: nothing more is kept, whatever it was told.
+    if (!this.keeps(c.name) || c.forgetAsked || words.length === 0) return;
+    try {
+      const reg = this.deps.accounts.residents;
+      const landed = await this.inStore(c, async () => this.diaryOf(c.storeId).keep(c.id, { from: OWN_DIARY_FROM, text: OWN_DIARY_LINE, resident: residentName(c.name), reply: words, sentAt: began }));
+      reg.noteConversationKept({ id: c.id, name: c.name, opener: OWN_DIARY_FROM, at: this.now(), lines: landed, speakers: [OWN_DIARY_FROM], closed: true });
+    } catch {
+      this.event("resident.transcript.failed");
+    }
+  }
+
+  /** RES2: several wakes in a row failed: none until the steward sets the pace again, and he is told once a month. */
+  private ownStopped(name: string): void {
+    this.event("resident.own.stopped");
+    this.alertOnce(
+      "own-time",
+      name,
+      `Counterparts: ${name}'s own time stopped`,
+      `${String(OWN_MAX_FAILS)} of ${name}'s wakes in a row failed, so the server starts no more. Its chats and nights are unchanged.\n\nTo look: main.ts resident ${name} wakes. To start it again: main.ts resident ${name} wakes <pace>.\n`,
+      true,
+    );
+  }
+
+  /**
+   * RES2: something saved in a wake (a memory, a journal entry, a note to itself): counted in its record as it lands, and,
+   * unless the steward turned those nights off, the day is lived and owes a night. A wake that saves nothing owes none.
+   */
+  private ownSaved(c: Conversation, id: string, name: string, args: Record<string, unknown>, out: unknown, server: McpServer): void {
+    if ((out as { isError?: boolean } | null)?.isError === true) return;
+    const some = (v: unknown): boolean => (Array.isArray(v) ? v.length > 0 : typeof v === "string" && v.trim() !== "");
+    if (!(name === "remember" || name === "chapter" || (name === "session_end" && (some(args["memories"]) || some(args["handoff"]))))) return;
+    try {
+      const reg = this.deps.accounts.residents;
+      reg.ownTime.noteSave(id);
+      if (reg.ownTime.get(c.name).nights === "on") reg.noteDayLived(c.name, server.counterpart.store.today());
+    } catch {
+      /* a ledger line, never a failure */
     }
   }
 
@@ -1383,33 +1559,47 @@ export class Residents {
 
   private ask(c: Conversation, kind: ResidentAsk, modelId: string, user: string, history: readonly { role: "user" | "assistant"; text: string }[], tools: readonly string[] = RESIDENT_TOOLS[kind], diaryNow?: "on" | "earlier" | "off"): Promise<TurnResult> {
     if (this.opts.model === null) return Promise.reject(new ResidentRefused("off", RESIDENT_WORDS.off));
-    const metered = new MeteredModel({
+    const own = c.own;
+    const month = new MeteredModel({
       inner: this.opts.model,
       ledger: this.deps.accounts.spend,
       pot: potOf(c.name),
       period: () => utcMonth(this.now()),
       // The ceiling, read at every call (a cap changed from another process takes effect at the next one).
-      capMicros: () => this.budget(c.name).ceilingMicros,
+      // RES2: its own time stops at the slow share, so it never spends what its chats and nights have left.
+      capMicros: () => (own === undefined ? this.budget(c.name).ceilingMicros : Math.floor(this.budget(c.name).capMicros * (this.opts.slowShare ?? RESIDENT_SLOW_SHARE))),
       // An error the API answered (a status) used nothing: settled at nothing, not at its reservation.
       apiErrorsBillNothing: true,
     });
+    const reg = this.deps.accounts.residents;
+    // RES2: the day's cap around the month's, and the switches read again before each call.
+    const metered =
+      own === undefined
+        ? month
+        : new MeteredModel({ inner: month, ledger: this.deps.accounts.spend, pot: ownPotOf(c.name), period: () => own.day, capMicros: () => reg.ownTime.get(c.name).dayCapCents * 10_000, open: own.live, apiErrorsBillNothing: true });
+    // A wake that was stopped runs no tool, one a reply still out asks for included.
+    const stopHere = (): void => {
+      if (own !== undefined && !own.live()) throw new SpendClosed();
+    };
     // RES1e: the switch, read at every ask (no restart): off, every word and tool below is today's.
     // "on": it keeps transcripts; "earlier": off, with kept conversations still in its diary (search and forget stay,
     // the coordinator's H3 call); "off": nothing kept, today's words and tools.
     const state = diaryNow ?? this.diaryState(c.name);
     const kept = state === "on";
-    const diary = state !== "off" && kind === "chat";
+    const diary = state !== "off" && (kind === "chat" || kind === "own");
     const tail = [c.budgetLine, residentWithLine(kept && c.keptWithWhom !== null ? c.keptWithWhom : c.withWhom)].filter((t) => t.length > 0).join("\n\n");
     // Its hands on a conversation or a beat only: never on a close, a night or a private chat (RES1c: none were opened for it).
-    const appTools: AppTool[] = kind === "converse" || kind === "beat" ? [...(c.phone?.tools() ?? []), ...(c.work === null ? [] : workTools(c.work))] : [];
+    const appTools: AppTool[] = kind === "converse" || kind === "beat" || kind === "own" ? [...(c.phone?.tools() ?? []), ...(c.work === null ? [] : workTools(c.work))] : [];
     // RES1e: a private chat while it keeps transcripts: its own forget (an app tool), and recall with its diary's mode.
     if (diary) appTools.push({ def: RESIDENT_FORGET_DEF, run: (input) => this.forgetConversation(c.name, typeof input["conversation"] === "string" ? input["conversation"] : "", "resident", c).words });
+    // RES2: the control of its own time: in a wake, and in a private chat once the steward has turned it on.
+    if (own !== undefined || (kind === "chat" && this.opts.schedule === true && this.opts.ownTime === true && reg.ownTime.get(c.name).pace !== "none")) appTools.push({ def: MY_TIME_DEF, run: (input) => myTime(reg.ownTime, c.name, input) });
     return runTurn({
       model: metered,
       modelId,
       effort: RESIDENT_EFFORT,
       tools,
-      appTools,
+      appTools: own === undefined ? appTools : appTools.map((t) => ({ def: t.def, run: (input) => (stopHere(), t.run(input)) })),
       ...(diary && tools.includes("recall") ? { toolDefs: [diaryRecallTool()] } : {}),
       // A night never changes the dreaming setting itself (`RESIDENT_NO_SETTING`): refused here, the tool unchanged.
       // RES1e: recall's `transcripts` mode, in a chat that keeps transcripts, is answered from the resident's diary.
@@ -1419,7 +1609,9 @@ export class Residents {
           : diary && name === "recall" && isDiaryAsk(args)
             ? this.inStore(c, async (server) => this.diaryOf(c.storeId).recall(server, args, { name: c.name, asker: c.id, hidden: this.hiddenOf(c.name), now: this.now() }))
             : this.inStore(c, async (server) => {
+                stopHere();
                 const out = await server.call(name, args);
+                if (own !== undefined) this.ownSaved(c, own.id, name, args, out, server);
                 // RES1e: a kept conversation's close wrote its chapter: on record, so a close cut by a restart and tried
                 // again (`reopenKept`) is told so and writes no second one.
                 if (kind === "close" && name === "chapter" && (out as { isError?: boolean } | null)?.isError !== true) {
@@ -1432,7 +1624,7 @@ export class Residents {
                 return out;
               }),
       session: c.session,
-      fatal: (err) => err instanceof OverCap || err instanceof StoreLocked || err instanceof ResidentGone,
+      fatal: (err) => err instanceof OverCap || err instanceof SpendClosed || err instanceof StoreLocked || err instanceof ResidentGone,
       system: [
         { text: residentFrame(c.name, state === "on" ? true : state === "earlier" ? "earlier" : false), cache: true },
         { text: residentWakeBlock(c.wake), cache: true },
@@ -1441,7 +1633,7 @@ export class Residents {
       ],
       history,
       user,
-      maxRounds: RESIDENT_ROUNDS[kind],
+      maxRounds: own === undefined ? RESIDENT_ROUNDS[kind] : own.turns,
       maxTokens: RESIDENT_MAX_TOKENS[kind],
     });
   }
@@ -1624,6 +1816,10 @@ const DOLLARS = /^\d{1,3}(\.\d{1,2})?$/;
  *   resident <name> place <folder> | host    the folder it lived in (its store's scope, at its next open), or the host's
  *   resident <name> beats on | off           RES1b: whether the scheduler gives it beats (default off; the app-wide
  *                                            RESIDENT_SCHEDULE=on must be set too)
+ *   resident <name> wakes                    RES2: its own time: the settings and its last 14 wakes (when, how long, cost;
+ *                                            no words). `wakes <pace>` allows it up to that pace; `wakes off` stops it
+ *                                            at once, a wake under way included; `quiet 21-9`, `day-cap 1.00`,
+ *                                            `turns 24`, `nights on|off` (`resident-own-time.ts`)
  *   resident <name> work-in <folder>         RES1b: copies a folder on this volume in as its read-only work files
  *                                            (regular files only, 5 MB at most), replacing what it had
  *   resident <name> chat-link mike|etienne [--rotate]
@@ -1637,7 +1833,7 @@ const DOLLARS = /^\d{1,3}(\.\d{1,2})?$/;
  *   resident <name> forget-conversation <id> RES1e: hidden at once, its words erased a day later (8 characters of the id do)
  *   resident <name> unforget-conversation <id>  RES1e: undone, inside that day
  */
-export function residentCommand(accounts: Accounts, args: readonly string[], now: number, o: { workRoot?: string; siteOrigin?: string } = {}): { text: string; ok: boolean } {
+export function residentCommand(accounts: Accounts, args: readonly string[], now: number, o: { workRoot?: string; siteOrigin?: string; ownTimeOn?: boolean } = {}): { text: string; ok: boolean } {
   const refuse = (why: string): { text: string; ok: boolean } => ({ text: `refused: ${why}`, ok: false });
   const month = utcMonth(now);
   const show = (r: ResidentRow): string => {
@@ -1688,6 +1884,10 @@ export function residentCommand(accounts: Accounts, args: readonly string[], now
     }
     if (sub === "place" && one !== undefined) return { text: show(accounts.residents.set(name, { place: one === "host" ? null : one })), ok: true };
     if (sub === "beats" && (one === "on" || one === "off")) return { text: show(accounts.residents.set(name, { beats: one })), ok: true };
+    if (sub === "wakes") {
+      const text = ownCommand(accounts.residents.ownTime, name, rest, o.ownTimeOn === undefined ? {} : { appOn: o.ownTimeOn });
+      return text === null ? refuse(OWN_COMMAND_WORDS) : { text, ok: true };
+    }
     if (sub === "transcripts" && (one === "on" || one === "off")) {
       const was = accounts.residents.get(name)?.transcripts;
       const row = accounts.residents.setTranscripts(name, one, now);
@@ -1738,7 +1938,7 @@ export function residentCommand(accounts: Accounts, args: readonly string[], now
   } catch (err) {
     return refuse(err instanceof Error ? err.message : String(err));
   }
-  return refuse(`resident <name> takes add, on, pause, cap <dollars> (0 to ${String(RESIDENT_MAX_CAP_CENTS / 100)}), nights after-day|off, model <id>, night-model <id>|own, place <folder>|host, beats on|off, work-in <folder>, chat-link mike|etienne [--rotate], transcripts on|off, conversations, forget-conversation <id>, unforget-conversation <id>`);
+  return refuse(`resident <name> takes add, on, pause, cap <dollars> (0 to ${String(RESIDENT_MAX_CAP_CENTS / 100)}), nights after-day|off, model <id>, night-model <id>|own, place <folder>|host, beats on|off, wakes [...], work-in <folder>, chat-link mike|etienne [--rotate], transcripts on|off, conversations, forget-conversation <id>, unforget-conversation <id>`);
 }
 
 /** A resident's spend pot (`spend.ts`). */
