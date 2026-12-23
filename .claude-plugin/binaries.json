@@ -2,9 +2,9 @@
   "version": "0.4.12",
   "url": "https://github.com/mlapeter/counterparts/releases/download/v0.4.12",
   "platforms": {
-    "darwin-arm64": { "file": "counterparts-0.4.12-darwin-arm64.gz", "bytes": 126145792, "sha256": "b44abd72a7a1201cbc8c7e4f38cc7dc344f3287ae5aba11472142dcb82123785", "gzBytes": 61005027, "gzSha256": "b21094ecbec07af9368d55ea17aa645944cf0127aaa77450440eb9a48c850865" },
-    "darwin-x64": { "file": "counterparts-0.4.12-darwin-x64.gz", "bytes": 131897264, "sha256": "ab1ea1672f3c84db55de5c27b20c5749072142652962d1c79ccdc52dadeeab98", "gzBytes": 63671568, "gzSha256": "8a4f12e85f332f05605fdcefdc97791daa75982b7d5314c10a1793e519e1761f" },
-    "linux-x64": { "file": "counterparts-0.4.12-linux-x64.gz", "bytes": 168987025, "sha256": "641e5889ab940df68b2cf81817d0e1a4d29f4bb62f9330a9fa0dfeb62722745b", "gzBytes": 78324166, "gzSha256": "1c2b095cd10977224e3f6cff8319d9ee75a98659bff729bdd1739fe504937cb7" },
-    "linux-arm64": { "file": "counterparts-0.4.12-linux-arm64.gz", "bytes": 166846723, "sha256": "f51002d587260b47ee5ebbc689e3999845bea5c4aee9a1346a7bffef1f1dc745", "gzBytes": 78404664, "gzSha256": "76c08cbbe6dde511d61f4bf9005c147aecf0facb53ae340bf03d9a61846d55c2" }
+    "darwin-arm64": { "file": "counterparts-0.4.12-darwin-arm64.gz", "bytes": 126145792, "sha256": "80cb884484eeedb3c78d46936c5fbc9dc4a77ed30e0ec53619228aa108b52215", "gzBytes": 61004698, "gzSha256": "c27b44ab39f7b98d945adddfafda256f63d45ba6810c8629f1cbbb6c9de6f4ba" },
+    "darwin-x64": { "file": "counterparts-0.4.12-darwin-x64.gz", "bytes": 131897264, "sha256": "6f36d3b79af85c0c6762fe99ee8afbbd5f2266da776970d336a9998a6e4630cb", "gzBytes": 63672110, "gzSha256": "3ab460bf89006b6869e91645dbf6fdcb31f289e4bbc2730dc0651b25b1c7aeed" },
+    "linux-x64": { "file": "counterparts-0.4.12-linux-x64.gz", "bytes": 168986973, "sha256": "ed8eee8f702fec64db9578464fe3c737b382629f5f135701bfc4d6d043f6d25f", "gzBytes": 78324218, "gzSha256": "4a66c08747ce24619a2a191835071bfcf3a033d2ff74265a4862b8c24f8ee82f" },
+    "linux-arm64": { "file": "counterparts-0.4.12-linux-arm64.gz", "bytes": 166846671, "sha256": "a9f0d8962b8fc4eb8ffc995731678fed2d42970d9314e7c8015c70561a6883a5", "gzBytes": 78404645, "gzSha256": "61692e0454aeb6fd07f1bd965c2fc41ccd17a0727bd3c120def8294c238d07a6" }
   }
 }
