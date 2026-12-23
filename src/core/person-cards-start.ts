@@ -58,7 +58,8 @@ export function closestPeople(
   const read = (id: string): ClosePerson | null => {
     const name = cp.schemas.entity(id)?.name.trim() ?? "";
     const card = name.length === 0 ? null : readPersonCard(cp.store, id, opts.allow === undefined ? {} : { allow: opts.allow });
-    if (card === null || card.kind !== "person") return null;
+    // Nobody it has ended with, and nobody who has died: not here, where nobody asked (decision 17).
+    if (card === null || card.kind !== "person" || card.over) return null;
     const facts = card.facts.filter((f) => usable(f) && opts.keep?.(f, name) !== false);
     if (facts.length === 0) return null;
     return { id, name, role: card.role, recent: use.get(id)?.recent ?? 0, all: use.get(id)?.all ?? 0, card: { ...card, facts } };

@@ -718,7 +718,7 @@ export const COMMAND_BLURB: Record<Command, string> = {
   "wake-shape":
     "The wake's shape for this store: on, off, or the build's default. With nothing after it, says which this store has. On: a session start reads the wake top-down, one question per section and no item twice; off: as it has been. Takes effect at the next session start; it writes one setting in the store and nothing else. Reading works under observer; setting refuses there.",
   "person-cards-show":
-    "Whether what this memory keeps about people is shown to the model, for this store: off (the default), named (the first time you name someone in a session), or named-and-start (also you and the people closest to you when a session starts). With nothing after it, says which this store has. It writes one setting in the store and nothing else. Reading works under observer; setting refuses there.",
+    "Whether what this memory keeps about people is shown to the model, for this store: off (the default), named (the first time you name someone in a session), or named-and-start (also you and the people closest to you when a session starts). With nothing after it, says which this store has, and who is out of sight. hide <name> keeps one person's card out of sight and unhide <name> brings it back; the memories stay either way. clear erases every fact the cards hold and keeps the memories they were written from: run it before going back to a version from before person cards. Reading works under observer; the changes refuse there.",
   "page-form":
     "How this store's nightly writers treat the self page: own, or the build's default. With nothing after it, says which this store has. Own: day's end and the reflection are told to amend the page in its own form, keeping its sections and headings, dated stories where it tells stories, instead of keeping \"## How I work\" as a few short lessons. Default: as it has been. Takes effect at the next night; it writes one setting in the store and nothing else. Reading works under observer; setting refuses there.",
   core:
@@ -765,7 +765,7 @@ const COMMAND_ARGS: Partial<Record<Command, string>> = {
   about: " <id> [me|us|owner|work|world] [--why \"...\"]",
   "wake-shape": " [on|off|default]",
   "page-form": " [own|default]",
-  "person-cards-show": " [off|named|named-and-start|default]",
+  "person-cards-show": " [off|named|named-and-start|default|hide <name>|unhide <name>|clear]",
   project: " [list | join <folder> <project name or folder> | leave <folder>]",
   coverage: " [--date YYYY-MM-DD]",
 };

@@ -22,8 +22,8 @@ import { bodyFrom, writeLines, versionLines, NO_PAGE_LINES, pageLines } from "./
 import { dreamingSettingWords, dreamShowLines, dreamListLines, coreListLines } from "./dream-core.js";
 import { settleListLines } from "./settle.js";
 import { reoweCommand, catchUpCommand } from "./catch-up.js";
-import { setCardsWriting } from "../../core/person-card.js";
-import { DREAMING_SETTINGS, NIGHT_RUN_FINISHES, cardsNightLines, cardsUndoneLine, undoCardsNight, undoTagNight } from "../../core/dream/index.js";
+import { cardsWriting, isOut, outOfSight, ownerCoreId, setCardsWriting, setOut } from "../../core/person-card.js";
+import { DREAMING_SETTINGS, NIGHT_RUN_FINISHES, cardsNightLines, cardsUndoneLine, clearCards, undoCardsNight, undoTagNight } from "../../core/dream/index.js";
 import { EXIT, openCounterpart, openRefusalLine, hostConfigFor } from "./commands-shared.js";
 import type { Io, Parsed, RunOptions } from "./commands-shared.js";
 
@@ -449,6 +449,51 @@ export function wakeShapeCommand(dir: string, io: Io, parsed: Parsed, observer: 
   }
 }
 
+/** One person's card out of sight or back (decision 16), or every card gone (19). The memories stay as they are. */
+function personCardsChange(dir: string, io: Io, word: "hide" | "unhide" | "clear", who: string, observer: boolean): number {
+  if ((word === "clear") !== (who.length === 0)) {
+    io.err(word === "clear" ? "refused: clear takes no name; it clears every card." : `refused: ${word} needs a name, or the id of the person's own card.`);
+    return EXIT.usage;
+  }
+  if (observer) {
+    io.err("refused: this console has stood down (observer), so person cards stay as they are.");
+    return EXIT.refused;
+  }
+  const counterpart = openCounterpart(dir, observer);
+  try {
+    const { store } = counterpart;
+    if (word === "clear") {
+      const n = clearCards(store);
+      io.out(`Cleared every person card: ${String(n)} ${n === 1 ? "fact" : "facts"} erased. The memories they were written from are as they were.`);
+      io.out("  Snapshots taken before now still hold them.");
+      if (cardsWriting(store) === "on") io.out("  The night still writes cards: counterparts dream --cards off stops it.");
+      return EXIT.ok;
+    }
+    const owner = ownerCoreId(store);
+    const found = store.list({ type: "schema", archived: false }).filter((id) => id !== owner && (id === who || nameOf(store.row(id)).includes(who.toLowerCase())));
+    if (found.length !== 1) {
+      io.err(found.length === 0 ? `refused: nobody called ${who} here.` : `refused: more than one is called ${who}: ${found.map((id) => `${store.row(id)?.title ?? "?"} (${id})`).join(", ")}. Name one by id.`);
+      return EXIT.refused;
+    }
+    const id = found[0] as string;
+    setOut(store, id, { by: word === "hide" ? "command" : "shown", at: store.now() });
+    io.out(word === "hide" ? `${store.row(id)?.title ?? who}'s card is out of sight. What you remember of them stays.` : `${store.row(id)?.title ?? who}'s card may be shown again.`);
+    return EXIT.ok;
+  } finally {
+    counterpart.close();
+  }
+}
+
+/** A card row's name and other names, lower case. */
+function nameOf(row: { readonly meta: string } | undefined): string[] {
+  try {
+    const m = JSON.parse(row?.meta ?? "{}") as { role?: unknown; name?: unknown; aliases?: unknown };
+    return m.role !== "entity" ? [] : [m.name, ...(Array.isArray(m.aliases) ? (m.aliases as unknown[]) : [])].filter((x): x is string => typeof x === "string").map((x) => x.trim().toLowerCase());
+  } catch {
+    return [];
+  }
+}
+
 /** WHETHER PERSON CARDS ARE SHOWN, for one store (PEOPLE-2, 2026-12-23): one meta row, `core/person-cards-show.ts#CARDS_SHOW_KEY`. */
 export function personCardsShowCommand(dir: string, io: Io, parsed: Parsed, observer: boolean, namedDir: boolean): number {
   if (!storeExists(dir)) {
@@ -456,8 +501,9 @@ export function personCardsShowCommand(dir: string, io: Io, parsed: Parsed, obse
     return EXIT.usage;
   }
   const [word, ...rest] = parsed.positional;
+  if (word === "hide" || word === "unhide" || word === "clear") return personCardsChange(dir, io, word, rest.join(" ").trim(), observer);
   if (rest.length > 0 || (word !== undefined && word !== "default" && !(CARDS_SHOW_MODES as readonly string[]).includes(word))) {
-    io.err("refused: counterparts person-cards-show [off|named|named-and-start|default].");
+    io.err("refused: counterparts person-cards-show [off|named|named-and-start|default|hide <name>|unhide <name>|clear].");
     return EXIT.usage;
   }
   if (word !== undefined && observer) {
@@ -468,6 +514,8 @@ export function personCardsShowCommand(dir: string, io: Io, parsed: Parsed, obse
   try {
     if (word !== undefined) counterpart.store.setMeta(CARDS_SHOW_KEY, word === "default" ? "" : word);
     io.out(`Person cards here: ${cardsShow(counterpart.store)}.`);
+    const out = Object.keys(outOfSight(counterpart.store)).filter((id) => isOut(counterpart.store, id));
+    if (out.length > 0) io.out(`  Out of sight: ${out.map((id) => `${counterpart.store.row(id)?.title ?? "someone"} (${id})`).join(", ")}.`);
     return EXIT.ok;
   } finally {
     counterpart.close();

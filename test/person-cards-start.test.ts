@@ -14,7 +14,7 @@ import { CARDS_NAMED_HEADER, CARDS_START_HEADER, CARD_LIMITS } from "../src/core
 import { closestPeople } from "../src/core/person-cards-start.js";
 import { readSentinel } from "../src/core/self/index.js";
 import { addDays } from "../src/core/time.js";
-import { CardWorld, WRITER, still } from "./person-cards-fixture.js";
+import { CardWorld, WRITER, still, withoutWhose } from "./person-cards-fixture.js";
 
 let w: CardWorld;
 beforeEach(() => void (w = new CardWorld()));
@@ -120,6 +120,7 @@ for (const shape of ["on", "off"] as const) {
     }, 60_000);
 
     test("a start with room: the owner, partner and children first, then who was most about lately, no AI; nothing gives way", () => {
+      w.whose = true;
       const ids = household();
       lived(shape);
       const before = w.start(S(1), { budget: BUDGET, source: "compact" });
@@ -139,6 +140,7 @@ for (const shape of ["on", "off"] as const) {
     }, 60_000);
 
     test("a full start: only Still open and other folders' news give way, and what gave way is on the row", () => {
+      w.whose = true;
       household();
       const { due, overdue } = crowded();
       lived(shape, true);
@@ -191,6 +193,31 @@ for (const shape of ["on", "off"] as const) {
   });
 }
 
+describe("endings, and who said it (decisions 16, 17, 20)", () => {
+  const shows = (text: string): string => cards(text);
+  test("with who it is from and when; what isn't fair to them isn't shown, whatever wrote it", () => {
+    w.whose = true;
+    const id = w.person("Odalys");
+    w.card(id, { role: "partner", facts: [{ text: "Is a selfish liar.", saidBy: "owner" }, { text: "Has a drinking problem.", saidBy: "owner" }, { text: "Mends clocks in a shed.", saidBy: "owner" }] });
+    lived();
+    w.show("named-and-start");
+    const out = shows(w.start(S(1), { budget: BUDGET }));
+    expect(out).toMatch(/- Odalys: Mends clocks in a shed \(you said, \p{L}+ \d{4}\)\.$/u);
+  });
+  for (const [said, seat] of [["Odalys died last night.", false], ["Odalys and I broke up.", false], ["Odalys left me.", false], ["Please don't bring Odalys up again.", false], ["Odalys rang about the hedge.", true]] as const) {
+    test(`from the moment it is said, at the start and when named: ${said}`, () => {
+      const id = w.person("Odalys");
+      w.card(id, { role: "partner", facts: ["Mends clocks in a shed."] });
+      lived();
+      w.show("named-and-start");
+      expect(shows(w.start(S(1), { budget: BUDGET }))).toContain("Odalys");
+      w.memory(said, { saidBy: "owner" });
+      expect(shows(w.start(S(2), { budget: BUDGET })).includes("Odalys")).toBe(seat);
+      expect(w.say(S(3), "What does Odalys do again?").includes("Who you just named")).toBe(seat);
+    });
+  }
+});
+
 describe("beside a reminder", () => {
   test("cards in spare room never send today's reminder on to the first prompt", () => {
     let near = 0;
@@ -198,6 +225,7 @@ describe("beside a reminder", () => {
       const seen = (["off", "named-and-start"] as const).map((mode) => {
         w.done();
         w = new CardWorld();
+        w.whose = true;
         household();
         w.c.revisePage(`## Core\n\n${"I noticed the hedge again and wrote it down. ".repeat(85)}`, { reason: "first", by: "owner" });
         for (let i = 0; i < n; i++) w.memory(`Take bin ${String(i)} out tonight.`, { title: `Bin ${String(i)} goes out to the ${"far ".repeat(20)}kerb`, eventDate: w.c.store.today(), meta: { remind: "plain" } });
@@ -289,7 +317,7 @@ describe("who doesn't get them", () => {
     lived();
     w.show("named-and-start");
     const server = new McpServer({ counterpart: w.c, scope: w.here, host: CLAUDE_AI_HOST, env: {}, lifecycle: { spawner: () => ({ pid: 4242 }) } });
-    const text = JSON.stringify(await server.call("wake", {}));
+    const text = withoutWhose(JSON.stringify(await server.call("wake", {})));
     expect(text).toContain("- Odalys: Mends clocks in a shed.");
     expect(w.shown()).toHaveLength(1);
     const whole = server.hookWake({ fitBytes: 9_000 });

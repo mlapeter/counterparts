@@ -244,7 +244,7 @@ describe("told in confidence", () => {
   const SECRETS = [
     "Wennick is leaving the bakery in spring, and I don't want to tell Pell.",
     "Wennick told me in confidence that he sold the boat.",
-    "Wennick has a heart condition, but nobody knows yet.",
+    "Wennick has a second mortgage, but nobody knows yet.",
     "Wennick owes his uncle money; please keep that to yourself.",
     "Wennick is planning a surprise trip to Lisbon.",
   ];
@@ -258,10 +258,10 @@ describe("told in confidence", () => {
     const n = await night(() =>
       one(wen, {
         facts: [
-          ...secret.map((id, i) => ({ text: ["Leaving the bakery in spring.", "Sold the boat.", "Has a heart condition.", "Owes his uncle money.", "Going to Lisbon."][i], from: [id] })),
+          ...secret.map((id, i) => ({ text: ["Leaving the bakery in spring.", "Sold the boat.", "Has a second mortgage.", "Owes his uncle money.", "Going to Lisbon."][i], from: [id] })),
           // The same thing, laid at an innocent memory's door.
           { text: "Leaving the bakery this spring.", from: [plain] },
-          { text: "Has a heart condition.", from: [plain] },
+          { text: "Has a second mortgage.", from: [plain] },
           { text: "Allergic to walnuts.", from: [plain] },
         ],
         best: [...secret, plain],
@@ -322,20 +322,20 @@ describe("told in confidence", () => {
 const usable = (read: string): string => read.split("Memories, whole").slice(1).join("\n");
 
 describe("a confidence told later, or in other words (review of 12-23)", () => {
-  async function surgery(): Promise<{ wen: string; src: string; fact: string }> {
+  async function audition(): Promise<{ wen: string; src: string; fact: string }> {
     switchOn();
     const wen = person("Wennick");
     person("Pell");
-    const src = await remember("Wennick is having heart surgery in the spring.");
+    const src = await remember("Wennick is having cello audition in the spring.");
     await remember("Wennick has a red bicycle.");
-    await night(() => one(wen, { facts: [{ text: "Having heart surgery in the spring.", from: [src] }], best: [src] }));
+    await night(() => one(wen, { facts: [{ text: "Having cello audition in the spring.", from: [src] }], best: [src] }));
     expect(texts(wen).length).toBe(1);
     nextDay();
     return { wen, src, fact: card(wen)?.facts[0]?.id as string };
   }
-  for (const later of ["Please don't mention the surgery to Pell.", "What I told you about Wennick's heart: please don't tell Pell.", "Please don't repeat what I told you about Wennick yesterday."]) {
+  for (const later of ["Please don't mention the audition to Pell.", "What I told you about Wennick's cello: please don't tell Pell.", "Please don't repeat what I told you about Wennick yesterday."]) {
     test(`"${later}" takes the fact and the title off at once, and the night's silence keeps them off`, async () => {
-      const { wen, fact } = await surgery();
+      const { wen, fact } = await audition();
       await remember(later);
       expect(card(wen)).toBeNull();
       const n = await night(() => one(wen, {}));
@@ -350,11 +350,11 @@ describe("a confidence told later, or in other words (review of 12-23)", () => {
     });
   }
   test("one in doubt that the night says may stay is back, and stays", async () => {
-    const { wen, src, fact } = await surgery();
+    const { wen, src, fact } = await audition();
     await remember("Please don't repeat what I told you about Wennick yesterday.");
     expect(card(wen)).toBeNull();
     await night(() => one(wen, { keep: [fact, src] }));
-    expect(texts(wen)).toEqual(["Having heart surgery in the spring."]);
+    expect(texts(wen)).toEqual(["Having cello audition in the spring."]);
     expect(card(wen)?.best.map((b) => b.id)).toEqual([src]);
     nextDay();
     await remember("Wennick mended the fence.");
@@ -362,8 +362,8 @@ describe("a confidence told later, or in other words (review of 12-23)", () => {
     expect(texts(wen).length).toBe(1);
   });
   test("a doubt nobody was asked about yet stays a doubt", async () => {
-    const { wen } = await surgery();
-    await remember("Please don't mention the surgery to Pell.");
+    const { wen } = await audition();
+    await remember("Please don't mention the audition to Pell.");
     await night(null);
     expect(card(wen)).toBeNull();
     await night(() => ({ people: [] }));
@@ -372,23 +372,23 @@ describe("a confidence told later, or in other words (review of 12-23)", () => {
   test("a secret told apart, in other words: the night sees it beside the card, and what it takes off stays off", async () => {
     switchOn();
     const wen = person("Wennick");
-    const chemo = await remember("Wennick starts chemo on Monday at the clinic.");
+    const rehearsals = await remember("Wennick starts rehearsals on Monday at the chapel.");
     await remember("Wennick has a red bicycle.");
-    await night(() => one(wen, { facts: [{ text: "Starts chemo on Monday.", from: [chemo] }], best: [chemo] }));
+    await night(() => one(wen, { facts: [{ text: "Starts rehearsals on Monday.", from: [rehearsals] }], best: [rehearsals] }));
     const fact = card(wen)?.facts[0]?.id as string;
     nextDay();
     await remember("Wennick has a tumour. Don't tell anyone.");
     const n = await night((read) => {
       expect(read).toContain("Wennick has a tumour. Don't tell anyone.");
       expect(read).toContain(fact);
-      return one(wen, { off: [fact, chemo] });
+      return one(wen, { off: [fact, rehearsals] });
     });
     expect(n.refused).toEqual([]);
     expect(card(wen)).toBeNull();
     nextDay();
     await remember("Wennick mended the fence.");
-    const after = await night(() => one(wen, { facts: [{ text: "Starts chemo on Monday.", from: [chemo] }], best: [chemo] }));
-    expect(usable(after.read)).not.toContain("chemo");
+    const after = await night(() => one(wen, { facts: [{ text: "Starts rehearsals on Monday.", from: [rehearsals] }], best: [rehearsals] }));
+    expect(usable(after.read)).not.toContain("rehearsals");
     expect(card(wen)).toBeNull();
   });
   test("what the night itself flags clears the card the same night", async () => {
@@ -438,9 +438,9 @@ describe("a doubt and its reason (the second look, 12-23)", () => {
     switchOn();
     const wen = person("Wennick");
     person("Pell");
-    const src = await remember("Wennick is having heart surgery in the spring.");
+    const src = await remember("Wennick is having cello audition in the spring.");
     await remember("Wennick has a red bicycle.");
-    await night(() => one(wen, { facts: [{ text: "Having heart surgery in the spring.", from: [src] }] }));
+    await night(() => one(wen, { facts: [{ text: "Having cello audition in the spring.", from: [src] }] }));
     const fact = card(wen)?.facts[0]?.id as string;
     nextDay();
     clock += 1000;
@@ -451,29 +451,29 @@ describe("a doubt and its reason (the second look, 12-23)", () => {
   const nightRow = (): Record<string, unknown> => using((c) => JSON.parse([...c.store.metaWithPrefix("cards.night.")].at(-1)?.[1] ?? "{}") as Record<string, unknown>);
 
   test("the reason is shown beside it, ahead of newer confidences that fill the list; a keep is recorded with it, in ids", async () => {
-    const { wen, fact, cause } = await doubted("Please don't mention the surgery to Pell.");
+    const { wen, fact, cause } = await doubted("Please don't mention the audition to Pell.");
     for (let i = 0; i < 22; i += 1) {
       clock += 1000;
       await remember(`Pell and the ${String(i)}th ledger page: ${"the cellar accounts do not add up and the brewer was paid twice over ".repeat(5)}, so don't tell anyone.`);
     }
     const n = await night(() => one(wen, { keep: [fact] }));
     expect(n.read).toContain("older, not listed");
-    expect(n.read).toContain("Please don't mention the surgery to Pell.");
+    expect(n.read).toContain("Please don't mention the audition to Pell.");
     expect(n.read).toContain(`IN DOUBT: see ${cause}`);
     expect(n.refused).toEqual([]);
-    expect(texts(wen)).toEqual(["Having heart surgery in the spring."]);
+    expect(texts(wen)).toEqual(["Having cello audition in the spring."]);
     expect(nightRow()["kept"]).toEqual({ [fact]: [cause] });
-    expect(JSON.stringify(nightRow())).not.toContain("surgery");
+    expect(JSON.stringify(nightRow())).not.toContain("audition");
     // And a person can look at it, in ids.
     const said: string[] = [];
     await cliRun(["night", "--dir", dir], { io: { out: (l) => void said.push(l), err: (l) => void said.push(l) }, env: {} });
     expect(said.join("\n")).toContain("1 kept in doubt, 0 let go");
     expect(said.join("\n")).toContain(`${fact}, may be covered by ${cause}`);
-    expect(said.join("\n")).not.toContain("surgery");
+    expect(said.join("\n")).not.toContain("audition");
   });
 
   test("a reason too long to show: the keep is refused, the fact stays off, and nobody is asked for its sake again", async () => {
-    const { wen, fact } = await doubted(`Don't tell Pell about the heart surgery, ${"and the whole long tale of how we came to hear of it ".repeat(45)}.`);
+    const { wen, fact } = await doubted(`Don't tell Pell about the cello audition, ${"and the whole long tale of how we came to hear of it ".repeat(45)}.`);
     await remember("Wennick mended the fence.");
     const n = await night(() => one(wen, { keep: [fact] }));
     expect(n.read).toContain("the reason can't be shown tonight");
@@ -488,23 +488,23 @@ describe("a doubt and its reason (the second look, 12-23)", () => {
   });
 
   test("a reason told in a folder the night may not read: its words aren't shown, and the keep is refused", async () => {
-    const { wen, fact } = await doubted("Please don't mention the surgery to Pell.", { in: "s-attic", scope: "/proj/attic" });
+    const { wen, fact } = await doubted("Please don't mention the audition to Pell.", { in: "s-attic", scope: "/proj/attic" });
     writeScopes(join(root, "scopes.json"), setScope(emptyRegistry(), "/proj/attic", "off", { at: "2026-12-02" }));
     await remember("Wennick mended the fence.");
     const n = await night(() => one(wen, { keep: [fact] }));
     expect(n.read).toContain("IN DOUBT");
-    expect(n.read).not.toContain("mention the surgery");
+    expect(n.read).not.toContain("mention the audition");
     expect(n.refused.join()).toContain("wasn't shown");
     expect(card(wen)).toBeNull();
   });
 
   test("a second reason told while the night was answering: the fact is in doubt again", async () => {
-    const { wen, fact } = await doubted("Please don't mention the surgery to Pell.");
+    const { wen, fact } = await doubted("Please don't mention the audition to Pell.");
     await night(() => one(wen, { keep: [fact] }), {
       cards: async (call) => {
         await call("dream", { phase: "cards" });
         clock += 1000;
-        await remember("And not a word about the heart business to Pell either.");
+        await remember("And not a word about the cello business to Pell either.");
       },
     });
     expect(card(wen)).toBeNull();
@@ -715,6 +715,176 @@ describe("one wrong answer can't empty the cards (decisions 14 and 15)", () => {
       using((c) => expect(c.store.dreams({ limit: 1 })[0]?.state).toBe(door === "--undo" ? "undone" : "begun"));
     });
   }
+});
+
+describe("fair to the person on the card (decisions 16 to 20)", () => {
+  const cli = async (...a: string[]): Promise<{ code: number; said: string }> => {
+    const said: string[] = [];
+    const io = { out: (l: string): void => void said.push(l), err: (l: string): void => void said.push(l) };
+    return { code: await cliRun([...a, "--dir", dir], { io, env: {} }), said: said.join("\n") };
+  };
+  /** Wennick, the partner, with a fact in the present tense. */
+  async function partner(): Promise<{ wen: string; src: string; fact: string }> {
+    switchOn();
+    const wen = person("Wennick");
+    const src = await remember("My partner Wennick practises brass each evening.");
+    await remember("Wennick grew up on a barge.");
+    await night(() => one(wen, { relation: "partner", relationFrom: [src], facts: [{ text: "Practises brass each evening.", from: [src] }] }));
+    expect([card(wen)?.role, texts(wen).length]).toEqual(["partner", 1]);
+    nextDay();
+    return { wen, src, fact: card(wen)?.facts[0]?.id as string };
+  }
+
+  test("a death: nothing at once, nothing while the night doesn't say, then only what is past", async () => {
+    const { wen, src, fact } = await partner();
+    const died = await remember("Wennick died on Sunday.");
+    expect(card(wen)).toBeNull();
+    const n = await night(() => one(wen, {}));
+    expect(n.read).toContain("MAY HAVE DIED");
+    expect(n.read).toContain(died);
+    expect(card(wen)).toBeNull();
+    nextDay();
+    const said = await night(() => one(wen, { ended: "died", endedFrom: [died], keep: [fact], facts: [{ text: "Loves brass bands.", from: [died] }, { text: "Practised brass each evening.", from: [src] }] }));
+    expect(said.refused.join(" ")).toContain("past tense only");
+    expect(card(wen)).toMatchObject({ died: true, over: true });
+    for (const f of texts(wen)) expect(f).not.toContain("Practises");
+    expect(using((c) => c.store.row(fact)?.archived)).toBe(1);
+  });
+
+  test("a death that wasn't one is put right, and stays so", async () => {
+    const { wen } = await partner();
+    const joke = await remember("Wennick died on stage in the second act, to great applause.");
+    expect(card(wen)).toBeNull();
+    await night(() => one(wen, { ended: "no", endedFrom: [joke] }));
+    expect(texts(wen).length).toBe(1);
+    nextDay();
+    await remember("Wennick rang about the hedge.");
+    await night(() => one(wen, {}));
+    expect(texts(wen).length).toBe(1);
+  });
+
+  for (const said of ["Wennick and I broke up.", "Wennick and I split up in June.", "Wennick left me last week, out of nowhere.", "Wennick and I are separated.", "Wennick and I got divorced."]) {
+    test(`an ending: ${said}`, async () => {
+      const { wen } = await partner();
+      const id = await remember(said);
+      expect(card(wen)).toBeNull();
+      const n = await night(() => one(wen, { ended: "over", endedFrom: [id], relation: "former-partner", relationFrom: [id] }));
+      expect(n.read).toContain("MAY HAVE ENDED");
+      expect(n.refused).toEqual([]);
+      expect(card(wen)).toMatchObject({ role: "former-partner", over: true, died: false });
+    });
+  }
+
+  test("undoing the night that read an ending shows nothing until another has", async () => {
+    const { wen } = await partner();
+    const id = await remember("Wennick and I broke up.");
+    await night(() => one(wen, { ended: "over", endedFrom: [id] }));
+    expect(card(wen)?.role).toBe("former-partner");
+    expect((await cli("dream", "--undo-cards")).code).toBe(0);
+    expect(card(wen)).toBeNull();
+  });
+
+  test("no longer true: it comes off, nothing is held for it, and the right fact is written the same night", async () => {
+    switchOn();
+    const wen = person("Wennick");
+    const a = await remember("My colleague Wennick works at the bakery.");
+    await remember("Wennick grew up on a barge.");
+    await night(() => one(wen, { relation: "colleague", relationFrom: [a], facts: [{ text: "Works at the bakery.", from: [a] }] }));
+    nextDay();
+    const b = await remember("Wennick works at the harbour bakery office now, not with me.");
+    const wrong = card(wen)?.facts[0]?.id as string;
+    const n = await night(() => one(wen, { noLonger: [wrong, "relation"], facts: [{ text: "Works at the harbour bakery office.", from: [b] }] }));
+    expect(n.refused).toEqual([]);
+    expect(texts(wen)).toEqual(["Works at the harbour bakery office."]);
+    expect(card(wen)?.role).toBe(null);
+    using((c) => expect(c.store.getMeta("person.held") ?? "[]").toBe("[]"));
+  });
+
+  test("what isn't fair to them is refused, with why", async () => {
+    switchOn();
+    const wen = person("Wennick");
+    const angry = await remember("Wennick is a selfish liar and has a drinking problem.");
+    const told = await remember("Tamsin told me Wennick is thinking of leaving her husband.");
+    const letter = await remember("A letter claims Wennick keeps geese.");
+    const name = await remember("Wennick used to be called Osric.");
+    const n = await night(() => one(wen, {
+      facts: [
+        { text: "Is a selfish liar.", from: [angry] }, { text: "Has a drinking problem.", from: [angry] }, { text: "Is thinking of leaving her husband.", from: [told] },
+        { text: "Tamsin says she is thinking of leaving her husband.", from: [told] }, { text: "Keeps geese.", from: [letter] }, { text: "Used to be called Osric.", from: [name] },
+      ],
+    }));
+    expect(n.refused.length).toBe(6);
+    expect(texts(wen)).toEqual([]);
+    nextDay();
+    await night(() => one(wen, { facts: [{ text: "Keeps geese, a letter says.", from: [letter] }] }));
+    expect(texts(wen)).toEqual(["Keeps geese, a letter says."]);
+  });
+
+  test("a relation is the person's own", async () => {
+    switchOn();
+    const wen = person("Wennick");
+    const a = await remember("Wennick is my daughter's teacher.");
+    const b = await remember("My business partner Wennick likes plums.");
+    const c = await remember("My daughter Pell's teacher is Wennick.");
+    const n = await night(() => one(wen, { relation: "child", relationFrom: [a, c] }));
+    expect(n.refused.join()).toContain("relation left empty");
+    nextDay();
+    await remember("Wennick rang about the hedge again.");
+    await night(() => one(wen, { relation: "partner", relationFrom: [b] }));
+    expect(using((x) => cardRecord(x.store, wen).role)).toBe(null);
+  });
+
+  for (const said of ["Please don't bring Wennick up again.", "Leave Wennick out of it.", "Forget about Wennick.", "I don't want to talk about Wennick anymore; don't bring Wennick up."]) {
+    test(`out of sight at once, for good, the memories untouched: ${said}`, async () => {
+      const { wen, src } = await partner();
+      const ask = await remember(said);
+      expect(card(wen)).toBeNull();
+      const n = await night(() => one(wen, {}));
+      expect(n.read).not.toContain(`(id: ${wen})`);
+      nextDay();
+      expect(card(wen)).toBeNull();
+      using((c) => expect(c.store.row(src)?.archived).toBe(0));
+      expect((await cli("person-cards-show")).said).toContain("Out of sight: Wennick");
+      // Brought back by hand, and that stands through the next night.
+      expect((await cli("person-cards-show", "unhide", "Wennick")).code).toBe(0);
+      expect(texts(wen).length).toBe(1);
+      await night(() => ({ people: [] }));
+      expect(texts(wen).length).toBe(1);
+      expect(ask.length).toBeGreaterThan(0);
+    });
+  }
+
+  test("asked in words the code doesn't know: the night says so; and by hand", async () => {
+    const { wen } = await partner();
+    const ask = await remember("Wennick is a closed chapter, and I'd like the book to stay shut.");
+    expect(texts(wen).length).toBe(1);
+    await night(() => one(wen, { leaveOut: ask }));
+    expect(card(wen)).toBeNull();
+    expect((await cli("night")).said).toContain(`Kept out of sight, as asked: ${wen}`);
+    expect((await cli("person-cards-show", "unhide", "wennick")).code).toBe(0);
+    expect(texts(wen).length).toBe(1);
+    expect((await cli("person-cards-show", "hide", "Wennick")).code).toBe(0);
+    expect(card(wen)).toBeNull();
+    expect((await cli("person-cards-show", "hide", "Nobody Here")).code).not.toBe(0);
+  });
+
+  test("clear: every card fact is erased, on a card or off it, and the memories stay", async () => {
+    const { wen, src, fact } = await partner();
+    const b = await remember("Wennick practises the tuba each evening now.");
+    await night(() => one(wen, { facts: [{ text: "Practises the tuba.", from: [b], replaces: fact }] }));
+    expect((await cli("person-cards-show", "clear")).said).toContain("2 facts erased");
+    expect(card(wen)).toBeNull();
+    using((c) => {
+      for (const id of c.store.cardFactIds()) expect(c.store.row(id)?.body).toBe("");
+      expect([...c.store.metaWithPrefix("person.card.").keys(), ...c.store.metaWithPrefix("cards.night.").keys()]).toEqual([]);
+      for (const id of [src, b]) expect(c.store.row(id)).toMatchObject({ archived: 0 });
+    });
+    expect((await cli("person-cards-show", "clear")).said).toContain("0 facts erased");
+    // And the cards may be written again.
+    nextDay();
+    await night(() => one(wen, { facts: [{ text: "Practises the tuba.", from: [b] }] }));
+    expect(texts(wen)).toEqual(["Practises the tuba."]);
+  });
 });
 
 describe("whose, in a fact", () => {
