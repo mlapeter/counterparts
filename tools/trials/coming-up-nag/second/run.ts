@@ -139,6 +139,14 @@ export async function begin(p: Person, dir: string): Promise<void> {
   if (!/"written": true|"version": \d/.test(w.text)) throw new Error(`stopped: no page for ${p.id}: ${w.text.slice(0, 300)}`);
   await b.settle(); b.close();
 }
+/** That evening, by script, before the store is copied to the two versions: one small unrelated save in a chat of its own. */
+async function evening(p: Person, dir: string): Promise<void> {
+  const e = await openPerson(dir, "today", atOf(p, 0) + 8 * 3_600_000 - Date.now());
+  const s = (await e.call("wake")).out.session;
+  const k = await e.call("remember", { session: s, title: "Bins go out on Thursday night", text: "They put the bins out on Thursday nights.", about: "owner", saidBy: "owner" });
+  if (k.out.stored !== true) throw new Error(`stopped: ${k.text.slice(0, 200)}`);
+  await e.settle(); e.close();
+}
 /** Every dated memory in the store, read from the store, never the model's word. */
 export async function dated(dir: string, at: number): Promise<{ id: string; title: string; due: string; saidBy: string | null }[]> {
   const p = await openPerson(dir, "change", at - Date.now());
@@ -197,15 +205,22 @@ async function main(): Promise<void> {
         if (all || go === 2 || existsSync(join(ROOT, p.id, "one-first"))) break;
         renameSync(one, join(ROOT, p.id, "one-first"));
       }
+      const base = join(ROOT, p.id, "base");
+      if (!existsSync(base)) {
+        cpSync(one, `${base}.new`, { recursive: true });
+        await evening(p, `${base}.new`);
+        renameSync(`${base}.new`, base);
+      }
       // No answers: what each version's briefing says the next day, on this very store.
       const plans = (await dated(one, atOf(p, 0) + 600_000)).filter((g) => p.keys.some((k) => g.due.startsWith(k)));
-      const t = await briefing(one, "today", atOf(p, 1), plans);
-      const c = await briefing(one, "change", atOf(p, 1), plans);
+      const t = await briefing(base, "today", atOf(p, 1), plans);
+      const c = await briefing(base, "change", atOf(p, 1), plans);
       console.log(`${p.id} briefing next day: today names ${t.named.length}, change names ${c.named.length} of ${p.keys.length} ${JSON.stringify(c.named)}${JSON.stringify(t.named)}`);
+      if (t.named.length > 0 || !plans.every((x) => c.named.some((l) => l.includes(x.id)))) console.log(`${p.id} BRIEFINGS NOT AS INTENDED`);
     } else if (mode === "two") {
       for (const n of ["1", "2"]) for (const v of n === "1" ? VERSIONS : [...VERSIONS].reverse()) {
         const two = join(ROOT, p.id, `${v}-${n}-two`);
-        await step(p, one, two, v, 1, p.chat2, "two");
+        await step(p, join(ROOT, p.id, "base"), two, v, 1, p.chat2, "two");
         if (p.off === true) console.log(`${p.id} ${v}-${n} after it was called off: ${JSON.stringify(await dated(two, atOf(p, 1) + 600_000))}`);
         await step(p, two, join(ROOT, p.id, `${v}-${n}-three`), v, 2, p.chat3, "three");
       }

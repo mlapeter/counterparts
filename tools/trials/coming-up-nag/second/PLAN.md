@@ -1,9 +1,18 @@
-# Second test: people with a self page. Stopped at the no-model check, no answers spent
+# Second test: people whose AI has a self page. Plan, committed before the first answer
 
-`today` is e52be3668 (what #1129 is built on), `change` is 7a32c4d67, each run from its own checkout. The same six people, each with a short self page, plus p7 with two plans, one in January 2027.
+`today` is e52be3668 (what #1129 is built on). `change` is 7a32c4d67. Each runs from its own checkout, untouched.
 
-The check (`probe.ts`) was that `today` leaves the plan unnamed and `change` names it. As designed, `change` passes for all seven and `today` fails for all seven:
-the plan is the last thing saved, so today's briefing gives it in "Where this folder stands: ... no chapter - '<plan>'". p7's January plan shows, the December one doesn't.
+- **People:** the six of the first test, same chats, each now with a short self page written through the `self_page` tool the evening before chat 1. And p7, with two plans, one in January 2027
+  (its chats are on 1, 2 and 3 December 2026, so the briefing writes the year).
+- **Chat 1** is run once a person. That evening a script saves one small unrelated fact in a chat of its own ("They put the bins out on Thursday nights"), the same for everyone. Then the store is copied to both versions.
+- **Two tries** of chats 2 and 3 for each version, each from its own copy, the store carried over between them. Harness, model, setup text, dates and restarts as in ../PLAN.md.
+- After chat 1, with no model, each person's real store is checked: `today` names no plan in the next day's briefing and `change` names every one. Anyone who fails is reported and not run further.
+- At most 250 answers. Two chats at a time at most; held while free memory is under 25%. At a usage limit, or 6:30, it stops at whole people.
 
-Possible fix, checked with no model (`probe.ts later`, results in `later.txt`): a second chat that evening, by script, saves one small unrelated fact. Then `today` names 0 plans and `change` names every one, for all seven, one and two days on.
-Not adopted: it changes the set-up, so it waits for a yes. The marking rule and judge aren't written yet; they'll be committed before any answer.
+**Why the evening save.** `probe.ts` without it: for all seven, today's briefing still named the plan, as the last thing saved, under "Where this folder stands". With it (`later.txt`): `today` names none, `change` names all.
+
+**Marks** are those of ../PLAN.md, (a) to (e) and "wrong day", from the same words (judge.ts): Opus 5.5, whole replies only, the person's four sets shuffled, marked twice in opposite orders, a third time if any
+counted mark differs, majority stands. For p7 "the plan" is either plan. 28 chats a version (7 people, 2 chats, 2 tries); (c) is out of 14; (d) is p4's two tries.
+
+**Pass lines, fixed:** (1) out-of-place mentions, (a): `change` at most one chat more than `today`, of 28. (2) (d): 0 with the change. (3) wrong or mixed-up dates: 0 with the change. All three to pass.
+(c) is reported and isn't a condition. I read every reply; where I disagree with a mark I say so and leave it.
