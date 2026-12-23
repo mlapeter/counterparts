@@ -70,6 +70,13 @@ async function save(s: McpServer, text: string, more: Record<string, unknown> = 
   return id;
 }
 
+/** Delete it as a chat does: opened by id, then removed. */
+async function forget(s: McpServer, id: string): Promise<void> {
+  await s.call("recall", { ids: [id] });
+  const r = (await s.call("remember", { remove: id })).structuredContent as { remove?: { ok?: boolean } };
+  expect(r.remove?.ok).toBe(true);
+}
+
 interface Answer {
   readonly answer: string;
   readonly ids: readonly string[];
@@ -191,9 +198,7 @@ describe("loose lines", () => {
     // Not vacuous: every one is a line while it stands.
     for (const id of Object.values(gone)) expect(was).toContain(id);
 
-    const removed = await s.call("remember", { remove: gone.deleted });
-    expect((removed.structuredContent as { ok?: boolean }).ok).not.toBe(false);
-    expect(removed.isError).not.toBe(true);
+    await forget(s, gone.deleted);
     s.counterpart.store.archive(gone.archived, "test");
     await save(s, "They never were the ranger; that was a cousin.", { updates: gone.corrected, how: "corrected" });
     await save(s, "They left the buses and joined the ferry company.", { updates: gone.changed, how: "changed" });
@@ -203,6 +208,53 @@ describe("loose lines", () => {
       expect(block.length).toBeGreaterThan(0);
       for (const [why, id] of Object.entries(gone)) expect([why, block.includes(`${id} ·`)]).toEqual([why, false]);
     }
+  });
+
+  test("what the rule leaves out is nowhere in the whole result: not the page, not page 2, not a count, not the log", async () => {
+    // One per reason a line is left out, each a fact today's answer doesn't hold for these questions.
+    const there = join(root, "there");
+    const paused = await save(serve({ scope: there, session: "bbbbbbbb-1111-2222-3333-444444444444" }), "Their cousin Ambrose keeps a trombone in the attic.");
+    const s = serve();
+    for (const t of LIFE) await save(s, t);
+    const long = await save(s, `Their aunt is selling the vineyard. ${"The surveyor walked every row and wrote a report nobody liked. ".repeat(11)}Keep it from Wim.`);
+    const deleted = await save(s, "Their uncle lost the lighthouse at cards.");
+    const disputed = await save(s, "Their niece studies falconry in Umbria.");
+    const all = [paused, long, deleted, disputed];
+    const facts = [...all, "trombone", "vineyard", "lighthouse", "falconry"];
+    const questions = [SUBJECT, "What is their blood type?", "Which bank do they use?"];
+    writeScopes(join(root, "scopes.json"), setScope({ version: 1, scopes: {} } as ScopeRegistry, there, "paused", { at: AT }));
+    await forget(s, deleted);
+    await save(s, "Somebody said their niece never studied falconry.", { updates: disputed, how: "open" });
+    s.counterpart.store.archive((await save(s, "They keep a spare ladder.")), "test");
+    const off = serve({ loose: false });
+    // The undo notice of a delete rides the next result once, with or without the lines: taken here, so it isn't compared.
+    for (const x of [s, off]) await x.call("recall", { question: "ladder", mode: "facts" });
+    let lined = 0;
+    for (const question of questions) {
+      for (const page of [1, 2]) {
+        const args = { question, mode: "facts", page };
+        const [on, today] = [await s.call("recall", args), await off.call("recall", args)];
+        const out = on.structuredContent as unknown as Answer & { chars: number };
+        const was = today.structuredContent as unknown as Answer & { chars: number };
+        const [before, block] = out.answer.split(`\n\n${LOOSE_LABEL}`);
+        if (block !== undefined) lined += 1;
+        // Everything but the block is today's: every field, every count, every other line.
+        expect(before).toBe(was.answer);
+        expect({ ...out, answer: "", chars: 0 }).toEqual({ ...was, answer: "", chars: 0 });
+        // And the whole result, text and structured, holds none of the facts today's doesn't.
+        const whole = JSON.stringify(on);
+        const wasWhole = JSON.stringify(today);
+        for (const f of facts) {
+          expect([question, page, f, wasWhole.includes(f)]).toEqual([question, page, f, false]);
+          expect([question, page, f, whole.includes(f)]).toEqual([question, page, f, false]);
+        }
+      }
+    }
+    expect(lined).toBe(questions.length);
+    const rows = s.counterpart.store.eventLog({ name: "mcp.recall", order: "desc", limit: 50 }).map((r) => JSON.stringify(r)).filter((r) => r.includes("facts"));
+    expect(rows.length).toBeGreaterThanOrEqual(questions.length);
+    const log = rows.join("\n");
+    for (const f of facts) expect([f, log.includes(f)]).toEqual([f, false]);
   });
 
   test("never a memory from a folder that is off or paused, asked from another", async () => {
