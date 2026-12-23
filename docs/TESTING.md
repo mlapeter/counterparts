@@ -17,7 +17,7 @@ Two safety facts hold for everything below (`CLAUDE.md`): tests build and remove
 | Name | What it checks | Cost | When | Command |
 |---|---|---|---|---|
 | Typecheck | `tsc --noEmit`, strict | seconds | any code change | `bun run typecheck` |
-| Suite | ~290 test files: core modules, adapters, hooks, MCP, CLI, dashboard, harness, plugin/bundle, install loop | a few minutes; slower on a busy machine (hook tests have timed out under load; rerun a timed-out file alone) | CI on every PR; the touched area's file while working; locally at most once, for a broad PR (§2) | `bun test` (CI adds `--timeout 30000`) |
+| Suite | ~460 test files (12-23): core modules, adapters, hooks, MCP, CLI, dashboard, harness, plugin/bundle, install loop | 15 to 27 minutes in one piece on a CI machine, which is why CI splits it (§2); slower on a busy machine (hook tests have timed out under load; rerun a timed-out file alone) | CI on every PR; the touched area's file while working; locally at most once, for a broad PR (§2) | `bun test` (CI adds `--timeout 30000`); one of CI's parts: `bun test $(bun tools/ci/suite-parts.ts files 2 4)` |
 | Time zones | same suite where the local date and the UTC date disagree | one suite run per zone | when a change touches days, dates or the clock; CI does it every PR | `TZ=Pacific/Kiritimati bun test --timeout 30000` (also `America/Denver`, `UTC`) |
 | Live dashboard tests | `test/dashboard-*-live.test.ts`: real browser, real server (playwright chromium in a child process; skipped with a line if chromium can't launch) | a minute or so | dashboard changes; releases run them on their own | `bun test test/dashboard-home-live.test.ts` |
 | Node smoke | the TypeScript runs on Node 22.15 and 24 through `node-hooks.mjs` | seconds | runtime/store-binding changes; CI does it | `bun run test:node` |
@@ -31,10 +31,19 @@ Two safety facts hold for everything below (`CLAUDE.md`): tests build and remove
 
 | Workflow | What it runs | When |
 |---|---|---|
-| `tests.yml` | typecheck + stitch check; suite on Linux in two zones and macOS in Denver, with per-file test times (the slowest 20 in the log and job summary, the junit file as an artifact; test bodies with their `beforeEach` and `afterEach`, imports and `beforeAll` aren't counted); Node smoke on 22.15 and 24; the hosted tests under Node 24 and bun | every PR, and every push to master or `release/*` |
+| `tests.yml` | typecheck + stitch check; suite on Linux in two zones and macOS in Denver, each in four parts side by side (below), with per-file test times (each part's slowest 20 in the log and job summary, the junit file as an artifact; test bodies with their `beforeEach` and `afterEach`, imports and `beforeAll` aren't counted); Node smoke on 22.15 and 24; the hosted tests under Node 24 and bun; then `all passed`, the one check to read before a merge | every PR, and every push to master or `release/*` |
 | `tests.yml`, `release` jobs | one tarball packed once, then on that file: the package scan against the last release, the install loop on Linux and macOS; the live dashboard tests with chromium; the tarball and its sha256 kept as an artifact (RELEASING §2, §4) | a push to `release/*`, on that exact commit, after the jobs above pass; a manual run |
 | `single-binary.yml` | builds the single binary on 5 platforms (Windows required since 2026-11-09), then `smoke.sh` and `launcher-e2e.ts` | every PR touching `src/**` (the binary embeds all of it), the binary tools, the plugin, `package.json` or `bun.lock` |
 | `windows.yml` | the npm door, `tools/door/npm-door.mjs`: one tarball packed on Linux, then on native Windows (Node 22.15 and 24) and inside WSL (Ubuntu 24.04): `npm install -g`, `--version` from each shell (and `counterparts.cmd` under PowerShell's Restricted policy), Claude Code from npm, install + connect, `claude mcp list`, one hook round as Claude Code runs it, a memory written and recalled through the registered server, the worker, doctor's Claude Code line green; on Windows the runner's clock moved a day so the night starts and its `claude -p` children answer (signed out, on a runner). About 5 minutes a job. Runs on macOS by hand too (`node tools/door/npm-door.mjs <tgz> <dir outside home>`). Its `plugin hook command` job is `tools/door/plugin-hook.mjs`: the plugin's hook string from a folder with a space, in Git Bash and PowerShell by hand and then started by Claude Code itself, with and without Git Bash (also runs on macOS: `node tools/door/plugin-hook.mjs <dir outside home>`). `tools/door/hook-keys.mjs`, by hand at a release, prints the field names the installed Claude Code sends each hook | every PR touching `src/**`, `hooks/hooks.json`, `tools/door/**`, `package.json` or `bun.lock`; a push to `release/*` |
+
+**The suite's parts (2026-12-23).** `tools/ci/suite-parts.ts` splits the test files on disk into four parts of about
+equal time, the same way on every machine. Nobody assigns a file: a new one is picked up by being there. The seconds of the
+slow files are in `tools/ci/slow-tests.json`. A stale number costs only balance; when the parts drift apart
+(`all passed` prints the seconds of each), refresh it from a green run: `gh run download <run> -p 'test-times-*' -D <dir>`,
+then `bun tools/ci/suite-parts.ts slow <dir>`. `all passed` is red when any job before it failed, was cancelled or was skipped,
+and when some test file ran in no part or in two. A run is 18 jobs, 4 of them macOS; GitHub runs at most 5 macOS jobs at
+once for the account (and 20 jobs in all on its free plan), so more parts would mostly wait in line. A failed part can be
+rerun alone (`gh run rerun <id> --failed`), and `all passed` runs again with it.
 
 **How builders and reviewers test (2026-10-29).** What heats the laptop is repeated full suites and the temp-dir
 churn that comes with them, not testing as such, and CI already runs the whole suite (three OS and time-zone combos,
