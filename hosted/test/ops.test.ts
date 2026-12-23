@@ -636,7 +636,7 @@ describe("/livez, the healthcheck the platform restarts the server on", () => {
   };
   const LIVE = { live: true, checks: { started: "ok", control: "ok" } };
   /** A server with backups on. */
-  async function backed(o: { now?: () => number; start?: boolean } = {}): Promise<{ r: Rig; s3: S3StandIn; sidecar: LitestreamSidecar; dataRoot: string }> {
+  async function backed(o: { now?: () => number; start?: boolean; onEvent?: NonNullable<Parameters<typeof createApp>[0]["onEvent"]> } = {}): Promise<{ r: Rig; s3: S3StandIn; sidecar: LitestreamSidecar; dataRoot: string }> {
     const s3 = await s3StandIn();
     const dataRoot = join(tmp.root, "volume");
     const sidecar = sidecarFor(dataRoot, standinBinary());
@@ -669,25 +669,46 @@ describe("/livez, the healthcheck the platform restarts the server on", () => {
     }
   });
 
-  test("a damaged key file: /readyz says keys down, /livez stays 200, since the next start would refuse", async () => {
-    const { r, dataRoot } = await backed();
-    const path = join(dataRoot, "keys", "keys.sqlite");
-    // Everything folded in from the -wal first: a good copy of a page there would still be read.
-    const db = openDb(path);
-    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-    db.close();
-    writeFileSync(path, Buffer.alloc(statSync(path).size, 7));
-    const ready = await ask(r.origin, "/readyz");
-    assert.deepEqual([ready.status, ready.body.checks["keys"]], [503, "down"]);
-    assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
-  });
+  for (const [file, check] of [["control/accounts.sqlite", "control"], ["control/oauth.sqlite", "control"], ["keys/keys.sqlite", "keys"]] as const) {
+    for (const how of ["gone", "damaged"] as const) {
+      test(`${file} ${how} under a running server: /readyz is 503${how === "gone" ? " and makes no file" : ""}, one log line with the check and the code; /livez stays 200`, async () => {
+        const lines: string[] = [];
+        const { r, dataRoot } = await backed({ onEvent: (name, store, detail) => void (name.startsWith("readyz.") && lines.push(eventLine(name, store, detail))) });
+        assert.equal((await ask(r.origin, "/readyz")).status, 200);
+        const path = join(dataRoot, file);
+        if (how === "gone") renameSync(path, `${path}.moved`);
+        else {
+          // Everything folded in from the -wal first: a good copy of a page there would still be read.
+          const db = openDb(path);
+          db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+          db.close();
+          writeFileSync(path, Buffer.alloc(statSync(path).size, 7));
+        }
+        const ready = await ask(r.origin, "/readyz");
+        assert.deepEqual([ready.status, ready.body.checks[check]], [503, "down"]);
+        if (how === "gone") assert.equal(existsSync(path), false);
+        await ask(r.origin, "/readyz");
+        assert.equal(lines.length, 1, "asked twice, said once");
+        // The code's own form is the driver's: SQLite's name under bun, its number under Node.
+        assert.match(lines[0]!, new RegExp(`^\\[hosted\\] error readyz\\.look\\.failed check=${check} code=(SQLITE_[A-Z_]+|\\d+)\\n$`));
+        assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
+      });
+    }
+  }
 
-  test("a control database file gone under a running server leaves /livez 200: a restart couldn't bring it back", async () => {
+  test("/readyz's own look at the files drops none of the server's locks and leaves nothing open", async () => {
     const { r, dataRoot } = await backed();
     const file = join(dataRoot, "control", "accounts.sqlite");
-    renameSync(file, `${file}.moved`);
-    assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
-    renameSync(`${file}.moved`, file);
+    // Taking a database out of WAL needs it to itself: refused for as long as the server's lock on it stands.
+    const takeOver = `const p=${JSON.stringify(file)};const b=!!process.versions.bun;const D=b?require("bun:sqlite").Database:require("node:sqlite").DatabaseSync;const d=new D(p);d.exec("PRAGMA busy_timeout=0");try{d.exec("PRAGMA journal_mode=DELETE");console.log("TOOK IT")}catch(e){console.log(/locked|busy/i.test(e.message)?"refused":e.message)}d.close()`;
+    const other = (): string => spawnSync(process.execPath, ["-e", takeOver], { encoding: "utf8" }).stdout.trim();
+    assert.equal(other(), "refused");
+    await r.app.lookAtUploads();
+    await r.app.readiness();
+    const open = readdirSync("/dev/fd").length;
+    for (let i = 0; i < 300; i++) assert.equal((await r.app.readiness()).ready, true);
+    assert.ok(readdirSync("/dev/fd").length <= open + 5, "descriptors don't pile up");
+    assert.equal(other(), "refused");
   });
 
   test("slow but alive: 200 while another connection holds the write lock, and 200, late, after the process was busy", async () => {
@@ -698,6 +719,7 @@ describe("/livez, the healthcheck the platform restarts the server on", () => {
     held.exec("BEGIN IMMEDIATE");
     try {
       assert.deepEqual(await ask(r.origin, "/livez"), { status: 200, body: LIVE });
+      assert.equal((await ask(r.origin, "/readyz")).status, 200);
     } finally {
       held.exec("ROLLBACK");
       held.close();

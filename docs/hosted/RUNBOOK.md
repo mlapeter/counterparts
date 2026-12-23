@@ -173,6 +173,10 @@ the domain on Cloudflare.
    Expect `{"ready":true,"checks":{"started":"ok","control":"ok","keys":"ok","backups":"ok"}}`. VERIFIED 2026-10-29:
    exactly that body.
    - `backups: "down"` means the Litestream child isn't running. Look in the log for its own lines.
+     `sidecar.launch.failed code=<code>` there means it couldn't be started at all (`ENOENT` no such program, `EACCES`
+     not allowed to run it, `EAGAIN` or `ENOMEM` no process or memory for it). The app works and nothing is backed up.
+     It is tried again at most a minute apart, and `sidecar.start` says it runs. **Don't restart for it: a start without
+     Litestream refuses.** `ENOENT` or `EACCES` is the image or `LITESTREAM_BIN`: deploy a build that has it.
    - `backups: "stale"` means the child runs, but nothing it sent has been seen landing in R2 for 30 minutes (G3:
      every 10 minutes the server LISTs `control/accounts.sqlite/` for a TXID above the last look's, then writes a
      heartbeat row for the next look to find). The log has `[hosted] backup.uploads.stale minutes=<n>
@@ -477,7 +481,11 @@ and restarted under the restart policy (docs.railway.com/deployments/healthcheck
   what a restart would make worse: damaged keys (people signed in keep working, but the next start refuses), a control
   database file damaged or gone while the server still answers, and backups (a restart doesn't bring R2 back, and a start needs R2, so a restart during an R2 outage would
   take a working server down).
-- **`/readyz` is for people and the alarm.** The same checks, plus the keys and the backups.
+- **`/readyz` is for people and the alarm.** The same checks, plus the keys, the backups, and a fresh look at the
+  control and key database files: `down` when one is missing or can't be read (some damage inside a file isn't seen).
+  A restart fixes neither, so don't restart: copy the files first ("Copy the files", in "Down from outside"). The log
+  says it once: `readyz.look.failed check=<control|keys> code=<SQLite's number>` (14: can't be opened, usually gone; 11
+  or 26: damaged; 1: a table is missing, so the file was emptied; 10: the disk).
 - **`/healthz`** says only that the process answers. The image's own healthcheck uses it.
 
 **Moving the setting from `/readyz` to `/livez`, once.** It is a dashboard setting. This service has no config file in
@@ -937,6 +945,9 @@ Deploy → Custom Start Command, deploy once, read the log, then **clear it**. T
   database. Nothing was changed. Deploy again once R2 answers; a server with accounts in its database never gets this.
 - **"N of the control databases are missing"**: a control restore was cut short. `RESTORE_ON_BOOT=1` restores the
   missing one alone.
+- **"Litestream couldn't be started (<code>)"**: every start with backups on needs it. `ENOENT` or `EACCES`: the
+  image has no Litestream it may run, or `LITESTREAM_BIN` names the wrong path. Go back to the last build that started.
+  `EAGAIN` or `ENOMEM`: the container is out of processes or memory; restart it once.
 - **"…the bucket R2_ENDPOINT and R2_BUCKET name ("<host>/<bucket>") has no control key"** (R7): this volume has
   lived (a person or a store is on it), and the bucket has never been this volume's. Nothing was made or put anywhere.
   (A volume with no one on it yet starts as a new server instead, also after a first start that stopped half-way.)
