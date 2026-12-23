@@ -1352,7 +1352,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   changed by an update, through any pair that names it), goes on the same 24-hour hold (`holdForRemoval`, the model's
   own door: hidden now, erased by the timer; audited `removal.held` as the engine's hold is) and off the panel, with one "forgotten" row for the thing forgotten. An undo brings back the one deleted and
   the versions its forget took along, each released as the engine's undo releases one and marked as it was
-  (`forgotten.state`); not one that another memory still forgotten had replaced too. A second forget takes them all again,
+  (`forgotten.state`); not one that another memory still forgotten had replaced too,
+  nor one forgotten by itself as well (it has its own row, and its own undo). A second forget takes them all again,
   for its own 24 hours. Tests: `try11-gauntlet.test.ts`, `try12-undo.test.ts`.
 - **`inView`: what each turn's prompt carried (TRY gauntlet).** `/demo/turn`, `/demo/new` and `/demo/state` (the last
   turn's, with that `turn` beside it) answer `inView: {carriedIn, keptHere, ambient}`, memory ids read off the blocks actually sent (the wake's

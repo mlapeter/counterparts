@@ -984,6 +984,9 @@ export const DEMO_STEP_WORDS = {
   feelsNow: "noted how it feels now: ",
   aboutChanged: "changed who a memory is about: ",
   broughtBack: "brought back: ",
+  /** A recall with a question, and without one (or with one that found a memory since forgotten). */
+  lookedFor: "looked for ",
+  lookedThrough: "looked through its memories: ",
 } as const;
 
 /**
@@ -1889,7 +1892,7 @@ export function demoStepsFull(
       // might have pasted in are taken out all the same (a step carries no ids but `replaced`).
       const q = (session !== null && session.length > 0 ? asked.split(session).join(" ") : asked).replace(/\bmem_[0-9a-z]+\b/gi, " ");
       const found = `${n} found`;
-      push({ tool: "recall", ok: true, summary: q.trim().length > 0 ? `looked for "${oneLine(q, 80)}": ${found}` : `looked through its memories: ${found}` });
+      push({ tool: "recall", ok: true, summary: q.trim().length > 0 ? `${DEMO_STEP_WORDS.lookedFor}"${oneLine(q, 80)}": ${found}` : `${DEMO_STEP_WORDS.lookedThrough}${found}` });
     } else if (c.name === "delete_memory") {
       const title = s["title"];
       // The guard (TRY4): a memory carried in from an earlier conversation is looked up before it goes. Not a failure.
@@ -2910,7 +2913,8 @@ export class Demo {
   /**
    * A turn's (or opener's) steps, kept: appended to the conversation's log (`step_log`, TRY3: every turn, oldest first,
    * with each call's structured outcome), and as the last turn's for the state door's `steps` (one row a visitor).
-   * Chat text by the lines' rules. A step showing a memory this same turn forgot is stored in fixed words.
+   * Chat text by the lines' rules. A step showing a memory that is forgotten by now (by name, or an earlier version that
+   * went with one) is stored in fixed words: `refreshMarks` cleaned the log before this turn's steps were in it.
    */
   private saveSteps(v: VisitorRow, conversation: number, turn: number, full: readonly DemoStepFull[]): void {
     const at = this.now();
@@ -2929,7 +2933,9 @@ export class Demo {
         );
       });
       const forgot = full.flatMap((x) => (x.step.tool === "delete_memory" && x.step.ok && !x.step.summary.startsWith(DEMO_STEP_WORDS.broughtBack) && x.shows !== null ? [x.shows] : []));
-      for (const id of forgot) this.forgetInLog(v.person_id, id);
+      const gone = new Set(this.db.all<{ memory_id: string }>("SELECT memory_id FROM forgotten WHERE person_id = ?", v.person_id).map((r) => r.memory_id));
+      const seen = full.flatMap((x) => [...(x.shows === null ? [] : [x.shows]), ...x.outcome.ids]).filter((id) => gone.has(id));
+      for (const id of new Set([...forgot, ...seen])) this.forgetInLog(v.person_id, id);
       const steps = this.db
         .all<{ step: string }>("SELECT step FROM step_log WHERE person_id = ? AND conversation = ? AND turn = ? ORDER BY n", v.person_id, conversation, turn)
         .map((r) => JSON.parse(r.step) as DemoStep);
@@ -2968,23 +2974,29 @@ export class Demo {
         was?.by ?? null,
       );
     }
+    // An earlier version that went with another, now forgotten by itself: a row of its own from now on, so undoing the
+    // other leaves it forgotten. Its state on the panel, for its own undo, stays as noted when it went.
+    if (placeholder && where !== null) {
+      this.db.run("UPDATE forgotten SET earlier = 0, conversation = ?, turn = ?, at = ? WHERE person_id = ? AND memory_id = ? AND earlier <> 0", where.conversation, where.turn, this.now(), personId, id);
+    }
     this.db.run("DELETE FROM kept WHERE person_id = ? AND memory_id = ?", personId, id);
     this.db.run("DELETE FROM kept_state WHERE person_id = ? AND memory_id = ?", personId, id);
     this.db.run("DELETE FROM kept_marks WHERE person_id = ? AND (memory_id = ? OR changed_from = ?)", personId, id, id);
     this.forgetInLog(personId, id);
-    // A memory the wake carried in (`woken`, "… (id <id>)") leaves it too: the stored wake goes, and the next turn wakes
+    // A memory the wake carried in (`woken`: "… (id <id>)", or a line of the engine's own with its id) leaves it too: the stored wake goes, and the next turn wakes
     // again, which leaves out what the store holds for deletion. Otherwise its words would stay in the row and in every
     // later turn's system prompt until the session went stale.
-    this.db.run("UPDATE visitors SET wake = NULL, session = NULL WHERE person_id = ? AND instr(wake, ?) > 0", personId, `(id ${id})`);
+    this.db.run("UPDATE visitors SET wake = NULL, session = NULL WHERE person_id = ? AND instr(wake, ?) > 0", personId, id);
   }
 
   /**
    * A forgotten memory's words leave the log at once (TRY3): each step whose summary shows them keeps its place, tool,
-   * ok and outcome (ids and codes), in fixed words that still say what it did (a feeling noted, a mark changed, an undo);
-   * the last turn's `steps` too.
+   * ok and outcome (ids and codes), in fixed words that still say what it did (a feeling noted, a mark changed, an undo).
+   * So does a recall that found it: what it looked for can be the memory's own words. The last turn's `steps` too.
    */
   private forgetInLog(personId: string, id: string): void {
-    const rows = this.db.all<{ rowid: number; step: string }>("SELECT rowid, step FROM step_log WHERE person_id = ? AND shows = ?", personId, id);
+    const rows = this.db.all<{ rowid: number; step: string }>("SELECT rowid, step FROM step_log WHERE person_id = ? AND (shows = ? OR (shows IS NULL AND instr(outcome, ?) > 0 AND instr(step, ?) > 0))", personId, id, `"${id}"`, DEMO_STEP_WORDS.lookedFor);
+    const plainer = new Map<string, DemoStep>();
     for (const r of rows) {
       let step: DemoStep;
       try {
@@ -2992,12 +3004,23 @@ export class Demo {
       } catch {
         step = { tool: "remember", ok: true, summary: "" };
       }
-      const { feelsNow, aboutChanged, broughtBack, forgotOne, forgottenSince } = DEMO_STEP_WORDS;
+      const { feelsNow, aboutChanged, broughtBack, forgotOne, forgottenSince, lookedFor, lookedThrough } = DEMO_STEP_WORDS;
+      if (step.tool === "recall" && !step.summary.startsWith(lookedFor)) continue;
       const did = [feelsNow, aboutChanged].find((w) => step.tool === "remember" && step.summary.startsWith(w)) ?? "";
-      const summary = step.tool !== "delete_memory" ? `${did}${forgottenSince}` : step.summary.startsWith(broughtBack) ? `${broughtBack}a memory` : forgotOne;
+      const summary = step.tool === "recall" ? `${lookedThrough}${/\d+ found$/.exec(step.summary)?.[0] ?? "some found"}` : step.tool !== "delete_memory" ? `${did}${forgottenSince}` : step.summary.startsWith(broughtBack) ? `${broughtBack}a memory` : forgotOne;
       const plain: DemoStep = { ...step, summary };
       this.db.run("UPDATE step_log SET step = ?, shows = NULL WHERE rowid = ?", JSON.stringify(plain), r.rowid);
+      plainer.set(r.step, plain);
     }
+    const last = plainer.size === 0 ? undefined : this.db.get<{ steps: string }>("SELECT steps FROM steps WHERE person_id = ?", personId);
+    if (last === undefined) return;
+    let steps: DemoStep[] = [];
+    try {
+      steps = (JSON.parse(last.steps) as DemoStep[]).map((s) => plainer.get(JSON.stringify(s)) ?? s);
+    } catch {
+      /* a row that doesn't parse shows nothing */
+    }
+    this.db.run("UPDATE steps SET steps = ? WHERE person_id = ?", JSON.stringify(steps), personId);
   }
 
   /** One turn's steps as stored in the log (after any forget rewrote them); with `debug`, each call's outcome. */

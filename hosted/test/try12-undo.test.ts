@@ -101,7 +101,7 @@ async function visitor() {
   const nowhere = async (words: string): Promise<void> => {
     const { lines: _lines, ...rest } = await go("/demo/state?debug=1");
     assert.ok(!JSON.stringify(rest).includes(words), "the state door");
-    for (const t of ["kept", "kept_marks", "kept_state", "step_log", "steps", "forgotten"]) assert.ok(!JSON.stringify(rows(t)).includes(words), t);
+    for (const t of ["visitors", "came", "kept", "kept_marks", "kept_state", "step_log", "steps", "forgotten"]) assert.ok(!JSON.stringify(rows(t)).includes(words), t);
   };
   return { app, clock, model, go, say, rows, inStore, nowhere };
 }
@@ -211,6 +211,23 @@ describe("undoing a forget", () => {
     assert.notEqual(kept(two).find((k) => k.id === x)!.state, undefined, "still an earlier version");
   });
 
+  test("an earlier version forgotten by itself too stays forgotten when the other is brought back, and has its own undo", async () => {
+    const v = await visitor();
+    const ids = await chain(v);
+    const [a, b, c] = ids;
+    await v.say("Forget the goose.", recall(a), recall(c), forget(c));
+    const both = await v.say("And the hens, by itself.", forget(a));
+    assert.equal((both["forgotten"] as unknown[]).length, 2);
+    const back = await v.say("Bring the goose back.", undo(c));
+    assert.deepEqual(states(back), [[STAYS, undefined], [B, "replaced"], [C, undefined]]);
+    assert.equal((back["forgotten"] as unknown[]).length, 1);
+    assert.deepEqual(await v.inStore(ids), ["held", "live", "live"]);
+    await v.nowhere("Tansy");
+    const hens = await v.say("The hens too.", undo(a));
+    assert.deepEqual(kept(hens).filter((k) => ids.includes(k.id)).map((k) => [k.id, k.state]), [[b, "replaced"], [c, undefined], [a, "corrected"]]);
+    assert.deepEqual(hens["forgotten"], []);
+  });
+
   test("the instructions say so", () => {
     assert.ok(DEMO_FRAME.includes("Deleting a memory takes its earlier versions with it, and undoing that delete (within 24 hours) brings them back with it, still marked replaced or corrected."));
   });
@@ -237,5 +254,59 @@ describe("the log's steps after a forget", () => {
       ["delete_memory", DEMO_STEP_WORDS.forgotOne],
     ]);
     await v.nowhere("Marrowfield");
+  });
+
+  test("changed twice, then forgotten, in one message: no version's words stay, in the answer or after", async () => {
+    const v = await visitor();
+    const a = kept(await v.say("Two hens.", remember({ text: A })))[0]!.id;
+    const known = [a];
+    // The id a tool's answer just named, that no earlier one had.
+    const fresh = (req: unknown): string => {
+      const id = (JSON.stringify(req).match(/\bmem_[0-9a-z]+/g) ?? []).find((x) => !known.includes(x))!;
+      known.push(id);
+      return id;
+    };
+    v.model.push(() => ({ tool: remember({ text: B, updates: a }) }));
+    v.model.push((req) => ({ tool: remember({ text: C, updates: fresh(req.messages.at(-1)) }) }));
+    v.model.push((req) => ({ tool: recall(fresh(req.messages.at(-1))) }));
+    v.model.push(() => ({ tool: forget(known[2]!) }));
+    const said = await v.say("A goose. He's nine. No, forget it.");
+    assert.deepEqual(await v.inStore(known), ["held", "held", "held"]);
+    assert.deepEqual((said["steps"] as { summary: string }[]).map((s) => s.summary.replace(/\d+ found/, "n found")), [DEMO_STEP_WORDS.forgottenSince, DEMO_STEP_WORDS.forgottenSince, "looked through its memories: n found", DEMO_STEP_WORDS.forgotOne]);
+    await v.nowhere("Brindlewick");
+    v.clock.at += 25 * HOUR;
+    assert.equal(await v.app.finishDueHolds(), 3);
+    await v.nowhere("Brindlewick");
+  });
+
+  test("brought back one by one and all forgotten, in one message: no version's words stay", async () => {
+    const v = await visitor();
+    const ids = await chain(v);
+    const [a, b, c] = ids;
+    await v.say("Forget the goose.", recall(c), forget(c));
+    const said = await v.say("Bring it all back. No, forget it all.", { name: "recall", input: { handle: "deleted" } }, undo(a), undo(b), undo(c), forget(c));
+    assert.deepEqual((said["steps"] as { summary: string }[]).slice(1).map((s) => s.summary), [...Array<string>(3).fill("brought back: a memory"), DEMO_STEP_WORDS.forgotOne]);
+    assert.deepEqual(states(said), [[STAYS, undefined]], "none of them back on the panel");
+    assert.equal((said["forgotten"] as unknown[]).length, 1);
+    assert.deepEqual(await v.inStore(ids), ["held", "held", "held"]);
+    await v.nowhere("Brindlewick");
+    v.clock.at += 25 * HOUR;
+    assert.equal(await v.app.finishDueHolds(), 3);
+    assert.deepEqual(await v.inStore(ids), ["erased", "erased", "erased"]);
+    assert.deepEqual(states(await v.say("Hi again.")), [[STAYS, undefined]]);
+    await v.nowhere("Brindlewick");
+  });
+
+  test("a recall that found it keeps its count, not what it looked for; one that didn't is as it was", async () => {
+    const v = await visitor();
+    const ids = await chain(v);
+    const [, , c] = ids;
+    const ask = (question: string): Tool => ({ name: "recall", input: { question, mode: "facts" } });
+    await v.say("What do you know of him?", ask("old goose called Brindlewick"), ask("zorbulent fern"));
+    const said = await v.say("Forget him.", ask("goose Brindlewick nine"), forget(c));
+    assert.match((said["steps"] as { summary: string }[])[0]!.summary, /^looked through its memories: [1-9]\d* found$/);
+    await v.nowhere("Brindlewick");
+    const log = (await v.go("/demo/state"))["allSteps"] as { summary: string }[];
+    assert.ok(log.some((s) => s.summary === 'looked for "zorbulent fern": 0 found'));
   });
 });
