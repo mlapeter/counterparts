@@ -83,6 +83,7 @@
  */
 import { TOOL_RESULT_CEILING, wireChars } from "../fit/index.js";
 import { strength } from "../physics/index.js";
+import { isCardFact } from "../store/card-fact.js";
 import type { Store } from "../store/index.js";
 import { calendarDate } from "./calendar.js";
 import { addDays, isDay } from "../time.js";
@@ -809,7 +810,7 @@ export function dayIsEmpty(store: Store, about: string): boolean {
     for (const id of store.list({ type: "memory", archived: false, learnedOnFrom: about })) {
       const row = store.row(id);
       // A starter memory (S1) is no day's: told at birth, not lived.
-      if (row !== undefined && !isTold(row) && isOfDay(store, row, about)) return false;
+      if (row !== undefined && !isTold(row) && !isCardFact(row) && isOfDay(store, row, about)) return false;
     }
   } catch {
     // A store that will not answer is not a store with an empty day; the safe
@@ -989,6 +990,8 @@ export function dayMemories(
     // A STARTER MEMORY (S1, `core/told.ts`) is told, not lived: never the
     // day's, so never on the page or in Lately.
     if (isTold(row)) continue;
+    // Nor a person card's fact: the night's own rewording of a memory that is here itself.
+    if (isCardFact(row)) continue;
     let statement: string;
     try {
       statement = store.read(id).doc.body;

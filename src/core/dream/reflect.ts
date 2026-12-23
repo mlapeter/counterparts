@@ -90,6 +90,7 @@ import type { Kind } from "../types.js";
 import { AliasMap, FIT_TUNABLES, TOOL_RESULT_CEILING, clipWire, fit, leanNumber, lineOf, offeredInPart, offeredOf, plainValue, readIndex, wireChars, writeIndex } from "../fit/index.js";
 import type { Fidelity, FitCandidate, FitOutcome, NightAliases, Placed } from "../fit/index.js";
 import { ownerNames } from "../sleep/index.js";
+import { isCardFact } from "../person-card.js";
 import { CLAIM_PREFIX_MIN_CHARS, PAGE_CORE_HEADING, claimKey, pageClaims, pageSections, traceFor } from "../self/page.js";
 import { coreFromBeliefs } from "../self/measures.js";
 import { SELF_TUNABLES } from "../self/tunables.js";
@@ -4169,6 +4170,8 @@ export class Reflections {
     if (row.type !== "memory") return false;
     if (row.protected === 1) return false;
     if (row.body === "") return false;
+    // A person card's fact is the cards step's (`cards.ts`), never the reflection's.
+    if (isCardFact(row)) return false;
     if (this.ctx.closed?.().has(row.id) === true) return false;
     return true;
   }

@@ -95,6 +95,7 @@ import {
   settingsInForce,
   withBuild,
 } from "./operational.js";
+import { NOT_CARD_FACT, isCardFact } from "./card-fact.js";
 import type { BuildLogLine } from "./operational.js";
 import type {
   ContradictionRow,
@@ -2874,6 +2875,11 @@ export class Store {
     return historyReads.foldsCiting(this, id);
   }
 
+  /** The facts on person cards written from `id`: the live ones, or `all`. */
+  cardFactsCiting(id: string, all = false): string[] {
+    return historyReads.cardFactsCiting(this, id, all);
+  }
+
   /**
    * Link two memories as "same as" (S2): both stay, each points at the other.
    * `later` is the relay or the later-written side. Idempotent: a pair already
@@ -5299,6 +5305,11 @@ export class Store {
     return markReads.memoriesNaming(this, subjectId, opts);
   }
 
+  /** How many memories each live person card has, in all and written or used since `sinceDay` (who is closest, `person-cards-show.ts`). */
+  peopleUse(sinceDay: number): { id: string; all: number; recent: number }[] {
+    return markReads.peopleUse(this, sinceDay);
+  }
+
   // ── wave 2 (v14, 2026-10-21): tags, subjects, beliefs, projects ──────────
   //
   // Pre-provisioned with the one bump: nothing calls these yet. Lanes B–G
@@ -5684,15 +5695,43 @@ export class Store {
   }
 
   /**
+   * `memoryTexts` with what the person cards' night asks of every memory
+   * (`dream/cards.ts`), in one read: where it came from, when its words last
+   * changed, whose it is, and whether an earlier memory may stand behind it.
+   */
+  memoryTextsForCards(): { id: string; title: string | null; body: string; source: string | null; origin_ref: string | null; at: number; about: string | null; archived: number; created_at: number | null; birth_day: number; later: number; origin_session: string | null; origin_scope: string | null; learned_on: string | null }[] {
+    const pairs = this.hasTable("contradictions") ? " OR EXISTS (SELECT 1 FROM contradictions c WHERE c.holds = m.id)" : "";
+    return this.ops.all(
+      `SELECT id, title, body, source, origin_ref, about, archived, created_at, birth_day, origin_session, origin_scope, learned_on, MAX(COALESCE(created_at, 0), COALESCE(updated_at, 0)) AS at,
+              (meta LIKE '%"updates"%'${pairs}) AS later
+         FROM memories m WHERE type = 'memory' AND body != '' AND (source IS NULL OR source != 'told') ORDER BY id`,
+    );
+  }
+
+  /** The last other session that wrote a memory before `at` (epoch ms), and when, in `scope` when given: the night's own aside. */
+  sessionBefore(at: number, session: string | null, scope?: string): { session: string; at: number } | null {
+    return memoryReads.sessionBefore(this, at, session, scope);
+  }
+
+  /** `memoryTexts`, only the ones written or reworded after `at` (epoch ms): what a person's card has not been checked against (`person-card.ts`). */
+  memoryTextsSince(at: number): { id: string; title: string | null; body: string; source: string | null; origin_ref: string | null; created_at: number | null; origin_session: string | null; origin_scope: string | null; learned_on: string | null }[] {
+    return this.ops.all<{ id: string; title: string | null; body: string; source: string | null; origin_ref: string | null; created_at: number | null; origin_session: string | null; origin_scope: string | null; learned_on: string | null }>(
+      "SELECT id, title, body, source, origin_ref, created_at, origin_session, origin_scope, learned_on FROM memories WHERE type = 'memory' AND body != '' AND (source IS NULL OR source != 'told') AND (created_at > ? OR updated_at > ?) ORDER BY id",
+      at,
+      at,
+    );
+  }
+
+  /**
    * The LIVE memories with words, with the lived day each was written on and
    * its kind — the night's name tally reads these (`schemas/names.ts`,
    * 2026-10-11). A chased removal is archived and blank, so it is not here; one
    * still dark is, and the caller drops it by `deniedIds()`. Never a starter
-   * memory (S1), as `memoryTexts`.
+   * memory (S1), as `memoryTexts`, nor a person card's fact, which only says a memory again.
    */
   liveMemoryTexts(): { id: string; title: string | null; body: string; day: number; kind: string }[] {
     return this.ops.all<{ id: string; title: string | null; body: string; day: number; kind: string }>(
-      "SELECT id, title, body, birth_day AS day, kind FROM memories WHERE type = 'memory' AND archived = 0 AND body != '' AND (source IS NULL OR source != 'told') ORDER BY id",
+      `SELECT id, title, body, birth_day AS day, kind FROM memories WHERE type = 'memory' AND archived = 0 AND body != '' AND (source IS NULL OR source != 'told') AND ${NOT_CARD_FACT} ORDER BY id`,
     );
   }
 
@@ -6052,6 +6091,16 @@ export class Store {
    * latest stage": the sweep's own `requested`, appended between the hold and
    * `dark`, must not bring a held memory back for that moment.
    */
+  /**
+   * EVERY PERSON CARD FACT (`card-fact.ts`), live or not: what ordinary recall
+   * leaves out in every mode and switch position (PEOPLE-2, decision 8). Their
+   * own person's card shows them, and `recall` opens one by its id.
+   */
+  cardFactIds(): Set<string> {
+    const rows = this.ops.all<{ id: string; meta: string }>(`SELECT id, meta FROM memories WHERE type = 'memory' AND instr(meta, '"card"') > 0`);
+    return new Set(rows.filter((r) => isCardFact(r)).map((r) => r.id));
+  }
+
   deniedIds(): string[] {
     return this.ops
       .all<{ memory_id: string }>(
@@ -6161,10 +6210,13 @@ export class Store {
    * (`cache.ts#LengthNorm`); recall passes its own CAL values, and the two
    * callers that are not recall take the default.
    */
-  search(cue: string, limit = 10, norm: LengthNorm = DEFAULT_LENGTH_NORM, opts: { minStrength?: number } = {}): Hit[] {
+  search(cue: string, limit = 10, norm: LengthNorm = DEFAULT_LENGTH_NORM, opts: { minStrength?: number; without?: ReadonlySet<string> } = {}): Hit[] {
     // `minStrength` (2026-10-10): the ambient prefilter — below-reach rows, as
     // the last decay pass read them, take no slot (`cache.ts#reachJoin`).
-    return searchIndex(this.cache, cue, limit, norm, opts.minStrength ?? null);
+    // `without`: ids that take no slot either (a person card's facts, in recall).
+    const out = opts.without;
+    if (out === undefined || out.size === 0) return searchIndex(this.cache, cue, limit, norm, opts.minStrength ?? null);
+    return searchIndex(this.cache, cue, limit + out.size, norm, opts.minStrength ?? null).filter((h) => !out.has(h.id)).slice(0, limit);
   }
 
   /**
@@ -6401,13 +6453,15 @@ export class Store {
     }
   }
 
-  nearestTo(vec: readonly number[], limit = 10, opts: { minStrength?: number } = {}): Hit[] {
+  nearestTo(vec: readonly number[], limit = 10, opts: { minStrength?: number; without?: ReadonlySet<string> } = {}): Hit[] {
     // A held mismatch ranks nothing: the rows are another model's, and a
     // cosine across two models is a number that means nothing (§2.15). A cache
     // from a newer build ranks nothing either: its vectors are not this
     // build's to interpret.
     if (!this.rankable(vec.length, "nearestTo")) return [];
-    return nearest(this.cache, vec, limit, opts.minStrength ?? null);
+    const out = opts.without;
+    if (out === undefined || out.size === 0) return nearest(this.cache, vec, limit, opts.minStrength ?? null);
+    return nearest(this.cache, vec, limit + out.size, opts.minStrength ?? null).filter((h) => !out.has(h.id)).slice(0, limit);
   }
 
   /**

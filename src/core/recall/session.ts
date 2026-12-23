@@ -57,7 +57,7 @@ export const GATE_STATE_VERSION = 1;
 
 /** The `gate_session.kind` vocabulary this module owns. `window` is
  *  `prospective/`'s (INTERFACE-GAPS.md §3) and is deliberately not read here. */
-export const GATE_KINDS = ["surfaced", "credited", "scalar", "semantic", "asked", "judged", "folded", "prime", "belief", "cues", "cuetrain"] as const;
+export const GATE_KINDS = ["surfaced", "credited", "scalar", "semantic", "asked", "judged", "folded", "prime", "belief", "cues", "cuetrain", "card"] as const;
 /**
  * `cues` (2026-10-24, R3 cue learning — an experiment): ONE TURN'S CUE WORDS,
  * kept beside what it showed, so a later credited use of a shown memory can
@@ -79,6 +79,14 @@ export const CUES_KIND = "cues";
  * `loadGateState`.
  */
 export const CUE_TRAINED_KIND = "cuetrain";
+/**
+ * `card` (PEOPLE-2, 2026-12-23): a person whose card this session was shown.
+ * `ref` the person, `value` `{ via, facts }`: at the start or when named, and
+ * the fact ids. Its own kind, never `surfaced`: a card shown trains nothing.
+ * Never read by `loadGateState`; the start's row is written before the
+ * session's first scalar row. Owned by `person-cards-show.ts`.
+ */
+export const CARD_KIND = "card";
 /**
  * `belief` (wave 2 lane E, 2026-10-22): a belief the beliefs slot showed this
  * session — `ref` the belief, `turn` the turn. Its own kind, never `surfaced`:
@@ -242,10 +250,10 @@ export function loadGateState(store: Store, sessionId: string, max = Infinity): 
   // must read `absent`, not `unreadable`. The credit pass's `judged` mark
   // (2026-10-09) is not the gate's either.
   // Priming's rows (2026-10-19) are not the gate's either.
-  // Cue learning's rows (R3) are not the gate's either.
+  // Cue learning's rows (R3) are not the gate's either, nor a person card's.
   const rows = store
     .gateRecords(sessionId)
-    .filter((r) => r.kind !== ASKED_KIND && r.kind !== JUDGED_KIND && r.kind !== PRIME_KIND && r.kind !== CUES_KIND && r.kind !== CUE_TRAINED_KIND);
+    .filter((r) => r.kind !== ASKED_KIND && r.kind !== JUDGED_KIND && r.kind !== PRIME_KIND && r.kind !== CUES_KIND && r.kind !== CUE_TRAINED_KIND && r.kind !== CARD_KIND);
   if (rows.length === 0) return { state: freshGateState(sessionId), status: "absent" };
 
   const scalarRow = rows.find((r) => r.kind === "scalar" && r.ref === SCALAR_REF);

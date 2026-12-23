@@ -8,6 +8,7 @@ import { selfRenderer } from "./briefing.js";
 import { ASKED_KIND, askedAt } from "./recall/index.js";
 import { errCode } from "./remember/index.js";
 import { STANDS_HEAD, isHandoffRow } from "./handoff/index.js";
+import { CARDS_START_HEADER } from "./person-cards-show.js";
 import { ELSEWHERE_HEAD, HERE_ALSO_OPEN, TODAY_SO_FAR_HEAD } from "./handoff/last-here.js";
 import { FRAMING, NIGHT_LINE_HEAD, PAGE_END_LINES, isPageFrameLine, readPageTopLine } from "./self/briefing.js";
 import { WORK_HERE_HEADING } from "./self/work.js";
@@ -953,6 +954,7 @@ const WAKE_SECTION_HEADS: readonly (readonly [string, string])[] = [
   [FRAMING.hints, "hints"],
   [FRAMING.horizon, "horizon"],
   ["Today, elsewhere:", "elsewhere"],
+  [CARDS_START_HEADER, "cards"],
   [HERE_ALSO_OPEN, "elsewhere"],
   [WORK_HERE_HEADING, "work"],
   [STANDS_HEAD, "stands"],
