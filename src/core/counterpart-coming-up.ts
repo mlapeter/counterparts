@@ -11,6 +11,7 @@
  * READS ONLY: no fire, no plain beat, no use credited, no ledger row. The same fences as before (`readCues`): a closed
  * folder's are neither listed nor counted.
  */
+import { stems } from "./counterpart-wake-news.js";
 import type { Cue } from "./counterpart-wake-shape.js";
 import { COMING_UP_AHEAD } from "./self/tunables.js";
 import { addDays, aheadKey } from "./time.js";
@@ -23,6 +24,37 @@ export const bySoonest =
 
 /** Neither due today nor past: what the look-ahead and the handles' cap are about. */
 export const isAhead = (c: Cue): boolean => !c.today && !c.past;
+
+/**
+ * One plan saved twice, by its titles: for the same date and as often, every word of the shorter in the longer (two or
+ * more, none that only says when), and no number in one that the other has differently ("the 9:05 train", "the 17:30").
+ */
+function samePlan(a: Cue, b: Cue): boolean {
+  if (a.due !== b.due || a.every !== b.every) return false;
+  const [x, y] = [stems(a.title), stems(b.title)];
+  const [few, many] = x.size <= y.size ? [x, y] : [y, x];
+  if (few.size < 2 || [...few].some((w) => !many.has(w))) return false;
+  const inDate = new Set((a.due ?? "").match(/\d+/g)?.map(Number));
+  const numbers = (t: string): string => [...new Set(t.match(/\d+/g)?.map(Number))].filter((n) => !inDate.has(n)).sort((p, q) => p - q).join(" ");
+  const [n, m] = [numbers(a.title), numbers(b.title)];
+  return n === "" || m === "" || n === m;
+}
+
+/**
+ * THE FEW THE WAKE NAMES, of what is ahead within the look-ahead (soonest first): this reader's next `NAMED`. A plan saved
+ * twice takes one place; `again` is the other saying, still counted and listed by the handles.
+ */
+export function namedAhead(within: readonly Cue[]): { named: Cue[]; again: Cue[] } {
+  const named: Cue[] = [];
+  const again: Cue[] = [];
+  for (const c of within) {
+    if (!c.mine) continue;
+    if (named.some((n) => samePlan(n, c))) again.push(c);
+    else if (named.length < COMING_UP_AHEAD.NAMED) named.push(c);
+    else break;
+  }
+  return { named, again };
+}
 
 /** What a recall handle says of what is ahead (`comingUpAhead`): the cues it lists, and the truth about the rest. */
 export interface AheadListed {
@@ -48,7 +80,7 @@ export function listedCues(read: { readonly cues: readonly Cue[]; readonly rest:
   const far = ahead.filter((c) => (c.due ?? "") > until);
   const within = ahead.filter((c) => (c.due ?? "") <= until);
   const from = opts.far ? ahead : within;
-  const pick = new Set(within.filter((c) => c.mine).slice(0, COMING_UP_AHEAD.NAMED));
+  const pick = new Set(namedAhead(within).named);
   for (const c of from) {
     if (pick.size >= COMING_UP_AHEAD.LISTED) break;
     pick.add(c);

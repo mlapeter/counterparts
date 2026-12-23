@@ -125,6 +125,33 @@ describe("how many", () => {
     assert.equal(open.length, 9, "the door the count names lists every one");
   });
 
+  test("the same plan saved twice takes one place, and is still counted and listed; two plans on one day take two", async () => {
+    const r = await rig();
+    const day = (n: number) => ({ eventDate: addDays(TODAY, n) });
+    await r.save("Their sister Odile visits on March 12.", day(10));
+    await r.save("Odile, their sister, is visiting for a week.", day(10));
+    await r.save("The 9:05 train to Marrowfield.", day(12));
+    await r.save("The 17:30 train back from Marrowfield.", day(12));
+    await r.save("Pottery class starts.", day(20));
+    const lane = await coming(r);
+    assert.equal(bullets(lane).length, 3, lane.join("\n"));
+    for (const once of ["Odile", "9:05", "17:30"]) assert.equal(bullets(lane).filter((l) => l.includes(once)).length, 1, once);
+    assert.match(lane[lane.length - 1] ?? "", /^\(2 more coming up; /);
+    assert.equal((await later(r)).length, 5);
+    assert.equal((await doorLists(r)).length, 5);
+    // Said once in the lanes, not again under "Might be relevant".
+    const { text } = await r.call("wake");
+    const folder = text.indexOf("Where this folder stands");
+    assert.equal(text.slice(0, folder < 0 ? undefined : folder).split("Odile").length - 1, 1, text);
+  });
+
+  test("the same day, another person: two places", async () => {
+    const r = await rig();
+    await r.save("Dentist appointment for Philippa.", { eventDate: addDays(TODAY, 9) });
+    await r.save("Dentist appointment for Omar.", { eventDate: addDays(TODAY, 9) });
+    assert.equal(bullets(await coming(r)).length, 2);
+  });
+
   test("only past 60 days: never nothing, in the briefing or by recall", async () => {
     const r = await rig();
     await r.save("Their friend Omar's wedding.", { eventDate: "2026-09-12" });
