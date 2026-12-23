@@ -4151,7 +4151,7 @@ export class Counterpart {
       reason === "ok" && vec !== null
         ? // The turn's lagged semantic cue is AMBIENT: below-reach rows take
           // no slot (2026-10-10, physics `REACH`; `cache.ts#reachJoin`).
-          this.store.nearestTo(vec, this.recall.tunables.SEMANTIC_TOP_M, { minStrength: PHYSICS.REACH })
+          this.store.nearestTo(vec, this.recall.tunables.SEMANTIC_TOP_M, { minStrength: PHYSICS.REACH, without: this.store.cardFactIds() })
         : [];
     if (this.observer) {
       // An instrument leaves the world as it found it, and says so (G6).

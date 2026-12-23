@@ -398,7 +398,9 @@ export function meaningRecall(ctx: MeaningContext, question: string, opts: { pag
     owner: asker === "owner" ? "mine" : ownerName === null ? "the owner's" : `${ownerName}'s`,
   };
   const page = Number.isInteger(opts.page) && (opts.page as number) >= 1 ? (opts.page as number) : 1;
-  const denied = new Set([...safe(() => store.deniedIds(), [] as string[]), ...(ctx.closed ?? [])]);
+  // A person card's facts are on their card, never in an answer (PEOPLE-2); their originals are here.
+  const cardFacts = safe(() => store.cardFactIds(), new Set<string>());
+  const denied = new Set([...safe(() => store.deniedIds(), [] as string[]), ...(ctx.closed ?? []), ...cardFacts]);
   const rows = new Map<string, MemoryRow | null>();
   /** A memory row the asker may see, or null: live, not superseded, not removed. */
   const usable = (id: string): MemoryRow | null => {
@@ -615,7 +617,7 @@ export function meaningRecall(ctx: MeaningContext, question: string, opts: { pag
       }
       if (vector !== null && vector.length > 0) {
         const floor = safe(() => semanticTuning(c.recall.tunables, store.rankingIdentity(), "inline").floor, 0.45);
-        for (const h of safe(() => store.nearestTo(vector, MEANING_SEMANTIC_MAX), [])) {
+        for (const h of safe(() => store.nearestTo(vector, MEANING_SEMANTIC_MAX, { without: cardFacts }), [])) {
           if (h.score >= floor) hold(h.id, Math.min(1, h.score));
         }
       }
@@ -1710,7 +1712,7 @@ function holdByWords(
 ): { textMatch: (text: string) => number; lineMatch: RegExp[]; held: number } {
   const words = topic.words;
   const plain = words.filter((w) => !topic.names.has(w));
-  const hits = safe(() => store.search(words.join(" "), MEANING_WORDS_MAX), []).filter((h) => {
+  const hits = safe(() => store.search(words.join(" "), MEANING_WORDS_MAX, undefined, { without: safe(() => store.cardFactIds(), new Set<string>()) }), []).filter((h) => {
     if (topic.names.size === 0) return true;
     const row = usable(h.id);
     if (row === null) return false;

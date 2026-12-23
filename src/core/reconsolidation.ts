@@ -95,6 +95,7 @@ import { similarity } from "./remember/index.js";
 import { RECURRING_META, isStoreError, rowToPhysics, rowTombstoned, saidByOf, statusOf, stemTerm } from "./store/index.js";
 import { isCounterpartIdentityRow, isReaderHostRow, readerNoteLine } from "./reader-note.js";
 import type { ContradictionRow, MemoryRow, Store } from "./store/index.js";
+import { isCardFact } from "./store/card-fact.js";
 import { FOLD_SOURCE, SETTLE_HOWS } from "./types.js";
 import type { Band, MemoryPhysics, SettleHow } from "./types.js";
 
@@ -2346,6 +2347,8 @@ export function writeNeighbours(
     seen.add(id);
     const c = store.row(id);
     if (c === undefined || c.type !== "memory" || c.archived === 1 || c.superseded_by !== null || rowTombstoned(c)) continue;
+    // Its originals are the neighbours; a person card's fact is named on its card alone.
+    if (isCardFact(c)) continue;
     let meta: Readonly<Record<string, unknown>>;
     try {
       const prose = store.readProse(id);

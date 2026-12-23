@@ -10,7 +10,7 @@ import { McpServer } from "../src/adapters/mcp/index.js";
 import { OWNER_CARD_ID } from "../src/core/person-card.js";
 import { CARDS_NAMED_HEADER, CARDS_SHOW_KEY, CARD_LIMITS, readsAsHeld } from "../src/core/person-cards-show.js";
 import { handBackPrompt, peerPrompt, taskNotification } from "./host-frames-fixture.js";
-import { CardWorld, still } from "./person-cards-fixture.js";
+import { CardWorld, WRITER, still } from "./person-cards-fixture.js";
 
 let w: CardWorld;
 beforeEach(() => void (w = new CardWorld()));
@@ -27,12 +27,12 @@ function block(out: string): string {
 
 // Without the name, so the turn's own recall doesn't bring them up by it.
 const FACTS = ["Mends clocks in a shed by the canal.", "Allergic to walnuts.", "Grew up on a barge.", "Sings alto in the harbour choir."];
-const TITLES = ["The clock that ran backwards", "Marisol and the flooded shed", "A long walk to the lock", "One too many"];
+const TITLES = ["The clock that ran backwards", "The night of the flooded shed", "A long walk to the lock", "One too many"];
 
 describe("the switch", () => {
   test("unset, off, or a word it doesn't know: the same bytes, nothing written", () => {
-    const id = w.person("Marisol");
-    const before = w.say(S1, "Marisol came by today.");
+    const id = w.person("Odalys");
+    const before = w.say(S1, "Odalys came by today.");
     w.card(id, { facts: FACTS, best: TITLES.slice(0, 3) });
     const outs = [undefined, "off", "Named", "on"].map((v, i) => {
       if (v !== undefined) w.c.store.setMeta(CARDS_SHOW_KEY, v);
@@ -42,7 +42,7 @@ describe("the switch", () => {
     expect(block(before)).toBe("");
     for (const v of ["off", "Named"]) {
       w.c.store.setMeta(CARDS_SHOW_KEY, v);
-      expect(block(w.say(S2, "Marisol came by today."))).toBe("");
+      expect(block(w.say(S2, "Odalys came by today."))).toBe("");
     }
     expect(w.shown()).toEqual([]);
     expect(w.rows("select 1 from gate_session where kind = 'card'")).toEqual([]);
@@ -66,19 +66,19 @@ describe("the switch", () => {
 
 describe("named", () => {
   test("three facts, the nearest to what was said first, three memories by title and id, inside 500 bytes, once a session", () => {
-    const id = w.person("Marisol");
+    const id = w.person("Odalys");
     const made = w.card(id, { facts: FACTS, best: TITLES.slice(0, 3) });
     w.show("named");
     // Enough else about walnuts that this turn's recall has no place left for the fact.
     for (let i = 0; i < 8; i++) w.memory(`Walnuts and more walnuts: what not to cook when anyone visits, page ${String(i)}, anything with walnuts.`, { title: `Walnuts to cook when anyone visits ${String(i)}` });
-    const b = block(w.say(S1, "Is there anything with walnuts I should not cook when Marisol visits?"));
+    const b = block(w.say(S1, "Is there anything with walnuts I should not cook when Odalys visits?"));
     const lines = b.split("\n");
-    expect(lines[1]?.startsWith("- Marisol: Allergic to walnuts. ")).toBe(true);
+    expect(lines[1]?.startsWith("- Odalys: Allergic to walnuts. ")).toBe(true);
     expect(FACTS.filter((f) => b.includes(f))).toHaveLength(CARD_LIMITS.FACTS);
     for (const [i, t] of TITLES.slice(0, 3).entries()) expect(b).toContain(`${t} [${made.best[i] as string}]`);
     expect(Buffer.byteLength(lines.slice(1).join("\n"))).toBeLessThanOrEqual(CARD_LIMITS.NAMED_BYTES);
-    expect(block(w.say(S1, "Marisol again, about the walnuts."))).toBe("");
-    expect(block(w.say(S2, "Marisol again, about the walnuts."))).not.toBe("");
+    expect(block(w.say(S1, "Odalys again, about the walnuts."))).toBe("");
+    expect(block(w.say(S2, "Odalys again, about the walnuts."))).not.toBe("");
     const rows = w.shown();
     expect(rows).toHaveLength(2);
     expect(rows[0]).toMatchObject({ session: S1, via: "named", reason: "shown", people: [id], memories: made.best });
@@ -113,17 +113,17 @@ describe("named", () => {
 
   test("an inferred fact says so; one too long is passed over whole, never cut", () => {
     const long = `Once ${"walked and ".repeat(25)}did not stop.`;
-    w.card(w.person("Marisol"), { facts: [long, { text: "May be moving house.", saidBy: "inferred" }] });
+    w.card(w.person("Odalys"), { facts: [long, { text: "May be moving house.", saidBy: "inferred" }] });
     w.show("named");
-    const b = block(w.say(S1, "Marisol walked in."));
+    const b = block(w.say(S1, "Odalys walked in."));
     expect(b).toContain("May be moving house (inferred).");
     expect(b).not.toContain("walked and");
   });
 
   test("a full turn: recall keeps every byte, the card waits and says so, and comes on a later turn", () => {
-    w.card(w.person("Marisol"), { facts: FACTS.slice(0, 1) });
-    for (let i = 0; i < 6; i++) w.memory(`Marisol and the lighthouse stairs, part ${String(i)}: ${"she counted the steps again. ".repeat(6)}`, { title: `Lighthouse stairs ${String(i)}` });
-    const ask = "What did Marisol say about the lighthouse stairs?";
+    w.card(w.person("Odalys"), { facts: FACTS.slice(0, 1) });
+    for (let i = 0; i < 6; i++) w.memory(`Odalys and the lighthouse stairs, part ${String(i)}: ${"she counted the steps again. ".repeat(6)}`, { title: `Lighthouse stairs ${String(i)}` });
+    const ask = "What did Odalys say about the lighthouse stairs?";
     const plain = still(w.say(S2, ask, { budget: 260 }));
     w.show("named");
     const full = still(w.say(S1, ask, { budget: 260 }));
@@ -131,32 +131,32 @@ describe("named", () => {
     expect(block(full)).toBe("");
     expect(full).toBe(plain);
     expect(w.shown()).toMatchObject([{ reason: "no-room", people: [] }]);
-    expect(block(w.say(S1, "And Marisol herself?", { budget: 4000 }))).toContain(FACTS[0] as string);
+    expect(block(w.say(S1, "And Odalys herself?", { budget: 4000 }))).toContain(FACTS[0] as string);
   });
 
   test("only a prompt a person typed: not a relayed message, an agent's report, a notification, or a session nobody attends", () => {
-    w.card(w.person("Marisol"), { facts: FACTS });
+    w.card(w.person("Odalys"), { facts: FACTS });
     w.show("named");
-    for (const p of [peerPrompt("Marisol says hello."), handBackPrompt("Marisol's shed is done."), taskNotification("Marisol task finished", "Marisol")]) expect(block(w.say(S1, p))).toBe("");
-    expect(block(w.say(S1, "Marisol is here.", { env: { CLAUDE_CODE_SESSION_ATTENDED: "0" } }))).toBe("");
+    for (const p of [peerPrompt("Odalys says hello."), handBackPrompt("Odalys's shed is done."), taskNotification("Odalys task finished", "Odalys")]) expect(block(w.say(S1, p))).toBe("");
+    expect(block(w.say(S1, "Odalys is here.", { env: { CLAUDE_CODE_SESSION_ATTENDED: "0" } }))).toBe("");
     expect(w.shown()).toEqual([]);
-    expect(block(w.say(S1, "Marisol is here."))).not.toBe("");
+    expect(block(w.say(S1, "Odalys is here."))).not.toBe("");
   });
 
   test("Codex shows the same card", () => {
-    w.card(w.person("Marisol"), { facts: FACTS.slice(0, 2) });
+    w.card(w.person("Odalys"), { facts: FACTS.slice(0, 2) });
     w.show("named");
     w.start(S1, { codex: true });
-    const b = block(w.say(S1, "Marisol is here.", { codex: true }));
-    expect(b).toContain(`- Marisol: ${FACTS[0] as string}`);
-    expect(block(w.say(S1, "Marisol again.", { codex: true }))).toBe("");
+    const b = block(w.say(S1, "Odalys is here.", { codex: true }));
+    expect(b).toContain(`- Odalys: ${FACTS[0] as string}`);
+    expect(block(w.say(S1, "Odalys again.", { codex: true }))).toBe("");
   });
 
   test("an observer shows none and writes none", () => {
-    w.card(w.person("Marisol"), { facts: FACTS });
+    w.card(w.person("Odalys"), { facts: FACTS });
     w.show("named");
     w.scopes({ [w.here]: "observer" });
-    expect(block(w.say(S1, "Marisol is here."))).toBe("");
+    expect(block(w.say(S1, "Odalys is here."))).toBe("");
     expect(w.shown()).toEqual([]);
   });
 });
@@ -195,7 +195,7 @@ describe("what never shows", () => {
     const b = block(w.say(S1, "Anselm rang."));
     expect(b).toContain("The kite in the elm");
     expect(b).not.toContain("secret");
-    for (const ok of ["Anselm keeps bees.", "Marisol is allergic to walnuts.", "Birgit tells good stories.", "Corwin only eats fish on Fridays."]) expect(readsAsHeld(ok)).toBe(false);
+    for (const ok of ["Anselm keeps bees.", "Odalys is allergic to walnuts.", "Birgit tells good stories.", "Corwin only eats fish on Fridays."]) expect(readsAsHeld(ok)).toBe(false);
   });
 
   test("deleted, archived, its source deleted, or from a folder closed here", () => {
@@ -213,12 +213,12 @@ describe("what never shows", () => {
 
 describe("showing is not using", () => {
   test("a card shown changes no memory's strength, nor does a reply that quotes it; opening one by id does", async () => {
-    const made = w.card(w.person("Marisol"), { facts: FACTS.slice(0, 2), best: TITLES.slice(0, 1) });
+    const made = w.card(w.person("Odalys"), { facts: FACTS.slice(0, 2), best: TITLES.slice(0, 1) });
     w.show("named");
     // The recall of the same turn may surface them; the numbers below are of rows only the card showed.
     const strengths = (): unknown => w.rows(`select id, uses, last_used_day, reinforced_days, pressure from memories where id in (${[...made.facts, ...made.best].map((i) => `'${i}'`).join(",")}) order by id`);
     const before = strengths();
-    const out = w.say(S1, "Marisol is here.");
+    const out = w.say(S1, "Odalys is here.");
     expect(block(out)).toContain(FACTS[0] as string);
     expect(strengths()).toEqual(before);
     const cp = w.c;
@@ -235,4 +235,80 @@ describe("showing is not using", () => {
     cp.creditReferences(S1, { assistantTurns: [], expansions: [best] });
     expect(cp.store.row(best)?.uses).toBeGreaterThan((before as { id: string; uses: number }[]).find((r) => r.id === best)?.uses ?? 0);
   });
+});
+
+// Decision 8: a card fact is a stored memory, and no answer may hold it. Its originals are in every one.
+describe("a card's facts are on the card and nowhere else", () => {
+  const FACT = "Odalys is allergic to walnuts and pecans.";
+  const ORIGIN = "At lunch Odalys said walnuts make her throat swell, pecans too.";
+  const ASK = "Is Odalys allergic to walnuts or pecans?";
+  const doors = async (session: string): Promise<Record<string, string>> => {
+    const server = new McpServer({ counterpart: w.c, session: WRITER, scope: w.here });
+    const ask = async (args: Record<string, unknown>): Promise<string> => JSON.stringify(await server.call("recall", args));
+    return {
+      facts: await ask({ question: ASK, mode: "facts" }),
+      meaning: await ask({ question: "What has Odalys been to me, with the walnuts?", mode: "meaning" }),
+      today: await ask({ question: "What did I learn about Odalys today?", mode: "facts" }),
+      open: await ask({ handle: "still open" }),
+      start: w.start(session),
+      prompt: w.say(session, ASK),
+    };
+  };
+
+  test("in every switch position, by every door; the original stays", async () => {
+    const id = w.person("Odalys");
+    const made = w.card(id, { facts: [{ text: FACT, source: ORIGIN }] });
+    let n = 0;
+    for (const mode of ["off", "named", "named-and-start"] as const) {
+      w.show(mode);
+      n += 1;
+      const got = await doors(`eeee1111-0000-4000-8000-00000000000${String(n)}`);
+      for (const [door, text] of Object.entries(got)) {
+        const at = text.indexOf(CARDS_NAMED_HEADER);
+        const ordinary = door === "prompt" && at >= 0 ? text.slice(0, at) : text;
+        if (door !== "start" || mode !== "named-and-start") expect(`${mode} ${door} ${ordinary}`).not.toContain(FACT);
+        expect(`${mode} ${door} ${ordinary}`).not.toContain(made.facts[0] as string);
+      }
+      for (const door of ["facts", "meaning", "prompt"]) expect(`${mode} ${door} ${got[door] as string}`).toContain(made.sources[0] as string);
+      expect(block(got["prompt"] as string).includes(FACT)).toBe(mode !== "off");
+    }
+  }, 60_000);
+
+  test("a search with no room to spare still gives the originals their places", () => {
+    const id = w.person("Odalys");
+    w.card(id, { facts: Array.from({ length: 30 }, (_, i) => ({ text: `Odalys walnuts ${String(i)}.`, source: `Shelf note ${String(i)} on another matter.` })) });
+    const mine = w.memory("Odalys once mistook a bowl of walnuts for a bowl of pebbles and nobody laughed louder than she did.");
+    const s = w.c.store;
+    expect(s.search("Odalys walnuts", 3).some((h) => h.id === mine)).toBe(false);
+    expect(s.search("Odalys walnuts", 3, undefined, { without: s.cardFactIds() })[0]?.id).toBe(mine);
+  });
+
+  test("told in confidence later: off the card, out of recall, and its id opens nothing", async () => {
+    const id = w.person("Odalys");
+    const made = w.card(id, { facts: [{ text: FACT, source: ORIGIN }, "Keeps bees."] });
+    const fact = made.facts[0] as string;
+    w.show("named");
+    const server = new McpServer({ counterpart: w.c, session: WRITER, scope: w.here });
+    // While the card shows it, its id opens it.
+    expect(JSON.stringify(await server.call("recall", { ids: [fact] }))).toContain(FACT);
+    expect(JSON.stringify(await server.call("recall", { handle: fact }))).toContain(FACT);
+    // The record was looked through before the confidence came.
+    const key = `person.card.${id}`;
+    w.c.store.setMeta(key, JSON.stringify({ ...(JSON.parse(w.c.store.getMeta(key) ?? "{}") as object), checkedAt: Date.now() - 60_000 }));
+    const told = JSON.stringify(await server.call("remember", { content: "Odalys asked me not to tell anyone she is allergic to walnuts and pecans.", said_by: "owner" }));
+    expect(told).not.toContain(fact);
+    const got = await doors(S2);
+    for (const [door, text] of Object.entries(got)) {
+      expect(`${door} ${text}`).not.toContain(FACT);
+      expect(`${door} ${text}`).not.toContain(fact);
+    }
+    expect(got["prompt"]).toContain("Keeps bees.");
+    for (const args of [{ ids: [fact] }, { handle: fact }]) {
+      const r = JSON.stringify(await server.call("recall", args));
+      expect(r).not.toContain(FACT);
+      expect(r).toContain("handle-unknown");
+    }
+    // The original is an ordinary memory, and still opens.
+    expect(JSON.stringify(await server.call("recall", { ids: [made.sources[0] as string] }))).toContain("throat swell");
+  }, 60_000);
 });

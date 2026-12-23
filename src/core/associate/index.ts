@@ -45,6 +45,7 @@ import { spread } from "./spread.js";
 import type { Seed, SpreadResult } from "./spread.js";
 import { pairCredit, tierFactor, withTunables } from "./tunables.js";
 import type { AssociateTunables } from "./tunables.js";
+import { isCardFact } from "../store/card-fact.js";
 
 export * from "./at-write.js";
 export * from "./buffer.js";
@@ -1129,7 +1130,8 @@ export class Associate {
       const have = memo.get(id);
       if (have !== undefined) return have;
       const row = denied.has(id) ? undefined : this.store.row(id);
-      const ok = row !== undefined && row.archived === 0 && row.superseded_by === null;
+      // A person card's fact conducts nothing: recall leaves it out (PEOPLE-2).
+      const ok = row !== undefined && row.archived === 0 && row.superseded_by === null && !isCardFact(row);
       memo.set(id, ok);
       return ok;
     };

@@ -390,6 +390,7 @@ import {
 import type { NormalizeContext } from "./server-args.js";
 import * as sessionEndPart from "./server-session-end.js";
 import * as selfTools from "./server-self-tools.js";
+import { isCardFact } from "../../core/store/card-fact.js";
 
 // What moved to the server-*.ts parts, re-exported so every import of this file still resolves.
 export {
@@ -1989,7 +1990,7 @@ export class McpServer {
         const row = store.row(id);
         // Not current: replaced, or settled over by a newer memory (`updates`, a settle) — the newer one says it now.
         if (taken.has(id) || headOf(store, id) !== null) continue;
-        if (row === undefined || row.superseded_by !== null || row.created_at === null || row.created_at < since) continue;
+        if (row === undefined || row.superseded_by !== null || row.created_at === null || row.created_at < since || isCardFact(row)) continue;
         if ((row.about !== null && row.about !== undefined && row.about !== "owner") || row.body.includes(FROM_ONBOARDING) || store.isHeld(id)) continue;
         recent.push({ id, body: row.body });
       }
