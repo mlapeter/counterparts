@@ -55,10 +55,10 @@ import type { ChapterHere } from "./handoff/last-here.js";
 import { SHAPED_CONTEXT, WAKE_BYTE_COUNTS, flatten, fixedPointTotal, prefaceLine, WAKE_SYSTEM } from "./self/briefing.js";
 import { byteLength } from "./self/identity.js";
 import { readSentinel, settledOver } from "./self/index.js";
-import { WAKE_SHAPE_LIMITS as SHAPE } from "./self/tunables.js";
+import { COMING_UP_AHEAD, WAKE_SHAPE_LIMITS as SHAPE } from "./self/tunables.js";
 import type { WakeDelivery, WakeResult } from "./self/index.js";
 import { craftSince, isWorkMemory, projectFolder, threadPlace, type WorkRule } from "./self/work.js";
-import { addDays, ageWords, daySpan, daysBetween, isDay, localDate, localStamp, monthDay, stampDay, startOfLocalDay } from "./time.js";
+import { addDays, ageWords, daySpan, daysBetween, isDay, localDate, localStamp, monthDay, readableRecurrence, stampDay, startOfLocalDay } from "./time.js";
 import { settlesWhenOf } from "./types.js";
 import { lastNightCloses, OPEN_CLOSE_TUNABLES } from "./open-close.js";
 import { PLAIN_OTHER_NAMED, PLAIN_OTHER_TITLE_CHARS, owedOf, unconfirmedOf } from "./prospective/index.js";
@@ -137,7 +137,7 @@ export { firstSentence };
 
 const plural = (n: number, w: string): string => `${String(n)} ${w}${n === 1 ? "" : "s"}`;
 /** A quiet dated item not in the owner's words (`prospective#unconfirmedOf`, P8 lane H). */
-const UNCONFIRMED_WORDS = " · unconfirmed";
+export const UNCONFIRMED_WORDS = " · unconfirmed";
 const norm = (s: string): string => s.trim().replace(/\/+$/, "");
 
 /** A row's title whole, or its first sentence: never a title cut. */
@@ -208,6 +208,33 @@ export interface Cue {
   readonly unconfirmed?: boolean;
 }
 
+/**
+ * THE HORIZON, AND WHAT IS DATED AFTER IT (2026-12-22, `CounterpartOptions.comingUpAhead`; `Prospective#ahead`, a read
+ * that offers and records nothing): of what is ahead the nearest `COMING_UP_AHEAD.READ`, the horizon's own next few
+ * days among them; `rest`: there are later ones, not read. What is due today or past is outside that count, whole. The
+ * horizon wins, except a repeat whose day just went by when its next one is within the look-ahead: that one is said
+ * once, by its next date.
+ */
+function withAhead(cp: Counterpart, at: string, day: number, near: ReturnType<typeof horizonFor>): { lines: ReturnType<typeof horizonFor>; rest: boolean } {
+  const held = [...near.items, ...near.moreItems, ...near.toldItems].filter((h) => h.past !== true || h.every === undefined).map((h) => h.id);
+  // The horizon's own next few days, in date order: a store with hundreds this week is held to the same count.
+  const isAhead = (h: HorizonLine): boolean => h.today !== true && h.past !== true && h.plainDue !== true && (h.due ?? "") > at;
+  const soon = [...near.items, ...near.moreItems].filter(isAhead).sort((a, b) => (a.due ?? "").localeCompare(b.due ?? "") || (a.id < b.id ? -1 : 1));
+  const first = new Set(soon.slice(0, COMING_UP_AHEAD.READ));
+  const read = cp.prospective.ahead({ at, day, limit: COMING_UP_AHEAD.READ - first.size, skip: held });
+  const ahead = read.items.map((a): HorizonLine => {
+    const every = a.anchor === undefined || a.recurring === undefined ? "" : readableRecurrence(a.anchor, a.recurring);
+    return { id: a.memoryId, due: a.eventDate, ...(every === "" ? {} : { every }) };
+  });
+  const until = addDays(at, COMING_UP_AHEAD.DAYS);
+  const next = new Set(ahead.filter((h) => h.every !== undefined && (h.due ?? "") <= until).map((h) => h.id));
+  const still = (h: HorizonLine): boolean => !(h.past === true && next.has(h.id)) && (!isAhead(h) || first.has(h));
+  return {
+    lines: { items: near.items.filter(still), more: near.more, moreItems: [...near.moreItems.filter(still), ...ahead], toldItems: near.toldItems.filter(still) },
+    rest: read.rest || soon.length > first.size,
+  };
+}
+
 const NO_FOLDERS: ReadonlySet<string> = new Set();
 
 /** The folders a reader counts as here, as "Still open" reads them. */
@@ -225,9 +252,18 @@ function readerFolders(cp: Counterpart, here: WakeHere | undefined): Set<string>
  * told one past its day is still owed, so overdue, until someone closes it.
  */
 export function readCues(cp: Counterpart, at: string, here: WakeHere | undefined, opts: { readonly includeTold?: boolean } = {}): Cue[] {
+  return cuesOf(cp, at, here, opts, horizonFor(cp.prospective, at, cp.store.livedDay(), { readToday: READ_TODAY_AT_START }));
+}
+
+/** `readCues`, and what comes after the horizon's window (`withAhead`, 2026-12-22) through the same fences; `rest`: later ones there are, not read. */
+export function readCuesAhead(cp: Counterpart, at: string, here: WakeHere | undefined, opts: { readonly includeTold?: boolean } = {}): { cues: Cue[]; rest: boolean } {
+  const day = cp.store.livedDay();
+  const { lines, rest } = withAhead(cp, at, day, horizonFor(cp.prospective, at, day, { readToday: READ_TODAY_AT_START }));
+  return { cues: cuesOf(cp, at, here, opts, lines), rest };
+}
+
+function cuesOf(cp: Counterpart, at: string, here: WakeHere | undefined, opts: { readonly includeTold?: boolean }, asked: ReturnType<typeof horizonFor>): Cue[] {
   const store = cp.store;
-  const day = store.livedDay();
-  const asked = horizonFor(cp.prospective, at, day, { readToday: READ_TODAY_AT_START });
   const settled = settledOver(store);
   const folders = readerFolders(cp, here);
   const rule = { craftTravels: cp.self.tunables.PROJECTS_TRAVEL, craftSince: craftSince(store) };

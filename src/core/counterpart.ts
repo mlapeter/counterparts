@@ -203,6 +203,7 @@ import {
   threadPlace,
   folderName,
   WAKE_CATCH_UP_MAX_MEMORIES,
+  STILL_OPEN_TITLE_CHARS,
 } from "./self/index.js";
 import type {
   BriefingResult,
@@ -242,7 +243,10 @@ import { NOTHING_CLOSED, closedToNight, isNightRow, memoryClosedTo, memoryFolder
 import type { FolderOn } from "./dream/slices.js";
 import { DREAM_TUNABLES } from "./dream/tunables.js";
 import { SELF_TUNABLES } from "./self/tunables.js";
-import { UNDATED_LAST, WAKE_SHAPE_KEY, headlessOf, owedForTurn, readCues, readElsewhere, shapedDelivery, sinceHere, summaryLessPage } from "./counterpart-wake-shape.js";
+import { UNDATED_LAST, WAKE_SHAPE_KEY, headlessOf, owedForTurn, readCues, readElsewhere, shapedDelivery, sinceHere, readCuesAhead, summaryLessPage } from "./counterpart-wake-shape.js";
+import { listedCues } from "./counterpart-coming-up.js";
+import { comingUpAt } from "./counterpart-coming-up-lane.js";
+import type { AheadListed } from "./counterpart-coming-up.js";
 import { happenedAlready } from "./counterpart-wake-news.js";
 import type { Cue, ElsewhereListed, SinceItem } from "./counterpart-wake-shape.js";
 import type { CoreDecision, CoreDecisionActor } from "./sleep/index.js";
@@ -508,6 +512,8 @@ export class Counterpart {
   private readonly pageWriterModeOpt: PageWriterMode;
   /** "Same as" links on (S2; `CounterpartOptions.sameLinks`): false on a host that set them off. */
   readonly sameLinksOn: boolean;
+  /** "Coming up" names the next dated items (`CounterpartOptions.comingUpAhead`): false everywhere but hosted. */
+  readonly comingUpAhead: boolean;
   /** The package version this process runs, when the adapter said (`CounterpartOptions.build`). */
   private readonly build: string | null;
   private reportedBudget: number | null;
@@ -564,6 +570,7 @@ export class Counterpart {
     this.observer = isObserver(opts);
     this.pageWriterModeOpt = opts.pageWriterMode ?? "session";
     this.sameLinksOn = opts.sameLinks !== "off";
+    this.comingUpAhead = opts.comingUpAhead === true;
     this.build = typeof opts.build === "string" && opts.build.length > 0 ? opts.build : null;
     this.onEvent = opts.onEvent;
     this.nowFn = opts.now ?? ((): number => Date.now());
@@ -968,7 +975,9 @@ export class Counterpart {
       // same "Might be relevant" read as the assembly: a chapter's summary
       // from a folder this reader may not be shown is taken out. A delivery
       // that names no folder fails closed (`hintKeptOut` with nothing known).
-      const keptOut = (id: string): boolean => this.hintKeptOut(id, here ?? {});
+      // What "Coming up" names (`comingUpAhead`) is said there, not under "Might be relevant" too.
+      const coming = this.comingUpAhead && assembled === null && delivery?.date !== undefined ? comingUpAt(this, delivery.date, here) : null;
+      const keptOut = (id: string): boolean => coming?.named.has(id) === true || this.hintKeptOut(id, here ?? {});
       // And its Yesterday line (review of P1; self INTERFACE-GAPS §14): the
       // published one names every folder's chapters, for no reader; this
       // reader's gated line takes its place (`yesterdayFor` with a reader, the
@@ -978,7 +987,7 @@ export class Counterpart {
         const y = this.yesterdayFor(delivery?.date, { here });
         return y.yesterday === undefined ? [] : [y.yesterday, ...(y.yesterdayShorter ?? [])];
       };
-      let result = delivery === undefined ? this.self.wake() : this.self.wake(delivery, assembled?.text, keptOut, dayForms);
+      let result = delivery === undefined ? this.self.wake() : this.self.wake(delivery, assembled?.text, keptOut, dayForms, coming?.lane);
       const lean = delivery === undefined || assembled === null ? null : this.leanerWake(result, assembled, delivery, here, relaxed);
       if (delivery !== undefined && lean !== null) {
         assembled = lean;
@@ -1874,7 +1883,7 @@ export class Counterpart {
    * 2026-10-26): the folder asking and the host's setting, read as the wake
    * there reads them (`threadReader`); absent, every folder's threads.
    */
-  stillOpen(here?: { scope?: string; exportsFrom?: (scope: string) => boolean }): { items: StillOpenItem[]; parked: number; comingUp: ComingUpItem[] } {
+  stillOpen(here?: { scope?: string; exportsFrom?: (scope: string) => boolean }, closed: ReadonlySet<string> = NOTHING_CLOSED): { items: StillOpenItem[]; parked: number; comingUp: ComingUpItem[]; ahead?: AheadListed } {
     let open: { items: StillOpenItem[]; parked: number };
     try {
       const day = this.store.livedDay();
@@ -1882,7 +1891,7 @@ export class Counterpart {
     } catch {
       open = { items: [], parked: 0 };
     }
-    return { ...open, comingUp: this.comingUpList(here) };
+    return { ...open, ...(this.comingUpAhead ? this.comingUpAheadList(here, closed) : { comingUp: this.comingUpList(here) }) };
   }
 
   /**
@@ -1893,10 +1902,11 @@ export class Counterpart {
    * counted. Each by whole title. Reads only; empty on a store that cannot
    * answer; never throws.
    */
-  comingUp(here?: { scope?: string; exportsFrom?: (scope: string) => boolean }): { today: Cue[]; overdue: Cue[]; passed: Cue[]; later: Cue[]; otherFolders: Cue[] } {
+  comingUp(here?: { scope?: string; exportsFrom?: (scope: string) => boolean }, closed: ReadonlySet<string> = NOTHING_CLOSED): { today: Cue[]; overdue: Cue[]; passed: Cue[]; later: Cue[]; otherFolders: Cue[]; ahead?: AheadListed } {
     try {
       // A told plain reminder past its day is still owed here (2026-11-18): the lookup lists it, the wake doesn't.
-      const all = readCues(this, this.store.today(), here, { includeTold: true });
+      const at = this.store.today();
+      const { cues: all, ahead } = this.comingUpAhead ? this.aheadListed(at, here, closed, false) : { cues: readCues(this, at, here, { includeTold: true }), ahead: undefined };
       const by = (c: Cue): string => c.due ?? UNDATED_LAST;
       const lastBy = (c: Cue): string => (c.due === null ? UNDATED_LAST : (daySpan(c.due)?.last ?? c.due));
       return {
@@ -1905,8 +1915,9 @@ export class Counterpart {
         // Only what someone owes is overdue (`Cue#owed`, 2026-11-18); a dated fact whose day went by is `passed`, in the same order.
         overdue: all.filter((c) => c.past && c.mine && c.owed).sort((a, b) => lastBy(b).localeCompare(lastBy(a))),
         passed: all.filter((c) => c.past && c.mine && !c.owed).sort((a, b) => lastBy(b).localeCompare(lastBy(a))),
-        later: all.filter((c) => !c.today && !c.past && c.mine).sort((a, b) => by(a).localeCompare(by(b))),
+        later: all.filter((c) => !c.today && !c.past && c.mine).sort((a, b) => (ahead === undefined ? by(a).localeCompare(by(b)) : 0)),
         otherFolders: all.filter((c) => !c.mine),
+        ...(ahead === undefined ? {} : { ahead }),
       };
     } catch {
       return { today: [], overdue: [], passed: [], later: [], otherFolders: [] };
@@ -1971,6 +1982,34 @@ export class Counterpart {
       return list.filter((c) => open.has(c.id));
     } catch {
       return [];
+    }
+  }
+
+  /** What a handle lists with `comingUpAhead`, read once and bounded (`listedCues`); `closed`: what this night may not read. */
+  private aheadListed(at: string, here: { scope?: string; exportsFrom?: (scope: string) => boolean } | undefined, closed: ReadonlySet<string>, far: boolean): { cues: Cue[]; ahead: AheadListed } {
+    const read = readCuesAhead(this, at, here, { includeTold: true });
+    return listedCues({ cues: read.cues.filter((c) => !closed.has(c.id)), rest: read.rest }, at, { far });
+  }
+
+  /** `comingUpList` with `comingUpAhead` (2026-12-22): the overdue, then what passed, then today's, then the nearest ahead, past the look-ahead too. */
+  private comingUpAheadList(here: { scope?: string; exportsFrom?: (scope: string) => boolean } | undefined, closed: ReadonlySet<string>): { comingUp: ComingUpItem[]; ahead?: AheadListed } {
+    try {
+      const { cues, ahead } = this.aheadListed(this.store.today(), here, closed, true);
+      const lastDay = (c: Cue): string => daySpan(c.due)?.last ?? c.due ?? "";
+      const past = cues.filter((c) => c.past).sort((a, b) => lastDay(a).localeCompare(lastDay(b)) || (a.id < b.id ? -1 : 1));
+      const inOrder = [...past.filter((c) => c.owed), ...past.filter((c) => !c.owed), ...cues.filter((c) => c.today), ...cues.filter((c) => !c.today && !c.past)];
+      const comingUp = inOrder.map((c) => ({
+        id: c.id,
+        title: c.title.length <= STILL_OPEN_TITLE_CHARS ? c.title : `${c.title.slice(0, STILL_OPEN_TITLE_CHARS - 1).trimEnd()}…`,
+        ...(c.due === null ? {} : { due: c.due }),
+        ...(c.every === null ? {} : { every: c.every }),
+        ...(c.past && c.owed ? { overdue: true as const } : {}),
+        ...(c.past && !c.owed ? { passed: true as const } : {}),
+        ...(c.unconfirmed === true ? { unconfirmed: true as const } : {}),
+      }));
+      return { comingUp, ahead };
+    } catch {
+      return { comingUp: [] };
     }
   }
 

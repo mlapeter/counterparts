@@ -124,7 +124,7 @@ import type {
   Resolved,
   SentinelReading,
 } from "./briefing.js";
-import { bareWake, dayLineForReader, hintsForReader } from "./briefing.js";
+import { bareWake, comingUpForReader, dayLineForReader, hintsForReader } from "./briefing.js";
 import {
   PAGE_META_BY,
   PAGE_META_REASON,
@@ -470,6 +470,8 @@ export interface ComingUpItem {
   readonly overdue?: true;
   /** Past its date and nobody owes it: a dated fact whose day went by (2026-11-18). Never `overdue`. */
   readonly passed?: true;
+  /** Not the owner's word (`prospective#unconfirmedOf`); said only with `comingUpAhead`. */
+  readonly unconfirmed?: true;
 }
 
 /** The most characters of a title the `still open` handle gives. */
@@ -3649,7 +3651,7 @@ export class Self {
    * Either read throwing delivers nothing (fail closed): the bundle it was
    * reading for cannot be shown unread.
    */
-  wake(delivery?: WakeDelivery, assembled?: string, hintKeptOut?: (id: string) => boolean, dayForms?: () => readonly string[]): WakeResult {
+  wake(delivery?: WakeDelivery, assembled?: string, hintKeptOut?: (id: string) => boolean, dayForms?: () => readonly string[], comingUp?: (listed: readonly string[]) => readonly string[]): WakeResult {
     // A wake ASSEMBLED at session start (`assemble`, 2026-10-10) is delivered
     // in place of the published one, with the same preface and tense.
     let raw = assembled ?? this.publishedText();
@@ -3674,6 +3676,8 @@ export class Self {
           raw = day.text;
           dayLine = day.changed;
         }
+        // "Coming up" with what is ahead, on a host that asks for it (`counterpart-coming-up-lane.ts`, 2026-12-22).
+        if (comingUp !== undefined) raw = comingUpForReader(raw, comingUp);
       } catch (err) {
         this.emit("self.wake.reader.failed", undefined, { code: err instanceof Error ? err.name : "unknown" });
         raw = undefined;
