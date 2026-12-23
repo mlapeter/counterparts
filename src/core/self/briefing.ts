@@ -48,7 +48,7 @@
  *     baked into the decision record or the telemetry, so an erased memory stops
  *     resolving the instant it leaves the store.
  */
-import type { LaneName, Ranked } from "./identity.js";
+import type { HintLine, LaneName, Ranked } from "./identity.js";
 import { byteLength } from "./identity.js";
 import { shortDay, shortRange } from "../time.js";
 import { cutPhrase } from "../types.js";
@@ -947,6 +947,12 @@ export interface Resolved {
    */
   readonly line?: string;
   /**
+   * WHAT "MIGHT BE RELEVANT" PRINTS OF IT (2026-12-23, `identity.ts#hintLine`):
+   * the whole memory on one line, or a line marked "…" that takes its id. Read
+   * by that lane alone; absent, the lane prints as the others do.
+   */
+  readonly hint?: HintLine;
+  /**
    * WHAT WOULD SETTLE AN OPEN ITEM (2026-10-27, S1): its `meta.settlesWhen`,
    * read only while it is still open. "Still open" and "Coming up" print it
    * after the item (`settlesTail`). Absent: nothing named, and the line is
@@ -1317,7 +1323,9 @@ export function elementLine(item: Ranked, resolve: Resolve): string {
   // whole showed only its earlier occurrence's id — "(earlier: [mem_…])" —
   // and a session had no handle for the one due, which is the id it names
   // to close it. The id goes before the standing's pointer, as a line's does.
-  const statement = asLine(item, r)
+  const statement = item.lane === "hints" && r.hint !== undefined
+    ? r.hint.cut ? lineText(item.id, { ...r, line: r.hint.text }) : flatten(r.hint.text)
+    : asLine(item, r)
     ? lineText(item.id, r)
     : item.lane === "horizon" && HORIZON_OWN_ID
       ? lineText(item.id, { ...r, line: r.statement })
@@ -1371,9 +1379,11 @@ export function settlesTail(settles: string | undefined): string {
  * stays whole for the identity list, a plain reminder due the day the wake is
  * read (`Ranked.due`), and an item the leftover room upgraded
  * (`Ranked.whole`). Decided here, for every composition and every rescue, so
- * the byte accounting cannot disagree with the line printed.
+ * the byte accounting cannot disagree with the line printed. "Might be
+ * relevant" has its own words (`Resolved.hint`, 2026-12-23).
  */
 export function asLine(item: Ranked, r: Resolved): boolean {
+  if (item.lane === "hints" && r.hint !== undefined) return r.hint.cut;
   return r.line !== undefined && item.lane !== "identity" && item.due !== true && item.whole !== true;
 }
 
@@ -1603,6 +1613,43 @@ function lostByLane(
   return out;
 }
 
+/** Does `out` still say every line `base` said, in no more room and with nothing more trimmed? */
+function saysAllOf(base: BriefingResult, out: BriefingResult): boolean {
+  if (out.overBudget || out.budgetBytes > base.budgetBytes || out.trimmed.length !== base.trimmed.length) return false;
+  const said = new Set(out.text.split("\n"));
+  // The head and the sentinel state the counts and the bytes: those move.
+  return base.text.split("\n").every((l) => l === base.header || l === base.sentinel || said.has(l));
+}
+
+/**
+ * `renderLanes`, with the hints filled in from below the floor
+ * (`Ranked.fill`, `identity.ts#youngFill`, 2026-12-23) given only the room
+ * nothing else wants: the wake is rendered without them, then with as many of
+ * them, strongest first, as leave every line of that render standing. So a
+ * filled hint never costs an identity element its share, a dated line its
+ * whole text, or a hint above the floor its place; and they stop
+ * `HINTS_FILL_LEAVES` short of the room, for what a delivery adds after this
+ * (a handoff, "Work here", the shaped wake's sections). One left out was never a
+ * line the trim popped, so it is neither counted nor recorded as trimmed. With
+ * none to fill, this is `renderLanes`.
+ */
+export function render(
+  lanes: Kept & { readonly overflow?: Partial<Record<LaneName, readonly string[]>> },
+  req: BriefingRequest,
+  resolve: Resolve,
+  t: SelfTunables,
+): BriefingResult {
+  const fill = lanes.hints.filter((r) => r.fill === true);
+  if (fill.length === 0) return renderLanes(lanes, req, resolve, t);
+  const warm = lanes.hints.filter((r) => r.fill !== true);
+  const base = renderLanes({ ...lanes, hints: warm }, req, resolve, t);
+  for (let n = fill.length; n > 0; n--) {
+    const out = renderLanes({ ...lanes, hints: [...warm, ...fill.slice(0, n)] }, req, resolve, t);
+    if (out.bytes <= out.budgetBytes - t.HINTS_FILL_LEAVES && saysAllOf(base, out)) return out;
+  }
+  return base;
+}
+
 /**
  * Compose within the caller's budget, trimming in `TRIM_ORDER` until it fits.
  *
@@ -1617,7 +1664,7 @@ function lostByLane(
  * say is amnesia, and v1 shipped exactly that failure disguised as a fresh
  * install (scar §2.3). A misconfigured ceiling gets a tripwire, not a lobotomy.
  */
-export function render(
+function renderLanes(
   lanes: Kept & { readonly overflow?: Partial<Record<LaneName, readonly string[]>> },
   req: BriefingRequest,
   resolve: Resolve,

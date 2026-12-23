@@ -69,6 +69,8 @@ import {
   identityCoreName,
   openCarry,
   rankLanes,
+  hintLine,
+  hintWithheld,
   rankedAs,
   scanActive,
   scanOne,
@@ -79,6 +81,7 @@ import {
 import { coveredByPage } from "./covered.js";
 import type {
   Enumeration,
+  HintLine,
   IdentityCoreSpec,
   LaneName,
   Lanes,
@@ -359,7 +362,7 @@ export interface WakeShown {
   readonly ceiling: number | null;
   /**
    * The date the render was composed for (GAUNTLET-R4, 2026-12-20): what "Coming up" read as today. Absent on a
-   * record written before it, or a render that named no date. `Counterpart#catchUpDay` reads it.
+   * record written before it, or a render that named no date. `Counterpart#catchUpWake` reads it.
    */
   readonly at?: string;
   /** The composition's budget (`BriefingRequest.budgetBytes`). */
@@ -371,6 +374,10 @@ export interface WakeShown {
   readonly identity: readonly string[];
   readonly craft: readonly string[];
   readonly hints: readonly string[];
+  /** Which of the hints, listed or left out, were filled in from below the
+   *  floor (`identity.ts#youngFill`, 2026-12-23): a session start gives them
+   *  leftover room only, as the publish did. Absent: none. */
+  readonly fill?: readonly string[];
   /** What each list lane left out, by id — its "N more" line's. For
    *  "Nearby" (2026-10-12), only the hints the lane CHOSE and the trim
    *  popped — never its cap's, which is the rest of the store — so a session
@@ -396,6 +403,7 @@ export function wakeShown(store: Pick<Store, "getMeta">): WakeShown | null {
     const moreCraft = ids(more["craft"] ?? []);
     // Absent on a record written before 2026-10-12: nothing carried.
     const moreHints = ids(more["hints"] ?? []) ?? [];
+    const fill = ids(r["fill"] ?? []) ?? [];
     const budget = num(r["budget"]);
     const hash = r["hash"];
     if (typeof hash !== "string" || hash.length === 0) return null;
@@ -415,6 +423,7 @@ export function wakeShown(store: Pick<Store, "getMeta">): WakeShown | null {
       identity,
       craft,
       hints,
+      ...(fill.length === 0 ? {} : { fill }),
       more: { identity: moreIdentity, craft: moreCraft, hints: moreHints },
     };
   } catch {
@@ -1471,6 +1480,7 @@ export class Self {
         waiting: waitingIds(this.store, req.day),
         coveredByPage: this.pageCovers(scanned),
         noPage: this.page() === null,
+        youngFill: req.omit === undefined,
         workAtDelivery: this.tunables.CRAFT_AT_DELIVERY,
         craftSince: craftSince(this.store),
         ...(coming.more.length === 0 || req.omit !== undefined ? {} : { horizonMore: coming.more }),
@@ -1772,6 +1782,8 @@ export class Self {
         const s = scanOne(this.store, id, day);
         if (s === null || s.doc.body.trim().length === 0) continue;
         if ((lane === "identity") !== (s.band === "identity")) continue;
+        // Revised since the bundle was made, or chosen by an older build: the lane's own rule again.
+        if (lane === "hints" && hintWithheld(s.doc, this.tunables)) continue;
         out.push(s);
       }
       return out;
@@ -1791,7 +1803,7 @@ export class Self {
       // A bundle published before the craft lane left the wake (2026-10-16)
       // still names its craft: not carried while `CRAFT_IN_WAKE` is off.
       craft: this.tunables.CRAFT_IN_WAKE ? carried(shown.craft, "craft").map((s) => rankedAs(note(s), "craft")) : [],
-      hints: hintsScanned.filter((s) => !covered.has(s.id)).map((s) => rankedAs(note(s), "hints")),
+      hints: hintsScanned.filter((s) => !covered.has(s.id)).map((s) => asFilled(rankedAs(note(s), "hints"), shown)),
       threads: fresh.threads,
       horizon: fresh.horizon,
       overflow: {
@@ -1868,6 +1880,7 @@ export class Self {
         if (lane === "identity" && flagged.has(id)) continue;
         const s = scanOne(this.store, id, day);
         if (s === null || s.doc.body.trim().length === 0 || (lane === "identity") !== (s.band === "identity")) continue;
+        if (lane === "hints" && hintWithheld(s.doc, this.tunables)) continue;
         docs.set(s.id, s.doc);
         sources.set(s.id, s.source);
         out.push(s);
@@ -1877,7 +1890,7 @@ export class Self {
     const lanes: Lanes = {
       identity: read(shown?.identity ?? [], "identity").map((s) => rankedAs(s, "identity")),
       craft: [],
-      hints: read(shown === null ? [] : [...shown.hints, ...shown.more.hints], "hints").map((s) => rankedAs(s, "hints")),
+      hints: read(shown === null ? [] : [...shown.hints, ...shown.more.hints], "hints").map((s) => asFilled(rankedAs(s, "hints"), shown)),
       threads: [],
       horizon: [],
       overflow: { identity: [...(shown?.more.identity ?? [])], craft: [], hints: [], threads: [], horizon: [] },
@@ -1965,8 +1978,9 @@ export class Self {
       req.omit === undefined
         ? (id) => ({ ...resolved(id), year })
         : (id) => {
-            const { line: _line, ...whole } = resolved(id);
-            return { ...whole, year };
+            const { line: _line, hint: _hint, ...whole } = resolved(id);
+            const body = docs.get(id)?.body;
+            return { ...whole, ...(body === undefined ? {} : { hint: { text: body, cut: false } }), year };
           };
     // An arriving occasion's due date, beside its learned one (2026-10-01).
     // A repeating one says how often, beside it (2026-10-09).
@@ -4679,8 +4693,11 @@ export class Self {
       boundedDate?: boolean;
       standing?: { prefix: string; suffix: string };
       line?: string;
+      hint?: HintLine;
       settles?: string;
     } = { statement: statement.length > 0 ? statement : id };
+    // "Might be relevant"'s own words for it (2026-12-23).
+    if (doc.body.trim().length > 0) out.hint = hintLine(doc, this.tunables);
     // What would settle it, while it is still open (S1, 2026-10-27).
     if (doc.meta["unresolved"] === true) {
       const settles = settlesWhenOf(doc.meta);
@@ -4803,6 +4820,7 @@ export type {
   ClaimDirection,
   ClaimSource,
   Enumeration,
+  HintLine,
   EpisodeGate,
   EpisodeProposal,
   EpisodeState,
@@ -4821,6 +4839,11 @@ export type {
 };
 export { BRIEFING_TRIM_LOG_CAP, COUNTER_PREFIX, FRAMING, FROZEN_KINDS, LANE_ORDER, TRIM_ORDER };
 
+/** A hint carried from the published record, still marked as filled in when it was (`WakeShown.fill`). */
+function asFilled(r: Ranked, shown: WakeShown | null): Ranked {
+  return shown?.fill?.includes(r.id) === true ? { ...r, fill: true } : r;
+}
+
 /** The `WAKE_SHOWN_KEY` record for a published briefing and its lanes. */
 function shownRecord(briefing: BriefingResult, lanes: Lanes, req: BoundaryRequest, hash: string): WakeShown {
   const lost = (lane: "identity" | "craft"): string[] => {
@@ -4828,6 +4851,7 @@ function shownRecord(briefing: BriefingResult, lanes: Lanes, req: BoundaryReques
     return [...lanes[lane].map((r) => r.id), ...(lanes.overflow?.[lane] ?? [])].filter((id) => !kept.has(id));
   };
   const whole = (n: number | undefined): number => Math.max(0, Math.floor(n ?? 0));
+  const fill = lanes.hints.filter((r) => r.fill === true).map((r) => r.id);
   return {
     v: 1,
     hash,
@@ -4840,6 +4864,7 @@ function shownRecord(briefing: BriefingResult, lanes: Lanes, req: BoundaryReques
     identity: briefing.kept.identity,
     craft: briefing.kept.craft,
     hints: briefing.kept.hints,
+    ...(fill.length === 0 ? {} : { fill }),
     more: {
       identity: lost("identity"),
       craft: lost("craft"),

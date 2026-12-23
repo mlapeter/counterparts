@@ -1159,8 +1159,8 @@ export class Store {
     if (!this.observer && process.platform !== "win32") this.tightenIfOpen(opts);
   }
 
-  /** Live rows, the denominator both checks below read. One COUNT. */
-  private liveRowCount(): number {
+  /** Live rows, the denominator both checks below read; and a wake's, for how much a render would cost. One COUNT. */
+  liveRowCount(): number {
     return this.ops.get<{ n: number }>("SELECT COUNT(*) AS n FROM memories WHERE archived = 0 AND superseded_by IS NULL")?.n ?? 0;
   }
 

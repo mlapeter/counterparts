@@ -156,10 +156,10 @@ describe("the composition root is WIRING — it defines no threshold of its own"
     // counterpart.ts and the counterpart-*.ts parts its bodies moved into
     // (2026-10-11): the root is the class and its parts together.
     const core = fileURLToPath(new URL("../src/core/", import.meta.url));
-    const files = readdirSync(core).filter((f) => f === "counterpart.ts" || /^counterpart-.+\.ts$/.test(f));
+    const files = readdirSync(core).filter((f) => f === "counterpart.ts" || /^counterpart-.+\.ts$/.test(f)).sort();
     expect(files.length).toBeGreaterThan(1);
-    const src = files.map((f) => readFileSync(join(core, f), "utf8")).join("\n");
-    const code = src
+    // Each file cleaned on its own: a quote left open in one (a regex, a comment) must not hide the next one's code.
+    const code = files.map((f) => readFileSync(join(core, f), "utf8")).map((src) => src
       .replace(/\/\*[\s\S]*?\*\//g, " ")
       .replace(/\/\/.*$/gm, " ")
       // Template literals: keep the `${…}` EXPRESSIONS (they are code, and a
@@ -168,7 +168,7 @@ describe("the composition root is WIRING — it defines no threshold of its own"
         [...lit.matchAll(/\$\{([^{}]*)\}/g)].map((m) => m[1]).join(";"),
       )
       .replace(/"(?:\\.|[^"\\])*"/g, '""')
-      .replace(/'(?:\\.|[^'\\])*'/g, '""');
+      .replace(/'(?:\\.|[^'\\])*'/g, '""')).join("\n");
     const numbers = [...code.matchAll(/\b\d+(?:\.\d+)?\b/g)].map((m) => m[0]);
     // A budget, a floor, a chunk size or a candidate limit written HERE would be
     // a number with no home, no CAL marking and no test (scar §2.8/§2.18).

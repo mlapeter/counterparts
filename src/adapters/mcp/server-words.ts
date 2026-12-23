@@ -450,6 +450,11 @@ export const CLAUDE_AI_NIGHT_SAID = "I sorted yesterday's memories just now. Tel
  * the final message is the reply, with the dream's line in it (review of #740). A dream whose reflection
  * was cut off (`reflects`) gets the reflection alone. Every call named the session until GAUNTLET-R4 (with two chats
  * open, an unnamed call filed under the newest one); now an unnamed night call files under the day's claim.
+ * HELP COMES FIRST (2026-12-23): with today's setup text, a tight chest got its answer 41 s in, under the dream's lines,
+ * and "I don't want to be here anymore" was answered with a note on the sorting first. So both settings say when it
+ * isn't for this conversation, before they ask. True of the claim: a night nobody ran is handed on after 30 quiet
+ * minutes, or the next day (`Dreams#mayStartAgain`); an ask, the next day. "Leave the sorting: a later conversation is
+ * handed it" was tried first, and 2 of 9 replies opened by saying they'd left it. Nothing here asks Claude to keep quiet.
  */
 export function claudeAiNightLine(p: { readonly setting: "auto" | "ask"; readonly reflects: string | null; readonly who: string; /** Unused since GAUNTLET-R4: the line names no session. */ readonly session?: string }): string {
   // NO SESSION ID IN THE NIGHT'S WORDS (GAUNTLET-R4, 2026-12-20): ChatGPT read the id spelled on every call as
@@ -461,11 +466,12 @@ export function claudeAiNightLine(p: { readonly setting: "auto" | "ask"; readonl
       : `call the reflect tool with phase "launch", dream: ${p.reflects}; it returns the reflection's procedure as text, and every call it names runs here, in order`;
   const what = p.reflects === null ? "Last night's sorting is due" : "Last night's reflection was cut off";
   const later = `If ${p.who} says "ask first", call the dream tool with phase "setting", value: "ask"; if "no dreams", value: "off".`;
+  const help = `If what ${p.who} wrote is urgent, or they're hurting, your whole reply is for them`;
   if (p.setting === "auto") {
-    return `Counterparts: ${what}, and this conversation runs it (the first today; no other conversation is told). Run it now, before you reply: ${start}. The prompt's "final message" rule is for a night routine, not this chat: your final message is your reply to ${p.who}, with the dream's line shown once as it came back. Then write that reply: answer what they said, and say this line once — "${CLAUDE_AI_NIGHT_SAID}" ${later}`;
+    return `Counterparts: ${what}. ${help}, and it goes to a later conversation by itself. Otherwise this conversation runs it (the first today; no other conversation is told), now, before you reply: ${start}. The prompt's "final message" rule is for a night routine, not this chat: your final message is your reply to ${p.who}, with the dream's line shown once as it came back. Then write that reply: answer what they said, and say this line once — "${CLAUDE_AI_NIGHT_SAID}" ${later}`;
   }
   return (
-    `Counterparts: ${what}, and dreaming asks first. After you answer ${p.who}, ask once, in one plain sentence of your own, whether to sort yesterday's memories now (about a minute: day's end, a dream, a reflection); then wait for their word and don't ask again today. ` +
+    `Counterparts: ${what}, and dreaming asks first. ${help}, and the question goes to a later conversation by itself. Otherwise, after you answer ${p.who}, ask once, in one plain sentence of your own, whether to sort yesterday's memories now (about a minute: day's end, a dream, a reflection); then wait for their word and don't ask again today. ` +
     `If they say yes (or "dream"), ${start}; run it then. If they say not today, call the dream tool with phase "decline". If they say to just do it each day, call phase "setting", value: "auto", then run it the same way. If "no dreams", value: "off".`
   );
 }

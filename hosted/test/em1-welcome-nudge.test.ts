@@ -21,6 +21,9 @@ import { formFields, pressLink, tempRoot } from "./helpers.js";
 import { Browser, connect, csrfOf, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
 
+// Mike's words (12-23), copied here by hand: importing the constant would let a changed word through.
+const CHATGPT_WORDS =
+  "Using ChatGPT? Do this on a computer, and pick the ChatGPT tab on that page. ChatGPT will show a warning about adding a server yourself. If it won't let you, reply and tell me which plan you're on.";
 const CLAUDE_AI_ID = "https://claude.ai/oauth/mcp-oauth-client-metadata";
 const CLAUDE_AI_DOC = { client_id: CLAUDE_AI_ID, client_name: "Claude", redirect_uris: ["https://claude.ai/api/mcp/auth_callback"], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] };
 const WELCOME = "Welcome to Counterparts"; // WARM1: the welcome is a short note now
@@ -141,7 +144,7 @@ describe("EM1: the welcome", () => {
     assert.doesNotMatch(w, /\n\n[0-9]\. |Free plan|Pro plan|Max plan|Team plan|@Counterparts/, "no numbered steps, no plan claim");
     // ONB 5 (12-16, Mike's call; it overrides WARM1's "no steps"): claude.ai's three steps in words, right under the
     // button, one paragraph each; still no link of their own (oneLinkAndStop above) and not the instruction block.
-    assert.ok(w.includes(`\n\n${r.origin}/account\n\n${WELCOME_CLAUDE_STEPS.join("\n\n")}\n\nIf anything gets stuck`), w);
+    assert.ok(w.includes(`\n\n${r.origin}/account\n\n${CHATGPT_WORDS}\n\n${WELCOME_CLAUDE_STEPS.join("\n\n")}\n\nIf anything gets stuck`), w);
     assert.ok(w.includes("claude.ai/plugins") && w.includes("Permissions tab") && w.includes("Always allow") && w.includes("Delete a memory on Needs approval") && w.includes("Settings > Your Claude"));
     // The fresh review (12-16): each step can be done from the email: where the address is, Allow, the route to the tab, Save changes.
     assert.ok(w.includes("paste the address from your account page, and click Allow") && w.includes("click Counterparts under Your plugins") && w.includes("click Save changes: one paste, about 30 seconds"));
@@ -183,6 +186,7 @@ describe("EM1: the day-two nudge", () => {
     // WARM1: the same treatment as the welcome: a note, the account page its one link.
     assert.ok(nudge[0]!.text.startsWith("Hi,\n\nYou signed up for Counterparts two days ago"));
     assert.ok(nudge[0]!.text.includes("This is the only reminder I'll send."));
+    assert.ok(nudge[0]!.text.includes(`\n\n${r.origin}/account\n\n${CHATGPT_WORDS}\n\nStuck?`), nudge[0]!.text);
     assert.ok(nudge[0]!.text.includes("the steps for claude.ai, ChatGPT and Gemini (beta):"));
     assert.ok(nudge[0]!.text.includes("\n\nMike, Counterparts founder\n\n"));
     assert.doesNotMatch(nudge[0]!.text, /about five minutes/);
