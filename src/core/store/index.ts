@@ -2874,9 +2874,9 @@ export class Store {
     return historyReads.foldsCiting(this, id);
   }
 
-  /** The live facts on person cards written from `id`. */
-  cardFactsCiting(id: string): string[] {
-    return historyReads.cardFactsCiting(this, id);
+  /** The facts on person cards written from `id`: the live ones, or `all`. */
+  cardFactsCiting(id: string, all = false): string[] {
+    return historyReads.cardFactsCiting(this, id, all);
   }
 
   /**

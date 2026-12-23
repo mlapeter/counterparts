@@ -2661,3 +2661,10 @@ same order on every one, no footnote lost, +0.9 bytes on average and +56 at most
 recorded turns the labels would have added 0.17 bytes a turn: 12 turns showed such a memory. A lookup
 takes about 0.1 ms, only for a memory something replaced.
 Test: `test/earlier-after-fade.test.ts`. Check: `docs/CHECK-AFTER.md`.
+
+## 2026-12-23 — who a prompt names (PEOPLE-2, off by default)
+
+`core/person-cards-show.ts`, placed by the host under the recall block in what room is left, so recall, the reminders
+and the "since you started" line keep theirs. What a card showed is its own gate kind (`card`), never `surfaced`:
+credit, ratings and habituation don't read it, and `loadGateState` skips it, so a card row written at a session's start
+can't make the first turn read as a damaged session. Test: `test/person-cards-show.test.ts`.

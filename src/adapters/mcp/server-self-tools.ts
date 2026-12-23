@@ -352,6 +352,10 @@ export function dreamTool(server: McpServer, args: Record<string, unknown>): Too
             false,
           );
         }
+        // Nothing readable came: say so, and leave tonight's answer still to give.
+        if (!Array.isArray(args["people"]) || args["people"].some((p) => p === null || typeof p !== "object" || Array.isArray(p))) {
+          return refused("people-not-read", "`people` is a list of objects, one for each person: send it again, as a list and not as text. Nothing was written yet.");
+        }
         const out = dreams.applyCards({ people: args["people"], confided: args["confided"] }, { run, session });
         server["emit"]("mcp.dream", undefined, { phase: "cards", people: out.people, facts: out.facts, best: out.best, refused: out.refused.length });
         return server["result"](

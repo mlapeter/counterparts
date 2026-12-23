@@ -6,6 +6,7 @@
  */
 import { describe, expect, test } from "bun:test";
 
+import { statesRelation } from "../src/core/dream/cards.js";
 import { givesAway, heldWords, soundsConfided, tellingWords } from "../src/core/confided.js";
 
 const CONFIDED = [
@@ -72,4 +73,24 @@ test("givesAway: the same thing without its condition is still the same thing", 
   const long = heldWords("Wennick rang about the garden. The tablets are upstairs. Pell is allergic to cats. We ate walnuts by the fire. He sold the boat, don't tell Pell.");
   expect(givesAway(tellingWords("Wennick takes tablets because walnuts make him ill.", names), long, true)).toBe(false);
   expect(givesAway(tellingWords("Wennick sold his boat.", names), long, true)).toBe(true);
+});
+
+test("statesRelation: said of them, as somebody's, in one sentence", () => {
+  const who = new Set(["wennick"]);
+  const owners = new Set(["tove"]);
+  const says = (t: string, is: string): boolean => statesRelation(t, is, who, owners);
+  for (const [t, is] of [
+    ["My brother Wennick came by.", "sibling"],
+    ["Wennick is my youngest son.", "child"],
+    ["Wennick, Tove's husband, cooks.", "partner"],
+    ["Tove is married to Wennick.", "partner"],
+    ["Wennick is a friend from the choir.", "friend"],
+    ["Lunch with Wennick, our neighbour.", "neighbour"],
+  ] as const) expect([t, says(t, is)]).toEqual([t, true]);
+  for (const [t, is] of [
+    ["Wennick picks up the children on Mondays.", "child"],
+    ["Pell's brother Wennick came by.", "sibling"],
+    ["Wennick came by. My brother was out.", "sibling"],
+    ["Wennick is my brother.", "friend"],
+  ] as const) expect([t, says(t, is)]).toEqual([t, false]);
 });
