@@ -166,8 +166,22 @@ export function mayMean(text: string, whom: Whom): boolean {
   return whom.before != null && has(whom.before) && SPOKEN_OF.test(text);
 }
 
-/** For how long this holds: as `wayOut` reads it, for an ask the night read. */
-export const askLasts = (text: string): number | null => LASTS.find(([re]) => re.test(text))?.[1] ?? null;
+/** Said for good, whatever else is in the sentence: "don't bring him up again, today was awful". */
+const FOR_GOOD = /\b(?:again|ever|never|any ?more|at all)\b/iu;
+/** A day told of, not a day asked for: "today was awful", "after tonight". */
+const DAY_TOLD = /\b(?:(?:after|since|because of|given|about|like) (?:today|tonight|this (?:morning|afternoon|evening|week(?:end)?|month))|(?:today|tonight|this (?:morning|afternoon|evening|week(?:end)?|month))(?:'s\b| (?:was|is|were|has|had|went|felt|hurt|broke|did|just|really|nearly|almost)\b))/giu;
+/** For how long one sentence that asks holds, in ms; null for good. When in doubt, for good: a word lifts it. */
+const askLasts = (ask: string): number | null => (FOR_GOOD.test(ask) ? null : (LASTS.find(([re]) => re.test(ask.replace(DAY_TOLD, " ")))?.[1] ?? null));
+/** The same for an ask only the night could read: as long as its own sentences about them say, the longest. */
+export function leaveLasts(text: string, whom: Whom): number | null {
+  const lasts = sentences(theyAre(markWhom(text, whom))).filter((s) => s.includes(P)).map(askLasts);
+  return lasts.length === 0 || lasts.includes(null) ? null : Math.max(...(lasts as number[]));
+}
+
+const LIFTS = new RegExp(
+  `(?:\\b(?:you|we)(?:'re|'d)? (?:both )?(?:can|could|may)|\\bI(?:'m|'d|'ve| am| can| could| want| would)|\\b(?:it's|it is|that's) (?:fine|ok|okay|alright|all right|good)|\\b(?:let's|go ahead|feel free|happy|glad|ready|free|fine|okay)|(?:^|[,;] ?)(?:please |do |ok |yes,? )*(?=(?:bring|mention|talk|ask)\\b[^.!?]*\\b(?:again|now)\\b))[^.!?]{0,40}\\b${RAISE_ANY}(?![^.!?]*\\b(?:with|to) (?!(?:you|me)\\b))`,
+  "iu",
+);
 
 /** Does this ask that the person be left out, or let them be spoken of again? `lasts`: how long, in ms; null for good. */
 export function wayOut(text: string, whom: Whom): { readonly out: boolean; readonly lasts: number | null } | null {
@@ -175,7 +189,8 @@ export function wayOut(text: string, whom: Whom): { readonly out: boolean; reado
   if (!marked.includes(P)) return null;
   const ask = leaveOutIn(marked, whom.owners ?? []);
   if (ask !== null) return { out: true, lasts: askLasts(ask) };
-  const back = sentences(marked).some((s) => s.includes(P) && !/\b(?:not|never|no|stop|rather|without)\b|n't\b/iu.test(s) && new RegExp(`\\b(?:can|could|may|fine|ok|okay|alright|all right|free|ready|happy|glad|love|like|want|let's|go ahead|good|start)\\b[^.!?]{0,40}\\b${RAISE_ANY}`, "iu").test(s));
+  // Said to me, by the owner: "Mum may ask about Kitto" and "I want to talk about Kitto with my doctor" lift nothing.
+  const back = sentences(marked).some((s) => s.includes(P) && !/\b(?:not|never|no|stop|rather|without)\b|n't\b/iu.test(s) && LIFTS.test(s));
   return back || saysTogetherAgain(marked, [P]) ? { out: false, lasts: null } : null;
 }
 
@@ -199,7 +214,7 @@ export function saysDied(text: string, names: Iterable<string>): boolean {
 const PAIR = `(?:\\bwe|\\b(?:me|I) and ${P}|${P} and (?:I|me))`;
 const HAVE = "(?:'ve| have| had| are|'re| were| just| finally| both| officially| recently| already| also| got| have decided to| decided to| agreed to)*";
 const ENDED: readonly string[] = [
-  `${PAIR}${HAVE} (?:broke up|broken up|break up|breaking up|(?:split|splitting) up(?! (?:the|into|our|for|on|by))|separat(?:ed|ing)|(?:got|getting|get) (?:a )?divorced?|divorc(?:ed|ing)|split(?=\\s*(?:[.,;!?]|$)| (?:last|in|this))|called it off|ended (?:it|things)|parted ways|(?:n't|not|no longer) (?:be )?(?:together|a couple|married|an item)(?: any ?more)?|over(?=\\s*(?:[.,;!?]|$)))`,
+  `${PAIR}${HAVE} (?:(?:broke up|broken up|break up|breaking up)(?!\\p{L})|(?:split|splitting) up(?! (?:the|into|our|for|on|by))|separat(?:ed|ing)|(?:got|getting|get) (?:a )?divorced?|divorc(?:ed|ing)|split(?=\\s*(?:[.,;!?]|$)| (?:last|in|this))|called it off|ended (?:it|things)|parted ways|(?:n't|not|no longer) (?:be )?(?:together|a couple|married|an item)(?: any ?more)?|over(?=\\s*(?:[.,;!?]|$)))`,
   `${PAIR}(?:'re|n't|\\saren't|\\sweren't)? (?:aren't|not) (?:together|a couple|an item)`,
   `${P}(?: has| had|'s)?(?: just| finally)? (?:left|dumped) me(?=\\s*(?:[.,;!?]|$)| (?:for (?!(?:dinner|lunch|dead|a (?:minute|while|bit)))|after|last|this|yesterday|today|and|in (?:the (?:spring|summer|autumn|fall|winter)|\\p{L}+ary|march|april|may|june|july|august|\\p{L}+ber|\\d)))`,
   `\\bI(?: have|'ve)?(?: just| finally)? (?:left|dumped|divorced) ${P}(?!'s)(?=\\s*(?:[.,;!?]|$)| (?:last|this|in|yesterday|and|for good|after)\\b)`,
@@ -219,13 +234,30 @@ export function saysEnded(text: string, names: Iterable<string>): boolean {
 
 /** Said of nobody's death. */
 const NO_DEATH =
-  /\b(?:dead (?:tired|set|serious|ends?|line|on|easy|quiet|weight|to me)|dying (?:to\b|of (?:laughter|boredom|curiosity|hunger|thirst))|died (?:laughing|of (?:laughter|embarrassment|boredom))|(?:nearly|almost) (?:died|killed)|(?:scared|bored|tickled|worked|starved|frozen) to death|(?:phone|battery|laptop|engine|car|van|bike|wi-?fi|signal|line|plant|plants|goldfish|fish)(?: has| had| just| is| was|'s)* (?:died|dead|dying|gone)|(?:to|at) (?:a|any|every|each|another|many|all) (?:\p{L}+ )?(?:funeral|wake|burial|memorial)s?|funerals|life(?:'s)? (?:is|was|goes|story|jacket)|time of (?:his|her|their|my) life)\b/giu;
+  /\b(?:dead[ -](?:tired|set|serious|ends?|line|on|easy|quiet|weight|to me)|dying(?:-| to\b| of (?:laughter|boredom|curiosity|hunger|thirst))|died (?:laughing|of (?:laughter|embarrassment|boredom))|(?:nearly|almost) (?:died|killed)|(?:scared|bored|tickled|worked|starved|frozen) to death|(?:phone|battery|laptop|engine|car|van|bike|wi-?fi|signal|line|plant|plants|build|server|process|session|terminal|job|script|app|worker|daemon|connection|deploy|container|test|tests|goldfish|fish)(?: has| had| just| is| was|'s)* (?:died|dead|dying|gone)|(?:to|at) (?:a|any|every|each|another|many|all) (?:\p{L}+ )?(?:funeral|wake|burial|memorial)s?|funerals|life(?:'s)? (?:is|was|goes|story|jacket)|time of (?:his|her|their|my) life)\b/giu;
 const DEATH_VERB = "(?:died|dies|dead|deceased|dying|passed|killed|murdered|drowned|gone|buried|cremated|didn't make it|did not make it|took (?:his|her|their) own life|hanged)";
 const DEATH = new RegExp(
-  `\\b(?:die[ds]?|dying|dead|death|deceased|killed|suicide|murdered|drowned|(?:took|taken|taking|ended|ending) (?:his|her|their)(?: own)? life|funeral|burial|buried|cremat\\p{L}+|ashes|memorial|obituar\\p{L}+|eulog\\p{L}+|grave(?:side|stone|yard)?|coffin|hospice|life support|(?:did not|didn't|won't|will not) make it|(?:couldn't|could not) (?:save|be saved)|no longer with us|in heaven|rest in peace|widow\\p{L}*|mourn\\p{L}*|griev\\p{L}*|grief|(?:lost|losing|lose) (?:${P}|him|her)(?! (?:in the (?:crowd|dark|shop|store|park|game)|at (?:chess|cards)))|passed(?= (?:away|on|last|this|in|at|peacefully|suddenly|quietly|yesterday|today|after)\\b|\\s*[.,;!?]|$))|(?:${P}|\\b(?:he|she))(?:'s| is| was)(?: \\p{L}+ly| just| really)? gone(?! (?:to|for|on|into|off|back|home|out|\\p{L}+ing)\\b)`,
+  `\\b(?:die[ds]?|dying|dead|death|deceased|killed|suicide|murdered|drowned|(?:took|taken|taking|ended|ending) (?:his|her|their)(?: own)? life|funeral|burial|buried|cremat\\p{L}+|ashes|memorial|obituar\\p{L}+|eulog\\p{L}+|grave(?:side|stone|yard)?|coffin|hospice|life support|(?:did not|didn't|won't|will not) make it|(?:couldn't|could not) (?:save|be saved)|no longer with us|in heaven|rest in peace|widow\\p{L}*|mourn\\p{L}*|griev\\p{L}*|grief|(?:lost|losing|lose) (?:${P}|him|her)(?! (?:in the (?:crowd|dark|shop|store|park|game)|at (?:chess|cards)))|passed(?= (?:away|on|last|this|in|at|peacefully|suddenly|quietly|yesterday|today|after)\\b|\\s*[.,;!?]|$))(?![\\p{L}])|(?:${P}|\\b(?:he|she))(?:'s| is| was)(?: \\p{L}+ly| just| really)? gone(?! (?:to|for|on|into|off|back|home|out|\\p{L}+ing)\\b)`,
   "iu",
 );
 const AUX = "(?: \\p{L}+ly| just| has| had| have| is| was| were|'s| finally| then| also)*";
+/** Whom "the" or "a" may mean and still be someone lost. */
+const SOMEONE = `(?:${ANY_KIN}|boy|girl|kid|child|baby|toddler|man|woman|lad|lass|love|one|person|patient|friend|twins?|he|she|they|we|I|it|who|that|you)`;
+/** THINGS DIE TOO, and are killed, all day at a desk: what a death word is said of has to be somebody. */
+const THINGS = new RegExp(
+  [
+    // "Killed the process", "killed it", "killing off two features".
+    `\\bkill(?:s|ed|ing)? (?:off )?(?:it\\b|the|a|an|that|this|these|those|its|all|both|some|every|each|any|two|three|\\d+|my|our) ?(?!(?:\\p{L}+ )?${SOMEONE}\\b|§)`,
+    // "Dead code", "a dead link", "a dead-letter queue".
+    `\\b[Dd]ead[ -](?!(?:and|but|now|since|because|at|in|from|for|on|after|before|by|to|when|as|or|if|of|too|yet|already|inside|with|without|then|so|he|she|they|we|I|my|his|her|our|their|the|body|bodies|all|almost|just|last|this|yesterday|today)\\b|${SOMEONE}\\b)\\p{Ll}+`,
+    // "The build died", "a long session was killed", "that old laptop is dead".
+    `(?<![\\p{L}])(?:[Tt]he|[Aa]n?|[Tt]hat|[Tt]his|[Ii]ts|[Ee]very|[Mm]y|[Oo]ur|${P}'s) (?:(?!${SOMEONE}\\b)[\\p{L}\\d_-]+ ){0,2}(?!${SOMEONE}\\b)[\\p{L}\\d_-]+(?:${AUX} (?:died|dies|dead|dying|gone)| (?:was|were|is|are|got|gets|has been|had been|have been|being)(?: \\p{L}+ly| just| also)? killed)(?![\\p{L}])`,
+    // "Passed on the offer"; not "passed on the Tuesday".
+    `\\bpassed on (?:(?:it|what|how|word|some|all)\\b|(?:the|that|this|a|an) (?!\\d|\\p{L}+day\\b|(?:first|second|third|last|same|night|morning|evening|eve|way|day|anniversary)\\b))`,
+    `\\bmake it (?:on time\\b|(?:to|for|in time for|home for|back for) (?:(?:the|a|an|my|our|his|her|this|that) )?(?:\\p{L}+ )?(?:party|meeting|game|match|recital|show|concert|dinner|lunch|breakfast|class|lesson|practice|rehearsal|gig|call|office|shop|gym|train|bus|flight|school|work|standup|demo|event|film|movie|play)\\b)`,
+  ].join("|"),
+  "gu",
+);
 /** Somebody else's loss, named as theirs: taken out before looking. */
 const OTHERS = new RegExp(
   [
@@ -242,7 +274,7 @@ const OTHERS = new RegExp(
 const beside = (parts: readonly string[], i: number): boolean =>
   (parts[i] as string).includes(P) || ((parts[i - 1]?.includes(P) === true || parts[i + 1]?.includes(P) === true) && !new RegExp(`(?<![\\p{L}])${NAME}`, "u").test(parts[i] as string));
 
-const APART = "(?:divorc\\p{L}+|separat(?:ed|ing|ion)(?! (?:the|his|her|its|our|their|them|out|by|into))|broke up|broken up|break(?:ing)?[- ]?up(?! (?:the|for|into))|split(?:ting)? up(?! (?:the|into|our|for|on|by))|annul\\p{L}+|custody)";
+const APART = "(?:divorc\\p{L}+|separat(?:ed|ing|ion)(?! (?:the|his|her|its|our|their|them|out|by|into))|broke up|broken up|break(?:ing)?[- ]?up(?! (?:the|for|into))|split(?:ting)? up(?! (?:the|into|our|for|on|by))|annul\\p{L}+|custody)(?![\\p{L}])";
 const PARTED: readonly RegExp[] = [
   /\bmoved out(?! of the (?:way|road))\b|\bmoving out\b|\bwalked out\b|\bwants out\b|\b(?:left|leaving|leave) (?:me|us)(?! (?:a|an|the|some|in|with|at|to|his|her|out)\b)/iu,
   /\b(?:marriage|relationship|engagement|wedding)\b[^.!?]{0,40}\b(?:over|end(?:ed|ing|s)?|finished|failed|dead|off|cancel\p{L}+|falling apart|fell apart)\b|\bcall(?:ed|ing) off (?:the|our) (?:wedding|engagement|marriage)/iu,
@@ -259,7 +291,9 @@ export function looksLikeLoss(text: string, whom: Whom): "died" | "ended" | null
   const marked = markWhom(text, whom);
   const parts = sentences(marked);
   const partner = whom.role === "partner";
-  const none = marked.replace(NO_DEATH, " ").replace(OTHERS, " ");
+  // "The poor boy died. Kitto was nine.": theirs, where it is what they are.
+  const kin = whom.role === null || whom.role === undefined ? undefined : KIN[whom.role];
+  const none = (kin === undefined ? marked : marked.replace(new RegExp(`(?<![\\p{L}])[Tt]he (?:\\p{Ll}+ )?(?:${kin})(?![\\p{L}]|'s)`, "gu"), P)).replace(NO_DEATH, " ").replace(OTHERS, " ").replace(THINGS, " ");
   const lost = sentences(none);
   if (marked.includes(P) && lost.some((s, i) => DEATH.test(s) && beside(lost, i))) return "died";
   if (marked.includes(P)) {

@@ -66,7 +66,7 @@ import { ownerNames } from "../sleep/index.js";
 import { isReaderHostRow, saidByOf } from "../store/index.js";
 import type { MemoryRow, SaidBy, Store } from "../store/index.js";
 import { isTold } from "../told.js";
-import { HEALTH_SAID_BY_OWNER, heardFrom, askLasts, intimate, looksLikeLoss, mayMean, maySayTurn, pastTense, saysEnded, saysTogetherAgain, saysWhose, sensitive, unfair } from "../card-words.js";
+import { HEALTH_SAID_BY_OWNER, heardFrom, intimate, leaveLasts, looksLikeLoss, mayMean, maySayTurn, pastTense, saysEnded, saysTogetherAgain, saysWhose, sensitive, unfair } from "../card-words.js";
 import { isNightRow } from "./slices.js";
 
 export const CARDS_TUNABLES = {
@@ -413,7 +413,7 @@ export function sweepCards(ctx: CardsContext, night: Night = new Night(ctx), kep
         const was = over?.sure === false ? over : null;
         // Changed or deleted before any night read it: what stands now is what the night is shown, and it holds as one that was read.
         const moved = fell || night.checks.sourcesBlocked([m.id], { [m.id]: hash }) === "source-corrected";
-        over = { how: was?.how === "died" ? "died" : how, sure: false, at: { ...(was?.at ?? {}), ...(moved ? standsNow(store, night, { [m.id]: hash }) : { [m.id]: hash }) }, ...(was?.known === true || moved ? { known: true } : {}) };
+        over = { how: was?.how === "died" ? "died" : how, sure: false, at: { ...(was?.at ?? {}), ...(moved ? standsNow(store, night, { [m.id]: hash }) : { [m.id]: hash }) }, ...(was?.known === true || moved ? { known: true } : {}), ...(was?.since === undefined ? {} : { since: was.since }) };
       }
     }
     saveRecord(store, person, { ...r, over, facts, best, role, doubt: [...doubt].filter((id) => on.has(id)), why: Object.fromEntries([...why].filter(([id]) => on.has(id))), read: r.read.filter((id) => !again.has(id) && store.row(id) !== undefined), checkedAt: night.at });
@@ -439,7 +439,7 @@ export function sweepCards(ctx: CardsContext, night: Night = new Night(ctx), kep
 
 /** Is this person named in a fact on anybody's card? */
 function spokenOf(store: Store, id: string): boolean {
-  const q = new Map([[id, { state: "out" as const, names: nameWords(store.row(id)), since: 0 }]]);
+  const q = new Map([[id, { state: "out" as const, names: nameWords(store.row(id)), since: 0, why: [], read: false }]]);
   return cardPeople(store).some((p) => cardRecord(store, p).facts.some((f) => speaksOfQuiet(store, q, p, store.row(f)?.body ?? "", { from: cardFactOf(store.row(f))?.sources ?? [], at: 0, best: false }) !== null));
 }
 
@@ -933,7 +933,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
         else r = read({ how, at: atOf(tells) });
       } else {
         const unsaid = shown.shown.filter((x) => looks(x) !== null);
-        if (unsaid.length > 0 && was?.sure !== true) r = { ...r, over: { how: was?.how === "died" || unsaid.some((x) => looks(x) === "died") ? "died" : "ended", sure: false, at: { ...(was?.sure === false ? was.at : {}), ...atOf(unsaid) }, ...(was?.known === true ? { known: true } : {}) } };
+        if (unsaid.length > 0 && was?.sure !== true) r = { ...r, over: { how: was?.how === "died" || unsaid.some((x) => looks(x) === "died") ? "died" : "ended", sure: false, at: { ...(was?.sure === false ? was.at : {}), ...atOf(unsaid) }, ...(was?.known === true ? { known: true } : {}), ...(was?.since === undefined ? {} : { since: was.since }) } };
       }
       const over = r.over !== null && r.over.sure && r.over.how !== "no" ? r.over : null;
       if (over?.how === "ended" && r.role?.is === "partner") r = { ...r, role: { is: "former-partner", at: over.at } };
@@ -961,8 +961,10 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
       if (!isOwner && asksIt !== undefined && !(mark?.by === "shown" && (store.row(asksIt)?.created_at ?? 0) <= mark.at)) {
         const asks_ = store.row(asksIt) as MemoryRow;
         const at = asks_.created_at ?? store.now();
-        const lasts = askLasts(wordsOf(asks_));
-        setOut(store, id, { by: "night", at, from: asksIt, ...(lasts === null ? {} : { until: at + lasts }) });
+        const lasts = leaveLasts(wordsOf(asks_), whom);
+        const ends = lasts === null ? Infinity : at + lasts;
+        // Not over a longer one: "tonight" never ends "never again".
+        if (!(isOut(store, id, mark) && (mark?.until ?? Infinity) >= ends)) setOut(store, id, { by: "night", at, from: asksIt, ...(lasts === null ? {} : { until: at + lasts }) });
         out.push(id);
       }
       // IN DOUBT, OR TAKEN OFF: only what the night says may stay does.

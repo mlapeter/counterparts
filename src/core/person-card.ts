@@ -269,6 +269,8 @@ export function outAfter(store: Pick<Store, "row" | "deniedIds">, mark: Out | un
     if (now !== undefined && (at < now.at || (at === now.at && now.from === undefined))) continue;
     const way = wayOut(wordsOf(m), { ...whom, before: m.before });
     if (way === null || (!way.out && (now === undefined || now.by === "shown")) || store.row(m.id)?.said_by === "inferred") continue;
+    // A shorter ask never shortens a longer one: "not tonight" after "never again".
+    if (way.out && now !== undefined && now.by !== "shown" && (now.until ?? Infinity) > at && (now.until ?? Infinity) >= (way.lasts === null ? Infinity : at + way.lasts)) continue;
     now = { by: way.out ? "asked" : "shown", at, from: m.id, ...(way.lasts === null ? {} : { until: at + way.lasts }) };
   }
   return now;
@@ -281,6 +283,12 @@ export interface Quiet {
   readonly names: ReadonlySet<string>;
   /** When the night read it so: what was written before is of the living, or of a couple. */
   readonly since: number;
+  /** The memories that say so, by id: what asked, or what looks like a loss. */
+  readonly why: readonly string[];
+  /** Has a night read the ending? Until then `waiting` is a guess, and `clearGuess` drops it. */
+  readonly read: boolean;
+  /** `out`, for a while: until then. */
+  readonly until?: number;
 }
 export type QuietPeople = ReadonlyMap<string, Quiet>;
 
@@ -309,7 +317,7 @@ export function quietPeople(store: CardStore): QuietPeople {
   const cards = cardPeople(store).filter((id) => id !== OWNER_CARD_ID);
   for (const id of [...cards, ...Object.keys(marks)]) add(id);
   const looked = cards.map((id) => cardRecord(store, id).checkedAt);
-  const waiting = new Map<string, "died" | "ended">();
+  const waiting = new Map<string, string[]>();
   for (const m of looked.length === 0 ? [] : inOrder(store.memoryTextsSince(Math.min(...looked)).filter(confidenceRow))) {
     if (!maySayTurn(wordsOf(m))) continue;
     const row = store.row(m.id);
@@ -321,22 +329,39 @@ export function quietPeople(store: CardStore): QuietPeople {
       if ((fell ? (row.created_at ?? 0) : Math.max(row.created_at ?? 0, row.updated_at ?? 0)) <= p.rec.checkedAt) continue;
       if (!mayMean(wordsOf(m), { names: p.names, role: p.rec.role?.is ?? null, before: m.before })) continue;
       if (!fell) p.said.push(m);
-      const how = waiting.get(id) === "died" ? null : lossIn(p.rec, m, { names: p.names, role: p.rec.role?.is ?? null, owners }, row.content_hash);
-      if (how !== null) waiting.set(id, how);
+      if (lossIn(p.rec, m, { names: p.names, role: p.rec.role?.is ?? null, owners }, row.content_hash) !== null) waiting.set(id, [...(waiting.get(id) ?? []), m.id]);
     }
   }
   for (const [id, p] of people) {
     const { over } = p.rec;
     const role = p.rec.role?.is ?? null;
-    const put = (state: Quiet["state"], since = 0): void => void out.set(id, { state, names: p.names, since });
-    if (isOut(store, id, outAfter(store, marks[id], p.said, { names: p.names, role, owners }))) put("out");
-    else if (waiting.has(id)) put("waiting");
+    const read = over !== null && over.how !== "no" && (over.sure || over.since !== undefined);
+    const put = (state: Quiet["state"], why: readonly string[], since = 0): void => void out.set(id, { state, names: p.names, since, why, read });
+    const mark = outAfter(store, marks[id], p.said, { names: p.names, role, owners });
+    const told = [...new Set([...(over !== null && over.how !== "no" ? Object.keys(over.at) : []), ...(waiting.get(id) ?? [])])];
+    if (mark !== undefined && isOut(store, id, mark)) out.set(id, { state: "out", names: p.names, since: 0, why: mark.from === undefined ? [] : [mark.from], read, ...(mark.until === undefined ? {} : { until: mark.until }) });
+    else if (waiting.has(id)) put("waiting", told);
     else if (over !== null && over.how !== "no") {
-      if (!over.sure || checks.sourcesBlocked(Object.keys(over.at), over.at) !== null) put("waiting");
-      else put(over.how, over.since ?? p.rec.checkedAt);
+      if (!over.sure || checks.sourcesBlocked(Object.keys(over.at), over.at) !== null) put("waiting", told);
+      else put(over.how, told, over.since ?? p.rec.checkedAt);
     }
   }
   return out;
+}
+
+/**
+ * THE OWNER SAYS IT ISN'T SO, by command: a guess no night has read is dropped,
+ * and what it was guessed from isn't guessed from again. What a night has read
+ * stays, for a memory to lift (decision 21). A later loss counts as ever, and
+ * so does the night's own reading. Words in chat don't do this: "you can talk
+ * about him now" is said after a real death too.
+ */
+export function clearGuess(store: Store, personId: string): void {
+  const q = quietPeople(store).get(personId);
+  if (q === undefined || q.state !== "waiting" || q.read) return;
+  const rec = cardRecord(store, personId);
+  const at = Object.fromEntries(q.why.flatMap((id) => (store.row(id) === undefined ? [] : [[id, store.row(id)?.content_hash as string]])));
+  store.setMeta(`${PERSON_CARD_PREFIX}${personId}`, JSON.stringify({ ...rec, over: { how: "no", sure: true, at: { ...(rec.over?.at ?? {}), ...at } } } satisfies CardRecord));
 }
 
 /** Does this tell of a loss this card hasn't been read for? `hash`: its words now, since a night may have read others there. */

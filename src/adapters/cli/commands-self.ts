@@ -23,7 +23,8 @@ import { dreamingSettingWords, dreamShowLines, dreamListLines, coreListLines } f
 import { chaseWriteAheadLog } from "./removal.js";
 import { settleListLines } from "./settle.js";
 import { reoweCommand, catchUpCommand } from "./catch-up.js";
-import { cardsWriting, isOut, outOfSight, ownerCoreId, setCardsWriting, setOut } from "../../core/person-card.js";
+import { cardPeople, cardRecord, cardsWriting, clearGuess, ownerCoreId, quietPeople, readPersonCard, setCardsWriting, setOut } from "../../core/person-card.js";
+import type { Quiet } from "../../core/person-card.js";
 import { DREAMING_SETTINGS, NIGHT_RUN_FINISHES, cardsNightLines, cardsUndoneLine, forgetCards, undoCardsNight, undoTagNight } from "../../core/dream/index.js";
 import { EXIT, openCounterpart, openRefusalLine, hostConfigFor } from "./commands-shared.js";
 import type { Io, Parsed, RunOptions } from "./commands-shared.js";
@@ -503,11 +504,45 @@ function personCardsChange(dir: string, io: Io, word: "hide" | "unhide" | "clear
     }
     const id = found[0] as string;
     setOut(store, id, { by: word === "hide" ? "command" : "shown", at: store.now() });
-    io.out(word === "hide" ? `${store.row(id)?.title ?? who}'s card is out of sight. What you remember of them stays.` : `${store.row(id)?.title ?? who}'s card may be shown again.`);
-    return EXIT.ok;
+    const name = store.row(id)?.title ?? who;
+    if (word === "hide") {
+      io.out(`${name}'s card is out of sight. What you remember of them stays.`);
+      return EXIT.ok;
+    }
+    clearGuess(store, id);
+    return sayShown(counterpart, io, id, name);
   } finally {
     counterpart.close();
   }
+}
+
+/** After `unhide`: whether the person really shows, or what still holds them. */
+function sayShown(counterpart: Counterpart, io: Io, id: string, name: string): number {
+  const { store } = counterpart;
+  const quiet = quietPeople(store);
+  const q = quiet.get(id);
+  if (q?.state === "waiting") {
+    io.out(`${name}'s card still isn't shown: ${whyQuiet(store, q)}`);
+    return EXIT.refused;
+  }
+  if (readPersonCard(store, id, { quiet }) === null) {
+    const has = cardPeople(store).includes(id) && cardRecord(store, id).facts.length > 0;
+    io.out(`${name} is no longer kept out of sight, but there is nothing to show${has ? ": what is on the card rests on memories that were changed, deleted or told in confidence. A night looks at it again." : " yet: no night has written anything on their card."}`);
+    return EXIT.ok;
+  }
+  io.out(q?.state === "died" || q?.state === "ended" ? `${name}'s card is shown when you name them, not at the start: ${whyQuiet(store, q)}` : `${name}'s card is shown again.`);
+  if (cardsShow(store) === "off") io.out("  Person cards are off here: counterparts person-cards-show named turns them on.");
+  return EXIT.ok;
+}
+
+/** Why someone is kept off the cards, for the owner at the console. A memory by its date and id, never its words: it may have been told in confidence. */
+function whyQuiet(store: Counterpart["store"], q: Quiet): string {
+  const from = q.why.map((id) => `${store.row(id)?.learned_on ?? "no date"}, ${id}`).join("; ");
+  const told = from.length === 0 ? "" : ` (${from})`;
+  if (q.state === "out") return `asked to be left out${q.until === undefined ? "" : ` until ${localDate(q.until, store.zone())}`}${told}.`;
+  if (q.state === "died" || q.state === "ended") return `a night read that ${q.state === "died" ? "they have died" : "it has ended between you"}${told}. A newer memory that says otherwise lifts it, at the next night.`;
+  if (q.read) return `a night read of a death or an ending, and the memory that told it was changed or deleted since${told}. The next night reads it again; a newer memory that says otherwise lifts it.`;
+  return `something told since looks like a death or an ending${told}. The next night reads it${cardsWriting(store) === "on" ? "" : ", but card writing is off here (counterparts dream --cards on)"}; if it isn't so, unhide them.`;
 }
 
 /** A card row's name and other names, lower case. */
@@ -540,8 +575,11 @@ export function personCardsShowCommand(dir: string, io: Io, parsed: Parsed, obse
   try {
     if (word !== undefined) counterpart.store.setMeta(CARDS_SHOW_KEY, word === "default" ? "" : word);
     io.out(`Person cards here: ${cardsShow(counterpart.store)}.`);
-    const out = Object.keys(outOfSight(counterpart.store)).filter((id) => isOut(counterpart.store, id));
-    if (out.length > 0) io.out(`  Out of sight: ${out.map((id) => `${counterpart.store.row(id)?.title ?? "someone"} (${id})`).join(", ")}.`);
+    const quiet = [...quietPeople(counterpart.store)];
+    const name = (id: string): string => `${counterpart.store.row(id)?.title ?? "someone"} (${id})`;
+    const out = quiet.filter(([, q]) => q.state === "out");
+    if (out.length > 0) io.out(`  Out of sight: ${out.map(([id]) => name(id)).join(", ")}.`);
+    for (const [id, q] of quiet) io.out(`  ${name(id)}: ${whyQuiet(counterpart.store, q)}`);
     return EXIT.ok;
   } finally {
     counterpart.close();

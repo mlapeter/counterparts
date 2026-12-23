@@ -1083,6 +1083,78 @@ describe("the rule follows the person (decisions 21 to 23)", () => {
     });
   }
 
+  const show = async (...a: string[]): Promise<{ code: number; said: string }> => {
+    const said: string[] = [];
+    const io = { out: (l: string): void => void said.push(l), err: (l: string): void => void said.push(l) };
+    return { code: await cliRun(["person-cards-show", ...a, "--dir", dir], { io, env: {} }), said: said.join("\n") };
+  };
+
+  for (const [what, asks] of [
+    ["never, on a bad day", ["Please don't bring Wennick up again, today was awful."]],
+    ["today or ever", ["Don't talk to me about Wennick today or ever again."]],
+    ["a shorter one after it", ["Please don't bring Wennick up again.", "Please don't bring Wennick up tonight."]],
+  ] as const) {
+    test(`asked for good stays for good: ${what}`, async () => {
+      const { id } = await close("Wennick", "friend", "My friend Wennick keeps geese by the canal.");
+      for (const a of asks) {
+        await remember(a);
+        clock += 60_000;
+      }
+      expect(card(id)).toBeNull();
+      await night(() => ({ people: [] }));
+      for (let i = 0; i < 40; i++) nextDay();
+      expect(card(id)).toBeNull();
+      await night(() => ({ people: [] }));
+      expect(card(id)).toBeNull();
+    });
+  }
+
+  for (const known of [true, false]) {
+    test(`a wrong guess, ${known ? "after a night that wasn't asked" : "the same day"}: listed with why, and unhide brings them back`, async () => {
+      const { id } = await close("Wennick", "friend", "My friend Wennick keeps geese by the canal.");
+      const why = await remember("Between us: Wennick is grieving his grandmother.");
+      expect(card(id)).toBeNull();
+      if (known) {
+        await night(() => ({ people: [] }));
+        expect(card(id)).toBeNull();
+      }
+      const list = (await show()).said;
+      expect(list).toContain("Wennick");
+      expect(list).toContain("looks like a death or an ending");
+      expect(list).toContain(why);
+      expect(list).not.toContain("grandmother");
+      const un = await show("unhide", "Wennick");
+      expect(un).toMatchObject({ code: 0 });
+      expect(un.said).toContain("is shown again");
+      expect(texts(id).length).toBe(1);
+      expect((await show()).said).not.toContain("looks like");
+      nextDay();
+      await night(() => ({ people: [] }));
+      expect(texts(id).length).toBe(1);
+      // A loss told later counts as ever.
+      clock += 60_000;
+      await remember("Wennick died on Tuesday.");
+      expect(card(id)).toBeNull();
+    });
+  }
+
+  test("unhide says what still holds them: an ending a night read, or nothing on the card", async () => {
+    const { id, src } = await close("Wennick", "child", "My son Wennick keeps geese by the canal.");
+    const why = await remember("Wennick died on Tuesday.");
+    await night(() => one(id, { ended: "died", endedFrom: [why], facts: [{ text: "Kept geese by the canal.", from: [src] }] }));
+    const dead = await show("unhide", "Wennick");
+    expect(dead.said).toContain("a night read that they have died");
+    expect(dead.said).not.toContain("shown again");
+    nextDay();
+    await remove(why);
+    const held = await show("unhide", "Wennick");
+    expect(held.code).not.toBe(0);
+    expect(held.said).toContain("still isn't shown");
+    expect(card(id)).toBeNull();
+    person("Halvard");
+    expect((await show("unhide", "Halvard")).said).toContain("nothing to show");
+  });
+
   test("hidden for nothing: the night says no, and the card is whole again", async () => {
     const { id } = await close("Wennick", "partner", "My husband Wennick keeps geese by the canal.");
     const why = await remember("Wennick moved out of the attic room; the ladder hurt his knees.");
