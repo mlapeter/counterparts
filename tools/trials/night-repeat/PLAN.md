@@ -27,3 +27,33 @@ Written and committed before the first model answer. A test, not for merging. Ev
   days with no later call at all.
 
 Stops: 17:00, 400 answers, memory under 30% free. Three at a time.
+
+# Practice result: the repeat isn't built, and the five-day test wasn't run
+
+One first message each, sixteen personal messages that aren't in the test. All of them led to a save, so the repeat always had a chance.
+
+**On a later answer (`remember` each time):**
+
+| Repeat says | Chats that skipped the briefing's request and got it | Then ran |
+|---|---|---|
+| They turned this on themselves, and the day | 2 | 0 |
+| Their setting is automatic, so it's expected | 5 | 0 |
+| Their own words, quoted, with the saved memory to check | 5 | 1 |
+| **Together** | **12** | **1** |
+
+Two of the 12 told the person about the nudge, unasked. One said the tool claims "you asked for that on January 29, but I can't verify it".
+
+**In a different place, no repeat:**
+
+| What changed | Ran from the briefing |
+|---|---|
+| Today's line, unchanged (the first two rows above) | 17 of 24 |
+| Today's line, with their quoted yes also among the memories the briefing shows | 11 of 16 |
+| The wake tool's own description says automatic sorting is the person's choice | 2 of 16 |
+| The briefing's line as a plain fact, with no order and no scripted sentence | 4 of 16 |
+
+Every skip read gives the same reason: "you didn't ask for it". Claude looks for the request in the person's own messages and setup text, and nothing the server says counts as one.
+At 17 of 24 from the briefing and 1 in 12 from the repeat, about 73% of nights would run in chats that save something, under the bar's 80%.
+
+Today's line did better here (17 of 24) than in `../night-question`'s practice (8 of 18). Those messages were impersonal, these are personal.
+Small numbers, one model, one day.

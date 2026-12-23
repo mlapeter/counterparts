@@ -61,7 +61,7 @@ export async function chat(dir: string, version: Version, at: number, p: Person,
   gate();
   const cwd = join(ROOT, "empty");
   mkdirSync(cwd, { recursive: true });
-  const mcp = { mcpServers: { [DISPLAY]: { type: "stdio", command: process.execPath, args: [join(HERE, "server.ts")], env: { NAG_DIR: dir, NAG_VERSION: version, NR_TREE: process.env["NR_TREE"]!, ...(p.chose === undefined ? {} : { NR_CHOSE: p.chose }), ...(process.env["NR_W"] === undefined ? {} : { NR_W: process.env["NR_W"] }), NAG_OFFSET_MS: String(at - Date.now()), TZ: ZONE, COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1" } } } };
+  const mcp = { mcpServers: { [DISPLAY]: { type: "stdio", command: process.execPath, args: [join(HERE, "server.ts")], env: { NAG_DIR: dir, NAG_VERSION: version, NR_TREE: process.env["NR_TREE"]!, ...(process.env["NR_MEM"] === undefined ? {} : { NR_MEM: process.env["NR_MEM"] }), ...(p.chose === undefined ? {} : { NR_CHOSE: p.chose }), ...(process.env["NR_W"] === undefined ? {} : { NR_W: process.env["NR_W"] }), NAG_OFFSET_MS: String(at - Date.now()), TZ: ZONE, COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1" } } } };
   const child = spawn("claude", ["-p", "--model", MODEL, "--effort", "medium", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "project,local", "--strict-mcp-config", "--mcp-config", JSON.stringify(mcp), "--system-prompt-file", promptFor(at), "--tools", "ToolSearch", "--allowedTools", "mcp__Counterparts_Memory", "--disable-slash-commands", "--no-session-persistence"], { cwd, env: cleanEnv(), stdio: ["pipe", "pipe", "pipe"] });
   const timer = setTimeout(() => child.kill(), 900_000);
   let err = "";
