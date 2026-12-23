@@ -1,7 +1,7 @@
 /**
  * Undoing a forget on /try/, through its real doors with a scripted model and the real engine: the memory comes back with
  * the earlier versions the forget took along, each marked as it was; a second forget takes them all again and the timer
- * erases them.
+ * erases them. And the log's steps after a forget: each keeps what it did, in fixed words, with none of the memory's.
  *
  * Hermetic: a temp root per test, removed after; a stub spawner; every word is invented.
  */
@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { openDb } from "../../src/core/store/db.js";
 import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
-import { DEMO_FRAME, solveProof } from "../src/demo.js";
+import { DEMO_FRAME, DEMO_STEP_WORDS, solveProof } from "../src/demo.js";
 import { memoryMailer } from "../src/egress.js";
 import { ScriptedModel } from "../src/model.js";
 import { listen, tempRoot } from "./helpers.js";
@@ -213,5 +213,29 @@ describe("undoing a forget", () => {
 
   test("the instructions say so", () => {
     assert.ok(DEMO_FRAME.includes("Deleting a memory takes its earlier versions with it, and undoing that delete (within 24 hours) brings them back with it, still marked replaced or corrected."));
+  });
+});
+
+describe("the log's steps after a forget", () => {
+  test("a feeling noted, a changed mark and an undo keep what they did, and no word of the memory stays", async () => {
+    const v = await visitor();
+    const TEXT = "They sing in the Marrowfield choir on Tuesdays.";
+    const id = kept(await v.say("Choir on Tuesdays.", remember({ text: TEXT })))[0]!.id;
+    await v.say("It makes me happy.", recall(id), remember({ text: undefined, about: undefined, feelingsNow: [`${id}: owner: happy (strong) — it cheers them up`] }));
+    await v.say("It's about all of us.", recall(id), remember({ text: undefined, about: undefined, remark: { id, about: "world", why: "It is the choir's." } }));
+    await v.say("Forget it.", recall(id), forget(id));
+    await v.say("Bring it back.", undo(id));
+    const steps = async (): Promise<[string, string][]> => ((await v.go("/demo/state"))["allSteps"] as { tool: string; summary: string }[]).filter((s) => s.tool !== "recall").map((s) => [s.tool, s.summary]);
+    assert.deepEqual((await steps()).at(-1), ["delete_memory", `brought back: ${TEXT}`]);
+    await v.say("Forget it for good.", recall(id), forget(id));
+    assert.deepEqual(await steps(), [
+      ["remember", DEMO_STEP_WORDS.forgottenSince],
+      ["remember", `noted how it feels now: ${DEMO_STEP_WORDS.forgottenSince}`],
+      ["remember", `changed who a memory is about: ${DEMO_STEP_WORDS.forgottenSince}`],
+      ["delete_memory", DEMO_STEP_WORDS.forgotOne],
+      ["delete_memory", "brought back: a memory"],
+      ["delete_memory", DEMO_STEP_WORDS.forgotOne],
+    ]);
+    await v.nowhere("Marrowfield");
   });
 });

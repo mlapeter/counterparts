@@ -980,6 +980,10 @@ export const DEMO_STEP_WORDS = {
   /** TRY3: a step whose memory was forgotten later: its words go from the log at once. */
   forgottenSince: "a memory since forgotten",
   forgotOne: "forgot a memory",
+  /** What a step of the log says it did before the memory's own words: kept when those go (`forgetInLog`), so the page still counts it as what it was. */
+  feelsNow: "noted how it feels now: ",
+  aboutChanged: "changed who a memory is about: ",
+  broughtBack: "brought back: ",
 } as const;
 
 /**
@@ -1840,7 +1844,7 @@ export function demoStepsFull(
         if (done === null && felt !== undefined) {
           // The settle refused, a feeling now beside it recorded: that is what the call did.
           const was = felt === null ? null : listed(felt);
-          push({ tool: "remember", ok: true, summary: `noted how it feels now: ${was === null ? "a memory" : oneLine(was, 200)}`, note: settleWords(refused, upToDate) }, was === null ? null : felt);
+          push({ tool: "remember", ok: true, summary: `${DEMO_STEP_WORDS.feelsNow}${was === null ? "a memory" : oneLine(was, 200)}`, note: settleWords(refused, upToDate) }, was === null ? null : felt);
         } else if (done === null) push({ tool: "remember", ok: false, ...(upToDate ? { neutral: true as const } : {}), summary: settleWords(refused, upToDate) });
         else if (done.how === "open") push({ tool: "remember", ok: true, summary: "kept both memories: it can't tell yet which one holds", settled: "open" });
         else {
@@ -1857,7 +1861,7 @@ export function demoStepsFull(
         if (r?.["ok"] !== true) push({ tool: "remember", ok: false, summary: DEMO_STEP_WORDS.remarkFailed });
         else {
           const was = id === null ? null : listed(id);
-          push({ tool: "remember", ok: true, summary: `changed who a memory is about: ${was === null ? "a memory" : oneLine(was, 200)}` }, was === null ? null : id);
+          push({ tool: "remember", ok: true, summary: `${DEMO_STEP_WORDS.aboutChanged}${was === null ? "a memory" : oneLine(was, 200)}` }, was === null ? null : id);
         }
       } else if (obj(s["feelingsNow"]) !== null) {
         const now = obj(s["feelingsNow"]);
@@ -1866,7 +1870,7 @@ export function demoStepsFull(
         else {
           const id = memId(first?.["id"]);
           const was = id === null ? null : listed(id);
-          push({ tool: "remember", ok: true, summary: `noted how it feels now: ${was === null ? "a memory" : oneLine(was, 200)}` }, was === null ? null : id);
+          push({ tool: "remember", ok: true, summary: `${DEMO_STEP_WORDS.feelsNow}${was === null ? "a memory" : oneLine(was, 200)}` }, was === null ? null : id);
         }
       } else if (reason === "remove-moved") {
         // A delete sent through remember: on this host it is delete_memory's, and nothing was deleted.
@@ -1893,7 +1897,7 @@ export function demoStepsFull(
       else if (!c.ok || s["ok"] !== true) push({ tool: "delete_memory", ok: false, summary: DEMO_STEP_WORDS.deleteFailed });
       else {
         const what = typeof title === "string" && title.trim().length > 0 ? oneLine(title, 200) : "a memory";
-        push({ tool: "delete_memory", ok: true, summary: c.input["undo"] === true ? `brought back: ${what}` : `forgot: ${what}` }, memId(c.input["id"]));
+        push({ tool: "delete_memory", ok: true, summary: c.input["undo"] === true ? `${DEMO_STEP_WORDS.broughtBack}${what}` : `forgot: ${what}` }, memId(c.input["id"]));
       }
     } else if (c.name === "meet") {
       // TRY7: the first meeting's answers are keeps, shown as ordinary ones; reading the script, later, skipped and
@@ -2924,7 +2928,7 @@ export class Demo {
           at,
         );
       });
-      const forgot = full.flatMap((x) => (x.step.tool === "delete_memory" && x.step.ok && !x.step.summary.startsWith("brought back:") && x.shows !== null ? [x.shows] : []));
+      const forgot = full.flatMap((x) => (x.step.tool === "delete_memory" && x.step.ok && !x.step.summary.startsWith(DEMO_STEP_WORDS.broughtBack) && x.shows !== null ? [x.shows] : []));
       for (const id of forgot) this.forgetInLog(v.person_id, id);
       const steps = this.db
         .all<{ step: string }>("SELECT step FROM step_log WHERE person_id = ? AND conversation = ? AND turn = ? ORDER BY n", v.person_id, conversation, turn)
@@ -2976,7 +2980,8 @@ export class Demo {
 
   /**
    * A forgotten memory's words leave the log at once (TRY3): each step whose summary shows them keeps its place, tool,
-   * ok and outcome (ids and codes), in fixed words; the last turn's `steps` too.
+   * ok and outcome (ids and codes), in fixed words that still say what it did (a feeling noted, a mark changed, an undo);
+   * the last turn's `steps` too.
    */
   private forgetInLog(personId: string, id: string): void {
     const rows = this.db.all<{ rowid: number; step: string }>("SELECT rowid, step FROM step_log WHERE person_id = ? AND shows = ?", personId, id);
@@ -2987,7 +2992,10 @@ export class Demo {
       } catch {
         step = { tool: "remember", ok: true, summary: "" };
       }
-      const plain: DemoStep = { ...step, summary: step.tool === "delete_memory" ? DEMO_STEP_WORDS.forgotOne : DEMO_STEP_WORDS.forgottenSince };
+      const { feelsNow, aboutChanged, broughtBack, forgotOne, forgottenSince } = DEMO_STEP_WORDS;
+      const did = [feelsNow, aboutChanged].find((w) => step.tool === "remember" && step.summary.startsWith(w)) ?? "";
+      const summary = step.tool !== "delete_memory" ? `${did}${forgottenSince}` : step.summary.startsWith(broughtBack) ? `${broughtBack}a memory` : forgotOne;
+      const plain: DemoStep = { ...step, summary };
       this.db.run("UPDATE step_log SET step = ?, shows = NULL WHERE rowid = ?", JSON.stringify(plain), r.rowid);
     }
   }
