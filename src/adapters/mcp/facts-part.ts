@@ -189,7 +189,12 @@ export function partFinder(input: PartInput): (summary: string, matched: Readonl
   const rewritten = (id: string, fold: ContradictionRow | undefined): boolean => fold !== undefined && store.versions(id).some((v) => v.archived_at > fold.created_at);
 
   /** This asker may see it, and nothing it was made from is gone. */
-  const open = (id: string): boolean => sourcesStand(id) && (input.mayShow === undefined || input.mayShow(id));
+  const opens = new Map<string, boolean>();
+  const open = (id: string): boolean => {
+    const known = opens.get(id) ?? (sourcesStand(id) && (input.mayShow === undefined || input.mayShow(id)));
+    opens.set(id, known);
+    return known;
+  };
 
   /**
    * Saved after `than`, and not about a time well before `than` was learned.
