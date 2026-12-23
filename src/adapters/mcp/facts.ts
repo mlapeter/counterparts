@@ -140,7 +140,7 @@
  *        newer answer) stands over reads by its own status, not as replaced:
  *        `plan: "draft by 04-15" (due 04-15, learned 03-01), closed 04-01 · mem_…`,
  *        `asked: "…" (learned 05-01), closed 05-02 · mem_…`; a proposal made a
- *        plan, `proposed: …, planned <date>`. "closed", not "done": the newer
+ *        plan, `proposed: …, became a plan <date>`. "closed", not "done": the newer
  *        one may be a refusal, a cancellation or "moot" (review of #995). A
  *        matched one more than one link down the chain is listed too.
  *        A part a dream fold gathered is not replaced: `part: "no shellfish,
@@ -548,7 +548,7 @@ export interface EarlierVersion {
    * not `earlier … changed`. Only when its status and the status of the
    * memory that holds over it differ that way.
    */
-  readonly then?: { readonly label: "plan" | "proposed" | "asked"; readonly verb: "closed" | "planned"; readonly on: string };
+  readonly then?: { readonly label: "plan" | "proposed" | "asked"; readonly verb: "closed" | "became a plan"; readonly on: string };
 }
 
 /**
@@ -2318,7 +2318,8 @@ function factItem(
         !(learned.length === 10 && day > learned);
       return { label: was === "planned" ? "plan" : "proposed", verb: "closed", on: own ? day : learned };
     }
-    if (was === "proposed" && now === "planned") return { label: "proposed", verb: "planned", on: learned };
+    // "planned <date>" read as a plan FOR that day (2026-12-23).
+    if (was === "proposed" && now === "planned") return { label: "proposed", verb: "became a plan", on: learned };
     return undefined;
   };
   /** The line for the memory a settled `changed` pair is over (`id`). */

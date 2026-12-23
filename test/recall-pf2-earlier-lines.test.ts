@@ -215,7 +215,7 @@ describe("part 3: a status-differing pair reads for what it is", () => {
     expect(line).toContain("closed 09-25");
   });
 
-  test("proposed → planned: `proposed: …, planned <date>`", async () => {
+  test("proposed → planned: `proposed: …, became a plan <date>`", async () => {
     const c = brain();
     const prop = c.store.put({ type: "memory", kind: "fact", title: "Maybe a zqcabin weekend in November", body: "Proposed a zqcabin weekend sometime in November.", status: "proposed" });
     const plan = c.store.put({ type: "memory", kind: "fact", title: "Cabin weekend booked", body: "The cabin weekend is booked for the second weekend.", status: "planned" });
@@ -223,7 +223,7 @@ describe("part 3: a status-differing pair reads for what it is", () => {
     const answer = await recall(c, "zqcabin");
     const line = block(answer, plan).find((l) => l.includes(prop)) ?? "";
     expect(line.trimStart().startsWith("proposed: ")).toBe(true);
-    expect(line).toContain("planned 10-03");
+    expect(line).toContain("became a plan 10-03");
   });
 
   test("a repeat's anchor is never shown as due", async () => {
