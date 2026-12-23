@@ -1,6 +1,6 @@
 /** The commands on what the self holds and dreams: `dream`, `settle`, `about`, `core`, `claims-era`, `self-page` and the night's `catch-up` (moved out of `commands.ts`, 2026-10-11). */
 import { existsSync } from "node:fs";
-import { localDate } from "../../core/time.js";
+import { localDate, readableDate } from "../../core/time.js";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { Counterpart } from "../../core/counterpart.js";
@@ -524,8 +524,16 @@ function sayShown(counterpart: Counterpart, io: Io, id: string, name: string): n
   const quiet = quietPeople(store);
   const q = quiet.get(id);
   if (q?.state === "waiting") {
-    io.out(`${name}'s card still isn't shown: ${whyQuiet(store, q)}`);
-    if (!q.read) io.out(`  ${q.loss.length === 0 ? "To show it before then" : `If ${name} hasn't died and nothing has ended, say so`}: counterparts person-cards-show unhide ${name} --not-a-loss`);
+    if (q.read) io.out(`${name}'s card still isn't shown: ${whyQuiet(store, q)}`);
+    else {
+      // Whoever reads this may have just lost someone.
+      const when = cardsWriting(store) === "on" ? "until I've read it properly tonight" : "until I've read it properly, once card writing is on (counterparts dream --cards on)";
+      const days = [...new Set(q.loss.flatMap((x) => store.row(x)?.learned_on ?? []))].sort();
+      const said = days.length === 0 ? "Something you told me" : `Something you told me on ${days.map((d) => readableDate(d)).join(" and ")}`;
+      io.out(q.loss.length === 0 && q.held ? `${name}'s card is put away since a memory was erased, until I've read something newer. You don't need to do anything.` : `${said} sounded like a loss, so ${name}'s card is put away ${when}. You don't need to do anything.`);
+      io.out(`If I've misunderstood: counterparts person-cards-show unhide ${name} --not-a-loss`);
+      if (q.loss.length > 0) io.out(`  (${q.loss.join(", ")})`);
+    }
     return EXIT.refused;
   }
   if (readPersonCard(store, id, { quiet }) === null) {
@@ -549,7 +557,7 @@ function whyQuiet(store: Counterpart["store"], q: Quiet): string {
   return `${lossTold(store, q)}. The next night reads it${cardsWriting(store) === "on" ? "" : ", but card writing is off here (counterparts dream --cards on)"}.`;
 }
 
-const lossTold = (store: Counterpart["store"], q: Quiet): string => `something told since looks like a death or an ending (${q.loss.map((id) => `${store.row(id)?.learned_on ?? "no date"}, ${id}`).join("; ")})`;
+const lossTold = (store: Counterpart["store"], q: Quiet): string => `something told ${q.loss.length === 0 ? "in confidence, or since deleted, " : ""}sounded like a loss${q.loss.length === 0 ? "" : ` (${q.loss.map((id) => `${store.row(id)?.learned_on ?? "no date"}, ${id}`).join("; ")})`}`;
 
 /** A card row's name and other names, lower case. */
 function nameOf(row: { readonly meta: string } | undefined): string[] {

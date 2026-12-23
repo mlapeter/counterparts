@@ -9,7 +9,9 @@
   message that looks like a death, a break-up or a divorce hides that person's card, and what other cards
   say of them, until a night has read it. Say "don't bring her up again" or "don't bring her up tonight", and she is out
   of sight at once, for as long as you said; "you can mention her again" brings her back, and so do
-  `counterparts person-cards-show hide <name>` and `unhide <name>` by hand. **Before going back to a version older than this one, run
+  `counterparts person-cards-show hide <name>` and `unhide <name>` by hand. If a card was hidden
+  for something that wasn't a loss, `unhide <name> --not-a-loss` brings it back before the night does;
+  `counterparts person-cards-show` lists who is hidden and why. **Before going back to a version older than this one, run
   `counterparts person-cards-show clear`:** older versions would treat the cards' facts as ordinary
   memories. It erases those facts and keeps the memories they came from.
   Undoing a night's dream puts its cards back as they were; `counterparts dream --undo-cards` does it for

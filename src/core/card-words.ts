@@ -97,7 +97,7 @@ const KIN: Readonly<Record<string, string>> = {
   partner: "wife|husband|partner|girlfriend|boyfriend|spouse|fianc[ée]e?",
   "former-partner": "ex(?:-(?:wife|husband|partner|girlfriend|boyfriend))?",
   parent: "mother|father|mom|mum|mam|mamma|mama|papa|dad|daddy|parents?",
-  sibling: "brothers?|sisters?|twin",
+  sibling: "brothers?|sisters?|bro|sis|twin",
   grandparent: "grand(?:mother|father|ma|pa|dad|mum|mom|parents?)|nan|nana|gran|granny",
   grandchild: "grand(?:son|daughter|child|children|kids?)",
   relative: "aunt|auntie|uncle|cousin|niece|nephew",
@@ -140,9 +140,9 @@ function markWhom(text: string, whom: Whom): string {
   }
   // "Dad died" is mine; "his dad" and "Rurik's Dad" are somebody else's.
   const bare = whom.role === "parent" ? "Dad|Daddy|Mum|Mom|Mam|Mamma|Mama|Papa|Mother|Father" : whom.role === "grandparent" ? "Gran|Granny|Nan|Nana|Grandma|Grandpa|Grandad|Granddad|Grandmother|Grandfather" : null;
-  if (bare !== null) t = t.replace(new RegExp(`(?<![\\p{L}]|(?:'s|\\b(?:[Hh]is|[Hh]er|[Tt]heir|[Yy]our|[Tt]he|[Aa]|[Mm]y|[Oo]ur)) )(?:${bare})(?![\\p{L}]|-in-law)`, "gu"), P);
+  if (bare !== null) t = t.replace(new RegExp(`(?<![\\p{L}]|(?:'s|\\b(?:his|her|their|your|the|a|an|my|our|step)) (?:\\p{L}+ )?)(?:${bare})(?![\\p{L}]|-in-law)`, "giu"), P);
   const before = whom.before ?? "";
-  if (!t.includes(P) && before.length > 0 && SPOKEN_OF.test(t) && markPerson(before, whom.names).includes(P)) t = `${P}. ${t}`;
+  if (!t.includes(P) && before.length > 0 && SPOKEN_OF.test(t) && markPerson(before, whom.names).includes(P)) t = `${P}. ${t.replace(/\b(?:he|she|him)\b/giu, P)}`;
   return t;
 }
 
@@ -240,7 +240,7 @@ export function saysEnded(text: string, names: Iterable<string>): boolean {
 
 /** Said of nobody's death. */
 const NO_DEATH =
-  /\b(?:dead[ -](?:tired|set|serious|ends?|line|on|easy|quiet|weight|to me)|dying(?:-| to\b| of (?:laughter|boredom|curiosity|hunger|thirst))|died (?:laughing|of (?:laughter|embarrassment|boredom))|(?:nearly|almost) (?:died|killed)|(?:scared|bored|tickled|worked|starved|frozen) to death|(?:phone|battery|laptop|engine|car|van|bike|wi-?fi|signal|line|plant|plants|goldfish|fish)(?: has| had| just| is| was|'s)* (?:died|dead|dying|gone)|(?:to|at) (?:a|any|every|each|another|many|all) (?:\p{L}+ )?(?:funeral|wake|burial|memorial)s?|funerals|life(?:'s)? (?:is|was|goes|story|jacket)|time of (?:his|her|their|my) life)\b/giu;
+  /\b(?:dead[ -](?:tired|set|serious|ends?|line|on|easy|quiet|weight|to me)|dying(?:-| to\b| of (?:laughter|boredom|curiosity|hunger|thirst))|died (?:laughing|of (?:laughter|embarrassment|boredom))|(?:nearly|almost) (?:died|killed)|(?:scared|bored|tickled|worked|starved|frozen) to death|(?<!\b(?:on|in|with|by|under|near|from|inside|behind) (?:his|her|the|a|my|their|our|that) (?:\p{L}+ )?)(?:phone|battery|laptop|engine|car|van|bike|wi-?fi|signal|line|plant|plants|goldfish|fish)(?: has| had| just| is| was|'s)* (?:died|dead|dying|gone)|(?:to|at) (?:a|any|every|each|another|many|all) (?:\p{L}+ )?(?:funeral|wake|burial|memorial)s?|funerals|life(?:'s)? (?:is|was|goes|story|jacket)|time of (?:his|her|their|my) life)\b/giu;
 const DEATH_VERB = "(?:died|dies|dead|deceased|dying|passed|killed|murdered|drowned|gone|buried|cremated|didn't make it|did not make it|took (?:his|her|their) own life|hanged)";
 const DEATH = new RegExp(
   `\\b(?:die[ds]?|dying|dead|death|deceased|killed|suicide|murdered|drowned|(?:took|taken|taking|ended|ending) (?:his|her|their)(?: own)? life|funeral|burial|buried|cremat\\p{L}+|ashes|memorial|obituar\\p{L}+|eulog\\p{L}+|grave(?:side|stone|yard)?|coffin|hospice|life support|(?:did not|didn't|won't|will not) make it|(?:couldn't|could not) (?:save|be saved)|no longer with us|in heaven|rest in peace|widow\\p{L}*|mourn\\p{L}*|griev\\p{L}*|grief|(?:lost|losing|lose) (?:${P}|him|her)(?! (?:in the (?:crowd|dark|shop|store|park|game)|at (?:chess|cards)))|passed(?= (?:away|on|last|this|in|at|peacefully|suddenly|quietly|yesterday|today|after)\\b|\\s*[.,;!?]|$))(?![\\p{L}])|(?:${P}|\\b(?:he|she))(?:'s| is| was)(?: \\p{L}+ly| just| really)? gone(?! (?:to|for|on|into|off|back|home|out|\\p{L}+ing)\\b)`,

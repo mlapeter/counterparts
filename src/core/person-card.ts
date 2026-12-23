@@ -379,8 +379,9 @@ export function quietPeople(store: CardStore, opts: { readonly atStart?: boolean
  */
 export function clearGuess(store: Store, personId: string): void {
   const q = quietPeople(store).get(personId);
-  if (q === undefined || q.read || (q.loss.length === 0 && !q.held)) return;
   const rec = cardRecord(store, personId);
+  // Whatever is left of why: it may have been told in confidence, or be gone.
+  if (q === undefined || q.read || (q.loss.length === 0 && (rec.over === null || rec.over.how === "no"))) return;
   const at = Object.fromEntries(q.loss.flatMap((id) => (store.row(id) === undefined ? [] : [[id, store.row(id)?.content_hash as string]])));
   store.setMeta(`${PERSON_CARD_PREFIX}${personId}`, JSON.stringify({ ...rec, over: { how: "no", sure: true, at: { ...(rec.over?.at ?? {}), ...at } } } satisfies CardRecord));
 }

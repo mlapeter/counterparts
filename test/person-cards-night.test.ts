@@ -1116,31 +1116,34 @@ describe("the rule follows the person (decisions 21 to 23)", () => {
     return { code: await cliRun(["remove", "--dir", dir, "--confirm", "--", id], { io, env: {} }), said: said.join("\n") };
   };
 
-  for (const known of [true, false]) {
-    test(`a wrong guess, ${known ? "after a night that wasn't asked" : "the same day"}: listed with why, and unhide brings them back`, async () => {
+  for (const nights of [0, 1, 2, 4]) {
+    test(`a wrong guess told in confidence, ${String(nights)} nights on: listed with why, and unhide brings them back`, async () => {
       const { id } = await close("Wennick", "friend", "My friend Wennick keeps geese by the canal.");
       const why = await remember("Between us: Wennick is grieving his grandmother.");
       expect(card(id)).toBeNull();
-      if (known) {
+      for (let i = 0; i < nights; i++) {
         await night(() => ({ people: [] }));
+        nextDay();
+        await remember(`Halvard mended a net on day ${String(i)} of the fair.`);
         expect(card(id)).toBeNull();
       }
       const list = (await show()).said;
       expect(list).toContain("Wennick");
-      expect(list).toContain("looks like a death or an ending");
+      expect(list).toContain("sounded like a loss");
       expect(list).toContain(why);
       expect(list).not.toContain("grandmother");
       // Never on the plain word: it might be a real one.
       const plain = await show("unhide", "Wennick");
       expect(plain.code).not.toBe(0);
       expect(plain.said).toContain(why);
+      expect(plain.said).toContain("You don't need to do anything.");
       expect(plain.said).toContain("--not-a-loss");
       expect(card(id)).toBeNull();
       const un = await show("unhide", "Wennick", "--not-a-loss");
       expect(un).toMatchObject({ code: 0 });
       expect(un.said).toContain("is shown again");
       expect(texts(id).length).toBe(1);
-      expect((await show()).said).not.toContain("looks like");
+      expect((await show()).said).not.toContain("sounded like");
       nextDay();
       await night(() => ({ people: [] }));
       expect(texts(id).length).toBe(1);

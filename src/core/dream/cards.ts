@@ -475,7 +475,7 @@ function spokenOf(store: Store, id: string): boolean {
   return cardPeople(store).some((p) => cardRecord(store, p).facts.some((f) => speaksOfQuiet(store, q, p, store.row(f)?.body ?? "", { from: cardFactOf(store.row(f))?.sources ?? [], at: 0, best: false }) !== null));
 }
 
-/** What told of an ending, as it stands now: reworded, the same memory; replaced, the newer one; deleted, nothing. */
+/** What told of an ending, as it stands now: reworded, the same memory; replaced, the newer one; deleted, nothing. One told in confidence stays named here, for the owner's own list; the night isn't shown it. */
 function standsNow(store: Store, night: Night, at: SourcesAt): SourcesAt {
   const out: Record<string, string> = {};
   for (const id of Object.keys(at)) {
@@ -486,7 +486,7 @@ function standsNow(store: Store, night: Night, at: SourcesAt): SourcesAt {
       now = next;
     }
     const row = store.row(now);
-    if (row !== undefined && !night.checks.gone(now) && !night.checks.confided(now)) out[now] = row.content_hash;
+    if (row !== undefined && !night.checks.gone(now)) out[now] = row.content_hash;
   }
   return out;
 }
