@@ -11,7 +11,6 @@
  * READS ONLY: no fire, no plain beat, no use credited, no ledger row. The same fences as before (`readCues`): a closed
  * folder's are neither listed nor counted.
  */
-import { stems } from "./counterpart-wake-news.js";
 import type { Cue } from "./counterpart-wake-shape.js";
 import { COMING_UP_AHEAD } from "./self/tunables.js";
 import { addDays, aheadKey } from "./time.js";
@@ -25,19 +24,28 @@ export const bySoonest =
 /** Neither due today nor past: what the look-ahead and the handles' cap are about. */
 export const isAhead = (c: Cue): boolean => !c.today && !c.past;
 
+/** Words that make no difference to which plan a title names. Few: his, her, to and from all can. */
+const LITTLE = new Set(["the", "is", "are", "on"]);
+
+/** A title's words in order, for `samePlan`: every script, any length, punctuation off their ends, without `LITTLE`. */
+const planWords = (title: string): string =>
+  title
+    .normalize("NFC")
+    .toLowerCase()
+    .split(/[\s\u2013\u2014]+/u)
+    .map((w) => w.replace(/^[.,;:!?"'()\u2018-\u201d\u2026]+|[.,;:!?"'()\u2018-\u201d\u2026]+$/gu, ""))
+    .filter((w) => w.length > 0 && !LITTLE.has(w))
+    .join(" ");
+
 /**
- * One plan saved twice, by its titles: for the same date and as often, every word of the shorter in the longer (two or
- * more, none that only says when), and no number in one that the other has differently ("the 9:05 train", "the 17:30").
+ * One plan saved twice, by its titles: for the same date and as often, the same words in the same order (`planWords`). A
+ * word more or another order can be another plan ("for Mia", "for Mia's brother"; "Boston to Denver", "Denver to
+ * Boston"), and a title cut short can hide one: then both are named.
  */
 function samePlan(a: Cue, b: Cue): boolean {
-  if (a.due !== b.due || a.every !== b.every) return false;
-  const [x, y] = [stems(a.title), stems(b.title)];
-  const [few, many] = x.size <= y.size ? [x, y] : [y, x];
-  if (few.size < 2 || [...few].some((w) => !many.has(w))) return false;
-  const inDate = new Set((a.due ?? "").match(/\d+/g)?.map(Number));
-  const numbers = (t: string): string => [...new Set(t.match(/\d+/g)?.map(Number))].filter((n) => !inDate.has(n)).sort((p, q) => p - q).join(" ");
-  const [n, m] = [numbers(a.title), numbers(b.title)];
-  return n === "" || m === "" || n === m;
+  if (a.due !== b.due || a.every !== b.every || a.title.endsWith("\u2026") || b.title.endsWith("\u2026")) return false;
+  const words = planWords(a.title);
+  return words.length > 0 && words === planWords(b.title);
 }
 
 /**

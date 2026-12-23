@@ -95,7 +95,7 @@ function strengthOf(store: Pick<Store, "feelingsFor">, row: MemoryRow): number {
 /** A word, for these reads: letters only, `WORD_MIN` or more. */
 const WORD = new RegExp(`[a-z]{${String(SHAPE.WORD_MIN)},}`, "g");
 /** A row's words as stems, three letters or more, no digits. */
-export function stems(text: string): Set<string> {
+function stems(text: string): Set<string> {
   return new Set((text.toLowerCase().match(WORD) ?? []).filter((w) => !NOT_WORDS.has(w)).map(stemTerm));
 }
 /** Words that say when, or nothing: never what an item is about. */
