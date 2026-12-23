@@ -1,0 +1,806 @@
+[
+ {
+  "pair": "p01",
+  "lost": [
+   {
+    "what": "The Corsa has been scrapped",
+    "lasting": false,
+    "elsewhere": "mem_4f17d3b9fc42"
+   },
+   {
+    "what": "Nan's op is a cataract op",
+    "lasting": true,
+    "elsewhere": "mem_61698be4cde1"
+   },
+   {
+    "what": "The assistant had flagged both lifts to Rhys",
+    "lasting": false,
+    "elsewhere": "epi_f5dac8edca3b"
+   }
+  ],
+  "outdated": [
+   {
+    "quote": "lifts for nan's op Tue 10 Nov and getting to the AM2 are open",
+    "why": "2026-11-09 10:30: \"dad's lending me his car for the day\", so the lift for nan's op was no longer open (the AM2 part still was)",
+    "from_old": true
+   }
+  ]
+ },
+ {
+  "pair": "p02",
+  "lost": [
+   {
+    "what": "Dad lent Rhys his car for Tue 10 Nov",
+    "lasting": false,
+    "elsewhere": "mem_1ef41400c1aa"
+   },
+   {
+    "what": "Nan had to be there by 8:30am",
+    "lasting": false,
+    "elsewhere": "mem_1ef41400c1aa"
+   },
+   {
+    "what": "Nan was allowed a light breakfast",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The op was on Tue 10 Nov",
+    "lasting": false,
+    "elsewhere": "mem_61698be4cde1"
+   },
+   {
+    "what": "The Fiesta came from Clive for £1,700",
+    "lasting": true,
+    "elsewhere": "mem_cb5422b2519e"
+   },
+   {
+    "what": "Dad's loan might pay for the Fiesta",
+    "lasting": false,
+    "elsewhere": "mem_cb5422b2519e"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p03",
+  "lost": [
+   {
+    "what": "The sill was rotten right through to the floor (why it was scrapped)",
+    "lasting": false,
+    "elsewhere": "mem_bc7a7fd49ccf"
+   },
+   {
+    "what": "The fix would have been £700+",
+    "lasting": false,
+    "elsewhere": "mem_bc7a7fd49ccf"
+   },
+   {
+    "what": "The Morriston mechanic said he'd 'be robbing me' to do it",
+    "lasting": false,
+    "elsewhere": "epi_fea4746da68e"
+   },
+   {
+    "what": "Pickup from the mechanic on 6 Nov was cancelled",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Car insurance is paid monthly until March",
+    "lasting": true,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p04",
+  "lost": [
+   {
+    "what": "The repairs were for the failed MOT",
+    "lasting": false,
+    "elsewhere": "mem_3410837b000e"
+   },
+   {
+    "what": "First garage quoted £420",
+    "lasting": false,
+    "elsewhere": "mem_edb27c9b7de2"
+   },
+   {
+    "what": "The Morriston mechanic had said £310 all in",
+    "lasting": false,
+    "elsewhere": "mem_00b050a2e50e"
+   },
+   {
+    "what": "The car was to be ready Friday 6 Nov",
+    "lasting": false,
+    "elsewhere": "mem_ae2ebf1b4060"
+   },
+   {
+    "what": "The mechanic is a man with a shed",
+    "lasting": false,
+    "elsewhere": "epi_5007f1bfec42"
+   },
+   {
+    "what": "Owain is Rhys's brother",
+    "lasting": true,
+    "elsewhere": "mem_9dba5b85fbb1"
+   },
+   {
+    "what": "Rhys worried the price might creep up and asked what to get in writing",
+    "lasting": false,
+    "elsewhere": "epi_5007f1bfec42"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p05",
+  "lost": [
+   {
+    "what": "The Corsa is a 2011 model",
+    "lasting": true,
+    "elsewhere": "epi_b247212b2bca"
+   },
+   {
+    "what": "The Corsa has 118k miles on it",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Rhys bought it for £1100 two years ago",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "It failed its MOT on Sat 31 Oct",
+    "lasting": false,
+    "elsewhere": "epi_b247212b2bca"
+   },
+   {
+    "what": "The faults: a rear spring, two tyres, welding on the sill",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The first garage is by the retail park",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Rhys needs a car for work because the vans are full",
+    "lasting": true,
+    "elsewhere": "mem_a769fba67c3d"
+   },
+   {
+    "what": "The bus from nan's gets Rhys in about 20 minutes late",
+    "lasting": true,
+    "elsewhere": "mem_d20012d41df2"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p06",
+  "lost": [
+   {
+    "what": "Owain is Rhys's brother",
+    "lasting": true,
+    "elsewhere": "mem_77dbe2a18ce7"
+   },
+   {
+    "what": "First garage quoted £420",
+    "lasting": false,
+    "elsewhere": "mem_e2956a4ae96a"
+   },
+   {
+    "what": "The mechanic is 'very much a man in a shed'",
+    "lasting": false,
+    "elsewhere": "epi_f4e07d391c9a"
+   },
+   {
+    "what": "Rhys worried the price could turn into £500 and asked what to get in writing",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Advice: text to confirm the price, and a call before any extra work",
+    "lasting": false,
+    "elsewhere": "epi_f4e07d391c9a"
+   },
+   {
+    "what": "Advice: use the fail sheet and ask for the old parts",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p07",
+  "lost": [
+   {
+    "what": "The AM2 is the final practical assessment of Rhys's electrical apprenticeship",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "It lasts about two and a half days, being watched while wiring",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Rhys is fine on installation",
+    "lasting": true,
+    "elsewhere": "mem_a769fba67c3d"
+   },
+   {
+    "what": "Under time pressure Rhys second-guesses and goes back over tests already done",
+    "lasting": true,
+    "elsewhere": "mem_0440ebefccd4"
+   },
+   {
+    "what": "Rhys asked for a two-week evening revision plan",
+    "lasting": false,
+    "elsewhere": "mem_0440ebefccd4"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p08",
+  "lost": [
+   {
+    "what": "The Uplands flat was £750 a month",
+    "lasting": false,
+    "elsewhere": "mem_ea1a1901aee7"
+   },
+   {
+    "what": "It was one bed, first floor, with no parking",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The viewing was at 5:30pm",
+    "lasting": false,
+    "elsewhere": "epi_bfcf56ed39ba"
+   },
+   {
+    "what": "They have never rented before",
+    "lasting": true,
+    "elsewhere": "mem_ec86bc81e53f"
+   },
+   {
+    "what": "They have about £1,900 between them for upfront costs",
+    "lasting": true,
+    "elsewhere": "mem_ea1a1901aee7"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p09",
+  "lost": [
+   {
+    "what": "The op had been moved from Thu 5 Nov",
+    "lasting": false,
+    "elsewhere": "mem_393b130855ec"
+   },
+   {
+    "what": "It was at 8:30am",
+    "lasting": false,
+    "elsewhere": "mem_1ef41400c1aa"
+   },
+   {
+    "what": "This was nan's first eye (first cataract op)",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "The move was because the surgeon was ill",
+    "lasting": false,
+    "elsewhere": "epi_5007f1bfec42"
+   },
+   {
+    "what": "Rhys was doing the lifts",
+    "lasting": false,
+    "elsewhere": "mem_aa24aa376e59"
+   },
+   {
+    "what": "Rhys needed to swap the day off with Gareth from Thursday to Tuesday",
+    "lasting": false,
+    "elsewhere": "mem_393b130855ec"
+   },
+   {
+    "what": "Gareth was in a mood because the Neath school job was running behind",
+    "lasting": false,
+    "elsewhere": "epi_5007f1bfec42"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p10",
+  "lost": [
+   {
+    "what": "The Corsa is a 2011 model",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "The Corsa has 118k miles on it",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Rhys bought it for £1100 two years ago",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "It failed its MOT on Sat 31 Oct",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The faults: rear spring, two tyres, welding on the sill",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The first garage is by the retail park",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Rhys needs a car for work because the vans are full",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "The bus from nan's gets Rhys in about 20 minutes late",
+    "lasting": true,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p11",
+  "lost": [
+   {
+    "what": "It was a cataract op",
+    "lasting": true,
+    "elsewhere": "mem_05eaab107269"
+   },
+   {
+    "what": "She was in and out in under two hours and flirted with the anaesthetist",
+    "lasting": false,
+    "elsewhere": "epi_0e82d16554c7"
+   },
+   {
+    "what": "The shield came off Wed 11 Nov morning",
+    "lasting": false,
+    "elsewhere": "epi_0e82d16554c7"
+   },
+   {
+    "what": "Nan said the kitchen ceiling needs painting",
+    "lasting": false,
+    "elsewhere": "epi_0e82d16554c7"
+   },
+   {
+    "what": "Nan is on eye drops four times a day for about four weeks",
+    "lasting": false,
+    "elsewhere": "mem_a21454fe3027"
+   },
+   {
+    "what": "Nan can't read the drops label yet",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Rhys is doing the drops",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Nan calls lunch 'dinner'; never write 'lunch' for her",
+    "lasting": true,
+    "elsewhere": "mem_a21454fe3027"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p12",
+  "lost": [
+   {
+    "what": "The Sketty flat is ground floor with a parking space",
+    "lasting": true,
+    "elsewhere": "epi_fea4746da68e"
+   },
+   {
+    "what": "The viewing was Sat 7 Nov at 11am",
+    "lasting": false,
+    "elsewhere": "mem_bc7a7fd49ccf"
+   },
+   {
+    "what": "It is £45 a month more than the Uplands one",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Rhys takes home about £1,500 a month and Cerys about £1,350",
+    "lasting": true,
+    "elsewhere": "epi_fea4746da68e"
+   },
+   {
+    "what": "Cerys works at the pharmacy",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "They want to still go out sometimes and 'not live on toast'",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "The assistant's rough budget left about £475 spare",
+    "lasting": false,
+    "elsewhere": "mem_bc7a7fd49ccf"
+   },
+   {
+    "what": "The budget's breakdown: about £1,205 fixed bills, £200 savings",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p13",
+  "lost": [
+   {
+    "what": "Pick up the Corsa from the Morriston mechanic on Fri 6 Nov",
+    "lasting": false,
+    "elsewhere": "mem_8bc4a1e1d542"
+   },
+   {
+    "what": "Get a receipt, ask about the retest, and check the MOT history on gov.uk afterwards",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p14",
+  "lost": [
+   {
+    "what": "The Uplands flat was £750 a month",
+    "lasting": false,
+    "elsewhere": "mem_cc21022b90f0"
+   },
+   {
+    "what": "It was one bed, first floor, with no parking",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The viewing was at 5:30pm",
+    "lasting": false,
+    "elsewhere": "epi_b247212b2bca"
+   },
+   {
+    "what": "Cerys is Rhys's partner and they are renting together",
+    "lasting": true,
+    "elsewhere": "mem_61cc28707f3b"
+   },
+   {
+    "what": "They have never rented before",
+    "lasting": true,
+    "elsewhere": "epi_b247212b2bca"
+   },
+   {
+    "what": "Rhys has lived at nan's since 16",
+    "lasting": true,
+    "elsewhere": "mem_d20012d41df2"
+   },
+   {
+    "what": "They have about £1,900 between them for up-front costs",
+    "lasting": true,
+    "elsewhere": "mem_cc21022b90f0"
+   },
+   {
+    "what": "Cerys's rule: no talking about sockets for more than five minutes",
+    "lasting": false,
+    "elsewhere": "epi_b247212b2bca"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p15",
+  "lost": [
+   {
+    "what": "Rhys is off the school job",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Gareth sent Rhys there, under a different supervisor from him",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Steph is said to be really good but doesn't suffer fools",
+    "lasting": true,
+    "elsewhere": "epi_937278e8d5a7"
+   },
+   {
+    "what": "First time Rhys has worked with people living round the job",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Rhys had Tue 10 Nov off with nan",
+    "lasting": false,
+    "elsewhere": "mem_393b130855ec"
+   },
+   {
+    "what": "Rhys worried about looking like an idiot on day one",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p16",
+  "lost": [
+   {
+    "what": "Clive is a mate of Rhys's dad",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "The Fiesta is a 2014 model",
+    "lasting": true,
+    "elsewhere": "mem_f1e61e96ae32"
+   },
+   {
+    "what": "The Fiesta has 84k miles on it",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "The Fiesta's MOT runs till June",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Clive was asking £1,900 before the discount",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Rhys hates owing people, even dad",
+    "lasting": true,
+    "elsewhere": "epi_937278e8d5a7"
+   },
+   {
+    "what": "Rhys asked for dad's loan set against cheap finance, main points only",
+    "lasting": false,
+    "elsewhere": "mem_28dc28a51a72"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p17",
+  "lost": [
+   {
+    "what": "Nan is 81",
+    "lasting": true,
+    "elsewhere": "epi_bfcf56ed39ba"
+   },
+   {
+    "what": "Nan is deaf in her left ear",
+    "lasting": true,
+    "elsewhere": "mem_deb58369c08b"
+   },
+   {
+    "what": "Nan isn't worried about the op; Rhys is",
+    "lasting": false,
+    "elsewhere": "epi_bfcf56ed39ba"
+   },
+   {
+    "what": "Rhys expects nan will try to hoover too soon",
+    "lasting": false,
+    "elsewhere": "epi_bfcf56ed39ba"
+   },
+   {
+    "what": "Thursday is five-a-side night",
+    "lasting": true,
+    "elsewhere": "mem_9770171c07ec"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p18",
+  "lost": [
+   {
+    "what": "Clive is a mate of Rhys's dad",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "The Fiesta is a 2014 model",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "The Fiesta has 84k miles on it",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "The Fiesta's MOT runs until June",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Clive was asking £1,900 before the discount",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The flat is using up Rhys's savings",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Rhys hates owing people, even dad",
+    "lasting": true,
+    "elsewhere": "epi_b0814325a488"
+   },
+   {
+    "what": "Rhys asked for a comparison of dad's loan with cheap finance, main points only",
+    "lasting": false,
+    "elsewhere": "mem_63ab00bc6dec"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p19",
+  "lost": [
+   {
+    "what": "The AM2 is the final practical assessment of the electrical apprenticeship",
+    "lasting": true,
+    "elsewhere": "mem_ec86bc81e53f"
+   },
+   {
+    "what": "It lasts about 2.5 days, being watched while wiring",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The assistant made an evening revision plan for 2 to 18 Nov",
+    "lasting": false,
+    "elsewhere": "mem_0ba276ca66ba"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p20",
+  "lost": [
+   {
+    "what": "The op had been moved from Thu 5 Nov",
+    "lasting": false,
+    "elsewhere": "mem_d92001e21b49"
+   },
+   {
+    "what": "It was at 8:30am",
+    "lasting": false,
+    "elsewhere": "mem_751743c44fbb"
+   },
+   {
+    "what": "This was nan's first eye (first cataract op)",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "The hospital rang on the evening of 3 Nov because the surgeon was ill",
+    "lasting": false,
+    "elsewhere": "epi_f4e07d391c9a"
+   },
+   {
+    "what": "Rhys was doing the lifts",
+    "lasting": false,
+    "elsewhere": "mem_751743c44fbb"
+   },
+   {
+    "what": "Rhys needed to swap the day off with Gareth from Thursday to Tuesday",
+    "lasting": false,
+    "elsewhere": "mem_35a4a167f2cb"
+   },
+   {
+    "what": "Gareth was in a mood because the Neath school job was running behind",
+    "lasting": false,
+    "elsewhere": "mem_35a4a167f2cb"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p21",
+  "lost": [
+   {
+    "what": "Rhys has Tue 10 Nov off work to be with nan",
+    "lasting": false,
+    "elsewhere": "mem_20286f06367f"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p22",
+  "lost": [
+   {
+    "what": "The mechanic was found through Owain",
+    "lasting": false,
+    "elsewhere": "mem_77dbe2a18ce7"
+   },
+   {
+    "what": "The agreed price was £310",
+    "lasting": false,
+    "elsewhere": "mem_8bc4a1e1d542"
+   },
+   {
+    "what": "Get a receipt, ask about the retest, and check the MOT history on gov.uk afterwards",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p23",
+  "lost": [
+   {
+    "what": "Nan is 81",
+    "lasting": true,
+    "elsewhere": "epi_b247212b2bca"
+   },
+   {
+    "what": "Nan is deaf in her left ear",
+    "lasting": true,
+    "elsewhere": "mem_1ef41400c1aa"
+   },
+   {
+    "what": "Nan isn't worried about the op; Rhys is",
+    "lasting": false,
+    "elsewhere": "epi_b247212b2bca"
+   },
+   {
+    "what": "Rhys expects nan will try to hoover while recovering",
+    "lasting": false,
+    "elsewhere": "epi_b247212b2bca"
+   },
+   {
+    "what": "Thursday is five-a-side",
+    "lasting": true,
+    "elsewhere": "mem_988ac6fd69a7"
+   },
+   {
+    "what": "The Corsa failed its MOT",
+    "lasting": false,
+    "elsewhere": "mem_3410837b000e"
+   }
+  ],
+  "outdated": []
+ }
+]

@@ -1,0 +1,963 @@
+[
+ {
+  "pair": "p01",
+  "lost": [
+   {
+    "what": "Rudo is 13",
+    "lasting": true,
+    "elsewhere": "mem_971a9209e49e"
+   },
+   {
+    "what": "Rudo plays the clarinet",
+    "lasting": true,
+    "elsewhere": "mem_60a390e008c7"
+   },
+   {
+    "what": "Rudo is usually shy with adults",
+    "lasting": true,
+    "elsewhere": "mem_60a390e008c7"
+   },
+   {
+    "what": "The interview was on Thu 5 Nov",
+    "lasting": false,
+    "elsewhere": "mem_b2b2cf06b9e9"
+   },
+   {
+    "what": "She came out of the interview smiling",
+    "lasting": false,
+    "elsewhere": "epi_be8edfc70f00"
+   },
+   {
+    "what": "Asked about a book, she talked for ten minutes about the clarinet",
+    "lasting": false,
+    "elsewhere": "mem_60a390e008c7"
+   },
+   {
+    "what": "School would let them know the week of 9 Nov",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p02",
+  "lost": [
+   {
+    "what": "Lungile is 50",
+    "lasting": true,
+    "elsewhere": "epi_1d79222e3902"
+   },
+   {
+    "what": "She has cooked for funerals of 300 people",
+    "lasting": true,
+    "elsewhere": "epi_1d79222e3902"
+   },
+   {
+    "what": "She can't be rushed, which Tendai likes",
+    "lasting": true,
+    "elsewhere": "epi_1d79222e3902"
+   },
+   {
+    "what": "She offered to help last month",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": [
+   {
+    "quote": "asked to help Wed–Sat wedding week",
+    "why": "2026-11-09 09:30: the wedding moved from Saturday to Friday the 13th, so the days are no longer Wed to Sat",
+    "from_old": true
+   }
+  ]
+ },
+ {
+  "pair": "p03",
+  "lost": [
+   {
+    "what": "It is the biggest thing they've ever done",
+    "lasting": false,
+    "elsewhere": "epi_99077876f014"
+   },
+   {
+    "what": "It is a buffet",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Zimbabwean family, generous portions",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Guest count was first 120",
+    "lasting": false,
+    "elsewhere": "mem_7940f97cbbc8"
+   },
+   {
+    "what": "Getting wholesaler prices from the afternoon of 2 Nov",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p04",
+  "lost": [],
+  "outdated": []
+ },
+ {
+  "pair": "p05",
+  "lost": [
+   {
+    "what": "The terms were 30 days",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The invoice had been sent twice",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The accounts person keeps saying it's 'in the system'",
+    "lasting": false,
+    "elsewhere": "epi_99077876f014"
+   },
+   {
+    "what": "The client orders often",
+    "lasting": true,
+    "elsewhere": "mem_8f28b4ea1bbd"
+   },
+   {
+    "what": "Tendai wants to be firm without losing them",
+    "lasting": false,
+    "elsewhere": "epi_be8edfc70f00"
+   },
+   {
+    "what": "Interest wasn't on the invoice",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "A chaser email was drafted on 2 Nov",
+    "lasting": false,
+    "elsewhere": "mem_971a9209e49e"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p06",
+  "lost": [
+   {
+    "what": "Hire van needed Thu 12-Fri 13 Nov instead of Fri 13-Sat 14",
+    "lasting": false,
+    "elsewhere": "mem_61adde408b87"
+   },
+   {
+    "what": "The advice was a 1-ton panel van",
+    "lasting": false,
+    "elsewhere": "mem_02e1a56e99e0"
+   },
+   {
+    "what": "I told Tendai to phone the hire place that day",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p07",
+  "lost": [
+   {
+    "what": "The client is about a third of Tendai's income this year",
+    "lasting": true,
+    "elsewhere": "epi_be8edfc70f00"
+   },
+   {
+    "what": "Half (R9,200) had come first",
+    "lasting": false,
+    "elsewhere": "mem_8a146ab46074"
+   },
+   {
+    "what": "It came with no explanation",
+    "lasting": false,
+    "elsewhere": "epi_be8edfc70f00"
+   },
+   {
+    "what": "The debt was for a September lunch",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Tendai was sending a thank-you asking for the rest by Wed 11 Nov",
+    "lasting": false,
+    "elsewhere": "mem_8a146ab46074"
+   },
+   {
+    "what": "She felt both happy and angry about the half payment",
+    "lasting": false,
+    "elsewhere": "epi_be8edfc70f00"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p08",
+  "lost": [
+   {
+    "what": "Farai, who works with Tendai, is family ('so we just shout')",
+    "lasting": true,
+    "elsewhere": "epi_b07d52eb995c"
+   },
+   {
+    "what": "Precious is 24",
+    "lasting": false,
+    "elsewhere": "epi_b07d52eb995c"
+   },
+   {
+    "what": "Precious did a year of hospitality",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Precious was very neat and asked good questions",
+    "lasting": false,
+    "elsewhere": "epi_b07d52eb995c"
+   },
+   {
+    "what": "The job was part-time, three days a week",
+    "lasting": false,
+    "elsewhere": "epi_b07d52eb995c"
+   },
+   {
+    "what": "She was to do prep and labelling before the wedding, not serving",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p09",
+  "lost": [
+   {
+    "what": "The existing 2 Nov list was for 120 guests with no fish",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Redoing the list was also waiting on the hake price",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p10",
+  "lost": [
+   {
+    "what": "The menu: beef stew, roast chicken, butternut and chickpea curry, rice, sadza, chakalaka, three salads",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "It is a buffet",
+    "lasting": false,
+    "elsewhere": "epi_be8443a2f109"
+   },
+   {
+    "what": "It is the biggest thing they've ever done",
+    "lasting": false,
+    "elsewhere": "epi_be8443a2f109"
+   },
+   {
+    "what": "Getting wholesaler prices on the afternoon of 2 Nov",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p11",
+  "lost": [
+   {
+    "what": "The client is a third of Tendai's income this year",
+    "lasting": true,
+    "elsewhere": "epi_be8edfc70f00"
+   },
+   {
+    "what": "Farai said 'no money no eggs' and Tendai thought he was right",
+    "lasting": false,
+    "elsewhere": "epi_be8edfc70f00"
+   },
+   {
+    "what": "Tendai was scared of losing the client",
+    "lasting": false,
+    "elsewhere": "epi_be8edfc70f00"
+   },
+   {
+    "what": "I suggested accepting only once the R9,200 balance was paid",
+    "lasting": false,
+    "elsewhere": "epi_be8edfc70f00"
+   },
+   {
+    "what": "I suggested a confirmation deadline around Mon 16 Nov",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p12",
+  "lost": [
+   {
+    "what": "Tendai won't poison anybody to save money, nor throw food away because of nerves",
+    "lasting": true,
+    "elsewhere": "mem_a88af64f2a49"
+   },
+   {
+    "what": "The freezer was at -9C",
+    "lasting": false,
+    "elsewhere": "mem_e6643c6430a5"
+   },
+   {
+    "what": "It was noisy, like a taxi with no exhaust",
+    "lasting": false,
+    "elsewhere": "epi_c090f6d754ef"
+   },
+   {
+    "what": "About R6,000 of meat was inside",
+    "lasting": false,
+    "elsewhere": "mem_e6643c6430a5"
+   },
+   {
+    "what": "Contents: 14 kg beef, 10 whole chickens, some lamb, tubs of stock",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The repair man was due between 12 and 4",
+    "lasting": false,
+    "elsewhere": "mem_e6643c6430a5"
+   },
+   {
+    "what": "My advice: safe while frozen hard, beef to the home freezer, ice on the rest, no wedding meat until it's fixed",
+    "lasting": false,
+    "elsewhere": "epi_c090f6d754ef"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p13",
+  "lost": [
+   {
+    "what": "Half (R9,200) had arrived first, around 6 Nov",
+    "lasting": false,
+    "elsewhere": "mem_02e1a56e99e0"
+   },
+   {
+    "what": "It came with no explanation",
+    "lasting": false,
+    "elsewhere": "epi_8acfbba9801c"
+   },
+   {
+    "what": "Tendai wanted to ask for the rest by Wed 11 Nov",
+    "lasting": false,
+    "elsewhere": "mem_1b9af5038c9c"
+   },
+   {
+    "what": "Tendai felt both happy and angry",
+    "lasting": false,
+    "elsewhere": "epi_8acfbba9801c"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p14",
+  "lost": [
+   {
+    "what": "Check whether the client had answered the chaser by Fri 6 Nov",
+    "lasting": false,
+    "elsewhere": "mem_2215e7b4adfe"
+   },
+   {
+    "what": "I promised a firmer second email if there was no answer",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p15",
+  "lost": [
+   {
+    "what": "Lungile is from Tendai's church",
+    "lasting": true,
+    "elsewhere": "mem_493f79bdc316"
+   },
+   {
+    "what": "The booking was Wed 11 to Fri 13 Nov",
+    "lasting": false,
+    "elsewhere": "mem_493f79bdc316"
+   },
+   {
+    "what": "The three days came to R1,350",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Lunch and a lift home were included",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p16",
+  "lost": [
+   {
+    "what": "Size about 3-4 m3, for food for 150 with hot boxes",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Rough cost R700-1,300 a day, R1,500-3,000 for two days, unverified",
+    "lasting": false,
+    "elsewhere": "epi_8acfbba9801c"
+   },
+   {
+    "what": "A card deposit hold on top",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Questions to ask before booking: km, excess, tie-downs, return time, fuel",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": [
+   {
+    "quote": "Advised: 1-ton panel van hire, Fri 13-Sat 14 Nov",
+    "why": "2026-11-09 09:30: the wedding moved from Saturday to Friday the 13th, so Fri-Sat hire no longer fits",
+    "from_old": true
+   }
+  ]
+ },
+ {
+  "pair": "p17",
+  "lost": [],
+  "outdated": []
+ },
+ {
+  "pair": "p18",
+  "lost": [
+   {
+    "what": "Farai, who works with Tendai, is family ('so we just shout')",
+    "lasting": true,
+    "elsewhere": "mem_c80cb70bf98c"
+   },
+   {
+    "what": "Precious is 24",
+    "lasting": false,
+    "elsewhere": "epi_c090f6d754ef"
+   },
+   {
+    "what": "Precious did a year of hospitality",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Precious was very neat and asked good questions",
+    "lasting": false,
+    "elsewhere": "epi_c090f6d754ef"
+   },
+   {
+    "what": "The job was part time, three days a week",
+    "lasting": false,
+    "elsewhere": "mem_fc4e2456c83b"
+   },
+   {
+    "what": "She was to do prep and labelling before the wedding, not serving",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "She was Tendai's first employee apart from Farai",
+    "lasting": false,
+    "elsewhere": "epi_c090f6d754ef"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p19",
+  "lost": [
+   {
+    "what": "Tendai won't poison anybody to save money, nor throw food away because of nerves",
+    "lasting": true,
+    "elsewhere": "mem_4d2e70c828d2"
+   },
+   {
+    "what": "Her home freezer is small",
+    "lasting": true,
+    "elsewhere": "mem_280b6851c09b"
+   },
+   {
+    "what": "The freezer was at -9C",
+    "lasting": false,
+    "elsewhere": "mem_b3000a9c45d8"
+   },
+   {
+    "what": "It was noisy, like a taxi with no exhaust",
+    "lasting": false,
+    "elsewhere": "mem_4d2e70c828d2"
+   },
+   {
+    "what": "About R6,000 of meat was inside",
+    "lasting": false,
+    "elsewhere": "epi_b07d52eb995c"
+   },
+   {
+    "what": "Contents: 14 kg beef, 10 whole chickens, some lamb, stock in tubs",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The repair man was due between 12 and 4",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p20",
+  "lost": [
+   {
+    "what": "The business brings in R35k-60k a month before costs, very up and down",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Farai doesn't drive, so Tendai does all the driving",
+    "lasting": true,
+    "elsewhere": "mem_ea9c24aec8fb"
+   },
+   {
+    "what": "The lease needed no deposit",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Trays went on the back seat and the gravy spilled last week",
+    "lasting": false,
+    "elsewhere": "mem_b65e98d3f92c"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p21",
+  "lost": [
+   {
+    "what": "The quantities on the list (30 kg beef, 30 chickens, 25 kg butternut and so on)",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The salads on the list were my guesses (coleslaw, potato, green)",
+    "lasting": false,
+    "elsewhere": "epi_99077876f014"
+   },
+   {
+    "what": "I asked which salads, whether drinks or dessert are needed, and about extra headcount",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "I offered to do the costing and per-head figure once prices come in",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p22",
+  "lost": [
+   {
+    "what": "Tendai doesn't work before noon on a Sunday",
+    "lasting": true,
+    "elsewhere": "mem_857f9d3bcf8a"
+   },
+   {
+    "what": "Advice: bake the pies on Saturday with shop-bought pastry, hand over Saturday evening",
+    "lasting": false,
+    "elsewhere": "epi_8acfbba9801c"
+   },
+   {
+    "what": "Advice: freeze what won't be used by Saturday",
+    "lasting": false,
+    "elsewhere": "epi_8acfbba9801c"
+   },
+   {
+    "what": "About 6 L makes 35-40 pies",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Other uses: frozen 1 L tubs, Saturday lunch packs, staff lunches for Precious",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "I offered to draft a WhatsApp offer once there were prices",
+    "lasting": false,
+    "elsewhere": "epi_8acfbba9801c"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p23",
+  "lost": [
+   {
+    "what": "On 4 Nov the count grew from 120 to 150 and fish was added",
+    "lasting": false,
+    "elsewhere": "mem_e6643c6430a5"
+   },
+   {
+    "what": "The bride's mother phoned at 6am with the change",
+    "lasting": false,
+    "elsewhere": "epi_c090f6d754ef"
+   },
+   {
+    "what": "The price is R165 a head for all, R24,750",
+    "lasting": false,
+    "elsewhere": "mem_34391547e28b"
+   },
+   {
+    "what": "A fish charge on top, not set; I suggested about R30 a head, R29,250 in all",
+    "lasting": false,
+    "elsewhere": "mem_34391547e28b"
+   },
+   {
+    "what": "Second payment due Mon 9 Nov",
+    "lasting": false,
+    "elsewhere": "mem_34391547e28b"
+   },
+   {
+    "what": "I drafted the WhatsApp to the bride's mother",
+    "lasting": false,
+    "elsewhere": "mem_34391547e28b"
+   },
+   {
+    "what": "The shopping list was for 120 and needs scaling up about 25%",
+    "lasting": false,
+    "elsewhere": "mem_0c8e2d785ddb"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p24",
+  "lost": [
+   {
+    "what": "Rudo is Tendai's daughter",
+    "lasting": true,
+    "elsewhere": "mem_b2b2cf06b9e9"
+   },
+   {
+    "what": "She is very good at the clarinet",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "The place is for grade 8 in 2027 at a girls' school with a music programme",
+    "lasting": true,
+    "elsewhere": "mem_658b96e9ead4"
+   },
+   {
+    "what": "When shy she looks at her shoes and whispers",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "She finds everything Tendai suggests embarrassing",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "She opens up in the car, when they're not facing each other",
+    "lasting": true,
+    "elsewhere": "epi_99077876f014"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p25",
+  "lost": [
+   {
+    "what": "The van was needed Thu 12 to Fri 13 Nov",
+    "lasting": false,
+    "elsewhere": "mem_14ab3e2fc6c6"
+   },
+   {
+    "what": "It wasn't booked as of Mon 9 Nov",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "On 6 Nov she had said no to the van",
+    "lasting": false,
+    "elsewhere": "mem_39660a5c1789"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p26",
+  "lost": [
+   {
+    "what": "She gets proud about money",
+    "lasting": true,
+    "elsewhere": "mem_b3000a9c45d8"
+   },
+   {
+    "what": "She raised five children alone selling vegetables",
+    "lasting": true,
+    "elsewhere": "epi_b07d52eb995c"
+   },
+   {
+    "what": "She doesn't take being told what to do",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "The visit is for Christmas",
+    "lasting": true,
+    "elsewhere": "mem_4d2e70c828d2"
+   },
+   {
+    "what": "She had said 'aeroplanes are for people in a hurry'",
+    "lasting": false,
+    "elsewhere": "epi_b07d52eb995c"
+   },
+   {
+    "what": "The bus is 16+ hours via Beitbridge in December",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Tendai wants to pay for the flight",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p27",
+  "lost": [
+   {
+    "what": "Lungile is from Tendai's church",
+    "lasting": true,
+    "elsewhere": "mem_097d60ca696f"
+   },
+   {
+    "what": "She is 50",
+    "lasting": true,
+    "elsewhere": "mem_097d60ca696f"
+   },
+   {
+    "what": "She has cooked for funerals of 300 people",
+    "lasting": true,
+    "elsewhere": "epi_5b04929f9a75"
+   },
+   {
+    "what": "She can't be rushed, which Tendai likes",
+    "lasting": true,
+    "elsewhere": "epi_5b04929f9a75"
+   },
+   {
+    "what": "She offered help last month",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The offer was R450 a day",
+    "lasting": false,
+    "elsewhere": "mem_097d60ca696f"
+   },
+   {
+    "what": "Lunch and a lift home were included",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p28",
+  "lost": [],
+  "outdated": []
+ },
+ {
+  "pair": "p29",
+  "lost": [
+   {
+    "what": "The business brings in R35-60k a month before costs, very up and down",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Deliveries go in Tendai's own car",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Trays went on the back seat and the gravy spilled last week",
+    "lasting": false,
+    "elsewhere": "mem_5b9b00ecd76e"
+   },
+   {
+    "what": "The lease needed no deposit",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The dealer wanted an answer by Fri 6 Nov",
+    "lasting": false,
+    "elsewhere": "mem_1df229252010"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p30",
+  "lost": [
+   {
+    "what": "Hire was for two days, probably collecting Fri 13 Nov",
+    "lasting": false,
+    "elsewhere": "mem_e02176e244aa"
+   },
+   {
+    "what": "Book it that week",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p31",
+  "lost": [
+   {
+    "what": "Mora interest at the prescribed rate (about 10-11%) can be claimed even if it isn't on the invoice",
+    "lasting": false,
+    "elsewhere": "epi_99077876f014"
+   },
+   {
+    "what": "It would be only about R160 a month",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "I suggested interest terms on all invoices",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "I suggested deposits on big jobs",
+    "lasting": false,
+    "elsewhere": "mem_bb5ab41c90b5"
+   },
+   {
+    "what": "The chaser asked for payment by Fri 13 Nov",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "If nothing came: phone, then the finance manager",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Not legal advice; the current rate needs checking",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p32",
+  "lost": [
+   {
+    "what": "She is 72",
+    "lasting": true,
+    "elsewhere": "mem_e6643c6430a5"
+   },
+   {
+    "what": "She lives in Harare",
+    "lasting": true,
+    "elsewhere": "mem_e6643c6430a5"
+   },
+   {
+    "what": "She gets proud about money",
+    "lasting": true,
+    "elsewhere": "epi_c090f6d754ef"
+   },
+   {
+    "what": "She raised five children alone",
+    "lasting": true,
+    "elsewhere": "mem_ecf0bac16f4a"
+   },
+   {
+    "what": "She did it by selling vegetables",
+    "lasting": true,
+    "elsewhere": "epi_c090f6d754ef"
+   },
+   {
+    "what": "She doesn't like her children telling her what to do",
+    "lasting": true,
+    "elsewhere": "mem_ecf0bac16f4a"
+   },
+   {
+    "what": "She is Rudo's grandmother",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "She had said 'aeroplanes are for people in a hurry'",
+    "lasting": false,
+    "elsewhere": "epi_c090f6d754ef"
+   },
+   {
+    "what": "The bus is 16+ hours through Beitbridge in December, 'madness'",
+    "lasting": false,
+    "elsewhere": "epi_c090f6d754ef"
+   },
+   {
+    "what": "Tendai wants to pay for the flight",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ }
+]

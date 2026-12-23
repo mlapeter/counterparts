@@ -1,0 +1,768 @@
+[
+ {
+  "pair": "p01",
+  "lost": [
+   {
+    "what": "the 2391 is the electrical inspection and testing exam",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "feels 'nowhere near' ready",
+    "lasting": false,
+    "elsewhere": "epi_8efc43b316da"
+   },
+   {
+    "what": "was revising in the evenings",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p02",
+  "lost": [
+   {
+    "what": "Cartwright rewire price is £4,200",
+    "lasting": true,
+    "elsewhere": "mem_619528b4c2e9"
+   },
+   {
+    "what": "Cartwright rewire was paused",
+    "lasting": false,
+    "elsewhere": "mem_9cf14360b2c6"
+   },
+   {
+    "what": "no income Thu/Fri that week",
+    "lasting": false,
+    "elsewhere": "mem_dc3256167025"
+   },
+   {
+    "what": "van quote had gone up to £910",
+    "lasting": false,
+    "elsewhere": "mem_d01c5fc2f057"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p03",
+  "lost": [
+   {
+    "what": "knows the practical side of the exam 'blindfold'",
+    "lasting": true,
+    "elsewhere": "epi_5ecf3c174c04"
+   },
+   {
+    "what": "written questions against the clock are what he finds hard",
+    "lasting": true,
+    "elsewhere": "epi_5ecf3c174c04"
+   },
+   {
+    "what": "had done about half the revision",
+    "lasting": false,
+    "elsewhere": "epi_5ecf3c174c04"
+   },
+   {
+    "what": "moving the exam cost £60",
+    "lasting": false,
+    "elsewhere": "mem_9a9edcc75c10"
+   },
+   {
+    "what": "had never asked for extra time because he 'feels daft'",
+    "lasting": false,
+    "elsewhere": "epi_5ecf3c174c04"
+   },
+   {
+    "what": "ECV on the Tuesday, the day before the exam",
+    "lasting": false,
+    "elsewhere": "mem_dac19b587c5e"
+   },
+   {
+    "what": "assistant's earlier advice: January rather than the 25th (dad's op, due date), and ask for extra time",
+    "lasting": false,
+    "elsewhere": "mem_c07d618d27f4"
+   }
+  ],
+  "outdated": [
+   {
+    "quote": "thinking of moving exam",
+    "why": "2026-11-11 10:00: 'moved the exam to the 25th, rang monday ... and i asked for the extra time'",
+    "from_old": true
+   },
+   {
+    "quote": "never used his extra time",
+    "why": "2026-11-11 10:00: 'moved the exam to the 25th, rang monday ... and i asked for the extra time'",
+    "from_old": true
+   }
+  ]
+ },
+ {
+  "pair": "p04",
+  "lost": [
+   {
+    "what": "Saima is Bashir's partner",
+    "lasting": true,
+    "elsewhere": "mem_a38a43002b76"
+   },
+   {
+    "what": "they have an older child, Zoya",
+    "lasting": true,
+    "elsewhere": "mem_a38a43002b76"
+   },
+   {
+    "what": "he 'nodded like an idiot' at scans with Zoya and wants to go in with proper questions",
+    "lasting": true,
+    "elsewhere": "epi_5645108d568d"
+   },
+   {
+    "what": "Saima acts calm but is googling at 3am",
+    "lasting": false,
+    "elsewhere": "epi_5645108d568d"
+   },
+   {
+    "what": "scan was at 2:30pm",
+    "lasting": false,
+    "elsewhere": "mem_c83851f3dead"
+   },
+   {
+    "what": "she was about 36 weeks at the scan",
+    "lasting": false,
+    "elsewhere": "epi_5645108d568d"
+   },
+   {
+    "what": "scan was because breech was already suspected (by the midwife)",
+    "lasting": false,
+    "elsewhere": "mem_ecdc6d8f4fcb"
+   },
+   {
+    "what": "assistant gave him 6 questions for the scan",
+    "lasting": false,
+    "elsewhere": "mem_ecdc6d8f4fcb"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p05",
+  "lost": [
+   {
+    "what": "price £4,200 all in",
+    "lasting": true,
+    "elsewhere": "mem_619528b4c2e9"
+   },
+   {
+    "what": "the house is a 3-bed terrace",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Mrs Cartwright is 81",
+    "lasting": true,
+    "elsewhere": "mem_ecdc6d8f4fcb"
+   },
+   {
+    "what": "she lives in the house during the work",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "she is 'proper nice, makes you a brew every hour'",
+    "lasting": true,
+    "elsewhere": "epi_5645108d568d"
+   },
+   {
+    "what": "Callum is his apprentice and works the job with him",
+    "lasting": true,
+    "elsewhere": "mem_9d6acff49f1f"
+   },
+   {
+    "what": "upstairs first, then downstairs",
+    "lasting": false,
+    "elsewhere": "epi_5645108d568d"
+   },
+   {
+    "what": "hoped to finish by Fri 13 Nov",
+    "lasting": false,
+    "elsewhere": "mem_ecdc6d8f4fcb"
+   },
+   {
+    "what": "she hasn't met Callum yet",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "assistant drafted her a friendly message",
+    "lasting": false,
+    "elsewhere": "mem_ecdc6d8f4fcb"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p06",
+  "lost": [
+   {
+    "what": "he has been this garage's customer for 6 years",
+    "lasting": true,
+    "elsewhere": "mem_96e8c4a4436e"
+   },
+   {
+    "what": "the van was fitted with second-hand springs",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "the price was talked down from £910",
+    "lasting": false,
+    "elsewhere": "mem_2bf10c46a698"
+   },
+   {
+    "what": "van due ready Mon 9 Nov midday",
+    "lasting": false,
+    "elsewhere": "mem_dac19b587c5e"
+   },
+   {
+    "what": "he was 'buzzing' about the price",
+    "lasting": false,
+    "elsewhere": "epi_8efc43b316da"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p07",
+  "lost": [
+   {
+    "what": "he has 25% extra time on the exam",
+    "lasting": true,
+    "elsewhere": "mem_f42259bc1353"
+   },
+   {
+    "what": "exam is currently booked for Wed 25 Nov",
+    "lasting": false,
+    "elsewhere": "mem_f42259bc1353"
+   },
+   {
+    "what": "check the extra time carries over to the new booking",
+    "lasting": false,
+    "elsewhere": "sch_20f419b11303"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p08",
+  "lost": [
+   {
+    "what": "dad's op is on 23 Nov, the same week as the 25th",
+    "lasting": false,
+    "elsewhere": "mem_b24550aefe9e"
+   },
+   {
+    "what": "Saima would be past 37 weeks by then",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "a planned caesarean around 39 weeks was possible if breech persisted",
+    "lasting": false,
+    "elsewhere": "mem_83bcbdbb1a13"
+   },
+   {
+    "what": "assistant's advice not to pick the 25th",
+    "lasting": false,
+    "elsewhere": "mem_926a68b37569"
+   },
+   {
+    "what": "assistant told him extra time isn't daft",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "assistant's fallback: ask for extra time at short notice if he kept the Wednesday; offered a phone script",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p09",
+  "lost": [
+   {
+    "what": "Darren is Bashir's mate",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Callum doesn't drive",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "the split is because of the section",
+    "lasting": false,
+    "elsewhere": "mem_59ab0ff11ecb"
+   },
+   {
+    "what": "job was meant to take a week and a half from the 16th",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "he wants Peter to hear it from him first",
+    "lasting": false,
+    "elsewhere": "epi_309f521cac49"
+   },
+   {
+    "what": "assistant drafted the plan and the message to Peter",
+    "lasting": false,
+    "elsewhere": "mem_59ab0ff11ecb"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p10",
+  "lost": [
+   {
+    "what": "Bashir is an electrician",
+    "lasting": true,
+    "elsewhere": "mem_df3e83051232"
+   },
+   {
+    "what": "he can't be without the van for long",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p11",
+  "lost": [
+   {
+    "what": "Saima wants the car seat bought new, not used",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "the pram was £180",
+    "lasting": false,
+    "elsewhere": "mem_683709fda75a"
+   },
+   {
+    "what": "the pram was 'barely used', £500 new",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "assistant gave him a pickup checklist",
+    "lasting": false,
+    "elsewhere": "mem_683709fda75a"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p12",
+  "lost": [
+   {
+    "what": "Saima is Bashir's partner",
+    "lasting": true,
+    "elsewhere": "mem_9213d08713cf"
+   },
+   {
+    "what": "they already have a child, Zoya",
+    "lasting": true,
+    "elsewhere": "mem_9213d08713cf"
+   },
+   {
+    "what": "he 'nodded like an idiot' at appointments with Zoya and wants proper questions ready",
+    "lasting": true,
+    "elsewhere": "mem_9213d08713cf"
+   },
+   {
+    "what": "Saima acting calm but googling at 3am",
+    "lasting": false,
+    "elsewhere": "epi_4ea59426207e"
+   },
+   {
+    "what": "scan was at 2:30pm",
+    "lasting": false,
+    "elsewhere": "mem_e52e0c3d0b53"
+   },
+   {
+    "what": "she was 36+ weeks at the scan",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "scan was because breech was already suspected (by the midwife)",
+    "lasting": false,
+    "elsewhere": "mem_683709fda75a"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p13",
+  "lost": [
+   {
+    "what": "their hallway is very narrow, so a pram has to fold small",
+    "lasting": true,
+    "elsewhere": "epi_5645108d568d"
+   },
+   {
+    "what": "the pram was £180",
+    "lasting": false,
+    "elsewhere": "mem_ecdc6d8f4fcb"
+   },
+   {
+    "what": "the pram was 'barely used', £500 new",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "assistant gave him a pickup checklist",
+    "lasting": false,
+    "elsewhere": "mem_ecdc6d8f4fcb"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p14",
+  "lost": [
+   {
+    "what": "job stopped at 8:30am on day one, 4 Nov, when he lifted the first ceiling and found artex",
+    "lasting": false,
+    "elsewhere": "mem_9cf14360b2c6"
+   },
+   {
+    "what": "the test cost £45 and Bashir is paying it himself",
+    "lasting": false,
+    "elsewhere": "mem_f8c334b7889f"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p15",
+  "lost": [
+   {
+    "what": "price stays £4,200 as long as the layout doesn't change",
+    "lasting": true,
+    "elsewhere": "mem_fd462892777f"
+   },
+   {
+    "what": "Peter is Mrs Cartwright's son",
+    "lasting": true,
+    "elsewhere": "mem_7f294d74e47e"
+   },
+   {
+    "what": "asbestos result was positive but low, ordinary artex",
+    "lasting": false,
+    "elsewhere": "mem_2bf10c46a698"
+   },
+   {
+    "what": "Peter was getting two quotes for the removal",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Peter asked him to hold the job and he said yes",
+    "lasting": false,
+    "elsewhere": "epi_8efc43b316da"
+   },
+   {
+    "what": "the 16 Nov start depends on the removal being done",
+    "lasting": false,
+    "elsewhere": "mem_fd462892777f"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p16",
+  "lost": [
+   {
+    "what": "job stopped at 8:30am on day one, 4 Nov, when he lifted the first ceiling and found artex",
+    "lasting": false,
+    "elsewhere": "mem_6ee9693be356"
+   },
+   {
+    "what": "the test cost £45 and Bashir is paying it himself",
+    "lasting": false,
+    "elsewhere": "mem_15092cf5afbf"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p17",
+  "lost": [
+   {
+    "what": "the ECV was at 10am at the BRI",
+    "lasting": false,
+    "elsewhere": "mem_2bf10c46a698"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p18",
+  "lost": [
+   {
+    "what": "Zoya is 5",
+    "lasting": true,
+    "elsewhere": "mem_d1709a1505dd"
+   },
+   {
+    "what": "Zoya is terrified of dogs",
+    "lasting": true,
+    "elsewhere": "mem_d1709a1505dd"
+   },
+   {
+    "what": "Zoya thinks hospital means dying, because of her grandma last year",
+    "lasting": true,
+    "elsewhere": "mem_d1709a1505dd"
+   },
+   {
+    "what": "next door usually has Zoya, but they've just got a puppy",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "the ECV was at 10am at the BRI",
+    "lasting": false,
+    "elsewhere": "mem_9383e38e00d1"
+   },
+   {
+    "what": "Zoya needed minding from 8am that day",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Saima's mum or a school friend's family were the options for minding her",
+    "lasting": false,
+    "elsewhere": "mem_14a9a835e8f0"
+   },
+   {
+    "what": "he asked for simple, truthful words to tell Zoya",
+    "lasting": false,
+    "elsewhere": "mem_14a9a835e8f0"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p19",
+  "lost": [
+   {
+    "what": "the van is a 2014 Transit",
+    "lasting": true,
+    "elsewhere": "epi_4ea59426207e"
+   },
+   {
+    "what": "the van has 148k miles",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "it failed its MOT on Sat 31 Oct",
+    "lasting": false,
+    "elsewhere": "mem_683709fda75a"
+   },
+   {
+    "what": "brake lines were part of the failure",
+    "lasting": false,
+    "elsewhere": "mem_727410e15568"
+   },
+   {
+    "what": "he asked whether to pay or replace the van",
+    "lasting": false,
+    "elsewhere": "mem_727410e15568"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p20",
+  "lost": [
+   {
+    "what": "Saima said yes in the room but was unsure",
+    "lasting": false,
+    "elsewhere": "mem_9383e38e00d1"
+   },
+   {
+    "what": "the ECV is to turn the breech baby",
+    "lasting": false,
+    "elsewhere": "mem_83bcbdbb1a13"
+   },
+   {
+    "what": "he wanted a plain explanation to read with her that night",
+    "lasting": false,
+    "elsewhere": "mem_83bcbdbb1a13"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p21",
+  "lost": [
+   {
+    "what": "the van is a 2014 Ford Transit",
+    "lasting": true,
+    "elsewhere": "mem_ecdc6d8f4fcb"
+   },
+   {
+    "what": "the van has 148k miles",
+    "lasting": true,
+    "elsewhere": "epi_5645108d568d"
+   },
+   {
+    "what": "the garage is in Shipley",
+    "lasting": true,
+    "elsewhere": "epi_5645108d568d"
+   },
+   {
+    "what": "it failed its MOT on Sat 31 Oct",
+    "lasting": false,
+    "elsewhere": "mem_ecdc6d8f4fcb"
+   },
+   {
+    "what": "brake lines were part of the failure",
+    "lasting": false,
+    "elsewhere": "epi_5645108d568d"
+   },
+   {
+    "what": "full rewire starting Wed 4 Nov, so he couldn't be without the van for long",
+    "lasting": false,
+    "elsewhere": "mem_ecdc6d8f4fcb"
+   },
+   {
+    "what": "he asked whether to pay or replace the van",
+    "lasting": false,
+    "elsewhere": "mem_9a44063a7b67"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p22",
+  "lost": [
+   {
+    "what": "the garage is in Shipley",
+    "lasting": true,
+    "elsewhere": "epi_4ea59426207e"
+   },
+   {
+    "what": "the quote had risen from £640",
+    "lasting": false,
+    "elsewhere": "mem_6ee9693be356"
+   },
+   {
+    "what": "the rise was for the other rear spring and the handbrake",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "he wanted to push on price without falling out with them",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "he needed the van by Mon 9 Nov to work that week",
+    "lasting": false,
+    "elsewhere": "mem_6ee9693be356"
+   },
+   {
+    "what": "£910 felt like 'a third of a new old van'",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p23",
+  "lost": [
+   {
+    "what": "the 2391 is the testing and inspection exam",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "feels 'nowhere near' ready",
+    "lasting": false,
+    "elsewhere": "epi_d447a510818c"
+   },
+   {
+    "what": "was revising in the evenings",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p24",
+  "lost": [
+   {
+    "what": "Saima said yes in the room but was unsure",
+    "lasting": false,
+    "elsewhere": "mem_2bf10c46a698"
+   },
+   {
+    "what": "the ECV is to turn the baby",
+    "lasting": false,
+    "elsewhere": "mem_9f3582de4eb8"
+   },
+   {
+    "what": "he wanted a plain explanation to read with her that evening",
+    "lasting": false,
+    "elsewhere": "mem_2968a4d08297"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p25",
+  "lost": [
+   {
+    "what": "he goes red and agrees to things on the phone",
+    "lasting": true,
+    "elsewhere": "epi_0a301fece71e"
+   },
+   {
+    "what": "the quote had risen from £640",
+    "lasting": false,
+    "elsewhere": "mem_9cf14360b2c6"
+   },
+   {
+    "what": "the rise was for the other rear spring and the handbrake",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "he needed the van by Mon 9 Nov to work that week",
+    "lasting": false,
+    "elsewhere": "epi_0a301fece71e"
+   },
+   {
+    "what": "assistant gave him a phone script to push on price",
+    "lasting": false,
+    "elsewhere": "mem_9cf14360b2c6"
+   },
+   {
+    "what": "what the script advised: breakdown, fails vs advisories, labour saving, aftermarket springs, new brake parts",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ }
+]

@@ -1,0 +1,498 @@
+[
+ {
+  "pair": "p01",
+  "lost": [],
+  "outdated": []
+ },
+ {
+  "pair": "p02",
+  "lost": [
+   {
+    "what": "The cracked molar is upper left",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "The appointment is for a crown",
+    "lasting": true,
+    "elsewhere": "mem_c2af944e93fb"
+   },
+   {
+    "what": "Can't take anything that makes her sleepy because she drives kids",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "The tooth zings with anything cold but isn't agony",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Has chewed on one side since mid-October",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The crown was first set for the afternoon of 4 Nov; the office called and bumped it",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Asked whether a cancellation list is a real thing to ask for",
+    "lasting": false,
+    "elsewhere": "mem_90f967224cdc"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p03",
+  "lost": [
+   {
+    "what": "Menu details: breasts and thighs, make-ahead roasted-wing gravy, potatoes with stock/Lactaid/butter in a slow cooker, stuffing in two 8x8 pans, coconut-milk pumpkin pie or apple crisp, bought rolls",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Jobs handed out: Dale/Trish bring rolls and dessert, the boys set and clear, Kayla's fiance lifts and carves",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Advance prep starts Sat 21 Nov",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Mom gets a chair with arms and a clear path to the bathroom",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p04",
+  "lost": [
+   {
+    "what": "The tooth is upper left",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "The crown is for a cracked molar",
+    "lasting": true,
+    "elsewhere": "mem_e645c384dba3"
+   },
+   {
+    "what": "Can't take anything sedating because she drives kids",
+    "lasting": true,
+    "elsewhere": "epi_bfbfce4e91f0"
+   },
+   {
+    "what": "The tooth zings with cold",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Has been chewing on one side since mid-October",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The appointment was first Wed 4 Nov in the afternoon",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "It had been bumped to 12 Nov",
+    "lasting": false,
+    "elsewhere": "mem_e645c384dba3"
+   },
+   {
+    "what": "Advice: ibuprofen/acetaminophen, sensitivity toothpaste, no hard or sticky foods, and signs to call sooner",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Advice: ask for the cancellation list, with her midday window",
+    "lasting": false,
+    "elsewhere": "epi_bfbfce4e91f0"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p05",
+  "lost": [
+   {
+    "what": "Basement holds about thirty years of other people's (previous owners') belongings",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "The bus she drives is a school bus",
+    "lasting": true,
+    "elsewhere": "mem_036c327c517b"
+   },
+   {
+    "what": "Had to be home for the install",
+    "lasting": false,
+    "elsewhere": "mem_199ac9213f60"
+   },
+   {
+    "what": "Install day would be her second day on Route 22",
+    "lasting": false,
+    "elsewhere": "mem_199ac9213f60"
+   },
+   {
+    "what": "Prep list given: call the installer Monday, 3 ft path, 3-4 ft clear around the furnace, clear walls, check CO detector",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p06",
+  "lost": [
+   {
+    "what": "Valerie has always hosted Thanksgiving",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Dale is Valerie's brother",
+    "lasting": true,
+    "elsewhere": "mem_0e8eb2db019c"
+   },
+   {
+    "what": "Trish is Dale's wife and they have two boys",
+    "lasting": true,
+    "elsewhere": "mem_badda640f071"
+   },
+   {
+    "what": "Kayla is Valerie's daughter",
+    "lasting": true,
+    "elsewhere": "mem_badda640f071"
+   },
+   {
+    "what": "Wanted most of it made ahead, by Wednesday 25 Nov",
+    "lasting": false,
+    "elsewhere": "mem_36bfed584f50"
+   },
+   {
+    "what": "I gave her a make-ahead menu built on turkey parts instead of a whole bird",
+    "lasting": false,
+    "elsewhere": "epi_8ce50d72d72f"
+   }
+  ],
+  "outdated": [
+   {
+    "quote": "Valerie hosts Thanksgiving 2026, eight people",
+    "why": "2026-11-09 10:00: Dale phoned, Trish wants to do it at theirs in Eau Claire, and Valerie is going there with two dishes (the new note's title still says she hosts)",
+    "from_old": true
+   }
+  ]
+ },
+ {
+  "pair": "p07",
+  "lost": [
+   {
+    "what": "Kayla is Valerie's daughter",
+    "lasting": true,
+    "elsewhere": "mem_dd89d8436a53"
+   },
+   {
+    "what": "Kayla is 26",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Kayla lives in Fargo",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "The man she was to marry is Tyler",
+    "lasting": true,
+    "elsewhere": "mem_838b61d4efce"
+   },
+   {
+    "what": "Kayla can smell a greeting card a mile off, so texts to her should be plain",
+    "lasting": true,
+    "elsewhere": "mem_70f547ee22d3"
+   },
+   {
+    "what": "The wedding had been set for June 19",
+    "lasting": false,
+    "elsewhere": "mem_e645c384dba3"
+   },
+   {
+    "what": "Kayla called the night of 3 Nov and Valerie didn't like how she said 'postponing'",
+    "lasting": false,
+    "elsewhere": "epi_bfbfce4e91f0"
+   },
+   {
+    "what": "Valerie brought up the hall deposit, the wrong thing to say, and Kayla got off the phone",
+    "lasting": false,
+    "elsewhere": "epi_bfbfce4e91f0"
+   },
+   {
+    "what": "Wanted a text saying she isn't worried about the money and she's around",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "I drafted a plain text that owns the deposit comment and asks nothing",
+    "lasting": false,
+    "elsewhere": "mem_e645c384dba3"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p08",
+  "lost": [
+   {
+    "what": "First tech said the inducer motor is failing, $640 to repair",
+    "lasting": false,
+    "elsewhere": "mem_8040521532a9"
+   },
+   {
+    "what": "The first tech came Saturday 31 Oct",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The old unit is 23 years old",
+    "lasting": false,
+    "elsewhere": "epi_c7bee31f7523"
+   },
+   {
+    "what": "The tech 'wouldn't put money in it' and Valerie suspected a sales pitch",
+    "lasting": false,
+    "elsewhere": "epi_c7bee31f7523"
+   },
+   {
+    "what": "It was 28 degrees out",
+    "lasting": false,
+    "elsewhere": "epi_c7bee31f7523"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p09",
+  "lost": [
+   {
+    "what": "Kayla lives in Fargo",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Kayla used to love that spare room",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Nothing overhead for Valerie, because of her shoulder",
+    "lasting": true,
+    "elsewhere": "mem_daf59db19683"
+   },
+   {
+    "what": "Wants the spare room nice 'without looking like I made it nice'",
+    "lasting": false,
+    "elsewhere": "epi_8d1a45c5b359"
+   },
+   {
+    "what": "The spare room held holiday decorations and an exercise bike",
+    "lasting": false,
+    "elsewhere": "mem_199ac9213f60"
+   },
+   {
+    "what": "Asked for a plan of an hour a night, Monday to Thursday",
+    "lasting": false,
+    "elsewhere": "mem_199ac9213f60"
+   },
+   {
+    "what": "Wanted a dinner 'that says nothing in particular'",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "I suggested slow-cooker pot roast, dairy-free",
+    "lasting": false,
+    "elsewhere": "mem_f983b0181693"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p10",
+  "lost": [
+   {
+    "what": "Kayla used to love that spare room",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Nothing overhead for Valerie, because of her shoulder",
+    "lasting": true,
+    "elsewhere": "mem_79d02769b2c3"
+   },
+   {
+    "what": "Wants the room nice 'without looking like I made it nice'",
+    "lasting": false,
+    "elsewhere": "epi_d10ac80f9be3"
+   },
+   {
+    "what": "Wants a dinner 'that says nothing in particular'",
+    "lasting": false,
+    "elsewhere": "mem_5545bf4a6b80"
+   },
+   {
+    "what": "Readying the room an hour a night Mon-Thu",
+    "lasting": false,
+    "elsewhere": "mem_5545bf4a6b80"
+   },
+   {
+    "what": "The room held holiday decorations",
+    "lasting": false,
+    "elsewhere": "mem_5545bf4a6b80"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p11",
+  "lost": [
+   {
+    "what": "Basement holds about thirty years of other people's belongings",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Had to be home and find someone to cover her runs that day",
+    "lasting": false,
+    "elsewhere": "mem_2dd988d09747"
+   },
+   {
+    "what": "Install day was to be day 2 of her new Route 22",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p12",
+  "lost": [
+   {
+    "what": "She was moved off Route 14",
+    "lasting": true,
+    "elsewhere": "mem_bc6bc72f9acc"
+   },
+   {
+    "what": "Her note asks for the reason in writing",
+    "lasting": false,
+    "elsewhere": "mem_bc6bc72f9acc"
+   },
+   {
+    "what": "Her note asks how seniority was considered",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "I suggested checking the contract or union rep on whether seniority governs route bids",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p13",
+  "lost": [
+   {
+    "what": "Her note asks Haglund for the reason in writing",
+    "lasting": false,
+    "elsewhere": "mem_6ed39a269f80"
+   },
+   {
+    "what": "I suggested sending it by email and checking her contract for how seniority assigns routes",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p14",
+  "lost": [
+   {
+    "what": "Valerie's mother is 83",
+    "lasting": true,
+    "elsewhere": "mem_939bc0d05597"
+   },
+   {
+    "what": "Her mother has fallen twice since August 2026",
+    "lasting": true,
+    "elsewhere": "epi_c7bee31f7523"
+   },
+   {
+    "what": "The tour was at 1 pm",
+    "lasting": false,
+    "elsewhere": "mem_8040521532a9"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p15",
+  "lost": [
+   {
+    "what": "The tour was at 1 pm",
+    "lasting": false,
+    "elsewhere": "mem_36bfed584f50"
+   },
+   {
+    "what": "Wanted the hard questions (night staffing, price increases, money running out) as a printable list",
+    "lasting": false,
+    "elsewhere": "mem_6272049adfee"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p16",
+  "lost": [
+   {
+    "what": "The first tech came Saturday 31 Oct",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The old unit is 23 years old",
+    "lasting": false,
+    "elsewhere": "mem_36bfed584f50"
+   },
+   {
+    "what": "The tech 'wouldn't put money in it' and she suspected he was steering her to a sale",
+    "lasting": false,
+    "elsewhere": "epi_8ce50d72d72f"
+   },
+   {
+    "what": "It was 28 degrees out on 2 Nov",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p17",
+  "lost": [],
+  "outdated": []
+ }
+]

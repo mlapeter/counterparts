@@ -1,0 +1,1013 @@
+[
+ {
+  "pair": "p01",
+  "lost": [
+   {
+    "what": "old laptop turns itself off at random",
+    "lasting": false,
+    "elsewhere": "mem_9a0aaa35a1ef"
+   },
+   {
+    "what": "it shut down in the middle of a map on 1 Nov",
+    "lasting": false,
+    "elsewhere": "epi_46ad6b4450be"
+   },
+   {
+    "what": "the T480 has 16 GB RAM",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "the seller is someone at the faculty",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Caio needs the laptop for Word and about 40 browser tabs, besides QGIS",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Caio hates negotiating",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Caio once paid extra for a bicycle because the man seemed sad",
+    "lasting": true,
+    "elsewhere": "epi_46ad6b4450be"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p02",
+  "lost": [
+   {
+    "what": "Marina is an alto",
+    "lasting": true,
+    "elsewhere": "epi_46ad6b4450be"
+   },
+   {
+    "what": "Marina laughs with her whole face",
+    "lasting": true,
+    "elsewhere": "epi_46ad6b4450be"
+   },
+   {
+    "what": "she suggested coffee and Caio answered 'I work in a café'; the message is to fix that",
+    "lasting": false,
+    "elsewhere": "epi_46ad6b4450be"
+   },
+   {
+    "what": "Caio plays cavaquinho",
+    "lasting": true,
+    "elsewhere": "mem_42379cb02048"
+   },
+   {
+    "what": "Caio sometimes plays at the samba circle, 'not well'",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Marina writes short messages with no emojis",
+    "lasting": true,
+    "elsewhere": "epi_46ad6b4450be"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p03",
+  "lost": [
+   {
+    "what": "the grandmother's name is Nair",
+    "lasting": true,
+    "elsewhere": "mem_938cfefd9607"
+   },
+   {
+    "what": "the trip was for her 84th birthday (8 Nov)",
+    "lasting": true,
+    "elsewhere": "mem_938cfefd9607"
+   },
+   {
+    "what": "planned bus was Saturday 8:30pm after work, back Sunday evening",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "the bus to Pelotas takes about 3.5 hours each way",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "the budget is small because of saving for the laptop",
+    "lasting": false,
+    "elsewhere": "epi_e2e4635a5dcf"
+   }
+  ],
+  "outdated": [
+   {
+    "quote": "Pelotas trip Sat 7 Nov night to Sun 8 Nov",
+    "why": "2026-11-09 09:00: the night buses were cancelled for rain, Caio didn't go and is going on the 14th (the new note's title still gives the old dates)",
+    "from_old": true
+   }
+  ]
+ },
+ {
+  "pair": "p04",
+  "lost": [],
+  "outdated": []
+ },
+ {
+  "pair": "p05",
+  "lost": [
+   {
+    "what": "the 6 Nov samba night with Marina went very well",
+    "lasting": true,
+    "elsewhere": "mem_6bb3b7c5f7b0"
+   },
+   {
+    "what": "they talked until the bar closed",
+    "lasting": false,
+    "elsewhere": "epi_43435ba09d88"
+   },
+   {
+    "what": "Caio explained only one bus route, and Marina asked for it",
+    "lasting": false,
+    "elsewhere": "epi_43435ba09d88"
+   },
+   {
+    "what": "the session is at 20:50 at the Cinemateca",
+    "lasting": false,
+    "elsewhere": "mem_336e73eaac35"
+   },
+   {
+    "what": "the Cinemateca is about 20 minutes' walk from the café",
+    "lasting": false,
+    "elsewhere": "epi_43435ba09d88"
+   },
+   {
+    "what": "Caio works until 20:00 on Thursdays",
+    "lasting": true,
+    "elsewhere": "mem_20c23dc503fa"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p06",
+  "lost": [
+   {
+    "what": "two others replied to the ad: one with two cats and a drum kit, one asking to negotiate the price before saying good morning",
+    "lasting": false,
+    "elsewhere": "epi_e2e4635a5dcf"
+   },
+   {
+    "what": "Tainá is a nursing student",
+    "lasting": false,
+    "elsewhere": "epi_e2e4635a5dcf"
+   },
+   {
+    "what": "Tainá 'sounds normal'",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "the viewing was at noon",
+    "lasting": false,
+    "elsewhere": "mem_de5c334b7c72"
+   },
+   {
+    "what": "Caio's flatmate priorities: dishes, no noise after 11pm, paying on time",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Caio doesn't eat meat",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Caio doesn't mind others cooking meat",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Rafa makes balcony barbecues 'like it's a religion'",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p07",
+  "lost": [
+   {
+    "what": "the invitation message was drafted on 2 Nov",
+    "lasting": false,
+    "elsewhere": "mem_3e4a4dab7c1a"
+   },
+   {
+    "what": "chapter 3 goes to Ivone the same Friday, in the morning",
+    "lasting": false,
+    "elsewhere": "mem_3e4a4dab7c1a"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p08",
+  "lost": [
+   {
+    "what": "chapter 3 is about how bus routes changed after the 2024 floods",
+    "lasting": true,
+    "elsewhere": "mem_8798e154b17e"
+   },
+   {
+    "what": "the chapter has 31 pages, 'maybe 12 are saying something'",
+    "lasting": false,
+    "elsewhere": "epi_c3cc7057c436"
+   },
+   {
+    "what": "Ivone is Caio's advisor",
+    "lasting": true,
+    "elsewhere": "mem_027622908678"
+   },
+   {
+    "what": "the original deadline was Friday 6 Nov",
+    "lasting": false,
+    "elsewhere": "mem_8798e154b17e"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p09",
+  "lost": [
+   {
+    "what": "Caio works all day at the café on Saturdays",
+    "lasting": true,
+    "elsewhere": "mem_20c23dc503fa"
+   },
+   {
+    "what": "the assistant raised the clash and Caio hadn't said how to handle it",
+    "lasting": false,
+    "elsewhere": "mem_9671710afed6"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p10",
+  "lost": [
+   {
+    "what": "Tainá is a nursing student",
+    "lasting": false,
+    "elsewhere": "mem_bf504b056bb9"
+   },
+   {
+    "what": "the viewing was at noon",
+    "lasting": false,
+    "elsewhere": "mem_bf504b056bb9"
+   },
+   {
+    "what": "Tainá 'sounds normal'",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "two others answered the ad: one with two cats and a drum kit, one asking about the price before saying good morning",
+    "lasting": false,
+    "elsewhere": "epi_6640c98486a3"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p11",
+  "lost": [
+   {
+    "what": "Nair taught Caio to read with supermarket flyers",
+    "lasting": true,
+    "elsewhere": "mem_de961bf1873f"
+   },
+   {
+    "what": "Nair likes crosswords",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Nair likes radio football",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Nair likes complaining about the mayor",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Nair already has about nine blankets",
+    "lasting": true,
+    "elsewhere": "mem_61ec8c65f20f"
+   },
+   {
+    "what": "planned bus was Saturday 20:30 after the café shift",
+    "lasting": false,
+    "elsewhere": "epi_6640c98486a3"
+   },
+   {
+    "what": "planned return was Sunday evening",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "the bus to Pelotas takes about 3.5 hours each way",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "gift budget around R$80 because of the laptop",
+    "lasting": false,
+    "elsewhere": "mem_de961bf1873f"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p12",
+  "lost": [
+   {
+    "what": "the old laptop died in the middle of a map on 1 Nov",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Caio uses QGIS",
+    "lasting": true,
+    "elsewhere": "mem_3af0da124efc"
+   },
+   {
+    "what": "Caio needs the laptop for Word and about 40 browser tabs",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "advice: back up the thesis right away",
+    "lasting": false,
+    "elsewhere": "epi_c3cc7057c436"
+   },
+   {
+    "what": "advice: test the T480 before paying (checklist)",
+    "lasting": false,
+    "elsewhere": "mem_8798e154b17e"
+   },
+   {
+    "what": "advice: check whether the old laptop is just overheating",
+    "lasting": false,
+    "elsewhere": "epi_c3cc7057c436"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p13",
+  "lost": [
+   {
+    "what": "the assistant asked about new candidates; no answer yet",
+    "lasting": false,
+    "elsewhere": "epi_43435ba09d88"
+   },
+   {
+    "what": "Tainá declined",
+    "lasting": false,
+    "elsewhere": "mem_b330bbd5cc82"
+   },
+   {
+    "what": "Rafa leaves on 15 Nov",
+    "lasting": false,
+    "elsewhere": "mem_4d3ae0676a8f"
+   },
+   {
+    "what": "the full rent is R$1,800",
+    "lasting": true,
+    "elsewhere": "mem_4d3ae0676a8f"
+   },
+   {
+    "what": "without a flatmate the December buffer lasts only about two months",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p14",
+  "lost": [
+   {
+    "what": "reminder to check on 5 Nov whether the chapter 3 QGIS project files and layers were copied to the cloud or a USB stick",
+    "lasting": false,
+    "elsewhere": "epi_e2e4635a5dcf"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p15",
+  "lost": [
+   {
+    "what": "one lost map was redone and the second was at 80%",
+    "lasting": false,
+    "elsewhere": "epi_43435ba09d88"
+   },
+   {
+    "what": "the conclusion was what was left",
+    "lasting": false,
+    "elsewhere": "epi_43435ba09d88"
+   },
+   {
+    "what": "main finding: new routes got faster for people who already had options, while the worst-flooded neighbourhoods walk about 700 m more on average",
+    "lasting": true,
+    "elsewhere": "epi_43435ba09d88"
+   },
+   {
+    "what": "Caio keeps starting sentences with 'thus'",
+    "lasting": true,
+    "elsewhere": "mem_027622908678"
+   },
+   {
+    "what": "the assistant drafted two paragraphs for the conclusion",
+    "lasting": false,
+    "elsewhere": "mem_6bb3b7c5f7b0"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p16",
+  "lost": [
+   {
+    "what": "Caio wrote to Ivone at midnight",
+    "lasting": false,
+    "elsewhere": "epi_43fdfe0345d0"
+   },
+   {
+    "what": "the reason for the extension: the old computer died",
+    "lasting": false,
+    "elsewhere": "mem_2e19d073409b"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p17",
+  "lost": [
+   {
+    "what": "the seller was a guy at the faculty",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Caio saw it on 3 Nov before the shift and it worked well",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "the asking price was R$1,600",
+    "lasting": false,
+    "elsewhere": "mem_8798e154b17e"
+   },
+   {
+    "what": "Caio offered 1,300 and the seller said 1,400",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Caio sweated through a shirt and said 'I need to think, which I read is what strong people say'",
+    "lasting": false,
+    "elsewhere": "epi_6640c98486a3"
+   },
+   {
+    "what": "the old laptop shut itself off at random",
+    "lasting": false,
+    "elsewhere": "epi_c3cc7057c436"
+   },
+   {
+    "what": "the thesis is in the cloud",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "the map data was about 60 GB, only on the old disk",
+    "lasting": false,
+    "elsewhere": "mem_bf504b056bb9"
+   },
+   {
+    "what": "advice: copy the maps off safely first",
+    "lasting": false,
+    "elsewhere": "mem_3cb0b13edaf0"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p18",
+  "lost": [
+   {
+    "what": "the chapter was due at noon",
+    "lasting": false,
+    "elsewhere": "mem_eee4d0deac7b"
+   },
+   {
+    "what": "one map was redone and the second was at 80%",
+    "lasting": false,
+    "elsewhere": "epi_7da746b5d0fc"
+   },
+   {
+    "what": "the conclusion was drafted",
+    "lasting": false,
+    "elsewhere": "mem_30d09cc72c1d"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p19",
+  "lost": [
+   {
+    "what": "the old laptop died on the night of 4 Nov mid-copy",
+    "lasting": false,
+    "elsewhere": "mem_6ce9f642b487"
+   },
+   {
+    "what": "Caio has most of the raw data",
+    "lasting": false,
+    "elsewhere": "mem_6ce9f642b487"
+   },
+   {
+    "what": "Caio wrote to Ivone at midnight",
+    "lasting": false,
+    "elsewhere": "epi_b9e1de0e95fd"
+   },
+   {
+    "what": "Ivone extended the deadline with one line: 'sleep, Caio'",
+    "lasting": false,
+    "elsewhere": "mem_089b43427a83"
+   },
+   {
+    "what": "Caio bought the ThinkPad on 5 Nov for R$1,400 and likes its keyboard, 'like a little piano'",
+    "lasting": true,
+    "elsewhere": "mem_6ce9f642b487"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p20",
+  "lost": [
+   {
+    "what": "Renato is Caio's boss at the café",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "the original offer started the week of 9 Nov",
+    "lasting": false,
+    "elsewhere": "epi_43fdfe0345d0"
+   },
+   {
+    "what": "Caio thought it madness to take it on with the 27 Nov defense",
+    "lasting": false,
+    "elsewhere": "mem_c830ee236745"
+   },
+   {
+    "what": "Caio needs the money",
+    "lasting": true,
+    "elsewhere": "mem_0e2ceb1a4f0b"
+   },
+   {
+    "what": "Caio is 'bad with no'",
+    "lasting": true,
+    "elsewhere": "epi_43fdfe0345d0"
+   },
+   {
+    "what": "Renato is a good boss who let Caio study at the counter for two years",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Renato doesn't like long messages",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Caio usually writes long messages",
+    "lasting": true,
+    "elsewhere": "epi_43fdfe0345d0"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p21",
+  "lost": [
+   {
+    "what": "the ThinkPad is a used T480",
+    "lasting": true,
+    "elsewhere": "mem_3e4a4dab7c1a"
+   },
+   {
+    "what": "Caio saw it on 3 Nov before a shift and it worked well",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "the battery lasts about 3 hours",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "there's a crack in one corner",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "the asking price was R$1,600",
+    "lasting": false,
+    "elsewhere": "mem_3e4a4dab7c1a"
+   },
+   {
+    "what": "Caio offered 1,300 and the seller said 1,400",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Caio sweated through a shirt and said 'I need to think'",
+    "lasting": false,
+    "elsewhere": "epi_e2e4635a5dcf"
+   },
+   {
+    "what": "the QGIS maps (60 GB) were only on the old laptop's disk",
+    "lasting": false,
+    "elsewhere": "mem_de5c334b7c72"
+   },
+   {
+    "what": "the thesis text is in the cloud",
+    "lasting": true,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p22",
+  "lost": [
+   {
+    "what": "the 7 Nov trip didn't happen: rain cancelled the night buses",
+    "lasting": false,
+    "elsewhere": "mem_a1d506575557"
+   },
+   {
+    "what": "Caio was at the terminal with the cake on their lap",
+    "lasting": false,
+    "elsewhere": "epi_7da746b5d0fc"
+   },
+   {
+    "what": "Caio called vó on Sunday and she said the cake would be better next weekend anyway",
+    "lasting": false,
+    "elsewhere": "epi_7da746b5d0fc"
+   },
+   {
+    "what": "gift budget R$80",
+    "lasting": false,
+    "elsewhere": "epi_e2e4635a5dcf"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p23",
+  "lost": [],
+  "outdated": []
+ },
+ {
+  "pair": "p24",
+  "lost": [
+   {
+    "what": "Pri is Caio's café coworker",
+    "lasting": true,
+    "elsewhere": "mem_01a8e7e1c193"
+   },
+   {
+    "what": "Pri owed Caio a favour from September",
+    "lasting": false,
+    "elsewhere": "mem_01a8e7e1c193"
+   },
+   {
+    "what": "the plan was to go home and shower before the film",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "the assistant drafted a Portuguese message to Pri with one clear question",
+    "lasting": false,
+    "elsewhere": "mem_6bb3b7c5f7b0"
+   },
+   {
+    "what": "backup plan: a clean shirt and deodorant in the bag",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "the walk from the café is 20 minutes",
+    "lasting": false,
+    "elsewhere": "epi_43435ba09d88"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p25",
+  "lost": [
+   {
+    "what": "Caio has a bad knee and can't dance much",
+    "lasting": true,
+    "elsewhere": "mem_fe99d6221484"
+   },
+   {
+    "what": "red wine gives Caio a migraine",
+    "lasting": true,
+    "elsewhere": "mem_fe99d6221484"
+   },
+   {
+    "what": "the samba place mostly sells red wine and beer",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Caio worried about seeming boring",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Caio tends to explain bus routes to people",
+    "lasting": true,
+    "elsewhere": "epi_b9e1de0e95fd"
+   },
+   {
+    "what": "Caio asked for 3-4 curious questions and one forbidden subject",
+    "lasting": false,
+    "elsewhere": "mem_7d09b31a17fa"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p26",
+  "lost": [
+   {
+    "what": "rent is R$1,800 a month, R$900 each",
+    "lasting": true,
+    "elsewhere": "mem_0e2ceb1a4f0b"
+   },
+   {
+    "what": "Caio can't cover the rent alone",
+    "lasting": true,
+    "elsewhere": "epi_46ad6b4450be"
+   },
+   {
+    "what": "Caio needs a new flatmate before December's rent",
+    "lasting": false,
+    "elsewhere": "mem_ad53f6249515"
+   },
+   {
+    "what": "the room is 10 m² with a wardrobe",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "the room gets morning sun",
+    "lasting": true,
+    "elsewhere": "mem_0cf366a0af44"
+   },
+   {
+    "what": "the flat is on the 4th floor with no elevator",
+    "lasting": true,
+    "elsewhere": "epi_46ad6b4450be"
+   },
+   {
+    "what": "the flat is quiet, not a party house",
+    "lasting": true,
+    "elsewhere": "epi_46ad6b4450be"
+   },
+   {
+    "what": "the assistant drafted an ad in Portuguese and English",
+    "lasting": false,
+    "elsewhere": "epi_46ad6b4450be"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p27",
+  "lost": [
+   {
+    "what": "the 6 Nov night with Marina went very well",
+    "lasting": true,
+    "elsewhere": "mem_a1d506575557"
+   },
+   {
+    "what": "they talked until the bar closed",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Caio explained only one bus route, and she asked",
+    "lasting": false,
+    "elsewhere": "epi_7da746b5d0fc"
+   },
+   {
+    "what": "Caio works at the café until 20:00 on Thursdays",
+    "lasting": true,
+    "elsewhere": "mem_0bb5bd62e8c0"
+   },
+   {
+    "what": "the session is at 8:50pm at the Cinemateca",
+    "lasting": false,
+    "elsewhere": "mem_efa09cfe8b98"
+   },
+   {
+    "what": "the Cinemateca is about 20 minutes' walk from the café",
+    "lasting": false,
+    "elsewhere": "mem_efa09cfe8b98"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p28",
+  "lost": [
+   {
+    "what": "one map was redone and the second was at 80%",
+    "lasting": false,
+    "elsewhere": "epi_7da746b5d0fc"
+   },
+   {
+    "what": "the conclusion was still missing",
+    "lasting": false,
+    "elsewhere": "epi_7da746b5d0fc"
+   },
+   {
+    "what": "Caio keeps starting sentences with 'thus'",
+    "lasting": true,
+    "elsewhere": "epi_7da746b5d0fc"
+   },
+   {
+    "what": "main finding: new routes got faster for people who already had options, while the worst-flooded neighbourhoods walk about 700 m more on average",
+    "lasting": true,
+    "elsewhere": "epi_7da746b5d0fc"
+   },
+   {
+    "what": "Ivone's advice: write it like you'd tell your sister Júlia",
+    "lasting": true,
+    "elsewhere": "mem_fc6c9f97d00a"
+   },
+   {
+    "what": "Ivone had moved the deadline, with 'sleep, Caio'",
+    "lasting": false,
+    "elsewhere": "mem_2e19d073409b"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p29",
+  "lost": [],
+  "outdated": []
+ },
+ {
+  "pair": "p30",
+  "lost": [],
+  "outdated": []
+ },
+ {
+  "pair": "p31",
+  "lost": [
+   {
+    "what": "chapter 3 of the thesis is about how bus routes changed after the 2024 floods",
+    "lasting": true,
+    "elsewhere": "mem_3e4a4dab7c1a"
+   },
+   {
+    "what": "the chapter has 31 pages, 'maybe 12 are saying something'",
+    "lasting": false,
+    "elsewhere": "epi_46ad6b4450be"
+   },
+   {
+    "what": "Ivone is Caio's advisor",
+    "lasting": true,
+    "elsewhere": "mem_fc6c9f97d00a"
+   },
+   {
+    "what": "the original deadline was Friday 6 Nov",
+    "lasting": false,
+    "elsewhere": "mem_3e4a4dab7c1a"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p32",
+  "lost": [
+   {
+    "what": "Rafa told Caio on the night of 1 Nov",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Caio said they were happy for him 'around six times'",
+    "lasting": false,
+    "elsewhere": "mem_ad53f6249515"
+   },
+   {
+    "what": "Caio then went to their room and did the maths on the rent",
+    "lasting": false,
+    "elsewhere": "mem_ad53f6249515"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p33",
+  "lost": [
+   {
+    "what": "Renato is Caio's boss at the café",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "the original offer started the week of 9 Nov",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Caio thought it 'madness' with the 27 Nov defense",
+    "lasting": false,
+    "elsewhere": "epi_b9e1de0e95fd"
+   },
+   {
+    "what": "Caio needs the money",
+    "lasting": true,
+    "elsewhere": "mem_1deef10266fe"
+   },
+   {
+    "what": "Caio is 'bad with no'",
+    "lasting": true,
+    "elsewhere": "epi_b9e1de0e95fd"
+   },
+   {
+    "what": "Renato is a good boss who let Caio study at the counter for two years",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Renato doesn't like long messages",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Caio usually writes long messages",
+    "lasting": true,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p34",
+  "lost": [
+   {
+    "what": "Marina replied 'sure, what time' to the invite",
+    "lasting": false,
+    "elsewhere": "mem_bf504b056bb9"
+   },
+   {
+    "what": "Caio looked at her reply for ten minutes",
+    "lasting": false,
+    "elsewhere": "epi_6640c98486a3"
+   },
+   {
+    "what": "the time wasn't set and Caio owed her an answer",
+    "lasting": false,
+    "elsewhere": "mem_f6d69d1acec9"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p35",
+  "lost": [],
+  "outdated": []
+ }
+]

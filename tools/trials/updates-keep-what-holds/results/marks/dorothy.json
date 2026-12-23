@@ -1,0 +1,976 @@
+[
+ {
+  "pair": "p01",
+  "lost": [
+   {
+    "what": "The minister thought she should mention the others",
+    "lasting": false,
+    "elsewhere": "mem_0a1f14810472"
+   },
+   {
+    "what": "She asked for an opinion on her own writing, not a rewrite",
+    "lasting": true,
+    "elsewhere": "mem_0a1f14810472"
+   },
+   {
+    "what": "The piece runs under a minute",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "She didn't want to add anything just to fill time",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The words were written for the cenotaph",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p02",
+  "lost": [
+   {
+    "what": "He looked the boat over for an hour on Tue 3 Nov",
+    "lasting": false,
+    "elsewhere": "epi_393b03ce7430"
+   },
+   {
+    "what": "He offered the full asking price, $4,500",
+    "lasting": false,
+    "elsewhere": "mem_0b990950c091"
+   },
+   {
+    "what": "He was to come with cash and a truck",
+    "lasting": false,
+    "elsewhere": "epi_393b03ce7430"
+   },
+   {
+    "what": "The trailer's registration exists; she found it in Lloyd's tackle box",
+    "lasting": true,
+    "elsewhere": "epi_393b03ce7430"
+   },
+   {
+    "what": "The boat goes with a 2009 40 hp Yamaha and a trailer",
+    "lasting": true,
+    "elsewhere": "mem_8e8ce6ff8cbb"
+   },
+   {
+    "what": "I wrote her a bill of sale (as is, cash)",
+    "lasting": false,
+    "elsewhere": "mem_0b990950c091"
+   },
+   {
+    "what": "Advice: check whether the papers are in Lloyd's name",
+    "lasting": false,
+    "elsewhere": "mem_b4e5b921c496"
+   },
+   {
+    "what": "Advice: transfer from a deceased owner may need the death certificate or estate papers",
+    "lasting": false,
+    "elsewhere": "epi_393b03ce7430"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p03",
+  "lost": [
+   {
+    "what": "Her father sailed on the corvettes",
+    "lasting": true,
+    "elsewhere": "mem_826a9b5e2e18"
+   },
+   {
+    "what": "He was nineteen when he sailed",
+    "lasting": true,
+    "elsewhere": "epi_36dfa39434fd"
+   },
+   {
+    "what": "The cold being worse than the Germans was the one thing her father told them about the war",
+    "lasting": true,
+    "elsewhere": "epi_f34ede28c856"
+   },
+   {
+    "what": "He kept the kitchen stove going all night for the rest of his life",
+    "lasting": true,
+    "elsewhere": "epi_36dfa39434fd"
+   },
+   {
+    "what": "The full word-for-word text of her piece",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "It takes under a minute",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The minister thought she should mention the others",
+    "lasting": false,
+    "elsewhere": "mem_716e866a83d8"
+   },
+   {
+    "what": "She asked for an opinion on her own writing, not a rewrite",
+    "lasting": true,
+    "elsewhere": "mem_fbfff545b120"
+   },
+   {
+    "what": "I told her it is enough as it stands",
+    "lasting": false,
+    "elsewhere": "mem_716e866a83d8"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p04",
+  "lost": [
+   {
+    "what": "The appointment was at 9:15",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Dr. Pothier gives ten minutes and watches the clock",
+    "lasting": true,
+    "elsewhere": "epi_848214962c06"
+   },
+   {
+    "what": "She takes a cholesterol pill, the reason she avoids grapefruit",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "She avoids grapefruit because of her medication",
+    "lasting": true,
+    "elsewhere": "mem_c22e04baa9fb"
+   },
+   {
+    "what": "She has gone without grapefruit for three years and misses it",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "She wanted to ask whether avoiding grapefruit is still needed",
+    "lasting": false,
+    "elsewhere": "epi_848214962c06"
+   },
+   {
+    "what": "She has ringing in her ear",
+    "lasting": true,
+    "elsewhere": "mem_c22e04baa9fb"
+   },
+   {
+    "what": "It is the left ear, ringing since about September",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "She didn't want the ringing to bear on the licence but would tell him ('I'm not a liar, only annoyed')",
+    "lasting": false,
+    "elsewhere": "epi_848214962c06"
+   },
+   {
+    "what": "Suggested order: form, ear, grapefruit",
+    "lasting": false,
+    "elsewhere": "mem_e35c33db8a60"
+   },
+   {
+    "what": "Suggested the pharmacist as a fallback for the grapefruit question",
+    "lasting": false,
+    "elsewhere": "epi_848214962c06"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p05",
+  "lost": [
+   {
+    "what": "The Corkums are summer neighbours from Ontario",
+    "lasting": true,
+    "elsewhere": "mem_de5aa4c1f291"
+   },
+   {
+    "what": "She had asked them twice to deal with the tree",
+    "lasting": true,
+    "elsewhere": "mem_aab1c0ae3045"
+   },
+   {
+    "what": "She feared it would come through the shed roof in a blow",
+    "lasting": false,
+    "elsewhere": "mem_de5aa4c1f291"
+   },
+   {
+    "what": "I drafted the letter on 6 Nov, firm but neighbourly, signed Dorothy Haldane",
+    "lasting": false,
+    "elsewhere": "mem_ea941b97ef23"
+   },
+   {
+    "what": "She says diplomacy is not her strong suit",
+    "lasting": true,
+    "elsewhere": "mem_de5aa4c1f291"
+   },
+   {
+    "what": "She doesn't want a feud with the Corkums",
+    "lasting": true,
+    "elsewhere": "mem_de5aa4c1f291"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p06",
+  "lost": [
+   {
+    "what": "Storm forecast for 11 Nov",
+    "lasting": false,
+    "elsewhere": "mem_588b1dd47495"
+   },
+   {
+    "what": "Wind to 90",
+    "lasting": false,
+    "elsewhere": "epi_b3a5e5c64348"
+   },
+   {
+    "what": "The Legion was to decide Tuesday evening",
+    "lasting": false,
+    "elsewhere": "epi_b3a5e5c64348"
+   },
+   {
+    "what": "The Legion wanted a poem if inside",
+    "lasting": false,
+    "elsewhere": "epi_b3a5e5c64348"
+   },
+   {
+    "what": "The poem was to be under a minute and a half",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "She doesn't want In Flanders Fields",
+    "lasting": true,
+    "elsewhere": "epi_b3a5e5c64348"
+   },
+   {
+    "what": "Her reason: the school children always do that one",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "She wants something a plain woman can read without sounding as if she was on the stage",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "I suggested Psalm 107:23-30",
+    "lasting": false,
+    "elsewhere": "mem_588b1dd47495"
+   },
+   {
+    "what": "Other options: Edward Thomas's In Memoriam and Causley's Convoy",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Her father served on the corvettes",
+    "lasting": true,
+    "elsewhere": "mem_826a9b5e2e18"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p07",
+  "lost": [
+   {
+    "what": "Her son is in Fort McMurray",
+    "lasting": true,
+    "elsewhere": "mem_4e829654598f"
+   },
+   {
+    "what": "He told her to get three quotes",
+    "lasting": false,
+    "elsewhere": "mem_0adc2f89eb2f"
+   },
+   {
+    "what": "Her answer: 'it isn't his feet that will be cold'",
+    "lasting": false,
+    "elsewhere": "mem_0adc2f89eb2f"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p08",
+  "lost": [
+   {
+    "what": "Dorothy is in charge of the pies because nobody else ever says yes",
+    "lasting": true,
+    "elsewhere": "mem_30ce960809ef"
+   },
+   {
+    "what": "Supper hours 4:30-6:30",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "85 tickets sold",
+    "lasting": false,
+    "elsewhere": "mem_0b990950c091"
+   },
+   {
+    "what": "Tickets were $18 ($1,530)",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Each pie serves six",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "She hands out jobs to the women on Friday",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "I planned 16 pies and about 50 lb of turkey",
+    "lasting": false,
+    "elsewhere": "mem_0b990950c091"
+   },
+   {
+    "what": "I planned about 40 cups of flour, double-crust pies",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Same Saturday as the Bridgewater man's boat pickup",
+    "lasting": false,
+    "elsewhere": "mem_a10fa3b83baa"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p09",
+  "lost": [
+   {
+    "what": "The Legion asked her to lay the wreath",
+    "lasting": false,
+    "elsewhere": "mem_a10fa3b83baa"
+   },
+   {
+    "what": "Two minutes at most",
+    "lasting": false,
+    "elsewhere": "mem_826a9b5e2e18"
+   },
+   {
+    "what": "Her father sailed out of Halifax",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "She wants nothing flowery",
+    "lasting": true,
+    "elsewhere": "mem_0adc2f89eb2f"
+   },
+   {
+    "what": "She wants people to hear it in the wind and then go get their coffee",
+    "lasting": false,
+    "elsewhere": "epi_f34ede28c856"
+   },
+   {
+    "what": "I gave her a starting draft",
+    "lasting": false,
+    "elsewhere": "epi_f34ede28c856"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p10",
+  "lost": [
+   {
+    "what": "The buyer never came on 7 Nov",
+    "lasting": false,
+    "elsewhere": "mem_588b1dd47495"
+   },
+   {
+    "what": "He didn't call",
+    "lasting": false,
+    "elsewhere": "epi_b3a5e5c64348"
+   },
+   {
+    "what": "Dorothy had uncovered the boat and Paige helped pump the trailer tires",
+    "lasting": false,
+    "elsewhere": "epi_b3a5e5c64348"
+   },
+   {
+    "what": "When phoned on Sunday he said his wife had other ideas",
+    "lasting": false,
+    "elsewhere": "epi_b3a5e5c64348"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p11",
+  "lost": [
+   {
+    "what": "The medical is required because of her age",
+    "lasting": true,
+    "elsewhere": "mem_f1372d7b1329"
+   },
+   {
+    "what": "The appointment was moved from 5 Nov to 10 Nov",
+    "lasting": false,
+    "elsewhere": "mem_0b990950c091"
+   },
+   {
+    "what": "He was away on a family matter",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The appointment was at 9:15",
+    "lasting": false,
+    "elsewhere": "mem_a10fa3b83baa"
+   },
+   {
+    "what": "Advice: don't call the licence office unless it slips",
+    "lasting": false,
+    "elsewhere": "epi_393b03ce7430"
+   },
+   {
+    "what": "Advice: have him complete the form at the visit and take it home",
+    "lasting": false,
+    "elsewhere": "epi_393b03ce7430"
+   },
+   {
+    "what": "Offices are closed on 11 Nov",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "She can't be without the car: 11 km to the grocery store and no bus",
+    "lasting": true,
+    "elsewhere": "mem_30ce960809ef"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p12",
+  "lost": [
+   {
+    "what": "She reads without her good glasses",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "She needs things printed in large type",
+    "lasting": true,
+    "elsewhere": "mem_d6e5ec0311fb"
+   },
+   {
+    "what": "Waiting on the Legion's decision Tuesday night",
+    "lasting": false,
+    "elsewhere": "mem_b5df4a1eaa15"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p13",
+  "lost": [
+   {
+    "what": "The Legion asked her to lay the wreath",
+    "lasting": false,
+    "elsewhere": "epi_d6c4740e153a"
+   },
+   {
+    "what": "Her words were to be two minutes at most",
+    "lasting": false,
+    "elsewhere": "mem_b3dacd87ea7d"
+   },
+   {
+    "what": "She wants it plain, nothing flowery",
+    "lasting": true,
+    "elsewhere": "mem_c4962e95aa6e"
+   },
+   {
+    "what": "She wants people to hear it in the wind before they get their coffee",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "I drafted a short speech built on her father's line about the cold",
+    "lasting": false,
+    "elsewhere": "mem_b3dacd87ea7d"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p14",
+  "lost": [
+   {
+    "what": "The tank is rusting underneath and the oil man won't fill it until it's replaced",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "About a quarter tank of oil was left",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "She has been burning wood since Sunday 1 Nov to save oil",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Frost on the night of 3 Nov",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Whynot's quote: $3,100, Friday 6 Nov",
+    "lasting": false,
+    "elsewhere": "mem_0b990950c091"
+   },
+   {
+    "what": "The Mahone Bay price is $2,650",
+    "lasting": true,
+    "elsewhere": "mem_0b990950c091"
+   },
+   {
+    "what": "The Mahone Bay installer is a young fellow",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Her son is Grant",
+    "lasting": true,
+    "elsewhere": "mem_4e829654598f"
+   },
+   {
+    "what": "She called around on Grant's advice but won't tell him so",
+    "lasting": false,
+    "elsewhere": "mem_4e829654598f"
+   },
+   {
+    "what": "'I was brought up to notice four hundred and fifty dollars'",
+    "lasting": true,
+    "elsewhere": "epi_393b03ce7430"
+   },
+   {
+    "what": "Advice: take Mahone Bay if the quotes cover the same job and nothing leaks",
+    "lasting": false,
+    "elsewhere": "mem_0b990950c091"
+   },
+   {
+    "what": "Advice: call Whynot's if she sees a drip or smells oil",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p15",
+  "lost": [
+   {
+    "what": "The Corkums are summer neighbours from Ontario",
+    "lasting": true,
+    "elsewhere": "epi_36dfa39434fd"
+   },
+   {
+    "what": "The letter was to be firm but neighbourly",
+    "lasting": false,
+    "elsewhere": "mem_1485a0ad423f"
+   },
+   {
+    "what": "She doesn't want a feud with the Corkums",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "She feared a blow could put the tree through the shed roof",
+    "lasting": false,
+    "elsewhere": "mem_1485a0ad423f"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p16",
+  "lost": [
+   {
+    "what": "Whynot's quote: $3,100, Friday 6 Nov",
+    "lasting": false,
+    "elsewhere": "mem_6cdb7efb8529"
+   },
+   {
+    "what": "The difference is $450",
+    "lasting": false,
+    "elsewhere": "mem_a57ed4b59454"
+   },
+   {
+    "what": "The Mahone Bay installer is a young fellow",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Frost on the night of 3 Nov",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "She has burned wood since Sunday to save oil",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "She likes burning wood",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "She finds it a lot of carrying",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "She's not short of money but was brought up to notice four hundred and fifty dollars",
+    "lasting": true,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p17",
+  "lost": [
+   {
+    "what": "The medical was with Dr. Pothier",
+    "lasting": false,
+    "elsewhere": "mem_26068c75b6f2"
+   },
+   {
+    "what": "Advice: bring the form and have him fill it in at the visit",
+    "lasting": false,
+    "elsewhere": "epi_5b50fa677ad7"
+   },
+   {
+    "what": "Advice: by Fri 13 Nov at the latest, and find out how it's sent in",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Remembrance Day closes offices",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Call the licence office only if it isn't done by Mon 16 Nov",
+    "lasting": false,
+    "elsewhere": "mem_a57ed4b59454"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p18",
+  "lost": [
+   {
+    "what": "The Bridgewater buyer had offered the full $4,500",
+    "lasting": false,
+    "elsewhere": "mem_a57ed4b59454"
+   },
+   {
+    "what": "He never showed on 7 Nov and didn't call",
+    "lasting": false,
+    "elsewhere": "epi_848214962c06"
+   },
+   {
+    "what": "When phoned on Sunday he said his wife had other ideas",
+    "lasting": false,
+    "elsewhere": "mem_e35c33db8a60"
+   },
+   {
+    "what": "Dorothy had the boat uncovered",
+    "lasting": false,
+    "elsewhere": "epi_848214962c06"
+   },
+   {
+    "what": "Paige helped pump the tires",
+    "lasting": false,
+    "elsewhere": "mem_c0e15c89d71a"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p19",
+  "lost": [
+   {
+    "what": "The appointment was on Tue 10 Nov",
+    "lasting": false,
+    "elsewhere": "mem_3795de7b54d1"
+   },
+   {
+    "what": "Dr. Pothier gives ten minutes and looks at the clock",
+    "lasting": true,
+    "elsewhere": "mem_c89201e25ed4"
+   },
+   {
+    "what": "The licence form was on the list, due 20 Nov",
+    "lasting": false,
+    "elsewhere": "mem_3795de7b54d1"
+   },
+   {
+    "what": "The ear has been ringing since about September",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "She takes a cholesterol pill, the reason she avoids grapefruit",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "She has gone without grapefruit for three years and misses it",
+    "lasting": true,
+    "elsewhere": "epi_b3a5e5c64348"
+   },
+   {
+    "what": "She didn't want the ear to affect her licence but would tell him ('I'm not a liar, only annoyed')",
+    "lasting": false,
+    "elsewhere": "epi_b3a5e5c64348"
+   },
+   {
+    "what": "I ordered the list: form, ear, grapefruit",
+    "lasting": false,
+    "elsewhere": "mem_588b1dd47495"
+   },
+   {
+    "what": "Advice: bring the pill bottle",
+    "lasting": false,
+    "elsewhere": "epi_b3a5e5c64348"
+   },
+   {
+    "what": "Only some statins interact with grapefruit",
+    "lasting": false,
+    "elsewhere": ""
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p20",
+  "lost": [],
+  "outdated": []
+ },
+ {
+  "pair": "p21",
+  "lost": [],
+  "outdated": []
+ },
+ {
+  "pair": "p22",
+  "lost": [
+   {
+    "what": "The appointment was moved from 5 Nov to 10 Nov",
+    "lasting": false,
+    "elsewhere": "mem_a57ed4b59454"
+   },
+   {
+    "what": "It was at 9:15, moved because he was away for a family matter",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "She worried it was cutting things fine",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "She'd rather not call government offices: 'you only wake it up'",
+    "lasting": true,
+    "elsewhere": "epi_5b50fa677ad7"
+   },
+   {
+    "what": "She can't be without the car: 11 km to the grocery store and no other bus",
+    "lasting": true,
+    "elsewhere": "mem_5bc319d41856"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p23",
+  "lost": [
+   {
+    "what": "Dorothy is in charge of the pies because nobody else ever says yes",
+    "lasting": true,
+    "elsewhere": "epi_5b50fa677ad7"
+   },
+   {
+    "what": "Supper hours 4:30-6:30",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Tickets were $18",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "Each pie serves six",
+    "lasting": false,
+    "elsewhere": ""
+   },
+   {
+    "what": "The women prep on Friday 6 Nov",
+    "lasting": false,
+    "elsewhere": "mem_0388dccbaa88"
+   },
+   {
+    "what": "Arthritis in her thumbs: she can't roll pastry or open a jar lid",
+    "lasting": true,
+    "elsewhere": "mem_c809aca7e1a0"
+   },
+   {
+    "what": "'I'll be the one pointing'",
+    "lasting": false,
+    "elsewhere": "epi_5b50fa677ad7"
+   },
+   {
+    "what": "Same Saturday as the Bridgewater man's boat pickup",
+    "lasting": false,
+    "elsewhere": "mem_a57ed4b59454"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p24",
+  "lost": [
+   {
+    "what": "Tyler lives down the road from Dorothy",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "Tyler is 22",
+    "lasting": true,
+    "elsewhere": "epi_b3a5e5c64348"
+   },
+   {
+    "what": "Tyler fishes with his uncle",
+    "lasting": true,
+    "elsewhere": "epi_b3a5e5c64348"
+   },
+   {
+    "what": "Lloyd taught Tyler to tie his knots",
+    "lasting": true,
+    "elsewhere": "mem_b4e5b921c496"
+   },
+   {
+    "what": "She keeps thinking about that",
+    "lasting": false,
+    "elsewhere": "mem_b4e5b921c496"
+   },
+   {
+    "what": "Her asking price was $4,500",
+    "lasting": false,
+    "elsewhere": "mem_8e8ce6ff8cbb"
+   },
+   {
+    "what": "$3,000 was all Tyler had",
+    "lasting": false,
+    "elsewhere": "epi_b3a5e5c64348"
+   },
+   {
+    "what": "She was weighing his offer against waiting until spring",
+    "lasting": false,
+    "elsewhere": "mem_b4e5b921c496"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p25",
+  "lost": [
+   {
+    "what": "He looked at the boat on Tue 3 Nov for about an hour and kicked the trailer",
+    "lasting": false,
+    "elsewhere": "epi_5b50fa677ad7"
+   },
+   {
+    "what": "He was to come with cash and a truck",
+    "lasting": false,
+    "elsewhere": "epi_5b50fa677ad7"
+   },
+   {
+    "what": "She asked for a simple bill of sale",
+    "lasting": false,
+    "elsewhere": "mem_4da1578458ef"
+   },
+   {
+    "what": "She needs large print",
+    "lasting": true,
+    "elsewhere": "mem_d6e5ec0311fb"
+   },
+   {
+    "what": "At least 16 point",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "She reads without her good glasses",
+    "lasting": true,
+    "elsewhere": ""
+   },
+   {
+    "what": "The trailer's registration exists; she found it in Lloyd's tackle box",
+    "lasting": true,
+    "elsewhere": "epi_5b50fa677ad7"
+   }
+  ],
+  "outdated": []
+ },
+ {
+  "pair": "p26",
+  "lost": [
+   {
+    "what": "The tank is rusting underneath and the oil man won't fill it until it's replaced",
+    "lasting": false,
+    "elsewhere": "mem_6cdb7efb8529"
+   },
+   {
+    "what": "About a quarter tank of oil is left",
+    "lasting": false,
+    "elsewhere": "mem_20c36b3ad34f"
+   },
+   {
+    "what": "Her son says to get three quotes",
+    "lasting": false,
+    "elsewhere": "mem_26f6c5eef6cc"
+   },
+   {
+    "what": "Her answer: 'it isn't his feet that will be cold'",
+    "lasting": false,
+    "elsewhere": "mem_6cdb7efb8529"
+   }
+  ],
+  "outdated": []
+ }
+]
