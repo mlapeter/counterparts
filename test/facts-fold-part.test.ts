@@ -110,8 +110,8 @@ async function fold(a: Adapter, sources: readonly string[], title = "The boiler,
 }
 
 /** A summary of summaries, at the settle door the night uses: a night keeps a dream's own words out of its folds. */
-async function foldAgain(a: Adapter, over: readonly string[], title = "The boiler, that month", text = "A month of upkeep on the boiler."): Promise<string> {
-  const g = await save(a, title, text);
+async function foldAgain(a: Adapter, over: readonly string[], title = "The boiler, that month", text = "A month of upkeep on the boiler.", extra: Record<string, unknown> = {}): Promise<string> {
+  const g = await save(a, title, text, extra);
   const store = a.counterpart.store;
   for (const x of over) expect(supersede(store, { holds: g, over: x, how: "changed", source: FOLD_SOURCE, actor: "dream", actorId: lastDream, why: "folded", day: store.livedDay(), closeFlags: false }).ok).toBe(true);
   return g;
@@ -159,6 +159,13 @@ const valve = (a: Adapter, scope = HERE): Promise<string> => save(a, "Boiler val
 const pump = (a: Adapter, scope = HERE): Promise<string> => save(a, "Boiler pump and its filter", `${PUMP}.`, {}, scope);
 const shows = (t: string, words: string): boolean => linesOf(t).some((l) => l.includes(words));
 
+async function hold(a: Adapter, id: string): Promise<void> {
+  const s = server(a);
+  await s.call("recall", { ids: [id] });
+  await s.call("remember", { remove: { id } });
+  expect(a.counterpart.store.holdState(id)).not.toBeNull();
+}
+
 describe("the folded memory that matched", () => {
   test("its words are under the summary, dated, said to be earlier", async () => {
     const a = adapter();
@@ -196,6 +203,19 @@ describe("the folded memory that matched", () => {
     expect(linesOf(t)).toEqual(['earlier (learned 10-26), folded into the memory above on 10-31; the memory above is later: "Robin works at the harbour bakery on the early shift."']);
     // The event date, as other results show it.
     expect(linesOf(await ask(a, "when did Robin begin?"))[0]).toStartWith("earlier (happened Wed 10-28 · learned 10-29), folded into");
+  });
+
+  test("two that match alike: the newer", async () => {
+    const a = adapter();
+    on("2026-10-26");
+    const broken = await save(a, "Boiler is broken", "The boiler is broken now, says the crew.");
+    on("2026-10-29");
+    const mended = await save(a, "Boiler is mended", "The boiler is mended now, says the crew.");
+    for (const order of [[broken, mended], [mended, broken]]) {
+      const f = await foldAgain(a, order, "The boiler, end of October", "It was seen to.");
+      expect(linesOf(await ask(a, "how do things stand with the boiler?"))[0]).toContain("is mended now");
+      a.counterpart.store.archive(f, PRUNE_ARCHIVE_REASON);
+    }
   });
 
   test("no part matched: no line", async () => {
@@ -289,14 +309,37 @@ describe("the rest of the page", () => {
 
   test("the lines stop at their own room", async () => {
     const a = adapter();
-    for (let i = 0; i < 6; i++) {
-      const x = await save(a, `Boiler log ${String(i)}`, Array.from({ length: 14 }, (_, n) => `Boiler reading ${String(i * 100 + n)} was taken by lamplight at the grey dial.`).join(" "));
-      await foldAgain(a, [x, await save(a, `Hose ${String(i)}`, `Hose ${String(i)} is coiled by the tap, on its hook.`)], `Stretch ${String(i)}`, `Upkeep of the boiler, round ${String(i)}.`);
+    for (const [i, t] of ["anvil", "bucket", "chisel", "dibber", "easel", "funnel"].entries()) {
+      const x = await save(a, `Log of the ${t}`, Array.from({ length: 13 }, (_, n) => `By lamplight the ${t} was ${t}${String(n)} marked, ${t}s${String(n)} counted and dialled${String(i * 50 + n)}.`).join(" "));
+      await foldAgain(a, [x, await save(a, `Hose for the ${t}`, `The ${t} has a hose coiled by the tap.`)], `Stretch of the ${t}`, `Upkeep went to the ${t}, and the ${t} is fine.`);
     }
-    const t = await ask(a, "boiler lamplight dial");
-    expect(linesOf(t).length).toBeGreaterThan(0);
-    expect(linesOf(t).length).toBeLessThan(6);
+    const t = await ask(a, "lamplight");
+    expect(t).toStartWith("6 match");
+    expect(linesOf(t)).toHaveLength(2);
     expect(t.length - without(t).length).toBeLessThanOrEqual(FACTS_PARTS_ROOM);
+  });
+
+  test("a guessed window that filtered nothing: a part from outside it is under its summary too", async () => {
+    const a = adapter();
+    await save(a, "The greenhouse move", "The whole greenhouse moved across the yard.", { occurredOn: "2026-09-01" });
+    for (let i = 0; i < 12; i++) await save(a, `Boiler round ${String(i)}`, `Boiler round${String(i)} by hand${String(i)} at the lamp${String(i)}.`);
+    const x = await valve(a);
+    const f = await foldAgain(a, [x], "The boiler then", "The boiler was carried over.", { occurredOn: "2026-09-01" });
+    const t = await ask(a, "boiler valve around the greenhouse move");
+    expect(t).toContain("so nothing was filtered by date");
+    expect(t).toContain(`· ${f} ·`);
+    expect(shows(t, VALVE)).toBe(true);
+  });
+
+  test("the block from before a window: under its summaries, only what is from before it", async () => {
+    const a = adapter();
+    const early = await save(a, "Boiler pump and its filter", `${PUMP}.`, { occurredOn: "2026-10-20" });
+    const late = await save(a, "Boiler valve by the door", `${VALVE}.`, { occurredOn: "2026-10-29" });
+    const f = await foldAgain(a, [early, late], "The boiler, that week", "The boiler was looked over.", { occurredOn: "2026-10-20" });
+    const t = await ask(a, "boiler valve brass pump on 2026-10-25");
+    expect(t).toMatch(new RegExp(`from before it[^]*\\n- [^\\n]*${f}`));
+    expect(shows(t, VALVE)).toBe(false);
+    expect(shows(t, PUMP)).toBe(true);
   });
 
   test("a result with no room for them ships the page without them, uncut", async () => {
@@ -346,7 +389,7 @@ describe("never shown: something other than a fold was settled over it", () => {
     const a = adapter();
     const f = await fold(a, [await valve(a), await pump(a)]);
     const n = await save(a, "The boiler is gone", "A digger came and it was taken out for good.", { updates: f, how: "changed" });
-    ownerRemoval(a.counterpart.store, { targetId: n, actor: "owner", reason: "asked", requestedAt: 0 });
+    await hold(a, n);
     const t = await ask(a, "boiler valve");
     expect(t).toContain(`· ${f} ·`);
     expect(linesOf(t)).toEqual([]);
@@ -358,7 +401,7 @@ describe("never shown: something other than a fold was settled over it", () => {
     const f = await fold(a, [x, await pump(a)]);
     const other = await foldAgain(a, [x], "The other room", "Another account of the boiler.");
     const n = await save(a, "The other room, now", "It is empty and swept, with nothing in it.", { updates: other, how: "changed" });
-    ownerRemoval(a.counterpart.store, { targetId: n, actor: "owner", reason: "asked", requestedAt: 0 });
+    await hold(a, n);
     const t = await ask(a, "boiler valve brass");
     expect(t.includes(f) || t.includes(other)).toBe(true);
     expect(shows(t, VALVE)).toBe(false);
@@ -372,6 +415,26 @@ describe("never shown: something other than a fold was settled over it", () => {
     expect(shows(await ask(a, "boiler valve"), VALVE)).toBe(true);
     flag(a.counterpart.store, { x, y: n, source: "test", day: a.counterpart.store.livedDay() });
     expect(a.counterpart.store.contradictionBetween(x, n)?.state).toBe("unsettled");
+    expect(shows(await ask(a, "boiler valve"), VALVE)).toBe(false);
+  });
+
+  test("in doubt: it disagrees with another", async () => {
+    const a = adapter();
+    const x = await valve(a);
+    await fold(a, [x, await pump(a)]);
+    const n = await save(a, "Glasshouse fittings", "The fittings by the door were counted.");
+    expect(shows(await ask(a, "boiler valve"), VALVE)).toBe(true);
+    expect(settle(a.counterpart.store, { holds: n, over: x, how: "open", actor: "owner", why: "both may be so" }).ok).toBe(true);
+    expect(shows(await ask(a, "boiler valve"), VALVE)).toBe(false);
+  });
+
+  test("a second summary it went into was replaced, with no pair to say so", async () => {
+    const a = adapter();
+    const x = await valve(a);
+    await fold(a, [x, await pump(a)]);
+    const other = await foldAgain(a, [x], "The other room", "Another account of things.");
+    expect(shows(await ask(a, "boiler valve"), VALVE)).toBe(true);
+    a.counterpart.store.supersede(other, { type: "memory", kind: "fact", body: "The other room was emptied." } as never);
     expect(shows(await ask(a, "boiler valve"), VALVE)).toBe(false);
   });
 
@@ -402,12 +465,6 @@ describe("never shown: gone, closed, or not this asker's", () => {
     expect(t).not.toContain("Boiler valve by the door");
   };
 
-  async function hold(a: Adapter, id: string): Promise<void> {
-    const s = server(a);
-    await s.call("recall", { ids: [id] });
-    await s.call("remember", { remove: { id } });
-    expect(a.counterpart.store.holdState(id)).not.toBeNull();
-  }
   const erase = (a: Adapter, id: string): void => void ownerRemoval(a.counterpart.store, { targetId: id, actor: "owner", reason: "asked", requestedAt: 0 });
 
   for (const [how, take] of [["held for deletion", hold], ["erased", erase]] as const) {
@@ -439,14 +496,14 @@ describe("never shown: gone, closed, or not this asker's", () => {
       const a = adapter();
       const store = findable(a.counterpart.store);
       const chapter = store.put({ type: "episode", kind: "event", title: "A day", body: "A day of small repairs." } as never);
-      const x = store.put({ type: "memory", kind: "fact", title: "Boiler valve by the door", body: `${VALVE}.`, originRef: chapter } as never);
+      const x = store.put({ type: "memory", kind: "fact", title: "Boiler valve by the door", body: `${VALVE}.`, origin: { ref: chapter } } as never);
       expect(store.row(x)?.origin_ref).toBe(chapter);
       await fold(a, [x, await pump(a)]);
       expect(shows(await ask(a, "boiler valve"), VALVE)).toBe(true);
       if (how === "erased") erase(a, chapter);
-      else store.deny?.(chapter);
-      if (store.deniedIds().includes(chapter)) expect(shows(await ask(a, "boiler valve"), VALVE)).toBe(false);
-      else expect(how).toBe("held for deletion");
+      else store.appendRemovalRecord({ memoryId: chapter, stage: "held", actor: "self", reason: "test" });
+      expect(store.deniedIds()).toContain(chapter);
+      expect(shows(await ask(a, "boiler valve"), VALVE)).toBe(false);
     });
   }
 
@@ -458,7 +515,7 @@ describe("never shown: gone, closed, or not this asker's", () => {
   test("closed by its folder's setting", async () => {
     const a = adapter();
     const shut = folder("office");
-    const x = await save(a, "Boiler valve by the door", `${VALVE}.`, { about: "world" }, shut);
+    const x = await save(a, "Boiler valve by the door", `${VALVE}.`, { about: "owner" }, shut);
     await fold(a, [x, await pump(a)]);
     expect(shows(await ask(a, "boiler valve"), VALVE)).toBe(true);
     off(shut);
@@ -471,7 +528,7 @@ describe("never shown: gone, closed, or not this asker's", () => {
   test("one fold of parts from two folders, one off: only the open folder's, from either folder, and through a fold of the fold", async () => {
     const a = adapter();
     const shut = folder("office");
-    const x = await save(a, "Boiler valve by the door", `${VALVE}.`, { about: "world" }, shut);
+    const x = await save(a, "Boiler valve by the door", `${VALVE}.`, { about: "owner" }, shut);
     const f = await fold(a, [x, await pump(a)], "The boiler, that week", "The boiler valve is brass, and the boiler ran.");
     off(shut);
     for (const again of [false, true]) {

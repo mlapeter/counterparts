@@ -112,7 +112,7 @@ export function partFinder(input: PartInput): (summary: string, matched: Readonl
       if (replaced.has(x)) return false;
       if (!rows.has(x)) {
         const r = denied.has(x) ? undefined : store.row(x);
-        if (r === undefined || r.superseded_by !== null || !FORGOTTEN_REASONS.has(r.archived_reason ?? "")) return false;
+        if (r === undefined || !FORGOTTEN_REASONS.has(r.archived_reason ?? "")) return false;
       }
       for (const p of folds.get(x) ?? []) seen.add(p.holds as string);
     }
