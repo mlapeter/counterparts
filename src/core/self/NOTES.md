@@ -3904,3 +3904,23 @@ behind. A second chat within the day had none of the first one's facts; the thir
 - **A settle left no behind mark**, so a correction with no new memory stayed in the bundle. Hosted now sets one.
 - **Hosted only, by an option (`keepsWakeFresh`), not by the host's name:** the local remote door is `claude-ai` too, and
   local installs keep their wakes as they were.
+
+## 2026-12-23 — a store with no page fills "Might be relevant" from below the floor
+
+A new person's wake went empty by their third day. A plain memory kept with no salience starts at 0.40 (`DEFAULT_CLAIM_PERSONAL`)
+and reads 0.363 a lived day later and 0.332 after two; `WARM_FLOOR` is 0.35. One saved from the hosted demo is born on lived day 0,
+and the refresh after the save opens day 1, so it went a day sooner.
+
+- **Why it was not meant.** #687 kept this lane on a store with no page on purpose: "With it off, a new user's wake had no
+  memories at all (`elements=0`) until the first page." The floor (2026-08-25) is older than the steep curve and the 0.40 default
+  (both 2026-10-10), and nothing found says the three were read together.
+- **What changed.** `identity.ts#youngFill`: with no page and fewer than `HINTS_MAX` above the floor, the strongest below it make up
+  the number. The floor, the fade and recall are as they were. It stops at physics' `REACH` (0.15), the line under which no ambient
+  channel shows a memory: about 16 lived days for a plain personal fact never used, about 2 for an unmarked one. Past that a store
+  still without a page has an empty lane again; the page is what comes next, not a lower line.
+- **Leftover room only.** The lane is the first the trim cuts, but a hint in it also makes the identity share apply and can take the
+  room a dated line's whole text would have had. So `render` composes without the filled ones first and keeps only as many as leave
+  every line of that standing. Up to eight more renders, on a small store with no page.
+- **A session start knows which were filled** (`WakeShown.fill`), so it gives them leftover room too.
+- **A filled hint is a showing** like any other (`recordHintDisplay`): a use while it is listed is a use, not a return.
+- **With a page, nothing.** The page's words can't be told, without reading them, to say nothing about the person; the lane stays off.

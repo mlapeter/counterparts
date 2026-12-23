@@ -1602,6 +1602,41 @@ function lostByLane(
   return out;
 }
 
+/** Does `out` still say every line `base` said, in no more room and with nothing more trimmed? */
+function saysAllOf(base: BriefingResult, out: BriefingResult): boolean {
+  if (out.overBudget || out.budgetBytes > base.budgetBytes || out.trimmed.length !== base.trimmed.length) return false;
+  const said = new Set(out.text.split("\n"));
+  // The head and the sentinel state the counts and the bytes: those move.
+  return base.text.split("\n").every((l) => l === base.header || l === base.sentinel || said.has(l));
+}
+
+/**
+ * `renderLanes`, with the hints filled in from below the floor
+ * (`Ranked.fill`, `identity.ts#youngFill`, 2026-12-23) given only the room
+ * nothing else wants: the wake is rendered without them, then with as many of
+ * them, strongest first, as leave every line of that render standing. So a
+ * filled hint never costs an identity element its share, a dated line its
+ * whole text, or a hint above the floor its place. One left out was never a
+ * line the trim popped, so it is neither counted nor recorded as trimmed. With
+ * none to fill, this is `renderLanes`.
+ */
+export function render(
+  lanes: Kept & { readonly overflow?: Partial<Record<LaneName, readonly string[]>> },
+  req: BriefingRequest,
+  resolve: Resolve,
+  t: SelfTunables,
+): BriefingResult {
+  const fill = lanes.hints.filter((r) => r.fill === true);
+  if (fill.length === 0) return renderLanes(lanes, req, resolve, t);
+  const warm = lanes.hints.filter((r) => r.fill !== true);
+  const base = renderLanes({ ...lanes, hints: warm }, req, resolve, t);
+  for (let n = fill.length; n > 0; n--) {
+    const out = renderLanes({ ...lanes, hints: [...warm, ...fill.slice(0, n)] }, req, resolve, t);
+    if (saysAllOf(base, out)) return out;
+  }
+  return base;
+}
+
 /**
  * Compose within the caller's budget, trimming in `TRIM_ORDER` until it fits.
  *
@@ -1616,7 +1651,7 @@ function lostByLane(
  * say is amnesia, and v1 shipped exactly that failure disguised as a fresh
  * install (scar §2.3). A misconfigured ceiling gets a tripwire, not a lobotomy.
  */
-export function render(
+function renderLanes(
   lanes: Kept & { readonly overflow?: Partial<Record<LaneName, readonly string[]>> },
   req: BriefingRequest,
   resolve: Resolve,
