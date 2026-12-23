@@ -42,6 +42,7 @@ import { HOOKS_KEYS_MAX, HOOKS_KEY_LABEL_MAX } from "./hooks-keys.js";
 import type { HooksKeyView, IssueResult } from "./hooks-keys.js";
 import type { Mailer } from "./egress.js";
 import { signInMail } from "./email.js";
+import { QUOTA_CONTACT } from "./limits.js";
 import { DEMO_KEEP_LOGIN_WORDS, DEMO_KEEP_MAIL_WORDS, DEMO_KEEP_SENT_WORDS, DEMO_KEEP_WORDS } from "./demo.js";
 import type { KeepOutcome } from "./demo.js";
 import type { Route } from "./server.js";
@@ -49,7 +50,7 @@ import { foxHtml, sceneHtml } from "./fox.js";
 import { MOVE_IN_WORDS } from "./move-in.js";
 import type { MoveInResult } from "./move-in.js";
 import type { CookieNames } from "./web.js";
-import { COPY_SCRIPT, Csrf, RateLimit, clientIp, cookie, cookieNames, escapeHtml, page, parseCookies, readForm, redirect, safeNext, sameOrigin } from "./web.js";
+import { COPY_SCRIPT, Csrf, RateLimit, clientIp, cookie, cookieNames, escapeHtml, page, parseCookies, readForm, redirect, safeNext, sameOrigin, SITE_URL } from "./web.js";
 
 const BROWSER_MAX_AGE_S = 400 * 24 * 60 * 60;
 const SESSION_MAX_AGE_S = 30 * 24 * 60 * 60;
@@ -531,14 +532,17 @@ function chatgptStepsHtml(mcp: string, from = 0): string {
       // GAUNTLET-R1 (12-19, the first sign-up gauntlet's ChatGPT screens, r1b-04 to r1b-07): the button is "Add ⌄" at the
       // top right (the "+" signs on that page add OTHER plugins), the risk box gets one calm sentence, and the
       // "Continue to Counterparts" popup after Create is named. "accept the warning" stays: the demo tells the same steps (try2-steps).
-      body: `<p>On <a href="https://chatgpt.com/plugins"${OUT}>chatgpt.com/plugins</a>, click <strong>Add</strong> at the top right (not a <strong>+</strong> beside another plugin), then <strong>Add custom MCP server</strong>. Name it <strong>${CONNECTOR_NAME}</strong> and paste this address:</p>
+      // GPT1 (12-23, a walk on a phone): the computer line and the plan line were folded under Details. Free is
+      // Mike's 12-01 run, Plus the full run of 12-20. No claim about another plan, and nothing that says you must pay.
+      body: `<p><strong>Do this on a computer</strong>, at chatgpt.com, not in the mobile app. On your phone now? You&rsquo;re signed up. Open <strong>${escapeHtml(new URL(mcp).host)}/account#chatgpt</strong> on your computer and sign in with the same email.</p>
+<p>On <a href="https://chatgpt.com/plugins"${OUT}>chatgpt.com/plugins</a>, click <strong>Add</strong> at the top right (not a <strong>+</strong> beside another plugin), then <strong>Add custom MCP server</strong>. Name it <strong>${CONNECTOR_NAME}</strong> and paste this address:</p>
 ${copyBox("cp-mcp-chatgpt", mcp, "connector address for ChatGPT")}
 <p>Leave <strong>OAuth</strong> as it is. ChatGPT then shows a red box, &ldquo;Custom MCP servers introduce risk&rdquo;: it says that about every server you add yourself, and ${CONNECTOR_NAME} only works on your own memory. Tick <strong>I understand and want to continue</strong> to accept the warning, then click <strong>Create as a plugin</strong> (scroll down if you don&rsquo;t see it).</p>
 <p>In the window or tab that opens, click <strong>Continue to ${CONNECTOR_NAME}</strong>, then <strong>Allow</strong>.</p>
+<p><strong>ChatGPT won&rsquo;t let you add it?</strong> It worked on both Free and Plus when we tested it in December 2026. Write to <a href="mailto:${QUOTA_CONTACT}">${QUOTA_CONTACT}</a> and tell us which plan you&rsquo;re on. You can still try the demo at <a href="${SITE_URL}/try/"${OUT}>counterparts.ai/try</a>.</p>
 ${COME_BACK}`,
       fold: why(
-        `<p class="muted">On the web (chatgpt.com), not the mobile app. It works on ChatGPT&rsquo;s free plan. Sign in with your email if it asks.</p>
-<p class="muted">Already added, and it says <strong>Reconnect</strong>? Open <strong>Settings &gt; Integrations &gt; Plugins</strong>, then <strong>${CONNECTOR_NAME} &gt; Reconnect &gt; Continue to ${CONNECTOR_NAME}</strong>. The sign-in opens in a new tab; click <strong>Allow</strong> there, then come back.</p>`,
+        `<p class="muted">Already added, and it says <strong>Reconnect</strong>? Open <strong>Settings &gt; Integrations &gt; Plugins</strong>, then <strong>${CONNECTOR_NAME} &gt; Reconnect &gt; Continue to ${CONNECTOR_NAME}</strong>. The sign-in opens in a new tab; click <strong>Allow</strong> there, then come back.</p>`,
         "Details",
       ),
     },

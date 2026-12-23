@@ -97,8 +97,14 @@ describe("SU2: the account page with nothing connected", () => {
     // ChatGPT: the same address, Add custom MCP server, its instructions block (CG3), and @Counterparts as the fallback.
     const gpt = html.slice(at(html, '<section class="cp-wiz" id="chatgpt">'), at(html, '<details id="your-account">'));
     assert.ok(gpt.includes(`<pre class="cp-paste cp-addr" id="cp-mcp-chatgpt">${r.origin}/mcp</pre>`));
-    assert.ok(gpt.includes("It works on ChatGPT&rsquo;s free plan."));
-    assert.doesNotMatch(gpt, /\bPro\b|Plus|developer mode/i);
+    // GPT1 (12-23): on a computer, and what to do when a plan won't allow it, both before the fold.
+    const step1 = gpt.slice(0, at(gpt, "<details"));
+    assert.ok(step1.includes("<strong>Do this on a computer</strong>, at chatgpt.com, not in the mobile app."));
+    assert.ok(step1.includes(`<strong>${new URL(r.origin).host}/account#chatgpt</strong> on your computer`));
+    assert.ok(step1.includes("It worked on both Free and Plus when we tested it in December 2026."));
+    assert.ok(step1.includes('href="mailto:support@counterparts.ai"') && step1.includes('href="https://counterparts.ai/try/"'));
+    assert.doesNotMatch(gpt, /\bPro\b|developer mode|upgrade/i);
+    assert.equal(gpt.match(/\bPlus\b/g)?.length, 1, "Plus only ever beside Free: nobody needs to pay");
     // GAUNTLET-R1: ChatGPT's own button ("Add"), the risk box in one calm sentence, and the "Continue to Counterparts" popup.
     assert.ok(gpt.includes('On <a href="https://chatgpt.com/plugins" target="_blank" rel="noopener">chatgpt.com/plugins</a>, click <strong>Add</strong> at the top right (not a <strong>+</strong> beside another plugin), then <strong>Add custom MCP server</strong>. Name it <strong>Counterparts</strong> and paste this address:'));
     assert.ok(gpt.includes("&ldquo;Custom MCP servers introduce risk&rdquo;: it says that about every server you add yourself"));
