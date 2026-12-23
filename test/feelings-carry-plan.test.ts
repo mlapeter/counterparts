@@ -168,12 +168,15 @@ describe("the carried-feeling filter", () => {
   });
 
   test("3. a settle is over one of its pair's own two memories, whichever holds, and the carried feeling counts once", () => {
-    for (const newerHolds of [true, false]) {
+    // Settled as two memories (a new pair), and as a pair flagged before (its row updated).
+    for (const [newerHolds, flagged] of [[true, false], [false, false], [true, true], [false, true]] as const) {
       const [older, newer] = [memory(1), memory(2)];
       feel(older, 0, T0);
       feel(newer, 0, T0);
       const [holds, over] = newerHolds ? [newer, older] : [older, newer];
-      const out = settle(store, { holds, over, how: "changed", actor: "session" });
+      const flag = `con_flag_${String(newerHolds)}`;
+      if (flagged) store.flagContradiction({ id: flag, x: newer, y: older, source: "dream", day: 0 });
+      const out = settle(store, { ...(flagged ? { pair: flag, holds } : { holds, over }), how: "changed", actor: "session" });
       expect(out.ok).toBe(true);
       const pair = inside.ops.get<Row>("SELECT a, b, over FROM contradictions WHERE over = ?", over)!;
       expect(pair).toEqual({ a: older, b: newer, over });
