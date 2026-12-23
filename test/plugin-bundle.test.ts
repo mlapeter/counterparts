@@ -97,7 +97,9 @@ const FILE_MARGIN = 510;
 // under the limit.
 // 2026-12-23: person cards (six modules: confided, person-card, its two showings, the night step, card-fact) took the
 // directory to 452; its margin moved to 460, 52 under the limit.
-const MARGINS: Record<string, number> = { full: FILE_MARGIN, directory: 460, core: 420, sidebar: 250 };
+// 2026-12-23, later: `card-words.ts` (what words say about a person on a card) took core to 421; its margin moved to 430,
+// 82 under the limit.
+const MARGINS: Record<string, number> = { full: FILE_MARGIN, directory: 460, core: 430, sidebar: 250 };
 const withinMargin = (flavor: string, count: number): void => {
   const margin = MARGINS[flavor] ?? FILE_MARGIN;
   if (count > margin) {

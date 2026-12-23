@@ -255,7 +255,7 @@ dreamer is the model (a background agent the session launches), outside this pro
   plainly past. Only a newer memory lifts one; an undo leaves it waiting. `noLonger` takes a fact or a
   relation off and holds nothing. `unfair` refuses character, illness (one switch,
   `HEALTH_SAID_BY_OWNER`) and former names, when written and again when shown; a claim that is somebody
-  else's says whose, and a private one is refused. `clearCards` erases every card fact. A card fact is never merged, folded, reflected on or
+  else's says whose, and a private one is refused. `person-cards-show clear` erases every card fact (`forgetCards` for the rest). A card fact is never merged, folded, reflected on or
   deduplicated (`showable`, `sleep/dedup`), nor given to the page writer, the tagging or any other model
   but the cards' own ask (`test/person-cards-readers.test.ts` lists every wide read), and a hold on its source, or on the copy its source was joined
   into, holds it too. A dream started in chat, and a hosted one, write no cards yet.

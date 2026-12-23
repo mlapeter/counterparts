@@ -63,8 +63,7 @@ import { ownerNames } from "../sleep/index.js";
 import { isReaderHostRow, saidByOf } from "../store/index.js";
 import type { MemoryRow, SaidBy, Store } from "../store/index.js";
 import { isTold } from "../told.js";
-import { heardFrom, pastTense, saysDied, saysEnded, saysTogetherAgain, saysWhose, sensitive, unfair } from "../card-words.js";
-import { chaseRemoved } from "../store/owner-op-seam.js";
+import { heardFrom, maySayTurn, pastTense, saysDied, saysEnded, saysTogetherAgain, saysWhose, sensitive, unfair } from "../card-words.js";
 import { isNightRow } from "./slices.js";
 
 export const CARDS_TUNABLES = {
@@ -193,10 +192,6 @@ function wordsRead(store: Store): { readonly at: number; readonly said: Readonly
 /** The part of a confidence that is one, on one line. */
 const held = (row: MemoryRow): string => flat(confidedLines(wordsOf(row)) || wordsOf(row));
 
-/** Every way out or ending in `card-words.ts` has one of these: a first look, so most memories are done with it. */
-const TURN =
-  /\b(?:(?:bring|mention|talk|speak|hear|think|rais|remind|ask|show|tell)\p{L}*[^.!?\n]{0,60}|leav\p{L}+|keep|forget|enough|no more|die[ds]?|dead|death|passed|passing|killed|buried|burial|funeral|wake|memorial|obituary|eulogy|ashes|grave\p{L}*|lost|loss|gone|longer|broke\p{L}*|break\p{L}*|split\p{L}*|separat\p{L}+|divorc\p{L}+|left|dumped|ended|over|parted|ex|estranged|cut|together|speak)\b/iu;
-
 /** One night's view of the store: what may be read for a card, and what is held. */
 class Night {
   readonly store: Store;
@@ -228,7 +223,7 @@ class Night {
     for (const m of ctx.store.memoryTextsForCards()) {
       if (m.about === "owner" && m.archived === 0) mine.add(m.id);
       if (!confidenceRow(m)) continue;
-      if (m.archived === 0 && TURN.test(m.body)) this.turns.push(m);
+      if (m.archived === 0 && maySayTurn(wordsOf(m))) this.turns.push(m);
       if (m.archived === 0 && m.source !== "episode") this.light.set(m.id, { at: m.created_at ?? 0, day: m.birth_day, chars: m.body.length });
       const own = known !== null && m.at < known.at ? known.said.has(m.id) : soundsConfided(wordsOf(m));
       if (own) said.push(m.id);
@@ -1170,25 +1165,9 @@ export function cardsNightLines(store: Store, dream?: string): string[] {
   ];
 }
 
-/**
- * EVERY CARD GONE FROM A STORE (decision 19): the facts erased, on a card or
- * off it, and what the nights kept about cards. The memories they came from
- * stay, and so does what was told in confidence and who is out of sight, for a
- * day the cards are written again. Not undoable. How many facts it erased.
- */
-export function clearCards(store: Store): number {
-  const ids = [...store.cardFactIds()].filter((id) => store.row(id)?.body !== "").sort();
-  for (const id of ids) {
-    const note = { memoryId: id, actor: "owner" as const, reason: "every person card cleared" };
-    store.appendRemovalRecord({ ...note, stage: "requested" });
-    // Dark first, as every removal goes: stopped here, the fact is out of reach already, and the next clear finishes it.
-    store.appendRemovalRecord({ ...note, stage: "dark" });
-    chaseRemoved(store, id);
-    store.appendRemovalRecord({ ...note, stage: "complete" });
-  }
+/** What the nights kept about cards, gone (decision 19); the facts themselves are the console's to erase (`person-cards-show clear`). */
+export function forgetCards(store: Store): void {
   for (const key of [...[PERSON_CARD_PREFIX, CARDS_NIGHT_PREFIX].flatMap((p) => [...store.metaWithPrefix(p).keys()]), CARDS_ASK_KEY, CARDS_READ_KEY]) store.updateMeta(key, () => null);
-  if (ids.length > 0) store.rebuildCache({ keepVectors: true });
-  return ids.length;
 }
 
 /** What a taken-back night came to, said. */

@@ -43,6 +43,11 @@ export function markPerson(text: string, names: Iterable<string>): string {
 
 export const namesPerson = (text: string, names: Iterable<string>): boolean => markPerson(text, names).includes(P);
 
+/** Every way out or ending below has one of these: a cheap first look, so most memories are done with it. */
+const TURN =
+  /\b(?:(?:bring|mention|talk|speak|hear|think|rais|remind|ask|show|tell)\p{L}*[^.!?\n]{0,60}|leav\p{L}+|keep|forget|enough|no more|die[ds]?|dead|death|passed|passing|killed|buried|burial|funeral|wake|memorial|obituary|eulogy|ashes|grave\p{L}*|lost|loss|gone|longer|broke\p{L}*|break\p{L}*|split\p{L}*|separat\p{L}+|divorc\p{L}+|left|dumped|ended|over|parted|ex|estranged|cut|together|speak)\b/iu;
+export const maySayTurn = (text: string): boolean => TURN.test(text);
+
 // ── "don't bring them up again" ─────────────────────────────────────────────
 
 /** What may follow the name when nothing narrows the ask: "don't mention Sam at the party" is about the party. */

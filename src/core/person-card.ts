@@ -17,7 +17,7 @@
  */
 import { Confidences, HOLD_REACH_DAYS, holdAsk, soundsConfided, tellingWords } from "./confided.js";
 import { SAME_SAID_SOURCES, unsettledAmong } from "./recall/standing.js";
-import { asksToLeaveOut, heardFrom, pastTense, saysDied, saysEnded, saysTheyArePartners, sensitive, unfair } from "./card-words.js";
+import { asksToLeaveOut, heardFrom, maySayTurn, pastTense, saysDied, saysEnded, saysTheyArePartners, sensitive, unfair } from "./card-words.js";
 import { cardFactOf } from "./store/card-fact.js";
 import type { SaidBy, Store } from "./store/index.js";
 import type { ContradictionRow, MemoryRow } from "./store/index.js";
@@ -454,6 +454,13 @@ export function ownerCoreId(store: Pick<Store, "list" | "row">): string | null {
   return null;
 }
 
+/** Is one of these names anywhere in it? The cheapest look there is, before the close ones. */
+function namesAny(m: { readonly title: string | null; readonly body: string }, names: ReadonlySet<string>): boolean {
+  const text = wordsOf(m).normalize("NFKC").toLowerCase();
+  for (const n of names) if (text.includes(n)) return true;
+  return false;
+}
+
 /** Does this memory tell of an ending the card doesn't know of: they died, or it is over? Null when not, or a night has read it already. */
 export function endingIn(rec: Pick<CardRecord, "over">, m: { readonly id: string; readonly title: string | null; readonly body: string }, names: ReadonlySet<string>): "died" | "ended" | null {
   if ((rec.over !== null && Object.hasOwn(rec.over.at, m.id)) || (rec.over?.how === "died" && rec.over.sure)) return null;
@@ -497,7 +504,7 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
     }
     for (const m of store.memoryTextsSince(rec.checkedAt)) {
       if (!confidenceRow(m)) continue;
-      if (known.size > 0) {
+      if (known.size > 0 && namesAny(m, known) && maySayTurn(wordsOf(m))) {
         if (asksOut(store, m, personId, known, owners)) return null;
         if (endingIn(rec, m, known) !== null && store.row(m.id)?.archived === 0) return null;
       }

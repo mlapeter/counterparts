@@ -10,7 +10,7 @@ import { NO_PAGE_VERSION, PAGE_FORM_KEY, pageFormOf } from "../../core/self/inde
 import { REFLECTED_FEELING_KEY } from "../../core/sleep/index.js";
 import { CLAIMS_ERA_CUTOFF_KEY, storeExists } from "../../core/store/index.js";
 // The twin cards' undo is an owner op (2026-10-22): the store has no general un-archive.
-import { TWIN_RECORD_PREFIX, unarchiveTwin } from "../../core/store/owner-op-seam.js";
+import { TWIN_RECORD_PREFIX, chaseRemoved, unarchiveTwin } from "../../core/store/owner-op-seam.js";
 // The ONE rule for "which host configuration": the console resolves it with the
 // same function the hook, the worker and the MCP server do.
 import { CONFIG_FLAG, defaultConfigPath } from "../config-path.js";
@@ -24,7 +24,7 @@ import { chaseWriteAheadLog } from "./removal.js";
 import { settleListLines } from "./settle.js";
 import { reoweCommand, catchUpCommand } from "./catch-up.js";
 import { cardsWriting, isOut, outOfSight, ownerCoreId, setCardsWriting, setOut } from "../../core/person-card.js";
-import { DREAMING_SETTINGS, NIGHT_RUN_FINISHES, cardsNightLines, cardsUndoneLine, clearCards, undoCardsNight, undoTagNight } from "../../core/dream/index.js";
+import { DREAMING_SETTINGS, NIGHT_RUN_FINISHES, cardsNightLines, cardsUndoneLine, forgetCards, undoCardsNight, undoTagNight } from "../../core/dream/index.js";
 import { EXIT, openCounterpart, openRefusalLine, hostConfigFor } from "./commands-shared.js";
 import type { Io, Parsed, RunOptions } from "./commands-shared.js";
 
@@ -448,6 +448,27 @@ export function wakeShapeCommand(dir: string, io: Io, parsed: Parsed, observer: 
   } finally {
     counterpart.close();
   }
+}
+
+/**
+ * EVERY CARD GONE FROM A STORE (decision 19): the facts erased, on a card or
+ * off it, and what the nights kept about cards. The memories they came from
+ * stay, and so does what was told in confidence and who is out of sight, for a
+ * day the cards are written again. Not undoable. How many facts it erased.
+ */
+function clearCards(store: Counterpart["store"]): number {
+  const ids = [...store.cardFactIds()].filter((id) => store.row(id)?.body !== "").sort();
+  for (const id of ids) {
+    const note = { memoryId: id, actor: "owner" as const, reason: "every person card cleared" };
+    store.appendRemovalRecord({ ...note, stage: "requested" });
+    // Dark first, as every removal goes: stopped here, the fact is out of reach already, and the next clear finishes it.
+    store.appendRemovalRecord({ ...note, stage: "dark" });
+    chaseRemoved(store, id);
+    store.appendRemovalRecord({ ...note, stage: "complete" });
+  }
+  forgetCards(store);
+  if (ids.length > 0) store.rebuildCache({ keepVectors: true });
+  return ids.length;
 }
 
 /** One person's card out of sight or back (decision 16), or every card gone (19). The memories stay as they are. */
