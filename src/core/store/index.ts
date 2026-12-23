@@ -5123,10 +5123,17 @@ export class Store {
     if (!this.hasTable("contradictions")) return "";
     // The holder must still count: one archived (corrected since) or superseded since hides nothing, or the moment
     // would vanish from every read (A to B changed and carried, then B corrected: A's own row counts again).
-    return ` AND NOT EXISTS (SELECT 1 FROM contradictions c JOIN feelings g ON g.memory_id = c.holds
-          JOIN memories h ON h.id = c.holds AND h.archived = 0 AND h.superseded_by IS NULL
-        WHERE c.state = 'settled' AND c.how = 'changed' AND c.over = ${m}.id
-          AND g.whose = ${f}.whose AND g.emotion = ${f}.emotion AND g.created_at = ${f}.created_at)`;
+    //
+    // THE PLAN IS PINNED (2026-12-23), as `wave2.ts#tagNeighboursSql`'s is. This runs once per feeling read, and with
+    // `c.over` in no index SQLite found the pairs by `state`: every settled pair, for every feeling. A pair's `over` is
+    // always one of its own two memories (`settleContradiction`'s callers settle a pair over one of its members), and
+    // `a` and `b` each have an index, so `(c.a = m OR c.b = m)` drops no pair and reads only this memory's. The `+`s
+    // keep the other terms from choosing an index, and CROSS JOIN keeps the order: the pair, its holder, the holder's
+    // feelings. Pinned in `test/feelings-carry-plan.test.ts`.
+    return ` AND NOT EXISTS (SELECT 1 FROM contradictions c CROSS JOIN memories h CROSS JOIN feelings g
+        WHERE (c.a = ${m}.id OR c.b = ${m}.id) AND c.over = ${m}.id AND +c.state = 'settled' AND c.how = 'changed'
+          AND h.id = c.holds AND h.archived = 0 AND h.superseded_by IS NULL
+          AND g.memory_id = h.id AND +g.whose = ${f}.whose AND +g.emotion = ${f}.emotion AND +g.created_at = ${f}.created_at)`;
   }
 
   /**
