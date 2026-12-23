@@ -2964,10 +2964,10 @@ Test: `test/they-said.test.ts`.
 
 - **What it does.** Every excerpt steps back together, so a full page ends with room to spare (about 500 characters on
   pages of long memories). It now shows the best results whole, one at a time (`facts.ts#wholeInRoom`).
-- **No gain in answers found.** On recorded questions with known answers (two invented lives and two public benchmarks,
+- **No gain in answers found.** On recorded questions with known answers (two lives told from a novel and two public benchmarks,
   half of them kept aside) not one more answer reached the page, and none was lost. Of 79 answers a page missed, only 2 were
-  in the hidden words of a memory it listed: what is missed is mostly not found, not cut. What did change: of the memories
-  whose fact was shown with a condition near it left out, 12% fewer.
+  in the hidden words of a memory it listed: what is missed is mostly not found, not cut. What did change: a fact
+  shown with a condition near it left out came up 389 times instead of 442 (225 questions, a loose pattern).
 - **Stepping the lowest results straight to 300** was tried first. It cut words the page used to show, conditions among
   them, so nothing here ever goes below the page's own step.
 - **Longer excerpts in the spare room** were tried too. They showed more of a memory with its condition still left out,
