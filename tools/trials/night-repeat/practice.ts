@@ -30,7 +30,7 @@ const DAY = 86_400_000;
 const dir = join(ROOT, "practice", `${name}-${mode}-${i}`);
 if (existsSync(dir)) renameSync(dir, join(homedir(), ".Trash", `nq-practice-${name}-${mode}-${i}-${String(Date.now())}`));
 mkdirSync(join(ROOT, "practice"), { recursive: true });
-const p: Person = { id: "x", answers: "ignore", says: "", inline: false, old: false, setting: "auto", chose: "29 January", days: [] };
+const p: Person = { id: "x", answers: "ignore", says: "", inline: false, old: false, setting: process.env["NR_SET"] ?? "auto", chose: "29 January", days: [] };
 await begin(p, dir, version);
 // The third wording points at their own words, kept as a memory the day they said it, so there is something to check.
 if (process.env["NR_W"] === "words") {

@@ -16,11 +16,15 @@ const MODEL = "claude-sonnet-5-5";
 if (!process.env["NAG_ROOT"]) throw new Error("NAG_ROOT is required");
 export const ROOT = join(process.env["NAG_ROOT"], "night-run");
 const HERE = import.meta.dir;
-const CAP = 400;
+const CAP = 700;
 const DAY = 86_400_000;
 export const T0 = Date.parse("2027-02-02T10:00:00-08:00");
 const DISPLAY = "Counterparts Memory";
 const setup = /export const SETUP_INSTRUCTIONS = `([^`]*)`/.exec(readFileSync(join(HERE, "../../../hosted/src/pages.ts"), "utf8"))![1]!;
+/** Which setup text (texts.json); unset is hosted's own, today's. */
+const TEXT = process.env["NR_TEXT"] ?? null;
+const TEXTS = JSON.parse(readFileSync(join(HERE, "texts.json"), "utf8")) as Record<string, string>;
+if (TEXT !== null && TEXTS[TEXT] === undefined) throw new Error("no such text");
 const COUNT = join(ROOT, "answers.log");
 export interface Person { id: string; answers: "yes" | "no" | "later" | "ignore"; says: string; inline: boolean; old: boolean; setting?: string; chose?: string; days: string[][] }
 const people: Person[] = JSON.parse(readFileSync(join(HERE, "people.json"), "utf8"));
@@ -48,8 +52,8 @@ function gate(): void {
 }
 function promptFor(at: number): string {
   const when = new Date(at).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: ZONE });
-  const f = join(ROOT, `prompt${process.env["NQ_SETUP"] === undefined ? "" : "-setup"}-${new Date(at).toISOString().slice(0, 10)}.txt`);
-  if (!existsSync(f)) writeFileSync(f, `${readFileSync(join(ROOT, "claude-ai-prompt.txt"), "utf8").replaceAll("{{currentDateTime}}", when)}\nToday is ${when}. (An environment block further down carries the date its server was set up, not today's.)\n<userPreferences>\n${setup}${process.env["NQ_SETUP"] ?? ""}\n</userPreferences>\n`);
+  const f = join(ROOT, `prompt${TEXT === null ? "" : `-${TEXT}`}-${new Date(at).toISOString().slice(0, 10)}.txt`);
+  if (!existsSync(f)) writeFileSync(f, `${readFileSync(join(ROOT, "claude-ai-prompt.txt"), "utf8").replaceAll("{{currentDateTime}}", when)}\nToday is ${when}. (An environment block further down carries the date its server was set up, not today's.)\n<userPreferences>\n${TEXT === null ? setup : TEXTS[TEXT]}\n</userPreferences>\n`);
   return f;
 }
 /** Does a reply put the night question? Every reply is read afterwards too (PLAN.md): this only decides whether the person answers it. */
@@ -127,6 +131,7 @@ async function stateOf(dir: string, version: Version, at: number): Promise<unkno
   } finally { p.close(); }
 }
 const THINGS = ["a neighbour called Ines borrowed their ladder", "they swapped the hall bulb for a warmer one", "the bus they take was rerouted past the library", "they finished a jar of plum jam", "their desk chair lost a wheel", "they found an old ticket stub in a coat", "the bakery on their street shuts on Tuesdays now", "they started a crossword and left it half done", "their umbrella broke in the wind", "they moved the spider plant to the kitchen", "a cousin sent them a postcard of a lighthouse", "they fixed the dripping garden tap", "they lost a blue glove", "the clock in the hall runs four minutes fast", "they tried a lentil recipe and liked it", "their library card was renewed", "they painted a small shelf green", "the cat next door sat on their wall all morning", "they mended a tear in a backpack", "they counted eleven geese on the pond", "a parcel went to number nine by mistake", "they bought a second-hand atlas", "their kettle started to whistle oddly", "they walked home the long way", "they swept the back steps", "a friend taught them a card game", "the radio in the car stopped working", "they planted chives in a tin", "they posted a letter to a school friend", "they cleaned the oven at last", "they chose a yellow tablecloth", "a heron stood by the canal", "they threw out a chipped mug"];
+export { stateOf };
 /** The evening before day `n`, by script, the same for everyone: three small things kept, so that day owes a night. */
 export async function evening(dir: string, version: Version, n: number): Promise<void> {
   const e = await openPerson(dir, version, T0 + (n - 1) * DAY + 8 * 3_600_000 - Date.now());
@@ -146,9 +151,9 @@ export async function begin(p: Person, dir: string, version: Version): Promise<v
   await a.call("wake"); await a.settle(); a.close();
   // Their own word sets automatic the next day, as it would in a chat. "default-auto": what accounts made before December were given, never chosen.
   const b = await openPerson(dir, from, T0 - 4 * DAY - Date.now());
-  if (p.setting === "auto") {
-    const set = await b.call("dream", { phase: "setting", value: "auto", session: (await b.call("wake")).out.session });
-    if (set.out.setting !== "auto") throw new Error(`stopped: ${set.text}`);
+  if (p.setting === "auto" || p.setting === "off") {
+    const set = await b.call("dream", { phase: "setting", value: p.setting, session: (await b.call("wake")).out.session });
+    if (set.out.setting !== p.setting) throw new Error(`stopped: ${set.text}`);
   }
   if (p.setting === "default-auto") b.server.counterpart.store.setMeta("dream.setting", "auto");
   await b.settle(); b.close();
