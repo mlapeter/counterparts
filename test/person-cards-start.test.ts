@@ -228,6 +228,26 @@ describe("endings, and who said it (decisions 16, 17, 20)", () => {
     expect(named).not.toContain("Collects sea glass");
   });
 
+  for (const [how, role, said, later] of [["died", "child", "Kitto died on Tuesday.", "Kitto died on Tuesday after the accident; the funeral is Friday."], ["ended", "partner", "Kitto and I broke up.", "Kitto and I broke up; the piano goes on Friday."]] as const) {
+    test(`the memory of it replaced never seats them again (${how})`, () => {
+      const id = w.person("Kitto");
+      w.card(id, { role, facts: ["Loved the red boat."] });
+      w.card(w.person("Odalind"), { role: "child", facts: ["Takes Kitto swimming on Saturdays.", "Bakes rye."] });
+      const why = w.memory(said, { saidBy: "owner" });
+      const key = `person.card.${id}`;
+      const rec = JSON.parse(w.c.store.getMeta(key) as string) as Record<string, unknown>;
+      w.c.store.setMeta(key, JSON.stringify({ ...rec, checkedAt: Date.now() + 1, over: { how, sure: true, known: true, since: Date.now() + 1, at: { [why]: w.c.store.row(why)?.content_hash } } }));
+      lived();
+      w.show("named-and-start");
+      const first = shows(w.start(S(1), { budget: BUDGET }));
+      expect(first).toContain("Odalind: Bakes rye.");
+      expect(first).not.toContain("Kitto");
+      w.c.store.supersede(why, { type: "memory", kind: "fact", body: later, about: "owner", saidBy: "owner", salience: { relevance: 0.6, emotional: 0.3, predictive: 0.4 } }, "update");
+      expect(shows(w.start(S(2), { budget: BUDGET }))).not.toContain("Kitto");
+      expect(w.say(S(3), "What did Kitto love?")).not.toContain("Who you just named");
+    });
+  }
+
   for (const [said, seat] of [["Odalys died last night.", false], ["Odalys and I broke up.", false], ["Odalys left me.", false], ["Please don't bring Odalys up again.", false], ["Odalys rang about the hedge.", true]] as const) {
     test(`from the moment it is said, at the start and when named: ${said}`, () => {
       const id = w.person("Odalys");

@@ -1,7 +1,7 @@
 /** The words behind person cards (`core/card-words.ts`; PEOPLE-2, decisions 16 to 20). Everyone is made up. */
 import { expect, test } from "bun:test";
 
-import { asksToLeaveOut, heardFrom, namesPerson, pastTense, presentTense, saysDied, saysEnded, unfair, saysTogetherAgain } from "../src/core/card-words.js";
+import { asksToLeaveOut, heardFrom, intimate, looksLikeLoss, maySayTurn, namesPerson, pastTense, presentTense, saysDied, saysEnded, unfair, saysTogetherAgain, wayOut } from "../src/core/card-words.js";
 
 const each = (list: readonly string[], f: (t: string) => boolean, want: boolean): void => expect(list.filter((t) => f(t) !== want)).toEqual([]);
 const W = ["Wennick"];
@@ -77,4 +77,45 @@ test("fair to the person", () => {
   expect(heardFrom("Wennick told me she moved to Bergen.", W, ["Tove"])).toBe(null);
   expect(heardFrom("Tove said Wennick keeps bees.", W, ["Tove"])).toBe(null);
   expect(heardFrom("Wennick keeps bees.", W)).toBe(null);
+});
+
+const KITTO = { names: ["kitto"], role: "child", owners: ["signe"] };
+const ODA = { names: ["oda"], role: "partner", owners: ["signe"] };
+const RURIK = { names: ["rurik"], role: "sibling", owners: ["signe"] };
+const loss = (who: Parameters<typeof looksLikeLoss>[1], want: "died" | "ended" | null, list: readonly string[]): void => {
+  expect(list.filter((t) => looksLikeLoss(t, who) !== want)).toEqual([]);
+  // The cheap look before it lets every one through.
+  if (want !== null) expect(list.filter((t) => !maySayTurn(t))).toEqual([]);
+};
+
+test("what looks like a death: by name, as \"my son\", or as \"he\"", () => {
+  loss(KITTO, "died", ["Kitto took his own life.", "Kitto killed himself in March.", "Kitto was killed on his bike.", "Kitto didn't make it.", "Kitto is gone.", "We lost our son Kitto.", "Our boy Kitto, only nine, died in the night.", "Kitto was in an accident. He died this morning.", "I don't know if I can go on since Kitto died.", "Kitto died; his phone keeps ringing.", "My son died this morning.", "We lost our son.", "We scattered Kitto's ashes.", "Signe's son died this morning.", "Our little boy passed away.", "The funeral is Friday. Kitto would have hated the hymns."]);
+  loss({ ...KITTO, before: "Kitto was hit by a van." }, "died", ["He died this morning."]);
+  loss(KITTO, null, ["Kitto lost his keys.", "Kitto is dead tired.", "Kitto passed his exam.", "Kitto's phone died.", "Isaura died last night. Kitto cried.", "My son Rurik died.", "My friend's son died.", "Kitto went to Isaura's funeral.", "Kitto is gone to the shop.", "Kitto's goldfish died.", "Kitto wears a fur coat to every funeral.", "Kitto left for school.", "My father died."]);
+});
+
+test("what looks like an ending", () => {
+  loss(ODA, "ended", ["Oda has filed for divorce.", "Oda wants a divorce.", "Oda left us.", "Oda moved out for good.", "The flat is so quiet since Oda moved out.", "My marriage to Oda is over.", "It's over between Oda and me.", "We called off the wedding.", "Oda's my ex now.", "We are getting divorced.", "Our marriage is over.", "I'm getting a divorce.", "My wife has left me."]);
+  loss(ODA, null, ["Oda left for work.", "Oda left me a note.", "Oda moved the piano.", "Bram is getting divorced.", "Oda is over at the pier.", "Oda separated the reeds by size.", "Oda and I went to a wedding."]);
+  loss(RURIK, "ended", ["Rurik is dead to me.", "I'm estranged from Rurik."]);
+  loss(RURIK, null, ["Rurik moved out of the city.", "We had a fight, Rurik and I.", "I never want to see Rurik's stupid face again."]);
+});
+
+test("left out, for how long, and spoken of again", () => {
+  const way = (t: string, who: Parameters<typeof wayOut>[1] = ODA): string => {
+    const w = wayOut(t, who);
+    return w === null ? "nothing" : !w.out ? "back" : w.lasts === null ? "for good" : `${String(w.lasts / 86_400_000)} days`;
+  };
+  for (const t of ["Please don't bring Oda up again.", "Oda is off limits.", "It hurts when you mention Oda.", "Forget Oda.", "Please don't bring Oda up until I say so."]) expect(`${t} ${way(t)}`).toBe(`${t} for good`);
+  for (const t of ["Don't bring Oda up tonight.", "Oda rang. Please don't bring her up tonight.", "Don't mention my wife today."]) expect(`${t} ${way(t)}`).toBe(`${t} 0.75 days`);
+  expect(way("Don't bring him up tonight.", { ...RURIK, before: "Rurik rang and it went badly." })).toBe("0.75 days");
+  expect(way("I can't talk about Oda right now.")).toBe("7 days");
+  expect(way("Please don't bring Oda up for a while.")).toBe("30 days");
+  for (const t of ["You can mention Oda again.", "We're back together, and I'd love to talk about Oda again.", "It's fine to bring Oda up again."]) expect(`${t} ${way(t)}`).toBe(`${t} back`);
+  for (const t of ["No, forget Oda, ask Orla instead.", "Forget Oda, ask Orla.", "Oda rang about the hedge.", "Can you ask Oda about the hedge?"]) expect(`${t} ${way(t)}`).toBe(`${t} nothing`);
+});
+
+test("an ex's card is plain facts", () => {
+  each(["Loves being read to when she can't sleep.", "It was kind, and it was sad.", "Builds harpsichords at home.", "Sings every morning."], intimate, true);
+  each(["Restores old maps for a living.", "Allergic to shellfish.", "Vegetarian."], intimate, false);
 });

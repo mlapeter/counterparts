@@ -17,8 +17,8 @@
 import type { Counterpart } from "./counterpart.js";
 import type { CardsAtStart } from "./counterpart-types.js";
 import { laneHeading, moreLine, resealed } from "./self/briefing.js";
-import { OWNER_CARD_ID, cardPeople, cardRecord, ownerCoreId, readPersonCard } from "./person-card.js";
-import type { PersonCard, PersonCardFact, Relation } from "./person-card.js";
+import { OWNER_CARD_ID, cardPeople, cardRecord, ownerCoreId, quietPeople, readPersonCard } from "./person-card.js";
+import type { PersonCard, PersonCardFact, QuietPeople, Relation } from "./person-card.js";
 import { CARDS_START_HEADER, CARD_LIMITS, contentWords, factLine, openHere, shared, usable } from "./person-cards-show.js";
 import type { Picked } from "./person-cards-show.js";
 import { byteLength } from "./self/identity.js";
@@ -50,14 +50,15 @@ const FAMILY: readonly (Relation | null)[] = ["partner", "child"];
  */
 export function closestPeople(
   cp: Counterpart,
-  opts: { readonly rule?: ClosestRule; readonly limit?: number; readonly allow?: (id: string) => boolean; readonly keep?: (f: PersonCardFact, name: string) => boolean } = {},
+  opts: { readonly rule?: ClosestRule; readonly limit?: number; readonly allow?: (id: string) => boolean; readonly keep?: (f: PersonCardFact, name: string) => boolean; readonly quiet?: QuietPeople } = {},
 ): ClosePerson[] {
   const { rule = "recent", limit = CARD_LIMITS.START_PEOPLE } = opts;
   const owner = ownerCoreId(cp.store);
+  const quiet = opts.quiet ?? quietPeople(cp.store);
   const use = new Map(cp.store.peopleUse(cp.store.livedDay() - CARD_LIMITS.RECENT_DAYS).map((p) => [p.id, p]));
   const read = (id: string): ClosePerson | null => {
     const name = cp.schemas.entity(id)?.name.trim() ?? "";
-    const card = name.length === 0 ? null : readPersonCard(cp.store, id, opts.allow === undefined ? {} : { allow: opts.allow });
+    const card = name.length === 0 ? null : readPersonCard(cp.store, id, { quiet, ...(opts.allow === undefined ? {} : { allow: opts.allow }) });
     // Nobody it has ended with, and nobody who has died: not here, where nobody asked (decision 17).
     if (card === null || card.kind !== "person" || card.over) return null;
     const facts = card.facts.filter((f) => usable(f) && opts.keep?.(f, name) !== false);
@@ -112,9 +113,10 @@ export function startSeats(cp: Counterpart, wake: string, at: CardsAtStart & { r
   const keep = (f: PersonCardFact, name: string): boolean => !said(f, name);
   const row = ownerCoreId(cp.store);
   const name = row === null ? "" : (cp.schemas.entity(row)?.name.trim() ?? "");
-  const own = name.length === 0 ? [] : (readPersonCard(cp.store, OWNER_CARD_ID, { allow })?.facts ?? []).filter((f) => usable(f) && keep(f, name));
+  const quiet = quietPeople(cp.store);
+  const own = name.length === 0 ? [] : (readPersonCard(cp.store, OWNER_CARD_ID, { allow, quiet })?.facts ?? []).filter((f) => usable(f) && keep(f, name));
   return {
-    people: [...(own.length === 0 ? [] : [{ id: OWNER_CARD_ID, name, facts: own }]), ...closestPeople(cp, { allow, keep }).map((p) => ({ id: p.id, name: p.name, facts: p.card.facts }))],
+    people: [...(own.length === 0 ? [] : [{ id: OWNER_CARD_ID, name, facts: own }]), ...closestPeople(cp, { allow, keep, quiet }).map((p) => ({ id: p.id, name: p.name, facts: p.card.facts }))],
   };
 }
 

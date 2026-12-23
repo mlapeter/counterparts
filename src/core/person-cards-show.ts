@@ -27,8 +27,8 @@ import type { FolderOn } from "./dream/slices.js";
 import { memoryClosedTo } from "./dream/slices.js";
 import { namesPerson } from "./card-words.js";
 import { soundsConfided } from "./confided.js";
-import { OWNER_CARD_ID, ownerCoreId, readPersonCard } from "./person-card.js";
-import type { PersonCardFact as CardFact, PersonCardMemory as CardMemory } from "./person-card.js";
+import { OWNER_CARD_ID, ownerCoreId, quietPeople, readPersonCard } from "./person-card.js";
+import type { PersonCardFact as CardFact, PersonCardMemory as CardMemory, QuietPeople } from "./person-card.js";
 import { stripBoilerplate } from "./recall/cues.js";
 import { STOPWORDS } from "./recall/reference.js";
 import { byteLength, clipTitle } from "./recall/render.js";
@@ -304,12 +304,14 @@ export function namedCards(cp: Counterpart, input: NamedCardsInput): string {
     const lines: string[] = [];
     const picked: Picked[] = [];
     let had = false;
+    let quiet: QuietPeople | undefined;
     for (const p of people) {
       if (picked.length >= CARD_LIMITS.NAMED_PEOPLE) break;
       const was = before.get(p.id);
       if (was?.via === "named") continue;
       // Null: nobody with a card (a project, someone famous), or nothing on it may be shown.
-      const card = readPersonCard(cp.store, p.id, { allow });
+      quiet ??= quietPeople(cp.store);
+      const card = readPersonCard(cp.store, p.id, { allow, quiet });
       if (card === null) continue;
       const beside = flat(input.beside ?? "");
       const facts = byFit(cp.store, card.facts.filter((f) => usable(f) && was?.facts.includes(f.id) !== true && !beside.includes(flat(f.text))), said, names).filter((x) => was === undefined || x.fits);

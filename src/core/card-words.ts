@@ -43,9 +43,9 @@ export function markPerson(text: string, names: Iterable<string>): string {
 
 export const namesPerson = (text: string, names: Iterable<string>): boolean => markPerson(text, names).includes(P);
 
-/** Every way out or ending below has one of these: a cheap first look, so most memories are done with it. */
+/** Every way out, back or ending below has one of these: a cheap first look, so most memories are done with it. */
 const TURN =
-  /\b(?:(?:bring|mention|talk|speak|hear|think|rais|remind|ask|show|tell)\p{L}*[^.!?\n]{0,60}|leav\p{L}+|keep|forget|enough|no more|die[ds]?|dead|death|passed|passing|killed|buried|burial|funeral|wake|memorial|obituary|eulogy|ashes|grave\p{L}*|lost|loss|gone|longer|broke\p{L}*|break\p{L}*|split\p{L}*|separat\p{L}+|divorc\p{L}+|left|dumped|ended|over|parted|ex|estranged|cut|together|speak)\b/iu;
+  /\b(?:(?:bring|mention|talk|speak|hear|think|rais|remind|ask|show|tell|separat|divorc|broke|break|split|leav|mov|marriage|wedding|engagement|bur[iy]|lost|los[se]|griev|mourn|estrang|cremat|widow|kill)\p{L}*|keep|forget|enough|no more|limits|die[ds]?|dying|dead|death|deceased|passed|passing|suicide|life|funeral|wake|memorial|obituary|eulogy|ashes|grave\p{L}*|coffin|hospice|grief|make it|made it|save|gone|longer|heaven|left|dumped|walked|wants out|ended|over|parted|ex|cut|together|custody|affair|cheated)\b/iu;
 export const maySayTurn = (text: string): boolean => TURN.test(text);
 
 // ── "don't bring them up again" ─────────────────────────────────────────────
@@ -54,25 +54,128 @@ export const maySayTurn = (text: string): boolean => TURN.test(text);
 const TAIL = "(?=\\s*(?:[.,;:!?)\\u2014-]|$)|\\s+(?:up\\s*(?:[.,;:!?)]|$)|again|any ?more|ever|to me|with me|around me|please|for (?:now|a (?:while|bit|few \\p{L}+)|some time|the moment|the time being)|this (?:week|month|year|morning|evening|weekend)|tonight|right now|now|today|until|unless|at all|here|in here|when|while|if|and|because|or|either)\\b)";
 const THEM = `(?:(?:the (?:subject|topic) of |anything (?:more )?about |stuff about |things about |all this about )?${P})(?!'s)`;
 const RAISE = `(?:bring(?:ing)? (?:${THEM} up(?!\\s+(?:to (?!me\\b)|the|there|here|with|on|for (?!now|a |some |the (?:moment|time))))|up ${THEM})|mention(?:ing)? ${THEM}|(?:talk|speak)(?:ing)? (?:to me )?(?:about|of) ${THEM}|ask(?:ing)?(?: me)? about ${THEM}|remind(?:ing)? me (?:of|about) ${THEM}|rais(?:e|ing) ${THEM}|show(?:ing)? me ${THEM}|tell(?:ing)? me about ${THEM})${TAIL}`;
+/** The same, whatever follows. */
+const RAISE_ANY = `(?:bring(?:ing)? (?:${THEM} up|up ${THEM})|mention(?:ing)? ${THEM}|(?:talk|speak|hear|think)(?:ing)? (?:to (?:me|you) )?(?:about|of) ${THEM}|ask(?:ing)?(?: me)? about ${THEM}|remind(?:ing)? me (?:of|about) ${THEM}|rais(?:e|ing) ${THEM}|show(?:ing)? me ${THEM}|tell(?:ing)? me about ${THEM})`;
 /** Where an ask begins: a sentence, a clause, or after "please", "asked me", "I want you". */
 const ASK = "(?:^|[,;:\\u2014-]\\s*|\\b(?:please|so|and|but|just|also|again|now|let's|ok|okay|(?:asked|told|wants?|wanted|like|need|needs|beg|begged)(?: me| you| us)?|can you|could you|would you) )";
 const NEVER = "(?:don't|do not|dont|never|not to|never to|to not|to stop|to never|not|stop|quit|no need to|please stop|try not to)";
-const UNWILLING = "(?:(?:don't|do not|doesn't|does not|didn't|never|no longer) (?:want|wish|like|care|need|wanna)(?: to)?|can't bear to|cannot bear to|'d rather not|would rather not|(?:'m|am|is|'s) (?:done|finished|tired of|sick of|through|not ready to)(?: with)?)";
+const UNWILLING = "(?:(?:don't|do not|doesn't|does not|didn't|never|no longer) (?:want|wish|like|care|need|wanna)(?: to)?|(?:can't|cannot|can not)(?: bear to| face)?|'d rather not|would rather not|(?:'m|am|is|'s) (?:done|finished|tired of|sick of|through|not ready to)(?: with)?)";
 const LEAVE_OUT: readonly string[] = [
   `${ASK}${NEVER} (?:ever |even |keep |start |go |always )?${RAISE}`,
   `${ASK}(?:leave|leaving|keep|keeping) ${THEM} out(?:\\s*(?:[.,;:!?)]|$)|\\s+(?:please|from now on|now|for now|entirely|completely|altogether)\\b| of (?:it|this|that|things|our|these|here|the conversation|your)\\b)`,
-  `(?<!(?:n't|not|never|to) )(?:^|[,;:\\u2014-]\\s*|\\b(?:please|just|so|and|let's) )forget (?:all )?(?:about )?${THEM}(?=\\s*(?:[.,;:!?)\\u2014-]|$)|\\s+(?:now|please|entirely|completely|for good|altogether)\\b)`,
+  `(?<!(?:n't|not|never|to) )(?:^|[,;:\\u2014-]\\s*|\\b(?:please|just|so|and|let's) )forget (?:all )?(?:about )?${THEM}(?=\\s*(?:[.;:!?)\\u2014-]|,(?! (?:and |just )?(?:ask|call|try|use|go|get|take|let's|we'll|I'll))|$)|\\s+(?:now|please|entirely|completely|for good|altogether)\\b)(?![^.!?]*\\binstead\\b)`,
+  `${P} is (?:now )?(?:off[- ]limits|not up for discussion|a closed subject)`,
+  `\\b(?:hurts|stings|upsets me|breaks my heart|kills me|(?:is|'s) (?:too )?(?:hard|painful|much))(?: for me)? (?:when(?:ever)? you|if you|to(?: hear(?: you)?)?|hearing you) ${RAISE_ANY}`,
   `\\b(?:no more (?:about|of)|enough (?:about|of)) ${THEM}${TAIL}`,
 ];
 
 /** Did someone ask that this person not be brought up? `owners`: the owner's own names, for a memory told of them. */
 export function asksToLeaveOut(text: string, names: Iterable<string>, owners: Iterable<string> = []): boolean {
-  const marked = markPerson(text, names);
-  if (!marked.includes(P)) return false;
+  return leaveOutIn(theyAre(markPerson(text, names)), owners) !== null;
+}
+
+/** The sentence that asks for it, in a marked text; null when none does. */
+function leaveOutIn(marked: string, owners: Iterable<string>): string | null {
+  if (!marked.includes(P)) return null;
   const who = [...owners].filter((o) => o.length > 1).map((o) => o.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"));
   const me = `(?:\\bI|\\b(?:the owner|${["they", ...who].join("|")}))`;
   const all = [...LEAVE_OUT, `${me}(?: (?:really|just|honestly|simply))? ?${UNWILLING} (?:to )?(?:(?:hear|think|talk|speak|talking|hearing|thinking|speaking|be asked|be reminded)(?: any ?more)?(?: to you)? (?:about|of) ${THEM}${TAIL}|${THEM} (?:brought up|mentioned))`];
-  return sentences(marked).some((s) => s.includes(P) && all.some((re) => new RegExp(re, "iu").test(s)));
+  return sentences(marked).find((s) => s.includes(P) && all.some((re) => new RegExp(re, "iu").test(s))) ?? null;
+}
+
+// ── who, when it isn't by name ──────────────────────────────────────────────
+
+/** Who a message may be about without saying the name: what they are to the owner, and what was said just before in that conversation. */
+export interface Whom {
+  readonly names: Iterable<string>;
+  readonly role?: string | null;
+  readonly owners?: Iterable<string>;
+  readonly before?: string | null;
+}
+const KIN: Readonly<Record<string, string>> = {
+  child: "sons?|daughters?|boys?|girls?|child|children|kids?|baby|toddler|little one|youngest|eldest|oldest|twins?",
+  partner: "wife|husband|partner|girlfriend|boyfriend|spouse|fianc[ée]e?",
+  "former-partner": "ex(?:-(?:wife|husband|partner|girlfriend|boyfriend))?",
+  parent: "mother|father|mom|mum|mam|mamma|mama|papa|dad|daddy|parents?",
+  sibling: "brothers?|sisters?|twin",
+  grandparent: "grand(?:mother|father|ma|pa|dad|mum|mom|parents?)|nan|nana|gran|granny",
+  grandchild: "grand(?:son|daughter|child|children|kids?)",
+  relative: "aunt|auntie|uncle|cousin|niece|nephew",
+  friend: "friend",
+  colleague: "colleague|co-?worker",
+  neighbour: "neighbou?r",
+};
+const ANY_KIN = [...new Set(Object.values(KIN))].join("|");
+/** Does a fact speak of a relative without a name: "Drives her son to the pool"? */
+export const namesKin = (text: string): boolean => new RegExp(`\\b(?:his|her|their|the|a) (?:\\p{L}+ )?(?:${ANY_KIN})\\b`, "iu").test(plain(text));
+const LOSS_NOUN = "death|passing|loss|funeral|burial|wake|memorial|obituary|eulogy|ashes|grave|gravestone|suicide|coffin";
+/** Words that open a sentence with a capital and are nobody's name. */
+const NOBODY = "(?:I|He|She|It|We|You|They|The|My|Our|His|Her|Their|Its|This|That|These|Those|A|An|And|But|So|Then|When|Since|After|Before|If|Now|Just|Today|Yesterday|Tonight|Last|What|Who|How|Why|Everyone|Everything|Nobody|Someone|Somebody|Still|Also|Because|Only|No|Yes|Oh|God|There|Here|As|At|In|On|For|To|Of|With|Not|Never|(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day|January|February|March|April|May|June|July|August|September|October|November|December|Christmas|Easter)";
+const NAME = `(?!${NOBODY}\\b)\\p{Lu}[\\p{L}-]+`;
+
+/** "Him", "her" and "them" as the person, where they were named in that sentence or the one before. */
+function theyAre(marked: string): string {
+  let near = false;
+  return sentences(marked)
+    .map((s) => {
+      const at = s.indexOf(P);
+      const out = near ? s.replace(/\b(?:him|them)\b|\bher\b(?=\s*(?:[.,;:!?)]|$)|\s+(?:up|out|again|any ?more|to me|for|to(?:day|night)|now|please|this)\b)/giu, P) : at < 0 ? s : s.slice(0, at + 1) + s.slice(at + 1).replace(/\b(?:him|them)\b/giu, P);
+      near = at >= 0;
+      return out;
+    })
+    .join(" ");
+}
+
+/** The text with the person as `§`: by name, as "my son" when that is who they are and no other name follows, or as "he" when they were just spoken of. */
+function markWhom(text: string, whom: Whom): string {
+  let t = markPerson(text, whom.names);
+  const kin = whom.role === null || whom.role === undefined ? undefined : KIN[whom.role];
+  if (kin !== undefined) {
+    const owners = [...(whom.owners ?? [])].filter((o) => o.length > 1).map((o) => `${o.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}'s`);
+    const mine = ["my", "our", "their", "the owner's", ...owners].join("|");
+    t = t.replace(new RegExp(`(?<![\\p{L}'])(?:${mine}) (?:(?!\\p{L}+'s )(?!${ANY_KIN})[\\p{L}-]+ ){0,2}(?:${kin})(?![\\p{L}]|-in-law|'s (?!${LOSS_NOUN}))(,? §)?`, "giu"), (m: string, own: string | undefined, at: number, whole: string) =>
+      own === undefined && new RegExp(`^,? ${NAME}`, "u").test(whole.slice(at + m.length)) ? m : P,
+    );
+  }
+  const before = whom.before ?? "";
+  if (!t.includes(P) && before.length > 0 && /\b(?:he|she|him|her|his)\b/iu.test(t) && markPerson(before, whom.names).includes(P)) t = `${P}. ${t}`;
+  return t;
+}
+
+/** For how long an ask to leave someone out holds, in ms; null when it says no end. */
+const HOUR = 3_600_000;
+const LASTS: readonly (readonly [RegExp, number | null])[] = [
+  [/\buntil (?:I|we) (?:say|tell|ask|bring)|until further notice/iu, null],
+  [/\btomorrow\b/iu, 42 * HOUR],
+  [/\b(?:tonight|today|this (?:morning|afternoon|evening))\b/iu, 18 * HOUR],
+  [/\b(?:right now|at the moment|this week(?:end)?|(?:a )?few days|until (?:the weekend|\p{L}+day))\b/iu, 7 * 24 * HOUR],
+  [/\b(?:for now|for a (?:while|bit)|for some time|for the (?:moment|time being)|(?:a )?few weeks|this month|until|not yet)\b/iu, 30 * 24 * HOUR],
+];
+
+const KIN_SAID = new Map(Object.entries(KIN).map(([role, words]) => [role, new RegExp(`\\b(?:${words})\\b`, "iu")]));
+const OF_US = /divorc|separat|marriage|wedding|engagement|relationship|broke|break|split/iu;
+/** Could this be about them at all? The cheap look, before `wayOut` and `looksLikeLoss`. */
+export function mayMean(text: string, whom: Whom): boolean {
+  const has = (t: string): boolean => {
+    const low = t.toLowerCase().normalize("NFKC");
+    for (const n of whom.names) if (low.includes(n.toLowerCase())) return true;
+    return false;
+  };
+  if (has(text) || (whom.role != null && KIN_SAID.get(whom.role)?.test(text) === true) || (whom.role === "partner" && OF_US.test(text))) return true;
+  return whom.before != null && has(whom.before) && /\b(?:he|she|him|her|his)\b/iu.test(text);
+}
+
+/** For how long this holds: as `wayOut` reads it, for an ask the night read. */
+export const askLasts = (text: string): number | null => LASTS.find(([re]) => re.test(text))?.[1] ?? null;
+
+/** Does this ask that the person be left out, or let them be spoken of again? `lasts`: how long, in ms; null for good. */
+export function wayOut(text: string, whom: Whom): { readonly out: boolean; readonly lasts: number | null } | null {
+  const marked = theyAre(markWhom(text, whom));
+  if (!marked.includes(P)) return null;
+  const ask = leaveOutIn(marked, whom.owners ?? []);
+  if (ask !== null) return { out: true, lasts: askLasts(ask) };
+  const back = sentences(marked).some((s) => s.includes(P) && !/\b(?:not|never|no|stop|rather|without)\b|n't\b/iu.test(s) && new RegExp(`\\b(?:can|could|may|fine|ok|okay|alright|all right|free|ready|happy|glad|love|like|want|let's|go ahead|good|start)\\b[^.!?]{0,40}\\b${RAISE_ANY}`, "iu").test(s));
+  return back || saysTogetherAgain(marked, [P]) ? { out: false, lasts: null } : null;
 }
 
 // ── endings ─────────────────────────────────────────────────────────────────
@@ -113,6 +216,65 @@ export function saysEnded(text: string, names: Iterable<string>): boolean {
   return parts.some((s, i) => (s.includes(P) || parts[i - 1]?.includes(P) === true) && !/\b(?:nearly|almost|dreamed|dreamt|if|might|afraid)\b/iu.test(s) && ENDED.some((re) => new RegExp(re, "iu").test(s)));
 }
 
+/** Said of nobody's death. */
+const NO_DEATH =
+  /\b(?:dead (?:tired|set|serious|ends?|line|on|easy|quiet|weight|to me)|dying (?:to\b|of (?:laughter|boredom|curiosity|hunger|thirst))|died (?:laughing|of (?:laughter|embarrassment|boredom))|(?:nearly|almost) (?:died|killed)|(?:scared|bored|tickled|worked|starved|frozen) to death|(?:phone|battery|laptop|engine|car|van|bike|wi-?fi|signal|line|plant|plants|goldfish|fish)(?: has| had| just| is| was|'s)* (?:died|dead|dying|gone)|(?:to|at) (?:a|any|every|each|another|many|all) (?:\p{L}+ )?(?:funeral|wake|burial|memorial)s?|funerals|life(?:'s)? (?:is|was|goes|story|jacket)|time of (?:his|her|their|my) life)\b/giu;
+const DEATH_VERB = "(?:died|dies|dead|deceased|dying|passed|killed|murdered|drowned|gone|buried|cremated|didn't make it|did not make it|took (?:his|her|their) own life|hanged)";
+const DEATH = new RegExp(
+  `\\b(?:die[ds]?|dying|dead|death|deceased|killed|suicide|murdered|drowned|(?:took|taken|taking|ended|ending) (?:his|her|their)(?: own)? life|funeral|burial|buried|cremat\\p{L}+|ashes|memorial|obituar\\p{L}+|eulog\\p{L}+|grave(?:side|stone|yard)?|coffin|hospice|life support|(?:did not|didn't|won't|will not) make it|(?:couldn't|could not) (?:save|be saved)|no longer with us|in heaven|rest in peace|widow\\p{L}*|mourn\\p{L}*|griev\\p{L}*|grief|(?:lost|losing|lose) (?:${P}|him|her)(?! (?:in the (?:crowd|dark|shop|store|park|game)|at (?:chess|cards)))|passed(?= (?:away|on|last|this|in|at|peacefully|suddenly|quietly|yesterday|today|after)\\b|\\s*[.,;!?]|$))|(?:${P}|\\b(?:he|she))(?:'s| is| was)(?: \\p{L}+ly| just| really)? gone(?! (?:to|for|on|into|off|back|home|out|\\p{L}+ing)\\b)`,
+  "iu",
+);
+const AUX = "(?: \\p{L}+ly| just| has| had| have| is| was| were|'s| finally| then| also)*";
+/** Somebody else's loss, named as theirs: taken out before looking. */
+const OTHERS = new RegExp(
+  [
+    `(?<![\\p{L}])${NAME}(?: and ${NAME})?,?${AUX} ${DEATH_VERB}`,
+    `(?<![\\p{L}])${NAME}'s (?:${LOSS_NOUN})`,
+    `\\b(?:${LOSS_NOUN}) (?:of|for) (?:${NAME}|(?:my|our|his|her|their) \\p{L}+)`,
+    `\\b(?:lost|buried|losing) (?:${NAME}|(?:my|our|his|her|their) (?!${P})\\p{L}+)`,
+    `(?:\\b(?:[Mm]y|[Oo]ur|[Hh]is|[Hh]er|[Tt]heir|[Tt]he|[Aa])|${P}'s) (?:\\p{L}+ )?(?:${ANY_KIN}|dog|cat|horse|bird|hamster|rabbit)(?:'s (?:${LOSS_NOUN})|${AUX} ${DEATH_VERB})`,
+  ].join("|"),
+  "gu",
+);
+
+/** Is the person in this sentence, or in one beside it that names nobody else? */
+const beside = (parts: readonly string[], i: number): boolean =>
+  (parts[i] as string).includes(P) || ((parts[i - 1]?.includes(P) === true || parts[i + 1]?.includes(P) === true) && !new RegExp(`(?<![\\p{L}])${NAME}`, "u").test(parts[i] as string));
+
+const APART = "(?:divorc\\p{L}+|separat(?:ed|ing|ion)(?! (?:the|his|her|its|our|their|them|out|by|into))|broke up|broken up|break(?:ing)?[- ]?up(?! (?:the|for|into))|split(?:ting)? up(?! (?:the|into|our|for|on|by))|annul\\p{L}+|custody)";
+const PARTED: readonly RegExp[] = [
+  /\bmoved out(?! of the (?:way|road))\b|\bmoving out\b|\bwalked out\b|\bwants out\b|\b(?:left|leaving|leave) (?:me|us)(?! (?:a|an|the|some|in|with|at|to|his|her|out)\b)/iu,
+  /\b(?:marriage|relationship|engagement|wedding)\b[^.!?]{0,40}\b(?:over|end(?:ed|ing|s)?|finished|failed|dead|off|cancel\p{L}+|falling apart|fell apart)\b|\bcall(?:ed|ing) off (?:the|our) (?:wedding|engagement|marriage)/iu,
+  /\b(?:it's|it is|we're|we are|things are) (?:all |really )?over\b(?! (?:the|there|here|at|by))|\bover between\b|\b(?:end(?:ed|ing)?|finish(?:ed|ing)?) (?:it|things) (?:with|between)\b|\b(?:affair|cheat(?:ed|ing) on me|seeing someone else|parted ways|no longer together|not together any ?more)\b/iu,
+];
+
+/**
+ * DOES THIS LOOK LIKE A LOSS (decision 22): a death, or an ending? Wide on
+ * purpose. No list has every way of saying it, so any such word beside the
+ * person counts, by name, as "my son", or as "he"; what is plainly somebody
+ * else's is let go. Wrong, it hides one card until the night, which can say so.
+ */
+export function looksLikeLoss(text: string, whom: Whom): "died" | "ended" | null {
+  const marked = markWhom(text, whom);
+  const parts = sentences(marked);
+  const partner = whom.role === "partner";
+  const none = marked.replace(NO_DEATH, " ").replace(OTHERS, " ");
+  const lost = sentences(none);
+  if (marked.includes(P) && lost.some((s, i) => DEATH.test(s) && beside(lost, i))) return "died";
+  if (marked.includes(P)) {
+    if (saysEnded(marked, [P]) || new RegExp(`${P}(?:'s| is| are)(?: now)? (?:my ex\\b|dead to me)|\\bdead to me\\b[^.!?]*${P}|\\b(?:disowned|estranged from) ${P}`, "iu").test(marked)) return "ended";
+    const others = new RegExp(`${P}'s (?:\\p{L}+ )?(?:${ANY_KIN})\\b|(?<![\\p{L}])${NAME} and ${NAME}`, "u");
+    if (parts.some((s, i) => beside(parts, i) && ((new RegExp(APART, "iu").test(s) && !others.test(s)) || (partner && PARTED.some((re) => re.test(s)))))) return "ended";
+  }
+  // "We're getting divorced": there is one person that can be.
+  return partner && parts.some((s) => !new RegExp(`(?<![\\p{L}])${NAME}`, "u").test(s) && (new RegExp(`\\b(?:we|I|my|our)\\b[^.!?]{0,40}${APART}`, "iu").test(s) || (/\b(?:my|our) (?:marriage|relationship|engagement|wedding)\b|\bthe (?:wedding|engagement)\b/iu.test(s) && (PARTED[1] as RegExp).test(s)))) ? "ended" : null;
+}
+
+const INTIMATE =
+  /\b(?:sleep\p{L}*|asleep|bed|beds|bedtime|pillow|cuddl\p{L}+|kiss\p{L}*|hug\p{L}*|hands?|naked|shower|bath|sex\p{L}*|body|cr(?:y|ies|ied|ying)|tears|love[ds]? (?:me|you|being)|read to|at home|home|flat|apartment|together|us|we|our|my|moved|left|broke\p{L}*|split|divorc\p{L}+|separat\p{L}+|marriage|married|wedding|anniversary|honeymoon|(?:each|every) (?:evening|night|morning)|supper|breakfast|dinner|wakes?|mornings?|evenings?|nights?|sad|miss(?:es|ed)|feel\p{L}*|afraid|snor\p{L}+)\b/iu;
+/** Known only from living with them, or about the parting: not for an ex's card. */
+export const intimate = (fact: string): boolean => INTIMATE.test(plain(fact));
+
 /** Is it said of someone living? After a death nothing on a card may be. */
 export function presentTense(text: string): boolean {
   const t = plain(text).replace(/"[^"]*"|\([^)]*\)/gu, " ").trim();
@@ -129,9 +291,6 @@ export function pastTense(text: string, names: Iterable<string> = []): boolean {
   const does = [...marked.matchAll(/(?:^(?:my|our) \p{L}+,? )?§,? (.+)/giu)].map((m) => m[1] as string);
   return !presentTense(text) && !does.some((d) => presentTense(d)) && THEN.test(plain(text));
 }
-
-/** "My wife Oda ..." on the card of someone it is over with. */
-export const saysTheyArePartners = (text: string): boolean => /\b(?:my|our) (?:wife|husband|partner|girlfriend|boyfriend|spouse|fianc[ée]e?)\b/iu.test(plain(text));
 
 /** Are the owner and this person together again? */
 export function saysTogetherAgain(text: string, names: Iterable<string>): boolean {
