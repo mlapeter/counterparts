@@ -192,7 +192,7 @@ export function partFinder(input: PartInput): (summary: string, matched: Readonl
       const over = input.read(summary);
       const born = (id: string): number => rows.get(id)?.created_at ?? 0;
       const newest = (a: string, b: string): number => born(b) - born(a) || (a < b ? -1 : 1);
-      const best = [...matched].sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1));
+      const best = [...matched].sort(([a, x], [b, y]) => y - x || newest(a, b));
       for (const [id] of best) {
         const row = rows.get(id);
         const steps = passes(id, summary);

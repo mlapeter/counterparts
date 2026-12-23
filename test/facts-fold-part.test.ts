@@ -206,14 +206,16 @@ describe("the folded memory that matched", () => {
   });
 
   for (const newerFirst of [false, true]) {
-    test(`two that match alike: the newer is named (gathered ${newerFirst ? "first" : "last"})`, async () => {
+    test(`two that match alike: the newer is the line (gathered ${newerFirst ? "first" : "last"})`, async () => {
       const a = adapter();
       on("2026-10-26");
       const broken = await save(a, "Boiler is broken", "The boiler is broken now, says the whole of the glasshouse crew.");
       on("2026-10-29");
       const mended = await save(a, "Boiler is mended", "The boiler is mended now, says the whole of the glasshouse crew.");
       await foldAgain(a, newerFirst ? [mended, broken] : [broken, mended], "The boiler, end of October", "The crew has seen to it, and that was that.");
-      expect(linesOf(await ask(a, "how do things stand with the boiler?"))[0]).toContain(`later: "The boiler is mended now`);
+      const line = linesOf(await ask(a, "how do things stand with the boiler?"))[0] as string;
+      expect(line).toContain('the memory above is later: "The boiler is mended now');
+      expect(line).not.toContain("; later:");
     });
   }
 
