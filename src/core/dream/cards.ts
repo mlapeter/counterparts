@@ -439,7 +439,7 @@ export function sweepCards(ctx: CardsContext, night: Night = new Night(ctx), kep
 
 /** Is this person named in a fact on anybody's card? */
 function spokenOf(store: Store, id: string): boolean {
-  const q = new Map([[id, { state: "out" as const, names: nameWords(store.row(id)), since: 0, why: [], read: false }]]);
+  const q = new Map([[id, { state: "out" as const, names: nameWords(store.row(id)), since: 0, why: [], read: false, loss: [] }]]);
   return cardPeople(store).some((p) => cardRecord(store, p).facts.some((f) => speaksOfQuiet(store, q, p, store.row(f)?.body ?? "", { from: cardFactOf(store.row(f))?.sources ?? [], at: 0, best: false }) !== null));
 }
 

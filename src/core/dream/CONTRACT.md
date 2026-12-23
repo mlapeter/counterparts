@@ -258,8 +258,10 @@ dreamer is the model (a background agent the session launches), outside this pro
   card shows nothing and nobody else's mentions them, until the request ends or a night has looked. Died or ended: no
   place at the start; other cards say only what was written after, of the dead in the past tense; their own card is
   what is plainly past, or, of someone parted from, plain facts and no best memories (`intimate`). An ending once read
-  is lifted only by a memory the night names, never by an edit, a deletion or the night's word alone; a guess no night has read, by `unhide` too, which says what still
-  holds someone (`person-cards-show` lists who, and why, by memory id). `noLonger` takes
+  is lifted only by a memory the night names, never by an edit, a deletion or the night's word alone; a guess no night has read, by `unhide --not-a-loss` too. Plain `unhide` lifts only a
+  request, and says what still holds someone (`person-cards-show` lists who, and why, by memory id). When unsure, hide:
+  talk of things that die ("killed the process") counts for nothing only in a sentence with nobody in it.
+  `test/card-losses.test.ts` holds the wordings, both sides, and every change runs against all of it. `noLonger` takes
   a fact, or every fact from a memory, or a relation off, holds nothing, and refuses an id it can't place. `unfair`
   refuses character, illness (one switch, `HEALTH_SAID_BY_OWNER`) and former names, when written and again when shown;
   a claim that is somebody else's says whose, and a private one is refused. `person-cards-show clear` erases every

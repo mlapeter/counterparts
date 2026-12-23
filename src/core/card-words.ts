@@ -45,13 +45,13 @@ export const namesPerson = (text: string, names: Iterable<string>): boolean => m
 
 /** Every way out, back or ending below has one of these: a cheap first look, so most memories are done with it. */
 const TURN =
-  /\b(?:(?:bring|mention|talk|speak|hear|think|rais|remind|ask|show|tell|separat|divorc|broke|break|split|leav|mov|marriage|wedding|engagement|bur[iy]|lost|los[se]|griev|mourn|estrang|cremat|widow|kill)\p{L}*|keep|forget|enough|no more|limits|die[ds]?|dying|dead|death|deceased|passed|passing|suicide|life|funeral|wake|memorial|obituary|eulogy|ashes|grave\p{L}*|coffin|hospice|grief|make it|made it|save|gone|longer|heaven|left|dumped|walked|wants out|ended|over|parted|ex|cut|together|custody|affair|cheated)\b/iu;
+  /\b(?:(?:bring|mention|talk|speak|hear|think|rais|remind|ask|show|tell|separat|divorc|broke|break|split|leav|mov|marriage|wedding|engagement|bur[iy]|lost|los[se]|griev|mourn|estrang|cremat|widow|kill|drown|murder)\p{L}*|rest in peace|keep|forget|enough|no more|limits|die[ds]?|dying|dead|death|deceased|passed|passing|suicide|life|funeral|wake|memorial|obituary|eulogy|ashes|grave\p{L}*|coffin|hospice|grief|make it|made it|save|gone|longer|heaven|left|dumped|walked|wants out|ended|over|parted|ex|cut|together|custody|affair|cheated)\b/iu;
 export const maySayTurn = (text: string): boolean => TURN.test(text);
 
 // ── "don't bring them up again" ─────────────────────────────────────────────
 
 /** What may follow the name when nothing narrows the ask: "don't mention Sam at the party" is about the party. */
-const TAIL = "(?=\\s*(?:[.,;:!?)\\u2014-]|$)|\\s+(?:up\\s*(?:[.,;:!?)]|$)|again|any ?more|ever|to me|with me|around me|please|for (?:now|a (?:while|bit|few \\p{L}+)|some time|the moment|the time being)|this (?:week|month|year|morning|evening|weekend)|tonight|right now|now|today|until|unless|at all|here|in here|when|while|if|and|because|or|either)\\b)";
+const TAIL = "(?=\\s*(?:[.,;:!?)\\u2014-]|$)|\\s+(?:up\\s*(?:[.,;:!?)]|$)|again|any ?more|ever|to me|with me|around me|please|for (?:now|a (?:while|bit|few \\p{L}+)|some time|the moment|the time being)|this (?:week|month|year|morning|evening|weekend)|tonight|tomorrow|right now|now|today|until|unless|at all|here|in here|when|while|if|and|because|or|either)\\b)";
 const THEM = `(?:(?:the (?:subject|topic) of |anything (?:more )?about |stuff about |things about |all this about )?${P})(?!'s)`;
 const RAISE = `(?:bring(?:ing)? (?:${THEM} up(?!\\s+(?:to (?!me\\b)|the|there|here|with|on|for (?!now|a |some |the (?:moment|time))))|up ${THEM})|mention(?:ing)? ${THEM}|(?:talk|speak)(?:ing)? (?:to me )?(?:about|of) ${THEM}|ask(?:ing)?(?: me)? about ${THEM}|remind(?:ing)? me (?:of|about) ${THEM}|rais(?:e|ing) ${THEM}|show(?:ing)? me ${THEM}|tell(?:ing)? me about ${THEM})${TAIL}`;
 /** The same, whatever follows. */
@@ -93,7 +93,7 @@ export interface Whom {
   readonly before?: string | null;
 }
 const KIN: Readonly<Record<string, string>> = {
-  child: "sons?|daughters?|boys?|girls?|child|children|kids?|baby|toddler|little one|youngest|eldest|oldest|twins?",
+  child: "sons?|daughters?|boys?|girls?|child|children|kids?|baby|toddler|little one|youngest|eldest|oldest|firstborn|twins?",
   partner: "wife|husband|partner|girlfriend|boyfriend|spouse|fianc[ée]e?",
   "former-partner": "ex(?:-(?:wife|husband|partner|girlfriend|boyfriend))?",
   parent: "mother|father|mom|mum|mam|mamma|mama|papa|dad|daddy|parents?",
@@ -138,6 +138,9 @@ function markWhom(text: string, whom: Whom): string {
       own === undefined && new RegExp(`^,? ${NAME}`, "u").test(whole.slice(at + m.length)) ? m : P,
     );
   }
+  // "Dad died" is mine; "his dad" and "Rurik's Dad" are somebody else's.
+  const bare = whom.role === "parent" ? "Dad|Daddy|Mum|Mom|Mam|Mamma|Mama|Papa|Mother|Father" : whom.role === "grandparent" ? "Gran|Granny|Nan|Nana|Grandma|Grandpa|Grandad|Granddad|Grandmother|Grandfather" : null;
+  if (bare !== null) t = t.replace(new RegExp(`(?<![\\p{L}]|(?:'s|\\b(?:[Hh]is|[Hh]er|[Tt]heir|[Yy]our|[Tt]he|[Aa]|[Mm]y|[Oo]ur)) )(?:${bare})(?![\\p{L}]|-in-law)`, "gu"), P);
   const before = whom.before ?? "";
   if (!t.includes(P) && before.length > 0 && SPOKEN_OF.test(t) && markPerson(before, whom.names).includes(P)) t = `${P}. ${t}`;
   return t;
@@ -234,37 +237,38 @@ export function saysEnded(text: string, names: Iterable<string>): boolean {
 
 /** Said of nobody's death. */
 const NO_DEATH =
-  /\b(?:dead[ -](?:tired|set|serious|ends?|line|on|easy|quiet|weight|to me)|dying(?:-| to\b| of (?:laughter|boredom|curiosity|hunger|thirst))|died (?:laughing|of (?:laughter|embarrassment|boredom))|(?:nearly|almost) (?:died|killed)|(?:scared|bored|tickled|worked|starved|frozen) to death|(?:phone|battery|laptop|engine|car|van|bike|wi-?fi|signal|line|plant|plants|build|server|process|session|terminal|job|script|app|worker|daemon|connection|deploy|container|test|tests|goldfish|fish)(?: has| had| just| is| was|'s)* (?:died|dead|dying|gone)|(?:to|at) (?:a|any|every|each|another|many|all) (?:\p{L}+ )?(?:funeral|wake|burial|memorial)s?|funerals|life(?:'s)? (?:is|was|goes|story|jacket)|time of (?:his|her|their|my) life)\b/giu;
+  /\b(?:dead[ -](?:tired|set|serious|ends?|line|on|easy|quiet|weight|to me)|dying(?:-| to\b| of (?:laughter|boredom|curiosity|hunger|thirst))|died (?:laughing|of (?:laughter|embarrassment|boredom))|(?:nearly|almost) (?:died|killed)|(?:scared|bored|tickled|worked|starved|frozen) to death|(?:phone|battery|laptop|engine|car|van|bike|wi-?fi|signal|line|plant|plants|goldfish|fish)(?: has| had| just| is| was|'s)* (?:died|dead|dying|gone)|(?:to|at) (?:a|any|every|each|another|many|all) (?:\p{L}+ )?(?:funeral|wake|burial|memorial)s?|funerals|life(?:'s)? (?:is|was|goes|story|jacket)|time of (?:his|her|their|my) life)\b/giu;
 const DEATH_VERB = "(?:died|dies|dead|deceased|dying|passed|killed|murdered|drowned|gone|buried|cremated|didn't make it|did not make it|took (?:his|her|their) own life|hanged)";
 const DEATH = new RegExp(
   `\\b(?:die[ds]?|dying|dead|death|deceased|killed|suicide|murdered|drowned|(?:took|taken|taking|ended|ending) (?:his|her|their)(?: own)? life|funeral|burial|buried|cremat\\p{L}+|ashes|memorial|obituar\\p{L}+|eulog\\p{L}+|grave(?:side|stone|yard)?|coffin|hospice|life support|(?:did not|didn't|won't|will not) make it|(?:couldn't|could not) (?:save|be saved)|no longer with us|in heaven|rest in peace|widow\\p{L}*|mourn\\p{L}*|griev\\p{L}*|grief|(?:lost|losing|lose) (?:${P}|him|her)(?! (?:in the (?:crowd|dark|shop|store|park|game)|at (?:chess|cards)))|passed(?= (?:away|on|last|this|in|at|peacefully|suddenly|quietly|yesterday|today|after)\\b|\\s*[.,;!?]|$))(?![\\p{L}])|(?:${P}|\\b(?:he|she))(?:'s| is| was)(?: \\p{L}+ly| just| really)? gone(?! (?:to|for|on|into|off|back|home|out|\\p{L}+ing)\\b)`,
   "iu",
 );
 const AUX = "(?: \\p{L}+ly| just| has| had| have| is| was| were|'s| finally| then| also)*";
-/** Whom "the" or "a" may mean and still be someone lost. */
-const SOMEONE = `(?:${ANY_KIN}|boy|girl|kid|child|baby|toddler|man|woman|lad|lass|love|one|person|patient|friend|twins?|he|she|they|we|I|it|who|that|you)`;
-/** THINGS DIE TOO, and are killed, all day at a desk: what a death word is said of has to be somebody. */
+/** What dies at a desk, or is killed there. Things only: a word that may be a person isn't here. */
+const THING =
+  "(?:process(?:es)?|builds?|sessions?|scripts?|jobs?|tabs?|codes?|links?|branch(?:es)?|threads?|locks?|locals?|servers?|databases?|dbs?|terminals?|apps?|daemons?|connections?|deploys?|deployments?|containers?|tests?|tasks?|loops?|queries|query|ports?|features?|requests?|pipelines?|workflows?|watchers?|watchdogs?|shells?|windows?|browsers?|simulators?|caches?|queues?|letters?|imports?|functions?|files?|flags?|urls?|endpoints?|tunnels?|sockets?|timers?|crons?|hooks?|cursors?|screens?|batter(?:y|ies)|laptops?|phones?|engines?|routers?|wi-?fi|signal|projects?|ideas?|plans?|deals?|jokes?|lights?|time|hours?|afternoons?)";
+/**
+ * THINGS DIE TOO, all day at a desk: "killed the process", "dead code", "the
+ * build died". Taken out only of a sentence with nobody in it: not the person,
+ * no "he" or "my son" (`nobodyIn`). When unsure, the card hides for a day.
+ */
 const THINGS = new RegExp(
   [
-    // "Killed the process", "killed it", "killing off two features".
-    `\\bkill(?:s|ed|ing)? (?:off )?(?:it\\b|the|a|an|that|this|these|those|its|all|both|some|every|each|any|two|three|\\d+|my|our) ?(?!(?:\\p{L}+ )?${SOMEONE}\\b|§)`,
-    // "Dead code", "a dead link", "a dead-letter queue".
-    `\\b[Dd]ead[ -](?!(?:and|but|now|since|because|at|in|from|for|on|after|before|by|to|when|as|or|if|of|too|yet|already|inside|with|without|then|so|he|she|they|we|I|my|his|her|our|their|the|body|bodies|all|almost|just|last|this|yesterday|today)\\b|${SOMEONE}\\b)\\p{Ll}+`,
-    // "The build died", "a long session was killed", "that old laptop is dead".
-    `(?<![\\p{L}])(?:[Tt]he|[Aa]n?|[Tt]hat|[Tt]his|[Ii]ts|[Ee]very|[Mm]y|[Oo]ur|${P}'s) (?:(?!${SOMEONE}\\b)[\\p{L}\\d_-]+ ){0,2}(?!${SOMEONE}\\b)[\\p{L}\\d_-]+(?:${AUX} (?:died|dies|dead|dying|gone)| (?:was|were|is|are|got|gets|has been|had been|have been|being)(?: \\p{L}+ly| just| also)? killed)(?![\\p{L}])`,
-    // "Passed on the offer"; not "passed on the Tuesday".
-    `\\bpassed on (?:(?:it|what|how|word|some|all)\\b|(?:the|that|this|a|an) (?!\\d|\\p{L}+day\\b|(?:first|second|third|last|same|night|morning|evening|eve|way|day|anniversary)\\b))`,
-    `\\bmake it (?:on time\\b|(?:to|for|in time for|home for|back for) (?:(?:the|a|an|my|our|his|her|this|that) )?(?:\\p{L}+ )?(?:party|meeting|game|match|recital|show|concert|dinner|lunch|breakfast|class|lesson|practice|rehearsal|gig|call|office|shop|gym|train|bus|flight|school|work|standup|demo|event|film|movie|play)\\b)`,
+    `\\bkill(?:s|ed|ing)? (?:off )?(?:(?:the|a|an|that|this|these|those|its|all|both|some|every|each|any|two|three|\\d+|my|our|your) )*(?:[\\p{L}\\d_-]+ ){0,2}${THING}(?![\\p{L}])`,
+    `\\bdead[ -]${THING}(?![\\p{L}])`,
+    `(?<![\\p{L}])${THING}(?: \\d+)?(?:${AUX} (?:died|dies|dead|dying|gone)| (?:was|were|is|are|got|gets|has been|had been|have been|being)(?: \\p{L}+ly| just| also)? killed)(?![\\p{L}])`,
   ].join("|"),
-  "gu",
+  "giu",
 );
+const ANYBODY = new RegExp(`${P}|\\b(?:he|she|him|her|his|hers|they|them|their|we|us|who|${ANY_KIN})\\b`, "iu");
+const withoutThings = (s: string): string => (ANYBODY.test(s) ? s : s.replace(THINGS, " "));
 /** Somebody else's loss, named as theirs: taken out before looking. */
 const OTHERS = new RegExp(
   [
     `(?<![\\p{L}])${NAME}(?: and ${NAME})?,?${AUX} ${DEATH_VERB}`,
     `(?<![\\p{L}])${NAME}'s (?:${LOSS_NOUN})`,
     `\\b(?:${LOSS_NOUN}) (?:of|for) (?:${NAME}|(?:my|our|his|her|their) \\p{L}+)`,
-    `\\b(?:lost|buried|losing) (?:${NAME}|(?:my|our|his|her|their) (?!${P})\\p{L}+)`,
+    `\\b(?:lost|buried|losing) (?:${NAME}|(?:my|our|his|their|her (?!(?:on|in|at|last|this|yesterday|today|tonight|beside|next|with|by|under|near|there|and|before|after|to|too|the|a|an|so|when|while|from|for|during|again|all|already|early|just|way|because|only)\\b)) ?(?!${P})\\p{L}+)`,
     `(?:\\b(?:[Mm]y|[Oo]ur|[Hh]is|[Hh]er|[Tt]heir|[Tt]he|[Aa])|${P}'s) (?:\\p{L}+ )?(?:${ANY_KIN}|dog|cat|horse|bird|hamster|rabbit)(?:'s (?:${LOSS_NOUN})|${AUX} ${DEATH_VERB})`,
   ].join("|"),
   "gu",
@@ -293,8 +297,8 @@ export function looksLikeLoss(text: string, whom: Whom): "died" | "ended" | null
   const partner = whom.role === "partner";
   // "The poor boy died. Kitto was nine.": theirs, where it is what they are.
   const kin = whom.role === null || whom.role === undefined ? undefined : KIN[whom.role];
-  const none = (kin === undefined ? marked : marked.replace(new RegExp(`(?<![\\p{L}])[Tt]he (?:\\p{Ll}+ )?(?:${kin})(?![\\p{L}]|'s)`, "gu"), P)).replace(NO_DEATH, " ").replace(OTHERS, " ").replace(THINGS, " ");
-  const lost = sentences(none);
+  const none = (kin === undefined ? marked : marked.replace(new RegExp(`(?<![\\p{L}])[Tt]he (?:\\p{Ll}+ )?(?:${kin})(?![\\p{L}]|'s)`, "gu"), P)).replace(NO_DEATH, " ").replace(OTHERS, " ");
+  const lost = sentences(none).map(withoutThings);
   if (marked.includes(P) && lost.some((s, i) => DEATH.test(s) && beside(lost, i))) return "died";
   if (marked.includes(P)) {
     if (saysEnded(marked, [P]) || new RegExp(`${P}(?:'s| is| are)(?: now)? (?:my ex\\b|dead to me)|\\bdead to me\\b[^.!?]*${P}|\\b(?:disowned|estranged from) ${P}`, "iu").test(marked)) return "ended";

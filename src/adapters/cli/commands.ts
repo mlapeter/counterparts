@@ -630,7 +630,7 @@ export const COMMAND_FLAGS: Record<Command, readonly string[]> = {
   about: ["why"],
   "wake-shape": [],
   "page-form": [],
-  "person-cards-show": [],
+  "person-cards-show": ["not-a-loss"],
   project: [],
   coverage: ["date"],
   // `--config` because the store it opens is the one the configuration names,
@@ -765,7 +765,7 @@ const COMMAND_ARGS: Partial<Record<Command, string>> = {
   about: " <id> [me|us|owner|work|world] [--why \"...\"]",
   "wake-shape": " [on|off|default]",
   "page-form": " [own|default]",
-  "person-cards-show": " [off|named|named-and-start|default|hide <name>|unhide <name>|clear]",
+  "person-cards-show": " [off|named|named-and-start|default|hide <name>|unhide <name> [--not-a-loss]|clear]",
   project: " [list | join <folder> <project name or folder> | leave <folder>]",
   coverage: " [--date YYYY-MM-DD]",
 };
@@ -801,6 +801,8 @@ const NO_DIR_IN_SYNOPSIS: readonly string[] = [
  * of printing as a bare name.
  */
 const FLAG_HELP: Record<string, string> = {
+  "not-a-loss":
+    "with unhide: what was told since is not a death and not an ending, so show the person again before a night has read it.",
   dir: "the data directory (default: $COUNTERPARTS_DATA_DIR, else ~/.counterparts/store)",
   observer: "stand down: read-only, and every owner operation refuses",
   help: "this page — it opens nothing and writes nothing",

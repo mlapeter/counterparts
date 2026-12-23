@@ -287,6 +287,8 @@ export interface Quiet {
   readonly why: readonly string[];
   /** Has a night read the ending? Until then `waiting` is a guess, and `clearGuess` drops it. */
   readonly read: boolean;
+  /** What looks like a loss and no night has read, whatever the state. */
+  readonly loss: readonly string[];
   /** `out`, for a while: until then. */
   readonly until?: number;
 }
@@ -336,10 +338,11 @@ export function quietPeople(store: CardStore): QuietPeople {
     const { over } = p.rec;
     const role = p.rec.role?.is ?? null;
     const read = over !== null && over.how !== "no" && (over.sure || over.since !== undefined);
-    const put = (state: Quiet["state"], why: readonly string[], since = 0): void => void out.set(id, { state, names: p.names, since, why, read });
+    const loss = [...new Set([...(over !== null && over.how !== "no" && !read ? Object.keys(over.at) : []), ...(waiting.get(id) ?? [])])];
+    const put = (state: Quiet["state"], why: readonly string[], since = 0): void => void out.set(id, { state, names: p.names, since, why, read, loss });
     const mark = outAfter(store, marks[id], p.said, { names: p.names, role, owners });
     const told = [...new Set([...(over !== null && over.how !== "no" ? Object.keys(over.at) : []), ...(waiting.get(id) ?? [])])];
-    if (mark !== undefined && isOut(store, id, mark)) out.set(id, { state: "out", names: p.names, since: 0, why: mark.from === undefined ? [] : [mark.from], read, ...(mark.until === undefined ? {} : { until: mark.until }) });
+    if (mark !== undefined && isOut(store, id, mark)) out.set(id, { state: "out", names: p.names, since: 0, why: mark.from === undefined ? [] : [mark.from], read, loss, ...(mark.until === undefined ? {} : { until: mark.until }) });
     else if (waiting.has(id)) put("waiting", told);
     else if (over !== null && over.how !== "no") {
       if (!over.sure || checks.sourcesBlocked(Object.keys(over.at), over.at) !== null) put("waiting", told);
@@ -350,7 +353,7 @@ export function quietPeople(store: CardStore): QuietPeople {
 }
 
 /**
- * THE OWNER SAYS IT ISN'T SO, by command: a guess no night has read is dropped,
+ * THE OWNER SAYS IT ISN'T SO, by command and in so many words (`--not-a-loss`): a guess no night has read is dropped,
  * and what it was guessed from isn't guessed from again. What a night has read
  * stays, for a memory to lift (decision 21). A later loss counts as ever, and
  * so does the night's own reading. Words in chat don't do this: "you can talk
@@ -358,9 +361,9 @@ export function quietPeople(store: CardStore): QuietPeople {
  */
 export function clearGuess(store: Store, personId: string): void {
   const q = quietPeople(store).get(personId);
-  if (q === undefined || q.state !== "waiting" || q.read) return;
+  if (q === undefined || q.read || q.loss.length === 0) return;
   const rec = cardRecord(store, personId);
-  const at = Object.fromEntries(q.why.flatMap((id) => (store.row(id) === undefined ? [] : [[id, store.row(id)?.content_hash as string]])));
+  const at = Object.fromEntries(q.loss.flatMap((id) => (store.row(id) === undefined ? [] : [[id, store.row(id)?.content_hash as string]])));
   store.setMeta(`${PERSON_CARD_PREFIX}${personId}`, JSON.stringify({ ...rec, over: { how: "no", sure: true, at: { ...(rec.over?.at ?? {}), ...at } } } satisfies CardRecord));
 }
 

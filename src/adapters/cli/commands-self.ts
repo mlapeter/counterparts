@@ -473,7 +473,7 @@ function clearCards(store: Counterpart["store"]): number {
 }
 
 /** One person's card out of sight or back (decision 16), or every card gone (19). The memories stay as they are. */
-function personCardsChange(dir: string, io: Io, word: "hide" | "unhide" | "clear", who: string, observer: boolean): number {
+function personCardsChange(dir: string, io: Io, word: "hide" | "unhide" | "clear", who: string, observer: boolean, notALoss: boolean): number {
   if ((word === "clear") !== (who.length === 0)) {
     io.err(word === "clear" ? "refused: clear takes no name; it clears every card." : `refused: ${word} needs a name, or the id of the person's own card.`);
     return EXIT.usage;
@@ -509,7 +509,9 @@ function personCardsChange(dir: string, io: Io, word: "hide" | "unhide" | "clear
       io.out(`${name}'s card is out of sight. What you remember of them stays.`);
       return EXIT.ok;
     }
-    clearGuess(store, id);
+    // The request is lifted. A loss no night has read is dropped only when the owner says it isn't one: bringing back
+    // someone who has died, as if living, is the worst this could do.
+    if (notALoss) clearGuess(store, id);
     return sayShown(counterpart, io, id, name);
   } finally {
     counterpart.close();
@@ -523,6 +525,7 @@ function sayShown(counterpart: Counterpart, io: Io, id: string, name: string): n
   const q = quiet.get(id);
   if (q?.state === "waiting") {
     io.out(`${name}'s card still isn't shown: ${whyQuiet(store, q)}`);
+    if (!q.read) io.out(`  If ${name} hasn't died and nothing has ended, say so: counterparts person-cards-show unhide ${name} --not-a-loss`);
     return EXIT.refused;
   }
   if (readPersonCard(store, id, { quiet }) === null) {
@@ -539,11 +542,13 @@ function sayShown(counterpart: Counterpart, io: Io, id: string, name: string): n
 function whyQuiet(store: Counterpart["store"], q: Quiet): string {
   const from = q.why.map((id) => `${store.row(id)?.learned_on ?? "no date"}, ${id}`).join("; ");
   const told = from.length === 0 ? "" : ` (${from})`;
-  if (q.state === "out") return `asked to be left out${q.until === undefined ? "" : ` until ${localDate(q.until, store.zone())}`}${told}.`;
+  if (q.state === "out") return `asked to be left out${q.until === undefined ? "" : ` until ${localDate(q.until, store.zone())}`}${told}.${q.loss.length === 0 ? "" : ` And ${lossTold(store, q)}.`}`;
   if (q.state === "died" || q.state === "ended") return `a night read that ${q.state === "died" ? "they have died" : "it has ended between you"}${told}. A newer memory that says otherwise lifts it, at the next night.`;
   if (q.read) return `a night read of a death or an ending, and the memory that told it was changed or deleted since${told}. The next night reads it again; a newer memory that says otherwise lifts it.`;
-  return `something told since looks like a death or an ending${told}. The next night reads it${cardsWriting(store) === "on" ? "" : ", but card writing is off here (counterparts dream --cards on)"}; if it isn't so, unhide them.`;
+  return `${lossTold(store, q)}. The next night reads it${cardsWriting(store) === "on" ? "" : ", but card writing is off here (counterparts dream --cards on)"}.`;
 }
+
+const lossTold = (store: Counterpart["store"], q: Quiet): string => `something told since looks like a death or an ending (${q.loss.map((id) => `${store.row(id)?.learned_on ?? "no date"}, ${id}`).join("; ")})`;
 
 /** A card row's name and other names, lower case. */
 function nameOf(row: { readonly meta: string } | undefined): string[] {
@@ -562,9 +567,9 @@ export function personCardsShowCommand(dir: string, io: Io, parsed: Parsed, obse
     return EXIT.usage;
   }
   const [word, ...rest] = parsed.positional;
-  if (word === "hide" || word === "unhide" || word === "clear") return personCardsChange(dir, io, word, rest.join(" ").trim(), observer);
+  if (word === "hide" || word === "unhide" || word === "clear") return personCardsChange(dir, io, word, rest.join(" ").trim(), observer, parsed.flags["not-a-loss"] === true);
   if (rest.length > 0 || (word !== undefined && word !== "default" && !(CARDS_SHOW_MODES as readonly string[]).includes(word))) {
-    io.err("refused: counterparts person-cards-show [off|named|named-and-start|default|hide <name>|unhide <name>|clear].");
+    io.err("refused: counterparts person-cards-show [off|named|named-and-start|default|hide <name>|unhide <name> [--not-a-loss]|clear].");
     return EXIT.usage;
   }
   if (word !== undefined && observer) {

@@ -1123,7 +1123,13 @@ describe("the rule follows the person (decisions 21 to 23)", () => {
       expect(list).toContain("looks like a death or an ending");
       expect(list).toContain(why);
       expect(list).not.toContain("grandmother");
-      const un = await show("unhide", "Wennick");
+      // Never on the plain word: it might be a real one.
+      const plain = await show("unhide", "Wennick");
+      expect(plain.code).not.toBe(0);
+      expect(plain.said).toContain(why);
+      expect(plain.said).toContain("--not-a-loss");
+      expect(card(id)).toBeNull();
+      const un = await show("unhide", "Wennick", "--not-a-loss");
       expect(un).toMatchObject({ code: 0 });
       expect(un.said).toContain("is shown again");
       expect(texts(id).length).toBe(1);
@@ -1134,6 +1140,38 @@ describe("the rule follows the person (decisions 21 to 23)", () => {
       // A loss told later counts as ever.
       clock += 60_000;
       await remember("Wennick died on Tuesday.");
+      expect(card(id)).toBeNull();
+    });
+  }
+
+  for (const [what, first, change] of [["with a request before it", "Please don't bring Wennick up again.", false], ["with nothing before it", null, false], ["changed before a night", null, true]] as const) {
+    test(`a death no night has read, ${what}: named in the list and by unhide, which doesn't bring them back`, async () => {
+      const { id } = await close("Wennick", "child", "My son Wennick keeps geese by the canal.");
+      if (first !== null) await remember(first);
+      clock += 60_000;
+      const why = await remember("Wennick died on Tuesday.");
+      if (change) await reword(why, "Wennick died on Tuesday; the service is at the chapel.");
+      expect((await show()).said).toContain(why);
+      const un = await show("unhide", "Wennick");
+      expect(un.code).not.toBe(0);
+      expect(un.said).toContain(why);
+      expect(un.said).not.toContain("shown again");
+      expect(card(id)).toBeNull();
+      expect(texts(id)).toEqual([]);
+    });
+  }
+
+  for (const answer of ["died", "no"] as const) {
+    test(`a night's reading of a death ("${answer}"), undone: still hidden, and unhide doesn't bring them back`, async () => {
+      const { id } = await close("Wennick", "child", "My son Wennick keeps geese by the canal.");
+      const why = await remember("Wennick died on Tuesday.");
+      await night(() => one(id, { ended: answer, endedFrom: [why] }));
+      const said: string[] = [];
+      const io = { out: (l: string): void => void said.push(l), err: (l: string): void => void said.push(l) };
+      expect(await cliRun(["dream", "--undo-cards", "--dir", dir], { io, env: {} })).toBe(0);
+      expect(card(id)).toBeNull();
+      const un = await show("unhide", "Wennick");
+      expect(un.said).toContain(why);
       expect(card(id)).toBeNull();
     });
   }

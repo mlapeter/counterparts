@@ -238,6 +238,7 @@ export function parse(argv: readonly string[]): Parsed {
       "undo-tags": { type: "boolean" },
       // `dream`'s: take a night's person cards back (2026-12-23); the run, if any, follows as a positional.
       "undo-cards": { type: "boolean" },
+      "not-a-loss": { type: "boolean" },
       // `dream`'s: whether the night writes person cards, on or off (2026-12-23).
       cards: { type: "string" },
       // `dream`'s: put back the twin cards the night archived (2026-10-22); a card id, if any, follows.
