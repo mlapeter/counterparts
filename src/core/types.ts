@@ -73,7 +73,7 @@ export type SettleHow = (typeof SETTLE_HOWS)[number];
 export const FOLD_SOURCE = "fold";
 
 /**
- * A RESOLUTION (2026-12-21, the story bench; ROADMAP's review of #1074): a
+ * A RESOLUTION (2026-12-23): a
  * newer memory that mends, answers or calls off what an earlier one left
  * standing — a fix after an incident. Stored as a `changed` pair with this
  * `source` (never a fourth relation) and NO cut (factor 1): the incident is

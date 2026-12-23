@@ -283,7 +283,7 @@ describe("night: a fix is resolved, a plan called off is changed", () => {
   test("the launch asks for it, and only over a memory about that one thing", () => {
     const c = brain();
     const prompt = c.dreams.launchPrompt({ session: SESSION });
-    expect(prompt).toContain("settle it over the problem itself (the fall, the leak, the failure), how: resolved, not only over a request or plan for the fix: a fix may resolve both the incident and the request, so settle each");
+    expect(prompt).toContain("settle it over the problem itself (the leak, the failed build, the quarrel), how: resolved, not only over a request or plan for the fix: a fix may resolve both the problem and the request, so settle each. holds is the memory that says it was done, never the request.");
     expect(prompt).toContain("A plan dropped or news taken back: settle it over the plan, how: changed. Only over a memory about that one thing, not a day of several.");
     expect(prompt).toContain("If it eased because something since fixed or answered it, also settle that memory over it, how: resolved.");
     expect(prompt).toContain("how: changed|corrected|open|resolved");
@@ -330,7 +330,7 @@ describe("night: a fix is resolved, a plan called off is changed", () => {
     const jem = c.schemas.mention({ name: "Jem", kind: "person", source: "Jem", chunkRef: "card-jem", aliases: [], day: c.store.livedDay() });
     if (!jem.ok || jem.id === null) throw new Error("no card");
     const s = new McpServer({ counterpart: c, session: SESSION, scope: "/proj" });
-    const incident = String(payload(await s.call("remember", { text: "Sunday: the old cob went down on the ice by the pump and Jem caught the bridle just in time.", title: "The cob went down on the ice", feelings: ["frightened (strong)"] }))["id"]);
+    const incident = String(payload(await s.call("remember", { text: "Sunday: the rowing boat swamped off the jetty and Jem hauled everyone out by their collars.", title: "The boat swamped off the jetty", feelings: ["frightened (strong)"] }))["id"]);
     const routine = String(payload(await s.call("remember", { text: "Jem swept the yard and stacked the kindling by the back door.", title: "Jem swept the yard", salience: 0.2 }))["id"]);
     // Some unrelated memories, so the shared person is a rare cue.
     for (let i = 0; i < 6; i++) await s.call("remember", { text: `Filler ${String(i)}: the parish bell was rung at noon for the market, as every Tuesday.`, title: `Market bell ${String(i)}` });
@@ -340,14 +340,14 @@ describe("night: a fix is resolved, a plan called off is changed", () => {
     await s.call("dream", { phase: "journal", session: SESSION, dream: d1, title: "t", text: "A quiet night." });
     nextDay(c);
     nextDay(c);
-    const fix = String(payload(await s.call("remember", { text: "Thursday: Jem brought back frost nails from the farrier and they were all fitted by noon.", title: "Frost nails fitted" }))["id"]);
+    const fix = String(payload(await s.call("remember", { text: "Thursday: Jem brought back tarred oakum from the chandler and every seam was caulked by noon.", title: "Every seam caulked" }))["id"]);
     expect(c.store.subjectsOf(fix)).toContain(jem.id);
     const begin = await s.call("dream", { phase: "begin", session: SESSION });
     expect(begin.isError ?? false).toBe(false);
     const bundle = String(begin.structuredContent["bundle"] ?? JSON.stringify(begin.structuredContent));
     const freshLine = bundle.split("\n").find((l) => l.includes(" · cued: ")) ?? "";
     expect(freshLine).not.toBe("");
-    expect(bundle).toContain("The cob went down on the ice");
+    expect(bundle).toContain("The boat swamped off the jetty");
     // The bundle object says which: the incident is cued beside the fix, the routine one is not.
     const b = c.dreams.begin({ session: SESSION, scope: "/proj" });
     if (!b.ok) throw new Error(b.reason);
@@ -401,20 +401,20 @@ describe("night: a fix is resolved, a plan called off is changed", () => {
   test("through the MCP dream tool: one fix resolves both the incident and the request for the fix; each reads since then", async () => {
     const c = brain();
     nextDay(c);
-    const incident = mem(c, "Sun: the old horse went down on the ice by the pump, with Papa at the bridle; neither was hurt.", { title: "The old horse went down on the ice" });
+    const incident = mem(c, "Sun: the attic pipe burst and brought down the plaster in the back bedroom; nobody was in it.", { title: "The attic pipe burst" });
     nextDay(c);
-    const request = mem(c, "Mon: asked Papa whether the smith may put frost studs in the old horse's shoes; he said Thursday.", { title: "Frost studs asked for, Thursday" });
+    const request = mem(c, "Mon: asked the plumber whether the attic pipe can be lagged; he said Thursday.", { title: "Lagging asked for, Thursday" });
     nextDay(c);
     nextDay(c);
-    const fix = mem(c, "Thu: the smith put six frost studs in the old horse's shoes; Papa said they would do very well.", { title: "Frost studs in, Thursday" });
+    const fix = mem(c, "Thu: the plumber put in a new length of attic pipe and lagged it end to end.", { title: "Attic pipe replaced and lagged" });
     const out = await dreamTool(c, [
-      { action: "settle", holds: fix, over: incident, how: "resolved", why: "studded since the fall" },
-      { action: "settle", holds: fix, over: request, how: "resolved", why: "the studs asked for went in" },
+      { action: "settle", holds: fix, over: incident, how: "resolved", why: "replaced since it burst" },
+      { action: "settle", holds: fix, over: request, how: "resolved", why: "the lagging asked for went in" },
     ]);
     expect(out.landed["settled-resolved"]).toBe(2);
     for (const id of [incident, request]) {
       expect(c.store.row(id)?.fade).toBe(1);
-      expect(standingOf(c.store, id)?.prefix).toBe(`Since then: Frost studs in, Thursday [${fix}]: `);
+      expect(standingOf(c.store, id)?.prefix).toBe(`Since then: Attic pipe replaced and lagged [${fix}]: `);
     }
   });
 
@@ -448,8 +448,8 @@ async function filler(s: McpServer): Promise<void> {
 }
 
 describe("end to end: days apart, through the tools", () => {
-  const PROBLEM = "Sunday: the old cob went down on the ice by the pump and Jem caught the bridle just in time.";
-  const MEND = "Thursday: Jem brought back frost nails from the farrier and they were all fitted by noon.";
+  const PROBLEM = "Sunday: the rowing boat swamped off the jetty and Jem hauled everyone out by their collars.";
+  const MEND = "Thursday: Jem brought back tarred oakum from the chandler and every seam was caulked by noon.";
   const UNRELATED = "Sunday: Ada's kite tore on the hawthorn and she cried all the way home.";
 
   /** The problem, an unrelated felt trouble, some filler, a quiet night; then days later the fix, saved plainly. */
@@ -458,14 +458,14 @@ describe("end to end: days apart, through the tools", () => {
     for (const name of ["Jem", "Ada"]) c.schemas.mention({ name, kind: "person", source: name, chunkRef: `card-${name}`, aliases: [], day: c.store.livedDay() });
     const s = new McpServer({ counterpart: c, session: SESSION, scope: "/proj" });
     const save = async (m: Record<string, unknown>): Promise<string> => String(payload(await s.call("remember", m))["id"]);
-    const problem = await save({ text: PROBLEM, title: "The cob went down on the ice", feelings: ["frightened (strong)"] });
+    const problem = await save({ text: PROBLEM, title: "The boat swamped off the jetty", feelings: ["frightened (strong)"] });
     const unrelated = await save({ text: UNRELATED, title: "Ada's kite tore", feelings: ["sad (strong)"] });
     await filler(s);
     await dreamTool(c, []);
     const quiet = await s.call("dream", { phase: "begin", session: SESSION });
     await s.call("dream", { phase: "journal", session: SESSION, dream: quiet.structuredContent["dream"] as string, title: "t", text: "A quiet night." });
     for (let i = 0; i < 4; i++) nextDay(c);
-    const fix = await save({ text: MEND, title: "Frost nails fitted" });
+    const fix = await save({ text: MEND, title: "Every seam caulked" });
     return { s, problem, unrelated, fix };
   }
 
@@ -479,16 +479,16 @@ describe("end to end: days apart, through the tools", () => {
     const cued = seen.bundle.fresh.find((f) => f.id === fix)?.cued ?? [];
     expect(cued).toContain(problem);
     expect(cued).not.toContain(unrelated);
-    const out = await dreamTool(c, [{ action: "settle", holds: fix, over: cued[0], how: "resolved", why: "nailed for frost since the fall" }]);
+    const out = await dreamTool(c, [{ action: "settle", holds: fix, over: cued[0], how: "resolved", why: "caulked since it swamped" }]);
     expect(out.landed["settled-resolved"]).toBe(1);
     nextDay(c);
     // The turn's own recall, facts mode, and the id.
-    const turn = c.recallForTurn({ sessionId: "s-next", text: "is the old cob safe on the ice by the pump?" });
-    expect(sinceLine(turn.injection)).toContain(`Since then: Frost nails fitted [${fix}]`);
-    const facts = String((await s.call("recall", { question: "cob ice pump bridle", mode: "facts" })).structuredContent["answer"]);
-    expect(facts).toContain(`since then: Frost nails fitted (${fix})`);
+    const turn = c.recallForTurn({ sessionId: "s-next", text: "is the rowing boat safe off the jetty?" });
+    expect(sinceLine(turn.injection)).toContain(`Since then: Every seam caulked [${fix}]`);
+    const facts = String((await s.call("recall", { question: "rowing boat swamped jetty", mode: "facts" })).structuredContent["answer"]);
+    expect(facts).toContain(`since then: Every seam caulked (${fix})`);
     const byId = JSON.stringify((await s.call("recall", { ids: [problem, fix] })).structuredContent);
-    expect(byId).toContain(`since then: Frost nails fitted (${fix})`);
+    expect(byId).toContain(`since then: Every seam caulked (${fix})`);
     expect(byId).toContain(`resolves ${problem}`);
     // Beside the unrelated trouble: nothing.
     expect(standingOf(c.store, unrelated)).toBeNull();

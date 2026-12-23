@@ -178,18 +178,15 @@ export const DREAM_TUNABLES = {
    */
   NEIGHBOURS: 4,
   /**
-   * CUED OLDER MEMORIES (2026-12-21, the story bench; ROADMAP's design A):
-   * beside each new memory, up to this many older ones that share a rarely
-   * named person, place or thing with it (named by at most
-   * `CUED_SUBJECT_MAX` memories), ranked by how rare the shared subjects are
-   * times how strongly the older one is felt. A fix whose words share nothing
-   * with the fall it mends still shares the horse's groom; the incident is the
-   * felt one. Shown only when the room takes them. 0 turns it off. CAL.
+   * CUED OLDER MEMORIES (2026-12-23): beside each new memory, up to this many
+   * older ones that share a rarely named person, place or thing with it (named
+   * by at most `CUED_SUBJECT_MAX` memories), ranked by how rare the shared
+   * subjects are times how strongly the older one is felt. 0 turns it off. CAL.
    */
   CUED: 3,
   CUED_SUBJECT_MAX: 60,
   /**
-   * THE CUED MEMORIES' OWN BUDGET (review of #1074): their lines (wire
+   * THE CUED MEMORIES' OWN BUDGET: their lines (wire
    * characters) and their place in the fresh list, spent only after the new
    * memories have theirs. CAL.
    */

@@ -1217,7 +1217,7 @@ export function carrySettles(cp: Counterpart, p: Proposal): string | null {
  */
 export function carryThread(cp: Counterpart, p: Proposal, sentStatus: MemoryStatus | null, occurrence: boolean): { proposal: Proposal; inherited: "open" | "done" | "dateless" } | null {
   if (p.threadSaid === true || occurrence) return null;
-  // A RESOLUTION CLOSES (2026-12-21, ROADMAP's delta review of #1074): a fix
+  // A RESOLUTION CLOSES (2026-12-23): a fix
   // or an answer sent with `how: "resolved"` is the close of the item it
   // resolves, as a `done` is; the thread does not move on to the fix, open.
   const closes: "done" | "dateless" | null = sentStatus === "done" || p.resolution === true ? "done" : p.dateIntent?.eventDate === "cleared" ? "dateless" : null;
@@ -1471,8 +1471,7 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
   const first = parseCalendarDate(priorDate)?.first ?? null;
   // A `done` sent with it is done early, not a guess: no "if it still stands".
   const droppedAhead = intent.eventDate === "absent" && closedInWords && sentStatus !== "done" && priorRule === null && first !== null && first > today;
-  // A resolution spends it as a `done` does (2026-12-21, ROADMAP's delta
-  // review of #1074): the fix does not take the incident's date to fire on.
+  // A resolution spends it as a `done` does: the fix does not take the problem's date to fire on.
   const spent = intent.eventDate === "absent" && (sentStatus === "done" || closedInWords || p.resolution === true);
   // AN `open` WRITE CARRIES NO DATE ONTO ITSELF (DB4, 2026-12-11, OM22 review
   // §4b): a disagreement keeps both rows live, so the date stays on the memory

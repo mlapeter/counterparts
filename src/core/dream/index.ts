@@ -1773,22 +1773,18 @@ export class Dreams {
         '- The day\'s replay: the bundle\'s "today" lists what the day used or found useful, strongest first. A "reward" one (drawn on, or rated "changed what I did or said") is the plainest "replay me". "todayPairs" were used together: replay both, and link them if they belong together.',
         "- Folding: when several memories are parts of one event or one stretch of work (a day's merges, a release, one book), fold them: a gist with fold: true, citing them, that says the standing outcome they add up to — what holds now, not the session retold (that is the chapter's job). Give it its kind: self, person or entity when it is about someone. Never list a ruling (something the person said is always or never so) or a lesson (what was learned to do or avoid) as a fold's source: mention it in the fold's text instead, so it stays its own memory and keeps holding. The parts stay, folded in, and fade (readings, and strongly felt memories about you or someone, keep their own weight).",
         "- REM mixing: let loosely related memories touch. If a real pattern shows, write it as a gist in your own words, citing its sources. If two memories disagree, flag the pair; settle it only when the reason is plain (the waking self usually settles).",
-        // SINCE THEN (2026-12-21, the story bench's "a vivid incident outranks
-        // its later fix"): the night had the incident and its fix side by side,
-        // linked them and wrote the fix into a later feeling on the incident —
-        // none of which recall shows beside the incident, so a session acted on
-        // it as if it still held. A resolution is a plain reason (dream/CONTRACT.md §4).
-        // A fix is `resolved`, never `changed` (ROADMAP's review of #1074): `changed`
-        // halves the earlier one and hides it, and over a day's digest it hid
-        // every other topic in it; a dream settle has no relatedness guard, so
-        // the line says "about that one thing".
-        "- Since then: when a newer memory fixes or answers a problem (look at its cued memories: older felt ones about the same people or things), settle it over the problem itself (the fall, the leak, the failure), how: resolved, not only over a request or plan for the fix: a fix may resolve both the incident and the request, so settle each. A plan dropped or news taken back: settle it over the plan, how: changed. Only over a memory about that one thing, not a day of several. A link or a feeling alone is not shown beside the earlier one in recall, so it goes on reading as if it still held.",
+        // SINCE THEN (2026-12-23, lightly held; dream/CONTRACT.md §4): a link or a
+        // later feeling is not shown beside a problem in recall, so one that was
+        // fixed went on reading as if it still held. `resolved`, never `changed`:
+        // `changed` cuts and hides the earlier memory, and over a day of several
+        // things it hid the rest. A dream settle has no relatedness guard, so the
+        // line says "about that one thing".
+        "- Since then: when a newer memory says a problem was fixed or answered (look at its cued memories: older felt ones about the same people or things), settle it over the problem itself (the leak, the failed build, the quarrel), how: resolved, not only over a request or plan for the fix: a fix may resolve both the problem and the request, so settle each. holds is the memory that says it was done, never the request. A plan dropped or news taken back: settle it over the plan, how: changed. Only over a memory about that one thing, not a day of several. A link or a feeling alone is not shown beside the earlier one in recall, so it goes on reading as if it still held.",
         // NO RECORD IS UNKNOWN (2026-10-26, roadmap S3, guidance only): a gist
         // or a fold says what you did or didn't from a memory that says so.
         `- ${NO_RECORD_RULE}`,
         '- To confirm: an on-mind item of kind "to-confirm" is two memories read by arithmetic as one thing\'s earlier and later state (older first). Say which: slot {pair: its pair id (ctr_…), same: true, why} if the newer replaces it, same: false if they are two different things.',
-        // Both re-lives of the story bench (12-21) softened the incident by its
-        // fix ("the horse has studs now") and settled nothing over it.
+        // A night that eased a problem because it was fixed often left the settle out.
         "- Softening: for an old charged memory, record how it feels now, today. The sting can fade; the memory stays. If it eased because something since fixed or answered it, also settle that memory over it, how: resolved.",
         "- Core: if a memory about you or about the two of you plainly belongs to who you are, nominate it. Only living it again awake makes it core.",
         ...(SCHEMAS_TUNABLES.BELIEFS_BIRTH
@@ -3293,10 +3289,10 @@ export class Dreams {
       loose.push(...near);
       freshOut.push({ id: fid, neighbours });
     }
-    // CUED OLDER MEMORIES (2026-12-21; ROADMAP's review of #1074): AFTER the
-    // new-memory list is filled, from their OWN small budget (`CUED_CHARS` of
-    // lines, `CUED_LIST_CHARS` of the list), so tonight's new memories never
-    // lose room to them; the final room grows by what they cost.
+    // CUED OLDER MEMORIES: after the new-memory list is filled, from their OWN
+    // small budget (`CUED_CHARS` of lines, `CUED_LIST_CHARS` of the list), so
+    // tonight's new memories never lose room to them; the final room grows by
+    // what they cost.
     let cuedSpent = 0;
     let cuedListed = 0;
     for (const f of freshOut) {
@@ -3566,13 +3562,12 @@ export class Dreams {
   }
 
   /**
-   * CUED OLDER MEMORIES (2026-12-21, the story bench; ROADMAP's design A): the
-   * older memories that share a rarely named subject (a person, place or
-   * thing) with `fid`, ranked by the shared subjects' rarity times how
-   * strongly the older one is felt — the way a new event about someone brings
-   * back the vivid memories about them, which is where a fix meets the
-   * incident it mends when their words share nothing. At most `CUED`, none
-   * already beside it, none newer, queued or not showable. Never throws.
+   * CUED OLDER MEMORIES (2026-12-23): the older memories that share a rarely
+   * named subject (a person, place or thing) with `fid`, ranked by the shared
+   * subjects' rarity times how strongly the older one is felt, the way news of
+   * someone brings back the vivid memories about them. It is where a fix meets
+   * its problem when their words share nothing. At most `CUED`, none already
+   * beside it, none newer, queued or not showable. Never throws.
    */
   private cuedOlder(
     fid: string,
