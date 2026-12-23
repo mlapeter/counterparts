@@ -107,7 +107,7 @@ const behind = (r: Rig): Promise<boolean> => r.tenants.withTenant(r.id, {}, asyn
 const marker = (id: string): string => join(tenantDir(join(tmp.root, "tenants"), id), REFRESH_MARKER);
 
 async function until(what: string, ok: () => boolean | Promise<boolean>): Promise<void> {
-  for (const end = Date.now() + 30_000; !(await ok()); await new Promise((res) => setTimeout(res, 25))) assert.ok(Date.now() < end, `not in time: ${what}`);
+  for (const end = Date.now() + 20_000; !(await ok()); await new Promise((res) => setTimeout(res, 25))) assert.ok(Date.now() < end, `not in time: ${what}`);
 }
 
 /** Enough other memories that no wake renders for a write. */
@@ -346,9 +346,11 @@ describe("a larger store: the worker after a write", () => {
     });
     await saved;
     workerDone();
-    await until("the refresh that ran to end", async () => r.tenants.withTenant(r.id, {}, async () => starts === 3));
+    await new Promise((res) => setTimeout(res, 50));
+    // The refresh has ended; now the save's call does, and nothing else touches the store.
     sent();
     await held;
+    await until("the save's own refresh", () => starts === 3);
     workerDone();
   });
 
