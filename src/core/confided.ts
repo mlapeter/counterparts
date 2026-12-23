@@ -49,8 +49,6 @@ const CONDITIONS: readonly RegExp[] = [
   // "tell X but no one else", "tell X only once it is signed", "told me and nobody else"
   /\b(?:tell|told|shared? (?:it|this|that)? ?with)\b[^.!?\n]{0,40}?\b(?:(?:but|and) (?:no one|nobody|not)|except|other than|apart from|only (?:once|if|when|after)|unless|until i|until he|until she|until they)\b/iu,
   /\bonly (?:going to |want to |planning to )?(?:tell|telling|told|share|sharing) (?!(?:you|me|us|him|her|them) (?:to|that|about)\b)|\b(?:only|first) (?:one|person)(?: \w+)?(?: \w+)?(?:'s| has| have|'ve| had) told\b/iu,
-  // "only bring it up if he does", "only raise that with me"
-  /\bonly (?:ever )?(?:bring|raise|mention) (?:it|this|that)(?: up)? (?:if|when|once|after|to|with)\b/iu,
   // in confidence, between us, secret
   /(?<!\b(?:grow|grows|grew|grown|growing|gain|gained|up|lacking) )\bin (?:strict |strictest |total |full |complete |the strictest )?confidence\b|\bconfid(?:ed|es|ing) (?:in|to|that|he|she|they)\b|\bconfidential(?:ly)?\b/iu,
   /\bbetween (?:just |only )?(?:us|ourselves|you and (?:me|i)|me and you|the (?:two|three|four) of us)\b|\bjust (?:for |between )?(?:us|you and me)(?: two)?(?=\s*(?:[.,;:!)]|$))|\bfor your (?:ears|eyes)\b|\b(?:ears|eyes) only\b/iu,
