@@ -58,6 +58,7 @@ import type { LastHere, LaterHere } from "./last-here.js";
 import type { MemoryStatus, ProseDoc, Store } from "../store/index.js";
 import { limitsSharing } from "../excerpt.js";
 import { isKnownSession, isModelId } from "../types.js";
+import { flattenKeepingBreaks, requestsIn, unbroken } from "../excerpt.js";
 
 /** The `meta.role` that makes a schema row a handoff. One per scope and session. */
 export const HANDOFF_ROLE = "handoff";
@@ -849,6 +850,12 @@ export function firstRealSentence(body: string): string {
     if ((p.match(/[A-Za-z]{2,}/g) ?? []).length >= REAL_SENTENCE_WORDS) return p;
   }
   return last;
+}
+
+/** Does the handoff limit who may be told somewhere past the lines `shown` (`excerpt.ts#requestsIn`; 2026-12-23)? */
+export function limitPast(body: string, shown: readonly string[]): boolean {
+  const said = flatten(shown.join(" "));
+  return requestsIn(flattenKeepingBreaks(body)).some((r) => !said.includes(flatten(unbroken(r.words))));
 }
 
 const TITLE_WORDS = (x: string): string[] => (x.toLowerCase().match(/[a-z0-9#.]{3,}/g) ?? []).map((w) => w.replace(/\.$/, ""));

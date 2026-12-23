@@ -47,7 +47,7 @@ import type { HorizonLine } from "./briefing.js";
 import type { Counterpart } from "./counterpart.js";
 import type { WakeHere, WakeSession } from "./counterpart-types.js";
 import { isNightRow, memoryClosedTo } from "./dream/slices.js";
-import { firstRealSentence, leadOf, modelWords, seatOf, shortSession, titleInLead, versionOlder } from "./handoff/index.js";
+import { firstRealSentence, leadOf, limitPast, modelWords, seatOf, shortSession, titleInLead, versionOlder } from "./handoff/index.js";
 import type { Handoff } from "./handoff/index.js";
 import { lastExchange, quoteOf, LAST_EXCHANGE_HANDLE } from "./handoff/last-exchange.js";
 import { LAST_HERE_LIFE_DAYS, chaptersOn, placeWords } from "./handoff/last-here.js";
@@ -130,6 +130,8 @@ export interface ShapedWake {
 }
 
 /** The splitter lives in `time.ts` (2026-11-17), beside the dated-sentence pick that reads the same sentences. */
+import { CONDITION_LINE, saidLine } from "./said-line.js";
+import type { SaidLine } from "./said-line.js";
 import { datedSentence, firstSentence } from "./time.js";
 export { firstSentence };
 
@@ -156,6 +158,13 @@ export function titleOfRow(row: Pick<MemoryRow, "title" | "body">): string {
 export function datedTitleOfRow(row: Pick<MemoryRow, "title" | "body">, due: string | null | undefined, recurring?: string | null): string {
   return datedSentence(row.body, due, row.title, { recurring }) ?? titleOfRow(row);
 }
+
+/** A handoff's first words in a list, by the same rule (`said-line.ts`). */
+function handoffSaid(body: string, lead: string): string {
+  const s = saidLine({ title: null, body }, { lead });
+  return s.text === CONDITION_LINE ? HANDOFF_CONDITION_LINE : s.text;
+}
+const HANDOFF_CONDITION_LINE = "a handoff with a condition: open it first";
 
 /** A sentence as an untitled row's line: whole when it fits, else cut at a word's end with "…". */
 function untitledLine(sentence: string): string {
@@ -649,6 +658,35 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
 
   // ── the sections ──
   const spareOn = new Set<SectionKey>();
+  // WHAT A LINE LEAVES OUT (2026-12-23, `said-line.ts`): "…" and the id, and a
+  // request about who may be told stays with the words or stands in their place.
+  // A section in `terse` is short of room: its lines are the names alone, as they
+  // were, so no line is lost to a longer one; a memory with such a request is then
+  // `CONDITION_LINE`, never its name.
+  const terse = new Set<SectionKey>();
+  const saidMemo = new Map<string, SaidLine | null>();
+  const say = (key: SectionKey, id: string, lead: string): string => {
+    const at = `${id} ${lead}`;
+    let s = saidMemo.get(at);
+    if (s === undefined) {
+      const row = store.row(id);
+      s = row === undefined || row.type !== "memory" ? null : saidLine(row, { lead });
+      saidMemo.set(at, s);
+    }
+    if (s === null) return lead;
+    if (!terse.has(key)) return s.text;
+    return s.held ? (byteLength(s.text) <= byteLength(CONDITION_LINE) ? s.text : CONDITION_LINE) : lead;
+  };
+  const holds = (id: string, lead: string): boolean => {
+    say("coming", id, lead);
+    return saidMemo.get(`${id} ${lead}`)?.held === true;
+  };
+  const sayHandoff = (key: SectionKey, body: string, lead: string): string => {
+    const s = saidLine({ title: null, body }, { lead });
+    return !terse.has(key) ? handoffSaid(body, lead) : s.held ? HANDOFF_CONDITION_LINE : lead;
+  };
+  /** The id a line gained with this rule: left off again, with the "…", when its section is short of room. */
+  const idTail = (key: SectionKey, id: string, lead: string): string => (id.startsWith("mem_") && (!terse.has(key) || saidMemo.get(`${id} ${lead}`)?.held === true) ? ` [${id}]` : "");
   // What the handoff lines this compose shows name (B2): read by Still open alone.
   let handoffNamed: ReadonlySet<string> = new Set();
   const blockOf = (lines: readonly string[]): string => (lines.length === 0 ? "" : `${lines.join("\n")}\n\n`);
@@ -665,7 +703,7 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
       const age = ageOf(n.at);
       const before = i > 0 ? shown[i - 1] : undefined;
       const parts = [...(n.folder === null ? [] : [placeWords(n.folder, among)]), ...(before !== undefined && ageOf(before.at) === age ? [] : [age])];
-      return `- ${n.title}${parts.length === 0 ? "" : ` (${parts.join(", ")})`}`;
+      return `- ${say("news", n.id, n.title)}${parts.length === 0 ? "" : ` (${parts.join(", ")})`}${idTail("news", n.id, n.title)}`;
     };
     const render = (k: number): string[] => {
       const shown = list.slice(0, k);
@@ -704,7 +742,7 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
         const when = `${monthDay(newest.writtenOn)}${newestAt === null ? "" : ` ${localStamp(newestAt, zone).split(" ")[1] ?? ""}`}`;
         const written = newest.build ?? (newest.session !== null ? safe(() => here?.openedWith?.(newest.session as string) ?? null, null) : null);
         const delta = written !== null && installed !== null && versionOlder(written, installed) ? `; ${written} then, ${installed} now` : "";
-        const head = `Handoff, ${seat}, ${when} (${ageOf(newestAt ?? startOfLocalDay(newest.writtenOn, zone))} old${delta}${amongWords}). ${lead.cut ? "whole: " : ""}recall ${newest.id}`;
+        const head = `Handoff, ${seat}, ${when} (${ageOf(newestAt ?? startOfLocalDay(newest.writtenOn, zone))} old${delta}${amongWords}). ${lead.cut ? (limitPast(newest.body, lead.lines) ? "it holds a condition further down, open it first: " : "whole: ") : ""}recall ${newest.id}`;
         out.push(head, ...lead.lines.map((l) => `  ${l}`));
         for (const l of lead.lines) named.push(...(l.match(MEMORY_ID) ?? []));
         leadSize = byteLength(`${head}\n`) + lead.lines.reduce((x, l) => x + byteLength(`  ${l}\n`), 0);
@@ -714,8 +752,9 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
         out.push(
           ...aged(
             sinceLines.slice(0, n.since).map((s) => ({
-              text: `- ${s.status === null ? "" : `[${s.status}] `}${s.chapter ? `chapter "${s.title}"` : s.title}`,
+              text: `- ${s.status === null ? "" : `[${s.status}] `}${s.chapter ? `chapter "${s.title}"` : say("folder", s.id, s.title)}`,
               age: s.age,
+              tail: idTail("folder", s.id, s.title),
             })),
           ),
         );
@@ -741,7 +780,7 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
         out.push(`Older handoffs: ${String(rest)}; recall "${HANDOFFS_HANDLE}"`);
         for (const o of olderPick.slice(0, n.older)) {
           const first = firstRealSentence(o.h.body);
-          out.push(`- ${o.seat}: ${first} (${monthDay(o.h.writtenOn)}; ${o.h.id})`);
+          out.push(`- ${o.seat}: ${sayHandoff("folder", o.h.body, first)} (${monthDay(o.h.writtenOn)}; ${o.h.id})`);
           named.push(...(first.match(MEMORY_ID) ?? []));
         }
       }
@@ -788,7 +827,7 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
       // live folder with nothing written says since when and that it's quiet.
       for (const e of list.slice(0, k)) {
         if (e.title === null) out.push(`- ${e.place} (live): open since ${clockWords(e.since, at, zone)}, nothing written there since yesterday`);
-        else out.push(`- ${e.place}${e.live ? " (live)" : ""}: ${e.title} (${ageOf(e.fact)})`);
+        else out.push(`- ${e.place}${e.live ? " (live)" : ""}: ${e.id === null ? e.title : say("elsewhere", e.id, e.title)} (${ageOf(e.fact)})${e.id === null ? "" : idTail("elsewhere", e.id, e.title)}`);
       }
       const rest = total - k;
       if (rest > 0) out.push(`+${plural(rest, "more folder")}; recall "${ELSEWHERE_HANDLE}"`);
@@ -844,20 +883,21 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
       const s = spanOf(c);
       return s === null || s.first === s.last ? "" : ` (${spanWords(s)})`;
     };
-    const dueLine = (c: Cue): string => `- Due today${dueSpan(c)} · ${c.plain ? c.body : c.title}${unconf(c)}${updatedWords(c.id)}${settlesWords(c)} [${c.id}]`;
+    const named = (c: Cue): string => say("coming", c.id, c.title);
+    const dueLine = (c: Cue): string => `- Due today${dueSpan(c)} · ${c.plain ? c.body : named(c)}${unconf(c)}${updatedWords(c.id)}${settlesWords(c)} [${c.id}]`;
     // Told in another session today: its title, not its whole body again (WK3).
-    const againLine = (c: Cue): string => `- Due today${dueSpan(c)} · ${c.title}${unconf(c)}${updatedWords(c.id)}${settlesWords(c)} [${c.id}]`;
-    const overdueLine = (c: Cue): string => `- ${c.due === null ? "Overdue" : `${plural(Math.max(1, daysBetween(spanOf(c)?.last ?? c.due, at)), "day")} overdue`} · ${c.title}${unconf(c)}${updatedWords(c.id)} [${c.id}]`;
+    const againLine = (c: Cue): string => `- Due today${dueSpan(c)} · ${named(c)}${unconf(c)}${updatedWords(c.id)}${settlesWords(c)} [${c.id}]`;
+    const overdueLine = (c: Cue): string => `- ${c.due === null ? "Overdue" : `${plural(Math.max(1, daysBetween(spanOf(c)?.last ?? c.due, at)), "day")} overdue`} · ${named(c)}${unconf(c)}${updatedWords(c.id)} [${c.id}]`;
     const laterWhen = (c: Cue): string => {
       const s = spanOf(c);
       return c.due === null ? "Soon" : s === null ? monthDay(c.due) : spanWords(s);
     };
-    const laterLine = (c: Cue): string => `- ${laterWhen(c)}${c.every === null ? "" : ` (${c.every})`} · ${c.title}${unconf(c)}${updatedWords(c.id)} [${c.id}]`;
-    const passedLine = (c: Cue): string => `- ${c.due === null ? "Passed" : `Was ${laterWhen(c)}`} · ${c.title}${unconf(c)}${updatedWords(c.id)} [${c.id}]`;
+    const laterLine = (c: Cue): string => `- ${laterWhen(c)}${c.every === null ? "" : ` (${c.every})`} · ${named(c)}${unconf(c)}${updatedWords(c.id)} [${c.id}]`;
+    const passedLine = (c: Cue): string => `- ${c.due === null ? "Passed" : `Was ${laterWhen(c)}`} · ${named(c)}${unconf(c)}${updatedWords(c.id)} [${c.id}]`;
     // Owed: due by its last day. Nobody owes it (a trip, an event): it runs through it.
     const windowLine = (c: Cue): string => {
       const last = monthDay(spanOf(c)?.last ?? String(c.due));
-      return c.owed ? `- Due by ${last} (window open) · ${c.title}${unconf(c)}${updatedWords(c.id)}${settlesWords(c)} [${c.id}]` : `- Through ${last} · ${c.title}${unconf(c)}${updatedWords(c.id)} [${c.id}]`;
+      return c.owed ? `- Due by ${last} (window open) · ${named(c)}${unconf(c)}${updatedWords(c.id)}${settlesWords(c)} [${c.id}]` : `- Through ${last} · ${named(c)}${unconf(c)}${updatedWords(c.id)} [${c.id}]`;
     };
     const overdueShown = overdue.slice(0, SHAPE.OVERDUE_SHOWN);
     // Each line's kind (review of #958): an updated day said once per run of
@@ -877,7 +917,8 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
     ];
     // OTHER FOLDERS' PLAIN REMINDERS DUE TODAY BY NAME (SO1 step 3 fix round): at
     // most two, "folder: title", then "and N more", only when the line still fits.
-    const otherPlain = other.filter((c) => c.plain && c.today);
+    // Not one whose title would be said without the request it was kept with: that one is only counted.
+    const otherPlain = other.filter((c) => c.plain && c.today && !holds(c.id, c.title));
     const among = [here?.scope ?? "", ...otherPlain.flatMap((c) => (c.folder === null ? [] : [c.folder]))];
     const short = (t: string): string => (t.length <= PLAIN_OTHER_TITLE_CHARS ? t : `${t.slice(0, PLAIN_OTHER_TITLE_CHARS - 1).trimEnd()}…`);
     const namedParts = otherPlain.length === 0 ? [] : [...otherPlain.slice(0, PLAIN_OTHER_NAMED).map((c) => `${c.folder === null ? "elsewhere" : placeWords(c.folder, among)}: ${short(flatten(c.title))}`), ...(otherPlain.length > PLAIN_OTHER_NAMED ? [`and ${String(otherPlain.length - PLAIN_OTHER_NAMED)} more`] : [])];
@@ -974,7 +1015,7 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
     const today = (x: (typeof carried)[number]): boolean => sameDay(x) && updatedOn(x.i.id) === at;
     const updOf = (x: (typeof carried)[number]): string => (sameDay(x) ? "" : updatedWords(x.i.id));
     const lineOf = (x: (typeof carried)[number]): { text: string; age: string; tail: string } => ({
-      text: `- ${x.r === undefined ? x.i.title : titleOfRow(x.r)}`,
+      text: `- ${say("open", x.i.id, x.r === undefined ? x.i.title : titleOfRow(x.r))}`,
       age: sameDay(x) && !today(x) ? updatedSaid(updatedOn(x.i.id) ?? "") : ageOf(x.at),
       tail: `${x.r !== undefined && unconfirmedOf(x.r) ? UNCONFIRMED_WORDS : ""}${updOf(x)}${x.i.reconsidering === true ? " · a core memory being reconsidered" : ""}${x.i.settlesWhen === undefined ? "" : ` · settles when ${flatten(x.i.settlesWhen)}`} [${x.i.id}]`,
     });
@@ -1027,7 +1068,7 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
     // `owed`, on their raise schedule, or not at all (SO1 step 4); this line
     // carried one past that rule, five decisions in one untitled sentence.
     const forward = ownLine !== null || night?.own === null || night === null ? null : (openRows.find((x) => !claim.has(x.i.id) && !cueIds.has(x.i.id) && x.r?.status !== "asked") ?? null);
-    const forwardLine = forward === null ? null : `Carried forward: ${forward.r === undefined ? forward.i.title : titleOfRow(forward.r)} [${forward.i.id}]`;
+    const forwardLine = forward === null ? null : `Carried forward: ${say("night", forward.i.id, forward.r === undefined ? forward.i.title : titleOfRow(forward.r))} [${forward.i.id}]`;
     const as = (f: readonly string[]): Sec => {
       const text = blockOf([...f]);
       const fwd = forward !== null && forwardLine !== null && f.includes(forwardLine) ? [forward.i.id] : [];
@@ -1084,42 +1125,59 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
   const left = room - byteLength(self.text);
 
   // A plain reminder's room: its whole body, or its title when told in another session (WK3).
-  const plainBytes = cues.filter((c) => c.plain && saysHere(c) && !shownEarlier.has(c.id)).reduce((n, c) => n + byteLength(`- Due today · ${retold.has(c.id) ? c.title : c.body}${updatedWords(c.id)}${c.settles === null ? "" : ` · settles when ${flatten(c.settles)}`} [${c.id}]\n`), byteLength("Coming up:\n\n"));
+  const plainBytes = cues.filter((c) => c.plain && saysHere(c) && !shownEarlier.has(c.id)).reduce((n, c) => n + byteLength(`- Due today · ${retold.has(c.id) ? say("coming", c.id, c.title) : c.body}${updatedWords(c.id)}${c.settles === null ? "" : ` · settles when ${flatten(c.settles)}`} [${c.id}]\n`), byteLength("Coming up:\n\n"));
   const summaryBytes = dayEnd === null ? 0 : byteLength(`Yesterday, in day's end's words: ${flatten(dayEnd)}\n\n`);
-  const budgets: Budgets = { ...SHAPE.ROOM, coming: Math.max(SHAPE.ROOM.coming, plainBytes + SHAPE.COMING_PAST_PLAIN), yesterday: Math.max(SHAPE.ROOM.yesterday, summaryBytes) };
-  let sec = compose(budgets);
-  // ── the one pass: over, room given back in `GIVE`'s order; a plain reminder's
-  // room is kept till every other section has given; a page never steps down
-  // for this, it already chose its rung.
-  for (const pass of [0, 1] as const) {
-    for (const key of GIVE) {
-      const over = used(sec) - left;
-      if (over <= 0) break;
-      const floor = pass === 0 && key === "coming" ? Math.min(Math.max(plainBytes + SHAPE.COMING_PAST_PLAIN, sec[key].floor ?? 0), byteLength(sec[key].text)) : Math.min(sec[key].floor ?? 0, byteLength(sec[key].text));
-      budgets[key] = Math.max(floor, byteLength(sec[key].text) - over);
+  const layout = (short: Iterable<SectionKey>): Record<SectionKey, Sec> => {
+    terse.clear();
+    for (const k of short) terse.add(k);
+    spareOn.clear();
+    const budgets: Budgets = { ...SHAPE.ROOM, coming: Math.max(SHAPE.ROOM.coming, plainBytes + SHAPE.COMING_PAST_PLAIN), yesterday: Math.max(SHAPE.ROOM.yesterday, summaryBytes) };
+    let sec = compose(budgets);
+    // ── the one pass: over, room given back in `GIVE`'s order; a plain reminder's
+    // room is kept till every other section has given; a page never steps down
+    // for this, it already chose its rung.
+    for (const pass of [0, 1] as const) {
+      for (const key of GIVE) {
+        const over = used(sec) - left;
+        if (over <= 0) break;
+        const floor = pass === 0 && key === "coming" ? Math.min(Math.max(plainBytes + SHAPE.COMING_PAST_PLAIN, sec[key].floor ?? 0), byteLength(sec[key].text)) : Math.min(sec[key].floor ?? 0, byteLength(sec[key].text));
+        budgets[key] = Math.max(floor, byteLength(sec[key].text) - over);
+        sec = compose(budgets);
+      }
+    }
+    if (used(sec) > left) {
+      for (const k of ORDER) budgets[k] = 0;
       sec = compose(budgets);
     }
-  }
-  if (used(sec) > left) {
-    for (const k of ORDER) budgets[k] = 0;
-    sec = compose(budgets);
-  }
-  // ── and under, what's spare in `SPARE`'s order ──
-  for (const key of SPARE) {
-    const spare = left - used(sec);
-    if (spare <= 0) break;
-    const was = budgets[key];
-    budgets[key] = byteLength(sec[key].text) + spare;
-    spareOn.add(key);
-    const next = compose(budgets);
-    if (used(next) <= left) {
-      sec = next;
-      budgets[key] = byteLength(next[key].text);
-    } else {
-      budgets[key] = was;
-      spareOn.delete(key);
-      sec = compose(budgets);
+    // ── and under, what's spare in `SPARE`'s order ──
+    for (const key of SPARE) {
+      const spare = left - used(sec);
+      if (spare <= 0) break;
+      const was = budgets[key];
+      budgets[key] = byteLength(sec[key].text) + spare;
+      spareOn.add(key);
+      const next = compose(budgets);
+      if (used(next) <= left) {
+        sec = next;
+        budgets[key] = byteLength(next[key].text);
+      } else {
+        budgets[key] = was;
+        spareOn.delete(key);
+        sec = compose(budgets);
+      }
     }
+    return sec;
+  };
+  // NO LINE LOST TO A LONGER ONE (2026-12-23): a section that would say more lines
+  // with its names alone says those; were that not enough, every section does.
+  const linesIn = (s: Sec): number => (s.text.length === 0 ? 0 : s.text.trimEnd().split("\n").length);
+  let sec = layout([]);
+  const brief = layout(ORDER);
+  const fewer = (s: Record<SectionKey, Sec>): SectionKey[] => ORDER.filter((k) => linesIn(s[k]) < linesIn(brief[k]));
+  const short = fewer(sec);
+  if (short.length > 0) {
+    sec = layout(short);
+    if (fewer(sec).length > 0) sec = layout(ORDER);
   }
 
   // ── the wake ──
@@ -1373,7 +1431,7 @@ function owedOne(
       version: x.row.revision,
       kind: "memory",
       scope: x.row.origin_scope ?? null,
-      text: `- Waiting on ${who}, ask when it fits: ${title}`,
+      text: `- Waiting on ${who}, ask when it fits: ${saidLine(x.row, { lead: title }).text}`,
       at: x.at,
       tail: `${x.settles === null ? "" : ` · settles when ${flatten(x.settles)}`}${raisedWords(st.raised)} [${x.id}]`,
       words: contentWords(`${title} ${x.settles ?? ""}`),
@@ -1389,7 +1447,7 @@ function owedOne(
       version: h.version,
       kind: "handoff",
       scope: h.scope,
-      text: `- Waiting on ${who}, ask when it fits: ${title}`,
+      text: `- Waiting on ${who}, ask when it fits: ${handoffSaid(h.body, title)}`,
       at: cp.handoffs.writtenAt(h) ?? startOfLocalDay(h.writtenOn, cp.store.zone()),
       tail: ` · a handoff, below the others${raisedWords(st.raised)} [${h.id}]`,
       words: contentWords(leadOf(h.body, SHAPE.LEAD_LINES, SHAPE.LEAD_BYTES).lines.join(" ")),
@@ -1890,7 +1948,8 @@ function nightClosedLine(cp: Counterpart, day: number, folders: ReadonlySet<stri
   const clip = (t: string): string => (t.length > max ? `${t.slice(0, max - 1)}…` : t);
   const named = mine.slice(0, OPEN_CLOSE_TUNABLES.MORNING_SHOWN).map((x) => {
     const r = store.row(x.id);
-    return `${clip(flatten(r === undefined ? x.id : titleOfRow(r)))}${x.why.length === 0 ? "" : ` — ${x.why}`} [${x.id}]`;
+    const s = r === undefined ? null : saidLine(r, { lead: titleOfRow(r), max });
+    return `${s === null ? x.id : s.held ? s.text : clip(s.text)}${x.why.length === 0 ? "" : ` — ${x.why}`} [${x.id}]`;
   });
   const more = mine.length - named.length;
   return `Closed by the night (${String(mine.length)}): ${named.join("; ")}${more > 0 ? `; +${String(more)} more` : ""}. One not done? The reflect tool's phase "reopen", reopen: [its id], puts it back.`;
