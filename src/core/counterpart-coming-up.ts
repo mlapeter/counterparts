@@ -24,46 +24,6 @@ export const bySoonest =
 /** Neither due today nor past: what the look-ahead and the handles' cap are about. */
 export const isAhead = (c: Cue): boolean => !c.today && !c.past;
 
-/** Words that make no difference to which plan a title names. Few: his, her, to and from all can. */
-const LITTLE = new Set(["the", "is", "are", "on"]);
-
-/** A title's words in order, for `samePlan`: every script, any length, punctuation off their ends, without `LITTLE`. */
-const planWords = (title: string): string =>
-  title
-    .normalize("NFC")
-    .toLowerCase()
-    .split(/[\s\u2013\u2014]+/u)
-    .map((w) => w.replace(/^[.,;:!?"'()\u2018-\u201d\u2026]+|[.,;:!?"'()\u2018-\u201d\u2026]+$/gu, ""))
-    .filter((w) => w.length > 0 && !LITTLE.has(w))
-    .join(" ");
-
-/**
- * One plan saved twice, by its titles: for the same date and as often, the same words in the same order (`planWords`). A
- * word more or another order can be another plan ("for Mia", "for Mia's brother"; "Boston to Denver", "Denver to
- * Boston"), and a title cut short can hide one: then both are named.
- */
-function samePlan(a: Cue, b: Cue): boolean {
-  if (a.due !== b.due || a.every !== b.every || a.title.endsWith("\u2026") || b.title.endsWith("\u2026")) return false;
-  const words = planWords(a.title);
-  return words.length > 0 && words === planWords(b.title);
-}
-
-/**
- * THE FEW THE WAKE NAMES, of what is ahead within the look-ahead (soonest first): this reader's next `NAMED`. A plan saved
- * twice takes one place; `again` is the other saying, still counted and listed by the handles.
- */
-export function namedAhead(within: readonly Cue[]): { named: Cue[]; again: Cue[] } {
-  const named: Cue[] = [];
-  const again: Cue[] = [];
-  for (const c of within) {
-    if (!c.mine) continue;
-    if (named.some((n) => samePlan(n, c))) again.push(c);
-    else if (named.length < COMING_UP_AHEAD.NAMED) named.push(c);
-    else break;
-  }
-  return { named, again };
-}
-
 /** What a recall handle says of what is ahead (`comingUpAhead`): the cues it lists, and the truth about the rest. */
 export interface AheadListed {
   /** Every one read within the look-ahead that isn't due today or past, listed or not. */
@@ -88,7 +48,7 @@ export function listedCues(read: { readonly cues: readonly Cue[]; readonly rest:
   const far = ahead.filter((c) => (c.due ?? "") > until);
   const within = ahead.filter((c) => (c.due ?? "") <= until);
   const from = opts.far ? ahead : within;
-  const pick = new Set(namedAhead(within).named);
+  const pick = new Set(within.filter((c) => c.mine).slice(0, COMING_UP_AHEAD.NAMED));
   for (const c of from) {
     if (pick.size >= COMING_UP_AHEAD.LISTED) break;
     pick.add(c);

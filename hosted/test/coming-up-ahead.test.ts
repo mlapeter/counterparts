@@ -14,8 +14,8 @@ import { describe, test } from "node:test";
 
 import { AHEAD_WORDS } from "../../src/core/counterpart-coming-up-lane.js";
 import { Counterpart } from "../../src/core/counterpart.js";
-import { aheadMoreLine, collapsedLane, countedLanes, noneAheadLine, readSentinel } from "../../src/core/self/briefing.js";
 import { WAKE_CATCH_UP_MAX_MEMORIES } from "../../src/core/self/behind.js";
+import { aheadMoreLine, collapsedLane, countedLanes, noneAheadLine, readSentinel } from "../../src/core/self/briefing.js";
 import { datedAheadSql } from "../../src/core/store/reads-memories.js";
 import { addDays, plainDate } from "../../src/core/time.js";
 import { tenantDir } from "../src/tenants.js";
@@ -125,42 +125,6 @@ describe("how many", () => {
     const open = (await r.call("recall", { handle: "still open", session: r.session })).out["comingUp"] as unknown[];
     assert.equal(open.length, 9, "the door the count names lists every one");
   });
-
-  test("the same plan saved twice takes one place, and is still counted and listed; two plans on one day take two", async () => {
-    const r = await rig();
-    const day = (n: number) => ({ eventDate: addDays(TODAY, n) });
-    await r.save("Their sister Odile visits.", day(10));
-    await r.save("their sister Odile visits", day(10));
-    await r.save("The 9:05 train to Marrowfield.", day(12));
-    await r.save("The 17:30 train back from Marrowfield.", day(12));
-    await r.save("Pottery class starts.", day(20));
-    const lane = await coming(r);
-    assert.equal(bullets(lane).length, 3, lane.join("\n"));
-    for (const once of ["Odile", "9:05", "17:30"]) assert.equal(bullets(lane).filter((l) => l.includes(once)).length, 1, once);
-    assert.match(lane[lane.length - 1] ?? "", /^\(2 more coming up; /);
-    assert.equal((await later(r)).length, 5);
-    assert.equal((await doorLists(r)).length, 5);
-    // Said once in the lanes, not again under "Might be relevant".
-    const { text } = await r.call("wake");
-    const folder = text.indexOf("Where this folder stands");
-    assert.equal(text.slice(0, folder < 0 ? undefined : folder).split("Odile").length - 1, 1, text);
-  });
-
-  for (const [one, other] of [
-    ["Dentist appointment for Philippa.", "Dentist appointment for Omar."],
-    ["Birthday party for Al.", "Birthday party for Ed."],
-    ["Her doctor's appointment.", "His doctor's appointment."],
-    ["Lunch at the harbour with Jos\u00e9.", "Lunch at the harbour with \u674e."],
-    ["Dentist appointment for Mia.", "Dentist appointment for Mia's brother Theo."],
-    ["Drive from Boston to Denver.", "Drive from Denver to Boston."],
-  ] as const) {
-    test(`the same day, another plan: two places (${one} ${other})`, async () => {
-      const r = await rig();
-      await r.save(one, { eventDate: addDays(TODAY, 9) });
-      await r.save(other, { eventDate: addDays(TODAY, 9) });
-      assert.equal(bullets(await coming(r)).length, 2);
-    });
-  }
 
   test("only past 60 days: never nothing, in the briefing or by recall", async () => {
     const r = await rig();

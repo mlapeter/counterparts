@@ -14,7 +14,7 @@
  * The lane is not composed into the room the bundle was: it adds a few short lines (`NAMED` titles, each cut at
  * `STILL_OPEN_TITLE_CHARS`), and the one door with a hard cap fits its own text (`mcp/chat-wake.ts#fitClaudeAiWake`).
  */
-import { bySoonest, isAhead, namedAhead } from "./counterpart-coming-up.js";
+import { bySoonest, isAhead } from "./counterpart-coming-up.js";
 import type { Counterpart } from "./counterpart.js";
 import type { WakeHere } from "./counterpart-types.js";
 import { UNCONFIRMED_WORDS, readCuesAhead } from "./counterpart-wake-shape.js";
@@ -49,7 +49,7 @@ export function comingUpAt(cp: Counterpart, at: string, here: WakeHere | undefin
     const far = ahead.filter((c) => (c.due ?? "") > until);
     const later = ahead.filter((c) => (c.due ?? "") <= until);
     // Another project's work is counted, not named, as the shaped wake has it; what is about a person is anyone's.
-    const { named, again } = namedAhead(later);
+    const named = later.filter((c) => c.mine).slice(0, COMING_UP_AHEAD.NAMED);
     const titleOf = (c: Cue): string => (c.title.length <= STILL_OPEN_TITLE_CHARS ? c.title : `${c.title.slice(0, STILL_OPEN_TITLE_CHARS - 1).trimEnd()}…`) + (c.unconfirmed === true ? UNCONFIRMED_WORDS : "");
     const learnedOn = (row: MemoryRow | undefined): string => row?.learned_on?.slice(0, at.length) ?? "";
     // Due today or past, as the bundle prints one.
@@ -92,7 +92,7 @@ export function comingUpAt(cp: Counterpart, at: string, here: WakeHere | undefin
         ...(tail === null ? [] : [tail]),
       ];
     };
-    return { named: new Set([...named, ...again, ...today].map((c) => c.id)), lane };
+    return { named: new Set([...named, ...today].map((c) => c.id)), lane };
   } catch {
     return null;
   }
