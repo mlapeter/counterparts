@@ -2655,9 +2655,9 @@ export class Demo {
    * worked: one open of their store, in its queue, as an engine call is. A memory gone from the store loses its marks
    * (so a forgotten one's words never stay in a neighbour's `changed`). Optional: a failure leaves the last marks.
    */
-  private async refreshMarks(v: VisitorRow, result: TurnResult, turn: number | null = null): Promise<void> {
+  private async refreshMarks(v: VisitorRow, result: TurnResult, turn: number | null = null): Promise<readonly string[]> {
     // Also after a turn whose calls all failed (a delete refused as already held, say): the reconcile below still runs.
-    if (!result.calls.some((c) => c.ok) && this.db.get<{ n: number }>("SELECT count(*) AS n FROM kept WHERE person_id = ?", v.person_id)!.n === 0) return;
+    if (!result.calls.some((c) => c.ok) && this.db.get<{ n: number }>("SELECT count(*) AS n FROM kept WHERE person_id = ?", v.person_id)!.n === 0) return [];
     try {
       for (const c of result.calls) {
         const id = c.structured?.["id"];
@@ -2678,7 +2678,7 @@ export class Demo {
         "SELECT k.memory_id, m.changed_from FROM kept k LEFT JOIN kept_marks m ON m.person_id = k.person_id AND m.memory_id = k.memory_id WHERE k.person_id = ? ORDER BY k.at, k.rowid",
         v.person_id,
       );
-      if (!this.live(v)) return;
+      if (!this.live(v)) return [];
       const read = await this.deps.tenants.withTenant(v.store_id, {}, (t, server) =>
         t.serial(async () => {
           if (!this.live(v)) throw new DemoGone();
@@ -2762,13 +2762,15 @@ export class Demo {
           this.db.run("INSERT INTO kept_marks (person_id, memory_id, marks, changed_from) VALUES (?, ?, ?, ?)", v.person_id, m.id, JSON.stringify(marks), m.marks === null ? null : m.from);
         }
       });
+      return read.gone;
     } catch (err) {
-      if (err instanceof DemoGone || err instanceof StoreLocked) return;
+      if (err instanceof DemoGone || err instanceof StoreLocked) return [];
       try {
         this.deps.onError?.(err);
       } catch {
         /* a log */
       }
+      return [];
     }
   }
 
@@ -2783,9 +2785,9 @@ export class Demo {
       const result: TurnResult = { text: "", calls: callsWithoutSecrets(calls, values), usage: NO_USAGE, ended: "threw" };
       const turn = this.nextTurn(v, 1);
       this.noteKept(v, result, turn);
-      await this.refreshMarks(v, result, turn);
+      const gone = await this.refreshMarks(v, result, turn);
       const full = demoStepsFull(result, this.sessionOf(v), this.listedText(v.person_id), this.stateOfListed(v.person_id));
-      if (full.length > 0) this.saveSteps(v, v.conversation, turn, full);
+      if (full.length > 0) this.saveSteps(v, v.conversation, turn, full, gone);
     } catch (err) {
       this.report(err);
     }
@@ -2879,7 +2881,7 @@ export class Demo {
    * with each call's structured outcome), and as the last turn's for the state door's `steps` (one row a visitor).
    * Chat text by the lines' rules. A step showing a memory this same turn forgot is stored in fixed words.
    */
-  private saveSteps(v: VisitorRow, conversation: number, turn: number, full: readonly DemoStepFull[]): void {
+  private saveSteps(v: VisitorRow, conversation: number, turn: number, full: readonly DemoStepFull[], gone: readonly string[] = []): void {
     const at = this.now();
     this.db.transaction(() => {
       full.forEach((x, n) => {
@@ -2896,7 +2898,9 @@ export class Demo {
         );
       });
       const forgot = full.flatMap((x) => (x.step.tool === "delete_memory" && x.step.ok && !x.step.summary.startsWith("brought back:") && x.shows !== null ? [x.shows] : []));
-      for (const id of forgot) this.forgetInLog(v.person_id, id);
+      // And what `refreshMarks` found gone (`gone`): the earlier versions a forget took. It cleaned the log of their
+      // words before this turn's steps were in it.
+      for (const id of new Set([...forgot, ...gone])) this.forgetInLog(v.person_id, id);
       const steps = this.db
         .all<{ step: string }>("SELECT step FROM step_log WHERE person_id = ? AND conversation = ? AND turn = ? ORDER BY n", v.person_id, conversation, turn)
         .map((r) => JSON.parse(r.step) as DemoStep);
@@ -3704,9 +3708,9 @@ export class Demo {
       // Every turn leaves its row, empty or not, so a reload names this turn's (`lastCameToMind`).
       this.db.run("INSERT OR REPLACE INTO came (person_id, conversation, turn, ids, view, at) VALUES (?, ?, ?, ?, ?, ?)", v.person_id, v.conversation, turn, JSON.stringify(came.ids.slice(0, 20)), JSON.stringify(view), at);
       this.noteKept(v, result, turn);
-      await this.refreshMarks(v, result, turn);
+      const gone = await this.refreshMarks(v, result, turn);
       const full = demoStepsFull(result, this.sessionOf(v), this.listedText(v.person_id), this.stateOfListed(v.person_id));
-      this.saveSteps(v, v.conversation, turn, full);
+      this.saveSteps(v, v.conversation, turn, full, gone);
       // The turn's steps AS STORED (TRY3 review): after `forgetInLog`, so the answer and a reload say the same words, and
       // a memory this turn forgot is never quoted in either.
       const steps = this.turnSteps(v, v.conversation, turn, debug);
