@@ -106,6 +106,7 @@ const CASES: readonly Case[] = [
   { list: "Coming up", on: true, head: "Coming up:", more: { eventDate: DUE } },
   { list: "Coming up, due today", on: true, head: "Coming up:", more: { eventDate: DUE }, after: 2 },
   { list: "Still open", on: true, head: "Still open:", more: { about: "work", unresolved: true } },
+  { list: "Waiting on the owner", on: true, head: "Still open:", more: { about: "work", unresolved: true, status: "asked" } },
   { list: "Still open", on: false, head: "Still open:", more: { about: "work", unresolved: true }, room: true },
   { list: "Coming up", on: false, head: "Coming up:", more: { eventDate: DUE }, after: 2, room: true },
   { list: "Work here", on: false, head: "Work here", more: { about: "work", status: "done", salience: 0.9 }, after: 1 },
@@ -174,6 +175,18 @@ describe("a request about who may be told stays with the memory, or the line is 
     expect(craft).toContain(`Oil the hinge before the screws. … [${plain}]`);
   });
 
+  test("the reminder line above the wake says the request, at any length", async () => {
+    for (const text of [`Rosa's farewell tea. ${MORE} ${ASK}`, `${WIDE}. ${ASK}`]) {
+      const n = text.startsWith(WIDE) ? 5 : 0;
+      start(n);
+      await remember(n, text, { eventDate: today(), remind: true });
+      await turnEnd(n);
+      const line = start(n + 1).split("\n").find((l) => l.startsWith("Their reminder — ") && l.includes("Rosa")) ?? "";
+      expect(line).toContain(ASK);
+      expect(line).toContain("Rosa");
+    }
+  });
+
   test("a plain reminder due today is said whole, by either road", async () => {
     for (const on of [true, false]) {
       shape(on);
@@ -212,6 +225,23 @@ describe("handoffs", () => {
       expect(part).toContain(on ? `new list by spring. — ${ASK} … (12-01; sch_` : HANDOFF_CONDITION_LINE);
     });
   }
+});
+
+test("what was planned since a handoff, on the older road: the neutral line", async () => {
+  shape(false);
+  page();
+  start(0);
+  const s = new McpServer({ counterpart: c, session: session(0), scope: GARDEN, registryDir: join(root, "registry"), now: () => clock });
+  await s.call("session_end", { handoff: "The bench is half done." });
+  await turnEnd(0);
+  clock += 3_600_000;
+  start(1);
+  const id = await remember(1, `Rosa's farewell is planned for the hall.\n\n${ASK}`, { about: "work", status: "planned", title: "Rosa's farewell" });
+  await turnEnd(1);
+  clock += 60_000;
+  const wake = start(2);
+  never(wake);
+  expect(wake).toContain(`Since this handoff: ${CONDITION_LINE} (planned, ${id}).`);
 });
 
 describe("the rule itself", () => {

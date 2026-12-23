@@ -157,7 +157,7 @@ import { CLAIM_CHAPTER, askFromStretch, chapterClaims, claimUnwritten, sessionSt
 import { DAY_SUMMARY_HELD_EVENT, ELSEWHERE_TITLES_MAX, elsewhereNamedIn, LAST_HERE_LIFE_DAYS, LAST_HERE_NOROOM_EVENT, chaptersBySession, chaptersHere, chaptersOn, chaptersWrittenOn, elsewhereLine, LATER_HERE_TRIED, sinceElsewhereLines, stampWords, todayElsewhereLines, todaySoFarForms, todaySoFarSummaryForms, YESTERDAY_UNDATED_AT_START, yesterdayLine, yesterdayShorter, yesterdaySummaryForms } from "./handoff/last-here.js";
 import type { DaySummaryHeldWhat, DaySummaryHeldWhy } from "./handoff/last-here.js";
 import type { ChaptersOnDate, TodayChapter } from "./handoff/last-here.js";
-import { quoted, saidLine } from "./said-line.js";
+import { CONDITION_LINE, quoted, saidLine } from "./said-line.js";
 import type { ChapterHere, HereSession, LastHere, LaterHere, MemoryHere, SinceElsewhere, TodayElsewhere } from "./handoff/last-here.js";
 import { LAST_EXCHANGE_HANDLE, LAST_EXCHANGE_LINE_MAX_BYTES, exchangeLikely, lastExchange, quoteOf } from "./handoff/last-exchange.js";
 import type { LastExchange } from "./handoff/last-exchange.js";
@@ -985,6 +985,7 @@ export class Counterpart {
       const lean = delivery === undefined || assembled === null ? null : this.leanerWake(result, assembled, delivery, here, relaxed);
       if (delivery !== undefined && lean !== null) {
         assembled = lean;
+        this.namesAlone = true;
         result = this.self.wake(delivery, lean.text);
       }
       this.deliveredThreads = assembled === null ? null : new Set(assembled.kept.threads);
@@ -998,7 +999,7 @@ export class Counterpart {
         // The line's own no-room row, as the splice would have left it.
         this.noteLastHereNoRoom(this.yesterdayLeftOut, { budget: this.reportedBudget, was: result.bytes, besideHandoff: false });
         this.yesterdayKeepsNewest = true;
-        const again = this.assembleWake(delivery, here, relaxed);
+        const again = this.namesAlone ? this.self.withNamesAlone(() => this.assembleWake(delivery, here, relaxed)) : this.assembleWake(delivery, here, relaxed);
         if (again !== null) {
           assembled = again;
           result = this.self.wake(delivery, again.text);
@@ -1034,6 +1035,7 @@ export class Counterpart {
       }
     } finally {
       this.deliveredThreads = null;
+      this.namesAlone = false;
       this.delivering = false;
       this.deliveryWalk = null;
       this.yesterdayLeftOut = null;
@@ -1398,7 +1400,7 @@ export class Counterpart {
   /** A memory another folder's or session's line names, and what the line may say of it (`core/said-line.ts`). */
   private memoryHere(id: string, title: string, at: number): MemoryHere {
     const row = this.store.row(id);
-    return { id, title, at, ...(row === undefined ? {} : { says: (words: string) => quoted(row, words) }) };
+    return { id, title, at, ...(row === undefined ? {} : { says: (words: string) => (this.namesAlone && quoted(row, words) !== CONDITION_LINE ? words : quoted(row, words)) }) };
   }
 
   /**
@@ -1626,6 +1628,9 @@ export class Counterpart {
     }
   }
 
+  /** This delivery says its lines as short as they go (`leanerWake`). */
+  private namesAlone = false;
+
   /**
    * NO LINE LOST TO A LONGER ONE, AT THE DELIVERY (2026-12-23): the bundle is
    * composed before the folder's block and "Work here" are spliced in, so a "…"
@@ -1637,7 +1642,15 @@ export class Counterpart {
   private leanerWake(result: WakeResult, first: BriefingResult, delivery: WakeDelivery, here: WakeHere | undefined, relaxed: boolean): BriefingResult | null {
     const budget = this.reportedBudget;
     if (budget === null || !result.ok || budget - result.bytes >= this.self.tunables.HINTS_FILL_LEAVES) return null;
-    const lean = this.self.withNamesAlone(() => this.assembleWake(delivery, here, relaxed));
+    const alone = <T>(make: () => T): T => {
+      this.namesAlone = true;
+      try {
+        return make();
+      } finally {
+        this.namesAlone = false;
+      }
+    };
+    const lean = alone(() => this.self.withNamesAlone(() => this.assembleWake(delivery, here, relaxed)));
     if (lean === null || lean.text === first.text) return null;
     if (!listsAsMany(first, lean)) return lean;
     // What the preface and its counts add is the same for both.
@@ -1663,7 +1676,7 @@ export class Counterpart {
       }
     };
     try {
-      const [a, b] = [carries(first), carries(lean)];
+      const [a, b] = [carries(first), alone(() => carries(lean))];
       return b.rung < a.rung || (b.rung === a.rung && b.work > a.work) ? lean : null;
     } catch {
       return null;
@@ -1774,6 +1787,7 @@ export class Counterpart {
       day: this.store.livedDay(),
       reader,
       named,
+      names: this.namesAlone,
     });
     // THIS DIRECTORY'S WORK (2026-10-01, lane 8): the craft lane, composed
     // here because the stored bundle has no directory. It goes ABOVE whatever

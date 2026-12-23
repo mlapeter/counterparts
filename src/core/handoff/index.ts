@@ -1241,6 +1241,8 @@ export interface StandsInput extends Partial<LastHereFacts> {
   readonly day: number;
   readonly reader?: string | null;
   readonly lifeDays?: number;
+  /** The other handoffs' first sentences unmarked, in a wake short of room (`Counterpart#leanerWake`). */
+  readonly names?: boolean;
   /** An episode the wake's body already names: not named again as an older entry. */
   readonly named?: (id: string) => boolean;
 }
@@ -1330,15 +1332,16 @@ function entryWords(e: Entry, reader: string | null): { head: string; lead: read
 }
 
 /** Another handoff's first sentence, as `core/said-line.ts` says a memory's. */
-function handoffQuoted(body: string): string {
-  const s = saidLine({ body }, { lead: excerpt(body), max: 0 });
-  return s.text === CONDITION_LINE ? HANDOFF_CONDITION_LINE : s.text;
+function handoffQuoted(body: string, names: boolean): string {
+  const words = excerpt(body);
+  const s = saidLine({ body }, { lead: words, max: 0 });
+  return s.text === CONDITION_LINE ? HANDOFF_CONDITION_LINE : names ? words : s.text;
 }
 
 /** One other live handoff's line: who, the day, its first sentence and its id. No staleness sentence: the day says it. */
-function otherLine(h: Handoff, reader: string | null): string {
+function otherLine(h: Handoff, reader: string | null, names = false): string {
   const on = /^\d{4}-(\d{2}-\d{2})$/.exec(h.writtenOn.trim())?.[1];
-  return flatten(`- ${sessionWords(h.session, null, reader)}${on === undefined ? "" : `, ${on}`}: ${handoffQuoted(h.body)} (${h.id})`);
+  return flatten(`- ${sessionWords(h.session, null, reader)}${on === undefined ? "" : `, ${on}`}: ${handoffQuoted(h.body, names)} (${h.id})`);
 }
 
 /** The block's tail: the handoffs it does not show, by count and handle, and how to expand and retire. */
@@ -1403,7 +1406,7 @@ export function standsLadder(input: StandsInput): StandsRung[] {
     if (c.before && before !== null) mentions.push({ kind: "chapter", session: before.entry.chapter.session, at: before.at, entry: before.entry, sentence: false });
     if (newest !== undefined && !c.noHandoff) mentions.push({ kind: "handoff", session: newest.handoff.session, at: newest.at ?? 0, h: newest, lead: c.lead });
     if (c.said && said !== null) mentions.push({ kind: "said", session: said.session, at: said.at, said });
-    return render(mentions, c, liveHs, others, { day: input.day, lifeDays, reader, plans: c.plans ? plans : null, aboutMe: c.aboutMe ? aboutMe : null, planIds });
+    return render(mentions, c, liveHs, others, { day: input.day, lifeDays, reader, plans: c.plans ? plans : null, aboutMe: c.aboutMe ? aboutMe : null, planIds, names: input.names === true });
   };
 
   // Walk the give-ups in their order: each step keeps every earlier one.
@@ -1451,7 +1454,7 @@ function render(
   c: Choice,
   liveHs: readonly Handoff[],
   others: readonly Handoff[],
-  opts: { day: number; lifeDays: number; reader: string | null; plans: PlansSince | null; aboutMe: string | null; planIds: readonly string[] },
+  opts: { day: number; lifeDays: number; reader: string | null; plans: PlansSince | null; aboutMe: string | null; planIds: readonly string[]; names: boolean },
 ): StandsRung | null {
   const entries = group(all);
   const kept = c.under ? entries : entries.slice(0, 1);
@@ -1474,7 +1477,7 @@ function render(
   if (otherShown.length > 0) {
     lines.push(STANDS_OTHERS);
     for (const h of otherShown) {
-      const l = otherLine(h, opts.reader);
+      const l = otherLine(h, opts.reader, opts.names);
       bytesOf.set(h.id, byteLengthOf(l) + 1);
       lines.push(l);
     }
