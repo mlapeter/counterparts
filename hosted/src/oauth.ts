@@ -37,7 +37,7 @@ import { OidcStore } from "./oauth-adapter.js";
 import { CLAUDE_INSTRUCTIONS_STEP, CLAUDE_PERMISSIONS_STEP, CLAUDE_STEP_TITLES, setupFinished } from "./pages.js";
 import type { ConnectionView, Pages } from "./pages.js";
 import { OAUTH_EVENTS, OAUTH_KINDS } from "./errors.js";
-import { clientWord, resourceMetadataUrl, resourceUrl } from "./server.js";
+import { clientWord, saidAt, resourceMetadataUrl, resourceUrl } from "./server.js";
 import type { Authenticate, Caller, Route } from "./server.js";
 import { COPY_SCRIPT, RateLimit, clientIp, escapeHtml, page, pageCsp, pageHtml, parseCookies, readForm, redirect, sameOrigin } from "./web.js";
 
@@ -126,7 +126,7 @@ export function arrivalOn(setting: true | readonly string[] | undefined, email: 
 /**
  * `oauth.refresh.reused`: a refresh token used a second time ended its connection (and that refresh is refused too, its
  * own line); `oauth.revoked`: an app cancelled its own token at /oauth/revoke; `oauth.refresh.refused`: the token door
- * refused a refresh.
+ * refused a refresh, said at `saidAt`'s counts (`n=`).
  */
 export type ConnectionEvent = "oauth.refresh.reused" | "oauth.revoked" | "oauth.refresh.refused";
 
@@ -544,14 +544,20 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     }
   });
   // Log only: when a connection ends here, or a refresh is refused (`onConnection`). Read inside the library: never throw.
+  // The app's word is from what it registered; one the library doesn't know is `unknown`, never what its request said.
+  // Refusals are thinned as the door's no-token 401s are (`saidAt`), known apps and unknown ones counted apart (`n=`).
   if (opts.onConnection !== undefined) {
     const told = opts.onConnection;
-    type Seen = { req?: IncomingMessage; oidc?: { route?: string; params?: { grant_type?: unknown }; client?: { clientId: string; redirectUris?: string[]; clientName?: string }; entities?: Record<string, { clientId?: string } | undefined> } };
+    type Seen = { oidc?: { route?: string; params?: { grant_type?: unknown }; client?: { clientId: string; redirectUris?: string[]; clientName?: string }; entities?: Record<string, { clientId?: string } | undefined> } };
+    const refused = { known: 0, unknown: 0 };
     const say = (event: ConnectionEvent, ctx: Seen, error?: unknown): void => {
       const c = ctx.oidc?.client;
-      const client = clientWord(c === undefined ? ctx.req?.headers["user-agent"] : connectionName(c.clientId, c.redirectUris ?? [], c.clientName));
+      const client = c === undefined ? "unknown" : clientWord(connectionName(c.clientId, c.redirectUris ?? [], c.clientName));
+      if (event !== "oauth.refresh.refused") return told(event, `client=${client}`);
+      const n = (refused[c === undefined ? "unknown" : "known"] += 1);
+      if (!saidAt(n)) return;
       const word = typeof error === "string" && OAUTH_KINDS.has(error) ? error : "other";
-      told(event, `client=${client}${event === "oauth.refresh.refused" ? ` error=${word}` : ""}`);
+      told(event, `n=${String(n)} client=${client} error=${word}`);
     };
     const quietly = (look: () => void): void => {
       try {

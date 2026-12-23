@@ -37,8 +37,8 @@ afterEach(async () => {
 
 const signUp = (email: string): Promise<Connected> => connect(r, { email, invite: r.app.accounts.createInvite().code });
 type Tokens = { access_token: string; refresh_token: string; error?: string };
-const post = async (path: string, form: Record<string, string>): Promise<{ status: number; body: Partial<Tokens> }> => {
-  const res = await fetch(`${r.origin}${path}`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "user-agent": "tester/2.0 (private words)" }, body: new URLSearchParams(form).toString() });
+const post = async (path: string, form: Record<string, string>, agent = "tester/2.0 (private words)"): Promise<{ status: number; body: Partial<Tokens> }> => {
+  const res = await fetch(`${r.origin}${path}`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "user-agent": agent }, body: new URLSearchParams(form).toString() });
   const text = await res.text();
   return { status: res.status, body: text.length === 0 ? {} : (JSON.parse(text) as Partial<Tokens>) };
 };
@@ -78,12 +78,12 @@ test("a refresh token used again, late: the connection ends as before, one line;
   const late = await refresh(c, c.refresh);
   assert.deepEqual([late.status, late.body.error], [400, "invalid_grant"]);
   assert.equal(await works(second.body.access_token!), 401, "the connection ended");
-  assert.deepEqual(lines.map((l) => l.split(":")[0]).sort(), ["[hosted] oauth.refresh.refused client=claude.ai error=invalid_grant", "[hosted] oauth.refresh.reused client=claude.ai"]);
+  assert.deepEqual(lines.map((l) => l.split(":")[0]).sort(), ["[hosted] oauth.refresh.refused n=1 client=claude.ai error=invalid_grant", "[hosted] oauth.refresh.reused client=claude.ai"]);
 
   // The app's own next refresh finds nothing: refused, and not another reuse.
   assert.equal((await refresh(c, second.body.refresh_token!)).body.error, "invalid_grant");
   assert.equal(lines.filter((l) => l.includes("oauth.refresh.reused")).length, 1);
-  assert.equal(lines.filter((l) => l.includes("oauth.refresh.refused")).length, 2);
+  assert.equal(lines.filter((l) => l.includes("oauth.refresh.refused")).length, 1, "the second refusal is counted, not said");
   clean(secrets);
 });
 
@@ -104,13 +104,13 @@ test("an app cancelling its own token, refresh or access: one line; another app'
   clean(secrets);
 });
 
-test("a refused refresh names its error; an app it doesn't know by its User-Agent's word; a refused code isn't one", async () => {
+test("a refused refresh names its error; an app it doesn't know is unknown, whatever its request said; a refused code isn't one", async () => {
   const c = await signUp("refused@example.com");
   assert.equal((await refresh(c, "made-up-token")).body.error, "invalid_grant");
   const unknown = await refresh({ ...c, clientId: "nobody-registered" }, c.refresh);
   assert.equal(unknown.body.error, "invalid_client");
   assert.equal((await post("/oauth/token", { grant_type: "authorization_code", client_id: c.clientId, code: "made-up", redirect_uri: "https://claude.ai/api/mcp/auth_callback", code_verifier: "x".repeat(43) })).status, 400);
-  assert.deepEqual(lines.map((l) => l.split(":")[0]), ["[hosted] oauth.refresh.refused client=claude.ai error=invalid_grant", "[hosted] oauth.refresh.refused client=tester error=invalid_client"]);
+  assert.deepEqual(lines.map((l) => l.split(":")[0]), ["[hosted] oauth.refresh.refused n=1 client=claude.ai error=invalid_grant", "[hosted] oauth.refresh.refused n=1 client=unknown error=invalid_client"]);
   clean([c.access, c.refresh, "made-up-token", "nobody-registered", ...idsOf(c)]);
 });
 
@@ -123,5 +123,15 @@ test("a log that throws changes nothing: a refusal, a late reuse and a cancel an
   const d = await signUp("broken2@example.com");
   assert.equal((await post("/oauth/revoke", { client_id: d.clientId, token: d.refresh })).status, 200);
   assert.equal(await works(d.access), 401);
-  assert.equal(lines.length, 4);
+  assert.equal(lines.length, 3);
+});
+
+test("many refusals: said at 1, 10 and 100, an unknown app's apart from a known one's, and never a word of the request's", async () => {
+  const c = await signUp("many@example.com");
+  for (let i = 0; i < 120; i += 1) assert.ok((await post("/oauth/token", { grant_type: "refresh_token", client_id: "nobody", refresh_token: "x" }, c.refresh)).status >= 400);
+  const said = (n: number, client: string, error: string): string => `[hosted] oauth.refresh.refused n=${String(n)} client=${client} error=${error}`;
+  assert.deepEqual(lines.map((l) => l.split(":")[0]), [1, 10, 100].map((n) => said(n, "unknown", "invalid_client")));
+  assert.equal((await refresh(c, "made-up-token")).body.error, "invalid_grant");
+  assert.equal(lines.at(-1)!.split(":")[0], said(1, "claude.ai", "invalid_grant"));
+  clean([c.access, c.refresh, ...idsOf(c)]);
 });

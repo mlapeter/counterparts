@@ -766,7 +766,7 @@ export function eventLine(name: string, store: string, detail?: string): string 
   // A connection's end at the token doors, and a refresh refused: the app's word and the OAuth error's (`oauth.ts#ConnectionEvent`).
   if (name === "oauth.refresh.reused") return `[hosted] ${name}${said}: a refresh token was used a second time, so its connection ended; the app has to connect again\n`;
   if (name === "oauth.revoked") return `[hosted] ${name}${said}: an app cancelled its own token\n`;
-  if (name === "oauth.refresh.refused") return `[hosted] ${name}${said}: the token door refused a refresh\n`;
+  if (name === "oauth.refresh.refused") return `[hosted] ${name}${said}: the token door refused a refresh; n counts this process's since it started, apps it knows and unknown ones apart (said at 1, 10, 100, then every 1,000th)\n`;
   if (name === "hooks.setting-unreadable") return `[hosted] error ${name} storeTag=${store}: this store's memory setting (scopes.json) is there and can't be read, so a hook wake carried no memories and said so. Its person can't repair the file. Said once until it reads again\n`;
   if (name === "alert.failed") return `[hosted] ${name} which=${store}: an alert to HOSTED_ALERT_EMAIL didn't send; the next check (ten minutes) tries again\n`;
   // `storeTag=` is `storeTag` (SHA-256, the restore CLI's tag); `store=` is server.ts's per-process HMAC tag.
