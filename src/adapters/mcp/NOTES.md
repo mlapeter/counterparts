@@ -2855,3 +2855,24 @@ block and the reflection still say it). Its CHECK-AFTER rule said drop it if not
 of refusals, and nothing did (`docs/CHECK-AFTER.md`, D-CRAFT). `beforeYouCut` stays for the story reserve's
 `STORY_RESERVE_FIRST_CUT` (A, review of #946), under the same gate (day's end, own form, past-room) and only the night
 the reserve is newly held (`firstCutAtRefusal`, was `firstCutToo`); otherwise the field is absent.
+
+## 2026-12-23 — loose lines (`facts-loose.ts`), off by default
+
+**Why lines and not a lower floor.** On a large store the nearest memory to a question about something never told
+scores higher than the right one does for something told, so no floor separates them. On a small store ten lines are
+most of what is left, and the reader can judge.
+
+**Whole or absent.** This base has no list of words for "keep this from X", and any list misses phrasings and other
+languages. A memory over `LOOSE_WHOLE_CHARS` is left out rather than cut.
+
+**Checked on invented people** (five, stores of 28 and 60; bar written first; tables in the PR). Sonnet widens its
+own question and asks again after an empty page, so its answers were already right without the lines; at 28 they
+saved it a third of its recalls. Haiku 4.5 asks once: 4 right of 15 without, 12 with. Nothing was invented about things
+never told, and nothing confided came up. Every miss with the lines on was a memory past the tenth line, except one
+answer that misread a match both pages showed.
+
+**A side effect to watch.** With lines on the page a model sometimes stops looking one recall sooner: three Sonnet
+answers of 80 went from right to "I don't know" (two, at 60 memories, went the other way).
+
+**The end at 31 is a step** (70 questions, the answer's memory anywhere on the page): 66 at 30 with the lines, 45 at
+31 without. Not built: 10 lines to 30 memories, 7 to 40, 5 to 50, 3 to 60.

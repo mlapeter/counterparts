@@ -145,7 +145,7 @@ import type { AdapterConfig, WriterTier } from "../config.js";
 import { Lifecycle, plainContextLine } from "../lifecycle.js";
 import type { SessionInput } from "../lifecycle.js";
 import { ONE_TAG_LINE, tagLead } from "../store-id.js";
-import { NOTHING_CLOSED, memoryClosedTo, memoryFolder } from "../../core/dream/slices.js";
+import { NOTHING_CLOSED, closedToNight, memoryClosedTo, memoryFolder } from "../../core/dream/slices.js";
 import { projectFolder, projectFolders } from "../../core/self/work.js";
 import { mayBeDoneOf } from "../../core/open-close.js";
 import { NIGHT_CHILD_ENV, NIGHT_RUN_ENV, WORKER_RUNNER_PATH } from "../spawn.js";
@@ -182,6 +182,7 @@ import {
   RECALL_BODY_CHARS,
   RECALL_MAX_IDS,
   RECALL_ID_RESULT_CHARS,
+  RECALL_RESULT_CHARS,
   boundById,
   creditTargetOf,
   deliberateRecall,
@@ -218,6 +219,8 @@ const QUESTION_NIGHT_WHY: Readonly<Record<QuestionNightWhy, string>> = {
 };
 import type { NightSummary } from "./nights.js";
 import { factsRecall, renderFactsShown } from "./facts.js";
+import { withLoose } from "./facts-loose.js";
+import type { LooseLine } from "./facts-loose.js";
 import { meaningRecall, renderMeaning } from "./meaning.js";
 import {
   ERROR_CODES,
@@ -487,6 +490,7 @@ export class McpServer {
   /** `McpServerOptions.keepsWakeFresh`. */
   private readonly keepsWakeFresh: boolean;
   private readonly resultCeilingChars: number;
+  private readonly looseLines: boolean;
   private readonly onEvent: ((e: McpEvent) => void) | undefined;
   private readonly afterCall: ((tool: string) => void) | undefined;
   private readonly nowFn: () => number;
@@ -561,6 +565,7 @@ export class McpServer {
     this.sessionTtlMs = opts.sessionTtlMs ?? SESSION_TTL_MS;
     this.keepsWakeFresh = opts.keepsWakeFresh === true;
     this.resultCeilingChars = opts.resultCeilingChars ?? TOOL_RESULT_CEILING.CHARS;
+    this.looseLines = opts.looseLines === true;
     this.host = opts.host ?? DEFAULT_HOST;
     this.transcripts = opts.transcripts ?? null;
     this.writerTier = opts.writerTier === "small" ? "small" : "standard";
@@ -3300,6 +3305,16 @@ export class McpServer {
     return told.length === 0 ? fenced : new Set([...fenced, ...told]);
   }
 
+  /**
+   * WHAT A LOOSE LINE MAY NOT SHOW (`facts-loose.ts`): memories from a folder that
+   * is off or paused. A match from one still answers a question; a line nobody asked
+   * for doesn't bring one up. A setting that won't read shuts every folder.
+   */
+  private looseShut(): ReadonlySet<string> {
+    const on = this.folderOn();
+    return on === undefined ? NOTHING_CLOSED : closedToNight(this.counterpart.store, on);
+  }
+
   private nightReading(): boolean {
     if (this.nightRun()) return true;
     const session = this.session;
@@ -3939,11 +3954,13 @@ export class McpServer {
       ...(this.scope === undefined ? {} : { scope: this.scope }),
       vector: embedded.vector,
       semantic: embedded.semantic,
+      ...(this.looseLines && !this.nightReading() ? { loose: { shut: () => this.looseShut() } } : {}),
       asker: "self" as const,
       closed: this.nightClosed(),
     };
     let answer: string;
     let ids: readonly string[];
+    let loose: readonly LooseLine[] = [];
     let body: Record<string, unknown>;
     let row: RecallRowFields;
     // HOW LONG THE MODE TOOK (FD1 step 5, 2026-11-07): the mode's own answer,
@@ -3962,6 +3979,7 @@ export class McpServer {
       // too; lightly held, revisit).
       // The window's best matches from before it (TW1) are shown with their
       // words, as results are: seen and quotable, so in `ids` too.
+      loose = r.loose ?? [];
       // Only when the answer kept them: dropped for room, they were not shown (review of #904).
       ids = [...r.memories.map((m) => m.id), ...rendered.fromBeforeIds];
       body = {
@@ -4059,7 +4077,18 @@ export class McpServer {
       if (wireChars(JSON.stringify(withDreams())) <= this.resultCeilingChars) break;
       dreams.pop();
     }
-    const shipped = dreams.length > 0 ? withDreams() : payload;
+    let shipped = dreams.length > 0 ? withDreams() : payload;
+    // LOOSE LINES (`facts-loose.ts`), last of all: only the room the finished
+    // answer, its dreams included, leaves. Not in `ids`: not seen, not asked.
+    if (loose.length > 0) {
+      const finished = String(shipped["answer"]);
+      const more = withLoose(finished, loose, RECALL_RESULT_CHARS - finished.length);
+      const withThem = { ...shipped, chars: more.text.length, answer: more.text };
+      if (more.ids.length > 0 && wireChars(JSON.stringify(withThem)) <= this.resultCeilingChars) {
+        shipped = withThem;
+        row = { ...row, loose: more.ids.length };
+      }
+    }
     const shippedChars = typeof shipped["chars"] === "number" ? shipped["chars"] : answer.length;
     this.emit("mcp.recall", undefined, {
       path: "question",
@@ -4079,7 +4108,7 @@ export class McpServer {
     this.noteRecall(dreamRow, 0, question, false, shipped, ids, key);
     this.markSeen(ids, key);
     this.noteAsked(ids, key, question);
-    if (dreams.length === 0) return this.resultOnce(payload, "answer");
+    if (dreams.length === 0) return this.resultOnce(shipped, "answer");
     this.emit("mcp.recall.nights", undefined, { dreams: dreams.length, why: dreams.map((d) => d.why).join(",") });
     // A dream is recalled (its reach widens, `dream/recalled.ts`) when the
     // question PROMPTED it — matched by words or meaning on a question that
@@ -4274,6 +4303,8 @@ export class McpServer {
         ...(row.faded === undefined ? {} : { faded: row.faded }),
         ...(row.page === undefined ? {} : { page: row.page }),
         ...(row.time === undefined ? {} : { time: row.time }),
+        // Lines shown that were not matches (`facts-loose.ts`): how many, and nothing else.
+        ...(row.loose === undefined ? {} : { loose: row.loose }),
         ...(row.counts === undefined ? {} : { counts: row.counts }),
         // How long the recall took, ms (FD1 step 5): the mode's answer for a
         // question, the address read for an id or handle.

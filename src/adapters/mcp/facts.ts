@@ -212,6 +212,8 @@ import {
   shownTitle,
 } from "./deliberate.js";
 import type { ExcerptFocus } from "./deliberate.js";
+import { LOOSE_CANDIDATES, LOOSE_STORE_MAX, livedCount, looseLines } from "./facts-loose.js";
+import type { LooseAsk, LooseLine } from "./facts-loose.js";
 import { isTold } from "../../core/told.js";
 import { MENTION_CUT_REVISE_REASON, pendingKeys, shownBody } from "../../core/self/mentions.js";
 import { TITLE_CUT_REASON, TITLE_RESTORE_REASON } from "../../core/self/deleted-titles.js";
@@ -467,6 +469,8 @@ export interface FactsContext {
   /** The question embedded in line; null when it could not be. */
   readonly vector: readonly number[] | null;
   readonly semantic: SemanticSource;
+  /** Asked for on a small store: the nearest memories the page doesn't show (`facts-loose.ts`). Absent: none. */
+  readonly loose?: LooseAsk;
   /** Not read by facts mode; here so one context object serves both modes. */
   readonly asker?: FeelingWhose;
   /** What a night's reader may not be shown (`core/dream/slices.ts`): read as removed. */
@@ -723,6 +727,8 @@ export interface FactsResult {
    * answer's `ids`, never credited for being listed.
    */
   readonly tail: readonly FactTailItem[];
+  /** Not matches, never counted or in `ids`: put after the finished answer by the server (`facts-loose.ts#withLoose`). */
+  readonly loose?: readonly LooseLine[];
   /**
    * The reminders due in a window still to come that the question's words and
    * meaning did not reach (`FACTS_ALSO_DUE_SIZE` at most, by date; `more` the
@@ -2020,6 +2026,33 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     if (found.length > 0) alsoDue = { items: found.slice(0, FACTS_ALSO_DUE_SIZE), more: Math.max(0, found.length - FACTS_ALSO_DUE_SIZE) };
   }
 
+  // ── loose lines (`facts-loose.ts`): last, and nothing above reads them ──
+  // Not under a time that filters: what lies outside it would come back in.
+  let loose: LooseLine[] = [];
+  if (ctx.loose !== undefined && page === 1 && window === null && !onlyTime && ctx.vector !== null && ctx.vector.length > 0 && livedCount(rows.values()) <= LOOSE_STORE_MAX) {
+    const near = safe(() => store.nearestTo(ctx.vector as number[], LOOSE_CANDIDATES), []);
+    const ask = ctx.loose;
+    loose = safe(
+      () =>
+        looseLines({
+          ids: near.map((h) => h.id),
+          row: visible,
+          read,
+          shown: new Set([...shown.map((c) => c.id), ...tail.map((t) => t.id), ...before.map((m) => m.id)]),
+          // Every standing pair, one another rule laid (`via`) included: any doubt keeps a line out.
+          pairs: store.contradictions({ limit: 100_000 }).filter((p) => p.state !== "withdrawn"),
+          shut: ask.shut(),
+          title: shownTitle,
+          learned: (r) => {
+            const d = learnedOf(r, zone);
+            return d === null ? null : shortDate(d, today);
+          },
+          faded: (id) => hasFaded(store.physicsOf(id), day),
+        }),
+      [],
+    );
+  }
+
   return {
     mode: "facts",
     reason: matched === 0 ? "nothing-came" : "answered",
@@ -2030,6 +2063,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     memories,
     ...(before.length === 0 ? {} : { fromBefore: { items: before, of: beforeOf, ...(early === null ? {} : { early }), ...(after ? { after: true as const } : {}), ...(toldAhead ? { ahead: true as const } : {}) } }),
     tail,
+    ...(loose.length === 0 ? {} : { loose }),
     ...(alsoDue === undefined ? {} : { alsoDue }),
     faded: fadedMatched,
     weak,

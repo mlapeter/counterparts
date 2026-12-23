@@ -75,6 +75,9 @@ export interface McpServerOptions {
    * a test passes a small one to reach the cut without a 40,000-character page.
    */
   resultCeilingChars?: number;
+  /** A small store's facts answer ends with the nearest memories it doesn't show, not as matches (`facts-loose.ts`,
+   *  2026-12-23). Absent: off, every answer as it was. */
+  looseLines?: boolean;
   /**
    * THE SCOPE REGISTRY this server consults — `<config dir>/scopes.json`,
    * resolved by the entry point from the same `--config` rule everything else

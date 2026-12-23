@@ -180,6 +180,7 @@ export function openServer(opts: OpenServerOptions = {}): McpServer {
     ...(opts.sessionTtlMs === undefined ? {} : { sessionTtlMs: opts.sessionTtlMs }),
     ...(opts.keepsWakeFresh === undefined ? {} : { keepsWakeFresh: opts.keepsWakeFresh }),
     ...(opts.resultCeilingChars === undefined ? {} : { resultCeilingChars: opts.resultCeilingChars }),
+    ...(opts.looseLines === undefined ? {} : { looseLines: opts.looseLines }),
     // Which host, and what Claude Desktop's `wake` needs (2026-09-30) — carried
     // through unchanged; the server decides what to do with them.
     ...(opts.host === undefined ? {} : { host: opts.host }),
