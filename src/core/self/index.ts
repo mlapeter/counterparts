@@ -79,6 +79,8 @@ import {
   schemaBytes,
 } from "./identity.js";
 import { coveredByPage } from "./covered.js";
+import { saidLine } from "../said-line.js";
+import type { SaidLine } from "../said-line.js";
 import type {
   Enumeration,
   HintLine,
@@ -1978,9 +1980,10 @@ export class Self {
       req.omit === undefined
         ? (id) => ({ ...resolved(id), year })
         : (id) => {
-            const { line: _line, hint: _hint, ...whole } = resolved(id);
+            const { line: _line, hint: _hint, said, ...whole } = resolved(id);
             const body = docs.get(id)?.body;
-            return { ...whole, ...(body === undefined ? {} : { hint: { text: body, cut: false } }), year };
+            const all = said === undefined ? undefined : { ...said.whole, cut: false };
+            return { ...whole, ...(body === undefined ? {} : { hint: { text: body, cut: false } }), ...(all === undefined ? {} : { said: { line: all, whole: all } }), year };
           };
     // An arriving occasion's due date, beside its learned one (2026-10-01).
     // A repeating one says how often, beside it (2026-10-09).
@@ -4694,10 +4697,14 @@ export class Self {
       standing?: { prefix: string; suffix: string };
       line?: string;
       hint?: HintLine;
+      said?: { line: SaidLine; whole: SaidLine };
       settles?: string;
     } = { statement: statement.length > 0 ? statement : id };
-    // "Might be relevant"'s own words for it (2026-12-23).
-    if (doc.body.trim().length > 0) out.hint = hintLine(doc, this.tunables);
+    // "Might be relevant"'s own words for it, and the other lists' (2026-12-23).
+    if (doc.body.trim().length > 0) {
+      out.hint = hintLine(doc, this.tunables);
+      out.said = saidOfDoc(doc, statement, this.tunables.WAKE_LINE_BYTES);
+    }
     // What would settle it, while it is still open (S1, 2026-10-27).
     if (doc.meta["unresolved"] === true) {
       const settles = settlesWhenOf(doc.meta);
@@ -4943,4 +4950,23 @@ export function settledOver(store: Pick<Store, "contradictions" | "row">): Set<s
     return new Set();
   }
   return out;
+}
+
+const SAID = new WeakMap<ProseDoc, { readonly statement: string; readonly at: number; readonly said: { line: SaidLine; whole: SaidLine } }>();
+
+/**
+ * A memory as the composed lanes say it (`core/said-line.ts`, 2026-12-23): as a
+ * list item, all of it within `at` bytes, else its first paragraph when that is
+ * within them, else its title or first line; as whole text, its first paragraph,
+ * however long. Kept per document: a render asks for the same ones many times.
+ */
+function saidOfDoc(doc: ProseDoc, statement: string, at: number): { line: SaidLine; whole: SaidLine } {
+  const had = SAID.get(doc);
+  if (had !== undefined && had.at === at && had.statement === statement) return had.said;
+  const said = {
+    line: saidLine(doc, { lead: Buffer.byteLength(statement) <= at ? statement : lineOf(doc), whole: at, max: at }),
+    whole: saidLine(doc, { lead: statement, whole: at, max: Number.POSITIVE_INFINITY }),
+  };
+  SAID.set(doc, { statement, at, said });
+  return said;
 }

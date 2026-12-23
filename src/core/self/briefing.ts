@@ -50,6 +50,7 @@
  */
 import type { HintLine, LaneName, Ranked } from "./identity.js";
 import { byteLength } from "./identity.js";
+import type { SaidLine } from "../said-line.js";
 import { shortDay, shortRange } from "../time.js";
 import { cutPhrase } from "../types.js";
 import type { SelfTunables } from "./tunables.js";
@@ -952,6 +953,14 @@ export interface Resolved {
    */
   readonly hint?: HintLine;
   /**
+   * WHAT THE OTHER LISTS PRINT OF IT (2026-12-23, `core/said-line.ts`): `line`
+   * as a list item, `whole` where whole text is meant (the core list, a reminder
+   * due that day, an item the leftover room upgraded). Each says when it leaves
+   * something out, and keeps a request about who may be told with the words.
+   * Absent: `statement` and `line` as they are.
+   */
+  readonly said?: { readonly line: SaidLine; readonly whole: SaidLine };
+  /**
    * WHAT WOULD SETTLE AN OPEN ITEM (2026-10-27, S1): its `meta.settlesWhen`,
    * read only while it is still open. "Still open" and "Coming up" print it
    * after the item (`settlesTail`). Absent: nothing named, and the line is
@@ -1317,6 +1326,7 @@ export function datePrefix(r: Resolved): string {
 export function elementLine(item: Ranked, resolve: Resolve): string {
   const r = resolve(item.id);
   const standing = r.standing?.prefix ?? "";
+  const said = saidOf(item, r);
   // A "COMING UP" ITEM CARRIES ITS OWN ID, whole as well as a line
   // (2026-10-20, Mike's ask from ~/random): a recurring reminder printed
   // whole showed only its earlier occurrence's id — "(earlier: [mem_…])" —
@@ -1324,6 +1334,8 @@ export function elementLine(item: Ranked, resolve: Resolve): string {
   // to close it. The id goes before the standing's pointer, as a line's does.
   const statement = item.lane === "hints" && r.hint !== undefined
     ? r.hint.cut ? lineText(item.id, { ...r, line: r.hint.text }) : flatten(r.hint.text)
+    : said !== null
+    ? said.cut || (item.lane === "horizon" && HORIZON_OWN_ID) ? lineText(item.id, { ...r, line: said.text }) : flatten(said.text)
     : asLine(item, r)
     ? lineText(item.id, r)
     : item.lane === "horizon" && HORIZON_OWN_ID
@@ -1383,7 +1395,19 @@ export function settlesTail(settles: string | undefined): string {
  */
 export function asLine(item: Ranked, r: Resolved): boolean {
   if (item.lane === "hints" && r.hint !== undefined) return r.hint.cut;
+  if (r.said !== undefined) return r.said.line.cut && !wholeText(item);
   return r.line !== undefined && item.lane !== "identity" && item.due !== true && item.whole !== true;
+}
+
+/** Is this item printed as whole text rather than as a line? */
+function wholeText(item: Ranked): boolean {
+  return item.lane === "identity" || item.due === true || item.whole === true;
+}
+
+/** What a list other than the hints prints of an item, when the resolver says (`Resolved.said`). */
+function saidOf(item: Ranked, r: Resolved): SaidLine | null {
+  if (r.said === undefined || item.lane === "hints") return null;
+  return wholeText(item) ? r.said.whole : r.said.line;
 }
 
 /**
@@ -2037,7 +2061,7 @@ function renderLanes(
         pressure: composed.bytes >= budgetBytes * t.BUDGET_PRESSURE,
         overBudget: !fits,
         ...(away === undefined ? {} : { elsewhere: away }),
-        lined: LANE_ORDER.flatMap((lane) => kept[lane].filter((r) => asLine(r, resolve(r.id))).map((r) => r.id)),
+        lined: LANE_ORDER.flatMap((lane) => kept[lane].filter((r) => asLine(r, resolve(r.id)) || saidOf(r, resolve(r.id))?.cut === true).map((r) => r.id)),
         page:
           identity.page === null
             ? null
