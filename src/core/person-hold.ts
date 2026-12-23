@@ -142,6 +142,12 @@ export class Holds {
     };
     const linked = store.memoriesNamingAs(id);
     const mine = new Set(linked.map((m) => m.id));
+    // Updated by words that may not name them ("nobody moves those boots now"): about them all the same.
+    for (const [old, pairs] of store.contradictionsOf(linked.filter((m) => m.archived === 0).map((m) => m.id))) {
+      if (!pairs.some((p) => p.state === "settled" && p.over === old && p.holds !== null)) continue;
+      const now = standing(store, old);
+      if (now !== old && !mine.has(now)) add(now, false);
+    }
     for (const m of linked) {
       // Settled as it reads now: the row needn't be looked at.
       if (rec.says[m.id]?.hash === m.hash ? rec.says[m.id]?.says === "nothing" : m.archived === 0 && rec.read[m.id] === m.hash) continue;

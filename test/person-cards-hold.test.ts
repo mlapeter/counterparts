@@ -201,7 +201,7 @@ describe("what a night can't write from", () => {
       expect(asked.refused).toEqual([]);
       expect(asked.read).toContain("DOES IT CHANGE THIS CARD?");
       expect(asked.prompt).toContain("`changes`");
-      expect(asked.tool).toContain('"changes"');
+      expect(asked.tool).toContain('"says"');
       for (let i = 0; i < 3; i++) {
         const [there, named] = at();
         expect(there).toBe(back);
@@ -334,7 +334,7 @@ test("`named` is as it was: nothing asked, said, offered or held", async () => {
   expect(named).toContain("Plays loud brass");
   expect(named).not.toContain("may not be current");
   const asked = await night(only(kitto));
-  expect(`${asked.read}${asked.prompt}${asked.tool}`).not.toMatch(/DOES IT CHANGE|`changes`|"changes"/u);
+  expect(`${asked.read}${asked.prompt}${asked.tool}`).not.toMatch(/DOES IT CHANGE|`changes`|"says"/u);
   expect(await cli()).not.toMatch(/start of a chat/u);
   // What it read is kept, unseen, so turning the start on doesn't begin from nothing.
   expect(Object.keys(holdRecord(w.c.store, kitto).read).length).toBeGreaterThan(2);
