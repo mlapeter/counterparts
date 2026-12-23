@@ -2959,3 +2959,21 @@ Test: `test/they-said.test.ts`.
   line leaves out (an old state, or a closed folder's, to anyone but a night).
 - **A change whose newer memory was then erased** leaves no pair, so the older one reads as folded only, as the page
   itself reads it. While that newer memory is only held, the pair stands and there is no line.
+
+## 2026-12-23 — The room a step leaves (lightly held)
+
+- **What it does.** Every excerpt steps back together, so a full page ends with room to spare (about 500 characters on
+  pages of long memories). It now shows the best results whole, one at a time (`facts.ts#wholeInRoom`).
+- **No gain in answers found.** On recorded questions with known answers (two invented lives and two public benchmarks,
+  half of them kept aside) not one more answer reached the page, and none was lost. Of 79 answers a page missed, only 2 were
+  in the hidden words of a memory it listed: what is missed is mostly not found, not cut. What did change: of the memories
+  whose fact was shown with a condition near it left out, 12% fewer.
+- **Stepping the lowest results straight to 300** was tried first. It cut words the page used to show, conditions among
+  them, so nothing here ever goes below the page's own step.
+- **Longer excerpts in the spare room** were tried too. They showed more of a memory with its condition still left out,
+  where the word list doesn't know the condition. Hence whole or not at all.
+- **Past 700** (the best results whole at any length) nothing more was found either, but for journal chapters: on one
+  benchmark 17 of 180 questions kept aside showed more of the answer's words, replies 7% longer. LC1 keeps a chapter at 300 on purpose, so
+  that is its own decision, not taken here.
+
+Test: `test/facts-room-left.test.ts`.
