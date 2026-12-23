@@ -69,6 +69,7 @@ async function demo(b: Browser, path: string, body?: Record<string, unknown>): P
 /** One message at /try/, whose reply keeps `memory`. */
 async function chat(b: Browser, memory: string): Promise<void> {
   model.push(() => ({ tool: { name: "remember", input: { text: memory, about: "owner" } } }), () => ({ text: "Lovely." }));
+  if (b.jar.has("cp_demo|/")) return void (await demo(b, "/demo/turn", { text: "Something more." }));
   const c = await demo(b, "/demo/challenge");
   const token = c["token"] as string;
   await demo(b, "/demo/turn", { text: "Something made up.", proof: { token, nonce: solveProof(token, c["bits"] as number) } });
@@ -114,7 +115,10 @@ describe("the first chat after a demo save", () => {
     test(`a new account, through the ${door}: it knows what was just saved`, async () => {
       await open();
       const b = new Browser(r.origin);
+      // Three, so a night would be worth asking about.
       await chat(b, BAKERY);
+      await chat(b, CELLO);
+      await chat(b, "They keep bees behind the shed.");
       const { link } = await keep(b, "baker@example.com");
       // The demo's own chat starts a worker too: only one after the press is the account's.
       const before = started;
@@ -122,7 +126,10 @@ describe("the first chat after a demo save", () => {
       // Inside the quiet an ordinary save waits for (`REFRESH_QUIET_MS`, a minute).
       await until("the briefing", () => started > before && idle() && !existsSync(marker(storeOf(b))));
       const first = await doors[door](b);
-      assert.ok(first.includes("two ovens"), first);
+      for (const words of ["two ovens", "cello", "bees"]) assert.ok(first.includes(words), first);
+      // It is still their first chat: the meeting is offered, and no "last night" is.
+      assert.match(first, /haven't properly met yet/);
+      assert.doesNotMatch(first, /sorting/);
     });
   }
 

@@ -136,6 +136,7 @@ import {
   recordStyle,
   recordWhere,
   styleMemories,
+  lastOffer,
 } from "../../core/onboarding.js";
 import type { AnswerStep, MeetStep, RetiredAnswerStep, StyleChoice } from "../../core/onboarding.js";
 import type { RefusalPlace } from "../hosts.js";
@@ -4908,6 +4909,11 @@ export class McpServer {
   private claudeAiNight(input: SessionInput, deferTo: (() => void)[] | null = null, noChain = false): string | null {
     if (this.observer || input.at === undefined) return null;
     try {
+      // The chat that is about to offer the first meeting: nobody has been here before, so there is no night to sort,
+      // though a demo save's own worker has lived the store's first day (12-23, `hosted/src/demo.ts#moveTo`). This
+      // same wake records the offer, so the next day's asks as ever.
+      const store = this.counterpart.store;
+      if (meetState(store) === "not_started" && lastOffer(store) === null) return null;
       const dreams = this.counterpart.dreams;
       const offer = dreams.offer({ at: input.at, session: input.sessionId });
       if (offer === null || offer.setting === "off") return null;
