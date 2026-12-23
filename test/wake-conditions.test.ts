@@ -1,0 +1,216 @@
+/**
+ * WHAT THE WAKE'S LISTS SAY OF A MEMORY THEY DON'T PRINT WHOLE (2026-12-23, `core/said-line.ts`), list by list, on
+ * both of the wake's shapes, through `remember`, `session_end` and SessionStart: a request about who may be told is
+ * on the line, or the line is a neutral one with the id; anything else left out is "…" and the id; and no list loses
+ * a line to a longer one. Hermetic: a fresh temp store per test, removed after; every word is invented.
+ */
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { ClaudeCodeAdapter } from "../src/adapters/claude-code/hooks.js";
+import type { HookInput } from "../src/adapters/claude-code/hooks.js";
+import { McpServer } from "../src/adapters/mcp/index.js";
+import type { ScopeVerdict } from "../src/adapters/scopes.js";
+import { Counterpart } from "../src/core/counterpart.js";
+import { CONDITION_LINE, HANDOFF_CONDITION_LINE, SAID_LINE_BYTES, saidLine } from "../src/core/said-line.js";
+import { WAKE_SHAPE_KEY } from "../src/core/self/tunables.js";
+
+const DAY = 86_400_000;
+const START = Date.parse("2026-12-01T09:00:00Z");
+const BUDGET = 9_000;
+const GARDEN = "/garden";
+
+let root: string;
+let clock: number;
+let c: Counterpart;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "counterparts-young-"));
+  clock = START;
+  c = Counterpart.open({ dir: join(root, "store"), snapshotsDir: join(root, "snaps"), budgetBytes: BUDGET, now: () => clock, timeZone: "UTC" });
+});
+afterEach(() => {
+  c.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+const today = (): string => new Date(clock).toISOString().slice(0, 10);
+const session = (n: number): string => `d0d0d0d0-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+function start(n: number, scope = GARDEN, budget = BUDGET): string {
+  const adapter = new ClaudeCodeAdapter({
+    counterpart: c,
+    config: { dataDir: join(root, "store"), injectionBudgetBytes: budget },
+    configPath: join(root, "claude-code.json"),
+    now: () => clock,
+    scope: { mode: "on", matched: scope, entry: null } as ScopeVerdict,
+    command: "/bin/true",
+    args: ["runner"],
+    spawner: () => ({ pid: 4242 }),
+  });
+  return adapter.sessionStart({ sessionId: session(n), scope, at: today() } as HookInput).injection;
+}
+const turnEnd = async (n: number): Promise<void> => {
+  await c.sessionEnd({ session: session(n), at: today() });
+};
+async function remember(n: number, text: string, more: Record<string, unknown> = {}, scope = GARDEN): Promise<string> {
+  const s = new McpServer({ counterpart: c, session: session(n), scope, registryDir: join(root, "registry"), now: () => clock });
+  const out = (await s.call("remember", { text, about: "owner", ...more })).structuredContent;
+  expect(out["stored"]).toBe(true);
+  return String(out["id"]);
+}
+
+
+const PAGE = "## Who I am\n\nI am new here, and careful with small things.";
+const ASK = "Please don't mention this to Mark.";
+const MORE = "There was a good deal more about the hall, the songs and the order of the evening. ".repeat(5).trim();
+/** Too long to stand beside its request on one line. */
+const WIDE = `Rosa is leaving the choir after ${"many years of singing in the back row, ".repeat(6)}and is glad of it`;
+
+const shape = (on: boolean): void => void c.store.setMeta(WAKE_SHAPE_KEY, on ? "on" : "off");
+const page = (): void => void expect(c.self.revisePage(PAGE, { by: "session", reason: "first" }).reason).toBe("created");
+/** The lines of the section that opens with `head`. */
+function section(wake: string, head: string): string {
+  const lines = wake.split("\n");
+  const at = lines.findIndex((l) => l.startsWith(head));
+  if (at < 0) return "";
+  const end = lines.findIndex((l, i) => i > at && l.trim() === "");
+  return lines.slice(at, end < 0 ? undefined : end).join("\n");
+}
+/** Every line of the wake that says the fact says the request too. */
+function never(wake: string): void {
+  for (const l of wake.split("\n")) if (l.includes("Rosa")) expect(l).toContain(ASK);
+}
+
+interface Case {
+  readonly list: string;
+  readonly on: boolean;
+  readonly head: string;
+  readonly more: Record<string, unknown>;
+  /** Kept from another folder. */
+  readonly scope?: string;
+  /** Days between the save and the wake read. */
+  readonly after?: number;
+  /** The room is too small for a request: the neutral line, always. */
+  readonly small?: true;
+  /** The first item is said whole when there is room, so its request is there however long the line. */
+  readonly room?: true;
+}
+const DUE = "2026-12-03";
+const CASES: readonly Case[] = [
+  { list: "Since yesterday", on: true, head: "Since yesterday:", more: { salience: 0.9 } },
+  { list: "Since yesterday, here", on: true, head: "Where this folder stands:", more: { about: "work", status: "done", salience: 0.8 } },
+  { list: "Elsewhere", on: true, head: "Elsewhere:", more: { about: "work", status: "done", salience: 0.8 }, scope: "/shed" },
+  { list: "Coming up", on: true, head: "Coming up:", more: { eventDate: DUE } },
+  { list: "Coming up, due today", on: true, head: "Coming up:", more: { eventDate: DUE }, after: 2 },
+  { list: "Still open", on: true, head: "Still open:", more: { about: "work", unresolved: true } },
+  { list: "Still open", on: false, head: "Still open:", more: { about: "work", unresolved: true }, room: true },
+  { list: "Coming up", on: false, head: "Coming up:", more: { eventDate: DUE }, after: 2, room: true },
+  { list: "Work here", on: false, head: "Work here", more: { about: "work", status: "done", salience: 0.9 }, after: 1 },
+  { list: "Today, elsewhere", on: false, head: "Today, elsewhere:", more: { about: "work", status: "done", salience: 0.8 }, scope: "/shed", small: true },
+];
+
+describe("a request about who may be told stays with the memory, or the line is a neutral one", () => {
+  for (const k of CASES) {
+    const read = async (text: string, title?: string): Promise<{ id: string; part: string; wake: string }> => {
+      shape(k.on);
+      page();
+      start(0, k.scope ?? GARDEN);
+      const id = await remember(0, text, { ...k.more, ...(title === undefined ? {} : { title }) }, k.scope ?? GARDEN);
+      await turnEnd(0);
+      clock += (k.after ?? 0) * DAY + 60_000;
+      const wake = start(1);
+      return { id, wake, part: section(wake, k.head) };
+    };
+    const where = `${k.list}, ${k.on ? "the shape" : "the older road"}`;
+
+    test(`${where}: in a second paragraph, and after a long body`, async () => {
+      const { id, wake, part } = await read(`Rosa is leaving the choir.\n\n${MORE}\n\n${ASK}`, "Rosa is leaving the choir");
+      never(wake);
+      expect(part).toContain(id);
+      expect(part).toContain(k.small ? CONDITION_LINE : ASK);
+    });
+
+    test(`${where}: too long to stand beside it`, async () => {
+      const { id, wake, part } = await read(`${WIDE}.\n\n${ASK}`, WIDE);
+      never(wake);
+      expect(part).toContain(k.room ? ASK : CONDITION_LINE);
+      expect(part).toContain(id);
+    });
+
+    test(`${where}: nothing to keep, so "…" and the id`, async () => {
+      const { id, part } = await read(`Anselm took the boat out.\n\n${MORE}`, "Anselm took the boat out");
+      expect(part).toMatch(/Anselm took the boat out.*…/);
+      expect(part).toContain(id);
+    });
+  }
+
+  test("the core list, with no page: the whole of it, or its first paragraph with the request, never left out", async () => {
+    shape(false);
+    const put = (body: string): string => c.store.put({ type: "memory", kind: "self", band: "identity", body, about: "me", salience: { novelty: null, relevance: 0, emotional: 0, predictive: 0, claimed: 0.9 }, physics: { birthDay: 0, lastUsedDay: 0, promotedIdentity: true } });
+    const long = put(`Rosa is leaving the choir.\n\n${MORE}\n\n${ASK}`);
+    const plain = put(`I am steady at the bench.\n\n${MORE}`);
+    c.rebrief({ budgetBytes: BUDGET, at: today() });
+    const wake = start(1);
+    never(wake);
+    const core = section(wake, "Who I am:");
+    expect(core).toContain(`Rosa is leaving the choir. — ${ASK} … [${long}]`);
+    expect(core).toContain(`I am steady at the bench. … [${plain}]`);
+  });
+
+  test("a plain reminder due today is said whole, by either road", async () => {
+    for (const on of [true, false]) {
+      shape(on);
+      start(on ? 0 : 5);
+      await remember(on ? 0 : 5, `Rosa's farewell tea${on ? "" : " again"}.\n\n${ASK}`, { eventDate: today(), remind: true });
+      await turnEnd(on ? 0 : 5);
+      const wake = start(on ? 1 : 6);
+      never(wake);
+      expect(section(wake, "Coming up:")).toContain(ASK);
+    }
+  });
+});
+
+describe("handoffs", () => {
+  const leave = async (n: number, handoff: string): Promise<void> => {
+    clock += 3_600_000;
+    start(n);
+    const s = new McpServer({ counterpart: c, session: session(n), scope: GARDEN, registryDir: join(root, "registry"), now: () => clock });
+    await s.call("session_end", { handoff });
+    await turnEnd(n);
+  };
+  const LINES = Array.from({ length: 9 }, (_, i) => `Step ${String(i)} is to plane the ${String(i)}th board along the grain and set it by the window to dry.`).join("\n");
+
+  for (const on of [true, false]) {
+    test(`${on ? "the shape" : "the older road"}: the newest says a condition is further down, an older one says its own or is a neutral line`, async () => {
+      shape(on);
+      page();
+      await leave(0, `PAINT SEAT: Rosa is leaving the choir, so the hall needs a new list by spring.\n${LINES}\n${ASK}`);
+      await leave(1, `The bench is half done and wants two more boards.\n${LINES}\n${ASK}`);
+      clock += 60_000;
+      const wake = start(2);
+      never(wake);
+      const part = section(wake, "Where this folder stands:");
+      expect(part).toContain("it holds a condition further down, open it first");
+      // The shape has room for the request beside the first sentence; the older road's line doesn't.
+      expect(part).toContain(on ? `new list by spring. — ${ASK} … (12-01; sch_` : HANDOFF_CONDITION_LINE);
+    });
+  }
+});
+
+describe("the rule itself", () => {
+  test("nothing left out is as it was; a request is never dropped; the line keeps to its bytes", () => {
+    expect(saidLine({ body: "The kettle is violet." }, { lead: "The kettle is violet" })).toEqual({ text: "The kettle is violet", cut: false, held: false });
+    for (const body of [`Rosa left.\n\n${ASK}`, `Rosa left. ${MORE} ${ASK}`, `${WIDE}. ${ASK}`]) {
+      for (const lead of ["Rosa left.", WIDE]) {
+        const s = saidLine({ body }, { lead });
+        expect(s.held).toBe(true);
+        expect(s.text === CONDITION_LINE || s.text.includes(ASK)).toBe(true);
+        expect(new TextEncoder().encode(s.text).length).toBeLessThanOrEqual(SAID_LINE_BYTES);
+      }
+    }
+    expect(saidLine({ title: "Don't tell Mark", body: "Rosa left the choir." }, { lead: "Rosa left the choir." }).text).toBe(CONDITION_LINE);
+  });
+});
