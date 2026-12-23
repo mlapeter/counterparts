@@ -361,9 +361,9 @@ describe("the newer one beside it", () => {
       const x = await valve(a);
       await foldAgain(a, [x], "The lantern lantern boiler", "Lantern boiler valve brass: all in hand, says the crew.");
       on("2026-10-26");
-      const old = await save(a, "Lantern oil", `The lantern oil is kept in the ${Array.from({ length: 80 }, (_, n) => `crate${String(n)}`).join(" ")} corner.`);
+      const old = await save(a, "Lantern oil", `The lantern oil quarter is kept in the ${Array.from({ length: 80 }, (_, n) => `crate${String(n)}`).join(" ")} corner.`);
       on("2026-10-29");
-      const now = await save(a, "Later on", silently ? "The hoses are coiled by the tap, all of them, and dry." : `The lantern went to the ${Array.from({ length: 7 }, (_, n) => `attic${String(n)}`).join(" ")} instead.`);
+      const now = await save(a, "Later on", silently ? "The hoses are coiled by the tap, all of them, and dry." : `The lantern oil went to the ${Array.from({ length: 7 }, (_, n) => `attic${String(n)}`).join(" ")} instead.`);
       on("2026-10-31");
       await foldAgain(a, [old, now], "That stretch", "The lantern was in use.");
       const t = await ask(a, "lantern oil boiler valve brass quarter");
