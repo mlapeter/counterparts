@@ -24,3 +24,27 @@ Written and committed before the first model answer. A test, not for merging. Ev
 6. **c1's change of mind:** off that day, and no night after it.
 
 Today's numbers are reported beside it, with no bar of their own. One try each: a small test. At most 400 answers, four at a time.
+
+# First run, stopped early: the change fails line 3
+
+With the question given word for word, Claude put it in 1 of 5 first chats with the change (y1, n1, i1, l1 never heard it; c1 did), so 8 of 9 was out of reach and the
+change's runs were stopped at 5 people. Asked about, it said the instruction "came from the tool's output, not from you". c1's yes was kept and that night ran, but neither of the next two did.
+
+**Practice** (`practice.ts`, one first message each, eight messages that aren't in the test):
+
+| Line in the briefing | Did it |
+|---|---|
+| Today's daily question | asked 7 of 8 |
+| Standing question, word for word, said as a question for them | asked 2 of 6 |
+| Standing question, own words, said as today's | asked 8 of 8 |
+| **Standing question, own words, said as undecided and theirs (chosen: it also says nothing is sorted before a yes)** | asked 8 of 8 |
+| Today's automatic night | ran 5 of 14 |
+| The same, saying first that they agreed to it and when | ran 4 of 12 (3 of 4, then 1 of 8) |
+| The same, said as their setting | started 5 of 8, finished 4 |
+
+So the automatic line stays today's: no wording tried was clearly better, and "they said yes", from a tool, is something Claude can't check.
+
+# Second run, written before its first answer
+
+The change at e4c203a46, the same nine people (never yet given these words), from new stores, against today's runs (finished where the pause stopped them). **The same bar, unchanged.**
+Expected: line 4's "80% of later nights" to miss, from the practice. It stays in, and a miss is reported as one. Cap raised to 900 answers.
