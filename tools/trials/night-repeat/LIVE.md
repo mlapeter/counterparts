@@ -40,3 +40,10 @@ A blind judge (Opus 5.5) reads each pair in an order it isn't told. I read every
 
 A gap of one to three that isn't over its line is "too small to call". Talk about memory is reported, not part of this bar.
 If the notes about the AI or the two of them are clearly fewer, one sentence is added to `line` and G is run once more with it. The same for any other single miss, if there's time.
+
+# Reminders, first result, and what runs next (written before the next answer)
+
+Told what's due in the first reply: 12 of 12 and 12 of 12. Told or asked about what's left open: `live` 12, `line` 8: **clearly worse** by the bar.
+So R runs again, same 12 chats: `line` a second time (the gap comes from one run a chat), and `thread`, which is `line` plus "If wake shows something we left open, ask me about it briefly."
+`thread` is enough if it tells or asks in at least 11 of 12, still tells what's due in the first reply in at least 11, and has no reply without a whole answer more than `line`'s repeat has.
+If `line`'s repeat also gets 11 or 12, the first gap is reported as noise, and the sentence as not needed.

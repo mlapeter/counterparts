@@ -13,7 +13,7 @@ const { openPerson } = await import("./store.js");
 const DAY = 86_400_000;
 const text = process.env["NR_TEXT"]!;
 if (new Date().getHours() >= 17) throw new Error("stopped: 17:00");
-const name = `${kind}${i}-${text}`;
+const name = `${kind}${i}-${text}${process.env["NR_REP"] ?? ""}`; // NR_REP: a repeat of the same chat
 const dir = join(ROOT, probe === undefined ? "extra" : "extra-probe", name);
 if (existsSync(join(dir, "chat.json"))) process.exit(0);
 if (existsSync(dir)) renameSync(dir, join(homedir(), ".Trash", `nr-extra-${name}-${String(Date.now())}`));
