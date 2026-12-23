@@ -207,6 +207,12 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     // Rows that carry nothing anyone else points at: they simply go.
     db.run("DELETE FROM edges WHERE src = ? OR dst = ?", id, id);
     db.run("DELETE FROM prospective WHERE memory_id = ?", id);
+    // THE COPIES AN UPDATE MADE (2026-12-23): an update that sends no feelings copies this memory's onto the newer
+    // one (`mcp/server.ts#carryFeelings`; a dream's merge does too), the words about the moment with them. Those
+    // words are this memory's, so they go from every later copy; the feeling itself stays, and an older memory the
+    // words came FROM keeps its own. A copy keeps the moment it was first felt and is written later, which is how it
+    // is told from a feeling sent afresh. Asked before the rows below go.
+    const copiedWords = blankCopiedFeelingWords(db, id);
     // v7: a feeling carries words about the moment (`carried_by`), so it goes
     // with the memory. One statement, so a `beneath_id` between two of them is
     // never left dangling mid-delete.
@@ -473,6 +479,7 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
       neutralized: [
         { surface: "operational.memories", count: row === undefined ? 0 : 1 },
         { surface: "operational.versions", count: versions },
+        ...(copiedWords > 0 ? [{ surface: "operational.feelings.copies", count: copiedWords }] : []),
         ...(journals > 0 ? [{ surface: "operational.dreams", count: journals }] : []),
         ...(reflections > 0 ? [{ surface: "operational.reflections", count: reflections }] : []),
         ...(pairsGone > 0 ? [{ surface: "operational.contradictions", count: pairsGone }] : []),
@@ -484,6 +491,37 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
   });
   for (const back of unarchived) access.reindexLexical(back);
   return report;
+}
+
+/**
+ * Blank the words (`carried_by`, and an off-wheel `other_word`) on every later copy of memory `id`'s feelings: the
+ * same feeling (whose, emotion, the moment it was first recorded, the same words) on another memory, written after
+ * this memory's own row. Returns how many copies were blanked. Inside the caller's transaction.
+ */
+function blankCopiedFeelingWords(db: Db, id: string): number {
+  let n = 0;
+  const own = db.all<{ rowid: number; whose: string; emotion: string; other_word: string | null; carried_by: string; created_at: number; updated_at: number }>(
+    "SELECT rowid, whose, emotion, other_word, carried_by, created_at, updated_at FROM feelings WHERE memory_id = ? AND (carried_by <> '' OR other_word IS NOT NULL)",
+    id,
+  );
+  for (const f of own) {
+    db.run(
+      `UPDATE feelings SET carried_by = '', other_word = NULL
+        WHERE memory_id <> ? AND whose = ? AND emotion = ? AND created_at = ? AND carried_by = ? AND other_word IS ?
+          AND (updated_at > ? OR (updated_at = ? AND rowid > ?))`,
+      id,
+      f.whose,
+      f.emotion,
+      f.created_at,
+      f.carried_by,
+      f.other_word,
+      f.updated_at,
+      f.updated_at,
+      f.rowid,
+    );
+    n += db.get<{ n: number }>("SELECT changes() AS n")?.n ?? 0;
+  }
+  return n;
 }
 
 /** What a redacted dream journal says instead, title and entry. */
