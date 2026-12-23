@@ -3954,6 +3954,7 @@ export class McpServer {
       ...(this.scope === undefined ? {} : { scope: this.scope }),
       vector: embedded.vector,
       semantic: embedded.semantic,
+      ...(this.looseLines && !this.nightReading() ? { loose: { shut: () => this.looseShut() } } : {}),
       asker: "self" as const,
       closed: this.nightClosed(),
     };
@@ -3969,8 +3970,7 @@ export class McpServer {
     // 200 ms ask (the FD1 step 5 read).
     const startedAt = this.nowFn();
     if (mode === "facts") {
-      const r = factsRecall(this.looseLines && !this.nightReading() ? { ...ctx, loose: { shut: () => this.looseShut() } } : ctx, question, { page });
-      loose = r.loose ?? [];
+      const r = factsRecall(ctx, question, { page });
       const rendered = renderFactsShown(r);
       answer = rendered.text;
       // The page's results only: the title tail (`r.tail`) is listed, not
@@ -3979,6 +3979,7 @@ export class McpServer {
       // too; lightly held, revisit).
       // The window's best matches from before it (TW1) are shown with their
       // words, as results are: seen and quotable, so in `ids` too.
+      loose = r.loose ?? [];
       // Only when the answer kept them: dropped for room, they were not shown (review of #904).
       ids = [...r.memories.map((m) => m.id), ...rendered.fromBeforeIds];
       body = {

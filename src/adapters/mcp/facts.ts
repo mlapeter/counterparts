@@ -211,9 +211,9 @@ import {
   provenanceParts,
   shownTitle,
 } from "./deliberate.js";
+import type { ExcerptFocus } from "./deliberate.js";
 import { LOOSE_CANDIDATES, LOOSE_STORE_MAX, livedCount, looseLines } from "./facts-loose.js";
 import type { LooseAsk, LooseLine } from "./facts-loose.js";
-import type { ExcerptFocus } from "./deliberate.js";
 import { isTold } from "../../core/told.js";
 import { MENTION_CUT_REVISE_REASON, pendingKeys, shownBody } from "../../core/self/mentions.js";
 import { TITLE_CUT_REASON, TITLE_RESTORE_REASON } from "../../core/self/deleted-titles.js";
@@ -469,12 +469,12 @@ export interface FactsContext {
   /** The question embedded in line; null when it could not be. */
   readonly vector: readonly number[] | null;
   readonly semantic: SemanticSource;
+  /** Asked for on a small store: the nearest memories the page doesn't show (`facts-loose.ts`). Absent: none. */
+  readonly loose?: LooseAsk;
   /** Not read by facts mode; here so one context object serves both modes. */
   readonly asker?: FeelingWhose;
   /** What a night's reader may not be shown (`core/dream/slices.ts`): read as removed. */
   readonly closed?: ReadonlySet<string>;
-  /** Asked for on a small store: the nearest memories the page doesn't show (`facts-loose.ts`). Absent: none. */
-  readonly loose?: LooseAsk;
 }
 
 export type FactWay = "words" | "meaning" | "subject" | "time" | "session";
