@@ -166,6 +166,13 @@ describe("the hook wake follows a place's setting", () => {
       assert.equal(set.out["reason"], reason, set.text);
       plain(set);
       plain(await tool("scope"));
+      // The night's tools are held then, in the same words.
+      for (const [name, phase] of bad === "{ not json" ? ([["dream", "launch"], ["reflect", "begin"]] as const) : []) {
+        const held = await tool(name, { phase });
+        assert.equal(held.out["reason"], "folder-setting-unreadable", held.text);
+        assert.equal(held.out["detail"], set.out["detail"]);
+        plain(held);
+      }
     }
     writeFileSync(file, JSON.stringify({ version: 1, scopes: {} }));
     // A folder it can't write in (not when the tests run as root, who can).

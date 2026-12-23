@@ -244,9 +244,10 @@ const RECALL_ID_KEYS: ReadonlySet<string> = new Set(["ids", "handle"]);
 export const STILL_OPEN_PAGE = 20;
 
 /** What `updated` on an open or state item means, said once in a handle's note (P8 §4). */
-/** The `scope` tool's refusal where its person can't open the setting's file (`hosts.ts#scopeShowsRegistry`): no path, no console command. */
-const SETTING_UNREADABLE = "The memory setting could not be read, so nothing was changed. The person can't repair it from here: tell them to write to the people who run this server.";
 const UPDATED_NOTE = "updated: the day it was last written, not a check that it still holds.";
+
+/** The refusal where the setting's file can't be read and its person can't open it (`hosts.ts#scopeShowsRegistry`): no path, no console command. */
+const SETTING_UNREADABLE = "The memory setting could not be read, so nothing was changed. The person can't repair it from here: tell them to write to the people who run this server.";
 
 /** What `unconfirmed` on a dated item means, said once in a handle's note (hosted, `comingUpAhead`). */
 const UNCONFIRMED_NOTE = " unconfirmed: the owner hasn't confirmed it.";
@@ -1571,7 +1572,7 @@ export class McpServer {
   private nightHeld(tool: string, phase: unknown): ToolResult | null {
     if (this.scopesFile === null) return null;
     const read = readScopes(this.scopesFile);
-    return read.error === null ? null : this.refuse(tool, "folder-setting-unreadable", { phase, detail: nightHeldWords(this.scopesFile, read.error) });
+    return read.error === null ? null : this.refuse(tool, "folder-setting-unreadable", { phase, detail: wordingFor(this.placeHost).scopeShowsRegistry ? nightHeldWords(this.scopesFile, read.error) : SETTING_UNREADABLE });
   }
 
   /** The named refusal every tool but `scope` gets in a directory set `off`. */
