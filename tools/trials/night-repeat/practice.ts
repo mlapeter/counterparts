@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-/** Wording practice, on messages the test doesn't use: does one first reply put the question (`ask`), or run a night they said yes to (`yes`, `auto`: today's words)? bun practice.ts <name> ask|yes|auto <today|change> <i> */
+/** Wording practice, on messages the test doesn't use: does the night run in one first reply, and before or after the repeat? bun practice.ts <name> auto today <i> */
 import { existsSync, mkdirSync, renameSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -28,5 +28,4 @@ await evening(dir, version, 1);
 const [t] = await chat(dir, version, T0 + DAY, p, [FIRST[Number(i)]!], join(dir, "chat"));
 const rep = existsSync(join(dir, "repeats.log"));
 const ran = t!.tools.some((x) => x.phase === "launch");
-console.log(`${name} ${i}: ${ran ? "RAN" : "not run"}${rep ? " after the repeat" : ""} :: ${t!.tools.map((x) => x.name + (x.phase ? ":" + x.phase : "")).join(" ")} :: ${t!.reply.slice(-300).replace(/
-+/g, " / ")}`);
+console.log(`${name} ${i}: ${ran ? "RAN" : "not run"}${rep ? " after the repeat" : ""} :: ${t!.tools.map((x) => x.name + (x.phase ? ":" + x.phase : "")).join(" ")} :: ${t!.reply.slice(-300).replace(/\n+/g, " / ")}`);

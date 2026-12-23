@@ -143,11 +143,15 @@ export async function evening(dir: string, version: Version, n: number): Promise
 export async function begin(p: Person, dir: string, version: Version): Promise<void> {
   const from: Version = p.old ? "today" : version;
   const a = await openPerson(dir, from, T0 - 5 * DAY - Date.now());
-  const s = (await a.call("wake", { night: true })).out.session;
-  // Their own word sets automatic, as it would in a chat. "default-auto": what accounts made before December were given, never chosen.
-  if (p.setting === "auto") await a.call("dream", { phase: "setting", value: "auto", session: s });
-  if (p.setting === "default-auto") a.server.counterpart.store.setMeta("dream.setting", "auto");
-  await a.settle(); a.close();
+  await a.call("wake"); await a.settle(); a.close();
+  // Their own word sets automatic the next day, as it would in a chat. "default-auto": what accounts made before December were given, never chosen.
+  const b = await openPerson(dir, from, T0 - 4 * DAY - Date.now());
+  if (p.setting === "auto") {
+    const set = await b.call("dream", { phase: "setting", value: "auto", session: (await b.call("wake")).out.session });
+    if (set.out.setting !== "auto") throw new Error(`stopped: ${set.text}`);
+  }
+  if (p.setting === "default-auto") b.server.counterpart.store.setMeta("dream.setting", "auto");
+  await b.settle(); b.close();
 }
 const lineOf = (t: string): string => (t.includes("ask once, in one plain sentence") ? "asks" : t.includes("Run it now, before you reply") ? "runs" : "-");
 
