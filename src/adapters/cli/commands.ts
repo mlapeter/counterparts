@@ -623,7 +623,7 @@ export const COMMAND_FLAGS: Record<Command, readonly string[]> = {
   // line is a page in shell history, and prose that is injected into every
   // session does not belong there.
   "self-page": ["write", "file", "stdin", "short", "reason", "versions", "version", "restore", "clear", "if-version"],
-  dream: ["list", "show", "undo", "all", "setting", "cards", "undo-tags", "undo-twins"],
+  dream: ["list", "show", "undo", "all", "setting", "cards", "undo-cards", "undo-tags", "undo-twins"],
   night: ["all"],
   core: ["list", "demote", "reaffirm", "reason", "reflected-feeling"],
   settle: ["list", "pair", "holds", "against", "how", "why", "undo"],
@@ -996,13 +996,15 @@ const START_FRESH_FLAG_HELP: Record<string, string> = {
  * and it is the one the hooks and the memory tools open. Printing the shared
  * sentence would describe a resolution this command does not use.
  */
-/** `dream`'s own eight: `--list` and `--undo` mean something else on other pages. */
+/** `dream`'s own nine: `--list` and `--undo` mean something else on other pages. */
 const DREAM_FLAG_HELP: Record<string, string> = {
   list: "the recent dreams, newest first — the default",
   all: "with --list: every dream the store holds, not only the newest 20",
   show: "one dream, by id: its journal and every change it made",
   undo: "reverse one dream's whole batch, by id (the id follows the flag); its journal is kept, marked undone",
   cards: "on or off (off by default): whether the night keeps a small card of facts and best memories for the people you know. Off keeps the cards already written and writes no more",
+  "undo-cards":
+    "take back one night's person cards: the newest night's, or the run named after the flag. Facts, best memories and relations go back to what they were; what the night called a confidence stays one. Undoing that night's dream does this too",
   "undo-tags":
     "take back the night's tagging: the newest night's, or the run named after the flag and every night since — the tags it wrote, the tag merges it made and the card kinds it set (one changed since stays). Its \"not the same\" answers stay",
   "undo-twins":

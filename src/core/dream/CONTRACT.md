@@ -238,8 +238,10 @@ dreamer is the model (a background agent the session launches), outside this pro
   and despite what, is on the run's row (`kept`: ids only). Short things the owner said lately that name nobody are
   shown too, for a request in words the code doesn't know.
   Then the night's model, shown the confidences beside each card, takes off what they cover; what it takes
-  off or flags is remembered (`person.held`). The run's row keeps what each changed card was (`before`:
-  ids only), so a night can be put back. A card fact is never merged, folded, reflected on or
+  off or flags is remembered (`person.held`). The run's row keeps what each changed card was
+  and became (`before`, `after`: ids only), and `undoCardsNight` puts one back: with its night's dream
+  (`dream --undo`) or alone (`dream --undo-cards [run]`). What a later night changed stays; what the night
+  called a confidence stays one; nothing one covers comes back. A card fact is never merged, folded, reflected on or
   deduplicated (`showable`, `sleep/dedup`), nor given to the page writer, the tagging or any other model
   but the cards' own ask (`test/person-cards-readers.test.ts` lists every wide read), and a hold on its source, or on the copy its source was joined
   into, holds it too. A dream started in chat, and a hosted one, write no cards yet.

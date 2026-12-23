@@ -36,8 +36,8 @@
  * Arithmetic and bookkeeping only: nothing here calls a model — the dreamer IS
  * the model, outside this process.
  */
-import { applyCards, askCards, cardsDue } from "./cards.js";
-import type { CardsAnswer, CardsApplied } from "./cards.js";
+import { applyCards, askCards, cardsDue, undoCardsNight } from "./cards.js";
+import type { CardsAnswer, CardsApplied, CardsUndone } from "./cards.js";
 import { isCardFact } from "../person-card.js";
 import { SELF_TUNABLES } from "../self/tunables.js";
 import { isReaderHostRow, readerWrittenLine } from "../reader-note.js";
@@ -120,8 +120,8 @@ export type { CoreAsk, CoreDecided } from "./core-ask.js";
 // Wave 2 lane B (2026-10-21): the night's tagging ask, a child of its own.
 export { applyTagsAnswer, askTags, renderTagsBundle, tagNights, tagsBundle, tagsPrompt, undoNightTags, undoTagNight, NIGHT_CARD_KINDS, OWN_TAG_VIAS, SUBJECT_KIND_BY_PREFIX, TAGS_ASK_PREFIX, TAGS_NIGHT_PREFIX } from "./tags.js";
 export type { TagNight, TagsAnswer, TagsApplied, TagsBundle } from "./tags.js";
-export { CARDS_TUNABLES, CARD_FACT_REASON, CARDS_ASK_KEY, CARDS_NIGHT_PREFIX, cardsPrompt } from "./cards.js";
-export type { CardsAnswer, CardsApplied } from "./cards.js";
+export { undoCardsNight, cardsUndoneLine, CARDS_TUNABLES, CARD_FACT_REASON, CARDS_ASK_KEY, CARDS_NIGHT_PREFIX, cardsPrompt } from "./cards.js";
+export type { CardsAnswer, CardsApplied, CardsUndone } from "./cards.js";
 export { FEELING_WEEKS_TUNABLES, awakeFeelingCounts, feelingWeeks } from "./feeling-weeks.js";
 // The wake's "Last night:" line (2026-10-25, wake polish).
 export { NIGHT_LINE_CHANGES, NIGHT_LINE_HEAD, NIGHT_LINE_READ, NIGHT_LINE_STALE_DAYS, NIGHT_OF_HEAD, nightChangeWords, nightLine, nightOf } from "./night-line.js";
@@ -2806,7 +2806,7 @@ export class Dreams {
    * settled it since. The journal stays, marked undone. Idempotent: a change
    * already undone is skipped.
    */
-  undo(id: string): { ok: boolean; reason: string; reversed: number; kept: number } {
+  undo(id: string): { ok: boolean; reason: string; reversed: number; kept: number; cards?: CardsUndone } {
     if (this.ctx.observer) return { ok: false, reason: "observer", reversed: 0, kept: 0 };
     const dream = this.store.dream(id);
     if (dream === undefined) return { ok: false, reason: "unknown-dream", reversed: 0, kept: 0 };
@@ -2947,9 +2947,11 @@ export class Dreams {
     }
     this.store.retractDreamReturns(id);
     this.store.retractDreamNominations(id);
+    // THE SAME NIGHT'S PERSON CARDS go back with it (`cards.ts`), when it wrote any.
+    const cards = undoCardsNight(this.store, { dream: id });
     this.store.updateDream(id, { state: "undone" });
-    this.record(DREAM_UNDONE_EVENT, id, { reversed, kept });
-    return { ok: true, reason: kept > 0 ? "undone-except-moved-on" : "undone", reversed, kept };
+    this.record(DREAM_UNDONE_EVENT, id, { reversed, kept, ...(cards === null ? {} : { cards: cards.people }) });
+    return { ok: true, reason: kept > 0 ? "undone-except-moved-on" : "undone", reversed, kept, ...(cards === null ? {} : { cards }) };
   }
 
   /**

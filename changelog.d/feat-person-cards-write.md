@@ -4,4 +4,5 @@
   mind first. Nothing told in confidence, or with a condition on who may hear it, goes on a card. A
   later "don't repeat what I told you yesterday" takes yesterday's facts off until a night has read it. If a
   memory behind a fact is corrected or deleted, the fact goes too, until a night has looked again.
-  Nothing shows the cards yet.
+  Undoing a night's dream puts its cards back as they were; `counterparts dream --undo-cards` does it for
+  the cards alone.

@@ -6,7 +6,7 @@ import { joinStillStands } from "../../core/dream/project-ask.js";
 import { RECALL_MAX_IDS } from "./deliberate.js";
 import { ID_KEYS } from "../../core/fit/index.js";
 import type { AliasMap } from "../../core/fit/index.js";
-import { DREAMING_SETTINGS, NIGHT_RUN_FINISHES, applyTagsAnswer, askTags, nightNext, nightOrder, renderTagsBundle } from "../../core/dream/index.js";
+import { DREAMING_SETTINGS, NIGHT_RUN_FINISHES, applyTagsAnswer, askTags, cardsUndoneLine, nightNext, nightOrder, renderTagsBundle } from "../../core/dream/index.js";
 import type { DreamingSetting, NightPart } from "../../core/dream/index.js";
 import {
   NIGHT_WRITER_TOOL,
@@ -143,7 +143,7 @@ export function dreamTool(server: McpServer, args: Record<string, unknown>): Too
             dream: id,
             reversed: out.reversed,
             kept: out.kept,
-            said: `${out.reversed === 0 ? "That dream had nothing left to reverse; it is marked undone." : `Undone: ${String(out.reversed)} change${out.reversed === 1 ? "" : "s"} reversed — merged memories are back as they were, its links and gists are gone.`}${kept} Its journal entry stays, as a record that it happened.`,
+            said: `${out.reversed === 0 ? "That dream had nothing left to reverse; it is marked undone." : `Undone: ${String(out.reversed)} change${out.reversed === 1 ? "" : "s"} reversed — merged memories are back as they were, its links and gists are gone.`}${out.cards === undefined ? "" : ` ${cardsUndoneLine(out.cards)}`}${kept} Its journal entry stays, as a record that it happened.`,
           },
           false,
         );

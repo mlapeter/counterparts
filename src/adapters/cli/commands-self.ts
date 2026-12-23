@@ -23,7 +23,7 @@ import { dreamingSettingWords, dreamShowLines, dreamListLines, coreListLines } f
 import { settleListLines } from "./settle.js";
 import { reoweCommand, catchUpCommand } from "./catch-up.js";
 import { setCardsWriting } from "../../core/person-card.js";
-import { DREAMING_SETTINGS, NIGHT_RUN_FINISHES, undoTagNight } from "../../core/dream/index.js";
+import { DREAMING_SETTINGS, NIGHT_RUN_FINISHES, cardsUndoneLine, undoCardsNight, undoTagNight } from "../../core/dream/index.js";
 import { EXIT, openCounterpart, openRefusalLine, hostConfigFor } from "./commands-shared.js";
 import type { Io, Parsed, RunOptions } from "./commands-shared.js";
 
@@ -49,7 +49,7 @@ export function dreamCommand(dir: string, io: Io, parsed: Parsed, observer: bool
   const cards = parsed.flags["cards"];
   if (cards !== undefined) {
     // PERSON CARDS, WRITTEN OR NOT (2026-12-23, an experiment; `core/person-card.ts`).
-    if (typeof show === "string" || undo || setting !== undefined || parsed.flags["undo-tags"] !== undefined || parsed.flags["undo-twins"] !== undefined || parsed.flags["list"] === true || parsed.flags["all"] === true) {
+    if (typeof show === "string" || undo || setting !== undefined || parsed.flags["undo-tags"] !== undefined || parsed.flags["undo-twins"] !== undefined || parsed.flags["undo-cards"] !== undefined || parsed.flags["list"] === true || parsed.flags["all"] === true) {
       io.err("refused: --cards is one thing to do on its own. Pass it alone.");
       return EXIT.usage;
     }
@@ -116,6 +116,31 @@ export function dreamCommand(dir: string, io: Io, parsed: Parsed, observer: bool
       // The cost, said plainly (review of #593), and what stays.
       io.out("  The cost: each name is held by two cards again, so a new memory naming it links to neither, and the night will not merge them again.");
       io.out("  The links the night gave the older card (memories that named it while the twins lived) stay: they are true.");
+      return EXIT.ok;
+    } finally {
+      counterpart.close();
+    }
+  }
+  if (parsed.flags["undo-cards"] !== undefined) {
+    // A NIGHT'S PERSON CARDS TAKEN BACK (2026-12-23), for a night with no dream to undo: the newest standing, or the run named.
+    if (typeof show === "string" || undo || setting !== undefined || parsed.flags["undo-tags"] !== undefined || parsed.flags["list"] === true || parsed.flags["all"] === true) {
+      io.err("refused: --undo-cards is one thing to do on its own. Pass it alone.");
+      return EXIT.usage;
+    }
+    if (observer) {
+      io.err("refused: this console is an observer; it reads and changes nothing. Nothing was undone.");
+      return EXIT.refused;
+    }
+    const run = parsed.positional[0];
+    const counterpart = openCounterpart(dir, observer);
+    try {
+      const out = undoCardsNight(counterpart.store, run === undefined ? {} : { run });
+      if (out === null) {
+        io.err(`refused: no night's person cards ${run === undefined ? "are" : `${run} is`} on record that ${run === undefined ? "have" : "has"} not been taken back already. Nothing was undone.`);
+        return EXIT.refused;
+      }
+      io.out(cardsUndoneLine(out));
+      io.out("  What that night called a confidence stays one, and the memories it read will be read again.");
       return EXIT.ok;
     } finally {
       counterpart.close();
@@ -205,6 +230,7 @@ export function dreamCommand(dir: string, io: Io, parsed: Parsed, observer: bool
           : `Undid dream ${undoId}: ${String(out.reversed)} ${out.reversed === 1 ? "change" : "changes"} reversed.`,
       );
       io.out("  Merged memories are back as they were, its links and gists are gone, and its replays and nominations were taken back.");
+      if (out.cards !== undefined) io.out(`  ${cardsUndoneLine(out.cards)}`);
       if (out.kept > 0) {
         io.out(
           `  ${String(out.kept)} ${out.kept === 1 ? "merge was" : "merges were"} left as ${out.kept === 1 ? "it is" : "they are"}: the merged memory has changed since (revised, merged again, or removed), and bringing its originals back would duplicate it.`,

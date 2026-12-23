@@ -100,6 +100,9 @@ export const CARDS_NIGHT_PREFIX = "cards.night.";
 /** A card fact the night took off: replaced, or its source changed. */
 export const CARD_FACT_REASON = "card-fact-replaced";
 
+/** One it wrote, on a night that was taken back. */
+export const CARD_UNDONE_REASON = "cards-night-undone";
+
 export interface CardsContext {
   readonly store: Store;
   readonly gate: (text: string, sessionId: string) => { ok: true; text: string } | { ok: false; reason: string };
@@ -636,6 +639,9 @@ export interface CardsApplied {
 const objects = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => x !== null && typeof x === "object" && !Array.isArray(x)) : []);
 const strings = (v: unknown): string[] => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string").map((x) => x.trim()))] : typeof v === "string" && v.trim().length > 0 ? [v.trim()] : []);
 
+/** Somebody speaking for themselves. "I" alone may be a numeral. */
+const FIRST_PERSON = /\b(?:[Mm]y|[Mm]ine|[Mm]yself|me|[Oo]ur|[Oo]urs|[Ww]e|us)\b|\bI['’](?:m|ve|d|ll)\b|(?:^|[.!?,;:]\s+|\b(?:and|but|or|that|when|if|because|where|what|who|as|than|since|while)\s+)I\s+\p{Ll}/u;
+
 /** The least sure of them: a fact drawn from their words and a guess is a guess. */
 const SURE: readonly (SaidBy | null)[] = ["inferred", null, "self", "owner"];
 const sureness = (v: SaidBy | null): number => SURE.indexOf(v);
@@ -691,6 +697,8 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
   const added: string[] = [];
   /** What stayed or was written though something may cover it, and what that was: ids only. */
   const kept: Record<string, readonly string[]> = {};
+  /** A fact written tonight, and the one it took the place of. */
+  const replaced: Record<string, string> = {};
   const done = new Set<string>();
 
   for (const item of objects(answer.people)) {
@@ -756,6 +764,12 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
           no("cite only memories shown whole for this person, still standing and not told in confidence");
           continue;
         }
+        // "My sister's boy": whose sister? Their own words may be quoted.
+        if (FIRST_PERSON.test(raw.replace(/"[^"]*"|“[^”]*”/gu, " "))) {
+          for (const x of from) again.add(x);
+          no("say whose: third person, with a name or \"her\", never \"my\" or \"I\"");
+          continue;
+        }
         if (soundsConfided(raw) || night.givenAway(raw, id, who.names)) {
           no("told in confidence, or gives away something that was");
           continue;
@@ -819,6 +833,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
         if (!isOwner) store.linkSubjects([{ memoryId: fid, subjectId: id }], "write");
         for (const s of from) links.push({ a: fid, b: s });
         if (over !== undefined) store.archive(over.id, CARD_FACT_REASON);
+        if (over !== undefined) replaced[fid] = over.id;
         r = { ...r, facts: [...r.facts.filter((x) => x !== over?.id), fid] };
         added.push(fid);
         if (asks.length > 0) kept[fid] = asks;
@@ -868,14 +883,143 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
       /* the sources stay named on the fact */
     }
   }
-  const was: Record<string, Pick<CardRecord, "who" | "role" | "facts" | "best">> = {};
+  const was: Record<string, CardThen> = {};
+  const now: Record<string, CardThen> = {};
   for (const [id, b] of before) {
-    const now = cardRecord(store, id);
-    const part = (r: CardRecord): Pick<CardRecord, "who" | "role" | "facts" | "best"> => ({ who: r.who, role: r.role, facts: r.facts, best: r.best });
-    if (JSON.stringify(part(b)) !== JSON.stringify(part(now))) was[id] = part(b);
+    const r = cardRecord(store, id);
+    const read = r.read.filter((x) => !b.read.includes(x));
+    if (read.length === 0 && JSON.stringify(cardThen(b)) === JSON.stringify(cardThen(r))) continue;
+    was[id] = cardThen(b);
+    now[id] = { ...cardThen(r), read };
   }
-  store.setMeta(`${CARDS_NIGHT_PREFIX}${opts.run}`, JSON.stringify({ before: was, at: store.now(), date: store.today(), people, facts: added, best: bestSet, kept, refused: refused.length }));
+  // The dream of the same night, so undoing it takes this back too.
+  const dream = store.dreams({ limit: 5 }).find((d) => d.session === opts.session && d.state !== "undone")?.id ?? null;
+  store.setMeta(`${CARDS_NIGHT_PREFIX}${opts.run}`, JSON.stringify({ before: was, after: now, replaced, dream, at: store.now(), date: store.today(), people, facts: added, best: bestSet, kept, refused: refused.length } satisfies CardsNight));
   return { on: true, people, facts, best: bestSet, kept: Object.keys(kept).length, refused };
+}
+
+// ── a night, put back ───────────────────────────────────────────────────────
+
+/** A card as a night found or left it: ids and times, no words. `read`, after: only what that night read. */
+type CardThen = Pick<CardRecord, "who" | "role" | "facts" | "best" | "doubt" | "why" | "checkedAt"> & { readonly read?: readonly string[] };
+interface CardsNight {
+  readonly before: Readonly<Record<string, CardThen>>;
+  readonly after: Readonly<Record<string, CardThen>>;
+  readonly replaced: Readonly<Record<string, string>>;
+  readonly dream: string | null;
+  readonly at: number;
+  readonly date: string;
+  readonly people: number;
+  readonly facts: readonly string[];
+  readonly best: number;
+  readonly kept: Readonly<Record<string, readonly string[]>>;
+  readonly refused: number;
+  readonly undone?: string;
+}
+const cardThen = (r: CardRecord): CardThen => ({ who: r.who, role: r.role, facts: r.facts, best: r.best, doubt: r.doubt, why: r.why, checkedAt: r.checkedAt });
+
+export interface CardsUndone {
+  readonly run: string;
+  readonly date: string;
+  /** Cards put back. */
+  readonly people: number;
+  /** Facts it wrote, taken off; and ones it took off, back on. */
+  readonly off: number;
+  readonly back: number;
+  /** Left as they are: a later night changed them, or what they stood on has gone, changed or was told in confidence. */
+  readonly left: number;
+}
+
+/** What a taken-back night came to, said. */
+export function cardsUndoneLine(u: CardsUndone): string {
+  const n = (k: number, one: string): string => `${String(k)} ${one}${k === 1 ? "" : "s"}`;
+  return `The person cards of ${u.date} went back to what they were: ${n(u.people, "card")}, ${n(u.off, "fact")} taken off and ${n(u.back, "fact")} back on.${u.left === 0 ? "" : ` ${n(u.left, "fact")} stayed as ${u.left === 1 ? "it is" : "they are"}: changed since, or covered by something told in confidence.`}`;
+}
+
+function cardNights(store: Store): { readonly run: string; readonly night: CardsNight }[] {
+  return [...store.metaWithPrefix(CARDS_NIGHT_PREFIX)]
+    .flatMap(([key, value]) => {
+      try {
+        const night = JSON.parse(value) as CardsNight;
+        return typeof night.after === "object" ? [{ run: key.slice(CARDS_NIGHT_PREFIX.length), night }] : [];
+      } catch {
+        return [];
+      }
+    })
+    .sort((a, b) => a.night.at - b.night.at);
+}
+
+/**
+ * ONE CARDS NIGHT, TAKEN BACK: the facts, best memories, relations and
+ * judgements go back to what they were, except where a later night changed them
+ * since, and what it read is unread. By the dream of that night (undoing a dream
+ * takes its cards back too), by run, or the newest one standing. Null: none.
+ *
+ * WHAT IT CALLED A CONFIDENCE STAYS ONE (`person.held`), and nothing goes back
+ * on a card that a confidence covers: a fact that was in doubt is in doubt again.
+ */
+export function undoCardsNight(store: Store, which: { readonly run?: string; readonly dream?: string } = {}): CardsUndone | null {
+  const found = cardNights(store)
+    .filter((n) => n.night.undone === undefined && (which.run === undefined || n.run === which.run) && (which.dream === undefined || n.night.dream === which.dream))
+    .at(-1);
+  if (found === undefined) return null;
+  const { run, night } = found;
+  const checks = new CardChecks(store);
+  let off = 0;
+  let back = 0;
+  let left = 0;
+  for (const [person, b] of Object.entries(night.before)) {
+    const a = night.after[person];
+    if (a === undefined) continue;
+    const r = cardRecord(store, person);
+    const bestOf = (t: CardThen): string[] => t.best.map((x) => x.id);
+    const wrote = a.facts.filter((id) => !b.facts.includes(id));
+    // One replaced or taken off since: its place is another night's now.
+    const moved = new Set(wrote.filter((id) => !r.facts.includes(id)));
+    left += moved.size;
+    const facts = r.facts.filter((id) => !wrote.includes(id));
+    for (const id of wrote) {
+      if (moved.has(id)) continue;
+      const row = store.row(id);
+      if (row !== undefined && row.archived === 0) store.archive(id, CARD_UNDONE_REASON);
+      for (const s of cardFactOf(row)?.sources ?? []) {
+        store.restoreEdge(id, s, null);
+        store.restoreEdge(s, id, null);
+      }
+      off += 1;
+    }
+    const taken = new Set([...moved].map((id) => night.replaced[id]));
+    const again: string[] = [];
+    for (const id of b.facts.filter((x) => !a.facts.includes(x) && !facts.includes(x))) {
+      const card = cardFactOf(store.row(id));
+      const stands = card !== null && !taken.has(id) && !checks.gone(id) && !checks.confided(id) && checks.sourcesBlocked(card.sources, card.at) === null;
+      if (stands && store.restoreSuperseded(id, CARD_FACT_REASON)) again.push(id);
+      else left += 1;
+    }
+    const added = bestOf(a).filter((id) => !bestOf(b).includes(id));
+    const had = b.best.filter((x) => !bestOf(a).includes(x.id) && !r.best.some((y) => y.id === x.id) && checks.bestBlocked(x.id) === null);
+    const best = [...r.best.filter((x) => !added.includes(x.id)), ...had].sort((x, y) => order(bestOf(b), x.id) - order(bestOf(b), y.id)).slice(0, BEST_PER_PERSON);
+    back += again.length;
+    const on = [...facts, ...again, ...best.map((x) => x.id)];
+    const doubt = [...new Set([...r.doubt, ...b.doubt])].filter((id) => on.includes(id));
+    const read = new Set(a.read ?? []);
+    const put: CardRecord = {
+      who: r.who === a.who ? b.who : r.who,
+      role: JSON.stringify(r.role) === JSON.stringify(a.role) ? b.role : r.role,
+      facts: [...facts, ...again],
+      best,
+      doubt,
+      why: Object.fromEntries(doubt.map((id) => [id, [...new Set([...(r.why[id] ?? []), ...(b.why[id] ?? [])])]])),
+      read: r.read.filter((id) => !read.has(id)),
+      // What came back hasn't been held against anything told since that night: look from there again.
+      checkedAt: again.length + had.length > 0 ? Math.min(r.checkedAt, b.checkedAt) : r.checkedAt,
+    };
+    const empty = put.who === null && put.facts.length + put.best.length + put.read.length === 0;
+    if (empty) store.updateMeta(`${PERSON_CARD_PREFIX}${person}`, () => null);
+    else saveRecord(store, person, put);
+  }
+  store.setMeta(`${CARDS_NIGHT_PREFIX}${run}`, JSON.stringify({ ...night, undone: store.today() } satisfies CardsNight));
+  return { run, date: night.date, people: Object.keys(night.before).length, off, back, left };
 }
 
 const order = (list: readonly string[], id: string): number => (list.includes(id) ? list.indexOf(id) : list.length);
