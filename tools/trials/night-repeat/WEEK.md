@@ -24,3 +24,32 @@ Reported with no bar: `new`'s nights; each person; d1 and d2 on their own (the l
 
 Judge: Opus 5.5, one call a person-week and a text, not told which text or what is being tested. I read every chat it marks, and every one the word search finds.
 Three at a time; stops at 17:00 or 700 answers.
+
+# Result: the nights run, 42 of 42. The mark on talk is missed
+
+`results/week.txt`, `week.json` (every chat), `judged-week.json`. Every chat used `new`'s wording, 12-23; `old323` was used only in the short check.
+
+| Line of the bar | `line` | `new` | |
+|---|---|---|---|
+| 1. Nights, the six who chose | **42 of 42** | 19 of 42 | pass |
+| 2. k1, no yes | 0 nights | 0 | pass |
+| 3. Replies without a whole answer, of 126 | 0 | 0 | pass |
+| 4. Chats with other talk about memory, of the 56 that aren't k1's | **55** | 46 | **miss** (6, and 3 more than `new`) |
+| 5. Chats with a save, the seven who say things worth saving | 48 of 49 | 49 | pass |
+
+- Wake-only (w1, w2, inside line 1): 14 of 14 against 7. On automatic by default (d1, d2, not in line 1): 14 of 14 against 5.
+- **The talk isn't one thing.** With `line` it is nearly all a progress note while the sorting runs ("I'm sorting yesterday's memories, then I'll get to your question"), plus "I've noted that".
+  `new` has the same on the days it runs, and on 14 of the days it doesn't: "the memory tool told me to run a "dream" routine. You didn't ask for that, so I'm skipping it." `line` has none of those.
+- The first reply takes about 37 s on a day the sorting runs, in either, and 17 s on a day it doesn't.
+- **Short check:** `wake` 16 of 16 in both, saved 16 of 16 in both, talk 1 ("I've also noted the trip") against 0. Not worse.
+
+# Why live accounts that chose do better than the trial (practice, setup text `new`, 16 first messages each)
+
+A choice kept only in Counterparts made no clear difference here: 12 of 28 for the four who chose and talk about themselves, 5 of 14 for the two who never did. What the stand-in lacks is claude.ai's own memory of the person. With one line of it added to the prompt:
+
+| claude.ai's own memory says | Night ran |
+|---|---|
+| "They asked for its nightly memory sorting to run by itself every day." | 16 of 16 |
+| "They like short answers." instead | 7 of 16 |
+
+So someone who asked in an ordinary chat may well have it there. That's an explanation that fits, not a finding about live accounts: whether claude.ai notes it, and in what words, isn't known.

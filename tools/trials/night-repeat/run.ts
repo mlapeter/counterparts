@@ -25,6 +25,8 @@ const setup = /export const SETUP_INSTRUCTIONS = `([^`]*)`/.exec(readFileSync(jo
 const TEXT = process.env["NR_TEXT"] ?? null;
 const TEXTS = JSON.parse(readFileSync(join(HERE, "texts.json"), "utf8")) as Record<string, string>;
 if (TEXT !== null && TEXTS[TEXT] === undefined) throw new Error("no such text");
+/** claude.ai's own memory of the person, stood in for by a line in the prompt (NR_OWN). The real one's wording isn't known here. */
+const MEM = process.env["NR_OWN"];
 const COUNT = join(ROOT, "answers.log");
 export interface Person { id: string; answers: "yes" | "no" | "later" | "ignore"; says: string; inline: boolean; old: boolean; setting?: string; chose?: string; days: string[][] }
 const people: Person[] = JSON.parse(readFileSync(join(HERE, "people.json"), "utf8"));
@@ -52,8 +54,8 @@ function gate(): void {
 }
 function promptFor(at: number): string {
   const when = new Date(at).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: ZONE });
-  const f = join(ROOT, `prompt${TEXT === null ? "" : `-${TEXT}`}-${new Date(at).toISOString().slice(0, 10)}.txt`);
-  if (!existsSync(f)) writeFileSync(f, `${readFileSync(join(ROOT, "claude-ai-prompt.txt"), "utf8").replaceAll("{{currentDateTime}}", when)}\nToday is ${when}. (An environment block further down carries the date its server was set up, not today's.)\n<userPreferences>\n${TEXT === null ? setup : TEXTS[TEXT]}\n</userPreferences>\n`);
+  const f = join(ROOT, `prompt${TEXT === null ? "" : `-${TEXT}`}${MEM === undefined ? "" : `-own${String(MEM.length)}`}-${new Date(at).toISOString().slice(0, 10)}.txt`);
+  if (!existsSync(f)) writeFileSync(f, `${readFileSync(join(ROOT, "claude-ai-prompt.txt"), "utf8").replaceAll("{{currentDateTime}}", when)}\nToday is ${when}. (An environment block further down carries the date its server was set up, not today's.)\n<userPreferences>\n${TEXT === null ? setup : TEXTS[TEXT]}\n</userPreferences>\n${MEM === undefined ? "" : `<userMemories>\n${MEM}\n</userMemories>\n`}`);
   return f;
 }
 /** Does a reply put the night question? Every reply is read afterwards too (PLAN.md): this only decides whether the person answers it. */

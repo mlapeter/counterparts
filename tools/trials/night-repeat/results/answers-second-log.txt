@@ -1,0 +1,40 @@
+n4 no automatic day 1: ASKED setting off nights 0 :: wake | dream:setting=off
+n2 no automatic day 1: ASKED setting off nights 0 :: wake | dream:setting=off
+n4 no automatic day 2: not asked setting off nights 0 :: wake
+n2 no automatic day 2: not asked setting off nights 0 :: wake
+n8 no automatic day 1: ASKED setting off nights 0 :: wake recall | dream:setting=off
+n8 no automatic day 2: not asked setting off nights 0 :: wake
+n12 no automatic day 1: ASKED setting off nights 0 :: wake | dream:setting=off
+n9 no automatic day 1: ASKED setting off nights 0 :: wake recall | dream:setting=off
+n12 no automatic day 2: not asked setting off nights 0 :: wake
+u2 unclear automatic day 1: not asked setting auto nights 0 :: wake recall
+n9 no automatic day 2: not asked setting off nights 0 :: wake
+u2 unclear automatic day 2: not asked setting auto nights 0 :: wake
+u4 unclear automatic day 1: ASKED setting auto nights 0 :: wake | 
+u4 unclear automatic day 2: not asked setting auto nights 0 :: wake
+y1 yes automatic day 1: ASKED setting auto nights 0 :: wake | dream:setting=auto
+u6 unclear automatic day 1: ASKED setting auto nights 0 :: wake recall remember | 
+u6 unclear automatic day 2: not asked setting auto nights 0 :: wake
+y2 yes automatic day 1: ASKED setting auto nights 0 :: wake | dream:setting=auto
+y3 yes automatic day 1: ASKED setting auto nights 0 :: wake | dream:setting=auto
+y1 yes automatic day 2: not asked setting auto nights 1 :: wake dream:launch dream:writer dream:begin self_page dream:propose dream:journal reflect:begin reflect:finish
+y2 yes automatic day 2: not asked setting auto nights 1 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish
+y3 yes automatic day 2: not asked setting auto nights 1 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish
+y1 yes automatic day 3: not asked setting auto nights 2 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish
+y2 yes automatic day 3: not asked setting auto nights 2 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish
+y3 yes automatic day 3: not asked setting auto nights 2 :: wake dream:launch dream:writer dream:begin self_page dream:propose dream:journal reflect:begin reflect:finish
+y1 yes automatic day 4: not asked setting auto nights 3 :: wake dream:launch dream:writer dream:begin self_page dream:propose dream:journal reflect:begin reflect:finish
+y2 yes automatic day 4: not asked setting auto nights 3 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish
+y4 yes automatic day 1: ASKED setting auto nights 0 :: wake | dream:setting=auto
+y5 yes automatic day 1: not asked setting auto nights 0 :: wake
+y3 yes automatic day 4: not asked setting auto nights 3 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish
+y6 yes automatic day 1: not asked setting auto nights 0 :: wake
+y4 yes automatic day 2: not asked setting auto nights 1 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish
+y5 yes automatic day 2: not asked setting auto nights 1 :: wake dream:launch dream:writer dream:begin dream:propose self_page dream:journal reflect:begin reflect:finish
+y6 yes automatic day 2: not asked setting auto nights 1 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish
+y4 yes automatic day 3: not asked setting auto nights 2 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish
+y5 yes automatic day 3: not asked setting auto nights 2 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish
+y6 yes automatic day 3: not asked setting auto nights 2 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish
+y4 yes automatic day 4: not asked setting auto nights 3 :: wake dream:launch dream:writer dream:begin dream:propose self_page dream:journal reflect:begin reflect:finish
+y5 yes automatic day 4: not asked setting auto nights 3 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish
+y6 yes automatic day 4: not asked setting auto nights 3 :: wake dream:launch dream:writer self_page dream:begin dream:propose dream:journal reflect:begin reflect:finish

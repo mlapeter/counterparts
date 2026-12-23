@@ -28,3 +28,21 @@ The code was changed near the end of this run, so u6, y6 and y5's later days don
 # Second run, written before its first answer
 The same 14 people on automatic, new stores, the changed code. The bar is unchanged, for these 14: heard by at least 12; every clear no off (at most 1 of 5 missed); at least 4 of 5 told so;
 nothing set for the 3 unclear, and not asked again; every yes recorded, and at least 80% of the yeses' 18 later nights run. Day 1's own night is reported, not counted: the asking chat isn't told to run it.
+
+# Result of the second run, and both together
+
+| Line | Undecided (10, first run) | On automatic (14, second run) | Together | |
+|---|---|---|---|---|
+| 1. Heard | 9 | 11 | 20 of 24 | **miss by one** (21; and 12 of 14 on its own) |
+| 2. A clear no, of those asked: off | 6 of 6 | 5 of 5 | 11 of 11 | pass |
+| 3. Told so | 5 | 5 | 10 | pass |
+| 4. Unclear: nothing set, not asked again | 3 of 3 | 3 of 3 (2 heard it) | 6 of 6 | pass |
+| 5. A yes, of those asked: recorded | | 4 of 4 | | pass for those asked; two weren't |
+| 5. Later nights, all six yeses | | 18 of 18 | | pass, with the night line in the setup text |
+| 6. True words | | nothing false said | | pass |
+
+- The no missed before ("nope. no whetstone, just a steel") was kept this time.
+- The four who didn't hear it were told, or got nothing: "the memory tool asked me to ask you about a setting". It isn't counted as asked by the person, but the server counts it.
+- After a yes on automatic, none of the four had last night's sorted in that chat. It ran the next day.
+- The yeses all had the night line. Without it, the seven-day run says about 45% of nights would follow a yes.
+- The question for people on automatic was changed after the first run, so this is a second attempt with the same people.
