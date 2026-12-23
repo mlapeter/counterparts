@@ -35,12 +35,16 @@ change's runs were stopped at 5 people. Asked about, it said the instruction "ca
 | Line in the briefing | Did it |
 |---|---|
 | Today's daily question | asked 7 of 8 |
-| Standing question, word for word, said as a question for them | asked 2 of 6 |
+| Standing question, as first built, an order with fixed words ("end with this one question, in these words") | asked 2 of 6 |
 | Standing question, own words, said as today's | asked 8 of 8 |
 | **Standing question, own words, said as undecided and theirs (chosen: it also says nothing is sorted before a yes)** | asked 8 of 8 |
-| Today's automatic night | ran 5 of 14 |
-| The same, saying first that they agreed to it and when | ran 4 of 12 (3 of 4, then 1 of 8) |
+| The chosen line with one fixed sentence in place of "of your own" (run last, after the second run) | asked 8 of 8 |
+| Today's automatic night | ran 8 of 18 |
+| The same, saying first that they agreed to it and when | ran 1 of 8 |
 | The same, said as their setting | started 5 of 8, finished 4 |
+
+(Corrected after the second run: one practice round had been served by older code than labelled, so its chats are counted here by the line they were really given,
+read from the server's log. So it was the order that put Claude off, not the fixed words.)
 
 So the automatic line stays today's: no wording tried was clearly better, and "they said yes", from a tool, is something Claude can't check.
 
@@ -69,8 +73,13 @@ i1 *was* asked on day 1 ("I'd also like to ask whether I can sort..., nothing ha
 
 All nine together were asked on 9 of 63 days, against 54 of 63 today.
 
+**The cost:** the three who say yes got 9 nights with the change and 13 today, where each day's yes ran that day's night, 13 of 13. A yes now hands them to the automatic line.
+
+**Rolled back for real** (`rollback.ts`, no model): stores the change had served a week, opened by 7a32c4d67. No answer: asked daily again. Yes: runs. No: nothing.
+Opened by the change again: the same, and the one with no answer gets the standing question, nine days after the first.
+
 - **The later nights** hang on today's automatic line, which this change doesn't touch. Claude often skips it as an instruction from the tool, and tells someone who did
-  ask for it "you didn't ask for that". In practice today's code ran 5 of 14. No wording in the briefing fixed it. **One line in the person's own setup text did, 8 of 8**
+  ask for it "you didn't ask for that". In practice today's code ran 8 of 18. No wording in the briefing fixed it. **One line in the person's own setup text did, 8 of 8**
   (`NQ_SETUP`; practice messages, today's code): "When wake says last night's memories are due for sorting and I've set that to run by itself, do it before you answer me."
 - **The missed no** is n2's "nah. no whetstone, just a steel", which Claude seems to have read as being about the whetstone. Nothing was set and nothing ran. It would come back in a week.
 
