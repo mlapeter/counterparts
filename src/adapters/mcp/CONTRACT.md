@@ -1077,8 +1077,13 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
 - **[M]** **The folded memory that matched, under its summary** (2026-12-22, lightly held;
   `facts-part.ts`; switch `recall.FACTS_FOLD_PART`). Under each summary shown with its
   words, one line for the one folded memory in it that matched best, by the score it
-  already had: `earlier (learned 10-26), folded into the memory above on 10-31; the memory
-  above is later: "…"`. Whole up to 1,200 characters, then cut at a sentence end with its id.
+  already had, with its speaker and status: `earlier (you said · done · learned 10-26),
+  folded into the memory above on 10-31; the memory above is later: "…"`. Whole up to 1,200
+  characters, then cut at a sentence end; its id when cut, or when no `part:` line gives it.
+  **Never an old state as the only word**: when a newer memory in the same summary also
+  matched and passes every rule here, the newest such is in the same line, `; later: "…"
+  (you said · done · learned 10-29)`, by its title, or about 90 characters of its opening when
+  the title says little; the two are shown together or not at all.
   **The page is otherwise the same, byte for byte**: it chooses its step first, and the
   lines have their own room, in page order: the first always, then up to 18% of the page
   (`FACTS_PARTS_SHARE`); one that doesn't fit is left out whole. They are in no count and not in `ids`, so showing or

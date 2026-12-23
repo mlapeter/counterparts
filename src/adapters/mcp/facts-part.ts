@@ -107,7 +107,7 @@ export function partFinder(input: PartInput): (summary: string, matched: Readonl
       doubted.add(p.a);
       doubted.add(p.b);
     }
-    if (p.over === null || p.holds === null || (p.how !== "changed" && p.how !== "corrected")) continue;
+    if (p.over === null || p.holds === null) continue;
     if (!isFoldPair(p)) replaced.add(p.over);
     else folds.set(p.over, [...(folds.get(p.over) ?? []), p]);
   }
@@ -192,7 +192,7 @@ export function partFinder(input: PartInput): (summary: string, matched: Readonl
       const over = input.read(summary);
       const born = (id: string): number => rows.get(id)?.created_at ?? 0;
       const newest = (a: string, b: string): number => born(b) - born(a) || (a < b ? -1 : 1);
-      const best = [...matched].sort(([a, x], [b, y]) => y - x || newest(a, b));
+      const best = [...matched].sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1));
       for (const [id] of best) {
         const row = rows.get(id);
         const steps = passes(id, summary);

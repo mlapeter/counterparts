@@ -206,14 +206,14 @@ describe("the folded memory that matched", () => {
   });
 
   for (const newerFirst of [false, true]) {
-    test(`two that match alike: the newer (gathered ${newerFirst ? "first" : "last"})`, async () => {
+    test(`two that match alike: the newer is named (gathered ${newerFirst ? "first" : "last"})`, async () => {
       const a = adapter();
       on("2026-10-26");
       const broken = await save(a, "Boiler is broken", "The boiler is broken now, says the whole of the glasshouse crew.");
       on("2026-10-29");
       const mended = await save(a, "Boiler is mended", "The boiler is mended now, says the whole of the glasshouse crew.");
       await foldAgain(a, newerFirst ? [mended, broken] : [broken, mended], "The boiler, end of October", "The crew has seen to it, and that was that.");
-      expect(linesOf(await ask(a, "how do things stand with the boiler?"))[0]).toContain("is mended now");
+      expect(linesOf(await ask(a, "how do things stand with the boiler?"))[0]).toContain(`later: "The boiler is mended now`);
     });
   }
 
@@ -481,6 +481,42 @@ describe("the rest of the page", () => {
     expect(shows(t, VALVE)).toBe(true);
   });
 
+  describe("weak or not, by the bar its summary met", () => {
+    const CHIMNEY = "Chimney flue swept with the long brush, ladder and lantern.";
+    const ASKED = "chimney flue brush ladder lantern swept door";
+    /** "door" is in many memories, so it weighs little beside the rest of the question. */
+    const painted = async (a: Adapter, day: string): Promise<string> => {
+      for (let i = 0; i < 45; i++) a.counterpart.store.put({ type: "memory", kind: "fact", body: `Note ${String(i)} about a door numbered ${String(i)}.` });
+      return save(a, "Painted", "The door was painted green in spring.", { occurredOn: day });
+    };
+
+    test("inside a window: a stronger match outside it doesn't count", async () => {
+      const a = adapter();
+      await foldAgain(a, [await painted(a, "2026-10-28")], "The door", "The door was seen to.", { occurredOn: "2026-10-28" });
+      await save(a, "Chimney flue and brush", CHIMNEY, { occurredOn: "2026-09-01" });
+      expect(shows(await ask(a, `${ASKED} on 2026-10-28`), "painted green")).toBe(true);
+    });
+
+    test("in the block from before a window: by the best of all", async () => {
+      const a = adapter();
+      const f = await foldAgain(a, [await painted(a, "2026-10-20")], "Chimney flue and brush", CHIMNEY, { occurredOn: "2026-10-20" });
+      const t = await ask(a, `${ASKED} on 2026-10-25`);
+      expect(t).toMatch(new RegExp(`from before it[^]*\\n- [^\\n]*${f}`));
+      expect(shows(t, "painted green")).toBe(false);
+    });
+
+    test("a guessed window that filtered nothing: by the best of all", async () => {
+      const a = adapter();
+      await save(a, "The greenhouse move", "The whole greenhouse moved across the yard.", { occurredOn: "2026-09-01" });
+      const f = await foldAgain(a, [await painted(a, "2026-09-01")], "The door", "The door was seen to.", { occurredOn: "2026-09-01" });
+      for (let i = 0; i < 12; i++) await save(a, `Chimney flue and brush ${String(i)}`, `${CHIMNEY} Round${String(i)} by hand${String(i)}, at bay${String(i)}.`);
+      const t = await ask(a, `${ASKED} around the greenhouse move`);
+      expect(t).toContain("so nothing was filtered by date");
+      expect(t).toContain(f);
+      expect(shows(t, "painted green")).toBe(false);
+    });
+  });
+
   test("a window still to come: nothing due after it under what was told before it", async () => {
     const a = adapter();
     const due = await save(a, "Boiler valve by the door", `${VALVE}.`, { eventDate: "2026-12-05" });
@@ -546,17 +582,19 @@ describe("never shown: something other than a fold was settled over it", () => {
     expect(linesOf(t)).toEqual([]);
   });
 
-  test("a second summary it went into was changed", async () => {
-    const a = adapter();
-    const x = await valve(a);
-    const f = await fold(a, [x, await pump(a)]);
-    const other = await foldAgain(a, [x], "The other room", "Another account of the boiler.");
-    const n = await save(a, "The other room, now", "It is empty and swept, with nothing in it.", { updates: other, how: "changed" });
-    await hold(a, n);
-    const t = await ask(a, "boiler valve brass");
-    expect(t.includes(f) || t.includes(other)).toBe(true);
-    expect(shows(t, VALVE)).toBe(false);
-  });
+  for (const how of ["changed", "corrected"]) {
+    test(`a second summary it went into was ${how}`, async () => {
+      const a = adapter();
+      const x = await valve(a);
+      const f = await fold(a, [x, await pump(a)]);
+      const other = await foldAgain(a, [x], "The other room", "Another account of the boiler.");
+      const n = await save(a, "The other room, now", "It is empty and swept, with nothing in it.", { updates: other, how });
+      await hold(a, n);
+      const t = await ask(a, "boiler valve brass");
+      expect(t.includes(f) || t.includes(other)).toBe(true);
+      expect(shows(t, VALVE)).toBe(false);
+    });
+  }
 
   test("in doubt: the older of a pair nobody has settled", async () => {
     const a = adapter();
@@ -675,6 +713,16 @@ describe("never shown: gone, closed, or not this asker's", () => {
       expect(shows(await ask(a, "boiler valve"), VALVE)).toBe(false);
     });
   }
+
+  test("what it was made from, cited as a chapter's part (id#2): shown, until that is held", async () => {
+    const a = adapter();
+    const gone = await save(a, "A private thing", "Something told in the yard, and nowhere else.");
+    const x = findable(a.counterpart.store).put({ type: "memory", kind: "fact", title: "Boiler valve by the door", body: `${VALVE}.`, source: "dreamed", meta: { cites: [`${gone}#2`] } } as never);
+    await foldAgain(a, [x, await pump(a)]);
+    expect(shows(await ask(a, "boiler valve"), VALVE)).toBe(true);
+    await hold(a, gone);
+    expect(shows(await ask(a, "boiler valve"), VALVE)).toBe(false);
+  });
 
   const off = (dir: string): void => {
     const file = scopesPath(join(root, "config.json"));
