@@ -1118,11 +1118,11 @@ const NUMBER_ABBREV = /(?:^|[\s("'“‘])No$/u;
 const DATE_ABBREV = /(?:^|[\s("'“‘])(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|Mon|Tue|Tues|Wed|Thu|Thur|Thurs|Fri|Sat|Sun)$/u;
 
 /** Not a sentence's end: the "." after an abbreviation or an initial (`dated`: a date's short name too). */
-export function abbreviationAt(s: string, dot: number, dated: boolean): boolean {
+function abbreviationAt(s: string, dot: number, dated: boolean): boolean {
   if (s[dot] !== ".") return false;
-  const before = s.slice(Math.max(0, dot - 16), dot);
+  const before = s.slice(0, dot);
   if (ABBREV_BEFORE.test(before)) return true;
-  const after = s.slice(dot + 1, dot + 16);
+  const after = s.slice(dot + 1);
   if (dated && DATE_ABBREV.test(before) && /^\s+(?:the\s+)?\d/u.test(after)) return true;
   return NUMBER_ABBREV.test(before) && /^\s+\d/u.test(after);
 }

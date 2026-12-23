@@ -146,7 +146,7 @@ import {
   HANDOFF_RESERVE_MARGIN_BYTES,
   reserveBytes,
   Handoffs,
-  laterQuote,
+  excerpt as handoffExcerpt,
   isHandoffRow,
   staleWords,
 } from "./handoff/index.js";
@@ -237,7 +237,7 @@ import type { SetDownTouched } from "./self/set-down.js";
 import { withNightLine, withTodaySoFar } from "./self/briefing.js";
 import type { WriterJournal } from "./self/writer.js";
 import { dayJournal } from "./dream/slices.js";
-import { NOTHING_CLOSED, closedToNight, isNightRow, memoryClosedTo, memoryFolder, originalsGone, reminderHeldBack } from "./dream/slices.js";
+import { NOTHING_CLOSED, closedToNight, isNightRow, memoryClosedTo, memoryFolder, reminderHeldBack } from "./dream/slices.js";
 import type { FolderOn } from "./dream/slices.js";
 import { DREAM_TUNABLES } from "./dream/tunables.js";
 import { SELF_TUNABLES } from "./self/tunables.js";
@@ -2302,7 +2302,6 @@ export class Counterpart {
       if (++tried > LATER_HERE_TRIED) return null;
       denied ??= new Set(this.store.deniedIds());
       let memory: LaterHere["memory"] = null;
-      let unquoted = false;
       let at = -Infinity;
       for (const id of this.store.list({ type: "memory", archived: false, originSession: s.session })) {
         if (denied.has(id)) continue;
@@ -2324,20 +2323,14 @@ export class Counterpart {
         if (folder === null || norm(folder) !== norm(scope)) continue;
         const born = row.created_at ?? 0;
         if (born <= at) continue;
-        // Nor one whose request about who may be told the quote would drop: the next newest, or none (2026-12-23).
-        const quote = laterQuote(row);
-        if (quote === null) {
-          unquoted = true;
-          continue;
-        }
         at = born;
-        memory = { id, ...quote };
+        memory = { id, title: row.title !== null && row.title.trim().length > 0 ? row.title : handoffExcerpt(row.body) };
       }
       // Something to show for it: words still held here, or a memory. A
       // session that only ended a turn here (nothing captured) is passed over.
-      if (!s.held && memory === null && !unquoted) continue;
+      if (!s.held && memory === null) continue;
       const zone = this.store.zone();
-      return { session: s.session, when: `${stampWords(localStamp(s.firstAt, zone))}–${stampWords(localStampAfter(s.lastAt, s.firstAt, zone))}`, memory, ...(memory === null && unquoted ? { unquoted } : {}), at: s.lastAt };
+      return { session: s.session, when: `${stampWords(localStamp(s.firstAt, zone))}–${stampWords(localStampAfter(s.lastAt, s.firstAt, zone))}`, memory, at: s.lastAt };
     }
     return null;
   }
@@ -2777,41 +2770,17 @@ export class Counterpart {
    * the assembly (`Self#assemble`) and the published bundle delivered as it is
    * (`Self#wake`, `briefing-delivery.ts#hintsForReader`). One
    * whose chapter recorded no folder (from before folders) is kept, as
-   * before: there is no folder to ask about. A store that will not answer
-   * keeps it out.
-   *
-   * ANY OTHER HINT (2026-12-23) from a folder whose setting IS READ and is not
-   * on (off, paused, observer) is kept out as well; until then it was listed in
-   * every other folder's wake (self INTERFACE-GAPS §14). By the fence's own
-   * rule (`dream/slices.ts#memoryClosedTo`): a night's row by its originals'
-   * folders, one that is gone passed over; with none left, by its own. Where the
-   * setting cannot be read, these stay: they are the person's memories, not a
-   * folder's account of its work, and most hosts' readers name no folder.
-   *
-   * WHATEVER IT IS MARKED, as "Coming up" is (#697) and a plain reminder is
-   * not (`reminderHeldBack`: the person's own is told from a closed folder).
-   * That exception was made for a reminder asked for on a real date and said
-   * once, where silence misses the day (prospective NOTES, 2026-10-30). A hint
-   * is a standing list nobody asked for, shown chat after chat, and recall
-   * still finds what it leaves out, so it takes the list's rule.
+   * before: there is no folder to ask about. Other hints are not this read's
+   * (self INTERFACE-GAPS §14). A store that will not answer keeps it out.
    */
   private hintKeptOut(id: string, here: WakeHere): boolean {
     try {
       const row = this.store.row(id);
-      if (row === undefined || row.type !== "memory") return false;
-      const norm = (s: string): string => s.trim().replace(/\/+$/, "");
-      const own = norm(here.scope ?? "");
-      if (row.source !== "episode" || !(row.origin_ref ?? "").startsWith("epi_")) {
-        const setting = here.exportsFrom;
-        if (setting === undefined) return false;
-        const on = (f: string): boolean => norm(f) === own || setting(f) === true;
-        if (memoryClosedTo(this.store, row, on)) return true;
-        if (!isNightRow(row) || !originalsGone(this.store, row)) return false;
-        const folder = this.memoryFolder(row);
-        return folder !== null && norm(folder).length > 0 && !on(folder);
-      }
+      if (row === undefined || row.type !== "memory" || row.source !== "episode" || !(row.origin_ref ?? "").startsWith("epi_")) return false;
       const folder = this.memoryFolder(row);
       if (folder === null) return false;
+      const norm = (s: string): string => s.trim().replace(/\/+$/, "");
+      const own = norm(here.scope ?? "");
       if (own.length > 0 && norm(folder) === own) return false;
       return here.exportsFrom === undefined || here.exportsFrom(folder) !== true;
     } catch {

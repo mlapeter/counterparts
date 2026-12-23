@@ -177,9 +177,9 @@ describe("GAUNTLET-R1 item 4: a ChatGPT account reads ChatGPT, not Claude", () =
     await pressDone(gpt.browser);
     const html = await (await gpt.browser.go("/account")).text();
     assert.match(html, /<h1>Your account<\/h1>/);
-    // Mike's beta note is the same for every account and names no host (GAUNTLET-R3 item 2); the delete words name ChatGPT.
-    assert.ok(text(html).includes("We store what your AI writes through Counterparts"), "the beta note, host-neutral");
-    assert.ok(text(html).includes("You can delete a single memory by asking your AI"), "the beta note, host-neutral");
+    // Mike's beta note is word for word for every account (it changes only with him); the delete words name ChatGPT.
+    assert.ok(text(html).includes("We store what Claude writes through Counterparts"), "the beta note as written");
+    assert.ok(text(html).includes("You can delete a single memory by asking Claude"), "the beta note as written");
     assert.ok(!text(html).includes("We store what ChatGPT writes"));
     assert.ok(text(html).includes("To delete a single memory, ask ChatGPT"));
     const fold = html.indexOf('<details class="cp-why" id="plugin-fold">');
@@ -190,7 +190,7 @@ describe("GAUNTLET-R1 item 4: a ChatGPT account reads ChatGPT, not Claude", () =
     await wakeAs(r, claude.access, { name: "Anthropic/ClaudeAI", version: "1.0.0" });
     await pressDone(claude.browser);
     const c = await (await claude.browser.go("/account")).text();
-    assert.ok(text(c).includes("We store what your AI writes") && text(c).includes("by asking your AI"));
+    assert.ok(text(c).includes("We store what Claude writes") && text(c).includes("by asking Claude"));
     assert.ok(!c.includes('id="plugin-fold"') && c.includes('<h2 id="plugin">'));
   });
 

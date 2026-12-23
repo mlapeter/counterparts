@@ -56,7 +56,6 @@
  */
 import type { LastHere, LaterHere } from "./last-here.js";
 import type { MemoryStatus, ProseDoc, Store } from "../store/index.js";
-import { limitsSharing } from "../excerpt.js";
 import { isKnownSession, isModelId } from "../types.js";
 
 /** The `meta.role` that makes a schema row a handoff. One per scope and session. */
@@ -789,28 +788,6 @@ export function excerpt(body: string, capBytes = HANDOFF_EXCERPT_BYTES): string 
   return cutToBytes(first, capBytes);
 }
 
-/** The later session's memory as "Where this folder stands" quotes it: its title or first sentence, "…" when it says more. */
-function laterWords(m: { readonly title: string; readonly more?: boolean }): string {
-  const words = excerpt(m.title, LAST_HERE_TITLE_BYTES);
-  return m.more === true && !words.endsWith("…") ? `${words} …` : words;
-}
-
-/**
- * WHAT THAT LINE MAY QUOTE OF A MEMORY (2026-12-23), or null: a reader may use
- * the quote and never open the rest, so a memory whose title or body limits who
- * may be told (`excerpt.ts#limitsSharing`) is quoted only when the quote is all
- * of it. `hintWithheld`'s rule, in a line with less room. Pure.
- */
-export function laterQuote(m: { readonly title: string | null; readonly body: string }): { title: string; more: boolean } | null {
-  const own = (m.title ?? "").trim();
-  const title = own.length > 0 ? own : excerpt(m.body);
-  const bare = (s: string): string => flatten(s).replace(/[.…\s]+$/u, "");
-  const words = excerpt(title, LAST_HERE_TITLE_BYTES);
-  const more = bare(words) !== bare(m.body);
-  const limited = more ? limitsSharing(flatten(own)) || limitsSharing(flatten(m.body)) : limitsSharing(flatten(own)) && !limitsSharing(words);
-  return limited ? null : { title, more };
-}
-
 /**
  * WHERE A HANDOFF SAYS WHAT COMES NEXT: the last `next:` it has, as a writer puts
  * it (`next:`, `Next for me:`, `Next step:`). Its index in `flat`, or -1.
@@ -1298,7 +1275,7 @@ function entryWords(e: Entry, reader: string | null): { head: string; lead: read
   } else if (chapter?.kind === "later") {
     const l = chapter.later;
     // Its own handoff beside it is a write-up, so not "not written up yet".
-    const what = l.memory === null ? (handoff === undefined && l.unquoted !== true ? ", no chapter, not written up yet." : ", no chapter.") : `, no chapter — "${laterWords(l.memory)}" (${l.memory.id}).`;
+    const what = l.memory === null ? (handoff === undefined ? ", no chapter, not written up yet." : ", no chapter.") : `, no chapter — "${excerpt(l.memory.title, LAST_HERE_TITLE_BYTES)}" (${l.memory.id}).`;
     parts.push(`${who}, ${l.when}${what}`);
   }
   if (parts[0] !== undefined) chapterBytes = byteLengthOf(parts[0]);

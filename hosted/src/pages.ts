@@ -42,7 +42,6 @@ import { HOOKS_KEYS_MAX, HOOKS_KEY_LABEL_MAX } from "./hooks-keys.js";
 import type { HooksKeyView, IssueResult } from "./hooks-keys.js";
 import type { Mailer } from "./egress.js";
 import { signInMail } from "./email.js";
-import { QUOTA_CONTACT } from "./limits.js";
 import { DEMO_KEEP_LOGIN_WORDS, DEMO_KEEP_MAIL_WORDS, DEMO_KEEP_SENT_WORDS, DEMO_KEEP_WORDS } from "./demo.js";
 import type { KeepOutcome } from "./demo.js";
 import type { Route } from "./server.js";
@@ -50,7 +49,7 @@ import { foxHtml, sceneHtml } from "./fox.js";
 import { MOVE_IN_WORDS } from "./move-in.js";
 import type { MoveInResult } from "./move-in.js";
 import type { CookieNames } from "./web.js";
-import { COPY_SCRIPT, Csrf, RateLimit, clientIp, cookie, cookieNames, escapeHtml, page, parseCookies, readForm, redirect, safeNext, sameOrigin, SITE_URL } from "./web.js";
+import { COPY_SCRIPT, Csrf, RateLimit, clientIp, cookie, cookieNames, escapeHtml, page, parseCookies, readForm, redirect, safeNext, sameOrigin } from "./web.js";
 
 const BROWSER_MAX_AGE_S = 400 * 24 * 60 * 60;
 const SESSION_MAX_AGE_S = 30 * 24 * 60 * 60;
@@ -488,8 +487,8 @@ ${copyBox("cp-mcp", mcp, "connector address")}
  * chat, "what's on for this week?", called wake unprompted), so the steps give the block and keep "name it" only
  * as the fold's fallback. The clicks follow OpenAI's help article "Connecting custom MCP servers in ChatGPT"
  * (12584461, updated 12-01, read by the roadmap seat): +, Add custom MCP server, the risk warning, Create as a
- * plugin; on the web; no developer mode. Plans: the 12-01 run was on the Free plan (Mike), so that one was
- * named; Plus was tested later in December, so both are.
+ * plugin; on the web; no developer mode. Plans: the 12-01 run was on the Free plan (Mike), so that one is named; no
+ * claim about others.
  */
 /** ChatGPT's instructions block (CG3, tested 12-05), word for word; for Settings > Personalization > Custom instructions.
  *  GAUNTLET-R2 (12-19, item 3): point 3 says "or tell me": the round-1c ChatGPT chat said "I've saved ..." in almost
@@ -532,17 +531,14 @@ function chatgptStepsHtml(mcp: string, from = 0): string {
       // GAUNTLET-R1 (12-19, the first sign-up gauntlet's ChatGPT screens, r1b-04 to r1b-07): the button is "Add ⌄" at the
       // top right (the "+" signs on that page add OTHER plugins), the risk box gets one calm sentence, and the
       // "Continue to Counterparts" popup after Create is named. "accept the warning" stays: the demo tells the same steps (try2-steps).
-      // GPT1 (12-23, a walk on a phone): the computer line and the plan line were folded under Details. Free is
-      // Mike's 12-01 run, Plus the full run of 12-20. No claim about another plan, and nothing that says you must pay.
-      body: `<p><strong>Do this on a computer</strong>, at chatgpt.com, not in the mobile app. On your phone now? You&rsquo;re signed up. Open <strong>${escapeHtml(new URL(mcp).host)}/account#chatgpt</strong> on your computer and sign in with the same email.</p>
-<p>On <a href="https://chatgpt.com/plugins"${OUT}>chatgpt.com/plugins</a>, click <strong>Add</strong> at the top right (not a <strong>+</strong> beside another plugin), then <strong>Add custom MCP server</strong>. Name it <strong>${CONNECTOR_NAME}</strong> and paste this address:</p>
+      body: `<p>On <a href="https://chatgpt.com/plugins"${OUT}>chatgpt.com/plugins</a>, click <strong>Add</strong> at the top right (not a <strong>+</strong> beside another plugin), then <strong>Add custom MCP server</strong>. Name it <strong>${CONNECTOR_NAME}</strong> and paste this address:</p>
 ${copyBox("cp-mcp-chatgpt", mcp, "connector address for ChatGPT")}
 <p>Leave <strong>OAuth</strong> as it is. ChatGPT then shows a red box, &ldquo;Custom MCP servers introduce risk&rdquo;: it says that about every server you add yourself, and ${CONNECTOR_NAME} only works on your own memory. Tick <strong>I understand and want to continue</strong> to accept the warning, then click <strong>Create as a plugin</strong> (scroll down if you don&rsquo;t see it).</p>
-<p>In the window or tab that opens, click <strong>Continue to ${CONNECTOR_NAME}</strong>, sign in with your email if it asks, then click <strong>Allow</strong>.</p>
-<p><strong>ChatGPT won&rsquo;t let you add it?</strong> It worked on both Free and Plus when we tested it in December 2026. Write to <a href="mailto:${QUOTA_CONTACT}">${QUOTA_CONTACT}</a> and tell us which plan you&rsquo;re on. You can still try the demo at <a href="${SITE_URL}/try/"${OUT}>counterparts.ai/try</a>.</p>
+<p>In the window or tab that opens, click <strong>Continue to ${CONNECTOR_NAME}</strong>, then <strong>Allow</strong>.</p>
 ${COME_BACK}`,
       fold: why(
-        `<p class="muted">Already added, and it says <strong>Reconnect</strong>? Open <strong>Settings &gt; Integrations &gt; Plugins</strong>, then <strong>${CONNECTOR_NAME} &gt; Reconnect &gt; Continue to ${CONNECTOR_NAME}</strong>. The sign-in opens in a new tab; click <strong>Allow</strong> there, then come back.</p>`,
+        `<p class="muted">On the web (chatgpt.com), not the mobile app. It works on ChatGPT&rsquo;s free plan. Sign in with your email if it asks.</p>
+<p class="muted">Already added, and it says <strong>Reconnect</strong>? Open <strong>Settings &gt; Integrations &gt; Plugins</strong>, then <strong>${CONNECTOR_NAME} &gt; Reconnect &gt; Continue to ${CONNECTOR_NAME}</strong>. The sign-in opens in a new tab; click <strong>Allow</strong> there, then come back.</p>`,
         "Details",
       ),
     },
@@ -789,11 +785,11 @@ const FEEDBACK_EMAIL = "support@counterparts.ai";
  * paragraph is the bug and contact line.
  */
 const BETA_NOTE_PARAGRAPHS: readonly string[] = [
-  "Hosted Counterparts is a free beta. We store what your AI writes through Counterparts' tools (your memories, their earlier versions, a journal, dreams, reflections and a self page) and your account details: your email, time zone, connected AIs, sign-in sessions, which invite you used, if any (a reference, not the code), and a record of account events (kept for 12 months, then erased).",
+  "Hosted Counterparts is a free beta. We store what Claude writes through Counterparts' tools (your memories, their earlier versions, a journal, dreams, reflections and a self page) and your account details: your email, time zone, connected AIs, sign-in sessions, which invite you used, if any (a reference, not the code), and a record of account events (kept for 12 months, then erased).",
   "We also keep the day you last started a chat with Counterparts and the day you last used Counterparts' tools (just the dates), to tell quiet accounts from active ones and count them. If the link you signed up through carried it, we keep where you came from: a campaign tag, the referring site's address (no page or search terms) and the page you landed on. We keep no transcript of your chats.",
   "Our hosting provider encrypts its disks (AES-256 at rest), and backups of your memories that leave our server are encrypted with a key that belongs to your account. Our hosting provider also keeps short-term snapshots of its disks for its own recovery, and rotates them on its own schedule.",
   "Counterparts strips credentials (API keys, tokens, passwords) before a memory is saved. It does not remove email addresses, phone numbers or other contact details: those are kept if you or your AI save them, and you can forget any memory.",
-  "You can delete a single memory by asking your AI, and you can delete your whole account any time: it locks at once and is erased after 24 hours unless you keep it, or you can delete everything now. You can download your whole memory any time as one SQLite file (not encrypted: keep it somewhere safe).",
+  "You can delete a single memory by asking Claude, and you can delete your whole account any time: it locks at once and is erased after 24 hours unless you keep it, or you can delete everything now. You can download your whole memory any time as one SQLite file (not encrypted: keep it somewhere safe).",
 ];
 /**
  * GAUNTLET-R1 (12-19): the AI the account page's delete words name: "Claude" (as written) unless every live
@@ -807,11 +803,8 @@ export function aiNameOf(connections: readonly ConnectionView[]): "Claude" | "Ch
 }
 /** The words with the AI's name in place of "Claude" (unchanged for Claude). */
 const naming = (words: string, ai: string): string => (ai === "Claude" ? words : words.replace(/\bClaude\b/g, ai));
-// Mike's note stays word for word for every account (it changes only with him; last on 12-23); `aiNameOf` names the AI in the
-// delete words only. GAUNTLET-R3 (12-20, item 2): round 2 read "what Claude writes" and "asking Claude" on a new
-// ChatGPT-only account, so the note's two "Claude"s became "your AI" (as its fourth paragraph already says "you or
-// your AI"); the same note for every account, no host named. An edit to Mike's words (#1061), an alternative to
-// fix/beta-note-ai-name (#1055), which names the one connected AI instead.
+// Mike's note stays word for word for every account (it changes only with him); `aiNameOf` names the AI in the
+// delete words only. Naming it here too waits on him (fix/beta-note-ai-name).
 const BETA_NOTE_HTML =
   BETA_NOTE_PARAGRAPHS.map((t) => `<p class="muted">${escapeHtml(t)}</p>`).join("\n") +
   `\n<p class="muted">${escapeHtml("Found a bug? Open an issue at ")}` +

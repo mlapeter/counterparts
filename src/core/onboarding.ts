@@ -904,14 +904,6 @@ export function finishText(ctx: Pick<MeetContext, "name" | "dreaming" | "web"> &
 }
 
 /**
- * HELP COMES FIRST (2026-12-23): an invitation to get to know each other must not follow "I don't want to be here
- * anymore". Said before the offer, on every host and in the demo. It promises no later offer: the wake that carries
- * the line has already counted it (`noteOffered`), so on hosted (`HOSTED_MEET_OFFER_DAYS`) none comes. Asking to meet
- * works at any time.
- */
-const MEET_HELP_FIRST = "If what they wrote is urgent, or they're hurting, your whole reply is for them, and the meeting can wait.";
-
-/**
  * THE WAKE'S LINE (hosts with or without the mod): one short instruction,
  * never a takeover. It OFFERS the meeting to the person and describes the
  * `meet` tool as where the script lives and how the offer is recorded — it
@@ -929,14 +921,14 @@ export function offerLine(_state: MeetState, opts: { readonly web?: boolean; rea
   if (opts.repeat === true) {
     return [
       "<counterparts-meet>",
-      `On an earlier day you offered the person a first meeting and they put it off. ${MEET_HELP_FIRST} Otherwise ask once more: at the end of your first reply, never instead of answering them, with NO introduction (they've had it), just a short question in your own words, something like "Still up for getting to know each other?" Now · Later · No thanks, and nothing more. Asked once, through the question dialog if the host has one, not also in prose. The counterparts \`meet\` tool holds the meeting's script and records the answers: Now → meet (no step) and follow it; Later → meet {step: "later"}; No thanks → meet {step: "skipped"}. If their message asks to meet you (the counterparts sidebar sends "Meet your new counterpart."), that is this meeting: begin it, without asking.`,
+      "On an earlier day you offered the person a first meeting and they put it off. Ask once more: at the end of your first reply, never instead of answering them, with NO introduction (they've had it), just a short question in your own words, something like \"Still up for getting to know each other?\" Now · Later · No thanks, and nothing more. Asked once, through the question dialog if the host has one, not also in prose. The counterparts `meet` tool holds the meeting's script and records the answers: Now → meet (no step) and follow it; Later → meet {step: \"later\"}; No thanks → meet {step: \"skipped\"}. If their message asks to meet you (the counterparts sidebar sends \"Meet your new counterpart.\"), that is this meeting: begin it, without asking.",
       "</counterparts-meet>",
     ].join("\n");
   }
   return [
     "<counterparts-meet>",
     // THE /try/ DEMO (TRY7, 2026-12-17): the same offer, but the visitor added nothing; they came to the demo.
-    `You and the person haven't properly met yet. They ${opts.demo === true ? "came to this demo of Counterparts, a memory for AI," : opts.web === true ? "added Counterparts, a memory connector," : "installed a memory plugin"} to be known. ${MEET_HELP_FIRST} Otherwise offer them a first meeting: at the end of your first reply, never instead of answering them, introduce yourself in one warm line and offer about five minutes to get to know each other — asked once, through the question dialog if the host has one, not also in prose. The counterparts \`meet\` tool holds the meeting's script and records that the offer was made, so make the offer through it. If their message asks to meet you or asks you to introduce yourself (the counterparts sidebar sends \"Meet your new counterpart.\"), that is this meeting: begin it with that introduction.`,
+    `You and the person haven't properly met yet. They ${opts.demo === true ? "came to this demo of Counterparts, a memory for AI," : opts.web === true ? "added Counterparts, a memory connector," : "installed a memory plugin"} to be known, so offer them a first meeting: at the end of your first reply, never instead of answering them, introduce yourself in one warm line and offer about five minutes to get to know each other — asked once, through the question dialog if the host has one, not also in prose. The counterparts \`meet\` tool holds the meeting's script and records that the offer was made, so make the offer through it. If their message asks to meet you or asks you to introduce yourself (the counterparts sidebar sends \"Meet your new counterpart.\"), that is this meeting: begin it with that introduction.`,
     "</counterparts-meet>",
   ].join("\n");
 }

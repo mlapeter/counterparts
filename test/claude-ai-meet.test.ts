@@ -229,12 +229,6 @@ describe("a cold first chat on claude.ai meets", () => {
     expect(desk).toContain(RETENTION_LINE);
     expect(desk).toContain("removing it: run counterparts uninstall in a terminal.");
     expect(offerLine("not_started")).toContain("They installed a memory plugin to be known");
-    // Help first (2026-12-23): every host's offer, the repeat and the demo's say whose reply it is before they offer.
-    for (const line of [offerLine("not_started"), offerLine("not_started", { web: true }), offerLine("not_started", { web: true, demo: true }), offerLine("later", { repeat: true })]) {
-      const help = line.indexOf("If what they wrote is urgent, or they're hurting, your whole reply is for them, and the meeting can wait. Otherwise ");
-      expect(help).toBeGreaterThan(0);
-      expect(help).toBeLessThan(line.indexOf("at the end of your first reply"));
-    }
   });
 
   // Pinned, not fixed: claude.ai is a chat host (`desktop`), so the close already leaves the sidebar out.

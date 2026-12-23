@@ -216,7 +216,7 @@ describe("WK-feel: claude.ai's and ChatGPT's wake ask for feelings", () => {
 
 /** Master 833662bf's wakes on this fixture (normalised), sha256 first 16 hex. */
 const MASTER_WAKES: Record<string, string> = {
-  desktop: "3e549f09194ce550", // #1144: the last session's line ends "…" where words are left out (was b951f0e00861ab2c)
+  desktop: "b951f0e00861ab2c",
   "claude-ai night": "bd121d1111d86d7f",
   "claude-code": "1527a990415f671d",
   codex: "0ec779b62b837009",

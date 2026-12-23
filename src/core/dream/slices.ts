@@ -738,17 +738,6 @@ export function memoryClosedTo(store: Pick<Store, "row">, row: FolderRow & { rea
   }
 }
 
-/** Does a night's row name originals of which not one is left, so that its own folder is all that says where it came from? */
-export function originalsGone(store: Pick<Store, "row">, row: { readonly meta: string }): boolean {
-  try {
-    const parsed = JSON.parse(row.meta) as Record<string, unknown>;
-    const ids = ["mergedFrom", "sources", "cites"].flatMap((k) => (Array.isArray(parsed[k]) ? (parsed[k] as unknown[]) : []));
-    return !ids.some((id) => typeof id === "string" && id.length > 0 && store.row(id) !== undefined);
-  } catch {
-    return true;
-  }
-}
-
 /**
  * A PLAIN REMINDER KEPT OUT OF THE LINES ABOVE A WAKE (2026-10-30): closed by the
  * fence's own rule (`memoryClosedTo`), and work by the wake's (`isWorkMemory`, read

@@ -20,13 +20,11 @@
 import { createHash } from "node:crypto";
 import type { Band, Kind, MemoryPhysics } from "../types.js";
 import { settlesWhenOf } from "../types.js";
-import { TUNABLES as PHYSICS_TUNABLES, strength } from "../physics/index.js";
+import { strength } from "../physics/index.js";
 import type { ProseDoc, ReadOnlyStore, Store, WakeDisplayRow } from "../store/index.js";
 import type { SelfTunables } from "./tunables.js";
 import { craftBornDay, isCraft, isWorkMemory } from "./work.js";
 import { headOf } from "../recall/standing.js";
-import { limitsSharing } from "../excerpt.js";
-import { lineOf } from "../fit/index.js";
 import { TUNABLES as SLEEP_TUNABLES } from "../sleep/tunables.js";
 import { isTold } from "../told.js";
 
@@ -81,12 +79,6 @@ export interface Ranked {
    * room was left over (`briefing.ts#asLine`).
    */
   readonly whole?: boolean;
-  /**
-   * Hints only (2026-12-23): below `WARM_FLOOR`, listed because a store with no
-   * self page had fewer than `HINTS_MAX` above it (`youngFill`). It takes only
-   * room nothing else in the composition wants (`briefing.ts#render`).
-   */
-  readonly fill?: boolean;
 }
 
 /**
@@ -214,8 +206,6 @@ export interface Scanned {
    * (`rankLanes`). Absent: not flagged.
    */
   readonly reconsidering?: boolean;
-  /** When the row was written, in ms: the newest first among filled hints (`youngFill`). */
-  readonly createdAt?: number;
 }
 
 /** The core memories being reconsidered, as a set (2026-10-11); empty when none or unreadable. */
@@ -428,7 +418,6 @@ export function scanOne(
     day,
     about: row.about ?? null,
     originScope: row.origin_scope ?? null,
-    createdAt: row.created_at ?? 0,
   };
 }
 
@@ -523,75 +512,6 @@ function byHint(a: Ranked, b: Ranked): number {
   const sb = b.hint?.score ?? b.strength;
   if (sb !== sa) return sb - sa;
   return byStrength(a, b);
-}
-
-/** What "Might be relevant" prints of one memory (`hintLine`). */
-export interface HintLine {
-  readonly text: string;
-  /** Part of the memory is left out: the line ends with "…", and its id follows. */
-  readonly cut: boolean;
-}
-
-const oneLine = (s: string | null | undefined): string => (s ?? "").replace(/\s+/g, " ").trim();
-
-/**
- * ONE HINT'S WORDS (2026-12-23). The lane printed a memory's first paragraph
- * alone, so a request kept in the second ("please don't mention this to…") was
- * dropped with no sign, and a long titled one showed its title as if that were
- * all of it. Now a memory of `WAKE_LINE_BYTES` or less is shown whole, on one
- * line; a longer one is its title or first line, with "…" and its id. Pure.
- */
-export function hintLine(doc: Pick<ProseDoc, "title" | "body">, t: Pick<SelfTunables, "WAKE_LINE_BYTES">): HintLine {
-  const whole = oneLine(doc.body);
-  if (byteLength(whole) <= t.WAKE_LINE_BYTES) return { text: whole, cut: false };
-  const line = lineOf(doc);
-  return { text: line.endsWith("…") ? line : `${line} …`, cut: true };
-}
-
-/**
- * WOULD THE LINE LEAVE OUT WHO MAY BE TOLD (2026-12-23)? A reader may use the
- * line without opening the rest, so a memory `hintLine` would cut, and whose
- * title or body limits who may be told (`excerpt.ts#limitsSharing`), is not a
- * hint at all: the next takes its place, and recall still finds it. One shown
- * whole is asked of its title, which isn't printed beside it. The words are a
- * list of English phrases: another wording, or language, gets the "…" and the
- * id alone. Every road to the lane asks this. Pure.
- */
-export function hintWithheld(doc: Pick<ProseDoc, "title" | "body">, t: Pick<SelfTunables, "WAKE_LINE_BYTES">): boolean {
-  const title = limitsSharing(oneLine(doc.title));
-  const { text, cut } = hintLine(doc, t);
-  return cut ? title || limitsSharing(oneLine(doc.body)) : title && !limitsSharing(text);
-}
-
-/** `sorted` less those `hintWithheld` keeps out, asked only until `max` are taken: the rest are the lane's overflow, by id. */
-function showable(sorted: readonly Ranked[], docs: ReadonlyMap<string, ProseDoc>, max: number, t: SelfTunables): Ranked[] {
-  const out: Ranked[] = [];
-  let i = 0;
-  for (; i < sorted.length && out.length < max; i++) {
-    const r = sorted[i] as Ranked;
-    const doc = docs.get(r.id);
-    if (doc === undefined || !hintWithheld(doc, t)) out.push(r);
-  }
-  return [...out, ...sorted.slice(i)];
-}
-
-/**
- * A YOUNG STORE'S HINTS, FILLED (2026-12-23). A plain memory kept with no
- * salience passes under `WARM_FLOOR` a lived day or two after it is written,
- * and on a store with no self page the hints lane is the only place a wake
- * carries memories: a new person's wake was empty by their third day. So when
- * fewer than `room` pass the floor, the strongest below it make up the number,
- * the newest first on a tie, never one below `REACH`, which no ambient channel
- * shows. The floor and the fade are as they were.
- */
-function youngFill(below: readonly Scanned[], room: number, t: SelfTunables): Ranked[] {
-  if (room <= 0) return [];
-  const sorted = below
-    .filter((s) => s.strength >= PHYSICS_TUNABLES.REACH)
-    .map((s) => ({ s, r: { ...rankedAs(s, "hints", hintReading(s.physics, s.display, s.day ?? s.doc.bornDay, t)), fill: true } }))
-    .sort((a, b) => b.r.strength - a.r.strength || b.r.bornDay - a.r.bornDay || (b.s.createdAt ?? 0) - (a.s.createdAt ?? 0) || byContentThenId(a.r, b.r))
-    .map((x) => x.r);
-  return showable(sorted, new Map(below.map((s) => [s.id, s.doc])), room, t).slice(0, room);
 }
 
 /** One scanned memory as a line of `lane` — the shape `rankLanes` gives it.
@@ -720,10 +640,6 @@ export function rankLanes(
     /** This store has no self page yet: the hints lane is what its wake has
      *  (`HINTS_IN_WAKE`, WK1). */
     readonly noPage?: boolean;
-    /** With `noPage`: fill the hints lane from below the floor (`youngFill`).
-     *  The owner's wake only; a composition that filters (`omit`) has no reader
-     *  a folder's setting could be asked for. */
-    readonly youngFill?: boolean;
     /** Open ids that would show as "Unsettled — may be out of date"
      *  (`recall/standing.ts#unsettledAmong`, 2026-10-18): ranked after the
      *  rest of "Still open", the core memories being reconsidered included. */
@@ -753,10 +669,7 @@ export function rankLanes(
   const craft: Ranked[] = [];
   const threads: Ranked[] = [];
   const reconsidering: Ranked[] = [];
-  const warm: Ranked[] = [];
-  const warmDocs = new Map<string, ProseDoc>();
-  /** Under the floor, for `youngFill`. */
-  const below: Scanned[] = [];
+  const hints: Ranked[] = [];
   const settledOver = opts.settledOver ?? new Set<string>();
   const inIdentity = new Set(scanned.filter((s) => s.band === "identity").map((s) => s.id));
   const horizon = horizonIn.filter((h) => !inIdentity.has(h.id) && !settledOver.has(h.id));
@@ -808,10 +721,7 @@ export function rankLanes(
       const rule = { craftTravels: travels, craftSince: opts.craftSince ?? Number.POSITIVE_INFINITY };
       if (isWorkMemory(facts, rule) || (travels && !t.CRAFT_IN_WAKE && isCraft(facts, rule))) continue;
     }
-    if (s.strength < t.WARM_FLOOR) {
-      if (t.HINTS_YOUNG_FILL && opts.youngFill === true && opts.noPage === true && s.kind !== "skill") below.push(s);
-      continue;
-    }
+    if (s.strength < t.WARM_FLOOR) continue;
     if (s.kind === "skill") {
       // Out of the wake by default (`CRAFT_IN_WAKE`, 2026-10-16): in no lane.
       if (t.CRAFT_IN_WAKE) craft.push(rankedAs(s, "craft"));
@@ -821,8 +731,7 @@ export function rankLanes(
     if (!t.HINTS_IN_WAKE && opts.noPage !== true) continue;
     // What the page already says is not "nearby" (2026-10-01, `covered.ts`).
     if (opts.coveredByPage?.has(s.id) === true) continue;
-    warm.push(rankedAs(s, "hints", hintReading(s.physics, s.display, s.day ?? s.doc.bornDay, t)));
-    warmDocs.set(s.id, s.doc);
+    hints.push(rankedAs(s, "hints", hintReading(s.physics, s.display, s.day ?? s.doc.bornDay, t)));
   }
 
   identity.sort(byRotation(scanned.find((s) => s.day !== undefined)?.day));
@@ -853,8 +762,7 @@ export function rankLanes(
   const shownFlags = Math.min(rotated.length, t.RECONSIDERING_MAX);
   threads.unshift(...rotated.slice(0, shownFlags));
   const flagsWaiting = rotated.slice(shownFlags).map((r) => r.id);
-  const hints = showable(warm.sort(byHint), warmDocs, t.HINTS_MAX, t);
-  hints.push(...youngFill(below, t.HINTS_MAX - hints.length, t));
+  hints.sort(byHint);
 
   const past = (lane: readonly Ranked[], cap: number): string[] => lane.slice(cap).map((r) => r.id);
   return {
