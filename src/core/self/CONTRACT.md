@@ -281,7 +281,10 @@ proposals and their archive; render and delivery telemetry.
    whole on one line, every paragraph; a longer one is its title or first line with "…"
    and the id; and a longer one whose title or body limits who may be told, by the English
    phrases `core/excerpt.ts` knows, is not listed (`hintWithheld`) and the next takes its
-   place. The other lists still leave a later part out unsaid (INTERFACE-GAPS §15). The id prints once. Whole text stays for shorter items, a plain
+   place. **The other lists never leave the item out** (2026-12-23, `core/said-line.ts`, one rule for both
+   of the wake's shapes): their words as before, with "…" and the id when the memory says more; and where it limits
+   who may be told, all of it when short, else its words with that request, else "a memory with a condition: open
+   it first" and the id. No section loses a line to a longer one: short of room it says less of each. The id prints once. Whole text stays for shorter items, a plain
    reminder due the day the wake is read, and the identity list on a store with no page.
    Once the lanes fit, the first item of "Still open" and then of "Coming up" goes back to
    whole text when that fits in the room left over and changes no lane's count. Measured

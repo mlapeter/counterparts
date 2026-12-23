@@ -160,6 +160,20 @@ describe("a request about who may be told stays with the memory, or the line is 
     expect(core).toContain(`I am steady at the bench. … [${plain}]`);
   });
 
+  test("How I work, when it is on", () => {
+    shape(false);
+    (c.self.tunables as { CRAFT_IN_WAKE: boolean }).CRAFT_IN_WAKE = true;
+    const put = (body: string): string => c.store.put({ type: "memory", kind: "skill", body, salience: { novelty: null, relevance: 0, emotional: 0, predictive: 0, claimed: 0.9 }, physics: { birthDay: 0, lastUsedDay: 0 } });
+    const long = put(`Rosa taught me to sand with the grain.\n\n${MORE}\n\n${ASK}`);
+    const plain = put(`Oil the hinge before the screws.\n\n${MORE}`);
+    c.rebrief({ budgetBytes: BUDGET, at: today() });
+    const wake = start(1);
+    never(wake);
+    const craft = section(wake, "How I work:");
+    expect(craft).toContain(`Rosa taught me to sand with the grain. — ${ASK} … [${long}]`);
+    expect(craft).toContain(`Oil the hinge before the screws. … [${plain}]`);
+  });
+
   test("a plain reminder due today is said whole, by either road", async () => {
     for (const on of [true, false]) {
       shape(on);

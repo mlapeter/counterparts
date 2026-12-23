@@ -413,26 +413,13 @@ is taken, read at review: the bundle is published at the session's reported ceil
 `injectionBudgetBytes`, Claude Code's default when unset), so a start misses the assembly mainly
 after a ceiling change, on an older build's bundle, or when the assembly throws.
 
-## 15. The wake's other lists leave a later part of a memory out without saying so — OPEN 2026-12-23
+## 15. The wake's other lists leave a later part of a memory out without saying so — CLOSED 2026-12-23, but for what follows
 
-"Might be relevant" shows a memory whole, marks what it leaves out, or skips one whose left-out part limits who may
-be told (`identity.ts#hintLine`, `hintWithheld`). The other lists don't. For a memory whose request to keep it
-private is in its second paragraph, probed on 2026-12-23:
+Every list now says what it leaves out by one rule (`core/said-line.ts`; CONTRACT §5 G2). Still open:
 
-- "Who I am" with no page, "How I work", "Still open" and "Coming up", as `render` composes them
-  (`Self#resolveStatement`): the first paragraph, no "…"; only "Coming up" adds the id. One over `WAKE_LINE_BYTES`:
-  its title and id, no "…".
-- The wake's shape (`counterpart-wake-shape.ts#titleOfRow`), the default on a new store: "Still open" and "Coming up"
-  print the title or the first sentence, with the id and no "…"; a plain reminder due today prints its whole body.
-  "Since yesterday" prints the same with NO id, and "Elsewhere" likewise; what either names is skipped as a hint, so
-  a line there can stand in place of a hint that would have said the whole.
-- "Work here" (`work.ts#workLine`) and the lines of "Where this folder stands" made from handoffs: a title or an
-  excerpt, with the id. The last session's memory there is done (`handoff/index.ts#laterQuote`).
-
-**A line that prints a memory only because no other line named it** can say what a hint left out. Read for on both
-shapes and both deliveries, 2026-12-23: one asks what the hints list, "Since yesterday, here" / "Since, here" in the
-shape, and with no page it leaves out what `hintWithheld` does (`counterpart-wake-shape.ts#shapedDelivery`). Every
-other section either says its item whatever the hints list, and they skip it ("Since yesterday", "Elsewhere",
-"Coming up", "Still open"), or never asks ("Work here", the last session's line, "Today, elsewhere").
-
-A self page is the counterpart's own words and is printed whole, or by its own short version.
+- **Chapters.** A chapter's title in quotes ("Yesterday here", "Last here", Elsewhere) prints as it did, as do a dream's
+  and a reflection's titles, "Last said" and day's end's words. A chapter is long and would match the phrases often.
+- **The phrases are a list of English ones** (`core/excerpt.ts`): another wording, or language, gets the "…" and the id.
+- **The doors** (recall's "still open", "coming up", "elsewhere", "handoffs") list by title with an id, unmarked.
+- **The line that says what changed elsewhere mid-session** ("Since you started") does follow the rule, by sharing the
+  same titles. Memories brought up on a prompt have their own excerpts.

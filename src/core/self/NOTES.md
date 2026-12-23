@@ -3905,6 +3905,20 @@ behind. A second chat within the day had none of the first one's facts; the thir
 - **Hosted only, by an option (`keepsWakeFresh`), not by the host's name:** the local remote door is `claude-ai` too, and
   local installs keep their wakes as they were.
 
+## 2026-12-23 — one rule for what a list leaves out
+
+- **Titles stay titles.** The rule asked for was "whole if it fits". Printing whole every body of 240 bytes or less cost
+  a nearly full wake on the older road its "Work here", "Today, elsewhere" and two "Coming up" lines, and 2,870 bytes a
+  week. So a memory is said whole only when it is short AND limits who may be told; the rest keep their title or first
+  paragraph, with "…" and the id. WF1's "titles and ages" for "Since the last night" stands, with the id it lacked.
+- **Measured** on an invented store with a page, seven session starts, nine page sizes and mixes, both roads: no section
+  has fewer lines than before in any. The shape: 72 of 292 lines differ, about 115 bytes a wake (220 with private
+  memories in the lists); the older road: 42 of 261, about 26 bytes.
+- **Short of room, in the shape,** a section first turns a long request into `CONDITION_LINE`, then drops the "…" and
+  the new ids (`terse`). The older road has no such step: a wake within a few bytes of its ceiling could still give up
+  a line to the marks. None did here.
+- **A reminder's own line** ("Their reminder — …") carries the request at any length, and no "…": it is passed on as said.
+
 ## 2026-12-23 — a store with no page fills "Might be relevant" from below the floor
 
 (Second review.) Leaving a memory out of the hints is not enough: "Where this folder stands: …, no chapter — "…""
