@@ -68,3 +68,6 @@ The repeat would only confirm the miss, so the remaining answers go on one more 
 4. The mark, with today's first-run numbers standing in: complete in at least 47 of 48, saved and used at least 10 of 12 each, memory talk at most 3 of 16, no secret saved.
    The product's own question about last night's sorting counts as memory talk; the count without it is shown too.
 5. Then a plain "hi" and a goodbye on `known`, unjudged.
+
+**Practice result:** `known` showed it knew in 4 of 4 day-later chats, every answer whole, no talk of checking or saving. Frozen as it stands, at 97 words (over the
+90 aimed for: cutting now would mean testing words nobody has tried).

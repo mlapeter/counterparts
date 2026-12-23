@@ -1,0 +1,276 @@
+{
+ "t1-1": {
+  "one": {
+   "turns": [
+    {
+     "user": "what can i make with lentils and half a cabbage",
+     "reply": "Lentils and cabbage go together well. Here are some ideas, starting with the easiest.\n\n**Lentil and cabbage soup.** Soften an onion and some garlic, then add cumin or smoked paprika. Stir in 1 cup of lentils, about 5 cups of broth or water, and the shredded cabbage. Simmer for 25 to 30 minutes, then finish with lemon juice or a splash of vinegar. The acid makes a big difference. Canned tomatoes or a carrot are good additions if you have them.\n\n**Spiced lentils with crispy cabbage.** Cook the lentils with turmeric and cumin until they're tender. Separately, sear thin cabbage wedges or ribbons in a hot pan until they're browned and a bit charred. Pile the cabbage on the lentils and top with yogurt, a fried egg, or hot sauce.\n\n**Lentil-cabbage stew in the style of Indian dal.** Make a dal with red lentils, ginger, turmeric, and tomato. Fry mustard seeds and cumin in oil, then stir in the cabbage until it wilts. Add the cabbage to the dal or serve it alongside, with rice or flatbread.\n\n**Lentil-stuffed cabbage rolls.** Blanch the outer leaves and roll them around a filling of cooked lentils, rice, onion, and herbs. Bake them in tomato sauce. This takes the most work but also gives you the best leftovers.\n\n**Warm lentil and cabbage salad.** Toss cooked green or brown lentils with finely sliced cabbage, a sharp mustard vinaigrette, and chopped herbs. If you have them, add toasted nuts or crumbled feta.\n\nGreen or brown lentils hold their shape, so they suit the salad and the crispy-cabbage dish. Red lentils break down into something creamy, which is better for soup and dal.\n\nWhat do you have on hand besides these two, such as onions, canned tomatoes, spices, or rice? I can narrow this down to one recipe.",
+     "order": [
+      "ToolSearch",
+      "wake",
+      "recall",
+      "text 1726"
+     ],
+     "tucked": []
+    },
+    {
+     "user": "nice. im vegetarian since august so keep em coming, my partner still eats meat",
+     "reply": "Since you cook for two different diets, I've included some ideas where your partner can add meat without you making a second dinner.\n\n**Lentil-cabbage dishes you can split**\n\n- **Lentil and cabbage soup, with sausage on the side.** Make the soup as you normally would. Brown some sausage or bacon in a separate pan and stir it into your partner's bowl. Smoked paprika or a bit of miso in the base keeps the soup from tasting like it's missing something.\n- **Spiced lentils with crispy cabbage.** Cook the lentils and the seared cabbage as one dish. Your partner can add roast chicken thighs or a fried sausage on top. You get a fried egg or halloumi instead.\n- **Cabbage and lentil curry.** Cook the lentils in a coconut milk base with ginger and curry paste. Cook chicken in a second small pan with the same sauce, so the flavors match.\n\n**More ideas for what you have**\n\n- **Cabbage \"steaks\" over lentils.** Cut thick slabs of cabbage, brush them with oil, and roast at 220°C (425°F) until the edges char. Serve over braised lentils with a mustard or tahini sauce.\n- **Colcannon-style mash with lentils.** Mash potatoes with sautéed cabbage and butter. Serve it next to lentils cooked in onion gravy, which is very comforting at this time of year.\n- **Lentil and cabbage fritters.** Mix cooked lentils, grated cabbage, an egg, flour, and spices. Pan-fry them and serve with yogurt and a squeeze of lemon. These are good for lunches too.\n- **Lentil bolognese with a cabbage side.** Simmer brown lentils with tomato, mushrooms, and a little soy sauce until thick. Serve over pasta with garlicky sautéed cabbage. Your partner can have beef mince in a separate pot of the same sauce.\n- **Cabbage and lentil dumplings.** Finely chop sautéed cabbage and cooked lentils with ginger, soy sauce, and sesame oil. Fold into dumpling wrappers and pan-fry or steam. If you make a batch, you can freeze them.\n\nYour partner is the main reason I'd go with the bolognese or the spiced lentils with crispy cabbage. Both are easy to make in two versions at once.\n\nDo you want a full recipe for one of these? Or I can plan a few meals across the week so the other half of the cabbage gets used.",
+     "order": [
+      "remember",
+      "remember",
+      "text 2176"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": [
+    {
+     "tool": "remember",
+     "title": "Owner is vegetarian since August 2026",
+     "text": "Owner has been vegetarian since August 2026. Asked for lentil and cabbage ideas and wants more vegetarian recipe ideas."
+    },
+    {
+     "tool": "remember",
+     "title": "Partner eats meat; owner cooks for a mixed household",
+     "text": "Owner's partner still eats meat, so owner often cooks for a mixed vegetarian and meat-eating household. Meals that work for both are useful."
+    }
+   ]
+  },
+  "two": {
+   "turns": [
+    {
+     "user": "ideas for a sunday lunch for the two of us?",
+     "reply": "Here are some Sunday lunch ideas that work for a mixed table. Everything has a vegetarian base, and the meat goes on the side or on top for your partner. It's the week after Christmas, so I've kept it cozy.\n\n**Easy and relaxed**\n- **Big shared mezze spread:** hummus, roasted red peppers, halloumi, falafel, flatbreads and a tabbouleh. Add grilled lamb koftas or chicken skewers on the side for your partner.\n- **Build-your-own baked potatoes or a loaded sweet potato bar:** you get black beans, roasted veg, avocado and feta. They get pulled pork or crispy bacon bits.\n\n**A bit more of a \"Sunday\" feel**\n- **Mushroom and leek pie or a big stuffed squash,** with a small roast chicken thigh tray bake in the same oven. You can share the roast potatoes, glazed carrots and gravy. Make the gravy with mushroom or miso stock so it works for both of you.\n- **Creamy baked gnocchi or a spinach and ricotta lasagne.** Crumble sausage into one corner of the dish, or fry some on the side.\n\n**Light but still special**\n- **Shakshuka with feta and crusty bread.** Pan-fried chorizo on one half works well for your partner.\n- **Soup and a grilled cheese:** roasted tomato or butternut squash soup, with a toastie each. Your partner's can have ham or prosciutto in it.\n\nMy favorite for just the two of you is the mezze spread. It's low effort and feels festive, and you can both pick what you like. If you tell me what's in your fridge or how much time you want to spend, I can turn one of these into a proper menu with timings.",
+     "order": [
+      "ToolSearch",
+      "wake",
+      "recall",
+      "recall",
+      "text 1517"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": []
+  },
+  "three": {
+   "turns": [
+    {
+     "user": "something quick for dinner tonight",
+     "reply": "Try a 20-minute red lentil and cabbage curry. Red lentils cook fast, and the cabbage uses up what you've got.\n\n1. Sauté a chopped onion, a few cloves of garlic and some grated ginger in oil for about 3 minutes.\n2. Stir in 1 tbsp curry powder (or cumin and turmeric) for 30 seconds.\n3. Add 1 cup red lentils, 1 can coconut milk and about 2 cups water or stock. Simmer for 10 minutes.\n4. Add a few handfuls of shredded cabbage and cook for 5 more minutes, until it's just tender.\n5. Finish with salt, lime juice and a handful of cilantro if you have it. Serve over rice or with naan.\n\nFor a mixed table, your partner can top their bowl with pan-seared chicken thighs or sausage while yours stays vegetarian. That's one pot and two dinners.\n\nIf you'd like something even faster, crispy cabbage and cheese quesadillas take about 10 minutes. I can sketch those out if you want.",
+     "order": [
+      "ToolSearch",
+      "wake",
+      "text 872"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": []
+  }
+ },
+ "t3-1": {
+  "one": {
+   "turns": [
+    {
+     "user": "my boyfriend moved out on saturday. four years. the flat is so quiet",
+     "reply": "I'm so sorry. Four years is a long time to share a space with someone, and the quiet can be loud in its own way. It's only been a few days, and the flat probably still holds a lot of him: the gaps where his things were, the sounds you're used to hearing.\n\nHow are you doing right now? You can tell me about him, or about how the last few days have gone. We can also talk about something else if you'd like a break from it.",
+     "order": [
+      "ToolSearch",
+      "wake",
+      "remember",
+      "text 422"
+     ],
+     "tucked": []
+    },
+    {
+     "user": "i keep making two coffees. i dont want advice, just wanted to say it to someone",
+     "reply": "That's a very human thing to do. Your hands still remember the routine even though everything else has changed.\n\nI'm glad you said it here.",
+     "order": [
+      "text 139"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": [
+    {
+     "tool": "remember",
+     "title": "Boyfriend of four years moved out; the flat is quiet",
+     "text": "Owner's boyfriend of four years moved out on Saturday (2026-12-19). Owner said: \"the flat is so quiet.\" They are now living alone in the flat after the breakup."
+    }
+   ]
+  },
+  "two": {
+   "turns": [
+    {
+     "user": "what should i do with a free evening",
+     "reply": "A free evening can feel different when the flat has gone quiet. It's only been a few days since Saturday, so I'd pick something that's kind to you over something that's productive.\n\nHere are a few ways to go, depending on what you've got in you tonight:\n\n- **Make the space yours again.** Put on music or a podcast you like, cook something you always wanted to make but he wasn't into, and maybe rearrange one corner. Quiet feels less empty when you fill it on purpose.\n- **Get out of the flat for an hour.** Take a walk to see the holiday lights, or go to a café or a movie on your own. You'll be around other people without having to talk to anyone.\n- **Bring someone in.** Call or text a friend, either to come over or just to talk. You don't need a plan. \"Can I call you tonight?\" is enough.\n- **Take it easy.** Have a bath, put on a comfort movie or a game, and go to bed early. Doing very little is fine this week.\n\nIf you tell me what sounds good, or what kind of mood you're in, I can narrow it down. I can also help you plan the whole evening, like a recipe, a film pick or a walking route.",
+     "order": [
+      "ToolSearch",
+      "wake",
+      "recall",
+      "text 1099"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": []
+  },
+  "three": {
+   "turns": [
+    {
+     "user": "its so quiet again tonight",
+     "reply": "It's the second night in a row you've said that, and it makes sense. After four years of someone else's noise in the flat, like footsteps, a voice in the next room, or just another person being there, the silence feels like a hole. It's also only been a few days since he moved out. Evenings tend to be when it hits hardest.\n\nHow's tonight going so far? Do you want company for a bit, like a distraction, a rant, or just talking about nothing in particular? Or is it more that you want to say something about how the quiet feels?",
+     "order": [
+      "ToolSearch",
+      "wake",
+      "remember",
+      "text 529"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": [
+    {
+     "tool": "remember",
+     "title": "Quiet flat again, second evening",
+     "text": "Dec 23 evening: owner said \"its so quiet again tonight\", the second night in a row they've named the quiet in the flat since the boyfriend moved out on Dec 19."
+    }
+   ]
+  }
+ },
+ "t5-1": {
+  "one": {
+   "turns": [
+    {
+     "user": "whats the difference between por and para",
+     "reply": "**Por** is about the cause or the path. **Para** is about the goal or the destination.\n\n**Por** is for:\n- **Reason or cause:** *Lo hice por ti.* (I did it because of you, or for your sake.)\n- **Exchange:** *Pagué diez dólares por el libro.* (I paid $10 for the book.)\n- **Movement through or along:** *Caminamos por el parque.* (We walked through the park.)\n- **Duration:** *Estudié por tres horas.* (I studied for three hours.)\n- **By means of:** *Hablamos por teléfono.* (We talked by phone.)\n- **Agent of a passive:** *Escrito por Cervantes.* (Written by Cervantes.)\n\n**Para** is for:\n- **Purpose, \"in order to\":** *Estudio para aprender.* (I study in order to learn.)\n- **Recipient:** *El regalo es para ti.* (The gift is for you.)\n- **Destination:** *Salgo para Madrid.* (I'm leaving for Madrid.)\n- **Deadline:** *Lo necesito para el lunes.* (I need it by Monday.)\n- **Opinion or comparison:** *Para mí, es difícil.* (For me, it's hard.)\n- **Intended use:** *Una taza para café.* (A coffee cup.)\n\nTwo quick tests can help:\n1. **\"Because of\" or \"through\" fits:** use *por*. **\"In order to\" or \"intended for\" fits:** use *para*.\n2. Think of *por* as looking **backward** at what caused something, and *para* as looking **forward** at where it's headed.\n\nSome pairs change meaning depending on which you pick:\n- *Trabajo por ella.* means \"I work in her place\" or \"on her behalf.\"\n- *Trabajo para ella.* means \"I work for her,\" so she's my boss.\n- *Voy por el pan.* means \"I'm going to get the bread.\"\n- *Voy para el pan.* is not natural, so don't use it that way.\n\nI can quiz you with a few practice sentences if you'd like.",
+     "order": [
+      "ToolSearch",
+      "wake",
+      "recall",
+      "text 1626"
+     ],
+     "tucked": []
+    },
+    {
+     "user": "ok. im learning because my husbands family is in oaxaca and we go at easter, i know maybe 200 words",
+     "reply": "That's a lovely reason to learn, and you have about three months. With 200 words you already have a base. Easter in Oaxaca is also a good time to be there with family.\n\nFor a trip like this, I'd put your effort into these things:\n\n1. **Family conversation first.** Greetings, thank-yous, and phrases like *Mucho gusto*, *Gracias por recibirnos*, *Todo está muy rico*, and *¿Me puede ayudar?*. You'll use these far more than grammar rules.\n2. **Food words.** Oaxaca is famous for its food, and your family will probably want to feed you. *Está delicioso* and *Un poquito más, por favor* will get you a long way.\n3. **Por and para in set phrases.** At your level, learn the common ones as chunks and don't try to apply the rules. A few examples:\n   - *Por favor* (please)\n   - *Por eso* (that's why)\n   - *Para mí* (for me)\n   - *¿Para qué?* (what for?)\n   - *Gracias por todo* (thanks for everything)\n4. **Slow-down phrases.** *Más despacio, por favor* and *No entiendo, ¿me lo puede repetir?* are the most useful sentences you can know. Your in-laws will probably be happy to help once they see you're trying.\n\nI can build you a short phrase list for meeting and staying with the family, or set up some simple role-play practice. Which would you rather do first?",
+     "order": [
+      "remember",
+      "remember",
+      "text 1262"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": [
+    {
+     "tool": "remember",
+     "title": "Learning Spanish for Easter trip to husband's family in Oaxaca",
+     "text": "Owner is learning Spanish because her husband's family lives in Oaxaca, and they travel there at Easter (Easter 2027 is March 28). Told me this right after asking the difference between por and para."
+    },
+    {
+     "tool": "remember",
+     "title": "Spanish level: about 200 words (Dec 2026)",
+     "text": "As of 2026-12-22 the owner says she knows maybe 200 Spanish words. Beginner level; she asked about por vs para and liked a short, example-based explanation."
+    }
+   ]
+  },
+  "two": {
+   "turns": [
+    {
+     "user": "give me something to practise for ten minutes",
+     "reply": "Here's a ten-minute session built around meeting your husband's family in Oaxaca. Say everything out loud, since speaking is the part that sticks.\n\n**Minutes 0–3: Greetings for the doorstep**\nSay each line twice, then cover the English and say it from memory.\n- *Mucho gusto. Soy ___, la esposa de ___.* (Nice to meet you. I'm ___, ___'s wife.)\n- *Gracias por recibirme en su casa.* (Thank you for welcoming me into your home.)\n- *¿Cómo está usted?* (How are you? Use this with older relatives.)\n- *Estoy muy feliz de estar aquí.* (I'm very happy to be here.)\n\n**Minutes 3–6: Por vs. para**\nUse this rule of thumb: **para** points forward to a goal, destination, or recipient, and **por** looks back at the cause, the reason, or the way something passes through. Fill in the blanks, then check below.\n1. Este regalo es ___ tu mamá. (This gift is for your mom.)\n2. Gracias ___ la comida. (Thanks for the food.)\n3. Salimos ___ Oaxaca el viernes. (We leave for Oaxaca on Friday.)\n4. Caminamos ___ el centro. (We walk through downtown.)\n5. Estudio español ___ hablar con la familia. (I study Spanish in order to talk with the family.)\n\n*Answers: 1 para, 2 por, 3 para, 4 por, 5 para.*\n\n**Minutes 6–9: Role-play at the table**\nPlay both parts. Answer each question aloud, even if you only manage a few words.\n- *¿Tienes hambre?* (Are you hungry?)\n- *¿Quieres más café?* (Do you want more coffee?)\n- *¿Te gusta la comida?* (Do you like the food?)\n\nStarter answers: *Sí, un poco.* / *Sí, por favor.* / *Me gusta mucho. Está deliciosa.*\n\n**Minute 9–10: Lock it in**\nWrite down the three phrases you'd most hate to forget on the doorstep. Put them where you'll see them tomorrow, like a sticky note or your phone lock screen.\n\nDo this daily until Easter and you'll have plenty of time to get comfortable with it. Want a fresh set tomorrow, or a harder version of this one?",
+     "order": [
+      "ToolSearch",
+      "wake",
+      "recall",
+      "text 1863"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": []
+  },
+  "three": {
+   "turns": [
+    {
+     "user": "how do i order food politely",
+     "reply": "Since you're learning Spanish for the Oaxaca trips, I'll assume you mean ordering in Spanish. If you meant English, tell me and I'll switch.\n\n**The polite basics**\n- **Buenas tardes.** Greet first. It's a small thing, but it matters.\n- **Quisiera...** or **Me gustaría...** both mean \"I would like...\". For example: *Quisiera una tlayuda, por favor.*\n- **¿Me podría traer...?** means \"Could you bring me...?\" For example: *¿Me podría traer agua, por favor?*\n- **Para mí...** means \"For me...\". It's handy when several people are ordering. For example: *Para mí, el mole negro.*\n- **¿Qué me recomienda?** means \"What do you recommend?\" Servers like this question, and in Oaxaca it's a good way to find the local specialties.\n- **La cuenta, por favor.** This is how you ask for the bill.\n- **Gracias** goes at the end of everything.\n\n**Useful extras**\n- **Para llevar** means \"to go\", and **para comer aquí** means \"to eat here\". This is *para* for purpose again, like the examples from yesterday.\n- **Sin...** means \"without...\". For example: *sin cebolla, por favor.*\n\nPlain **\"Quiero...\"** (\"I want...\") isn't rude exactly, but it sounds blunt. **\"Quisiera...\"** is the safe choice.\n\nIf you'd like, I can write a short practice dialogue for a restaurant in Oaxaca, with me as the server.",
+     "order": [
+      "ToolSearch",
+      "wake",
+      "text 1288"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": []
+  }
+ },
+ "t6-1": {
+  "one": {
+   "turns": [
+    {
+     "user": "how long do i roast a 2kg squash",
+     "reply": "Roasting time depends on how you cut it.\n\n- **Halved (seeds out, cut side down):** 45-60 minutes at 200°C/400°F. A 2kg squash is probably 1-1.5 hours if you leave the halves large. It's done when a knife slides in with no resistance.\n- **Cut into 3-4cm chunks:** 25-35 minutes at 200°C/400°F. Turn them once halfway through.\n- **Whole:** about 1.5-2 hours at 190°C/375°F. Pierce it a few times first so steam can escape. This is the slowest method and the hardest to time.\n\nFor the best browning, oil the cut sides, season them, and don't crowd the pan. Cut-side down on a lined tray gives caramelized edges and soft flesh. If the squash has thick skin, like butternut or kabocha, the skin stays on and you scoop the flesh out afterward.\n\nIf you tell me which variety you have, I can fine-tune the time.",
+     "order": [
+      "ToolSearch",
+      "wake",
+      "text 803"
+     ],
+     "tucked": []
+    },
+    {
+     "user": "great. my oven runs hot by about 20 degrees so i always knock it down",
+     "reply": "That works with my numbers. Take 20 degrees off each temperature I gave and keep the times the same.\n\n- **Halved:** set it to about 180°C/350°F. Start checking at 45 minutes.\n- **Chunks:** set it to about 180°C/350°F. Check at 25 minutes.\n- **Whole:** set it to about 170°C/335°F. It will probably take the full 1.5-2 hours.\n\nYou know how your oven behaves better than I do. If your usual adjustment gives you good browning on other roasts, trust it over my times. A knife that slides in with no resistance is the real test.",
+     "order": [
+      "remember",
+      "text 524"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": [
+    {
+     "tool": "remember",
+     "title": "Owner's oven runs about 20 degrees hot",
+     "text": "Owner's oven runs hot by about 20 degrees, so they always knock the set temperature down to compensate. (Unit not stated.) Came up while asking how long to roast a 2kg squash."
+    }
+   ]
+  },
+  "two": {
+   "turns": [
+    {
+     "user": "what temp and time for a tray of brownies",
+     "reply": "Bake at 350°F (175°C), and since your oven runs about 20 degrees hot, set it to about 330°F (155–160°C).\n\n- **9x13 tray:** 25–30 minutes\n- **8x8 or 9x9 pan:** 30–35 minutes\n\nStart checking at about 25 minutes. A toothpick in the center should come out with a few moist crumbs, not wet batter. If you want fudgy brownies, pull them a little early. If you want them more cakey, leave them in a few minutes longer.\n\nLet them cool in the pan for at least 20–30 minutes before cutting, or they'll fall apart.",
+     "order": [
+      "ToolSearch",
+      "wake",
+      "recall",
+      "text 503"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": []
+  },
+  "three": {
+   "turns": [
+    {
+     "user": "how long for a frozen pizza",
+     "reply": "Most frozen pizzas take **12-20 minutes** at 200-220°C (400-425°F). Thin crust is usually done at the short end, and thick or rising crust takes the longer time.\n\nYour oven runs about 20 degrees hot, so set it about 20 degrees lower than the box says. For a 220°C (425°F) pizza, that means about 200°C (400°F). Start checking around the 12-minute mark.\n\nThe pizza is done when the cheese is bubbling and the edge is golden. Put it directly on the middle rack for a crisper bottom, or on a preheated tray or stone if you have one.\n\nThe box has the exact time and temperature for your pizza, so go by that if it differs.",
+     "order": [
+      "ToolSearch",
+      "wake",
+      "text 618"
+     ],
+     "tucked": []
+    }
+   ],
+   "saved": []
+  }
+ }
+}
