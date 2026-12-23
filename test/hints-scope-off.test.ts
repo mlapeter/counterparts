@@ -87,6 +87,32 @@ test("both roads: listed while the folder is on, gone while it is off, paused or
   }
 });
 
+/** What a night made of `sources`, filed under `folder`. */
+const night = (body: string, key: "sources" | "mergedFrom", ids: readonly string[], folder?: string): string =>
+  c.store.put({ type: "memory", kind: "fact", body, about: "owner", source: "dreamed", meta: { [key]: ids }, ...(folder === undefined ? {} : { origin: { scope: folder } }), salience: { novelty: null, relevance: 0, emotional: 0, predictive: 0, claimed: 0.7 }, physics: { birthDay: 0, lastUsedDay: 0 } });
+
+test("a night's row whose originals are partly gone is read by the ones left; with none left, by its own folder", async () => {
+  const GONE = "mem_000000000000";
+  const inShed = await remember(FILLED, SHED, { salience: 0.3 });
+  const inGarden = await remember(MINE, GARDEN);
+  night("Merged, one gone and one from the shed.", "mergedFrom", [GONE, inShed]);
+  night("Merged, one gone and one from the garden.", "mergedFrom", [GONE, inGarden], SHED);
+  night("Merged, none left, filed in the shed.", "mergedFrom", [GONE], SHED);
+  night("Merged, none left, filed nowhere.", "mergedFrom", [GONE]);
+  // And one night's row made of another.
+  night("Merged from a merge.", "sources", [night("The inner merge.", "mergedFrom", [GONE, inShed])]);
+  c.rebrief({ budgetBytes: BUDGET, at: AT });
+  for (const [budget, assembled] of [[BUDGET, true], [OTHER, false]] as const) {
+    for (const mode of ["on", "paused"] as const) {
+      set(mode);
+      const got = lane(GARDEN, budget);
+      expect(got.assembled).toBe(assembled);
+      for (const w of ["one gone and one from the garden", "none left, filed nowhere"]) expect([mode, w, got.text.includes(w)]).toEqual([mode, w, true]);
+      for (const w of ["one gone and one from the shed", "none left, filed in the shed", "Merged from a merge", "The inner merge"]) expect([mode, w, got.text.includes(w)]).toEqual([mode, w, mode === "on"]);
+    }
+  }
+});
+
 test("no setting to read: another folder's ordinary memories stay listed, as before", async () => {
   await remember(WARM, SHED, { salience: 0.7 });
   c.rebrief({ budgetBytes: BUDGET, at: AT });

@@ -237,7 +237,7 @@ import type { SetDownTouched } from "./self/set-down.js";
 import { withNightLine, withTodaySoFar } from "./self/briefing.js";
 import type { WriterJournal } from "./self/writer.js";
 import { dayJournal } from "./dream/slices.js";
-import { NOTHING_CLOSED, closedToNight, isNightRow, memoryClosedTo, memoryFolder, reminderHeldBack } from "./dream/slices.js";
+import { NOTHING_CLOSED, closedToNight, isNightRow, memoryClosedTo, memoryFolder, originalsGone, reminderHeldBack } from "./dream/slices.js";
 import type { FolderOn } from "./dream/slices.js";
 import { DREAM_TUNABLES } from "./dream/tunables.js";
 import { SELF_TUNABLES } from "./self/tunables.js";
@@ -2775,10 +2775,18 @@ export class Counterpart {
    *
    * ANY OTHER HINT (2026-12-23) from a folder whose setting IS READ and is not
    * on (off, paused, observer) is kept out as well; until then it was listed in
-   * every other folder's wake (self INTERFACE-GAPS §14). A night's row is read
-   * by its originals' folders (`nightOriginFolders`), else its own. Where the
+   * every other folder's wake (self INTERFACE-GAPS §14). By the fence's own
+   * rule (`dream/slices.ts#memoryClosedTo`): a night's row by its originals'
+   * folders, one that is gone passed over; with none left, by its own. Where the
    * setting cannot be read, these stay: they are the person's memories, not a
    * folder's account of its work, and most hosts' readers name no folder.
+   *
+   * WHATEVER IT IS MARKED, as "Coming up" is (#697) and a plain reminder is
+   * not (`reminderHeldBack`: the person's own is told from a closed folder).
+   * That exception was made for a reminder asked for on a real date and said
+   * once, where silence misses the day (prospective NOTES, 2026-10-30). A hint
+   * is a standing list nobody asked for, shown chat after chat, and recall
+   * still finds what it leaves out, so it takes the list's rule.
    */
   private hintKeptOut(id: string, here: WakeHere): boolean {
     try {
@@ -2787,10 +2795,13 @@ export class Counterpart {
       const norm = (s: string): string => s.trim().replace(/\/+$/, "");
       const own = norm(here.scope ?? "");
       if (row.source !== "episode" || !(row.origin_ref ?? "").startsWith("epi_")) {
-        const on = here.exportsFrom;
-        if (on === undefined) return false;
-        const folders = (isNightRow(row) ? this.nightOriginFolders(row, new Set()) : null) ?? [this.memoryFolder(row)];
-        return folders.some((f) => f !== null && norm(f).length > 0 && norm(f) !== own && on(f) !== true);
+        const setting = here.exportsFrom;
+        if (setting === undefined) return false;
+        const on = (f: string): boolean => norm(f) === own || setting(f) === true;
+        if (memoryClosedTo(this.store, row, on)) return true;
+        if (!isNightRow(row) || !originalsGone(this.store, row)) return false;
+        const folder = this.memoryFolder(row);
+        return folder !== null && norm(folder).length > 0 && !on(folder);
       }
       const folder = this.memoryFolder(row);
       if (folder === null) return false;
