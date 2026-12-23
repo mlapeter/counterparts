@@ -21,6 +21,7 @@ import { bodyFrom, writeLines, versionLines, NO_PAGE_LINES, pageLines } from "./
 import { dreamingSettingWords, dreamShowLines, dreamListLines, coreListLines } from "./dream-core.js";
 import { settleListLines } from "./settle.js";
 import { reoweCommand, catchUpCommand } from "./catch-up.js";
+import { setCardsWriting } from "../../core/person-card.js";
 import { DREAMING_SETTINGS, NIGHT_RUN_FINISHES, undoTagNight } from "../../core/dream/index.js";
 import { EXIT, openCounterpart, openRefusalLine, hostConfigFor } from "./commands-shared.js";
 import type { Io, Parsed, RunOptions } from "./commands-shared.js";
@@ -43,6 +44,31 @@ export function dreamCommand(dir: string, io: Io, parsed: Parsed, observer: bool
   if (typeof show === "string" && undo) {
     io.err("refused: --show and --undo are two different things to do. Pass one.");
     return EXIT.usage;
+  }
+  const cards = parsed.flags["cards"];
+  if (cards !== undefined) {
+    // PERSON CARDS, WRITTEN OR NOT (2026-12-23, an experiment; `core/person-card.ts`).
+    if (typeof show === "string" || undo || setting !== undefined || parsed.flags["undo-tags"] !== undefined || parsed.flags["undo-twins"] !== undefined || parsed.flags["list"] === true || parsed.flags["all"] === true) {
+      io.err("refused: --cards is one thing to do on its own. Pass it alone.");
+      return EXIT.usage;
+    }
+    if (cards !== "on" && cards !== "off") {
+      io.err("refused: --cards takes on or off.");
+      return EXIT.usage;
+    }
+    if (observer) {
+      io.err("refused: this console is an observer; it reads and changes nothing. Nothing was changed.");
+      return EXIT.refused;
+    }
+    const counterpart = openCounterpart(dir, observer);
+    try {
+      const before = setCardsWriting(counterpart.store, cards);
+      io.out(`Person cards: ${cards}${before === cards ? " (they already were)" : ` (were ${before})`}.`);
+      io.out(cards === "on" ? "  The next night on its own (dreaming set to auto) writes the first ones." : "  The night writes no more; the cards already written stay.");
+      return EXIT.ok;
+    } finally {
+      counterpart.close();
+    }
   }
   if (parsed.flags["undo-twins"] !== undefined) {
     // THE TWIN CARDS PUT BACK (2026-10-22): what `Schemas#mergeTwinCards`

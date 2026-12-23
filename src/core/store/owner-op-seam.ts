@@ -483,6 +483,11 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     };
   });
   for (const back of unarchived) access.reindexLexical(back);
+  // A person card's facts written from it (2026-12-23) are its words again:
+  // out of sight now, and erased by the sweep as anything deleted in chat is.
+  for (const fact of store.cardFactsCiting(id)) {
+    if (store.holdState(fact) === null) store.appendRemovalRecord({ memoryId: fact, stage: "held", actor: "self", reason: "written from a memory that was removed" });
+  }
   return report;
 }
 

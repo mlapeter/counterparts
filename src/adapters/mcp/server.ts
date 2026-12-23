@@ -289,7 +289,8 @@ export function asksStillOpen(question: string): boolean {
 import { BRIEFING_KEY, markWakeBehind, openCarry, openSettlesCounts, STILL_OPEN_HANDLE, WAKE_BUILD_KEY } from "../../core/self/index.js";
 import { chaseSidebarStatus } from "../sidebar-chase.js";
 import type { PageWriterMode } from "../../core/self/index.js";
-import { canonicalToolName, toolDefinitions, toolSpec } from "./tools.js";
+import { canonicalToolName, toolDefinitions, toolSpec, withCards } from "./tools.js";
+import type { ToolSpec } from "./tools.js";
 import { CHECK_LOG_LINE, transcriptsAsk, transcriptsRecall, withTranscripts } from "./transcripts.js";
 import type { TranscriptsOption } from "./transcripts.js";
 import { smallHint, withWriterTier } from "./writer-tier.js";
@@ -817,7 +818,9 @@ export class McpServer {
         // THE WRITER TIER (P2): composed after transcripts; the identity unless this
         // server is `small` AND serves Claude Code or Codex (`writer-tier.ts`).
         const tier = withWriterTier(this.writerTier, this.host);
-        const tools = toolDefinitions(this.host, this.transcriptsOffered() ? (spec) => tier(withTranscripts(spec)) : tier);
+        // The person cards' child alone is served the `cards` phase: every other list is as it was.
+        const served = (this.env[NIGHT_CHILD_ENV] ?? "").trim() === "cards" ? (spec: ToolSpec): ToolSpec => tier(withCards(spec)) : tier;
+        const tools = toolDefinitions(this.host, this.transcriptsOffered() ? (spec) => served(withTranscripts(spec)) : served);
         this.emit("mcp.tools.list", undefined, { tools: tools.length });
         return success(id, { tools });
       }

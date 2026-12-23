@@ -72,7 +72,7 @@ export interface PersonCardMemory {
  * sort of schema row it is (`entity`, `belief`, `page`), and every reader of
  * cards depends on it.
  */
-export const RELATIONS = ["partner", "child", "parent", "sibling", "grandparent", "grandchild", "relative", "former-partner", "friend", "colleague", "neighbour", "client", "professional", "other"] as const;
+export const RELATIONS = ["partner", "child", "parent", "sibling", "grandparent", "grandchild", "relative", "former-partner", "friend", "colleague", "neighbour", "client", "professional"] as const;
 export type Relation = (typeof RELATIONS)[number];
 
 export interface PersonCard {
@@ -317,7 +317,7 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
     const since = store
       .memoryTextsSince(rec.checkedAt)
       .filter((m) => checks.confided(m.id))
-      .map((m) => ({ words: tellingWords(wordsOf(m)), linked: personId === OWNER_CARD_ID || store.subjectsOf(m.id).includes(personId) }));
+      .map((m) => ({ words: tellingWords(wordsOf(m)), linked: aboutWhom(store, m.id).has(personId) }));
     const names = personId === OWNER_CARD_ID ? new Set<string>() : nameWords(store.row(personId));
     const givenAway = (text: string): boolean => {
       if (since.length === 0) return false;
@@ -346,6 +346,13 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
   } catch {
     return null;
   }
+}
+
+/** The cards a memory is about: those it names, and the owner's when it is marked as about the owner. */
+export function aboutWhom(store: Pick<Store, "row" | "subjectsOf">, id: string): Set<string> {
+  const out = new Set(store.subjectsOf(id));
+  if (store.row(id)?.about === "owner") out.add(OWNER_CARD_ID);
+  return out;
 }
 
 /** The words of a person's name and other names, lower case: they say who, not what. */

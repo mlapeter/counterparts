@@ -90,6 +90,7 @@ import { NOT_CARRIED_REMIND_META, THREAD_CLOSED_BY_META_KEY, UNRESOLVED_META_KEY
 import { band, changedFade, cosine, emotionalIntensity, fadeOf, strength, unfade } from "./physics/index.js";
 import { CUE_MODE_META, DATE_FROM_META, DATE_MOVED_TO_META, cueModeOf, recurrenceOf } from "./prospective/index.js";
 import { earlierMarkOf, headOf, isBeliefRow, isHandoff } from "./recall/index.js";
+import { SAME_SAID_SOURCES } from "./recall/standing.js";
 import { similarity } from "./remember/index.js";
 import { RECURRING_META, isStoreError, rowToPhysics, rowTombstoned, saidByOf, statusOf, stemTerm } from "./store/index.js";
 import { isCounterpartIdentityRow, isReaderHostRow, readerNoteLine } from "./reader-note.js";
@@ -1067,6 +1068,10 @@ export function supersede(store: Store, input: SupersedeInput, opts: { retarget?
     const flagged = flagFoldsOf(store, over, holds, day);
     if (flagged.length > 0) notes.push(`${flagged.join(", ")} ${flagged.length === 1 ? "was" : "were"} folded from ${over}: flagged beside ${holds}, to read again.`);
   }
+  // A PERSON CARD'S FACT GOES WITH ITS SOURCE (2026-12-23): written from what
+  // is now changed or corrected, it leaves until a night has looked again. A
+  // fold, a merge or a retelling says the same thing, and changes nothing.
+  if ((how === "changed" || how === "corrected") && !SAME_SAID_SOURCES.has(input.source ?? "")) dropCardFactsOf(store, over);
   return {
     ok: true,
     pair: pairId,
@@ -1078,6 +1083,15 @@ export function supersede(store: Store, input: SupersedeInput, opts: { retarget?
     closed: closes,
     ...(notes.length > 0 ? { note: notes.join(" ") } : {}),
   };
+}
+
+/** A courtesy, as `flagFoldsOf`: the card reads its sources itself, so one that fails here is still not shown on it. */
+function dropCardFactsOf(store: Store, source: string): void {
+  try {
+    for (const fact of store.cardFactsCiting(source)) store.archive(fact, "card-fact-replaced");
+  } catch {
+    /* the settle stands */
+  }
 }
 
 /**

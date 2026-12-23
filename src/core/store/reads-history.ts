@@ -129,6 +129,26 @@ export function foldsCiting(store: Store, id: string): string[] {
   return out;
 }
 
+/** The live facts on person cards written from `id` (`person-card.ts`): its `meta.sources` names it. */
+export function cardFactsCiting(store: Store, id: string): string[] {
+  return store["ops"]
+    .all<{ id: string; meta: string | null }>(
+      `SELECT id, meta FROM memories
+          WHERE archived = 0 AND source = 'dreamed' AND meta LIKE '%"card"%' AND meta LIKE ?
+          ORDER BY id`,
+      `%"${id}"%`,
+    )
+    .filter((r) => {
+      try {
+        const m = JSON.parse(r.meta ?? "{}") as Record<string, unknown>;
+        return typeof m["card"] === "object" && Array.isArray(m["sources"]) && (m["sources"] as unknown[]).includes(id);
+      } catch {
+        return false;
+      }
+    })
+    .map((r) => r.id);
+}
+
 export function contradictionBetween(store: Store, x: string, y: string): ContradictionRow | undefined {
   if (!store["hasTable"]("contradictions")) return undefined;
   return store["ops"].get<ContradictionRow>(

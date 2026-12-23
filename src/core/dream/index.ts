@@ -36,6 +36,9 @@
  * Arithmetic and bookkeeping only: nothing here calls a model — the dreamer IS
  * the model, outside this process.
  */
+import { applyCards, askCards, cardsWaiting, sweepCards } from "./cards.js";
+import type { CardsAnswer, CardsApplied } from "./cards.js";
+import { cardsWriting, isCardFact } from "../person-card.js";
 import { SELF_TUNABLES } from "../self/tunables.js";
 import { isReaderHostRow, readerWrittenLine } from "../reader-note.js";
 import { NO_RECORD_RULE, daySummaryFor, pageWriterNight } from "../self/writer.js";
@@ -117,6 +120,8 @@ export type { CoreAsk, CoreDecided } from "./core-ask.js";
 // Wave 2 lane B (2026-10-21): the night's tagging ask, a child of its own.
 export { applyTagsAnswer, askTags, renderTagsBundle, tagNights, tagsBundle, tagsPrompt, undoNightTags, undoTagNight, NIGHT_CARD_KINDS, OWN_TAG_VIAS, SUBJECT_KIND_BY_PREFIX, TAGS_ASK_PREFIX, TAGS_NIGHT_PREFIX } from "./tags.js";
 export type { TagNight, TagsAnswer, TagsApplied, TagsBundle } from "./tags.js";
+export { CARDS_TUNABLES, CARD_FACT_REASON, CARDS_ASK_KEY, CARDS_NIGHT_PREFIX, cardsPrompt } from "./cards.js";
+export type { CardsAnswer, CardsApplied } from "./cards.js";
 export { FEELING_WEEKS_TUNABLES, awakeFeelingCounts, feelingWeeks } from "./feeling-weeks.js";
 // The wake's "Last night:" line (2026-10-25, wake polish).
 export { NIGHT_LINE_CHANGES, NIGHT_LINE_HEAD, NIGHT_LINE_READ, NIGHT_LINE_STALE_DAYS, NIGHT_OF_HEAD, nightChangeWords, nightLine, nightOf } from "./night-line.js";
@@ -624,7 +629,7 @@ export function nightTokensWords(usage: NightUsage | undefined): string | null {
 /** One child of a headless run (2026-10-11): ids, codes and times only. */
 export interface NightChildRun {
   /** `tags` (2026-10-21, wave 2 lane B): the tagging child, after the reflection. `writer` (2026-10-23, `self.PAGE_SPLIT`): the page writer's own child, first. */
-  readonly child: "writer" | "dream" | "reflection" | "tags";
+  readonly child: "writer" | "dream" | "reflection" | "tags" | "cards";
   /** Its exit code; null when it was stopped, or never started. */
   readonly code: number | null;
   readonly ms: number;
@@ -753,7 +758,7 @@ function usageOf(raw: unknown): NightUsage | null {
     return { input: r["input"] as number, output: r["output"] as number, cacheRead: r["cacheRead"] as number, cacheCreate: r["cacheCreate"] as number, costUsd: r["costUsd"] as number };
   };
   const per: { [child in NightChildRun["child"]]?: NightTokens | null } = {};
-  for (const child of ["writer", "dream", "reflection", "tags"] as const) {
+  for (const child of ["writer", "dream", "reflection", "tags", "cards"] as const) {
     const t = tokens((raw as Record<string, unknown>)[child]);
     if (t !== undefined) per[child] = t;
   }
@@ -767,7 +772,7 @@ function childRunOf(raw: unknown): NightChildRun[] {
   // `tags` too (2026-10-22): the tagging child (10-21) was dropped here, so a
   // row read back from meta lost it though the run and the event kept it.
   // `writer` too (2026-10-23): the page writer's own child.
-  if (v.child !== "writer" && v.child !== "dream" && v.child !== "reflection" && v.child !== "tags") return [];
+  if (v.child !== "writer" && v.child !== "dream" && v.child !== "reflection" && v.child !== "tags" && v.child !== "cards") return [];
   return [
     {
       child: v.child,
@@ -2985,6 +2990,23 @@ export class Dreams {
     return out;
   }
 
+  // ── person cards (`cards.ts`; off unless the store's `dream.cards` is on) ──
+
+  /** Takes off every card what no longer stands, then says whether there is anyone to ask about. Off: false, and nothing is read or written. */
+  cardsDue(): boolean {
+    if (this.ctx.observer || cardsWriting(this.store) !== "on") return false;
+    sweepCards(this.ctx);
+    return cardsWaiting(this.ctx);
+  }
+
+  askCards(run: string): ReturnType<typeof askCards> {
+    return askCards(this.ctx, run);
+  }
+
+  applyCards(answer: CardsAnswer, opts: { readonly run: string; readonly session: string }): CardsApplied {
+    return applyCards(this.ctx, answer, opts);
+  }
+
   // ── internals ─────────────────────────────────────────────────────────────
 
   /**
@@ -3002,6 +3024,9 @@ export class Dreams {
     // A STARTER MEMORY (S1, `core/told.ts`) is told, not lived: never in a
     // dream's bundle, and so never a change's source or target.
     if (isTold(row)) return false;
+    // A PERSON CARD'S FACT (`person-card.ts`) stands on its own: never merged,
+    // folded or summarised. The cards step looks after it.
+    if (isCardFact(row)) return false;
     if (this.ctx.closed?.().has(row.id) === true) return false;
     return true;
   }

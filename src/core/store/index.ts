@@ -2874,6 +2874,11 @@ export class Store {
     return historyReads.foldsCiting(this, id);
   }
 
+  /** The live facts on person cards written from `id`. */
+  cardFactsCiting(id: string): string[] {
+    return historyReads.cardFactsCiting(this, id);
+  }
+
   /**
    * Link two memories as "same as" (S2): both stay, each points at the other.
    * `later` is the relay or the later-written side. Idempotent: a pair already

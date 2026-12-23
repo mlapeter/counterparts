@@ -93,7 +93,8 @@ import { join } from "node:path";
 
 import { Counterpart, MCP_SPILLED_EVENT, seatAsk } from "../../core/counterpart.js";
 import type { CounterpartEvent, Seat, SeatAnswer, SeatAsk, SeatTool } from "../../core/counterpart.js";
-import { CATCH_UP_ONLY_REASONS, DREAM_TUNABLES, nightUsageOf, tagsBundle, tagsPrompt } from "../../core/dream/index.js";
+import { cardsWriting } from "../../core/person-card.js";
+import { CATCH_UP_ONLY_REASONS, DREAM_TUNABLES, cardsPrompt, nightUsageOf, tagsBundle, tagsPrompt } from "../../core/dream/index.js";
 import type { NightTokens } from "../../core/dream/index.js";
 import { addDays, isDay, localDate } from "../../core/time.js";
 import { TUNABLES as SCHEMAS_TUNABLES } from "../../core/schemas/index.js";
@@ -372,9 +373,10 @@ export function nightTimeoutMs(config: AdapterConfig): number {
  * THE MAIN CHILDREN'S WATCHDOGS, ADDED (2026-10-11): a whole night runs two
  * children one after the other, the dream's and the reflection's, each under
  * the night's own watchdog (`nightTimeoutMs`), with the first one's kill
- * graces between them. The reflection alone is one child.
+ * graces between them. The reflection alone is one child. `cards`: the store
+ * writes person cards, and their child runs last (2026-12-23).
  */
-export function nightChildrenTimeoutMs(config: AdapterConfig, kind: NightKind["kind"]): number {
+export function nightChildrenTimeoutMs(config: AdapterConfig, kind: NightKind["kind"], cards = false): number {
   const one = nightTimeoutMs(config);
   if (kind !== "night") return one;
   // A whole night's third child, the tagging (2026-10-21), under its own
@@ -382,7 +384,7 @@ export function nightChildrenTimeoutMs(config: AdapterConfig, kind: NightKind["k
   const tags = SCHEMAS_TUNABLES.TAGS_NIGHT ? TUNABLES.NIGHT_TAGS_MS + KILL_GRACE_MS + REAP_GRACE_MS : 0;
   // The page writer's own child, first (2026-10-23), while the page is split.
   const writer = SELF_TUNABLES.PAGE_SPLIT ? TUNABLES.NIGHT_WRITER_MS + KILL_GRACE_MS + REAP_GRACE_MS : 0;
-  return 2 * one + KILL_GRACE_MS + REAP_GRACE_MS + tags + writer;
+  return 2 * one + KILL_GRACE_MS + REAP_GRACE_MS + tags + writer + (cards ? TUNABLES.NIGHT_CARDS_MS + KILL_GRACE_MS + REAP_GRACE_MS : 0);
 }
 
 /**
@@ -393,8 +395,8 @@ export function nightChildrenTimeoutMs(config: AdapterConfig, kind: NightKind["k
  * minutes would read as LOST past thirty (`nightRunLost`): the next prompt
  * would ask to dream while the run was still catching up.
  */
-export function nightRowTimeoutMs(config: AdapterConfig, kind: NightKind["kind"]): number {
-  return nightChildrenTimeoutMs(config, kind) + (kind === "night" ? TUNABLES.NIGHT_WRITE_UP_TOTAL_MS + KILL_GRACE_MS + REAP_GRACE_MS : 0);
+export function nightRowTimeoutMs(config: AdapterConfig, kind: NightKind["kind"], cards = false): number {
+  return nightChildrenTimeoutMs(config, kind, cards) + (kind === "night" ? TUNABLES.NIGHT_WRITE_UP_TOTAL_MS + KILL_GRACE_MS + REAP_GRACE_MS : 0);
 }
 
 /**
@@ -711,7 +713,7 @@ async function theNight(input: NightRunInput, meter: AwakeMeter): Promise<NightR
       kind: input.kind.kind,
       session: input.session,
       startedAt,
-      timeoutMs: nightChildrenTimeoutMs(input.config, input.kind.kind) + catchUpMs,
+      timeoutMs: nightChildrenTimeoutMs(input.config, input.kind.kind, c !== null && cardsWriting(c.store) === "on") + catchUpMs,
       ...(slept > 0 ? { sleptMs: slept } : {}),
     };
   };
@@ -919,6 +921,10 @@ async function theNight(input: NightRunInput, meter: AwakeMeter): Promise<NightR
   if (input.kind.kind === "night") {
     const tags = await tagsAfter(input.open, seat, (text) => seatAsk("tags", { prompt: text, run: input.run, session: input.session, scope: input.scope, limits: { turns: TUNABLES.NIGHT_TAGS_MAX_TURNS, ms: TUNABLES.NIGHT_TAGS_MS } }), input.session, input.configPath);
     if (tags !== null) children.push(tags);
+    // PERSON CARDS, LAST (2026-12-23): only where the store's `dream.cards` is
+    // on; off, no child and no line. Its exit is never the run's, as the tagging's.
+    const cards = await cardsAfter(input.open, seat, (text) => seatAsk("cards", { prompt: text, run: input.run, session: input.session, scope: input.scope, limits: { turns: TUNABLES.NIGHT_CARDS_MAX_TURNS, ms: TUNABLES.NIGHT_CARDS_MS } }), input.session, input.configPath);
+    if (cards !== null) children.push(cards);
   }
   // THE RUN'S EXIT, from its children: stopped if any was stopped; the first
   // non-zero exit, else the last child's. Its code is that child's own (a
@@ -1451,6 +1457,33 @@ async function tagsAfter(open: () => Counterpart, seat: Seat<NightAnswer>, ask: 
     return childRunOf("tags", out);
   } catch {
     return { child: "tags", code: null, ms: 0, skipped: "spawn-failed" };
+  }
+}
+
+/** THE PERSON CARDS' CHILD (2026-12-23), decided and run as the tagging's is: what no longer stands comes off the cards first. Never throws. */
+async function cardsAfter(open: () => Counterpart, seat: Seat<NightAnswer>, ask: (prompt: string) => SeatAsk, session: string, configPath?: string): Promise<NightChildRun | null> {
+  const none = (skipped: string): NightChildRun => ({ child: "cards", code: null, ms: 0, skipped });
+  let prompt: string;
+  try {
+    const c = open();
+    try {
+      if (cardsWriting(c.store) !== "on") return null;
+      if (configPath !== undefined && configPath.length > 0) c.fenceNight(foldersOn(scopesPath(configPath)));
+      if (!c.dreams.cardsDue()) return null;
+      prompt = cardsPrompt({ session, ownerName: c.ownerDisplayName() });
+    } finally {
+      c.close();
+    }
+  } catch {
+    return none("unread");
+  }
+  try {
+    const out = await seat.answer(ask(prompt));
+    if (out.refused !== null) return none(out.refused);
+    if (!out.started) return none(out.spawnCode === "ENOENT" ? "no-claude" : "spawn-failed");
+    return childRunOf("cards", out);
+  } catch {
+    return none("spawn-failed");
   }
 }
 

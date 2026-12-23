@@ -91,6 +91,7 @@ import { heldWakeLine } from "../../core/removal-hold.js";
 import { UPDATE_ROOM_MARGIN, updateLineInputHere, pluginUpdateLine, updateNoticeLine, urgentUpdateLine } from "../update-check.js";
 import { projectSlug } from "../transcripts-switch.js";
 import { CHECK_LOG_WAKE_LINE, TRANSCRIPTS_NOTICE, TRANSCRIPTS_NOTICE_KEY, TRANSCRIPTS_OFF_KEY, hostTranscripts, transcriptIndexExists } from "../transcripts-switch.js";
+import { cardsWriting } from "../../core/person-card.js";
 import { nightRowTimeoutMs, planNightRunner } from "./night-run.js";
 import { NOTHING_OWED_BEFORE_KEY, catchUpOf, catchUpWords, owedBefore } from "./night-catch-up.js";
 import type { NightKind } from "./night-run.js";
@@ -1510,7 +1511,7 @@ export class ClaudeCodeAdapter extends Lifecycle {
       kind: kind.kind,
       session: input.sessionId,
       startedAt: store.now(),
-      timeoutMs: nightRowTimeoutMs(this.config, kind.kind),
+      timeoutMs: nightRowTimeoutMs(this.config, kind.kind, cardsWriting(store) === "on"),
       endedAt: null,
       reason: null,
       detail: null,
