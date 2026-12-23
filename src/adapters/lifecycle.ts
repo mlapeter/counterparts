@@ -123,7 +123,7 @@ import {
   writeUpPlan,
 } from "./sessions.js";
 import type { ElsewhereListed } from "../core/counterpart-wake-shape.js";
-import { namedCards } from "../core/person-cards-show.js";
+import { cardsShow, namedCards } from "../core/person-cards-show.js";
 import type { FolderOn, SessionPhase } from "./sessions.js";
 import { planSpawn, spawnDetached } from "./spawn.js";
 import type { SpawnOutcome, Spawner } from "./spawn.js";
@@ -1688,7 +1688,7 @@ export class Lifecycle implements HostLifecycle {
    * agent or a notification, for a session nobody attends, and with the store's switch off.
    */
   personCardsNamed(input: SessionInput, text: string, recalled: ReturnType<Counterpart["recallForTurn"]>, room: number, startedBy: "person" | "host" | "unattended"): string {
-    if (input.nightRun === true || startedBy !== "person" || !(room > 0)) return "";
+    if (input.nightRun === true || startedBy !== "person" || !(room > 0) || cardsShow(this.counterpart.store) === "off") return "";
     const foldersOn = this.writeUpFolders();
     return namedCards(this.counterpart, {
       text,
