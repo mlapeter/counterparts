@@ -637,6 +637,7 @@ export type ReflectRefusal =
   | "reflected-today"
   | "unknown-dream"
   | "dream-not-journaled"
+  | "dream-undone"
   | "unknown-reflection"
   | "not-this-session"
   | "reflection-closed";
@@ -988,6 +989,7 @@ export class Reflections {
     if (input.dream !== undefined && input.dream !== null && input.dream.length > 0) {
       const dream = this.store.dream(input.dream);
       if (dream === undefined) return { ok: false, reason: "unknown-dream" };
+      if (dream.state === "undone") return { ok: false, reason: "dream-undone" };
       // Another session's dream only when its run was LEFT BEHIND (review of
       // #271): journaled longer ago than a run takes to begin reflecting, so
       // the next session's line starts the reflection alone.
