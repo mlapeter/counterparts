@@ -407,7 +407,7 @@ export const DEMO_WORDS = {
   noVisitor: "There's no demo conversation here yet. Say something first.",
   keepAsked: "Keeping this one: sign up on the next page, and your counterpart's memories come with you.",
   // TRY6-D, the share link.
-  shareMade: "Anyone with this link can see this chat and what it kept, continue it, or erase it.",
+  shareMade: "Anyone with this link can see this chat and what it kept, continue it, save what it kept to a new account of their own, or erase it. Anyone who already opened it stays in.",
   /** `/demo/share`'s second, smaller line (`saidSmall`), shown under `shareMade`. */
   shareEnds: "Erasing or saving ends the link.",
   noLink: "That link doesn't work any more. It may have been replaced, or the counterpart was cleared.",
