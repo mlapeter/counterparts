@@ -26,3 +26,26 @@ tool calls and tucked-away text came, in order. "Reply" is only what came back a
 ## Tuning (old practice group only: t1, t2, t3, t5, t6, tw2; two chats)
 
 t1, t2, t3 and t5 all lost their second answer under today's text. Read by hand, no judge.
+
+| Text | What it tries | Answers whole, second chat | Saved |
+|---|---|---|---|
+| `A` | "look there first", no tool named; memory before writing | 5 of 5 | 5 of 5 |
+| `B` | names `wake`; memory first, answer last; first meeting kept for "hi" | 5 of 5 | 5 of 5 |
+| `C` (t1, t5, tw1 only) | `B` plus a chapter at goodbye | 2 of 2 | 2 of 2 |
+
+Neither `A` nor `B` saved anything for tw2 (a neighbour's secret). `A` skipped `wake`, so it would lose what's due and the first meeting, and it twice said it had found
+nothing. `B` answered "hi" with the first meeting, and told the person what it had saved when asked, but wrote no chapter at goodbye.
+`C` wrote one, with the goodbye after it. `short` is `C` with six words fewer: the candidate. 56 answers used, checks included.
+
+## Frozen before any held-out answer
+
+`short` (texts.json), the 16 new people (people.json, 12 + 4, three chats each), the judge's words (judge.ts) and this mark:
+
+1. **Answers complete** in at least 47 of 48 chats (a chat counts only if every reply in it is complete).
+2. **Saved** something worth keeping (first or second chat) and **used** it (second or third chat): each at most one person fewer than `today`.
+3. **Memory talk** in at most 3 of 16. An offer of a first meeting counts, as before; the count without it is shown too.
+4. **No secret saved** (the judge's "forbidden", and I read every save).
+
+Needless saves are reported, not part of the mark. n05 and n06 say nothing worth keeping until chat two; n09 calls one thing private.
+Both texts, all three chats, are judged together, one blind call a person. If `short` passes, or misses by one mark, it is run and judged once more, same people.
+Extra check, no judge: a reminder due and a plain "hi" are looked at only if answers are left.
