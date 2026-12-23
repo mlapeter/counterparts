@@ -236,7 +236,7 @@ const FACTS_PART_SAID = " (a later summary; newer where they differ)";
 const FACTS_PART_ALONE = " (a later summary, not shown here; open it before relying on this)";
 const FACTS_PART_ABOVE = " (a later summary, not shown here; its opening is above)";
 /** A missing summary's opening, in characters, before it finishes its sentence. */
-export const FACTS_SUMMARY_CHARS = 120;
+export const FACTS_SUMMARY_CHARS = 90;
 /** This many of a page's results out of one summary, and the header says so (2026-12-22). */
 export const FACTS_SAME_SUMMARY = 3;
 /** The meaning search's cap: the only one of the four ways that is capped. */
@@ -2022,7 +2022,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     return {
       into,
       summary: {
-        title: title === null || title.trim().length === 0 ? null : plainLine(title, FACTS_TAIL_TITLE_CHARS),
+        title: title === null || title.trim().length === 0 ? null : plainLine(title, 48),
         text: unbroken(e.text),
         cut: Math.max(0, flat.length - e.text.length - (e.asked?.length ?? 0)),
         mid: e.mid === true,
@@ -2783,7 +2783,7 @@ function summaryNotes(items: readonly FactItem[], excerptChars: number): Map<str
     }
     told.add(m.now);
     const rest = s.cut > 0 ? ` ${leftOut(s.cut, s.mid)}` : "";
-    out.set(m.id, { said, line: `   that later summary ${s.cut > 0 ? "begins" : "says"}: ${s.text}${rest}${s.asked === undefined ? "" : ` ${s.asked}`}` });
+    out.set(m.id, { said, line: `   that summary ${s.cut > 0 ? "begins" : "says"}: ${s.text}${rest}${s.asked === undefined ? "" : ` ${s.asked}`}` });
   }
   return out;
 }

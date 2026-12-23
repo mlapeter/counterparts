@@ -478,7 +478,7 @@ describe("the older state is never the last word", () => {
     expect(r.ids).toEqual([old]);
     const own = r.of(old);
     expect(own).toContain(`folded into ${f} "Robin's new trade" (a later summary, not shown here; open it before relying on this)`);
-    expect(own).toMatch(/\n   that later summary begins: Left the ovens; books are the new trade\..*\[\d+ more characters: open it\]/);
+    expect(own).toMatch(/\n   that summary begins: Left the ovens; books are the new trade\..*\[\d+ more characters: open it\]/);
   });
 
   test("two parts of a missing summary: its opening once, under the first; the other points up", async () => {
@@ -486,8 +486,8 @@ describe("the older state is never the last word", () => {
     const [x, y] = [await valve(a), await pump(a)];
     const f = await fold(a, [x, y]);
     const r = await ask(a, ASK);
-    expect(r.text.split("that later summary says: Everything ran as it should.").length).toBe(2);
-    expect(r.of(r.ids[0] as string)).toContain("that later summary says");
+    expect(r.text.split("that summary says: Everything ran as it should.").length).toBe(2);
+    expect(r.of(r.ids[0] as string)).toContain("that summary says");
     expect(r.of(r.ids[1] as string)).toContain(`folded into ${f} (a later summary, not shown here; its opening is above)`);
   });
 

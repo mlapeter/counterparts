@@ -1066,7 +1066,7 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   it reads well to a strong reader.
 - **[M]** **A folded memory answers for itself** (2026-12-22, lightly held; `facts.ts#standsIn`).
   A night's fold gathers its parts, it does not replace them, so a part that matched is a result of
-  its own, with its own words, and no longer brings the summary in its place. ONLY while nothing but
+  its own, with its own words. ONLY while nothing but
   folds was ever settled over it, or over any summary it went into, up the chain: after any change
   or correction there the version that holds now leads, as for every `changed` pair (a change to a
   summary may be about this very part). Its line reads `folded into mem_… (a later summary; newer
@@ -1076,8 +1076,8 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   gathered it, not the one on top, which never read it. On the item: `folded`, `now`, `part`.
   **The summary not on the page** (page 2 included, and once the before-block is dropped for room):
   the line reads `folded into mem_… "<title>" (a later summary, not shown here; open it before relying
-  on this)`, and under the first of that summary's parts comes its opening, about 120 characters closed
-  on a sentence (`FACTS_SUMMARY_CHARS`): `that later summary begins: … [812 more characters: open it]`. Its
+  on this)`, and under the first of that summary's parts comes its opening, about 90 characters closed
+  on a sentence (`FACTS_SUMMARY_CHARS`): `that summary begins: … [812 more characters: open it]`. Its
   other parts say `its opening is above`. Its opening, never a guess at which sentence is the newer one.
   The opening goes when the results' own excerpts fall below 150 characters. No title and no words, only the warning, when
   the summary was made from a memory since removed or held for it, is closed by the folder setting,
@@ -1086,12 +1086,18 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   places they hold;** nothing else moves, and none crosses a window's edge. **A folded memory hides
   nothing as new as itself, or newer, as a near-duplicate.** A summary made from a memory since
   removed, or held for it, never stands on its own beside the one it went into.
-  A summary is a result when it matched too, beside its parts. When `FACTS_SAME_SUMMARY` (3) or more
+  **It never takes a live memory's place.** Ranking, bars and near-duplicates are read with the
+  summary standing for its parts, as for any newer version; then in the summary's place goes what
+  matched best of it and its parts. The others wait until everything with a place is listed, so they
+  show only where there is room, or on a later page: first a summary that lost its place (it is live),
+  then a part with no newer part beside it, an older one, and last a part whose summary or newer part
+  is already shown. Counts and pages include them, each once. Outside a window a part shows only in
+  its summary's place, and is not counted again. When `FACTS_SAME_SUMMARY` (3) or more
   of a page's results went into one summary the header says so (`4 of the 10 shown went into one
   summary, mem_…`). A summary forgotten, corrected, held for deletion or closed to this asker: its
   parts stood alone already and read as they did. **Times:** a question that is only a time still
   reads by its summaries (no words of a part's own were asked for). In a window, a summary that
-  matched but falls outside it is shown beside its part inside (it is often written the night
+  matched but falls outside it may show beside its part inside (it is often written the night
   after), except under a cutoff ("as of", "until", "before"), where the later one stays out. A part's
   reminder date is still not read. By id, ambient recall, meaning mode and the wake are unchanged.
 - **[M]** The header counts distinct facts; "may not be everything" only when the meaning

@@ -2955,10 +2955,14 @@ Test: `test/they-said.test.ts`.
 - **Cost.** On an invented store of 15,000 memories, 40% folded, words only: a common word went from 8,313 matches to 13,100
   and took 39% longer, nearly all of it the faded check, one row read per match. `Store#rowsOf` reads them together: now
   -24% to +6% against before, over nine kinds of question. The rule itself is asked only of what matched.
-- **Crowding,** same store, 120 questions: a summary and its own part shared page 1 in 74, three or more parts of one
-  summary in 26 (four at most; folds of five), each time said in the header. Both are kept for now.
 - **After review: the older state could be the only answer.** Two states folded in one night, the question in the older one's
   words, and only the older showed, with a bare id for the rest. Now the line warns, names the summary and gives its opening.
-  An opening misses a change told further on (two of the four pairs in the tests whose summary is off the page). Cost on
-  the same store, 120 questions: answers 2.1% longer in all, 17% at most (a short answer); 32 carried a warning.
+  An opening misses a change told further on (two of the four pairs in the tests whose summary is off the page).
+- **After the second replay: parts pushed newer live memories off the page.** Each part was a match of its own, so five parts of
+  one summary could take five places. Now they have the summary's one place and what room is left. On two invented stores (700
+  and 15,000 memories, 235 answers) no live memory of the page before this change was missing, but for summaries whose
+  own part had their place, which is the rule.
+- **Length** against before the change, same questions: median +2.8% and +1.3% (mean +4.9% and +5.6%). A full page +2.9%; a page
+  with room grows by whole results. The opening was cut from 120 characters to 90 for this.
+- **The count on page 1 is an estimate when there are near-duplicates past what it read,** as it was; waiting parts add to it.
 - **`via` is not read:** a pair closed through another names no memory as over or holding.
