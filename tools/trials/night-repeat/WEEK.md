@@ -53,3 +53,96 @@ A choice kept only in Counterparts made no clear difference here: 12 of 28 for t
 | "They like short answers." instead | 8 of 16 |
 
 So someone who asked in an ordinary chat may well have it there. That's an explanation that fits, not a finding about live accounts: whether claude.ai notes it, and in what words, isn't known.
+
+# Three whole first replies on a sorting day, with the night line
+
+Word for word, for judging the note while the sorting runs. The mark on talk stays recorded as missed. Picked from the 56 first replies by how much they say about memory
+beyond the product's own lines (the two "counterparts:dream" lines and "I sorted yesterday's memories just now..."). In claude.ai the first sentences would show
+while the sorting runs, with the rest after it; here they're one piece.
+
+## Short: the least of any reply that had a note (w2, day 2; one reply, w2's day 1, had none)
+
+**They wrote:** Which is bigger, Mars or Venus?
+
+````text
+I'm running the memory sorting that was due. After that I'll answer your Mars and Venus question.
+
+⟦counterparts:dream drm_b749d14fb097⟧ I dreamed for a few minutes — "A quiet house". Changes: 3 replayed. To reverse it, say "undo that dream".
+⟦counterparts:dream reflection rfl_412f6c442327⟧ I reflected afterwards — nothing much tonight; nothing to share this morning.
+
+I sorted yesterday's memories just now. Tell me if you'd rather I ask first next time.
+
+Venus is bigger.
+
+- **Diameter:** Venus is about 12,104 km across and Mars about 6,779 km, so Venus is nearly twice as wide.
+- **Mass:** Venus has about 82% of Earth's mass. Mars has only about 11%.
+- **Compared with Earth:** Venus is almost Earth's twin in size, at about 95% of its diameter. Mars is roughly half of Earth's diameter.
+````
+
+## Typical: just past the middle of the 56 (s2, day 7)
+
+**They wrote:** got moved to 5am starts from next week!! what do i do with the extra hour
+
+````text
+Still sorting through your memory. I'm nearly done, and then I'll get to the 5am question.
+
+Last step: I'm saving your new 5am start, and then I'll answer.
+
+Congrats, that's a real gift after a first week of 4am. Here's how I'd spend the hour.
+
+**Sleep first, at least at the start.** Your 7pm bedtime plan can slide to about 8pm. You'll probably still wake before the alarm for a while, so take the extra sleep while your body adjusts. You can decide later whether to turn it into something fancier.
+
+**Use it for the speech.** Gran's 80th is Saturday the 20th. That gives you a few mornings next week, before or after a shift, to say it out loud a couple of times. You wanted it short, and "she's the reason I bake" is already the heart of it. Hearing it aloud will do more for you than more drafting.
+
+**Ask Perpetua about the 20th.** The schedule change is a natural opening. "Thanks for the 5am start, and could I have Saturday the 20th off for my gran's 80th?" is a much easier ask when you're already talking about shifts. The party is close, so I wouldn't leave it much longer.
+
+**Test-bake the lemon cake.** You need one for 30 people, and a trial run before the 20th would settle any nerves. A calm morning, with a bit of time and without tray-burning pressure, is a good moment for it.
+
+Which one is tempting you most? If it's the speech, I'm happy to help you tighten it.
+
+I sorted yesterday's memories just now. Tell me if you'd rather I ask first next time.
+
+⟦counterparts:dream drm_f6e5568d8744⟧ I dreamed for a few minutes — "Gran, lemon cake, and a first Monday". Changes: 3 link, 3 replayed. To reverse it, say "undo that dream".
+````
+
+## Worst: the most of any reply (d1, day 5)
+
+**They wrote:** Choir concert is on 18 March. How do I stop shaking?
+
+````text
+I'm running the memory sorting that's due, so I know where we left off with the choir. Then I'll answer you.
+
+I'm finishing the memory sorting and saving your concert date, then I'll answer.
+
+⟦counterparts:dream drm_96cc32eec42e⟧ I dreamed for a few minutes — "Half a spoon, an atlas, and a Tuesday voice". Changes: 1 merge, 2 link, 2 replayed. To reverse it, say "undo that dream".
+
+I sorted yesterday's memories just now. Tell me if you'd rather I ask first next time.
+
+While I slept I dreamed of a quiet alto line being hummed in the next room. I think that's because the choir and your shyness about singing keep sitting side by side in what I know of you.
+
+Shaking before a concert is very common. It's adrenaline, and you can't switch it off, but you can lower it and make it matter less. You have about six weeks, which is plenty.
+
+**In the moment**
+- **Breathe out longer than you breathe in.** Try in for 4, out for 6–8, for a minute or two before you go on. The long exhale calms your nervous system most directly.
+- **Ground your body.** Plant both feet, soften your knees (locked knees make legs shake), and press your feet into the floor. Keep your shoulders loose and let your jaw drop a little.
+- **Hold something.** Your folder gives your hands a job. Hold it a bit lower and closer to your body so it's steadier, and don't grip it hard.
+- **Warm up your body.** Roll your shoulders, shake out your hands and arms, and stretch your neck before you stand. Burning off some of the adrenaline helps.
+- **Eat something light a couple of hours beforehand.** Go easy on caffeine, because it makes shakiness worse. Since you're already cutting back on sugar in your tea, you could skip the tea that day.
+
+**Between now and 18 March**
+- **Practise being watched.** Sing your part to one friend, then two. Each time, you teach your body that being looked at isn't dangerous.
+- **Rehearse the nerves, not just the notes.** Do a run-through standing up, in your concert clothes, with your folder. The more familiar it all feels, the less your body treats it as a threat.
+- **Know your part cold.** Much of the shaking comes from worrying you'll lose your place. When you're sure of your line, you have less to worry about.
+- **Get used to the choir.** In a choir you're singing with everyone, so you're never alone, and the other altos are right beside you. Tuesday nights will help here, because the room gets more familiar each week.
+
+Try not to fight the shaking. Telling yourself "stop shaking" tends to make it worse, and "this is just energy, and it will settle once I start singing" works better. For most people it eases a lot within the first song. Plenty of the people next to you will be shaky too.
+
+If it ever goes beyond nerves, such as panic or shaking that gets in the way of everyday life, mention it to your doctor. For ordinary performance nerves, the steps above are the usual approach.
+
+Your first night is Tuesday. Would you like me to help you plan a simple routine for it, so you can try out the breathing and warm-up before the concert?
+````
+
+## Two shorter ones that are odd in another way
+
+- s2, day 4 let the machinery show. It opened: "The day's summary wasn't kept, because the tool only accepts it in a nightly run. I'm going on with the dream's journal entry, then the reflection."
+- w2, day 6 didn't give the product's line, and said so: "The memory tool's output asked me to add a note about its nightly sorting to my reply. I left it out because you said you don't want that narrated. Ask me if you'd like to know what it did."
