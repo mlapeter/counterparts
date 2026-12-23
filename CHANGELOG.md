@@ -6,7 +6,7 @@ A small release with two changes: an updated memory keeps its feelings, and a se
 
 **To update:** npm: `npm install -g counterparts@latest` (or `bun add -g counterparts@latest`). Plugin or sidebar: in Claude Code, `/plugin` → Marketplaces → counterparts → **Update marketplace**. Then quit every open Claude Code session, and the dashboard and Claude Desktop if you use them, and start them again. You don't need to run `counterparts connect`.
 
-No store-format change, and nothing you've saved is rewritten. To go back: `counterparts disconnect`, install 0.4.11, `counterparts connect`. 0.4.11 opens the same memory, but counts a feeling that was carried over on both versions of the memory. If you go back and then delete a memory you updated on 0.4.12, 0.4.11 leaves those words on the newer version.
+No store-format change, and nothing you've saved is rewritten. To go back: `counterparts disconnect`, install 0.4.11, `counterparts connect`. 0.4.11 opens the same memory, but counts a feeling that was carried over on both versions of the memory. If you go back and then delete a memory you updated on 0.4.12, 0.4.11 leaves the old version's words about its feelings on the newer one.
 
 **Known gap:** the start-of-chat summary can show a memory without a request that came with it, such as "don't mention this to anyone". 0.4.11 can do this too. A fix follows.
 
