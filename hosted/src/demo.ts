@@ -2669,8 +2669,9 @@ export class Demo {
    * (so a forgotten one's words never stay in a neighbour's `changed`). Optional: a failure leaves the last marks.
    */
   private async refreshMarks(v: VisitorRow, result: TurnResult, turn: number | null = null): Promise<readonly string[]> {
-    // A forget or an undo is owed its earlier versions until a read of the store below has seen to them: marked here, so a
-    // read that fails (or a restart) leaves it to the next turn's. The store says which it is by then, held or not.
+    // A forget or an undo is owed its earlier versions until a read of the store below has seen to them: marked with the
+    // forgotten row (`forgetKept`) or, for a row already there, here, so a read that fails (or a restart) leaves it to the
+    // next turn's. The store says which it is by then, held or not.
     for (const c of result.calls) {
       if (c.name === "delete_memory" && c.ok && c.structured?.["ok"] === true && typeof c.input["id"] === "string") this.db.run("UPDATE forgotten SET owed = 1 WHERE person_id = ? AND memory_id = ?", v.person_id, c.input["id"].trim());
     }
@@ -2699,7 +2700,7 @@ export class Demo {
         "SELECT k.memory_id, m.changed_from FROM kept k LEFT JOIN kept_marks m ON m.person_id = k.person_id AND m.memory_id = k.memory_id WHERE k.person_id = ? ORDER BY k.at, k.rowid",
         v.person_id,
       );
-      const gaveWay = owed.length === 0 ? [] : this.db.all<{ memory_id: string; by: string | null }>("SELECT memory_id, by FROM kept_state WHERE person_id = ?", v.person_id);
+      const gaveWay = this.db.all<{ memory_id: string; by: string | null }>("SELECT memory_id, by FROM kept_state WHERE person_id = ?", v.person_id);
       if (!this.live(v)) return [];
       const read = await this.deps.tenants.withTenant(v.store_id, {}, (t, server) =>
         t.serial(async () => {
@@ -2727,10 +2728,11 @@ export class Demo {
               }
             }
           }
-          // RECONCILED FROM THE STORE (TRY3 review): a listed memory the store holds for deletion, or no longer has, was
+          // RECONCILED FROM THE STORE (TRY3 review): a listed memory the store holds for deletion, or has erased, was
           // forgotten, whatever the demo saw of it (a turn that threw after its delete; a delete the engine read
           // differently). Told apart from a corrected one, which is archived and still there.
-          const gone = new Set(want.filter((w) => store.row(w.memory_id) === undefined || store.isHeld(w.memory_id)).map((w) => w.memory_id));
+          const denied = new Set(store.deniedIds());
+          const gone = new Set(want.filter((w) => store.row(w.memory_id) === undefined || denied.has(w.memory_id)).map((w) => w.memory_id));
           // TRY gauntlet (12-21): a forgotten memory takes its earlier versions with it, on the same 24-hour hold (the
           // model's delete only hides; the timer erases), so "nothing about that is kept" is true of the store and the
           // panel. Only versions that gave way to it (corrected, replaced, changed by an update): never one unlinked.
@@ -2741,7 +2743,7 @@ export class Demo {
           // didn't bring back.
           for (const head of [...gone, ...deleted.filter(away)]) {
             // An erased head's own pairs went with it: then the panel says which gave way to it, and the store the rest.
-            const under = owed.includes(head) && store.holdState(head) === null ? gaveWay.filter((g) => g.by === head).map((g) => g.memory_id) : [];
+            const under = store.holdState(head) === null ? gaveWay.filter((g) => g.by === head).map((g) => g.memory_id) : [];
             for (const c of new Set([head, ...under].flatMap((h) => [...(h === head ? [] : [h]), ...earlierVersionsOf(store, h, listedIds)]))) {
               if (gone.has(c)) continue;
               const held = holdForRemoval(store, c);
@@ -2779,8 +2781,10 @@ export class Demo {
       for (const _ of read.chain) this.deps.accounts.audit(v.person_id, v.store_id, "removal.held", null);
       const chain = new Set(read.chain);
       this.db.transaction(() => {
-        // An earlier version goes without a "forgotten" row of its own: the visitor forgot one thing.
-        for (const id of read.gone) this.forgetKept(v.person_id, id, { conversation: v.conversation, turn }, !chain.has(id));
+        // An earlier version goes without a "forgotten" row of its own: the visitor forgot one thing. Unless this message
+        // asked for it by itself too, whatever the engine answered.
+        const asked = new Set(result.calls.flatMap((c) => (c.name === "delete_memory" && c.input["undo"] !== true && typeof c.input["id"] === "string" ? [c.input["id"].trim()] : [])));
+        for (const id of read.gone) this.forgetKept(v.person_id, id, { conversation: v.conversation, turn }, !chain.has(id) || asked.has(id));
         for (const b of read.back) {
           this.db.run("INSERT OR IGNORE INTO kept (person_id, memory_id, text, at) VALUES (?, ?, ?, ?)", v.person_id, b.id, withoutSecrets(b.text).slice(0, 1000), this.now());
           // As it was on the panel: an earlier version stays one (out of the wake and the move, `markKept`).
@@ -2968,10 +2972,19 @@ export class Demo {
   }
 
   /**
-   * A forgotten memory leaves the panel, and its words go at once: its row, its state, every kept item's marks that
-   * carry it (its own and a later one's `changed`), and every step of the log that shows it (`forgetInLog`).
+   * An earlier version that went with another, now forgotten by itself: a row of its own from now on, so undoing the
+   * other leaves it forgotten. Its state on the panel, for its own undo, stays as noted when it went.
    */
-  private forgetKept(personId: string, id: string, where: { conversation: number; turn: number | null } | null = null, placeholder = true): void {
+  private forgottenByItself(personId: string, id: string, where: { conversation: number; turn: number | null }): void {
+    this.db.run("UPDATE forgotten SET earlier = 0, conversation = ?, turn = ?, at = ? WHERE person_id = ? AND memory_id = ? AND earlier <> 0", where.conversation, where.turn, this.now(), personId, id);
+  }
+
+  /**
+   * A forgotten memory leaves the panel, and its words go at once: its row, its state, every kept item's marks that
+   * carry it (its own and a later one's `changed`), and every step of the log that shows it (`forgetInLog`). `owed`: its
+   * earlier versions are still to be seen to (`refreshMarks`), said in the same write as its row.
+   */
+  private forgetKept(personId: string, id: string, where: { conversation: number; turn: number | null } | null = null, placeholder = true, owed = false): void {
     const listed = this.db.get<{ n: number }>("SELECT count(*) AS n FROM kept WHERE person_id = ? AND memory_id = ?", personId, id)!.n > 0;
     // Its row on the panel (TRY4, ROADMAP's A5): "forgotten", no words, keyed by the id so a second sight of the same
     // forget (the reconcile) adds nothing and an undo takes it back. The id never leaves this table (`forgottenOf`).
@@ -2981,7 +2994,7 @@ export class Demo {
       // as a forgotten row of its own (`forgottenOf`), but still never named again as having come to mind.
       const was = this.db.get<{ state: string; by: string | null }>("SELECT state, by FROM kept_state WHERE person_id = ? AND memory_id = ?", personId, id);
       this.db.run(
-        "INSERT OR IGNORE INTO forgotten (person_id, memory_id, conversation, turn, at, earlier, state, state_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT OR IGNORE INTO forgotten (person_id, memory_id, conversation, turn, at, earlier, state, state_by, owed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         personId,
         id,
         conversation,
@@ -2990,13 +3003,10 @@ export class Demo {
         placeholder ? 0 : 1,
         was?.state ?? null,
         was?.by ?? null,
+        owed ? 1 : 0,
       );
     }
-    // An earlier version that went with another, now forgotten by itself: a row of its own from now on, so undoing the
-    // other leaves it forgotten. Its state on the panel, for its own undo, stays as noted when it went.
-    if (placeholder && where !== null) {
-      this.db.run("UPDATE forgotten SET earlier = 0, conversation = ?, turn = ?, at = ? WHERE person_id = ? AND memory_id = ? AND earlier <> 0", where.conversation, where.turn, this.now(), personId, id);
-    }
+    if (placeholder && where !== null) this.forgottenByItself(personId, id, where);
     this.db.run("DELETE FROM kept WHERE person_id = ? AND memory_id = ?", personId, id);
     this.db.run("DELETE FROM kept_state WHERE person_id = ? AND memory_id = ?", personId, id);
     this.db.run("DELETE FROM kept_marks WHERE person_id = ? AND (memory_id = ? OR changed_from = ?)", personId, id, id);
@@ -3368,6 +3378,15 @@ export class Demo {
   /** What the turn's tool calls changed in the "What it kept" panel. */
   private noteKept(v: VisitorRow, result: TurnResult, turn: number | null = null): void {
     for (const c of result.calls) {
+      if (c.name === "delete_memory" && c.input["undo"] !== true && typeof c.input["id"] === "string") {
+        // Trimmed, as the engine trims it: " mem_x " deletes mem_x.
+        const id = c.input["id"].trim();
+        const where = { conversation: v.conversation, turn };
+        // An undo brings it back (`refreshMarks`, from the store); only a delete takes it off. One the engine turned back
+        // because the memory is hidden already (it went with another) was asked for all the same.
+        if (c.ok && c.structured?.["ok"] === true && id.length > 0) this.forgetKept(v.person_id, id, where, true, true);
+        else this.forgottenByItself(v.person_id, id, where);
+      }
       if (!c.ok) continue;
       if (c.name === "remember") {
         const id = c.structured?.["id"];
@@ -3388,11 +3407,6 @@ export class Demo {
       } else if (c.name === "meet") {
         // TRY7: the first meeting's answers, listed as any kept memory.
         for (const k of meetKept(c)) this.db.run("INSERT INTO kept (person_id, memory_id, text, at) VALUES (?, ?, ?, ?) ON CONFLICT (person_id, memory_id) DO UPDATE SET text = excluded.text", v.person_id, k.id, k.text.slice(0, 1000), this.now());
-      } else if (c.name === "delete_memory") {
-        // Trimmed, as the engine trims it: " mem_x " deletes mem_x.
-        const id = typeof c.input["id"] === "string" ? c.input["id"].trim() : undefined;
-        // An undo brings it back (`refreshMarks`, from the store); only a delete takes it off.
-        if (id !== undefined && id.length > 0 && c.ok && c.structured?.["ok"] === true && c.input["undo"] !== true) this.forgetKept(v.person_id, id, { conversation: v.conversation, turn });
       }
     }
   }

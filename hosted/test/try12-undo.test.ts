@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { openDb } from "../../src/core/store/db.js";
 import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
-import { DEMO_FRAME, DEMO_STEP_WORDS, solveProof } from "../src/demo.js";
+import { DEMO_FRAME, DEMO_STEP_WORDS, Demo, solveProof } from "../src/demo.js";
 import { memoryMailer } from "../src/egress.js";
 import { ScriptedModel } from "../src/model.js";
 import { StoreLocked } from "../src/tenants.js";
@@ -105,6 +105,25 @@ async function visitor() {
     assert.equal(failed, 1);
     return said;
   };
+  /** As `say`, but the turn ends where it would call `step`, as at a crash, and the server starts again. */
+  const sayCut = async (step: "noteKept" | "refreshMarks", text: string, ...tools: Tool[]): Promise<void> => {
+    clock.at += 60_000;
+    for (const tool of tools) model.push(() => ({ tool }));
+    model.push(() => ({ text: "All right." }));
+    const proto = Demo.prototype as unknown as Record<string, unknown>;
+    const was = proto[step];
+    proto[step] = () => {
+      throw new Error("cut");
+    };
+    try {
+      const res = await fetch(`${base}/demo/turn`, { method: "POST", headers: { origin: "https://counterparts.ai", cookie: cookie!, "content-type": "application/json" }, body: JSON.stringify({ text }) });
+      assert.equal(res.status, 500);
+      await res.text();
+    } finally {
+      proto[step] = was;
+    }
+    await restart();
+  };
   const rows = (table: string): Body[] => {
     const db = openDb(join(root, "demo", "demo.sqlite"));
     try {
@@ -132,7 +151,7 @@ async function visitor() {
     assert.ok(!JSON.stringify(rest).includes(words), "the state door");
     for (const t of ["visitors", "came", "kept", "kept_marks", "kept_state", "step_log", "steps", "forgotten"]) assert.ok(!JSON.stringify(rows(t)).includes(words), t);
   };
-  return { due: () => app.finishDueHolds(), restart, clock, model, go, say, sayUnread, rows, inStore, nowhere };
+  return { due: () => app.finishDueHolds(), restart, clock, model, go, say, sayUnread, sayCut, rows, inStore, nowhere };
 }
 const remember = (input: Body): Tool => ({ name: "remember", input: { about: "owner", ...input } });
 const recall = (id: string): Tool => ({ name: "recall", input: { ids: [id] } });
@@ -257,6 +276,26 @@ describe("undoing a forget", () => {
     assert.deepEqual(hens["forgotten"], []);
   });
 
+  for (const same of [false, true]) {
+    test(`the same when that version wasn't shown in this chat, asked for in ${same ? "the same" : "a later"} message`, async () => {
+      const v = await visitor();
+      const ids = await chain(v);
+      const [a, , c] = ids;
+      v.model.push(() => ({ text: "Hello again." }));
+      await v.go("/demo/new", {});
+      if (same) await v.say("Forget the goose, and the hens by itself.", recall(c), forget(c), forget(a));
+      else {
+        await v.say("Forget the goose.", recall(c), forget(c));
+        const said = await v.say("The hens too, for good.", forget(a));
+        assert.equal((said["steps"] as { ok: boolean }[])[0]!.ok, false, "the engine turned it back");
+      }
+      const back = await v.say("Bring the goose back.", { name: "recall", input: { handle: "deleted" } }, undo(c));
+      assert.deepEqual(states(back), [[STAYS, undefined], [B, "replaced"], [C, undefined]]);
+      assert.deepEqual(await v.inStore(ids), ["held", "live", "live"]);
+      await v.nowhere("Tansy");
+    });
+  }
+
   test("the instructions say so", () => {
     assert.ok(DEMO_FRAME.includes("Deleting a memory takes its earlier versions with it, and undoing that delete (within 24 hours) brings them back with it, still marked replaced or corrected."));
   });
@@ -307,6 +346,22 @@ describe("the store can't be read once, right after", () => {
     assert.deepEqual(await v.inStore(ids), ["held", "held", "held"]);
     await v.nowhere("Brindlewick");
   });
+
+  for (const step of ["noteKept", "refreshMarks"] as const) {
+    for (const hours of [0, 25]) {
+      test(`a turn cut short at ${step}, then a message ${String(hours)} hours later: it finishes the forget`, async () => {
+        const v = await visitor();
+        const ids = await chain(v);
+        const [, , c] = ids;
+        await v.sayCut(step, "Forget the goose.", recall(c), forget(c));
+        v.clock.at += hours * HOUR;
+        assert.equal(await v.due(), hours === 0 ? 0 : 1);
+        assert.deepEqual(states(await v.say("Hi.")), [[STAYS, undefined]]);
+        assert.deepEqual(await v.inStore(ids), ["held", "held", hours === 0 ? "held" : "erased"]);
+        await v.nowhere("Brindlewick");
+      });
+    }
+  }
 
   test("a version brought back by itself later is not taken again", async () => {
     const v = await visitor();
