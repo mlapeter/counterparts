@@ -173,7 +173,7 @@ const READERS: Readonly<Record<string, readonly [number, string]>> = {
   "core/dream/reflect.ts": [2, "skips, in `showable` and by source"],
   "core/dream/slices.ts": [1, "ids only"],
   "core/dream/tags.ts": [3, "skips, in the store's read"],
-  "core/person-card.ts": [3, "the card's own, and who isn't to be spoken of: originals only; the last gives no words"],
+  "core/person-card.ts": [4, "the card's own, and who isn't to be spoken of: originals only; the last gives no words"],
   "core/person-cards-start.ts": [1, "skips them: was something told of someone named in a fact since (isCardFact)"],
   "core/person-hold.ts": [1, "skips them: what no night has answered for, about one person (isCardFact)"],
   "core/recall/activate.ts": [2, "skips"],

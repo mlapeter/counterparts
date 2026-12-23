@@ -126,6 +126,10 @@ describe("told of since a night read them", () => {
     expect(named).toContain(`[${told}]: The chair where Kitto sat is empty now, and the tuba went to the school.`);
     expect(named).toContain("Lived aboard a barge.");
     expect(named).not.toContain("Plays");
+    // Nor what somebody else's card says of him.
+    const other = say("Has Odalind rung?");
+    expect(other).toContain("Makes loaves");
+    expect(other).not.toContain("Kitto");
     // Once a chat, not each time.
     const s = session();
     expect([w.say(s, "Has Kitto eaten?").includes(LINE), w.say(s, "And did Kitto sleep?").includes(LINE)]).toEqual([true, false]);
@@ -233,7 +237,9 @@ describe("what a night can't write from", () => {
     expect(first.refused.length).toBe(2);
     for (let i = 0; i < 3; i++) {
       await night(everyone());
-      expect(await cli("unhide", "Kitto")).toContain(`unhide Kitto --not-a-loss`);
+      const plain = await cli("unhide", "Kitto");
+      expect(plain).toContain(`unhide Kitto --not-a-loss`);
+      expect(plain).not.toContain("shown again");
       expect(start()).not.toContain("Kitto");
     }
     const lifted = await cli("unhide", "Kitto", "--not-a-loss");
@@ -316,16 +322,18 @@ describe("who the night reads first", () => {
     }
   }, 120_000);
 
-  test("what was told before the switch is read first: until then no start has cards, and naming is as `named` is", async () => {
+  test("what was told before the switch is read first: until then only the owner's is at the start, and naming is as `named` is", async () => {
     const { kitto } = await family();
     w.c.store.setMeta(CARDS_SHOW_KEY, "named");
     for (let i = 0; i < 9; i++) await remember(`Kitto and the ${["heron", "ladder", "kettle", "gate", "violin", "ferry", "lamp", "orchard", "bell"][i] as string}: ${`${["reeds", "rungs", "steam", "hinges", "strings", "ropes", "wicks", "pears", "chimes"][i] as string} again. `.repeat(230)}`);
+    w.card(OWNER_CARD_ID, { facts: [{ text: "Swims before breakfast.", source: "In the lake again at six, cold as iron, and then porridge." }] });
     w.c.store.updateMeta("people.cards.start", () => null);
     w.c.store.setMeta(CARDS_SHOW_KEY, "named-and-start");
-    expect(await cli()).toContain("Nobody is at the start of a chat yet");
+    expect(await cli()).toContain("Nobody but you is at the start of a chat yet");
     let nights = 0;
     while (cardsStart(w.c.store).ready === undefined && nights < 6) {
-      expect(start()).toBe("");
+      expect(start()).toContain("Swims before breakfast.");
+      expect(start()).not.toContain("Kitto");
       expect(say("Has Kitto eaten?")).toContain("Plays loud brass");
       await night(everyone());
       nights += 1;

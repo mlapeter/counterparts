@@ -114,8 +114,6 @@ export function startSeats(cp: Counterpart, wake: string, at: CardsAtStart & { r
   const quiet = new Map(quietPeople(cp.store, { atStart: true }));
   let news: ((f: PersonCardFact, card: string) => boolean) | null = null;
   if (holding(cp.store)) {
-    // Not before the nights have read what was told of the people here before the switch (decision 24).
-    if (cardsStart(cp.store).ready === undefined) return { people: [] };
     const holds = new Holds(cp.store);
     const carded = holds.carded();
     // Held: left out whole, and off everybody else's card, as someone is whose loss no night has read.
@@ -125,9 +123,11 @@ export function startSeats(cp: Counterpart, wake: string, at: CardsAtStart & { r
     news = (f, card) => toldSince(cp, f, card, new Set([...carded, row ?? ""]));
   }
   const fresh = news;
+  // Nobody but the owner before the nights have read what was told of the people here before the switch (decision 24).
+  const early = news !== null && cardsStart(cp.store).ready === undefined;
   const own = name.length === 0 ? [] : (readPersonCard(cp.store, OWNER_CARD_ID, { allow, quiet })?.facts ?? []).filter((f) => usable(f) && keep(f, name));
   return {
-    people: [...(own.length === 0 ? [] : [{ id: OWNER_CARD_ID, name, facts: own }]), ...closestPeople(cp, { allow, keep, quiet }).map((p) => ({ id: p.id, name: p.name, facts: p.card.facts }))],
+    people: [...(own.length === 0 ? [] : [{ id: OWNER_CARD_ID, name, facts: own }]), ...(early ? [] : closestPeople(cp, { allow, keep, quiet })).map((p) => ({ id: p.id, name: p.name, facts: p.card.facts }))],
   };
 }
 

@@ -7,11 +7,12 @@
   What the cards say is fair to the people on them: no judgements of character, no illness or former
   name, nothing private that somebody else told, and each fact shown says who it is from and when. A
   message that looks like a death, a break-up or a divorce hides that person's card, and what other cards
-  say of them, until a night has read it. Say "don't bring her up again" or "don't bring her up tonight", and she is out
+  say of them, until a night has read it and is sure. Say "don't bring her up again" or "don't bring her up tonight", and she is out
   of sight at once, for as long as you said; "you can mention her again" brings her back, and so do
   `counterparts person-cards-show hide <name>` and `unhide <name>` by hand. If a card was hidden
-  for something that wasn't a loss, `unhide <name> --not-a-loss` brings it back before the night does;
-  `counterparts person-cards-show` lists who is hidden and why. With `named-and-start`, someone
+  for something that wasn't a loss, `unhide <name> --not-a-loss` brings it back at any time. Otherwise only a
+  memory does, one a night has read and can point to; until then the nights go on asking.
+  `counterparts person-cards-show` lists who is hidden, since when, why, and how to bring them back. With `named-and-start`, someone
   you've told of since a night last read about them isn't at the start of a chat until a night has, and when
   you name them a line says the card may not be current. **Before going back to a version older than this one, run
   `counterparts person-cards-show clear`:** older versions would treat the cards' facts as ordinary

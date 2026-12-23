@@ -6,7 +6,7 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import { looksLikeLoss, mayMean, maySayTurn, wayOut } from "../src/core/card-words.js";
+import { livesOn, looksLikeLoss, mayMean, maySayTurn, wayOut } from "../src/core/card-words.js";
 import type { Whom } from "../src/core/card-words.js";
 
 const kitto: Whom = { names: ["kitto"], role: "child", owners: ["signe"] };
@@ -157,4 +157,75 @@ describe("asked to be left out", () => {
     nothing: [[kitto, ["Not Kitto, not tonight.", "I'd love to see Kitto again.", "Will I ever hear about Kitto's trip again?", "I don't want to see Kitto ever again.", "Kitto never stops talking about boats.", "I don't want to forget Kitto ever.", "Don't let me forget to ask about Kitto again.", "Don't forget to remind me about Kitto again tomorrow.", "Never mind Kitto.", "Don't bring Kitto to the party again.", "Don't tell me about Kitto's boat again.", "I'd like to talk to you about Kitto and to my mother about the roof."]], [kitto, ["I'd love to see him again. Kitto was in good form.", "Best day ever with Kitto.", "I may talk about Kitto with my therapist.", "I want to talk about Kitto with my doctor.", "Mum may ask about Kitto.", "No, forget Kitto, ask Orla instead.", "Kitto rang about the hedge.", "Can you ask Kitto about the hedge?", "Kitto brought up the bins."]]],
   };
   for (const [want, table] of Object.entries(TABLE)) test(want, () => expect(table.flatMap(([who, list]) => list.filter((t) => way(who, t) !== want).map((t) => `${way(who, t)}: ${t}`))).toEqual([]));
+});
+
+/** A newer memory that shows them living, plainly enough for a night to bring them back by it. */
+const LIVES = [
+  "Kitto rang from the ferry this morning.",
+  "Kitto came for dinner tonight.",
+  "Kitto and his sister came over yesterday.",
+  "Kitto is home from the ward today.",
+  "Kitto starts his new job on Monday.",
+  "My son rang today.",
+  "Had lunch with Kitto today.",
+  "I was wrong: Kitto is alive and well.",
+  "False alarm. Kitto didn't die, it was the neighbour's dog.",
+  "Busy day. Kitto texted just now, he wants the ladder.",
+];
+/** And what doesn't: missed, dreamed, remembered, somebody else's doing, or no day to it. Unclear is no. */
+const NOT_LIVING = [
+  "I was wrong to be angry. Kitto died on Tuesday.",
+  "I was wrong: Kitto is alive in us all.",
+  "Kitto isn't dead to me.",
+  "I dreamed it was a mistake and Kitto is alive.",
+  "It was a mistake to go. Kitto is safe with God.",
+  "I miss Kitto so much tonight.",
+  "Kitto's cousin brought soup, and we talked of Kitto until late.",
+  "Kitto loved the sea.",
+  "Kitto was kind.",
+  "Kitto would have laughed.",
+  "I dreamed Kitto came home.",
+  "In the dream Kitto rang me.",
+  "I wish Kitto came.",
+  "If Kitto rang, I'd cry.",
+  "Kitto never came back.",
+  "Kitto is in my thoughts.",
+  "Kitto is buried by the church.",
+  "Kitto has been gone a year.",
+  "Kitto left us so much.",
+  "Kitto taught me to sail.",
+  "Kitto always came on Sundays.",
+  "Kitto came to the lake with us in 2019.",
+  "I remember when Kitto came home from school.",
+  "Kitto's boots are by the door.",
+  "Kitto is at peace.",
+  "Kitto lives on in us.",
+  "Kitto has a stone in the churchyard now.",
+  "Kitto is still with me.",
+  "It feels like Kitto is here.",
+  "I keep thinking Kitto rang.",
+  "Kitto gave me this watch.",
+  "Years ago Kitto rang from Spain.",
+  "Kitto didn't ring.",
+  "I told the vicar Kitto liked hymns.",
+  "We talked of Kitto until late tonight.",
+  "Today would have been Kitto's birthday.",
+  "Kitto came to mind today.",
+  "Kitto came to me tonight in a dream.",
+  "Kitto's teacher rang this morning.",
+  "The undertaker rang about Kitto today.",
+  "Kitto's phone rang today.",
+  "Kitto is home now.",
+  "Kitto is coming home on Friday; the service is at noon.",
+  "Kitto called me home, tonight I feel it.",
+  "Spoke to Kitto's sister today.",
+  "I talked to Kitto at the grave today.",
+  "I still talked to Kitto tonight, in the empty kitchen.",
+  "Kitto told me once, and I say it now.",
+  "Everyone told me Kitto stories tonight.",
+];
+test("what may bring someone back, and what never does", () => {
+  const whom = { names: new Set(["kitto"]), role: "child" as const, owners: new Set<string>() };
+  expect(LIVES.filter((t) => !livesOn(t, whom))).toEqual([]);
+  expect(NOT_LIVING.filter((t) => livesOn(t, whom))).toEqual([]);
 });

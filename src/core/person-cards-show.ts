@@ -25,9 +25,9 @@
 import type { Counterpart } from "./counterpart.js";
 import type { FolderOn } from "./dream/slices.js";
 import { memoryClosedTo } from "./dream/slices.js";
-import { namesPerson, pastTense } from "./card-words.js";
+import { namesKin, namesPerson, pastTense } from "./card-words.js";
 import { soundsConfided } from "./confided.js";
-import { CARDS_SHOW_KEY, OWNER_CARD_ID, Requests, nameWords, ownerCoreId, ownerWords, quietPeople, readPersonCard, speaksOfQuiet } from "./person-card.js";
+import { CARDS_SHOW_KEY, OWNER_CARD_ID, Requests, cardFactOf, cardRecord, nameWords, ownerCoreId, ownerWords, quietPeople, readPersonCard, speaksOfQuiet } from "./person-card.js";
 import type { PersonCard, PersonCardFact as CardFact, PersonCardMemory as CardMemory, QuietPeople } from "./person-card.js";
 import { stripBoilerplate } from "./recall/cues.js";
 import { STOPWORDS } from "./recall/reference.js";
@@ -283,6 +283,18 @@ function firstNamed(text: string, terms: readonly string[]): number {
   return at.length === 0 ? Infinity : Math.min(...at);
 }
 
+/** A card without what it says of somebody else who is held (decision 24): what this has of them may not be so any more. */
+function withoutHeld(cp: Counterpart, card: PersonCard, holds: Holds): PersonCard {
+  const held = new Map<string, boolean>();
+  const speaks = (text: string, from: readonly string[]): boolean =>
+    [...new Set([...cp.schemas.subjectsIn(text), ...(namesKin(text) ? from.flatMap((s) => cp.store.subjectsOf(s)) : [])])].some((id) => {
+      if (id === card.personId || cardIdOf(ownerCoreId(cp.store), id) === card.personId) return false;
+      if (!held.has(id)) held.set(id, cardRecord(cp.store, id).facts.length > 0 && holds.of(id, true).length > 0);
+      return held.get(id) === true;
+    });
+  return { ...card, facts: card.facts.filter((f) => !speaks(f.text, cardFactOf(cp.store.row(f.id))?.sources ?? [])), best: card.best.filter((m) => !speaks(m.title, [])) };
+}
+
 /**
  * THE CARDS OF WHO THIS PROMPT NAMES, or "". Once a session a person; someone the
  * start showed comes back only for a fact they haven't been shown that fits what
@@ -317,8 +329,9 @@ export function namedCards(cp: Counterpart, input: NamedCardsInput): string {
       if (was?.via === "named") continue;
       // Null: nobody with a card (a project, someone famous), or nothing on it may be shown.
       quiet ??= quietPeople(cp.store);
-      const card = readPersonCard(cp.store, p.id, { allow, quiet });
-      if (card === null) continue;
+      const whole = readPersonCard(cp.store, p.id, { allow, quiet });
+      if (whole === null) continue;
+      const card = holds === null ? whole : withoutHeld(cp, whole, holds);
       const beside = flat(input.beside ?? "");
       // TOLD OF SINCE (decision 24): the line, with it what was told if all of it can be shown, and of the card only what is said of then.
       const news = holds === null || card.died || p.id === OWNER_CARD_ID ? [] : holds.of(p.id);
