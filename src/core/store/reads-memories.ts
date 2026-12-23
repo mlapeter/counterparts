@@ -589,7 +589,8 @@ export function doneWrittenSince(store: Store, since: number, limit: number): Me
 export function countWrittenHereSince(store: Store, scope: string, since: number, until: number): number {
   return (
     store["ops"].all<{ n: number }>(
-      `SELECT COUNT(*) AS n FROM memories WHERE type = 'memory' AND created_at IS NOT NULL AND created_at > ? AND created_at <= ? AND origin_scope = ?`,
+      `SELECT COUNT(*) AS n FROM memories WHERE type = 'memory' AND created_at IS NOT NULL AND created_at > ? AND created_at <= ? AND origin_scope = ?
+          AND NOT (source = 'dreamed' AND instr(meta, '"card":{') > 0)`,
       since,
       until,
       scope,
