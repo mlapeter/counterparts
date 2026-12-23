@@ -37,6 +37,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 
 | Experiment | Started | Check | Section / source |
 |---|---|---|---|
+| The night question, asked once to settle it (hosted only): trying one question ("I can sort each day's memories by myself from now on… OK?") to someone who never chose, then after a week, then monthly, in place of one each day, to see whether people answer it | the hosted push carrying it | ship + 14 days: how many who were asked now have a setting, and how many nights run | [below](#the-night-question-asked-once-to-settle-it) |
 | Coming up names what is ahead (hosted only): trying the next 3 dated plans within 60 days, by date and title, in a hosted briefing, to see whether a new person's later chats know a plan they mentioned once without raising it unasked | the hosted push carrying it | ship + 14 days: do chats use the plan when it fits, and leave it alone when it doesn't | [below](#coming-up-names-what-is-ahead) |
 | A writer's checklist for a smaller model (P2): `"writer": {"tier": "small"}` (or `--writer-tier small`) appends one block to `remember`/`session_end`, `how`, the chapter fields and the settle hints on Claude Code and Codex; `standard` byte-identical | built (feat/p2-writer-tier), off unless an install declares it | after the bench bridge ports the words: one W re-ingest of LoCoMo and BEAM paired against 87.40 / 72.71, HaluMem W in full; on the first real small install, a week in: the store read by pattern | "A writer's checklist for a smaller model (P2)" below; `docs/decisions.d/feat-p2-writer-tier.md` |
 | A rule or fact holds until something (FL3): `settlesWhen` without `unresolved` kept as `meta.holdsUntil`; a done version/PR lists it (`mayNoLongerHold`, close-hint matcher), a date phrase ahead is sent on as a quiet `eventDate`, free text goes to the night (`holdsOpen`, marked via `close`); switch `remember.HOLDS_UNTIL`, **off** | built (feat/fl3-holds-until), off until turned on | ~1 week after the release that turns it on: holds written, hints shown vs revised, night marks, mistaken sends | "A rule or fact holds until something (FL3)" below; `docs/decisions.d/feat-fl3-holds-until.md` |
@@ -4661,3 +4662,23 @@ ask whether local installs should have it.
 
 **Revert:** drop the `comingUpAhead` line in `hosted/src/tenants.ts` (the briefing and the recall handles both go back), or
 revert the briefing's own commit and keep the handles. Nothing is stored.
+
+## The night question, asked once to settle it
+
+2026-12-23, lightly held. Hosted only. Why it asks at all: DIR2 (2026-12-01), no night in a chat without the person's yes.
+
+**Trying** one question whose yes or no stands, to someone who never chose a dreaming setting, at the first chat that owes a
+night, then 7 days later, then every 30, **to see** whether it's answered, where one a day about that day's night mostly
+wasn't.
+
+**Read, ship + 14 days** (date to be set at the push), from the hosted call log and totals over stores, never by opening
+someone's store: `dream` calls with phase `setting` after a wake that carried the question, and stores with a night since.
+
+- **Good:** most people who were asked have an answer within two askings, and those who said yes have nights.
+- **Bad:** a night on a store with no yes; someone surprised that the first chat of a day takes a minute longer; most
+  still unasked or unanswered after two askings, so their memory is still never sorted.
+
+**What would change it:** few answers: other words, or a switch on the account page as well. Someone says it nags: longer
+waits (`SETTLE_WAIT_DAYS`, `src/adapters/mcp/night-settle.ts`).
+
+**Revert:** drop the `settleNight` line in `hosted/src/tenants.ts`. Undecided people are asked daily again; answers stay.
