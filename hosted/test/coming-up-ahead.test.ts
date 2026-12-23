@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { AHEAD_WORDS } from "../../src/core/counterpart-coming-up.js";
 import { Counterpart, WAKE_CATCH_UP_MAX_MEMORIES } from "../../src/core/counterpart.js";
-import { readSentinel } from "../../src/core/self/briefing.js";
+import { collapsedLane, readSentinel } from "../../src/core/self/briefing.js";
 import { addDays } from "../../src/core/time.js";
 import { createHostedServer } from "../src/server.js";
 import { Tenants, tenantDir, workerPool } from "../src/tenants.js";
@@ -257,6 +257,30 @@ describe("not named", () => {
     writeFileSync(join(tenantDir(join(tmp.root, "tenants"), r.id), "scopes.json"), "{ not json");
     assert.ok(!(await r.call("wake")).text.includes("shed roof"));
   });
+});
+
+describe("with nothing ahead, the lane is the one the bundle carries, byte for byte", () => {
+  const cases: [string, [string, number, Record<string, unknown>][], number][] = [
+    ["a plain fact, the day after", [[VISIT, 1, {}]], 2],
+    ["a plan, the day after", [[VISIT, 1, { status: "planned" }]], 2],
+    ["two due today", [[VISIT, 1, {}], ["The seed order closes.", 1, { status: "planned" }]], 1],
+    ["three overdue", [1, 2, 3].map((n) => [`Allotment job number ${String(n)}.`, n, { status: "planned" }]), 5],
+    ["four overdue, one due today, a fact gone by", [...[1, 2, 3, 4].map((n): [string, number, Record<string, unknown>] => [`Allotment job number ${String(n)}.`, n, { status: "planned" }]), [VISIT, 5, {}], ["Pottery class starts.", 3, {}]], 5],
+  ];
+  for (const [name, items, days] of cases) {
+    test(name, async () => {
+      const r = await rig();
+      for (const [text, n, more] of items) await r.save(text, { eventDate: addDays(TODAY, n), ...more });
+      r.clock.at += days * DAY;
+      const ahead = await coming(r);
+      await r.tenants.withTenant(r.id, {}, async (_t, s) => void ((s.counterpart as unknown as { comingUpAhead: boolean }).comingUpAhead = false));
+      assert.deepEqual(ahead, await coming(r));
+    });
+  }
+});
+
+test("the one line for plans past 60 days is known as the lane's by the readers that fit a wake", () => {
+  assert.equal(collapsedLane(`Coming up: 1 — none in the next 60 days, the nearest Sep 12; recall "still open" lists them`), "horizon");
 });
 
 test("another project's work is counted, not named; the door the count names lists it", async () => {
