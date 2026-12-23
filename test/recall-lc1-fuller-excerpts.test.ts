@@ -142,7 +142,7 @@ describe("LC1: past the ceiling, excerpts step back before any block goes", () =
   }
   const Q = "What zqpet zqfluffy might zqdonald want after May 06, 2034?";
 
-  test("ten results at 900, three before the window and a full tail: every block stays, every excerpt near 500", async () => {
+  test("ten results at 900, three before the window and a full tail: every block stays, the best results whole, the rest near 500", async () => {
     const c = brain();
     const { before } = crowded(c, 30);
     const { answer, ids } = await facts(server(c), Q);
@@ -152,13 +152,12 @@ describe("LC1: past the ceiling, excerpts step back before any block goes", () =
     expect(answer).toContain("next 20, titles only (open any by id):");
     for (const id of before) expect(ids).toContain(id);
     expect(ids.length).toBe(13);
-    // Every excerpt stepped back to 600 or 500 (it was 300 before there were steps between), and each says it is cut.
-    for (const id of ids) {
-      const e = excerptOf(answer, id);
-      expect(e.length).toBeLessThanOrEqual((FACTS_MIDDLE_CHARS[0] ?? 0) + 100);
-      expect(e.length).toBeGreaterThan(RECALL_EXCERPT_CHARS);
-      expect(answer).toContain(`more characters: open it]`);
-    }
+    // Every excerpt stepped back to 600 or 500; the room left shows the best results whole, and nothing after a cut one.
+    const cut = ids.map((id) => excerptOf(answer, id).length <= (FACTS_MIDDLE_CHARS[0] ?? 0) + 100);
+    expect(cut.indexOf(true)).toBeGreaterThan(0);
+    expect(cut.slice(cut.indexOf(true))).not.toContain(false);
+    for (const id of ids) expect(excerptOf(answer, id).length).toBeGreaterThan(RECALL_EXCERPT_CHARS);
+    expect(answer.split("more characters: open it]").length - 1).toBe(cut.filter(Boolean).length);
     expect(answer).toContain("read any whole with ids");
   });
 
@@ -172,7 +171,7 @@ describe("LC1: past the ceiling, excerpts step back before any block goes", () =
     for (const id of ids) expect(excerptOf(answer, id).length).toBeGreaterThan(RECALL_EXCERPT_CHARS);
   });
 
-  test("a window still to come with reminders due in it: also due and the tail both stay, every excerpt near 500", async () => {
+  test("a window still to come with reminders due in it: also due and the tail both stay, excerpts near 500 past the best results", async () => {
     // Reminders written weeks earlier (none is in the window by when it was learned), then long undated notes today.
     const early = Counterpart.open({ dir: join(dir, "store"), now: () => Date.parse("2026-09-10T18:00:00Z"), timeZone: ZONE });
     for (let d = 5; d <= 11; d++) early.store.put({ type: "memory", kind: "fact", title: `Reminder ${String(d)}`, body: `Reminder ${String(d)}.`, eventDate: `2026-10-${String(d).padStart(2, "0")}` });
@@ -189,7 +188,8 @@ describe("LC1: past the ceiling, excerpts step back before any block goes", () =
     expect(answer).toContain("also due in this window");
     expect(answer).toContain("titles only (open any by id):");
     expect(ids.length).toBe(10);
-    for (const id of ids) expect(excerptOf(answer, id).length).toBeLessThanOrEqual((FACTS_MIDDLE_CHARS[0] ?? 0) + 100);
+    expect(ids.filter((id) => excerptOf(answer, id).length > (FACTS_MIDDLE_CHARS[0] ?? 0) + 100).length).toBeLessThan(5);
+    expect(excerptOf(answer, ids.at(-1) ?? "").length).toBeLessThanOrEqual((FACTS_MIDDLE_CHARS[0] ?? 0) + 100);
   });
 });
 

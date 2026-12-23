@@ -97,9 +97,11 @@ const FILE_MARGIN = 510;
 // under the limit.
 // 2026-12-23: person cards (six modules: confided, person-card, its two showings, the night step, card-fact) took the
 // directory to 452; its margin moved to 460, 52 under the limit.
-// 2026-12-23, later: `card-words.ts` (what words say about a person on a card) took core to 421; its margin moved to 430,
-// 82 under the limit.
-const MARGINS: Record<string, number> = { full: FILE_MARGIN, directory: 460, core: 430, sidebar: 250 };
+// 2026-12-23, later: core reached 420 on master, and person cards take it over: what came since 12-04 is ordinary
+// modules, a few a week, person cards among them (`card-words.ts` the latest). Its margin moved to 440, 72 under the
+// real limit of 512. WHEN IT REACHES 440, don't add 20 again: first see which small modules belong together (the
+// person-card ones are a natural start) or bundle them, and only then raise it.
+const MARGINS: Record<string, number> = { full: FILE_MARGIN, directory: 460, core: 440, sidebar: 250 };
 const withinMargin = (flavor: string, count: number): void => {
   const margin = MARGINS[flavor] ?? FILE_MARGIN;
   if (count > margin) {
