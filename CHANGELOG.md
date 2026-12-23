@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.11 — 2026-12-24
+## 0.4.11 — 2026-12-23
 
 Worth updating for. Pause and the filter that takes secrets out are more exact, and the filter now takes payment card numbers and US Social Security numbers too. Recall is better at old facts, long memories and people with titles ("Mrs. Tamsley").
 
