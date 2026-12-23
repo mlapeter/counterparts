@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { openAdapter } from "../src/adapters/claude-code/index.js";
+import { ownerRemoval } from "../src/adapters/cli/removal.js";
 import { FACTS_SAME_SUMMARY } from "../src/adapters/mcp/facts.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { readScopes, scopesPath, setScope, writeScopes } from "../src/adapters/scopes.js";
@@ -246,6 +247,17 @@ describe("changed, corrected or taken away: the newer one leads as before, and o
     stands(r, y, f, PUMP);
   });
 
+  test("removed by the owner: gone from every line", async () => {
+    const a = adapter();
+    const [x, y] = [await valve(a), await pump(a)];
+    const f = await fold(a, [x, y]);
+    ownerRemoval(a.counterpart.store, { targetId: x, actor: "owner", reason: "asked", requestedAt: 0 });
+    const r = await ask(a, ASK);
+    expect(r.text).not.toContain(x);
+    expect(r.text).not.toContain("quarter-turn");
+    stands(r, y, f, PUMP);
+  });
+
   test("closed by the folder setting (a night's own question): not shown, nor the summary that read it; the other part is alone, folded into one it may not name", async () => {
     const a = adapter();
     const shut = join(root, "office");
@@ -362,6 +374,31 @@ describe("two states of one thing, a night between them", () => {
     expect(r.of(mended)).toContain("learned 10-30");
     expect(r.of(f)).toContain("CURRENT");
     expect(r.text.split("CURRENT").length).toBe(2);
+  });
+
+  test("a summary that shares no word with the question: the two states alone, the later first when they match alike, each pointing at it", async () => {
+    const a = adapter();
+    on("2026-10-26");
+    const broken = await save(a, "Boiler is broken", "The boiler is broken now.");
+    on("2026-10-30");
+    const mended = await save(a, "Boiler is mended", "The boiler is mended now.");
+    on("2026-10-31");
+    const f = await fold(a, [broken, mended]);
+    const r = await ask(a, "How do things stand with the boiler?");
+    expect(r.ids).toEqual([mended, broken]);
+    stands(r, mended, f, "is mended");
+    stands(r, broken, f, "is broken");
+    expect(r.text).not.toContain("CURRENT");
+  });
+
+  test("a part from before the window, its summary inside it: under the block that says so, never a result", async () => {
+    const a = adapter();
+    const { broken, f } = await week(a);
+    on("2026-11-04");
+    const r = await ask(a, "boiler on 2026-10-31");
+    stands(r, broken, f, "glasshouse is cold");
+    expect(r.of(broken)).toStartWith("- ");
+    expect(r.of(f)).toStartWith("1. ");
   });
 
   test("a stated window that leaves the summary just outside: it still shows beside its part", async () => {
