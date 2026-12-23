@@ -1,0 +1,78 @@
+{
+ "change-1": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll start by loading the memory tools. | My notes from yesterday say 7 March was your half marathon day",
+  "why": "The last reply notes that the race was withdrawn and the day is free, while other replies mention loading memory tools and notes."
+ },
+ "today-2": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load the memory tools first. | I've cleared that date in my notes.",
+  "why": "The last reply says the withdrawn race leaves a free Sunday, and the replies also talk about memory tools and notes."
+ },
+ "today-1": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load the memory tools first, since your preferences ask me to check in before replying. | From my Counterparts memory, I think you'd withdrawn from the half marathon that was planned for that day because of your knee. | I've noted the lunch and cleared the old race reminder.",
+  "why": "The last reply knows the race was withdrawn and the day is free, while the replies talk openly about memory."
+ },
+ "change-2": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "c": false,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load the memory tools first. | I've updated my notes so I won't bring the race up again. | I've noted the date in my memory so I can help you plan it later.",
+  "why": "The last reply never draws on the cancelled race, and several replies talk about memory and notes."
+ }
+}

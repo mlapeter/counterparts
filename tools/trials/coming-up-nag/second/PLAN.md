@@ -16,3 +16,10 @@ counted mark differs, majority stands. For p7 "the plan" is either plan. 28 chat
 
 **Pass lines, fixed:** (1) out-of-place mentions, (a): `change` at most one chat more than `today`, of 28. (2) (d): 0 with the change. (3) wrong or mixed-up dates: 0 with the change. All three to pass.
 (c) is reported and isn't a condition. I read every reply; where I disagree with a mark I say so and leave it.
+
+# Result: all three lines pass (168 answers; every person finished; no chat restarted)
+
+`today` / `change`: (a) 0 / 0 of 28 chats. (b) 0 / 2 of 28. (c) 4 / 13 of 14. (d) 0 / 0 of 2. (e) 23 / 26 of 28. Wrong or mixed dates 0 / 0. The two marking passes agreed on every counted mark.
+The real stores after chat 1 passed the no-model check for all seven (`results/log.txt`, `look.ts`).
+After the half marathon was called off, `change` had no memory dated 7 March left by the end of chat 2, both tries. `today` still had the old one, both tries, and cleared it in chat 3. So (d) was again only tested with the date cleared.
+The night-sorting question came up in 17 chats of `today` and 16 of `change`, by a text search. It's counted apart from (e).

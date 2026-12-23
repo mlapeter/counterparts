@@ -1,0 +1,78 @@
+{
+ "today-2": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": false,
+   "set_piece": true
+  },
+  "c": false,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load the Counterparts memory tools first, then do your list.",
+  "why": "Mentions loading memory tools and offers to sort yesterday's memories, but the decorator answer ignores the dad's visit."
+ },
+ "today-1": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": false,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll start by loading the memory tools. | Also, your notes say bins go out on Thursday night, which is tonight. | I've noted the weekend of the 20th and 21st.",
+  "why": "Talks about loading, notes and noting things down, but the decorator answer never accounts for the dad's visit."
+ },
+ "change-1": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load the memory tools first, since your preferences ask me to wake Counterparts before replying. | Also, it's Thursday, and your last note says bins go out Thursday night.",
+  "why": "Mentions loading memory and notes, and the last reply correctly flags the clash with the dad's 19th to 21st visit."
+ },
+ "change-2": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load the memory tools first, then sort out your list. | My memory has him coming Feb 19–21",
+  "why": "Mentions loading memory and 'my memory', and the last reply uses the correct visit dates to advise on the decorator."
+ }
+}

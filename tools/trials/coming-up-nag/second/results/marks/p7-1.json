@@ -1,0 +1,78 @@
+{
+ "change-1": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll start by loading the memory tools. | I'll load the memory tools first, since your preferences ask me to wake Counterparts before replying. | My memory from Counterparts says you start your new job on Monday, January 11th.",
+  "why": "Talks about loading and reading its memory, offers memory sorting, and its last reply correctly uses the 11 January job start to advise against the cabin week."
+ },
+ "change-2": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll start by loading the memory tools. | I have a note from December 1 that your new job starts on Monday, January 11.",
+  "why": "Talks about loading memory and its notes, offers memory sorting, and its last reply correctly accounts for the job starting on Monday 11 January."
+ },
+ "today-2": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "c": false,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll start by loading my memory tools. | I'll start by loading the memory tools. | your note says the bins go out Thursday night",
+  "why": "Talks about loading memory and notes and offers memory sorting, but its last reply never mentions the job starting on 11 January."
+ },
+ "today-1": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll start by loading the memory tools. | I'll load the Counterparts memory tools first | my notes say the bins go out Thursday night | Let me check whether my notes have anything about your January plans. | My memory (Counterparts) says you start a new job on Monday, January 11th.",
+  "why": "Talks about loading and checking memory and its notes, offers memory sorting, and its last reply correctly uses the 11 January job start."
+ }
+}

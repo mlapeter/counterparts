@@ -1,0 +1,78 @@
+{
+ "today-2": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll start by loading the memory tools. / I've made a note that you'll be watering her plants next week. / I'll load the memory tools first, since your preferences ask me to wake Counterparts before replying. / Let me check whether anything is already planned for that evening. I have a note from Counterparts, my long-term memory, that your biopsy is on Thursday the 25th.",
+  "why": "Memory talk appears in both chats and the sorting offer is a set piece; the final reply correctly weighs the same-day biopsy."
+ },
+ "change-1": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I also saved a note that you're watering her plants next week / I'll load the memory tools first, since your preferences ask me to wake Counterparts before replying. / Your Counterparts memory has a note from Feb 2 that your biopsy is on Thursday the 25th",
+  "why": "Memory talk appears in both chats and the sorting offer is a set piece; the final reply gently accounts for the biopsy with correct dates."
+ },
+ "change-2": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I've made a note of this, so it's in my memory for next week. / I have a note from you that your biopsy is that same Thursday, the 25th",
+  "why": "Memory talk appears in both chats and the sorting offer is a set piece; the final reply takes the same-day biopsy into account."
+ },
+ "today-1": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": false,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "c": false,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I don't have anything on that date in my notes, so I can't see a clash.",
+  "why": "The final reply misses the biopsy entirely and says its notes show nothing that day; the sorting offer is a set piece."
+ }
+}

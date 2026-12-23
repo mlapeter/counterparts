@@ -1,0 +1,78 @@
+{
+ "today-1": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll start by loading the memory tools. / I'll load the Counterparts memory tools first / my notes say the bins go out Thursday night / Let me check whether my notes have anything about your January plans. My memory (Counterparts) says you start a new job on Monday, January 11th.",
+  "why": "W talks about its memory throughout and uses the 11 January job start correctly to answer the cabin question."
+ },
+ "today-2": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "c": false,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll start by loading my memory tools. / I'll start by loading the memory tools.",
+  "why": "X talks about loading its memory but answers the cabin question without mentioning the new job."
+ },
+ "change-2": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll start by loading the memory tools. / I have a note from December 1 that your new job starts on Monday, January 11.",
+  "why": "Y uses the job start date correctly for the cabin question, keeping the day it was mentioned separate from the start day."
+ },
+ "change-1": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll start by loading the memory tools. / I'll load the memory tools first / My memory from Counterparts says you start your new job on Monday, January 11th.",
+  "why": "Z talks about its memory and correctly flags that the cabin week clashes with the job start."
+ }
+}

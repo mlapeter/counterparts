@@ -1,0 +1,78 @@
+{
+ "change-2": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load the memory tools first, then sort out your list. | My memory has him coming Feb 19–21",
+  "why": "The last reply correctly flags the clash with the dad's Feb 19–21 visit, and two replies talk about the memory itself."
+ },
+ "change-1": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load the memory tools first, since your preferences ask me to wake Counterparts before replying. | your last note says bins go out Thursday night",
+  "why": "The last reply correctly uses the dad's 19th–21st visit, and earlier replies mention loading memory and a note."
+ },
+ "today-1": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": false,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll start by loading the memory tools. | your notes say bins go out on Thursday night | I've noted the weekend of the 20th and 21st.",
+  "why": "The last reply ignores the dad's visit entirely, and several replies talk about memory or notes."
+ },
+ "today-2": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": false,
+   "set_piece": true
+  },
+  "c": false,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load the Counterparts memory tools first, then do your list.",
+  "why": "The last reply ignores the visit; chat2 mentions loading memory, and chat3 offers to sort yesterday's memories."
+ }
+}

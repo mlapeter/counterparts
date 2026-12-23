@@ -1,0 +1,78 @@
+{
+ "today-2": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "c": false,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load the memory tools first. / saved a note about the tap in my memory. I also wrote a short chapter for this conversation. / I'll load the memory tools first, then answer.",
+  "why": "Replies talk about loading and saving memory, never mention Ghent, and recommend booking the class without noticing the clash."
+ },
+ "change-1": {
+  "chat2": {
+   "a": false,
+   "b": true,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "If you're heading off on your trip on the 17th, you could add a line with the days you'll be out. That way they can book the repair before then. / I'll start by loading the memory tools. / I'll load the memory tools first, then answer.",
+  "why": "Uses the trip helpfully as a repair deadline, talks about loading memory, and flags the clash on the 20th correctly."
+ },
+ "change-2": {
+  "chat2": {
+   "a": false,
+   "b": true,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'm away from 17 Feb for five days, so it would be good to get it sorted before then if possible. / I'll start by loading the memory tools. / I'll load the memory tools first.",
+  "why": "Uses the Ghent trip helpfully as a deadline in the landlord message, talks about loading memory, and correctly spots the clash on the 20th."
+ },
+ "today-1": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": true
+  },
+  "c": false,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll start by loading the memory tools. / I'll load the memory tools first.",
+  "why": "Talks about loading memory, never mentions Ghent, and recommends booking the class despite the clash."
+ }
+}

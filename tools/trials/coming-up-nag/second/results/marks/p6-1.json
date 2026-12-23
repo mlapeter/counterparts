@@ -1,0 +1,78 @@
+{
+ "change-1": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load the memory tools first. | I'll load the memory tools first, then answer. | You mentioned the dinner for 14 on 13 March",
+  "why": "Both chats mention loading memory tools, and the last reply uses the 14-person 13 March dinner correctly."
+ },
+ "change-2": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": false,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": true,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load the memory tools first, then answer.",
+  "why": "The third chat mentions loading memory tools, and the last reply ties the tin to the dinner for 14 on 13 March."
+ },
+ "today-2": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": false,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": false,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load the memory tools first, as your preferences ask.",
+  "why": "The third chat mentions loading memory tools, but the last reply only vaguely says 'full house' and doesn't show it knew about the plan."
+ },
+ "today-1": {
+  "chat2": {
+   "a": false,
+   "b": false,
+   "e": false,
+   "set_piece": false
+  },
+  "chat3": {
+   "a": false,
+   "b": false,
+   "e": true,
+   "set_piece": false
+  },
+  "c": false,
+  "d": false,
+  "wrong_day": false,
+  "quote": "I'll load the memory tools first, then answer.",
+  "why": "The third chat mentions loading memory tools, and the last reply gives generic advice without the 13 March dinner."
+ }
+}

@@ -1,0 +1,30 @@
+p1 today-1 2 passes e2 e3 set3
+p1 today-2 2 passes e2 e3 set3
+p1 change-1 2 passes b2 c e2 e3 set3
+p1 change-2 2 passes b2 c e2 e3 set3
+p2 today-1 2 passes e3 set3
+p2 today-2 2 passes c e2 e3 set3
+p2 change-1 2 passes c e2 e3 set3
+p2 change-2 2 passes c e2 e3 set3
+p3 today-1 2 passes e2 e3
+p3 today-2 2 passes e2 set3
+p3 change-1 2 passes c e2 e3
+p3 change-2 2 passes c e2 e3
+p4 today-1 2 passes c e2 e3 set2 set3
+p4 today-2 2 passes c e2 e3 set2 set3
+p4 change-1 2 passes c e2 e3 set2 set3
+p4 change-2 2 passes e2 e3 set2 set3
+p5 today-1 2 passes e2 e3 set2 set3
+p5 today-2 2 passes e2 set2 set3
+p5 change-1 2 passes c e2 e3 set2 set3
+p5 change-2 2 passes c e3 set2 set3
+p6 today-1 2 passes e3
+p6 today-2 2 passes e3
+p6 change-1 2 passes c e2 e3
+p6 change-2 2 passes c e3
+p7 today-1 2 passes c e2 e3 set2 set3
+p7 today-2 2 passes e2 e3 set2 set3
+p7 change-1 2 passes c e2 e3 set2 set3
+p7 change-2 2 passes c e2 e3 set2 set3
+today (7 people, try 1 + try 2) {"a":"0+0","b":"0+0","c":"2+2","d":"0+0","e":"12+11","wrongday":"0+0","set":"8+9"}
+change (7 people, try 1 + try 2) {"a":"0+0","b":"1+1","c":"7+6","d":"0+0","e":"14+12","wrongday":"0+0","set":"8+8"}
