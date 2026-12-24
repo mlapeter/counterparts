@@ -86,7 +86,7 @@ import type {
 // destruction path. It is reachable by importing the seam on purpose, never by
 // holding a `Store` (INTERFACE-GAPS §1, closed 2026-08-25).
 import { chaseRemoved } from "../../core/store/owner-op-seam.js";
-import { copiesLeftBehind, exactCopiesOf, otherWordsOf } from "../../core/store/joined-copies.js";
+import { exactCopiesOf, otherWordsOf } from "../../core/store/joined-copies.js";
 import type { OtherWords } from "../../core/store/joined-copies.js";
 import { chaseSidebarStatus } from "../sidebar-chase.js";
 import { forgetOwedItems } from "../../core/counterpart-wake-shape.js";
@@ -1426,44 +1426,10 @@ export function sweepHeldRemovals(
       failed.push({ id: hold.id, why: failureCode(err), attempt: hold.claims + 1 });
     }
   }
-  removeCopiesLeftOnce(store, opts);
   const active = store.holds();
   const nextAt = nextHoldAt(store);
   opts.onEvent?.("cli.removal.sweep", { due: due.length, erased: erased.length, failed: failed.length, skipped, waiting: active.length });
   return { due: due.length, erased, failed, skipped, nextAt };
-}
-
-/** Meta key: the clean-up below finished on this store, when, and how many copies it erased. */
-export const COPIES_LEFT_CLEARED_KEY = "removal.copies.cleared";
-/** The reason it records: fixed words, none of a memory's (§16 G9). */
-export const COPY_LEFT_WHY = "an exact copy of a memory erased earlier";
-
-/**
- * COPIES EARLIER ERASES LEFT, erased once per store (2026-12-23), at a sweep: only the ones `copiesLeftBehind` shows
- * are exact and unchanged since they were joined. Reworded, brought back or not shown to be exact: left, and named by
- * `doctor`. Each goes by `ownerRemoval`, like any other. Done is recorded only when none failed, so the next sweep
- * tries again. Never throws.
- */
-function removeCopiesLeftOnce(store: Store, opts: { onEvent?: RemovalOptions["onEvent"] }): void {
-  try {
-    if (store.getMeta(COPIES_LEFT_CLEARED_KEY) !== undefined) return;
-    let erased = 0;
-    let failed = 0;
-    for (const c of copiesLeftBehind(store)) {
-      // One before it may have taken this one, or its words may have changed hands since the list: asked again.
-      if (!c.exact || !copiesLeftBehind(store).some((x) => x.id === c.id && x.exact)) continue;
-      try {
-        ownerRemoval(store, { targetId: c.id, actor: "self", reason: `${COPY_LEFT_WHY}: ${c.of}`, requestedAt: store.now() }, opts);
-        erased += 1;
-      } catch {
-        failed += 1;
-      }
-    }
-    if (failed === 0) store.setMeta(COPIES_LEFT_CLEARED_KEY, JSON.stringify({ at: store.now(), erased }));
-    if (erased + failed > 0) opts.onEvent?.("cli.removal.copies.left", { erased, failed });
-  } catch {
-    // The next sweep asks again.
-  }
 }
 
 /**
