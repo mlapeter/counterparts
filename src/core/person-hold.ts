@@ -8,7 +8,7 @@
  *   - AT THE START they are left out whole, and other cards don't speak of them.
  *   - NAMED, the card comes with all that was told since, whole and dated. If
  *     one of it can't be shown, or it is too much, one line says the card may
- *     not be current, the same whatever the reason.
+ *     not be current, and nothing else, the same whatever the reason.
  *
  * What a night can read is released once the night has read it and given them an
  * entry. What it can't write from (told in confidence, unclear who is meant, too
@@ -137,6 +137,12 @@ export class Holds {
       if (row === undefined || row.archived === 1 || !counts(row) || checks.gone(mid)) return;
       const s = rec.says[mid];
       const said = s !== undefined && s.hash === row.content_hash ? s : null;
+      // Corrected since, and nothing said it changes the card: what stands now is the news, or was read.
+      if (said?.says !== "something") {
+        const now = standing(store, mid);
+        const by = now === mid ? undefined : store.row(now);
+        if (by !== undefined && by.archived === 0 && counts(by) && !checks.gone(now)) return;
+      }
       if (said?.says === "nothing" || (linked && said === null && rec.read[mid] === row.content_hash)) return;
       const plain = linked && said === null && !isReaderHostRow(row) && row.body.length <= HOLD_LIMITS.READ_CHARS && !this.closed.has(mid) && !checks.overtaken(mid) && !checks.confided(mid) && clearlyAbout(wordsOf(row), nameOf(person), aliasesOf(person)) && !this.givenAway(row.body, id, names);
       out.set(mid, { id: mid, row, plain, said });

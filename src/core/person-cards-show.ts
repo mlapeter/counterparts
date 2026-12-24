@@ -25,9 +25,9 @@
 import type { Counterpart } from "./counterpart.js";
 import type { FolderOn } from "./dream/slices.js";
 import { memoryClosedTo } from "./dream/slices.js";
-import { namesKin, namesPerson, pastTense } from "./card-words.js";
-import { soundsConfided } from "./confided.js";
-import { CARDS_SHOW_KEY, OWNER_CARD_ID, Requests, cardFactOf, cardRecord, nameWords, ownerCoreId, ownerWords, quietPeople, readPersonCard, speaksOfQuiet } from "./person-card.js";
+import { intimate, namesKin, namesPerson } from "./card-words.js";
+import { soundsConfided, tellingWords } from "./confided.js";
+import { CARDS_SHOW_KEY, OWNER_CARD_ID, Requests, cardFactOf, cardRecord, confidencesNow, nameWords, ownerCoreId, ownerWords, quietPeople, readPersonCard, speaksOfQuiet } from "./person-card.js";
 import type { PersonCard, PersonCardFact as CardFact, PersonCardMemory as CardMemory, QuietPeople } from "./person-card.js";
 import { stripBoilerplate } from "./recall/cues.js";
 import { STOPWORDS } from "./recall/reference.js";
@@ -369,42 +369,34 @@ export function namedCards(cp: Counterpart, input: NamedCardsInput): string {
 
 /**
  * Someone told of since a night read them. All of it can be shown, whole: the card as ever (`facts`, `memories`), and
- * under it what was told, which may change it. If not, the line, and of the card only what is said of then: beside
- * that line the present tense would be read as so. Null when not even the line fits.
+ * under it what was told, which may change it. If not, the line and nothing else, the same whatever the reason: what
+ * stood beside it for one reason and not for another would tell which. Null when not even the line fits.
  */
 function newsLines(store: Store, id: string, name: string, card: PersonCard, news: readonly News[], o: { readonly quiet: QuietPeople; readonly allow: (id: string) => boolean; readonly beside: string; readonly room: number; readonly facts: readonly CardFact[]; readonly memories: readonly CardMemory[] }): { lines: string[]; facts: string[]; memories: string[] } | null {
   const line = notCurrent(name);
-  const alone = byteLength(line) > o.room ? null : { lines: [line], facts: [], memories: [] };
-  if (news.some((n) => n.said?.says === "something")) return alone;
+  if (byteLength(line) > o.room) return null;
+  const alone = { lines: [line], facts: [], memories: [] };
+  if (!news.every((n) => n.plain && n.said === null)) return alone;
+  // One recall just said, on this same turn, is pointed at and not said twice.
+  const since = [TOLD_SINCE, ...news.map((n) => `  Told ${n.row.learned_on ?? "since"} [${n.id}]: ${o.beside.includes(flat(n.row.body)) ? "said above" : flat(n.row.body)}`)];
+  const bytes = byteLength(since.join("\n")) + 1;
+  const head = `- ${name}:`;
+  if (byteLength(since.slice(1).join("\n")) > CARD_LIMITS.NEWS_BYTES || bytes + byteLength(head) > o.room) return alone;
+  // As fair and as close-mouthed as the card it stands under: no hint at a confidence, and of an ex nothing from living together.
   const asked = new Requests(store, ownerWords(store));
   for (const m of news) asked.add(m.row, 1);
-  const told = news.filter((n) => n.plain);
-  const shows = (n: News): boolean => o.allow(n.id) && !readsAsHeld(`${n.row.title ?? ""}\n${n.row.body}`) && asked.covering([n.row], id, 0).length === 0 && speaksOfQuiet(store, o.quiet, id, n.row.body, { from: [n.id], at: n.row.created_at ?? 0, best: false }) === null;
-  if (!told.every(shows)) return alone;
-  const said = (n: News): boolean => o.beside.includes(flat(n.row.body));
-  const tell = (n: News, words: string): string => `  Told ${n.row.learned_on ?? "since"} [${n.id}]: ${words}`;
-  const ids = told.map((n) => n.id);
-  if (told.length === news.length) {
-    // One recall just said, on this same turn, is pointed at and not said twice.
-    const since = [TOLD_SINCE, ...told.map((n) => tell(n, said(n) ? "said above" : flat(n.row.body)))];
-    const bytes = byteLength(since.join("\n")) + 1;
-    const head = `- ${name}:`;
-    if (byteLength(since.slice(1).join("\n")) > CARD_LIMITS.NEWS_BYTES || bytes + byteLength(head) > o.room) return alone;
-    const own = personLines(name, o.facts, o.memories, Math.min(CARD_LIMITS.NAMED_BYTES, o.room - bytes));
-    return { lines: [...(own?.lines ?? [head]), ...since], facts: own?.facts ?? [], memories: [...(own?.memories ?? []), ...ids] };
-  }
-  const since = told.filter((n) => !said(n)).map((n) => tell(n, flat(n.row.body)));
+  const held = confidencesNow(store);
   const names = nameWords(store.row(id));
-  const then = personLines(
-    name,
-    card.facts.filter((f) => usable(f) && pastTense(f.text, names) && !o.beside.includes(flat(f.text))),
-    card.best.filter((m) => pastTense(m.title, names) && !o.beside.includes(m.id) && !readsAsHeld(m.title)),
-    CARD_LIMITS.NAMED_BYTES,
-  );
-  if (byteLength(since.join("\n")) > CARD_LIMITS.NEWS_BYTES || byteLength([line, ...since].join("\n")) > o.room) return alone;
-  const whole = [line, ...(then?.lines ?? []), ...since];
-  const fits = byteLength(whole.join("\n")) <= o.room;
-  return { lines: fits ? whole : [line, ...since], facts: fits ? (then?.facts ?? []) : [], memories: [...(fits ? (then?.memories ?? []) : []), ...ids] };
+  const shows = ({ id: x, row }: News): boolean =>
+    o.allow(x) &&
+    !readsAsHeld(`${row.title ?? ""}\n${row.body}`) &&
+    !held.givesAway(tellingWords(row.body, names), id) &&
+    !(card.over && intimate(row.body)) &&
+    asked.covering([row], id, 0).length === 0 &&
+    speaksOfQuiet(store, o.quiet, id, row.body, { from: [x], at: row.created_at ?? 0, best: false }) === null;
+  if (!news.every(shows)) return alone;
+  const own = personLines(name, o.facts, o.memories, Math.min(CARD_LIMITS.NAMED_BYTES, o.room - bytes));
+  return { lines: [...(own?.lines ?? [head]), ...since], facts: own?.facts ?? [], memories: [...(own?.memories ?? []), ...news.map((n) => n.id)] };
 }
 
 /** One person's lines inside `room`: facts first, then what memories still fit. Null when nothing does. */

@@ -15,7 +15,7 @@
  * EVERYTHING IS CHECKED WHEN IT IS READ, so nothing has to be marked when a
  * memory is corrected, deleted or confided: the card is right on the next read.
  */
-import { Confidences, HOLD_REACH_DAYS, holdAsk, soundsConfided, tellingWords } from "./confided.js";
+import { CONFIDED_RULES, Confidences, HOLD_REACH_DAYS, holdAsk, soundsConfided, tellingWords } from "./confided.js";
 import { SAME_SAID_SOURCES, unsettledAmong } from "./recall/standing.js";
 import { heardFrom, intimate, looksLikeLoss, mayMean, maySayTurn, namesKin, namesPerson, pastTense, sensitive, unfair, wayOut } from "./card-words.js";
 import type { Whom } from "./card-words.js";
@@ -402,6 +402,35 @@ export function clearLoss(store: Store, personId: string): void {
   const told = inOrder(store.memoryTextsSince(0).filter(confidenceRow)).filter((m) => maySayTurn(wordsOf(m)) && mayMean(wordsOf(m), { ...whom, before: m.before }) && looksLikeLoss(wordsOf(m), { ...whom, before: m.before }) !== null);
   const at = Object.fromEntries([...told.map((m) => m.id), ...q.loss].flatMap((id) => (store.row(id) === undefined ? [] : [[id, store.row(id)?.content_hash as string]])));
   store.setMeta(`${PERSON_CARD_PREFIX}${personId}`, JSON.stringify({ ...rec, over: { how: "no", sure: true, at: { ...(rec.over?.at ?? {}), ...at }, ...answered(rec.over) } } satisfies CardRecord));
+}
+
+export const CARDS_READ_KEY = "cards.read";
+/** WHAT THE LAST LOOK FOUND, ids only, so a night reads each memory's words for a condition once and not at every step. Null after the rules changed. */
+export function wordsRead(store: Pick<Store, "getMeta">): { readonly at: number; readonly said: ReadonlySet<string> } | null {
+  try {
+    const v = JSON.parse(store.getMeta(CARDS_READ_KEY) ?? "null") as { rules?: unknown; at?: unknown; said?: unknown } | null;
+    return v !== null && v.rules === CONFIDED_RULES && typeof v.at === "number" && Array.isArray(v.said) ? { at: v.at, said: new Set(v.said as string[]) } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** EVERY CONFIDENCE AS IT STANDS NOW, for what is said between nights: those the last one found, by id, and any told since. */
+export function confidencesNow(store: CardStore): Confidences {
+  const out = new Confidences();
+  const checks = new CardChecks(store);
+  const known = wordsRead(store);
+  const since = store.memoryTextsSince(known?.at ?? 0).filter(confidenceRow).map((m) => m.id);
+  const seen = new Set<string>();
+  for (const id of [...(known?.said ?? []), ...heldIds(store), ...since]) {
+    // What it reads as now, too: a confidence doesn't wear off with an update.
+    for (const at of new Set([id, standing(store, id)])) {
+      const row = seen.has(at) ? undefined : store.row(at);
+      seen.add(at);
+      if (row !== undefined && row.body !== "" && checks.confided(at)) out.add({ id: at, text: wordsOf(row), at: 1, subjects: aboutWhom(store, at) });
+    }
+  }
+  return out;
 }
 
 /** What stands in a record for the memory that raised a doubt, once that is erased: no id, and the night judges it once more. */
