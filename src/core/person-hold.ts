@@ -6,8 +6,9 @@
  * night has answered for?
  *
  *   - AT THE START they are left out whole, and other cards don't speak of them.
- *   - NAMED, one line says the card may not be current, the same whatever the
- *     reason, with what was told since if all of it can be shown.
+ *   - NAMED, the card comes with all that was told since, whole and dated. If
+ *     one of it can't be shown, or it is too much, one line says the card may
+ *     not be current, the same whatever the reason.
  *
  * What a night can read is released once the night has read it and given them an
  * entry. What it can't write from (told in confidence, unclear who is meant, too

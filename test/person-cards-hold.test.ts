@@ -13,7 +13,7 @@ import { McpServer } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import type { Seat } from "../src/core/counterpart.js";
 import { OWNER_CARD_ID, setCardsWriting } from "../src/core/person-card.js";
-import { CARDS_NAMED_HEADER, CARDS_SHOW_KEY, CARDS_START_HEADER, notCurrent } from "../src/core/person-cards-show.js";
+import { CARDS_NAMED_HEADER, CARDS_SHOW_KEY, CARDS_START_HEADER, TOLD_SINCE, notCurrent } from "../src/core/person-cards-show.js";
 import { holdForErased } from "../src/core/dream/index.js";
 import { cardsStart, holdRecord } from "../src/core/person-hold.js";
 import { CardWorld } from "./person-cards-fixture.js";
@@ -111,7 +111,7 @@ async function family(): Promise<{ kitto: string; odalind: string; src: string }
 }
 
 describe("told of since a night read them", () => {
-  test("in words no list knows: out of every start, off other cards, and one line when named; a night's reading brings them back", async () => {
+  test("in words no list knows: out of every start, off other cards, and named only with all of it beside the card; a night's reading brings them back", async () => {
     const { kitto } = await family();
     expect(start()).toContain("Kitto: Plays loud brass");
     expect(start()).toContain("Goes boating with Kitto");
@@ -123,17 +123,19 @@ describe("told of since a night read them", () => {
       expect(s).toContain("Odalind: Makes loaves");
     }
     const named = say("Has Kitto eaten?");
-    expect(named).toContain(LINE);
-    expect(named).toContain(`[${told}]: The chair where Kitto sat is empty now, and the tuba went to the school.`);
-    expect(named).toContain("Lived aboard a barge.");
-    expect(named).not.toContain("Plays");
+    // The card as it is, then that it may no longer be so, then what was told, whole and dated.
+    const lines = named.trim().split("\n");
+    expect(lines.slice(0, 2)).toEqual([CARDS_NAMED_HEADER, expect.stringMatching(/^- Kitto: (?=.*Plays loud brass at dusk)(?=.*Lived aboard a barge)/u)]);
+    expect(lines.slice(-2)).toEqual([TOLD_SINCE, expect.stringMatching(/^ {2}Told \d{4}-\d\d-\d\d /u)]);
+    expect(lines.at(-1)).toContain(`[${told}]: The chair where Kitto sat is empty now, and the tuba went to the school.`);
+    expect(named).not.toContain(LINE);
     // Nor what somebody else's card says of him.
     const other = say("Has Odalind rung?");
     expect(other).toContain("Makes loaves");
     expect(other).not.toContain("Kitto");
     // Once a chat, not each time.
     const s = session();
-    expect([w.say(s, "Has Kitto eaten?").includes(LINE), w.say(s, "And did Kitto sleep?").includes(LINE)]).toEqual([true, false]);
+    expect([w.say(s, "Has Kitto eaten?").includes(TOLD_SINCE), w.say(s, "And did Kitto sleep?").includes(TOLD_SINCE)]).toEqual([true, false]);
     // A night that reads others, or shows him and hears nothing of him, releases nobody.
     expect((await night(() => ({ people: [] }))).read).toContain(told);
     expect(start()).not.toContain("Kitto");
@@ -157,6 +159,32 @@ describe("told of since a night read them", () => {
     expect(start()).toContain("Kitto:");
     w.c.store.linkSubjects([{ memoryId: late, subjectId: kitto }], "write");
     expect(start()).not.toContain("Kitto");
+  }, 120_000);
+
+  test("one of two can't be shown: the line, never beside a fact in the present tense", async () => {
+    await family();
+    const open = await remember("Kitto mended the ferry bell.");
+    await remember("Between us, and don't tell anyone: Kitto failed the harbour exam.");
+    const named = say("Has Kitto eaten?");
+    expect(named).toContain(LINE);
+    expect(named).not.toContain(TOLD_SINCE);
+    expect(named).not.toContain("Plays");
+    expect(named).not.toContain("exam");
+    expect(named).toContain("Lived aboard a barge.");
+    expect(named).toContain(open);
+  }, 120_000);
+
+  test("told after the start showed the card: named, the news is said, and no fact twice", async () => {
+    await family();
+    const s = session();
+    expect(w.start(s, { budget: 9_000 })).toContain("Plays loud brass");
+    const told = await remember("Kitto swapped the tuba for a violin.");
+    const out = w.say(s, "Has Kitto eaten?");
+    const named = out.slice(out.indexOf(CARDS_NAMED_HEADER));
+    expect(named).toContain(TOLD_SINCE);
+    expect(named).toContain(told);
+    expect(named).not.toContain("Plays loud brass");
+    expect(named).not.toContain(LINE);
   }, 120_000);
 
   test("too much of it to show: the line alone", async () => {
@@ -332,7 +360,7 @@ describe("who the night reads first", () => {
     expect(left.length).toBe(2);
     for (const name of left) {
       expect(start()).not.toContain(name);
-      expect(say(`Has ${name} been by?`)).toContain(notCurrent(name));
+      expect(say(`Has ${name} been by?`)).toContain(TOLD_SINCE);
     }
   }, 120_000);
 
