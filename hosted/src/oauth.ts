@@ -36,8 +36,8 @@ import { foxHtml } from "./fox.js";
 import { OidcStore } from "./oauth-adapter.js";
 import { CLAUDE_INSTRUCTIONS_STEP, CLAUDE_PERMISSIONS_STEP, CLAUDE_STEP_TITLES, setupFinished } from "./pages.js";
 import type { ConnectionView, Pages } from "./pages.js";
-import { OAUTH_EVENTS, OAUTH_KINDS } from "./errors.js";
-import { saidAt, resourceMetadataUrl, resourceUrl } from "./server.js";
+import { OAUTH_EVENTS } from "./errors.js";
+import { resourceMetadataUrl, resourceUrl } from "./server.js";
 import type { Authenticate, Caller, Route } from "./server.js";
 import { COPY_SCRIPT, RateLimit, clientIp, escapeHtml, page, pageCsp, pageHtml, parseCookies, readForm, redirect, sameOrigin } from "./web.js";
 
@@ -95,11 +95,6 @@ export interface OAuthOptions {
    * error. The listener reads its class and `error` code only (`errors.ts`), never its description. A throw is swallowed.
    */
   readonly onError?: (event: string, err: unknown) => void;
-  /**
-   * Told when a connection ends at the token doors or a refresh is refused (`ConnectionEvent`), with
-   * `client=<word>` and a refusal's OAuth error word: never a token, a hash of one, or any id. A throw is swallowed.
-   */
-  readonly onConnection?: (event: ConnectionEvent, detail: string) => void;
   /** DIR3: is the claude.ai plugin's download offered to this person (`AppOptions.hooksPluginDownload`)? Absent: no. */
   readonly pluginOffered?: (personId: string) => boolean;
   /**
@@ -122,13 +117,6 @@ export function arrivalOn(setting: true | readonly string[] | undefined, email: 
   const address = email.toLowerCase();
   return setting.some((glob) => new RegExp(`^${glob.trim().toLowerCase().split("*").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`).test(address));
 }
-
-/**
- * `oauth.refresh.reused`: a refresh token used a second time ended its connection (and that refresh is refused too, its
- * own line); `oauth.revoked`: an app cancelled its own token at /oauth/revoke; `oauth.refresh.refused`: the token door
- * refused a refresh, said at `saidAt`'s counts (`n=`).
- */
-export type ConnectionEvent = "oauth.refresh.reused" | "oauth.revoked" | "oauth.refresh.refused";
 
 export interface OAuth {
   readonly provider: Provider;
@@ -281,17 +269,6 @@ export function connectionName(clientId: string, redirectUris: readonly string[]
   if (Object.hasOwn(KNOWN_CLIENTS, clientId)) return KNOWN_CLIENTS[clientId]!;
   if (isGeminiRelay(clientId, redirectUris)) return "Gemini";
   return clientLabel(clientId, redirectUris, clientName);
-}
-
-/** The hosts of the apps in `KNOWN_CLIENTS`: one that registered instead returns to its own. */
-const KNOWN_HOSTS: ReadonlySet<string> = new Set(Object.keys(KNOWN_CLIENTS).map((id) => new URL(id).host));
-
-/** An app as a log line says it: a known one's name, else `other`. Where any other app returns to can be a person's own address. */
-export function appWord(clientId: string, redirectUris: readonly string[]): string {
-  if (connectionKind(clientId, redirectUris) !== undefined) return connectionName(clientId, redirectUris).replace(/ /g, "-");
-  const hosts = new Set(/^https:\/\//i.test(clientId) ? [] : redirectUris.map(returnsTo));
-  const [host] = hosts;
-  return hosts.size === 1 && host !== undefined && KNOWN_HOSTS.has(host) ? host : "other";
 }
 
 /** The Allow page's name for Gemini, by Google's relay (EXP1). */
@@ -554,51 +531,6 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       /* a note, not a gate */
     }
   });
-  // Log only: when a connection ends here, or a refresh is refused (`onConnection`). Read inside the library: never throw.
-  // The app's word is one of ours (`appWord`); an app the library doesn't know is `unknown`, never what its request said.
-  // Refusals are thinned as the door's no-token 401s are (`saidAt`), known apps and unknown ones counted apart (`n=`).
-  if (opts.onConnection !== undefined) {
-    const told = opts.onConnection;
-    type Seen = { oidc?: { route?: string; params?: { grant_type?: unknown }; client?: { clientId: string; redirectUris?: string[]; clientName?: string }; entities?: Record<string, { clientId?: string } | undefined> } };
-    const refused = { known: 0, unknown: 0 };
-    const say = (event: ConnectionEvent, ctx: Seen, error?: unknown): void => {
-      const c = ctx.oidc?.client;
-      const client = c === undefined ? "unknown" : appWord(c.clientId, c.redirectUris ?? []);
-      if (event !== "oauth.refresh.refused") return told(event, `client=${client}`);
-      const n = (refused[c === undefined ? "unknown" : "known"] += 1);
-      if (!saidAt(n)) return;
-      const word = typeof error === "string" && OAUTH_KINDS.has(error) ? error : "other";
-      told(event, `n=${String(n)} client=${client} error=${word}`);
-    };
-    const quietly = (look: () => void): void => {
-      try {
-        look();
-      } catch {
-        /* a log, not a gate */
-      }
-    };
-    const refreshing = (ctx: Seen): boolean => ctx.oidc?.route === "token" && ctx.oidc.params?.grant_type === "refresh_token";
-    const on = (name: string, listener: (ctx: Seen, more: unknown) => void): void => {
-      (provider.on as (name: string, listener: (ctx: Seen, more: unknown) => void) => unknown).call(provider, name, (ctx, more) => quietly(() => listener(ctx, more)));
-    };
-    // The library revokes a grant from a refresh for one reason only: the token was used before.
-    on("grant.revoked", (ctx) => {
-      if (refreshing(ctx)) say("oauth.refresh.reused", ctx);
-    });
-    on("grant.error", (ctx, err) => {
-      if (refreshing(ctx)) say("oauth.refresh.refused", ctx, (err as { error?: unknown } | null)?.error);
-    });
-    // The library has no event for a revocation that worked. Only the app's own token: another's is left alone, unsaid.
-    (provider.use as unknown as (mw: (ctx: Seen & { status?: number }, next: () => Promise<void>) => Promise<void>) => void).call(provider, async (ctx, next) => {
-      await next();
-      quietly(() => {
-        const oidc = ctx.oidc;
-        if (oidc?.route !== "revocation" || ctx.status !== 200) return;
-        const token = oidc.entities?.["RefreshToken"] ?? oidc.entities?.["AccessToken"];
-        if (token !== undefined && token.clientId === oidc.client?.clientId) say("oauth.revoked", ctx);
-      });
-    });
-  }
   // At 1 or more hops koa trusts X-Forwarded-Proto (`ctx.secure`, the cookies'
   // `secure` flag). `maxIpsCount` makes koa's `ctx.ip` pick the same entry as
   // clientIp; the library reads `ctx.ip` only for the device flow, which is off.

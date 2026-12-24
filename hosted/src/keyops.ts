@@ -135,7 +135,7 @@ export async function migrateKeys(
     dryRun?: boolean;
     recoveryFingerprint?: string;
     abortControlRekey?: boolean;
-    litestream?: { sidecar: (configPath: string) => Sidecar; run: LitestreamRun; proveMs?: number; restoreMs?: number };
+    litestream?: { sidecar: (configPath: string) => Sidecar; run: LitestreamRun; proveMs?: number };
     now?: () => number;
   } = {},
 ): Promise<{ text: string; left: number }> {

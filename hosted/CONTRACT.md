@@ -173,8 +173,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     finish holds them.
 15c. **A host's evening and its wakes** (2026-11-16; defaults unchanged): `AppOptions.sessionTtlMs` reaches each
     store's server, so a host that closes the evening hours later (the journal's ~03:00 night) still names a live
-    session; absent, 4 hours (since 2026-12-23 a NAMED id is taken for a week either way, mcp CONTRACT question 5;
-    this still sets which chat a call naming none files under). `AppOptions.wakeBudgetBytes` is written into each store's `config.json` as
+    session; absent, 4 hours. `AppOptions.wakeBudgetBytes` is written into each store's `config.json` as
     `injectionBudgetBytes`, so every `wake` is composed for its moment rather than delivered as the last published
     bundle, and the worker publishes to that budget too; absent, no key, and wakes are delivered as published.
     Under `storeClock` the worker child is handed the clock's offset (`STORE_CLOCK_OFFSET_ENV`) and opens its
@@ -1354,12 +1353,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
 - **A forget takes the earlier versions with it (TRY gauntlet).** When a turn deletes a memory, or the reconcile finds
   one held, every listed memory that gave way to it, down the chain (`earlierVersionsOf`: replaced, corrected, or
   changed by an update, through any pair that names it), goes on the same 24-hour hold (`holdForRemoval`, the model's
-  own door: hidden now, erased by the timer; audited `removal.held` as the engine's hold is) and off the panel, with one "forgotten" row for the thing forgotten. An undo brings back the one deleted and
-  the versions its forget took along, each released as the engine's undo releases one and marked as it was
-  (`forgotten.state`); not one that another memory still forgotten had replaced too,
-  nor one asked for by itself as well (it has its own row, and its own undo). A second forget takes them all again,
-  for its own 24 hours. A read of the store that fails leaves both to the next turn's (`forgotten.owed`, kept until one
-  succeeds). Tests: `try11-gauntlet.test.ts`, `try12-undo.test.ts`.
+  own door: hidden now, erased by the timer; audited `removal.held` as the engine's hold is) and off the panel, with one "forgotten" row for the thing forgotten. An undo brings back the one deleted,
+  not its earlier versions. Test: `try11-gauntlet.test.ts`.
 - **`inView`: what each turn's prompt carried (TRY gauntlet).** `/demo/turn`, `/demo/new` and `/demo/state` (the last
   turn's, with that `turn` beside it) answer `inView: {carriedIn, keptHere, ambient}`, memory ids read off the blocks actually sent (the wake's
   list; the block kept since; the engine's per-turn recall), kept per turn on `came.view`. Presence, never use.

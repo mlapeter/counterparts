@@ -339,7 +339,7 @@ describe("what were we about to do? a plan written after the handoff is named be
     // The open question is in this wake's "Still open:" — assembled at session
     // start (2026-10-10), so a note's question is there the same day — and so
     // the line leaves it to that lane: one place for an open question.
-    expect(since).toBe(`Since this handoff: Publishing waits until Monday … (planned, ${ids.changed}).`);
+    expect(since).toBe(`Since this handoff: Publishing waits until Monday (planned, ${ids.changed}).`);
     const open = lines.indexOf("Still open:");
     expect(open).toBeGreaterThan(-1);
     expect(lines.slice(open).find((l) => l === "" || l.endsWith("Is the tarball in the backups folder signed, or only checksummed?"))).not.toBe("");
@@ -398,7 +398,7 @@ describe("what were we about to do? a plan written after the handoff is named be
     expect(lines.slice(open + 1).find((l) => l.includes("signed, or only checksummed"))).toBeDefined();
     // The line names the changed plan alone; the question is said once.
     const since = lines.find((l) => l.startsWith("Since this handoff:"));
-    expect(since).toBe(`Since this handoff: Publishing waits until Monday … (planned, ${ids.changed}).`);
+    expect(since).toBe(`Since this handoff: Publishing waits until Monday (planned, ${ids.changed}).`);
     expect(lines.filter((l) => l.includes("signed, or only checksummed"))).toHaveLength(1);
     expect(readSentinel(text).intact).toBe(true);
   });

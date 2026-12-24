@@ -66,7 +66,6 @@ import type {
   Turn as CapturedTurn,
 } from "../core/remember/index.js";
 import { NEVER_VOUCHED, promptKey } from "../core/remember/index.js";
-import { ASKS_BYTES, CONDITION_LINE } from "../core/said-line.js";
 import { calendarDate } from "../core/self/index.js";
 import { ONE_TAG, markerFields, storeMarker } from "./store-id.js";
 import { HOSTED_MEET_OFFER_DAYS, MEET_OFFER_DAYS, ahaDue, ahaLine, markAha, meetPending, meetState, noteOffered, offerDue, offerLine, onboardingMarker, repeatOffer, settleOffer } from "../core/onboarding.js";
@@ -2669,19 +2668,10 @@ export function substanceOf(turns: readonly HostTurn[]): { turns: number; bytes:
  *
  * `what` is the memory's title or first line, or the sentence that names its
  * day when that lead names another (`Counterpart.plainReminders`, `plainWhat`).
- * What the memory says of who may be told comes after the cut, whole (2026-12-23), up to `ASKS_BYTES`; past it, the
- * model's copy (`plainContextLine`) is the neutral line, which it opens, and the person reads their own words.
  */
-export function plainLine(r: Pick<PlainReminder, "beat" | "precision" | "lastDay" | "what" | "asks" | "late" | "crossFrom">): string {
-  return reminderWords(r, false);
-}
-
-function reminderWords(r: Pick<PlainReminder, "beat" | "precision" | "lastDay" | "what" | "asks" | "late" | "crossFrom">, forModel: boolean): string {
+export function plainLine(r: Pick<PlainReminder, "beat" | "precision" | "lastDay" | "what" | "late" | "crossFrom">): string {
   const max = TUNABLES.PLAIN_WHAT_MAX_CHARS;
-  const words = r.what.length <= max ? r.what : `${r.what.slice(0, max - 1).trimEnd()}…`;
-  const asks = (r.asks ?? []).filter((a) => !words.includes(a));
-  const said = asks.join(" ");
-  const what = asks.length === 0 ? words : Buffer.byteLength(said) <= ASKS_BYTES ? `${words} — ${said}` : forModel ? CONDITION_LINE : words;
+  const what = r.what.length <= max ? r.what : `${r.what.slice(0, max - 1).trimEnd()}…`;
   // Crossed from its folder, unsaid there (SO1 step 3 fix round): the folder named, and when it was due.
   if (r.crossFrom !== undefined) return `${r.crossFrom}: ${what}, due ${r.precision === "day" ? readableDate(r.lastDay) : `by ${readableDate(r.lastDay)}`} (not said yet: no session there while it was due)`;
   if (r.late === true) return `This was for ${readableDate(r.lastDay)}: ${what}`;
@@ -2702,8 +2692,8 @@ function reminderWords(r: Pick<PlainReminder, "beat" | "precision" | "lastDay" |
  * what the line is and carries no verb about asking, telling or owing; the
  * line's being here is what gets it said.
  */
-export function plainContextLine(r: Pick<PlainReminder, "beat" | "precision" | "lastDay" | "what" | "asks" | "memoryId" | "late" | "crossFrom">): string {
-  return `Their reminder — ${reminderWords(r, true)} [${r.memoryId}]`;
+export function plainContextLine(r: Pick<PlainReminder, "beat" | "precision" | "lastDay" | "what" | "memoryId" | "late" | "crossFrom">): string {
+  return `Their reminder — ${plainLine(r)} [${r.memoryId}]`;
 }
 
 /** An error's code, or its name, or `UNKNOWN` — ids and codes only on a row. */

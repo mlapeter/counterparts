@@ -675,7 +675,7 @@ describe("the handoff pointer says how current it is", () => {
     k.c.writeHandoff("Fresh word on the gauges.", { scope: PROJ, session: "newer" });
     k.c.rebrief({ budgetBytes: 9_000, at: "2026-09-29" });
     const text = k.c.wake(9_000, { date: "2026-09-29" }, { scope: PROJ }).text;
-    expect(text).toMatch(/^- session older, 09-29: The relief valve is seated\. … \(sch_[0-9a-f]+\)$/m);
+    expect(text).toMatch(/^- session older, 09-29: The relief valve is seated\. \(sch_[0-9a-f]+\)$/m);
     expect(text).not.toContain("# Handoff");
     expect(text).not.toContain("The loop test is next");
   });

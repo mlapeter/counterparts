@@ -113,9 +113,9 @@ describe("GAUNTLET-R4 item D: the first wake of a day reads today", () => {
   test("a bundle published yesterday, a plan due today: the first wake today lists it as due today; the next wake renders nothing", async () => {
     const r = await rig();
     await yesterdayWithPlan(r);
-    // Yesterday's bundle, read yesterday: the plan is tomorrow's, so named as ahead (2026-12-22), not listed as due.
+    // Yesterday's bundle, read yesterday: the plan is tomorrow's, so not listed as due.
     const before = await call(r, "wake", {});
-    assert.match(before.text, /\nComing up:\n\(Ahead, [^\n]*\n- Dec 19 · [^\n]*bee suit/, "the bug's shape: yesterday's bundle");
+    assert.match(comingUp(before.text), /none due today/, "the bug's shape: yesterday's bundle");
     assert.equal(await caughtUp(r), 0, "the bundle is today's (yesterday's) already: nothing to catch up");
     // Today, the first wake.
     r.clock.at = Date.parse("2026-12-19T09:00:00Z");
@@ -124,7 +124,6 @@ describe("GAUNTLET-R4 item D: the first wake of a day reads today", () => {
     const after = woke.text.slice(woke.text.indexOf(line));
     assert.doesNotMatch(line, /none due today/, line);
     assert.ok(after.split("\n").slice(0, 4).some((l) => l.includes("bee suit")), after.slice(0, 400));
-    assert.ok(!woke.text.includes("(Ahead,"), "due today, no longer ahead");
     assert.equal(await caughtUp(r), 1);
     // The second wake today: the bundle is today's now; nothing is rendered again.
     const again = await call(r, "wake", {});

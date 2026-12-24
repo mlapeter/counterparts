@@ -281,10 +281,7 @@ proposals and their archive; render and delivery telemetry.
    whole on one line, every paragraph; a longer one is its title or first line with "…"
    and the id; and a longer one whose title or body limits who may be told, by the English
    phrases `core/excerpt.ts` knows, is not listed (`hintWithheld`) and the next takes its
-   place. **The other lists never leave the item out** (2026-12-23, `core/said-line.ts`, one rule for both
-   of the wake's shapes): their words as before, with "…" and the id when the memory says more; and where it limits
-   who may be told, all of it when short, else its words with that request, else "a memory with a condition: open
-   it first" and the id. No section loses a line to a longer one: short of room it says less of each. The id prints once. Whole text stays for shorter items, a plain
+   place. The other lists still leave a later part out unsaid (INTERFACE-GAPS §15). The id prints once. Whole text stays for shorter items, a plain
    reminder due the day the wake is read, and the identity list on a store with no page.
    Once the lanes fit, the first item of "Still open" and then of "Coming up" goes back to
    whole text when that fits in the room left over and changes no lane's count. Measured
@@ -549,13 +546,6 @@ proposals and their archive; render and delivery telemetry.
     continues the chapter it is part of — appending in the moment is the doctrine's headline
     case (§13 G2), not an edge. Measured 2026-09-04: with the ask advancing the chapter
     count, the hook's number reached 7 in a session whose episode held nothing.
-    **Where no Stop asks (the remote door: claude.ai, ChatGPT), a later calendar day opens one too**
-    (2026-12-23, `newDayOpens`): an append on a later day, by the store's zone and midnight, than the
-    last chapter's heading starts a new chapter headed that day, so the day's night reads it. The
-    chapters before it stay byte for byte. Every other host: an ask only, as before.
-    **An entry the person deleted takes no more chapters** (every host; it threw until 2026-12-23): held or
-    erased, the session's next chapter starts a new entry at chapter 1, with nothing of the old one. Undone
-    before that, the old entry goes on; undone after, it is back as it was and the session goes on in the new.
     A chapter's heading carries the calendar date it was written on and, when the
     caller knows it, the model that wrote it; the episode's meta keeps `sessionId`,
     `chapters`, and `models` (chapter number → model id) (NOTES §24).
@@ -802,7 +792,6 @@ of them a budget. The composed budget is the caller's and lives nowhere in this 
 | `PAGE_SHORT_PAST_ROOM` | true | A page past `PAGE_ROOM_BYTES` with a short version shows the short version, even where the whole page fits (2026-10-20, with the hold; §16). Off: the whole page whenever it fits. |
 | `CRAFT_IN_WAKE` | false | Whether the store-wide "How I work:" list (skill-kind above the warm floor, not this directory's work) is a lane of the wake (2026-10-16, the wake trims, lightly held). Off: in no lane, listed or counted; the page's "## How I work" says the lessons, and a craft memory still comes up per turn as a footnote. |
 | `COMING_UP_TODAY_ONLY` | true | "Coming up" lists what is due the day the wake is for or past its date, and a plain reminder due the day it is read; the later dates are counted in the lane's one line with their recall ids, and are in no other lane (2026-10-16, the wake trims, lightly held). Off: the lane by date, as before. |
-| `COMING_UP_AHEAD` | 3 named, 60 days, 100 read, 20 listed | Hosted only (`CounterpartOptions.comingUpAhead`, 2026-12-22, an experiment): the published wake's "Coming up", remade at delivery, also names the next dated items this far out, as something to know, and counts the rest with the nearest date past it (`counterpart-coming-up-lane.ts`). Of what is ahead only the nearest 100 are read in full (then a count is "at least") and a recall handle lists the nearest 20; due today and overdue are outside both. A read: nothing told, fired or strengthened. |
 | `PAGE_STALE_DAYS` | 14 | Calendar days after which the wake says the page has not been revised. Calendar, not lived: the lived clock has run 7 days across 15 calendar ones here. |
 | `PAGE_EMPTY_SHOWS_LIST` | true | What "Who I am" shows while NO page has been written: `true` keeps the rotating list exactly as it is today, `false` prints the still-forming line instead. A page that exists replaces the list under both. The owner's choice, unmade; the default changes nothing until a page is written. |
 | `PAGE_ON_EGRESS` | true | Whether a composition that FILTERS (`omit` — the crash fallback woken as the self) carries the page. The owner's decision of 2026-09-17; `false` gives that composition no page and the identity list the filter left standing. |

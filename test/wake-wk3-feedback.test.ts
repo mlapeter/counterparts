@@ -167,7 +167,7 @@ describe("1. \"shown earlier\" points at something", () => {
     intact(second);
     const coming = section(second, "Coming up:");
     expect(coming).not.toContain("shown earlier");
-    for (const [i, id] of ids.entries()) expect(coming).toContain(`- Due today · ${["Tray one", "Tray two", "Tray three"][i] ?? ""} … [${id}]`);
+    for (const [i, id] of ids.entries()) expect(coming).toContain(`- Due today · ${["Tray one", "Tray two", "Tray three"][i] ?? ""} [${id}]`);
     // By title: the body is not told again.
     expect(coming).not.toContain("carry the seed trays");
 
@@ -187,12 +187,12 @@ describe("1. \"shown earlier\" points at something", () => {
     // No source from the host: unknown, so no fold (review of #792).
     const unknown = again.wake(BUDGET, { date: today }, { scope: HERE, session: OWN, sessions, exportsFrom: () => true });
     expect(unknown.text).not.toContain("shown earlier");
-    expect(section(unknown.text, "Coming up:")).toContain(`- Due today · Tray one … [${ids[0] ?? ""}]`);
+    expect(section(unknown.text, "Coming up:")).toContain(`- Due today · Tray one [${ids[0] ?? ""}]`);
     const woke = again.wake(BUDGET, { date: today }, { scope: HERE, session: OWN, source: "startup", sessions, exportsFrom: () => true });
     expect(section(woke.text, "Coming up:")).toBe(`Coming up:\n(3 due today, shown earlier in this session; recall "coming up")`);
     // The same read for another session shows them by title.
     const other = again.wake(BUDGET, { date: today }, { scope: HERE, session: READER, source: "startup", sessions, exportsFrom: () => true });
-    expect(section(other.text, "Coming up:")).toContain(`- Due today · Tray one … [${ids[0] ?? ""}]`);
+    expect(section(other.text, "Coming up:")).toContain(`- Due today · Tray one [${ids[0] ?? ""}]`);
   });
 });
 
@@ -262,7 +262,7 @@ describe("2b. the same moment in other words", () => {
     expect(carried).not.toBeNull();
     // An open thread no section above showed: its id is printed once.
     expect(wake.split(carried?.[2] ?? "x").length - 1).toBe(1);
-    expect(open.map((o) => `${o.t} …`)).toContain(carried?.[1] ?? "");
+    expect(open.map((o) => o.t)).toContain(carried?.[1] ?? "");
   });
 
   test("two sentences, only the first dated: the whole line is the told moment, and an open thread is carried forward, never a fragment", () => {
@@ -585,7 +585,7 @@ describe("4b. Elsewhere says when and what", () => {
     const live = lines.find((l) => l.startsWith("- bakery"));
     expect(live).toMatch(/^- bakery \(live\): open since \d\d:\d\d, nothing written there since yesterday$/);
     // Same age, each line still says it.
-    for (const l of lines.filter((x) => x.startsWith("- pantry") || x.startsWith("- cellar"))) expect(l).toMatch(/\(2 hours\) \[mem_[0-9a-f]{12}\]$/);
+    for (const l of lines.filter((x) => x.startsWith("- pantry") || x.startsWith("- cellar"))) expect(l).toMatch(/\(2 hours\)$/);
   });
 });
 

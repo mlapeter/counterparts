@@ -278,7 +278,7 @@ describe("unconfirmed: a quiet dated item not in the owner's words", () => {
     expect(w.c.store.row(letter)?.said_by ?? null).toBeNull();
     settle(w);
     const coming = section(hook(), "Coming up:").split("\n");
-    expect(coming.find((l) => l.includes(inferred))).toContain("Renew the allotment lease … · unconfirmed");
+    expect(coming.find((l) => l.includes(inferred))).toContain("Renew the allotment lease · unconfirmed");
     expect(coming.find((l) => l.includes(letter))).toContain(" · unconfirmed");
     expect(coming.find((l) => l.includes(owners))).not.toContain("unconfirmed");
 
@@ -337,8 +337,8 @@ describe("unconfirmed: a quiet dated item not in the owner's words", () => {
     expect(unconfirmedOf(w.c.store.row(i1) as NonNullable<ReturnType<typeof w.c.store.row>>)).toBe(true);
     settle(w);
     const coming = section(hook(), "Coming up:").split("\n");
-    expect(coming.find((l) => l.includes(p1))).toContain("Order the seed potatoes … · unconfirmed");
-    expect(coming.find((l) => l.includes(p2))).toContain("Pay the allotment levy … · unconfirmed");
+    expect(coming.find((l) => l.includes(p1))).toContain("Order the seed potatoes · unconfirmed");
+    expect(coming.find((l) => l.includes(p2))).toContain("Pay the allotment levy · unconfirmed");
     // The owner says it (quiet still): the mark is gone.
     const w2 = brain();
     const s2 = new McpServer({ counterpart: w2.c, session: OWN, scope: HERE, now: () => w2.now() });
@@ -363,7 +363,7 @@ describe("unconfirmed: a quiet dated item not in the owner's words", () => {
     expect(unconfirmedOf(row as NonNullable<typeof row>)).toBe(true);
     settle(w);
     const line = section(hook(), "Coming up:").split("\n").find((l) => l.includes(id)) ?? "";
-    expect(line).toContain("Book the rotavator hire … · unconfirmed");
+    expect(line).toContain("Book the rotavator hire · unconfirmed");
   });
 
   test("a dated open item past the horizon says it in Still open", async () => {

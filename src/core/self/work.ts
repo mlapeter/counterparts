@@ -59,10 +59,6 @@
  *
  * Pure: the caller hands in the row's facts.
  */
-import { limitsSharing } from "../excerpt.js";
-import { saidLine } from "../said-line.js";
-import type { SaidSource } from "../said-line.js";
-import { withNewer } from "../recall/standing.js";
 import type { Kind, MemoryPhysics } from "../types.js";
 import { belowReach, strength } from "../physics/index.js";
 import { CRAFT_BORN_META } from "../store/index.js";
@@ -349,7 +345,7 @@ export function excerptOf(text: string, n: number): string {
 export const WORK_HERE_READ_PER_LINE = 5;
 
 export function workHere(
-  store: Pick<Store, "workCandidates" | "craftCandidates" | "row" | "readProse" | "physicsOf" | "contradictionsOf">,
+  store: Pick<Store, "workCandidates" | "craftCandidates" | "row" | "readProse" | "physicsOf">,
   scope: string,
   opts: WorkHereOptions,
 ): string[] {
@@ -455,7 +451,7 @@ export function workHere(
   const ranked = [...own.slice(0, room - restTake), ...rest.slice(0, restTake), ...craft].sort(byTouched);
   // A line from another folder says which (review of #572).
   const among = [self, ...ranked.map((c) => c.origin).filter((o) => o.length > 0)];
-  return ranked.map((c) => workLine(c.id, withNewer(store, c.id, c.doc), opts.excerpt, c.bounded, opts.year, c.origin.length > 0 && c.origin !== self ? c.origin : undefined, among));
+  return ranked.map((c) => workLine(c.id, c.doc, opts.excerpt, c.bounded, opts.year, c.origin.length > 0 && c.origin !== self ? c.origin : undefined, among));
 }
 
 /** A small, stable number per folder: where its craft rotation starts. */
@@ -486,7 +482,7 @@ export function rotateWork(lines: readonly string[], max: number, day: number): 
 }
 
 /** One work line (see `workHere`). `among`: the other folders the lines name, for `folderName`. */
-export function workLine(id: string, doc: ProseDoc & SaidSource, excerpt: number, bounded = false, year?: string, from?: string, among: readonly string[] = []): string {
+export function workLine(id: string, doc: ProseDoc, excerpt: number, bounded = false, year?: string, from?: string, among: readonly string[] = []): string {
   const paragraph = doc.body.split(/\n\s*\n/).find((p) => p.trim().length > 0) ?? doc.body;
   const title = flatten(doc.title ?? "");
   const date = datePrefix({
@@ -496,12 +492,7 @@ export function workLine(id: string, doc: ProseDoc & SaidSource, excerpt: number
     boundedDate: bounded,
     ...(year === undefined ? {} : { year }),
   });
-  const part = excerptOf(paragraph, title.length === 0 ? excerpt + 40 : excerpt);
-  const line = title.length === 0 ? part : `${title} — ${part}`;
-  // What it leaves out (2026-12-23, `core/said-line.ts`): "…", or the request about who may be told.
-  const rest = saidLine(doc, { lead: part });
-  // A short one with a request is said whole: the excerpt alone would drop it (review of ed2c1db23).
-  const words = !rest.cut ? (rest.held ? rest.text : line) : rest.held || limitsSharing(title) ? saidLine(doc, { lead: title.length === 0 ? part : title }).text : line.endsWith("…") ? line : `${line} …`;
+  const words = title.length === 0 ? excerptOf(paragraph, excerpt + 40) : `${title} — ${excerptOf(paragraph, excerpt)}`;
   const where = from === undefined ? "" : ` (from ${folderName(from, among)})`;
   return `- ${date}${words}${where} (${id})`;
 }

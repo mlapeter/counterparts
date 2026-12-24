@@ -242,7 +242,7 @@ describe("a memory the hints leave out isn't said bare by another line instead",
     expect(stands(wake)).toContain(`no chapter — "Anselm took the boat out. …" (${boat})`);
   });
 
-  test("\"Since yesterday, here\" says what the hints left out only with its request", async () => {
+  test("\"Since yesterday, here\" doesn't take up what the hints left out", async () => {
     c.store.setMeta(WAKE_SHAPE_KEY, "on");
     start(0);
     const more = { about: "world", status: "done", salience: 0.8 };
@@ -253,8 +253,7 @@ describe("a memory the hints leave out isn't said bare by another line instead",
     clock += 60_000;
     const wake = start(1);
     expect(wake).toContain("The hall is painted");
-    // It stood here bare until 2026-12-23, then was left out; now its request comes with it (`said-line.ts`).
-    expect(withIt(wake)).toBe(1);
+    expect(withIt(wake)).toBe(0);
   });
 });
 

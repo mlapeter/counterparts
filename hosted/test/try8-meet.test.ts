@@ -261,8 +261,6 @@ describe("TRY8: the name answer's other door in the demo", () => {
     const kept = (name.body["kept"] as Kept[]).map((k) => k.text);
     assert.deepEqual(kept.sort(), ["Their name is Sam, short for Samantha; nobody calls them Sammy.", "They like to be called Sam. (from onboarding)"].sort(), "the name step never skips; the template's name clean");
     assert.match(DEMO_FRAME, /Their name and the style go to meet only\./);
-    // A name given outside the meeting is sent too: else no tool keeps it (the news is kept without it).
-    assert.match(DEMO_FRAME, /Send meet \{step: "name"\} the first time you learn their own name, even in passing/);
   });
 });
 

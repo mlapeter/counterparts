@@ -32,9 +32,7 @@
  * pair that closed it speaks for it.
  */
 import { cosine } from "../physics/index.js";
-import type { ContradictionRow, MemoryRow, Store } from "../store/index.js";
-import { sharingAsks } from "../said-line.js";
-import type { SaidSource } from "../said-line.js";
+import type { ContradictionRow, Store } from "../store/index.js";
 import { FOLD_SOURCE } from "../types.js";
 
 /** At most this many pointers of one kind on one memory. */
@@ -397,79 +395,6 @@ export function headOf(store: HeadStore, id: string): string | null {
   } catch {
     return null;
   }
-}
-
-/** How many newer versions of one memory are read. */
-const NEWER_MAX = 20;
-
-/**
- * THE LIVE MEMORIES WRITTEN OVER THIS ONE, or beside it with both standing
- * (`updates` with `open`), each step followed: what they say of who may be told
- * holds for this one's words too (2026-12-23). "Rosa's farewell", updated with
- * "Please don't mention this to Mark.", stays live and was still listed by its
- * own title. So are the parts of a dream's fold, whose summary may have dropped
- * the request. A `corrected` one is archived and never listed. Never throws.
- */
-export function newerThan(store: HeadStore, id: string): MemoryRow[] {
-  const out: MemoryRow[] = [];
-  const parts: (string | null)[] = [];
-  try {
-    const seen = new Set<string>([id]);
-    const next = [id];
-    for (let at = next.shift(); at !== undefined && seen.size <= NEWER_MAX; at = next.shift()) {
-      const to = [store.row(at)?.superseded_by ?? null];
-      for (const p of store.contradictionsOf([at]).get(at) ?? []) {
-        if (p.state === "withdrawn") continue;
-        to.push(p.over === at ? p.holds : p.over === null && p.a === at ? p.b : null);
-        // Words a dream put together of several: what one of them asks holds for the whole.
-        if (at === id && isFoldPair(p) && p.holds === id) parts.push(p.over);
-      }
-      for (const t of to) {
-        if (t === null || seen.has(t)) continue;
-        seen.add(t);
-        next.push(t);
-        const r = liveRow(store, t) ? store.row(t) : undefined;
-        if (r !== undefined) out.push(r);
-      }
-    }
-    for (const t of parts) {
-      const r = t !== null && !seen.has(t) && liveRow(store, t) ? store.row(t) : undefined;
-      if (r !== undefined) out.push(r);
-    }
-  } catch {
-    /* a store that will not answer has nothing newer */
-  }
-  return out;
-}
-
-/** `src`, the words of memory `id`, with the newer versions of it beside them (`said-line.ts#SaidSource`). */
-export function withNewer<T extends SaidSource>(store: HeadStore, id: string, src: T): T {
-  const newer = newerThan(store, id);
-  return newer.length === 0 ? src : { ...src, newer };
-}
-
-/** How many memories' requests are kept for one store (`requestsOf`). */
-const REQUESTS_KEPT = 2_000;
-const REQUESTS = new WeakMap<object, Map<string, { readonly of: string; readonly asks: readonly string[] }>>();
-
-/**
- * WHAT A LISTED MEMORY ASKS OF WHO MAY BE TOLD, its newer versions included:
- * worked out once, and again only when one of them was written since. Recall's
- * lists read dozens a call, and one of 58 KB takes some 15 ms to search.
- */
-export function requestsOf(store: HeadStore, id: string): readonly string[] {
-  const row = store.row(id);
-  if (row === undefined) return [];
-  const newer = newerThan(store, id);
-  const of = [row, ...newer].map((r) => `${r.id}:${String(r.revision)}:${r.content_hash}`).join(" ");
-  let kept = REQUESTS.get(store);
-  if (kept === undefined) REQUESTS.set(store, (kept = new Map()));
-  const had = kept.get(id);
-  if (had?.of === of) return had.asks;
-  const asks = sharingAsks({ title: row.title, body: row.body, newer });
-  if (kept.size >= REQUESTS_KEPT) kept.clear();
-  kept.set(id, { of, asks });
-  return asks;
 }
 
 /**

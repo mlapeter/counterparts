@@ -664,8 +664,6 @@ export class Tenants {
       sameLinks,
       // Its wakes are the published bundle, which a write must not leave behind (`refresh.ts`).
       ...(budget === undefined ? { keepsWakeFresh: true } : {}),
-      // An experiment (2026-12-22, docs/CHECK-AFTER.md): its briefing names the next dated plans. Undo: drop this line.
-      ...(budget === undefined ? { comingUpAhead: true } : {}),
       lifecycle: {
         config,
         configPath,

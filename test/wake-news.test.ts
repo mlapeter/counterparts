@@ -161,8 +161,8 @@ describe("since the last night", () => {
     expect(block).not.toContain("nervous before");
     expect(block).not.toContain("Oat Milk");
     expect(block).not.toContain("kiln");
-    // A title and its id (2026-12-23), inside its room, ahead of the folder's own section.
-    expect(block).toMatch(/\[mem_[0-9a-f]{12}\]$/m);
+    // Titles only, inside its room, ahead of the folder's own section.
+    expect(block).not.toMatch(/mem_[0-9a-f]{12}/);
     expect(Buffer.byteLength(`${block}\n\n`)).toBeLessThanOrEqual(SHAPE.ROOM.news);
     expect(wake.indexOf("Since the last night:")).toBeLessThan(wake.indexOf("Where this folder stands:"));
     expect(row["sec_news"]).toBe(Buffer.byteLength(`${block}\n\n`));
@@ -285,7 +285,7 @@ describe("a letter or a person travels (B3), and a line from another folder name
     expect(c.store.row(id)?.about).toBe("world");
     at(NOW);
     c.close();
-    expect(section(hook(NOTES).wake, "Since the last night:")).toContain(`- ${LETTER} … (shop, 2 hours)`);
+    expect(section(hook(NOTES).wake, "Since the last night:")).toContain(`- ${LETTER} (shop, 2 hours)`);
   });
 
   test("this folder's own line has no folder name; unmarked counts, work and weak don't", () => {

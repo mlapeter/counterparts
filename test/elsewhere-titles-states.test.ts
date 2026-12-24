@@ -168,7 +168,7 @@ describe("kept apart, and marked after", () => {
     w.c.store.revise(secret, { meta: { confidential: true } });
     w.set(at(D2, 9));
     const line = elsewhereOf(wakeText(w));
-    expect(line).toContain(`"Oven seven offset …" (${ok})`);
+    expect(line).toContain(`"Oven seven offset" (${ok})`);
     expect(line).toContain(secret);
     for (const never of ["LEDGERFOLDER", "CELLARFOLDER", "REMARKEDOWNER", "ledger", "cellar"]) expect(line).not.toContain(never);
     // The owner's count is every memory written there today, as before titles.
@@ -185,7 +185,7 @@ describe("kept apart, and marked after", () => {
     const ok = memory(w, at(D2, 8, 4), { session: A, scope: THERE, title: "Scored the loaves", body: "Scored.", about: "work", status: "done" });
     w.set(at(D2, 9));
     const line = elsewhereOf(wakeText(w));
-    expect(line).toContain(`"Scored the loaves …" (${ok})`);
+    expect(line).toContain(`"Scored the loaves" (${ok})`);
     for (const never of ["PERSONSTATUS", "SELFSTATUS", "DESKTOPSTATUS"]) expect(line).not.toContain(never);
   });
 });
@@ -221,7 +221,7 @@ describe("what the words may carry", () => {
     memory(w, at(D2, 10, 20), { session: A, scope: THERE, title: "OPENTHREAD whether the rye wants salt", body: "Whether the rye wants more salt.", about: "work", meta: { unresolved: true } });
     const done = memory(w, at(D2, 10, 30), { session: A, scope: THERE, title: "Scored the loaves", body: "Scored.", about: "work", status: "done" });
     const line = prompt(w, at(D2, 10, 45)) ?? "";
-    expect(line).toContain(`"Scored the loaves …" (${done})`);
+    expect(line).toContain(`"Scored the loaves" (${done})`);
     expect(line).not.toContain("OPENTHREAD");
   });
 });
@@ -250,10 +250,10 @@ describe("open here, by the registry's clock", () => {
     recordSession(storeDir, { sessionId: P, scope: HERE, phase: "start", at: at(D2, 6) });
     const theirs = memory(w, at(D2, 6, 10), { session: P, scope: HERE, title: "Roadmap: the notes module", body: "Notes.", about: "work", status: "planned" });
     w.set(at(D2, 7, 59));
-    expect(elsewhereOf(wakeText(w))).toContain(`Here, also open: session 25e12e7d since 06:00: "Roadmap: the notes module …" (${theirs}).`);
+    expect(elsewhereOf(wakeText(w))).toContain(`Here, also open: session 25e12e7d since 06:00: "Roadmap: the notes module" (${theirs}).`);
     // Two hours without a turn (2026-10-25, `ELSEWHERE_QUIET_MS`): open, but quiet.
     w.set(at(D2, 9, 59));
-    expect(elsewhereOf(wakeText(w))).toContain(`Here, also open: session 25e12e7d since 06:00, quiet since then: "Roadmap: the notes module …" (${theirs}).`);
+    expect(elsewhereOf(wakeText(w))).toContain(`Here, also open: session 25e12e7d since 06:00, quiet since then: "Roadmap: the notes module" (${theirs}).`);
     w.set(at(D2, 10, 1));
     expect(elsewhereOf(wakeText(w))).not.toContain("Here, also open");
     recordSession(storeDir, { sessionId: P, scope: HERE, phase: "boundary", at: at(D2, 10, 2) });

@@ -126,10 +126,10 @@ describe("a long list item is a line: date · title [id]", () => {
     const lines = laneLines(out.text, FRAMING.craft);
     expect(lines.length).toBe(4);
     for (const l of lines) expect(l).toMatch(DATED);
-    expect(lines.some((l) => l.endsWith(` · Drain the hose before a frost … [${longId}]`))).toBe(true);
+    expect(lines.some((l) => l.endsWith(` · Drain the hose before a frost [${longId}]`))).toBe(true);
     expect(lines.some((l) => l.endsWith(` · ${shortText}`))).toBe(true);
     expect(lines.some((l) => l.endsWith(`${edge}${"y".repeat(10)}`))).toBe(true);
-    expect(lines.some((l) => l.endsWith(` · One byte over … [${overId}]`))).toBe(true);
+    expect(lines.some((l) => l.endsWith(` · One byte over [${overId}]`))).toBe(true);
     expect(out.text).not.toContain("Draining the hose before a frost: the long account.");
     expect([...(out.lined ?? [])].sort()).toEqual([longId, overId].sort());
     expect(out.lined).not.toContain(shortId);
@@ -182,7 +182,7 @@ describe("a long list item is a line: date · title [id]", () => {
     const lines = laneLines(out.text, FRAMING.horizon);
     expect(lines.length).toBe(2);
     expect(lines[0]).toContain(dueBody);
-    expect(lines[1]?.endsWith(` · Kiln shelves want wash … [${later}]`)).toBe(true);
+    expect(lines[1]?.endsWith(` · Kiln shelves want wash [${later}]`)).toBe(true);
     expect(out.lined).toEqual([later]);
   });
 

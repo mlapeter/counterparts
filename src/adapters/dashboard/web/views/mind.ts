@@ -1440,20 +1440,18 @@ function journalChapters(src: DashboardSource): ReadChapter[] {
       });
     });
   }
-  const iso = (c: ReadChapter): string => c.iso ?? "";
-  all.sort((a, b) => b.day - a.day || (iso(a) < iso(b) ? 1 : iso(a) > iso(b) ? -1 : 0) || (a.id < b.id ? 1 : a.id > b.id ? -1 : b.chapter - a.chapter));
+  all.sort((a, b) => b.day - a.day || (a.id < b.id ? 1 : a.id > b.id ? -1 : b.chapter - a.chapter));
   return all;
 }
 
-/** The chapters grouped by the lived day they were written on, newest first; two dates their own headings name are two
- *  groups, though no wake moved the lived day between them (2026-12-23). */
+/** The chapters grouped by the lived day they were written on, newest first. */
 function journal(all: readonly ReadChapter[], limit: number, absent: string): Pick<MindView, "journal" | "journalAbsent" | "journalMore"> {
   const sent = all.slice(0, limit);
   const days: JournalDay[] = [];
   let headed = false;
   for (const c of sent) {
     let d = days[days.length - 1];
-    if (d === undefined || d.day !== c.day || (headed && c.isoFromHeading && d.iso !== c.iso)) {
+    if (d === undefined || d.day !== c.day) {
       d = { day: c.day, date: c.date, iso: c.iso, chapters: [] };
       days.push(d);
       headed = c.isoFromHeading;

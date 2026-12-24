@@ -142,9 +142,7 @@ jobs:
   hosted:
     name: hosted (${{ matrix.runtime }})
     runs-on: ubuntu-latest
-    # 20 since 2026-12-23: bun runs the files one after another, took 7 of its 10 minutes,
-    # and was cut off with nothing failing when five new files added about two more.
-    timeout-minutes: 20
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:

@@ -957,7 +957,8 @@ describe("undo that dream: the dream tool's undo phase", () => {
     // Lean (2026-10-23): the short answer names what a merge made.
     const merged = String((p.structuredContent["made"] as { id?: string }[])[0]?.id);
     expect(c.store.row(merged)?.archived).toBe(0);
-    // Not one this memory never dreamed.
+    // Not without an id, and not one this memory never dreamed.
+    expect((await s.call("dream", { phase: "undo", session: SESSION })).structuredContent["reason"]).toBe("dream-required");
     expect((await s.call("dream", { phase: "undo", session: SESSION, dream: "drm_nope" })).structuredContent["reason"]).toBe("unknown-dream");
     const u = await s.call("dream", { phase: "undo", session: SESSION, dream: dreamId });
     expect(u.structuredContent["reversed"]).toBeGreaterThan(0);
@@ -968,36 +969,6 @@ describe("undo that dream: the dream tool's undo phase", () => {
     // The nightly run's child cannot undo a dream.
     const night = new McpServer({ counterpart: c, scope: "/proj", registryDir: dir, now: () => Date.now() + offsetMs, env: { [NIGHT_CHILD_ENV]: "dream" } });
     expect((await night.call("dream", { phase: "undo", session: SESSION, dream: dreamId })).structuredContent["reason"]).toBe("night-run");
-  });
-
-  test("in a later chat, with no id: the newest night that stands, by its date; never one after a delete", async () => {
-    atNoon();
-    const c = brain();
-    const [a, b, victim] = lived(c) as [string, string, string];
-    const s = server(c, "s-night");
-    expect((await s.call("dream", { phase: "undo", session: "s-night" })).structuredContent["reason"]).toBe("no-dream");
-    const dreamId = (await s.call("dream", { phase: "begin", session: "s-night" })).structuredContent["dream"] as string;
-    const p = await s.call("dream", { phase: "propose", session: "s-night", dream: dreamId, changes: [{ action: "merge", ids: [a, b], text: "Migrations run before the container boots." }] });
-    const merged = String((p.structuredContent["made"] as { id?: string }[])[0]?.id);
-    await s.call("dream", { phase: "journal", session: "s-night", dream: dreamId, title: "Boot order", text: "A short dream." });
-    offsetMs += 60_000;
-
-    // After a delete in this chat, "undo that" is the memory's, though the server learns its session only now.
-    const later = server(c, "s-later");
-    await later.call("recall", { ids: [victim] });
-    expect((await later.call("remember", { remove: { id: victim } })).structuredContent["remove"]).toMatchObject({ ok: true });
-    offsetMs += 20 * 60_000;
-    const held = await later.call("dream", { phase: "undo", session: "s-later" });
-    expect(held.structuredContent["reason"]).toBe("deleted-since");
-    expect(String(held.structuredContent["detail"])).toContain("remember with remove: {id, undo: true}");
-    expect(c.store.row(merged)?.archived).toBe(0);
-    await later.call("recall", { handle: "deleted" });
-    expect((await later.call("remember", { remove: { id: victim, undo: true } })).structuredContent["remove"]).toMatchObject({ ok: true, reason: "released" });
-
-    const u = (await later.call("dream", { phase: "undo", session: "s-later" })).structuredContent;
-    expect(u["dream"]).toBe(dreamId);
-    expect(String(u["said"])).toContain(`the dream of ${String(c.store.dream(dreamId)?.date)}`);
-    expect(c.store.row(merged)?.archived ?? 1).toBe(1);
   });
 });
 

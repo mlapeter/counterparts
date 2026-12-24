@@ -1207,23 +1207,6 @@ differently today, and the design waits on Lab's count of searches per arm.
    answer: four hours is far past any plausible think-time and comfortably inside a day,
    so last night's session cannot be claimed into today's memory. The number to watch is
    `session-not-live` refusals — more than a rare one means the window is wrong.
-   **ANSWERED for the remote door, 2026-12-23** (claude.ai, ChatGPT; `CLAUDE_AI_HOST`): there it was
-   wrong. The window guards against a server that outlives its session; a remote chat passes its own
-   id, so an old id means the old chat is back. A NAMED id is taken, by every tool, for as long as its
-   record is kept (`SESSION_PRUNE_MS`, a week since its last named call; `server.ts#mayComeBack`), and
-   the call wakes the record. Past that, `session-not-live` says so and to call `wake`; an ended
-   session stays refused; an id not in THIS store's registry, another account's included, is
-   `session-unknown`, in the same words. A `chapter` naming NO chat is filed only when one live
-   chat and no quiet one could have sent it, else refused `session-ambiguous`, nothing written, and
-   asked for the id. A `session_end` naming none never loses its memories: they are kept as
-   `remember` keeps one (under the most recent live chat, else under none), the result says so, and
-   only its handoff, `drewOn` and `rated` ask for the id (`session-unnamed`); the same call sent
-   again with the id stores no memory twice and is no error. A chapter on a later calendar day than
-   the chat's last one opens a new chapter (self CONTRACT 14). Every other nameless call (the night's too) binds as before, on
-   the four hours. Counted in the store's `adapter.chat.binds` meta row: `"<tool> <reason>": n`
-   (each refused id, and each `most-recent` filing; not `status` or `recall`, read-only there), no id and no text. Claude Code, Codex and
-   Claude Desktop keep the four hours; Desktop's chats pass their own id too, so the same case
-   can be made there (open).
 6. **Should `note` take a session claim too?** Today it deposits under the bound session
    when there is one and under the literal `"mcp"` when there is not. Letting it BIND
    would give an in-the-moment jot the power to claim a day, which is more privilege

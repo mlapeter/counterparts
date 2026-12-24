@@ -392,19 +392,7 @@ export function claudeAiInstructions(canary?: string): string {
 /** What a claude.ai call that needs a session is told when none is live. GAUNTLET-R2 (item 4b): no host named in
  *  this or the bind note, since the remote door serves ChatGPT and Gemini with the same words. */
 export const NO_CLAUDE_AI_SESSION =
-  "No session is live here. If `wake` already gave this conversation an id, pass it as `session`. If not, call the `wake` tool first: it starts this conversation's session and returns its id.";
-
-/** What a nameless `chapter` is told on the remote door when more than one chat could have sent it
- *  (2026-12-23, `server.ts#couldBeAnother`). No host and no other chat's id. */
-export const WHICH_CONVERSATION =
-  "This chapter isn't saved yet: more than one conversation could have sent this, or this one has been quiet a while. Send it again with `session`: the id `wake` returned at the start of this conversation. If this conversation never called `wake`, call it now and use the id it returns.";
-
-/** On a nameless `session_end` that saved something there (2026-12-23): its handoff refusal asks for the id, and the
- *  memories need no second sending. */
-export const MEMORIES_SAVED_NOTE = "The memories are saved: don't send them again.";
-
-/** On every chapter written on the remote door (2026-12-23), read before this conversation's next one. */
-export const NEXT_CHAPTER_NOTE = "Next time in this conversation, write only what's new since this chapter.";
+  "No session is live here. Call the `wake` tool first: it starts this conversation's session and returns its id.";
 
 /** The claude.ai copy of `desktopBindNote`: no Code tab on the other end. */
 export function claudeAiBindNote(session: string): string {

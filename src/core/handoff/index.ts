@@ -56,11 +56,8 @@
  */
 import type { LastHere, LaterHere } from "./last-here.js";
 import type { MemoryStatus, ProseDoc, Store } from "../store/index.js";
-import { isKnownSession, isModelId } from "../types.js";
-import { CONDITION_LINE, HANDOFF_CONDITION_LINE, SAID_BARE, SAID_NAMES, SAID_WHOLE, asksPast, listedAs, quoted, saidLine, sharingAsks } from "../said-line.js";
-import type { SaidSource } from "../said-line.js";
-import { withNewer } from "../recall/standing.js";
 import { limitsSharing } from "../excerpt.js";
+import { isKnownSession, isModelId } from "../types.js";
 
 /** The `meta.role` that makes a schema row a handoff. One per scope and session. */
 export const HANDOFF_ROLE = "handoff";
@@ -802,16 +799,16 @@ function laterWords(m: { readonly title: string; readonly more?: boolean }): str
  * WHAT THAT LINE MAY QUOTE OF A MEMORY (2026-12-23), or null: a reader may use
  * the quote and never open the rest, so a memory whose title or body limits who
  * may be told (`excerpt.ts#limitsSharing`) is quoted only when the quote is all
- * of it; what a newer version of it asks counts too. `hintWithheld`'s rule, in a line with less room. Pure.
+ * of it. `hintWithheld`'s rule, in a line with less room. Pure.
  */
-export function laterQuote(m: SaidSource & { readonly title: string | null }): { title: string; more: boolean } | null {
+export function laterQuote(m: { readonly title: string | null; readonly body: string }): { title: string; more: boolean } | null {
   const own = (m.title ?? "").trim();
   const title = own.length > 0 ? own : excerpt(m.body);
   const bare = (s: string): string => flatten(s).replace(/[.…\s]+$/u, "");
   const words = excerpt(title, LAST_HERE_TITLE_BYTES);
   const more = bare(words) !== bare(m.body);
   const limited = more ? limitsSharing(flatten(own)) || limitsSharing(flatten(m.body)) : limitsSharing(flatten(own)) && !limitsSharing(words);
-  return limited || (m.newer !== undefined && sharingAsks(m).length > 0) ? null : { title, more };
+  return limited ? null : { title, more };
 }
 
 /**
@@ -1237,10 +1234,6 @@ export interface StandsInput extends Partial<LastHereFacts> {
   readonly day: number;
   readonly reader?: string | null;
   readonly lifeDays?: number;
-  /** The other handoffs' first sentences unmarked, in a wake short of room (`Counterpart#leanerWake`). */
-  readonly names?: boolean;
-  /** Sizes only (`handoffRungBytes`): the words as they were before `said-line.ts`, so what it adds is never reserved. */
-  readonly bare?: boolean;
   /** An episode the wake's body already names: not named again as an older entry. */
   readonly named?: (id: string) => boolean;
 }
@@ -1286,11 +1279,8 @@ function chapterNamed(e: LastHere): string {
   return t.length === 0 ? "" : ` — "${excerpt(t, LAST_HERE_TITLE_BYTES)}" (${e.chapter.id})`;
 }
 
-/** Before what a handoff says of who may be told, past the lines shown. */
-export const FURTHER_DOWN = "(further down) ";
-
 /** An entry's head and the handoff's lead lines under it, and the bytes its parts take. */
-function entryWords(e: Entry, reader: string | null, says: number): { head: string; lead: readonly string[]; handoffId: string | null; handoffBytes: number; chapterBytes: number } {
+function entryWords(e: Entry, reader: string | null): { head: string; lead: readonly string[]; handoffId: string | null; handoffBytes: number; chapterBytes: number } {
   const chapter = e.mentions.find((m) => m.kind === "chapter" || m.kind === "later");
   const handoff = e.mentions.find((m): m is Extract<Mention, { kind: "handoff" }> => m.kind === "handoff");
   const said = e.mentions.find((m): m is Extract<Mention, { kind: "said" }> => m.kind === "said");
@@ -1321,11 +1311,7 @@ function entryWords(e: Entry, reader: string | null, says: number): { head: stri
   if (handoff !== undefined) {
     const h = handoff.h;
     const when = whenWords(h.handoff, h.since);
-    // Its words with what it says of who may be told, or the neutral line for both (`said-line.ts`).
-    const own = handoffLead(h.handoff.body, handoff.lead);
-    const asks = says === SAID_BARE ? null : asksPast(h.handoff.body, own);
-    const held = asks !== null && (says === SAID_NAMES || asks === CONDITION_LINE);
-    const lines = held ? [HANDOFF_CONDITION_LINE] : asks === null ? own : own.length === 1 ? [`${own[0] ?? ""} — ${asks}`] : [...own, `${FURTHER_DOWN}${asks}`];
+    const lines = handoffLead(h.handoff.body, handoff.lead);
     const open = `${parts.length === 0 ? `a handoff from ${who},` : "Its handoff,"} ${h.since === null ? `on ${when}` : when} (${h.handoff.id})`;
     // One line of it stays on the head's line; more go under it, indented.
     const words = lines.length === 1 ? `${open}: ${lines[0] ?? ""}` : `${open}:`;
@@ -1336,17 +1322,10 @@ function entryWords(e: Entry, reader: string | null, says: number): { head: stri
   return { head: parts.join(" "), lead, handoffId: handoff?.h.handoff.id ?? null, handoffBytes, chapterBytes };
 }
 
-/** Another handoff's first sentence, as `core/said-line.ts` says a memory's. */
-function handoffQuoted(body: string, names: boolean): string {
-  const words = excerpt(body);
-  const s = saidLine({ body }, { lead: words, max: 0 });
-  return s.text === CONDITION_LINE ? HANDOFF_CONDITION_LINE : names ? words : s.text;
-}
-
 /** One other live handoff's line: who, the day, its first sentence and its id. No staleness sentence: the day says it. */
-function otherLine(h: Handoff, reader: string | null, names = false): string {
+function otherLine(h: Handoff, reader: string | null): string {
   const on = /^\d{4}-(\d{2}-\d{2})$/.exec(h.writtenOn.trim())?.[1];
-  return flatten(`- ${sessionWords(h.session, null, reader)}${on === undefined ? "" : `, ${on}`}: ${handoffQuoted(h.body, names)} (${h.id})`);
+  return flatten(`- ${sessionWords(h.session, null, reader)}${on === undefined ? "" : `, ${on}`}: ${excerpt(h.body)} (${h.id})`);
 }
 
 /** The block's tail: the handoffs it does not show, by count and handle, and how to expand and retire. */
@@ -1378,8 +1357,6 @@ interface Choice {
   readonly lead: number;
   /** What is under the lead entry. */
   readonly under: boolean;
-  /** The newest handoff's words give way to `HANDOFF_CONDITION_LINE`, when it says who may be told. */
-  readonly neutral: boolean;
   /** The chapter alone: not even one line of the handoff fit. */
   readonly noHandoff: boolean;
 }
@@ -1413,7 +1390,7 @@ export function standsLadder(input: StandsInput): StandsRung[] {
     if (c.before && before !== null) mentions.push({ kind: "chapter", session: before.entry.chapter.session, at: before.at, entry: before.entry, sentence: false });
     if (newest !== undefined && !c.noHandoff) mentions.push({ kind: "handoff", session: newest.handoff.session, at: newest.at ?? 0, h: newest, lead: c.lead });
     if (c.said && said !== null) mentions.push({ kind: "said", session: said.session, at: said.at, said });
-    return render(mentions, c, liveHs, others, { day: input.day, lifeDays, reader, plans: c.plans ? plans : null, aboutMe: c.aboutMe ? aboutMe : null, planIds, names: input.names === true || input.bare === true, says: input.bare === true ? SAID_BARE : c.neutral ? SAID_NAMES : SAID_WHOLE });
+    return render(mentions, c, liveHs, others, { day: input.day, lifeDays, reader, plans: c.plans ? plans : null, aboutMe: c.aboutMe ? aboutMe : null, planIds });
   };
 
   // Walk the give-ups in their order: each step keeps every earlier one.
@@ -1427,7 +1404,6 @@ export function standsLadder(input: StandsInput): StandsRung[] {
     plans: planIds.length > 0,
     lead: leadMost,
     under: true,
-    neutral: false,
     noHandoff: false,
   };
   const steps: Choice[] = [c];
@@ -1443,7 +1419,6 @@ export function standsLadder(input: StandsInput): StandsRung[] {
   for (let k = others.length - 1; k >= 0; k--) step({ others: k });
   if (c.plans) step({ plans: false });
   for (let n = leadMost - 1; n >= 1; n--) step({ lead: n });
-  if (newest !== undefined) step({ neutral: true });
   if (newest !== undefined && (lead !== null || later !== null)) step({ under: true, others: 0, plans: false, noHandoff: true });
 
   const out: StandsRung[] = [];
@@ -1463,7 +1438,7 @@ function render(
   c: Choice,
   liveHs: readonly Handoff[],
   others: readonly Handoff[],
-  opts: { day: number; lifeDays: number; reader: string | null; plans: PlansSince | null; aboutMe: string | null; planIds: readonly string[]; names: boolean; says: number },
+  opts: { day: number; lifeDays: number; reader: string | null; plans: PlansSince | null; aboutMe: string | null; planIds: readonly string[] },
 ): StandsRung | null {
   const entries = group(all);
   const kept = c.under ? entries : entries.slice(0, 1);
@@ -1472,7 +1447,7 @@ function render(
   const bytesOf = new Map<string, number>();
   let chapterBytes = 0;
   kept.forEach((e, i) => {
-    const w = entryWords(e, opts.reader, opts.says);
+    const w = entryWords(e, opts.reader);
     if (w.handoffId !== null) bytesOf.set(w.handoffId, w.handoffBytes);
     chapterBytes += w.chapterBytes;
     const lead = kept[0];
@@ -1486,7 +1461,7 @@ function render(
   if (otherShown.length > 0) {
     lines.push(STANDS_OTHERS);
     for (const h of otherShown) {
-      const l = otherLine(h, opts.reader, opts.names);
+      const l = otherLine(h, opts.reader);
       bytesOf.set(h.id, byteLengthOf(l) + 1);
       lines.push(l);
     }
@@ -1532,11 +1507,9 @@ function group(mentions: readonly Mention[]): Entry[] {
  * THE BYTES THE BOUNDARY RESERVES FOR THIS FOLDER'S HANDOFFS, widest first
  * (`Handoffs#liveBlockBytesByScope`): the block with the handoffs alone, as a
  * delivery would say them, since the reserve is sized to the words that exist.
- * Not what `said-line.ts` adds to them: reserved, it took the room of an item due
- * today (review of ed2c1db23), so it takes the block's own.
  */
 export function handoffRungBytes(handoffs: readonly StandsHandoff[], day: number, plans: PlansSince | null): number[] {
-  return standsLadder({ handoffs, day, plans, bare: true }).map((r) => byteLengthOf(r.block));
+  return standsLadder({ handoffs, day, plans }).map((r) => byteLengthOf(r.block));
 }
 
 /**
@@ -1555,8 +1528,6 @@ export interface HandoffListed {
   readonly model: string | null;
   /** Its first sentence, as the line would say it. */
   readonly excerpt: string;
-  /** What it says of who may be told (`said-line.ts#listedAs`). */
-  readonly condition?: string;
   /** Lived days until it stops showing. */
   readonly daysLeft: number;
 }
@@ -1565,18 +1536,14 @@ export interface HandoffListed {
 export function handoffsListed(handoffs: readonly Handoff[], day: number, lifeDays = HANDOFF_LIFE_DAYS): HandoffListed[] {
   return handoffs
     .filter((h) => !expired(h, day, lifeDays))
-    .map((h) => {
-      const said = listedAs(sharingAsks({ body: h.body }), excerpt(h.body), HANDOFF_CONDITION_LINE);
-      return {
-        id: h.id,
-        writtenOn: h.writtenOn,
-        session: h.session,
-        model: h.model ?? null,
-        excerpt: said.title,
-        ...(said.condition === undefined ? {} : { condition: said.condition }),
-        daysLeft: h.writtenDay === null ? lifeDays : daysLeft(h.writtenDay, day, lifeDays),
-      };
-    });
+    .map((h) => ({
+      id: h.id,
+      writtenOn: h.writtenOn,
+      session: h.session,
+      model: h.model ?? null,
+      excerpt: excerpt(h.body),
+      daysLeft: h.writtenDay === null ? lifeDays : daysLeft(h.writtenDay, day, lifeDays),
+    }));
 }
 
 // ── the module ──────────────────────────────────────────────────────────────
@@ -1991,7 +1958,7 @@ export class Handoffs {
         const word = planWord(row.status ?? null, doc.meta["unresolved"] === true);
         if (word === null) continue;
         const title = flatten(doc.title ?? "");
-        const text = quoted(withNewer(this.store, id, doc), excerpt(title.length > 0 ? title : doc.body, SINCE_TITLE_BYTES));
+        const text = excerpt(title.length > 0 ? title : doc.body, SINCE_TITLE_BYTES);
         if (text.length === 0) continue;
         found.push({ id, title: text, word });
       }
