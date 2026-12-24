@@ -1078,13 +1078,28 @@ stays. An undo in chat brings back both.
 `remove` count and name them, by id. "Exact" is said only where the store shows the
 copy unchanged since the join; anything else "may be" one.
 
+**What the erased memory had changed or corrected stays so** (2026-12-23; revised,
+lightly held). S6 (review of #284, 2026-09-29) put the older memory back as current:
+removing a correction was read as "the correction was wrong", and with the pair deleted
+the older one would have been stranded, out of recall with nothing to undo. But an erase
+is asked for because words should go, and says nothing about which was right, so an old
+error came back as today's fact with no label. Now the pair keeps its two ids, how, and
+what an undo reads (`owner-op-seam.ts#undoOnly`), with no `why` and nothing else: the
+older one keeps its fade or stays archived, reads "corrected; the correction was erased"
+or "earlier; its replacement was erased", stays out of the wake's lists as before the
+erase, and `settle --undo` brings it back, which was S6's worry. A fold's or a merge's
+pair is still put back and deleted: it said the same thing. Erases made before this left
+no pair, so what they brought back stays as it is.
+
 **A night's merge or summary is another matter: named, not taken** (2026-12-23,
 `core/other-words.ts`). Its originals stay live on purpose, their words differ, and
 each may say more. So deleting the merge, or one of its originals, says at the
 delete what is still here, by title and id, three at most and the rest by id. One
 in a folder switched off, or told in confidence or covered by a later request, has
 its id, no title and no reason. So is a memory the erased one had updated or
-corrected: an erase puts it back as current (S6, below), and the answer says that. "Gone from our backups" is left out while any of them stands.
+corrected. The answer is one list of titles and ids; an id it gives can be deleted by
+that id in the same conversation (`server.ts#givenByDelete`), and for nothing else.
+"Gone from our backups" is left out while any of them stands.
 
 **`content_hash` is `hashText(body)` now**, one definition across both tables,
 where it used to address the whole serialized document. Two consequences worth
@@ -1840,7 +1855,8 @@ Working defaults from the owner's conversation of 2026-09-27 and its design revi
 - **Undo puts a pair back where it came from**: `unsettled` when it was a flag (`source`
   `dream` or `pressure`, or a dream id), `withdrawn` otherwise (`undoContradictionSettle`
   takes `state`).
-- **Removal unwinds before it deletes** (S6): for each standing settle on a removed
+- **Removal unwinds before it deletes** (S6; **revised 2026-12-23**, below: only for a fold's or a
+  merge's pair now): for each standing settle on a removed
   memory's pairs, the survivor's fade is divided back and a corrected survivor is
   unarchived (and re-indexed after the commit); flags closed through the pair are
   unsettled again. Then the pairs and their trail go.

@@ -46,6 +46,7 @@ import { unfade } from "../physics/index.js";
 import type { Db } from "./db.js";
 import { CARD_TOMBSTONE_PREFIX, clearDepositHashes } from "./operational.js";
 import { BELIEF_SUPPORT_META_PREFIX, recountSupport } from "./wave2.js";
+import { SAME_SAID } from "./joined-copies.js";
 import type { MemoryRow } from "./operational.js";
 import type { RemovalNote, Store } from "./index.js";
 
@@ -192,6 +193,7 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     // the unarchived rows re-indexed after the commit, box 2 first.
     let restoredFade = 0;
     let pairsGone = 0;
+    let pairsKept = 0;
     const earlier = unarchived.length;
     /** The ids a removed card linked, kept so its name is not born again (review of #429). */
     let cardLinks = 0;
@@ -273,24 +275,32 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     const reflections = redactReflections(db, id, row?.title ?? null, row?.body ?? "");
     db.run("UPDATE dream_changes SET ref = NULL WHERE ref = ?", id);
     db.run("UPDATE dream_changes SET ref2 = NULL WHERE ref2 = ?", id);
-    // v10: its contradiction pairs go, and their trail with them — a settle's
-    // `why` is words about the two memories. FIRST, THE OTHER MEMORY IS NOT
-    // STRANDED (review of #284, S6; working default): a standing settle is put
-    // back before its record goes — a `changed` memory's fade has that
-    // settle's factor divided out, a `corrected` one comes back into recall,
-    // and the flags it closed through itself are unsettled again. Removing the
-    // correction is read as "the correction was wrong", and the owner can
-    // settle the survivor afresh. A store without the tables has nothing here.
+    // v10: its contradiction pairs, and their trail — a settle's `why` is words
+    // about the two memories.
+    //
+    // WHAT IT HAD CHANGED OR CORRECTED STAYS SO (2026-12-23; lightly held,
+    // revising S6 of the review of #284). The pair keeps the two ids, `changed`
+    // or `corrected`, and what an undo needs, with no words: the older memory
+    // keeps its fade or stays out of recall, its label says the replacement was
+    // erased, and `settle --undo` still brings it back. S6 read a removal as
+    // "the correction was wrong" and put the older one back as current, so that
+    // it was not stranded with no pair to undo. An erase is asked for because
+    // the words should go, and says nothing about which of the two was right.
+    //
+    // EVERY OTHER PAIR GOES, and a standing settle is put back first, as S6 had
+    // it: a fold's or a merge's (it corrected nothing: the older says it still),
+    // and flags closed through it are questions again. A store without the
+    // tables has nothing here.
     if (db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'contradictions'")?.n) {
-      const pairs = db.all<{ id: string; state: string; via: string | null }>(
-        "SELECT id, state, via FROM contradictions WHERE a = ? OR b = ?",
+      const pairs = db.all<{ id: string; state: string; via: string | null; how: string | null; holds: string | null; over: string | null; source: string }>(
+        "SELECT id, state, via, how, holds, over, source FROM contradictions WHERE a = ? OR b = ?",
         id,
         id,
       );
       for (const pair of pairs) {
         if (pair.state === "settled" && pair.via === null) {
-          const last = db.get<{ detail: string }>(
-            "SELECT detail FROM contradiction_settles WHERE pair_id = ? AND action = 'settle' AND undone = 0 ORDER BY seq DESC LIMIT 1",
+          const last = db.get<{ seq: number; detail: string }>(
+            "SELECT seq, detail FROM contradiction_settles WHERE pair_id = ? AND action = 'settle' AND undone = 0 ORDER BY seq DESC LIMIT 1",
             pair.id,
           );
           let d: Record<string, unknown> = {};
@@ -298,6 +308,12 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
             d = JSON.parse(last?.detail ?? "{}") as Record<string, unknown>;
           } catch {
             d = {};
+          }
+          if (last !== undefined && correctedOrChanged(pair, id)) {
+            db.run("DELETE FROM contradiction_settles WHERE pair_id = ? AND seq <> ?", pair.id, last.seq);
+            db.run("UPDATE contradiction_settles SET why = NULL, detail = ? WHERE seq = ?", JSON.stringify(undoOnly(d, id)), last.seq);
+            pairsKept += 1;
+            continue;
           }
           const fade = d["fade"] as { id?: unknown; factor?: unknown } | undefined;
           if (fade !== undefined && typeof fade.id === "string" && fade.id !== id && typeof fade.factor === "number") {
@@ -496,7 +512,7 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
         ...(copiedWords > 0 ? [{ surface: "operational.feelings.copies", count: copiedWords }] : []),
         ...(journals > 0 ? [{ surface: "operational.dreams", count: journals }] : []),
         ...(reflections > 0 ? [{ surface: "operational.reflections", count: reflections }] : []),
-        ...(pairsGone > 0 ? [{ surface: "operational.contradictions", count: pairsGone }] : []),
+        ...(pairsGone + pairsKept > 0 ? [{ surface: "operational.contradictions", count: pairsGone + pairsKept }] : []),
         ...(restoredFade + unarchived.length - earlier > 0 ? [{ surface: "operational.contradictions.restored", count: restoredFade + unarchived.length - earlier }] : []),
       ],
       survives: ["removal_record", "deny-list", "removal_tombstone", ...(cardLinks > 0 ? ["meta.removal.card"] : [])],
@@ -516,6 +532,37 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     if (store.holdState(fact) === null) store.appendRemovalRecord({ memoryId: fact, stage: "held", actor: "self", reason: "written from a memory that was removed" });
   }
   return report;
+}
+
+/** A pair whose settle outlives the erase of `id`: `id` changed or corrected the other, and wasn't the same thing said again. */
+function correctedOrChanged(pair: { via: string | null; how: string | null; holds: string | null; over: string | null; source: string }, id: string): boolean {
+  return pair.via === null && pair.holds === id && pair.over !== null && pair.over !== id && (pair.how === "changed" || pair.how === "corrected") && !SAME_SAID.has(pair.source);
+}
+
+/**
+ * Of a settle's trail detail, only what `reconsolidation.ts#undo` reads to put the OTHER memory back: its fade, its
+ * archive, its place in the core, its own reminder, and the flags it closed. Named one by one, so nothing a settle
+ * may note about the erased one is kept (days its words named, how close the two were).
+ */
+function undoOnly(d: Record<string, unknown>, id: string): Record<string, unknown> {
+  const obj = (x: unknown): Record<string, unknown> | null => (x !== null && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>) : null);
+  const cut = (x: unknown): { id: string; factor: number }[] => {
+    const f = obj(x);
+    return f !== null && typeof f["id"] === "string" && f["id"] !== id && typeof f["factor"] === "number" ? [{ id: f["id"], factor: f["factor"] }] : [];
+  };
+  const fade = cut(d["fade"])[0];
+  const lifts = Array.isArray(d["lifts"]) ? d["lifts"].flatMap(cut) : [];
+  const core = obj(d["core"]);
+  const r = obj(d["reminder"]);
+  return {
+    ...(fade === undefined ? {} : { fade }),
+    ...(typeof d["archived"] === "string" && d["archived"] !== id ? { archived: d["archived"], ...(typeof d["archivedReason"] === "string" ? { archivedReason: d["archivedReason"] } : {}) } : {}),
+    ...(core === null ? {} : { core: { band: core["band"], bandDay: core["bandDay"], lastUsedDay: core["lastUsedDay"], promoted: core["promoted"] } }),
+    // Its date moved to the erased one, and went with it: an undo gives it back to the memory it came from.
+    ...(r === null || typeof r["from"] !== "string" || r["from"] === id || typeof r["eventDate"] !== "string" ? {} : { reminder: { from: r["from"], to: null, eventDate: r["eventDate"] } }),
+    ...(lifts.length === 0 ? {} : { lifts }),
+    closes: Array.isArray(d["closes"]) ? d["closes"].filter((x) => typeof x === "string") : [],
+  };
 }
 
 /**

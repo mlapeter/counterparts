@@ -73,7 +73,7 @@ import { chaptersOf } from "../../core/handoff/last-here.js";
 import { UNRESOLVED_META_KEY } from "../../core/mint.js";
 import { softenedFeeling, strength } from "../../core/physics/index.js";
 import type { MemoryPhysics } from "../../core/physics/index.js";
-import { askedNames, earlierMark, feelingTokens, isFeelingFrameWord, labelHead, readFeelingAsk, semanticTuning, stampCores } from "../../core/recall/index.js";
+import { askedNames, earlierMark, EARLIER_ERASED, feelingTokens, isFeelingFrameWord, labelHead, readFeelingAsk, semanticTuning, stampCores } from "../../core/recall/index.js";
 import type { FeelingWhose, SemanticSource } from "../../core/recall/index.js";
 import { chapterAddress, chapterAt, chapterTimesOf, findIdentityCore, identityCoreName } from "../../core/self/index.js";
 import type { ChapterTimes } from "../../core/self/index.js";
@@ -960,6 +960,7 @@ function showEntry(
   shown = shown.map((m) => {
     const after = safe(() => labelHead(store, m.id), null);
     if (after === null) return m;
+    if (after.erased === true) return { ...m, standing: EARLIER_ERASED };
     if (after.faded) return { ...m, standing: earlierMark(after.id, false, true) };
     return { ...m, standing: earlierMark(after.held === true || opts.usable(after.id) === null ? "a later version" : after.id, after.folded) };
   });

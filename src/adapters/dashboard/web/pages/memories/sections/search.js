@@ -297,7 +297,8 @@ export function factLines(m) {
   if (m.faded) parts.push(esc("faded: weak, below reach"));
   if (!m.current) {
     // A dream fold's part was gathered, not replaced (`facts.ts`, 2026-11-14).
-    if (m.folded) parts.push(/^(mem|epi|sch)_/.test(m.now || "") ? "folded into " + withIdMarks(m.now) : "folded into a later memory");
+    if (m.nowErased) parts.push("an earlier version — the newer one was erased");
+    else if (m.folded) parts.push(/^(mem|epi|sch)_/.test(m.now || "") ? "folded into " + withIdMarks(m.now) : "folded into a later memory");
     else parts.push(/^(mem|epi|sch)_/.test(m.now || "") ? "an earlier version — now " + withIdMarks(m.now) : "an earlier version — a later one holds now");
   }
   for (const s of m.standing || []) parts.push(withIdMarks(s));

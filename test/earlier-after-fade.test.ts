@@ -234,18 +234,21 @@ describe("the person deleted the replacement", () => {
     expect(said).not.toContain(title);
   }
 
-  test("held in chat, then erased: no label, no id, no title", async () => {
+  test("held in chat, then erased: earlier still, with no id and no title", async () => {
     const a = adapter();
     const x = await old(a);
     const p = await remember(a, { title: MIDDLE, text: "Everything in jars was carried out to the garage.", updates: x, how: "changed" });
     await hold(a, p);
     await unnamed(a, "sess-held", x, p, MIDDLE);
+    expect(standingOf(a.counterpart.store, x)?.prefix).toBe("Earlier (its replacement was deleted): ");
     ownerRemoval(a.counterpart.store, { targetId: p, actor: "owner", reason: "asked", requestedAt: 0 });
     await unnamed(a, "sess-erased", x, p, MIDDLE);
-    expect(labelHead(a.counterpart.store, x)).toBeNull();
+    // Never plain and current (2026-12-23): in the recall of a turn, and in an answer.
+    expect(prompt(a, "sess-erased-2", ASK).injection).toContain("Earlier (its replacement was erased): ");
+    expect(await facts(a, ASK)).toContain("earlier — its replacement was erased");
   });
 
-  test("forgotten first, then held, then erased: the label goes with it", async () => {
+  test("forgotten first, then held, then erased: no id and no title", async () => {
     const a = adapter();
     const x = await old(a);
     const p = await routine(a, MIDDLE, "Everything in jars was carried out to the garage.", { updates: x, how: "changed" });

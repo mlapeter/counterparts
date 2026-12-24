@@ -2644,6 +2644,10 @@ vanished with its holder too. Hiding still follows #311; only the label changed.
 - **Held for deletion.** The label used to print the id of a replacement deleted in chat until it was
   erased (24 hours). It now names the one before it, or one after it that still stands, or nothing.
   Facts mode keeps "a later version" when there is no other.
+- **Its replacement deleted, or erased since** (2026-12-23, revised, lightly held): "Earlier (its replacement
+  was deleted)", then "(… was erased)", and "Corrected (the correction was erased)", with no id. It had no
+  label at all, so it read as current. An erase now keeps the pair (`store/NOTES.md`), and `notCurrent` is
+  `headOf` or that; the wake goes on hiding it (`self/index.ts#settledOver`), as during the hold.
 - **Past a fold, only live ones** (reviews of #1091): when a fold, or what changed it, was corrected or
   forgotten, the walk stops with the answer it had. What happened to the fold may be about another part.
 - **Changed back** (same reviews): when the chain returns to the memory by the last settle made, it

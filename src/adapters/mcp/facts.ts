@@ -180,7 +180,7 @@ import { chaptersOf } from "../../core/handoff/last-here.js";
 import {
   OPEN_END,
   OPEN_START,
-  earlierMark,
+  earlierMark, EARLIER_ERASED,
   everydayFactor,
   labelHead,
   isFoldPair,
@@ -639,6 +639,8 @@ export interface FactItem {
   readonly now?: string;
   /** With `now`: nothing live holds now, and `now` is the forgotten replacement (`recall/standing.ts#labelHead`). */
   readonly nowFaded?: true;
+  /** The replacement was erased: `now` names nothing to open. */
+  readonly nowErased?: true;
   /** With `now`: a dream fold's part — `folded into <now>`, not `earlier — now` (`recall/standing.ts#foldedOver`). */
   readonly folded?: true;
   /** On a summary: the folded memory that matched best, shown under it (`facts-part.ts`). Counted nowhere. */
@@ -735,6 +737,8 @@ export interface FactTailItem {
   readonly now?: string;
   /** With `now`: it is the forgotten replacement, marked so (`labelHead`). */
   readonly nowFaded?: true;
+  /** The replacement was erased: `now` names nothing to open. */
+  readonly nowErased?: true;
   /** With `now`: a dream fold's part, marked `folded into …` (`earlierMark`). */
   readonly folded?: true;
 }
@@ -2092,7 +2096,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
       ...(dueOn === null ? {} : { due: true as const }),
       journal,
       faded: fadedIds.has(c.id),
-      ...(head === null ? {} : { now: canName(head) ? head : "a later version", ...(after?.faded === true ? { nowFaded: true as const } : after?.folded === true ? { folded: true as const } : {}) }),
+      ...(head === null ? {} : { now: after?.erased === true ? "erased" : canName(head) ? head : "a later version", ...(after?.erased === true ? { nowErased: true as const } : after?.faded === true ? { nowFaded: true as const } : after?.folded === true ? { folded: true as const } : {}) }),
     };
   });
 
@@ -2299,10 +2303,12 @@ function factItem(
   // at all, as it does there, and names a replacement since forgotten as faded.
   let folded = false;
   let nowFaded = false;
+  let nowErased = false;
   if (changedOver) {
     const after = labelHead(store, c.id);
     if (after !== null) {
-      now = canName(after.id) ? after.id : "a later version";
+      nowErased = after.erased === true;
+      now = nowErased ? "erased" : canName(after.id) ? after.id : "a later version";
       nowFaded = after.faded;
       folded = after.folded;
     }
@@ -2367,7 +2373,7 @@ function factItem(
     where: parts?.where ?? null,
     who: parts?.who ?? null,
     current: now === undefined,
-    ...(now === undefined ? {} : { now, ...(nowFaded ? { nowFaded: true as const } : {}), ...(folded ? { folded: true as const } : {}) }),
+    ...(now === undefined ? {} : { now, ...(nowErased ? { nowErased: true as const } : {}), ...(nowFaded ? { nowFaded: true as const } : {}), ...(folded ? { folded: true as const } : {}) }),
     earlier: earlier.slice(0, FACTS_EARLIER_SHOWN),
     earlierMore: earlier.slice(FACTS_EARLIER_SHOWN).filter((e) => e.folded !== true).length,
     ...(earlier.slice(FACTS_EARLIER_SHOWN).some((e) => e.folded === true) ? { partsMore: earlier.slice(FACTS_EARLIER_SHOWN).filter((e) => e.folded === true).length } : {}),
@@ -2562,7 +2568,7 @@ function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: nu
     const who = m.who === null ? "" : ` · ${m.who}`;
     // Said only when it isn't the learned day (review of #958): the same day twice says nothing.
     const updated = m.updated === undefined || m.updated === m.learned ? "" : ` · updated ${shortDate(m.updated, today)}`;
-    const standing = m.current ? "CURRENT" : m.nowFaded === true ? `earlier — its replacement ${m.now ?? "?"} has faded` : m.folded === true ? `folded into ${m.now ?? "?"}` : `earlier — now ${m.now ?? "?"}`;
+    const standing = m.current ? "CURRENT" : m.nowErased === true ? "earlier — its replacement was erased" : m.nowFaded === true ? `earlier — its replacement ${m.now ?? "?"} has faded` : m.folded === true ? `folded into ${m.now ?? "?"}` : `earlier — now ${m.now ?? "?"}`;
     const extra = `${m.standing.length === 0 ? "" : ` · ${m.standing.join(" · ")}`}${m.holdsUntil === undefined ? "" : ` · ${holdsWords(m.holdsUntil)}${m.holdsUntilOn === undefined ? "" : ` (${shortDate(m.holdsUntilOn, today)})`}${m.holdsEnded === undefined ? "" : ` (the night read that it may have happened, ${shortDate(m.holdsEnded, today)})`}`}`;
     const by = m.timeBy === "learned" && m.occurredOn === null ? " (in the window by this date)" : "";
     const at = time === undefined ? "" : ` ${time}`;
@@ -2867,7 +2873,7 @@ function tailLines(r: FactsResult, today: string): string[] {
   const out = [`next ${String(r.tail.length)}, titles only (open any by id):`];
   r.tail.forEach((t, i) => {
     const date = t.date === null ? "" : ` · ${t.due === true ? "due " : ""}${shortDate(t.date, today)}`;
-    const earlier = t.now === undefined ? "" : `${earlierMark(t.now, t.folded === true, t.nowFaded === true)}: `;
+    const earlier = t.now === undefined ? "" : t.nowErased === true ? `${EARLIER_ERASED}: ` : `${earlierMark(t.now, t.folded === true, t.nowFaded === true)}: `;
     out.push(`${String(first + i + 1)}. ${t.journal ? "[journal] " : ""}${earlier}${t.line} · ${t.id}${date}${t.faded ? " · faded" : ""}`);
   });
   return out;

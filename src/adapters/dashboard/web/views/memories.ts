@@ -16,7 +16,9 @@ import { BANDS, KINDS } from "../../registries.js";
 import type { DashboardSource } from "../../source.js";
 import { displayName } from "../ask-voice.js";
 import { revealHere } from "../reveal.js";
-import { archiveWords } from "./archive-words.js";
+import { CORRECTION_ERASED, archiveWords } from "./archive-words.js";
+import { changedByErased } from "../../../../core/recall/standing.js";
+import { CORRECTED_REASON } from "../../../../core/reconsolidation.js";
 import { letGoDay } from "./mechanism-panel.js";
 import { feelingsShown, firstSentence, isChapterMemory, repeatsOf, shownOf } from "./memory-words.js";
 import type { DateFrom, FeelingShown } from "./memory-words.js";
@@ -640,7 +642,7 @@ export function memoryListView(
       strength: r.strength,
       bornDay: r.bornDay,
       livedDays: Math.max(0, day - r.bornDay),
-      archived: r.archived ? archiveWords(row?.archived_reason ?? null, (row?.superseded_by ?? null) !== null) : null,
+      archived: r.archived ? row?.archived_reason === CORRECTED_REASON && changedByErased(store, r.id) ? CORRECTION_ERASED : archiveWords(row?.archived_reason ?? null, (row?.superseded_by ?? null) !== null) : null,
       archivedReason: r.archived ? (row?.archived_reason ?? null) : null,
       schema: row?.type === "schema",
       schemaRole: row?.type === "schema" ? schemaRole(row.meta) : null,

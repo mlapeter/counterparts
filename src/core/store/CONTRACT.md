@@ -546,9 +546,10 @@ store property is the `VACUUM INTO`, and that is G19. The code's numbering wins.
     archive `corrected`), and an undo puts that back through `updatePhysics` /
     `restoreSuperseded`. A corrected memory is archived, not superseded: no forwarding
     address, readable by its own id. `memories.fade` is the multiplier a `changed` settle
-    sets (1 otherwise); a settle never moves `last_used_day`. The owner's removal puts a
-    standing settle back (fade, archive, closed flags) and then deletes the memory's pairs
-    and their trail. The v10 migration carries every open dream flag onto an unsettled pair.
+    sets (1 otherwise); a settle never moves `last_used_day`. The owner's removal keeps
+    a pair in which the removed memory had changed or corrected the other, with ids and
+    what an undo reads and no `why` (2026-12-23), so the other isn't current again; any
+    other standing settle is put back (fade, closed flags) and its pair and trail deleted. The v10 migration carries every open dream flag onto an unsettled pair.
 26. **[M] The writer's three fields, and what a memory names** (schema v12, 2026-10-03;
     working default, held lightly). `memories` and `versions` carry `occurred_on` (when the
     thing happened: a calendar date as `time.ts` reads one — not `happened_on`, the lived
