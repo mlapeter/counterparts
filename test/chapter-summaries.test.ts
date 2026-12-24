@@ -39,6 +39,12 @@ import { SELF_TUNABLES } from "../src/core/self/tunables.js";
 import { chaptersOf } from "../src/core/handoff/last-here.js";
 import { Store, isStoreError, paths, reachExempt, rowToPhysics } from "../src/core/store/index.js";
 import { localDate } from "../src/core/time.js";
+import { TUNABLES } from "../src/core/recall/tunables.js";
+
+// A turn offers no chapter since 2026-12-23 (`JOURNAL_FOOTNOTE_DAYS`, 0). The
+// folds tested here run on one, so they run at 14 days, the way back.
+const RT = TUNABLES as { JOURNAL_FOOTNOTE_DAYS: number };
+const JOURNAL_DAYS_WAS = RT.JOURNAL_FOOTNOTE_DAYS;
 
 const SESSION = "sess_summaries";
 let root: string;
@@ -47,6 +53,7 @@ let clock = Date.parse("2026-10-14T15:00:00Z");
 const open: { close(): void }[] = [];
 
 beforeEach(() => {
+  RT.JOURNAL_FOOTNOTE_DAYS = 14;
   root = mkdtempSync(join(tmpdir(), "counterparts-chapter-summaries-"));
   dir = join(root, "store");
   clock = Date.parse("2026-10-14T15:00:00Z");
@@ -54,6 +61,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  RT.JOURNAL_FOOTNOTE_DAYS = JOURNAL_DAYS_WAS;
   for (const c of open.splice(0)) {
     try {
       c.close();
