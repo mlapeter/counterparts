@@ -143,7 +143,7 @@ import {
 import type { UpdateSwitch } from "../update-check.js";
 import type { Finding } from "./doctor-finding.js";
 import { overdueHolds } from "../../core/removal-hold.js";
-import { copiesCleared, copiesLeftBehind } from "../../core/store/joined-copies.js";
+import { copiesLeftBehind } from "../../core/store/joined-copies.js";
 import { checkoutFindings } from "./doctor-checkout.js";
 import type { CheckoutReading } from "./doctor-checkout.js";
 import { openFindings, journalFindings, journalCopyFindings, chapterSummaryFindings, openItemsFindings } from "./doctor-open.js";
@@ -2259,13 +2259,10 @@ export function copiesLeftFindings(store: Store): Finding[] {
   } catch {
     return [];
   }
-  const cleared = copiesCleared(store) ?? 0;
-  const done = cleared === 0 ? null : `${String(cleared)} exact ${cleared === 1 ? "copy" : "copies"} left by earlier erases ${cleared === 1 ? "was" : "were"} erased too, in the background`;
-  if (left.length === 0) return done === null ? [] : [finding("copies-left", "green", "Copies left", done, "Nothing to do.", { erased: cleared })];
+  if (left.length === 0) return [];
   const exact = left.filter((c) => c.exact).map((c) => c.id);
   const maybe = left.filter((c) => !c.exact).map((c) => c.id);
   const say = [
-    done,
     exact.length === 0 ? null : `${String(exact.length)} exact ${exact.length === 1 ? "copy" : "copies"} of ${exact.length === 1 ? "an erased memory is" : "erased memories are"} still here: ${exact.join(", ")}`,
     maybe.length === 0 ? null : `${String(maybe.length)} ${maybe.length === 1 ? "memory" : "memories"} once joined to an erased one may be a copy of it: ${maybe.join(", ")}`,
   ].filter((x) => x !== null);
@@ -2276,7 +2273,7 @@ export function copiesLeftFindings(store: Store): Finding[] {
       "Copies left",
       say.join("; "),
       `Look at one with \`counterparts remove <id>\`, which shows what would go and changes nothing; add --confirm to erase it.`,
-      { exact: exact.length, maybe: maybe.length, ...(cleared === 0 ? {} : { erased: cleared }) },
+      { exact: exact.length, maybe: maybe.length },
     ),
   ];
 }

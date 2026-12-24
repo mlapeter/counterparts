@@ -13,7 +13,7 @@ import { join } from "node:path";
 
 import { run } from "../src/adapters/cli/index.js";
 import type { Io } from "../src/adapters/cli/index.js";
-import { COPY_LEFT_WHY, planRemoval, sweepHeldRemovals } from "../src/adapters/cli/removal.js";
+import { planRemoval, sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import { copiesLeftFindings } from "../src/adapters/claude-code/doctor.js";
 import { runOnce } from "../src/adapters/claude-code/bin/runner.js";
 import { CLAUDE_AI_HOST } from "../src/adapters/hosts.js";
@@ -21,11 +21,10 @@ import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
 import type { SpawnPlan } from "../src/adapters/spawn.js";
 import { PERSON_CARD_PREFIX, cardRecord } from "../src/core/person-card.js";
-import { supersede } from "../src/core/reconsolidation.js";
 import { heldList, holdForRemoval, releaseHold } from "../src/core/removal-hold.js";
 import { runDedup } from "../src/core/sleep/dedup.js";
 import { MERGE_RECORD_PREFIX } from "../src/core/sleep/tunables.js";
-import { COPIES_LEFT_CLEARED_KEY, EXACT_JOIN, JOINED_REASON, JOIN_RECORD_PREFIX, copiesLeftBehind, exactCopiesOf, otherWordsOf } from "../src/core/store/joined-copies.js";
+import { EXACT_JOIN, JOINED_REASON, JOIN_RECORD_PREFIX, copiesLeftBehind, exactCopiesOf, otherWordsOf } from "../src/core/store/joined-copies.js";
 import { REMOVAL_HOLD_MS, Store, hashText } from "../src/core/store/index.js";
 import { MERGED_ARCHIVE_REASON, chaseRemoved } from "../src/core/store/owner-op-seam.js";
 
@@ -407,94 +406,5 @@ describe("copies an earlier erase left", () => {
     // The person's own word removes it, by the ordinary door.
     await cli(["remove", copies[0]!, "--confirm"], copies[0]!);
     await expectAllGone([main, ...copies]);
-  });
-
-  test("the worker erases an exact one, once per store, and leaves a changed one", async () => {
-    const { main, copies } = await joined(A, B, C);
-    // The night's own worker run has already been here: as a store from an older build, it has no mark of it.
-    use((s) => {
-      s["ops"].run("DELETE FROM meta WHERE key = ?", COPIES_LEFT_CLEARED_KEY);
-      s.revise(copies[1]!, { body: "Maribel gave the pans away.", reason: "reworded" });
-    });
-    await eraseAsBefore(main);
-    expect(peek(copiesLeftBehind).map((c) => c.exact).sort()).toEqual([false, true]);
-    // Nothing is due: it runs all the same.
-    expect(peek((s) => s.holds())).toEqual([]);
-    await worker(Date.now() + 27 * 3600e3);
-    expect(peek((s) => [s.row(copies[0]!)?.body, s.row(copies[1]!)?.body])).toEqual(["", "Maribel gave the pans away."]);
-    expect(peek(copiesLeftBehind)).toEqual([{ id: copies[1]!, of: main, exact: false }]);
-    expect(depositHashes(copies[0]!)).toEqual([null]);
-    expect(JSON.parse(peek((s) => s.getMeta(COPIES_LEFT_CLEARED_KEY)) ?? "{}")).toMatchObject({ erased: 1 });
-    expect(JSON.stringify(peek((s) => s.removalRecord(copies[0]!)))).toContain(COPY_LEFT_WHY);
-    // Once: nothing is looked for again.
-    const at = peek((s) => s.getMeta(COPIES_LEFT_CLEARED_KEY));
-    await worker(Date.now() + 28 * 3600e3);
-    expect(peek((s) => s.getMeta(COPIES_LEFT_CLEARED_KEY))).toBe(at);
-  });
-
-  test("one that had corrected another memory goes, and the other stays corrected: nothing comes back unasked", async () => {
-    const old = await save(B, "Maribel keeps the pans under the stairs.");
-    const main = await save(A, WORDS);
-    const copy = await save(B, WORDS);
-    shut();
-    // It corrected the other first, and was joined that night.
-    use((s) => {
-      expect(supersede(s, { holds: copy, over: old, how: "corrected", why: "moved", actor: "owner", source: "settle" })).toMatchObject({ ok: true });
-      s.updatePhysics(main, { birthDay: -1 });
-    });
-    await worker(Date.now() + 26 * 3600e3);
-    expect(peek((s) => [s.row(old)?.archived, s.row(copy)?.archived_reason])).toEqual([1, JOINED_REASON]);
-    use((s) => s["ops"].run("DELETE FROM meta WHERE key = ?", COPIES_LEFT_CLEARED_KEY));
-    await eraseAsBefore(main);
-    await worker(Date.now() + 27 * 3600e3);
-    expect(peek((s) => [s.row(copy)?.body, s.row(old)?.archived, s.row(old)?.archived_reason])).toEqual(["", 1, "corrected"]);
-    expect(peek(copiesLeftFindings).map((f) => [f.severity, f.detail])).toEqual([["green", "1 exact copy left by earlier erases was erased too, in the background"]]);
-  });
-
-  test("one that a fold's pair hangs on is left, and named", async () => {
-    const part = await save(B, "The loft ladder is by the kettles.");
-    const { main, copies } = await joined(A, B);
-    use((s) => {
-      s["ops"].run("DELETE FROM meta WHERE key = ?", COPIES_LEFT_CLEARED_KEY);
-      s["ops"].run("UPDATE memories SET archived = 0 WHERE id = ?", copies[0]!);
-      expect(supersede(s, { holds: copies[0]!, over: part, how: "changed", actor: "dream", source: "fold" })).toMatchObject({ ok: true });
-      s["ops"].run("UPDATE memories SET archived = 1 WHERE id = ?", copies[0]!);
-    });
-    const fade = peek((s) => s.row(part)?.fade);
-    await eraseAsBefore(main);
-    await worker(Date.now() + 27 * 3600e3);
-    expect(peek((s) => [s.row(copies[0]!)?.body, s.row(part)?.fade])).toEqual([WORDS, fade]);
-    expect(peek(copiesLeftFindings)[0]!.detail).toContain(copies[0]!);
-  });
-
-  test("two clean-ups at once: each copy is erased once, and neither fails", async () => {
-    const { main, copies } = await joined(A, B, C);
-    await eraseAsBefore(main);
-    use((s) => s["ops"].run("DELETE FROM meta WHERE key = ?", COPIES_LEFT_CLEARED_KEY));
-    const now = Date.now() + 27 * 3600e3;
-    const one = Store.open({ dir });
-    const two = Store.open({ dir });
-    try {
-      // The second sweep runs whole while the first is about to erase its first copy.
-      let ran = false;
-      const real = one.appendRemovalRecord.bind(one);
-      one.appendRemovalRecord = (note, opts) => {
-        if (!ran && copies.includes(note.memoryId)) {
-          ran = true;
-          sweepHeldRemovals(two, { now });
-          two["ops"].run("DELETE FROM meta WHERE key = ?", COPIES_LEFT_CLEARED_KEY);
-        }
-        return real(note, opts);
-      };
-      const first = sweepHeldRemovals(one, { now });
-      expect(first.failed).toEqual([]);
-      sweepHeldRemovals(two, { now });
-    } finally {
-      one.close();
-      two.close();
-    }
-    await expectAllGone([main, ...copies]);
-    expect(peek(copiesLeftBehind)).toEqual([]);
-    expect(peek((s) => s.tombstones().filter((t) => copies.includes(t.id)).length)).toBe(copies.length);
   });
 });

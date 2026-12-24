@@ -1076,11 +1076,7 @@ stays. An undo in chat brings back both.
 
 **Copies earlier erases left** (`copiesLeftBehind`): `doctor` and
 `remove` count and name them, by id. "Exact" is said only where the store shows the
-copy unchanged since the join; anything else "may be" one. The exact ones are erased once
-per store, in the background, on a computer and on hosted alike, whether or not a delete
-is due (`cli/removal.ts#clearCopiesLeft`, latched in meta by `removal.copies.cleared`,
-no schema bump); `doctor` says how many. One whose erase would undo a settle (a fold's or
-a merge's) is left and named: nothing is brought back that nobody asked for.
+copy unchanged since the join; anything else "may be" one.
 
 **What the erased memory had changed or corrected stays so** (2026-12-23; revised,
 lightly held). S6 (review of #284, 2026-09-29) put the older memory back as current:
