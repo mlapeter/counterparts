@@ -28,7 +28,7 @@ import { runCycle, cyclePartial } from "./sleep/index.js";
 import { nightTagWork, TUNABLES as SCHEMAS_TUNABLES } from "./schemas/index.js";
 import { interferenceSweep } from "./interference.js";
 import { openCloseSweep } from "./open-close.js";
-import type { CycleReport, CyclePartial } from "./sleep/index.js";
+import type { CycleReport, CyclePartial, RenderFn } from "./sleep/index.js";
 import { boundedIds, isKnownSession } from "./types.js";
 import type {
   SessionEndInput,
@@ -83,17 +83,6 @@ function readContiguityCursor(raw: string | undefined): { at: number; ids: strin
 export async function sessionEnd(cp: Counterpart, input: SessionEndInput = {}): Promise<SessionEndReport> {
   const budgetBytes = input.budgetBytes ?? cp["reportedBudget"];
   if (input.budgetBytes !== undefined) cp["reportedBudget"] = input.budgetBytes;
-  // The "Work here" reserve, once: part of what the composition leaves the
-  // delivery, and lent back to "Still open"'s first item when that is all
-  // that would otherwise go unlisted (review of #350).
-  // …and the handoff pointer's with "Last here", lent after it and after the
-  // Yesterday line's titles to "Arriving:" and "Still open"'s first item
-  // (2026-10-10, `self/briefing.ts#ROOM_ORDER`).
-  const work = budgetBytes === null ? 0 : cp["workReserveBytes"](budgetBytes);
-  const handoff = budgetBytes === null ? { reserve: 0, lend: 0, keep: 0 } : cp["handoffRoom"](budgetBytes);
-  const composeBudget =
-    budgetBytes === null ? null : Math.max(budgetBytes - cp["wakeReserveBytes"](budgetBytes, work, handoff.reserve), 0);
-
   // Three states, not two (I32): swept, skipped-and-said-so, or not asked for.
   // The middle one still writes the gate row — `ran: 0, scopes: 0`, with the
   // reason — so a keyless day is an EVIDENCED quiet day rather than an absence
@@ -142,20 +131,41 @@ export async function sessionEnd(cp: Counterpart, input: SessionEndInput = {}): 
     cp["emit"]("counterpart.episode.reconcile.failed", undefined, { code: errCode(err) });
   }
 
-  const render = selfRenderer(cp.self, {
-    prospective: cp.prospective,
-    ...(input.at === undefined ? {} : { at: input.at }),
-    ...cp["yesterdayFor"](input.at),
-    lendBytes: work,
-    handoffLendBytes: handoff.lend,
-    handoffKeepBytes: handoff.keep,
-    // The ceiling this room was cut from, kept with what the bundle shows,
-    // so a session start assembles under the same one (2026-10-10).
-    ...(budgetBytes === null ? {} : { ceilingBytes: budgetBytes }),
-    // Still open on the raise schedule (the putty, 2026-11-13; `owner-waits.ts#laneHeld`).
-    laneHeld: (day: number) => laneHeld(cp.store, day),
-    onEvent: (name, data) => cp["emit"](name, undefined, data),
-  });
+  // THE WAKE'S ROOM IS SIZED WHEN THE WAKE IS RENDERED, NOT AT EVERY BOUNDARY
+  // (2026-12-23). The briefing phase runs once a lived day, and nothing else
+  // reads these two terms, but they were worked out before every cycle: on a
+  // large store most of a worker's time after each reply, for a number thrown
+  // away. Sized here, in the phase, on the day the wake is for, as
+  // `republish` sizes its own.
+  const render: RenderFn = (ctx) => {
+    // The "Work here" reserve, once: part of what the composition leaves the
+    // delivery, and lent back to "Still open"'s first item when that is all
+    // that would otherwise go unlisted (review of #350).
+    // …and the handoff pointer's with "Last here", lent after it and after the
+    // Yesterday line's titles to "Arriving:" and "Still open"'s first item
+    // (2026-10-10, `self/briefing.ts#ROOM_ORDER`).
+    const work = budgetBytes === null ? 0 : cp["workReserveBytes"](budgetBytes);
+    const handoff = budgetBytes === null ? { reserve: 0, lend: 0, keep: 0 } : cp["handoffRoom"](budgetBytes);
+    const compose = selfRenderer(cp.self, {
+      prospective: cp.prospective,
+      ...(input.at === undefined ? {} : { at: input.at }),
+      ...cp["yesterdayFor"](input.at),
+      lendBytes: work,
+      handoffLendBytes: handoff.lend,
+      handoffKeepBytes: handoff.keep,
+      // The ceiling this room was cut from, kept with what the bundle shows,
+      // so a session start assembles under the same one (2026-10-10).
+      ...(budgetBytes === null ? {} : { ceilingBytes: budgetBytes }),
+      // Still open on the raise schedule (the putty, 2026-11-13; `owner-waits.ts#laneHeld`).
+      laneHeld: (day: number) => laneHeld(cp.store, day),
+      onEvent: (name, data) => cp["emit"](name, undefined, data),
+    });
+    return compose(
+      budgetBytes === null
+        ? ctx
+        : { ...ctx, budgetBytes: Math.max(budgetBytes - cp["wakeReserveBytes"](budgetBytes, work, handoff.reserve), 0) },
+    );
+  };
   // The PHYSICS date key, and the host's to supply — every live entry point
   // passes one (`hook.ts`, `runner.ts`, the demo seeder, the replay driver).
   // When one does not, the fallback is THIS SESSION'S clock rather than
@@ -222,7 +232,6 @@ export async function sessionEnd(cp: Counterpart, input: SessionEndInput = {}): 
       // (hosted, unless `HOSTED_SAME_LINKS=1`) skips the whole phase.
       ...(cp.sameLinksOn ? { links: (i: SameLinkInput) => sameLinkSweep(cp.store, i) } : {}),
       date,
-      ...(composeBudget === null ? {} : { budgetBytes: composeBudget }),
       onEvent: (e) => cp["relay"]("sleep", e),
     });
   } catch (err) {
