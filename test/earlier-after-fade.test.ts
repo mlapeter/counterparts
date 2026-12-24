@@ -307,6 +307,7 @@ describe("the person deleted the replacement", () => {
       const seen = Counterpart.open({ dir: join(root, "store"), observer: true });
       closers.push(seen);
       const src = sourceOf(seen);
+      if (how === "changed") expect(memoryListView(src, { limit: 200 }).rows.find((r) => r.id === x)?.earlier).toBe("an earlier version — the newer one was erased");
       if (how === "corrected") expect(memoryListView(src, { state: "archived" }).rows.find((r) => r.id === x)?.archived).toBe(CORRECTION_ERASED);
       expect(memoryDetail(src, x)!.timeline.some((t) => t.rel === "became" && t.reason === "erased since")).toBe(true);
       expect(newestWritten(src, 50).map((r) => r.id)).not.toContain(x);

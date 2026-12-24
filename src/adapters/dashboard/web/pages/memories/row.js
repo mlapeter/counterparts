@@ -115,7 +115,8 @@ export function memRow(r, opts = {}) {
   const date = r.date && !r.journal
     ? '<span class="mdate" title="' + esc(DATE_WORDS[r.dateFrom] || "") + '">' + esc(dateOr(r.date)) + "</span>" : "";
   const put = r.archived
-    ? '<div class="mwhy">put away: ' + esc(r.archived) + (r.versions > 1 ? " · " + r.versions + " versions" : "") + "</div>" : "";
+    ? '<div class="mwhy">put away: ' + esc(r.archived) + (r.versions > 1 ? " · " + r.versions + " versions" : "") + "</div>"
+    : r.earlier ? '<div class="mwhy">' + esc(r.earlier) + "</div>" : "";
   const open = r.id ? ' click" role="button" tabindex="0" data-id="' + esc(r.id) + '"' : '"';
   return '<div class="mrow' + (r.archived ? " arch" : "") + open + ">" +
     '<div class="mmain">' + main + (opts.under || "") + put + "</div>" +

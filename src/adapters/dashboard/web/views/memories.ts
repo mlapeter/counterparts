@@ -331,6 +331,8 @@ export interface ListRow {
   readonly livedDays: number;
   /** Why it was archived, in plain words; null while it is live. */
   readonly archived: string | null;
+  /** Still live, and an earlier version whose replacement was erased (2026-12-23): said on the row, as nothing else there does. */
+  readonly earlier: string | null;
   /** The reason exactly as the store recorded it. */
   readonly archivedReason: string | null;
   /** An entity or a belief about one (a schema row), not a memory proper. */
@@ -643,6 +645,7 @@ export function memoryListView(
       bornDay: r.bornDay,
       livedDays: Math.max(0, day - r.bornDay),
       archived: r.archived ? row?.archived_reason === CORRECTED_REASON && changedByErased(store, r.id) ? CORRECTION_ERASED : archiveWords(row?.archived_reason ?? null, (row?.superseded_by ?? null) !== null) : null,
+      earlier: !r.archived && changedByErased(store, r.id) ? "an earlier version — the newer one was erased" : null,
       archivedReason: r.archived ? (row?.archived_reason ?? null) : null,
       schema: row?.type === "schema",
       schemaRole: row?.type === "schema" ? schemaRole(row.meta) : null,
