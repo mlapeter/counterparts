@@ -13,7 +13,7 @@ import { join } from "node:path";
 
 import { run } from "../src/adapters/cli/index.js";
 import type { Io } from "../src/adapters/cli/index.js";
-import { planRemoval, sweepHeldRemovals } from "../src/adapters/cli/removal.js";
+import { COPIES_LEFT_CLEARED_KEY, COPY_LEFT_WHY, planRemoval, sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import { copiesLeftFindings } from "../src/adapters/claude-code/doctor.js";
 import { runOnce } from "../src/adapters/claude-code/bin/runner.js";
 import { CLAUDE_AI_HOST } from "../src/adapters/hosts.js";
@@ -364,5 +364,26 @@ describe("copies an earlier erase left", () => {
     // The person's own word removes it, by the ordinary door.
     await cli(["remove", copies[0]!, "--confirm"], copies[0]!);
     await expectAllGone([main, ...copies]);
+  });
+
+  test("the worker erases an exact one, once per store, and leaves a changed one", async () => {
+    const { main, copies } = await joined(A, B, C);
+    // The night's own worker run has already been here: as a store from an older build, it has no mark of it.
+    use((s) => {
+      s["ops"].run("DELETE FROM meta WHERE key = ?", COPIES_LEFT_CLEARED_KEY);
+      s.revise(copies[1]!, { body: "Maribel gave the pans away.", reason: "reworded" });
+    });
+    await eraseAsBefore(main);
+    expect(peek(copiesLeftBehind).map((c) => c.exact).sort()).toEqual([false, true]);
+    await worker(Date.now() + 27 * 3600e3);
+    expect(peek((s) => [s.row(copies[0]!)?.body, s.row(copies[1]!)?.body])).toEqual(["", "Maribel gave the pans away."]);
+    expect(peek(copiesLeftBehind)).toEqual([{ id: copies[1]!, of: main, exact: false }]);
+    expect(depositHashes(copies[0]!)).toEqual([null]);
+    expect(JSON.parse(peek((s) => s.getMeta(COPIES_LEFT_CLEARED_KEY)) ?? "{}")).toMatchObject({ erased: 1 });
+    expect(JSON.stringify(peek((s) => s.removalRecord(copies[0]!)))).toContain(COPY_LEFT_WHY);
+    // Once: nothing is looked for again.
+    const at = peek((s) => s.getMeta(COPIES_LEFT_CLEARED_KEY));
+    await worker(Date.now() + 28 * 3600e3);
+    expect(peek((s) => s.getMeta(COPIES_LEFT_CLEARED_KEY))).toBe(at);
   });
 });
