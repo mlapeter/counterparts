@@ -61,6 +61,8 @@ import {
   setOut,
   speaksOfQuiet,
   standsOn,
+  ERASED_CAUSE,
+  relationStands,
 } from "../person-card.js";
 import type { CardRecord, Ending, Relation, Said, SourcesAt } from "../person-card.js";
 import { TUNABLES as PHYSICS, strength } from "../physics/index.js";
@@ -430,7 +432,7 @@ export function sweepCards(ctx: Pick<CardsContext, "store" | "closed">, night: N
       standing(b.id, cardTitle(row));
       return true;
     });
-    const role = r.role !== null && night.checks.sourcesBlocked(Object.keys(r.role.at), r.role.at) === null ? r.role : null;
+    const role = r.role !== null && relationStands(night.checks, r.role.at) ? r.role : null;
     if (role === null && r.role !== null) for (const s of Object.keys(r.role.at)) again.add(s);
     const on = new Set([...facts, ...best.map((b) => b.id)]);
     // AN ENDING OUTLIVES ITS MEMORY (decision 21): changed, replaced or deleted, the card waits for a night to read it again.
@@ -463,9 +465,9 @@ export function sweepCards(ctx: Pick<CardsContext, "store" | "closed">, night: N
 }
 
 /**
- * NOTHING OF AN ERASED MEMORY STAYS WITH THE CARDS (2026-12-23): its id and the print of its words, enough to check a
- * guess against, come out of every record and every night's before and after. What it held still holds, as one that
- * is gone. `also`: the one about to go. Cleans what older records kept, too.
+ * NO PRINT OF AN ERASED MEMORY'S WORDS STAYS WITH THE CARDS (2026-12-23), nothing to check a guess against: that and
+ * its id come out of every record and every night's before and after. What it held still holds, as one that is gone;
+ * a relation stays while another memory tells it, and a doubt it raised is judged once more without it. `also`: the one about to go. Cleans what older records kept, too.
  */
 function forgetErased(store: Store, also: string | null = null): void {
   const known = new Map<string, boolean>();
@@ -478,9 +480,14 @@ function forgetErased(store: Store, also: string | null = null): void {
     return known.get(id) === true;
   };
   const cut = <V>(m: Readonly<Record<string, V>>): Record<string, V> => Object.fromEntries(Object.entries(m).filter(([id]) => !erased(id)));
-  const clean = <T extends { readonly over?: Ending | null; readonly role: CardRecord["role"] }>(c: T): T => {
+  /** Why something was in doubt: that there was a reason, and no longer which. */
+  const causes = (m: Readonly<Record<string, readonly string[]>>): Record<string, readonly string[]> => Object.fromEntries(Object.entries(m).filter(([id]) => !erased(id)).map(([id, by]) => [id, [...new Set(by.map((x) => (erased(x) ? ERASED_CAUSE : x)))]]));
+  const clean = <T extends CardThen>(was: T): T => {
+    const some = was.best.some((b) => erased(b.id)) || was.doubt.some(erased) || Object.entries(was.why).some(([id, by]) => erased(id) || by.some(erased));
+    const c = some ? { ...was, best: was.best.filter((b) => !erased(b.id)), doubt: was.doubt.filter((x) => !erased(x)), why: causes(was.why) } : was;
     const o = c.over ?? null;
-    const role = c.role !== null && Object.keys(c.role.at).some(erased) ? null : c.role;
+    const told = c.role === null ? {} : cut(c.role.at);
+    const role = c.role === null || Object.keys(told).length === Object.keys(c.role.at).length ? c.role : Object.keys(told).length === 0 ? null : { ...c.role, at: told };
     if (o === null || !Object.keys({ ...o.at, ...o.cleared, ...o.doubted }).some(erased)) return role === c.role ? c : { ...c, role };
     const lost = Object.keys(o.at).filter(erased);
     const { cleared, doubted, ...rest } = o;
@@ -498,7 +505,7 @@ function forgetErased(store: Store, also: string | null = null): void {
   for (const { run, night } of cardNights(store)) {
     const side = (m: CardsNight["before"]): CardsNight["before"] => Object.fromEntries(Object.entries(m).map(([id, c]) => [id, { ...clean(c), ...(c.read === undefined ? {} : { read: c.read.filter((x) => !erased(x)) }) }]));
     const ids = (l: readonly string[] | undefined): readonly string[] => (l ?? []).filter((x) => !erased(x));
-    const now = { ...night, before: side(night.before), after: side(night.after), ...(night.confided === undefined ? {} : { confided: ids(night.confided) }), ...(night.requests === undefined ? {} : { requests: ids(night.requests) }) };
+    const now = { ...night, before: side(night.before), after: side(night.after), kept: causes(night.kept), dropped: causes(night.dropped), ...(night.confided === undefined ? {} : { confided: ids(night.confided) }), ...(night.requests === undefined ? {} : { requests: ids(night.requests) }) };
     if (JSON.stringify(now) !== JSON.stringify(night)) store.setMeta(`${CARDS_NIGHT_PREFIX}${run}`, JSON.stringify(now satisfies CardsNight));
   }
 }
@@ -583,7 +590,7 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
     // Only one whose reason can be shown: what a closed folder holds would have them asked about every night.
     if (isOut(store, who.id)) continue;
     const newest = Math.max(0, ...unread.map((id) => night.light.get(id)?.at ?? 0));
-    const doubt = r.who !== "no" && r.over?.sure === false && (r.over.asked === undefined || (r.over.asks ?? 0) < T.ASK_HELD || newest > r.over.asked || night.at - r.over.asked >= T.ASK_HELD_MS) || r.who !== "no" && r.over?.sure === true && r.over.doubted !== undefined || r.who !== "no" && r.doubt.some((x) => (r.why[x] ?? []).length > 0 && (r.why[x] ?? []).every((c) => night.whole(c) !== null));
+    const doubt = r.who !== "no" && r.over?.sure === false && (r.over.asked === undefined || (r.over.asks ?? 0) < T.ASK_HELD || newest > r.over.asked || night.at - r.over.asked >= T.ASK_HELD_MS) || r.who !== "no" && r.over?.sure === true && r.over.doubted !== undefined || r.who !== "no" && r.doubt.some((x) => (r.why[x] ?? []).length > 0 && (r.why[x] ?? []).every((c) => c === ERASED_CAUSE || night.whole(c) !== null));
     if (!doubt && unread.length === 0) continue;
     // One with a card already is asked about again as anyone is: a single "no" may be a slip.
     if (r.who === "no" && r.facts.length + r.best.length === 0 && unread.length < T.ASK_AGAIN) continue;
@@ -829,7 +836,9 @@ function renderCards(ctx: CardsContext, b: CardsBundle, night: Night, beside: Be
     const inDoubt = (id: string): string => {
       if (!r.doubt.includes(id)) return "";
       const by = r.why[id] ?? [];
-      return by.length > 0 && by.every((x) => seen.has(x)) ? ` | IN DOUBT: see ${by.join(", ")}` : " | IN DOUBT: the reason can't be shown tonight, so it stays off";
+      const others = by.filter((x) => x !== ERASED_CAUSE);
+      if (by.length > 0 && others.length === 0) return " | IN DOUBT: what raised it was erased. Keep it if nothing else here speaks against it";
+      return by.length > 0 && others.every((x) => seen.has(x)) ? ` | IN DOUBT: see ${others.join(", ")}` : " | IN DOUBT: the reason can't be shown tonight, so it stays off";
     };
     if (r.facts.length > 0) {
       lines.push("Facts on the card:");
@@ -1144,7 +1153,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
       const off = new Set(strings(item["off"]).filter((x) => !stale.has(x)));
       const keep = new Set([...strings(item["keep"]), ...alsoKeep].filter((x) => !off.has(x)));
       // A KEEP NEEDS ITS REASON IN VIEW (decision 12): not shown, it is neither kept nor taken off, only not shown.
-      const waits = r.doubt.filter((x) => !off.has(x) && !((r.why[x] ?? []).length > 0 && (r.why[x] ?? []).every((c) => seen.has(c))));
+      const waits = r.doubt.filter((x) => !off.has(x) && !((r.why[x] ?? []).length > 0 && (r.why[x] ?? []).every((c) => c === ERASED_CAUSE || seen.has(c))));
       for (const x of waits) if (keep.has(x)) refused.push(`${id}: keep ${x}: what raised the doubt wasn't shown, so it stays off`);
       for (const x of r.doubt) {
         if (waits.includes(x) || off.has(x)) continue;
@@ -1179,7 +1188,11 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
         else if (r.role?.is === is && says.length === 0) r = { ...r };
         else if (rows.length !== from.length || says.length === 0) refused.push(`${id}: relation left empty, no memory shown says it`);
         else if (r.role !== null && r.role.is !== is && sureness(weakest(says)) < sureness(before)) refused.push(`${id}: relation kept, the one on the card is better founded`);
-        else r = { ...r, role: { is, at: Object.fromEntries(says.map((x) => [x.id, x.content_hash])) } };
+        else {
+          // The same as it was: what told it before and still stands goes on telling it.
+          const before_ = r.role?.is === is ? Object.entries(r.role.at).filter(([x]) => relationStands(night.checks, { [x]: r.role?.at[x] as string })) : [];
+          r = { ...r, role: { is, at: Object.fromEntries([...before_, ...says.map((x) => [x.id, x.content_hash] as const)]) } };
+        }
       }
       for (const f of objects(item["facts"])) {
         const no = (why: string): void => void refused.push(`${id}: a fact from ${strings(f["from"]).join(", ") || "nothing"}: ${why}`);
@@ -1454,7 +1467,7 @@ export function cardsNightLines(store: Store, dream?: string): string[] {
   if (found === undefined) return [];
   const { run, night } = found;
   const n = (k: number, one: string, many = `${one}s`): string => `${String(k)} ${k === 1 ? one : many}`;
-  const each = (r: Readonly<Record<string, readonly string[]>> | undefined): string[] => Object.entries(r ?? {}).map(([id, by]) => `    ${id}, may be covered by ${by.join(", ")}`);
+  const each = (r: Readonly<Record<string, readonly string[]>> | undefined): string[] => Object.entries(r ?? {}).map(([id, by]) => `    ${id}, may be covered by ${by.map((x) => (x === ERASED_CAUSE ? "a memory erased since" : x)).join(", ")}`);
   const kept = each(night.kept);
   const dropped = each(night.dropped);
   return [

@@ -131,7 +131,7 @@ export interface CardRecord {
   readonly best: readonly { readonly id: string; readonly since: number }[];
   /** Who the night judged this to be; `no` is nobody with a card (invented, famous, unsure). Null: not judged yet. */
   readonly who: "person" | "ai" | "no" | null;
-  /** The relation, and the memories that said it with their revisions: gone when they are. */
+  /** The relation, and the memories that said it with their revisions: gone when all of them are. */
   readonly role: { readonly is: Relation; readonly at: SourcesAt } | null;
   /**
    * An ending (decision 17), and the memories that tell of it. `died`; `ended`:
@@ -400,6 +400,14 @@ export function clearLoss(store: Store, personId: string): void {
   const told = inOrder(store.memoryTextsSince(0).filter(confidenceRow)).filter((m) => maySayTurn(wordsOf(m)) && mayMean(wordsOf(m), { ...whom, before: m.before }) && looksLikeLoss(wordsOf(m), { ...whom, before: m.before }) !== null);
   const at = Object.fromEntries([...told.map((m) => m.id), ...q.loss].flatMap((id) => (store.row(id) === undefined ? [] : [[id, store.row(id)?.content_hash as string]])));
   store.setMeta(`${PERSON_CARD_PREFIX}${personId}`, JSON.stringify({ ...rec, over: { how: "no", sure: true, at: { ...(rec.over?.at ?? {}), ...at }, ...answered(rec.over) } } satisfies CardRecord));
+}
+
+/** What stands in a record for the memory that raised a doubt, once that is erased: no id, and the night judges it once more. */
+export const ERASED_CAUSE = "erased";
+
+/** Does a relation still stand? While any one memory that told it does, as it was told. */
+export function relationStands(checks: CardChecks, at: SourcesAt, allow?: (id: string) => boolean): boolean {
+  return Object.keys(at).some((id) => checks.sourcesBlocked([id], at, allow) === null);
 }
 
 /** Has what told of an ending been changed, replaced or deleted since? Told in confidence isn't that: it still stands. */
@@ -729,7 +737,7 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
       best.push({ id: b.id, title });
     }
     if (facts.length === 0 && best.length === 0) return null;
-    const role = personId !== OWNER_CARD_ID && rec.role !== null && checks.sourcesBlocked(Object.keys(rec.role.at), rec.role.at, allow) === null ? rec.role.is : null;
+    const role = personId !== OWNER_CARD_ID && rec.role !== null && relationStands(checks, rec.role.at, allow) ? rec.role.is : null;
     return { personId, kind: rec.who === "ai" ? "ai" : "person", role, died, over: died || ended, facts, best };
   } catch {
     return null;
