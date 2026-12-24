@@ -123,7 +123,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 | The tool text trim (#822): the memory tools' definitions cut from 90.7K to 26.8K characters on Claude Code; the risk named in the eval was a lower `us` share and fewer memories a session | **12-09: keep.** Memories per session did not fall, and no lasting drop in `us` share; watch one folder's share at any later read. | [below](#the-tool-text-trim-822) |
 | Noticing at a Stop (noticing v1, PR #864): after letters, pages or documents read, or a letter or post sent, with no `remember` after them, an attended Stop adds one counts-only line pointing at `remember` | **12-07: holds.** Nudged 46, taken 33 (72%) over the week; under the noise bar in coding work. | [below](#noticing-at-a-stop-noticing-v1) |
 | Only what someone owes is overdue (OW1, #848): a past dated item counts as overdue only when it is planned or asked, open with a settles-when, a plain reminder, or a repeat; any other reads "Was <date> · …", since WK1 (#921) after the later dates and one line at most, the rest counted "N passed"; the wake, `coming up` and `still open` agree | **12-07: holds.** 4 "Was" items, none clearly a missed follow-up, 1 borderline; one finished item saved as planned read overdue (a write-time miss). | [below](#due-1-week-after-only-what-someone-owes-is-overdue-ow1) |
-| Per-prompt reads through existing indexes, the embedder check remembered, `catchUp` skipped while nothing changed (L1 step 1): the prompt hook should be ~75 ms faster warm and ~60 ms on a cold store read, no output change | **12-07: read, no harm seen.** The hook is about 2x faster, but the drop came before L1, which moved hook p50/p90 by about 0 and can't be credited. | [below](#per-prompt-reads-and-the-embedder-check-l1-step-1) |
+| Per-prompt reads through existing indexes, the embedder check remembered, `catchUp` skipped while nothing changed (L1 step 1): the prompt hook should be ~75 ms faster warm and ~60 ms on a cold store read, no output change | **12-07: read.** The hook is about 2x faster, but the drop came before L1, which moved hook p50/p90 by about 0, so L1 can't be credited with it. | [below](#per-prompt-reads-and-the-embedder-check-l1-step-1) |
 | Recall's steps are timed (LT2 part 1): `recall.decision` carries `steps`, ms per step of the pass; doctor's `Recall steps` line gives the week's p50 per step | **11-18, 12-07: keep the timing.** It briefed the fixes (#853): `beliefs` met its target; `primePlan` and the all-turn p50 missed, the latter on `semantic`, which cleared during 0.4.2. | [below](#recalls-steps-are-timed-lt2-part-1) |
 | The page in its own form (PF1): one store's nightly writers keep the page's sections and form instead of `HOW_I_WORK_RULE`, behind meta `self.page_form` | **11-09: kept** (Mike). The form held 8 nights; about 5 dropped lines were accepted 11-07 and made visible by PG1. | [below](#due-2026-11-08-the-page-in-its-own-form-pf1-roadmap-2026-11-01-an-experiment--meta-selfpage_form) |
 | The dream's fresh intake: the fresh list may cost 16,000 characters (`dream.FRESH_LIST_CHARS`, was 12,000), 4 neighbours a new memory (`dream.NEIGHBOURS`, was 6); 44 → ~64 new memories a night on the 10-22 compare | **11-02: kept; intake closed.** Fresh 55–63 a night and dreams not thinner. The queue's growth was left as Mike's call. | "Due ~2026-10-29 (the dream's fresh intake)" below; `docs/decisions.d/feat-dream-intake-1023.md` |
@@ -202,6 +202,8 @@ Read (read-only, the process log, `sessions/log/<date>.log`):
 Changes it: `pending` not reaching 0 (look at which source: Claude Code's files are read in slices), or the lap median
 still over ~1 s with `pending` 0 (then throttle the ingest only, removals every pass). Revert: none needed; the old
 listing is in git (`spans-source.ts`), but it starves the index.
+
+**2026-12-23: fixed, closed.** The backlog is 0 on every day, and the step takes 0.1–0.4 s, down from 5.
 
 ## The night writers' item shapes (S1)
 
@@ -746,6 +748,8 @@ the middle of the head. Of the two real losses, the date one's window starts at 
 the other is unclear (it shows at 305 in one result and 162 in another). (2) A moved excerpt can split a URL across
 the " … " join.
 
+**2026-12-23: keep, closed.** 14 journal answers read at random: about 10 showed a part on the subject, 4 only loosely related. What was skipped wasn't compared.
+
 ## Reading memories keep their surprises (wording experiment)
 
 2026-12-01, lightly held, text only. Capture saves tool results empty, so a page, PDF, letter or feed read through a
@@ -880,6 +884,8 @@ arrived; no `vacuum.threw` or `cache.vacuum.failed` in 8 days of logs. `memories
 cause of the 12-01 03:30 drop, and any recall difference after a VACUUM (no replay). The reader's reading: L1's own
 visible effect is the cold share after an idle minute, 28.2% to 4.4% against the 0.4.2 control; read that, not the
 hook p50, as the number that carries it.
+
+**2026-12-23: keep, closed.** The clean-up ran on 6 of 8 days, about 2 s each, and recovers about 7% of the file; blocked once, then ran later that day.
 
 ## Per-prompt reads and the embedder check (L1 step 1)
 
@@ -1187,6 +1193,8 @@ change. 0 brought back. The `self.page.refused` past-room rows on 57–59 are th
 their points intact. Nothing to change. **Open, Mike's call when back:** does the wake's "Set down from my page last
 night" line read as context or noise?
 
+**Read 2026-12-23: keep,** with one fix: 1 unnamed removal in 40 page changes, but the set-down records hold back yesterday's summary (fix in #1160).
+
 ## The page's stories (PS1)
 
 PS1 (2026-11-09, the owner's ask; lightly held), `core/self/stories.ts`. On the owner's own-form page every story
@@ -1311,6 +1319,8 @@ reflections declined a "full" page, and re-nominated old moments never got back 
   reflection rows' `detail.lookBack` stay, read by nothing while the key is off (an owner's Core edit
   still moves a base that exists); on again after more than 7 days, a fresh base is taken, never the old one.
 
+**Read 2026-12-23 (two weeks in): keep the held room, change the offer.** 9 lines are in the room; of 8 read, 6 warm or about identity and 2 rules. Offers: 15, 1 used; give them to the day's-end writer instead. **Look again 2027-01-06.**
+
 ## The night closes open items itself (SO1 step 1)
 
 SO1 step 1 (2026-11-07, Mike's "yes": the night may close items itself; lightly held), `core/open-close.ts`, the
@@ -1411,6 +1421,8 @@ used: `settles-when` mostly, `version` once, `pr` once. 5 of the 6 ids were clos
 ms. Hand-read of the 6 listed titles against their entries: 0 plainly irrelevant, 1 weak (the umbrella), against the
 11-07 baseline's 3 of 19 irrelevant plus 2 weak. **Keep.**
 
+**Read 2026-12-23: keep.** 24 different items listed so far, 17 then closed; usually about 9 ms, once 168 ms. Relevance of the listed items not re-read.
+
 ## Growth exits (FD1 step 2)
 
 **What we're trying.** Every growing table names its exit and gets one doctor line saying how full it is, what came in
@@ -1478,6 +1490,8 @@ names any of them: none was opened, asked for, rated or recalled. Side note: the
 night count against its budget), so doctor's "lap ~14 nights" overstates a lap of live rows (about 11); cosmetic or a
 small budget leak. **Keep; `D_FLOOR_DAYS` stays 14.** Full read: the owner's private notes,
 `2026-11-28-check-after-reads.md`.
+
+**2026-12-23: keep, closed.** Exactly 30 lived days are kept, and every earlier day has its roll-up.
 
 ## Old chapters leave ambient recall (FD1 step 5)
 
@@ -1560,6 +1574,8 @@ by design, and none shows in any wake after its date passed. The wake's overdue 
 medians 8–10 a day through 11-16, then 6 on 11-17 and 4 on 11-18 (1–13 by folder). The write side: of 442 done rows
 born since day 49, 408 carry `occurred_on` with no `event_date`, and none landed with an `event_date` on or before its
 write day. No real reminder seen missing (no hand-read of bodies). **Keep.**
+
+**Read 2026-12-23 with SO1 step 3: keep.** Of 33 one-off reminders due 12-01 to 12-22, 24 were logged as told and 4 more appear beside a briefing; 2 had a past date when written; 3 had no new session in their folder that day, one of which should be said now. **Look again 12-26** for that one.
 
 ## A newer routine work event fades the older one (FD1 step 3)
 
@@ -1655,6 +1671,8 @@ WP1's case (count the one-piece floor from the person's own messages) not applie
 34 duplicate what the sessions had already saved. **Keep. Question for the owner: count the tail's floor from the
 person's own pieces only (a code change, not a switch)?** Full read: the owner's private notes,
 `2026-11-28-check-after-reads.md`.
+
+**2026-12-23: keep, closed.** 4 cases since 12-16 of about 32 sessions waiting for a write-up, the "few a week" expected. Counting only the person's own words is still an open choice.
 
 ## Folder attribution (FS1)
 
@@ -1937,6 +1955,8 @@ permission, declined, denied, hook or refused (mem_387e04d8ed20, 0.3.47), and it
 write-ups kept coming every night (`adapter.night.writeup` 10 since day 45). The harness's Dana item 8 was not re-run
 here. **Keep.**
 
+**2026-12-23: keep, closed.** Read with TC1: 1 of 448 written-up memories has such a title, with no date.
+
 ## Due a few nights after refused calls stay plumbing (2026-11-04, TC1, lightly held — a fix, no switch)
 
 **What we're trying.** In the developer week (11-04) and Dana's (11-03) the carried morning share asked the session to
@@ -1978,6 +1998,8 @@ phrasing ("blocked by permission classifier"). The one dated row is this check's
 **keep**. Adding that phrasing to `own-plumbing.ts` is Mike's call. **Re-read** at the next me/us memory about a
 refused call.
 
+**2026-12-23: keep, closed.** 1 of 448 memories written up afterwards has a title about a refused call or prompt, with no date. All 32 morning messages were delivered.
+
 ## Due ~1 week after the night's two holes (2026-11-01, NT1, Mike's call, lightly held — a fix, no switch)
 
 **What we're trying.** The night keeps starting at the first message, and two holes close: `claude-code/awake.ts` makes a night's watchdogs count time awake, and a session the hook reads as headless (`hooks.ts#passesOnNight`) passes on the night without claiming the day. On 11-01 a night started from a `claude -p` session in a lid-closed dark wake, its catch-up child got about 15 s awake, the laptop slept 853 s and the 10-minute watchdog fired on wake. Why, and what wasn't changed: `docs/IMPROVEMENTS.md`. Only a live read can show real sleep: everything before it stopped a process with SIGSTOP or stubbed the clock.
@@ -2010,6 +2032,8 @@ the fix). Who started the nights, 11-11 to 11-18: 7 `adapter.night.started`, all
 sessions are `adapter.dream.unwatched` with `passed: "headless"`, `started: false`, so headless sessions pass as meant.
 **Keep.** Re-read the first time a `dream.night` row carries `sleptMs`.
 
+**2026-12-23: keep, closed.** First real test on 12-22: the laptop slept in the middle of a night and the night finished. All 8 nights in the log were started by an ordinary session.
+
 ## Due 2026-11-08: the page in its own form (PF1, ROADMAP 2026-11-01, an experiment — meta `self.page_form`)
 
 **What we're trying:** on 11-01 the counterpart rewrote its own page (v72) as dated stories with the lesson inside, a "Practices, no story yet" list and a short "Firm" section, and no "## How I work"; the nightly writers were told to keep "## How I work" as short general lessons (`HOW_I_WORK_RULE`). With `counterparts page-form own`, day's end and the reflection are told instead to amend the page in its own form. Mike's store only; every other store has no row and is the comparison. Why and undo: `docs/IMPROVEMENTS.md`, "One store's nightly writers keep the page's own form".
@@ -2021,6 +2045,8 @@ sessions are `adapter.dream.unwatched` with `passed: "headless"`, `started: fals
 **What would change it:** a page that loses its stories to room night after night (room is a separate decision, not this one); nights that rebuild the rules list anyway (the words aren't enough); or Mike reading no difference.
 
 **How to revert:** `counterparts page-form default` on the store, from the next night, no restart. A page put back by hand: write v71 (the last rules page) or any version's text as a new version through the self_page tool.
+
+**Written back 2026-12-23: kept 11-09** (Mike). The form held 8 nights; about 5 dropped lines were accepted 11-07 and made visible by PG1.
 
 ## Due ~1 week after the shared bucket went line by line (2026-11-01, coordinator's brief marked for Mike's review — a fix, no switch)
 
@@ -2057,6 +2083,8 @@ PRUNED, 5–28 sessions deleted a day; `unboundLines` 3 on day 49, 10 on day 53,
 copies under the shared ids, counted with the section's script (ages only, no words): 8 `jots.jsonl` files hold 4
 lines, all `mcp`, all 4.8 days old: 4 over the 4-day mark, 0 over 15, no `.striking` file. The four are past the 3-day
 limit but inside the 14 days an owed note keeps (or are notes whose memory didn't land). Nothing escapes. **Keep.**
+
+**2026-12-23: keep, closed.** 0 copies past the 15-day mark; the daily clean-up had no failures.
 
 ## Due ~3 nights after the catch-up respects a folder that is off (2026-10-30, NC1, coordinator's brief marked for Mike's review — a fix, no switch) — checked 2026-11-03, below; re-read when a folder with recent sessions goes off
 
@@ -2141,6 +2169,8 @@ mostly NULL: move the ask to its own step after the first `finish`, and fence th
 it. Empty often is fine in itself, as long as those nights were quiet ones. **Revert.** Take the `line` bullet out of
 `Reflections#instructions`; nothing is sent after that, and what's on old rows does nothing.
 
+**2026-12-23: keep, closed.** 32 of 32 nights left a line; none closely repeated the page by a word-overlap test; of the last 14, 1 read as a moral.
+
 ## Due ~1 week after recall stopped dropping late turns (2026-10-30, LT1, ROADMAP's decision marked for Mike's review — a fix, no switch) — read 2026-11-03 (partial), below; week read 2026-11-07 ("Checked 2026-11-07" above)
 
 **What we're trying.** A turn past `BUDGET_MS` shows its finished answer and says `lateMs`, where it used to show
@@ -2164,6 +2194,8 @@ about 1% with big `lateMs`: that's stalls, so it's time for a real deadline insi
 open). Prompts over 5,000 ms staying common: a held lock is the likely cause, and the 30 s against 11 s question in
 `docs/decisions.d` wants answering. **Revert.** The commits are small. Without the index, recall just reads as it did:
 `DROP INDEX doc_tokens_cover; CREATE INDEX doc_tokens_token ON doc_tokens (token)` on the cache, or a rebuild on the older build.
+
+**2026-12-23: keep, closed.** Typically 0.11–0.21 s since 11-29; at most about 3% late in any three days.
 
 ## Due ~1 week after the worker's cost (2026-10-30, W1, coordinator's brief marked for Mike's review — a fix, no switch) — read 2026-11-03 (partial), below; week read 2026-11-07 ("Checked 2026-11-07" above)
 
@@ -2239,6 +2271,10 @@ live beliefs, and whether 3+ about other people pass the 0.3 floor wasn't read (
 (`self.WAKE_PROJECT_LINE=false`) or keep it dormant until a folder is joined to a project. The beliefs finding stays
 open until beliefs about other people exist.** Full read: the owner's private notes,
 `2026-11-28-check-after-reads.md`.
+
+**2026-12-23: keep, closed.** 11 of 979 topic cards and 0 of 50 people cards are unlabelled (144 of 207 cards in October). Place and fact cards are nearly all unlabelled (70 of 72); not checked whether that is intended.
+
+**2026-12-23: closed, never exercised.** The line never appears, because no folders are joined as a project. Removing it or leaving it dormant isn't decided.
 
 ## Due 3–4 nights after the page split (2026-10-23, Mike's go, very lightly held, an experiment — `self.PAGE_SPLIT`)
 
@@ -2523,6 +2559,8 @@ leaving it out is right: the mechanism isn't failing, almost nothing it would ke
 footnotes: 1 row (day 58, unrated), the one 11-18 found, nothing since. **Keep; not enough data. The 11-18 re-read
 trigger (~5 folds having kept names) is far off.** Full read: the owner's private notes,
 `2026-11-28-check-after-reads.md`.
+
+**2026-12-23: closed, no longer matters.** Only 2 of 242 summaries ever kept an id, and see-also, which read them, was turned off in 0.4.9.
 
 ## Due ~3 lived days after see-also from named ids (2026-10-29, PP1, ROADMAP go 10-29 13:09, an experiment — `recall.SEE_ALSO_NAMED_IDS`, `SEE_ALSO_MAX`, `SEE_ALSO_TITLE_BYTES`) — checked 2026-11-02, below; re-check ~11-09
 
@@ -3432,6 +3470,8 @@ On the owner's session-start wakes in ~/counterparts and ~/random (read-only).
 The 10-20 reads of this section's wakes found repeats, bare ids and three tags; those went
 into the change below, which has its own section.
 
+**2026-12-23: replaced** by the current briefing (WK3, its own open row).
+
 ## Due ~2 mornings after install (the wake without repeats, 2026-10-20, lightly held — docs/decisions.d/fix-wake-dedupe-1020.md)
 
 On the owner's session-start wakes in ~/counterparts and ~/random (read-only), and the
@@ -4182,6 +4222,8 @@ is expected, not a fault: `recall.credit`'s expansions would show it.
 wider block found room, nothing overflows, no bare-id complaint since. **Keep.** WK3's feedback stands in for the
 ~/random wake read.
 
+**2026-12-23: replaced** by the current briefing (WK3, its own open row).
+
 ## A closed folder's plain reminder
 
 **What we're trying:** a plain reminder that is a closed folder's work isn't said and isn't spent; marked about the owner, or with no folder, it is said whatever the folder. Coming up holds whatever the mark, so the two differ on purpose.
@@ -4229,6 +4271,8 @@ folder's wakes and host text in "Last said", both under WK3. **Keep the shape on
 owner / ROADMAP: a default change for new stores is now readable as supported (no failures, nothing over budget, the
 page always whole), but only this one store's shape was ever read: a near-empty new store's wake is not.** Full read:
 the owner's private notes, `2026-11-28-check-after-reads.md`.
+
+**2026-12-23: replaced** by the current briefing (WK3, its own open row).
 
 ## A failed mint
 
@@ -4278,6 +4322,8 @@ shown outside their folder 0; personal (me/us/owner) shown away 5 on 11-10, 11 o
 the rest at home (37). `prospective.plain.crossed`: 1 row ever (day 57), a work reminder told once elsewhere after its
 folder had no session; whether Mike wanted that one is his to say. Claude.ai chats and doctor's amber line weren't
 read. **Keep.**
+
+**Read 2026-12-23: keep** (reminders: the counts are on the SO1 step 2 row). **Look again 12-26** for the one reminder not yet said.
 
 ## Due ~1 week after only what someone owes is overdue (OW1)
 
@@ -4404,6 +4450,8 @@ Check about two weeks after the release carrying it, on a COPY of the store (dat
   the time of typing on 2.1.355; look again if a newer Claude Code stamps the line later. Revert: return an empty map.
 - **What would change it:** ordinary prompts newly refused. Raise the one bound that refused them.
 - **Revert:** always set `from = last` there, `PROMPT_MARK_STAMP_MS` to `Infinity`, and stop writing `pause` on the marker.
+
+**Read 2026-12-23** (the guard before this fix): 28 turns refused 12-21 to 12-23, all a scheduled check-in repeating the same words, none typed by a person. The fix is in 0.4.11. **Look again ~2027-01-06.**
 
 ## `!` shell lines are no longer captured (PC1)
 
