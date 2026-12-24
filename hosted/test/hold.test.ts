@@ -335,6 +335,9 @@ describe("HD1 on hosted: delete one memory from chat, undo within 24 hours, eras
     assert.ok(note.endsWith("Ask the person whether the other memories should go too; don't open or describe the one not named here. On a yes, delete each by its id."), note);
     assert.doesNotMatch(JSON.stringify(first), /selling|Bram|gone from our backups/);
     assert.equal((await call("delete_memory", { session: other, id: held }))["reason"], "not-shown");
+    // The yes may come later than the server keeps an idle store open.
+    await r.app.tenants.close(who.storeId);
+    assert.equal((await call("delete_memory", { session: other, id: held }))["reason"], "not-shown");
     const quiet = await call("delete_memory", { session: chat, id: held });
     assert.equal(quiet["reason"], "held", JSON.stringify(quiet));
     const back = await call("delete_memory", { session: chat, id: held, undo: true });

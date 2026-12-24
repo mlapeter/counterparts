@@ -373,6 +373,19 @@ export function notCurrent(store: HeadStore, id: string): boolean {
   return headOf(store, id) !== null || changedByErased(store, id);
 }
 
+/**
+ * Its replacement was deleted: on its hold, or erased since. The wake's lines that quote a title with no label
+ * pass it over: the replacement can't be quoted in its place, and it would read as today's.
+ */
+export function replacementGone(store: HeadStore, id: string): boolean {
+  try {
+    const after = labelHead(store, id);
+    return after?.erased === true || after?.held === true;
+  } catch {
+    return false;
+  }
+}
+
 /** The `holds` of the newest standing direct changed/corrected settle in which `id` is the `over`; else null. */
 function newestHolder(store: HeadStore, id: string): string | null {
   return newestOver(store, id)?.holds ?? null;

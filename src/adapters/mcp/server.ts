@@ -340,7 +340,7 @@ import {
   NO_CHAIN_NIGHT_LINE,
   CHAT_FEELINGS_LINE,
 } from "./server-words.js";
-import { resolveScope, SEEN_SESSIONS, EVENT_RING } from "./server-options.js";
+import { resolveScope, GIVEN_BY_DELETE_KEY, SEEN_SESSIONS, EVENT_RING } from "./server-options.js";
 import type {
   ScopeSource,
   QuestionEmbedder,
@@ -2418,18 +2418,46 @@ export class McpServer {
    * IDS A DELETE'S OWN ANSWER GAVE (2026-12-23), by conversation as `seenBySession`: they can be deleted, and that
    * undone, in this conversation, and nothing else (not `feelingsNow`, `remark` or an update: those read
    * `shownToCaller`). True: given with no title, so its own delete and undo say none either, unless it was opened since.
+   *
+   * Kept in the store too, for a day, ids only: the yes can come after the server was closed for being idle (hosted,
+   * ten minutes), and a refusal then would say to open the one that was not to be opened.
    */
   private readonly givenByDelete = new Map<string, Map<string, boolean>>();
+
+  private givenHere(): Map<string, boolean> {
+    const key = this.seenKey();
+    const had = this.givenByDelete.get(key);
+    if (had !== undefined || key === UNBOUND_SESSION) return had ?? new Map();
+    return new Map(Object.entries(this.givenKept()[key]?.ids ?? {}));
+  }
+
+  /** What the store keeps of it: every conversation's of the last day. */
+  private givenKept(): Record<string, { at: number; ids: Record<string, boolean> }> {
+    try {
+      const store = this.counterpart.store;
+      const all = JSON.parse(store.getMeta(GIVEN_BY_DELETE_KEY) ?? "{}") as Record<string, { at: number; ids: Record<string, boolean> }>;
+      return Object.fromEntries(Object.entries(all).filter(([, v]) => store.now() - v.at < REMOVAL_HOLD_MS));
+    } catch {
+      return {};
+    }
+  }
 
   private giveByDelete(still: StillSaid): void {
     if (still.said === null) return;
     const key = this.seenKey();
-    const had = this.givenByDelete.get(key) ?? new Map<string, boolean>();
+    const had = this.givenHere();
     for (const x of [...still.named.map((n) => n.id), ...still.more]) if (!had.has(x)) had.set(x, false);
     for (const x of still.unnamed) had.set(x, true);
     this.givenByDelete.delete(key);
     this.givenByDelete.set(key, had);
     while (this.givenByDelete.size > SEEN_SESSIONS) this.givenByDelete.delete(this.givenByDelete.keys().next().value as string);
+    if (key === UNBOUND_SESSION) return;
+    try {
+      const store = this.counterpart.store;
+      store.setMeta(GIVEN_BY_DELETE_KEY, JSON.stringify({ ...this.givenKept(), [key]: { at: store.now(), ids: Object.fromEntries(had) } }));
+    } catch {
+      // In memory still, for as long as this server is open.
+    }
   }
 
   /** Remember that the calling session was shown these memories. */
@@ -2591,7 +2619,7 @@ export class McpServer {
       const store = this.counterpart.store;
       if (store.row(id) === undefined) return { ok: false, reason: "unknown-id", detail: `No memory ${id} in this store.` };
       const { shown } = this.shownToCaller();
-      const given = this.givenByDelete.get(this.seenKey())?.get(id);
+      const given = this.givenHere().get(id);
       const known = shown.has(id) || given !== undefined;
       const quiet = !shown.has(id) && given === true;
       if (undo) {

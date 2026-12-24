@@ -25,6 +25,7 @@ import { newestWritten } from "../src/adapters/dashboard/web/views/today.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { scopesPath } from "../src/adapters/scopes.js";
 import { Counterpart } from "../src/core/counterpart.js";
+import { sinceLastNight } from "../src/core/counterpart-wake-news.js";
 import { CORRECTED_ARCHIVE_REASON, FORGOTTEN_REASONS, HEAD_MAX_STEPS, SAME_SAID_SOURCES, earlierMarkOf, headOf, labelHead, standingOf } from "../src/core/recall/index.js";
 import { CORRECTED_REASON, DREAM_MERGE_SOURCE, RETELL_SOURCE, settle, writeNeighbours } from "../src/core/reconsolidation.js";
 import { TUNABLES as SCHEMAS } from "../src/core/schemas/index.js";
@@ -237,6 +238,24 @@ describe("the replacement was corrected", () => {
 });
 
 describe("the person deleted the replacement", () => {
+  test("the wake's title lists pass it over: since the last night, and another folder's", async () => {
+    const a = adapter();
+    const x = await remember(a, { title: OLD, text: "The quokkaberry jam is kept in the pantry, on the top shelf, behind the flour.", salience: 1, about: "owner" });
+    const w = await remember(a, { title: "Pantry labels are printed on Mondays", text: "The label printer runs on Mondays.", salience: 1, about: "work" });
+    const p = await remember(a, { title: MIDDLE, text: "Everything in jars was carried out to the garage.", updates: x, how: "changed", salience: 0 });
+    const q = await remember(a, { title: "Labels moved to midweek", text: "The printer is booked on Wednesdays.", updates: w, how: "changed", salience: 0 });
+    const cp = a.counterpart;
+    const gate = { named: () => true, norm: (y: string) => y, reader: null };
+    const news = () => sinceLastNight(cp, today, { scope: HERE, session: "sess-z" } as never).items.map((i) => i.id);
+    const away = () => [...cp["elsewhereTitles"](gate, 0, Date.now() + 1).values()].flat().map((i) => i.id);
+    expect(news()).toContain(x);
+    await hold(a, p);
+    await hold(a, q);
+    expect([news().includes(x), away().includes(w)]).toEqual([false, false]);
+    for (const id of [p, q]) ownerRemoval(cp.store, { targetId: id, actor: "owner", reason: "asked", requestedAt: 0 });
+    expect([news().includes(x), away().includes(w)]).toEqual([false, false]);
+  });
+
   /** Nothing any surface says about `x` names `gone`. */
   async function unnamed(a: Adapter, session: string, x: string, gone: string, title: string): Promise<void> {
     const t = prompt(a, session, ASK);
@@ -269,6 +288,8 @@ describe("the person deleted the replacement", () => {
       expect(wake(a, "sess-wake-0")).toContain(OLD);
       const p = await remember(a, { title: MIDDLE, text: "Everything in jars was carried out to the garage.", updates: x, how });
       await hold(a, p);
+      a.counterpart.refreshWake({ at: today, trigger: "removal" });
+      expect(wake(a, "sess-wake-h")).not.toContain(OLD);
       ownerRemoval(a.counterpart.store, { targetId: p, actor: "owner", reason: "asked", requestedAt: 0 });
       a.counterpart.refreshWake({ at: today, trigger: "removal" });
       expect(wake(a, "sess-wake-1")).not.toContain(OLD);

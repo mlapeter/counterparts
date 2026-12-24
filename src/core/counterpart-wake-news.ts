@@ -27,6 +27,7 @@
 import type { Counterpart } from "./counterpart.js";
 import type { WakeHere } from "./counterpart-types.js";
 import { isNightRow, memoryClosedTo, memoryFolder } from "./dream/slices.js";
+import { replacementGone } from "./recall/standing.js";
 import { WAKE_SHAPE_LIMITS as SHAPE } from "./self/tunables.js";
 import { stemTerm } from "./store/stem.js";
 import type { MemoryRow, Store } from "./store/index.js";
@@ -163,7 +164,7 @@ export function sinceLastNight(
     const strength = strengthOf(store, r);
     if (strength < SHAPE.NEWS_FLOOR) continue;
     const title = nameOf(r).replace(/\s+/g, " ");
-    if (title.length === 0) continue;
+    if (title.length === 0 || replacementGone(store, r.id)) continue;
     out.push({ id: r.id, title, at: r.created_at ?? 0, strength, folder: home ? null : folder, person: r.about !== "owner" && r.about !== "us" });
   }
   out.sort((a, b) => b.strength - a.strength || b.at - a.at || (a.id < b.id ? -1 : 1));

@@ -2985,8 +2985,10 @@ Test: `test/facts-room-left.test.ts`.
 - **The ids an answer gave can be deleted, and undone, in that conversation** (`server.ts#givenByDelete`), and count for
   nothing else: not a recall, not an update, not another conversation. Before, one listed without a title could only be
   deleted after opening it. Its own answers carry no title, no date and none of its words.
+  Ids only, kept in the store for a day (meta `removal.given`): hosted closes an idle store after ten minutes, and the
+  yes can come later.
 - **An earlier version whose replacement was erased says so** in both questions, by id and at a turn; meaning mode's
-  FADED list now says "earlier" for any replaced memory (it listed them bare), and the wake's line for a session with no
-  chapter doesn't quote one.
+  FADED list now says "earlier" for any replaced memory (it listed them bare), and the wake's lines that quote a
+  title (a session with no chapter, "Since the last night", "Today, elsewhere") pass it over, during the hold too.
 
 Tests: `test/delete-names-the-rest.test.ts`, `test/earlier-after-fade.test.ts`.

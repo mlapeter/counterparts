@@ -309,3 +309,6 @@ export type ScopeSource = "flag" | "project" | "cwd" | "store" | "host";
 
 /** Sessions whose "shown" a server keeps in memory for `feelingsNow` (Desktop serves many). */
 export const SEEN_SESSIONS = 32;
+
+/** Meta: the ids a delete's own answer gave, by conversation, ids only, for a day (`server.ts#givenByDelete`). */
+export const GIVEN_BY_DELETE_KEY = "removal.given";
