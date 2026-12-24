@@ -888,7 +888,7 @@ export function meaningRecall(ctx: MeaningContext, question: string, opts: { pag
     page,
     pages,
     arc: shownArc,
-    faded: faded.slice(0, MEANING_FADED_SHOWN),
+    faded: faded.slice(0, MEANING_FADED_SHOWN).map((m) => sayEarlier(c.store, usable, m)),
     readings: readingsAll.slice(-MEANING_READINGS_SHOWN),
     open: openAll.slice(0, MEANING_OPEN_SHOWN),
     patterns,
@@ -957,13 +957,7 @@ function showEntry(
   }
   // AN EARLIER VERSION SAYS SO (2026-10-11, Group 2b): its head, by the rule
   // every other surface reads (`recall/standing.ts#labelHead`).
-  shown = shown.map((m) => {
-    const after = safe(() => labelHead(store, m.id), null);
-    if (after === null) return m;
-    if (after.erased === true) return { ...m, standing: EARLIER_ERASED };
-    if (after.faded) return { ...m, standing: earlierMark(after.id, false, true) };
-    return { ...m, standing: earlierMark(after.held === true || opts.usable(after.id) === null ? "a later version" : after.id, after.folded) };
-  });
+  shown = shown.map((m) => sayEarlier(store, opts.usable, m));
   const ids = [...new Set([...span.map((r) => r.id), ...e.moments.map((h) => h.row.id)])];
   const fs = [...safe(() => store.feelingsOn(ids), new Map<string, (FeelingRow & { birth_day: number })[]>()).values()].flat();
   const ep = e.episode;
@@ -987,6 +981,15 @@ function showEntry(
 }
 
 /** Faded: one rule for both question modes (`deliberate.ts#hasFaded`: below physics' `REACH`, 2026-10-10). */
+/** An earlier version says so, in the arc and among the faded (`recall/standing.ts#labelHead`); one that stands is left as it is. */
+function sayEarlier(store: Counterpart["store"], usable: (id: string) => MemoryRow | null, m: MeaningMoment): MeaningMoment {
+  const after = safe(() => labelHead(store, m.id), null);
+  if (after === null) return m;
+  if (after.erased === true) return { ...m, standing: EARLIER_ERASED };
+  if (after.faded) return { ...m, standing: earlierMark(after.id, false, true) };
+  return { ...m, standing: earlierMark(after.held === true || usable(after.id) === null ? "a later version" : after.id, after.folded) };
+}
+
 function isFaded(p: MemoryPhysics, day: number): boolean {
   return hasFaded(p, day);
 }
@@ -1314,7 +1317,7 @@ export function renderMeaning(r: MeaningResult): string {
   if (r.faded.length > 0) {
     out.push("");
     out.push(`FADED (${String(r.counts.faded)}; still readable by id)`);
-    for (const m of r.faded) out.push(`  ${short(m.date)}  ${m.id}  ${m.title}`);
+    for (const m of r.faded) out.push(`  ${short(m.date)}  ${m.id}  ${m.standing === undefined ? "" : `${m.standing}: `}${m.title}`);
   }
   if (r.readings.length > 0) {
     out.push("");

@@ -61,6 +61,7 @@ import {
   ASKED_MAX,
   askedTurn,
   Recall,
+  changedByErased,
   headOf,
   judgedThrough,
   loadGateState,
@@ -2378,6 +2379,8 @@ export class Counterpart {
         if (folder === null || norm(folder) !== norm(scope)) continue;
         const born = row.created_at ?? 0;
         if (born <= at) continue;
+        // Nor an earlier version whose replacement was erased (2026-12-23): quoted here it would read as today's.
+        if (changedByErased(this.store, id)) continue;
         at = born;
         memory = { id, title: row.title !== null && row.title.trim().length > 0 ? row.title : handoffExcerpt(row.body) };
       }

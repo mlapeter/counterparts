@@ -17,8 +17,14 @@ import { toHookInput } from "../src/adapters/claude-code/bin/hook.js";
 import { openAdapter } from "../src/adapters/claude-code/index.js";
 import { ownerRemoval } from "../src/adapters/cli/removal.js";
 import type { AdapterConfig } from "../src/adapters/config.js";
+import { sourceOf } from "../src/adapters/dashboard/source.js";
+import { CORRECTION_ERASED } from "../src/adapters/dashboard/web/views/archive-words.js";
+import { memoryListView } from "../src/adapters/dashboard/web/views/memories.js";
+import { memoryDetail } from "../src/adapters/dashboard/web/views/memory.js";
+import { newestWritten } from "../src/adapters/dashboard/web/views/today.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { scopesPath } from "../src/adapters/scopes.js";
+import { Counterpart } from "../src/core/counterpart.js";
 import { CORRECTED_ARCHIVE_REASON, FORGOTTEN_REASONS, HEAD_MAX_STEPS, SAME_SAID_SOURCES, earlierMarkOf, headOf, labelHead, standingOf } from "../src/core/recall/index.js";
 import { CORRECTED_REASON, DREAM_MERGE_SOURCE, RETELL_SOURCE, settle, writeNeighbours } from "../src/core/reconsolidation.js";
 import { TUNABLES as SCHEMAS } from "../src/core/schemas/index.js";
@@ -106,6 +112,12 @@ function prompt(a: Adapter, session: string, text: string) {
       { session_id: session, hook_event_name: "UserPromptSubmit", cwd: HERE, prompt: text },
       { scope: HERE, timeZone: ZONE, env: { CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CODE_SESSION_ATTENDED: "1" }, dataDir: join(root, "store") },
     ),
+  );
+}
+
+function wake(a: Adapter, session: string): string {
+  return JSON.stringify(
+    a.sessionStart(toHookInput({ session_id: session, hook_event_name: "SessionStart", cwd: HERE, source: "startup" }, { scope: HERE, timeZone: ZONE, env: { CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CODE_SESSION_ATTENDED: "1" }, dataDir: join(root, "store") })),
   );
 }
 
@@ -247,6 +259,38 @@ describe("the person deleted the replacement", () => {
     expect(prompt(a, "sess-erased-2", ASK).injection).toContain("Earlier (its replacement was erased): ");
     expect(await facts(a, ASK)).toContain("earlier — its replacement was erased");
   });
+
+  for (const how of ["changed", "corrected"] as const) {
+    test(`no place shows it plain once what ${how} it is erased: a turn, both questions, by id, the wake, the dashboard`, async () => {
+      const a = adapter();
+      const x = await remember(a, { title: OLD, text: "The quokkaberry jam is kept in the pantry, on the top shelf, behind the flour.", salience: 1, unresolved: true });
+      a.counterpart.refreshWake({ at: today, trigger: "removal" });
+      // Not vacuous: while it stands, the wake carries it.
+      expect(wake(a, "sess-wake-0")).toContain(OLD);
+      const p = await remember(a, { title: MIDDLE, text: "Everything in jars was carried out to the garage.", updates: x, how });
+      await hold(a, p);
+      ownerRemoval(a.counterpart.store, { targetId: p, actor: "owner", reason: "asked", requestedAt: 0 });
+      a.counterpart.refreshWake({ at: today, trigger: "removal" });
+      expect(wake(a, "sess-wake-1")).not.toContain(OLD);
+
+      const label = how === "changed" ? "earlier; its replacement was erased" : "corrected; the correction was erased";
+      const told = [
+        ["turn", prompt(a, "sess-turn", ASK).injection],
+        ["facts", await facts(a, ASK)],
+        ["meaning", String((await server(a, NIGHT).call("recall", { question: "How has the quokkaberry jam been?", mode: "meaning" })).structuredContent["answer"])],
+      ];
+      for (const [where, said] of told) for (const l of said!.split("\n").filter((y) => y.includes(OLD))) expect([where, l, /earlier|corrected|— its replacement was erased/i.test(where === "facts" ? said! : l)]).toEqual([where, l, true]);
+      if (how === "changed") expect(told.map(([, said]) => said!.includes(OLD))).toEqual([true, true, true]);
+      expect(JSON.stringify((await server(a, NIGHT).call("recall", { ids: [x] })).structuredContent)).toContain(`"standing":"${label}"`);
+
+      const seen = Counterpart.open({ dir: join(root, "store"), observer: true });
+      closers.push(seen);
+      const src = sourceOf(seen);
+      if (how === "corrected") expect(memoryListView(src, { state: "archived" }).rows.find((r) => r.id === x)?.archived).toBe(CORRECTION_ERASED);
+      expect(memoryDetail(src, x)!.timeline.some((t) => t.rel === "became" && t.reason === "erased since")).toBe(true);
+      expect(newestWritten(src, 50).map((r) => r.id)).not.toContain(x);
+    });
+  }
 
   test("forgotten first, then held, then erased: no id and no title", async () => {
     const a = adapter();

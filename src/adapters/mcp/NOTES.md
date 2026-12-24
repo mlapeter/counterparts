@@ -2957,8 +2957,8 @@ Test: `test/they-said.test.ts`.
   by the page, not by how many memories matched, on a store with deletions too.
 - **An old-style `part:` line is as it was**: it names a part's title by `canName` alone, so it still titles one the new
   line leaves out (an old state, or a closed folder's, to anyone but a night).
-- **A change whose newer memory was then erased** leaves no pair, so the older one reads as folded only, as the page
-  itself reads it. While that newer memory is only held, the pair stands and there is no line.
+- **A change whose newer memory was then erased** keeps its pair since 2026-12-23 (`store/NOTES.md`), as while that
+  newer memory is only held: the older one isn't current, and there is no line. Until then it read as folded only.
 
 ## 2026-12-23 — The room a step leaves (lightly held)
 
@@ -2977,3 +2977,16 @@ Test: `test/they-said.test.ts`.
   that is its own decision, not taken here.
 
 Test: `test/facts-room-left.test.ts`.
+
+## 2026-12-23 — A delete's answer says what still says it (lightly held)
+
+- **After the opening, what is still here comes first**, as one list of titles and ids (`core/other-words.ts#stillSaid`);
+  then what was said of the deleted one, and last the question whether the others should go too.
+- **The ids an answer gave can be deleted, and undone, in that conversation** (`server.ts#givenByDelete`), and count for
+  nothing else: not a recall, not an update, not another conversation. Before, one listed without a title could only be
+  deleted after opening it. Its own answers carry no title, no date and none of its words.
+- **An earlier version whose replacement was erased says so** in both questions, by id and at a turn; meaning mode's
+  FADED list now says "earlier" for any replaced memory (it listed them bare), and the wake's line for a session with no
+  chapter doesn't quote one.
+
+Tests: `test/delete-names-the-rest.test.ts`, `test/earlier-after-fade.test.ts`.
