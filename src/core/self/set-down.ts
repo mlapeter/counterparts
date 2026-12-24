@@ -25,8 +25,11 @@
  *      (the news since last night, the reflection's lived lists, beliefs)
  *      pass it by as they pass every night row.
  *   4. The wake says it once, the morning after (`counterpart-wake-shape.ts`).
- *   5. The way back: the night's page writers are shown the set-downs life
- *      touched since (`setDownsTouched`); nothing comes back by itself.
+ *   5. The way back: the reflection is shown Core's set-downs life touched
+ *      since (`setDownsTouched`); nothing comes back by itself. Day's end, which
+ *      writes the other sections, is told theirs by section, id and count
+ *      only (`setDownsNamedLines`, 2026-12-23): it tells the day in the same
+ *      call, and a line taken off is no part of the day.
  *
  * Only the nightly doors are read (`writer`, `reflection`): a session's or the
  * owner's own edit is theirs and is not second-guessed here.
@@ -38,7 +41,7 @@ import { isReaderHostRow } from "../store/index.js";
 import type { Store } from "../store/index.js";
 import { stemTerm } from "../store/stem.js";
 import { monthDay } from "../time.js";
-import { CLAIM_PREFIX_MIN_CHARS, claimKey, pageClaims, pageSections, type StoredTrace } from "./page.js";
+import { CLAIM_PREFIX_MIN_CHARS, claimKey, findPageRow, pageClaims, pageSections, type StoredTrace } from "./page.js";
 import type { SelfPageAuthor } from "./page.js";
 import { PAGE_STORY_LIMITS as STORY, SET_DOWN_LIMITS as L } from "./tunables.js";
 
@@ -158,11 +161,16 @@ const FUNCTION_WORDS = new Set(
 
 /** A sentence's content words, folded and stemmed, function words aside. Pure. */
 export function contentWords(text: string): Set<string> {
-  const out = new Set<string>();
+  return new Set(contentRun(text));
+}
+
+/** The same, in order, repeats kept. Pure. */
+function contentRun(text: string): string[] {
+  const out: string[] = [];
   for (const m of text.toLowerCase().replace(/[’‘]/g, "'").matchAll(/[\p{L}\p{N}][\p{L}\p{N}'-]*/gu)) {
     const w = m[0].replace(/'s$/, "").replace(/^-+|-+$/g, "");
     if (w.length < L.WORD_MIN || FUNCTION_WORDS.has(w)) continue;
-    out.add(stemTerm(w));
+    out.push(stemTerm(w));
   }
   return out;
 }
@@ -409,6 +417,86 @@ export function setDownFactsOf(meta: Readonly<Record<string, unknown>>): SetDown
     ...(Array.isArray(f["lines"]) ? { lines: (f["lines"] as unknown[]).filter((x): x is string => typeof x === "string") } : {}),
     ...(typeof f["skill"] === "string" ? { skill: f["skill"] } : {}),
   };
+}
+
+// ── kept out of the day (2026-12-23) ─────────────────────────────────────────
+
+type StoreRow = NonNullable<ReturnType<Store["row"]>>;
+
+/** The set-down facts on a row, or null. */
+const factsOn = (row: StoreRow): SetDownFacts | null => (row.meta.includes(`"${SET_DOWN_META}"`) ? setDownFactsOf(JSON.parse(row.meta) as Record<string, unknown>) : null);
+
+/**
+ * DID THE PAGE'S SET-DOWN DOOR WRITE THIS ROW: a line taken off the page, or
+ * the skill memory one moved into? Told by how `recordSetDowns` writes them (the
+ * night's source, the page's own row behind it), never by its words. Neither
+ * is something that happened that day, and one may have come off because the
+ * person asked, so day's end is never handed one (`writer.ts#dayMemories`)
+ * and may not cite one. `page`: the page's row, read once by a caller with many.
+ */
+export function isSetDownRow(store: Store, row: StoreRow, page?: string | null): boolean {
+  if (row.type !== "memory" || row.source !== "reflection" || row.origin_ref === null) return false;
+  return (row.kind === "skill" || row.meta.includes(`"${SET_DOWN_META}"`)) && row.origin_ref === (page === undefined ? findPageRow(store) : page);
+}
+
+/**
+ * THE ROWS A MARKED SUMMARY PASSES OVER (`Counterpart#daySummaryShown`), filed
+ * since `from`: set-down lines whose facts read, and the skills those lines
+ * name, each still as the door wrote it (no folder given it, never revised,
+ * merged or archived). Any other look-alike is not one.
+ */
+export function intactSetDowns(store: Store, from: string): ReadonlySet<string> {
+  const page = findPageRow(store);
+  const lines = new Set<string>();
+  const skills = new Set<string>();
+  const named = new Set<string>();
+  for (const id of store.list({ type: "memory", source: "reflection", learnedOnFrom: from })) {
+    const row = store.row(id);
+    if (row === undefined || !isSetDownRow(store, row, page)) continue;
+    const f = factsOn(row);
+    if (f?.skill !== undefined) named.add(f.skill);
+    if (row.revision !== 0 || row.archived !== 0 || row.superseded_by !== null || row.origin_scope !== null || /"(?:mergedFrom|sources)"/.test(row.meta)) continue;
+    if (row.kind === "skill") skills.add(id);
+    else if (row.kind === "self" && f !== null) lines.add(id);
+  }
+  return new Set([...lines, ...[...skills].filter((id) => named.has(id))]);
+}
+
+/** This many of a line's content words in a row, found in a summary, repeat it (all of a shorter line's). */
+const REPEAT_RUN = 3;
+/** Scripts that write no spaces: words can't be told apart, so a line in one is never cleared. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+
+/**
+ * DOES THIS SUMMARY OF `about` REPEAT A LINE SET DOWN THAT DAY OR SINCE (the
+ * night that told it included), or the skill words it moved into? A reason is
+ * never read. Plain on purpose: `REPEAT_RUN` content words in the same order,
+ * function words aside. It errs toward yes, a store that won't answer
+ * included. What it misses: the same thing in other words, in another order,
+ * or in fewer words than that.
+ */
+export function repeatsSetDown(store: Store, about: string, summary: string): boolean {
+  try {
+    const told = ` ${contentRun(summary).join(" ")} `;
+    const page = findPageRow(store);
+    for (const id of store.list({ type: "memory", source: "reflection", learnedOnFrom: about })) {
+      const row = store.row(id);
+      if (row === undefined || !isSetDownRow(store, row, page)) continue;
+      const f = factsOn(row);
+      // A standing skill the line moved into was written before, and is read by its id.
+      const skill = f?.skill === undefined ? undefined : store.row(f.skill);
+      const texts = f === null ? [row.body] : [f.line, ...(f.lines ?? []), ...(skill === undefined ? [] : [skill.body]), ...(row.revision === 0 ? [] : [row.body])];
+      for (const text of texts) {
+        if (UNSPACED.test(text) && UNSPACED.test(summary)) return true;
+        const words = contentRun(text);
+        const run = Math.min(REPEAT_RUN, words.length);
+        for (let i = 0; run > 0 && i + run <= words.length; i += 1) if (told.includes(` ${words.slice(i, i + run).join(" ")} `)) return true;
+      }
+    }
+    return false;
+  } catch {
+    return true;
+  }
 }
 
 /** `text` cut to at most `max` characters at a word, with "…". Pure. */
@@ -814,3 +902,18 @@ export function setDownNote(r: SetDownRecord | undefined): string | null {
 /** The why words a writer is told to use (and the field's shape), the same at both doors. */
 export const SET_DOWN_RULE =
   'With the page, pass `setDown`: account for EVERY sentence of the page as it stood that you removed or changed, word for word as it was, each with a short why that says which: "reworded" (its point is still on the page in other words), "folded into <the line that carries it now>", or set down — "retired by <the newer ruling>", "no longer lived", or "room". Your account is trusted as given. A sentence you leave out of it and that is gone is recorded anyway, as set down unnamed; every set-down line is kept as a memory, so taking one out loses nothing.';
+
+/**
+ * THE WAY BACK, AS DAY'S END READS IT (2026-12-23): where each line stood, its
+ * id and how often it came up, never its words or its reason, since the day is
+ * told in the same call. A section no longer on the page isn't named: its
+ * heading may be what came off. Null when nothing was touched.
+ */
+export function setDownsNamedLines(touched: readonly SetDownTouched[], page: string): string[] | null {
+  if (touched.length === 0) return null;
+  const headings = new Set(pageSections(page).sections.map((s) => s.heading));
+  return [
+    `Lines your page set down that have come up again since, by id only: they are no part of the day, so keep them out of \`summary\`. If one may belong on the page again, recall its id to read it; nothing comes back unless you write it:`,
+    ...touched.map((t) => `- ${t.id} · ${headings.has(t.section) ? t.section : "a section since gone"} · ${t.touched === "restated" ? "said again in a newer memory" : t.uses > 0 ? `came up ${String(t.uses)} time${t.uses === 1 ? "" : "s"}` : "came up again"}`),
+  ];
+}

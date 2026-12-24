@@ -835,7 +835,14 @@ and ids, never a set-down line; the lines the writer kept by its own word (folde
 ride on it with their claim, at most `AUDIT_MAX`, for audit. **[A]** The wake quotes a night's set-downs once, and only those the
 writer named or that are clearly gone (`SET_DOWN_LIMITS.GONE_SHARE`, clause, anchor and root
 checks); the rest are quiet "maybe reworded" memories. **[A]** A record that fails never
-costs the page. A session's or the owner's own edit is not read.
+costs the page. A session's or the owner's own edit is not read. **[M]** A set-down line, or the
+skill memory one moved into, is no part of the day (2026-12-23): day's end is not handed one
+(`writer.ts#dayMemories`; the way back names the ones that came up again, for the sections day's end
+writes, by section, id and count only, `set-down.ts#setDownsNamedLines`) and
+its summary may not cite one (refused, with why; the summary is kept). The code, never the model,
+compares the finished summary with the lines set down that day and since, and with their skills'
+words (`set-down.ts#repeatsSetDown`), and marks the summary on its own row (`apart`): a hash of its
+words, or `no`. Changed words have no mark, a sentence cut for a delete included. Recall is left as it is.
 
 **The wake as its reader read it (WK3, 2026-11-09; working default, lightly held).** From a
 counterpart's own feedback on five mornings of its shaped wake. **[A]** "N due today, shown

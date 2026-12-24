@@ -65,9 +65,9 @@ export type DaySummaryHeldWhat = "chapter" | "memory" | "cite" | "store";
  * Why: `folder-closed` (a folder set off, paused or to observe), `no-folder`
  * (none recorded), `no-setting` (no scope setting to ask), `night-origins` (a
  * night's row whose originals cannot be told), `denied` and `gone` (a cite),
- * `unreadable` (the store).
+ * `unreadable` (the store), `set-down` (it repeats a line taken off the self page).
  */
-export type DaySummaryHeldWhy = "folder-closed" | "no-folder" | "no-setting" | "night-origins" | "denied" | "gone" | "unreadable";
+export type DaySummaryHeldWhy = "folder-closed" | "no-folder" | "no-setting" | "night-origins" | "denied" | "gone" | "unreadable" | "set-down";
 
 /** One session's latest chapter, as the line reads it. */
 export interface ChapterHere {

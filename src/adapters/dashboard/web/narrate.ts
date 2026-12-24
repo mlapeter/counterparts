@@ -771,6 +771,7 @@ export const NARRATORS = {
       denied: "removed by the owner",
       gone: "that no longer reads",
       unreadable: "that would not answer",
+      "set-down": "taken off the self page, which the summary repeats",
     };
     const why = whys[String(t.p["why"])] ?? "for a reason this build can't name";
     return calm(`The day summary of ${about} was held back, so the wake listed the chapters instead: ${what} ${why}.`);

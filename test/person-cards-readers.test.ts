@@ -183,7 +183,7 @@ const READERS: Readonly<Record<string, readonly [number, string]>> = {
   "core/self/identity.ts": [5, "skips; the rest are the core and what is protected"],
   "core/self/measures.ts": [1, "counts"],
   "core/self/mentions.ts": [3, "counts, and chapters' memories"],
-  "core/self/set-down.ts": [2, "never the night's own (`newMemoryIds`), and set-down lines"],
+  "core/self/set-down.ts": [4, "never the night's own (`newMemoryIds`), and set-down lines (`source: reflection` with the page's row behind it, so never a card fact)"],
   "core/self/summaries.ts": [2, "chapters' memories only"],
   "core/self/writer.ts": [2, "skips"],
   "core/sleep/consolidate.ts": [1, "no words: ids for promotion"],

@@ -128,6 +128,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 | K1 finding: the beliefs slot shows one belief because 4 of 6 held are about me or us (the self subject is never offered) and the fifth is under the 0.3 floor; no change | 10-29 | when 3+ beliefs about other people pass the 0.3 floor, with the beliefs slot's own read: did they show, and how were they rated? | "Due ~2 weeks after the 10-29 knobs" below; `src/core/recall/NOTES.md` |
 | R3S: a stop-list for learned cue words (`associate.CUE_STOP_LIST`: path fragments, hex ids, acknowledgements): they learn nothing from now on, and pairs they learned before are ignored when read, rows untouched | 0.3.45, 11-01 (#706), not on its own as first planned: it ships with #710, #712 and #714, so its effect is read by replay | ~7 lived days after install: new pairs a week, the stop-listed share of cue deltas (`cueStopped`), footnote noise against the 11-01 read | "Due ~7 lived days after the cue stop-list" below; `docs/IMPROVEMENTS.md` |
 | Each item shows where it can be acted on (SO1 step 3): another folder's work plain reminder is said in its own folder (and joined ones), not told or shown whole elsewhere; personal ones (me, us, owner) still cross; a work reminder unsaid because its folder had no session crosses once, 2 lived days past its day; an open thread marked world stays in its folder | 0.3.52, 11-09 (SO1 step 3, #780) | **~3 lived days after install** (dated reminder set at merge): items shown outside their folder per day, by class; should be ~0 apart from personal ones; baseline: ~/counterparts-notes/2026-11-09-briefs/1105-read.md (290 live open, 16.2% new flagged open, 2 night closes in 11 nights) | [below](#each-item-shows-where-it-can-be-acted-on-so1-step-3) |
+| Yesterday's summary, written without the lines taken off the self page: day's end isn't handed those lines and may not cite them, the code marks a summary that repeats none, and the folder check passes over them for a marked one | built (fix/day-summary-and-chapter-footnotes) | **a week after the release carrying it** (dated reminder at merge): `handoff.daysummary.held` days by `why`, against days with a summary; aim well under 1 in 3 | [below](#yesterdays-summary-written-without-the-lines-taken-off-the-self-page) |
 
 **Read or overtaken, written back 2026-12-22** (counts and verdicts only; the reads were made on copies of the owner's store)
 
@@ -1139,9 +1140,9 @@ page before and after by sentence: a sentence gone word for word and left out of
 still there (trimmed, or reworded past `SET_DOWN_LIMITS.NEAR_SHARE`); otherwise it is recorded "set down, unnamed",
 and it is quoted by the wake only when clearly gone (`GONE_SHARE`, clause, anchor and root checks); the rest are
 quiet "maybe reworded" memories. Each set-down is a memory about me (`source: reflection`, tag `set down`, meta
-`setDown`). The wake's "Last night" says `Set down from my page last night: "…" (recall "set down")` once. Day's end
-and the reflection are shown, each for its own sections, the set-downs that life has used since or that a newer
-memory restated.
+`setDown`). The wake's "Last night" says `Set down from my page last night: "…" (recall "set down")` once. The
+reflection is shown Core's set-downs that life has used since or that a newer memory restated. Day's end was too,
+for the other sections; since 2026-12-23 it is told those by section, id and count, not their words ([why](#yesterdays-summary-written-without-the-lines-taken-off-the-self-page)).
 
 - **Per night, named against unnamed.** One `self.page.set_down` row per nightly write that dropped or reworded
   anything (counts and ids only, never a line):
@@ -4740,3 +4741,21 @@ folders' news that gave way, by id), who had a seat, and whether an answer neede
 
 **What would change it:** anything confided shown: off, and fix the read first. Facts that don't fit: `FIT_COSINE`
 and `SHARED_WORD` in `CARD_LIMITS`. **Revert:** `counterparts person-cards-show off`.
+
+## Yesterday's summary, written without the lines taken off the self page
+
+2026-12-23. The gate on yesterday's summary (`Counterpart#daySummaryShown`) held it on 22 of 44 days, each time for a
+line the night had taken off the self page: a memory with no folder, among the day's memories. No summary cited one. Now
+day's end isn't handed those lines and may not cite them. The code compares the finished summary with them and marks its
+row (`self.page.writer.ran`, `apart`); the gate passes over them for a marked summary only. Summaries told before this
+have no mark and stay held. A replay of the comparison alone, on summaries written while the lines were still in view:
+all 44 days would have been marked, the 22 held ones included.
+
+**Look at, a week after the release that carries it:** `handoff.daysummary.held` rows by `why`, against the days with a
+summary. The aim is well under 1 in 3. `set-down` rows: the summary repeated a line, or cited one; read a few by hand to
+see whether three words in a row (`REPEAT_RUN`) is too strict. Also whether a shown summary tells a taken-off line in
+other words, which the comparison misses, and `self.page.brought_back` rows for lines outside Core, which day's end is
+now told of by id alone: none, where there were some, means it doesn't open them.
+
+**What would change it:** a line someone asked off, told again in other words: revert, or close recall of those lines to
+day's end too. **Revert:** `intactSetDowns` returns none.
