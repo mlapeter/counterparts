@@ -1076,11 +1076,7 @@ stays. An undo in chat brings back both.
 
 **Copies earlier erases left** (`copiesLeftBehind`): `doctor` and
 `remove` count and name them, by id. "Exact" is said only where the store shows the
-copy unchanged since the join; anything else "may be" one. The exact ones are erased once
-per store, at the first sweep that has a chat's delete to erase
-(`cli/removal.ts#removeCopiesLeftOnce`, latched in meta by `removal.copies.cleared`, no
-schema bump). One that took part in a settle is left and named: erasing it would put
-back, unasked and untold, what it had corrected.
+copy unchanged since the join; anything else "may be" one.
 
 **A night's merge or summary is another matter: named, not taken** (2026-12-23,
 `core/other-words.ts`). Its originals stay live on purpose, their words differ, and
