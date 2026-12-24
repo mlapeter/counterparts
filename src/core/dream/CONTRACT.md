@@ -261,9 +261,13 @@ dreamer is the model (a background agent the session launches), outside this pro
   ONE RULE FOR EVERY HOLD (2026-12-23): two things release someone. The owner's `unhide --not-a-loss`, read by a night or
   not. Or a night's `ended: "no"` naming, in `endedFrom`, a memory it was shown whole: what holds them, found to be no loss
   (never once a night has read one there; each that isn't named still holds), or one newer than everything told of the
-  loss, that plainly shows them living these days or takes it back (`livesOn`, a short list on purpose: "he rang this morning"; not "I miss him", "his cousin came", "he came to the lake", "I dreamed he rang") or, after a parting, that
-  they are together again. No answer, nothing named, an edit, a deletion, an undo, `clear` and words in chat release nobody;
-  `test/person-cards-night.test.ts` ("what releases someone, and what never does") has each against each. Someone held is
+  loss, that plainly shows them living these days or takes it back (`livesOn`, a short list on purpose: "he rang this
+  morning"; not "I miss him", "his cousin came", "I dreamed he rang") or, after a parting, that they are together again.
+  A DEATH IN PLAIN WORDS (`plainLoss`: "he died", "his funeral"), one a night has read, and one whose words are gone take
+  two nights that agree (`doubted`, by run), and so does a plain death read as "over". A loss erased or deleted is always
+  written down (`gone`, no word of it): while it stands, no other line found harmless frees them. No answer, nothing named,
+  an edit, a deletion, an undo, `clear` and words in chat release nobody; `test/person-cards-night.test.ts` ("what releases
+  someone, and what never does") has each against each, and every real loss beside every harmless line. Someone held is
   asked about `ASK_HELD` nights running, then every `ASK_HELD_MS`, sooner with news; a confidence that holds them comes first
   in the night's list of confidences. Plain `unhide` lifts only a
   request, and says what still holds someone (`person-cards-show` lists who, since when, why, by memory id, and the command that lifts it). When unsure, hide:

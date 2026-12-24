@@ -361,6 +361,13 @@ export function livesOn(text: string, whom: Whom): boolean {
   return sentences(markWhom(plain(text), whom)).some((s) => did.test(s) && THESE_DAYS.test(s));
 }
 
+const PLAIN_LOSS = new RegExp(
+  `(?:${P}|\\b(?:he|she|they))(?:(?:'s| has| had| have)?(?: (?:just|then|now|sadly|suddenly|already|\\p{L}+ly))? (?:died|passed (?:away|on)|drowned|did not make it|didn't make it|took (?:his|her|their) own life|killed (?:him|her|them)self)|(?:'s| is| was| were| has been| had been)(?: (?:just|then|now|sadly|suddenly|already|\\p{L}+ly))? (?:dead|gone|killed|murdered|buried|cremated))\\b|${P}'s (?:\\p{L}+ )?(?:funeral|wake|burial|death|ashes|coffin|grave)\\b|\\b(?:lost|buried|cremated) ${P}|\\b(?:funeral|burial|death|ashes) (?:of|for) ${P}`,
+  "iu",
+);
+/** A death told in plain words ("he died", "Kitto's funeral"), not guessed from any that may mean one: one night's word isn't enough against it. */
+export const plainLoss = (text: string, whom: Whom): boolean => looksLikeLoss(text, whom) === "died" && PLAIN_LOSS.test(markWhom(plain(text), whom));
+
 /** Is it plainly said of then? "Allergic to walnuts." says neither, so it isn't: after a death, nothing doubtful is shown. */
 export function pastTense(text: string, names: Iterable<string> = []): boolean {
   // "My father Halvard keeps bees": what he does is what comes after his name.

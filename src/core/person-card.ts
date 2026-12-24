@@ -118,6 +118,10 @@ export interface Ending {
   readonly known?: true;
   /** What looked like a loss and a night read as none, while something else still holds them. */
   readonly cleared?: SourcesAt;
+  /** Something that told of a loss was erased or deleted before any night read it. While this stands no line of memory can be found harmless and free them: only something newer, or the owner. */
+  readonly gone?: true;
+  /** What a night named as its reason to bring them back, against a death told in plain words: a second night has to say so too. */
+  readonly doubted?: Readonly<Record<string, { readonly hash: string; readonly run: string }>>;
   /** When a night was last asked about it and couldn't settle it, and how many have been. */
   readonly asked?: number;
   readonly asks?: number;
@@ -186,7 +190,7 @@ export function cardRecord(store: Pick<Store, "getMeta">, personId: string): Car
     return {
       who: r.who === "person" || r.who === "ai" || r.who === "no" ? r.who : null,
       role: role !== null && (RELATIONS as readonly string[]).includes(role.is) && role.at !== null && typeof role.at === "object" ? role : null,
-      over: over !== null && ["died", "ended", "no", "held"].includes(over.how) && over.at !== null && typeof over.at === "object" ? { how: over.how, sure: over.sure === true, at: over.at, ...(typeof over.since === "number" ? { since: over.since } : {}), ...(over.known === true ? { known: true as const } : {}), ...(typeof over.heldAt === "number" ? { heldAt: over.heldAt } : {}), ...(over.cleared !== null && typeof over.cleared === "object" ? { cleared: over.cleared } : {}), ...(typeof over.asked === "number" ? { asked: over.asked } : {}), ...(typeof over.asks === "number" ? { asks: over.asks } : {}) } : null,
+      over: over !== null && ["died", "ended", "no", "held"].includes(over.how) && over.at !== null && typeof over.at === "object" ? { how: over.how, sure: over.sure === true, at: over.at, ...(typeof over.since === "number" ? { since: over.since } : {}), ...(over.known === true ? { known: true as const } : {}), ...(typeof over.heldAt === "number" ? { heldAt: over.heldAt } : {}), ...(over.cleared !== null && typeof over.cleared === "object" ? { cleared: over.cleared } : {}), ...(over.gone === true ? { gone: true as const } : {}), ...(over.doubted !== null && typeof over.doubted === "object" ? { doubted: over.doubted } : {}), ...(typeof over.asked === "number" ? { asked: over.asked } : {}), ...(typeof over.asks === "number" ? { asks: over.asks } : {}) } : null,
       doubt: Array.isArray(r.doubt) ? r.doubt.filter((x): x is string => typeof x === "string") : [],
       why: r.why !== null && typeof r.why === "object" ? r.why : {},
       read: Array.isArray(r.read) ? r.read.filter((x): x is string => typeof x === "string") : [],
@@ -310,13 +314,15 @@ export interface Quiet {
   readonly read: boolean;
   /** What looks like a loss and no night has read, whatever the state. */
   readonly loss: readonly string[];
-  /** Held since a memory was erased. */
+  /** Held since a memory was erased or deleted. */
   readonly held: boolean;
   /** When that was, or when a night was last asked and couldn't say. */
   readonly heldAt?: number;
   readonly asked?: number;
   /** A night read it in what was told in confidence: nothing is said of them, not that either. */
   readonly secret?: true;
+  /** One night has read it as no loss; a second has to agree. */
+  readonly doubted?: true;
   /** `out`, for a while: until then. */
   readonly until?: number;
 }
@@ -367,9 +373,9 @@ export function quietPeople(store: CardStore, opts: { readonly atStart?: boolean
     const { over } = p.rec;
     const role = p.rec.role?.is ?? null;
     const read = over !== null && over.how !== "no" && (over.sure || over.since !== undefined);
-    const held = over?.how === "held";
+    const held = over?.how === "held" || over?.gone === true;
     const loss = [...new Set([...(over !== null && over.how !== "no" && !read ? Object.keys(over.at) : []), ...(waiting.get(id) ?? [])])];
-    const more = { ...(over?.heldAt === undefined ? {} : { heldAt: over.heldAt }), ...(over?.asked === undefined ? {} : { asked: over.asked }), ...(over?.sure === true && read && !lostIts(checks, over.at) && checks.sourcesBlocked(Object.keys(over.at), over.at) !== null ? { secret: true as const } : {}) };
+    const more = { ...(over?.heldAt === undefined ? {} : { heldAt: over.heldAt }), ...(over?.asked === undefined ? {} : { asked: over.asked }), ...(over?.doubted === undefined ? {} : { doubted: true as const }), ...(over?.sure === true && read && !lostIts(checks, over.at) && checks.sourcesBlocked(Object.keys(over.at), over.at) !== null ? { secret: true as const } : {}) };
     const put = (state: Quiet["state"], why: readonly string[], since = 0): void => void out.set(id, { state, names: p.names, since, why, read, loss, held, ...more });
     const mark = outAfter(store, marks[id], p.said, { names: p.names, role, owners });
     const told = [...new Set([...(over !== null && over.how !== "no" ? Object.keys(over.at) : []), ...(waiting.get(id) ?? [])])];
@@ -408,6 +414,9 @@ export function answered(over: Ending | null): Pick<Ending, "cleared"> {
   const cleared = { ...(over?.cleared ?? {}), ...(over?.how === "no" ? over.at : {}) };
   return Object.keys(cleared).length === 0 ? {} : { cleared };
 }
+
+/** `answered`, and what was erased or deleted unread: every next reading of the same person keeps both. */
+export const carried = (over: Ending | null): Pick<Ending, "cleared" | "gone" | "heldAt"> => ({ ...answered(over), ...(over?.how === "no" || over?.gone !== true ? {} : { gone: true as const, ...(over.heldAt === undefined ? {} : { heldAt: over.heldAt }) }) });
 
 /** Does this tell of a loss this card hasn't been read for? `hash`: its words now, since a night may have read others there. */
 export function lossIn(rec: Pick<CardRecord, "over">, m: { readonly id: string; readonly title: string | null; readonly body: string; readonly before?: string | null }, whom: Whom, hash: string): "died" | "ended" | null {

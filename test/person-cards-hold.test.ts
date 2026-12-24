@@ -238,7 +238,7 @@ describe("what a night can't write from", () => {
     for (let i = 0; i < 3; i++) {
       await night(everyone());
       const plain = await cli("unhide", "Kitto");
-      expect(plain).toContain(`unhide Kitto --not-a-loss`);
+      expect(plain).toContain(`unhide ${kitto} --not-a-loss`);
       expect(plain).not.toContain("shown again");
       expect(start()).not.toContain("Kitto");
     }

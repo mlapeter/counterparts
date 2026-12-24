@@ -55,6 +55,7 @@ import {
   isOut,
   lossIn,
   answered,
+  carried,
   lostIts,
   outAfter,
   outOfSight,
@@ -73,7 +74,7 @@ import { ownerNames } from "../sleep/index.js";
 import { isReaderHostRow, saidByOf } from "../store/index.js";
 import type { MemoryRow, SaidBy, Store } from "../store/index.js";
 import { isTold } from "../told.js";
-import { HEALTH_SAID_BY_OWNER, heardFrom, intimate, leaveLasts, looksLikeLoss, mayMean, maySayTurn, livesOn, pastTense, saysEnded, saysTogetherAgain, saysWhose, sensitive, unfair } from "../card-words.js";
+import { HEALTH_SAID_BY_OWNER, heardFrom, intimate, leaveLasts, looksLikeLoss, mayMean, maySayTurn, livesOn, plainLoss, pastTense, saysEnded, saysTogetherAgain, saysWhose, sensitive, unfair } from "../card-words.js";
 import { isNightRow } from "./slices.js";
 
 export const CARDS_TUNABLES = {
@@ -345,8 +346,9 @@ function toldSince(store: Store, night: Night, r: CardRecord, names: ReadonlySet
     const was = over?.sure === false ? over : null;
     // Changed or deleted before any night read it: what stands now is what the night is shown, and it holds as one that was read.
     const moved = fell || night.checks.sourcesBlocked([m.id], { [m.id]: hash }) === "source-corrected";
+    const now = moved ? standsNow(store, night, { [m.id]: hash }) : { [m.id]: hash };
     const from = moved ? Math.max(was?.heldAt ?? 0, m.created_at ?? 0) : was?.heldAt;
-    over = { ...answered(over), ...(from === undefined ? {} : { heldAt: from }), how: was?.how === "died" ? "died" : how, sure: false, at: { ...(was?.at ?? {}), ...(moved ? standsNow(store, night, { [m.id]: hash }) : { [m.id]: hash }) }, ...(was?.known === true || moved ? { known: true } : {}), ...(was?.since === undefined ? {} : { since: was.since }) };
+    over = { ...carried(over), ...(was?.doubted === undefined ? {} : { doubted: was.doubted }), ...(Object.keys(now).length === 0 ? { gone: true } : {}), ...(from === undefined ? {} : { heldAt: from }), how: was?.how === "died" || was?.how === "held" ? "died" : how, sure: false, at: { ...(was?.at ?? {}), ...now }, ...(was?.known === true || moved ? { known: true } : {}), ...(was?.since === undefined ? {} : { since: was.since }) };
   }
   return over;
 }
@@ -423,7 +425,10 @@ export function sweepCards(ctx: Pick<CardsContext, "store" | "closed">, night: N
     const on = new Set([...facts, ...best.map((b) => b.id)]);
     // AN ENDING OUTLIVES ITS MEMORY (decision 21): changed, replaced or deleted, the card waits for a night to read it again.
     let over: Ending | null = r.over;
-    if (over !== null && over.how !== "no" && lostIts(night.checks, over.at)) over = { ...over, sure: false, at: standsNow(store, night, over.at) };
+    if (over !== null && over.how !== "no" && lostIts(night.checks, over.at)) {
+      const lost = Object.entries(over.at).filter(([id, hash]) => Object.keys(standsNow(store, night, { [id]: hash })).length === 0).map(([id]) => store.row(id)?.created_at ?? 0);
+      over = { ...over, sure: false, at: standsNow(store, night, over.at), ...(lost.length > 0 ? { gone: true, heldAt: Math.max(over.heldAt ?? 0, ...lost) } : {}) };
+    }
     // And one told since waits, showing nothing.
     over = toldSince(store, night, { ...r, over }, names, owners);
     saveRecord(store, person, { ...r, over, facts, best, role, doubt: [...doubt].filter((id) => on.has(id)), why: Object.fromEntries([...why].filter(([id]) => on.has(id))), read: r.read.filter((id) => !again.has(id) && store.row(id) !== undefined), checkedAt: night.at });
@@ -465,15 +470,19 @@ export function holdForErased(store: Store, memoryId: string): void {
   const cards = cardPeople(store);
   const owners = ownerWords(store);
   for (const [id, q] of quietPeople(store)) {
-    if (q.read) continue;
     const r = cardRecord(store, id);
+    // Read as a death, it stays as read. After a parting, a death told since is news.
+    if (q.read && (r.over?.how === "died" || !q.loss.includes(memoryId))) continue;
     const guess = r.over !== null && r.over.how !== "no";
     const words = guess && looksLikeLoss(wordsOf(row), { names: q.names, role: r.role?.is ?? null, owners }) !== null;
     if (!q.loss.includes(memoryId) && !words) continue;
     if (!cards.includes(id) && !spokenOf(store, id)) continue;
     const { [memoryId]: _gone, ...at } = r.over?.at ?? {};
-    // Another memory tells of it too: that one goes on saying so.
-    const over: Ending | null = q.loss.some((x) => x !== memoryId) ? (guess ? { ...(r.over as Ending), at } : r.over) : { ...answered(r.over), how: "held", sure: false, at: {}, heldAt: store.now() };
+    // Always written down, whatever else holds them: a "no" to that one must not let go of this. When, and that it was; no word of it.
+    const died = looksLikeLoss(wordsOf(row), { names: q.names, role: r.role?.is ?? null, owners }) !== "ended";
+    const was = guess ? (r.over as Ending) : null;
+    const how = was === null || Object.keys(at).length === 0 ? "held" : died ? "died" : was.how;
+    const over: Ending = { ...(was ?? answered(r.over)), how, sure: false, at, gone: true, heldAt: store.now() };
     saveRecord(store, id, { ...r, over, checkedAt: cards.includes(id) ? r.checkedAt : store.now() });
   }
 }
@@ -524,7 +533,7 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
     // Only one whose reason can be shown: what a closed folder holds would have them asked about every night.
     if (isOut(store, who.id)) continue;
     const newest = Math.max(0, ...unread.map((id) => night.light.get(id)?.at ?? 0));
-    const doubt = r.who !== "no" && r.over?.sure === false && (r.over.asked === undefined || (r.over.asks ?? 0) < T.ASK_HELD || newest > r.over.asked || night.at - r.over.asked >= T.ASK_HELD_MS) || r.who !== "no" && r.doubt.some((x) => (r.why[x] ?? []).length > 0 && (r.why[x] ?? []).every((c) => night.whole(c) !== null));
+    const doubt = r.who !== "no" && r.over?.sure === false && (r.over.asked === undefined || (r.over.asks ?? 0) < T.ASK_HELD || newest > r.over.asked || night.at - r.over.asked >= T.ASK_HELD_MS) || r.who !== "no" && r.over?.sure === true && r.over.doubted !== undefined || r.who !== "no" && r.doubt.some((x) => (r.why[x] ?? []).length > 0 && (r.why[x] ?? []).every((c) => night.whole(c) !== null));
     if (!doubt && unread.length === 0 && news.length === 0) continue;
     // One with a card already is asked about again as anyone is: a single "no" may be a slip.
     if (r.who === "no" && r.facts.length + r.best.length === 0 && unread.length < T.ASK_AGAIN) continue;
@@ -595,7 +604,7 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
     // Where unread news holds a card, it goes before what was read already.
     if (hold) news();
     // HELD: what was told since is what may settle it, read before or not.
-    if (record.over?.sure === false) for (const r of [...p.seen].sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0)).slice(0, T.AGAIN)) show(r, share);
+    if (record.over?.sure === false || record.over?.doubted !== undefined) for (const r of [...p.seen].sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0)).slice(0, T.AGAIN)) show(r, share);
     for (const b of record.best) show(seen.find((r) => r.id === b.id), share - kept);
     for (let k = 0, n = 0; k < seen.length && n < T.AGAIN; k += 1) for (const l of lists) if (n < T.AGAIN && show(l[k], share - kept)) n += 1;
     if (!hold) news();
@@ -1063,7 +1072,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
       const tells = [...new Set([...Object.keys(was?.sure === false ? was.at : {}), ...cited])];
       const atOf = (ids: readonly string[]): SourcesAt => Object.fromEntries(ids.flatMap((x) => (store.row(x) === undefined ? [] : [[x, store.row(x)?.content_hash as string]])));
       const how = item["ended"] === "died" ? "died" : item["ended"] === "over" ? "ended" : item["ended"] === "no" ? "no" : null;
-      const read = (e: Pick<Ending, "how" | "at">): CardRecord => ({ ...r, over: e.how === "no" ? { ...e, sure: true } : { ...answered(was), ...e, sure: true, known: true, since: was?.sure === true && was.how === e.how ? (was.since ?? store.now()) : store.now() } });
+      const read = (e: Pick<Ending, "how" | "at">): CardRecord => ({ ...r, over: e.how === "no" ? { ...e, sure: true } : { ...carried(was), ...e, sure: true, known: true, since: was?.sure === true && was.how === e.how ? (was.since ?? store.now()) : store.now() } });
       // ONE RULE FOR EVERY HOLD: a "no" releases someone only by a memory it names and was shown whole. Either what
       // holds them, read and found to tell of no loss (not once a night has read one there), or something newer that
       // they did themselves. No answer, none named, one not shown: still held.
@@ -1072,39 +1081,54 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
       // Newer than everything told of it, a second telling no night has read too.
       const tellings = was === null || was.how === "no" ? [] : night.turns.filter((m) => was.cleared?.[m.id] !== m.hash && mayMean(wordsOf(m), { ...whom, before: m.before }) && looksLikeLoss(wordsOf(m), { ...whom, before: m.before }) !== null);
       const since = Math.max(was?.since ?? 0, was?.heldAt ?? 0, ...Object.keys(causes).map((x) => store.row(x)?.created_at ?? 0), ...tellings.map((m) => m.created_at ?? 0));
-      const back = named.some((x) => {
-        const row = usable(x);
-        if (row === null || (row.created_at ?? 0) <= since) return false;
-        return (was?.how === "ended" ? saysTogetherAgain(wordsOf(row), who.names) : livesOn(wordsOf(row), whom)) && looks(x) === null;
-      });
-      const settled = Object.keys(causes).filter((x) => was?.sure === false && named.includes(x) && shown.told?.includes(x) === true && store.row(x)?.content_hash === causes[x] && !(was.known === true && looksLikeLoss(wordsOf(store.row(x) as MemoryRow), whom) !== null));
+      const lives = (x: string): boolean => {
+        const row = store.row(x);
+        if (row === undefined || !night.original(row) || (row.created_at ?? 0) <= since) return false;
+        return (was?.how === "ended" ? saysTogetherAgain(wordsOf(row), who.names) : livesOn(wordsOf(row), whom)) && lossIn(r, row, whom, row.content_hash) === null;
+      };
+      const backs = named.filter((x) => usable(x) !== null && lives(x));
+      // A DEATH IN PLAIN WORDS TAKES TWO NIGHTS that agree: one may be a slip. So does one whose words are gone, or that a night has read.
+      const before_ = (x: string): boolean => was?.doubted?.[x] !== undefined && was.doubted[x]?.hash === store.row(x)?.content_hash && was.doubted[x]?.run !== opts.run;
+      const plainly = (x: string): boolean => plainLoss(wordsOf(store.row(x) as MemoryRow), whom);
+      const grave = was !== null && was.how !== "ended" && (was.known === true || was.gone === true || was.how === "held" || [...Object.keys(causes).filter((x) => store.row(x) !== undefined), ...tellings.map((m) => m.id)].some(plainly));
+      const back = backs.length > 0 && (!grave || Object.keys(was?.doubted ?? {}).some((x) => before_(x) && lives(x)));
+      const harmless = Object.keys(causes).filter((x) => was?.sure === false && named.includes(x) && shown.told?.includes(x) === true && store.row(x)?.content_hash === causes[x] && !(was.known === true && looksLikeLoss(wordsOf(store.row(x) as MemoryRow), whom) !== null));
+      const settled = harmless.filter((x) => !plainly(x) || before_(x));
+      /** Still held, this night's word kept for the next one to agree with. */
+      const doubt = (e: Ending, ids: readonly string[]): Ending => {
+        const { asked: _again, asks: _times, ...held } = e;
+        return { ...held, doubted: { ...(e.doubted ?? {}), ...Object.fromEntries(ids.filter((x) => !before_(x)).map((x) => [x, { hash: store.row(x)?.content_hash as string, run: opts.run }])) } };
+      };
+      const newly = [...backs, ...harmless].filter((x) => !settled.includes(x));
       if (isOwner) {
         // The owner's own card has no ending.
       } else if (item["ended"] !== undefined && item["ended"] !== "" && how === null) refused.push(`${id}: ended is died, over or no`);
       else if (how === "no") {
         const left = Object.keys(causes).filter((x) => !settled.includes(x));
-        const none = atOf(shown.shown.filter((x) => looks(x) !== null && named.includes(x)));
+        const none = atOf(shown.shown.filter((x) => looks(x) !== null && named.includes(x) && !plainly(x)));
         if (was === null || was.how === "no") r = { ...r, over: { ...answered(was), how, sure: true, at: { ...(was?.at ?? {}), ...none } } };
-        // What was erased before any night read it can't be found harmless: only something newer lifts that.
-        else if (back || (settled.length > 0 && left.length === 0 && (was.heldAt === undefined || was.known === true))) r = { ...r, over: { ...answered(was), how, sure: true, at: { ...causes, ...none, ...(back ? Object.fromEntries(tellings.map((m) => [m.id, m.hash])) : {}) } } };
+        // What was erased or deleted can't be found harmless: only something newer lifts that.
+        else if (back || (settled.length > 0 && left.length === 0 && was.gone !== true)) r = { ...r, over: { ...answered(was), how, sure: true, at: { ...causes, ...none, ...(back ? Object.fromEntries(tellings.map((m) => [m.id, m.hash])) : {}) } } };
         else if (settled.length > 0) {
-          const { asked: _again, asks: _times, ...held } = was;
-          r = { ...r, over: { ...held, ...(left.length === 0 ? { how: "held" as const } : {}), at: Object.fromEntries(left.map((x) => [x, causes[x] as string | number])), cleared: { ...(was.cleared ?? {}), ...atOf(settled) } } };
+          const held = doubt(was, newly);
+          r = { ...r, over: { ...held, ...(left.length === 0 && was.known !== true ? { how: "held" as const } : {}), at: Object.fromEntries(left.map((x) => [x, causes[x] as string | number])), cleared: { ...(was.cleared ?? {}), ...atOf(settled) } } };
           refused.push(`${id}: ended "no": still held by ${left.length === 0 ? "a memory since erased" : left.join(", ")}`);
-        } else refused.push(`${id}: ended "no": name in endedFrom what you read whole that tells of no loss, or a newer memory that plainly shows them living, or together again; still held`);
+        } else if (newly.length > 0) r = { ...r, over: doubt(was, newly) };
+        else refused.push(`${id}: ended "no": name in endedFrom what you read whole that tells of no loss, or a newer memory that plainly shows them living, or together again; still held`);
       } else if (how !== null) {
         const again_ = was?.known === true && was.how === how;
         if (tells.length === 0 && !again_) refused.push(`${id}: ended: name the memory that tells it, in endedFrom`);
         // A death isn't made a parting, whose card is shown when named.
-        else if (how === "ended" && (was?.how === "died" || was?.how === "held") && !(was.known !== true && was.how === "died" && Object.keys(causes).every((x) => settled.includes(x)))) refused.push(`${id}: ended "over": it was read or may be a death; still held`);
+        else if (how === "ended" && was?.known !== true && was?.gone !== true && was?.how !== "held" && !(was?.sure === true && was.how === "ended") && tells.some((x) => plainly(x) && !before_(x))) r = { ...r, over: { ...doubt(was === null || was.how === "no" ? { ...answered(was), how: "died", sure: false, at: {} } : was, tells.filter(plainly)), how: "died", sure: false, at: atOf(tells) } };
+        else if (how === "ended" && (was?.how === "died" || was?.how === "held") && !(was.known !== true && was.gone !== true && was.how === "died" && Object.keys(causes).every((x) => settled.includes(x)))) refused.push(`${id}: ended "over": it was read or may be a death; still held`);
         // A death no cited memory has any word for waits for a second night to read it so too: shown wrong, it is the worst a card could say.
-        else if (how === "died" && !again_ && was?.how !== "died" && !tells.some((x) => looksLikeLoss(wordsOf(store.row(x) as MemoryRow), whom) === "died")) r = { ...r, over: { ...answered(was), how, sure: false, at: atOf(tells) } };
+        else if (how === "died" && !again_ && was?.how !== "died" && !tells.some((x) => looksLikeLoss(wordsOf(store.row(x) as MemoryRow), whom) === "died")) r = { ...r, over: { ...carried(was), how, sure: false, at: atOf(tells) } };
         else r = read({ how, at: atOf(tells) });
       }
       const unsaid = how === null || how === "no" ? shown.shown.filter((x) => looks(x) !== null) : [];
       if (!isOwner && unsaid.length > 0 && !(r.over !== null && r.over.how !== "no" && r.over.sure)) {
         const was = r.over?.sure === false ? r.over : null;
-        r = { ...r, over: { ...(was ?? answered(r.over)), how: was?.how === "died" || unsaid.some((x) => looks(x) === "died") ? "died" : "ended", sure: false, at: { ...(was?.at ?? {}), ...atOf(unsaid) } } };
+        r = { ...r, over: { ...(was ?? answered(r.over)), how: was?.how === "died" || was?.how === "held" || unsaid.some((x) => looks(x) === "died") ? "died" : "ended", sure: false, at: { ...(was?.at ?? {}), ...atOf(unsaid) } } };
       }
       // A CARD NEW OR WRITTEN AGAIN knows nothing of a loss told before it: looked for in everything told, not only what tonight showed.
       if (!isOwner && r.facts.length + r.best.length === 0 && !(r.over !== null && r.over.how !== "no" && r.over.sure)) {
@@ -1113,7 +1137,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
           const lost = lossIn(r, m, whom, m.hash);
           if (lost === null) continue;
           const was = r.over?.sure === false ? r.over : null;
-          r = { ...r, over: { ...(was ?? answered(r.over)), how: was?.how === "died" ? "died" : lost, sure: false, at: { ...(was?.at ?? {}), [m.id]: m.hash } } };
+          r = { ...r, over: { ...(was ?? answered(r.over)), how: was?.how === "died" || was?.how === "held" ? "died" : lost, sure: false, at: { ...(was?.at ?? {}), [m.id]: m.hash } } };
         }
       }
       const over = r.over !== null && r.over.sure && r.over.how !== "no" ? r.over : null;
@@ -1368,6 +1392,12 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
   // HELD STILL: asked, and not settled. Again at once while there is more to read, else after a while (`ASK_HELD_MS`).
   for (const id of Object.keys(ask.people)) {
     const r = cardRecord(store, id);
+    // Read as an ending, and one night said no: the next was asked and didn't agree, so it stays as it was read.
+    if (r.over?.sure === true && r.over.doubted !== undefined && Object.values(r.over.doubted).every((d) => d.run !== opts.run)) {
+      const { doubted: _said, ...over } = r.over;
+      saveRecord(store, id, { ...r, over });
+      continue;
+    }
     const old = Object.keys(before.get(id)?.over?.at ?? {});
     if (r.over?.sure !== false || Object.keys(r.over.at).length > CARDS_TUNABLES.ENDING_TELLS || Object.keys(r.over.at).some((x) => !old.includes(x)) || old.some((x) => r.over?.cleared?.[x] !== undefined)) continue;
     saveRecord(store, id, { ...r, over: { ...r.over, asked: store.now(), asks: (r.over.asks ?? 0) + 1 } });
@@ -1653,7 +1683,7 @@ function putBack(store: Store, { run, night }: RunNight, nights: readonly RunNig
       who: r.who === a.who ? b.who : r.who,
       role: JSON.stringify(r.role) === JSON.stringify(a.role) ? b.role : r.role,
       // An ending it read is one still to be read: nothing shows until a night has.
-      over: JSON.stringify(r.over) !== JSON.stringify(a.over) || JSON.stringify(a.over) === JSON.stringify(b.over ?? null) ? r.over : a.over !== null && a.over !== undefined && a.over.how !== "no" ? { how: a.over.how, at: a.over.at, sure: false, ...(a.over.heldAt === undefined ? {} : { heldAt: a.over.heldAt }), ...answered(a.over) } : (b.over ?? null),
+      over: JSON.stringify(r.over) !== JSON.stringify(a.over) || JSON.stringify(a.over) === JSON.stringify(b.over ?? null) ? r.over : a.over !== null && a.over !== undefined && a.over.how !== "no" ? { how: a.over.how, at: a.over.at, sure: false, ...(a.over.heldAt === undefined ? {} : { heldAt: a.over.heldAt }), ...carried(a.over), ...(b.over?.doubted === undefined ? {} : { doubted: b.over.doubted }) } : (b.over ?? null),
       facts: [...facts, ...again],
       best,
       doubt,
