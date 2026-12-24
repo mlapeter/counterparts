@@ -116,7 +116,7 @@ describe("Coming up, through the wake tool", () => {
     const server = new McpServer({ counterpart: c, host: DESKTOP_HOST, scope, registryDir: dir, env: {}, lifecycle: { spawner: () => ({ pid: 1 }), config: { injectionBudgetBytes: CLAUDE_CODE_BUDGET_BYTES } }, manifestVersion: () => null } as never);
     const wake = String((await server.call("wake", {})).structuredContent["wake"]);
     const coming = wake.split("\n\n").find((p) => p.startsWith("Coming up:")) ?? "";
-    expect(coming).toContain(`Tomás has a stress test with Dr. Okafor at 9:30. [${id}]`);
+    expect(coming).toContain(`Tomás has a stress test with Dr. Okafor at 9:30. … [${id}]`);
     expect(coming).not.toContain("He wants a lift");
   });
 });

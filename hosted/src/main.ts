@@ -763,6 +763,11 @@ export function eventLine(name: string, store: string, detail?: string): string 
   if (name === "demo.crisis.alert.failed") return `[hosted] error ${name}: the crisis check's down email to HOSTED_ALERT_EMAIL didn't send; the streak's next failure tries again\n`;
   // GAUNTLET-R4 E: a /mcp call answered 401 — this process's count, why, and the client's name (`server.ts#clientWord`); never a token.
   if (name === "door.unauthorized") return `[hosted] ${name}${said}: a /mcp call was answered 401 (no token, or one that didn't check); n counts this process's since it started\n`;
+  // A connection's end at the token doors, and a refresh refused: the app's word and the OAuth error's (`oauth.ts#ConnectionEvent`).
+  if (name === "oauth.refresh.reused") return `[hosted] ${name}${said}: a refresh token was used a second time, so its connection ended; the app has to connect again\n`;
+  if (name === "oauth.revoked") return `[hosted] ${name}${said}: an app cancelled its own token\n`;
+  if (name === "oauth.refresh.refused") return `[hosted] ${name}${said}: the token door refused a refresh; n counts this process's since it started, apps it knows and unknown ones apart (said at 1, 10, 100, then every 1,000th)\n`;
+  if (name === "hooks.setting-unreadable") return `[hosted] error ${name} storeTag=${store}: this store's memory setting (scopes.json) is there and can't be read, so a hook wake carried no memories and said so. Its person can't repair the file. Said once until it reads again\n`;
   if (name === "alert.failed") return `[hosted] ${name} which=${store}: an alert to HOSTED_ALERT_EMAIL didn't send; the next check (ten minutes) tries again\n`;
   // `storeTag=` is `storeTag` (SHA-256, the restore CLI's tag); `store=` is server.ts's per-process HMAC tag.
   // AR1: counts and codes only; the second argument is never an id here.

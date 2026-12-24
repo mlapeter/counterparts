@@ -79,6 +79,9 @@ import {
   schemaBytes,
 } from "./identity.js";
 import { coveredByPage } from "./covered.js";
+import { ASKS_BYTES, SAID_NAMES, saidLine } from "../said-line.js";
+import { sayingLess } from "./briefing.js";
+import type { SaidLine } from "../said-line.js";
 import type {
   Enumeration,
   HintLine,
@@ -121,7 +124,7 @@ import type {
   Resolved,
   SentinelReading,
 } from "./briefing.js";
-import { bareWake, dayLineForReader, hintsForReader } from "./briefing.js";
+import { bareWake, comingUpForReader, dayLineForReader, hintsForReader } from "./briefing.js";
 import {
   PAGE_META_BY,
   PAGE_META_REASON,
@@ -217,7 +220,7 @@ import { PAGE_CORE_HEADING, claimKey, coreBytes, coreClaims, cutSentences, pageC
 import { pendingKeys } from "./mentions.js";
 import type { SetDownNamed, SetDownRecord, SetDownTouched } from "./set-down.js";
 import { STORY_RESERVE, STORY_RESERVE_BASE_KEY, STORY_RESERVE_BASE_LINES_KEY, STORY_RESERVE_BASE_ON_KEY, STORY_RESERVE_ENTERED_MAX, STORY_RESERVE_EVENT, STORY_RESERVE_LAST_ON_KEY, STORY_RESERVE_STALE_DAYS, calendarDaysBetween, nominatedIds, storyHeadStart, storyReserveRoom } from "./stories.js";
-import { pairOrder, standingOf, unsettledAmong } from "../recall/standing.js";
+import { pairOrder, standingOf, unsettledAmong, withNewer } from "../recall/standing.js";
 
 export * from "./behind.js";
 export * from "./briefing.js";
@@ -467,6 +470,8 @@ export interface ComingUpItem {
   readonly overdue?: true;
   /** Past its date and nobody owes it: a dated fact whose day went by (2026-11-18). Never `overdue`. */
   readonly passed?: true;
+  /** Not the owner's word (`prospective#unconfirmedOf`); said only with `comingUpAhead`. */
+  readonly unconfirmed?: true;
 }
 
 /** The most characters of a title the `still open` handle gives. */
@@ -1474,6 +1479,7 @@ export class Self {
     const ranked = rankLanes(scanned, horizon, this.tunables, {
         carry,
         settledOver: settledOver(this.store),
+        newer: (id, doc) => withNewer(this.store, id, doc),
         // "Still open"'s unsettled ones rank after the rest (2026-10-18): one
         // read of the pairs, for the open candidates only.
         unsettled: unsettledAmong(this.store, scanned.filter((s) => s.unresolved || s.reconsidering === true).map((s) => s.id)),
@@ -1561,6 +1567,7 @@ export class Self {
     const lanes = rankLanes(open, [], this.tunables, {
       carry,
       settledOver: settled,
+      newer: (id, doc) => withNewer(this.store, id, doc),
       unsettled: unsettledAmong(this.store, open.map((s) => s.id)),
       waiting: waitingIds(this.store, day),
       ...(place === undefined ? {} : { threadPlace: place }),
@@ -1761,6 +1768,7 @@ export class Self {
     const fresh = rankLanes(open, horizon, this.tunables, {
       carry,
       settledOver: settled,
+      newer: (id, doc) => withNewer(this.store, id, doc),
       unsettled: unsettledAmong(this.store, open.map((s) => s.id)),
       waiting: waitingIds(this.store, day),
       workAtDelivery: this.tunables.CRAFT_AT_DELIVERY,
@@ -1783,7 +1791,7 @@ export class Self {
         if (s === null || s.doc.body.trim().length === 0) continue;
         if ((lane === "identity") !== (s.band === "identity")) continue;
         // Revised since the bundle was made, or chosen by an older build: the lane's own rule again.
-        if (lane === "hints" && hintWithheld(s.doc, this.tunables)) continue;
+        if (lane === "hints" && hintWithheld(withNewer(this.store, s.id, s.doc), this.tunables)) continue;
         out.push(s);
       }
       return out;
@@ -1880,7 +1888,7 @@ export class Self {
         if (lane === "identity" && flagged.has(id)) continue;
         const s = scanOne(this.store, id, day);
         if (s === null || s.doc.body.trim().length === 0 || (lane === "identity") !== (s.band === "identity")) continue;
-        if (lane === "hints" && hintWithheld(s.doc, this.tunables)) continue;
+        if (lane === "hints" && hintWithheld(withNewer(this.store, s.id, s.doc), this.tunables)) continue;
         docs.set(s.id, s.doc);
         sources.set(s.id, s.source);
         out.push(s);
@@ -1959,6 +1967,19 @@ export class Self {
     return none;
   }
 
+  /** On inside `withNamesAlone`: items said as short as they go (`briefing.ts#sayingLess`). */
+  private namesAlone = false;
+
+  /** What `make` composes with each item said as short as it goes: what a delivery short of room falls back on (2026-12-23). */
+  withNamesAlone<T>(make: () => T): T {
+    this.namesAlone = true;
+    try {
+      return make();
+    } finally {
+      this.namesAlone = false;
+    }
+  }
+
   private composeOnce(
     lanes: Lanes,
     docs: Map<string, ProseDoc>,
@@ -1976,11 +1997,12 @@ export class Self {
     const year = yearOf(req.at ?? this.store.today());
     const base: Resolve =
       req.omit === undefined
-        ? (id) => ({ ...resolved(id), year })
+        ? this.namesAlone ? sayingLess((id) => ({ ...resolved(id), year }), SAID_NAMES) : (id) => ({ ...resolved(id), year })
         : (id) => {
-            const { line: _line, hint: _hint, ...whole } = resolved(id);
+            const { line: _line, hint: _hint, said, ...whole } = resolved(id);
             const body = docs.get(id)?.body;
-            return { ...whole, ...(body === undefined ? {} : { hint: { text: body, cut: false } }), year };
+            const all = said === undefined ? undefined : { ...said.whole, cut: false };
+            return { ...whole, ...(body === undefined ? {} : { hint: { text: body, cut: false } }), ...(all === undefined ? {} : { said: { line: all, whole: all } }), year };
           };
     // An arriving occasion's due date, beside its learned one (2026-10-01).
     // A repeating one says how often, beside it (2026-10-09).
@@ -3632,7 +3654,7 @@ export class Self {
    * Either read throwing delivers nothing (fail closed): the bundle it was
    * reading for cannot be shown unread.
    */
-  wake(delivery?: WakeDelivery, assembled?: string, hintKeptOut?: (id: string) => boolean, dayForms?: () => readonly string[]): WakeResult {
+  wake(delivery?: WakeDelivery, assembled?: string, hintKeptOut?: (id: string) => boolean, dayForms?: () => readonly string[], comingUp?: (listed: readonly string[]) => readonly string[]): WakeResult {
     // A wake ASSEMBLED at session start (`assemble`, 2026-10-10) is delivered
     // in place of the published one, with the same preface and tense.
     let raw = assembled ?? this.publishedText();
@@ -3657,6 +3679,8 @@ export class Self {
           raw = day.text;
           dayLine = day.changed;
         }
+        // "Coming up" with what is ahead, on a host that asks for it (`counterpart-coming-up-lane.ts`, 2026-12-22).
+        if (comingUp !== undefined) raw = comingUpForReader(raw, comingUp);
       } catch (err) {
         this.emit("self.wake.reader.failed", undefined, { code: err instanceof Error ? err.name : "unknown" });
         raw = undefined;
@@ -3942,6 +3966,15 @@ export class Self {
     return loadEpisodeState(this.store, sessionId, d).state;
   }
 
+  /** The state a chapter is appended by. An entry the person deleted (held or erased) takes no more chapters: the state
+   *  forgets it, so the next one starts a new entry (2026-12-23). Read here, not in `episodeState`, so an undo before
+   *  any new chapter still finds the old entry the session's own. */
+  private openEntryState(sessionId: string, day: number): EpisodeState {
+    const state = this.episodeState(sessionId, day);
+    if (state.episodeId === null || !this.store.deniedIds().includes(state.episodeId)) return state;
+    return { ...state, episodeId: null, chapters: 0, ingestedKey: null, ingestedMemoryId: null, firstIngestDay: null };
+  }
+
   /** Pure: is a chapter due? No state advances, nothing is written. Reads the
    *  watermark `openChapter` would re-base to, so the two agree. */
   askDue(sessionId: string, substance: Substance, day?: number, opts: PaceOptions = {}): AskVerdict {
@@ -4052,7 +4085,7 @@ export class Self {
      *  episode's meta, and on the chapter's summary (2026-10-01; the copy
      *  until 2026-10-15). `summary`: the chapter's summary memory, in the
      *  session's own words (2026-10-15) — written once per chapter. */
-    opts: { day?: number; title?: string; happenedOn?: string; model?: string; scope?: string; about?: AboutMark; summary?: string; host?: string } = {},
+    opts: { day?: number; title?: string; happenedOn?: string; model?: string; scope?: string; about?: AboutMark; summary?: string; host?: string; newDayOpens?: boolean } = {},
   ): ChapterAppend {
     const d = opts.day ?? this.store.livedDay();
     if (sessionId.trim().length === 0) {
@@ -4080,7 +4113,7 @@ export class Self {
     // written into its heading moves whole to the head of the text, before
     // the gate, and keeps its first clause (`chapterTitleLine`). A later
     // chapter's title is not stored, so it is left as it came.
-    if (opts.title !== undefined && this.episodeState(sessionId, d).episodeId === null) {
+    if (opts.title !== undefined && this.openEntryState(sessionId, d).episodeId === null) {
       const line = chapterTitleLine(opts.title, text);
       if (line.title !== opts.title) {
         text = line.text;
@@ -4096,7 +4129,7 @@ export class Self {
       return { episodeId: null, chapter: 0, created: false, heading: false, reason: "gate-refused", copy: null, summary: null };
     }
     const gatedText = verdict.text ?? text;
-    const state = this.episodeState(sessionId, d);
+    const state = this.openEntryState(sessionId, d);
     // The calendar day the chapter is written on, in the person's own zone —
     // the heading prints it beside the lived day (owner, 2026-09-24).
     const append: Parameters<typeof appendChapter>[3] = {
@@ -4109,6 +4142,7 @@ export class Self {
     if (opts.scope !== undefined && opts.scope.length > 0) append.scope = opts.scope;
     if (opts.about !== undefined) append.about = opts.about;
     if (opts.host !== undefined && opts.host.length > 0) append.host = opts.host;
+    if (opts.newDayOpens === true) append.newDayOpens = true;
     const written = appendChapter(this.store, state, gatedText, append);
     // WHICH CHAPTER THIS IS, by place among the engine headings — the number
     // a summary carries and an address names (`epi_…#N`).
@@ -4694,10 +4728,14 @@ export class Self {
       standing?: { prefix: string; suffix: string };
       line?: string;
       hint?: HintLine;
+      said?: { line: SaidLine; whole: SaidLine };
       settles?: string;
     } = { statement: statement.length > 0 ? statement : id };
-    // "Might be relevant"'s own words for it (2026-12-23).
-    if (doc.body.trim().length > 0) out.hint = hintLine(doc, this.tunables);
+    // "Might be relevant"'s own words for it, and the other lists' (2026-12-23).
+    if (doc.body.trim().length > 0) {
+      out.hint = hintLine(doc, this.tunables);
+      out.said = saidOfDoc(withNewer(this.store, id, doc), statement, this.tunables.WAKE_LINE_BYTES);
+    }
     // What would settle it, while it is still open (S1, 2026-10-27).
     if (doc.meta["unresolved"] === true) {
       const settles = settlesWhenOf(doc.meta);
@@ -4943,4 +4981,24 @@ export function settledOver(store: Pick<Store, "contradictions" | "row">): Set<s
     return new Set();
   }
   return out;
+}
+
+const SAID = new WeakMap<ProseDoc, { readonly statement: string; readonly at: number; readonly said: { line: SaidLine; whole: SaidLine } }>();
+
+/**
+ * A memory as the composed lanes say it (`core/said-line.ts`, 2026-12-23): as a
+ * list item, its first paragraph when that is within `at` bytes, else its title
+ * or first line, with "…" for the rest (all of a short body instead cost a nearly
+ * full wake its last lines; one that carries a request is still said whole); as whole text, its first paragraph,
+ * however long. Kept per document: a render asks for the same ones many times.
+ */
+function saidOfDoc(doc: ProseDoc, statement: string, at: number): { line: SaidLine; whole: SaidLine } {
+  const had = SAID.get(doc);
+  if (had !== undefined && had.at === at && had.statement === statement) return had.said;
+  const said = {
+    line: saidLine(doc, { lead: Buffer.byteLength(statement) <= at ? statement : lineOf(doc), max: at }),
+    whole: saidLine(doc, { lead: statement, max: Buffer.byteLength(statement) + ASKS_BYTES }),
+  };
+  SAID.set(doc, { statement, at, said });
+  return said;
 }

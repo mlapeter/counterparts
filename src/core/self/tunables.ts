@@ -642,6 +642,15 @@ export const SELF_TUNABLES: SelfTunables = {
 export const WAKE_SHAPE_KEY = "self.wake_shape";
 
 /**
+ * "COMING UP" NAMES WHAT IS AHEAD (2026-12-22, an experiment; `CounterpartOptions.comingUpAhead`, hosted only): the
+ * next `NAMED` dated items, as far as `DAYS` calendar days out; the rest are counted. Three is what the shaped wake
+ * takes with spare room (`LATER_SHOWN_SPARE`); 60 days takes in "in a few weeks" and "next month". Both unmeasured.
+ * `READ`: the nearest ones ahead a wake or a lookup reads in full, whatever the store holds; past them a count is "at
+ * least". `LISTED`: the most of what is ahead a recall handle lists. What is due today or overdue is outside both.
+ */
+export const COMING_UP_AHEAD = { NAMED: 3, DAYS: 60, READ: 100, LISTED: 20 } as const;
+
+/**
  * EVERY LIMIT THE WAKE'S SHAPE SETS (`self.WAKE_SHAPE`, `core/counterpart-wake-shape.ts`),
  * each with its reason (Mike: list them, say why). Bytes are draft 5's judgment,
  * measured on six real days (wake-compare/round-4); counts are what its cold reader
@@ -651,6 +660,8 @@ export const WAKE_SHAPE_KEY = "self.wake_shape";
 export const WAKE_SHAPE_LIMITS = {
   /** Each section's first budget, before the one pass. Draft 5's table; Last night's is above its 350, which a 300-byte line and two titles passed on every case. "Since the last night" (WF1): a heading and three titles of about 90 bytes. */
   ROOM: { news: 350, folder: 1_300, elsewhere: 500, coming: 700, open: 500, yesterday: 600, night: 450 },
+  /** More of it for the "…" and id a line gained (2026-12-23, `said-line.ts`), about 27 bytes for each line these list; not when the section says its names alone. */
+  MARKS_ROOM: { news: 90, folder: 80, elsewhere: 100 },
   /** Coming up's room past its plain reminders: its door's line, so a plain reminder whole doesn't cost the door. */
   COMING_PAST_PLAIN: 80,
   /** Lead lines, and the bytes they may come to: five lines of about 120 characters, since a handoff is as often one paragraph as a list. */

@@ -477,7 +477,7 @@ describe("Today, elsewhere", () => {
     const text = m.lc.composeWake({ sessionId: B, scope: HERE, at: D2 }, BUDGET).text;
     const line = lineOf(text);
     expect(line).toBe(
-      `Today, elsewhere: ${place(THERE)} open since 08:02 (live) — "Why I bake before dawn" (${m.ids["named"]}), 3 memories: "WORKTITLE-oven-seven-offset" (${m.ids["worktitle"]}); ` +
+      `Today, elsewhere: ${place(THERE)} open since 08:02 (live) — "Why I bake before dawn" (${m.ids["named"]}), 3 memories: "WORKTITLE-oven-seven-offset …" (${m.ids["worktitle"]}); ` +
         `${place(YON)} 08:05–09:40, 1 memory.`,
     );
     // The newest chapter about me is the "About me" line's, and not named twice.

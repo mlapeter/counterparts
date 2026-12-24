@@ -50,6 +50,8 @@
  */
 import type { HintLine, LaneName, Ranked } from "./identity.js";
 import { byteLength } from "./identity.js";
+import { CONDITION_LINE, SAID_NAMES, SAID_SHORT } from "../said-line.js";
+import type { SaidLine } from "../said-line.js";
 import { shortDay, shortRange } from "../time.js";
 import { cutPhrase } from "../types.js";
 import type { SelfTunables } from "./tunables.js";
@@ -109,6 +111,7 @@ export {
   arrivingTense,
   dayLineForReader,
   groupDigits,
+  comingUpForReader,
   hintsForReader,
   prefaceLine,
   readSentinel,
@@ -733,6 +736,12 @@ export function countedLanes(text: string): Partial<Record<LaneName, number>> {
       out.horizon = Number(late[1]) + Number(late[2] ?? 0);
       continue;
     }
+    // "Coming up" counting what is ahead (`aheadMoreLine`, 2026-12-22): every number in it.
+    const ahead = AHEAD_MORE_LINE.exec(line);
+    if (ahead !== null) {
+      out.horizon = Number(ahead[1] ?? 0) + Number(ahead[2]) + Number(ahead[3] ?? 0);
+      continue;
+    }
     // A count with no ids (WK1, 2026-10-30): `(4 more coming up; recall "still open" lists them)`, `(3 more on how I work)`.
     const bare = new RegExp(`^\\((\\d+) more (.+?)(?:; ${escapeRe(HANDLE_WORDS)})?\\)$`).exec(line);
     const bareLane = bare === null ? undefined : byNoun.get(bare[2] ?? "");
@@ -783,6 +792,57 @@ export const COLLAPSED_WORDS = "no room to list them in this wake";
  */
 export const NONE_TODAY_WORDS = "none due today";
 
+/**
+ * "COMING UP" COUNTING WHAT IS AHEAD (`counterpart-coming-up-lane.ts`, 2026-12-22): what it leaves unnamed, within the
+ * look-ahead of `days` and after it (`far`, the nearest on `nearest`). `rest`: later ones exist that weren't read, so the
+ * last count is "at least". `whole`: the handle lists them all; else it lists the nearest `listed`. `countedLanes` and
+ * `collapsedLane` read these back.
+ */
+export interface AheadCounted {
+  readonly late: number;
+  readonly more: number;
+  readonly far: number;
+  readonly nearest: string;
+  readonly days: number;
+  readonly rest: boolean;
+  readonly whole: boolean;
+  readonly listed: number;
+}
+const AT_LEAST = "at least ";
+const HANDLE_NEAREST = `recall "${STILL_OPEN_HANDLE}" lists the nearest`;
+
+/** The line under the lane's items; null when nothing is left to count. */
+export function aheadMoreLine(c: AheadCounted): string | null {
+  const least = c.rest ? AT_LEAST : "";
+  const within = `in the next ${String(c.days)} days`;
+  const ahead =
+    c.far === 0
+      ? c.more === 0
+        ? c.rest ? "there may be more later" : null
+        : `${least}${String(c.more)} more ${MORE_NOUN.horizon}`
+      : c.more === 0
+        ? `${least}${String(c.far)} more after the next ${String(c.days)} days, the nearest ${c.nearest}`
+        : `${String(c.more)} more ${within}, and ${least}${String(c.far)} after that, the nearest ${c.nearest}`;
+  const said = [...(c.late === 0 ? [] : [`${String(c.late)} more ${OVERDUE_WORD}`]), ...(ahead === null ? [] : [ahead])];
+  return said.length === 0 ? null : `(${said.join(", ")}; ${aheadHandle(c)})`;
+}
+
+/** The lane as one line, when all it holds is past the look-ahead. */
+export function noneAheadLine(c: AheadCounted): string {
+  return `${laneHeading("horizon")} ${c.rest ? AT_LEAST : ""}${String(c.far)} — none in the next ${String(c.days)} days, the nearest ${c.nearest}; ${aheadHandle(c)}`;
+}
+
+function aheadHandle(c: AheadCounted): string {
+  return c.whole ? HANDLE_WORDS : `${HANDLE_NEAREST} ${String(c.listed)}`;
+}
+
+/** The two lines above, read back. */
+const AHEAD_HANDLE_RE = `; (?:${escapeRe(HANDLE_WORDS)}|${escapeRe(HANDLE_NEAREST)} \\d+)`;
+const NONE_AHEAD_LINE = new RegExp(`^ (?:${AT_LEAST})?\\d+ — none in the next \\d+ days, the nearest [^;]+${AHEAD_HANDLE_RE}$`);
+const AHEAD_MORE_LINE = new RegExp(
+  `^\\((?:(\\d+) more ${OVERDUE_WORD}, )?(?:${AT_LEAST})?(\\d+) more (?:${MORE_NOUN.horizon}|(?:in|after) the next \\d+ days(?:, and (?:${AT_LEAST})?(\\d+) after that)?, the nearest [^;]+)${AHEAD_HANDLE_RE}\\)$`,
+);
+
 export function collapsedLine(lane: LaneName, ids: readonly string[], counted?: HorizonCounted): string {
   const later = counted?.horizonLater;
   const none = lane === "horizon" && later !== undefined && ids.length > 0 && ids.every((id) => later.includes(id));
@@ -809,6 +869,7 @@ export function collapsedLane(line: string): LaneName | null {
       if (!line.startsWith(`${heading} `)) continue;
       // Before WK1 `…; recall ids …`; since, the handle's words or the count alone, then any parked.
       if (new RegExp(`^ \\d+ — (?:${COLLAPSED_WORDS}|${NONE_TODAY_WORDS}(?:, \\d+ ${OVERDUE_WORD})?)(?:; recall ids|; ${escapeRe(HANDLE_WORDS)}(?: · \\d+ ${PARKED_WORDS})?$|$)`).test(line.slice(heading.length))) return lane;
+      if (lane === "horizon" && NONE_AHEAD_LINE.test(line.slice(heading.length))) return lane;
       // "Still open" carrying nothing, its parked counted (`parkedLine`, P2b).
       if (lane === "threads" && new RegExp(`^ ${NOTHING_CURRENT_WORDS} · \\d+ ${PARKED_WORDS} `).test(line.slice(heading.length))) return lane;
     }
@@ -951,6 +1012,14 @@ export interface Resolved {
    * by that lane alone; absent, the lane prints as the others do.
    */
   readonly hint?: HintLine;
+  /**
+   * WHAT THE OTHER LISTS PRINT OF IT (2026-12-23, `core/said-line.ts`): `line`
+   * as a list item, `whole` where whole text is meant (the core list, a reminder
+   * due that day, an item the leftover room upgraded). Each says when it leaves
+   * something out, and keeps a request about who may be told with the words.
+   * Absent: `statement` and `line` as they are.
+   */
+  readonly said?: { readonly line: SaidLine; readonly whole: SaidLine };
   /**
    * WHAT WOULD SETTLE AN OPEN ITEM (2026-10-27, S1): its `meta.settlesWhen`,
    * read only while it is still open. "Still open" and "Coming up" print it
@@ -1317,6 +1386,7 @@ export function datePrefix(r: Resolved): string {
 export function elementLine(item: Ranked, resolve: Resolve): string {
   const r = resolve(item.id);
   const standing = r.standing?.prefix ?? "";
+  const said = saidOf(item, r);
   // A "COMING UP" ITEM CARRIES ITS OWN ID, whole as well as a line
   // (2026-10-20, Mike's ask from ~/random): a recurring reminder printed
   // whole showed only its earlier occurrence's id — "(earlier: [mem_…])" —
@@ -1324,6 +1394,8 @@ export function elementLine(item: Ranked, resolve: Resolve): string {
   // to close it. The id goes before the standing's pointer, as a line's does.
   const statement = item.lane === "hints" && r.hint !== undefined
     ? r.hint.cut ? lineText(item.id, { ...r, line: r.hint.text }) : flatten(r.hint.text)
+    : said !== null
+    ? said.cut || (item.lane === "horizon" && HORIZON_OWN_ID) ? lineText(item.id, { ...r, line: said.text }) : flatten(said.text)
     : asLine(item, r)
     ? lineText(item.id, r)
     : item.lane === "horizon" && HORIZON_OWN_ID
@@ -1337,7 +1409,7 @@ export function elementLine(item: Ranked, resolve: Resolve): string {
   // statement does not, and a standing qualifier would come between.
   const learned = (r.learnedOn ?? "").trim();
   if (standing === "" && learned !== "" && date === `${shortOrWhole(learned, r.year)}${DATE_SEP}` && statement.startsWith(learned)) date = "";
-  const settles = item.lane === "threads" || item.lane === "horizon" ? settlesTail(r.settles) : "";
+  const settles = item.lane === "threads" || item.lane === "horizon" ? (said?.text === CONDITION_LINE ? "" : settlesTail(r.settles)) : "";
   return `- ${date}${standing}${statement}${r.standing?.suffix ?? ""}${settles}`;
 }
 
@@ -1383,7 +1455,19 @@ export function settlesTail(settles: string | undefined): string {
  */
 export function asLine(item: Ranked, r: Resolved): boolean {
   if (item.lane === "hints" && r.hint !== undefined) return r.hint.cut;
+  if (r.said !== undefined) return r.said.line.cut && !wholeText(item);
   return r.line !== undefined && item.lane !== "identity" && item.due !== true && item.whole !== true;
+}
+
+/** Is this item printed as whole text rather than as a line? */
+function wholeText(item: Ranked): boolean {
+  return item.lane === "identity" || item.due === true || item.whole === true;
+}
+
+/** What a list other than the hints prints of an item, when the resolver says (`Resolved.said`). */
+function saidOf(item: Ranked, r: Resolved): SaidLine | null {
+  if (r.said === undefined || item.lane === "hints") return null;
+  return wholeText(item) ? r.said.whole : r.said.line;
 }
 
 /**
@@ -1632,7 +1716,7 @@ function saysAllOf(base: BriefingResult, out: BriefingResult): boolean {
  * line the trim popped, so it is neither counted nor recorded as trimmed. With
  * none to fill, this is `renderLanes`.
  */
-export function render(
+function renderFilled(
   lanes: Kept & { readonly overflow?: Partial<Record<LaneName, readonly string[]>> },
   req: BriefingRequest,
   resolve: Resolve,
@@ -1647,6 +1731,45 @@ export function render(
     if (out.bytes <= out.budgetBytes - t.HINTS_FILL_LEAVES && saysAllOf(base, out)) return out;
   }
   return base;
+}
+
+/** A resolver that says less of each item: a long request as the neutral line (`SAID_SHORT`), and the rest as they were, unmarked (`SAID_NAMES`). */
+export function sayingLess(resolve: Resolve, level: number): Resolve {
+  const short = (s: SaidLine): SaidLine => (s.held && byteLength(s.text) > byteLength(CONDITION_LINE) ? { text: CONDITION_LINE, cut: true, held: true } : s);
+  return (id) => {
+    const r = resolve(id);
+    if (r.said === undefined) return r;
+    const { said, ...rest } = r;
+    if (said.line.held || said.whole.held) return { ...rest, said: { line: short(said.line), whole: short(said.whole) } };
+    return level === SAID_NAMES ? rest : r;
+  };
+}
+
+const saysYesterday = (r: BriefingResult): boolean => r.text.split("\n").some((l) => l.startsWith("Yesterday"));
+
+/** Does `a` list as many items in every lane as `b`, on the same rung of the page, and carry the lines beside them that `b` does? */
+export function listsAsMany(a: BriefingResult, b: BriefingResult): boolean {
+  const lanes = Object.keys(b.kept) as LaneName[];
+  return a.page?.rung === b.page?.rung && lanes.every((k) => a.kept[k].length >= b.kept[k].length) && (a.elsewhere !== undefined || b.elsewhere === undefined) && (saysYesterday(a) || !saysYesterday(b));
+}
+
+/**
+ * The composition (`renderFilled`), and NO ITEM LOST TO A LONGER LINE (2026-12-23):
+ * what a line leaves out is said (`Resolved.said`) while that costs no item; were
+ * one trimmed for it, the lines say less, a step at a time, as the wake's shape does.
+ */
+export function render(
+  lanes: Kept & { readonly overflow?: Partial<Record<LaneName, readonly string[]>> },
+  req: BriefingRequest,
+  resolve: Resolve,
+  t: SelfTunables,
+): BriefingResult {
+  const out = renderFilled(lanes, req, resolve, t);
+  if (out.trimmed.length === 0 && (req.elsewhere === undefined || out.elsewhere !== undefined) && (req.yesterday === undefined || saysYesterday(out))) return out;
+  const names = renderFilled(lanes, req, sayingLess(resolve, SAID_NAMES), t);
+  if (listsAsMany(out, names)) return out;
+  const short = renderFilled(lanes, req, sayingLess(resolve, SAID_SHORT), t);
+  return listsAsMany(short, names) ? short : names;
 }
 
 /**
@@ -2037,7 +2160,7 @@ function renderLanes(
         pressure: composed.bytes >= budgetBytes * t.BUDGET_PRESSURE,
         overBudget: !fits,
         ...(away === undefined ? {} : { elsewhere: away }),
-        lined: LANE_ORDER.flatMap((lane) => kept[lane].filter((r) => asLine(r, resolve(r.id))).map((r) => r.id)),
+        lined: LANE_ORDER.flatMap((lane) => kept[lane].filter((r) => asLine(r, resolve(r.id)) || saidOf(r, resolve(r.id))?.cut === true).map((r) => r.id)),
         page:
           identity.page === null
             ? null

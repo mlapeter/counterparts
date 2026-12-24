@@ -25,6 +25,8 @@ import type { ProseDoc, ReadOnlyStore, Store, WakeDisplayRow } from "../store/in
 import type { SelfTunables } from "./tunables.js";
 import { craftBornDay, isCraft, isWorkMemory } from "./work.js";
 import { headOf } from "../recall/standing.js";
+import { sharingAsks } from "../said-line.js";
+import type { SaidSource } from "../said-line.js";
 import { limitsSharing } from "../excerpt.js";
 import { lineOf } from "../fit/index.js";
 import { TUNABLES as SLEEP_TUNABLES } from "../sleep/tunables.js";
@@ -557,20 +559,24 @@ export function hintLine(doc: Pick<ProseDoc, "title" | "body">, t: Pick<SelfTuna
  * list of English phrases: another wording, or language, gets the "…" and the
  * id alone. Every road to the lane asks this. Pure.
  */
-export function hintWithheld(doc: Pick<ProseDoc, "title" | "body">, t: Pick<SelfTunables, "WAKE_LINE_BYTES">): boolean {
+export function hintWithheld(doc: Pick<ProseDoc, "title" | "body"> & SaidSource, t: Pick<SelfTunables, "WAKE_LINE_BYTES">): boolean {
   const title = limitsSharing(oneLine(doc.title));
   const { text, cut } = hintLine(doc, t);
+  if (doc.newer !== undefined && sharingAsks(doc).length > 0) return true;
   return cut ? title || limitsSharing(oneLine(doc.body)) : title && !limitsSharing(text);
 }
 
+/** A memory's words with its newer versions' beside them (`recall/standing.ts#withNewer`). */
+type Newer = (id: string, doc: ProseDoc) => ProseDoc & SaidSource;
+
 /** `sorted` less those `hintWithheld` keeps out, asked only until `max` are taken: the rest are the lane's overflow, by id. */
-function showable(sorted: readonly Ranked[], docs: ReadonlyMap<string, ProseDoc>, max: number, t: SelfTunables): Ranked[] {
+function showable(sorted: readonly Ranked[], docs: ReadonlyMap<string, ProseDoc>, max: number, t: SelfTunables, newer: Newer): Ranked[] {
   const out: Ranked[] = [];
   let i = 0;
   for (; i < sorted.length && out.length < max; i++) {
     const r = sorted[i] as Ranked;
     const doc = docs.get(r.id);
-    if (doc === undefined || !hintWithheld(doc, t)) out.push(r);
+    if (doc === undefined || !hintWithheld(newer(r.id, doc), t)) out.push(r);
   }
   return [...out, ...sorted.slice(i)];
 }
@@ -584,14 +590,14 @@ function showable(sorted: readonly Ranked[], docs: ReadonlyMap<string, ProseDoc>
  * the newest first on a tie, never one below `REACH`, which no ambient channel
  * shows. The floor and the fade are as they were.
  */
-function youngFill(below: readonly Scanned[], room: number, t: SelfTunables): Ranked[] {
+function youngFill(below: readonly Scanned[], room: number, t: SelfTunables, newer: Newer): Ranked[] {
   if (room <= 0) return [];
   const sorted = below
     .filter((s) => s.strength >= PHYSICS_TUNABLES.REACH)
     .map((s) => ({ s, r: { ...rankedAs(s, "hints", hintReading(s.physics, s.display, s.day ?? s.doc.bornDay, t)), fill: true } }))
     .sort((a, b) => b.r.strength - a.r.strength || b.r.bornDay - a.r.bornDay || (b.s.createdAt ?? 0) - (a.s.createdAt ?? 0) || byContentThenId(a.r, b.r))
     .map((x) => x.r);
-  return showable(sorted, new Map(below.map((s) => [s.id, s.doc])), room, t).slice(0, room);
+  return showable(sorted, new Map(below.map((s) => [s.id, s.doc])), room, t, newer).slice(0, room);
 }
 
 /** One scanned memory as a line of `lane` — the shape `rankLanes` gives it.
@@ -707,6 +713,8 @@ export function rankLanes(
   t: SelfTunables,
   opts: {
     readonly settledOver?: ReadonlySet<string>;
+    /** What a newer version asks holds for the older one's hint too. */
+    readonly newer?: Newer;
     readonly coveredByPage?: ReadonlySet<string>;
     readonly workAtDelivery?: boolean;
     /** The lived day craft started travelling (`work.ts#craftSince`); absent: none travels. */
@@ -853,8 +861,9 @@ export function rankLanes(
   const shownFlags = Math.min(rotated.length, t.RECONSIDERING_MAX);
   threads.unshift(...rotated.slice(0, shownFlags));
   const flagsWaiting = rotated.slice(shownFlags).map((r) => r.id);
-  const hints = showable(warm.sort(byHint), warmDocs, t.HINTS_MAX, t);
-  hints.push(...youngFill(below, t.HINTS_MAX - hints.length, t));
+  const newer = opts.newer ?? ((_id, doc) => doc);
+  const hints = showable(warm.sort(byHint), warmDocs, t.HINTS_MAX, t, newer);
+  hints.push(...youngFill(below, t.HINTS_MAX - hints.length, t, newer));
 
   const past = (lane: readonly Ranked[], cap: number): string[] => lane.slice(cap).map((r) => r.id);
   return {
