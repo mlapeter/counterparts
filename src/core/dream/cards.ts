@@ -827,10 +827,10 @@ function renderCards(ctx: CardsContext, b: CardsBundle, night: Night, beside: Be
     if (r.over?.sure === false) {
       const what = r.over.how === "died" ? "DIED" : "ENDED";
       const told = tellsOf(store, p.id);
-      const back = 'Say `ended` "no" only by naming, in `endedFrom`, a newer memory that plainly shows them living these days (they rang today, came for dinner last night), or in which it is taken back as a mistake; after a parting, that they are together again. Missing them, what they were like or used to do, or what others did, is not that. If you aren\'t sure, leave `ended` out: nothing on this card is shown, and you are asked again.';
+      const back = 'To bring them back, see `ended` "no" in your instructions: it must name its reason. If you aren\'t sure, leave `ended` out.';
       if (r.over.how === "held") lines.push(`HELD: a memory about them was erased, and nothing on this card is shown. If a memory tells of an ending, say so. ${back}`);
       else if (r.over.known === true) lines.push(`HAD ${what}, as it was told, but ${told.length === 0 ? "the memory that told it is gone" : "the memory that told it was changed"}. Nothing on this card is shown. Say again if it is so (\`ended\`). ${back}${told.length === 0 ? "" : " Or name what it says now, if that plainly takes it back:"}`);
-      else lines.push(`MAY HAVE ${what}, or it may be about someone else, or nothing of the kind: nothing on this card is shown until you say. If it is so, say \`ended\`. If you have read one of these whole and it plainly tells of no such thing, say \`ended\` "no" and name it in \`endedFrom\`; each one you don't name still holds. ${back}`);
+      else lines.push(`MAY HAVE ${what}, or it may be about someone else, or nothing of the kind: nothing on this card is shown until you say. If it is so, say \`ended\`. If one of these, read whole, plainly tells of no such thing, name it with "no"; each one you don't name still holds. ${back}`);
       for (const id of told) {
         const row = store.row(id);
         lines.push(`- ${id} | ${seen.has(id) ? "told in confidence: see above" : wholeTell(night, id) === null ? "can't be shown tonight" : `${row?.learned_on ?? "no date"} | ${wholeTell(night, id) as string}`}`);
@@ -1085,11 +1085,12 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
         const left = Object.keys(causes).filter((x) => !settled.includes(x));
         const none = atOf(shown.shown.filter((x) => looks(x) !== null && named.includes(x)));
         if (was === null || was.how === "no") r = { ...r, over: { ...answered(was), how, sure: true, at: { ...(was?.at ?? {}), ...none } } };
-        else if (back || (settled.length > 0 && left.length === 0)) r = { ...r, over: { ...answered(was), how, sure: true, at: { ...causes, ...none, ...(back ? Object.fromEntries(tellings.map((m) => [m.id, m.hash])) : {}) } } };
+        // What was erased before any night read it can't be found harmless: only something newer lifts that.
+        else if (back || (settled.length > 0 && left.length === 0 && (was.heldAt === undefined || was.known === true))) r = { ...r, over: { ...answered(was), how, sure: true, at: { ...causes, ...none, ...(back ? Object.fromEntries(tellings.map((m) => [m.id, m.hash])) : {}) } } };
         else if (settled.length > 0) {
           const { asked: _again, asks: _times, ...held } = was;
-          r = { ...r, over: { ...held, at: Object.fromEntries(left.map((x) => [x, causes[x] as string | number])), cleared: { ...(was.cleared ?? {}), ...atOf(settled) } } };
-          refused.push(`${id}: ended "no": still held by ${left.join(", ")}`);
+          r = { ...r, over: { ...held, ...(left.length === 0 ? { how: "held" as const } : {}), at: Object.fromEntries(left.map((x) => [x, causes[x] as string | number])), cleared: { ...(was.cleared ?? {}), ...atOf(settled) } } };
+          refused.push(`${id}: ended "no": still held by ${left.length === 0 ? "a memory since erased" : left.join(", ")}`);
         } else refused.push(`${id}: ended "no": name in endedFrom what you read whole that tells of no loss, or a newer memory that plainly shows them living, or together again; still held`);
       } else if (how !== null) {
         const again_ = was?.known === true && was.how === how;

@@ -1469,6 +1469,8 @@ describe("what releases someone, and what never does", () => {
     ["a no by talk of them", "", says("We talked of Wennick until late.")],
     ["a no by something newer they did", "died", says("Wennick rang from the ferry this morning.")],
     ["a no by the owner taking it back", "died", says("False alarm: Wennick didn't die, I got that wrong.")],
+    ["a no by a mistake owned to, with the death in it", "", says("I got the day wrong: they said Wennick is fine on Monday, and he died on Tuesday.")],
+    ["a harmless line since, named and found no loss", "", says("Wennick's brass band killed it at the recital.")],
     ["a no by a dream of them", "", says("I dreamed Wennick rang me this morning.")],
     ["a no by being together again", "parted", says("Wennick and I are back together.")],
     ["read as not a person, and as one again", "", async (h) => {
@@ -1561,6 +1563,7 @@ describe("what releases someone, and what never does", () => {
   test("a death told before there was any card, that no night was shown: the new card waits", async () => {
     switchOn();
     await remember("Wennick was in the ward again.");
+    clock += 60_000;
     await remember("He died at four in the afternoon, with the window open.");
     nextDay();
     const id = person("Wennick");
@@ -1586,6 +1589,11 @@ describe("what releases someone, and what never does", () => {
     const said = await command("person-cards-show");
     expect(said).toContain("told in confidence");
     expect(said).not.toContain("changed or deleted");
+    expect(card(h.id)).toBeNull();
+    // Nor after another night, with the confidence off the end of its list.
+    nextDay();
+    await night(() => ({ people: [] }));
+    expect(await command("person-cards-show")).not.toContain("changed or deleted");
     expect(card(h.id)).toBeNull();
   });
 
