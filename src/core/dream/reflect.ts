@@ -320,7 +320,7 @@ export const REFLECT_TUNABLES = {
  * reflection's page names the lines it takes out, as day's end's does.
  */
 const REFLECT_SET_DOWN =
-  'In page.setDown, account for EVERY sentence of the page as it stood that you removed or changed, word for word as it was, each with a short why that says which: "reworded" (its point is still on the page in other words), "folded into <the line that carries it now>", or set down ("retired by <the newer ruling>", "no longer lived", "room"). Your account is trusted as given. One gone that you leave out is recorded anyway, as set down unnamed, and every set-down line is kept as a memory, so taking one out loses nothing.';
+  'In page.setDown, account for EVERY sentence of the page as it stood that you removed or changed, word for word as it was, each with a short why that says which: "reworded" (its point is still on the page in other words), "folded into <the line that carries it now>", or set down ("retired by <the newer ruling>", "no longer lived", "room"). Your account is trusted as given. One gone that you leave out is recorded anyway, as set down unnamed, and every set-down line is kept as a memory, so taking one out loses nothing. If somebody asked for a line to go, add `onRequest: true` to its entry.';
 
 /**
  * WHAT THE REFLECTION IS ASKED FOR ITS OWN LINE (NL1, 2026-10-30): the last
@@ -714,7 +714,7 @@ export interface ReflectContext {
       /** What the page rests on, whole and per passage (2026-10-20, `self/page.ts#PAGE_META_TRACE`). */
       trace?: { cites: readonly string[]; claims?: readonly { text: string; cites: readonly string[] }[] };
       /** What it sets down (PG1): the lines and a why each; `skill` (PS1) when a practice moves to a skill memory. */
-      setDown?: readonly { line: string; why: string; skill?: string }[];
+      setDown?: readonly { line: string; why: string; skill?: string; onRequest?: boolean }[];
     },
   ) =>
     /** `setDown`: what the door recorded as set down, said (`self/set-down.ts#setDownNote`), or null. */
@@ -757,7 +757,7 @@ export interface ReflectFinish {
     /** Cites per passage (2026-10-20): a sentence or a few, as on the page, and the ids it rests on. */
     readonly claims?: readonly { readonly text?: string; readonly cites?: readonly string[] }[] | null;
     /** What it sets down (PG1, 2026-11-09, `self/set-down.ts`): lines of the page as it stood, taken out and kept nowhere else on it, each with a short why. */
-    readonly setDown?: readonly { readonly line?: string; readonly why?: string; readonly skill?: string }[] | null;
+    readonly setDown?: readonly { readonly line?: string; readonly why?: string; readonly skill?: string; readonly onRequest?: boolean }[] | null;
   } | null;
   readonly feelings?: readonly {
     readonly id?: string;
@@ -1840,7 +1840,7 @@ export class Reflections {
           // WHAT IT SETS DOWN (PG1): checked by the door against the sentence diff.
           setDown: (input.page?.setDown ?? []).flatMap((s) =>
             typeof s?.line === "string" && s.line.trim().length > 0
-              ? [{ line: s.line.trim(), why: typeof s.why === "string" ? s.why.trim() : "", ...(typeof s.skill === "string" && s.skill.trim().length > 0 ? { skill: s.skill.trim() } : {}) }]
+              ? [{ line: s.line.trim(), why: typeof s.why === "string" ? s.why.trim() : "", ...(typeof s.skill === "string" && s.skill.trim().length > 0 ? { skill: s.skill.trim() } : {}), ...(s.onRequest === true ? { onRequest: true } : {}) }]
               : [],
           ),
         });

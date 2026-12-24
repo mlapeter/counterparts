@@ -289,6 +289,7 @@ export function asksStillOpen(question: string): boolean {
 import { BRIEFING_KEY, markWakeBehind, openCarry, openSettlesCounts, STILL_OPEN_HANDLE, WAKE_BUILD_KEY } from "../../core/self/index.js";
 import { chaseSidebarStatus } from "../sidebar-chase.js";
 import type { PageWriterMode } from "../../core/self/index.js";
+import { holding } from "../../core/person-hold.js";
 import { canonicalToolName, toolDefinitions, toolSpec, withCards } from "./tools.js";
 import type { ToolSpec } from "./tools.js";
 import { CHECK_LOG_LINE, transcriptsAsk, transcriptsRecall, withTranscripts } from "./transcripts.js";
@@ -300,7 +301,7 @@ import { remindersGoing, stillSaid } from "../../core/other-words.js";
 import { DELETED_HANDLE, heldList, heldWakeLine, holdForRemoval, releaseHold, removalRefusal } from "../../core/removal-hold.js";
 import { mentionCount, mentionPlaces, mentionWords, undoMentionWords } from "../../core/self/mentions.js";
 import { titleCutWords } from "../../core/self/deleted-titles.js";
-import { SET_DOWN_HANDLE, lineOnPage, preparePage, readSetDowns } from "../../core/self/set-down.js";
+import { SET_DOWN_HANDLE, lineOnPage, noteAskedOffOpened, preparePage, readSetDowns } from "../../core/self/set-down.js";
 import { nominateStory } from "../../core/self/stories.js";
 import { SET_DOWN_LIMITS } from "../../core/self/tunables.js";
 import { REMOVAL_HOLD_MS } from "../../core/store/index.js";
@@ -823,7 +824,7 @@ export class McpServer {
         // server is `small` AND serves Claude Code or Codex (`writer-tier.ts`).
         const tier = withWriterTier(this.writerTier, this.host);
         // The person cards' child alone is served the `cards` phase: every other list is as it was.
-        const served = (this.env[NIGHT_CHILD_ENV] ?? "").trim() === "cards" ? (spec: ToolSpec): ToolSpec => tier(withCards(spec)) : tier;
+        const served = (this.env[NIGHT_CHILD_ENV] ?? "").trim() === "cards" ? (spec: ToolSpec): ToolSpec => tier(withCards(spec, holding(this.counterpart.store))) : tier;
         const tools = toolDefinitions(this.host, this.transcriptsOffered() ? (spec) => served(withTranscripts(spec)) : served);
         this.emit("mcp.tools.list", undefined, { tools: tools.length });
         return success(id, { tools });
@@ -1252,7 +1253,7 @@ export class McpServer {
       case "remember":
         return this.rememberTool(args);
       case "recall":
-        return this.withHeldNotice(await this.recallTool(args));
+        return this.withHeldNotice(this.noteOpened(await this.recallTool(args)));
       case "status":
         return this.statusTool();
       case "session_end":
@@ -3399,6 +3400,26 @@ export class McpServer {
     const fenced = this.counterpart.fenceNight(this.folderOn());
     const told = this.counterpart.store.toldIds();
     return told.length === 0 ? fenced : new Set([...fenced, ...told]);
+  }
+
+  /** An opening couldn't be recorded: a day this server tells can't be said to be without it. */
+  private askedOffUnknown = false;
+
+  /**
+   * RECALL HANDED OVER A LINE SOMEBODY ASKED OFF THE PAGE (2026-12-23): recorded
+   * whoever asked and by whichever door, so day's end's summary is held when its
+   * writer read one (`self/set-down.ts#openedAskedOff`).
+   */
+  private noteOpened(out: ToolResult): ToolResult {
+    if (this.observer) return out;
+    try {
+      const key = this.seenKey();
+      const night = this.nightReading() || (this.env[NIGHT_CHILD_ENV] ?? "").trim().length > 0;
+      noteAskedOffOpened(this.counterpart.store, JSON.stringify(out.structuredContent), { session: key === UNBOUND_SESSION ? "" : key, night, at: this.nowFn() });
+    } catch {
+      this.askedOffUnknown = true;
+    }
+    return out;
   }
 
   private nightReading(): boolean {

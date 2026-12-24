@@ -519,7 +519,7 @@ export interface RecallDecision {
   /**
    * AGED CHAPTERS (FD1 step 5, 2026-11-07): chapters and frozen full copies
    * this ambient turn left out because their latest chapter is
-   * `LAST_HERE_LIFE_DAYS` or more lived days old (`activate.ts#journalAged`).
+   * `JOURNAL_FOOTNOTE_DAYS` or more lived days old (`activate.ts#journalAged`).
    * A named skip, counted like below-reach. 0 on a turn that read nothing.
    */
   readonly journalAged: number;
@@ -1038,6 +1038,7 @@ export class Recall {
           shown: [...gated.surfaced, ...gated.footnotes].map((c) => c.id).filter((id) => lt3p === null || !lt3p.picks.includes(id)),
           candidates,
           verdicts: gated.verdicts,
+          journalDays: this.tunables.JOURNAL_FOOTNOTE_DAYS,
           ...(turn.namedClosed === undefined ? {} : { closed: turn.namedClosed }),
         })
       : new Map<string, FoldLead>();

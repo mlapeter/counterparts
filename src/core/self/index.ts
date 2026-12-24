@@ -209,7 +209,7 @@ import type { SelfTunables } from "./tunables.js";
 import { calendarDate } from "./calendar.js";
 import { daySpan, isDay, yearOf } from "../time.js";
 import { markWakeBehind } from "./behind.js";
-import { recordSetDowns, setDownsTouched } from "./set-down.js";
+import { openedAskedOff, recordSetDowns, setDownHolds, setDownsTouched } from "./set-down.js";
 import { PAGE_CORE_HEADING, claimKey, coreBytes, coreClaims, cutSentences, pageClaims } from "./page.js";
 import { pendingKeys } from "./mentions.js";
 import type { SetDownNamed, SetDownRecord, SetDownTouched } from "./set-down.js";
@@ -1106,7 +1106,7 @@ export function namedSetDowns(raw: unknown): SetDownNamed[] {
     // PS1: a practice moved to a skill memory carries its words in `skill`.
     const skill = (e as Record<string, unknown>)["skill"];
     if (typeof line !== "string" || line.trim().length === 0) return [];
-    return [{ line: line.trim(), why: typeof why === "string" ? why.trim() : "", ...(typeof skill === "string" && skill.trim().length > 0 ? { skill: skill.trim() } : {}) }];
+    return [{ line: line.trim(), why: typeof why === "string" ? why.trim() : "", ...(typeof skill === "string" && skill.trim().length > 0 ? { skill: skill.trim() } : {}), ...((e as Record<string, unknown>)["onRequest"] === true ? { onRequest: true } : {}) }];
   });
 }
 
@@ -3076,7 +3076,7 @@ export class Self {
     journal?: WriterJournal;
     /** Day's end's block (2026-10-23, `self.DAYS_END_INPUT`): the memories with their ids, the moment named. */
     daysEnd?: boolean;
-    /** PG1: the set-downs to offer back, read once by a caller that builds this block more than once. Absent: read here. */
+    /** PG1: the set-downs to name, read once by a caller that builds this block more than once. Absent: read here. */
     setDownsBack?: readonly SetDownTouched[];
   }): WriterInput {
     const day = opts.day ?? this.store.livedDay();
@@ -3147,7 +3147,12 @@ export class Self {
     /** Day's end's day summary (2026-10-23, lane D2), and the memory ids it rests on. */
     summary?: string;
     summaryCites?: readonly string[];
+    /** The writer cited a set-down line, may have opened one asked off, or an earlier row found the summary not apart: never marked. */
+    drewOnSetDown?: boolean;
   }): boolean {
+    const summary = (run.summary ?? "").trim();
+    const claimed = summary.length === 0 ? 0 : (this.pageWriterRuns({ about: run.about }).find((r) => r.outcome === "asked")?.at ?? 0);
+    const apart = summary.length > 0 && run.drewOnSetDown !== true && !openedAskedOff(this.store, run.session ?? "", claimed) && setDownHolds(this.store, run.about, summary) === null;
     const day = run.day ?? this.store.livedDay();
     const payload = {
       about: run.about,
@@ -3166,6 +3171,7 @@ export class Self {
       ...(run.session === undefined || run.session.length === 0 ? {} : { session: run.session }),
       ...(run.run === undefined || run.run.length === 0 ? {} : { run: run.run }),
       ...(run.summary === undefined || run.summary.trim().length === 0 ? {} : { summary: run.summary, summaryCites: [...(run.summaryCites ?? [])] }),
+      ...(summary.length === 0 ? {} : { apart: apart ? hashText(summary) : "no" }),
     };
     if (this.observer) {
       this.emit("self.observer.standdown", undefined, { site: "recordPageWriterRun" });

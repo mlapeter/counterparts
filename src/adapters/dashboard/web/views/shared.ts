@@ -148,9 +148,16 @@ export function absenceFor(count: number, everAsked: boolean): string | null {
 }
 
 /** Live memories, journal and schema rows excluded. The number the console
- *  prints after `Memories:`, and the number every surface here must agree on. */
+ *  prints after `Memories:`, and the number every surface here must agree on.
+ *  COUNTED, NOT WALKED (2026-12-23): the rows `census` would list, by id, less
+ *  the ones deleted in a chat and on their hold. It read every memory's row,
+ *  physics and words for this one number, and the worker asks it after every
+ *  reply (`sidebar-status.ts`). `test/worker-after-done.test.ts` holds the two equal. */
 export function memoriesHeld(src: DashboardSource): number {
-  return census(src).filter((r) => !r.schema).length;
+  const denied = new Set(src.store.deniedIds());
+  let n = 0;
+  for (const id of src.store.list({ type: "memory", archived: false })) if (!denied.has(id)) n += 1;
+  return n;
 }
 
 /**

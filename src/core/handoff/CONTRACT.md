@@ -287,7 +287,15 @@ the fortnight: one to three lines, no row and no durable event (§5 G11).
     that day about another day does not (day's end cannot have picked it), and a row with no
     folder recorded fails it. A row the night wrote (a dream's merge or gist, a reflection's
     entry), cited or of that day, is read by its originals' folders, not the folder the night
-    ran in (review of Y2). A summary held back leaves one row per date and cause
+    ran in (review of Y2). A line the night took off the self page, or the skill it moved into,
+    has no folder and no originals, so it holds the summary, unless the summary's own row is
+    marked as written without such lines (2026-12-23; `self/CONTRACT.md`, what the page sets
+    down): then those rows alone, each as the page's door wrote it
+    (`self/set-down.ts#intactSetDowns`), are passed over. A summary that repeats any line still set down,
+    of any date, or tried to cite one, is held (`set-down`), and so is every summary of a day when,
+    or since when, a line came off because somebody asked (`set-down-request`); the
+    comparison is run again at each wake, since the reflection sets lines down after the day is
+    told. It misses a paraphrase. A summary held back leaves one row per date and cause
     (`handoff.daysummary.held`), kinds only.
     **"Today so far here"** (2026-10-24, lane W1, `self.TODAY_SO_FAR`): at a session start,
     today's chapters written in this folder (the row's directory) before the one "Last

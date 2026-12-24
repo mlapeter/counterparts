@@ -70,7 +70,7 @@ import type { MemoryRow } from "./store/index.js";
 import { TOLD_SOURCE, isTold } from "./told.js";
 import { OWN_PLUMBING_META_KEY } from "./remember/own-plumbing.js";
 import { happenedAlready, lastNightAt, sinceLastNight } from "./counterpart-wake-news.js";
-import { SET_DOWN_HANDLE, SET_DOWN_TOLD_KEY, contentWords, lineOnPage, nightSetDowns, preparePage } from "./self/set-down.js";
+import { SET_DOWN_HANDLE, SET_DOWN_TOLD_KEY, askedOff, contentWords, lineOnPage, nightSetDowns, preparePage } from "./self/set-down.js";
 import { claimKey } from "./self/page.js";
 import type { PreparedPage } from "./self/set-down.js";
 import type { NewsItem } from "./counterpart-wake-news.js";
@@ -1960,7 +1960,8 @@ function nightClosedLine(cp: Counterpart, day: number, folders: ReadonlySet<stri
  * night's again. Only the quoted ones: named by the writer, or clearly gone; a
  * quiet one ("maybe reworded", the lines past a write's cap) is behind the
  * door only. A set-down whose line is on the page now (brought back) or in the
- * night's own words is not told (WK3). Null when there is none.
+ * night's own words is not told (WK3), nor one that went because somebody
+ * asked (2026-12-23, `askedOff`), nor counted. Null when there is none.
  */
 function setDownWakeLine(cp: Counterpart, now: number, own: string | null): { line: string; ids: string[]; night: string } | null {
   const store = cp.store;
@@ -1972,7 +1973,7 @@ function setDownWakeLine(cp: Counterpart, now: number, own: string | null): { li
   const prepared = page === null ? null : preparePage(page);
   const ownPage = own === null ? null : preparePage(own);
   const rows = nightSetDowns(store, night).filter(
-    (r) => r.quiet !== true && (prepared === null || !lineOnPage(r.line, prepared)) && (ownPage === null || !lineOnPage(r.line, ownPage)),
+    (r) => r.quiet !== true && !askedOff(r) && (prepared === null || !lineOnPage(r.line, prepared)) && (ownPage === null || !lineOnPage(r.line, ownPage)),
   );
   if (rows.length === 0) return null;
   const max = SHAPE.SET_DOWN_LINE_CHARS;

@@ -235,10 +235,10 @@ import { claimKey, cutSentences, pageClaims } from "./self/page.js";
 import { MENTION_CUT_BODY, MENTION_CUT_REASON, MENTION_CUT_REVISE_REASON, NO_MENTIONS, dropMentions, holdsKey, findMentions, markMentions, pendingKeys, pendingMentions, readMentionItems, recordMentions, shownBody } from "./self/mentions.js";
 import type { DayTold, MentionItem, Mentions, PendingKeys } from "./self/mentions.js";
 import { TITLE_CUT_REASON, TITLE_RESTORE_REASON, isChapterRow, memoryTitleOf, readTitleCuts, rowsQuotingTitle, titleBeforeCut, titleCutRows, writeTitleCuts } from "./self/deleted-titles.js";
-import { setDownNote } from "./self/set-down.js";
-import type { SetDownTouched } from "./self/set-down.js";
+import { intactSetDowns, setDownHolds, setDownNote } from "./self/set-down.js";
 import { withNightLine, withTodaySoFar } from "./self/briefing.js";
 import type { WriterJournal } from "./self/writer.js";
+import type { SetDownTouched } from "./self/set-down.js";
 import { dayJournal } from "./dream/slices.js";
 import { NOTHING_CLOSED, closedToNight, isNightRow, memoryClosedTo, memoryFolder, reminderHeldBack } from "./dream/slices.js";
 import type { FolderOn } from "./dream/slices.js";
@@ -2761,9 +2761,19 @@ export class Counterpart {
       // Y2): a night that ran early in the day may have merged an older memory
       // of a folder since set off, and day's end reads that merge as the day's.
       const denied = new Set(this.store.deniedIds());
+      // A LINE THE PAGE SET DOWN (2026-12-23) has no folder, and is no part of the
+      // day: day's end isn't handed one. A summary the code marked as written
+      // without them (`apart`) passes over them, and over nothing else. Asked
+      // again here, since the reflection may set lines down after the day was
+      // told: one that repeats a line, or tried to cite one, holds, and so does any
+      // when somebody asked for a line to go.
+      const lineWhy = setDownHolds(this.store, date, told.text) ?? (told.apart === "no" ? "set-down" : null);
+      if (lineWhy !== null) return held("memory", lineWhy);
+      const setDown = told.apart === "yes" ? intactSetDowns(this.store, date) : new Set<string>();
       for (const id of this.store.list({ type: "memory", learnedOnFrom: date })) {
         const row = this.store.row(id);
         if (row === undefined || (row.created_at !== null && row.created_at > told.at) || !isOfDay(this.store, row, date)) continue;
+        if (setDown.has(id) && !denied.has(id)) continue;
         const why = shut(isNightRow(row) ? this.nightOriginFolders(row, denied) : [this.memoryFolder(row)]);
         if (why !== null) return held("memory", why);
       }
@@ -6168,7 +6178,7 @@ export class Counterpart {
     /** Most memories carried (the tunable's when absent). */
     max?: number;
     omit?: (m: { id: string; protectedRow: boolean }) => boolean;
-    /** PG1: the set-downs offered back, read once by the caller (`Self#setDownsBack`). */
+    /** PG1: the set-downs named back, read once by the caller (`Self#setDownsBack`). */
     setDownsBack?: readonly SetDownTouched[];
   }): WriterInput {
     const budget = opts.budgetBytes ?? this.self.tunables.PAGE_WRITER_MEMORY_BYTES;
@@ -6275,6 +6285,7 @@ export class Counterpart {
     run?: string;
     summary?: string;
     summaryCites?: readonly string[];
+    drewOnSetDown?: boolean;
   }): boolean {
     return this.self.recordPageWriterRun(run);
   }
@@ -6439,7 +6450,7 @@ export class Counterpart {
     built: ReturnType<Counterpart["pageWriterInput"]>;
     text: string;
   } {
-    // The set-downs offered back (PG1), read once for every fitting try; none
+    // The set-downs named back (PG1), read once for every fitting try; none
     // that names a memory the night may not read.
     const closed = this.nightClosed;
     const setDownsBack = this.self.setDownsBack(this.self.page()?.body ?? null).filter((t) => !closed.has(t.id) && (t.by_memory === undefined || !closed.has(t.by_memory)));

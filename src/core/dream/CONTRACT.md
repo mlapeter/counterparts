@@ -279,6 +279,15 @@ dreamer is the model (a background agent the session launches), outside this pro
   talk of things that die ("killed the process") counts for nothing only in a sentence with nobody in it.
   Such a memory erased before any night (`holdForErased`): the card stays held, with no word kept of why, by the same rule. "Until I'm ready" has no end; "for a while" does, and then the person is back when named,
   and at the start only once the owner has spoken of them.
+  NEWS HOLDS THE CARD (decision 24, `person-hold.ts`; only while the switch is `named-and-start`). Someone with a
+  memory no night has answered for, as it reads now, is left out of every start, and off other people's cards, there and when those are named.
+  Named, the card shows with all that was told since, whole and dated, under words that say it may change the card. When
+  one of it can't be shown, or it is over `NEWS_BYTES`, one line instead and nothing else, the same for every reason:
+  anything beside it for one reason only would tell which. The news passes what the card does: no hint at a confidence
+  (`confidencesNow`), of an ex nothing from living together. A memory corrected since is no news, what corrected it is. A night releases what it read by giving that person an entry; what it can't
+  write from (a confidence, an unclear name, a long one) only by answering that it changes `nothing`. Whoever has a
+  place at the start is read first, the owner beside the five. The start has only the owner's until what was told before the
+  switch has been read. `person.hold.<id>` keeps ids, hashes and answers, no words; `unhide --not-a-loss` lifts it.
   `test/card-losses.test.ts` holds the wordings, both sides, and every change runs against all of it. `noLonger` takes
   a fact, or every fact from a memory, or a relation off, holds nothing, and refuses an id it can't place. `unfair`
   refuses character, illness (one switch, `HEALTH_SAID_BY_OWNER`) and former names, when written and again when shown;

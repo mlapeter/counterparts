@@ -34,6 +34,8 @@ import type { ScopeMode, ScopeVerdict } from "../src/adapters/scopes.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { DAY_SUMMARY_HELD_EVENT, YESTERDAY_SUMMARY_WORDS } from "../src/core/handoff/last-here.js";
 import { SELF_TUNABLES } from "../src/core/self/tunables.js";
+import { noteAskedOffOpened } from "../src/core/self/set-down.js";
+import { SELF_PAGE_WRITER_EVENT, dayIsEmpty } from "../src/core/self/writer.js";
 
 const HOUR = 3_600_000;
 const BUDGET = 9_000;
@@ -596,5 +598,418 @@ describe("a row day's end was not handed does not hold the summary back", () => 
     scopes({ [HERE]: "on", [BAKERY]: "off" });
     expect(summaryLed(sessionStart(c))).toBe(false);
     expect(held(c)).toEqual([{ about: D1, what: "chapter", why: "folder-closed" }]);
+  });
+});
+
+/**
+ * A LINE THE NIGHT TOOK OFF THE SELF PAGE (2026-12-23). It is saved as a memory
+ * with no folder, so the gate read it as "might be private" and held the day's
+ * summary on half of the days measured, though no summary was drawn from one.
+ * Now day's end isn't handed such lines and may not cite them; the code compares
+ * the finished summary with them, and marks it on its own row when it repeats
+ * none. The gate passes over them for a marked summary alone, and holds any day
+ * somebody asked for a line to go (by the writer's flag, the line, or its reason).
+ * The nights run through the real doors: `dream`, `self_page`, SessionStart.
+ */
+describe("a line taken off the self page at night", () => {
+  const LINE = "I water the seedlings before breakfast.";
+  const LATER = "I count the clay pots on Sundays.";
+  const KEPT = "I label every tray the day it is sown.";
+  type Row = Record<string, unknown>;
+
+  const why = (c: Counterpart): unknown[] =>
+    c.store.eventLog({ name: DAY_SUMMARY_HELD_EVENT, order: "asc", limit: 20 }).map((r) => (JSON.parse(String(r.payload)) as Row)["why"]);
+  const lineRow = (c: Counterpart, line = LINE): string =>
+    c.store.list({ type: "memory", kind: "self", source: "reflection" }).find((id) => (JSON.parse(c.store.row(id)?.meta ?? "{}") as { setDown?: { line?: string } }).setDown?.line === line) ?? "";
+  const swapSummary = (wake: string, text: string): boolean => yesterday(wake).startsWith(`Yesterday, ${YESTERDAY_SUMMARY_WORDS} ${text}`);
+
+  /** Garden's day on D1; early that morning the night took LINE off the page (`skill`: into a skill memory). */
+  async function setDownDay(o: { why?: string; named?: boolean; skill?: string; line?: string; core?: string; onRequest?: boolean } = {}): Promise<{ c: Counterpart; id: string; own: string }> {
+    const here = await chapterVia({ session: S4, scope: HERE, date: D1, hour: 8, title: "Sowing the broad beans" });
+    await chapterVia({ session: S1, scope: HERE, date: D1, hour: 10, title: "Mending the cold frame" });
+    const c = brain();
+    const line = o.line ?? LINE;
+    const top = o.core === undefined ? "" : `## Core\n\n${o.core} I keep a garden.\n\n`;
+    const rest = o.core === undefined ? `${LATER} ${KEPT}` : KEPT;
+    clock = at(D0, 22);
+    expect(c.revisePage(`${top}## Lately\n\n${line} ${rest}`, { reason: "a first page", by: "writer" }).written).toBe(true);
+    clock = at(D1, 5);
+    const setDown = o.named === false ? [] : [{ line, why: o.why ?? "room", ...(o.skill === undefined ? {} : { skill: o.skill }), ...(o.onRequest === true ? { onRequest: true } : {}) }];
+    expect(c.revisePage(`${top}## Lately\n\n${rest}`, { reason: "the night", by: "writer", setDown }).written).toBe(true);
+    const id = lineRow(c, line);
+    expect(c.store.row(id)?.origin_scope).toBeNull();
+    expect(c.store.row(id)?.learned_on).toBe(D1);
+    const own = c.store.list({ type: "memory", source: "episode", originRef: here, archived: false })[0] as string;
+    scopes({ [HERE]: "on", [BAKERY]: "on" });
+    clock = at(D1, 23);
+    return { c, id, own };
+  }
+
+  /** Day's end of D1 through its own doors, at 5 on D2: what it was handed, and what `self_page` answered. */
+  async function daysEnd(c: Counterpart, send: Row): Promise<{ read: string; answer: Row; s: McpServer }> {
+    clock = at(D2, 5);
+    const s = new McpServer({ counterpart: c, session: NIGHT, scope: HERE, registryDir: join(root, "registry"), now: () => clock, env: { COUNTERPARTS_NIGHT_CHILD: "writer", COUNTERPARTS_NIGHT_RUN: "nrn_apart" } });
+    const asked = (await s.call("dream", { phase: "writer", session: NIGHT })).structuredContent;
+    const answer = (await s.call("self_page", { session: NIGHT, ...(send["body"] === undefined ? {} : { ifVersion: asked["ifVersion"], reason: "day's end" }), ...send })).structuredContent;
+    return { read: String(asked["read"]), answer, s };
+  }
+
+  for (const reason of ["room", "retired by the newer ruling"]) {
+    test(`day's end isn't handed the line; its summary shows ("${reason}")`, async () => {
+      const { c, id, own } = await setDownDay({ why: reason });
+      const lived = memory(c, { scope: HERE, session: S4, date: D1, hour: 9, body: "The seed tin holds enough for a second sowing." });
+      const { read, answer } = await daysEnd(c, { summary: TOLD, summaryCites: [own] });
+      expect(read).toContain(lived);
+      expect(read).not.toContain(id);
+      expect(read).not.toContain("water the seedlings");
+      expect(answer["summary"]).toMatchObject({ kept: true });
+      expect(summaryLed(sessionStart(c))).toBe(true);
+      expect(why(c)).toEqual([]);
+    });
+  }
+
+  test("one call that takes a line off and tells the day: shown when apart, held when the day repeats that very line", async () => {
+    const first = await setDownDay();
+    const body = `## Lately\n\n${KEPT}`;
+    const a = await daysEnd(first.c, { body, setDown: [{ line: LATER, why: "room" }], summary: TOLD, summaryCites: [first.own] });
+    expect(String(a.answer["setDown"])).toContain("Set down 1 line");
+    expect(lineRow(first.c, LATER)).not.toBe("");
+    expect(summaryLed(sessionStart(first.c))).toBe(true);
+  });
+
+  test("one call whose summary repeats the line it takes off: held", async () => {
+    const { c, own } = await setDownDay();
+    const text = "A full day: the beans went in, and I count the clay pots on Sundays now.";
+    await daysEnd(c, { body: `## Lately\n\n${KEPT}`, setDown: [{ line: LATER, why: "room" }], summary: text, summaryCites: [own] });
+    expect(swapSummary(sessionStart(c), text)).toBe(false);
+    expect(why(c)).toEqual(["set-down"]);
+  });
+
+  test("asked off in a separate message, and told again in the summary: held, though the reason says only room", async () => {
+    const { c, own } = await setDownDay({ line: "The greenhouse is a surprise present for Wren." });
+    clock = at(D1, 9);
+    memory(c, { scope: HERE, session: S4, date: D1, hour: 9, body: "Take that off your page, please." });
+    const text = "A full day: the beans went in, and the greenhouse surprise present came on.";
+    await daysEnd(c, { summary: text, summaryCites: [own] });
+    expect(swapSummary(sessionStart(c), text)).toBe(false);
+    expect(why(c)).toEqual(["set-down-request"]);
+  });
+
+  test("WHAT IT MISSES: with no request in the line, its reason or the flag, the same thing in other words shows", async () => {
+    const { c, own } = await setDownDay({ line: "The greenhouse goes to Wren in May." });
+    const text = "A full day: the beans went in, and Wren's glasshouse, due this spring, came on.";
+    await daysEnd(c, { summary: text, summaryCites: [own] });
+    expect(swapSummary(sessionStart(c), text)).toBe(true);
+  });
+
+  const asked: [string, { line?: string; why?: string; onRequest?: boolean }][] = [
+    ["the writer's flag", { onRequest: true }],
+    ["its reason", { why: "the owner asked me not to keep it" }],
+    ["its reason, among other words", { why: "room; Wren requested it" }],
+    ["the line itself", { line: "Wren is pregnant and hasn't told her mother yet." }],
+  ];
+  for (const [by, o] of asked) {
+    test(`somebody asked for the line to go (${by}): held whatever the summary says`, async () => {
+      const { c, id, own } = await setDownDay(o);
+      expect((JSON.parse(c.store.row(id)?.meta ?? "{}") as { setDown: Row }).setDown["onRequest"]).toBe(true);
+      const text = "A full day: the beans went in, and Wren's pregnant.";
+      await daysEnd(c, { summary: text, summaryCites: [own] });
+      expect(swapSummary(sessionStart(c), text)).toBe(false);
+      expect(why(c)).toEqual(["set-down-request"]);
+      // Nor is it offered back once it comes up again, on any day.
+      c.store.updatePhysics(id, { uses: 2, lastUsedDay: c.store.livedDay() });
+      expect(c.self.setDownsBack(c.selfPage()?.body ?? null)).toEqual([]);
+    });
+  }
+
+  test("the flag through `self_page`, in the call that tells the day, even called a rewording: held", async () => {
+    const { c, own } = await setDownDay();
+    const { answer } = await daysEnd(c, { body: `## Lately\n\n${KEPT}`, setDown: [{ line: LATER, why: "reworded", onRequest: true }], summary: TOLD, summaryCites: [own] });
+    expect(String(answer["setDown"])).toContain("Set down 1 line");
+    expect(summaryLed(sessionStart(c))).toBe(false);
+    expect(why(c)).toEqual(["set-down-request"]);
+  });
+
+  test("a row from before the flag: its words decide", async () => {
+    const { c, id, own } = await setDownDay({ why: "the owner asked me not to keep it" });
+    const row = c.store.row(id);
+    const { onRequest, ...facts } = (JSON.parse(row?.meta ?? "{}") as { setDown: Row }).setDown;
+    expect(onRequest).toBe(true);
+    clock = at(D1, 6);
+    c.store.put({ type: "memory", kind: "self", body: LINE, source: "reflection", meta: { setDown: facts }, origin: { ref: row?.origin_ref as string } });
+    clock = at(D1, 23);
+    told(c, D1, [own]);
+    expect(summaryLed(sessionStart(c))).toBe(false);
+    expect(why(c)).toEqual(["set-down-request"]);
+  });
+
+  /** A line taken off on DB, days before the day told; then D1 as usual. */
+  async function olderLine(line: string, reason = "room"): Promise<{ c: Counterpart; old: string; own: string }> {
+    clock = at(DA, 22);
+    const c = brain();
+    c.revisePage(`## Lately\n\n${line} ${LINE} ${KEPT}`, { reason: "a first page", by: "writer" });
+    clock = at(DB, 5);
+    c.revisePage(`## Lately\n\n${LINE} ${KEPT}`, { reason: "the night", by: "writer", setDown: [{ line, why: reason }] });
+    const own = memory(c, { scope: HERE, session: S4, date: D1, hour: 9, body: "The seed tin holds enough for a second sowing." });
+    scopes({ [HERE]: "on", [BAKERY]: "on" });
+    return { c, old: lineRow(c, line), own };
+  }
+
+  test("an older line named back, opened by its id and quoted: held", async () => {
+    const OLD = "The greenhouse goes to Wren in May.";
+    const { c, old, own } = await olderLine(OLD);
+    c.store.updatePhysics(old, { uses: 2, lastUsedDay: c.store.livedDay() });
+    const text = `A full day: the beans went in. ${OLD}`;
+    const { read, s } = await daysEnd(c, { summary: text, summaryCites: [own] });
+    expect(read).toContain(`- ${old} · Lately · came up 2 times`);
+    expect(JSON.stringify((await s.call("recall", { ids: [old] })).structuredContent)).toContain(OLD);
+    expect(swapSummary(sessionStart(c), text)).toBe(false);
+    expect(why(c)).toEqual(["set-down"]);
+  });
+
+  test("an older line asked off is compared like any other: it doesn't hold a day that doesn't repeat it, and isn't named back", async () => {
+    const { c, old, own } = await olderLine("The greenhouse goes to Wren in May.", "the owner asked me to take it off");
+    c.store.updatePhysics(old, { uses: 2, lastUsedDay: c.store.livedDay() });
+    const { read } = await daysEnd(c, { summary: TOLD, summaryCites: [own] });
+    expect(read).not.toContain(old);
+    expect(summaryLed(sessionStart(c))).toBe(true);
+  });
+
+  const OFF = "The greenhouse goes to Wren in May.";
+  const PARAPHRASE = "A full day: the beans went in, and Wren's glasshouse, due this spring, came on.";
+  const doors: [string, (old: string) => Row, boolean][] = [
+    ["by its id", (old) => ({ ids: [old] }), true],
+    ["in the list of lines set down", () => ({ handle: "set down" }), true],
+    ["by a question", () => ({ question: "greenhouse Wren May", mode: "facts" }), true],
+    ["another memory's id", () => ({ ids: ["mem_000000000000"] }), false],
+  ];
+  for (const [how, ask, opens] of doors) {
+    test(`day's end opened something by recall (${how}) and told the day in other words: ${opens ? "held, the older line having been asked off" : "shown"}`, async () => {
+      const { c, old, own } = await olderLine(OFF, "the owner asked me to take it off");
+      clock = at(D2, 5);
+      const s = new McpServer({ counterpart: c, session: NIGHT, scope: HERE, registryDir: join(root, "registry"), now: () => clock, env: { COUNTERPARTS_NIGHT_CHILD: "writer", COUNTERPARTS_NIGHT_RUN: "nrn_open" } });
+      await s.call("dream", { phase: "writer", session: NIGHT });
+      clock += 1000;
+      const got = JSON.stringify((await s.call("recall", ask(old))).structuredContent);
+      expect(got.includes(old)).toBe(opens);
+      clock += 1000;
+      await s.call("self_page", { session: NIGHT, summary: PARAPHRASE, summaryCites: [own] });
+      expect(swapSummary(sessionStart(c), PARAPHRASE)).toBe(!opens);
+      expect(why(c)).toEqual(opens ? ["set-down"] : []);
+      // What is kept says that one was opened, not which.
+      expect(c.store.getMeta("self.asked_off.opened") ?? "").not.toContain(old);
+    });
+  }
+
+  test("an older line nobody asked off may be opened and told in other words: shown", async () => {
+    const { c, old, own } = await olderLine(OFF);
+    const s = new McpServer({ counterpart: c, session: NIGHT, scope: HERE, registryDir: join(root, "registry"), now: () => clock });
+    await s.call("recall", { ids: [old] });
+    await daysEnd(c, { summary: PARAPHRASE, summaryCites: [own] });
+    expect(swapSummary(sessionStart(c), PARAPHRASE)).toBe(true);
+  });
+
+  test("who opened it: another known session, or a night before this one, doesn't hold the day; an unknown one since the night was claimed does", async () => {
+    const { c, old, own } = await olderLine(OFF, "the owner asked me to take it off");
+    const tell = (): boolean => {
+      c.recordPageWriterRun({ about: D1, mode: "session", outcome: "nothing-to-say", summary: PARAPHRASE, summaryCites: [own], session: NIGHT });
+      return swapSummary(sessionStart(c), PARAPHRASE);
+    };
+    noteAskedOffOpened(c.store, old, { session: "", night: true, at: at(D1, 5) });
+    clock = at(D2, 5);
+    c.recordPageWriterRun({ about: D1, mode: "session", outcome: "asked", session: NIGHT });
+    noteAskedOffOpened(c.store, old, { session: S2, night: false, at: at(D2, 5) + 1 });
+    clock = at(D2, 5) + 2;
+    expect(tell()).toBe(true);
+    noteAskedOffOpened(c.store, old, { session: "", night: false, at: at(D2, 5) + 3 });
+    clock = at(D2, 6);
+    expect(tell()).toBe(false);
+  });
+
+  test("the record of openings won't read: held", async () => {
+    const { c, own } = await olderLine(OFF, "the owner asked me to take it off");
+    await daysEnd(c, { summary: PARAPHRASE, summaryCites: [own] });
+    expect(swapSummary(sessionStart(c), PARAPHRASE)).toBe(true);
+    c.store.setMeta("self.asked_off.opened", "{not json");
+    c.recordPageWriterRun({ about: D1, mode: "session", outcome: "nothing-to-say", summary: PARAPHRASE, summaryCites: [own], session: NIGHT });
+    expect(swapSummary(sessionStart(c), PARAPHRASE)).toBe(false);
+  });
+
+  for (const fails of [true, false]) {
+    test(`an opening ${fails ? "that couldn't be written down: held, though the record reads again after" : "of nothing asked off, the same way: shown"}`, async () => {
+      const { c, old, own } = await olderLine(OFF, fails ? "the owner asked me to take it off" : "room");
+      clock = at(D2, 5);
+      const s = new McpServer({ counterpart: c, session: NIGHT, scope: HERE, registryDir: join(root, "registry"), now: () => clock, env: { COUNTERPARTS_NIGHT_CHILD: "writer", COUNTERPARTS_NIGHT_RUN: "nrn_unwritten" } });
+      await s.call("dream", { phase: "writer", session: NIGHT });
+      c.store.setMeta("self.asked_off.opened", "{not json");
+      await s.call("recall", { ids: [old] });
+      c.store.setMeta("self.asked_off.opened", "[]");
+      expect((await s.call("self_page", { session: NIGHT, summary: PARAPHRASE, summaryCites: [own] })).structuredContent["summary"]).toMatchObject({ kept: true });
+      expect(swapSummary(sessionStart(c), PARAPHRASE)).toBe(!fails);
+    });
+  }
+
+  test("a line back on the page word for word is no longer set down: the summary may say it", async () => {
+    const OLD = "The greenhouse goes to Wren in May.";
+    const { c, own } = await olderLine(OLD);
+    clock = at(D0, 9);
+    c.revisePage(`## Lately\n\n${OLD} ${LINE} ${KEPT}`, { reason: "back", by: "writer" });
+    const text = "A full day: the beans went in, and the greenhouse goes to Wren.";
+    await daysEnd(c, { summary: text, summaryCites: [own] });
+    expect(swapSummary(sessionStart(c), text)).toBe(true);
+  });
+
+  const near: [string, string, string][] = [
+    ["one name", "I trust Wren.", "A full day: I still trust Wren with the beans."],
+    ["no spaces between words", "温室是给小燕的.", "今天很忙，温室是给小燕的。"],
+    ["another alphabet", "온실은 지수에게 줄 것이다.", "오늘: 온실은 지수에게 줄 것이다."],
+    ["the same accent written two ways", "Le café de Zoé ouvre lundi.".normalize("NFD"), "Journée pleine. Le café de Zoé ouvre lundi."],
+  ];
+  for (const [what, line, text] of near) {
+    test(`repeated: ${what}: held`, async () => {
+      const { c, own } = await olderLine(line);
+      await daysEnd(c, { summary: text, summaryCites: [own] });
+      expect(swapSummary(sessionStart(c), text)).toBe(false);
+      expect(why(c)).toEqual(["set-down"]);
+    });
+  }
+
+  test("a cited set-down line is refused, with why; the summary is kept, and held", async () => {
+    const { c, id, own } = await setDownDay();
+    const { answer } = await daysEnd(c, { summary: TOLD, summaryCites: [own, id] });
+    expect(answer["summary"]).toMatchObject({ kept: true, cites: 1 });
+    expect(answer["refusedSummaryCites"]).toEqual([id]);
+    expect(String(answer["refusedSummaryCitesWhy"])).toContain("taken off your self page");
+    expect(summaryLed(sessionStart(c))).toBe(false);
+    expect(why(c)).toEqual(["set-down"]);
+  });
+
+  test("a held summary carried onto a page written after it stays held", async () => {
+    const { c, id, own } = await setDownDay();
+    const { s } = await daysEnd(c, { summary: TOLD, summaryCites: [own, id] });
+    const page = (await s.call("self_page", {})).structuredContent;
+    const wrote = (await s.call("self_page", { session: NIGHT, body: `## Lately\n\n${KEPT}`, ifVersion: page["version"], reason: "day's end" })).structuredContent;
+    expect(wrote["stored"]).toBe(true);
+    expect(summaryLed(sessionStart(c))).toBe(false);
+  });
+
+  test("a line moved to a skill: the skill isn't handed over either; the summary shows apart from it, and is held repeating it", async () => {
+    const { c, own } = await setDownDay({ skill: "Seedling care: soak trays from below at dawn." });
+    const skill = c.store.list({ type: "memory", kind: "skill", source: "reflection" })[0] as string;
+    const { read } = await daysEnd(c, { summary: TOLD, summaryCites: [own] });
+    expect(read).not.toContain(skill);
+    expect(summaryLed(sessionStart(c))).toBe(true);
+    const text = "A full day: we soak trays from below.";
+    clock = at(D2, 6);
+    c.recordPageWriterRun({ about: D1, mode: "session", outcome: "nothing-to-say", summary: text, summaryCites: [own] });
+    expect(swapSummary(sessionStart(c), text)).toBe(false);
+  });
+
+  test("a line moved to a skill that already stood: that skill's words are compared too", async () => {
+    clock = at(DA, 9);
+    const before = brain();
+    before.store.put({ type: "memory", kind: "skill", body: "Seedling care: soak trays from below at dawn.", origin: { session: S4, scope: HERE } });
+    const { c, own } = await setDownDay({ skill: "Seedling care: soak trays from below at dawn." });
+    expect(c.store.list({ type: "memory", kind: "skill", source: "reflection" })).toEqual([]);
+    const text = "A full day: we soak trays from below.";
+    await daysEnd(c, { summary: text, summaryCites: [own] });
+    expect(swapSummary(sessionStart(c), text)).toBe(false);
+  });
+
+  test("a line set down after the day was told: compared again at the wake, so held when repeated", async () => {
+    const { c, own } = await setDownDay({ core: "I count the clay pots on Sundays." });
+    const text = "A full day: the beans went in, and the clay pots on Sundays were counted.";
+    await daysEnd(c, { summary: text, summaryCites: [own] });
+    expect(swapSummary(sessionStart(c), text)).toBe(true);
+    clock = at(D2, 5) + 60_000;
+    expect(c.revisePage(`## Core\n\nI keep a garden.\n\n## Lately\n\n${KEPT}`, { reason: "the reflection", by: "reflection", setDown: [{ line: "I count the clay pots on Sundays.", why: "room" }] }).written).toBe(true);
+    // Every content word the two share, in a row: "clay pots sundays".
+    expect(swapSummary(sessionStart(c), text)).toBe(false);
+    expect(why(c)).toEqual(["set-down"]);
+  });
+
+  test("a row from before the mark, and one whose words were changed after it: held, as today", async () => {
+    const { c, own } = await setDownDay();
+    const { payload } = (() => {
+      told(c, D1, [own]);
+      return c.store.eventLog({ name: SELF_PAGE_WRITER_EVENT, order: "desc", limit: 1 })[0] as { payload: string };
+    })();
+    const row = JSON.parse(payload) as Row;
+    expect(String(row["apart"]).length).toBeGreaterThan(3);
+    expect(summaryLed(sessionStart(c))).toBe(true);
+    const { apart, ...old } = row;
+    clock = at(D2, 5);
+    c.store.appendEvent({ name: SELF_PAGE_WRITER_EVENT, day: c.store.livedDay(), payload: old });
+    expect(summaryLed(sessionStart(c))).toBe(false);
+    clock = at(D2, 6);
+    const edited = `${TOLD} And more.`;
+    c.store.appendEvent({ name: SELF_PAGE_WRITER_EVENT, day: c.store.livedDay(), payload: { ...old, summary: edited, apart } });
+    expect(swapSummary(sessionStart(c), edited)).toBe(false);
+    expect(why(c)).toEqual(["night-origins"]);
+  });
+
+  type Put = Parameters<Counterpart["store"]["put"]>[0];
+  const lookAlikes: [string, (meta: Row, page: string) => Put][] = [
+    ["its facts, not the page's row behind it", (meta) => ({ type: "memory", kind: "self", body: LINE, source: "reflection", meta, origin: { session: S4 } })],
+    ["the page's row behind it, no facts that read", (_m, page) => ({ type: "memory", kind: "self", body: "The safe is behind the oven.", source: "reflection", meta: { setDown: true }, origin: { ref: page } })],
+    ["a skill no set-down line names", (_m, page) => ({ type: "memory", kind: "skill", body: "The safe is behind the oven.", source: "reflection", origin: { ref: page } })],
+    ["a plain memory with no folder", () => ({ type: "memory", kind: "fact", body: "The safe is behind the oven." })],
+  ];
+  for (const [what, make] of lookAlikes) {
+    test(`the mark passes over nothing else (${what}): held`, async () => {
+      const { c, id, own } = await setDownDay();
+      told(c, D1, [own]);
+      expect(summaryLed(sessionStart(c))).toBe(true);
+      const row = c.store.row(id);
+      clock = at(D1, 12);
+      c.store.put(make(JSON.parse(row?.meta ?? "{}") as Row, row?.origin_ref as string));
+      expect(summaryLed(sessionStart(c))).toBe(false);
+      expect(why(c)).toEqual([what.startsWith("a plain") ? "no-folder" : "night-origins"]);
+    });
+  }
+
+  test("a day that holds only a line taken off the page is an empty day: nothing to tell", async () => {
+    const c = brain();
+    clock = at(D0, 22);
+    c.revisePage(`## Lately\n\n${LINE} ${KEPT}`, { reason: "a first page", by: "writer" });
+    clock = at(D1, 5);
+    c.revisePage(`## Lately\n\n${KEPT}`, { reason: "the night", by: "writer", setDown: [{ line: LINE, why: "room" }] });
+    expect(c.store.row(lineRow(c))?.learned_on).toBe(D1);
+    expect(dayIsEmpty(c.store, D1)).toBe(true);
+    memory(c, { scope: HERE, session: S4, date: D1, hour: 9, body: "The seed tin holds enough for a second sowing." });
+    expect(dayIsEmpty(c.store, D1)).toBe(false);
+  });
+
+  test("the line archived since: held", async () => {
+    const { c, id, own } = await setDownDay();
+    told(c, D1, [own]);
+    c.store.archive(id, "merged");
+    expect(summaryLed(sessionStart(c))).toBe(false);
+  });
+
+  test("the line deleted since: held", async () => {
+    const { c, id, own } = await setDownDay();
+    told(c, D1, [own]);
+    c.store.appendRemovalRecord({ memoryId: id, stage: "requested", actor: "owner", reason: "test" });
+    c.store.appendRemovalRecord({ memoryId: id, stage: "dark", actor: "owner", reason: "test" });
+    expect(summaryLed(sessionStart(c))).toBe(false);
+  });
+
+  test("the line revised since: held", async () => {
+    const { c, id, own } = await setDownDay();
+    told(c, D1, [own]);
+    c.store.revise(id, { body: "The safe is behind the oven." });
+    expect(summaryLed(sessionStart(c))).toBe(false);
+  });
+
+  test("a folder turned off that day still holds a marked summary", async () => {
+    const { c, own } = await setDownDay();
+    memory(c, { scope: BAKERY, session: S2, date: D1, hour: 14, body: "The second bake moves to four from November." });
+    clock = at(D1, 23);
+    told(c, D1, [own]);
+    expect(summaryLed(sessionStart(c))).toBe(true);
+    scopes({ [HERE]: "on", [BAKERY]: "off" });
+    expect(summaryLed(sessionStart(c))).toBe(false);
+    expect(why(c)).toEqual(["folder-closed"]);
   });
 });

@@ -1846,6 +1846,13 @@ the embedding, or an address's read, on the server's clock.
 which `mcp.recall`'s `elapsedMs` now shows. N moves to 7 if the 7–13-day chapter ratings stay under ~0.3 and the
 freed slots go to better footnotes (`docs/CHECK-AFTER.md`).
 
+**2026-12-23: no chapter at all** (`JOURNAL_FOOTNOTE_DAYS`, 14 → 0, the roadmap seat, lightly held). They were let in
+by Mike's ruling of 2026-09-04 (§14, "label, don't filter": a chapter may rightly come to mind), which this narrows:
+recall still answers with chapters, labelled, whenever it is asked. The young ones were kept in November because they rated
+near other memories (0.88 under 7 days). Since then 4 of 100 under a week rated useful, against 19% for other memories,
+and 0 of 3 at 7–13 days. The skip covers every ambient tier, and frozen full copies with their chapters. A chapter's
+summary no longer folds into it on a turn, so it comes, and is credited, as the memory it is.
+
 ## LT2 part 1 — where a turn's recall time goes (2026-11-09, measurement only; switch `recall.STEP_TIMING`)
 
 **Why.** The 11-07 read had the typed-turn p50 of `elapsedMs` at 87 ms on lived day 40 and 206 ms on day 46, with

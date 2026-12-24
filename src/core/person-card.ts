@@ -15,7 +15,7 @@
  * EVERYTHING IS CHECKED WHEN IT IS READ, so nothing has to be marked when a
  * memory is corrected, deleted or confided: the card is right on the next read.
  */
-import { Confidences, HOLD_REACH_DAYS, holdAsk, soundsConfided, tellingWords } from "./confided.js";
+import { CONFIDED_RULES, Confidences, HOLD_REACH_DAYS, holdAsk, soundsConfided, tellingWords } from "./confided.js";
 import { SAME_SAID_SOURCES, unsettledAmong } from "./recall/standing.js";
 import { heardFrom, intimate, looksLikeLoss, mayMean, maySayTurn, namesKin, namesPerson, pastTense, sensitive, unfair, wayOut } from "./card-words.js";
 import type { Whom } from "./card-words.js";
@@ -54,6 +54,8 @@ export function setCardsWriting(store: Pick<Store, "getMeta" | "setMeta">, value
 export const OWNER_CARD_ID = "owner";
 /** One person's record: `person.card.<id>`. */
 export const PERSON_CARD_PREFIX = "person.card.";
+/** The store's own word for the showing switch (`person-cards-show.ts`); anything but the two modes reads as off. */
+export const CARDS_SHOW_KEY = "people.cards.show";
 /** Memories the night judged confided that the words alone don't show (a JSON list of ids). */
 export const HELD_KEY = "person.held";
 /** Things said lately that the night read as "don't repeat that", in words of no list (a JSON list of ids). */
@@ -402,6 +404,35 @@ export function clearLoss(store: Store, personId: string): void {
   store.setMeta(`${PERSON_CARD_PREFIX}${personId}`, JSON.stringify({ ...rec, over: { how: "no", sure: true, at: { ...(rec.over?.at ?? {}), ...at }, ...answered(rec.over) } } satisfies CardRecord));
 }
 
+export const CARDS_READ_KEY = "cards.read";
+/** WHAT THE LAST LOOK FOUND, ids only, so a night reads each memory's words for a condition once and not at every step. Null after the rules changed. */
+export function wordsRead(store: Pick<Store, "getMeta">): { readonly at: number; readonly said: ReadonlySet<string> } | null {
+  try {
+    const v = JSON.parse(store.getMeta(CARDS_READ_KEY) ?? "null") as { rules?: unknown; at?: unknown; said?: unknown } | null;
+    return v !== null && v.rules === CONFIDED_RULES && typeof v.at === "number" && Array.isArray(v.said) ? { at: v.at, said: new Set(v.said as string[]) } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** EVERY CONFIDENCE AS IT STANDS NOW, for what is said between nights: those the last one found, by id, and any told since. */
+export function confidencesNow(store: CardStore): Confidences {
+  const out = new Confidences();
+  const checks = new CardChecks(store);
+  const known = wordsRead(store);
+  const since = store.memoryTextsSince(known?.at ?? 0).filter(confidenceRow).map((m) => m.id);
+  const seen = new Set<string>();
+  for (const id of [...(known?.said ?? []), ...heldIds(store), ...since]) {
+    // What it reads as now, too: a confidence doesn't wear off with an update.
+    for (const at of new Set([id, standing(store, id)])) {
+      const row = seen.has(at) ? undefined : store.row(at);
+      seen.add(at);
+      if (row !== undefined && row.body !== "" && checks.confided(at)) out.add({ id: at, text: wordsOf(row), at: 1, subjects: aboutWhom(store, at) });
+    }
+  }
+  return out;
+}
+
 /** What stands in a record for the memory that raised a doubt, once that is erased: no id, and the night judges it once more. */
 export const ERASED_CAUSE = "erased";
 
@@ -451,6 +482,35 @@ export const wordsOf = (r: { readonly title: string | null; readonly body: strin
 
 /** Archived because it was joined to a near-copy, by a night or by the duplicate check: the same thing, said once. */
 const joined = (row: MemoryRow): boolean => row.archived === 1 && ["merged", "dream-merge"].includes(row.archived_reason ?? "");
+
+/** A memory as it stands now: itself, or what replaced it, however many times. */
+export function standing(store: Pick<Store, "row" | "contradictionsOf">, id: string): string {
+  let now = id;
+  for (let k = 0; k < 12; k += 1) {
+    const next = store.row(now)?.superseded_by ?? (store.contradictionsOf([now]).get(now) ?? []).find((p) => p.state === "settled" && p.how !== "open" && p.via === null && p.over === now && p.holds !== null)?.holds ?? null;
+    if (next === null) break;
+    now = next;
+  }
+  return now;
+}
+
+export const NOT_SURNAMES = new Set("I Monday Tuesday Wednesday Thursday Friday Saturday Sunday January February March April May June July August September October November December".split(" "));
+
+/**
+ * IS THIS CLEARLY ABOUT THEM? A card called by one name ("Theo") is linked to
+ * every Theo. A memory that gives that name a surname the card doesn't have
+ * ("Theo Vance's new record") may be about somebody else: left out.
+ */
+export function clearlyAbout(text: string, name: string, aliases: readonly string[]): boolean {
+  if (/\s/u.test(name.trim())) return true;
+  const known = new Set(aliases.flatMap((a) => a.toLowerCase().split(/\s+/u)));
+  const esc = name.trim().replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  for (const m of text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${esc}[^\\S\\n]+(\\p{Lu}[\\p{L}'’-]+)`, "gu"))) {
+    const next = (m[1] as string).replace(/['’]s$/u, "");
+    if (!NOT_SURNAMES.has(next) && !known.has(next.toLowerCase())) return false;
+  }
+  return true;
+}
 
 /**
  * ONE READER OVER ONE STORE, for a card and for the night: the removed and held

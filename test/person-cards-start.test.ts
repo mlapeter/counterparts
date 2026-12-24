@@ -256,6 +256,7 @@ describe("endings, and who said it (decisions 16, 17, 20)", () => {
     expect(start).not.toContain("Kitto");
     expect(w.say(S(2), "Has Kitto rung?")).toContain("Mends clocks");
     w.memory("Kitto rang, and it was good to hear them.", { saidBy: "owner" });
+    w.read();
     expect(shows(w.start(S(3), { budget: BUDGET }))).toContain("Kitto: Mends clocks");
     // A night out, "tonight", is no such thing: they are back the day after.
     w.c.store.setMeta("person.out", JSON.stringify({ [id]: { by: "asked", at: Date.now() - 2 * day, until: Date.now() - day } }));
@@ -290,6 +291,8 @@ describe("endings, and who said it (decisions 16, 17, 20)", () => {
       w.show("named-and-start");
       expect(shows(w.start(S(1), { budget: BUDGET }))).toContain("Odalys");
       w.memory(said, { saidBy: "owner" });
+      // Not for being unread: what holds it is what was said.
+      w.read();
       expect(shows(w.start(S(2), { budget: BUDGET })).includes("Odalys")).toBe(seat);
       expect(w.say(S(3), "What does Odalys do again?").includes("Who you just named")).toBe(seat);
     });

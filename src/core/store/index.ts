@@ -5310,6 +5310,11 @@ export class Store {
     return markReads.memoriesNaming(this, subjectId, opts);
   }
 
+  /** The same with a hash of each one's words, archived ones too (`person-hold.ts`). */
+  memoriesNamingAs(subjectId: string): { id: string; hash: string; archived: number; superseded_by: string | null }[] {
+    return markReads.memoriesNamingAs(this, subjectId);
+  }
+
   /** How many memories each live person card has, in all and written or used since `sinceDay` (who is closest, `person-cards-show.ts`). */
   peopleUse(sinceDay: number): { id: string; all: number; recent: number }[] {
     return markReads.peopleUse(this, sinceDay);
