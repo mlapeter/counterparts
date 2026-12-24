@@ -840,9 +840,12 @@ skill memory one moved into, is no part of the day (2026-12-23): day's end is no
 (`writer.ts#dayMemories`; the way back names the ones that came up again, for the sections day's end
 writes, by section, id and count only, `set-down.ts#setDownsNamedLines`) and
 its summary may not cite one (refused, with why; the summary is kept). The code, never the model,
-compares the finished summary with the lines set down that day and since, and with their skills'
-words (`set-down.ts#repeatsSetDown`), and marks the summary on its own row (`apart`): a hash of its
+compares the finished summary with every line still set down, of any date, and with their skills'
+words (`set-down.ts#setDownHolds`), and marks the summary on its own row (`apart`): a hash of its
 words, or `no`. Changed words have no mark, a sentence cut for a delete included. Recall is left as it is.
+**[M]** A line somebody asked off (`set-down.ts#askedOff`: the writer's `onRequest` flag, a request in the
+line, or one in its reason; older rows by their words) holds the summary of its day, whatever
+the summary says, and is never offered back.
 
 **The wake as its reader read it (WK3, 2026-11-09; working default, lightly held).** From a
 counterpart's own feedback on five mornings of its shaped wake. **[A]** "N due today, shown

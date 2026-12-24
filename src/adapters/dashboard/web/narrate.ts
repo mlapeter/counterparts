@@ -771,6 +771,7 @@ export const NARRATORS = {
       denied: "removed by the owner",
       gone: "that no longer reads",
       unreadable: "that would not answer",
+      "set-down-request": "taken off the self page because somebody asked",
       "set-down": "taken off the self page, which the summary repeats",
     };
     const why = whys[String(t.p["why"])] ?? "for a reason this build can't name";

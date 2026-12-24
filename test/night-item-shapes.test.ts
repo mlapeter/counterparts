@@ -217,10 +217,10 @@ describe("S1: a night field's entry keys are stated where its writer reads", () 
     for (const host of [false, DESKTOP_HOST, CLAUDE_AI_HOST] as const) {
       const defs = toolDefinitions(host) as Schema[];
       const input = (n: string): Record<string, Schema> => props(defs.find((d) => d["name"] === n)?.["inputSchema"]);
-      expect(Object.keys(props(input("self_page")["setDown"]?.["items"])).sort()).toEqual(["line", "skill", "why"]);
+      expect(Object.keys(props(input("self_page")["setDown"]?.["items"])).sort()).toEqual(["line", "onRequest", "skill", "why"]);
       expect(Object.keys(props(input("self_page")["claims"]?.["items"])).sort()).toEqual(["cites", "text"]);
       const page = props(input("reflect")["page"]);
-      expect(Object.keys(props(page["setDown"]?.["items"])).sort()).toEqual(["line", "skill", "why"]);
+      expect(Object.keys(props(page["setDown"]?.["items"])).sort()).toEqual(["line", "onRequest", "skill", "why"]);
       expect(Object.keys(props(page["claims"]?.["items"])).sort()).toEqual(["cites", "text"]);
     }
   });

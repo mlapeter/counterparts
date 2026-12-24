@@ -36,6 +36,7 @@
  *
  * Every number is in `tunables.ts#SET_DOWN_LIMITS`.
  */
+import { soundsConfided } from "../confided.js";
 import { scanSecrets } from "../encode/secrets.js";
 import { isReaderHostRow } from "../store/index.js";
 import type { Store } from "../store/index.js";
@@ -67,6 +68,8 @@ export interface SetDownNamed {
   readonly why: string;
   /** PS1: a craft practice moved off the page: its words as a skill memory (`stories.ts#pageCraftRule`). */
   readonly skill?: string;
+  /** Somebody asked for the line to go (2026-12-23, `askedOff`). */
+  readonly onRequest?: boolean;
 }
 
 /** One sentence the page had, with the heading it sat under ("" before any). */
@@ -93,6 +96,8 @@ export interface SetDownVerdict {
   readonly accounted: boolean;
   /** PS1: on a `named` set-down, the skill memory's words the writer moved it into. */
   readonly skill?: string;
+  /** The writer said somebody asked for it to go: always a set-down, whatever the why says. */
+  readonly onRequest?: boolean;
 }
 
 export interface SetDownDiff {
@@ -123,6 +128,8 @@ export interface SetDownFacts {
   readonly lines?: readonly string[];
   /** PS1: the skill memory this practice moved into (`kind: skill`), when the writer moved it there. */
   readonly skill?: string;
+  /** Somebody asked for it to go, by the writer's flag or its whole why. Absent on older rows, whose words decide (`askedOff`). */
+  readonly onRequest?: boolean;
 }
 
 /** A set-down memory as the readers see it. */
@@ -299,7 +306,7 @@ export function diffSetDowns(before: string, after: string, named: readonly SetD
     if (n !== undefined) {
       used.add(at);
       const why = n.why.replace(/\s+/g, " ").trim();
-      const account = accountOf(why);
+      const account = n.onRequest === true ? "set down" : accountOf(why);
       verdicts.push({
         ...base,
         outcome: account === "folded" ? "folded" : account === "reworded" ? "reworded" : "named",
@@ -308,6 +315,7 @@ export function diffSetDowns(before: string, after: string, named: readonly SetD
         match: near.match,
         accounted: true,
         ...(account === "set down" && n.skill !== undefined ? { skill: n.skill } : {}),
+        ...(n.onRequest === true ? { onRequest: true } : {}),
       });
       continue;
     }
@@ -416,6 +424,7 @@ export function setDownFactsOf(meta: Readonly<Record<string, unknown>>): SetDown
     ...(f["quiet"] === true ? { quiet: true } : {}),
     ...(Array.isArray(f["lines"]) ? { lines: (f["lines"] as unknown[]).filter((x): x is string => typeof x === "string") } : {}),
     ...(typeof f["skill"] === "string" ? { skill: f["skill"] } : {}),
+    ...(f["onRequest"] === true ? { onRequest: true } : {}),
   };
 }
 
@@ -462,41 +471,67 @@ export function intactSetDowns(store: Store, from: string): ReadonlySet<string> 
   return new Set([...lines, ...[...skills].filter((id) => named.has(id))]);
 }
 
+/** A reason that says somebody asked. A confidence has its own test (`confided.ts`). */
+const ASKED = /\b(?:ask|request|want)(?:s|ed|ing)?\b/i;
+
+/**
+ * DID SOMEBODY ASK FOR THIS LINE TO GO: the writer's flag, a request in the line
+ * itself, or one in its recorded reason. Errs toward yes. Such a line holds the
+ * day's summary with no comparison of words, and is never offered back.
+ */
+export function askedOff(f: Pick<SetDownFacts, "line" | "lines" | "why" | "named" | "onRequest">): boolean {
+  return f.onRequest === true || [f.line, ...(f.lines ?? [])].some(soundsConfided) || (f.named && (ASKED.test(f.why) || soundsConfided(f.why)));
+}
+
 /** This many of a line's content words in a row, found in a summary, repeat it (all of a shorter line's). */
 const REPEAT_RUN = 3;
 /** Scripts that write no spaces: words can't be told apart, so a line in one is never cleared. */
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 
 /**
- * DOES THIS SUMMARY OF `about` REPEAT A LINE SET DOWN THAT DAY OR SINCE (the
- * night that told it included), or the skill words it moved into? A reason is
- * never read. Plain on purpose: `REPEAT_RUN` content words in the same order,
- * function words aside. It errs toward yes, a store that won't answer
- * included. What it misses: the same thing in other words, in another order,
- * or in fewer words than that.
+ * WHY SET-DOWN LINES HOLD THIS SUMMARY OF `about`, or null: `set-down-request`
+ * when somebody asked off one that went that day or since (the night that told
+ * it included), whatever the summary says; `set-down` when it repeats any line
+ * still set down, of any date (day's end can open an old one), or the skill
+ * words it moved into. Plain on purpose: `REPEAT_RUN` content words in the
+ * same order, function words aside. It errs toward holding, a store that won't
+ * answer included. What it misses: the same thing in other words, in another
+ * order, or in fewer words than that.
  */
-export function repeatsSetDown(store: Store, about: string, summary: string): boolean {
+export function setDownHolds(store: Store, about: string, summary: string): "set-down" | "set-down-request" | null {
   try {
-    const told = ` ${contentRun(summary).join(" ")} `;
+    const told = plainText(summary);
+    const run = ` ${contentRun(told).join(" ")} `;
     const page = findPageRow(store);
-    for (const id of store.list({ type: "memory", source: "reflection", learnedOnFrom: about })) {
+    // Back on the page word for word, it isn't set down any more.
+    const back = new Set(page === null ? [] : pageClaims(store.readProse(page).body).map(claimKey));
+    let repeats = false;
+    for (const id of store.list({ type: "memory", source: "reflection" })) {
       const row = store.row(id);
       if (row === undefined || !isSetDownRow(store, row, page)) continue;
       const f = factsOn(row);
+      if (f !== null && (row.learned_on === null || row.learned_on >= about) && askedOff(f)) return "set-down-request";
+      if (repeats || (f !== null && f.lines === undefined && back.has(claimKey(f.line)))) continue;
       // A standing skill the line moved into was written before, and is read by its id.
       const skill = f?.skill === undefined ? undefined : store.row(f.skill);
       const texts = f === null ? [row.body] : [f.line, ...(f.lines ?? []), ...(skill === undefined ? [] : [skill.body]), ...(row.revision === 0 ? [] : [row.body])];
-      for (const text of texts) {
-        if (UNSPACED.test(text) && UNSPACED.test(summary)) return true;
-        const words = contentRun(text);
-        const run = Math.min(REPEAT_RUN, words.length);
-        for (let i = 0; run > 0 && i + run <= words.length; i += 1) if (told.includes(` ${words.slice(i, i + run).join(" ")} `)) return true;
-      }
+      repeats = texts.some((t) => repeated(plainText(t), told, run));
     }
-    return false;
+    return repeats ? "set-down" : null;
   } catch {
-    return true;
+    return "set-down";
   }
+}
+
+const plainText = (text: string): string => text.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+
+/** Is `REPEAT_RUN` of `line`'s content words in `run` (the summary's, in order)? One with no such words: is it in `told` whole? */
+function repeated(line: string, told: string, run: string): boolean {
+  if (UNSPACED.test(line) && UNSPACED.test(told)) return true;
+  const words = contentRun(line);
+  if (words.length === 0) return line.length > 0 && told.includes(line);
+  const n = Math.min(REPEAT_RUN, words.length);
+  return words.some((_, i) => i + n <= words.length && run.includes(` ${words.slice(i, i + n).join(" ")} `));
 }
 
 /** `text` cut to at most `max` characters at a word, with "…". Pure. */
@@ -710,6 +745,7 @@ export function recordSetDowns(
       pos,
       ...(isQuoted(v) ? {} : { quiet: true }),
       ...(skill === null ? {} : { skill }),
+      ...(askedOff({ ...v, named: v.outcome === "named" }) ? { onRequest: true } : {}),
     };
     ids.push(put(facts, setDownTitle(v.line, input.date), setDownBody(facts)));
   }
@@ -727,6 +763,7 @@ export function recordSetDowns(
       pos: kept.length,
       quiet: true,
       lines: rest.map((v) => v.line),
+      ...(rest.some((v) => askedOff({ ...v, named: v.outcome === "named" })) ? { onRequest: true } : {}),
     };
     const body = [
       `Set down from my self page on ${input.date}, past one write's cap (the lines were on version ${String(input.before.version)}):`,
@@ -823,7 +860,8 @@ export function setDownsTouched(store: Store, opts: { page: string | null; lane:
   try {
     const page = opts.page === null ? null : preparePage(opts.page);
     const all = readSetDowns(store).filter((r) => {
-      if (r.lines !== undefined) return false;
+      // One somebody asked off is never offered back (2026-12-23).
+      if (r.lines !== undefined || askedOff(r)) return false;
       const isCore = r.section.toLowerCase() === opts.core.toLowerCase();
       if (opts.lane === "core" && !isCore) return false;
       if (opts.lane === "rest" && isCore) return false;
@@ -901,7 +939,7 @@ export function setDownNote(r: SetDownRecord | undefined): string | null {
 
 /** The why words a writer is told to use (and the field's shape), the same at both doors. */
 export const SET_DOWN_RULE =
-  'With the page, pass `setDown`: account for EVERY sentence of the page as it stood that you removed or changed, word for word as it was, each with a short why that says which: "reworded" (its point is still on the page in other words), "folded into <the line that carries it now>", or set down — "retired by <the newer ruling>", "no longer lived", or "room". Your account is trusted as given. A sentence you leave out of it and that is gone is recorded anyway, as set down unnamed; every set-down line is kept as a memory, so taking one out loses nothing.';
+  'With the page, pass `setDown`: account for EVERY sentence of the page as it stood that you removed or changed, word for word as it was, each with a short why that says which: "reworded" (its point is still on the page in other words), "folded into <the line that carries it now>", or set down — "retired by <the newer ruling>", "no longer lived", or "room". Your account is trusted as given. A sentence you leave out of it and that is gone is recorded anyway, as set down unnamed; every set-down line is kept as a memory, so taking one out loses nothing. If somebody asked for a line to go, add `onRequest: true` to its entry.';
 
 /**
  * THE WAY BACK, AS DAY'S END READS IT (2026-12-23): where each line stood, its

@@ -209,7 +209,7 @@ import type { SelfTunables } from "./tunables.js";
 import { calendarDate } from "./calendar.js";
 import { daySpan, isDay, yearOf } from "../time.js";
 import { markWakeBehind } from "./behind.js";
-import { recordSetDowns, repeatsSetDown, setDownsTouched } from "./set-down.js";
+import { recordSetDowns, setDownHolds, setDownsTouched } from "./set-down.js";
 import { PAGE_CORE_HEADING, claimKey, coreBytes, coreClaims, cutSentences, pageClaims } from "./page.js";
 import { pendingKeys } from "./mentions.js";
 import type { SetDownNamed, SetDownRecord, SetDownTouched } from "./set-down.js";
@@ -1106,7 +1106,7 @@ export function namedSetDowns(raw: unknown): SetDownNamed[] {
     // PS1: a practice moved to a skill memory carries its words in `skill`.
     const skill = (e as Record<string, unknown>)["skill"];
     if (typeof line !== "string" || line.trim().length === 0) return [];
-    return [{ line: line.trim(), why: typeof why === "string" ? why.trim() : "", ...(typeof skill === "string" && skill.trim().length > 0 ? { skill: skill.trim() } : {}) }];
+    return [{ line: line.trim(), why: typeof why === "string" ? why.trim() : "", ...(typeof skill === "string" && skill.trim().length > 0 ? { skill: skill.trim() } : {}), ...((e as Record<string, unknown>)["onRequest"] === true ? { onRequest: true } : {}) }];
   });
 }
 
@@ -3151,7 +3151,7 @@ export class Self {
     drewOnSetDown?: boolean;
   }): boolean {
     const summary = (run.summary ?? "").trim();
-    const apart = summary.length > 0 && run.drewOnSetDown !== true && !repeatsSetDown(this.store, run.about, summary);
+    const apart = summary.length > 0 && run.drewOnSetDown !== true && setDownHolds(this.store, run.about, summary) === null;
     const day = run.day ?? this.store.livedDay();
     const payload = {
       about: run.about,

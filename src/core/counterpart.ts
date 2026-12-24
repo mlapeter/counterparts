@@ -234,7 +234,7 @@ import { claimKey, cutSentences, pageClaims } from "./self/page.js";
 import { MENTION_CUT_BODY, MENTION_CUT_REASON, MENTION_CUT_REVISE_REASON, NO_MENTIONS, dropMentions, holdsKey, findMentions, markMentions, pendingKeys, pendingMentions, readMentionItems, recordMentions, shownBody } from "./self/mentions.js";
 import type { DayTold, MentionItem, Mentions, PendingKeys } from "./self/mentions.js";
 import { TITLE_CUT_REASON, TITLE_RESTORE_REASON, isChapterRow, memoryTitleOf, readTitleCuts, rowsQuotingTitle, titleBeforeCut, titleCutRows, writeTitleCuts } from "./self/deleted-titles.js";
-import { intactSetDowns, repeatsSetDown, setDownNote } from "./self/set-down.js";
+import { intactSetDowns, setDownHolds, setDownNote } from "./self/set-down.js";
 import { withNightLine, withTodaySoFar } from "./self/briefing.js";
 import type { WriterJournal } from "./self/writer.js";
 import type { SetDownTouched } from "./self/set-down.js";
@@ -2761,8 +2761,10 @@ export class Counterpart {
       // day: day's end isn't handed one. A summary the code marked as written
       // without them (`apart`) passes over them, and over nothing else. Asked
       // again here, since the reflection may set lines down after the day was
-      // told: one that repeats a line, or tried to cite one, holds.
-      if (told.apart === "no" || repeatsSetDown(this.store, date, told.text)) return held("memory", "set-down");
+      // told: one that repeats a line, or tried to cite one, holds, and so does any
+      // when somebody asked for a line to go.
+      const lineWhy = setDownHolds(this.store, date, told.text) ?? (told.apart === "no" ? "set-down" : null);
+      if (lineWhy !== null) return held("memory", lineWhy);
       const setDown = told.apart === "yes" ? intactSetDowns(this.store, date) : new Set<string>();
       for (const id of this.store.list({ type: "memory", learnedOnFrom: date })) {
         const row = this.store.row(id);

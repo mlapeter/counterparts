@@ -291,8 +291,9 @@ the fortnight: one to three lines, no row and no durable event (§5 G11).
     has no folder and no originals, so it holds the summary, unless the summary's own row is
     marked as written without such lines (2026-12-23; `self/CONTRACT.md`, what the page sets
     down): then those rows alone, each as the page's door wrote it
-    (`self/set-down.ts#intactSetDowns`), are passed over, whatever their reasons, which are never
-    read. A summary that repeats such a line, or tried to cite one, is held (`set-down`); the
+    (`self/set-down.ts#intactSetDowns`), are passed over. A summary that repeats any line still set down,
+    of any date, or tried to cite one, is held (`set-down`), and so is every summary of a day when,
+    or since when, a line came off because somebody asked (`set-down-request`); the
     comparison is run again at each wake, since the reflection sets lines down after the day is
     told. It misses a paraphrase. A summary held back leaves one row per date and cause
     (`handoff.daysummary.held`), kinds only.

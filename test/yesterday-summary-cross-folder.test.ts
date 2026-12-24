@@ -606,7 +606,8 @@ describe("a row day's end was not handed does not hold the summary back", () => 
  * summary on half of the days measured, though no summary was drawn from one.
  * Now day's end isn't handed such lines and may not cite them; the code compares
  * the finished summary with them, and marks it on its own row when it repeats
- * none. The gate passes over them for a marked summary alone. No reason is read.
+ * none. The gate passes over them for a marked summary alone, and holds any day
+ * somebody asked for a line to go (by the writer's flag, the line, or its reason).
  * The nights run through the real doors: `dream`, `self_page`, SessionStart.
  */
 describe("a line taken off the self page at night", () => {
@@ -622,7 +623,7 @@ describe("a line taken off the self page at night", () => {
   const swapSummary = (wake: string, text: string): boolean => yesterday(wake).startsWith(`Yesterday, ${YESTERDAY_SUMMARY_WORDS} ${text}`);
 
   /** Garden's day on D1; early that morning the night took LINE off the page (`skill`: into a skill memory). */
-  async function setDownDay(o: { why?: string; named?: boolean; skill?: string; line?: string; core?: string } = {}): Promise<{ c: Counterpart; id: string; own: string }> {
+  async function setDownDay(o: { why?: string; named?: boolean; skill?: string; line?: string; core?: string; onRequest?: boolean } = {}): Promise<{ c: Counterpart; id: string; own: string }> {
     const here = await chapterVia({ session: S4, scope: HERE, date: D1, hour: 8, title: "Sowing the broad beans" });
     await chapterVia({ session: S1, scope: HERE, date: D1, hour: 10, title: "Mending the cold frame" });
     const c = brain();
@@ -632,7 +633,7 @@ describe("a line taken off the self page at night", () => {
     clock = at(D0, 22);
     expect(c.revisePage(`${top}## Lately\n\n${line} ${rest}`, { reason: "a first page", by: "writer" }).written).toBe(true);
     clock = at(D1, 5);
-    const setDown = o.named === false ? [] : [{ line, why: o.why ?? "room", ...(o.skill === undefined ? {} : { skill: o.skill }) }];
+    const setDown = o.named === false ? [] : [{ line, why: o.why ?? "room", ...(o.skill === undefined ? {} : { skill: o.skill }), ...(o.onRequest === true ? { onRequest: true } : {}) }];
     expect(c.revisePage(`${top}## Lately\n\n${rest}`, { reason: "the night", by: "writer", setDown }).written).toBe(true);
     const id = lineRow(c, line);
     expect(c.store.row(id)?.origin_scope).toBeNull();
@@ -652,8 +653,8 @@ describe("a line taken off the self page at night", () => {
     return { read: String(asked["read"]), answer, s };
   }
 
-  for (const reason of ["room", "the owner asked me not to keep it"]) {
-    test(`day's end isn't handed the line; its summary shows, whatever the reason was ("${reason}")`, async () => {
+  for (const reason of ["room", "retired by the newer ruling"]) {
+    test(`day's end isn't handed the line; its summary shows ("${reason}")`, async () => {
       const { c, id, own } = await setDownDay({ why: reason });
       const lived = memory(c, { scope: HERE, session: S4, date: D1, hour: 9, body: "The seed tin holds enough for a second sowing." });
       const { read, answer } = await daysEnd(c, { summary: TOLD, summaryCites: [own] });
@@ -690,15 +691,113 @@ describe("a line taken off the self page at night", () => {
     const text = "A full day: the beans went in, and the greenhouse surprise present came on.";
     await daysEnd(c, { summary: text, summaryCites: [own] });
     expect(swapSummary(sessionStart(c), text)).toBe(false);
-    expect(why(c)).toEqual(["set-down"]);
+    expect(why(c)).toEqual(["set-down-request"]);
   });
 
-  test("WHAT IT MISSES: the same thing in other words is not caught, and shows", async () => {
-    const { c, own } = await setDownDay({ line: "The greenhouse is a surprise present for Wren." });
-    const text = "A full day: the beans went in, and Wren's hidden gift, a glasshouse, came on.";
+  test("WHAT IT MISSES: with no request in the line, its reason or the flag, the same thing in other words shows", async () => {
+    const { c, own } = await setDownDay({ line: "The greenhouse goes to Wren in May." });
+    const text = "A full day: the beans went in, and Wren's glasshouse, due this spring, came on.";
     await daysEnd(c, { summary: text, summaryCites: [own] });
     expect(swapSummary(sessionStart(c), text)).toBe(true);
   });
+
+  const asked: [string, { line?: string; why?: string; onRequest?: boolean }][] = [
+    ["the writer's flag", { onRequest: true }],
+    ["its reason", { why: "the owner asked me not to keep it" }],
+    ["its reason, among other words", { why: "room; Wren requested it" }],
+    ["the line itself", { line: "Wren is pregnant and hasn't told her mother yet." }],
+  ];
+  for (const [by, o] of asked) {
+    test(`somebody asked for the line to go (${by}): held whatever the summary says`, async () => {
+      const { c, id, own } = await setDownDay(o);
+      expect((JSON.parse(c.store.row(id)?.meta ?? "{}") as { setDown: Row }).setDown["onRequest"]).toBe(true);
+      const text = "A full day: the beans went in, and Wren's pregnant.";
+      await daysEnd(c, { summary: text, summaryCites: [own] });
+      expect(swapSummary(sessionStart(c), text)).toBe(false);
+      expect(why(c)).toEqual(["set-down-request"]);
+      // Nor is it offered back once it comes up again, on any day.
+      c.store.updatePhysics(id, { uses: 2, lastUsedDay: c.store.livedDay() });
+      expect(c.self.setDownsBack(c.selfPage()?.body ?? null)).toEqual([]);
+    });
+  }
+
+  test("the flag through `self_page`, in the call that tells the day, even called a rewording: held", async () => {
+    const { c, own } = await setDownDay();
+    const { answer } = await daysEnd(c, { body: `## Lately\n\n${KEPT}`, setDown: [{ line: LATER, why: "reworded", onRequest: true }], summary: TOLD, summaryCites: [own] });
+    expect(String(answer["setDown"])).toContain("Set down 1 line");
+    expect(summaryLed(sessionStart(c))).toBe(false);
+    expect(why(c)).toEqual(["set-down-request"]);
+  });
+
+  test("a row from before the flag: its words decide", async () => {
+    const { c, id, own } = await setDownDay({ why: "the owner asked me not to keep it" });
+    const row = c.store.row(id);
+    const { onRequest, ...facts } = (JSON.parse(row?.meta ?? "{}") as { setDown: Row }).setDown;
+    expect(onRequest).toBe(true);
+    clock = at(D1, 6);
+    c.store.put({ type: "memory", kind: "self", body: LINE, source: "reflection", meta: { setDown: facts }, origin: { ref: row?.origin_ref as string } });
+    clock = at(D1, 23);
+    told(c, D1, [own]);
+    expect(summaryLed(sessionStart(c))).toBe(false);
+    expect(why(c)).toEqual(["set-down-request"]);
+  });
+
+  /** A line taken off on DB, days before the day told; then D1 as usual. */
+  async function olderLine(line: string, reason = "room"): Promise<{ c: Counterpart; old: string; own: string }> {
+    clock = at(DA, 22);
+    const c = brain();
+    c.revisePage(`## Lately\n\n${line} ${LINE} ${KEPT}`, { reason: "a first page", by: "writer" });
+    clock = at(DB, 5);
+    c.revisePage(`## Lately\n\n${LINE} ${KEPT}`, { reason: "the night", by: "writer", setDown: [{ line, why: reason }] });
+    const own = memory(c, { scope: HERE, session: S4, date: D1, hour: 9, body: "The seed tin holds enough for a second sowing." });
+    scopes({ [HERE]: "on", [BAKERY]: "on" });
+    return { c, old: lineRow(c, line), own };
+  }
+
+  test("an older line named back, opened by its id and quoted: held", async () => {
+    const OLD = "The greenhouse goes to Wren in May.";
+    const { c, old, own } = await olderLine(OLD);
+    c.store.updatePhysics(old, { uses: 2, lastUsedDay: c.store.livedDay() });
+    const text = `A full day: the beans went in. ${OLD}`;
+    const { read, s } = await daysEnd(c, { summary: text, summaryCites: [own] });
+    expect(read).toContain(`- ${old} · Lately · came up 2 times`);
+    expect(JSON.stringify((await s.call("recall", { ids: [old] })).structuredContent)).toContain(OLD);
+    expect(swapSummary(sessionStart(c), text)).toBe(false);
+    expect(why(c)).toEqual(["set-down"]);
+  });
+
+  test("an older line asked off is compared like any other: it doesn't hold a day that doesn't repeat it, and isn't named back", async () => {
+    const { c, old, own } = await olderLine("The greenhouse goes to Wren in May.", "the owner asked me to take it off");
+    c.store.updatePhysics(old, { uses: 2, lastUsedDay: c.store.livedDay() });
+    const { read } = await daysEnd(c, { summary: TOLD, summaryCites: [own] });
+    expect(read).not.toContain(old);
+    expect(summaryLed(sessionStart(c))).toBe(true);
+  });
+
+  test("a line back on the page word for word is no longer set down: the summary may say it", async () => {
+    const OLD = "The greenhouse goes to Wren in May.";
+    const { c, own } = await olderLine(OLD);
+    clock = at(D0, 9);
+    c.revisePage(`## Lately\n\n${OLD} ${LINE} ${KEPT}`, { reason: "back", by: "writer" });
+    const text = "A full day: the beans went in, and the greenhouse goes to Wren.";
+    await daysEnd(c, { summary: text, summaryCites: [own] });
+    expect(swapSummary(sessionStart(c), text)).toBe(true);
+  });
+
+  const near: [string, string, string][] = [
+    ["one name", "I trust Wren.", "A full day: I still trust Wren with the beans."],
+    ["no spaces between words", "温室是给小燕的.", "今天很忙，温室是给小燕的。"],
+    ["another alphabet", "온실은 지수에게 줄 것이다.", "오늘: 온실은 지수에게 줄 것이다."],
+    ["the same accent written two ways", "Le café de Zoé ouvre lundi.".normalize("NFD"), "Journée pleine. Le café de Zoé ouvre lundi."],
+  ];
+  for (const [what, line, text] of near) {
+    test(`repeated: ${what}: held`, async () => {
+      const { c, own } = await olderLine(line);
+      await daysEnd(c, { summary: text, summaryCites: [own] });
+      expect(swapSummary(sessionStart(c), text)).toBe(false);
+      expect(why(c)).toEqual(["set-down"]);
+    });
+  }
 
   test("a cited set-down line is refused, with why; the summary is kept, and held", async () => {
     const { c, id, own } = await setDownDay();

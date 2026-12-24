@@ -4748,12 +4748,14 @@ and `SHARED_WORD` in `CARD_LIMITS`. **Revert:** `counterparts person-cards-show 
 line the night had taken off the self page: a memory with no folder, among the day's memories. No summary cited one. Now
 day's end isn't handed those lines and may not cite them. The code compares the finished summary with them and marks its
 row (`self.page.writer.ran`, `apart`); the gate passes over them for a marked summary only. Summaries told before this
-have no mark and stay held. A replay of the comparison alone, on summaries written while the lines were still in view:
-all 44 days would have been marked, the 22 held ones included.
+have no mark and stay held. Any day a line came off because somebody asked (the writer's `onRequest`, or the words) is held
+whatever its summary says. A replay of the whole gate on those 44 days, with summaries written while the lines were
+still in view: 42 would show and 2 stay held, each by a skill memory the night had since merged away (`night-origins`).
 
 **Look at, a week after the release that carries it:** `handoff.daysummary.held` rows by `why`, against the days with a
 summary. The aim is well under 1 in 3. `set-down` rows: the summary repeated a line, or cited one; read a few by hand to
-see whether three words in a row (`REPEAT_RUN`) is too strict. Also whether a shown summary tells a taken-off line in
+see whether three words in a row (`REPEAT_RUN`) is too strict. `set-down-request` rows: whether anybody had asked
+(`soundsConfided` errs toward yes), and whether the night sets the flag when somebody did. Also whether a shown summary tells a taken-off line in
 other words, which the comparison misses, and `self.page.brought_back` rows for lines outside Core, which day's end is
 now told of by id alone: none, where there were some, means it doesn't open them.
 

@@ -1329,7 +1329,7 @@ function listOf(properties: Record<string, unknown>, required: readonly string[]
   return { type: "array", items: shape(properties, required) };
 }
 const CLAIMS_SHAPE = listOf({ text: STR, cites: IDS }, ["text"]);
-const SET_DOWN_SHAPE = listOf({ line: STR, why: STR, skill: STR }, ["line", "why"]);
+const SET_DOWN_SHAPE = listOf({ line: STR, why: STR, skill: STR, onRequest: { type: "boolean" } }, ["line", "why"]);
 export const NIGHT_FIELD_SHAPES: Readonly<Record<"self_page" | "reflect" | "dream", Readonly<Record<string, Record<string, unknown>>>>> = {
   self_page: { claims: CLAIMS_SHAPE, setDown: SET_DOWN_SHAPE },
   reflect: {
