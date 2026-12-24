@@ -264,8 +264,13 @@ dreamer is the model (a background agent the session launches), outside this pro
   loss, that plainly shows them living these days or takes it back (`livesOn`, a short list on purpose: "he rang this
   morning"; not "I miss him", "his cousin came", "I dreamed he rang") or, after a parting, that they are together again.
   A DEATH IN PLAIN WORDS (`plainLoss`: "he died", "his funeral"), one a night has read, and one whose words are gone take
-  two nights that agree (`doubted`, by run), and so does a plain death read as "over". A loss erased or deleted is always
-  written down (`gone`, no word of it): while it stands, no other line found harmless frees them. No answer, nothing named,
+  two nights on two of the owner's own days that say the same (`doubted`), and so does a plain death read as "over". A loss erased or deleted is always
+  written down (`gone`, no word of it): while it stands, no other line found harmless frees them. Of an erased
+  memory no hash stays with the cards, and its id leaves the card records and the nights' before and after (`forgetErased`);
+  at most a bare id is left, in the last ask, the list of what was read, beside a night's counts, and in `person.out`
+  when the memory that asked to leave someone out is erased. A relation stands
+  while one memory that told it does; a doubt whose reason was erased is judged once more, and settled. Known: a change
+  of time zone can make two days of one evening. No answer, nothing named,
   an edit, a deletion, an undo, `clear` and words in chat release nobody; `test/person-cards-night.test.ts` ("what releases
   someone, and what never does") has each against each, and every real loss beside every harmless line. Someone held is
   asked about `ASK_HELD` nights running, then every `ASK_HELD_MS`, sooner with news; a confidence that holds them comes first
