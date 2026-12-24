@@ -343,7 +343,9 @@ export function namedCards(cp: Counterpart, input: NamedCardsInput): string {
       if (whole === null) continue;
       const card = holds === null ? whole : withoutHeld(cp, whole, holds);
       const beside = flat(input.beside ?? "");
-      const facts = byFit(cp.store, card.facts.filter((f) => usable(f) && was?.facts.includes(f.id) !== true && !beside.includes(flat(f.text))), said, names).filter((x) => was === undefined || x.fits);
+      const facts = byFit(cp.store, card.facts.filter((f) => usable(f) && was?.facts.includes(f.id) !== true && !beside.includes(flat(f.text))), said, names).filter((x) => was === undefined || x.fits || x.fact.safety === true);
+      // What could hurt them if forgotten comes first, whatever was asked.
+      facts.sort((a, b) => Number(b.fact.safety === true) - Number(a.fact.safety === true));
       const memories = card.best.filter((m) => !beside.includes(m.id) && !readsAsHeld(m.title));
       // TOLD OF SINCE (decision 24): the card with all of it beside it, whole; when that can't be, the line.
       const news = holds === null || card.died || p.id === OWNER_CARD_ID ? [] : holds.of(p.id);
@@ -408,6 +410,8 @@ function newsLines(store: Store, id: string, name: string, card: PersonCard, new
     const head = `- ${name}:`;
     if (byteLength(since.slice(1).join("\n")) > CARD_LIMITS.NEWS_BYTES || bytes + byteLength(head) > o.room) return alone;
     const own = personLines(name, o.facts, o.memories, Math.min(CARD_LIMITS.NAMED_BYTES, o.room - bytes));
+    // Too little room for the news and what could hurt them if forgotten: that stays, and the line stands for the news.
+    if (o.facts.some((f) => alone.facts.includes(f.id) && own?.facts.includes(f.id) !== true)) return alone;
     return { lines: [...(own?.lines ?? [head]), ...since], facts: own?.facts ?? [], memories: [...(own?.memories ?? []), ...ids] };
   }
   const since = told.filter((n) => !said(n)).map((n) => tell(n, flat(n.row.body)));

@@ -13,7 +13,7 @@ import { McpServer } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import type { Seat } from "../src/core/counterpart.js";
 import { cardRecord, OWNER_CARD_ID, setCardsWriting } from "../src/core/person-card.js";
-import { CARDS_NAMED_HEADER, CARDS_SHOW_KEY, CARDS_START_HEADER, TOLD_SINCE, notCurrent } from "../src/core/person-cards-show.js";
+import { namedCards, CARDS_NAMED_HEADER, CARDS_SHOW_KEY, CARDS_START_HEADER, TOLD_SINCE, notCurrent } from "../src/core/person-cards-show.js";
 import { holdForErased } from "../src/core/dream/index.js";
 import { cardsStart, holdRecord } from "../src/core/person-hold.js";
 import { CardWorld } from "./person-cards-fixture.js";
@@ -376,6 +376,45 @@ describe("what could hurt someone if it were forgotten", () => {
       expect(say("Has Kitto eaten?")).toBe("");
     }, 120_000);
   }
+
+  test("on a full card it comes first when they're named, whatever was asked, with ordinary news too, and after a start that left it out", async () => {
+    const { kitto } = await family();
+    const more = await remember("Kitto collects ferry tickets, whittles spoons and swims before breakfast.");
+    const ill = await remember("Kitto has epilepsy. In a seizure, lay him on his side and time it.");
+    const safe = "Has epilepsy: in a seizure, lay him on his side and time it.";
+    const r = await night(everyone({ [kitto]: { facts: [{ text: safe, from: [ill], safety: true }, { text: "Collects ferry tickets.", from: [more] }, { text: "Whittles spoons.", from: [more] }] } }));
+    expect(r.refused).toEqual([]);
+    const ask = "Has Kitto whittled more spoons, or found ferry tickets, or played his loud brass?";
+    const first = `- Kitto: ${safe.slice(0, -1)}`;
+    expect(say(ask)).toContain(first);
+    // The start shows other facts of his; named after it, this one comes once.
+    const s = session();
+    const wake = w.start(s, { budget: 9_000 });
+    const began = wake.slice(wake.indexOf(CARDS_START_HEADER));
+    expect([began.includes("Kitto:"), began.includes("epilepsy")]).toEqual([true, false]);
+    expect([w.say(s, "Has Kitto eaten?").includes(first), w.say(s, "And did Kitto sleep?").includes(CARDS_NAMED_HEADER)]).toEqual([true, false]);
+    await remember("Kitto swapped the tuba for a violin.");
+    const named = say(ask);
+    expect(named).toContain(first);
+    expect(named).toContain(TOLD_SINCE);
+  }, 120_000);
+
+  test("too little room for it and the news: it stays, and the line stands for the news", async () => {
+    await marked("Kitto is allergic to walnuts.", "Allergic to walnuts.");
+    await remember("Kitto swapped the tuba for a violin, and the school lent him a case and a stand to go with it.");
+    let both = 0;
+    let line = 0;
+    for (let room = 900; room >= 0; room -= 10) {
+      const out = namedCards(w.c, { text: "Has Kitto eaten?", session: session(), room, turn: 1 });
+      expect(Buffer.byteLength(out)).toBeLessThanOrEqual(room);
+      if (out.includes("violin")) {
+        expect(out).toContain("Allergic to walnuts");
+        both += 1;
+      } else if (out.includes(WORTH)) line += 1;
+    }
+    expect(both).toBeGreaterThan(0);
+    expect(line).toBeGreaterThan(0);
+  }, 120_000);
 
   test("a condition others must act on is let through by the mark, when named and never at the start", async () => {
     const text = "Has epilepsy: in a seizure, lay him on his side and time it.";

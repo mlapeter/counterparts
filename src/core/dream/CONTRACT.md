@@ -285,7 +285,8 @@ dreamer is the model (a background agent the session launches), outside this pro
   one of it can't be shown, or it is over `NEWS_BYTES`, one line instead, the same for every reason, and of the card only
   what is said of then. Beside that line also what could hurt them if it were forgotten (`safety`, the night's mark as it
   writes a fact, no word list; only what the owner said, openly), as told and when; not once a night said something
-  changes the card. The mark is the one way an illness gets on a card, and an illness is never at the start. A night releases what it read by giving that person an entry; what it can't
+  changes the card. Named, a marked fact is the first of the three, and keeps its
+  room before the news does. The mark is the one way an illness gets on a card, and an illness is never at the start. A night releases what it read by giving that person an entry; what it can't
   write from (a confidence, an unclear name, a long one) only by answering that it changes `nothing`. Whoever has a
   place at the start is read first, the owner beside the five. The start has only the owner's until what was told before the
   switch has been read. `person.hold.<id>` keeps ids, hashes and answers, no words; `unhide --not-a-loss` lifts it.
