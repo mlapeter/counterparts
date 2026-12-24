@@ -35,6 +35,7 @@ import { byteLength, clipTitle } from "./recall/render.js";
 import { CARD_KIND } from "./recall/session.js";
 import type { MemoryRow, Store } from "./store/index.js";
 import { stemTerm } from "./store/stem.js";
+import { readableDate } from "./time.js";
 import { Holds, cardsStart, holding } from "./person-hold.js";
 import type { News } from "./person-hold.js";
 import type { StartCardsShown } from "./person-cards-start.js";
@@ -183,6 +184,13 @@ export function factLine(f: CardFact): string {
   const when = f.date === null || !/^\d{4}-\d{2}/u.test(f.date) ? "" : `${MONTHS[Number(f.date.slice(5, 7)) - 1] ?? ""} ${f.date.slice(0, 4)}`.trim();
   const from = [by, when].filter((x) => x.length > 0).join(", ");
   return from.length > 0 ? `${text} (${from}).` : /[!?…]$/u.test(text) ? text : `${text}.`;
+}
+
+/** A fact that could hurt them if forgotten, as the owner told it and when: true whatever has happened since. Null for any other. */
+export function safetyLine(f: CardFact): string | null {
+  if (f.safety !== true || f.saidBy !== "owner") return null;
+  const day = readableDate(f.date ?? "");
+  return `  Still worth knowing, as you said${day === "" ? "" : ` on ${day}`}: ${flat(f.text).replace(/[.]+$/u, "")}.`;
 }
 
 /** Short enough to say whole, and nothing in it reads as held. */
@@ -370,12 +378,21 @@ export function namedCards(cp: Counterpart, input: NamedCardsInput): string {
 /**
  * Someone told of since a night read them. All of it can be shown, whole: the card as ever (`facts`, `memories`), and
  * under it what was told, which may change it. If not, the line, and of the card only what is said of then: beside
- * that line the present tense would be read as so. Null when not even the line fits.
+ * that line the present tense would be read as so. What could hurt them if forgotten is said even then, as it was told
+ * and when, unless a night said something changes the card. Null when not even the line fits.
  */
 function newsLines(store: Store, id: string, name: string, card: PersonCard, news: readonly News[], o: { readonly quiet: QuietPeople; readonly allow: (id: string) => boolean; readonly beside: string; readonly room: number; readonly facts: readonly CardFact[]; readonly memories: readonly CardMemory[] }): { lines: string[]; facts: string[]; memories: string[] } | null {
   const line = notCurrent(name);
-  const alone = byteLength(line) > o.room ? null : { lines: [line], facts: [], memories: [] };
-  if (news.some((n) => n.said?.says === "something")) return alone;
+  if (byteLength(line) > o.room) return null;
+  if (news.some((n) => n.said?.says === "something")) return { lines: [line], facts: [], memories: [] };
+  const alone = { lines: [line], facts: [] as string[], memories: [] };
+  for (const f of card.facts) {
+    if (alone.facts.length >= CARD_LIMITS.FACTS) break;
+    const next = safetyLine(f);
+    if (next === null || !usable(f) || byteLength([...alone.lines, next].join("\n")) > Math.min(CARD_LIMITS.NAMED_BYTES, o.room)) continue;
+    alone.lines.push(next);
+    alone.facts.push(f.id);
+  }
   const asked = new Requests(store, ownerWords(store));
   for (const m of news) asked.add(m.row, 1);
   const told = news.filter((n) => n.plain);
@@ -397,14 +414,14 @@ function newsLines(store: Store, id: string, name: string, card: PersonCard, new
   const names = nameWords(store.row(id));
   const then = personLines(
     name,
-    card.facts.filter((f) => usable(f) && pastTense(f.text, names) && !o.beside.includes(flat(f.text))),
+    card.facts.filter((f) => !alone.facts.includes(f.id) && usable(f) && pastTense(f.text, names) && !o.beside.includes(flat(f.text))),
     card.best.filter((m) => pastTense(m.title, names) && !o.beside.includes(m.id) && !readsAsHeld(m.title)),
     CARD_LIMITS.NAMED_BYTES,
   );
-  if (byteLength(since.join("\n")) > CARD_LIMITS.NEWS_BYTES || byteLength([line, ...since].join("\n")) > o.room) return alone;
-  const whole = [line, ...(then?.lines ?? []), ...since];
+  if (byteLength(since.join("\n")) > CARD_LIMITS.NEWS_BYTES || byteLength([...alone.lines, ...since].join("\n")) > o.room) return alone;
+  const whole = [...alone.lines, ...(then?.lines ?? []), ...since];
   const fits = byteLength(whole.join("\n")) <= o.room;
-  return { lines: fits ? whole : [line, ...since], facts: fits ? (then?.facts ?? []) : [], memories: [...(fits ? (then?.memories ?? []) : []), ...ids] };
+  return { lines: fits ? whole : [...alone.lines, ...since], facts: [...alone.facts, ...(fits ? (then?.facts ?? []) : [])], memories: [...(fits ? (then?.memories ?? []) : []), ...ids] };
 }
 
 /** One person's lines inside `room`: facts first, then what memories still fit. Null when nothing does. */

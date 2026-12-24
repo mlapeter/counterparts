@@ -15,7 +15,7 @@
   `counterparts person-cards-show` lists who is hidden, since when, why, and how to bring them back. With `named-and-start`, someone
   you've told of since a night last read about them isn't at the start of a chat until a night has, and when
   you name them their card comes with what you've told since. If that can't all be shown, a line says the card may
-  not be current. **Before going back to a version older than this one, run
+  not be current. What could hurt them if forgotten, such as an allergy, is still said then, if you told it openly. **Before going back to a version older than this one, run
   `counterparts person-cards-show clear`:** older versions would treat the cards' facts as ordinary
   memories. It erases those facts and keeps the memories they came from.
   Undoing a night's dream puts its cards back as they were; `counterparts dream --undo-cards` does it for

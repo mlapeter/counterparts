@@ -5,7 +5,7 @@
 import type { MemoryRow } from "./index.js";
 
 /** What a card fact's own row says of itself, or null when the row is not one. */
-export function cardFactOf(row: Pick<MemoryRow, "meta"> | undefined | null): { person: string; run: string; at: Record<string, string | number>; sources: string[] } | null {
+export function cardFactOf(row: Pick<MemoryRow, "meta"> | undefined | null): { person: string; run: string; at: Record<string, string | number>; sources: string[]; safety: boolean } | null {
   if (row === undefined || row === null || !row.meta.includes('"card"')) return null;
   let meta: Record<string, unknown>;
   try {
@@ -19,7 +19,7 @@ export function cardFactOf(row: Pick<MemoryRow, "meta"> | undefined | null): { p
   if (typeof c["person"] !== "string") return null;
   const at = c["at"] !== null && typeof c["at"] === "object" ? (c["at"] as Record<string, string | number>) : {};
   const sources = Array.isArray(meta["sources"]) ? meta["sources"].filter((x): x is string => typeof x === "string") : [];
-  return { person: c["person"], run: typeof c["run"] === "string" ? c["run"] : "", at, sources };
+  return { person: c["person"], run: typeof c["run"] === "string" ? c["run"] : "", at, sources, safety: c["safety"] === true };
 }
 
 /** Is this row a fact the night wrote for a card? Never merged, folded or summarised (`dream/index.ts#showable`). */

@@ -20,6 +20,7 @@ import { laneHeading, moreLine, resealed } from "./self/briefing.js";
 import { OWNER_CARD_ID, cardPeople, cardRecord, confidenceRow, isCardFact, nameWords, ownerCoreId, quietPeople, readPersonCard } from "./person-card.js";
 import type { PersonCard, PersonCardFact, QuietPeople, Relation } from "./person-card.js";
 import { FAMILY, Holds, cardsStart, holding } from "./person-hold.js";
+import { unfair } from "./card-words.js";
 import { CARDS_START_HEADER, CARD_LIMITS, contentWords, factLine, openHere, shared, usable } from "./person-cards-show.js";
 import type { Picked } from "./person-cards-show.js";
 import { byteLength } from "./self/identity.js";
@@ -59,7 +60,7 @@ export function closestPeople(
     const card = name.length === 0 ? null : readPersonCard(cp.store, id, { quiet, ...(opts.allow === undefined ? {} : { allow: opts.allow }) });
     // Nobody it has ended with, and nobody who has died: not here, where nobody asked (decision 17).
     if (card === null || card.kind !== "person" || card.over) return null;
-    const facts = card.facts.filter((f) => usable(f) && opts.keep?.(f, name) !== false);
+    const facts = card.facts.filter((f) => usable(f) && unfair(f.text, f.saidBy) === null && opts.keep?.(f, name) !== false);
     if (facts.length === 0) return null;
     return { id, name, role: card.role, recent: use.get(id)?.recent ?? 0, all: use.get(id)?.all ?? 0, card: { ...card, facts } };
   };

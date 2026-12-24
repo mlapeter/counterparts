@@ -1315,12 +1315,14 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
           continue;
         }
         // FAIR TO THE PERSON (decision 20), where the words can tell.
-        const wrong = unfair(raw, weakest(rows));
+        const by = rows.map((x) => heardFrom(wordsOf(x), who.names, owners));
+        // WHAT COULD HURT THEM IF FORGOTTEN: only what the owner said themselves, and only where a held card may still say it.
+        const safety = f["safety"] === true && holding(store) && !isOwner && !dead && !parted && weakest(rows) === "owner" && by.every((x) => x === null);
+        const wrong = unfair(raw, weakest(rows), safety);
         if (wrong !== null) {
           no(wrong);
           continue;
         }
-        const by = rows.map((x) => heardFrom(wordsOf(x), who.names, owners));
         if (by.every((x) => x !== null) && !isOwner) {
           if (sensitive(raw)) {
             no("something this private, told by someone else, has no place on their card");
@@ -1361,7 +1363,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
         const saidBy = weakest(rows);
         const date = rows.map((x) => x.learned_on ?? "").reduce((a, b) => (b > a ? b : a), "");
         const live = r.facts.map((x) => store.row(x)).filter((x): x is MemoryRow => x !== undefined && x.archived === 0);
-        const over = typeof f["replaces"] === "string" && f["replaces"].length > 0 ? live.find((x) => x.id === f["replaces"]) : undefined;
+        const over = typeof f["replaces"] === "string" && f["replaces"].length > 0 ? live.find((x) => x.id === f["replaces"]) : safety ? live.find((x) => flat(x.body).toLowerCase() === raw.toLowerCase() && cardFactOf(x)?.safety !== true) : undefined;
         if (typeof f["replaces"] === "string" && f["replaces"].length > 0 && over === undefined && !stale.has(f["replaces"])) {
           no("replaces is not a fact on this card");
           continue;
@@ -1397,7 +1399,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
           salience: { novelty: null, relevance: cap, emotional: 0, predictive: cap, claimed: cap },
           physics: { birthDay: day, lastUsedDay: day },
           source: "dreamed",
-          meta: { dreamed: true, sources: from, card: { person: id, run: opts.run, at: Object.fromEntries(rows.map((x) => [x.id, x.content_hash])) } },
+          meta: { dreamed: true, sources: from, card: { person: id, run: opts.run, at: Object.fromEntries(rows.map((x) => [x.id, x.content_hash])), ...(safety ? { safety: true } : {}) } },
           origin: { session: opts.session, ref: `dream:cards:${opts.run}`, ...(scope.length > 0 ? { scope } : {}) },
           ...(date.length > 0 ? { learnedOn: date } : {}),
           ...(saidBy === null ? {} : { saidBy }),
@@ -1791,10 +1793,13 @@ export function cardsPrompt(input: { readonly session: string; readonly ownerNam
     "       After a death every fact is about then: past tense, and only what someone who misses them would be glad to read. If you aren't sure, write nothing. Say nothing of how they died. On other people's cards don't speak of someone who has died or been parted from, unless it is plainly of then.",
     "     - `noLonger`: the ids of facts or best memories that were wrong or aren't so any more, and \"relation\" if the relation isn't. A memory's id takes off every fact that came from it. They come off, nothing is held as a secret, and the right fact may be written tonight.",
     `     - \`leaveOut\`: the id of the memory in which ${who} asks not to be reminded of this person or not to talk about them, if there is one. Their card is then out of sight, for as long as they asked.`,
-    `     - \`facts\`: [{"text", "from", "replaces"}]. At most ${String(CARDS_TUNABLES.FACTS_PER_NIGHT)} tonight for everyone together, so choose. Standing things: food and allergies, family, work, what they love, how they like things done, a plan that names them. Not a passing event, nor something said in anger.`,
+    `     - \`facts\`: [{"text", "from", "replaces"${input.hold === true ? ', "safety"' : ""}}]. At most ${String(CARDS_TUNABLES.FACTS_PER_NIGHT)} tonight for everyone together, so choose. Standing things: food and allergies, family, work, what they love, how they like things done, a plan that names them. Not a passing event, nor something said in anger.`,
     "       FAIR TO THEM, as if they might read it: no judgement of their character, " + (HEALTH_SAID_BY_OWNER ? `an illness only if ${who} said it, ` : "no illness, diagnosis or addiction, ") + "no former name, and nothing private that somebody else told. A claim that isn't their own or " + `${who}'s says whose it is ("Tamsin says ..."). Leave out what you wouldn't say with them in the room.`,
     `       \`text\`: one short sentence, up to ${String(CARDS_TUNABLES.FACT_CHARS)} characters, in the third person ("Her sister lives in Bergen", never "my sister"), keeping their own words where you can. If it is about your own family, say "the assistant's". Seen twice or more: "usually". Seen once: say "once".`,
     "       `from`: the ids of the memories it comes from, from the whole ones only. `replaces`: the id of a fact on the card that this one updates.",
+    ...(input.hold === true
+      ? [`       \`safety\`: true, on a fact that could hurt them if it were forgotten: an allergy, a food or medicine they mustn't have, a condition others must know how to act on, such as seizures. Only if ${who} said it, and openly. Not a dislike, nor any other illness. It is the one exception to "no illness".`]
+      : []),
     "       What someone said outranks what you worked out, and their newest word wins. Leave out a guess that disagrees with them.",
     `     - \`best\`: up to ${String(BEST_PER_PERSON)} ids of memories marked *, best first, chosen from what they say in full: the ones that would come to mind first about them. Moments and turning points, not the newest and not tasks. Keep what is there unless another is clearly better.`,
     "     - `off`: the ids of facts or best memories on the card to take off because something told in confidence covers them or they would hint at it, even in other words: what they came from is then held as a secret for good. For anything else use `noLonger`. Read the list of confidences against each card.",

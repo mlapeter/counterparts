@@ -71,6 +71,8 @@ export interface PersonCardFact {
   readonly saidBy: SaidBy | null;
   /** The day the newest source was learned, `YYYY-MM-DD`; null when unknown. */
   readonly date: string | null;
+  /** What could hurt them if it were forgotten, by the night's own mark; only ever what the owner said. */
+  readonly safety?: true;
 }
 
 export interface PersonCardMemory {
@@ -750,9 +752,10 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
     for (const id of rec.facts) {
       if (doubt.has(id) || checks.factBlocked(id, allow) !== null) continue;
       const row = store.row(id) as MemoryRow;
-      if (givenAway(id, row.body) || unfair(row.body, row.said_by) !== null || (died && !pastTense(row.body, known)) || (ended && intimate(row.body))) continue;
+      const safety = row.said_by === "owner" && cardFactOf(row)?.safety === true;
+      if (givenAway(id, row.body) || unfair(row.body, row.said_by, safety) !== null || (died && !pastTense(row.body, known)) || (ended && intimate(row.body))) continue;
       if (speaksOfQuiet(store, quiet, personId, row.body, { from: cardFactOf(row)?.sources ?? [], at: row.created_at ?? 0, best: false }) !== null) continue;
-      facts.push({ id, text: row.body, saidBy: saidByOf(row.said_by), date: row.learned_on ?? null });
+      facts.push({ id, text: row.body, saidBy: saidByOf(row.said_by), date: row.learned_on ?? null, ...(safety ? { safety: true as const } : {}) });
     }
     facts.sort((a, b) => (a.date === b.date ? 0 : (a.date ?? "") < (b.date ?? "") ? 1 : -1));
     const best: PersonCardMemory[] = [];

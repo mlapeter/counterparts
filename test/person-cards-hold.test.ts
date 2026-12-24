@@ -12,7 +12,7 @@ import type { NightAnswer } from "../src/adapters/claude-code/night-run.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import type { Seat } from "../src/core/counterpart.js";
-import { OWNER_CARD_ID, setCardsWriting } from "../src/core/person-card.js";
+import { cardRecord, OWNER_CARD_ID, setCardsWriting } from "../src/core/person-card.js";
 import { CARDS_NAMED_HEADER, CARDS_SHOW_KEY, CARDS_START_HEADER, TOLD_SINCE, notCurrent } from "../src/core/person-cards-show.js";
 import { holdForErased } from "../src/core/dream/index.js";
 import { cardsStart, holdRecord } from "../src/core/person-hold.js";
@@ -334,6 +334,104 @@ describe("what a night can't write from", () => {
     expect(undone.join()).toContain("went back");
     expect(start()).not.toContain("Kitto");
     expect(holdRecord(w.c.store, kitto).says).toEqual({});
+  }, 120_000);
+});
+
+describe("what could hurt someone if it were forgotten", () => {
+  const WORTH = "Still worth knowing, as you said on ";
+  const LONG = async (): Promise<void> => {
+    for (const x of ["heron", "ladder", "kettle", "violin", "gate"]) await remember(`Kitto and the ${x}, told at length: ${`the ${x} and more of the ${x}s. `.repeat(24)}`);
+  };
+  /** Kitto, and one fact of what `said` told, marked. */
+  async function marked(said: string, text: string, more: Record<string, unknown> = {}, extra: Record<string, unknown> = {}): Promise<{ kitto: string; id: string; refused: string[] }> {
+    const { kitto } = await family();
+    const id = await remember(said, more);
+    const r = await night(everyone({ [kitto]: { facts: [{ text, from: [id], safety: true, ...extra }] } }));
+    return { kitto, id, refused: r.refused };
+  }
+
+  test("an allergy: beside the line when the news is too much, as it was told and when; nothing else in the present tense", async () => {
+    const { kitto } = await marked("Kitto is allergic to walnuts.", "Allergic to walnuts.");
+    await LONG();
+    const lines = say("Has Kitto eaten?").trim().split("\n");
+    expect(lines).toEqual([CARDS_NAMED_HEADER, `- ${LINE}`, expect.stringMatching(new RegExp(`^ {2}${WORTH}\\w{3} \\d{1,2} \\w{3} \\d{4}: Allergic to walnuts\\.$`, "u"))]);
+    expect(start()).not.toContain("Kitto");
+    // The same when what was told can't be shown.
+    await night(everyone());
+    expect(say("Has Kitto eaten?")).toContain("Allergic to walnuts.");
+    const secret = await remember("Between us, and don't tell anyone: Kitto failed the harbour exam.");
+    const held = say("Has Kitto eaten?");
+    expect([held.includes(LINE), held.includes(WORTH), held.includes("exam"), held.includes("Plays")]).toEqual([true, true, false, false]);
+    // A night that says something changes the card: the line alone.
+    await night(everyone({ [kitto]: { changes: [{ id: secret, says: "something" }] } }));
+    expect(say("Has Kitto eaten?").trim().split("\n")).toEqual([CARDS_NAMED_HEADER, `- ${LINE}`]);
+  }, 120_000);
+
+  for (const [what, told] of [["a loss", "Kitto died on Tuesday."], ["a request", "Please don't bring Kitto up again."]] as const) {
+    test(`under ${what} it isn't said`, async () => {
+      await marked("Kitto is allergic to walnuts.", "Allergic to walnuts.");
+      await LONG();
+      expect(say("Has Kitto eaten?")).toContain(WORTH);
+      await remember(told);
+      expect(say("Has Kitto eaten?")).toBe("");
+    }, 120_000);
+  }
+
+  test("a condition others must act on is let through by the mark, when named and never at the start", async () => {
+    const text = "Has epilepsy: in a seizure, lay him on his side and time it.";
+    const { refused } = await marked("Kitto has epilepsy. In a seizure, lay him on his side and time it.", text);
+    expect(refused).toEqual([]);
+    expect(say("Has Kitto eaten?")).toContain("Has epilepsy");
+    expect(start()).toContain("Kitto:");
+    expect(start()).not.toContain("epilepsy");
+    await LONG();
+    expect(say("Has Kitto eaten?")).toContain(WORTH);
+  }, 120_000);
+
+  for (const [what, said, more] of [
+    ["the counterpart said", "Kitto has epilepsy, as far as I could make out tonight.", { saidBy: "self" }],
+    ["a guess", "Kitto seems to have epilepsy.", { saidBy: "inferred" }],
+    ["somebody else said", "Tamsin says Kitto has epilepsy.", {}],
+    ["told in confidence", "Between us, and don't tell anyone: Kitto has epilepsy.", {}],
+  ] as const) {
+    test(`${what}: the mark lets nothing through`, async () => {
+      const { kitto, refused } = await marked(said, "Has epilepsy.", more);
+      expect(refused.length).toBe(1);
+      expect(cardRecord(w.c.store, kitto).facts.map((f) => w.c.store.row(f)?.body)).not.toContain("Has epilepsy.");
+      await LONG();
+      expect(say("Has Kitto eaten?")).not.toMatch(/epilepsy/u);
+    }, 120_000);
+  }
+
+  test("told openly, and asked to be kept later: gone at once", async () => {
+    await marked("Kitto has epilepsy, and his school knows about it.", "Has epilepsy.");
+    await LONG();
+    expect(say("Has Kitto eaten?")).toContain("epilepsy");
+    await remember("Please don't tell anyone about Kitto's epilepsy.");
+    expect(say("Has Kitto eaten?")).not.toContain("epilepsy");
+  }, 120_000);
+
+  test("an unmarked health fact is refused as before, a judgement of character marked or not; a fact on the card gets its mark by being given again", async () => {
+    const { kitto } = await family();
+    const id = await remember("Kitto has epilepsy, and is lazy about his boots.");
+    const { refused } = await night(everyone({ [kitto]: { facts: [{ text: "Has epilepsy.", from: [id] }, { text: "Is lazy.", from: [id], safety: true }] } }));
+    expect(refused).toEqual([expect.stringContaining("no illness"), expect.stringContaining("character")]);
+    const nuts = await remember("Kitto is allergic to walnuts.");
+    await night(everyone({ [kitto]: { facts: [{ text: "Allergic to walnuts.", from: [nuts] }] } }));
+    const again = await remember("Kitto is allergic to walnuts, really allergic.");
+    expect((await night(everyone({ [kitto]: { facts: [{ text: "Allergic to walnuts.", from: [again], safety: true }] } }))).refused).toEqual([]);
+    expect(cardRecord(w.c.store, kitto).facts.filter((f) => w.c.store.row(f)?.body === "Allergic to walnuts.").length).toBe(1);
+    await LONG();
+    expect(say("Has Kitto eaten?")).toContain(WORTH);
+  }, 120_000);
+
+  test("under `named` the night isn't told of the mark, and it counts for nothing", async () => {
+    const { kitto } = await family();
+    w.c.store.setMeta(CARDS_SHOW_KEY, "named");
+    const id = await remember("Kitto has epilepsy, and his school knows about it.");
+    const r = await night(everyone({ [kitto]: { facts: [{ text: "Has epilepsy.", from: [id], safety: true }] } }));
+    expect(r.prompt).not.toContain("safety");
+    expect(r.refused.join()).toContain("no illness");
   }, 120_000);
 });
 

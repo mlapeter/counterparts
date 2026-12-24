@@ -393,11 +393,14 @@ const WORK = /^(?:(?:usually|once|still)\s+)?(?:works?|worked|volunteers?|teache
 const FORMER_NAME =
   /\b(?:[Ff]ormerly(?: known as| called|,)|[Pp]reviously (?:known as|called|named)|[Uu]sed to be (?:called|known|named)|n[ée]e\b|[Bb]orn as|[Bb]orn \p{Lu}\p{L}+ \p{Lu}|(?:former|old|birth|maiden|previous|dead) ?name|deadname|(?:was|were) (?:once |originally |first )?(?:called|named|known as)|[Cc]hanged (?:her|his|their) name|(?:not|instead of|rather than|no longer) (?:called |named )?["']?\p{Lu}\p{L}+["']?(?=\s*(?:[.,;)]|$)))/u;
 
-/** Is this fact unfair to the person whose card it would be on (decision 20)? Why, or null. Asked when it is written and again when it is shown. */
-export function unfair(text: string, saidBy: string | null): string | null {
+/**
+ * Is this fact unfair to the person whose card it would be on (decision 20)? Why, or null. Asked when it is written and
+ * again when it is shown. `safety`: the night marked it as what could hurt them if forgotten, and the owner said it.
+ */
+export function unfair(text: string, saidBy: string | null, safety = false): string | null {
   const t = plain(text);
   if (CHARACTER.test(t)) return "a judgement of someone's character has no place on their card";
-  if (HEALTH.test(t) && !WORK.test(t) && !(HEALTH_SAID_BY_OWNER && saidBy === "owner")) return "no illness, diagnosis or addiction on a card";
+  if (HEALTH.test(t) && !WORK.test(t) && !((HEALTH_SAID_BY_OWNER || safety) && saidBy === "owner")) return "no illness, diagnosis or addiction on a card";
   if (FORMER_NAME.test(t)) return "no former names";
   return null;
 }
