@@ -1521,6 +1521,11 @@ the "~0.3" half of the move-to-7 test, the other half is unreadable, and the "~1
 never be met at N = 14. Question for the owner (the roadmap seat's): move N to 7?** Full read: the owner's private
 notes, `2026-11-28-check-after-reads.md`.
 
+**2026-12-23: out altogether** (`recall.JOURNAL_FOOTNOTE_DAYS` 14 → 0). Chapters under 7 days rated useful 4 times in 100,
+against 19% for other memories. **Look at, two weeks after the release carrying it:** no `epi_` id among a turn's
+footnotes; the share of footnotes rated useful, chapter summaries apart; any turn where a chapter was missed. **Revert:**
+set it back to 14.
+
 ## A done memory is never overdue (SO1 step 2)
 
 SO1 step 2 (2026-11-07, Mike's brief `~/counterparts-notes/2026-11-07-briefs/SO1-still-open.md`; a fix, no
