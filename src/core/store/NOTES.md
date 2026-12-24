@@ -1062,6 +1062,18 @@ the hash; a row naming no memory (a refused or failed try) goes by hash; a row
 naming another memory is never touched. The row and its counts stay. Only
 `tools/replay` reads that hash, and it reads a cleared one as empty.
 
+**A joined copy goes with the memory it was joined to** (2026-12-23,
+`joined-copies.ts`). The night archives an exact copy and keeps its words: that is
+a rule about a join, so that nothing is lost by it, and it says nothing about an
+erase. Which copy, is told by the join's record in meta (`sleep.merged.<id>`),
+written for every join since the first build and never pruned. The record stays
+after both are gone: ids, a day and a reason, no word and no hash. A copy counts
+while it is still archived by that join and either says what the memory says (or
+said), or is shown unchanged: the join's event and the row's last touch agree, and
+no version is later or missing. Where that can't be shown, it is named and kept.
+To take only one of two: erase the archived one by its id; the other is named and
+stays. An undo in chat brings back both.
+
 **`content_hash` is `hashText(body)` now**, one definition across both tables,
 where it used to address the whole serialized document. Two consequences worth
 knowing: two memories differing only in title hash the SAME (which sharpened

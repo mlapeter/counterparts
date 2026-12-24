@@ -25,6 +25,7 @@
 import { cardFactOf } from "./person-card.js";
 import { isSelfPageRow } from "./self/page.js";
 import { REMOVAL_HOLD_MS } from "./store/index.js";
+import { exactCopiesOf } from "./store/joined-copies.js";
 import type { Store } from "./store/index.js";
 
 /** Everything a removal (or a hold) can say instead of going ahead. */
@@ -35,6 +36,37 @@ const MEMORY_BEARING = new Set(["memory", "episode", "schema"]);
 
 /** The fixed reason a hold records (§16 G9: the record holds no words of the memory, and no model-written why). */
 export const HOLD_WHY = "asked in chat";
+
+/** What a joined exact copy's hold records: the memory it went with, by id. */
+const WITH = `${HOLD_WHY}, with `;
+
+/**
+ * THE MEMORY AN EXACT COPY IS HELD WITH (2026-12-23), or null: the copy was put on its hold by that memory's delete
+ * (`holdForRemoval`), and that memory is still on its own. The two are one delete: listed, undone and erased as one.
+ */
+export function heldWith(store: Store, id: string): string | null {
+  if (store.holdState(id) === null) return null;
+  const why = store.removalRecord(id).filter((r) => r.stage === "held").at(-1)?.reason ?? "";
+  if (!why.startsWith(WITH)) return null;
+  const main = why.slice(WITH.length);
+  return store.holdState(main) === null ? null : main;
+}
+
+/** The copies held with `id`. */
+function heldCopies(store: Store, id: string): string[] {
+  return store.holds().map((h) => h.id).filter((x) => x !== id && heldWith(store, x) === id);
+}
+
+/** The active holds that are a delete of their own: not a copy held with another. */
+function ownHolds(store: Store): ReturnType<Store["holds"]> {
+  return store.holds().filter((h) => heldWith(store, h.id) === null);
+}
+
+/** When the sweep may next act on any hold (epoch ms), or null when none is active. */
+export function nextHoldAt(store: Store): number | null {
+  const at = ownHolds(store).map(holdNextAt);
+  return at.length === 0 ? null : Math.min(...at);
+}
 
 /**
  * IS THIS ID REMOVABLE AT ALL — step 1 of a removal on its own, and nothing
@@ -80,6 +112,8 @@ export type HoldOutcome =
       /** When the hold was placed, and when the sweep may erase it (epoch ms). */
       readonly heldAt: number;
       readonly erasableAt: number;
+      /** Exact copies joined to it that go with it, and come back with an undo. */
+      readonly copies: readonly string[];
     }
   | { readonly ok: false; readonly reason: RemovalRefusal; readonly id: string };
 
@@ -96,9 +130,12 @@ export function holdForRemoval(store: Store, id: string, opts: { actor?: string 
   const refusal = already === null ? removalRefusal(store, id) : null;
   if (refusal !== null) return { ok: false, reason: refusal, id };
   if (already === null) {
+    const copies = exactCopiesOf(store, id).filter((c) => store.holdState(c) === null);
     store.appendRemovalRecord({ memoryId: id, stage: "held", actor: opts.actor ?? "self", reason: HOLD_WHY });
+    // ITS JOINED EXACT COPIES GO WITH IT (2026-12-23, `store/joined-copies.ts`): the same sentence, saved twice.
+    for (const c of copies) store.appendRemovalRecord({ memoryId: c, stage: "held", actor: opts.actor ?? "self", reason: `${WITH}${id}` });
     // WHAT A PERSON'S CARD SAYS FROM IT GOES THE SAME WAY (2026-12-23): it is this memory's words again.
-    for (const fact of store.cardFactsCiting(id, true)) {
+    for (const fact of new Set([id, ...copies].flatMap((x) => store.cardFactsCiting(x, true)))) {
       if (store.holdState(fact) === null) store.appendRemovalRecord({ memoryId: fact, stage: "held", actor: opts.actor ?? "self", reason: HOLD_WHY });
     }
   }
@@ -114,11 +151,12 @@ export function holdForRemoval(store: Store, id: string, opts: { actor?: string 
     createdAt: row?.created_at ?? heldAt,
     heldAt,
     erasableAt: heldAt + REMOVAL_HOLD_MS,
+    copies: heldCopies(store, id),
   };
 }
 
 export type ReleaseOutcome =
-  | { readonly ok: true; readonly reason: "released"; readonly id: string; readonly title: string }
+  | { readonly ok: true; readonly reason: "released"; readonly id: string; /** The joined copies that came back with it. */ readonly copies: readonly string[]; readonly title: string }
   | { readonly ok: false; readonly reason: "unknown-id" | "not-held" | "already-removed" | "already-erasing"; readonly id: string };
 
 /**
@@ -136,6 +174,7 @@ export type ReleaseOutcome =
 export function releaseHold(store: Store, id: string, opts: { actor?: string } = {}): ReleaseOutcome {
   if (store.row(id) === undefined && store.removalRecord(id).length === 0) return { ok: false, reason: "unknown-id", id };
   const doc = store.heldProse(id);
+  const copies = heldCopies(store, id);
   const seq = store.appendRemovalRecord(
     { memoryId: id, stage: "released", actor: opts.actor ?? "self", reason: HOLD_WHY },
     { unless: () => !store.isHeld(id) },
@@ -144,14 +183,16 @@ export function releaseHold(store: Store, id: string, opts: { actor?: string } =
     if (store.holdState(id) !== null) return { ok: false, reason: "already-erasing", id };
     return { ok: false, reason: store.deniedIds().includes(id) ? "already-removed" : "not-held", id };
   }
+  // The copies its delete took come back with it. One deleted on its own before stays deleted.
+  for (const c of copies) store.appendRemovalRecord({ memoryId: c, stage: "released", actor: opts.actor ?? "self", reason: HOLD_WHY }, { unless: () => !store.isHeld(c) });
   // Its card facts come back with it, unless another memory they came from is still held.
-  for (const fact of store.cardFactsCiting(id, true)) {
+  for (const fact of new Set([id, ...copies].flatMap((x) => store.cardFactsCiting(x, true)))) {
     const sources = cardFactOf(store.row(fact))?.sources ?? [];
     const denied = new Set(store.deniedIds());
     if (sources.some((s) => denied.has(s) || denied.has(store.row(s)?.superseded_by ?? ""))) continue;
     store.appendRemovalRecord({ memoryId: fact, stage: "released", actor: opts.actor ?? "self", reason: HOLD_WHY }, { unless: () => !store.isHeld(fact) });
   }
-  return { ok: true, reason: "released", id, title: doc === null ? id : heldTitle(doc) };
+  return { ok: true, reason: "released", id, copies, title: doc === null ? id : heldTitle(doc) };
 }
 
 /**
@@ -200,11 +241,13 @@ export function claimHold(store: Store, id: string, now: number, opts: { actor?:
  * The holds waiting, with their titles and when each may be erased: the
  * `deleted` handle's list. A person card's fact held with the memory it came
  * from isn't one of them: it goes and comes back with that memory. One deleted
- * on its own is, without its words (`dream/cards.ts`).
+ * on its own is, without its words (`dream/cards.ts`). A joined copy held with
+ * its memory isn't one either (`heldWith`).
  */
 export function heldList(store: Store): { id: string; title: string; heldAt: number; erasableAt: number }[] {
   const denied = new Set(store.deniedIds());
   return store.pendingHolds().flatMap((h) => {
+    if (heldWith(store, h.id) !== null) return [];
     const at = { heldAt: h.at, erasableAt: h.at + REMOVAL_HOLD_MS };
     const fact = cardFactOf(store.row(h.id));
     if (fact !== null) return fact.sources.some((s) => denied.has(s) || denied.has(store.row(s)?.superseded_by ?? "")) ? [] : [{ id: h.id, title: "a fact on a person's card", ...at }];
@@ -220,8 +263,8 @@ export function heldList(store: Store): { id: string; title: string; heldAt: num
  * that claim an undo may land, and then the claim finds nothing.
  */
 export function dueHolds(store: Store, now: number): { id: string; at: number; claims: number }[] {
-  return store
-    .holds()
+  // A copy held with another goes in that one's erase, never on its own: an undo that lands between would keep half.
+  return ownHolds(store)
     .filter((h) => holdNextAt(h) <= now)
     .map((h) => ({ id: h.id, at: h.at, claims: h.claims }));
 }
@@ -243,8 +286,7 @@ export const REMOVAL_OVERDUE_MS = 48 * 60 * 60 * 1000;
  * lease is an erase running now, and is not.
  */
 export function overdueHolds(store: Store, now: number): { id: string; at: number; claims: number }[] {
-  return store
-    .holds()
+  return ownHolds(store)
     .filter(
       (h) =>
         h.at + REMOVAL_HOLD_MS + REMOVAL_OVERDUE_MS <= now ||

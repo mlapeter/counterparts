@@ -162,12 +162,13 @@ async function removeByIdCommand(
   // store may not be the store the plan was made against.
   const store = openStoreAt({ dir });
   let outcome: ReturnType<typeof removeOne>;
+  const gone: string[] = [];
   try {
-    outcome = removeOne(store, io, targetId, flags, now, planOpts, "scripted");
+    outcome = removeOne(store, io, targetId, flags, now, planOpts, "scripted", gone);
   } finally {
     store.close();
   }
-  if (outcome === "removed" && flags["now"] === true) cutMentionsNow(dir, io, [targetId]);
+  if (outcome === "removed" && flags["now"] === true) cutMentionsNow(dir, io, gone);
   if (outcome === "removed") republishWake(dir, io);
   return outcome === "removed" ? EXIT.ok : outcome === "refused" ? EXIT.refused : EXIT.failed;
 }
@@ -242,6 +243,8 @@ function removeOne(
   now: () => number,
   planOpts: { crossScopeContent: boolean; echoScanMax?: number },
   door: "scripted" | "picked",
+  /** What went, for the caller: the memory and any exact copy that went with it. */
+  gone: string[],
 ): "removed" | "refused" | "failed" {
   try {
     const replan = planRemoval(store, targetId, planOpts);
@@ -260,7 +263,7 @@ function removeOne(
     // its words: places and sentence keys only, so the wake leaves those
     // sentences out from now on and the night rewrites them.
     try {
-      if (recordMentions(store, targetId, replan.mentions, now()) !== null) markWakeBehind(store, "removal");
+      for (const p of [replan, ...replan.copies]) if (recordMentions(store, p.targetId, p.mentions, now()) !== null) markWakeBehind(store, "removal");
     } catch {
       /* the record is the night's help, never the removal's condition */
     }
@@ -274,6 +277,7 @@ function removeOne(
       },
       { ...planOpts, onEvent: (name, data) => io.out(`  ${name} ${JSON.stringify(data)}`) },
     );
+    gone.push(targetId, ...replan.copies.map((c) => c.targetId));
     io.out("");
     io.out(`Removed ${targetId}.`);
     io.out(`  chased: ${outcome.chased.join(", ") || "nothing"}`);
@@ -305,6 +309,11 @@ function removeOne(
 function printRemovalPlan(io: Io, plan: RemovalPlan): void {
   io.out(`Removal plan for ${plan.targetId}:`);
   for (const surface of plan.surfaces) io.out(`  chase ${surface.surface}: ${surface.count}`);
+  // EXACT COPIES (2026-12-23), only when there are any: what is about to go is more than the one id named.
+  for (const c of plan.copies) {
+    io.out(`  goes with it — ${c.targetId}: the same words, saved twice and joined at night`);
+    if (c.spans.state !== "not-applicable") io.out(`    ${c.spans.state === "held" ? "chased" : "NOT chased"} — ${c.spans.line}`);
+  }
   // The seventh surface, printed in ALL THREE states and ABOVE the closing
   // "Nothing has changed" line — a disclosure under the last line of a dry run
   // is a disclosure a reader has already stopped reading (cold-stranger round 3,
@@ -483,8 +492,13 @@ async function removeInteractively(
       // than the ones before it, and the ordinary cause — another session got
       // to that id first — says nothing at all about the rest. Stopping would
       // leave them with neither a removal nor a sentence.
-      const outcome = removeOne(store, io, targetId, flags, now, planOpts, "picked");
-      if (outcome === "removed") removedIds.push(targetId);
+      if (removedIds.includes(targetId)) {
+        // Picked too, and already gone as the exact copy of one before it.
+        io.out(`${targetId} went with the memory it was a copy of.`);
+        removed += 1;
+        continue;
+      }
+      const outcome = removeOne(store, io, targetId, flags, now, planOpts, "picked", removedIds);
       if (outcome === "removed") removed += 1;
       else if (outcome === "refused") refused += 1;
       else failed += 1;

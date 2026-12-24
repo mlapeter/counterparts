@@ -130,6 +130,8 @@ export interface ChaseReport {
   readonly survives: string[];
   /** True when the chase found nothing left to do (a replayed or repeated chase). */
   readonly noop: boolean;
+  /** One report per exact copy that went with it, in the same transaction (`joined-copies.ts`). */
+  readonly copies: readonly ChaseReport[];
 }
 
 /** The archived-reason a neutralized row carries, so raw SQL reads honestly too. */
@@ -164,30 +166,37 @@ export const REMOVED_REASON = "removed-by-owner";
  *     refuses it by name, so the skeleton reads as `[removed by the owner]`
  *     everywhere an id is rendered, and as nothing at all anywhere else.
  *
+ * `copies`: the exact copies joined to it (`joined-copies.ts#exactCopiesOf`),
+ * chased the same way inside the same transaction. The caller has taken each
+ * one dark; this door never chooses them.
+ *
  * It refuses outright unless the id is already dark: a chase without a record
  * is the one outcome worse than a chase that did not happen (§16 G10).
  */
-export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalRequest["actor"] = "owner"): ChaseReport {
+export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalRequest["actor"] = "owner", copies: readonly string[] = []): ChaseReport {
   const access = GRANTS.get(store);
   if (access === undefined) {
     throw new StoreError("OWNER_OP_UNGRANTED", { id, site: "chaseRemoved" });
   }
-  if (!access.isDenied(id)) {
+  const all = [id, ...copies.filter((c) => c !== id)];
+  for (const x of all) {
     // Not "unknown id": the id may well exist. The refusal is about ORDER —
     // the record comes first, always.
-    throw new StoreError("REMOVAL_NOT_DARK", { id, site: "chaseRemoved" });
+    if (!access.isDenied(x)) throw new StoreError("REMOVAL_NOT_DARK", { id: x, site: "chaseRemoved" });
   }
 
-  // What the pairs' unwinding touched (v10, S6): counted for the report, and
-  // the unarchived rows re-indexed after the commit, box 2 first.
-  let restoredFade = 0;
-  let pairsGone = 0;
+  // Unarchived by the pairs' unwinding: re-indexed after the commit, box 2 first.
   const unarchived: string[] = [];
-  /** The ids a removed card linked, kept so its name is not born again (review of #429). */
-  let cardLinks = 0;
-  /** Cue pairs into it (v15, R3), removed with it. */
-  let cuePairs = 0;
-  const report = access.ownerMutate("chaseRemoved", (db) => {
+  const one = (db: Db, id: string): ChaseReport => {
+    // What the pairs' unwinding touched (v10, S6): counted for the report, and
+    // the unarchived rows re-indexed after the commit, box 2 first.
+    let restoredFade = 0;
+    let pairsGone = 0;
+    const earlier = unarchived.length;
+    /** The ids a removed card linked, kept so its name is not born again (review of #429). */
+    let cardLinks = 0;
+    /** Cue pairs into it (v15, R3), removed with it. */
+    let cuePairs = 0;
     const row = access.rawRow(id);
     const already = db.get<{ n: number }>(
       "SELECT COUNT(*) AS n FROM removal_tombstone WHERE memory_id = ?",
@@ -488,16 +497,22 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
         ...(journals > 0 ? [{ surface: "operational.dreams", count: journals }] : []),
         ...(reflections > 0 ? [{ surface: "operational.reflections", count: reflections }] : []),
         ...(pairsGone > 0 ? [{ surface: "operational.contradictions", count: pairsGone }] : []),
-        ...(restoredFade + unarchived.length > 0 ? [{ surface: "operational.contradictions.restored", count: restoredFade + unarchived.length }] : []),
+        ...(restoredFade + unarchived.length - earlier > 0 ? [{ surface: "operational.contradictions.restored", count: restoredFade + unarchived.length - earlier }] : []),
       ],
       survives: ["removal_record", "deny-list", "removal_tombstone", ...(cardLinks > 0 ? ["meta.removal.card"] : [])],
       noop,
+      copies: [],
     };
+  };
+  // The memory and its joined copies, all or none.
+  const report = access.ownerMutate("chaseRemoved", (db) => {
+    const own = one(db, id);
+    return { ...own, copies: all.slice(1).map((c) => one(db, c)) };
   });
   for (const back of unarchived) access.reindexLexical(back);
   // A person card's facts written from it (2026-12-23) are its words again:
   // out of sight now, and erased by the sweep as anything deleted in chat is.
-  for (const fact of store.cardFactsCiting(id, true)) {
+  for (const fact of new Set(all.flatMap((x) => store.cardFactsCiting(x, true)))) {
     if (store.holdState(fact) === null) store.appendRemovalRecord({ memoryId: fact, stage: "held", actor: "self", reason: "written from a memory that was removed" });
   }
   return report;

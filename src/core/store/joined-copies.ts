@@ -1,0 +1,152 @@
+/**
+ * EXACT COPIES JOINED TO A MEMORY (2026-12-23). When the same sentence was saved twice, the night joins the two
+ * (`sleep/dedup.ts`): the later one is archived `merged`, with its words, because a join is not a deletion. An erase
+ * is one: what a person erases is the sentence, so its joined exact copies go with it, on the same hold and in the
+ * same transaction (`owner-op-seam.ts#chaseRemoved`).
+ *
+ * WHAT COUNTS. The join's record in meta (`sleep.merged.<id>`), written for every join since the first build and never
+ * pruned, names the copy, the memory it went into, and why. Only `identical-content-hash` was exact: a join by
+ * likeness is not. A copy put back on its feet, or changed since, is a memory of its own: named, never taken.
+ * Where the store can't show that nothing changed, it is named as well.
+ *
+ * The record stays after both are erased: two ids, a day and a reason, no word and no hash.
+ *
+ * Reads only. `store/` sits below `sleep/`, so the two names are spelled here; a test pins them equal.
+ */
+import { isCardFact } from "./card-fact.js";
+import type { Store } from "./index.js";
+import type { MemoryRow } from "./operational.js";
+
+/** `sleep/tunables.ts#MERGE_RECORD_PREFIX`. */
+export const JOIN_RECORD_PREFIX = "sleep.merged.";
+/** `physics#DedupReason`'s one exact reason. */
+export const EXACT_JOIN = "identical-content-hash";
+/** `owner-op-seam.ts#MERGED_ARCHIVE_REASON`, not imported: that file may be named by few (§16 G2). */
+export const JOINED_REASON = "merged";
+/** The join records its event, then archives: a row touched later than this after it was touched again. */
+const JOIN_SETTLES_MS = 5_000;
+
+interface Join {
+  readonly id: string;
+  readonly into: string;
+  readonly exact: boolean;
+}
+
+function joinsOf(rows: readonly { key: string; value: string }[]): Join[] {
+  return rows.flatMap((r) => {
+    try {
+      const v = JSON.parse(r.value) as Record<string, unknown>;
+      return typeof v["originalId"] === "string" ? [{ id: r.key.slice(JOIN_RECORD_PREFIX.length), into: v["originalId"], exact: v["reason"] === EXACT_JOIN }] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
+const RECORDS = `SELECT key, value FROM meta WHERE key >= '${JOIN_RECORD_PREFIX}' AND key < '${JOIN_RECORD_PREFIX.slice(0, -1)}/'`;
+
+/** The joins that went straight into `id`. */
+function joinedInto(store: Store, id: string): Join[] {
+  return joinsOf(store["ops"].all<{ key: string; value: string }>(`${RECORDS} AND instr(value, ?) > 0 ORDER BY key`, id)).filter((j) => j.into === id && j.id !== id);
+}
+
+/** Its words are still there, and nothing hides it. */
+const stands = (row: MemoryRow | undefined, denied: ReadonlySet<string>): row is MemoryRow => row !== undefined && row.body !== "" && !denied.has(row.id);
+
+/** Still joined: archived by the join, and nothing newer in its place. */
+const stillJoined = (row: MemoryRow): boolean => row.type === "memory" && row.archived === 1 && row.archived_reason === JOINED_REASON && row.superseded_by === null;
+
+/** Can the store show that `row` was not changed after the join `j`? A missing record of the moment is a no. */
+function unchangedSince(store: Store, row: MemoryRow, j: Join): boolean {
+  const ev = store["ops"].get<{ at: number; payload: string | null }>("SELECT at, payload FROM events WHERE name = 'memory.merged' AND ref = ? ORDER BY seq DESC LIMIT 1", row.id);
+  if (ev === undefined || row.updated_at === null) return false;
+  try {
+    if ((JSON.parse(ev.payload ?? "{}") as Record<string, unknown>)["originalId"] !== j.into) return false;
+  } catch {
+    return false;
+  }
+  if (row.updated_at < ev.at || row.updated_at - ev.at > JOIN_SETTLES_MS) return false;
+  const versions = store.versions(row.id);
+  // An older version already pruned could have been from after the join: not shown, so a no.
+  return versions.length >= row.revision && !versions.some((v) => v.archived_at >= ev.at);
+}
+
+/** The last word on its removal is an undo: someone brought this one back. */
+const broughtBack = (store: Store, id: string): boolean => store.removalRecord(id).at(-1)?.stage === "released";
+
+/**
+ * The exact copies that go when `id` is erased, through a chain of joins too (a copy of a copy). One on a
+ * hold still counts: the erase that ends the hold takes it. One brought back while `id` is on its hold stays.
+ */
+export function exactCopiesOf(store: Store, id: string): string[] {
+  const root = store.row(id);
+  if (root === undefined || root.type !== "memory" || root.body === "") return [];
+  const gone = new Set(store.deniedIds().filter((x) => store.holdState(x) === null));
+  const onHold = store.holdState(id) !== null;
+  const words = new Set([root.body, ...store.versions(id).map((v) => v.body)]);
+  const out: string[] = [];
+  const seen = new Set([id]);
+  for (const at of seen) {
+    for (const j of joinedInto(store, at)) {
+      if (seen.has(j.id) || !j.exact) continue;
+      const row = store.row(j.id);
+      if (!stands(row, gone) || !stillJoined(row)) continue;
+      if (onHold && broughtBack(store, j.id)) continue;
+      if (!words.has(row.body) && !unchangedSince(store, row, j)) continue;
+      seen.add(j.id);
+      out.push(j.id);
+    }
+  }
+  return out;
+}
+
+/**
+ * `same`: the same sentence, standing on its own (or the memory this one was joined to). `joined`: joined to it, and
+ * not shown to be an exact, unchanged copy. `made-from`: a dream wrote it from this one. `source`: this one was
+ * written by a dream from it.
+ */
+export type OtherWords = { readonly id: string; readonly how: "same" | "joined" | "made-from" | "source" };
+
+/** Where else the words of `id` are, or may be, once it and `taken` are erased. They stay, so they are named. Ids only. */
+export function otherWordsOf(store: Store, id: string, taken: readonly string[]): OtherWords[] {
+  const root = store.row(id);
+  if (root === undefined || root.body === "") return [];
+  const denied = new Set(store.deniedIds());
+  const out = new Map<string, OtherWords["how"]>();
+  const skip = new Set([id, ...taken]);
+  const add = (x: string, how: OtherWords["how"]): void => {
+    if (skip.has(x) || out.has(x)) return;
+    const row = store.row(x);
+    // A person card's fact goes with the memory it came from (`Store#cardFactsCiting`).
+    if (stands(row, denied) && !isCardFact(row)) out.set(x, how);
+  };
+  for (const r of store["ops"].all<{ id: string }>("SELECT id FROM memories WHERE type IN ('memory', 'schema') AND content_hash = ? AND body = ? ORDER BY id", root.content_hash, root.body)) add(r.id, "same");
+  for (const at of [id, ...taken]) for (const j of joinedInto(store, at)) add(j.id, "joined");
+  const listed = (meta: string | null): string[] => {
+    try {
+      const m = JSON.parse(meta ?? "{}") as Record<string, unknown>;
+      return [m["mergedFrom"], m["dreamed"] === true ? m["sources"] : null].flatMap((l) => (Array.isArray(l) ? l.filter((x): x is string => typeof x === "string") : []));
+    } catch {
+      return [];
+    }
+  };
+  for (const at of [id, ...taken]) {
+    for (const r of store["ops"].all<{ id: string; meta: string | null }>(`SELECT id, meta FROM memories WHERE type = 'memory' AND meta LIKE '%"dream"%' AND instr(meta, ?) > 0 ORDER BY id`, at)) if (listed(r.meta).includes(at)) add(r.id, "made-from");
+  }
+  for (const x of listed(root.meta)) add(x, "source");
+  return [...out].map(([x, how]) => ({ id: x, how }));
+}
+
+/** `otherWordsOf`, as the console says it: one line per kind, ids and no words. */
+export function otherWordsLines(others: readonly OtherWords[]): string[] {
+  const say: Record<OtherWords["how"], (ids: string, one: boolean) => string> = {
+    same: (ids, one) => `the same words, saved as ${one ? "a memory of its own" : "memories of their own"}: ${ids}`,
+    joined: (ids, one) => `joined to it at night, and may hold its words (reworded or brought back since, or never shown to be exact): ${ids}`,
+    "made-from": (ids, one) => `written by a dream from it, and may hold its words: ${ids}`,
+    source: (ids, one) => `what a dream wrote it from, ${one ? "and may hold" : "which may hold"} its words: ${ids}`,
+  };
+  return (["same", "joined", "made-from", "source"] as const).flatMap((how) => {
+    const ids = others.filter((o) => o.how === how).map((o) => o.id);
+    return ids.length === 0 ? [] : [say[how](ids.join(", "), ids.length === 1)];
+  });
+}

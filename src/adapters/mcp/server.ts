@@ -295,6 +295,7 @@ import { CHECK_LOG_LINE, transcriptsAsk, transcriptsRecall, withTranscripts } fr
 import type { TranscriptsOption } from "./transcripts.js";
 import { smallHint, withWriterTier } from "./writer-tier.js";
 import { MANUAL_HANDLE, MANUAL_PATH, findSection, installedManual, manualAsk, manualIndexText } from "./manual.js";
+import { otherWordsOf } from "../../core/store/joined-copies.js";
 import { DELETED_HANDLE, heldList, heldWakeLine, holdForRemoval, releaseHold, removalRefusal } from "../../core/removal-hold.js";
 import { mentionCount, mentionPlaces, mentionWords, undoMentionWords } from "../../core/self/mentions.js";
 import { titleCutWords } from "../../core/self/deleted-titles.js";
@@ -331,7 +332,7 @@ import {
   chatWordsFor,
   claudeAiInstructions,
   SHOWN_BEFORE_NOTE,
-  deletedNote,
+  copiesNote, otherWordsNote, deletedNote,
   claudeAiNightLine,
   withoutNightSession,
   NO_CHAIN_NIGHT_LINE,
@@ -2587,9 +2588,10 @@ export class McpServer {
         }
         this.dropHeldNotice(id);
         // WHAT WAS WRITTEN ABOUT IT (DEL1): the wake shows those sentences again; what was cut stays cut, and says so.
+        for (const c of out.copies) this.counterpart.dropMentionsOf(c);
         const said = undoMentionWords(this.counterpart.dropMentionsOf(id));
         // THE TITLES THE DELETE TOOK OFF (DEL2) come back: that cut was the delete's own, not one asked for.
-        const titles = this.counterpart.restoreTitlesOf(id);
+        const titles = [id, ...out.copies].reduce((n, x) => n + this.counterpart.restoreTitlesOf(x), 0);
         // Back in the wake at the next turn-end's render (WS1): nothing was shown that should not be.
         markWakeBehind(store, "removal");
         const back = titles === 0 ? "" : " Its title is back on what was named after it.";
@@ -2646,11 +2648,20 @@ export class McpServer {
       // (`now`) cuts them at once — on a second ask too, a turn later.
       const words = store.heldProse(id);
       const mentioned = this.counterpart.recordMentionsOf(id, words);
+      // Its joined exact copies went with it (2026-12-23): a copy can have a title of its own.
+      const copies = out.copies.map((c) => ({ id: c, words: store.heldProse(c) }));
+      for (const c of copies) this.counterpart.recordMentionsOf(c.id, c.words);
       // A TITLE THAT QUOTES IT (DEL2, 2026-12-15): a chapter, or its summary,
       // named after the memory loses that name at once — a name is not prose
       // and does not wait for the night; an undo puts it back.
-      const titlesCut = this.counterpart.cutTitlesOf(id, words);
-      const cut = cutNow ? this.counterpart.cutMentions({ ids: [id], by: "session", night: false, session: this.session }) : null;
+      const titlesCut = { ...this.counterpart.cutTitlesOf(id, words) };
+      for (const c of copies) {
+        const more = this.counterpart.cutTitlesOf(c.id, c.words);
+        titlesCut.chapters += more.chapters;
+        titlesCut.summaries += more.summaries;
+      }
+      const others = otherWordsOf(store, id, out.copies);
+      const cut = cutNow ? this.counterpart.cutMentions({ ids: [id, ...out.copies], by: "session", night: false, session: this.session }) : null;
       this.emit("mcp.remember.remove.mentions", id, { places: mentionCount(mentioned), cut: cut === null ? false : cut.items > 0 });
       if (out.reason === "already-held" && cut !== null && cut.items > 0) this.republishWake();
       if (out.reason === "held") {
@@ -2661,8 +2672,10 @@ export class McpServer {
         // sidebar's status file (local only: hosted writes none).
         forgetOwedItems(store);
         if (this.removalOpts.erasedBy !== "hosted") {
-          const sidebar = chaseSidebarStatus(store.dir, id);
-          if (sidebar !== null) this.emit("mcp.remember.remove.sidebar", id, { chased: sidebar.chased });
+          for (const x of [id, ...out.copies]) {
+            const sidebar = chaseSidebarStatus(store.dir, x);
+            if (sidebar !== null) this.emit("mcp.remember.remove.sidebar", x, { chased: sidebar.chased });
+          }
         }
       }
       const zone = store.zone();
@@ -2675,6 +2688,8 @@ export class McpServer {
         erasedAfter: new Date(out.erasableAt).toISOString(),
         note: [
           deletedNote(out.title, this.removalOpts.erasedBy ?? "local"),
+          copiesNote(out.copies.length),
+          otherWordsNote(others),
           titleCutWords(titlesCut),
           mentionWords(mentioned, { cut: cut !== null && cut.items > 0, here: this.scope, nightRuns: this.counterpart.dreams.setting() !== "off", pageWaits: cut?.pageWaits === true }),
           SHOWN_BEFORE_NOTE,
@@ -2682,6 +2697,8 @@ export class McpServer {
           .filter((x): x is string => x !== null)
           .join(" "),
         ...(mentionCount(mentioned) === 0 ? {} : { alsoMentioned: mentionPlaces(mentioned, { here: this.scope }) }),
+        ...(out.copies.length === 0 ? {} : { copies: out.copies }),
+        ...(others.length === 0 ? {} : { otherWords: others }),
         ...(cut === null ? {} : { cut: { page: cut.page, summaries: cut.summaries, handoffs: cut.handoffs } }),
         ...(titlesCut.chapters + titlesCut.summaries === 0 ? {} : { titlesCut }),
       };
