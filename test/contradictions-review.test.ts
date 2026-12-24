@@ -15,11 +15,12 @@ import type { Io } from "../src/adapters/cli/index.js";
 import { mechanismEvidence } from "../src/adapters/mechanism-evidence.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer, ToolResult } from "../src/adapters/mcp/index.js";
-import { CONTRADICTION_TUNABLES, flag, proposeSlot, settle, undo } from "../src/core/reconsolidation.js";
+import { CONTRADICTION_TUNABLES, flag, proposeSlot, settle, supersede, undo } from "../src/core/reconsolidation.js";
+import { earlierMarkOf, headOf, notCurrent, standingOf } from "../src/core/recall/standing.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { MIND_SEEN_PREFIX, mindRanked } from "../src/core/dream/mind.js";
 import { TUNABLES, pruneVerdict, strength } from "../src/core/physics/index.js";
-import { Self, hintReading } from "../src/core/self/index.js";
+import { Self, hintReading, settledOver } from "../src/core/self/index.js";
 import { runCycle } from "../src/core/sleep/index.js";
 import { SCHEMA_VERSION, Store, paths } from "../src/core/store/index.js";
 import { chaseRemoved } from "../src/core/store/owner-op-seam.js";
@@ -263,35 +264,86 @@ describe("S5: undoing a settle nobody flagged withdraws the pair", () => {
   });
 });
 
-describe("S6: removing the correcting memory does not strand the corrected one", () => {
+describe("S6, revised 2026-12-23: what an erased memory had changed or corrected stays so, and can still be undone", () => {
   function remove(store: Store, id: string): void {
     store.appendRemovalRecord({ memoryId: id, stage: "requested", actor: "owner", reason: "test" });
     store.appendRemovalRecord({ memoryId: id, stage: "dark", actor: "owner", reason: "test" });
     chaseRemoved(store, id);
   }
 
-  test("corrected: the survivor comes back into recall; changed: its fade comes back; a flag the settle closed is a question again", () => {
+  test("corrected stays out of recall and changed stays faded, the flag it closed stays closed, no words are kept, and an undo brings each back", () => {
     const store = storeOnly();
     days(store, 4);
     const wrong = put(store, "The capital office is in Lisbon.");
     const right = put(store, "The capital office is in Porto.");
-    const c = settle(store, { holds: right, over: wrong, how: "corrected", actor: "owner" });
-    expect(c.ok).toBe(true);
+    const c = settle(store, { holds: right, over: wrong, how: "corrected", why: "Porto, says the lease", actor: "owner" });
     const earlier = put(store, "The build takes eight minutes.");
     const later = put(store, "The build takes eleven minutes.");
     const f = flag(store, { x: earlier, y: later, source: "dream" });
     const flagId = f.ok ? f.pair : "";
     const third = put(store, "The build takes eleven minutes now, up from eight.");
-    const ch = settle(store, { holds: third, over: earlier, how: "changed", actor: "session", actorId: "s1" }, { closeFlags: true });
-    expect(ch.ok && ch.closed).toEqual([flagId]);
+    const ch = settle(store, { holds: third, over: earlier, how: "changed", why: "measured eleven", actor: "session", actorId: "s1" }, { closeFlags: true });
+    if (!c.ok || !ch.ok) throw new Error("settle");
+    expect(ch.closed).toEqual([flagId]);
+    const fade = store.physicsOf(earlier).fade;
     remove(store, right);
     remove(store, third);
-    expect(store.row(wrong)?.archived).toBe(0);
+    expect([store.row(wrong)?.archived, store.row(wrong)?.archived_reason, store.physicsOf(earlier).fade]).toEqual([1, "corrected", fade]);
+    expect(store.search("capital office Lisbon", 5).map((h) => h.id)).not.toContain(wrong);
+    expect(store.contradiction(flagId)?.state).toBe("settled");
+    // The trail: ids and what an undo reads, no words.
+    for (const p of [c.pair, ch.pair]) expect(store.contradictionSettles({ pairId: p }).map((x) => [x.action, x.why])).toEqual([["settle", null]]);
+    expect(JSON.stringify([c.pair, ch.pair].map((p) => store.contradictionSettles({ pairId: p })))).not.toMatch(/Porto|lease|eleven|before|howSent/);
+    // Neither reads as current: by its label, on every surface that asks.
+    expect(standingOf(store, wrong, { byId: true })?.note).toBe("corrected; the correction was erased");
+    expect(standingOf(store, earlier)?.prefix).toBe("Earlier (its replacement was erased): ");
+    expect(earlierMarkOf(store, earlier)).toBe("earlier (its replacement was erased)");
+    expect([headOf(store, earlier), notCurrent(store, earlier), settledOver(store).has(earlier), settledOver(store).has(wrong)]).toEqual([null, true, true, true]);
+    // Settled the other way, over what is gone: refused, and nothing undone.
+    expect(settle(store, { holds: earlier, over: third, how: "changed", actor: "owner" })).toMatchObject({ ok: false });
+    expect(store.contradiction(ch.pair)?.state).toBe("settled");
+    // The undo, as S6 wanted it kept: each comes back, the flag is a question again, the pair with the erased one is none.
+    expect(undo(store, { pair: c.pair, actor: "owner" })).toMatchObject({ ok: true, unarchived: wrong, state: "withdrawn" });
+    expect(undo(store, { pair: ch.pair, actor: "owner" })).toMatchObject({ ok: true, restored: earlier, reopened: [flagId], state: "withdrawn" });
+    expect([store.row(wrong)?.archived, store.physicsOf(earlier).fade, store.contradiction(flagId)?.state]).toEqual([0, 1, "unsettled"]);
     expect(store.search("capital office Lisbon", 5).map((h) => h.id)).toContain(wrong);
-    expect(store.physicsOf(earlier).fade).toBe(1);
-    const reopened = store.contradiction(flagId);
-    expect(reopened?.state).toBe("unsettled");
-    expect(reopened?.via).toBeNull();
+    expect([standingOf(store, wrong), notCurrent(store, wrong)]).toEqual([null, false]);
+  });
+
+  test("a flag that was settled, and a reminder it took: the undo leaves no question with an erased memory, and gives the date back", () => {
+    const store = storeOnly();
+    days(store, 4);
+    const old = put(store, "The permit is renewed in spring.", undefined, { eventDate: "2031-04-01" });
+    const newer = put(store, "The permit is renewed at the harbour office in spring.");
+    const f = flag(store, { x: old, y: newer, source: "dream" });
+    const out = settle(store, { pair: f.ok ? f.pair : "", holds: newer, how: "changed", actor: "owner" });
+    if (!out.ok) throw new Error(out.detail);
+    expect([store.row(old)?.event_date, store.row(newer)?.event_date]).toEqual([null, "2031-04-01"]);
+    remove(store, newer);
+    expect(undo(store, { pair: out.pair, actor: "owner" })).toMatchObject({ ok: true, state: "withdrawn" });
+    expect(store.row(old)?.event_date).toBe("2031-04-01");
+  });
+
+  test("a fold's pair is put back as before: it said the same thing", () => {
+    const store = storeOnly();
+    days(store, 4);
+    const part = put(store, "The harbour office opens at nine.");
+    const fold = put(store, "The harbour office: opens at nine, closes at four.");
+    expect(supersede(store, { holds: fold, over: part, how: "changed", source: "fold", actor: "dream" }).ok).toBe(true);
+    expect(store.physicsOf(part).fade).toBeLessThan(1);
+    remove(store, fold);
+    expect([store.physicsOf(part).fade, store.contradictionsOf([part]).get(part) ?? [], standingOf(store, part)]).toEqual([1, [], null]);
+  });
+
+  test("the older one erased later takes the pair with it", () => {
+    const store = storeOnly();
+    days(store, 4);
+    const a = put(store, "The capital office is in Lisbon.");
+    const b = put(store, "The capital office is in Porto.");
+    const c = settle(store, { holds: b, over: a, how: "corrected", actor: "owner" });
+    remove(store, b);
+    remove(store, a);
+    expect(store.contradiction(c.ok ? c.pair : "")).toBeUndefined();
   });
 });
 

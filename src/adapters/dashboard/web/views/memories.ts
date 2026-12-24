@@ -16,7 +16,9 @@ import { BANDS, KINDS } from "../../registries.js";
 import type { DashboardSource } from "../../source.js";
 import { displayName } from "../ask-voice.js";
 import { revealHere } from "../reveal.js";
-import { archiveWords } from "./archive-words.js";
+import { CORRECTION_ERASED, archiveWords } from "./archive-words.js";
+import { changedByErased } from "../../../../core/recall/standing.js";
+import { CORRECTED_REASON } from "../../../../core/reconsolidation.js";
 import { letGoDay } from "./mechanism-panel.js";
 import { feelingsShown, firstSentence, isChapterMemory, repeatsOf, shownOf } from "./memory-words.js";
 import type { DateFrom, FeelingShown } from "./memory-words.js";
@@ -329,6 +331,8 @@ export interface ListRow {
   readonly livedDays: number;
   /** Why it was archived, in plain words; null while it is live. */
   readonly archived: string | null;
+  /** Still live, and an earlier version whose replacement was erased (2026-12-23): said on the row, as nothing else there does. */
+  readonly earlier: string | null;
   /** The reason exactly as the store recorded it. */
   readonly archivedReason: string | null;
   /** An entity or a belief about one (a schema row), not a memory proper. */
@@ -640,7 +644,8 @@ export function memoryListView(
       strength: r.strength,
       bornDay: r.bornDay,
       livedDays: Math.max(0, day - r.bornDay),
-      archived: r.archived ? archiveWords(row?.archived_reason ?? null, (row?.superseded_by ?? null) !== null) : null,
+      archived: r.archived ? row?.archived_reason === CORRECTED_REASON && changedByErased(store, r.id) ? CORRECTION_ERASED : archiveWords(row?.archived_reason ?? null, (row?.superseded_by ?? null) !== null) : null,
+      earlier: !r.archived && changedByErased(store, r.id) ? "an earlier version — the newer one was erased" : null,
       archivedReason: r.archived ? (row?.archived_reason ?? null) : null,
       schema: row?.type === "schema",
       schemaRole: row?.type === "schema" ? schemaRole(row.meta) : null,

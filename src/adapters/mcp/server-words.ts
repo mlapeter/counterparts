@@ -1,4 +1,5 @@
 /** What the MCP server says: its name and version, its refusals, its notes to Claude Desktop, and the words its tools answer with (moved out of `server.ts`, 2026-10-11). */
+import type { StillSaid } from "../../core/other-words.js";
 import { homedir } from "node:os";
 import { basename, dirname } from "node:path";
 import { CLAUDE_AI_HOST, CLAUDE_AI_SCOPE, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, wordingFor } from "../hosts.js";
@@ -658,14 +659,42 @@ export function reflectLaunchHowFor(host: string): string {
  * it, and told the person the listing stayed. The line it read was the old
  * one; the next wake's leaves it out. Said on every delete.
  */
-export const SHOWN_BEFORE_NOTE = "Lines shown earlier in this conversation that named it are from before the delete; the wake and recall no longer show this memory.";
+/** Hosted: whose disks they are. */
+export const PROVIDER_NOTE = "Our hosting provider also keeps short-term snapshots of its disks for its own recovery, and rotates them on its own schedule.";
 
-export function deletedNote(title: string, erasedBy: "hosted" | "local"): string {
+export const SHOWN_BEFORE_NOTE = "Lines shown earlier in this conversation that named it are from before the delete.";
+
+export function deletedNote(title: string | null, erasedBy: "hosted" | "local", stillHere = false): string {
+  // Not named: one an earlier delete's answer gave by id only.
+  const what = title === null ? "" : `: "${title}"`;
+  // "Gone from our backups" is said only of what is gone: with other memories still saying it, they are in the backups
+  // too, and the list of them comes next.
+  if (stillHere) return `Deleted${what}. It's hidden now and erased ${erasedBy === "hosted" ? "in 24 hours" : "at the first session after 24 hours"}; say "undo that" before then to bring it back.`;
   return erasedBy === "hosted"
-    ? `Deleted: "${title}". It's hidden now and erased in 24 hours; say "undo that" before then to bring it back. Our backups let go of it within about a day of the erase, so it's gone from our backups within about two days. Our hosting provider also keeps short-term snapshots of its disks for its own recovery, and rotates them on its own schedule.`
-    : `Deleted: "${title}". It's hidden now and erased at the first session after 24 hours; say "undo that" before then to bring it back. Snapshots on this computer keep a copy until they rotate out, about two weeks (\`counterparts delete backups\` clears them).`;
+    ? `Deleted${what}. It's hidden now and erased in 24 hours; say "undo that" before then to bring it back. Our backups let go of it within about a day of the erase, so it's gone from our backups within about two days. ${PROVIDER_NOTE}`
+    : `Deleted${what}. It's hidden now and erased at the first session after 24 hours; say "undo that" before then to bring it back. Snapshots on this computer keep a copy until they rotate out, about two weeks (\`counterparts delete backups\` clears them).`;
 }
 
+/** The joined exact copies a delete took with it (2026-12-23), or null. */
+export function copiesNote(n: number, reminders: readonly string[] = []): string | null {
+  if (n === 0) return null;
+  const said = n === 1 ? "Its exact copy goes with it, and an undo brings back both." : `Its ${String(n)} exact copies go with it, and an undo brings back all of them.`;
+  return reminders.length === 0 ? said : `${said} ${n === 1 ? "The copy's" : "A copy's"} own reminder, for ${reminders.join(" and ")}, goes too.`;
+}
+
+/**
+ * What the answer asks about the ones that stay (`core/other-words.ts`, 2026-12-23), or null: said at the delete, so
+ * one conversation settles it. Any id the answer gives can be deleted by it, in this conversation (`givenByDelete`):
+ * one that isn't named is deleted without being opened.
+ */
+export function stillSaidAsk(still: StillSaid): string | null {
+  if (still.said === null) return null;
+  const n = still.named.length + still.more.length + still.unnamed.length;
+  const [others, them, each] = n === 1 ? ["the other memory", "it", "it"] : ["the other memories", "them", "each"];
+  if (n === still.unnamed.length) return `Ask only whether ${others} should go too; don't open or describe ${them}. On a yes, delete ${each} by its id.`;
+  const quiet = still.unnamed.length === 0 ? "" : `; don't open or describe ${still.unnamed.length === 1 ? "the one" : "those"} not named here`;
+  return `Ask the person whether ${others} should go too${quiet}. On a yes, delete ${each} by its id.`;
+}
 
 /**
  * THE NIGHT'S WORDS WITHOUT THE SESSION ID, on the remote door (GAUNTLET-R4, 2026-12-20). ChatGPT read the id that

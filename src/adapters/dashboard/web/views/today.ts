@@ -203,6 +203,8 @@ function heldOver(src: DashboardSource, id: string, denied: ReadonlySet<string>)
   return pairs.some((p) => {
     if (p.state !== "settled" || p.over !== id || p.holds === null || p.holds === id) return false;
     const holder = src.store.row(p.holds);
+    // Erased since: what it had changed is not current again.
+    if (holder !== undefined && p.via === null && holder.archived === 1 && holder.body === "" && holder.content_hash === "") return true;
     return holder !== undefined && holder.archived !== 1 && isWritten(holder, p.holds, denied);
   });
 }

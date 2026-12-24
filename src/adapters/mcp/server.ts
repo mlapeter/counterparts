@@ -72,7 +72,7 @@ import type { Cue } from "../../core/counterpart-wake-shape.js";
 import { placeWords } from "../../core/handoff/last-here.js";
 import { loadGateState } from "../../core/recall/index.js";
 import type { SemanticSource } from "../../core/recall/index.js";
-import { headOf } from "../../core/recall/standing.js";
+import { notCurrent } from "../../core/recall/standing.js";
 import { AUTHOR_DIMENSIONS } from "../../core/remember/index.js";
 import { CACHE_SCHEMA_VERSION, CORE_ABOUT_MARKS, PLAN_STATUSES, SCHEMA_VERSION, StoreError, paths, schemaAhead, statusOf } from "../../core/store/index.js";
 import type { AboutMark, DreamRow, FeelingInput, MemoryRow, TraitInput } from "../../core/store/index.js";
@@ -296,6 +296,8 @@ import { CHECK_LOG_LINE, transcriptsAsk, transcriptsRecall, withTranscripts } fr
 import type { TranscriptsOption } from "./transcripts.js";
 import { smallHint, withWriterTier } from "./writer-tier.js";
 import { MANUAL_HANDLE, MANUAL_PATH, findSection, installedManual, manualAsk, manualIndexText } from "./manual.js";
+import type { StillSaid } from "../../core/other-words.js";
+import { remindersGoing, stillSaid } from "../../core/other-words.js";
 import { DELETED_HANDLE, heldList, heldWakeLine, holdForRemoval, releaseHold, removalRefusal } from "../../core/removal-hold.js";
 import { mentionCount, mentionPlaces, mentionWords, undoMentionWords } from "../../core/self/mentions.js";
 import { titleCutWords } from "../../core/self/deleted-titles.js";
@@ -331,14 +333,15 @@ import {
   TITLE_ASKED_NOTE,
   chatWordsFor,
   claudeAiInstructions,
+  PROVIDER_NOTE,
   SHOWN_BEFORE_NOTE,
-  deletedNote,
+  copiesNote, stillSaidAsk, deletedNote,
   claudeAiNightLine,
   withoutNightSession,
   NO_CHAIN_NIGHT_LINE,
   CHAT_FEELINGS_LINE,
 } from "./server-words.js";
-import { resolveScope, SEEN_SESSIONS, EVENT_RING } from "./server-options.js";
+import { resolveScope, GIVEN_BY_DELETE_KEY, SEEN_SESSIONS, EVENT_RING } from "./server-options.js";
 import type {
   ScopeSource,
   QuestionEmbedder,
@@ -1990,7 +1993,7 @@ export class McpServer {
       for (const id of store.list({ type: "memory", archived: false, notSource: "told", learnedOnFrom: from })) {
         const row = store.row(id);
         // Not current: replaced, or settled over by a newer memory (`updates`, a settle) — the newer one says it now.
-        if (taken.has(id) || headOf(store, id) !== null) continue;
+        if (taken.has(id) || notCurrent(store, id)) continue;
         if (row === undefined || row.superseded_by !== null || row.created_at === null || row.created_at < since || isCardFact(row)) continue;
         if ((row.about !== null && row.about !== undefined && row.about !== "owner") || row.body.includes(FROM_ONBOARDING) || store.isHeld(id)) continue;
         recent.push({ id, body: row.body });
@@ -2412,6 +2415,52 @@ export class McpServer {
     return this.hostSession() ?? this.session ?? UNBOUND_SESSION;
   }
 
+  /**
+   * IDS A DELETE'S OWN ANSWER GAVE (2026-12-23), by conversation as `seenBySession`: they can be deleted, and that
+   * undone, in this conversation, and nothing else (not `feelingsNow`, `remark` or an update: those read
+   * `shownToCaller`). True: given with no title, so its own delete and undo say none either, unless it was opened since.
+   *
+   * Kept in the store too, for a day, ids only: the yes can come after the server was closed for being idle (hosted,
+   * ten minutes), and a refusal then would say to open the one that was not to be opened.
+   */
+  private readonly givenByDelete = new Map<string, Map<string, boolean>>();
+
+  private givenHere(): Map<string, boolean> {
+    const key = this.seenKey();
+    const had = this.givenByDelete.get(key);
+    if (had !== undefined || key === UNBOUND_SESSION) return had ?? new Map();
+    return new Map(Object.entries(this.givenKept()[key]?.ids ?? {}));
+  }
+
+  /** What the store keeps of it: every conversation's of the last day. */
+  private givenKept(): Record<string, { at: number; ids: Record<string, boolean> }> {
+    try {
+      const store = this.counterpart.store;
+      const all = JSON.parse(store.getMeta(GIVEN_BY_DELETE_KEY) ?? "{}") as Record<string, { at: number; ids: Record<string, boolean> }>;
+      return Object.fromEntries(Object.entries(all).filter(([, v]) => store.now() - v.at < REMOVAL_HOLD_MS));
+    } catch {
+      return {};
+    }
+  }
+
+  private giveByDelete(still: StillSaid): void {
+    if (still.said === null) return;
+    const key = this.seenKey();
+    const had = this.givenHere();
+    for (const x of [...still.named.map((n) => n.id), ...still.more]) if (!had.has(x)) had.set(x, false);
+    for (const x of still.unnamed) had.set(x, true);
+    this.givenByDelete.delete(key);
+    this.givenByDelete.set(key, had);
+    while (this.givenByDelete.size > SEEN_SESSIONS) this.givenByDelete.delete(this.givenByDelete.keys().next().value as string);
+    if (key === UNBOUND_SESSION) return;
+    try {
+      const store = this.counterpart.store;
+      store.setMeta(GIVEN_BY_DELETE_KEY, JSON.stringify({ ...this.givenKept(), [key]: { at: store.now(), ids: Object.fromEntries(had) } }));
+    } catch {
+      // In memory still, for as long as this server is open.
+    }
+  }
+
   /** Remember that the calling session was shown these memories. */
   private markSeen(ids: readonly string[], key?: string): void {
     if (ids.length === 0) return;
@@ -2571,8 +2620,11 @@ export class McpServer {
       const store = this.counterpart.store;
       if (store.row(id) === undefined) return { ok: false, reason: "unknown-id", detail: `No memory ${id} in this store.` };
       const { shown } = this.shownToCaller();
+      const given = this.givenHere().get(id);
+      const known = shown.has(id) || given !== undefined;
+      const quiet = !shown.has(id) && given === true;
       if (undo) {
-        if (!shown.has(id)) {
+        if (!known) {
           return { ok: false, reason: "not-shown", detail: `${id} was not shown in this conversation: recall the handle "${DELETED_HANDLE}" to see what can still be brought back.` };
         }
         const out = releaseHold(store, id);
@@ -2588,13 +2640,14 @@ export class McpServer {
         }
         this.dropHeldNotice(id);
         // WHAT WAS WRITTEN ABOUT IT (DEL1): the wake shows those sentences again; what was cut stays cut, and says so.
+        for (const c of out.copies) this.counterpart.dropMentionsOf(c);
         const said = undoMentionWords(this.counterpart.dropMentionsOf(id));
         // THE TITLES THE DELETE TOOK OFF (DEL2) come back: that cut was the delete's own, not one asked for.
-        const titles = this.counterpart.restoreTitlesOf(id);
+        const titles = [id, ...out.copies].reduce((n, x) => n + this.counterpart.restoreTitlesOf(x), 0);
         // Back in the wake at the next turn-end's render (WS1): nothing was shown that should not be.
         markWakeBehind(store, "removal");
         const back = titles === 0 ? "" : " Its title is back on what was named after it.";
-        return { ok: true, reason: out.reason, id, title: out.title, note: `Back: "${out.title}" is a memory again, as it was.${back}${said === null ? "" : ` ${said}`}` };
+        return { ok: true, reason: out.reason, id, ...(quiet ? {} : { title: out.title }), note: `Back: ${quiet ? "it" : `"${out.title}"`} is a memory again, as it was.${back}${said === null ? "" : ` ${said}`}` };
       }
       // HOSTED'S NIGHTS RUN IN THE PERSON'S CHAT (HN1), so the env marks
       // above never see them: while this store has a dream begun and not yet
@@ -2619,7 +2672,7 @@ export class McpServer {
         };
         return { ok: false, reason: refusal, detail: detail[refusal] ?? refusal };
       }
-      if (!shown.has(id)) {
+      if (!known) {
         this.emit("mcp.remember.remove", id, { ok: false, reason: "not-shown", undo: false });
         return {
           ok: false,
@@ -2647,23 +2700,37 @@ export class McpServer {
       // (`now`) cuts them at once — on a second ask too, a turn later.
       const words = store.heldProse(id);
       const mentioned = this.counterpart.recordMentionsOf(id, words);
+      // Its joined exact copies went with it (2026-12-23): a copy can have a title of its own.
+      const copies = out.copies.map((c) => ({ id: c, words: store.heldProse(c) }));
+      for (const c of copies) this.counterpart.recordMentionsOf(c.id, c.words);
       // A TITLE THAT QUOTES IT (DEL2, 2026-12-15): a chapter, or its summary,
       // named after the memory loses that name at once — a name is not prose
       // and does not wait for the night; an undo puts it back.
-      const titlesCut = this.counterpart.cutTitlesOf(id, words);
-      const cut = cutNow ? this.counterpart.cutMentions({ ids: [id], by: "session", night: false, session: this.session }) : null;
+      const titlesCut = { ...this.counterpart.cutTitlesOf(id, words) };
+      for (const c of copies) {
+        const more = this.counterpart.cutTitlesOf(c.id, c.words);
+        titlesCut.chapters += more.chapters;
+        titlesCut.summaries += more.summaries;
+      }
+      // What still says it, and stays: the memories a merge was put together from, or the merge, for one of those.
+      const on = this.folderOn();
+      const still = stillSaid(store, id, out.copies, { ...(on === undefined ? {} : { on }), here: this.scope, quiet });
+      this.giveByDelete(still);
+      const cut = cutNow ? this.counterpart.cutMentions({ ids: [id, ...out.copies], by: "session", night: false, session: this.session }) : null;
       this.emit("mcp.remember.remove.mentions", id, { places: mentionCount(mentioned), cut: cut === null ? false : cut.items > 0 });
       if (out.reason === "already-held" && cut !== null && cut.items > 0) this.republishWake();
       if (out.reason === "held") {
-        this.noteHeld(id, out.title);
+        if (!quiet) this.noteHeld(id, out.title);
         this.republishWake();
         // WHAT ELSE HOLDS ITS WORDS BESIDE THE STORE (WS2, 2026-12-09), as the
         // console's removal chases them: the turn lane's cached lists, and the
         // sidebar's status file (local only: hosted writes none).
         forgetOwedItems(store);
         if (this.removalOpts.erasedBy !== "hosted") {
-          const sidebar = chaseSidebarStatus(store.dir, id);
-          if (sidebar !== null) this.emit("mcp.remember.remove.sidebar", id, { chased: sidebar.chased });
+          for (const x of [id, ...out.copies]) {
+            const sidebar = chaseSidebarStatus(store.dir, x);
+            if (sidebar !== null) this.emit("mcp.remember.remove.sidebar", x, { chased: sidebar.chased });
+          }
         }
       }
       const zone = store.zone();
@@ -2671,18 +2738,25 @@ export class McpServer {
         ok: true,
         reason: out.reason,
         id,
-        title: out.title,
-        written: localDate(out.createdAt, zone),
+        ...(quiet ? {} : { title: out.title, written: localDate(out.createdAt, zone) }),
         erasedAfter: new Date(out.erasableAt).toISOString(),
         note: [
-          deletedNote(out.title, this.removalOpts.erasedBy ?? "local"),
+          deletedNote(quiet ? null : out.title, this.removalOpts.erasedBy ?? "local", still.said !== null),
+          // What stays comes first; the lines after it are about the one deleted again.
+          still.said === null ? null : `${still.said} About the deleted one:`,
+          copiesNote(out.copies.length, quiet ? [] : remindersGoing(store, id, out.copies)),
           titleCutWords(titlesCut),
           mentionWords(mentioned, { cut: cut !== null && cut.items > 0, here: this.scope, nightRuns: this.counterpart.dreams.setting() !== "off", pageWaits: cut?.pageWaits === true }),
           SHOWN_BEFORE_NOTE,
+          still.said !== null && this.removalOpts.erasedBy === "hosted" ? PROVIDER_NOTE : null,
+          // Last, since it asks; not again on a second ask that only cuts what mentions it.
+          out.reason === "already-held" && cutNow ? null : stillSaidAsk(still),
         ]
           .filter((x): x is string => x !== null)
           .join(" "),
         ...(mentionCount(mentioned) === 0 ? {} : { alsoMentioned: mentionPlaces(mentioned, { here: this.scope }) }),
+        ...(out.copies.length === 0 ? {} : { copies: out.copies }),
+        ...(still.said === null ? {} : { stillHere: { named: still.named, more: still.more, unnamed: still.unnamed } }),
         ...(cut === null ? {} : { cut: { page: cut.page, summaries: cut.summaries, handoffs: cut.handoffs } }),
         ...(titlesCut.chapters + titlesCut.summaries === 0 ? {} : { titlesCut }),
       };

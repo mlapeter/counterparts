@@ -24,7 +24,7 @@ import { strength } from "../physics/index.js";
 import type { ProseDoc, ReadOnlyStore, Store, WakeDisplayRow } from "../store/index.js";
 import type { SelfTunables } from "./tunables.js";
 import { craftBornDay, isCraft, isWorkMemory } from "./work.js";
-import { headOf } from "../recall/standing.js";
+import { notCurrent } from "../recall/standing.js";
 import { TUNABLES as SLEEP_TUNABLES } from "../sleep/tunables.js";
 import { isTold } from "../told.js";
 import { isCardFact } from "../store/card-fact.js";
@@ -243,7 +243,7 @@ export function openThread(store: Store, id: string): boolean {
   try {
     const row = store.row(id);
     if (row === undefined || row.archived !== 0 || row.type !== "memory" || row.source === "dreamed" || row.band === "identity") return false;
-    if (headOf(store, id) !== null) return false;
+    if (notCurrent(store, id)) return false;
     return store.readProse(id).meta["unresolved"] === true;
   } catch {
     return false;

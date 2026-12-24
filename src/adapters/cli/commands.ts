@@ -57,7 +57,7 @@ import {
 } from "../config-path.js";
 import { OBSERVER_ENV, observerFromEnv, unreadableStanceLine } from "../stance-env.js";
 import { owedFolders } from "../claude-code/doctor-write-ups.js";
-import { describeScopeTrouble, readScopes, scopesPath } from "../scopes.js";
+import { describeScopeTrouble, foldersOn, readScopes, scopesPath } from "../scopes.js";
 import type { FolderOn } from "../sessions.js";
 import type { LogEntry } from "../log/index.js";
 import { zoneBeside } from "../config.js";
@@ -1293,6 +1293,13 @@ function coverageFolders(parsed: Parsed, io: Io, env: Record<string, string | un
   return owedFolders(choice.path);
 }
 
+/** The folder setting `remove` names other memories by: the one beside the configuration, for the default store (as `coverageFolders`). */
+function removalFolders(parsed: Parsed, env: Record<string, string | undefined>, opts: RunOptions): FolderOn | undefined {
+  if (typeof parsed.flags["dir"] === "string" || (env[DATA_DIR_ENV] ?? "").length > 0) return undefined;
+  const choice = resolveConfigPath([], env, opts.home ?? homedir());
+  return choice.refusal !== null ? undefined : foldersOn(scopesPath(choice.path));
+}
+
 export async function run(argv: readonly string[], opts: RunOptions): Promise<number> {
   const { io } = opts;
   const env = opts.env ?? process.env;
@@ -1806,7 +1813,7 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
         // `remove` may be words to search for, and `counterparts remove culvert
         // gate key` is three of them. `env` rides along because the door test is
         // `isInteractive`, which reads `CI` out of it.
-        return await removeCommand(dir, io, env, parsed.positional, parsed.flags, now);
+        return await removeCommand(dir, io, env, parsed.positional, parsed.flags, now, removalFolders(parsed, env, opts));
       case "delete":
         return await deleteCommand(dir, io, env, parsed.positional, parsed.flags);
       case "backfill-claims":

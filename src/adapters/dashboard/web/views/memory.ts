@@ -12,7 +12,9 @@ import { coreContextFor, curveSinceDay, isJournal } from "../../../../core/sleep
 import type { Band, Kind } from "../../../../core/types.js";
 import type { DashboardSource } from "../../source.js";
 import { reveal, revealHere } from "../reveal.js";
-import { archiveWords } from "./archive-words.js";
+import { CORRECTION_ERASED, archiveWords } from "./archive-words.js";
+import { changedByErased } from "../../../../core/recall/standing.js";
+import { CORRECTED_REASON } from "../../../../core/reconsolidation.js";
 import { fadeCurve, putAwayDay } from "./mechanism-panel.js";
 import { chapterDate, feelingsShown, isChapterMemory, liftDate, repeatsOf, stripChapterLead } from "./memory-words.js";
 import { readChapterLead } from "../../../../core/self/index.js";
@@ -508,7 +510,7 @@ export function memoryDetail(src: DashboardSource, id: string): MemoryDetail {
     eventDate: row?.event_date ?? null,
     createdAt: row?.created_at ?? null,
     ...writtenWhen(row?.created_at ?? null, doc.learnedOn, store.zone()),
-    archivedWords: row?.archived === 1 ? archiveWords(row.archived_reason ?? null, row.superseded_by !== null) : null,
+    archivedWords: row?.archived === 1 ? (row.archived_reason === CORRECTED_REASON && changedByErased(store, headId) ? CORRECTION_ERASED : archiveWords(row.archived_reason ?? null, row.superseded_by !== null)) : null,
     timeline: timelineOf(src, headId, doc.meta["updates"]),
     ...cardWords(doc.body.trim(), chapter, row?.happened_on ?? null),
     about: row?.about ?? null,
@@ -613,6 +615,10 @@ function timelineOf(src: DashboardSource, id: string, updates: unknown): Timelin
   const row = store.row(id);
   if (became === null && row !== undefined && row.superseded_by !== null) {
     became = { rel: "became", id: row.superseded_by, ...words(row.superseded_by), day: null, seq: null, ...why(row.archived_reason) };
+  }
+  // Changed or corrected by a memory erased since: not as it stands now, and nothing to open.
+  if (became === null && changedByErased(store, id)) {
+    became = { rel: "became", id: null, text: "", day: null, seq: null, reason: "erased since", dream: false };
   }
   if (became !== null) steps.push(became);
   return steps;

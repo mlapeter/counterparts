@@ -4867,8 +4867,9 @@ function shownRecord(briefing: BriefingResult, lanes: Lanes, req: BoundaryReques
  * its own settles and through `superseded_by` to the live end. A later pair in
  * which it HOLDS does not re-affirm it (2026-10-11, Group 3 part B: a settle
  * reorders only the pair it names; it re-affirmed it from #311 until then).
- * A `holds` that is archived, removed, or superseded with no live successor
- * hides nothing, and the `over` stays visible. Never throws — a store that
+ * A `holds` that is archived, or superseded with no live successor, hides
+ * nothing, and the `over` stays visible. One ERASED since still hides it
+ * (2026-12-23, lightly held): what it had changed is not current again. Never throws — a store that
  * will not answer has settled nothing.
  */
 export function settledOver(store: Pick<Store, "contradictions" | "row">): Set<string> {
@@ -4890,6 +4891,11 @@ export function settledOver(store: Pick<Store, "contradictions" | "row">): Set<s
     const live = (id: string): boolean => {
       const r = store.row(id);
       return r !== undefined && r.archived === 0 && r.superseded_by === null && !(r.body === "" && r.content_hash === "");
+    };
+    // Erased by the person: what it had changed is still not current, and its settle was kept (2026-12-23).
+    const erased = (id: string): boolean => {
+      const r = store.row(id);
+      return r !== undefined && r.archived === 1 && r.body === "" && r.content_hash === "";
     };
     const visiting = new Set<string>();
     // Each memory's live end, once (review of #311: a 400-settle chain walked
@@ -4919,7 +4925,7 @@ export function settledOver(store: Pick<Store, "contradictions" | "row">): Set<s
       const further = n !== undefined && n.role === "over" ? liveEnd(n.holds, depth + 1) : null;
       return further ?? id;
     };
-    for (const [id, n] of newest) if (n.role === "over" && liveEnd(n.holds) !== null) out.add(id);
+    for (const [id, n] of newest) if (n.role === "over" && (liveEnd(n.holds) !== null || erased(n.holds))) out.add(id);
   } catch {
     return new Set();
   }

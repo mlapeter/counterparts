@@ -50,7 +50,8 @@
  * are load-bearing. Without the credit the merge is a deletion; without the
  * exit the same pair is found again tomorrow and credited again — a uses ratchet
  * and a direct breach of the replay-idempotence guarantee (§5 G3). Archive, not
- * delete: the duplicate keeps its prose and its id.
+ * delete: the duplicate keeps its prose and its id, until a person erases the
+ * one it was joined to: then an exact copy goes with it (`store/joined-copies.ts`).
  */
 
 import { dedupVerdict } from "../physics/index.js";

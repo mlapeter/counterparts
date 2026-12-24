@@ -1062,6 +1062,45 @@ the hash; a row naming no memory (a refused or failed try) goes by hash; a row
 naming another memory is never touched. The row and its counts stay. Only
 `tools/replay` reads that hash, and it reads a cleared one as empty.
 
+**A joined copy goes with the memory it was joined to** (2026-12-23,
+`joined-copies.ts`). The night archives an exact copy and keeps its words: that is
+a rule about a join, so that nothing is lost by it, and it says nothing about an
+erase. Which copy, is told by the join's record in meta (`sleep.merged.<id>`),
+written for every join since the first build and never pruned. The record stays
+after both are gone: ids, a day and a reason, no word and no hash. A copy counts
+while it is still archived by that join and either says what the memory says (or
+said), or is shown unchanged: the join's event and the row's last touch agree, and
+no version is later or missing. Where that can't be shown, it is named and kept.
+To take only one of two: erase the archived one by its id; the other is named and
+stays. An undo in chat brings back both.
+
+**Copies earlier erases left** (`copiesLeftBehind`): `doctor` and
+`remove` count and name them, by id. "Exact" is said only where the store shows the
+copy unchanged since the join; anything else "may be" one.
+
+**What the erased memory had changed or corrected stays so** (2026-12-23; revised,
+lightly held). S6 (review of #284, 2026-09-29) put the older memory back as current:
+removing a correction was read as "the correction was wrong", and with the pair deleted
+the older one would have been stranded, out of recall with nothing to undo. But an erase
+is asked for because words should go, and says nothing about which was right, so an old
+error came back as today's fact with no label. Now the pair keeps its two ids, how, and
+what an undo reads (`owner-op-seam.ts#undoOnly`), with no `why` and nothing else: the
+older one keeps its fade or stays archived, reads "corrected; the correction was erased"
+or "earlier; its replacement was erased", stays out of the wake's lists as before the
+erase, and `settle --undo` brings it back, which was S6's worry. A fold's or a merge's
+pair is still put back and deleted: it said the same thing. Erases made before this left
+no pair, so what they brought back stays as it is.
+
+**A night's merge or summary is another matter: named, not taken** (2026-12-23,
+`core/other-words.ts`). Its originals stay live on purpose, their words differ, and
+each may say more. So deleting the merge, or one of its originals, says at the
+delete what is still here, by title and id, three at most and the rest by id. One
+in a folder switched off, or told in confidence or covered by a later request, has
+its id, no title and no reason. So is a memory the erased one had updated or
+corrected. The answer is one list of titles and ids; an id it gives can be deleted by
+that id in the same conversation (`server.ts#givenByDelete`), and for nothing else.
+"Gone from our backups" is left out while any of them stands.
+
 **`content_hash` is `hashText(body)` now**, one definition across both tables,
 where it used to address the whole serialized document. Two consequences worth
 knowing: two memories differing only in title hash the SAME (which sharpened
@@ -1816,7 +1855,8 @@ Working defaults from the owner's conversation of 2026-09-27 and its design revi
 - **Undo puts a pair back where it came from**: `unsettled` when it was a flag (`source`
   `dream` or `pressure`, or a dream id), `withdrawn` otherwise (`undoContradictionSettle`
   takes `state`).
-- **Removal unwinds before it deletes** (S6): for each standing settle on a removed
+- **Removal unwinds before it deletes** (S6; **revised 2026-12-23**, below: only for a fold's or a
+  merge's pair now): for each standing settle on a removed
   memory's pairs, the survivor's fade is divided back and a corrected survivor is
   unarchived (and re-indexed after the commit); flags closed through the pair are
   unsettled again. Then the pairs and their trail go.
