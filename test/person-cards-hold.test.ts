@@ -14,6 +14,7 @@ import { Counterpart } from "../src/core/counterpart.js";
 import type { Seat } from "../src/core/counterpart.js";
 import { OWNER_CARD_ID, setCardsWriting } from "../src/core/person-card.js";
 import { CARDS_NAMED_HEADER, CARDS_SHOW_KEY, CARDS_START_HEADER, notCurrent } from "../src/core/person-cards-show.js";
+import { holdForErased } from "../src/core/dream/index.js";
 import { cardsStart, holdRecord } from "../src/core/person-hold.js";
 import { CardWorld } from "./person-cards-fixture.js";
 
@@ -248,6 +249,19 @@ describe("what a night can't write from", () => {
     for (let i = 0; i < 2; i++) {
       expect(start()).toContain("Kitto: Plays loud brass");
       await night(everyone());
+    }
+  }, 120_000);
+
+  test("erased: no print of its words stays with what the nights read or answered", async () => {
+    const { kitto, src } = await family();
+    const told = await remember(SECRET);
+    await night(only(kitto, { changes: [{ id: told, says: "nothing" }] }));
+    for (const id of [src, told]) {
+      const print = w.c.store.row(id)?.content_hash as string;
+      const kept = (): string[] => ["person.", "cards.", "people."].flatMap((p) => [...w.c.store.metaWithPrefix(p)].filter(([, v]) => v.includes(print)).map(([k]) => k));
+      expect(kept()).not.toEqual([]);
+      holdForErased(w.c.store, id);
+      expect(kept()).toEqual([]);
     }
   }, 120_000);
 

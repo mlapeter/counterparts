@@ -29,16 +29,19 @@ let root: string;
 let dir: string;
 let clock: number;
 let runs: number;
+/** The owner's time zone, where a test is about it; else this process's. */
+let zone: string | undefined;
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "counterparts-person-cards-"));
   dir = join(root, "store");
   clock = Date.parse("2026-12-01T18:00:00Z");
   runs = 0;
+  zone = undefined;
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-const open = (): Counterpart => Counterpart.open({ dir, snapshotsDir: join(root, "snaps"), identity: { name: "Tove" }, now: () => clock, budgetBytes: 9_000 });
+const open = (): Counterpart => Counterpart.open({ dir, snapshotsDir: join(root, "snaps"), identity: { name: "Tove" }, now: () => clock, budgetBytes: 9_000, ...(zone === undefined ? {} : { timeZone: zone }) });
 function using<T>(f: (c: Counterpart) => T): T {
   const c = open();
   try {
@@ -1646,6 +1649,75 @@ describe("what releases someone, and what never does", () => {
       nextDay();
     }
   });
+
+  test("two nights means two of the owner's own days: not twice in one evening, whatever the day is in UTC", async () => {
+    zone = "America/Los_Angeles";
+    // Each time by the owner's clock, and whether that no is a second day's.
+    for (const [first, second, back] of [
+      ["2026-12-05T15:30:00-08:00", "2026-12-05T16:30:00-08:00", false],
+      ["2026-12-05T00:10:00-08:00", "2026-12-05T23:50:00-08:00", false],
+      ["2026-12-05T23:50:00-08:00", "2026-12-06T00:10:00-08:00", true],
+      ["2026-12-05T16:30:00-08:00", "2026-12-06T15:30:00-08:00", true],
+    ] as const) {
+      rmSync(root, { recursive: true, force: true });
+      root = mkdtempSync(join(tmpdir(), "counterparts-person-cards-"));
+      dir = join(root, "store");
+      clock = Date.parse("2026-12-01T18:00:00Z");
+      const h = await at(DEATH);
+      for (const t of [first, second]) {
+        clock = Date.parse(t);
+        using((c) => c.store.advanceClock(c.store.today()));
+        await night(() => one(h.id, { ended: "no", endedFrom: [h.why as string] }));
+      }
+      expect([first, second, using((c) => !quietPeople(c.store).has(h.id))]).toEqual([first, second, back]);
+    }
+  });
+
+  for (const [first, second] of [["over", "no"], ["no", "over"]] as const) {
+    test(`two nights that differ, "${first}" and then "${second}", agree on nothing`, async () => {
+      const h = await at(DEATH);
+      for (const ended of [first, second]) {
+        await night(() => one(h.id, { ended, endedFrom: [h.why as string] }));
+        expect(using((c) => quietPeople(c.store).get(h.id)?.state)).toBe("waiting");
+        nextDay();
+      }
+      // The last one is what a third has to agree with.
+      await night(() => one(h.id, { ended: second, endedFrom: [h.why as string] }));
+      expect(using((c) => quietPeople(c.store).get(h.id)?.state)).toBe(second === "no" ? undefined : "ended");
+    });
+  }
+
+  for (const [what, before] of [
+    ["doubted by one night", async (h: Held) => void (await night(() => one(h.id, { ended: "no", endedFrom: [h.why as string] })))],
+    ["read by a night", async (h: Held) => void (await readAs(h, "died"))],
+    ["found no loss by two", async (h: Held) => {
+      for (let i = 0; i < 2; i++) {
+        await night(() => one(h.id, { ended: "no", endedFrom: [h.why as string] }));
+        nextDay();
+      }
+    }],
+    ["lifted by the owner", async (h: Held) => void (await command("person-cards-show", "unhide", h.id, "--not-a-loss"))],
+  ] as const) {
+    test(`erased after it was ${what}: neither its id nor a print of its words stays with the cards`, async () => {
+      const h = await at(DEATH);
+      await before(h);
+      const print = using((c) => c.store.row(h.why as string)?.content_hash) as string;
+      const kept = (): string[] => using((c) => ["person.card.", "cards.night."].flatMap((p) => [...c.store.metaWithPrefix(p)].filter(([, v]) => v.includes(print) || v.includes(h.why as string)).map(([k]) => k)));
+      expect(kept()).not.toEqual([]);
+      const records = using((c) => [...c.store.metaWithPrefix("person.card."), ...c.store.metaWithPrefix("cards.night.")]);
+      const was = using((c) => quietPeople(c.store).has(h.id));
+      await erase(h);
+      expect(kept()).toEqual([]);
+      expect(using((c) => quietPeople(c.store).has(h.id))).toBe(was);
+      // A record from before this rule is cleaned the next night, and says the same of them.
+      using((c) => records.forEach(([k, v]) => c.store.setMeta(k, v)));
+      expect(kept()).not.toEqual([]);
+      nextDay();
+      await night(() => ({ people: [] }));
+      expect(kept()).toEqual([]);
+      expect(using((c) => quietPeople(c.store).has(h.id))).toBe(was);
+    });
+  }
 
   test("after a parting a night has read, a death told and erased is written down too", async () => {
     const h = await readAs(await at("Wennick and I broke up.", "partner"), "over");

@@ -361,6 +361,7 @@ function toldSince(store: Store, night: Night, r: CardRecord, names: ReadonlySet
  */
 export function sweepCards(ctx: Pick<CardsContext, "store" | "closed">, night: Night = new Night(ctx), kept: Readonly<Record<string, readonly string[]>> = {}): number {
   const { store } = ctx;
+  forgetErased(store);
   let off = 0;
   // WHO THE OWNER ASKED TO LEAVE OUT, or said may be spoken of again: from every memory that stands, also of someone with no card yet.
   const owners = ownerWords(store);
@@ -453,18 +454,77 @@ export function sweepCards(ctx: Pick<CardsContext, "store" | "closed">, night: N
 }
 
 /**
+ * NOTHING OF AN ERASED MEMORY STAYS WITH THE CARDS (2026-12-23): its id and the print of its words, enough to check a
+ * guess against, come out of every record and every night's before and after. What it held still holds, as one that
+ * is gone. `also`: the one about to go. Cleans what older records kept, too.
+ */
+function forgetErased(store: Store, also: string | null = null): void {
+  const known = new Map<string, boolean>();
+  const erased = (id: string): boolean => {
+    if (id === also) return true;
+    if (!known.has(id)) {
+      const row = store.row(id);
+      known.set(id, row !== undefined && row.body === "" && row.content_hash === "");
+    }
+    return known.get(id) === true;
+  };
+  const cut = <V>(m: Readonly<Record<string, V>>): Record<string, V> => Object.fromEntries(Object.entries(m).filter(([id]) => !erased(id)));
+  const clean = <T extends { readonly over?: Ending | null; readonly role: CardRecord["role"] }>(c: T): T => {
+    const o = c.over ?? null;
+    const role = c.role !== null && Object.keys(c.role.at).some(erased) ? null : c.role;
+    if (o === null || !Object.keys({ ...o.at, ...o.cleared, ...o.doubted }).some(erased)) return role === c.role ? c : { ...c, role };
+    const lost = Object.keys(o.at).filter(erased);
+    const { cleared, doubted, ...rest } = o;
+    const left = { cleared: cut(cleared ?? {}), doubted: cut(doubted ?? {}) };
+    const held = o.how === "no" || lost.length === 0 ? {} : { sure: false, gone: true as const, heldAt: Math.max(o.heldAt ?? 0, ...lost.map((id) => store.row(id)?.created_at ?? 0)) };
+    const over: Ending = { ...rest, ...held, at: cut(o.at), ...(Object.keys(left.cleared).length === 0 ? {} : { cleared: left.cleared }), ...(Object.keys(left.doubted).length === 0 ? {} : { doubted: left.doubted }) };
+    return { ...c, role, over };
+  };
+  for (const id of cardPeople(store)) {
+    const r = cardRecord(store, id);
+    const now = clean(r);
+    const read = now.read.filter((x) => !erased(x));
+    if (now !== r || read.length < now.read.length) saveRecord(store, id, { ...now, read });
+  }
+  // Decision 24's own: what each night read and answered for, and the last ask.
+  for (const [key] of store.metaWithPrefix(HOLD_PREFIX)) {
+    const id = key.slice(HOLD_PREFIX.length);
+    const h = holdRecord(store, id);
+    if ([...Object.keys(h.read), ...Object.keys(h.says), ...h.maybe].some(erased)) saveHold(store, id, { read: cut(h.read), says: cut(h.says), maybe: h.maybe.filter((x) => !erased(x)) });
+  }
+  store.updateMeta(CARDS_ASK_KEY, (v) => {
+    if (v === undefined || v === null) return null;
+    try {
+      const ask = JSON.parse(v) as AskRecord;
+      return JSON.stringify({ ...ask, ...(ask.hash === undefined ? {} : { hash: cut(ask.hash) }), people: Object.fromEntries(Object.entries(ask.people).map(([id, p]) => [id, p.asks === undefined ? p : { ...p, asks: cut(p.asks) }])) } satisfies AskRecord);
+    } catch {
+      // Unreadable, so it answers for nothing.
+      return null;
+    }
+  });
+  for (const { run, night } of cardNights(store)) {
+    const side = (m: CardsNight["before"]): CardsNight["before"] => Object.fromEntries(Object.entries(m).map(([id, c]) => [id, { ...clean(c), ...(c.read === undefined ? {} : { read: c.read.filter((x) => !erased(x)) }) }]));
+    const ids = (l: readonly string[] | undefined): readonly string[] => (l ?? []).filter((x) => !erased(x));
+    const now = { ...night, before: side(night.before), after: side(night.after), ...(night.confided === undefined ? {} : { confided: ids(night.confided) }), ...(night.requests === undefined ? {} : { requests: ids(night.requests) }), ...(night.held === undefined ? {} : { held: Object.fromEntries(Object.entries(night.held).map(([id, h]) => [id, { read: cut(h.read), says: cut(h.says), was: cut(h.was) }])) }) };
+    if (JSON.stringify(now) !== JSON.stringify(night)) store.setMeta(`${CARDS_NIGHT_PREFIX}${run}`, JSON.stringify(now satisfies CardsNight));
+  }
+}
+
+/**
  * A MEMORY IS ABOUT TO BE ERASED (2026-12-23), its words still there. If it is
  * why someone's card waits, and no night has read it, the card goes on waiting
  * with nothing kept of what it said: whether it hurt or was wrong, quiet is
  * safe. What a night has read of a death stays as it read it.
  */
 export function holdForErased(store: Store, memoryId: string): void {
-  for (const [key] of store.metaWithPrefix(HOLD_PREFIX)) {
-    const id = key.slice(HOLD_PREFIX.length);
-    const { [memoryId]: read, ...reads } = holdRecord(store, id).read;
-    const { [memoryId]: says, ...others } = holdRecord(store, id).says;
-    if (read !== undefined || says !== undefined) saveHold(store, id, { ...holdRecord(store, id), read: reads, says: others });
+  try {
+    keepHeld(store, memoryId);
+  } finally {
+    forgetErased(store, memoryId);
   }
+}
+
+function keepHeld(store: Store, memoryId: string): void {
   const row = store.row(memoryId);
   if (row === undefined || row.type !== "memory" || row.body === "" || !maySayTurn(wordsOf(row))) return;
   const cards = cardPeople(store);
@@ -1087,8 +1147,8 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
         return (was?.how === "ended" ? saysTogetherAgain(wordsOf(row), who.names) : livesOn(wordsOf(row), whom)) && lossIn(r, row, whom, row.content_hash) === null;
       };
       const backs = named.filter((x) => usable(x) !== null && lives(x));
-      // A DEATH IN PLAIN WORDS TAKES TWO NIGHTS that agree: one may be a slip. So does one whose words are gone, or that a night has read.
-      const before_ = (x: string): boolean => was?.doubted?.[x] !== undefined && was.doubted[x]?.hash === store.row(x)?.content_hash && was.doubted[x]?.run !== opts.run;
+      // A DEATH IN PLAIN WORDS TAKES TWO NIGHTS that agree: one may be a slip. So does one whose words are gone, or that a night has read. Two of the owner's own days, and the same answer.
+      const before_ = (x: string): boolean => was?.doubted?.[x] !== undefined && was.doubted[x]?.hash === store.row(x)?.content_hash && was.doubted[x]?.says === how && was.doubted[x]?.day !== store.today();
       const plainly = (x: string): boolean => plainLoss(wordsOf(store.row(x) as MemoryRow), whom);
       const grave = was !== null && was.how !== "ended" && (was.known === true || was.gone === true || was.how === "held" || [...Object.keys(causes).filter((x) => store.row(x) !== undefined), ...tellings.map((m) => m.id)].some(plainly));
       const back = backs.length > 0 && (!grave || Object.keys(was?.doubted ?? {}).some((x) => before_(x) && lives(x)));
@@ -1097,7 +1157,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
       /** Still held, this night's word kept for the next one to agree with. */
       const doubt = (e: Ending, ids: readonly string[]): Ending => {
         const { asked: _again, asks: _times, ...held } = e;
-        return { ...held, doubted: { ...(e.doubted ?? {}), ...Object.fromEntries(ids.filter((x) => !before_(x)).map((x) => [x, { hash: store.row(x)?.content_hash as string, run: opts.run }])) } };
+        return { ...held, doubted: { ...(e.doubted ?? {}), ...Object.fromEntries(ids.filter((x) => !before_(x)).map((x) => [x, { hash: store.row(x)?.content_hash as string, run: opts.run, day: store.today(), says: how as string }])) } };
       };
       const newly = [...backs, ...harmless].filter((x) => !settled.includes(x));
       if (isOwner) {
