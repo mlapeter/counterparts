@@ -46,7 +46,7 @@ import { unfade } from "../physics/index.js";
 import type { Db } from "./db.js";
 import { CARD_TOMBSTONE_PREFIX, clearDepositHashes } from "./operational.js";
 import { BELIEF_SUPPORT_META_PREFIX, recountSupport } from "./wave2.js";
-import { SAME_SAID } from "./joined-copies.js";
+import { correctedOrChanged } from "./joined-copies.js";
 import type { MemoryRow } from "./operational.js";
 import type { RemovalNote, Store } from "./index.js";
 
@@ -532,11 +532,6 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
     if (store.holdState(fact) === null) store.appendRemovalRecord({ memoryId: fact, stage: "held", actor: "self", reason: "written from a memory that was removed" });
   }
   return report;
-}
-
-/** A pair whose settle outlives the erase of `id`: `id` changed or corrected the other, and wasn't the same thing said again. */
-function correctedOrChanged(pair: { via: string | null; how: string | null; holds: string | null; over: string | null; source: string }, id: string): boolean {
-  return pair.via === null && pair.holds === id && pair.over !== null && pair.over !== id && (pair.how === "changed" || pair.how === "corrected") && !SAME_SAID.has(pair.source);
 }
 
 /**

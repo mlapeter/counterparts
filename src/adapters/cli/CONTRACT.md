@@ -25,7 +25,8 @@ owner owns the data.
   path may import it, and that test failing is the point.* Since 2026-11-04 (HD1) the test
   names two more callers, both owner-side clocks no model calls: the background worker on
   local and hosted's ten-minute timer, each importing only `sweepHeldRemovals`, which erases
-  a memory a chat put on its 24-hour hold. The model's door (`remember`'s `remove`,
+  a memory a chat put on its 24-hour hold and, once per store, the exact copies earlier
+  erases left (2026-12-23). The model's door (`remember`'s `remove`,
   `core/removal-hold.ts`) writes the hold and nothing else, so it hides and never destroys:
   the purpose of v1's rule, kept with its wording changed.
 - **Removal is recorded, and the record is canonical, append-only, and carries no body and

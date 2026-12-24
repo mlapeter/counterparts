@@ -112,6 +112,11 @@ export type OtherWords = { readonly id: string; readonly how: "same" | "joined" 
 /** The sources of a pair in which one says the same as the other, and corrects nothing (`recall/standing.ts#SAME_SAID_SOURCES`; a test pins them equal). */
 export const SAME_SAID: ReadonlySet<string> = new Set(["fold", "dream-merge", "retell"]);
 
+/** A pair whose settle outlives the erase of `id`: `id` changed or corrected the other, and wasn't the same thing said again. */
+export function correctedOrChanged(pair: { via: string | null; how: string | null; holds: string | null; over: string | null; source: string }, id: string): boolean {
+  return pair.via === null && pair.holds === id && pair.over !== null && pair.over !== id && (pair.how === "changed" || pair.how === "corrected") && !SAME_SAID.has(pair.source);
+}
+
 /** The memories that `id` updated or corrected, by a settle that still stands. An erase of `id` leaves them so (`owner-op-seam.ts`). */
 function standsOver(store: Store, id: string): { id: string; how: "earlier" | "corrected" }[] {
   return (store.contradictionsOf([id]).get(id) ?? []).flatMap((p) =>
@@ -175,6 +180,9 @@ export function otherWordsOf(store: Store, id: string, taken: readonly string[])
   return [...out].map(([x, how]) => ({ id: x, how }));
 }
 
+/** Meta key: the clean-up of what earlier erases left (`clearCopiesLeft`, the console's) finished here: when, and how many it erased. */
+export const COPIES_LEFT_CLEARED_KEY = "removal.copies.cleared";
+
 export interface LeftCopy {
   readonly id: string;
   /** The erased memory it was joined to, through a chain of joins too. */
@@ -207,4 +215,14 @@ export function copiesLeftBehind(store: Store): LeftCopy[] {
   };
   for (const id of erased) walk(id, id, true);
   return [...out.values()];
+}
+
+/** How many that clean-up erased here; null when it hasn't finished (or not run) yet. */
+export function copiesCleared(store: Pick<Store, "getMeta">): number | null {
+  try {
+    const n = (JSON.parse(store.getMeta(COPIES_LEFT_CLEARED_KEY) ?? "null") as { erased?: unknown } | null)?.erased;
+    return typeof n === "number" ? n : null;
+  } catch {
+    return null;
+  }
 }

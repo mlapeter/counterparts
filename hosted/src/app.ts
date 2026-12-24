@@ -20,6 +20,7 @@ import { exportStore as exportCoreStore } from "../../src/adapters/cli/export.js
 // run by this file's timer — never by anything a model talks to. This is the
 // one file under hosted/src that may import it (`test/cli.test.ts` pins it).
 import { sweepHeldRemovals } from "../../src/adapters/cli/removal.js";
+import { copiesCleared } from "../../src/core/store/joined-copies.js";
 import { overdueHolds } from "../../src/core/removal-hold.js";
 
 import { livePathRefusal } from "../../src/adapters/remote/bin/serve-http.js";
@@ -984,9 +985,24 @@ export function createApp(opts: AppOptions): App {
    * says each still-overdue one once more. Never logged itself.
    */
   const overdueSaid = new Set<string>();
+  /**
+   * COPIES EARLIER ERASES LEFT, once per store (2026-12-23, `sweepHeldRemovals`): the sweep clears them whether or not
+   * a delete is due, so one more store is swept each tick until every one has been, a quiet person's too, and never all
+   * at once. An audit row (a count) says it is done, so it isn't opened for this again; one that failed is tried again
+   * after a restart, or at its next due delete.
+   */
+  const COPIES_CLEARED = "copies.cleared";
+  const clearTried = new Set<string>();
+  const nextUncleared = (due: readonly string[]): string[] => {
+    const id = accounts.activeStoreIds().find((x) => !clearTried.has(x) && !due.includes(x) && accounts.wasOpened(x) && !accounts.storeAudited(x, [COPIES_CLEARED]));
+    if (id === undefined) return [];
+    clearTried.add(id);
+    return [id];
+  };
   const finishDueHolds = async (): Promise<number> => {
     let erased = 0;
-    for (const storeId of accounts.removalsDue()) {
+    const due = accounts.removalsDue();
+    for (const storeId of [...due, ...nextUncleared(due)]) {
       const personId = accounts.personOfStore(storeId);
       // A store waiting for a restore can't open; it is left due, unaudited, until it is back.
       if (accounts.wasOpened(storeId) && !existsSync(join(tenantDir(tenants.root, storeId), "store", DATABASE_FILE))) continue;
@@ -1010,6 +1026,8 @@ export function createApp(opts: AppOptions): App {
             // before it — so this can't wipe a new hold's time and leave it
             // waiting for a wake.
             accounts.setRemovalDue(storeId, swept.nextAt);
+            const copies = copiesCleared(server.counterpart.store);
+            if (copies !== null && !accounts.storeAudited(storeId, [COPIES_CLEARED])) accounts.audit(personId, storeId, COPIES_CLEARED, `${String(copies)} erased`);
             return swept;
           }),
         );

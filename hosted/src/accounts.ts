@@ -874,6 +874,11 @@ export class Accounts {
       .map((r) => r.id);
   }
 
+  /** Live, unlocked stores, oldest first. */
+  activeStoreIds(): string[] {
+    return this.db.all<{ id: string }>("SELECT id FROM stores WHERE state = 'active' ORDER BY rowid").map((r) => r.id);
+  }
+
   /** When this store's next erase is due (ms), or null. */
   removalDueAt(storeId: string): number | null {
     return this.db.get<{ removal_due_at: number | null }>("SELECT removal_due_at FROM stores WHERE id = ?", storeId)?.removal_due_at ?? null;

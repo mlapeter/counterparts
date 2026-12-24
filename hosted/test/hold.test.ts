@@ -347,6 +347,50 @@ describe("HD1 on hosted: delete one memory from chat, undo within 24 hours, eras
     assert.deepEqual(await inStore((s) => [merged, plain, held].map((x) => s.row(x)?.body)), ["", "", ""]);
   });
 
+  test("exact copies earlier erases left go in the background, once per store, with no delete due", async () => {
+    let r = await rig();
+    const who = await connect(r, "copies@example.com");
+    const call = (name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => tool(`${r.origin}/mcp`, name, args, bearer(who.access));
+    const inStore = <T>(fn: (store: NonNullable<Parameters<Parameters<App["tenants"]["withTenant"]>[2]>[1]>["counterpart"]["store"]) => T): Promise<T> =>
+      r.app.tenants.withTenant(who.storeId, {}, (t, server) => t.serial(async () => fn(server.counterpart.store)));
+    const control = <T>(fn: (db: ReturnType<typeof openDb>) => T): T => {
+      const db = openDb(join(tmp.root, "data", "control", "accounts.sqlite"));
+      try {
+        return fn(db);
+      } finally {
+        db.close();
+      }
+    };
+    const audits = (): string[] => control((db) => db.all<{ detail: string }>("SELECT detail FROM audit WHERE store_id = ? AND action = 'copies.cleared'", who.storeId).map((x) => x.detail));
+    const chat = String((await call("wake", {}))["session"]);
+    const copy = String((await call("remember", { session: chat, text: "Ottoline fires the kiln on Fridays." }))["id"]);
+    const main = String((await call("remember", { session: chat, text: "The rain barrel overflows toward the shed." }))["id"]);
+    await until(() => audits().length > 0, "the timer's look");
+    assert.deepEqual(audits(), ["0 erased"]);
+    await call("recall", { session: chat, ids: [main] });
+    assert.equal((await call("delete_memory", { session: chat, id: main }))["ok"], true);
+    r.clock.at = Date.now() + REMOVAL_HOLD_MS + 60_000;
+    await until(async () => (await inStore((s) => s.row(main)?.body)) === "", "the erase");
+    // As an erase before 2026-12-23 left it: joined to the erased one, archived, its words still here.
+    await inStore((s) => {
+      const record = { originalId: main, reason: "identical-content-hash" };
+      s.setMeta(`sleep.merged.${copy}`, JSON.stringify(record));
+      s.appendEvent({ name: "memory.merged", day: 0, ref: copy, payload: record });
+      s.archive(copy, "merged");
+      s["ops"].run("DELETE FROM meta WHERE key = 'removal.copies.cleared'");
+    });
+    // The server starts again, on a version that has the clean-up: nobody calls it, and nothing is due.
+    for (const c of closers.splice(0).reverse()) await c();
+    control((db) => db.run("DELETE FROM audit WHERE action = 'copies.cleared'"));
+    r = await rig();
+    assert.equal(r.app.accounts.removalDueAt(who.storeId), null);
+    await until(() => audits().length > 0, "the clean-up");
+    assert.deepEqual(audits(), ["1 erased"]);
+    assert.equal(await inStore((s) => s.row(copy)?.body), "");
+    await new Promise((res) => setTimeout(res, TICK_MS * 6));
+    assert.equal(audits().length, 1, "once");
+  });
+
   test("a night under way in the store (claude.ai's in-chat night): a delete waits until it has finished; an undo always goes through (fix round item 1, ROADMAP 11:55)", async () => {
     const r = await rig();
     const who = await connect(r, "night@example.com");
