@@ -86,7 +86,7 @@ import type {
 // destruction path. It is reachable by importing the seam on purpose, never by
 // holding a `Store` (INTERFACE-GAPS §1, closed 2026-08-25).
 import { chaseRemoved } from "../../core/store/owner-op-seam.js";
-import { exactCopiesOf, otherWordsLines, otherWordsOf } from "../../core/store/joined-copies.js";
+import { exactCopiesOf, otherWordsOf } from "../../core/store/joined-copies.js";
 import type { OtherWords } from "../../core/store/joined-copies.js";
 import { chaseSidebarStatus } from "../sidebar-chase.js";
 import { forgetOwedItems } from "../../core/counterpart-wake-shape.js";
@@ -919,8 +919,6 @@ export function planRemoval(
       ...(row.type === "episode" || journalEchoes.ids.length > 0
         ? [olderCopiesNote(store.dir)]
         : []),
-      // The same or nearly the same words in memories that stay: named (2026-12-23).
-      ...otherWordsLines(otherWords),
     ],
   };
 }

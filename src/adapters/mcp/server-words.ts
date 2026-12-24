@@ -1,5 +1,5 @@
 /** What the MCP server says: its name and version, its refusals, its notes to Claude Desktop, and the words its tools answer with (moved out of `server.ts`, 2026-10-11). */
-import type { OtherWords } from "../../core/store/joined-copies.js";
+import type { StillSaid } from "../../core/other-words.js";
 import { homedir } from "node:os";
 import { basename, dirname } from "node:path";
 import { CLAUDE_AI_HOST, CLAUDE_AI_SCOPE, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, wordingFor } from "../hosts.js";
@@ -661,7 +661,14 @@ export function reflectLaunchHowFor(host: string): string {
  */
 export const SHOWN_BEFORE_NOTE = "Lines shown earlier in this conversation that named it are from before the delete; the wake and recall no longer show this memory.";
 
-export function deletedNote(title: string, erasedBy: "hosted" | "local"): string {
+export function deletedNote(title: string, erasedBy: "hosted" | "local", stillHere = false): string {
+  // "Gone from our backups" is said only of what is gone: with other memories still saying it, they are in the backups too.
+  if (stillHere) {
+    const kept = "What it said may also be in the memories below, so it isn't all gone, from here or from the backups, while those stay.";
+    return erasedBy === "hosted"
+      ? `Deleted: "${title}". It's hidden now and erased in 24 hours; say "undo that" before then to bring it back. ${kept} Our hosting provider also keeps short-term snapshots of its disks for its own recovery, and rotates them on its own schedule.`
+      : `Deleted: "${title}". It's hidden now and erased at the first session after 24 hours; say "undo that" before then to bring it back. ${kept}`;
+  }
   return erasedBy === "hosted"
     ? `Deleted: "${title}". It's hidden now and erased in 24 hours; say "undo that" before then to bring it back. Our backups let go of it within about a day of the erase, so it's gone from our backups within about two days. Our hosting provider also keeps short-term snapshots of its disks for its own recovery, and rotates them on its own schedule.`
     : `Deleted: "${title}". It's hidden now and erased at the first session after 24 hours; say "undo that" before then to bring it back. Snapshots on this computer keep a copy until they rotate out, about two weeks (\`counterparts delete backups\` clears them).`;
@@ -675,16 +682,15 @@ export function copiesNote(n: number): string | null {
     : `It had been saved more than once, and the ${String(n)} exact copies joined to it are deleted with it; an undo brings back all of them.`;
 }
 
-/** Memories that hold a deleted one's words, or may, and stay (2026-12-23), or null. Ids only: what they say is recall's to show. */
-export function otherWordsNote(others: readonly OtherWords[]): string | null {
-  const ids = (sure: boolean): string => others.filter((o) => (o.how === "same") === sure).map((o) => o.id).join(", ");
-  const same = ids(true);
-  const near = ids(false);
-  const said = [
-    same === "" ? null : `The same words are also saved on their own, and stay: ${same}.`,
-    near === "" ? null : `These are linked to it, may hold some of the same words, and stay: ${near}.`,
-  ].filter((x) => x !== null);
-  return said.length === 0 ? null : `${said.join(" ")} Tell the person; each can be recalled and deleted too.`;
+/** What still says it, and stays (`core/other-words.ts`, 2026-12-23), or null: said at the delete, so one conversation settles it. */
+export function stillSaidNote(still: StillSaid): string | null {
+  if (still.said === null) return null;
+  const n = still.named.length + still.unnamed;
+  const ask =
+    still.named.length === 0
+      ? `Tell the person ${n === 1 ? "it is" : "they are"} still here.`
+      : `Tell the person, and ask whether to delete ${n === 1 ? "it" : "them"} too; on a yes, recall ${n === 1 ? "it" : "each one"} by id and delete it as usual.`;
+  return `${still.said} ${ask}`;
 }
 
 /**

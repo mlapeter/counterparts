@@ -295,7 +295,7 @@ import { CHECK_LOG_LINE, transcriptsAsk, transcriptsRecall, withTranscripts } fr
 import type { TranscriptsOption } from "./transcripts.js";
 import { smallHint, withWriterTier } from "./writer-tier.js";
 import { MANUAL_HANDLE, MANUAL_PATH, findSection, installedManual, manualAsk, manualIndexText } from "./manual.js";
-import { otherWordsOf } from "../../core/store/joined-copies.js";
+import { stillSaid } from "../../core/other-words.js";
 import { DELETED_HANDLE, heldList, heldWakeLine, holdForRemoval, releaseHold, removalRefusal } from "../../core/removal-hold.js";
 import { mentionCount, mentionPlaces, mentionWords, undoMentionWords } from "../../core/self/mentions.js";
 import { titleCutWords } from "../../core/self/deleted-titles.js";
@@ -332,7 +332,7 @@ import {
   chatWordsFor,
   claudeAiInstructions,
   SHOWN_BEFORE_NOTE,
-  copiesNote, otherWordsNote, deletedNote,
+  copiesNote, stillSaidNote, deletedNote,
   claudeAiNightLine,
   withoutNightSession,
   NO_CHAIN_NIGHT_LINE,
@@ -2660,7 +2660,9 @@ export class McpServer {
         titlesCut.chapters += more.chapters;
         titlesCut.summaries += more.summaries;
       }
-      const others = otherWordsOf(store, id, out.copies);
+      // What still says it, and stays: the memories a merge was put together from, or the merge, for one of those.
+      const on = this.folderOn();
+      const still = stillSaid(store, id, out.copies, { ...(on === undefined ? {} : { on }), here: this.scope });
       const cut = cutNow ? this.counterpart.cutMentions({ ids: [id, ...out.copies], by: "session", night: false, session: this.session }) : null;
       this.emit("mcp.remember.remove.mentions", id, { places: mentionCount(mentioned), cut: cut === null ? false : cut.items > 0 });
       if (out.reason === "already-held" && cut !== null && cut.items > 0) this.republishWake();
@@ -2687,9 +2689,9 @@ export class McpServer {
         written: localDate(out.createdAt, zone),
         erasedAfter: new Date(out.erasableAt).toISOString(),
         note: [
-          deletedNote(out.title, this.removalOpts.erasedBy ?? "local"),
+          deletedNote(out.title, this.removalOpts.erasedBy ?? "local", still.said !== null),
           copiesNote(out.copies.length),
-          otherWordsNote(others),
+          stillSaidNote(still),
           titleCutWords(titlesCut),
           mentionWords(mentioned, { cut: cut !== null && cut.items > 0, here: this.scope, nightRuns: this.counterpart.dreams.setting() !== "off", pageWaits: cut?.pageWaits === true }),
           SHOWN_BEFORE_NOTE,
@@ -2698,7 +2700,7 @@ export class McpServer {
           .join(" "),
         ...(mentionCount(mentioned) === 0 ? {} : { alsoMentioned: mentionPlaces(mentioned, { here: this.scope }) }),
         ...(out.copies.length === 0 ? {} : { copies: out.copies }),
-        ...(others.length === 0 ? {} : { otherWords: others }),
+        ...(still.said === null ? {} : { stillHere: { named: still.named, unnamed: still.unnamed } }),
         ...(cut === null ? {} : { cut: { page: cut.page, summaries: cut.summaries, handoffs: cut.handoffs } }),
         ...(titlesCut.chapters + titlesCut.summaries === 0 ? {} : { titlesCut }),
       };

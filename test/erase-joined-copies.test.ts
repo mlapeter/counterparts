@@ -238,7 +238,7 @@ describe("what stays, and is named", () => {
   test("erasing the archived copy alone leaves the one that stands, and says so", async () => {
     const { main, copies } = await joined(A, B);
     const said = await cli(["remove", copies[0]!, "--confirm"], copies[0]!);
-    expect(said).toContain(`the same words, saved as a memory of its own: ${main}`);
+    expect(said).toContain(`The same words were saved another time, and that memory is still here: "${WORDS}" (${main})`);
     expect(peek((s) => [s.row(main)?.body, s.row(main)?.archived])).toEqual([WORDS, 0]);
     expect(peek((s) => s.row(copies[0]!)?.body)).toBe("");
   });
@@ -247,7 +247,7 @@ describe("what stays, and is named", () => {
     const { main, copies } = await joined(A, B);
     use((s) => s.revise(copies[0]!, { body: `${WORDS} And the ladles.`, reason: "reworded" }));
     const said = await cli(["remove", main, "--confirm"], main);
-    expect(said).toContain(`joined to it at night, and may hold its words (reworded or brought back since, or never shown to be exact): ${copies[0]!}`);
+    expect(said).toContain("A memory once joined to this one is still here: ");
     expect(peek((s) => s.row(copies[0]!)?.body)).toContain("ladles");
   });
 
@@ -256,7 +256,7 @@ describe("what stays, and is named", () => {
     use((s) => s["ops"].run("UPDATE memories SET archived = 0, archived_reason = NULL, updated_at = ? WHERE id = ?", s.now() + 60_000, copies[0]!));
     expect(peek((s) => exactCopiesOf(s, main))).toEqual([]);
     const said = await cli(["remove", main, "--confirm"], main);
-    expect(said).toContain(`the same words, saved as a memory of its own: ${copies[0]!}`);
+    expect(said).toContain(`The same words were saved another time, and that memory is still here: "${WORDS}" (${copies[0]!})`);
     expect(peek((s) => s.row(copies[0]!)?.body)).toBe(WORDS);
   });
 
@@ -310,11 +310,11 @@ describe("what stays, and is named", () => {
   test("two saved the same and not yet joined: the other is named, by the console and in chat", async () => {
     const a = await save(A, WORDS);
     const b = await save(B, WORDS);
-    expect(await cli(["remove", a])).toContain(`the same words, saved as a memory of its own: ${b}`);
+    expect(await cli(["remove", a])).toContain(`The same words were saved another time, and that memory is still here: "${WORDS}" (${b})`);
     const s = server(A);
     await s.call("recall", { ids: [a] });
     const r = sc(await s.call("remember", { remove: { id: a } }))["remove"] as Record<string, unknown>;
-    expect(String(r["note"])).toContain(`The same words are also saved on their own, and stay: ${b}.`);
+    expect(String(r["note"])).toContain(`that memory is still here: "${WORDS}" (${b})`);
     expect(s.counterpart.store.isHeld(b)).toBe(false);
   });
 });

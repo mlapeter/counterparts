@@ -107,6 +107,23 @@ export function exactCopiesOf(store: Store, id: string): string[] {
  */
 export type OtherWords = { readonly id: string; readonly how: "same" | "joined" | "made-from" | "source" };
 
+/** The ids a night's merge, or its gist or fold, says it was written from. */
+function nightSources(meta: string | null): string[] {
+  try {
+    const m = JSON.parse(meta ?? "{}") as Record<string, unknown>;
+    return [m["mergedFrom"], m["dreamed"] === true ? m["sources"] : null].flatMap((l) => (Array.isArray(l) ? l.filter((x): x is string => typeof x === "string") : []));
+  } catch {
+    return [];
+  }
+}
+
+/** The memories a night wrote these from, and what those were written from in turn. Standing or not; none for one no night wrote. */
+export function writtenFrom(store: Store, ids: readonly string[]): string[] {
+  const seen = new Set(ids);
+  for (const at of seen) for (const x of nightSources(store.row(at)?.meta ?? null)) if (store.row(x)?.type === "memory") seen.add(x);
+  return [...seen].slice(new Set(ids).size);
+}
+
 /** Where else the words of `id` are, or may be, once it and `taken` are erased. They stay, so they are named. Ids only. */
 export function otherWordsOf(store: Store, id: string, taken: readonly string[]): OtherWords[] {
   const root = store.row(id);
@@ -122,31 +139,15 @@ export function otherWordsOf(store: Store, id: string, taken: readonly string[])
   };
   for (const r of store["ops"].all<{ id: string }>("SELECT id FROM memories WHERE type IN ('memory', 'schema') AND content_hash = ? AND body = ? ORDER BY id", root.content_hash, root.body)) add(r.id, "same");
   for (const at of [id, ...taken]) for (const j of joinedInto(store, at)) add(j.id, "joined");
-  const listed = (meta: string | null): string[] => {
-    try {
-      const m = JSON.parse(meta ?? "{}") as Record<string, unknown>;
-      return [m["mergedFrom"], m["dreamed"] === true ? m["sources"] : null].flatMap((l) => (Array.isArray(l) ? l.filter((x): x is string => typeof x === "string") : []));
-    } catch {
-      return [];
+  // What a night wrote from it, and from that in turn.
+  const later = new Set([id, ...taken]);
+  for (const at of later) {
+    for (const r of store["ops"].all<{ id: string; meta: string | null }>(`SELECT id, meta FROM memories WHERE type = 'memory' AND meta LIKE '%"dream"%' AND instr(meta, ?) > 0 ORDER BY id`, at)) {
+      if (!nightSources(r.meta).includes(at)) continue;
+      later.add(r.id);
+      add(r.id, "made-from");
     }
-  };
-  for (const at of [id, ...taken]) {
-    for (const r of store["ops"].all<{ id: string; meta: string | null }>(`SELECT id, meta FROM memories WHERE type = 'memory' AND meta LIKE '%"dream"%' AND instr(meta, ?) > 0 ORDER BY id`, at)) if (listed(r.meta).includes(at)) add(r.id, "made-from");
   }
-  for (const x of listed(root.meta)) add(x, "source");
+  for (const x of writtenFrom(store, [id, ...taken])) add(x, "source");
   return [...out].map(([x, how]) => ({ id: x, how }));
-}
-
-/** `otherWordsOf`, as the console says it: one line per kind, ids and no words. */
-export function otherWordsLines(others: readonly OtherWords[]): string[] {
-  const say: Record<OtherWords["how"], (ids: string, one: boolean) => string> = {
-    same: (ids, one) => `the same words, saved as ${one ? "a memory of its own" : "memories of their own"}: ${ids}`,
-    joined: (ids, one) => `joined to it at night, and may hold its words (reworded or brought back since, or never shown to be exact): ${ids}`,
-    "made-from": (ids, one) => `written by a dream from it, and may hold its words: ${ids}`,
-    source: (ids, one) => `what a dream wrote it from, ${one ? "and may hold" : "which may hold"} its words: ${ids}`,
-  };
-  return (["same", "joined", "made-from", "source"] as const).flatMap((how) => {
-    const ids = others.filter((o) => o.how === how).map((o) => o.id);
-    return ids.length === 0 ? [] : [say[how](ids.join(", "), ids.length === 1)];
-  });
 }

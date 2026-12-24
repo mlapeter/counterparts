@@ -1074,6 +1074,13 @@ no version is later or missing. Where that can't be shown, it is named and kept.
 To take only one of two: erase the archived one by its id; the other is named and
 stays. An undo in chat brings back both.
 
+**A night's merge or summary is another matter: named, not taken** (2026-12-23,
+`core/other-words.ts`). Its originals stay live on purpose, their words differ, and
+each may say more. So deleting the merge, or one of its originals, says at the
+delete what is still here, by title and id, three at most and the rest counted. One
+in a folder switched off, or told in confidence or covered by a later request, is
+only counted. "Gone from our backups" is left out while any of them stands.
+
 **`content_hash` is `hashText(body)` now**, one definition across both tables,
 where it used to address the whole serialized document. Two consequences worth
 knowing: two memories differing only in title hash the SAME (which sharpened

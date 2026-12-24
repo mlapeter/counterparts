@@ -5,6 +5,8 @@ import { ID_PREFIX, REMOVAL_HOLD_MS, Store, storeExists } from "../../core/store
 // one question. It is an extraction from `planRemoval`, never a second rule.
 import { planRemoval, ownerRemoval, removalRefusal } from "./removal.js";
 import type { RemovalPlan } from "./removal.js";
+import { stillSaid } from "../../core/other-words.js";
+import type { FolderOn } from "../../core/dream/slices.js";
 // The console's shared manners (2026-09-21): is there a person here, ask them,
 // and say one marked line back.
 import { isInteractive, confirm, isPromptAborted, ask } from "./ui.js";
@@ -42,6 +44,7 @@ export async function removeCommand(
   positional: readonly string[],
   flags: Record<string, string | boolean | undefined>,
   now: () => number,
+  on?: FolderOn,
 ): Promise<number> {
   // WHICH DOOR — `isInteractive`, the same test `install` splits on, and not a weaker one.
   //
@@ -60,21 +63,30 @@ export async function removeCommand(
   // which is what `--strike-by-content-across-scopes`'s own help tells a person
   // to look at first.
   if (flags["confirm"] === true || !isInteractive(io, env)) {
-    return removeByIdCommand(dir, io, positional[0], flags, now);
+    return removeByIdCommand(dir, io, positional[0], flags, now, on);
   }
-  return removeInteractively(dir, io, positional, flags, now);
+  return removeInteractively(dir, io, positional, flags, now, on);
 }
 
-/** The two plan knobs, read once and shared by both doors. */
+/** The plan's knobs, and the folder setting its answer goes by (`core/other-words.ts`). */
+interface ConsoleOptions {
+  readonly crossScopeContent: boolean;
+  readonly echoScanMax?: number;
+  readonly on?: FolderOn;
+}
+
+/** The plan knobs, read once and shared by both doors. */
 function removalPlanOptions(
   flags: Record<string, string | boolean | undefined>,
-): { crossScopeContent: boolean; echoScanMax?: number } {
+  on: FolderOn | undefined,
+): ConsoleOptions {
   const crossScopeContent = flags["strike-by-content-across-scopes"] === true;
   // HOW MANY EPISODES THE JOURNAL-ECHO CHECK READS. Injectable so the bound can
   // be proved REPORTED rather than silent; absent, the module's own applies.
   const echoScanRaw = typeof flags["echo-scan"] === "string" ? Number(flags["echo-scan"]) : NaN;
   return {
     crossScopeContent,
+    ...(on === undefined ? {} : { on }),
     ...(Number.isFinite(echoScanRaw) && echoScanRaw >= 0
       ? { echoScanMax: Math.floor(echoScanRaw) }
       : {}),
@@ -93,6 +105,7 @@ async function removeByIdCommand(
   raw: string | undefined,
   flags: Record<string, string | boolean | undefined>,
   now: () => number,
+  on?: FolderOn,
 ): Promise<number> {
   // TRIMMED, on BOTH doors and in the same place (review m4). `remove "mem_x "`
   // used to remove through one door and say `unknown-id` through the other,
@@ -109,17 +122,19 @@ async function removeByIdCommand(
     return EXIT.failed;
   }
 
-  const planOpts = removalPlanOptions(flags);
+  const planOpts = removalPlanOptions(flags, on);
 
   // THE PLAN, made read-only and with no lock held (scar E5).
   const planning = openStoreAt({ dir, observer: true });
   let plan;
   /** A chat's delete already holds it (HD1): when that hold's 24 hours end. */
   let heldUntil: number | null = null;
+  let said: string | null = null;
   try {
     plan = planRemoval(planning, targetId, planOpts);
     const hold = planning.pendingHolds().find((h) => h.id === targetId);
     if (hold !== undefined) heldUntil = hold.at + REMOVAL_HOLD_MS;
+    if (plan.valid) said = stillSaidOf(planning, plan, on);
   } finally {
     planning.close();
   }
@@ -136,7 +151,7 @@ async function removeByIdCommand(
     return EXIT.refused;
   }
 
-  printRemovalPlan(io, plan);
+  printRemovalPlan(io, plan, said);
   if (heldUntil !== null) {
     // HD1: a memory deleted in chat is hidden and waits for its sweep. This
     // door skips the rest of the window and finishes it now.
@@ -241,7 +256,7 @@ function removeOne(
   targetId: string,
   flags: Record<string, string | boolean | undefined>,
   now: () => number,
-  planOpts: { crossScopeContent: boolean; echoScanMax?: number },
+  planOpts: ConsoleOptions,
   door: "scripted" | "picked",
   /** What went, for the caller: the memory and any exact copy that went with it. */
   gone: string[],
@@ -267,6 +282,8 @@ function removeOne(
     } catch {
       /* the record is the night's help, never the removal's condition */
     }
+    // Read before its words go, and said after.
+    const said = stillSaidOf(store, replan, planOpts.on);
     const outcome = ownerRemoval(
       store,
       {
@@ -283,6 +300,7 @@ function removeOne(
     io.out(`  chased: ${outcome.chased.join(", ") || "nothing"}`);
     io.out(`  unchased (dark via the deny-list, never silently dropped): ${outcome.unchased.join(", ") || "nothing"}`);
     io.out(`  left on purpose (not a failure — this removal was never entitled to it): ${outcome.leftAlone.join(", ") || "nothing"}`);
+    if (said !== null) io.out(`  still here: ${said} Each can be removed by its own id.`);
     io.out(`  removal record: ${outcome.notes.length} stages appended`);
     // Only when it is mentioned somewhere: the block a script reads stays byte for byte for a memory nothing mentions.
     const elsewhere = mentionCount(replan.mentions) === 0 ? null : mentionWords(replan.mentions, { cut: flags["now"] === true, ask: `Run \`counterparts remove ${targetId} --now\``, nightRuns: dreamsRun(store) });
@@ -292,6 +310,11 @@ function removeOne(
     io.err(`removal failed: ${describeDirRefusal(err)}`);
     return "failed";
   }
+}
+
+/** What still says it once this plan has run (`core/other-words.ts`), by the folder setting beside the configuration. */
+function stillSaidOf(store: Store, plan: RemovalPlan, on: FolderOn | undefined): string | null {
+  return stillSaid(store, plan.targetId, plan.copies.map((c) => c.targetId), on === undefined ? {} : { on }).said;
 }
 
 /**
@@ -306,7 +329,7 @@ function removeOne(
  * `--strike-by-content-across-scopes`, which the interactive door honours and
  * which chases a body through every project's buffer on the machine.
  */
-function printRemovalPlan(io: Io, plan: RemovalPlan): void {
+function printRemovalPlan(io: Io, plan: RemovalPlan, said: string | null): void {
   io.out(`Removal plan for ${plan.targetId}:`);
   for (const surface of plan.surfaces) io.out(`  chase ${surface.surface}: ${surface.count}`);
   // EXACT COPIES (2026-12-23), only when there are any: what is about to go is more than the one id named.
@@ -335,6 +358,8 @@ function printRemovalPlan(io: Io, plan: RemovalPlan): void {
   // spans sentence above already carries the count; this line is what the
   // completion report will repeat, so the two read the same.
   for (const name of plan.leftAlone) io.out(`  LEFT on purpose — ${name}`);
+  // WHAT STILL SAYS IT, AND STAYS (2026-12-23), as the chat's answer says it: other memories, by title and id.
+  if (said !== null) io.out(`  STILL HERE after it — ${said} Each can be removed by its own id.`);
   // IDS ONLY (§16 G15): printing the matching text would re-leak exactly the
   // thing being removed.
   // WHERE ELSE IT IS MENTIONED (DEL1): places only, never the words. Said
@@ -417,12 +442,13 @@ async function removeInteractively(
   positional: readonly string[],
   flags: Record<string, string | boolean | undefined>,
   now: () => number,
+  on?: FolderOn,
 ): Promise<number> {
   if (!storeExists(dir)) {
     io.err(`no store at ${dir}`);
     return EXIT.failed;
   }
-  const planOpts = removalPlanOptions(flags);
+  const planOpts = removalPlanOptions(flags, on);
 
   let chosen: readonly string[];
   let go: boolean;
@@ -453,7 +479,7 @@ async function removeInteractively(
     for (const entry of inspected.entries) {
       io.out("");
       io.out(`  ${entry.line}`);
-      printRemovalPlan(io, entry.plan);
+      printRemovalPlan(io, entry.plan, entry.said);
     }
     io.out("");
     go = await confirm(
@@ -688,14 +714,14 @@ function searchForRemoval(
 function inspectForRemoval(
   dir: string,
   chosen: readonly string[],
-  planOpts: { crossScopeContent: boolean; echoScanMax?: number },
+  planOpts: ConsoleOptions,
 ): {
   refused: { id: string; reason: RemovalPlan["reason"] } | null;
-  entries: { line: string; plan: RemovalPlan }[];
+  entries: { line: string; plan: RemovalPlan; said: string | null }[];
 } {
   const store = openStoreAt({ dir, observer: true });
   try {
-    const entries: { line: string; plan: RemovalPlan }[] = [];
+    const entries: { line: string; plan: RemovalPlan; said: string | null }[] = [];
     for (const id of chosen) {
       // `planRemoval` asks `removalRefusal` first and returns on it, so the
       // refusal here is the same refusal the picker filtered on — one rule,
@@ -703,7 +729,7 @@ function inspectForRemoval(
       const plan = planRemoval(store, id, planOpts);
       if (!plan.valid) return { refused: { id, reason: plan.reason }, entries: [] };
       const row = store.row(id);
-      entries.push({ line: row === undefined ? id : candidateLine(row), plan });
+      entries.push({ line: row === undefined ? id : candidateLine(row), plan, said: stillSaidOf(store, plan, planOpts.on) });
     }
     return { refused: null, entries };
   } finally {
