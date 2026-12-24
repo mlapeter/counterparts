@@ -118,8 +118,8 @@ export interface Ending {
   readonly cleared?: SourcesAt;
   /** Something that told of a loss was erased or deleted before any night read it. While this stands no line of memory can be found harmless and free them: only something newer, or the owner. */
   readonly gone?: true;
-  /** What a night named as its reason to bring them back, against a death told in plain words: a second night has to say so too. */
-  readonly doubted?: Readonly<Record<string, { readonly hash: string; readonly run: string }>>;
+  /** What a night named as its reason to bring them back, against a death told in plain words: a night on another of the owner's days has to say the same. */
+  readonly doubted?: Readonly<Record<string, { readonly hash: string; readonly run: string; readonly day: string; readonly says: string }>>;
   /** When a night was last asked about it and couldn't settle it, and how many have been. */
   readonly asked?: number;
   readonly asks?: number;
