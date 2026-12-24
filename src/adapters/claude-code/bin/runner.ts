@@ -74,6 +74,8 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { Counterpart, RUNNER_FAILED_EVENT } from "../../../core/counterpart.js";
+import { readWordsAgain } from "../../../core/person-card.js";
+import { holding } from "../../../core/person-hold.js";
 import { recordCoverage } from "../../../core/coverage/index.js";
 import { PAGE_HELD_SETTLE_MS } from "../../../core/self/index.js";
 import { clearIdleCarries } from "../../../core/recall/index.js";
@@ -587,6 +589,16 @@ export async function runOnce(input: {
     noteFailure(counterpart, emit, err instanceof Error ? err.name : "UNKNOWN", "read-indexes", today);
   }
   steps.lap("indexes");
+
+  // 0f. WHAT WAS TOLD IN CONFIDENCE, READ AGAIN after an update changed the
+  // rules for it (person cards, 2026-12-23): once, here, since a prompt that
+  // did it kept its reader waiting. Only where cards ask it (`named-and-start`).
+  try {
+    if (holding(counterpart.store) && readWordsAgain(counterpart.store)) emit("runner.confidences", {});
+  } catch (err) {
+    noteFailure(counterpart, emit, err instanceof Error ? err.name : "UNKNOWN", "confidences", today);
+  }
+  steps.lap("confidences");
 
   // Step 4's answer, filled in the `finally` below and joined to whichever of
   // the two results the boundary produced. A `let` rather than a fourth return

@@ -14,7 +14,7 @@
   memory does, one a night has read and can point to; until then the nights go on asking.
   `counterparts person-cards-show` lists who is hidden, since when, why, and how to bring them back. With `named-and-start`, someone
   you've told of since a night last read about them isn't at the start of a chat until a night has, and when
-  you name them their card comes with what you've told since. If that can't all be shown, a line says the card may
+  you name them their card comes with what you've told since, saying so when it wasn't you who said it. If that can't all be shown, or part of it is a guess or hearsay, a line says the card may
   not be current. **Before going back to a version older than this one, run
   `counterparts person-cards-show clear`:** older versions would treat the cards' facts as ordinary
   memories. It erases those facts and keeps the memories they came from.

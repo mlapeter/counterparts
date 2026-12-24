@@ -7,12 +7,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { run as cliRun } from "../src/adapters/cli/index.js";
+import { runOnce } from "../src/adapters/claude-code/bin/runner.js";
 import { runNight } from "../src/adapters/claude-code/night-run.js";
 import type { NightAnswer } from "../src/adapters/claude-code/night-run.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import type { Seat } from "../src/core/counterpart.js";
-import { OWNER_CARD_ID, setCardsWriting } from "../src/core/person-card.js";
+import { CARDS_READ_KEY, OWNER_CARD_ID, setCardsWriting, wordsRead } from "../src/core/person-card.js";
 import { CARDS_NAMED_HEADER, CARDS_SHOW_KEY, CARDS_START_HEADER, TOLD_SINCE, notCurrent } from "../src/core/person-cards-show.js";
 import { holdForErased } from "../src/core/dream/index.js";
 import { cardsStart, holdRecord } from "../src/core/person-hold.js";
@@ -254,6 +255,72 @@ describe("told of since a night read them", () => {
     expect(named).toContain(LINE);
     expect(named).not.toMatch(/bakery|barge|tuba/u);
   }, 120_000);
+
+  test("WHOSE WORDS: said when it wasn't the owner; a guess, talk, or somebody else's word on an illness or on what he is like is the line", async () => {
+    w.whose = true;
+    const { kitto } = await family();
+    const read = w.c.store.getMeta(`person.hold.${kitto}`) as string;
+    const cases: readonly (readonly [string, string, string | null])[] = [
+      ["Kitto is ill today, so no tuba.", "owner", ""],
+      ["Kitto told me he has asthma and needs a new inhaler.", "owner", ""],
+      ["Odalind told me Kitto won the rowing cup.", "owner", ""],
+      ["I suggested the cello to Kitto, and we chose one together.", "self", " (I said)"],
+      ["Kitto seems depressed lately.", "inferred", null],
+      ["Kitto would probably enjoy a trip to the lighthouse.", "inferred", null],
+      ["Kitto looks depressed to me these days.", "self", null],
+      ["Odalind told me Kitto has cancer.", "owner", null],
+      ["My sister said Kitto has epilepsy.", "owner", null],
+      ["I was told Kitto is in rehab.", "owner", null],
+      ["Apparently Kitto is moving to the coast.", "owner", null],
+      ["Odalind says Kitto is a selfish liar.", "owner", null],
+      ["Kitto told me he has epilepsy and hates people knowing.", "owner", null],
+    ];
+    const got: Record<string, string | null> = {};
+    for (const [text, saidBy] of cases) {
+      const id = await remember(text, { saidBy });
+      const named = say("Has Kitto eaten?").trim();
+      const line = named.split("\n").at(-1) as string;
+      got[text] = named === `${CARDS_NAMED_HEADER}\n- ${LINE}` ? null : (new RegExp(`^  Told [\\d-]+(.*) \\[${id}\\]: `, "u").exec(line)?.[1] ?? `?? ${named}`);
+      // Answered for, so the next stands alone.
+      const r = JSON.parse(w.c.store.getMeta(`person.hold.${kitto}`) ?? read) as { says: Record<string, unknown> };
+      w.c.store.setMeta(`person.hold.${kitto}`, JSON.stringify({ ...r, says: { ...r.says, [id]: { hash: w.c.store.row(id)?.content_hash, says: "nothing", at: Date.now() } } }));
+    }
+    expect(got).toEqual(Object.fromEntries(cases.map(([t, , want]) => [t, want])));
+  }, 240_000);
+
+  test("nobody noted who said it: so it says, and an illness is the line", async () => {
+    const { kitto } = await family();
+    const id = w.memory("Kitto swapped the tuba for a violin.");
+    w.c.store.linkSubjects([{ memoryId: id, subjectId: kitto }], "write");
+    expect(say("Has Kitto eaten?")).toMatch(new RegExp(`Told [\\d-]+ \\(speaker unknown\\) \\[${id}\\]: Kitto swapped`, "u"));
+    w.c.store.linkSubjects([{ memoryId: w.memory("Kitto has cancer."), subjectId: kitto }], "write");
+    expect(say("Has Kitto eaten?").trim()).toBe(`${CARDS_NAMED_HEADER}\n- ${LINE}`);
+  }, 120_000);
+
+  test("AFTER AN UPDATE CHANGED THE CONFIDENCE RULES: the line until the job after a reply has read everything again, once, and as of the last night", async () => {
+    await family();
+    const secret = await remember("Between us, and don't tell anyone: Odalind failed the harbour exam.");
+    await night(everyone());
+    const was = wordsRead(w.c.store);
+    expect(was?.said.has(secret)).toBe(true);
+    await remember("Kitto swapped the tuba for a violin.");
+    expect(say("Has Kitto eaten?")).toContain("for a violin");
+    w.c.store.setMeta(CARDS_READ_KEY, JSON.stringify({ rules: 1, at: was?.at, said: [] }));
+    expect(say("Has Kitto eaten?").trim()).toBe(`${CARDS_NAMED_HEADER}\n- ${LINE}`);
+    const job = async (): Promise<string[]> => {
+      const seen: string[] = [];
+      await runOnce({ config: { dataDir: w.store, timeZone: "UTC" }, embedder: null, onEvent: (name) => seen.push(name) });
+      return seen;
+    };
+    // Off, or `named`: nobody asks for it, so it isn't read.
+    w.c.store.setMeta(CARDS_SHOW_KEY, "named");
+    expect(await job()).not.toContain("runner.confidences");
+    w.c.store.setMeta(CARDS_SHOW_KEY, "named-and-start");
+    expect(await job()).toContain("runner.confidences");
+    expect(wordsRead(w.c.store)).toEqual(was);
+    expect(say("Has Kitto eaten?")).toContain("for a violin");
+    expect(await job()).not.toContain("runner.confidences");
+  }, 240_000);
 
   test("under a request nothing is said, not the line either", async () => {
     await family();

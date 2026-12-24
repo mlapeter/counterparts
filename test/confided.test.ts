@@ -13,6 +13,9 @@ const CONFIDED = [
   "Wennick is leaving the bakery in spring, and I don't want to tell Pell.",
   "Wennick has been seeing a doctor about his heart, which I do not want to say to my mother.",
   "Pell told me in confidence that she is changing jobs.",
+  "Wennick has asthma and hates people knowing.",
+  "Wennick has asthma. He hated anyone knowing.",
+  "Pell sings at weddings, and doesn't like people knowing.",
   "Between us, Pell is not happy at the school.",
   "Pell is expecting, but nobody knows yet.",
   "Please keep this to yourself: Wennick sold the boat.",
@@ -68,6 +71,8 @@ const CONFIDED = [
 ];
 
 const ORDINARY = [
+  "Wennick hates not knowing when the ferry goes.",
+  "Pell hates people who know everything.",
   "Wennick is allergic to walnuts.",
   "Pell works at the harbour school and walks there most days.",
   "Wennick's birthday is on the ninth of May.",

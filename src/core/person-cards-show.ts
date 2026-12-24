@@ -25,7 +25,7 @@
 import type { Counterpart } from "./counterpart.js";
 import type { FolderOn } from "./dream/slices.js";
 import { memoryClosedTo } from "./dream/slices.js";
-import { intimate, namesKin, namesPerson } from "./card-words.js";
+import { intimate, judges, namesKin, namesPerson, rumoured, secondHand, sensitive } from "./card-words.js";
 import { soundsConfided, tellingWords } from "./confided.js";
 import { CARDS_SHOW_KEY, OWNER_CARD_ID, Requests, cardFactOf, cardRecord, confidencesNow, nameWords, ownerCoreId, ownerWords, quietPeople, readPersonCard, speaksOfQuiet } from "./person-card.js";
 import type { PersonCard, PersonCardFact as CardFact, PersonCardMemory as CardMemory, QuietPeople } from "./person-card.js";
@@ -33,6 +33,7 @@ import { stripBoilerplate } from "./recall/cues.js";
 import { STOPWORDS } from "./recall/reference.js";
 import { byteLength, clipTitle } from "./recall/render.js";
 import { CARD_KIND } from "./recall/session.js";
+import { saidByOf } from "./store/index.js";
 import type { MemoryRow, Store } from "./store/index.js";
 import { stemTerm } from "./store/stem.js";
 import { Holds, cardsStart, holding } from "./person-hold.js";
@@ -368,6 +369,18 @@ export function namedCards(cp: Counterpart, input: NamedCardsInput): string {
 }
 
 /**
+ * WHOSE WORDS THE NEWS IS, as it is said: nothing for the owner's own, or null when it isn't to be said at all. What
+ * was only inferred, or talk; and illness, trouble or a judgement of them on any word but the owner's or their own.
+ */
+function whoseNews(row: MemoryRow, names: Iterable<string>, owners: Iterable<string>): string | null {
+  const by = saidByOf(row.said_by);
+  const text = `${row.title ?? ""}\n${row.body}`;
+  if (by === "inferred" || rumoured(text)) return null;
+  if ((sensitive(text) || judges(text)) && (by !== "owner" || secondHand(text, names, owners))) return null;
+  return by === "owner" ? "" : by === "self" ? " (I said)" : " (speaker unknown)";
+}
+
+/**
  * Someone told of since a night read them. All of it can be shown, whole: the card as ever (`facts`, `memories`), and
  * under it what was told, which may change it. If not, the line and nothing else, the same whatever the reason: what
  * stood beside it for one reason and not for another would tell which. Null when not even the line fits.
@@ -377,16 +390,20 @@ function newsLines(store: Store, id: string, name: string, card: PersonCard, new
   if (byteLength(line) > o.room) return null;
   const alone = { lines: [line], facts: [], memories: [] };
   if (!news.every((n) => n.plain && n.said === null)) return alone;
+  const names = nameWords(store.row(id));
+  const owners = ownerWords(store);
+  const whose = new Map(news.map((n) => [n.id, whoseNews(n.row, names, owners)]));
+  if ([...whose.values()].includes(null)) return alone;
   // One recall just said, on this same turn, is pointed at and not said twice.
-  const since = [TOLD_SINCE, ...news.map((n) => `  Told ${n.row.learned_on ?? "since"} [${n.id}]: ${o.beside.includes(flat(n.row.body)) ? "said above" : flat(n.row.body)}`)];
+  const since = [TOLD_SINCE, ...news.map((n) => `  Told ${n.row.learned_on ?? "since"}${whose.get(n.id) ?? ""} [${n.id}]: ${o.beside.includes(flat(n.row.body)) ? "said above" : flat(n.row.body)}`)];
   const bytes = byteLength(since.join("\n")) + 1;
   const head = `- ${name}:`;
   if (byteLength(since.slice(1).join("\n")) > CARD_LIMITS.NEWS_BYTES || bytes + byteLength(head) > o.room) return alone;
   // As fair and as close-mouthed as the card it stands under: no hint at a confidence, and of an ex nothing from living together.
-  const asked = new Requests(store, ownerWords(store));
+  const asked = new Requests(store, owners);
   for (const m of news) asked.add(m.row, 1);
   const held = confidencesNow(store);
-  const names = nameWords(store.row(id));
+  if (held === null) return alone;
   const shows = ({ id: x, row }: News): boolean =>
     o.allow(x) &&
     !readsAsHeld(`${row.title ?? ""}\n${row.body}`) &&

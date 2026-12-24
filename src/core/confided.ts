@@ -44,6 +44,8 @@ const CONDITIONS: readonly RegExp[] = [
   // "X doesn't know yet", "nobody knows", "only you know", "X has no clue"
   /n't know (?:yet|that|we|i|he|she|they)\b|\b(?:nobody|no one|none of (?:them|the \w+)|hardly anyone|few people)(?: else)?(?: \w+){0,2} (?:knows?|knew)\b|(?:n't|\bnot)(?: yet| even)? aware (?:that|of)\b/iu,
   /\bonly (?:[\p{L}'-]+ ){0,4}(?:knows?|knew)\b|\bonly (?:[\p{L}'-]+ ){0,3}(?:to|can|may|should) (?:know|hear)\b|\b(?:has|have|had) no (?:clue|inkling|idea) (?:that|about|we|i|he|she|they)\b/iu,
+  // "he hates people knowing", "she doesn't like anyone to know"
+  /(?:\bhat(?:e|es|ed|ing)|\bdislik(?:e|es|ed)|(?:n't|\bnot) (?:like|want)) (?:it when |that |the idea of )?(?:(?:other )?people|others|anyone|anybody|everyone|everybody) (?:to )?know(?:s|ing)?\b/iu,
   /\bbehind [\p{L}'-]+ back\b|\bwithout (?:[\p{L}'-]+ ){1,3}(?:knowing|finding out)\b|\bin the dark about\b/iu,
   // "hurt if she knew", "if X finds out", "not a word to X", "say nothing to X"
   /\bif (?:[\p{L}'-]+ ){1,4}(?:knew|finds? out|found out|got wind|gets wind)\b/iu,
@@ -74,7 +76,7 @@ const CONDITIONS: readonly RegExp[] = [
 ];
 
 /** Changes with the list above, so what an older list found is read again (`dream/cards.ts`). */
-export const CONFIDED_RULES = 2;
+export const CONFIDED_RULES = 3;
 
 /** Every condition above has one of these in it: most sentences have none, and are done with one look. */
 const ANY =

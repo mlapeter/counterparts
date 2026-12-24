@@ -415,14 +415,38 @@ export function wordsRead(store: Pick<Store, "getMeta">): { readonly at: number;
   }
 }
 
-/** EVERY CONFIDENCE AS IT STANDS NOW, for what is said between nights: those the last one found, by id, and any told since. */
-export function confidencesNow(store: CardStore): Confidences {
+/**
+ * AFTER THE RULES CHANGED (an update), every memory is read for a condition again: in the job after a reply, never
+ * while somebody waits. As of when the last night looked, not now: what was told since is still news to the next one.
+ * True when it wrote the list; with no night yet, or a list of today's rules, there is nothing to do.
+ */
+export function readWordsAgain(store: Pick<Store, "getMeta" | "updateMeta" | "memoryTextsForCards">): boolean {
+  const was = store.getMeta(CARDS_READ_KEY);
+  if (was === undefined || wordsRead(store) !== null) return false;
+  let at: unknown;
+  try {
+    at = (JSON.parse(was) as { at?: unknown } | null)?.at;
+  } catch {
+    return false;
+  }
+  if (typeof at !== "number") return false;
+  const said = store.memoryTextsForCards().flatMap((m) => (confidenceRow(m) && soundsConfided(wordsOf(m)) ? [m.id] : []));
+  // A night that looked meanwhile knows more.
+  return store.updateMeta(CARDS_READ_KEY, (now) => (now === was ? JSON.stringify({ rules: CONFIDED_RULES, at, said }) : undefined)) !== undefined;
+}
+
+/**
+ * EVERY CONFIDENCE AS IT STANDS NOW, for what is said between nights: those the last one found, by id, and any told
+ * since. Null with no list to go by: reading every memory here would keep somebody waiting (`readWordsAgain`).
+ */
+export function confidencesNow(store: CardStore): Confidences | null {
+  const known = wordsRead(store);
+  if (known === null) return null;
   const out = new Confidences();
   const checks = new CardChecks(store);
-  const known = wordsRead(store);
-  const since = store.memoryTextsSince(known?.at ?? 0).filter(confidenceRow).map((m) => m.id);
+  const since = store.memoryTextsSince(known.at).filter(confidenceRow).map((m) => m.id);
   const seen = new Set<string>();
-  for (const id of [...(known?.said ?? []), ...heldIds(store), ...since]) {
+  for (const id of [...known.said, ...heldIds(store), ...since]) {
     // What it reads as now, too: a confidence doesn't wear off with an update.
     for (const at of new Set([id, standing(store, id)])) {
       const row = seen.has(at) ? undefined : store.row(at);
