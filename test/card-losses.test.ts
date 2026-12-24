@@ -6,7 +6,7 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import { livesOn, looksLikeLoss, mayMean, maySayTurn, wayOut } from "../src/core/card-words.js";
+import { livesOn, plainLoss, looksLikeLoss, mayMean, maySayTurn, wayOut } from "../src/core/card-words.js";
 import type { Whom } from "../src/core/card-words.js";
 
 const kitto: Whom = { names: ["kitto"], role: "child", owners: ["signe"] };
@@ -243,4 +243,12 @@ test("a mistake owned to beside a real death still hides, and brings nobody back
   expect(STILL_DIED.filter((t) => looksLikeLoss(t, whom) !== "died")).toEqual([]);
   expect(STILL_DIED.filter((t) => !maySayTurn(t) || !mayMean(t, whom))).toEqual([]);
   expect(STILL_DIED.filter((t) => livesOn(t, whom))).toEqual([]);
+});
+
+test("plain words of a death, which one night's word isn't enough against", () => {
+  const whom = { names: new Set(["kitto"]), role: "child" as const, owners: new Set<string>() };
+  const PLAIN = ["Kitto died on Tuesday.", "Kitto was in an accident. He died this morning.", "Kitto passed away.", "My son was killed on his bike.", "Kitto is dead.", "Kitto's funeral is on Friday.", "We lost Kitto in the spring.", "We buried Kitto by the lock."];
+  const NOT = ["Kitto killed it at the recital.", "Kitto is grieving his grandmother.", "Kitto's phone died.", "Kitto died laughing at that.", "Kitto rang this morning."];
+  expect(PLAIN.filter((t) => !plainLoss(t, whom))).toEqual([]);
+  expect(NOT.filter((t) => plainLoss(t, whom))).toEqual([]);
 });

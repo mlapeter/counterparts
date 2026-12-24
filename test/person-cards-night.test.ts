@@ -787,6 +787,10 @@ describe("fair to the person on the card (decisions 16 to 20)", () => {
     const { wen } = await partner();
     const joke = await remember("Wennick died on stage in the second act, to great applause.");
     expect(card(wen)).toBeNull();
+    // Plain words of a death: one night's word isn't enough.
+    await night(() => one(wen, { ended: "no", endedFrom: [joke] }));
+    expect(card(wen)).toBeNull();
+    nextDay();
     await night(() => one(wen, { ended: "no", endedFrom: [joke] }));
     expect(texts(wen).length).toBe(1);
     nextDay();
@@ -1063,6 +1067,9 @@ describe("the rule follows the person (decisions 21 to 23)", () => {
       nextDay();
       const well = await remember("That was wrong of me: Wennick is home and well, and whistling.");
       expect((await night(() => one(id, { ended: "no", endedFrom: [well] }))).refused).toEqual([]);
+      expect(card(id)).toBeNull();
+      nextDay();
+      expect((await night(() => one(id, { ended: "no", endedFrom: [well] }))).refused).toEqual([]);
       expect(card(id)).toMatchObject({ over: false, role: "child" });
     });
   }
@@ -1233,6 +1240,9 @@ describe("the rule follows the person (decisions 21 to 23)", () => {
     nextDay();
     const home = await remember("Wennick rang from the ferry today, about the geese.");
     expect((await night(() => one(id, { ended: "no", endedFrom: [home] }))).refused).toEqual([]);
+    expect(card(id)).toBeNull();
+    nextDay();
+    expect((await night(() => one(id, { ended: "no", endedFrom: [home] }))).refused).toEqual([]);
     expect(card(id)).toMatchObject({ over: false, role: "child" });
   });
 
@@ -1378,7 +1388,8 @@ describe("what releases someone, and what never does", () => {
     /** A memory of somebody else, which a night asked about them isn't shown. */
     readonly other: string;
   }
-  const at = async (told: string, role = "child"): Promise<Held> => {
+  /** Wennick, with a card, and nothing told of him since. */
+  const living = async (role = "child"): Promise<{ id: string; src: string; other: string }> => {
     switchOn();
     const id = person("Wennick");
     const src = await remember(`My ${role === "child" ? "son" : "husband"} Wennick keeps geese by the canal.`);
@@ -1388,10 +1399,29 @@ describe("what releases someone, and what never does", () => {
     nextDay();
     person("Halvard");
     const other = await remember("Halvard mends nets for the ferry.");
-    const why = await remember(told);
-    expect(card(id)).toBeNull();
     clock += 60_000;
-    return { id, src, why, other };
+    return { id, src, other };
+  };
+  const at = async (told: string, role = "child"): Promise<Held> => {
+    const h = await living(role);
+    const why = await remember(told);
+    expect(card(h.id)).toBeNull();
+    clock += 60_000;
+    return { ...h, why };
+  };
+  const erase = async (h: Held): Promise<Held> => {
+    await command("remove", "--confirm", "--", h.why as string);
+    expect(using((c) => c.store.row(h.why as string)?.body)).toBe("");
+    // The console erases by the real clock; this test has its own.
+    const key = `person.card.${h.id}`;
+    using((c) => c.store.getMeta(key) !== undefined && c.store.setMeta(key, (c.store.getMeta(key) as string).replace(/"heldAt":\d+/u, `"heldAt":${String(clock)}`)));
+    clock += 60_000;
+    return { ...h, why: null };
+  };
+  const drop = async (h: Held): Promise<Held> => {
+    await remove(h.why as string);
+    clock += 60_000;
+    return { ...h, why: null };
   };
   const readAs = async (h: Held, ended: string): Promise<Held> => {
     expect((await night(() => one(h.id, { ended, endedFrom: [h.why as string] }))).refused).toEqual([]);
@@ -1411,42 +1441,18 @@ describe("what releases someone, and what never does", () => {
   const DEATH = "Wennick died on Tuesday.";
   const SECRET = "Between us, and don't tell anyone: Wennick died on Tuesday.";
 
-  /** What holds them; `own`: a night that reads what holds them may find it no loss. */
-  const HOLDS: Readonly<Record<string, { readonly by: () => Promise<Held>; readonly own?: true; readonly parted?: true }>> = {
+  /** What holds them; `own`: nights that read what holds them may find it no loss; `harmless`: one is enough, the words being no plain ones. */
+  const HOLDS: Readonly<Record<string, { readonly by: () => Promise<Held>; readonly own?: true; readonly harmless?: true; readonly parted?: true }>> = {
     "a death told today": { by: () => at(DEATH), own: true },
-    "a harmless line taken for one": { by: () => at("Wennick killed it at the recital."), own: true },
+    "a harmless line taken for one": { by: () => at("Wennick killed it at the recital."), own: true, harmless: true },
     "a death told only in confidence": { by: () => at(SECRET), own: true },
     "one no night was shown, the text too long": { by: () => at(`${DEATH} ${"We sat by the water and said little. ".repeat(130)}`) },
     "a death a night has read": { by: async () => readAs(await at(DEATH), "died") },
     "a death a night has read in a confidence": { by: async () => readAs(await at(SECRET), "died") },
     "read, then the memory updated": { by: async () => reworded(await readAs(await at(DEATH), "died"), "Wennick died on Tuesday; the funeral is on Friday.") },
-    "read, then the memory deleted": {
-      by: async () => {
-        const h = await readAs(await at(DEATH), "died");
-        await remove(h.why as string);
-        clock += 60_000;
-        return { ...h, why: null };
-      },
-    },
-    "deleted before any night": {
-      by: async () => {
-        const h = await at(DEATH);
-        await remove(h.why as string);
-        clock += 60_000;
-        return { ...h, why: null };
-      },
-    },
-    "erased before any night": {
-      by: async () => {
-        const h = await at(DEATH);
-        await command("remove", "--confirm", "--", h.why as string);
-        expect(using((c) => c.store.row(h.why as string)?.body)).toBe("");
-        // The console erases by the real clock; this test has its own.
-        using((c) => c.store.setMeta(`person.card.${h.id}`, (c.store.getMeta(`person.card.${h.id}`) as string).replace(/"heldAt":\d+/u, `"heldAt":${String(clock)}`)));
-        clock += 60_000;
-        return { ...h, why: null };
-      },
-    },
+    "read, then the memory deleted": { by: async () => drop(await readAs(await at(DEATH), "died")) },
+    "deleted before any night": { by: async () => drop(await at(DEATH)) },
+    "erased before any night": { by: async () => erase(await at(DEATH)) },
     "a parting a night has read": { by: async () => readAs(await at("Wennick and I broke up.", "partner"), "over"), parted: true },
   };
 
@@ -1454,24 +1460,56 @@ describe("what releases someone, and what never does", () => {
     const now = await remember(told);
     await night(() => one(h.id, { ended: "no", endedFrom: [now], ...more }));
   };
+  const twice = (told: string) => async (h: Held): Promise<void> => {
+    const now = await remember(told);
+    for (let i = 0; i < 2; i++) {
+      await night(() => one(h.id, { ended: "no", endedFrom: [now] }));
+      nextDay();
+    }
+  };
   const answers = (more: (h: Held) => Record<string, unknown>) => async (h: Held): Promise<void> => void (await night(() => one(h.id, more(h))));
-  /** Each way, and whom it releases: nobody (""), `all`, `own` (above), `parted`, or all but the parted (`died`). */
-  const WAYS: readonly (readonly [string, "" | "all" | "own" | "parted" | "died", (h: Held) => Promise<void>])[] = [
+  /** Each way, and whom it releases: nobody (""), `all`, `own` and `harmless` (above), `parted`, or all but the parted (`died`). */
+  const WAYS: readonly (readonly [string, "" | "all" | "own" | "harmless" | "parted" | "died", (h: Held) => Promise<void>])[] = [
     ["a night that says nothing of them", "", async () => void (await night(() => ({ people: [] })))],
     ["a night that writes on their card and says nothing of it", "", answers((h) => ({ facts: [{ text: "Tended geese by the canal.", from: [h.src] }] }))],
     ["a no that names nothing", "", answers(() => ({ ended: "no" }))],
     ["a no that names a memory from before", "", answers((h) => ({ ended: "no", endedFrom: [h.src] }))],
     ["a no that names one it wasn't shown", "", answers((h) => ({ ended: "no", endedFrom: [h.other, "mem_000000000000"] }))],
-    ["a no by what holds them, read whole", "own", answers((h) => ({ ended: "no", endedFrom: h.why === null ? [] : [h.why] }))],
+    ["a no by what holds them, read whole, one night", "harmless", answers((h) => ({ ended: "no", endedFrom: h.why === null ? [] : [h.why] }))],
+    ["the same, said twice in one night", "harmless", async (h) => {
+      const no = one(h.id, { ended: "no", endedFrom: h.why === null ? [] : [h.why] });
+      await night(() => no, {
+        cards: async (call) => {
+          await call("dream", { phase: "cards" });
+          await call("dream", { phase: "cards", ...no });
+        },
+      });
+    }],
+    ["a no by what holds them, two nights", "own", async (h) => {
+      for (let i = 0; i < 2; i++) {
+        await night(() => one(h.id, { ended: "no", endedFrom: h.why === null ? [] : [h.why] }));
+        nextDay();
+      }
+    }],
+    ["the same, with the second night taken back", "", async (h) => {
+      for (let i = 0; i < 2; i++) {
+        await night(() => one(h.id, { ended: "no", endedFrom: h.why === null ? [] : [h.why] }));
+        if (i === 0) nextDay();
+      }
+      if (h.why !== null) await command("dream", "--undo-cards");
+    }],
+    ["\"over\", by what holds them", "", answers((h) => ({ ended: "over", endedFrom: h.why === null ? [] : [h.why] }))],
     ["a no by \"I miss Wennick\"", "", says("I miss Wennick so much tonight.")],
     ["a no by what a cousin did", "", says("Wennick's cousin brought soup on Sunday.")],
     ["a no by what they were like", "", says("Wennick loved the ferry, and he was always kind.")],
     ["a no by talk of them", "", says("We talked of Wennick until late.")],
-    ["a no by something newer they did", "died", says("Wennick rang from the ferry this morning.")],
-    ["a no by the owner taking it back", "died", says("False alarm: Wennick didn't die, I got that wrong.")],
+    ["a no by something newer they did, one night", "harmless", says("Wennick rang from the ferry this morning.")],
+    ["a no by the owner taking it back, one night", "harmless", says("False alarm: Wennick didn't die, I got that wrong.")],
+    ["a no by the owner taking it back, two nights", "died", twice("False alarm: Wennick didn't die, I got that wrong.")],
     ["a no by a mistake owned to, with the death in it", "", says("I got the day wrong: they said Wennick is fine on Monday, and he died on Tuesday.")],
     ["a harmless line since, named and found no loss", "", says("Wennick's brass band killed it at the recital.")],
     ["a no by a dream of them", "", says("I dreamed Wennick rang me this morning.")],
+    ["a no by something newer they did, two nights", "died", twice("Wennick rang from the ferry this morning.")],
     ["a no by being together again", "parted", says("Wennick and I are back together.")],
     ["read as not a person, and as one again", "", async (h) => {
       await night(() => ({ people: [{ id: h.id, kind: "no" }] }));
@@ -1505,7 +1543,7 @@ describe("what releases someone, and what never does", () => {
   ];
   const answerFor = (h: Held) => (): Record<string, unknown> => one(h.id, { relation: "child", relationFrom: [h.src], facts: [{ text: "Has geese by the canal.", from: [h.src] }] });
 
-  for (const [hold, { by, own, parted }] of Object.entries(HOLDS)) {
+  for (const [hold, { by, own, harmless, parted }] of Object.entries(HOLDS)) {
     test(`held by ${hold}`, async () => {
       const wrong: string[] = [];
       for (const [way, whom, go] of WAYS) {
@@ -1522,7 +1560,7 @@ describe("what releases someone, and what never does", () => {
         };
         expect(back()).toBe(false);
         await go(h);
-        const want = whom === "all" || (whom === "own" && own === true) || (whom === "parted" && parted === true) || (whom === "died" && parted !== true);
+        const want = whom === "all" || (whom === "own" && own === true) || (whom === "harmless" && harmless === true) || (whom === "parted" && parted === true) || (whom === "died" && parted !== true);
         const seen = [back()];
         for (let i = 0; i < 2; i++) {
           nextDay();
@@ -1531,11 +1569,123 @@ describe("what releases someone, and what never does", () => {
         }
         if (seen.some((x) => x !== want)) wrong.push(`${way}: ${seen.join(", ")}, not ${String(want)}`);
         // Never held without the owner being told, and how to end it.
-        if (!want && !(await command("person-cards-show")).includes("person-cards-show unhide Wennick --not-a-loss")) wrong.push(`${way}: the list doesn't say how`);
+        if (!want && !(await command("person-cards-show")).includes(`person-cards-show unhide ${h.id} --not-a-loss`)) wrong.push(`${way}: the list doesn't say how`);
       }
       expect(wrong).toEqual([]);
     }, 180_000);
   }
+
+  /** Every real loss beside every harmless line, in each order: a "no" to the line, two nights running, never lets go of the loss. */
+  const REAL: Readonly<Record<string, (h: Held) => Promise<unknown>>> = {
+    "in plain words": async () => undefined,
+    "in confidence": async () => undefined,
+    "too long to show": async () => undefined,
+    updated: async (h) => reworded(h, "Wennick died on Tuesday; the funeral is on Friday."),
+    deleted: drop,
+    erased: erase,
+    "read by a night": async (h) => readAs(h, "died"),
+    "read in a confidence": async (h) => readAs(h, "died"),
+    "read, then updated": async (h) => reworded(await readAs(h, "died"), "Wennick died on Tuesday; the funeral is on Friday."),
+    "read, then deleted": async (h) => drop(await readAs(h, "died")),
+    "read, then erased": async (h) => erase(await readAs(h, "died")),
+  };
+  const LINES: Readonly<Record<string, (h: Held) => Promise<string[]>>> = {
+    "a harmless line": async () => [await remember("Wennick killed it at the recital.")],
+    "one updated since": async (h) => {
+      const first = await remember("Wennick killed it at the recital.");
+      clock += 60_000;
+      return [first, (await reworded({ ...h, why: first }, "Wennick played the tuba at the recital and brought the house down.")).why as string];
+    },
+    "one in confidence": async () => [await remember("Between us, and don't tell anyone: Wennick killed it at the recital.")],
+  };
+  for (const [real, make] of Object.entries(REAL)) {
+    test(`a loss ${real}, beside a harmless line: a no to the line never lets go of the loss`, async () => {
+      const wrong: string[] = [];
+      const told = real.includes("confidence") ? SECRET : real.includes("long") ? `${DEATH} ${"We sat by the water and said little. ".repeat(130)}` : DEATH;
+      for (const [line, tell] of Object.entries(LINES)) {
+        for (const order of ["the line first", "the line first, and a night between", "the loss first"]) {
+          rmSync(root, { recursive: true, force: true });
+          root = mkdtempSync(join(tmpdir(), "counterparts-person-cards-"));
+          dir = join(root, "store");
+          clock = Date.parse("2026-12-01T18:00:00Z");
+          const h: Held = { ...(await living()), why: null };
+          let ids: string[] = [];
+          const loss = async (): Promise<void> => {
+            const why = await remember(told);
+            clock += 60_000;
+            await make({ ...h, why });
+          };
+          if (order === "the loss first") await loss();
+          ids = await tell(h);
+          clock += 60_000;
+          if (order.endsWith("between")) {
+            await night(() => ({ people: [] }));
+            nextDay();
+          }
+          if (order !== "the loss first") await loss();
+          for (let i = 0; i < 2; i++) {
+            nextDay();
+            await night(() => one(h.id, { ended: "no", endedFrom: ids }));
+          }
+          const q = using((c) => quietPeople(c.store).get(h.id));
+          if (q === undefined || card(h.id)?.over === false) wrong.push(`${line}, ${order}: back`);
+          if (q?.state !== "died" && !(await command("person-cards-show")).includes(`unhide ${h.id} --not-a-loss`)) wrong.push(`${line}, ${order}: the list doesn't say how`);
+        }
+      }
+      expect(wrong).toEqual([]);
+    }, 180_000);
+  }
+
+  test("read as a death, then one night's no, and the next doesn't agree: as it was read, and one more no is one again", async () => {
+    const h = await readAs(await at(DEATH), "died");
+    const rang = await remember("Wennick rang from the ferry this morning.");
+    const no = (): Record<string, unknown> => one(h.id, { ended: "no", endedFrom: [rang] });
+    for (const answer of [no, () => one(h.id, {}), no]) {
+      await night(answer);
+      expect(using((c) => quietPeople(c.store).get(h.id)?.state)).toBe("died");
+      nextDay();
+    }
+  });
+
+  test("after a parting a night has read, a death told and erased is written down too", async () => {
+    const h = await readAs(await at("Wennick and I broke up.", "partner"), "over");
+    const why = await remember(DEATH);
+    clock += 60_000;
+    await erase({ ...h, why });
+    for (let i = 0; i < 2; i++) {
+      await night(() => one(h.id, { ended: "over", endedFrom: [h.why as string] }));
+      expect(using((c) => quietPeople(c.store).get(h.id)?.state)).toBe("waiting");
+      expect(card(h.id)).toBeNull();
+      nextDay();
+    }
+    expect(await command("person-cards-show")).toContain(`unhide ${h.id} --not-a-loss`);
+  });
+
+  test("a plain death read as \"over\": one night isn't enough, and shows nothing", async () => {
+    const h = await at(DEATH);
+    await night(() => one(h.id, { ended: "over", endedFrom: [h.why as string] }));
+    expect(card(h.id)).toBeNull();
+    expect(await command("person-cards-show")).toContain("another has to agree");
+    nextDay();
+    // The next one reads it as it is.
+    await night(() => one(h.id, { ended: "died", endedFrom: [h.why as string] }));
+    expect(using((c) => quietPeople(c.store).get(h.id)?.state)).toBe("died");
+  });
+
+  test("the command in the list works pasted as it stands, for a name a shell would trip on", async () => {
+    switchOn();
+    const id = person("O'Dell (from the lock)");
+    const src = await remember("My friend O'Dell (from the lock) keeps geese by the canal.");
+    await remember("O'Dell (from the lock) whistles on the stairs.");
+    using((c) => c.store.linkSubjects([{ memoryId: src, subjectId: id }], "write"));
+    await night(() => one(id, { relation: "friend", relationFrom: [src], facts: [{ text: "Keeps geese by the canal.", from: [src] }] }));
+    nextDay();
+    await remember("O'Dell (from the lock) died on Tuesday.");
+    const line = (await command("person-cards-show")).match(/counterparts person-cards-show (unhide \S+ --not-a-loss)/u)?.[1] as string;
+    expect(line).toBe(`unhide ${id} --not-a-loss`);
+    await command("person-cards-show", ...line.split(" "));
+    expect(using((c) => quietPeople(c.store).has(id))).toBe(false);
+  });
 
   test("a second telling, after the news of them: that news is too old to bring them back", async () => {
     const h = await readAs(await at(DEATH), "died");
@@ -1616,8 +1766,12 @@ describe("what releases someone, and what never does", () => {
     nextDay();
     nextDay();
     nextDay();
-    expect((await night(() => one(h.id, { ended: "no", endedFrom: [rang] }))).refused).toEqual([]);
-    expect(card(h.id)?.over).toBe(false);
+    // A night's no is asked about again the next one, not a week on.
+    for (const back of [false, true]) {
+      expect((await night(() => one(h.id, { ended: "no", endedFrom: [rang] }))).read).toContain(h.id);
+      expect(card(h.id)?.over === false).toBe(back);
+      nextDay();
+    }
   });
 
   test("more than a night is shown: a no for some leaves the rest holding", async () => {

@@ -524,7 +524,7 @@ function sayShown(counterpart: Counterpart, io: Io, id: string, name: string): n
   const quiet = quietPeople(store);
   const q = quiet.get(id);
   if (q?.state === "waiting") {
-    for (const line of stillHeld(store, q, name)) io.out(line);
+    for (const line of stillHeld(store, q, name, id)) io.out(line);
     return EXIT.refused;
   }
   if (readPersonCard(store, id, { quiet }) === null) {
@@ -532,39 +532,39 @@ function sayShown(counterpart: Counterpart, io: Io, id: string, name: string): n
     io.out(`${name} is no longer kept out of sight, but there is nothing to show${has ? ": what is on the card rests on memories that were changed, deleted or told in confidence. A night looks at it again." : " yet: no night has written anything on their card."}`);
     return EXIT.ok;
   }
-  io.out(q?.state === "died" || q?.state === "ended" ? `${name}'s card is shown when you name them, not at the start: ${whyQuiet(store, q, name)}` : `${name}'s card is shown again.`);
+  io.out(q?.state === "died" || q?.state === "ended" ? `${name}'s card is shown when you name them, not at the start: ${whyQuiet(store, q, id)}` : `${name}'s card is shown again.`);
   if (cardsShow(store) === "off") io.out("  Person cards are off here: counterparts person-cards-show named turns them on.");
   return EXIT.ok;
 }
 
 /** `unhide`, and they are held all the same: said to someone who may have just lost somebody. */
-function stillHeld(store: Counterpart["store"], q: Quiet, name: string): string[] {
+function stillHeld(store: Counterpart["store"], q: Quiet, name: string, id: string): string[] {
   const days = (ids: readonly string[]): string => {
     const on = [...new Set(ids.flatMap((x) => store.row(x)?.learned_on ?? []))].sort();
     return on.length === 0 ? "" : ` on ${on.map((d) => readableDate(d)).join(" and ")}`;
   };
   const away = `${name}'s card is put away`;
   const since = q.heldAt === undefined ? "" : ` since ${readableDate(localDate(q.heldAt, store.zone()))}`;
-  const until = cardsWriting(store) !== "on" ? "until card writing is on (counterparts dream --cards on) and I've read it properly" : q.asked === undefined ? "until I've read it properly at night and can be sure" : `until I can be sure. A night was asked on ${readableDate(localDate(q.asked, store.zone()))} and couldn't settle it; it is asked again, within about a week at the latest`;
+  const until = cardsWriting(store) !== "on" ? "until card writing is on (counterparts dream --cards on) and I've read it properly" : q.doubted === true ? "until I'm sure. One night read it as no loss, and another has to agree" : q.asked === undefined ? "until I've read it properly at night and can be sure" : `until I can be sure. A night was asked on ${readableDate(localDate(q.asked, store.zone()))} and couldn't settle it; it is asked again, within about a week at the latest`;
   const said = q.read
     ? q.secret === true ? `What you told me in confidence${days(q.why)} was of a loss, as I read it, so ${away} and I say nothing of it.` : `I read of a loss, and what told me was changed or deleted since. ${away} ${until}.`
-    : q.held && q.loss.length === 0 ? `${away}${since}, when a memory about them was erased, until something newer shows me how they are now.` : `Something you told me${days(q.loss)} sounded like a loss, so ${away} ${until}.`;
+    : q.held && q.loss.length === 0 ? `${away}${since}, when a memory about them was erased or deleted, until something newer shows me how they are now.` : `Something you told me${days(q.loss)} sounded like a loss, so ${away} ${until}.`;
   const ids = q.read ? q.why : q.loss;
-  return [`${said} You don't need to do anything.`, `If I've misunderstood: counterparts person-cards-show unhide ${name} --not-a-loss`, ...(ids.length === 0 ? [] : [`  (${ids.join(", ")})`])];
+  return [`${said} You don't need to do anything.`, `If I've misunderstood: counterparts person-cards-show unhide ${id} --not-a-loss`, ...(ids.length === 0 ? [] : [`  (${ids.join(", ")})`])];
 }
 
 /** Why someone is kept off the cards, for the owner at the console: since when, and what lifts it. A memory by its date and id, never its words: it may have been told in confidence. */
-function whyQuiet(store: Counterpart["store"], q: Quiet, name: string): string {
+function whyQuiet(store: Counterpart["store"], q: Quiet, who: string): string {
   const at = (ids: readonly string[]): string => (ids.length === 0 ? "" : ` (${ids.map((id) => `${store.row(id)?.learned_on ?? "no date"}, ${id}`).join("; ")})`);
   const on = (ms: number | undefined): string => (ms === undefined ? "" : ` ${localDate(ms, store.zone())}`);
-  const lift = `counterparts person-cards-show unhide ${name} --not-a-loss`;
-  const night = cardsWriting(store) !== "on" ? "Card writing is off here (counterparts dream --cards on), so no night reads it." : q.asked === undefined ? "A night is asked about it." : `A night was asked on${on(q.asked)} and couldn't settle it; it is asked again, within about a week at the latest.`;
+  const lift = `counterparts person-cards-show unhide ${who} --not-a-loss`;
+  const night = cardsWriting(store) !== "on" ? "Card writing is off here (counterparts dream --cards on), so no night reads it." : q.doubted === true ? "A night read it as no loss, and another has to agree." : q.asked === undefined ? "A night is asked about it." : `A night was asked on${on(q.asked)} and couldn't settle it; it is asked again, within about a week at the latest.`;
   const loss = q.loss.length === 0 ? "" : `something told since sounded like a loss${at(q.loss)}`;
-  if (q.state === "out") return `asked to be left out${q.until === undefined ? "" : ` until${on(q.until)}`}${at(q.why)}. To bring them back: counterparts person-cards-show unhide ${name}${loss === "" && !q.held && !q.read ? "" : ` --not-a-loss, since ${loss === "" ? "they are held for a loss too" : loss} as well`}.`;
+  if (q.state === "out") return `asked to be left out${q.until === undefined ? "" : ` until${on(q.until)}`}${at(q.why)}. To bring them back: counterparts person-cards-show unhide ${who}${loss === "" && !q.held && !q.read ? "" : ` --not-a-loss, since ${loss === "" ? "they are held for a loss too" : loss} as well`}.`;
   if (q.state === "died" || q.state === "ended") return `a night read that ${q.state === "died" ? "they have died" : "it has ended between you"}${at(q.why)}. If that is wrong: ${lift}`;
   if (q.secret === true) return `a night read of a death or an ending in what was told in confidence${at(q.why)}, so nothing is said of them. If that is wrong: ${lift}`;
   if (q.read) return `a night read of a death or an ending${on(q.since === 0 ? undefined : q.since)}, and the memory that told it was changed or deleted since${at(q.why)}. ${night} If nothing has: ${lift}`;
-  if (q.held && q.loss.length === 0) return `held since${on(q.heldAt)}, when a memory about them was erased. ${night} It stays so until a night is sure from something newer, or you say: ${lift}`;
+  if (q.held && q.loss.length === 0) return `held since${on(q.heldAt)}, when a memory about them was erased or deleted. ${night} It stays so until a night is sure from something newer, or you say: ${lift}`;
   return `${loss}. ${night} If nothing has: ${lift}`;
 }
 
@@ -602,7 +602,7 @@ export function personCardsShowCommand(dir: string, io: Io, parsed: Parsed, obse
     const name = (id: string): string => `${counterpart.store.row(id)?.title ?? "someone"} (${id})`;
     const out = quiet.filter(([, q]) => q.state === "out");
     if (out.length > 0) io.out(`  Out of sight: ${out.map(([id]) => name(id)).join(", ")}.`);
-    for (const [id, q] of quiet) io.out(`  ${name(id)}: ${whyQuiet(counterpart.store, q, counterpart.store.row(id)?.title ?? id)}`);
+    for (const [id, q] of quiet) io.out(`  ${name(id)}: ${whyQuiet(counterpart.store, q, id)}`);
     const named = new Set(quiet.map(([id]) => id));
     for (const [id] of quietPeople(counterpart.store, { atStart: true })) if (!named.has(id)) io.out(`  ${name(id)}: back when you name them; at the start, once you have spoken of them again.`);
     return EXIT.ok;
