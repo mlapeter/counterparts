@@ -460,7 +460,8 @@ describe("the other local doors", () => {
       await call("dream", { phase: "journal", session: SESSION, dream, title: `Counter, ${secret}`, text: across(DREAM_TUNABLES.MAX_JOURNAL_CHARS, 9) });
       const reflection = (await call("reflect", { phase: "begin", session: SESSION, dream }))["reflection"] as string;
       await call("reflect", { phase: "finish", session: SESSION, reflection, title: `A day, ${secret}`, entry: across(REFLECT_TUNABLES.MAX_ENTRY_CHARS, 9) });
-      const texts = JSON.stringify([c.store.dreams({ limit: 5 }), c.store.reflections({ limit: 5 })]);
+      // Without the ids: they are random hex, and one can hold "4111" by chance.
+      const texts = JSON.stringify([c.store.dreams({ limit: 5 }), c.store.reflections({ limit: 5 })]).replace(/\b(mem|epi|sch|drm|rfl|ctr)_[0-9a-f]+\b/g, "$1_");
       expect(texts).toContain("A long counter");
       for (const half of ["4111", PASS.slice(0, 6)]) expect(texts).not.toContain(half);
       expect(NEEDLES.filter((n) => JSON.stringify(events).includes(n))).toEqual([]);
