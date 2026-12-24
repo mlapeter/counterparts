@@ -15,6 +15,7 @@ import { Counterpart } from "../src/core/counterpart.js";
 import { OWNER_CARD_ID, PERSON_CARD_PREFIX } from "../src/core/person-card.js";
 import type { Relation } from "../src/core/person-card.js";
 import { CARDS_SHOW_KEY } from "../src/core/person-cards-show.js";
+import { CARDS_START_KEY, Holds, holdRecord, saveHold } from "../src/core/person-hold.js";
 import type { CardsShow } from "../src/core/person-cards-show.js";
 import { DATABASE_FILE } from "../src/core/store/index.js";
 
@@ -85,6 +86,17 @@ export class CardWorld {
 
   show(mode: CardsShow): void {
     this.c.store.setMeta(CARDS_SHOW_KEY, mode);
+    if (mode === "named-and-start") this.read();
+  }
+
+  /** As after a night that read everything told so far and answered for everyone (decision 24, `person-cards-hold.test.ts`). */
+  read(): void {
+    const { store } = this.c;
+    store.setMeta(CARDS_START_KEY, JSON.stringify({ since: NOW, ready: NOW, looked: Date.now() }));
+    for (const id of new Holds(store).carded()) {
+      const was = holdRecord(store, id);
+      saveHold(store, id, { ...was, read: Object.fromEntries(store.memoriesNamingAs(id).map((m) => [m.id, m.hash])) });
+    }
   }
 
   memory(body: string, more: { title?: string; scope?: string; saidBy?: "owner" | "self" | "inferred"; meta?: Record<string, unknown>; status?: "planned" | "asked"; eventDate?: string } = {}): string {
