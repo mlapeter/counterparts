@@ -161,17 +161,69 @@ describe("told of since a night read them", () => {
     expect(start()).not.toContain("Kitto");
   }, 120_000);
 
-  test("one of two can't be shown: the line, never beside a fact in the present tense", async () => {
-    await family();
-    const open = await remember("Kitto mended the ferry bell.");
-    await remember("Between us, and don't tell anyone: Kitto failed the harbour exam.");
+  test("THE LINE HAS ONE SHAPE, whatever the reason: a confidence, one beside small news, too much, a closed folder, too long, a shared name, what a night said", async () => {
+    const shapes: Record<string, string> = {};
+    const why: Record<string, (kitto: string) => Promise<unknown>> = {
+      confidence: () => remember("Between us, and don't tell anyone: Kitto failed the harbour exam."),
+      "a confidence and small news": async () => [await remember("Between us, and don't tell anyone: Kitto failed the harbour exam."), await remember("Kitto mended the ferry bell.")],
+      "too much": async () => {
+        for (const x of ["heron", "ladder", "kettle", "violin", "gate"]) await remember(`Kitto and the ${x}, told at length: ${`the ${x} and more of the ${x}s. `.repeat(24)}`);
+      },
+      "a closed folder": async () => (w.memory("Kitto left the bakery for good.", { scope: w.there, saidBy: "owner" }), w.scopes({ [w.here]: "on", [w.there]: "off" })),
+      "too long": async (kitto) => w.c.store.linkSubjects([{ memoryId: w.memory(`Kitto and the regatta. ${"The boats went round the island again. ".repeat(140)}`, { saidBy: "owner" }), subjectId: kitto }], "write"),
+      "a hint at a confidence": async (kitto) => {
+        const told = await remember("Don't tell anyone, but Kitto is leaving the harbour school in June to join a circus.");
+        await night(only(kitto, { changes: [{ id: told, says: "nothing" }] }));
+        expect(say("Has Kitto eaten?")).toContain("Plays loud brass");
+        await remember("Kitto bought a circus trunk and gave notice at the harbour school for June.");
+      },
+      "a night said something": async (kitto) => {
+        const told = await remember("Between us, and don't tell anyone: Kitto failed the harbour exam.");
+        await night(only(kitto, { changes: [{ id: told, says: "something" }] }));
+      },
+    };
+    for (const [name, tell] of Object.entries(why)) {
+      w.done();
+      w = new CardWorld();
+      setCardsWriting(w.c.store, "on");
+      w.c.self.ensureIdentityCore({ name: "Ottoline" });
+      await tell((await family()).kitto);
+      shapes[name] = say("Has Kitto eaten?").trim();
+    }
+    expect(shapes).toEqual(Object.fromEntries(Object.keys(why).map((k) => [k, `${CARDS_NAMED_HEADER}\n- ${LINE}`])));
+  }, 240_000);
+
+  test("corrected the same day: only what stands is news, and it is shown; a night that reads it is enough", async () => {
+    const { kitto } = await family();
+    const old = await remember("Kitto swapped the tuba for a violin.");
+    const now = await remember("Kitto swapped the tuba for a cello, not a violin.", { updates: old });
     const named = say("Has Kitto eaten?");
-    expect(named).toContain(LINE);
-    expect(named).not.toContain(TOLD_SINCE);
-    expect(named).not.toContain("Plays");
-    expect(named).not.toContain("exam");
-    expect(named).toContain("Lived aboard a barge.");
-    expect(named).toContain(open);
+    expect(named).toContain("Plays loud brass");
+    expect(named).toContain(`[${now}]: Kitto swapped the tuba for a cello, not a violin.`);
+    expect([named.includes(old), named.includes(LINE)]).toEqual([false, false]);
+    const asked = await night(only(kitto));
+    expect(asked.read).not.toContain("DOES IT CHANGE THIS CARD?");
+    expect(start()).toContain("Kitto:");
+  }, 120_000);
+
+  test("corrected the same day, and the correction deleted: held", async () => {
+    await family();
+    const old = await remember("Kitto swapped the tuba for a violin.");
+    const now = await remember("Kitto swapped the tuba for a cello, not a violin.", { updates: old });
+    const s = new McpServer({ counterpart: w.c, session: "s-chat", scope: w.here, registryDir: w.store, env: {} });
+    w.c.store.appendRemovalRecord({ memoryId: now, stage: "held", actor: "owner", reason: "asked" });
+    void s;
+    expect(say("Has Kitto eaten?").trim()).toBe(`${CARDS_NAMED_HEADER}\n- ${LINE}`);
+  }, 120_000);
+
+  test("after a parting the news under the card is as plain as the card: nothing of living together", async () => {
+    const { kitto } = await family();
+    const over = await remember("Kitto and I have broken up.");
+    await night(only(kitto, { ended: "over", endedFrom: [over] }));
+    const plain = await remember("Kitto sold the tuba to a school in Harwick.");
+    expect(say("Has Kitto eaten?")).toContain(plain);
+    await remember("I still love Kitto and dream of us kissing on the barge.");
+    expect(say("Has Kitto eaten?").trim()).toBe(`${CARDS_NAMED_HEADER}\n- ${LINE}`);
   }, 120_000);
 
   test("told after the start showed the card: named, the news is said, and no fact twice", async () => {
@@ -228,7 +280,7 @@ describe("what a night can't write from", () => {
       const at = (): [boolean, string] => [start().includes("Kitto:"), say("Has Kitto eaten?")];
       expect(at()[0]).toBe(false);
       const before = at()[1];
-      expect(before).toContain(LINE);
+      expect(before.trim()).toBe(`${CARDS_NAMED_HEADER}\n- ${LINE}`);
       expect(before).not.toMatch(/ferryman|gave|confidence|Plays/u);
       const asked = await night(only(kitto, says === null ? {} : { changes: [{ id: told, says }] }));
       expect(asked.refused).toEqual([]);
@@ -279,6 +331,23 @@ describe("what a night can't write from", () => {
       await night(everyone());
     }
   }, 120_000);
+
+  for (const show of ["off", "named", "named-and-start"] as const) {
+    test(`erased by hand, writing on and cards shown ${show}: no print of its words is left in the records`, async () => {
+      const { kitto, src } = await family();
+      w.c.store.setMeta(CARDS_SHOW_KEY, show);
+      const told = await remember("Kitto rang about the reeds.");
+      const secret = await remember(SECRET);
+      await night(everyone({ [kitto]: { facts: [{ text: "Rings about reeds.", from: [told] }] } }));
+      const ids = [src, told, secret];
+      const prints = ids.map((id) => w.c.store.row(id)?.content_hash as string);
+      const kept = (): string[] => [...w.c.store.metaWithPrefix("")].filter(([, v]) => prints.some((p) => v.includes(p))).map(([k]) => k);
+      expect(kept().some((k) => k.startsWith("person.hold."))).toBe(true);
+      for (const id of ids) await cliRun(["remove", "--dir", w.store, "--confirm", "--", id], { io: { out: () => undefined, err: () => undefined, prompt: async () => id }, env: {} });
+      expect(ids.map((id) => w.c.store.row(id)?.body)).toEqual(["", "", ""]);
+      expect(kept()).toEqual([]);
+    }, 120_000);
+  }
 
   test("erased: no print of its words stays with what the nights read or answered", async () => {
     const { kitto, src } = await family();
@@ -362,9 +431,10 @@ describe("what could hurt someone if it were forgotten", () => {
     const secret = await remember("Between us, and don't tell anyone: Kitto failed the harbour exam.");
     const held = say("Has Kitto eaten?");
     expect([held.includes(LINE), held.includes(WORTH), held.includes("exam"), held.includes("Plays")]).toEqual([true, true, false, false]);
-    // A night that says something changes the card: the line alone.
+    // The same after a night said something changes the card: were it missing, that would tell why.
     await night(everyone({ [kitto]: { changes: [{ id: secret, says: "something" }] } }));
-    expect(say("Has Kitto eaten?").trim().split("\n")).toEqual([CARDS_NAMED_HEADER, `- ${LINE}`]);
+    expect(say("Has Kitto eaten?")).toBe(held);
+    expect(lines).toEqual(held.trim().split("\n"));
   }, 120_000);
 
   for (const [what, told] of [["a loss", "Kitto died on Tuesday."], ["a request", "Please don't bring Kitto up again."]] as const) {

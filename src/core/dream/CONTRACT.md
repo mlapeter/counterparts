@@ -282,11 +282,13 @@ dreamer is the model (a background agent the session launches), outside this pro
   NEWS HOLDS THE CARD (decision 24, `person-hold.ts`; only while the switch is `named-and-start`). Someone with a
   memory no night has answered for, as it reads now, is left out of every start, and off other people's cards, there and when those are named.
   Named, the card shows with all that was told since, whole and dated, under words that say it may change the card. When
-  one of it can't be shown, or it is over `NEWS_BYTES`, one line instead, the same for every reason, and of the card only
-  what is said of then. Beside that line also what could hurt them if it were forgotten (`safety`, the night's mark as it
-  writes a fact, no word list; only what the owner said, openly), as told and when; not once a night said something
-  changes the card. Named, a marked fact is the first of the three, and keeps its
-  room before the news does. The mark is the one way an illness gets on a card, and an illness is never at the start. A night releases what it read by giving that person an entry; what it can't
+  one of it can't be shown, or it is over `NEWS_BYTES`, one line instead and nothing else, the same for every reason:
+  anything beside it for one reason only would tell which. The news passes what the card does: no hint at a confidence
+  (`confidencesNow`), of an ex nothing from living together. A memory corrected since is no news, what corrected it is. Beside the line, under
+  every reason alike, only what could hurt them if it were forgotten (`safety`, the night's mark as it writes a fact, no
+  word list; only what the owner said, openly), as told and when. Named, a marked fact is the first of the three, and
+  keeps its room before the news does. The mark is the one way an illness gets on a card, and an illness is never at the
+  start. A night releases what it read by giving that person an entry; what it can't
   write from (a confidence, an unclear name, a long one) only by answering that it changes `nothing`. Whoever has a
   place at the start is read first, the owner beside the five. The start has only the owner's until what was told before the
   switch has been read. `person.hold.<id>` keeps ids, hashes and answers, no words; `unhide --not-a-loss` lifts it.

@@ -64,6 +64,8 @@ import {
   speaksOfQuiet,
   standing,
   standsOn,
+  CARDS_READ_KEY,
+  wordsRead,
   ERASED_CAUSE,
   relationStands,
 } from "../person-card.js";
@@ -123,7 +125,7 @@ export const CARDS_TUNABLES = {
 
 /** What tonight's ask showed (one row, the latest run's), and what each night did. */
 export const CARDS_ASK_KEY = "cards.ask";
-export const CARDS_READ_KEY = "cards.read";
+export { CARDS_READ_KEY };
 export const CARDS_NIGHT_PREFIX = "cards.night.";
 /** A card fact the night took off: replaced, or its source changed. */
 export const CARD_FACT_REASON = "card-fact-replaced";
@@ -184,16 +186,6 @@ const metaOf = (row: Pick<MemoryRow, "meta">): Record<string, unknown> => {
     return {};
   }
 };
-
-/** WHAT THE LAST LOOK FOUND, ids only, so a night reads each memory's words for a condition once and not at every step. Null after the rules changed. */
-function wordsRead(store: Store): { readonly at: number; readonly said: ReadonlySet<string> } | null {
-  try {
-    const v = JSON.parse(store.getMeta(CARDS_READ_KEY) ?? "null") as { rules?: unknown; at?: unknown; said?: unknown } | null;
-    return v !== null && v.rules === CONFIDED_RULES && typeof v.at === "number" && Array.isArray(v.said) ? { at: v.at, said: new Set(v.said as string[]) } : null;
-  } catch {
-    return null;
-  }
-}
 
 /** The part of a confidence that is one, on one line. */
 const held = (row: MemoryRow): string => flat(confidedLines(wordsOf(row)) || wordsOf(row));
