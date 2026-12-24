@@ -15,8 +15,10 @@ import { Counterpart } from "../../src/core/counterpart.js";
 import { datedAheadSql } from "../../src/core/store/reads-memories.js";
 import { addDays } from "../../src/core/time.js";
 import { tenantDir } from "../src/tenants.js";
-import { DAY, TODAY, VISIT, doorLists, later, rig, tmp } from "./coming-up-rig.js";
+import { DAY, TODAY, VISIT, doorLists, later, eachTest, rig, tmp } from "./coming-up-rig.js";
 import type { Rig } from "./coming-up-rig.js";
+
+eachTest();
 
 const ask = async (r: Rig, handle: string): Promise<Record<string, unknown>> => (await r.call("recall", { handle, session: r.session })).out;
 const SALIENCE = { relevance: 0.6, emotional: 0.3, predictive: 0.6 };

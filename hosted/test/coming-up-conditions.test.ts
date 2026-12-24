@@ -8,8 +8,10 @@ import { test } from "node:test";
 
 import { CONDITION_LINE } from "../../src/core/said-line.js";
 import { addDays } from "../../src/core/time.js";
-import { DAY, TODAY, rig } from "./coming-up-rig.js";
+import { DAY, TODAY, eachTest, rig } from "./coming-up-rig.js";
 import type { Rig } from "./coming-up-rig.js";
+
+eachTest();
 
 const ASK = "Please don't mention this to Mark.";
 const LONG_ASK = "Please don't mention this to Mark until we have had the chance to sit down with the whole choir and tell them together.";

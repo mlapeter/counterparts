@@ -19,8 +19,10 @@ import { aheadMoreLine, collapsedLane, countedLanes, noneAheadLine, readSentinel
 import { datedAheadSql } from "../../src/core/store/reads-memories.js";
 import { addDays, plainDate } from "../../src/core/time.js";
 import { tenantDir } from "../src/tenants.js";
-import { DAY, TODAY, VISIT, doorLists, later, rig, tmp } from "./coming-up-rig.js";
+import { DAY, TODAY, VISIT, doorLists, later, eachTest, rig, tmp } from "./coming-up-rig.js";
 import type { Answer, Rig } from "./coming-up-rig.js";
+
+eachTest();
 
 /** "Coming up"'s lines, heading first; none when the wake has no such lane. The block says its own size. */
 async function coming(r: Rig): Promise<string[]> {

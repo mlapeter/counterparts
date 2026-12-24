@@ -16,13 +16,19 @@ export const DAY = 86_400_000;
 export const TODAY = "2026-03-02";
 export let tmp: { root: string; remove: () => void };
 const closers: (() => Promise<unknown>)[] = [];
-beforeEach(() => {
-  tmp = tempRoot("coming-up");
-});
-afterEach(async () => {
-  for (const c of closers.splice(0).reverse()) await c().catch(() => undefined);
-  tmp.remove();
-});
+/**
+ * A temp root for each test. Every test file calls this itself: bun loads this module once for all files, so hooks set
+ * while loading held only for the first, and the others shared one folder.
+ */
+export function eachTest(): void {
+  beforeEach(() => {
+    tmp = tempRoot("coming-up");
+  });
+  afterEach(async () => {
+    for (const c of closers.splice(0).reverse()) await c().catch(() => undefined);
+    tmp.remove();
+  });
+}
 
 export type Answer = { text: string; out: Record<string, unknown> };
 export interface Rig {
