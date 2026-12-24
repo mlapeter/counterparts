@@ -120,7 +120,7 @@ export type { CoreAsk, CoreDecided } from "./core-ask.js";
 // Wave 2 lane B (2026-10-21): the night's tagging ask, a child of its own.
 export { applyTagsAnswer, askTags, renderTagsBundle, tagNights, tagsBundle, tagsPrompt, undoNightTags, undoTagNight, NIGHT_CARD_KINDS, OWN_TAG_VIAS, SUBJECT_KIND_BY_PREFIX, TAGS_ASK_PREFIX, TAGS_NIGHT_PREFIX } from "./tags.js";
 export type { TagNight, TagsAnswer, TagsApplied, TagsBundle } from "./tags.js";
-export { undoCardsNight, cardsNightLines, cardsUndoneLine, CARDS_TUNABLES, CARD_FACT_REASON, CARD_UNDONE_REASON, CARDS_ASK_KEY, CARDS_NIGHT_PREFIX, cardsPrompt } from "./cards.js";
+export { forgetCards, holdForErased, undoCardsNight, cardsNightLines, cardsUndoneLine, CARDS_TUNABLES, CARD_FACT_REASON, CARD_UNDONE_REASON, CARDS_ASK_KEY, CARDS_NIGHT_PREFIX, cardsPrompt } from "./cards.js";
 export type { CardsAnswer, CardsApplied, CardsUndone } from "./cards.js";
 export { FEELING_WEEKS_TUNABLES, awakeFeelingCounts, feelingWeeks } from "./feeling-weeks.js";
 // The wake's "Last night:" line (2026-10-25, wake polish).

@@ -25,9 +25,10 @@
 import type { Counterpart } from "./counterpart.js";
 import type { FolderOn } from "./dream/slices.js";
 import { memoryClosedTo } from "./dream/slices.js";
+import { namesPerson } from "./card-words.js";
 import { soundsConfided } from "./confided.js";
-import { OWNER_CARD_ID, ownerCoreId, readPersonCard } from "./person-card.js";
-import type { PersonCardFact as CardFact, PersonCardMemory as CardMemory } from "./person-card.js";
+import { OWNER_CARD_ID, ownerCoreId, quietPeople, readPersonCard } from "./person-card.js";
+import type { PersonCardFact as CardFact, PersonCardMemory as CardMemory, QuietPeople } from "./person-card.js";
 import { stripBoilerplate } from "./recall/cues.js";
 import { STOPWORDS } from "./recall/reference.js";
 import { byteLength, clipTitle } from "./recall/render.js";
@@ -166,11 +167,15 @@ function flat(text: string): string {
   return text.replace(/\s+/gu, " ").trim();
 }
 
-/** A fact as it is said: whole, closed, and marked when nobody said it. */
+const MONTHS = ["Jan", "Feb", "March", "April", "May", "June", "July", "Aug", "Sept", "Oct", "Nov", "Dec"];
+
+/** A fact as it is said: whole, closed, with who it is from and when (decision 20): never the card's own verdict. "You" is the owner, as in recall. */
 export function factLine(f: CardFact): string {
-  const text = flat(f.text);
-  if (f.saidBy === "inferred") return `${text.replace(/[.!]+$/u, "")} (inferred).`;
-  return /[.!?…]$/u.test(text) ? text : `${text}.`;
+  const text = flat(f.text).replace(/[.]+$/u, "");
+  const by = f.saidBy === "owner" ? "you said" : f.saidBy === "self" ? "I said" : f.saidBy === "inferred" ? "inferred" : "";
+  const when = f.date === null || !/^\d{4}-\d{2}/u.test(f.date) ? "" : `${MONTHS[Number(f.date.slice(5, 7)) - 1] ?? ""} ${f.date.slice(0, 4)}`.trim();
+  const from = [by, when].filter((x) => x.length > 0).join(", ");
+  return from.length > 0 ? `${text} (${from}).` : /[!?…]$/u.test(text) ? text : `${text}.`;
 }
 
 /** Short enough to say whole, and nothing in it reads as held. */
@@ -287,7 +292,8 @@ export function namedCards(cp: Counterpart, input: NamedCardsInput): string {
       .subjectsIn(said)
       .flatMap((id) => {
         const e = cp.schemas.entity(id);
-        return e === undefined ? [] : [{ id: cardIdOf(ownerRow, id), name: e.name.trim(), terms: [e.name, ...e.aliases] }];
+        // Their name, and not somebody else's or a word that looks like it ("Sam Vance", "will this work").
+        return e === undefined || !namesPerson(said, [e.name, ...e.aliases]) ? [] : [{ id: cardIdOf(ownerRow, id), name: e.name.trim(), terms: [e.name, ...e.aliases] }];
       });
     if (people.length === 0) return "";
     const before = shownCards(cp.store, input.session);
@@ -298,12 +304,14 @@ export function namedCards(cp: Counterpart, input: NamedCardsInput): string {
     const lines: string[] = [];
     const picked: Picked[] = [];
     let had = false;
+    let quiet: QuietPeople | undefined;
     for (const p of people) {
       if (picked.length >= CARD_LIMITS.NAMED_PEOPLE) break;
       const was = before.get(p.id);
       if (was?.via === "named") continue;
       // Null: nobody with a card (a project, someone famous), or nothing on it may be shown.
-      const card = readPersonCard(cp.store, p.id, { allow });
+      quiet ??= quietPeople(cp.store);
+      const card = readPersonCard(cp.store, p.id, { allow, quiet });
       if (card === null) continue;
       const beside = flat(input.beside ?? "");
       const facts = byFit(cp.store, card.facts.filter((f) => usable(f) && was?.facts.includes(f.id) !== true && !beside.includes(flat(f.text))), said, names).filter((x) => was === undefined || x.fits);
@@ -312,7 +320,7 @@ export function namedCards(cp: Counterpart, input: NamedCardsInput): string {
       if (facts.length === 0 && memories.length === 0) continue;
       had = true;
       const head = [...(lines.length === 0 ? [CARDS_NAMED_HEADER] : lines)].join("\n");
-      const fit = personLines(p.name, facts.map((x) => x.fact), memories, Math.min(CARD_LIMITS.NAMED_BYTES, input.room - byteLength(`${head}\n`)));
+      const fit = personLines(card.died ? `${p.name} (has died)` : p.name, facts.map((x) => x.fact), memories, Math.min(CARD_LIMITS.NAMED_BYTES, input.room - byteLength(`${head}\n`)));
       if (fit === null) continue;
       if (lines.length === 0) lines.push(CARDS_NAMED_HEADER);
       lines.push(...fit.lines);

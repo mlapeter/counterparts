@@ -4721,7 +4721,9 @@ overlap with the sentence they caught, and by the night, which is shown the conf
 
 **Look at, after three nights on a copy:** read every fact and best title for one that was told in confidence, or that
 would give one away (any at all: stop); how many facts were refused, and why (`mcp.dream`, phase `cards`); how many
-people were judged `no` who are known; whether a relation is wrong; the cards child's time and tokens.
+people were judged `no` who are known; whether a relation is wrong; the cards child's time and tokens. Also whether
+anyone is out of sight, or said to have died or parted, who isn't (`counterparts person-cards-show`, the cards), and
+whether a death or an ending told in passing was missed until the night.
 
 **What would change it:** a confidence on a card: off until the way it was put is caught. Most facts refused as giving
 something away: loosen the overlap (`confided.ts#Confidences.givesAway`), linked first.

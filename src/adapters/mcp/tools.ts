@@ -2498,7 +2498,7 @@ export function withCards(spec: ToolSpec): ToolSpec {
   if (spec.name !== "dream") return spec;
   const props = spec.inputSchema["properties"] as Record<string, Record<string, unknown>>;
   const fact = { type: "object", properties: { text: STR, from: IDS, replaces: STR } };
-  const person = { type: "object", properties: { id: STR, kind: { type: "string", enum: ["person", "ai", "no"] }, relation: STR, relationFrom: IDS, facts: { type: "array", items: fact }, best: IDS, off: IDS, keep: IDS } };
+  const person = { type: "object", properties: { id: STR, kind: { type: "string", enum: ["person", "ai", "no"] }, relation: STR, relationFrom: IDS, facts: { type: "array", items: fact }, best: IDS, off: IDS, keep: IDS, noLonger: IDS, ended: { type: "string", enum: ["died", "over", "no"] }, endedFrom: IDS, leaveOut: STR } };
   return { ...spec, inputSchema: { ...spec.inputSchema, properties: { ...props, phase: { type: "string", enum: ["cards"] }, people: { type: "array", items: person }, confided: IDS, requests: IDS, keep: IDS } } };
 }
 

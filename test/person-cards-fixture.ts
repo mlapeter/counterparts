@@ -43,6 +43,8 @@ export class CardWorld {
   readonly there: string;
   private live: Counterpart | null = null;
   private notes = 0;
+  /** Leave "(you said, May 2026)" on what the hooks say; most tests are about the words before it. */
+  whose = false;
 
   constructor(folders?: { readonly here: string; readonly there: string }) {
     this.here = folders?.here ?? join(this.root, "garden");
@@ -165,8 +167,9 @@ export class CardWorld {
       timeout: 60_000,
     });
     if (r.status !== 0) throw new Error(`hook exit ${String(r.status)}: ${r.stderr}`);
-    if (!r.stdout.startsWith("{")) return r.stdout;
-    return String((JSON.parse(r.stdout) as { hookSpecificOutput?: { additionalContext?: string } }).hookSpecificOutput?.additionalContext ?? "");
+    const bare = (t: string): string => (this.whose ? t : withoutWhose(t));
+    if (!r.stdout.startsWith("{")) return bare(r.stdout);
+    return bare(String((JSON.parse(r.stdout) as { hookSpecificOutput?: { additionalContext?: string } }).hookSpecificOutput?.additionalContext ?? ""));
   }
 
   start(session: string, opts: { env?: Record<string, string>; budget?: number; codex?: boolean; source?: string } = {}): string {
@@ -200,6 +203,11 @@ export class CardWorld {
   shown(): Record<string, unknown>[] {
     return this.rows<{ payload: string }>("select payload from events where name = 'person.cards.shown' order by seq").map((r) => JSON.parse(r.payload) as Record<string, unknown>);
   }
+}
+
+/** A fact without who said it and when. */
+export function withoutWhose(text: string): string {
+  return text.replace(/ \((?:(?:you said|I said), )?(?:Jan|Feb|March|April|May|June|July|Aug|Sept|Oct|Nov|Dec) \d{4}\)/gu, "").replace(/ \((?:you|I) said\)/gu, "").replace(/\(inferred, \w+ \d{4}\)/gu, "(inferred)");
 }
 
 /** The clock line changes by the minute; everything else must not. */

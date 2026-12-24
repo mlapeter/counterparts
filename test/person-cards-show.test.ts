@@ -85,6 +85,25 @@ describe("named", () => {
     expect(JSON.stringify(rows)).not.toContain("walnuts");
   });
 
+  test("somebody else of that name, or a word like it, is not them", () => {
+    w.card(w.person("Sam"), { facts: ["Keeps geese."] });
+    w.card(w.person("Will"), { facts: ["Mends nets."] });
+    w.show("named");
+    expect(block(w.say(S1, "Have you heard Sam Vance's new record?"))).toBe("");
+    expect(block(w.say(S1, "will this work on the old kettle?"))).toBe("");
+    expect(block(w.say(S1, "Will this do?"))).toBe("");
+    expect(block(w.say(S1, "Is Sam coming, and Will?"))).toContain("Keeps geese.");
+  });
+
+  test("with who said each fact and when, still inside its room", () => {
+    w.whose = true;
+    w.card(w.person("Odalys"), { facts: FACTS.map((text) => ({ text, saidBy: "owner" as const })), best: TITLES.slice(0, 3) });
+    w.show("named");
+    const b = block(w.say(S1, "What should I cook for Odalys, given the walnuts?"));
+    expect(b).toMatch(/Allergic to walnuts \(you said, \p{L}+ \d{4}\)\./u);
+    expect(Buffer.byteLength(b.split("\n").slice(1).join("\n"))).toBeLessThanOrEqual(CARD_LIMITS.NAMED_BYTES);
+  });
+
   test("two people a turn, the first named first; the third at a later turn", () => {
     for (const n of ["Anselm", "Birgit", "Corwin"]) w.card(w.person(n), { facts: [`Keeps ${n === "Corwin" ? "bees" : n === "Anselm" ? "geese" : "goats"}.`] });
     w.show("named");

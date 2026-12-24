@@ -17,6 +17,8 @@
  */
 import { Confidences, HOLD_REACH_DAYS, holdAsk, soundsConfided, tellingWords } from "./confided.js";
 import { SAME_SAID_SOURCES, unsettledAmong } from "./recall/standing.js";
+import { heardFrom, intimate, looksLikeLoss, mayMean, maySayTurn, namesKin, namesPerson, pastTense, sensitive, unfair, wayOut } from "./card-words.js";
+import type { Whom } from "./card-words.js";
 import { cardFactOf } from "./store/card-fact.js";
 import type { SaidBy, Store } from "./store/index.js";
 import type { ContradictionRow, MemoryRow } from "./store/index.js";
@@ -56,6 +58,8 @@ export const PERSON_CARD_PREFIX = "person.card.";
 export const HELD_KEY = "person.held";
 /** Things said lately that the night read as "don't repeat that", in words of no list (a JSON list of ids). */
 export const ASKED_KEY = "person.asked";
+/** Who is kept out of sight, by person id (decision 16): `Out`. */
+export const OUT_KEY = "person.out";
 
 export interface PersonCardFact {
   /** The fact's own memory id: it opens, is corrected and is deleted as any memory. */
@@ -88,6 +92,10 @@ export interface PersonCard {
   readonly kind: "person" | "ai";
   /** Who they are to the owner, only when someone said so; else null. Always null on the owner's own card. */
   readonly role: Relation | null;
+  /** They have died: every fact here is about then. */
+  readonly died: boolean;
+  /** It is over between them and the owner (or they have died): never among the people close by. */
+  readonly over: boolean;
   /** Newest first. */
   readonly facts: readonly PersonCardFact[];
   /** The night's order, at most three. */
@@ -97,6 +105,26 @@ export interface PersonCard {
 /** The memories something was written from, each with the hash of its words then (or its revision number, as the first days wrote it). */
 export type SourcesAt = Readonly<Record<string, string | number>>;
 
+/** `since`: when a night read it so. `known`: one has, once, or what told it changed or went before any could; only a memory brings the person back (decision 21). */
+export interface Ending {
+  /** `held`: what looked like a loss was erased before any night read it. No word of it is kept; the card waits for something newer than `heldAt`. */
+  readonly how: "died" | "ended" | "no" | "held";
+  readonly heldAt?: number;
+  readonly sure: boolean;
+  readonly at: SourcesAt;
+  readonly since?: number;
+  readonly known?: true;
+  /** What looked like a loss and a night read as none, while something else still holds them. */
+  readonly cleared?: SourcesAt;
+  /** Something that told of a loss was erased or deleted before any night read it. While this stands no line of memory can be found harmless and free them: only something newer, or the owner. */
+  readonly gone?: true;
+  /** What a night named as its reason to bring them back, against a death told in plain words: a second night has to say so too. */
+  readonly doubted?: Readonly<Record<string, { readonly hash: string; readonly run: string }>>;
+  /** When a night was last asked about it and couldn't settle it, and how many have been. */
+  readonly asked?: number;
+  readonly asks?: number;
+}
+
 /** What the night keeps for one person. */
 export interface CardRecord {
   readonly facts: readonly string[];
@@ -105,6 +133,12 @@ export interface CardRecord {
   readonly who: "person" | "ai" | "no" | null;
   /** The relation, and the memories that said it with their revisions: gone when they are. */
   readonly role: { readonly is: Relation; readonly at: SourcesAt } | null;
+  /**
+   * An ending (decision 17), and the memories that tell of it. `died`; `ended`:
+   * a break-up, a divorce, an estrangement; `no`: a night read them and nothing
+   * had ended. Until a night has looked (`sure` false) the card shows nothing.
+   */
+  readonly over: Ending | null;
   /**
    * Facts and best memories a later confidence may cover (`confided.ts#mayCover`):
    * not shown until a night has looked, and taken off then unless it says they may stay.
@@ -125,9 +159,11 @@ export interface ReadCardOptions {
    * no leaves the item out.
    */
   readonly allow?: (memoryId: string) => boolean;
+  /** Who isn't to be spoken of, when the caller reads several cards: `quietPeople`, read once. */
+  readonly quiet?: QuietPeople;
 }
 
-type CardStore = Pick<Store, "getMeta" | "row" | "deniedIds" | "contradictionsOf" | "memoryTextsSince" | "subjectsOf" | "metaWithPrefix" | "sessionBefore" | "zone" | "list">;
+type CardStore = Pick<Store, "now" | "memoriesNaming" | "getMeta" | "row" | "deniedIds" | "contradictionsOf" | "memoryTextsSince" | "subjectsOf" | "metaWithPrefix" | "sessionBefore" | "zone" | "list">;
 
 export const BEST_PER_PERSON = 3;
 const BEST_TITLE_CHARS = 100;
@@ -142,15 +178,17 @@ function metaOf(row: Pick<MemoryRow, "meta">): Record<string, unknown> {
 }
 
 export function cardRecord(store: Pick<Store, "getMeta">, personId: string): CardRecord {
-  const none: CardRecord = { who: null, role: null, facts: [], best: [], doubt: [], why: {}, read: [], checkedAt: 0 };
+  const none: CardRecord = { who: null, role: null, over: null, facts: [], best: [], doubt: [], why: {}, read: [], checkedAt: 0 };
   try {
     const raw = store.getMeta(`${PERSON_CARD_PREFIX}${personId}`);
     if (raw === undefined) return none;
     const r = JSON.parse(raw) as Partial<CardRecord>;
     const role = r.role ?? null;
+    const over = r.over ?? null;
     return {
       who: r.who === "person" || r.who === "ai" || r.who === "no" ? r.who : null,
       role: role !== null && (RELATIONS as readonly string[]).includes(role.is) && role.at !== null && typeof role.at === "object" ? role : null,
+      over: over !== null && ["died", "ended", "no", "held"].includes(over.how) && over.at !== null && typeof over.at === "object" ? { how: over.how, sure: over.sure === true, at: over.at, ...(typeof over.since === "number" ? { since: over.since } : {}), ...(over.known === true ? { known: true as const } : {}), ...(typeof over.heldAt === "number" ? { heldAt: over.heldAt } : {}), ...(over.cleared !== null && typeof over.cleared === "object" ? { cleared: over.cleared } : {}), ...(over.gone === true ? { gone: true as const } : {}), ...(over.doubted !== null && typeof over.doubted === "object" ? { doubted: over.doubted } : {}), ...(typeof over.asked === "number" ? { asked: over.asked } : {}), ...(typeof over.asks === "number" ? { asks: over.asks } : {}) } : null,
       doubt: Array.isArray(r.doubt) ? r.doubt.filter((x): x is string => typeof x === "string") : [],
       why: r.why !== null && typeof r.why === "object" ? r.why : {},
       read: Array.isArray(r.read) ? r.read.filter((x): x is string => typeof x === "string") : [],
@@ -176,6 +214,228 @@ export function heldIds(store: Pick<Store, "getMeta">, key: typeof HELD_KEY | ty
   } catch {
     return new Set();
   }
+}
+
+// ── out of sight ────────────────────────────────────────────────────────────
+
+/**
+ * A PERSON KEPT OUT OF SIGHT, on every card; the memories stay. `asked`: the
+ * owner said so in a memory (`card-words.ts#wayOut`), and it holds while that
+ * memory stands; `night`: the night read it so; `command`. `shown`: brought back,
+ * by command or in the owner's words, so what was asked before no longer counts.
+ */
+export interface Out {
+  readonly by: "asked" | "night" | "command" | "shown";
+  /** When it was said. */
+  readonly at: number;
+  readonly from?: string;
+  /** Asked for a while: until then. */
+  readonly until?: number;
+}
+
+export function outOfSight(store: Pick<Store, "getMeta">): Record<string, Out> {
+  try {
+    const v = JSON.parse(store.getMeta(OUT_KEY) ?? "{}") as unknown;
+    return v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, Out>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function setOut(store: Pick<Store, "updateMeta">, personId: string, out: Out): void {
+  store.updateMeta(OUT_KEY, (now) => JSON.stringify({ ...outOfSight({ getMeta: () => now }), [personId]: out }));
+}
+
+/** Does this mark still count? One whose memory was deleted doesn't. */
+function stands(store: Pick<Store, "row" | "deniedIds">, o: Out): boolean {
+  if (o.from === undefined) return true;
+  const row = store.row(o.from);
+  return row !== undefined && row.body !== "" && !store.deniedIds().includes(o.from);
+}
+
+/** Is this person kept out of sight now? */
+export function isOut(store: Pick<Store, "now" | "getMeta" | "row" | "deniedIds">, personId: string, o: Out | undefined = outOfSight(store)[personId]): boolean {
+  return o !== undefined && o.by !== "shown" && (o.until === undefined || o.until > store.now()) && stands(store, o);
+}
+
+/** Longer than this, coming back unasked would be abrupt; "tonight" and "this week" aren't. */
+const A_WHILE_MS = 8 * 86_400_000;
+/** Asked for a while, the while is over, and the owner hasn't spoken of them since. */
+function notYet(store: Pick<Store, "row" | "deniedIds" | "memoriesNaming">, personId: string, o: Out): boolean {
+  const { until } = o;
+  if (o.by === "shown" || until === undefined || until - o.at < A_WHILE_MS || !stands(store, o)) return false;
+  return !store.memoriesNaming(personId).some((id) => {
+    const row = store.row(id);
+    return row !== undefined && (row.created_at ?? 0) > until && row.said_by !== "inferred" && row.source !== "dreamed";
+  });
+}
+
+/** What was said in a memory, with what was said just before it in the same conversation. */
+export type Said = Told & { readonly before: string | null };
+/** Oldest first, each with the one before it. */
+export function inOrder<T extends Told>(rows: readonly T[]): (T & { readonly before: string | null })[] {
+  const last = new Map<string, string>();
+  return [...rows]
+    .sort((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0) || (a.id < b.id ? -1 : 1))
+    .map((m) => {
+      const before = m.origin_session === null ? null : (last.get(m.origin_session) ?? null);
+      if (m.origin_session !== null) last.set(m.origin_session, wordsOf(m));
+      return { ...m, before };
+    });
+}
+
+/** The mark after these, oldest first: each ask and each "you can mention her again", over the mark there was. */
+export function outAfter(store: Pick<Store, "row" | "deniedIds">, mark: Out | undefined, told: readonly Said[], whom: Omit<Whom, "before">): Out | undefined {
+  let now = mark !== undefined && stands(store, mark) ? mark : undefined;
+  for (const m of told) {
+    const at = m.created_at ?? 0;
+    if (now !== undefined && (at < now.at || (at === now.at && now.from === undefined))) continue;
+    const way = wayOut(wordsOf(m), { ...whom, before: m.before });
+    if (way === null || (!way.out && (now === undefined || now.by === "shown")) || store.row(m.id)?.said_by === "inferred") continue;
+    // A shorter ask never shortens a longer one: "not tonight" after "never again".
+    if (way.out && now !== undefined && now.by !== "shown" && (now.until ?? Infinity) > at && (now.until ?? Infinity) >= (way.lasts === null ? Infinity : at + way.lasts)) continue;
+    now = { by: way.out ? "asked" : "shown", at, from: m.id, ...(way.lasts === null ? {} : { until: at + way.lasts }) };
+  }
+  return now;
+}
+
+/** Someone not to be spoken of, or only of then. */
+export interface Quiet {
+  /** `out`: as asked. `waiting`: it looks like a loss, or what told of one changed, and no night has read it. Then as a night read it. */
+  readonly state: "out" | "waiting" | "died" | "ended";
+  readonly names: ReadonlySet<string>;
+  /** When the night read it so: what was written before is of the living, or of a couple. */
+  readonly since: number;
+  /** The memories that say so, by id: what asked, or what looks like a loss. */
+  readonly why: readonly string[];
+  /** Has a night read the ending? Until then `waiting` is a guess, and `clearGuess` drops it. */
+  readonly read: boolean;
+  /** What looks like a loss and no night has read, whatever the state. */
+  readonly loss: readonly string[];
+  /** Held since a memory was erased or deleted. */
+  readonly held: boolean;
+  /** When that was, or when a night was last asked and couldn't say. */
+  readonly heldAt?: number;
+  readonly asked?: number;
+  /** A night read it in what was told in confidence: nothing is said of them, not that either. */
+  readonly secret?: true;
+  /** One night has read it as no loss; a second has to agree. */
+  readonly doubted?: true;
+  /** `out`, for a while: until then. */
+  readonly until?: number;
+}
+export type QuietPeople = ReadonlyMap<string, Quiet>;
+
+/**
+ * WHO ISN'T TO BE SPOKEN OF NOW (decisions 16, 17 and 21 to 23), once for every
+ * card: it follows the person, not the card. What the last night kept, and what
+ * was told since. `atStart`: where nobody asked, someone left out "for a while"
+ * stays out when the while is over, until the owner has spoken of them again.
+ */
+export function quietPeople(store: CardStore, opts: { readonly atStart?: boolean } = {}): QuietPeople {
+  const out = new Map<string, Quiet>();
+  const checks = new CardChecks(store);
+  const marks = outOfSight(store);
+  const owners = ownerWords(store);
+  const own = ownerCoreId(store);
+  const people = new Map<string, { rec: CardRecord; names: ReadonlySet<string>; said: Said[] }>();
+  const add = (id: string): { rec: CardRecord; names: ReadonlySet<string>; said: Said[] } | null => {
+    const known = people.get(id);
+    if (known !== undefined) return known;
+    const row = store.row(id);
+    if (row === undefined || row.type !== "schema" || row.body === "" || id === own) return null;
+    const p = { rec: cardRecord(store, id), names: nameWords(row), said: [] };
+    if (p.names.size === 0) return null;
+    people.set(id, p);
+    return p;
+  };
+  const cards = cardPeople(store).filter((id) => id !== OWNER_CARD_ID);
+  for (const id of [...cards, ...Object.keys(marks)]) add(id);
+  const looked = cards.map((id) => cardRecord(store, id).checkedAt);
+  const waiting = new Map<string, string[]>();
+  for (const m of looked.length === 0 ? [] : inOrder(store.memoryTextsSince(Math.min(...looked)).filter(confidenceRow))) {
+    if (!maySayTurn(wordsOf(m))) continue;
+    const row = store.row(m.id);
+    if (row === undefined) continue;
+    const fell = checks.fell(m.id);
+    if (row.archived === 1 && !fell) continue;
+    for (const id of store.subjectsOf(m.id)) add(id);
+    for (const [id, p] of people) {
+      if ((fell ? (row.created_at ?? 0) : Math.max(row.created_at ?? 0, row.updated_at ?? 0)) <= p.rec.checkedAt) continue;
+      if (!mayMean(wordsOf(m), { names: p.names, role: p.rec.role?.is ?? null, before: m.before })) continue;
+      if (!fell) p.said.push(m);
+      if (lossIn(p.rec, m, { names: p.names, role: p.rec.role?.is ?? null, owners }, row.content_hash) !== null) waiting.set(id, [...(waiting.get(id) ?? []), m.id]);
+    }
+  }
+  for (const [id, p] of people) {
+    const { over } = p.rec;
+    const role = p.rec.role?.is ?? null;
+    const read = over !== null && over.how !== "no" && (over.sure || over.since !== undefined);
+    const held = over?.how === "held" || over?.gone === true;
+    const loss = [...new Set([...(over !== null && over.how !== "no" && !read ? Object.keys(over.at) : []), ...(waiting.get(id) ?? [])])];
+    const more = { ...(over?.heldAt === undefined ? {} : { heldAt: over.heldAt }), ...(over?.asked === undefined ? {} : { asked: over.asked }), ...(over?.doubted === undefined ? {} : { doubted: true as const }), ...(over?.sure === true && read && !lostIts(checks, over.at) && checks.sourcesBlocked(Object.keys(over.at), over.at) !== null ? { secret: true as const } : {}) };
+    const put = (state: Quiet["state"], why: readonly string[], since = 0): void => void out.set(id, { state, names: p.names, since, why, read, loss, held, ...more });
+    const mark = outAfter(store, marks[id], p.said, { names: p.names, role, owners });
+    const told = [...new Set([...(over !== null && over.how !== "no" ? Object.keys(over.at) : []), ...(waiting.get(id) ?? [])])];
+    if (mark !== undefined && (isOut(store, id, mark) || (opts.atStart === true && notYet(store, id, mark)))) out.set(id, { state: "out", names: p.names, since: 0, why: mark.from === undefined ? [] : [mark.from], read, loss, held, ...(mark.until === undefined ? {} : { until: mark.until }) });
+    else if (waiting.has(id)) put("waiting", told);
+    else if (over !== null && over.how !== "no") {
+      if (!over.sure || checks.sourcesBlocked(Object.keys(over.at), over.at) !== null) put("waiting", told);
+      else put(over.how === "died" ? "died" : "ended", told, over.since ?? p.rec.checkedAt);
+    }
+  }
+  return out;
+}
+
+/**
+ * THE OWNER SAYS IT IS NO LOSS (`unhide --not-a-loss`): whatever holds them for one is lifted, read by a night or
+ * not, and stays lifted until something new is told. Only this and a night's `no` release anyone.
+ */
+export function clearLoss(store: Store, personId: string): void {
+  const q = quietPeople(store).get(personId);
+  const rec = cardRecord(store, personId);
+  if (q === undefined || (q.loss.length === 0 && (rec.over === null || rec.over.how === "no"))) return;
+  // Every telling of it, a second one the record never listed too: what stands lifted is what was told, not what is told next.
+  const whom = { names: q.names, role: rec.role?.is ?? null, owners: ownerWords(store) };
+  const told = inOrder(store.memoryTextsSince(0).filter(confidenceRow)).filter((m) => maySayTurn(wordsOf(m)) && mayMean(wordsOf(m), { ...whom, before: m.before }) && looksLikeLoss(wordsOf(m), { ...whom, before: m.before }) !== null);
+  const at = Object.fromEntries([...told.map((m) => m.id), ...q.loss].flatMap((id) => (store.row(id) === undefined ? [] : [[id, store.row(id)?.content_hash as string]])));
+  store.setMeta(`${PERSON_CARD_PREFIX}${personId}`, JSON.stringify({ ...rec, over: { how: "no", sure: true, at: { ...(rec.over?.at ?? {}), ...at }, ...answered(rec.over) } } satisfies CardRecord));
+}
+
+/** Has what told of an ending been changed, replaced or deleted since? Told in confidence isn't that: it still stands. */
+export function lostIts(checks: CardChecks, at: SourcesAt): boolean {
+  return Object.keys(at).some((id) => !["confided", null].includes(checks.sourcesBlocked([id], at)));
+}
+
+/** What an ending has already answered, for the next one to keep: nobody is held twice for the same words. */
+export function answered(over: Ending | null): Pick<Ending, "cleared"> {
+  const cleared = { ...(over?.cleared ?? {}), ...(over?.how === "no" ? over.at : {}) };
+  return Object.keys(cleared).length === 0 ? {} : { cleared };
+}
+
+/** `answered`, and what was erased or deleted unread: every next reading of the same person keeps both. */
+export const carried = (over: Ending | null): Pick<Ending, "cleared" | "gone" | "heldAt"> => ({ ...answered(over), ...(over?.how === "no" || over?.gone !== true ? {} : { gone: true as const, ...(over.heldAt === undefined ? {} : { heldAt: over.heldAt }) }) });
+
+/** Does this tell of a loss this card hasn't been read for? `hash`: its words now, since a night may have read others there. */
+export function lossIn(rec: Pick<CardRecord, "over">, m: { readonly id: string; readonly title: string | null; readonly body: string; readonly before?: string | null }, whom: Whom, hash: string): "died" | "ended" | null {
+  const { over } = rec;
+  if (over?.cleared?.[m.id] === hash) return null;
+  if (over !== null && over.how !== "held" && (over.at[m.id] === hash || (over.how === "died" && over.sure))) return null;
+  const how = looksLikeLoss(wordsOf(m), { ...whom, before: m.before ?? null });
+  return how === "ended" && over?.how === "ended" ? null : how;
+}
+
+/**
+ * WHOM ELSE THIS SPEAKS OF that isn't to be spoken of: by name, or as "her son"
+ * when what it was written from names them. On anybody's card but their own.
+ */
+export function speaksOfQuiet(store: Pick<Store, "subjectsOf">, quiet: QuietPeople, onCard: string, text: string, item: { readonly from: readonly string[]; readonly at: number; readonly best: boolean }): Quiet | null {
+  for (const [id, q] of quiet) {
+    if (id === onCard) continue;
+    if (!namesPerson(text, q.names) && !(namesKin(text) && item.from.some((s) => store.subjectsOf(s).includes(id)))) continue;
+    if (q.state === "out" || q.state === "waiting" || item.best || item.at < q.since || (q.state === "died" && !pastTense(text))) return q;
+  }
+  return null;
 }
 
 const SAME = (p: ContradictionRow): boolean => p.source !== null && SAME_SAID_SOURCES.has(p.source);
@@ -209,6 +469,12 @@ export class CardChecks {
   gone(id: string): boolean {
     const row = this.store.row(id);
     return row === undefined || row.body === "" || this.denied.has(id);
+  }
+
+  /** Replaced by newer words, or deleted and not yet erased: a loss it told still waits for a night (decision 21). What it asked no longer holds. */
+  fell(id: string): boolean {
+    const row = this.store.row(id);
+    return row !== undefined && row.body !== "" && (this.denied.has(id) || (row.archived === 1 && row.superseded_by !== null));
   }
 
   /** Told in confidence: its own words, the night's judgement, or a memory it is the newer version of. */
@@ -302,7 +568,7 @@ export class CardChecks {
 }
 
 /** One telling, as `Requests` reads it. */
-interface Told {
+export interface Told {
   readonly id: string;
   readonly title: string | null;
   readonly body: string;
@@ -333,11 +599,11 @@ export class Requests {
   }
 
   /** `at`: when it counts from, against a card's last look. True when it is one, by its words or as a night read it. */
-  add(m: Told, at: number): boolean {
+  add(m: Told, at: number, confided?: boolean): boolean {
     const zone = this.zone;
     const told = m.created_at ?? 0;
     const said = m.learned_on !== null && isDay(m.learned_on) ? m.learned_on : localDate(told, zone);
-    const ask = holdAsk(wordsOf(m), { day: said, zone }, this.owners, this.asked.has(m.id));
+    const ask = holdAsk(wordsOf(m), { day: said, zone }, this.owners, this.asked.has(m.id), confided);
     if (ask === null) return false;
     const days = ask.days;
     // Which sessions, and from when in each: one that runs for weeks isn't all of it.
@@ -414,19 +680,27 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
       const person = store.row(personId);
       if (person === undefined || person.body === "" || person.archived === 1 || store.deniedIds().includes(personId)) return null;
     }
+    const quiet = opts.quiet ?? quietPeople(store);
+    const me = quiet.get(personId)?.state;
+    // Asked to be left out, or a loss no night has read yet: nothing.
+    if (me === "out" || me === "waiting") return null;
     const checks = new CardChecks(store);
     const allow = opts.allow ?? ((): boolean => true);
     // CONFIDED SINCE THE NIGHT LOOKED: "don't tell anyone about that" said this
     // morning covers what the card has held for a week.
     const since = new Confidences();
-    const asked = new Requests(store, ownerWords(store));
+    const owners = ownerWords(store);
+    const asked = new Requests(store, owners);
+    const known = personId === OWNER_CARD_ID ? new Set<string>() : nameWords(store.row(personId));
     for (const m of store.memoryTextsSince(rec.checkedAt)) {
       if (!confidenceRow(m)) continue;
       asked.add(m, 1);
       if (checks.confided(m.id)) since.add({ id: m.id, text: wordsOf(m), at: 1, subjects: aboutWhom(store, m.id) });
     }
     const doubt = new Set(rec.doubt);
-    const names = personId === OWNER_CARD_ID ? new Set<string>() : nameWords(store.row(personId));
+    const names = known;
+    const died = me === "died";
+    const ended = me === "ended";
     const givenAway = (id: string, text: string): boolean => {
       if (asked.covering(standsOn(store, id), personId, 0).length > 0) return true;
       if (since.all.length === 0) return false;
@@ -437,21 +711,26 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
     for (const id of rec.facts) {
       if (doubt.has(id) || checks.factBlocked(id, allow) !== null) continue;
       const row = store.row(id) as MemoryRow;
-      if (givenAway(id, row.body)) continue;
+      if (givenAway(id, row.body) || unfair(row.body, row.said_by) !== null || (died && !pastTense(row.body, known)) || (ended && intimate(row.body))) continue;
+      if (speaksOfQuiet(store, quiet, personId, row.body, { from: cardFactOf(row)?.sources ?? [], at: row.created_at ?? 0, best: false }) !== null) continue;
       facts.push({ id, text: row.body, saidBy: saidByOf(row.said_by), date: row.learned_on ?? null });
     }
     facts.sort((a, b) => (a.date === b.date ? 0 : (a.date ?? "") < (b.date ?? "") ? 1 : -1));
     const best: PersonCardMemory[] = [];
-    for (const b of rec.best) {
+    // An ex's card is plain facts: a memory is a moment between them.
+    for (const b of ended ? [] : rec.best) {
       if (best.length >= BEST_PER_PERSON) break;
       if (doubt.has(b.id) || checks.bestBlocked(b.id, allow) !== null) continue;
       const title = cardTitle(store.row(b.id) as MemoryRow);
       if (title.length === 0 || givenAway(b.id, title)) continue;
+      // Its title is on the card like a fact: as fair to them, and after a death not of someone living.
+      if (unfair(title, store.row(b.id)?.said_by ?? null) !== null || (died && !pastTense(title, known)) || (known.size > 0 && sensitive(title) && heardFrom(title, known, owners) !== null)) continue;
+      if (speaksOfQuiet(store, quiet, personId, title, { from: [b.id], at: 0, best: true }) !== null) continue;
       best.push({ id: b.id, title });
     }
     if (facts.length === 0 && best.length === 0) return null;
     const role = personId !== OWNER_CARD_ID && rec.role !== null && checks.sourcesBlocked(Object.keys(rec.role.at), rec.role.at, allow) === null ? rec.role.is : null;
-    return { personId, kind: rec.who === "ai" ? "ai" : "person", role, facts, best };
+    return { personId, kind: rec.who === "ai" ? "ai" : "person", role, died, over: died || ended, facts, best };
   } catch {
     return null;
   }
