@@ -845,7 +845,10 @@ words (`set-down.ts#setDownHolds`), and marks the summary on its own row (`apart
 words, or `no`. Changed words have no mark, a sentence cut for a delete included. Recall is left as it is.
 **[M]** A line somebody asked off (`set-down.ts#askedOff`: the writer's `onRequest` flag, a request in the
 line, or one in its reason; older rows by their words) holds the summary of its day, whatever
-the summary says, and is never offered back.
+the summary says. One of any date holds the summary of a day whose teller may have opened it by
+recall: recall records every such opening, whoever asked (`noteAskedOffOpened`: session, night or
+not, when; never the line), and one that can't be told holds. It is never offered back, and is not
+in the wake's "Set down from my page last night".
 
 **The wake as its reader read it (WK3, 2026-11-09; working default, lightly held).** From a
 counterpart's own feedback on five mornings of its shaped wake. **[A]** "N due today, shown

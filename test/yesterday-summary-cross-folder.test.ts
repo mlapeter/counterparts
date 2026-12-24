@@ -34,6 +34,7 @@ import type { ScopeMode, ScopeVerdict } from "../src/adapters/scopes.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { DAY_SUMMARY_HELD_EVENT, YESTERDAY_SUMMARY_WORDS } from "../src/core/handoff/last-here.js";
 import { SELF_TUNABLES } from "../src/core/self/tunables.js";
+import { noteAskedOffOpened } from "../src/core/self/set-down.js";
 import { SELF_PAGE_WRITER_EVENT, dayIsEmpty } from "../src/core/self/writer.js";
 
 const HOUR = 3_600_000;
@@ -773,6 +774,80 @@ describe("a line taken off the self page at night", () => {
     expect(read).not.toContain(old);
     expect(summaryLed(sessionStart(c))).toBe(true);
   });
+
+  const OFF = "The greenhouse goes to Wren in May.";
+  const PARAPHRASE = "A full day: the beans went in, and Wren's glasshouse, due this spring, came on.";
+  const doors: [string, (old: string) => Row, boolean][] = [
+    ["by its id", (old) => ({ ids: [old] }), true],
+    ["in the list of lines set down", () => ({ handle: "set down" }), true],
+    ["by a question", () => ({ question: "greenhouse Wren May", mode: "facts" }), true],
+    ["another memory's id", () => ({ ids: ["mem_000000000000"] }), false],
+  ];
+  for (const [how, ask, opens] of doors) {
+    test(`day's end opened something by recall (${how}) and told the day in other words: ${opens ? "held, the older line having been asked off" : "shown"}`, async () => {
+      const { c, old, own } = await olderLine(OFF, "the owner asked me to take it off");
+      clock = at(D2, 5);
+      const s = new McpServer({ counterpart: c, session: NIGHT, scope: HERE, registryDir: join(root, "registry"), now: () => clock, env: { COUNTERPARTS_NIGHT_CHILD: "writer", COUNTERPARTS_NIGHT_RUN: "nrn_open" } });
+      await s.call("dream", { phase: "writer", session: NIGHT });
+      clock += 1000;
+      const got = JSON.stringify((await s.call("recall", ask(old))).structuredContent);
+      expect(got.includes(old)).toBe(opens);
+      clock += 1000;
+      await s.call("self_page", { session: NIGHT, summary: PARAPHRASE, summaryCites: [own] });
+      expect(swapSummary(sessionStart(c), PARAPHRASE)).toBe(!opens);
+      expect(why(c)).toEqual(opens ? ["set-down"] : []);
+      // What is kept says that one was opened, not which.
+      expect(c.store.getMeta("self.asked_off.opened") ?? "").not.toContain(old);
+    });
+  }
+
+  test("an older line nobody asked off may be opened and told in other words: shown", async () => {
+    const { c, old, own } = await olderLine(OFF);
+    const s = new McpServer({ counterpart: c, session: NIGHT, scope: HERE, registryDir: join(root, "registry"), now: () => clock });
+    await s.call("recall", { ids: [old] });
+    await daysEnd(c, { summary: PARAPHRASE, summaryCites: [own] });
+    expect(swapSummary(sessionStart(c), PARAPHRASE)).toBe(true);
+  });
+
+  test("who opened it: another known session, or a night before this one, doesn't hold the day; an unknown one since the night was claimed does", async () => {
+    const { c, old, own } = await olderLine(OFF, "the owner asked me to take it off");
+    const tell = (): boolean => {
+      c.recordPageWriterRun({ about: D1, mode: "session", outcome: "nothing-to-say", summary: PARAPHRASE, summaryCites: [own], session: NIGHT });
+      return swapSummary(sessionStart(c), PARAPHRASE);
+    };
+    noteAskedOffOpened(c.store, old, { session: "", night: true, at: at(D1, 5) });
+    clock = at(D2, 5);
+    c.recordPageWriterRun({ about: D1, mode: "session", outcome: "asked", session: NIGHT });
+    noteAskedOffOpened(c.store, old, { session: S2, night: false, at: at(D2, 5) + 1 });
+    clock = at(D2, 5) + 2;
+    expect(tell()).toBe(true);
+    noteAskedOffOpened(c.store, old, { session: "", night: false, at: at(D2, 5) + 3 });
+    clock = at(D2, 6);
+    expect(tell()).toBe(false);
+  });
+
+  test("the record of openings won't read: held", async () => {
+    const { c, own } = await olderLine(OFF, "the owner asked me to take it off");
+    await daysEnd(c, { summary: PARAPHRASE, summaryCites: [own] });
+    expect(swapSummary(sessionStart(c), PARAPHRASE)).toBe(true);
+    c.store.setMeta("self.asked_off.opened", "{not json");
+    c.recordPageWriterRun({ about: D1, mode: "session", outcome: "nothing-to-say", summary: PARAPHRASE, summaryCites: [own], session: NIGHT });
+    expect(swapSummary(sessionStart(c), PARAPHRASE)).toBe(false);
+  });
+
+  for (const fails of [true, false]) {
+    test(`an opening ${fails ? "that couldn't be written down: held, though the record reads again after" : "of nothing asked off, the same way: shown"}`, async () => {
+      const { c, old, own } = await olderLine(OFF, fails ? "the owner asked me to take it off" : "room");
+      clock = at(D2, 5);
+      const s = new McpServer({ counterpart: c, session: NIGHT, scope: HERE, registryDir: join(root, "registry"), now: () => clock, env: { COUNTERPARTS_NIGHT_CHILD: "writer", COUNTERPARTS_NIGHT_RUN: "nrn_unwritten" } });
+      await s.call("dream", { phase: "writer", session: NIGHT });
+      c.store.setMeta("self.asked_off.opened", "{not json");
+      await s.call("recall", { ids: [old] });
+      c.store.setMeta("self.asked_off.opened", "[]");
+      expect((await s.call("self_page", { session: NIGHT, summary: PARAPHRASE, summaryCites: [own] })).structuredContent["summary"]).toMatchObject({ kept: true });
+      expect(swapSummary(sessionStart(c), PARAPHRASE)).toBe(!fails);
+    });
+  }
 
   test("a line back on the page word for word is no longer set down: the summary may say it", async () => {
     const OLD = "The greenhouse goes to Wren in May.";

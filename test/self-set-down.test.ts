@@ -23,13 +23,16 @@ import { join } from "node:path";
 
 import { runNight } from "../src/adapters/claude-code/index.js";
 import type { NightAnswer } from "../src/adapters/claude-code/index.js";
+import { ClaudeCodeAdapter } from "../src/adapters/claude-code/hooks.js";
+import type { HookInput } from "../src/adapters/claude-code/hooks.js";
+import type { ScopeVerdict } from "../src/adapters/scopes.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { NIGHT_LISTS_EVENT } from "../src/adapters/mcp/server-self-tools.js";
 import type { ToolResult } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import type { Seat, SeatAct, SeatAsk } from "../src/core/counterpart.js";
 import { SELF_TUNABLES, pageWriterNight } from "../src/core/self/index.js";
-import { SET_DOWN_BACK_EVENT, SET_DOWN_EVENT, SET_DOWN_META, SET_DOWN_TAG, UNNAMED_WHY, UNSURE_WHY, diffSetDowns, isQuoted, isSetDown, readSetDowns, recordSetDowns, setDownsNamedLines, setDownsTouched } from "../src/core/self/set-down.js";
+import { SET_DOWN_BACK_EVENT, SET_DOWN_EVENT, SET_DOWN_META, SET_DOWN_TAG, UNNAMED_WHY, UNSURE_WHY, askedOff, diffSetDowns, isQuoted, isSetDown, readSetDowns, recordSetDowns, setDownsNamedLines, setDownsTouched } from "../src/core/self/set-down.js";
 import type { SetDownVerdict } from "../src/core/self/set-down.js";
 import { SET_DOWN_LIMITS, WAKE_SHAPE_KEY } from "../src/core/self/tunables.js";
 
@@ -381,6 +384,58 @@ describe("a night that rewrites the page", () => {
     }
   });
 
+  for (const [what, both, expected] of [
+    ["beside another line: only the other is told, and it isn't counted", true, 'Set down from my page last night: "Kiln logs wander: check, then mend the log." (recall "set down")'],
+    ["the only line: nothing is said", false, null],
+  ] as const) {
+    test(`a line somebody asked off isn't read back the next morning, through the real session start (${what})`, async () => {
+      let now = Date.parse("2026-11-08T07:00:00Z");
+      const at = (): number => now;
+      const { core } = setUp(at);
+      const asked = { line: "Form isn't a closing step.", why: "room", onRequest: true };
+      const other = { line: "Kiln logs wander: check, then mend the log.", why: "no longer lived" };
+      const down = both ? [asked, other] : [asked];
+      await night(
+        seat(
+          {
+            writer: async (_ask, s) => {
+              const r = await s.call("dream", { phase: "writer", session: SESSION });
+              const body = down.reduce((b, d) => b.replace(`- ${d.line}\n`, ""), PAGE);
+              const w = sc(await s.call("self_page", { body, reason: "day's end", session: SESSION, ifVersion: sc(r)["ifVersion"], setDown: down }));
+              expect(String(w["setDown"])).toContain(`Set down ${String(down.length)} line`);
+            },
+            reflection: reflectionAct(core, "## Core\n\nI say what I do not know before I guess. I keep my word small and keep it.", []),
+          },
+          at,
+        ),
+        "nrn_asked",
+        at,
+      );
+      now += DAY_MS;
+      const c = open(at);
+      try {
+        const date = new Date(now).toISOString().slice(0, 10);
+        c.store.advanceClock(date);
+        c.rebrief({ budgetBytes: BUDGET, at: date });
+        const adapter = new ClaudeCodeAdapter({
+          counterpart: c,
+          config: { dataDir: dir, injectionBudgetBytes: BUDGET },
+          now: at,
+          scope: { mode: "on", matched: "/proj", entry: null } as ScopeVerdict,
+          command: "/bin/true",
+          args: ["runner"],
+          spawner: () => ({ pid: 4242 }),
+        });
+        const out = adapter.sessionStart({ sessionId: "s-morning", scope: "/proj", at: date } as HookInput);
+        expect(out.ok).toBe(true);
+        expect(out.injection.split("\n").filter((l) => l.startsWith("Set down from my page"))).toEqual(expected === null ? [] : [expected]);
+        expect(out.injection).not.toContain("closing step");
+      } finally {
+        c.close();
+      }
+    });
+  }
+
   test("the way back: a set-down life touched since is named to day's end by section, id and count, never its words, and recall opens it (2026-12-23); brought back, it is said, and recall marks it on the page again; the next night's wake doesn't tell the old night's", async () => {
     let now = Date.parse("2026-11-08T07:00:00Z");
     const at = (): number => now;
@@ -485,6 +540,21 @@ describe("a night that rewrites the page", () => {
     } finally {
       c.close();
     }
+  });
+
+  test("a reason that says somebody asked: the obvious wordings; the page's length, a ruling or room aren't one", () => {
+    const off = (why: string): boolean => askedOff({ line: "I sow in rows.", why, named: true });
+    for (const why of ["asked off", "Mike asked me to take it off", "told me to take it off", "Mike said to drop it", "per Mike", "Per Wren's note", "Wren requested it", "asked for a shorter page, and to drop this"]) expect([why, off(why)]).toEqual([why, true]);
+    for (const why of ["room", "no longer lived", "retired by the newer ruling", "one lesson per line", "told in Lately now", "asked for shorter pages", "room; Mike wanted a shorter page."]) expect([why, off(why)]).toEqual([why, false]);
+  });
+
+  test("called a rewording, as somebody asked: recorded as set down; a plain rewording, or a fold that quotes the page, still isn't", () => {
+    const before = "## Lately\n\nI sow in rows by the fence.";
+    const after = "## Lately\n\nI plant in lines near the hedge.";
+    const outcome = (why: string): string | undefined => diffSetDowns(before, after, [{ line: "I sow in rows by the fence.", why }]).verdicts[0]?.outcome;
+    expect(outcome("Reworded, as Mike asked")).toBe("named");
+    expect(outcome("reworded")).toBe("reworded");
+    expect(outcome('folded into "Mike asked for a hedge"')).toBe("folded");
   });
 
   test("a page held past its room and kept at the run's end still names what it set down", () => {

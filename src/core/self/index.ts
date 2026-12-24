@@ -209,7 +209,7 @@ import type { SelfTunables } from "./tunables.js";
 import { calendarDate } from "./calendar.js";
 import { daySpan, isDay, yearOf } from "../time.js";
 import { markWakeBehind } from "./behind.js";
-import { recordSetDowns, setDownHolds, setDownsTouched } from "./set-down.js";
+import { openedAskedOff, recordSetDowns, setDownHolds, setDownsTouched } from "./set-down.js";
 import { PAGE_CORE_HEADING, claimKey, coreBytes, coreClaims, cutSentences, pageClaims } from "./page.js";
 import { pendingKeys } from "./mentions.js";
 import type { SetDownNamed, SetDownRecord, SetDownTouched } from "./set-down.js";
@@ -3147,11 +3147,12 @@ export class Self {
     /** Day's end's day summary (2026-10-23, lane D2), and the memory ids it rests on. */
     summary?: string;
     summaryCites?: readonly string[];
-    /** The writer cited a set-down line, or an earlier row found the summary not apart: never marked. */
+    /** The writer cited a set-down line, may have opened one asked off, or an earlier row found the summary not apart: never marked. */
     drewOnSetDown?: boolean;
   }): boolean {
     const summary = (run.summary ?? "").trim();
-    const apart = summary.length > 0 && run.drewOnSetDown !== true && setDownHolds(this.store, run.about, summary) === null;
+    const claimed = summary.length === 0 ? 0 : (this.pageWriterRuns({ about: run.about }).find((r) => r.outcome === "asked")?.at ?? 0);
+    const apart = summary.length > 0 && run.drewOnSetDown !== true && !openedAskedOff(this.store, run.session ?? "", claimed) && setDownHolds(this.store, run.about, summary) === null;
     const day = run.day ?? this.store.livedDay();
     const payload = {
       about: run.about,

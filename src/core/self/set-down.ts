@@ -306,7 +306,9 @@ export function diffSetDowns(before: string, after: string, named: readonly SetD
     if (n !== undefined) {
       used.add(at);
       const why = n.why.replace(/\s+/g, " ").trim();
-      const account = n.onRequest === true ? "set down" : accountOf(why);
+      const said = accountOf(why);
+      // Asked for, it is a set-down even called a rewording. "Folded into" quotes the page, so only the flag counts there.
+      const account = n.onRequest === true || (said === "reworded" && saysAsked(why)) ? "set down" : said;
       verdicts.push({
         ...base,
         outcome: account === "folded" ? "folded" : account === "reworded" ? "reworded" : "named",
@@ -471,8 +473,13 @@ export function intactSetDowns(store: Store, from: string): ReadonlySet<string> 
   return new Set([...lines, ...[...skills].filter((id) => named.has(id))]);
 }
 
-/** A reason that says somebody asked. A confidence has its own test (`confided.ts`). */
-const ASKED = /\b(?:ask|request|want)(?:s|ed|ing)?\b/i;
+/**
+ * A reason that says somebody asked ("as Mike asked", "told me to take it off", "said to drop it", "per Wren"); one
+ * that ends on asking for a shorter page is about the page. Only the obvious English: the flag is what says it.
+ */
+const ASKED = /\b(?:ask|request|want)(?:s|ed|ing)?\b(?! (?:for )?(?:a )?(?:shorter|smaller|tighter) pages?\W*$)|\b(?:told|tells?) (?:me|us) (?:not )?to\b|\bsa(?:id|ys) (?:not )?to\b/i;
+const PER_SOMEBODY = /\b[Pp]er (?:the owner|his|her|their|[A-Z])/;
+const saysAsked = (why: string): boolean => ASKED.test(why) || PER_SOMEBODY.test(why);
 
 /**
  * DID SOMEBODY ASK FOR THIS LINE TO GO: the writer's flag, a request in the line
@@ -480,7 +487,41 @@ const ASKED = /\b(?:ask|request|want)(?:s|ed|ing)?\b/i;
  * day's summary with no comparison of words, and is never offered back.
  */
 export function askedOff(f: Pick<SetDownFacts, "line" | "lines" | "why" | "named" | "onRequest">): boolean {
-  return f.onRequest === true || [f.line, ...(f.lines ?? [])].some(soundsConfided) || (f.named && (ASKED.test(f.why) || soundsConfided(f.why)));
+  return f.onRequest === true || [f.line, ...(f.lines ?? [])].some(soundsConfided) || (f.named && (saysAsked(f.why) || soundsConfided(f.why)));
+}
+
+/** The store meta key: each time recall handed anybody a line somebody asked off, newest first (`noteAskedOffOpened`). */
+const ASKED_OFF_OPENED_KEY = "self.asked_off.opened";
+const OPENINGS_KEPT = 100;
+/** By which session ("" unknown), whether a night was reading, and when. Never the line or its id. */
+interface Opening {
+  readonly session: string;
+  readonly night: boolean;
+  readonly at: number;
+}
+const openings = (store: Store): Opening[] => JSON.parse(store.getMeta(ASKED_OFF_OPENED_KEY) ?? "[]") as Opening[];
+
+/** Note it when what recall is about to hand over (`shown`, the whole answer) holds a line somebody asked off, of any date. Throws when it can't. */
+export function noteAskedOffOpened(store: Store, shown: string, by: Opening): void {
+  const asked = [...new Set(shown.match(/\bmem_[0-9a-f]+/g))].some((id) => {
+    const row = store.row(id);
+    const f = row === undefined ? null : factsOn(row);
+    return f !== null && askedOff(f);
+  });
+  if (asked) store.setMeta(ASKED_OFF_OPENED_KEY, JSON.stringify([by, ...openings(store)].slice(0, OPENINGS_KEPT)));
+}
+
+/**
+ * MAY WHOEVER TOLD THIS DAY HAVE OPENED A LINE SOMEBODY ASKED OFF: its session
+ * ever did, or, since the night was claimed (`since`), a night did, or somebody
+ * unknown (anybody, when the teller is). A record that won't read: yes.
+ */
+export function openedAskedOff(store: Store, session: string, since: number): boolean {
+  try {
+    return openings(store).some((o) => (session !== "" && o.session === session) || (o.at >= since && (o.night || o.session === "" || session === "")));
+  } catch {
+    return true;
+  }
 }
 
 /** This many of a line's content words in a row, found in a summary, repeat it (all of a shorter line's). */

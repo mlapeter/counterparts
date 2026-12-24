@@ -1182,7 +1182,7 @@ function summaryRow(server: McpServer, claimedSession: string | null, told: DayS
   } catch {
     run = "";
   }
-  return { summary: told.text, summaryCites: told.cites, drewOnSetDown: told.setDown.length > 0, ...(session === "" ? {} : { session }), ...(run === "" ? {} : { run }) };
+  return { summary: told.text, summaryCites: told.cites, drewOnSetDown: told.setDown.length > 0 || server["askedOffUnknown"], ...(session === "" ? {} : { session }), ...(run === "" ? {} : { run }) };
 }
 
 /** What `daysEndAlone` writes as the row's detail, and how `daysEndStood` knows its row. */
