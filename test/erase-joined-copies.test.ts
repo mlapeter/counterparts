@@ -14,15 +14,17 @@ import { join } from "node:path";
 import { run } from "../src/adapters/cli/index.js";
 import type { Io } from "../src/adapters/cli/index.js";
 import { planRemoval, sweepHeldRemovals } from "../src/adapters/cli/removal.js";
+import { copiesLeftFindings } from "../src/adapters/claude-code/doctor.js";
 import { runOnce } from "../src/adapters/claude-code/bin/runner.js";
 import { CLAUDE_AI_HOST } from "../src/adapters/hosts.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
 import type { SpawnPlan } from "../src/adapters/spawn.js";
+import { PERSON_CARD_PREFIX, cardRecord } from "../src/core/person-card.js";
 import { heldList, holdForRemoval, releaseHold } from "../src/core/removal-hold.js";
 import { runDedup } from "../src/core/sleep/dedup.js";
 import { MERGE_RECORD_PREFIX } from "../src/core/sleep/tunables.js";
-import { EXACT_JOIN, JOINED_REASON, JOIN_RECORD_PREFIX, exactCopiesOf, otherWordsOf } from "../src/core/store/joined-copies.js";
+import { EXACT_JOIN, JOINED_REASON, JOIN_RECORD_PREFIX, copiesLeftBehind, exactCopiesOf, otherWordsOf } from "../src/core/store/joined-copies.js";
 import { REMOVAL_HOLD_MS, Store, hashText } from "../src/core/store/index.js";
 import { MERGED_ARCHIVE_REASON, chaseRemoved } from "../src/core/store/owner-op-seam.js";
 
@@ -126,6 +128,17 @@ async function expectAllGone(ids: string[]): Promise<void> {
     expect(peek((s) => planRemoval(s, id).reason)).toBe("already-removed");
   }
 }
+/** An erase as an older build made it: the one memory, and not its copies. */
+async function eraseAsBefore(id: string): Promise<void> {
+  const records = use((s) => {
+    const all = [...s.metaWithPrefix(JOIN_RECORD_PREFIX)];
+    for (const [k] of all) s.setMeta(k, "{}");
+    return all;
+  });
+  await cli(["remove", id, "--confirm"], id);
+  use((s) => s.setMetaMany(records));
+}
+
 describe("an exact copy joined to the memory goes with it", () => {
   test("the spellings here are the ones the night and the seam use", () => {
     expect(JOIN_RECORD_PREFIX).toBe(MERGE_RECORD_PREFIX);
@@ -234,6 +247,18 @@ describe("an exact copy joined to the memory goes with it", () => {
   });
 });
 
+test("each copy passes through the cards' own forgetting: its id leaves their records", async () => {
+  const { main, copies } = await joined(A, B);
+  use((s) => {
+    const best = [main, ...copies].map((id) => ({ id, hash: hashText(WORDS) }));
+    s.setMeta(`${PERSON_CARD_PREFIX}mem_someone`, JSON.stringify({ ...cardRecord(s, "mem_someone"), read: [main, ...copies], doubt: [main, ...copies], best }));
+  });
+  await cli(["remove", main, "--confirm"], main);
+  const kept = peek((s) => s.getMeta(`${PERSON_CARD_PREFIX}mem_someone`)) ?? "";
+  expect(kept).not.toBe("");
+  for (const x of [main, ...copies, hashText(WORDS)]) expect(kept).not.toContain(x);
+});
+
 describe("what stays, and is named", () => {
   test("erasing the archived copy alone leaves the one that stands, and says so", async () => {
     const { main, copies } = await joined(A, B);
@@ -249,6 +274,7 @@ describe("what stays, and is named", () => {
     const said = await cli(["remove", main, "--confirm"], main);
     expect(said).toContain("A memory once joined to this one is still here: ");
     expect(peek((s) => s.row(copies[0]!)?.body)).toContain("ladles");
+    expect(peek(copiesLeftBehind)).toEqual([{ id: copies[0]!, of: main, exact: false }]);
   });
 
   test("a copy taken out of the join stays, and is named as the same words", async () => {
@@ -292,6 +318,8 @@ describe("what stays, and is named", () => {
       const out = sweepHeldRemovals(s, { now: s.pendingHolds()[0]!.at + REMOVAL_HOLD_MS + 1 });
       expect(out.erased.map((e) => e.id)).toEqual([main]);
       expect(s.row(copies[0]!)?.body).toBe(WORDS);
+      // Kept on purpose: never counted as one an erase should have taken.
+      expect(copiesLeftBehind(s)).toEqual([{ id: copies[0]!, of: main, exact: false }]);
     });
   });
 
@@ -316,5 +344,25 @@ describe("what stays, and is named", () => {
     const r = sc(await s.call("remember", { remove: { id: a } }))["remove"] as Record<string, unknown>;
     expect(String(r["note"])).toContain(`that memory is still here: "${WORDS}" (${b})`);
     expect(s.counterpart.store.isHeld(b)).toBe(false);
+  });
+});
+
+describe("copies an earlier erase left", () => {
+  test("found by the join's record, counted and named by the doctor and the console, and not removed", async () => {
+    const { main, copies } = await joined(A, B);
+    expect(peek(copiesLeftFindings)).toEqual([]);
+    await eraseAsBefore(main);
+    expect(peek(copiesLeftBehind)).toEqual([{ id: copies[0]!, of: main, exact: true }]);
+    const f = peek(copiesLeftFindings)[0]!;
+    expect(f.data).toEqual({ exact: 1, maybe: 0 });
+    expect(JSON.stringify(f)).toContain(copies[0]!);
+    expect(JSON.stringify(f)).not.toContain(MARK);
+    const other = await save(A, OTHER);
+    const said = await cli(["remove", other, "--confirm"], other);
+    expect(said).toContain(`1 copy left by earlier ones — ${copies[0]!} (exact)`);
+    expect(peek((s) => s.row(copies[0]!)?.body)).toBe(WORDS);
+    // The person's own word removes it, by the ordinary door.
+    await cli(["remove", copies[0]!, "--confirm"], copies[0]!);
+    await expectAllGone([main, ...copies]);
   });
 });

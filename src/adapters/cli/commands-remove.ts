@@ -5,6 +5,7 @@ import { ID_PREFIX, REMOVAL_HOLD_MS, Store, storeExists } from "../../core/store
 // one question. It is an extraction from `planRemoval`, never a second rule.
 import { planRemoval, ownerRemoval, removalRefusal } from "./removal.js";
 import type { RemovalPlan } from "./removal.js";
+import { copiesLeftBehind } from "../../core/store/joined-copies.js";
 import { stillSaid } from "../../core/other-words.js";
 import type { FolderOn } from "../../core/dream/slices.js";
 // The console's shared manners (2026-09-21): is there a person here, ask them,
@@ -302,6 +303,9 @@ function removeOne(
     io.out(`  left on purpose (not a failure — this removal was never entitled to it): ${outcome.leftAlone.join(", ") || "nothing"}`);
     if (said !== null) io.out(`  still here: ${said} Each can be removed by its own id.`);
     io.out(`  removal record: ${outcome.notes.length} stages appended`);
+    // Copies an EARLIER erase left, only when there are any: counted and named, not touched.
+    const left = copiesLeftBehind(store);
+    if (left.length > 0) io.out(`  not part of this removal: ${left.length} ${left.length === 1 ? "copy" : "copies"} left by earlier ones — ${left.map((c) => `${c.id} (${c.exact ? "exact" : "may be a copy"})`).join(", ")}`);
     // Only when it is mentioned somewhere: the block a script reads stays byte for byte for a memory nothing mentions.
     const elsewhere = mentionCount(replan.mentions) === 0 ? null : mentionWords(replan.mentions, { cut: flags["now"] === true, ask: `Run \`counterparts remove ${targetId} --now\``, nightRuns: dreamsRun(store) });
     if (elsewhere !== null) io.out(`  ${elsewhere}`);

@@ -143,6 +143,7 @@ import {
 import type { UpdateSwitch } from "../update-check.js";
 import type { Finding } from "./doctor-finding.js";
 import { overdueHolds } from "../../core/removal-hold.js";
+import { copiesLeftBehind } from "../../core/store/joined-copies.js";
 import { checkoutFindings } from "./doctor-checkout.js";
 import type { CheckoutReading } from "./doctor-checkout.js";
 import { openFindings, journalFindings, journalCopyFindings, chapterSummaryFindings, openItemsFindings } from "./doctor-open.js";
@@ -2247,6 +2248,37 @@ export function overdueDeletionFindings(store: Store, now: number = store.now())
 }
 
 /**
+ * COPIES AN EARLIER ERASE LEFT (2026-12-23), silent at none: until then an erase took one memory and not the exact
+ * copy the night had joined to it. Amber while an exact one is left; only named (green) when the store can't show it
+ * is the same words, since it may be a memory the person means to keep. Nothing here removes one. Ids only.
+ */
+export function copiesLeftFindings(store: Store): Finding[] {
+  let left: ReturnType<typeof copiesLeftBehind>;
+  try {
+    left = copiesLeftBehind(store);
+  } catch {
+    return [];
+  }
+  if (left.length === 0) return [];
+  const exact = left.filter((c) => c.exact).map((c) => c.id);
+  const maybe = left.filter((c) => !c.exact).map((c) => c.id);
+  const say = [
+    exact.length === 0 ? null : `${String(exact.length)} exact ${exact.length === 1 ? "copy" : "copies"} of ${exact.length === 1 ? "an erased memory is" : "erased memories are"} still here: ${exact.join(", ")}`,
+    maybe.length === 0 ? null : `${String(maybe.length)} ${maybe.length === 1 ? "memory" : "memories"} once joined to an erased one may be a copy of it: ${maybe.join(", ")}`,
+  ].filter((x) => x !== null);
+  return [
+    finding(
+      "copies-left",
+      exact.length > 0 ? "amber" : "green",
+      "Copies left",
+      say.join("; "),
+      `Look at one with \`counterparts remove <id>\`, which shows what would go and changes nothing; add --confirm to erase it.`,
+      { exact: exact.length, maybe: maybe.length },
+    ),
+  ];
+}
+
+/**
  * WRITE FIELDS (v12, 2026-10-03), informational, never amber or red: of the
  * memories written since the v12 upgrade by a door that takes the writer's
  * three fields — `note`, `session_end` (write-ups included) and a dream's
@@ -3751,6 +3783,8 @@ export function doctorFindings(input: DoctorInput): Finding[] {
     ...(input.budgetMs !== undefined ? [] : [["log", (): Finding[] => logFindings(input)] as const]),
     // HD1 (ROADMAP 11:55): a chat's delete more than 48 h past its erase. One grouped read; silent at none.
     ["deletions-overdue", () => overdueDeletionFindings(store)],
+    // 2026-12-23: copies that outlived an earlier erase. One read of the tombstones; silent at none.
+    ["copies-left", () => copiesLeftFindings(store)],
     // B3's week: one bounded read of the newest `remember.prune` row. Folds into
     // `Background` while green.
     ["retention", () => retentionFindings(input, store)],

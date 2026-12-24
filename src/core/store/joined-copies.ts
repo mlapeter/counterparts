@@ -151,3 +151,37 @@ export function otherWordsOf(store: Store, id: string, taken: readonly string[])
   for (const x of writtenFrom(store, [id, ...taken])) add(x, "source");
   return [...out].map(([x, how]) => ({ id: x, how }));
 }
+
+export interface LeftCopy {
+  readonly id: string;
+  /** The erased memory it was joined to, through a chain of joins too. */
+  readonly of: string;
+  /** Exact when joined, still joined, shown unchanged since, and not brought back by an undo. False: it may hold the same words. */
+  readonly exact: boolean;
+}
+
+/**
+ * COPIES AN EARLIER ERASE LEFT: joined to a memory that is erased now, and still here. Named, never removed
+ * here.
+ */
+export function copiesLeftBehind(store: Store): LeftCopy[] {
+  const erased = new Set(store.tombstones().map((t) => t.id));
+  if (erased.size === 0) return [];
+  const denied = new Set(store.deniedIds());
+  const joins = joinsOf(store["ops"].all<{ key: string; value: string }>(`${RECORDS} ORDER BY key`));
+  const into = new Map<string, Join[]>();
+  for (const j of joins) into.set(j.into, [...(into.get(j.into) ?? []), j]);
+  const out = new Map<string, LeftCopy>();
+  const walk = (at: string, of: string, exact: boolean): void => {
+    for (const j of into.get(at) ?? []) {
+      if (out.has(j.id) || erased.has(j.id) || j.id === of) continue;
+      const row = store.row(j.id);
+      if (!stands(row, denied)) continue;
+      const same = exact && j.exact && stillJoined(row) && unchangedSince(store, row, j) && !broughtBack(store, j.id);
+      out.set(j.id, { id: j.id, of, exact: same });
+      walk(j.id, of, same);
+    }
+  };
+  for (const id of erased) walk(id, id, true);
+  return [...out.values()];
+}
