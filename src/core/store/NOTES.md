@@ -1083,9 +1083,9 @@ per store, at a sweep (`cli/removal.ts#removeCopiesLeftOnce`, latched in meta by
 **A night's merge or summary is another matter: named, not taken** (2026-12-23,
 `core/other-words.ts`). Its originals stay live on purpose, their words differ, and
 each may say more. So deleting the merge, or one of its originals, says at the
-delete what is still here, by title and id, three at most and the rest counted. One
-in a folder switched off, or told in confidence or covered by a later request, is
-only counted. "Gone from our backups" is left out while any of them stands.
+delete what is still here, by title and id, three at most and the rest by id. One
+in a folder switched off, or told in confidence or covered by a later request, has
+its id, no title and no reason. "Gone from our backups" is left out while any of them stands.
 
 **`content_hash` is `hashText(body)` now**, one definition across both tables,
 where it used to address the whole serialized document. Two consequences worth

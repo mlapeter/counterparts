@@ -4,10 +4,11 @@
  * leaves it. Nothing here takes any of those along: the words differ, and each may say more. A delete's answer, in
  * chat and at the console, says they're there, so the person can decide about them in the same conversation.
  *
- * NAMED, OR ONLY COUNTED. A title is given with its id, a few at most. One in a folder that is switched off, or one
- * told in confidence or that a later request may cover (`confided.ts`), is only counted, with no title and no id.
+ * NAMED, OR NOT. A title is given with its id, three at most; the rest by id, ten at most. One in a folder that is
+ * switched off, or told in confidence or that a later request may cover (`confided.ts`), has its id and no title, and
+ * the answer doesn't say why: always the same words, whichever it was.
  *
- * Reads only. Never throws: a store that won't answer counts everything and names nothing.
+ * Reads only. Never throws: a store that won't answer names nothing.
  */
 import { Confidences, soundsConfided, tellingWords } from "./confided.js";
 import type { FolderOn } from "./dream/slices.js";
@@ -15,18 +16,23 @@ import { memoryClosedTo } from "./dream/slices.js";
 import { CardChecks, Requests, aboutWhom, confidenceRow, ownerWords, wordsOf } from "./person-card.js";
 import { heldTitle } from "./removal-hold.js";
 import type { MemoryRow, Store } from "./store/index.js";
+import { stemTerm } from "./store/stem.js";
 import { otherWordsOf, writtenFrom } from "./store/joined-copies.js";
 import type { OtherWords } from "./store/joined-copies.js";
 
 /** Named at most, of each kind; the rest are counted. */
 export const NAMED_AT_MOST = 3;
+/** Given by id only, at most, of each kind. */
+export const IDS_AT_MOST = 10;
 
 export interface StillSaid {
   /** The sentences, or null when nothing else says it. */
   readonly said: string | null;
   readonly named: readonly { readonly id: string; readonly title: string; readonly how: OtherWords["how"] }[];
-  /** Still here too, and not named. */
-  readonly unnamed: number;
+  /** Still here too, past the few named: their ids. */
+  readonly more: readonly string[];
+  /** Still here, and not to be named, opened or described: their ids. */
+  readonly unnamed: readonly string[];
 }
 
 export interface StillSaidOptions {
@@ -36,7 +42,7 @@ export interface StillSaidOptions {
   readonly here?: string;
 }
 
-const NOTHING: StillSaid = { said: null, named: [], unnamed: 0 };
+const NOTHING: StillSaid = { said: null, named: [], more: [], unnamed: [] };
 
 /** What still says what `id` says, once it and its exact copies (`taken`) are gone. Asked while its words can be read. */
 export function stillSaid(store: Store, id: string, taken: readonly string[], opts: StillSaidOptions = {}): StillSaid {
@@ -49,6 +55,8 @@ export function stillSaid(store: Store, id: string, taken: readonly string[], op
     hidden = () => true;
   }
   const named: { id: string; title: string; how: OtherWords["how"] }[] = [];
+  const more: string[] = [];
+  const unnamed: string[] = [];
   const parts: string[] = [];
   for (const how of ["source", "made-from", "same", "joined"] as const) {
     const all = others.filter((o) => o.how === how);
@@ -59,12 +67,18 @@ export function stillSaid(store: Store, id: string, taken: readonly string[], op
       return [{ id: o.id, title: heldTitle(row), how }];
     });
     const few = open.slice(0, NAMED_AT_MOST);
+    const past = open.slice(NAMED_AT_MOST).map((o) => o.id);
+    const shut = all.filter((o) => !open.some((x) => x.id === o.id)).map((o) => o.id);
     named.push(...few);
-    parts.push(`${lead(how, all.length, writtenFrom(store, [id, ...taken]).length)}${list(few, open.length - few.length, all.length - open.length)}.`);
+    more.push(...past);
+    unnamed.push(...shut);
+    parts.push(`${lead(how, all.length, writtenFrom(store, [id, ...taken]).length)}: ${list(few, past, shut)}.`);
+    // Deleting that one takes more than what this one said.
+    if (how === "made-from" && all.some((o) => writtenFrom(store, [o.id]).length > 1)) parts.push(`${all.length === 1 ? "It also holds" : "They also hold"} what came from other memories, and that would go too.`);
   }
   const one = others.length === 1;
   parts.push(one ? "It may say the same thing or more." : "They may say the same thing or more.");
-  return { said: parts.join(" "), named, unnamed: others.length - named.length };
+  return { said: parts.join(" "), named, more, unnamed };
 }
 
 function lead(how: OtherWords["how"], n: number, of: number): string {
@@ -82,13 +96,12 @@ function lead(how: OtherWords["how"], n: number, of: number): string {
   }
 }
 
-function list(few: readonly { id: string; title: string }[], more: number, hidden: number): string {
-  const why = "in a folder that is switched off, or told in confidence";
-  if (few.length === 0) return `, but not named here (${why})`;
+function list(few: readonly { id: string; title: string }[], past: readonly string[], shut: readonly string[]): string {
+  const ids = (l: readonly string[]): string => `(${l.slice(0, IDS_AT_MOST).join(", ")}${l.length > IDS_AT_MOST ? ` and ${String(l.length - IDS_AT_MOST)} others` : ""})`;
   const items = few.map((f) => `"${f.title}" (${f.id})`);
-  if (more > 0) items.push(`${String(more)} more`);
-  if (hidden > 0) items.push(`${String(hidden)} not named here (${why})`);
-  return items.length < 2 ? `: ${items.join("")}` : `: ${items.slice(0, -1).join(", ")} and ${items.at(-1)!}`;
+  if (past.length > 0) items.push(`${String(past.length)} more ${ids(past)}`);
+  if (shut.length > 0) items.push(`${String(shut.length)} not named here ${ids(shut)}`);
+  return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)!}`;
 }
 
 /** Was this told in confidence, or may something the person said mean it? Errs toward yes. `ids[0]` is the deleted one: when it says so itself, all of them are. */
@@ -101,8 +114,22 @@ function notToName(store: Store, ids: readonly string[]): (row: MemoryRow) => bo
   const about = new Map(ids.map((x) => [x, tellingWords(wordsOf(store.row(x) ?? { title: null, body: "" }), names)]));
   const confidences = new Confidences();
   const requests = new Requests(store, names);
+  // READING A TEXT FOR A CONFIDENCE IS WHAT COSTS (about 50 µs, so near a second at 15,000): one told before all of
+  // these matters only when it says half of what one of them says; a long one told later, when it shares a word.
+  const oldest = Math.min(...ids.slice(1).map((x) => store.row(x)?.created_at ?? 0));
+  const looked = ids.slice(1).map((x) => about.get(x) ?? new Set<string>());
+  const opens = new Set(looked.flatMap((ws) => [...ws].map((w) => w.slice(0, 2))));
+  const shares = (text: string, half: boolean): boolean => {
+    // Only a word that opens like one of theirs is worth its stem.
+    const has = new Set<string>();
+    for (const w of text.toLowerCase().split(/[^\p{L}\p{N}]+/u)) if (opens.has(w.slice(0, 2))) has.add(stemTerm(w));
+    return has.size > 0 && looked.some((ws) => [...ws].filter((w) => has.has(w)).length >= (half ? Math.max(1, ws.size * 0.5) : 1));
+  };
   for (const m of store.memoryTextsForCards()) {
     if (!confidenceRow(m)) continue;
+    const later = (m.created_at ?? m.at) >= oldest;
+    // Up to 600 characters it may be a request that says only "that" (`confided.ts#holdAsk`), sharing no word.
+    if (!(later && m.body.length <= 600) && !shares(wordsOf(m), !later)) continue;
     const own = soundsConfided(wordsOf(m));
     const at = m.created_at ?? m.at;
     requests.add(m, at, own);

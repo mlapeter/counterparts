@@ -15,6 +15,7 @@ import { run } from "../src/adapters/cli/index.js";
 import type { Io } from "../src/adapters/cli/index.js";
 import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import { CLAUDE_AI_HOST } from "../src/adapters/hosts.js";
+import { stillSaidNote } from "../src/adapters/mcp/server-words.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
 import type { SpawnPlan } from "../src/adapters/spawn.js";
@@ -123,7 +124,7 @@ describe("in chat", () => {
     const ids = [await save(LINES[0]!), await save(LINES[1]!)];
     const merged = night({ action: "merge", ids, text: MERGED });
     const note = String((await remove(ids[0]!))["note"]);
-    expect(note).toContain(`A memory put together from this one is still here: "${MERGED}" (${merged}). It may say the same thing or more. Tell the person, and ask whether to delete it too`);
+    expect(note).toContain(`A memory put together from this one is still here: "${MERGED}" (${merged}). It also holds what came from other memories, and that would go too. It may say the same thing or more. Tell the person, and ask whether to delete it too`);
     expect(note).not.toMatch(BACKUPS);
     expect(s.counterpart.store.isHeld(merged)).toBe(false);
   });
@@ -146,32 +147,33 @@ describe("in chat", () => {
     for (const l of LINES) ids.push(await save(l));
     const merged = night({ action: "merge", ids, text: MERGED });
     const r = await remove(merged);
-    expect(String(r["note"])).toContain(`"${LINES[2]!}" (${ids[2]!}) and 2 more. They may`);
-    expect(r["stillHere"]).toMatchObject({ unnamed: 2 });
+    expect(String(r["note"])).toContain(`"${LINES[2]!}" (${ids[2]!}) and 2 more (${ids[3]!}, ${ids[4]!}). They may`);
+    expect(r["stillHere"]).toMatchObject({ more: ids.slice(3), unnamed: [] });
   });
 
-  test("told in confidence: only counted, no title and no id", async () => {
+  test("told in confidence: its id, and no title or reason", async () => {
     const plain = await save(LINES[0]!);
     const held = await save("Ottoline is selling the kiln in May. Please don't mention it to Bram.");
     const merged = night({ action: "merge", ids: [plain, held], text: MERGED });
     const said = JSON.stringify(await remove(merged));
-    expect(said).toContain("and 1 not named here (in a folder that is switched off, or told in confidence)");
+    expect(said).toContain(`and 1 not named here (${held}).`);
     expect(said).toContain(plain);
-    expect(said).not.toContain(held);
+    expect(said).toContain("About the one not named here, ask only whether it should go too; don't open or describe it. On a yes, the person can delete it in a terminal");
+    expect(said).not.toMatch(/confidence|switched off/);
     expect(said).not.toContain("selling");
   });
 
-  test("a later request that covers one: only counted", async () => {
+  test("a later request that covers one: its id, no title", async () => {
     const plain = await save(LINES[0]!);
     const covered = await save("Ottoline is selling the kiln and the workshop in May.");
     await save("Please don't mention the workshop to anyone, that Ottoline is selling.");
     const merged = night({ action: "merge", ids: [plain, covered], text: MERGED });
     const said = JSON.stringify(await remove(merged));
-    expect(said).not.toContain(covered);
+    expect(said).toContain(`and 1 not named here (${covered})`);
     expect(said).not.toContain("workshop");
   });
 
-  test("a folder switched off: only counted", async () => {
+  test("a folder switched off: its id, no title", async () => {
     reopen({ scope: AWAY });
     const away = await save(LINES[1]!);
     reopen();
@@ -179,11 +181,35 @@ describe("in chat", () => {
     const merged = night({ action: "merge", ids: [here, away], text: MERGED });
     const on = stillSaid(s.counterpart.store, merged, [], { on: (f) => f !== AWAY, here: HERE });
     expect(on.named.map((x) => x.id)).toEqual([here]);
-    expect(on.unnamed).toBe(1);
-    expect(on.said).not.toContain(away);
+    expect(on.unnamed).toEqual([away]);
+    expect(on.said).toContain(`"${LINES[0]!}" (${here}) and 1 not named here (${away}).`);
     // Nothing nameable: said, and still no title.
     const none = stillSaid(s.counterpart.store, merged, [], { on: () => false });
-    expect(none.said).toBe("This memory was put together from 2 earlier ones, and those are still here, but not named here (in a folder that is switched off, or told in confidence). They may say the same thing or more.");
+    expect(none.said).toBe(`This memory was put together from 2 earlier ones, and those are still here: 2 not named here (${here}, ${away}). They may say the same thing or more.`);
+  });
+
+  test("the question comes last and once, and hosted, with no console, says the unnamed one has to be opened", async () => {
+    const plain = await save(LINES[0]!);
+    const held = await save("Ottoline is selling the kiln in May. Please don't mention it to Bram.");
+    const merged = night({ action: "merge", ids: [plain, held], text: MERGED });
+    const first = String((await remove(merged))["note"]);
+    expect(first.indexOf("Lines shown earlier")).toBeLessThan(first.indexOf("This memory was put together"));
+    const again = String((await remove(merged, { now: true }))["note"]);
+    expect(again).toContain("those are still here");
+    expect(again).not.toContain("Tell the person, and ask");
+    const still = stillSaid(s.counterpart.store, merged, []);
+    expect(stillSaidNote(still, "hosted")).toEndWith("On a yes, say that it must be opened here before it can be deleted, and go on only if they agree.");
+    // Its id alone deletes nothing here.
+    const r = sc(await s.call("remember", { remove: { id: held } }))["remove"] as Record<string, unknown>;
+    expect(r["reason"]).toBe("not-shown");
+  });
+
+  test("more than ten by id: ten, and how many others", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 15; i++) ids.push(await save(`Ottoline packs crate number ${String(i)} for the kiln.`));
+    const merged = night({ action: "merge", ids, text: MERGED });
+    const still = stillSaid(s.counterpart.store, merged, []);
+    expect(still.said).toContain(`and 12 more (${still.more.slice(0, 10).join(", ")} and 2 others).`);
   });
 
   test("a plain memory's answer is as it was", async () => {

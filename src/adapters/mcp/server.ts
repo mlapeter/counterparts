@@ -2691,16 +2691,17 @@ export class McpServer {
         note: [
           deletedNote(out.title, this.removalOpts.erasedBy ?? "local", still.said !== null),
           copiesNote(out.copies.length),
-          stillSaidNote(still),
           titleCutWords(titlesCut),
           mentionWords(mentioned, { cut: cut !== null && cut.items > 0, here: this.scope, nightRuns: this.counterpart.dreams.setting() !== "off", pageWaits: cut?.pageWaits === true }),
           SHOWN_BEFORE_NOTE,
+          // Last, since it ends on a question; and past the lines about "it", the one deleted.
+          stillSaidNote(still, this.removalOpts.erasedBy ?? "local", out.reason === "already-held" && cutNow),
         ]
           .filter((x): x is string => x !== null)
           .join(" "),
         ...(mentionCount(mentioned) === 0 ? {} : { alsoMentioned: mentionPlaces(mentioned, { here: this.scope }) }),
         ...(out.copies.length === 0 ? {} : { copies: out.copies }),
-        ...(still.said === null ? {} : { stillHere: { named: still.named, unnamed: still.unnamed } }),
+        ...(still.said === null ? {} : { stillHere: { named: still.named, more: still.more, unnamed: still.unnamed } }),
         ...(cut === null ? {} : { cut: { page: cut.page, summaries: cut.summaries, handoffs: cut.handoffs } }),
         ...(titlesCut.chapters + titlesCut.summaries === 0 ? {} : { titlesCut }),
       };

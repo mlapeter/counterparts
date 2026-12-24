@@ -664,7 +664,7 @@ export const SHOWN_BEFORE_NOTE = "Lines shown earlier in this conversation that 
 export function deletedNote(title: string, erasedBy: "hosted" | "local", stillHere = false): string {
   // "Gone from our backups" is said only of what is gone: with other memories still saying it, they are in the backups too.
   if (stillHere) {
-    const kept = "What it said may also be in the memories below, so it isn't all gone, from here or from the backups, while those stay.";
+    const kept = "What it said may also be in the memories below. Until those are deleted too, it isn't gone from here or from the backups.";
     return erasedBy === "hosted"
       ? `Deleted: "${title}". It's hidden now and erased in 24 hours; say "undo that" before then to bring it back. ${kept} Our hosting provider also keeps short-term snapshots of its disks for its own recovery, and rotates them on its own schedule.`
       : `Deleted: "${title}". It's hidden now and erased at the first session after 24 hours; say "undo that" before then to bring it back. ${kept}`;
@@ -682,15 +682,28 @@ export function copiesNote(n: number): string | null {
     : `It had been saved more than once, and the ${String(n)} exact copies joined to it are deleted with it; an undo brings back all of them.`;
 }
 
-/** What still says it, and stays (`core/other-words.ts`, 2026-12-23), or null: said at the delete, so one conversation settles it. */
-export function stillSaidNote(still: StillSaid): string | null {
+/**
+ * What still says it, and stays (`core/other-words.ts`, 2026-12-23), or null: said at the delete, so one conversation
+ * settles it. `asked`: said already on the first delete, so the question isn't put twice. One not named is not to be
+ * opened either; a delete here takes a recall first, so it goes at the console, and hosted has none.
+ */
+export function stillSaidNote(still: StillSaid, erasedBy: "hosted" | "local", asked = false): string | null {
   if (still.said === null) return null;
-  const n = still.named.length + still.unnamed;
-  const ask =
-    still.named.length === 0
-      ? `Tell the person ${n === 1 ? "it is" : "they are"} still here.`
-      : `Tell the person, and ask whether to delete ${n === 1 ? "it" : "them"} too; on a yes, recall ${n === 1 ? "it" : "each one"} by id and delete it as usual.`;
-  return `${still.said} ${ask}`;
+  if (asked) return still.said;
+  const say: string[] = [still.said];
+  const open = still.named.length + still.more.length;
+  if (open > 0) say.push(`Tell the person, and ask whether to delete ${open === 1 && still.unnamed.length === 0 ? "it" : still.unnamed.length === 0 ? "them" : "the named ones"} too; on a yes, recall ${open === 1 ? "it" : "each one"} by id and delete it as usual.`);
+  if (still.unnamed.length > 0) {
+    const one = still.unnamed.length === 1;
+    const [it, itself] = one ? ["it", "it"] : ["they", "them"];
+    say.push(`${open > 0 ? `About ${one ? "the one" : "those"} not named here, ask` : "Ask"} only whether ${it} should go too; don't open or describe ${itself}.`);
+    say.push(
+      erasedBy === "local"
+        ? `On a yes, the person can delete ${itself} in a terminal: \`counterparts remove <id>\`.`
+        : `On a yes, say that ${it} must be opened here before ${one ? "it" : "they"} can be deleted, and go on only if they agree.`,
+    );
+  }
+  return say.join(" ");
 }
 
 /**
