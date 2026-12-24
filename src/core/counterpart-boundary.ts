@@ -666,7 +666,7 @@ export function rebrief(cp: Counterpart, input: { budgetBytes?: number; at?: str
   return cp["republish"](input, "rebrief", []);
 }
 
-export function refreshWake(cp: Counterpart, input: { budgetBytes?: number; at?: string; trigger?: WakeTrigger } = {}): WakeRefreshReport {
+export function refreshWake(cp: Counterpart, input: { budgetBytes?: number; at?: string; trigger?: WakeTrigger; publishedRoom?: boolean } = {}): WakeRefreshReport {
   const pending = [...(wakeBehind(cp.store)?.triggers ?? [])];
   if (!pending.includes("version") && wakeFromOtherBuild(cp.store, BRIEFING_KEY, cp["build"])) pending.push("version");
   // A memory held or removed since the bundle was composed (WS1): the comparison is the mark.
@@ -685,15 +685,15 @@ export function refreshWake(cp: Counterpart, input: { budgetBytes?: number; at?:
 /** `rebrief` and `refreshWake`, which differ only in the row's reason. */
 export function republish(
   cp: Counterpart,
-  input: { budgetBytes?: number; at?: string },
+  input: { budgetBytes?: number; at?: string; publishedRoom?: boolean },
   why: "rebrief" | "refresh",
   triggers: readonly WakeTrigger[],): RebriefReport {
   // A REMOVAL'S REPUBLISH (WS1) may come from a process no host told a
   // ceiling (the chat's delete, the console's removal): the ceiling the
   // published bundle was composed under is the one it is republished to.
-  // So may a DAY'S CATCH-UP (GAUNTLET-R4, `Counterpart#catchUpDay`): a store whose wake has no budget of its own
-  // (hosted) renders today's bundle in the room yesterday's was composed in.
-  const budgetBytes = input.budgetBytes ?? cp["reportedBudget"] ?? (triggers.includes("removal") || triggers.includes("day") ? (wakeShown(cp.store)?.ceiling ?? null) : null);
+  // So may A WAKE'S CATCH-UP (`Counterpart#catchUpWake`, `publishedRoom`): a store whose wake has no budget of its
+  // own (hosted) is rendered again in the room its last bundle was composed in.
+  const budgetBytes = input.budgetBytes ?? cp["reportedBudget"] ?? (triggers.includes("removal") || triggers.includes("day") || input.publishedRoom === true ? (wakeShown(cp.store)?.ceiling ?? null) : null);
   if (input.budgetBytes !== undefined) cp["reportedBudget"] = input.budgetBytes;
   const day = cp.store.livedDay();
   if (budgetBytes === null) {

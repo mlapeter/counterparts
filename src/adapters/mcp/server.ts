@@ -136,6 +136,7 @@ import {
   recordStyle,
   recordWhere,
   styleMemories,
+  lastOffer,
 } from "../../core/onboarding.js";
 import type { AnswerStep, MeetStep, RetiredAnswerStep, StyleChoice } from "../../core/onboarding.js";
 import type { RefusalPlace } from "../hosts.js";
@@ -488,6 +489,8 @@ export class McpServer {
   private readonly scopeCommandCtx: ScopeCommandContext | undefined;
   private readonly install: InstallRoute;
   private readonly sessionTtlMs: number;
+  /** `McpServerOptions.keepsWakeFresh`. */
+  private readonly keepsWakeFresh: boolean;
   private readonly resultCeilingChars: number;
   private readonly onEvent: ((e: McpEvent) => void) | undefined;
   private readonly afterCall: ((tool: string) => void) | undefined;
@@ -561,6 +564,7 @@ export class McpServer {
     this.scopeCommandCtx = opts.scopeCommand;
     this.install = opts.install ?? "either";
     this.sessionTtlMs = opts.sessionTtlMs ?? SESSION_TTL_MS;
+    this.keepsWakeFresh = opts.keepsWakeFresh === true;
     this.resultCeilingChars = opts.resultCeilingChars ?? TOOL_RESULT_CEILING.CHARS;
     this.host = opts.host ?? DEFAULT_HOST;
     this.transcripts = opts.transcripts ?? null;
@@ -2781,10 +2785,34 @@ export class McpServer {
         // From a reader host the core refuses any settle touching the counterpart's identity (option B).
         ...(this.readerHost() ? { readerHost: true } : {}),
       });
-      return { ...out };
+      return this.settled({ ...out });
     } catch (err) {
       return { ok: false, reason: "threw", detail: String((err as Error).message ?? err) };
     }
+  }
+
+  /**
+   * With `keepsWakeFresh` a settle that landed puts the stored briefing behind: one of its two memories no longer reads
+   * as it did, and that host's wake is the stored briefing. Elsewhere a settle leaves no mark (2026-12-22).
+   */
+  private settled(out: Record<string, unknown>): Record<string, unknown> {
+    if (this.keepsWakeFresh && out["ok"] === true) markWakeBehind(this.counterpart.store, "memory");
+    return out;
+  }
+
+  /** Is this server's place on: not off, paused or observing? Read fresh. */
+  placeOn(): boolean {
+    return !["off", "paused", "observer"].includes(this.scopeVerdict().mode);
+  }
+
+  /**
+   * START THE STORE'S WORKER, for a host that keeps the stored briefing fresh between wakes (`hosted/src/refresh.ts`):
+   * the one a wake starts, with no session behind it. False when it didn't start: an observer, a place set off or
+   * paused, or the spawn's own refusal.
+   */
+  startWorker(): boolean {
+    if (this.observer || !this.placeOn()) return false;
+    return this.lifecycle().spawnWorker().started;
   }
 
   /**
@@ -2822,7 +2850,7 @@ export class McpServer {
         actorId: this.session ?? null,
         why: typeof arg["why"] === "string" && arg["why"].trim().length > 0 ? arg["why"] : "not a retelling: two different things",
       });
-      return { ...out, undo: true };
+      return this.settled({ ...out, undo: true });
     } catch (err) {
       return { ok: false, undo: true, reason: "threw", detail: String((err as Error).message ?? err) };
     }
@@ -4609,7 +4637,8 @@ export class McpServer {
    * session's start (its id must work on the connector at once) and the worker's start. `commit` runs once
    * however often it's called, and never throws.
    *
-   * Through the same gates as `call`: the schema gate first, a stand-down, the size ceiling. Only a chat host
+   * Through the same gates as `call`: the place's setting (`hookPlaceShut`, asked again at `commit`, which is false
+   * when it marked nothing), the schema gate, a stand-down, the size ceiling. Only a chat host
    * has a wake; any other gets `wake`'s refusal and nothing to commit.
    *
    * `fitBytes` (PLG1-F, the spike: a hook's output past ~10,000 characters reaches the model as a 2 KB
@@ -4617,16 +4646,18 @@ export class McpServer {
    * which says what goes first). A part it leaves out isn't marked: "Still open" left out holds no raises, and
    * a wake that had to be cut on a line holds no mark at all.
    */
-  hookWake(opts: { readonly fitBytes?: number } = {}): { readonly result: ToolResult; readonly commit: () => void; readonly later: { readonly share: boolean; readonly pointer: boolean } } {
-    const none = (): void => undefined;
+  hookWake(opts: { readonly fitBytes?: number } = {}): { readonly result: ToolResult; readonly commit: () => boolean; readonly later: { readonly share: boolean; readonly pointer: boolean } } {
+    const none = (): boolean => false;
     const nothing = { share: false, pointer: false };
+    const shut = this.hookPlaceShut();
+    if (shut !== null) return { result: shut, commit: none, later: nothing };
     const stale = this.schemaGate("wake");
     if (stale !== null) return { result: stale, commit: none, later: nothing };
     if (!this.desktop) return { result: this.refuse("wake", "unknown-tool", { tool: "wake" }), commit: none, later: nothing };
     const { result, commits, later } = this.composeChatWake({}, true, opts.fitBytes);
     let done = false;
-    const commit = (): void => {
-      if (done) return;
+    const commit = (): boolean => {
+      if (done || this.hookPlaceShut() !== null) return false;
       done = true;
       for (const c of commits) {
         try {
@@ -4636,8 +4667,21 @@ export class McpServer {
         }
       }
       this.emit("mcp.wake.committed", undefined, { marks: commits.length });
+      return true;
     };
     return { result: this.withinCeiling("wake", {}, result), commit, later };
+  }
+
+  /**
+   * The hook wake's refusal while this place is off or paused, in the `wake` tool's words, read fresh each time; null
+   * when it's on. A setting that is there and won't read, whole or in part, is refused too.
+   */
+  private hookPlaceShut(): ToolResult | null {
+    const verdict = this.scopeVerdict();
+    if (stanceOfMode(verdict.mode) === "off") return this.refuseScopeOff("wake", verdict);
+    const read = this.scopesFile === null ? null : readScopes(this.scopesFile);
+    if (read === null || (read.error === null && read.refused.length === 0)) return null;
+    return this.refuse("wake", "folder-setting-unreadable", { detail: "Counterparts' memory setting couldn't be read, so no memories were loaded here." });
   }
 
   /**
@@ -4723,12 +4767,12 @@ export class McpServer {
     // its wake says nothing of one, nor of another open session (journal finding 18).
     // A resident's wake (`code`) keeps them: Claude Code's shape, and its own continuity.
     const composeInput = { ...input, ...(this.nights === "host" && !code ? { withoutHandoffs: true } : {}), ...(defer ? { deferStillOpen: true } : {}) };
-    // THE FIRST WAKE OF A DAY READS TODAY (GAUNTLET-R4): with no wake budget (the remote door's default), the
-    // published bundle is delivered as it is, so yesterday's is rendered again for today first
-    // (`Counterpart#catchUpDay`; a no-op once today's is published). The budget stays opt-in.
+    // A WAKE READS THE STORE AS IT IS NOW: with no wake budget (the remote door's default), the published bundle is
+    // delivered as it is, so one from an earlier day is rendered again first, and with `keepsWakeFresh` one from
+    // before a write, on a small store (`Counterpart#catchUpWake`; a no-op otherwise). The budget stays opt-in.
     if (this.host === CLAUDE_AI_HOST && this.lifecycleOpts.config?.injectionBudgetBytes === undefined && input.at !== undefined) {
-      const caught = this.counterpart.catchUpDay(input.at);
-      if (caught !== null) this.emit("mcp.wake.day-caught-up", undefined, { reason: caught.reason, bytes: caught.bytes });
+      const caught = this.counterpart.catchUpWake(input.at, this.keepsWakeFresh);
+      if (caught !== null) this.emit(caught.triggers.includes("day") ? "mcp.wake.day-caught-up" : "mcp.wake.caught-up", undefined, { reason: caught.reason, bytes: caught.bytes });
     }
     const woke = lc.composeWake(composeInput, this.lifecycleOpts.config?.injectionBudgetBytes, () => [lc.onboardingMarker(input)]);
     const stillOpenShown = (): void => lc.noteStillOpenShownFor(input, woke);
@@ -4958,6 +5002,11 @@ export class McpServer {
   private claudeAiNight(input: SessionInput, deferTo: (() => void)[] | null = null, noChain = false): string | null {
     if (this.observer || input.at === undefined) return null;
     try {
+      // The chat that is about to offer the first meeting: nobody has been here before, so there is no night to sort,
+      // though a demo save's own worker has lived the store's first day (12-23, `hosted/src/demo.ts#moveTo`). This
+      // same wake records the offer, so the next day's asks as ever.
+      const store = this.counterpart.store;
+      if (meetState(store) === "not_started" && lastOffer(store) === null) return null;
       const dreams = this.counterpart.dreams;
       const offer = dreams.offer({ at: input.at, session: input.sessionId });
       if (offer === null || offer.setting === "off") return null;

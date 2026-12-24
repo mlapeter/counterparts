@@ -51,12 +51,17 @@ counted by doctor, and said in the next morning share).
   model, no network, no scan of the store, no state written.* *One exception since
   2026-12-20 (GAUNTLET-R4, a working default): on a store whose wake has no budget (hosted's
   remote door), the first wake of a day whose published bundle was composed for an earlier
-  date renders and publishes it again for today first (`Counterpart#catchUpDay`, the
+  date renders and publishes it again for today first (`Counterpart#catchUpWake`, the
   `refreshWake` render, trigger `day`), so its "Coming up" reads today. Once a day per store.
   Its cost grows with the store, about 40 µs a memory (measured: ~17 ms more at 400 memories,
   ~110 ms at 3,000, ~310 ms at 10,000, ~1 s at 25,000). The render is synchronous in the shared
   door process, so a large store's first wake briefly holds up every account's calls. Every
-  later wake is as above.*
+  later wake is as above, but one: since 2026-12-22, on a hosted store (`keepsWakeFresh`,
+  which a local remote door doesn't set), a wake whose bundle a write put
+  behind (`self/behind.ts`) renders it again the same way, only up to `WAKE_CATCH_UP_MAX_MEMORIES` live
+  memories (200: on the hosted server a render took 7 and 8 ms at 20 memories, 34 and 31 at 250,
+  74 and 41 at 470). Above it the wake takes the published bundle, which
+  hosted's worker refreshes after a write (`hosted/CONTRACT.md` 15d).*
 - **A composed byte budget, a declared trim order (v1: hints → craft → threads → horizon →
   identity last), and untrimmable riders.** A budget on a sub-lane is not a budget, and trim
   order *within* a lane is policy too: *truncation must never be iteration luck.* [v1 §1 G3,
@@ -271,7 +276,12 @@ proposals and their archive; render and delivery telemetry.
    "Still open", "Might be relevant" and "Coming up", an item whose first paragraph is
    longer than `WAKE_LINE_BYTES` (240, CAL) prints as `date · title [id]` — its title, else
    `fit/lineOf`'s first line with its cut said by "…" — and recall reads the rest by the id
-   (`briefing.ts#asLine`). The id prints once. Whole text stays for shorter items, a plain
+   (`briefing.ts#asLine`). **"Might be relevant" says what it leaves out** (2026-12-23,
+   `identity.ts#hintLine`): a memory whose whole body is within `WAKE_LINE_BYTES` is shown
+   whole on one line, every paragraph; a longer one is its title or first line with "…"
+   and the id; and a longer one whose title or body limits who may be told, by the English
+   phrases `core/excerpt.ts` knows, is not listed (`hintWithheld`) and the next takes its
+   place. The other lists still leave a later part out unsaid (INTERFACE-GAPS §15). The id prints once. Whole text stays for shorter items, a plain
    reminder due the day the wake is read, and the identity list on a store with no page.
    Once the lanes fit, the first item of "Still open" and then of "Coming up" goes back to
    whole text when that fits in the room left over and changes no lane's count. Measured
@@ -764,6 +774,8 @@ of them a budget. The composed budget is the caller's and lives nowhere in this 
 | `WORK_HERE_CRAFT_MAX` | 2 | With `PROJECTS_TRAVEL`: places of the work pool held by craft from outside the project, taking turns by lived day among the newest. CAL. |
 | `THREADS_MAX` | 5 | Open threads considered (12 until 2026-10-01). `note` and `session_end` set the flag since then, and `updates` with `unresolved: false` clears it — INTERFACE-GAPS §8. |
 | `HINTS_MAX` | 8 | Warm-shelf hints considered. |
+| `HINTS_YOUNG_FILL` | true | A store with no self page fills "Might be relevant" up to `HINTS_MAX` from below `WARM_FLOOR` (2026-12-23, `identity.ts#youngFill`): the strongest first, the newest on a tie, never a skill, never below physics' `REACH`, never in a composition that filters (`omit`). Within the composition every line of the wake without them stands (`briefing.ts#render`), and they stop `HINTS_FILL_LEAVES` short of its room for what a delivery adds after it. What a hint's line says, and which are left out: §5 G2, `hintWithheld`. With a page, or `HINTS_MAX` above the floor, byte for byte as with it off. |
+| `HINTS_FILL_LEAVES` | 3000 | Bytes of the room a filled hint must leave unused (2026-12-23): the handoff, "Last here", "Work here" and the shaped wake's other sections go in after the composition, which can't see them. Swept from 1,500 to 9,000 bytes on both wake shapes, no line was lost to the fill; a delivery that adds more than this could still lose one. CAL. |
 | `WAKE_SHAPE` | false | The wake designed top-down (WK2, 2026-10-30; Mike's approved shape): frame, page, where this folder stands, elsewhere, coming up, still open, yesterday, last night, one question each, no item twice, composed for each delivery by `core/counterpart-wake-shape.ts`, with every limit named in `WAKE_SHAPE_LIMITS` beside these. The page has first claim: other sections give way before its ladder steps it down, and past-its-room-the-short-first does not apply. A store can say otherwise (`counterparts wake-shape on\|off\|default`, meta `self.wake_shape`), and a NEW store says `on` (WF1, 2026-11-03: `onboarding.ts#beginNewInstall`, the door the starter memories use); a store that already existed keeps its word or this default. Off: every wake byte for byte what it was. On or off, the turn-end still publishes the bundle below, which doctor and the dashboard read and which is what's delivered if the composer declines. |
 | `HINTS_IN_WAKE` | false | Whether "Might be relevant:" (the hints lane) is a lane of the wake (WK1, 2026-10-30, ROADMAP's call for Mike's review). Off: empty in every composition on a store with a page — no list, no count line, no fold part; ambient recall does that job per turn. A store with no page yet keeps the lane: it is all that wake has of its memories. A publish closes every open `wake_display` showing. On: the lane as before. |
 | `COMING_UP_OVERDUE_LISTED` | 2 | The oldest overdue items "Coming up" lists, by title and age (WK1, the brief's 1–2). They step back when they would cost "Still open" an item (`Self#composeLanes`). The rest are counted behind `recall "still open"`. 0: all counted. |
@@ -771,7 +783,7 @@ of them a budget. The composed budget is the caller's and lives nowhere in this 
 | `HINT_RECOVERY_DAYS` | 3 | Lived days for that load to fall to 1/e once the memory stops being shown. |
 | `HINT_HABITUATION` | 1 | The pull a load leaves: `1 / (1 + HINT_HABITUATION × load)`. |
 | `HORIZON_MAX` | 6 | Arriving occasions considered (source borrowed — INTERFACE-GAPS §3). |
-| `WARM_FLOOR` | 0.35 | Decayed strength a non-identity element must reach to be craft or a hint. Identity faces no floor. |
+| `WARM_FLOOR` | 0.35 | Decayed strength a non-identity element must reach to be craft or a hint. Identity faces no floor. On a store with no self page, `HINTS_YOUNG_FILL` lists hints from below it when fewer than `HINTS_MAX` pass. |
 | `WAKE_LINE_BYTES` | 240 | A list item ("How I work", "Still open", "Might be relevant", "Coming up") longer than this prints as `date · title [id]` (G2, #489 C, 2026-10-16, lightly held). CAL. |
 | `BUDGET_PRESSURE` | 0.9 | Fraction of the budget that fires the pressure event (scar §2.4). |
 | `PAGE_MAX_BYTES` | 16,384 | The WRITE CEILING, in bytes: a sanity bound. Past it a revision is refused rather than cut — what gets cut at write time is the only copy — and the refusal names it. #358 lowered it to the room (6,078) for one day, 2026-10-09, as a stopgap; the page's history kept missing that by a few hundred bytes. |

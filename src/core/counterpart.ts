@@ -146,7 +146,7 @@ import {
   HANDOFF_RESERVE_MARGIN_BYTES,
   reserveBytes,
   Handoffs,
-  excerpt as handoffExcerpt,
+  laterQuote,
   isHandoffRow,
   staleWords,
 } from "./handoff/index.js";
@@ -171,6 +171,7 @@ import type { LeftAs } from "./leaving.js";
 import {
   BRIEFING_KEY,
   briefingStale,
+  wakeBehind,
   wakeShown,
   NIGHT_WRITER_MEMORY_MAX,
   NIGHT_WRITER_TOOL,
@@ -204,6 +205,7 @@ import {
   isDirectoryScope,
   threadPlace,
   folderName,
+  WAKE_CATCH_UP_MAX_MEMORIES,
 } from "./self/index.js";
 import type {
   BriefingResult,
@@ -239,7 +241,7 @@ import { withNightLine, withTodaySoFar } from "./self/briefing.js";
 import type { WriterJournal } from "./self/writer.js";
 import type { SetDownTouched } from "./self/set-down.js";
 import { dayJournal } from "./dream/slices.js";
-import { NOTHING_CLOSED, closedToNight, isNightRow, memoryClosedTo, memoryFolder, reminderHeldBack } from "./dream/slices.js";
+import { NOTHING_CLOSED, closedToNight, isNightRow, memoryClosedTo, memoryFolder, originalsGone, reminderHeldBack } from "./dream/slices.js";
 import type { FolderOn } from "./dream/slices.js";
 import { DREAM_TUNABLES } from "./dream/tunables.js";
 import { SELF_TUNABLES } from "./self/tunables.js";
@@ -2357,6 +2359,7 @@ export class Counterpart {
       if (++tried > LATER_HERE_TRIED) return null;
       denied ??= new Set(this.store.deniedIds());
       let memory: LaterHere["memory"] = null;
+      let unquoted = false;
       let at = -Infinity;
       for (const id of this.store.list({ type: "memory", archived: false, originSession: s.session })) {
         if (denied.has(id)) continue;
@@ -2378,14 +2381,20 @@ export class Counterpart {
         if (folder === null || norm(folder) !== norm(scope)) continue;
         const born = row.created_at ?? 0;
         if (born <= at) continue;
+        // Nor one whose request about who may be told the quote would drop: the next newest, or none (2026-12-23).
+        const quote = laterQuote(row);
+        if (quote === null) {
+          unquoted = true;
+          continue;
+        }
         at = born;
-        memory = { id, title: row.title !== null && row.title.trim().length > 0 ? row.title : handoffExcerpt(row.body) };
+        memory = { id, ...quote };
       }
       // Something to show for it: words still held here, or a memory. A
       // session that only ended a turn here (nothing captured) is passed over.
-      if (!s.held && memory === null) continue;
+      if (!s.held && memory === null && !unquoted) continue;
       const zone = this.store.zone();
-      return { session: s.session, when: `${stampWords(localStamp(s.firstAt, zone))}–${stampWords(localStampAfter(s.lastAt, s.firstAt, zone))}`, memory, at: s.lastAt };
+      return { session: s.session, when: `${stampWords(localStamp(s.firstAt, zone))}–${stampWords(localStampAfter(s.lastAt, s.firstAt, zone))}`, memory, ...(memory === null && unquoted ? { unquoted } : {}), at: s.lastAt };
     }
     return null;
   }
@@ -2835,17 +2844,41 @@ export class Counterpart {
    * the assembly (`Self#assemble`) and the published bundle delivered as it is
    * (`Self#wake`, `briefing-delivery.ts#hintsForReader`). One
    * whose chapter recorded no folder (from before folders) is kept, as
-   * before: there is no folder to ask about. Other hints are not this read's
-   * (self INTERFACE-GAPS §14). A store that will not answer keeps it out.
+   * before: there is no folder to ask about. A store that will not answer
+   * keeps it out.
+   *
+   * ANY OTHER HINT (2026-12-23) from a folder whose setting IS READ and is not
+   * on (off, paused, observer) is kept out as well; until then it was listed in
+   * every other folder's wake (self INTERFACE-GAPS §14). By the fence's own
+   * rule (`dream/slices.ts#memoryClosedTo`): a night's row by its originals'
+   * folders, one that is gone passed over; with none left, by its own. Where the
+   * setting cannot be read, these stay: they are the person's memories, not a
+   * folder's account of its work, and most hosts' readers name no folder.
+   *
+   * WHATEVER IT IS MARKED, as "Coming up" is (#697) and a plain reminder is
+   * not (`reminderHeldBack`: the person's own is told from a closed folder).
+   * That exception was made for a reminder asked for on a real date and said
+   * once, where silence misses the day (prospective NOTES, 2026-10-30). A hint
+   * is a standing list nobody asked for, shown chat after chat, and recall
+   * still finds what it leaves out, so it takes the list's rule.
    */
   private hintKeptOut(id: string, here: WakeHere): boolean {
     try {
       const row = this.store.row(id);
-      if (row === undefined || row.type !== "memory" || row.source !== "episode" || !(row.origin_ref ?? "").startsWith("epi_")) return false;
-      const folder = this.memoryFolder(row);
-      if (folder === null) return false;
+      if (row === undefined || row.type !== "memory") return false;
       const norm = (s: string): string => s.trim().replace(/\/+$/, "");
       const own = norm(here.scope ?? "");
+      if (row.source !== "episode" || !(row.origin_ref ?? "").startsWith("epi_")) {
+        const setting = here.exportsFrom;
+        if (setting === undefined) return false;
+        const on = (f: string): boolean => norm(f) === own || setting(f) === true;
+        if (memoryClosedTo(this.store, row, on)) return true;
+        if (!isNightRow(row) || !originalsGone(this.store, row)) return false;
+        const folder = this.memoryFolder(row);
+        return folder !== null && norm(folder).length > 0 && !on(folder);
+      }
+      const folder = this.memoryFolder(row);
+      if (folder === null) return false;
       if (own.length > 0 && norm(folder) === own) return false;
       return here.exportsFrom === undefined || here.exportsFrom(folder) !== true;
     } catch {
@@ -6668,8 +6701,8 @@ export class Counterpart {
    * ceiling next runs: the turn-end worker (`runner.ts`, after the cycle) and
    * the nightly process (`night-run.ts`, after the child returns). Not at
    * SessionStart, whose wake ranks nothing and writes nothing (self CONTRACT
-   * §5 G1) — except the day's first wake on a store with no wake budget, whose
-   * bundle is yesterday's (`catchUpDay`, GAUNTLET-R4). Its `self.briefing` row
+   * §5 G1) — except on a store with no wake budget whose bundle is behind
+   * (`catchUpWake`). Its `self.briefing` row
    * says `refresh` and which triggers.
    *
    * AND WHEN ANOTHER BUILD PUBLISHED IT (2026-10-02, `version`): the first
@@ -6677,29 +6710,37 @@ export class Counterpart {
    * so a question the new code closes leaves "Still open" for every session
    * after that one, not at the next lived day.
    */
-  refreshWake(input?: { budgetBytes?: number; at?: string; trigger?: WakeTrigger }): WakeRefreshReport {
+  refreshWake(input?: { budgetBytes?: number; at?: string; trigger?: WakeTrigger; publishedRoom?: boolean }): WakeRefreshReport {
     return boundaryPart.refreshWake(this, input);
   }
 
   /**
-   * THE FIRST WAKE OF A DAY READS TODAY (GAUNTLET-R4, 2026-12-20). A store whose wake has no budget of its own
-   * (hosted's claude.ai and ChatGPT stores: the budget is opt-in, `hosted/src/tenants.ts#wakeBudgetBytes`) delivers
-   * the bundle the last boundary published, and the day's first boundary starts only after the first wake is
-   * composed. So the day's first wake served yesterday's bundle: "Coming up" said "none due today" with a plan due
-   * today. Called before that wake is composed: when the published bundle was composed for a date before `at` (or
-   * says no date: a bundle from before this), it is rendered again for `at`, in the room it was composed in
-   * (`WakeShown.ceiling`; none, nothing is invented), as `refreshWake` renders (trigger `day`). Null when there is
-   * nothing to catch up — no bundle, already today's, no ceiling, observer — or anything throws.
+   * A WAKE READS THE STORE AS IT IS NOW (the day: GAUNTLET-R4, 2026-12-20; the writes: 2026-12-22). A store whose wake
+   * has no budget of its own (hosted's claude.ai and ChatGPT stores: the budget is opt-in,
+   * `hosted/src/tenants.ts#wakeBudgetBytes`) delivers the bundle the last worker published, and a wake starts its
+   * worker after it is composed. So the day's first wake read yesterday's bundle, and a second chat the same day read
+   * the one from before the first chat's saves.
+   *
+   * Called before the wake is composed. The bundle is rendered again when:
+   *   - it was composed for a date before `at`, or says no date (trigger `day`);
+   *   - `writes` is set (a host that refreshes after a write), a write put it behind (`wakeIsBehind`), and the store is small (`WAKE_CATCH_UP_MAX_MEMORIES`). This is the
+   *     net for a chat opened before the worker that follows a write has run (`hosted/src/refresh.ts`); a larger store
+   *     takes the bundle that worker made.
+   *
+   * Rendered in the room the bundle was composed in (`WakeShown.ceiling`; none, nothing is invented), as
+   * `refreshWake` renders. Null when there is nothing to catch up (a few meta reads) — no bundle, no ceiling,
+   * observer — or anything throws.
    */
-  catchUpDay(at: string): WakeRefreshReport | null {
+  catchUpWake(at: string, writes = false): WakeRefreshReport | null {
     if (this.observer || this.reportedBudget !== null || !isDay(at)) return null;
     try {
       const bundle = this.store.getMeta(BRIEFING_KEY);
       if (bundle === undefined || bundle.length === 0) return null;
       const shown = wakeShown(this.store);
       if (shown === null || shown.ceiling === null) return null;
-      if (shown.hash === hashText(bundle) && shown.at !== undefined && shown.at >= at) return null;
-      return this.refreshWake({ at, trigger: "day" });
+      const today = shown.hash === hashText(bundle) && shown.at !== undefined && shown.at >= at;
+      if (today && (!writes || !this.wakeIsBehind() || this.store.liveRowCount() > WAKE_CATCH_UP_MAX_MEMORIES)) return null;
+      return this.refreshWake({ at, publishedRoom: true, ...(today ? {} : { trigger: "day" as const }) });
     } catch (err) {
       // Said, never silent (review of #1063): the wake goes on with the published bundle.
       this.emit("counterpart.wake.day-catch-up.failed", undefined, { error: err instanceof Error && err.name.length > 0 ? err.name : "UNKNOWN" });
@@ -6707,8 +6748,16 @@ export class Counterpart {
     }
   }
 
+  /**
+   * Has a write put the published bundle behind (`self/behind.ts`: a memory, a write-up, a handoff, the page, a
+   * removal), or was a memory held or removed since (`briefingStale`)? False with no bundle yet. Meta reads only.
+   */
+  wakeIsBehind(): boolean {
+    return this.store.getMeta(BRIEFING_KEY) !== undefined && (wakeBehind(this.store) !== null || briefingStale(this.store));
+  }
+
   private republish(
-    input: { budgetBytes?: number; at?: string },
+    input: { budgetBytes?: number; at?: string; publishedRoom?: boolean },
     why: "rebrief" | "refresh",
     triggers: readonly WakeTrigger[],
   ): RebriefReport {
