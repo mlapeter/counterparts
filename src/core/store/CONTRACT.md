@@ -301,7 +301,10 @@ store property is the `VACUUM INTO`, and that is G19. The code's numbering wins.
 7. **[M] Everything that must read doomed content happens before any copy is chased**
    (§16 G13), and every surface is chased including the derived index and the association
    graph (§16 G14, scar §2.2's erase variant). The span buffer is chased FIRST, because the
-   chase blanks the row's body, hash and `origin_ref` — which are what address a span. The
+   chase blanks the row's body, hash and `meta` (its `origin.spanHash`) — which address a span.
+   `origin_ref` stays, on purpose: it holds a proposal's id, and the authored door reads it so
+   that words said again after a delete are kept again. The deposit rows in `events` keep their
+   id and counts and lose the saved text's hash, in the same transaction (2026-12-23). The
    journal's markdown copy is a named surface too, and it stands down rather than following
    a symlink at or under `journal/` (`journal-symlink`), which is the one place this
    guarantee answers "could not" instead of "did" — said in the report, never passed over.
@@ -323,7 +326,9 @@ store property is the `VACUUM INTO`, and that is G19. The code's numbering wins.
     guessable — and it is acceptable because of where it goes, which `NOTES.md` 2026-09-20
     traces rather than assumes: the removal record and the tombstone carry no hash at all,
     the dashboard blanked it for confidential rows (until that mark was retired, 2026-10-21), and `store.put`'s emitted `hash` reaches
-    no durable row. If it ever starts riding telemetry that lands on disk, look again.*
+    no durable row. The authored door's `gate.deposit` row does hold a hash of the saved text, of
+    its own making; an erase clears it (G7, `operational.ts#clearDepositHashes`). If another
+    durable row ever carries one, look again.*
 11. **[M] Every top-level path in the data directory is classified**: in the backup set, or
     on an explicit documented exclusion list. Adding a directory breaks the build until it
     is classified (scar §2.11 — v1 silently omitted the canonical episode journal from

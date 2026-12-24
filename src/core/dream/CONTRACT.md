@@ -284,7 +284,11 @@ dreamer is the model (a background agent the session launches), outside this pro
   Named, the card shows with all that was told since, whole and dated, under words that say it may change the card. When
   one of it can't be shown, or it is over `NEWS_BYTES`, one line instead and nothing else, the same for every reason:
   anything beside it for one reason only would tell which. The news passes what the card does: no hint at a confidence
-  (`confidencesNow`), of an ex nothing from living together. A memory corrected since is no news, what corrected it is. Beside the line, under
+  (`confidencesNow`), of an ex nothing from living together. It says whose words it is when not the owner's
+  (`whoseNews`, from `said_by`), and what was only inferred or told as talk is the line, as is illness, trouble or a judgement
+  of them on any word but the owner's or their own. With `cards.read` from older confidence rules (after an update) it is the line too, until the
+  job after a reply has read every memory again (`readWordsAgain`): once, never while somebody waits, and dated as the last night's look, so the next still sees what was told since.
+  A memory corrected since is no news, what corrected it is. Beside the line, under
   every reason alike, only what could hurt them if it were forgotten (`safety`, the night's mark as it writes a fact, no
   word list; only what the owner said, openly), as told and when. Named, a marked fact is the first of the three, and
   keeps its room before the news does. The mark is the one way an illness gets on a card, and an illness is never at the

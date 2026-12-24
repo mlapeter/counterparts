@@ -430,6 +430,20 @@ export function heardFrom(text: string, names: Iterable<string>, owners: Iterabl
   }
   return null;
 }
+/** Told as talk: "apparently", "I heard", "according to". */
+export const rumoured = (text: string): boolean => RUMOUR.test(plain(text));
+/** Does it judge what someone is like? */
+export const judges = (text: string): boolean => CHARACTER.test(plain(text));
+const SAYING = /(\p{L}[\p{L}'-]*)(?: (?:has|had|have|also|just))? (?:told|says?|said|wrote|writes|claim(?:s|ed)|thinks?|reckons|swears|mentioned)\b/giu;
+/**
+ * Is somebody else's word in it: anyone's who isn't the person or the owner?
+ * For what is told of someone's health or trouble, so stricter than `heardFrom`:
+ * "my sister said", "he told me" and "I was told" count, since they may be anyone.
+ */
+export function secondHand(text: string, names: Iterable<string>, owners: Iterable<string>): boolean {
+  const own = new Set(["i", ...[...names, ...owners].flatMap((n) => n.toLowerCase().split(/\s+/u))]);
+  return [...plain(text).matchAll(SAYING)].some((m) => !own.has((m[1] as string).toLowerCase()));
+}
 /** Does a fact say whose claim it is? */
 export const saysWhose = (fact: string): boolean => /\b(?:says?|said|according to|told|claim(?:s|ed)|heard|wrote|writes|thinks?|by (?:his|her|their) own account)\b/iu.test(fact);
 export const sensitive = (fact: string): boolean => SENSITIVE.test(plain(fact)) || HEALTH.test(plain(fact));

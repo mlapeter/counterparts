@@ -33,8 +33,8 @@
  *      The raw-capture buffer under `spans/` is chased here, because it is
  *      `remember/`'s state machine and not this module's to unlink; box 2 (the
  *      row, its BODY and every archived version's body, its edges, its
- *      prospective windows, the gate rows that name it, and every content
- *      pointer it had) by `chaseRemoved` on the store's owner-op seam, which
+ *      prospective windows, the gate rows that name it, the hash on its
+ *      deposit rows, and its own content pointers; `origin_ref` stays) by `chaseRemoved` on the store's owner-op seam, which
  *      appends the `chased` stage inside its own transaction; box 3 by a
  *      rebuild that skips and logs the denied id. *(Until the floor — schema
  *      v6, 2026-09-20 — there was a box 1 to chase here as well: the memory's
@@ -432,6 +432,46 @@ function chaseHashes(store: Store, doc: { meta?: Record<string, unknown> } | nul
 }
 
 /**
+ * THE HASHES THE CAPTURE FILES KEEP after a removal, as one line for the
+ * report, or null when they hold none. They stay on purpose for now: a
+ * write-up that comes late, in the same folder, reads them to know these words
+ * were already said.
+ * Files are named, with nothing out of them.
+ */
+function keptHashes(store: Store, row: { origin_scope?: unknown; origin_ref?: unknown } | undefined, hashes: readonly string[], struck: boolean): string | null {
+  const scope = typeof row?.origin_scope === "string" && row.origin_scope.length > 0 ? row.origin_scope : null;
+  if (scope === null) return null;
+  const proposal = typeof row?.origin_ref === "string" && row.origin_ref.length > 0 ? row.origin_ref : null;
+  const own = new Set(hashes);
+  const at = join("spans", keyFor(scope));
+  const holds = (name: string, mine: (r: Record<string, unknown>) => boolean): boolean => {
+    try {
+      return readFileSync(join(store.dir, at, name), "utf8")
+        .split("\n")
+        .some((line) => {
+          if (line.trim().length === 0) return false;
+          try {
+            return mine(JSON.parse(line) as Record<string, unknown>);
+          } catch {
+            return false;
+          }
+        });
+    } catch {
+      return false;
+    }
+  };
+  const isOwn = (h: unknown): boolean => typeof h === "string" && own.has(h);
+  const files = [
+    ...(holds("proposals.jsonl", (r) => proposal !== null && r["id"] === proposal) ? ["proposals.jsonl"] : []),
+    ...(holds("coverage.jsonl", (r) => isOwn(r["spanHash"])) ? ["coverage.jsonl"] : []),
+    // The strike itself adds the hash here.
+    ...(struck || holds("consumed.jsonl", (r) => isOwn(r["hash"])) ? ["consumed.jsonl"] : []),
+  ];
+  if (files.length === 0) return null;
+  return `spans hashes: ${files.join(", ")} under ${at}/ keep${files.length === 1 ? "s" : ""} a hash of this memory's words, not the words, so that a late write-up in the same folder doesn't save them again.`;
+}
+
+/**
  * THE SEVENTH SURFACE (LAUNCH-STATUS §I2; option A shipped 2026-09-04, option B
  * — the chase — on 2026-09-05).
  *
@@ -766,6 +806,7 @@ export function planRemoval(
   // before anything is chased, because after the chase there is nothing left to
   // search for. Counts and states come out; not one line of what it read.
   const spans = spanResidue(store, targetId, body, chase.hashes, opts);
+  const hashesKept = keptHashes(store, row, chase.hashes, spans.state === "held");
   // THE JOURNAL'S MARKDOWN COPY (F6). Two different questions, and they get
   // two different answers:
   //   - this memory's OWN file — an episode has one; anything else has none —
@@ -841,6 +882,7 @@ export function planRemoval(
             `spans echo: ${spans.echoes} line${spans.echoes === 1 ? "" : "s"} of conversation quoting these words — transcript, not this memory's capture. Left on purpose. Nothing prunes the buffer today, so ${spans.echoes === 1 ? "it stays" : "they stay"} there.`,
           ]
         : []),
+      ...(hashesKept === null ? [] : [hashesKept]),
       ...(journalEchoes.ids.length > 0
         ? [
             `journal echo: ${journalEchoes.ids.length} episode${journalEchoes.ids.length === 1 ? "" : "s"} whose chapters quote these words — the counterpart's own account of those days, not this memory. Left on purpose, row and markdown copy alike, so ${journalEchoes.ids.length === 1 ? "that .md under journal/ still holds the words" : "those .md files under journal/ still hold the words"}, and any snapshot or backup already taken holds them too. To take one as well: ${journalEchoes.ids.map((id) => `counterparts remove ${id} --confirm`).join(" · ")}`,
@@ -940,9 +982,12 @@ export function ownerRemoval(
   const leftAlone: string[] = [...plan.leftAlone];
 
   // 5. CHASE. THE SPAN BUFFER FIRST, because it is the only surface whose key
-  //    the later steps destroy: `chaseRemoved` blanks the row — its
-  //    `origin_ref`, its body and its `content_hash` — and those are what
-  //    address a span. Strike while the addressing still exists.
+  //    the later steps destroy: `chaseRemoved` blanks the row's body, its
+  //    `content_hash` and its `meta`, where `origin.spanHash` is — and those
+  //    address a span. Strike while the addressing still exists. (`origin_ref`
+  //    STAYS on the row, on purpose: it holds a proposal's id, and
+  //    `counterpart-deposit.ts#deletedProposals` reads it so that words said
+  //    again after a delete are kept again.)
   //
   //    It is `remember/`'s own seam, not an `rmSync` from here: `spans/` is that
   //    module's state machine, and a claim renaming the buffer aside underneath

@@ -1053,6 +1053,15 @@ reading the column, and `remember/`'s content-idempotency ledger hashes
 normalized content and never reads it. If it ever starts riding telemetry that
 lands on disk, this is the note that says to look again.
 
+*Corrected 2026-12-23:* that trace was about this column. The authored door's
+`gate.deposit` row (`core/counterpart-deposit.ts`) makes its own hash of the same
+text, in `ref` and `payload.contentHash`, and it was missed here. An erase now
+clears both inside its transaction (`operational.ts#clearDepositHashes`): found
+by the memory's id, not by its current hash, because a revision in place moves
+the hash; a row naming no memory (a refused or failed try) goes by hash; a row
+naming another memory is never touched. The row and its counts stay. Only
+`tools/replay` reads that hash, and it reads a cleared one as empty.
+
 **`content_hash` is `hashText(body)` now**, one definition across both tables,
 where it used to address the whole serialized document. Two consequences worth
 knowing: two memories differing only in title hash the SAME (which sharpened

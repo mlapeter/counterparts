@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { setScope, writeScopes } from "../src/adapters/scopes.js";
 import type { ScopeMode } from "../src/adapters/scopes.js";
 import { Counterpart } from "../src/core/counterpart.js";
-import { OWNER_CARD_ID, PERSON_CARD_PREFIX } from "../src/core/person-card.js";
+import { CARDS_READ_KEY, OWNER_CARD_ID, PERSON_CARD_PREFIX, readWordsAgain } from "../src/core/person-card.js";
 import type { Relation } from "../src/core/person-card.js";
 import { CARDS_SHOW_KEY } from "../src/core/person-cards-show.js";
 import { CARDS_START_KEY, Holds, holdRecord, saveHold } from "../src/core/person-hold.js";
@@ -93,6 +93,9 @@ export class CardWorld {
   read(): void {
     const { store } = this.c;
     store.setMeta(CARDS_START_KEY, JSON.stringify({ since: NOW, ready: NOW, looked: Date.now() }));
+    // And what was told in confidence so far.
+    store.setMeta(CARDS_READ_KEY, JSON.stringify({ rules: 0, at: Date.now(), said: [] }));
+    readWordsAgain(store);
     for (const id of new Holds(store).carded()) {
       const was = holdRecord(store, id);
       saveHold(store, id, { ...was, read: Object.fromEntries(store.memoriesNamingAs(id).map((m) => [m.id, m.hash])) });

@@ -17,14 +17,16 @@ import { runOnce, stepClock } from "../src/adapters/claude-code/bin/runner.js";
 import { ownerRemoval } from "../src/adapters/cli/removal.js";
 import { Dashboard } from "../src/adapters/dashboard/index.js";
 import { memoryDetail, memoryWords } from "../src/adapters/dashboard/web/views.js";
+import { census, memoriesHeld } from "../src/adapters/dashboard/web/views/shared.js";
 import { logDir, logged } from "../src/adapters/log/index.js";
 import { SIDEBAR_FILE_NAME, buildSidebarStatus } from "../src/adapters/sidebar-status.js";
+import { holdForRemoval } from "../src/core/removal-hold.js";
 import { chaseRemoved } from "../src/core/store/owner-op-seam.js";
 import { seedDemo, seedEmpty } from "../tools/demo/seed.js";
 
 const HOOK = resolve(import.meta.dir, "../src/adapters/claude-code/bin/hook.ts");
 /** Every step the run laps, in the order it runs them. */
-const STEPS = ["embedder", "open", "lag", "backfill", "reindex", "terms", "postings", "indexes", "cycle", "held", "wake", "coverage", "retention", "carries", "removals", "snapshot", "vacuum", "close", "sidebar", "updates"];
+const STEPS = ["embedder", "open", "lag", "backfill", "reindex", "terms", "postings", "indexes", "confidences", "cycle", "held", "wake", "coverage", "retention", "carries", "removals", "snapshot", "vacuum", "close", "sidebar", "updates"];
 
 let root: string;
 
@@ -206,6 +208,58 @@ describe("the boundary's reserve", () => {
       expect(reads).toBe(1);
     } finally {
       cp.close();
+    }
+  });
+});
+
+describe("what a boundary leaves undone when nothing needs it (2026-12-23)", () => {
+  test("the wake's room is sized on the boundary that renders the wake, and not on the day's later ones", async () => {
+    const dir = join(root, "room");
+    await seedDemo({ dir });
+    const room = spyOn(Counterpart.prototype as unknown as { handoffRoom: (n: number) => unknown }, "handoffRoom");
+    const work = spyOn(Counterpart.prototype as unknown as { workReserveBytes: (n: number) => number }, "workReserveBytes");
+    const cp = Counterpart.open({ dir, budgetBytes: 9000 });
+    try {
+      const last = cp.store.today();
+      const next = new Date(Date.parse(`${last}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+      const first = await cp.sessionEnd({ date: next, at: next });
+      expect(first.cycle.phases.find((p) => p.phase === "briefing")?.status).toBe("ran");
+      expect([room.mock.calls.length, work.mock.calls.length]).toEqual([1, 1]);
+      const shown = cp.store.getMeta("self.briefing");
+      const again = await cp.sessionEnd({ date: next, at: next });
+      expect(again.cycle.phases.find((p) => p.phase === "briefing")?.reason).toBe("already-done-today");
+      expect([room.mock.calls.length, work.mock.calls.length]).toEqual([1, 1]);
+      expect(cp.store.getMeta("self.briefing")).toBe(shown);
+    } finally {
+      cp.close();
+      room.mockRestore();
+      work.mockRestore();
+    }
+  });
+
+  test("memoriesHeld is the census's count: no journal, no cards, no put-away row, none on a chat's hold", async () => {
+    const dir = join(root, "held");
+    await seedDemo({ dir });
+    const cp = Counterpart.open({ dir });
+    const SAL = { relevance: 0.6, emotional: 0.3, predictive: 0.6 };
+    const put = (type: "memory" | "episode" | "schema", body: string): string => cp.store.put({ type, kind: "fact", body, salience: SAL });
+    const live = put("memory", "a live one");
+    cp.store.archive(put("memory", "put away"), "pruned");
+    put("episode", "A chapter of the morning.");
+    put("schema", "a card");
+    ownerRemoval(cp.store, { targetId: put("memory", "taken away"), actor: "owner", reason: "gone", requestedAt: 0 });
+    const held = put("memory", "deleted in a chat");
+    holdForRemoval(cp.store, held);
+    cp.close();
+    const dash = Dashboard.open({ dir });
+    try {
+      const src = dash.source;
+      const listed = census(src).filter((r) => !r.schema);
+      expect(listed.some((r) => r.id === live)).toBe(true);
+      expect(listed.some((r) => r.id === held)).toBe(false);
+      expect(memoriesHeld(src)).toBe(listed.length);
+    } finally {
+      dash.close();
     }
   });
 });
