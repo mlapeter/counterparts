@@ -2516,6 +2516,43 @@ export function restoreFeelingsV10(db: Db): number {
   });
 }
 
+/** The authored door's row in `events` (`core/counterpart-events.ts#GATE_DEPOSIT_EVENT`), spelled here because `store/` sits below it; a test pins the two equal. */
+export const DEPOSIT_EVENT = "gate.deposit";
+
+/** An UPDATE of deposit rows that takes the saved text's hash off both places it is kept. The row, its id and its counts stay. */
+const CLEAR_DEPOSIT_HASH = `UPDATE events SET ref = NULL, payload = json_set(payload, '$.contentHash', NULL)
+  WHERE name = '${DEPOSIT_EVENT}' AND json_valid(payload) AND (ref IS NOT NULL OR json_extract(payload, '$.contentHash') IS NOT NULL)`;
+
+const changed = (db: Db): number => db.get<{ n: number }>("SELECT changes() AS n")?.n ?? 0;
+
+/**
+ * AN ERASE CLEARS THE SAVED TEXT'S HASH (2026-12-23): off every deposit row that names memory `id`, whichever of its
+ * versions the row was written for, and off a row that names no memory (a try that was refused, or failed after the
+ * gate) but holds one of the same hashes. A row naming another memory is that memory's. Asked BEFORE the memory's own
+ * hash columns are blanked. Returns how many rows changed. Inside the caller's transaction.
+ */
+export function clearDepositHashes(db: Db, id: string): number {
+  const hashes = new Set(
+    db
+      .all<{ h: string | null }>(
+        `SELECT content_hash AS h FROM memories WHERE id = ?
+         UNION SELECT content_hash FROM versions WHERE memory_id = ?
+         UNION SELECT ref FROM events WHERE name = '${DEPOSIT_EVENT}' AND json_valid(payload) AND json_extract(payload, '$.memoryId') = ?`,
+        id,
+        id,
+        id,
+      )
+      .flatMap((r) => (r.h === null || r.h === "" ? [] : [r.h])),
+  );
+  db.run(`${CLEAR_DEPOSIT_HASH} AND json_extract(payload, '$.memoryId') = ?`, id);
+  let n = changed(db);
+  for (const h of hashes) {
+    db.run(`${CLEAR_DEPOSIT_HASH} AND ref = ? AND json_extract(payload, '$.memoryId') IS NULL`, h);
+    n += changed(db);
+  }
+  return n;
+}
+
 /** The id a carried dream flag's pair gets: the same flag, the same id, on every run. */
 export function carriedPairId(dreamId: string, seq: number): string {
   return `ctr_${createHash("sha256").update(`${dreamId}.${String(seq)}`).digest("hex").slice(0, 12)}`;

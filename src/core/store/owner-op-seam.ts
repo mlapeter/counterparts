@@ -44,7 +44,7 @@ import { StoreError } from "./errors.js";
 import { hashText } from "./prose.js";
 import { unfade } from "../physics/index.js";
 import type { Db } from "./db.js";
-import { CARD_TOMBSTONE_PREFIX } from "./operational.js";
+import { CARD_TOMBSTONE_PREFIX, clearDepositHashes } from "./operational.js";
 import { BELIEF_SUPPORT_META_PREFIX, recountSupport } from "./wave2.js";
 import type { MemoryRow } from "./operational.js";
 import type { RemovalNote, Store } from "./index.js";
@@ -143,7 +143,8 @@ export const REMOVED_REASON = "removed-by-owner";
  * the learned graph keeps CONDUCTING activation between its former neighbours,
  * §16 G14), its prospective windows, the per-session gate rows that name it,
  * and THE WORDS THEMSELVES — the body, the title, the meta and the content hash,
- * on the memory row and on every one of its version rows. Before the floor
+ * on the memory row and on every one of its version rows, and the saved text's
+ * hash on the deposit rows in `events`. Before the floor
  * these were pointers at files the CLI deleted separately; the columns are the
  * content now, so blanking them IS the erase and it happens inside the same
  * transaction as the record.
@@ -247,6 +248,9 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
         /* a summary that will not parse holds no list to take it from */
       }
     }
+    // The deposit row(s) that recorded its saving keep their id and counts, and lose the saved text's hash (2026-12-23).
+    // Asked before the hash columns below are blanked.
+    const deposits = clearDepositHashes(db, id);
     // A DREAM'S JOURNAL about it (working default 2026-09-26, review of #251):
     // a dream that was SHOWN the memory, CHANGED it, or whose journal QUOTES it
     // (a six-word run of its words, or its title) may carry its words in the
@@ -479,6 +483,7 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
       neutralized: [
         { surface: "operational.memories", count: row === undefined ? 0 : 1 },
         { surface: "operational.versions", count: versions },
+        ...(deposits > 0 ? [{ surface: "operational.events.deposit", count: deposits }] : []),
         ...(copiedWords > 0 ? [{ surface: "operational.feelings.copies", count: copiedWords }] : []),
         ...(journals > 0 ? [{ surface: "operational.dreams", count: journals }] : []),
         ...(reflections > 0 ? [{ surface: "operational.reflections", count: reflections }] : []),
