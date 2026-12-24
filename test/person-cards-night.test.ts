@@ -1687,6 +1687,84 @@ describe("what releases someone, and what never does", () => {
     });
   }
 
+  for (const gone of ["erased", "deleted", "reworded"] as const) {
+    for (const together of [true, false]) {
+      test(`a relation two memories tell of${together ? "" : ", read on two nights"}, one ${gone}: the other still tells whose death "my husband died" is`, async () => {
+        const h = await living("partner");
+        const second = await remember("My husband Wennick paints the shutters blue.");
+        await night(() => one(h.id, { relation: "partner", relationFrom: together ? [h.src, second] : [second] }));
+        nextDay();
+        expect(Object.keys(using((c) => cardRecord(c.store, h.id)).role?.at ?? {}).sort()).toEqual([h.src, second].sort());
+        const lost = { ...h, why: second };
+        if (gone === "erased") await erase(lost);
+        else if (gone === "deleted") await drop(lost);
+        else await reworded(lost, "Wennick paints the shutters green, not blue.");
+        // At once, and after a night.
+        for (const nights of [0, 1]) {
+          if (nights === 1) await night(() => ({ people: [] }));
+          expect([nights, using((c) => cardRecord(c.store, h.id)).role?.is, card(h.id)?.role]).toEqual([nights, "partner", "partner"]);
+        }
+        clock += 60_000;
+        await remember("My husband died last night.");
+        expect(card(h.id)).toBeNull();
+        expect(using((c) => quietPeople(c.store).get(h.id)?.state)).toBe("waiting");
+      });
+    }
+  }
+
+  test("a relation goes with the only memory that told of it", async () => {
+    const h = await living("partner");
+    await erase({ ...h, why: h.src });
+    expect(using((c) => cardRecord(c.store, h.id)).role).toBeNull();
+  });
+
+  for (const [what, before] of [["held", null], ["read as a death", "died"]] as const) {
+    test(`a loss two memories tell of, ${what}, one erased: the other holds them, and a night settles it`, async () => {
+      const h = await at(DEATH);
+      const second = await remember("We buried Wennick by the canal; he died at home.");
+      if (before !== null) await night(() => one(h.id, { ended: before, endedFrom: [h.why as string, second] }));
+      nextDay();
+      await erase(h);
+      expect(card(h.id)).toBeNull();
+      expect(using((c) => quietPeople(c.store).get(h.id)?.why)).toEqual([second]);
+      await night(() => one(h.id, { ended: "died", endedFrom: [second] }));
+      expect(using((c) => quietPeople(c.store).get(h.id)?.state)).toBe("died");
+    });
+  }
+
+  for (const [answer, over] of [["may stay", true], ["doesn't answer for", false]] as const) {
+    test(`a fact whose reason for doubt was erased is judged once more: one the night ${answer} is settled`, async () => {
+      const h = await living();
+      const fact = using((c) => cardRecord(c.store, h.id)).facts[0] as string;
+      const cause = await remember("Please don't mention the geese to Halvard.");
+      await night(() => ({ people: [] }));
+      expect(using((c) => cardRecord(c.store, h.id)).why[fact]).toEqual([cause]);
+      nextDay();
+      await erase({ ...h, why: cause });
+      expect(using((c) => [...c.store.metaWithPrefix("person.card."), ...c.store.metaWithPrefix("cards.night.")]).filter(([, v]) => v.includes(cause))).toEqual([]);
+      // Off until it is judged.
+      expect(using((c) => cardRecord(c.store, h.id)).doubt).toEqual([fact]);
+      const n = await night(() => one(h.id, over ? { keep: [fact] } : {}));
+      expect(n.read).toContain("IN DOUBT: what raised it was erased");
+      expect(n.refused).toEqual([]);
+      const r = using((c) => cardRecord(c.store, h.id));
+      expect([r.doubt, r.facts]).toEqual([[], over ? [fact] : []]);
+      nextDay();
+      const next = await night(() => ({ people: [] }));
+      expect(next.read ?? "").not.toContain("IN DOUBT:");
+    });
+  }
+
+  test("a best memory erased: its id leaves the record and the nights'", async () => {
+    const h = await living();
+    const best = await remember("Wennick laughed until he cried at the goose race.");
+    await night(() => one(h.id, { best: [best] }));
+    expect(using((c) => cardRecord(c.store, h.id)).best.map((b) => b.id)).toEqual([best]);
+    nextDay();
+    await erase({ ...h, why: best });
+    expect(using((c) => [...c.store.metaWithPrefix("person.card."), ...c.store.metaWithPrefix("cards.night.")]).filter(([, v]) => v.includes(best)).map(([k]) => k)).toEqual([]);
+  });
+
   for (const [what, before] of [
     ["doubted by one night", async (h: Held) => void (await night(() => one(h.id, { ended: "no", endedFrom: [h.why as string] })))],
     ["read by a night", async (h: Held) => void (await readAs(h, "died"))],
