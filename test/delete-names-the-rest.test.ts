@@ -20,6 +20,8 @@ import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
 import type { SpawnPlan } from "../src/adapters/spawn.js";
 import { stillSaid } from "../src/core/other-words.js";
+import { SAME_SAID } from "../src/core/store/joined-copies.js";
+import { SAME_SAID_SOURCES } from "../src/core/recall/standing.js";
 import { REMOVAL_HOLD_MS, Store } from "../src/core/store/index.js";
 
 const HERE = "/work/kiln";
@@ -210,6 +212,25 @@ describe("in chat", () => {
     const merged = night({ action: "merge", ids, text: MERGED });
     const still = stillSaid(s.counterpart.store, merged, []);
     expect(still.said).toContain(`and 12 more (${still.more.slice(0, 10).join(", ")} and 2 others).`);
+  });
+
+  for (const how of [undefined, "changed", "corrected"] as const) {
+    test(`the memory it updated (${how ?? "no word on how"}) is named, and what happens to it`, async () => {
+      const x = await save(LINES[0]!);
+      const r = sc(await s.call("remember", { text: "Ottoline fires the kiln on Mondays.", updates: x, ...(how === undefined ? {} : { how }) }));
+      const y = String(r["id"]);
+      const note = String((await remove(y))["note"]);
+      expect(note).toContain(`An earlier memory that this one updated or corrected is still here: "${LINES[0]!}" (${x}). Once this one is erased, it counts as current again.`);
+      expect(note).not.toMatch(BACKUPS);
+      // Said as it is: the erase does put it back.
+      const store = s.counterpart.store;
+      sweepHeldRemovals(store, { now: Date.now() + REMOVAL_HOLD_MS + 60_000 });
+      expect([store.row(x)?.archived, store.row(x)?.fade, store.contradictionsOf([x]).get(x) ?? []]).toEqual([0, 1, []]);
+    });
+  }
+
+  test("a merge's own pairs are not corrections, by the same list recall reads", () => {
+    expect([...SAME_SAID].sort()).toEqual([...SAME_SAID_SOURCES].sort());
   });
 
   test("a plain memory's answer is as it was", async () => {

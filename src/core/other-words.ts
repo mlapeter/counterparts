@@ -17,13 +17,19 @@ import { CardChecks, Requests, aboutWhom, confidenceRow, ownerWords, wordsOf } f
 import { heldTitle } from "./removal-hold.js";
 import type { MemoryRow, Store } from "./store/index.js";
 import { stemTerm } from "./store/stem.js";
-import { otherWordsOf, writtenFrom } from "./store/joined-copies.js";
+import { otherWordsOf, standsOver, writtenFrom } from "./store/joined-copies.js";
 import type { OtherWords } from "./store/joined-copies.js";
 
 /** Named at most, of each kind; the rest are counted. */
 export const NAMED_AT_MOST = 3;
 /** Given by id only, at most, of each kind. */
 export const IDS_AT_MOST = 10;
+
+/** Reminder dates the exact copies carry and the memory itself doesn't: they go too, so the answer says so. */
+export function remindersGoing(store: Store, id: string, copies: readonly string[]): string[] {
+  const own = store.row(id)?.event_date ?? null;
+  return [...new Set(copies.map((c) => store.row(c)?.event_date ?? null))].filter((d): d is string => d !== null && d !== own).sort();
+}
 
 export interface StillSaid {
   /** The sentences, or null when nothing else says it. */
@@ -58,7 +64,7 @@ export function stillSaid(store: Store, id: string, taken: readonly string[], op
   const more: string[] = [];
   const unnamed: string[] = [];
   const parts: string[] = [];
-  for (const how of ["source", "made-from", "same", "joined"] as const) {
+  for (const how of ["earlier", "source", "made-from", "same", "joined"] as const) {
     const all = others.filter((o) => o.how === how);
     if (all.length === 0) continue;
     const open = all.flatMap((o) => {
@@ -73,6 +79,11 @@ export function stillSaid(store: Store, id: string, taken: readonly string[], op
     more.push(...past);
     unnamed.push(...shut);
     parts.push(`${lead(how, all.length, writtenFrom(store, [id, ...taken]).length)}: ${list(few, past, shut)}.`);
+    // The rule of today (`owner-op-seam.ts`, S6): said, since nothing else would say it.
+    if (how === "earlier") {
+      const back = new Set([id, ...taken].flatMap((x) => standsOver(store, x)));
+      if (all.every((o) => back.has(o.id))) parts.push(`Once this one is erased, ${all.length === 1 ? "it counts" : "they count"} as current again.`);
+    }
     // Deleting that one takes more than what this one said.
     if (how === "made-from" && all.some((o) => writtenFrom(store, [o.id]).length > 1)) parts.push(`${all.length === 1 ? "It also holds" : "They also hold"} what came from other memories, and that would go too.`);
   }
@@ -84,6 +95,8 @@ export function stillSaid(store: Store, id: string, taken: readonly string[], op
 function lead(how: OtherWords["how"], n: number, of: number): string {
   const one = n === 1;
   switch (how) {
+    case "earlier":
+      return one ? "An earlier memory that this one updated or corrected is still here" : `${String(n)} earlier memories that this one updated or corrected are still here`;
     case "source":
       if (of === 1) return "This memory was written from an earlier one, and that one is still here";
       return `This memory was put together from ${String(of)} earlier ones, and ${n >= of ? "those are" : one ? "one of those is" : `${String(n)} of those are`} still here`;

@@ -130,14 +130,17 @@ export function holdForRemoval(store: Store, id: string, opts: { actor?: string 
   const refusal = already === null ? removalRefusal(store, id) : null;
   if (refusal !== null) return { ok: false, reason: refusal, id };
   if (already === null) {
-    const copies = exactCopiesOf(store, id).filter((c) => store.holdState(c) === null);
-    store.appendRemovalRecord({ memoryId: id, stage: "held", actor: opts.actor ?? "self", reason: HOLD_WHY });
-    // ITS JOINED EXACT COPIES GO WITH IT (2026-12-23, `store/joined-copies.ts`): the same sentence, saved twice.
-    for (const c of copies) store.appendRemovalRecord({ memoryId: c, stage: "held", actor: opts.actor ?? "self", reason: `${WITH}${id}` });
-    // WHAT A PERSON'S CARD SAYS FROM IT GOES THE SAME WAY (2026-12-23): it is this memory's words again.
-    for (const fact of new Set([id, ...copies].flatMap((x) => store.cardFactsCiting(x, true)))) {
-      if (store.holdState(fact) === null) store.appendRemovalRecord({ memoryId: fact, stage: "held", actor: opts.actor ?? "self", reason: HOLD_WHY });
-    }
+    // One write (2026-12-23): a memory never waits without its copy, nor the copy without it.
+    store.removalStep(() => {
+      const copies = exactCopiesOf(store, id).filter((c) => store.holdState(c) === null);
+      store.appendRemovalRecord({ memoryId: id, stage: "held", actor: opts.actor ?? "self", reason: HOLD_WHY });
+      // ITS JOINED EXACT COPIES GO WITH IT (2026-12-23, `store/joined-copies.ts`): the same sentence, saved twice.
+      for (const c of copies) store.appendRemovalRecord({ memoryId: c, stage: "held", actor: opts.actor ?? "self", reason: `${WITH}${id}` });
+      // WHAT A PERSON'S CARD SAYS FROM IT GOES THE SAME WAY (2026-12-23): it is this memory's words again.
+      for (const fact of new Set([id, ...copies].flatMap((x) => store.cardFactsCiting(x, true)))) {
+        if (store.holdState(fact) === null) store.appendRemovalRecord({ memoryId: fact, stage: "held", actor: opts.actor ?? "self", reason: HOLD_WHY });
+      }
+    });
   }
   const hold = store.holdState(id);
   const doc = store.heldProse(id);
@@ -173,6 +176,12 @@ export type ReleaseOutcome =
  */
 export function releaseHold(store: Store, id: string, opts: { actor?: string } = {}): ReleaseOutcome {
   if (store.row(id) === undefined && store.removalRecord(id).length === 0) return { ok: false, reason: "unknown-id", id };
+  // One write (2026-12-23): a sweep landing between the memory's undo and its copy's would erase the copy an undo had
+  // just called back.
+  return store.removalStep(() => releaseTogether(store, id, opts));
+}
+
+function releaseTogether(store: Store, id: string, opts: { actor?: string }): ReleaseOutcome {
   const doc = store.heldProse(id);
   const copies = heldCopies(store, id);
   const seq = store.appendRemovalRecord(

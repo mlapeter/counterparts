@@ -295,7 +295,7 @@ import { CHECK_LOG_LINE, transcriptsAsk, transcriptsRecall, withTranscripts } fr
 import type { TranscriptsOption } from "./transcripts.js";
 import { smallHint, withWriterTier } from "./writer-tier.js";
 import { MANUAL_HANDLE, MANUAL_PATH, findSection, installedManual, manualAsk, manualIndexText } from "./manual.js";
-import { stillSaid } from "../../core/other-words.js";
+import { remindersGoing, stillSaid } from "../../core/other-words.js";
 import { DELETED_HANDLE, heldList, heldWakeLine, holdForRemoval, releaseHold, removalRefusal } from "../../core/removal-hold.js";
 import { mentionCount, mentionPlaces, mentionWords, undoMentionWords } from "../../core/self/mentions.js";
 import { titleCutWords } from "../../core/self/deleted-titles.js";
@@ -2690,7 +2690,7 @@ export class McpServer {
         erasedAfter: new Date(out.erasableAt).toISOString(),
         note: [
           deletedNote(out.title, this.removalOpts.erasedBy ?? "local", still.said !== null),
-          copiesNote(out.copies.length),
+          copiesNote(out.copies.length, remindersGoing(store, id, out.copies)),
           titleCutWords(titlesCut),
           mentionWords(mentioned, { cut: cut !== null && cut.items > 0, here: this.scope, nightRuns: this.counterpart.dreams.setting() !== "off", pageWaits: cut?.pageWaits === true }),
           SHOWN_BEFORE_NOTE,

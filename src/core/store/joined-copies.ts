@@ -103,9 +103,22 @@ export function exactCopiesOf(store: Store, id: string): string[] {
 /**
  * `same`: the same sentence, standing on its own (or the memory this one was joined to). `joined`: joined to it, and
  * not shown to be an exact, unchanged copy. `made-from`: a dream wrote it from this one. `source`: this one was
- * written by a dream from it.
+ * written by a dream from it. `earlier`: one that this one updated or corrected.
  */
-export type OtherWords = { readonly id: string; readonly how: "same" | "joined" | "made-from" | "source" };
+export type OtherWords = { readonly id: string; readonly how: "same" | "joined" | "made-from" | "source" | "earlier" };
+
+/** The sources of a pair in which one says the same as the other, and corrects nothing (`recall/standing.ts#SAME_SAID_SOURCES`; a test pins them equal). */
+export const SAME_SAID: ReadonlySet<string> = new Set(["fold", "dream-merge", "retell"]);
+
+/** The memories that `id` updated or corrected, by a settle that still stands: an erase of `id` puts them back (`owner-op-seam.ts`). */
+export function standsOver(store: Store, id: string): string[] {
+  return (store.contradictionsOf([id]).get(id) ?? []).flatMap((p) => (p.state === "settled" && p.via === null && p.how !== "open" && p.holds === id && p.over !== null && !SAME_SAID.has(p.source ?? "") ? [p.over] : []));
+}
+
+/** The rows whose place `id` took. */
+function replacedBy(store: Store, id: string): string[] {
+  return store["ops"].all<{ id: string }>("SELECT id FROM memories WHERE type = 'memory' AND superseded_by = ? ORDER BY id", id).map((r) => r.id);
+}
 
 /** The ids a night's merge, or its gist or fold, says it was written from. */
 function nightSources(meta: string | null): string[] {
@@ -139,6 +152,7 @@ export function otherWordsOf(store: Store, id: string, taken: readonly string[])
   };
   for (const r of store["ops"].all<{ id: string }>("SELECT id FROM memories WHERE type IN ('memory', 'schema') AND content_hash = ? AND body = ? ORDER BY id", root.content_hash, root.body)) add(r.id, "same");
   for (const at of [id, ...taken]) for (const j of joinedInto(store, at)) add(j.id, "joined");
+  for (const at of [id, ...taken]) for (const x of [...standsOver(store, at), ...replacedBy(store, at)]) add(x, "earlier");
   // What a night wrote from it, and from that in turn.
   const later = new Set([id, ...taken]);
   for (const at of later) {

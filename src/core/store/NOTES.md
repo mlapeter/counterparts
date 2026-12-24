@@ -1085,7 +1085,8 @@ per store, at a sweep (`cli/removal.ts#removeCopiesLeftOnce`, latched in meta by
 each may say more. So deleting the merge, or one of its originals, says at the
 delete what is still here, by title and id, three at most and the rest by id. One
 in a folder switched off, or told in confidence or covered by a later request, has
-its id, no title and no reason. "Gone from our backups" is left out while any of them stands.
+its id, no title and no reason. So is a memory the erased one had updated or
+corrected: an erase puts it back as current (S6, below), and the answer says that. "Gone from our backups" is left out while any of them stands.
 
 **`content_hash` is `hashText(body)` now**, one definition across both tables,
 where it used to address the whole serialized document. Two consequences worth

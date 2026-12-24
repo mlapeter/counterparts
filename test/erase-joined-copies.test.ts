@@ -259,6 +259,46 @@ test("each copy passes through the cards' own forgetting: its id leaves their re
   for (const x of [main, ...copies, hashText(WORDS)]) expect(kept).not.toContain(x);
 });
 
+test("a delete and its undo are one write each: a failure half way leaves both as they were", async () => {
+  const { main, copies } = await joined(A, B);
+  use((s) => {
+    const real = s.appendRemovalRecord.bind(s);
+    const failing = (stage: string): void => {
+      s.appendRemovalRecord = (note, opts) => {
+        if (note.memoryId === copies[0]! && note.stage === stage) throw new Error("cut short");
+        return real(note, opts);
+      };
+    };
+    failing("held");
+    expect(() => holdForRemoval(s, main)).toThrow("cut short");
+    expect(s.holds()).toEqual([]);
+    s.appendRemovalRecord = real;
+    holdForRemoval(s, main);
+    failing("released");
+    expect(() => releaseHold(s, main)).toThrow("cut short");
+    expect([s.isHeld(main), s.isHeld(copies[0]!)]).toEqual([true, true]);
+    s.appendRemovalRecord = real;
+    expect(releaseHold(s, main).ok).toBe(true);
+    expect(s.holds()).toEqual([]);
+  });
+});
+
+test("a copy's own reminder goes too, and the answer says so", async () => {
+  const a = await save(A, WORDS);
+  const r = sc(await server(B).call("remember", { text: WORDS, eventDate: "2031-03-01" }));
+  const b = String(r["id"]);
+  shut();
+  // The older of two stands: the one without the date.
+  use((s) => s.updatePhysics(a, { birthDay: -1 }));
+  await worker(Date.now() + 26 * 3600e3);
+  expect(peek((s) => [s.row(b)?.archived_reason, s.row(b)?.event_date, s.row(a)?.event_date])).toEqual([JOINED_REASON, "2031-03-01", null]);
+  expect(await cli(["remove", a])).toContain("joined at night; its reminder for 2031-03-01 goes too");
+  const s = server(A);
+  await s.call("recall", { ids: [a] });
+  const said = sc(await s.call("remember", { remove: { id: a } }))["remove"] as Record<string, unknown>;
+  expect(String(said["note"])).toContain("an undo brings back both. The copy had a reminder that this one didn't have, for 2031-03-01: it goes too.");
+});
+
 describe("what stays, and is named", () => {
   test("erasing the archived copy alone leaves the one that stands, and says so", async () => {
     const { main, copies } = await joined(A, B);

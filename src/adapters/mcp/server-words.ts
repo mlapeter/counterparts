@@ -675,11 +675,14 @@ export function deletedNote(title: string, erasedBy: "hosted" | "local", stillHe
 }
 
 /** The joined exact copies a delete took with it (2026-12-23), or null. */
-export function copiesNote(n: number): string | null {
+export function copiesNote(n: number, reminders: readonly string[] = []): string | null {
   if (n === 0) return null;
-  return n === 1
-    ? "It had been saved twice, and the exact copy joined to it is deleted with it; an undo brings back both."
-    : `It had been saved more than once, and the ${String(n)} exact copies joined to it are deleted with it; an undo brings back all of them.`;
+  const said =
+    n === 1
+      ? "It had been saved twice, and the exact copy joined to it is deleted with it; an undo brings back both."
+      : `It had been saved more than once, and the ${String(n)} exact copies joined to it are deleted with it; an undo brings back all of them.`;
+  if (reminders.length === 0) return said;
+  return `${said} ${n === 1 ? "The copy" : "A copy"} had a reminder that this one didn't have, for ${reminders.join(" and ")}: it goes too.`;
 }
 
 /**

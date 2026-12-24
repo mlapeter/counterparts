@@ -338,7 +338,7 @@ function printRemovalPlan(io: Io, plan: RemovalPlan, said: string | null): void 
   for (const surface of plan.surfaces) io.out(`  chase ${surface.surface}: ${surface.count}`);
   // EXACT COPIES (2026-12-23), only when there are any: what is about to go is more than the one id named.
   for (const c of plan.copies) {
-    io.out(`  goes with it — ${c.targetId}: the same words, saved twice and joined at night`);
+    io.out(`  goes with it — ${c.targetId}: the same words, saved twice and joined at night${c.reminder !== null && c.reminder !== plan.reminder ? `; its reminder for ${c.reminder} goes too` : ""}`);
     if (c.spans.state !== "not-applicable") io.out(`    ${c.spans.state === "held" ? "chased" : "NOT chased"} — ${c.spans.line}`);
   }
   // The seventh surface, printed in ALL THREE states and ABOVE the closing

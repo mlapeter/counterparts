@@ -4459,6 +4459,11 @@ export class Store {
     return report;
   }
 
+  /** Several removal records as one write (2026-12-23): a memory and the copies held with it change together, or not at all. */
+  removalStep<T>(fn: () => T): T {
+    return this.mutate("appendRemovalRecord", fn);
+  }
+
   /**
    * The store's half of the owner-removal seam: the canonical, append-only record.
    * A later stage appends; it never rewrites the earlier line (§16 G8). If this

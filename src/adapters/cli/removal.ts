@@ -136,6 +136,8 @@ export interface RemovalPlan {
    * each with a plan of its own for what lies outside the database.
    */
   readonly copies: readonly RemovalPlan[];
+  /** Its reminder date, or null. */
+  readonly reminder: string | null;
   /** Memories that hold its words, or may, and STAY: named by id and why, never taken. */
   readonly otherWords: readonly OtherWords[];
 }
@@ -780,6 +782,7 @@ export function planRemoval(
     leftAlone: [],
     mentions: NO_MENTIONS,
     copies: [],
+    reminder: null,
     otherWords: [],
   });
 
@@ -849,6 +852,7 @@ export function planRemoval(
     reason: "ok",
     mentions,
     copies,
+    reminder: row.event_date,
     otherWords,
     contamination,
     surfaces: [
