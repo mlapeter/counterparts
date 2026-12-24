@@ -229,3 +229,18 @@ test("what may bring someone back, and what never does", () => {
   expect(LIVES.filter((t) => !livesOn(t, whom))).toEqual([]);
   expect(NOT_LIVING.filter((t) => livesOn(t, whom))).toEqual([]);
 });
+
+/** A mistake owned to, and a death all the same: hidden at once, and no way back. */
+const STILL_DIED = [
+  "I was wrong about the prognosis, they said Kitto is fine. Kitto died this morning.",
+  "My mistake, I told everyone Kitto is okay. He died at four.",
+  "I was wrong to doubt it: Kitto is well and truly gone, he died on Tuesday.",
+  "I got that wrong: Kitto didn't die on Tuesday, he died on Monday.",
+  "False alarm yesterday, Kitto is home and well, we said. Tonight he passed away.",
+];
+test("a mistake owned to beside a real death still hides, and brings nobody back", () => {
+  const whom = { names: new Set(["kitto"]), role: "child" as const, owners: new Set<string>() };
+  expect(STILL_DIED.filter((t) => looksLikeLoss(t, whom) !== "died")).toEqual([]);
+  expect(STILL_DIED.filter((t) => !maySayTurn(t) || !mayMean(t, whom))).toEqual([]);
+  expect(STILL_DIED.filter((t) => livesOn(t, whom))).toEqual([]);
+});

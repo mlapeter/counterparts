@@ -299,8 +299,8 @@ const PARTED: readonly RegExp[] = [
  * else's is let go. Wrong, it hides one card until the night, which can say so.
  */
 export function looksLikeLoss(text: string, whom: Whom): "died" | "ended" | null {
-  if (takesBack(text, whom)) return null;
-  const marked = markWhom(text, whom);
+  // Taken back, only the denial is set aside: a mistake is owned to beside a real death as well, and that hides.
+  const marked = takesBack(text, whom) ? markWhom(plain(text), whom).replace(DENIED, P) : markWhom(text, whom);
   const parts = sentences(marked);
   const partner = whom.role === "partner";
   // "The poor boy died. Kitto was nine.": theirs, where it is what they are.
@@ -340,6 +340,7 @@ const THESE_DAYS = /\b(?:today|tonight|yesterday|tomorrow|now|just|(?:this|last|
 const LIVING = "(?:rang|called|phoned|texted|messaged|emailed|replied|answered|visited|dropped by|stopped by|came (?:over|round|by|to dinner|for)|told (?:me|us)|asked (?:me|us)|cooked|is (?:coming (?:over|round|to|for)|visiting|home from|back from|out of|starting|feeling)|starts|started (?:his|her|their|at|work|school))";
 /** Dreamed, wished, remembered, told of long ago, or said as the grieving say it. */
 const NOT_SO = /\b(?:dream\p{L}*|wish\p{L}*|if|as if|as though|like|imagin\p{L}*|pretend\p{L}*|remember\p{L}*|used to|would|could|might|maybe|perhaps|thought|think\p{L}*|hop(?:e|ed|ing)|feels?|felt|miss\p{L}*|years?|when|before|always|every|once|ago|service|in my (?:head|heart)|ashes|urn|grave\p{L}*|spirit|ghost|heaven|god|lord|angel\p{L}*|peace|voicemail|photos?|videos?|recording|not|never|no longer)\b|n't\b/iu;
+const DENIED = new RegExp(`${P} (?:(?:did not|didn't) die|(?:is not|isn't) dead|(?:has not|hasn't) died)\\b(?! to)`, "giu");
 /** THE OWNER TAKES IT BACK: a word for the mistake, and that they live ("I was wrong: Kitto is alive and well", "false alarm, Dad didn't die"). */
 export function takesBack(text: string, whom: Whom): boolean {
   const marked = markWhom(plain(text), whom);
@@ -353,8 +354,9 @@ export function takesBack(text: string, whom: Whom): boolean {
  * Kitto", "Kitto's cousin brought soup", "I dreamed Kitto came home", nor anything with no day to it.
  */
 export function livesOn(text: string, whom: Whom): boolean {
+  if (looksLikeLoss(text, whom) !== null) return false;
   if (takesBack(text, whom)) return true;
-  if (looksLikeLoss(text, whom) !== null || NOT_SO.test(plain(text))) return false;
+  if (NOT_SO.test(plain(text))) return false;
   const did = new RegExp(`${P}(?: and (?:\\p{L}+ ){1,3}?| )(?:(?:just|also|then|finally|both) )?${LIVING}\\b|\\b(?:lunch|dinner|breakfast|coffee|supper) with ${P}(?!'s)`, "iu");
   return sentences(markWhom(plain(text), whom)).some((s) => did.test(s) && THESE_DAYS.test(s));
 }
