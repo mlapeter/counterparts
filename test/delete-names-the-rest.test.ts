@@ -1,7 +1,8 @@
 /**
  * A DELETE SAYS WHAT STILL SAYS IT (2026-12-23). A night's merge keeps its originals, and a merge or a summary outlives
  * the memories it was written from. Deleting one leaves the others: the answer names them, with title and id, in chat
- * and at the console, and never takes them along. One told in confidence, or in a folder switched off, is only counted.
+ * and at the console, and never takes them along. One told in confidence, or in a folder switched off, has its
+ * id and no title.
  *
  * Through the real doors: `remember`, a dream's own changes, `remove`, `delete_memory`, the console.
  * Hermetic: one temp directory per test, removed after. Every word is invented.
@@ -15,7 +16,7 @@ import { run } from "../src/adapters/cli/index.js";
 import type { Io } from "../src/adapters/cli/index.js";
 import { sweepHeldRemovals } from "../src/adapters/cli/removal.js";
 import { CLAUDE_AI_HOST } from "../src/adapters/hosts.js";
-import { stillSaidNote } from "../src/adapters/mcp/server-words.js";
+import { stillSaidAsk } from "../src/adapters/mcp/server-words.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
 import type { SpawnPlan } from "../src/adapters/spawn.js";
@@ -34,6 +35,8 @@ const LINES = [
   "Ottoline lights the kiln weekly, before supper on Friday.",
 ];
 const MERGED = "Ottoline runs the kiln every Friday evening.";
+const STAYS = "What it said may also be in other memories, and isn't gone from here or from the backups until those are deleted too: ";
+const STAYS_ONE = "What it said may also be in another memory, and isn't gone from here or from the backups until that one is deleted too: ";
 const BACKUPS = /gone from our backups|until they rotate out/;
 
 let root: string;
@@ -105,19 +108,22 @@ describe("in chat", () => {
     const merged = night({ action: "merge", ids, text: MERGED });
     const r = await remove(merged);
     const note = String(r["note"]);
-    expect(note).toContain(
-      `This memory was put together from 3 earlier ones, and those are still here: "${LINES[0]!}" (${ids[0]!}), "${LINES[1]!}" (${ids[1]!}) and "${LINES[2]!}" (${ids[2]!}). They may say the same thing or more. ` +
-        "Tell the person, and ask whether to delete them too; on a yes, recall each one by id and delete it as usual.",
+    expect(note).toBe(
+      `Deleted: "${MERGED}". It's hidden now and erased at the first session after 24 hours; say "undo that" before then to bring it back. ` +
+        `${STAYS}"${LINES[0]!}" (${ids[0]!}); "${LINES[1]!}" (${ids[1]!}); "${LINES[2]!}" (${ids[2]!}). About the deleted one: ` +
+        "I only looked for places that cite it or quote its title; text that mentions it in other words isn't found yet. " +
+        "Lines shown earlier in this conversation that named it are from before the delete. " +
+        "Ask the person whether the other memories should go too. On a yes, delete each by its id.",
     );
     expect(note).not.toMatch(BACKUPS);
     const store = s.counterpart.store;
     expect(ids.map((i) => store.isHeld(i))).toEqual([false, false, false]);
     // On a yes: the ordinary delete, a hold and an undo of its own.
-    const two = await remove(ids[0]!);
+    const two = sc(await s.call("remember", { remove: { id: ids[0]! } }))["remove"] as Record<string, unknown>;
     expect(two["reason"]).toBe("held");
     expect(String(two["note"])).toMatch(BACKUPS);
     // Asked again about the first: one fewer is still here.
-    expect(String((await remove(merged))["note"])).toContain("put together from 3 earlier ones, and 2 of those are still here");
+    expect(((await remove(merged))["stillHere"] as { named: { id: string }[] }).named.map((x) => x.id)).toEqual(ids.slice(1));
     sweepHeldRemovals(store, { now: Date.now() + REMOVAL_HOLD_MS + 60_000 });
     expect([merged, ...ids].map((i) => store.row(i)?.body !== "")).toEqual([false, false, true, true]);
   });
@@ -126,7 +132,7 @@ describe("in chat", () => {
     const ids = [await save(LINES[0]!), await save(LINES[1]!)];
     const merged = night({ action: "merge", ids, text: MERGED });
     const note = String((await remove(ids[0]!))["note"]);
-    expect(note).toContain(`A memory put together from this one is still here: "${MERGED}" (${merged}). It also holds what came from other memories, and that would go too. It may say the same thing or more. Tell the person, and ask whether to delete it too`);
+    expect(note).toContain(`${STAYS_ONE}"${MERGED}" (${merged}, takes what came from other memories with it).`);
     expect(note).not.toMatch(BACKUPS);
     expect(s.counterpart.store.isHeld(merged)).toBe(false);
   });
@@ -137,11 +143,11 @@ describe("in chat", () => {
     reopen({ host: CLAUDE_AI_HOST });
     await s.call("recall", { ids: [gist, ids[0]!] });
     let r = sc(await s.call("delete_memory", { id: gist }));
-    expect(String(r["note"])).toContain("put together from 2 earlier ones, and those are still here");
+    expect(String(r["note"])).toContain(STAYS);
     expect((r["stillHere"] as { named: { id: string }[] }).named.map((x) => x.id)).toEqual(ids);
     await s.call("delete_memory", { id: gist, undo: true });
     r = sc(await s.call("delete_memory", { id: ids[0]! }));
-    expect(String(r["note"])).toContain(`Fridays belong to the kiln." (${gist})`);
+    expect(String(r["note"])).toContain(`Fridays belong to the kiln." (${gist}, takes what came from other memories with it)`);
   });
 
   test("many: a few named, the rest counted", async () => {
@@ -149,7 +155,7 @@ describe("in chat", () => {
     for (const l of LINES) ids.push(await save(l));
     const merged = night({ action: "merge", ids, text: MERGED });
     const r = await remove(merged);
-    expect(String(r["note"])).toContain(`"${LINES[2]!}" (${ids[2]!}) and 2 more (${ids[3]!}, ${ids[4]!}). They may`);
+    expect(String(r["note"])).toContain(`"${LINES[2]!}" (${ids[2]!}); 2 more (${ids[3]!}, ${ids[4]!}).`);
     expect(r["stillHere"]).toMatchObject({ more: ids.slice(3), unnamed: [] });
   });
 
@@ -158,9 +164,9 @@ describe("in chat", () => {
     const held = await save("Ottoline is selling the kiln in May. Please don't mention it to Bram.");
     const merged = night({ action: "merge", ids: [plain, held], text: MERGED });
     const said = JSON.stringify(await remove(merged));
-    expect(said).toContain(`and 1 not named here (${held}).`);
+    expect(said).toContain(`; 1 not named here (${held}).`);
     expect(said).toContain(plain);
-    expect(said).toContain("About the one not named here, ask only whether it should go too; don't open or describe it. On a yes, the person can delete it in a terminal");
+    expect(said).toContain("Ask the person whether the other memories should go too; don't open or describe the one not named here. On a yes, delete each by its id.");
     expect(said).not.toMatch(/confidence|switched off/);
     expect(said).not.toContain("selling");
   });
@@ -171,7 +177,7 @@ describe("in chat", () => {
     await save("Please don't mention the workshop to anyone, that Ottoline is selling.");
     const merged = night({ action: "merge", ids: [plain, covered], text: MERGED });
     const said = JSON.stringify(await remove(merged));
-    expect(said).toContain(`and 1 not named here (${covered})`);
+    expect(said).toContain(`; 1 not named here (${covered})`);
     expect(said).not.toContain("workshop");
   });
 
@@ -184,26 +190,47 @@ describe("in chat", () => {
     const on = stillSaid(s.counterpart.store, merged, [], { on: (f) => f !== AWAY, here: HERE });
     expect(on.named.map((x) => x.id)).toEqual([here]);
     expect(on.unnamed).toEqual([away]);
-    expect(on.said).toContain(`"${LINES[0]!}" (${here}) and 1 not named here (${away}).`);
+    expect(on.said).toContain(`"${LINES[0]!}" (${here}); 1 not named here (${away}).`);
     // Nothing nameable: said, and still no title.
     const none = stillSaid(s.counterpart.store, merged, [], { on: () => false });
-    expect(none.said).toBe(`This memory was put together from 2 earlier ones, and those are still here: 2 not named here (${here}, ${away}). They may say the same thing or more.`);
+    expect(none.said).toBe(`${STAYS}2 not named here (${here}, ${away}).`);
   });
 
-  test("the question comes last and once, and hosted, with no console, says the unnamed one has to be opened", async () => {
+  test("one not named: deleted by the id the answer gave, in that conversation only, and never named", async () => {
     const plain = await save(LINES[0]!);
     const held = await save("Ottoline is selling the kiln in May. Please don't mention it to Bram.");
+    // A new conversation: it was shown neither.
+    reopen();
+    const ask = async (a: Record<string, unknown>): Promise<Record<string, unknown>> => sc(await s.call("remember", { remove: a }))["remove"] as Record<string, unknown>;
+    expect((await ask({ id: held }))["reason"]).toBe("not-shown");
     const merged = night({ action: "merge", ids: [plain, held], text: MERGED });
     const first = String((await remove(merged))["note"]);
-    expect(first.indexOf("Lines shown earlier")).toBeLessThan(first.indexOf("This memory was put together"));
+    expect(first).toEndWith("On a yes, delete each by its id.");
+    // What the answer gave opens nothing else.
+    expect((sc(await s.call("remember", { remark: { id: held, about: "work", why: "a try" } }))["remark"] as Record<string, unknown>)["reason"]).toBe("not-shown-or-gone");
+    const quiet = await ask({ id: held });
+    expect(quiet).toMatchObject({ ok: true, reason: "held", id: held });
+    expect(String(quiet["note"])).toStartWith("Deleted. It's hidden now and erased at the first session after 24 hours;");
+    const back = await ask({ id: held, undo: true });
+    expect(back).toMatchObject({ ok: true, reason: "released" });
+    expect(String(back["note"])).toStartWith("Back: it is a memory again");
+    for (const said of [quiet, back]) expect(JSON.stringify(said)).not.toMatch(/selling|Bram|"title"|"written"/);
+    // The merge's question isn't put twice.
     const again = String((await remove(merged, { now: true }))["note"]);
-    expect(again).toContain("those are still here");
-    expect(again).not.toContain("Tell the person, and ask");
-    const still = stillSaid(s.counterpart.store, merged, []);
-    expect(stillSaidNote(still, "hosted")).toEndWith("On a yes, say that it must be opened here before it can be deleted, and go on only if they agree.");
-    // Its id alone deletes nothing here.
-    const r = sc(await s.call("remember", { remove: { id: held } }))["remove"] as Record<string, unknown>;
-    expect(r["reason"]).toBe("not-shown");
+    expect(again).toContain(STAYS);
+    expect(again).not.toContain("Ask the person");
+    // Another conversation wasn't given it.
+    reopen();
+    expect((await ask({ id: held }))["reason"]).toBe("not-shown");
+  });
+
+  test("deleting one that isn't named names nothing beside it", async () => {
+    const ids = [await save(LINES[0]!), await save(LINES[1]!)];
+    const merged = night({ action: "merge", ids, text: MERGED });
+    const still = stillSaid(s.counterpart.store, merged, [], { quiet: true });
+    expect(still).toMatchObject({ named: [], more: [], unnamed: ids });
+    expect(still.said).not.toContain("Ottoline");
+    expect(stillSaidAsk(still)).toBe("Ask only whether the other memories should go too; don't open or describe them. On a yes, delete each by its id.");
   });
 
   test("more than ten by id: ten, and how many others", async () => {
@@ -211,21 +238,24 @@ describe("in chat", () => {
     for (let i = 0; i < 15; i++) ids.push(await save(`Ottoline packs crate number ${String(i)} for the kiln.`));
     const merged = night({ action: "merge", ids, text: MERGED });
     const still = stillSaid(s.counterpart.store, merged, []);
-    expect(still.said).toContain(`and 12 more (${still.more.slice(0, 10).join(", ")} and 2 others).`);
+    expect(still.said).toContain(`; 12 more (${still.more.slice(0, 10).join(", ")} and 2 others).`);
   });
 
   for (const how of [undefined, "changed", "corrected"] as const) {
-    test(`the memory it updated (${how ?? "no word on how"}) is named, and what happens to it`, async () => {
+    test(`the memory it updated (${how ?? "no word on how"}) is named, and stays as it was after the erase`, async () => {
       const x = await save(LINES[0]!);
       const r = sc(await s.call("remember", { text: "Ottoline fires the kiln on Mondays.", updates: x, ...(how === undefined ? {} : { how }) }));
       const y = String(r["id"]);
-      const note = String((await remove(y))["note"]);
-      expect(note).toContain(`An earlier memory that this one updated or corrected is still here: "${LINES[0]!}" (${x}). Once this one is erased, it counts as current again.`);
-      expect(note).not.toMatch(BACKUPS);
-      // Said as it is: the erase does put it back.
       const store = s.counterpart.store;
+      const before = [store.row(x)?.archived, store.row(x)?.archived_reason, store.row(x)?.fade];
+      const note = String((await remove(y))["note"]);
+      expect(note).toContain(`${STAYS_ONE}"${LINES[0]!}" (${x}, ${how === "corrected" ? "corrected, and no longer shown" : "an earlier version"}).`);
+      expect(note).not.toMatch(BACKUPS);
       sweepHeldRemovals(store, { now: Date.now() + REMOVAL_HOLD_MS + 60_000 });
-      expect([store.row(x)?.archived, store.row(x)?.fade, store.contradictionsOf([x]).get(x) ?? []]).toEqual([0, 1, []]);
+      expect(store.row(y)?.body).toBe("");
+      expect([store.row(x)?.archived, store.row(x)?.archived_reason, store.row(x)?.fade]).toEqual(before);
+      // And its words can go too, by the id the answer gave.
+      expect((sc(await s.call("remember", { remove: { id: x } }))["remove"] as Record<string, unknown>)["ok"]).toBe(true);
     });
   }
 
@@ -246,7 +276,7 @@ describe("at the console", () => {
     const ids = [await save(LINES[0]!), await save(LINES[1]!)];
     const merged = night({ action: "merge", ids, text: MERGED });
     s.counterpart.close();
-    const line = `This memory was put together from 2 earlier ones, and those are still here: "${LINES[0]!}" (${ids[0]!}) and "${LINES[1]!}" (${ids[1]!}). They may say the same thing or more. Each can be removed by its own id.`;
+    const line = `${STAYS}"${LINES[0]!}" (${ids[0]!}); "${LINES[1]!}" (${ids[1]!}). Each can be removed by its own id.`;
     expect(await cli(["remove", merged])).toContain(`STILL HERE after it — ${line}`);
     expect(await cli(["remove", merged, "--confirm"], merged)).toContain(`still here: ${line}`);
     const at = Store.open({ dir, observer: true });

@@ -659,54 +659,41 @@ export function reflectLaunchHowFor(host: string): string {
  * it, and told the person the listing stayed. The line it read was the old
  * one; the next wake's leaves it out. Said on every delete.
  */
-export const SHOWN_BEFORE_NOTE = "Lines shown earlier in this conversation that named it are from before the delete; the wake and recall no longer show this memory.";
+/** Hosted: whose disks they are. */
+export const PROVIDER_NOTE = "Our hosting provider also keeps short-term snapshots of its disks for its own recovery, and rotates them on its own schedule.";
 
-export function deletedNote(title: string, erasedBy: "hosted" | "local", stillHere = false): string {
-  // "Gone from our backups" is said only of what is gone: with other memories still saying it, they are in the backups too.
-  if (stillHere) {
-    const kept = "What it said may also be in the memories below. Until those are deleted too, it isn't gone from here or from the backups.";
-    return erasedBy === "hosted"
-      ? `Deleted: "${title}". It's hidden now and erased in 24 hours; say "undo that" before then to bring it back. ${kept} Our hosting provider also keeps short-term snapshots of its disks for its own recovery, and rotates them on its own schedule.`
-      : `Deleted: "${title}". It's hidden now and erased at the first session after 24 hours; say "undo that" before then to bring it back. ${kept}`;
-  }
+export const SHOWN_BEFORE_NOTE = "Lines shown earlier in this conversation that named it are from before the delete.";
+
+export function deletedNote(title: string | null, erasedBy: "hosted" | "local", stillHere = false): string {
+  // Not named: one an earlier delete's answer gave by id only.
+  const what = title === null ? "" : `: "${title}"`;
+  // "Gone from our backups" is said only of what is gone: with other memories still saying it, they are in the backups
+  // too, and the list of them comes next.
+  if (stillHere) return `Deleted${what}. It's hidden now and erased ${erasedBy === "hosted" ? "in 24 hours" : "at the first session after 24 hours"}; say "undo that" before then to bring it back.`;
   return erasedBy === "hosted"
-    ? `Deleted: "${title}". It's hidden now and erased in 24 hours; say "undo that" before then to bring it back. Our backups let go of it within about a day of the erase, so it's gone from our backups within about two days. Our hosting provider also keeps short-term snapshots of its disks for its own recovery, and rotates them on its own schedule.`
-    : `Deleted: "${title}". It's hidden now and erased at the first session after 24 hours; say "undo that" before then to bring it back. Snapshots on this computer keep a copy until they rotate out, about two weeks (\`counterparts delete backups\` clears them).`;
+    ? `Deleted${what}. It's hidden now and erased in 24 hours; say "undo that" before then to bring it back. Our backups let go of it within about a day of the erase, so it's gone from our backups within about two days. ${PROVIDER_NOTE}`
+    : `Deleted${what}. It's hidden now and erased at the first session after 24 hours; say "undo that" before then to bring it back. Snapshots on this computer keep a copy until they rotate out, about two weeks (\`counterparts delete backups\` clears them).`;
 }
 
 /** The joined exact copies a delete took with it (2026-12-23), or null. */
 export function copiesNote(n: number, reminders: readonly string[] = []): string | null {
   if (n === 0) return null;
-  const said =
-    n === 1
-      ? "It had been saved twice, and the exact copy joined to it is deleted with it; an undo brings back both."
-      : `It had been saved more than once, and the ${String(n)} exact copies joined to it are deleted with it; an undo brings back all of them.`;
-  if (reminders.length === 0) return said;
-  return `${said} ${n === 1 ? "The copy" : "A copy"} had a reminder that this one didn't have, for ${reminders.join(" and ")}: it goes too.`;
+  const said = n === 1 ? "Its exact copy goes with it, and an undo brings back both." : `Its ${String(n)} exact copies go with it, and an undo brings back all of them.`;
+  return reminders.length === 0 ? said : `${said} ${n === 1 ? "The copy's" : "A copy's"} own reminder, for ${reminders.join(" and ")}, goes too.`;
 }
 
 /**
- * What still says it, and stays (`core/other-words.ts`, 2026-12-23), or null: said at the delete, so one conversation
- * settles it. `asked`: said already on the first delete, so the question isn't put twice. One not named is not to be
- * opened either; a delete here takes a recall first, so it goes at the console, and hosted has none.
+ * What the answer asks about the ones that stay (`core/other-words.ts`, 2026-12-23), or null: said at the delete, so
+ * one conversation settles it. Any id the answer gives can be deleted by it, in this conversation (`givenByDelete`):
+ * one that isn't named is deleted without being opened.
  */
-export function stillSaidNote(still: StillSaid, erasedBy: "hosted" | "local", asked = false): string | null {
+export function stillSaidAsk(still: StillSaid): string | null {
   if (still.said === null) return null;
-  if (asked) return still.said;
-  const say: string[] = [still.said];
-  const open = still.named.length + still.more.length;
-  if (open > 0) say.push(`Tell the person, and ask whether to delete ${open === 1 && still.unnamed.length === 0 ? "it" : still.unnamed.length === 0 ? "them" : "the named ones"} too; on a yes, recall ${open === 1 ? "it" : "each one"} by id and delete it as usual.`);
-  if (still.unnamed.length > 0) {
-    const one = still.unnamed.length === 1;
-    const [it, itself] = one ? ["it", "it"] : ["they", "them"];
-    say.push(`${open > 0 ? `About ${one ? "the one" : "those"} not named here, ask` : "Ask"} only whether ${it} should go too; don't open or describe ${itself}.`);
-    say.push(
-      erasedBy === "local"
-        ? `On a yes, the person can delete ${itself} in a terminal: \`counterparts remove <id>\`.`
-        : `On a yes, say that ${it} must be opened here before ${one ? "it" : "they"} can be deleted, and go on only if they agree.`,
-    );
-  }
-  return say.join(" ");
+  const n = still.named.length + still.more.length + still.unnamed.length;
+  const [others, them, each] = n === 1 ? ["the other memory", "it", "it"] : ["the other memories", "them", "each"];
+  if (n === still.unnamed.length) return `Ask only whether ${others} should go too; don't open or describe ${them}. On a yes, delete ${each} by its id.`;
+  const quiet = still.unnamed.length === 0 ? "" : `; don't open or describe ${still.unnamed.length === 1 ? "the one" : "those"} not named here`;
+  return `Ask the person whether ${others} should go too${quiet}. On a yes, delete ${each} by its id.`;
 }
 
 /**

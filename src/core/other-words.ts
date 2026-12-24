@@ -4,9 +4,11 @@
  * leaves it. Nothing here takes any of those along: the words differ, and each may say more. A delete's answer, in
  * chat and at the console, says they're there, so the person can decide about them in the same conversation.
  *
- * NAMED, OR NOT. A title is given with its id, three at most; the rest by id, ten at most. One in a folder that is
- * switched off, or told in confidence or that a later request may cover (`confided.ts`), has its id and no title, and
- * the answer doesn't say why: always the same words, whichever it was.
+ * ONE LIST: titles and ids, three titles of a kind at most, then ids, ten at most. A few words go beside an id only
+ * where a yes or a no needs them: an earlier version, one that was corrected and is no longer shown, and one that
+ * holds what came from other memories too. One in a folder that is switched off, or told in confidence or that a
+ * later request may cover (`confided.ts`), has its id and no title, and the answer doesn't say why: always the same
+ * words, whichever it was.
  *
  * Reads only. Never throws: a store that won't answer names nothing.
  */
@@ -17,10 +19,10 @@ import { CardChecks, Requests, aboutWhom, confidenceRow, ownerWords, wordsOf } f
 import { heldTitle } from "./removal-hold.js";
 import type { MemoryRow, Store } from "./store/index.js";
 import { stemTerm } from "./store/stem.js";
-import { otherWordsOf, standsOver, writtenFrom } from "./store/joined-copies.js";
+import { otherWordsOf, writtenFrom } from "./store/joined-copies.js";
 import type { OtherWords } from "./store/joined-copies.js";
 
-/** Named at most, of each kind; the rest are counted. */
+/** Named at most, of each kind; the rest are given by id. */
 export const NAMED_AT_MOST = 3;
 /** Given by id only, at most, of each kind. */
 export const IDS_AT_MOST = 10;
@@ -44,6 +46,8 @@ export interface StillSaid {
 export interface StillSaidOptions {
   /** Which folders are switched on; absent, none is closed. */
   readonly on?: FolderOn;
+  /** The one deleted wasn't named either: nothing beside it is. */
+  readonly quiet?: boolean;
   /** The folder the asker is in: its own is never closed to it. */
   readonly here?: string;
 }
@@ -63,14 +67,20 @@ export function stillSaid(store: Store, id: string, taken: readonly string[], op
   const named: { id: string; title: string; how: OtherWords["how"] }[] = [];
   const more: string[] = [];
   const unnamed: string[] = [];
-  const parts: string[] = [];
-  for (const how of ["earlier", "source", "made-from", "same", "joined"] as const) {
-    const all = others.filter((o) => o.how === how);
-    if (all.length === 0) continue;
+  const items: string[] = [];
+  const kind = (o: OtherWords): string => {
+    if (o.how === "corrected" || o.how === "replaced") return o.how === "corrected" ? "corrected, and no longer shown" : "an earlier version, no longer shown";
+    if (o.how === "earlier") return "an earlier version";
+    return o.how === "made-from" && writtenFrom(store, [o.id]).length > 1 ? "takes what came from other memories with it" : "";
+  };
+  const kinds = new Map<string, OtherWords[]>();
+  for (const o of others) kinds.set(kind(o), [...(kinds.get(kind(o)) ?? []), o]);
+  // Those with nothing to add first; the rest of the list reads on from them.
+  for (const [note, all] of [...kinds].sort((x, y) => Number(x[0] !== "") - Number(y[0] !== ""))) {
     const open = all.flatMap((o) => {
       const row = store.row(o.id);
-      if (row === undefined || (opts.on !== undefined && memoryClosedTo(store, row, opts.on, opts.here)) || hidden(row)) return [];
-      return [{ id: o.id, title: heldTitle(row), how }];
+      if (opts.quiet === true || row === undefined || (opts.on !== undefined && memoryClosedTo(store, row, opts.on, opts.here)) || hidden(row)) return [];
+      return [{ id: o.id, title: heldTitle(row), how: o.how }];
     });
     const few = open.slice(0, NAMED_AT_MOST);
     const past = open.slice(NAMED_AT_MOST).map((o) => o.id);
@@ -78,43 +88,17 @@ export function stillSaid(store: Store, id: string, taken: readonly string[], op
     named.push(...few);
     more.push(...past);
     unnamed.push(...shut);
-    parts.push(`${lead(how, all.length, writtenFrom(store, [id, ...taken]).length)}: ${list(few, past, shut)}.`);
-    // The rule of today (`owner-op-seam.ts`, S6): said, since nothing else would say it.
-    if (how === "earlier") {
-      const back = new Set([id, ...taken].flatMap((x) => standsOver(store, x)));
-      if (all.every((o) => back.has(o.id))) parts.push(`Once this one is erased, ${all.length === 1 ? "it counts" : "they count"} as current again.`);
-    }
-    // Deleting that one takes more than what this one said.
-    if (how === "made-from" && all.some((o) => writtenFrom(store, [o.id]).length > 1)) parts.push(`${all.length === 1 ? "It also holds" : "They also hold"} what came from other memories, and that would go too.`);
+    const beside = note === "" ? "" : `, ${note}`;
+    items.push(...few.map((f) => `"${f.title}" (${f.id}${beside})`));
+    if (past.length > 0) items.push(`${String(past.length)} more (${someIds(past)}${beside})`);
+    if (shut.length > 0) items.push(`${String(shut.length)} not named here (${someIds(shut)}${beside})`);
   }
   const one = others.length === 1;
-  parts.push(one ? "It may say the same thing or more." : "They may say the same thing or more.");
-  return { said: parts.join(" "), named, more, unnamed };
+  return { said: `What it said may also be in ${one ? "another memory" : "other memories"}, and isn't gone from here or from the backups until ${one ? "that one is" : "those are"} deleted too: ${items.join("; ")}.`, named, more, unnamed };
 }
 
-function lead(how: OtherWords["how"], n: number, of: number): string {
-  const one = n === 1;
-  switch (how) {
-    case "earlier":
-      return one ? "An earlier memory that this one updated or corrected is still here" : `${String(n)} earlier memories that this one updated or corrected are still here`;
-    case "source":
-      if (of === 1) return "This memory was written from an earlier one, and that one is still here";
-      return `This memory was put together from ${String(of)} earlier ones, and ${n >= of ? "those are" : one ? "one of those is" : `${String(n)} of those are`} still here`;
-    case "made-from":
-      return one ? "A memory put together from this one is still here" : `${String(n)} memories put together from this one are still here`;
-    case "same":
-      return one ? "The same words were saved another time, and that memory is still here" : `The same words were saved ${String(n)} other times, and those memories are still here`;
-    case "joined":
-      return one ? "A memory once joined to this one is still here" : `${String(n)} memories once joined to this one are still here`;
-  }
-}
-
-function list(few: readonly { id: string; title: string }[], past: readonly string[], shut: readonly string[]): string {
-  const ids = (l: readonly string[]): string => `(${l.slice(0, IDS_AT_MOST).join(", ")}${l.length > IDS_AT_MOST ? ` and ${String(l.length - IDS_AT_MOST)} others` : ""})`;
-  const items = few.map((f) => `"${f.title}" (${f.id})`);
-  if (past.length > 0) items.push(`${String(past.length)} more ${ids(past)}`);
-  if (shut.length > 0) items.push(`${String(shut.length)} not named here ${ids(shut)}`);
-  return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)!}`;
+function someIds(l: readonly string[]): string {
+  return `${l.slice(0, IDS_AT_MOST).join(", ")}${l.length > IDS_AT_MOST ? ` and ${String(l.length - IDS_AT_MOST)} others` : ""}`;
 }
 
 /** Was this told in confidence, or may something the person said mean it? Errs toward yes. `ids[0]` is the deleted one: when it says so itself, all of them are. */

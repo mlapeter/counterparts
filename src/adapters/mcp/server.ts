@@ -72,7 +72,7 @@ import type { Cue } from "../../core/counterpart-wake-shape.js";
 import { placeWords } from "../../core/handoff/last-here.js";
 import { loadGateState } from "../../core/recall/index.js";
 import type { SemanticSource } from "../../core/recall/index.js";
-import { headOf } from "../../core/recall/standing.js";
+import { notCurrent } from "../../core/recall/standing.js";
 import { AUTHOR_DIMENSIONS } from "../../core/remember/index.js";
 import { CACHE_SCHEMA_VERSION, CORE_ABOUT_MARKS, PLAN_STATUSES, SCHEMA_VERSION, StoreError, paths, schemaAhead, statusOf } from "../../core/store/index.js";
 import type { AboutMark, DreamRow, FeelingInput, MemoryRow, TraitInput } from "../../core/store/index.js";
@@ -295,6 +295,7 @@ import { CHECK_LOG_LINE, transcriptsAsk, transcriptsRecall, withTranscripts } fr
 import type { TranscriptsOption } from "./transcripts.js";
 import { smallHint, withWriterTier } from "./writer-tier.js";
 import { MANUAL_HANDLE, MANUAL_PATH, findSection, installedManual, manualAsk, manualIndexText } from "./manual.js";
+import type { StillSaid } from "../../core/other-words.js";
 import { remindersGoing, stillSaid } from "../../core/other-words.js";
 import { DELETED_HANDLE, heldList, heldWakeLine, holdForRemoval, releaseHold, removalRefusal } from "../../core/removal-hold.js";
 import { mentionCount, mentionPlaces, mentionWords, undoMentionWords } from "../../core/self/mentions.js";
@@ -331,8 +332,9 @@ import {
   TITLE_ASKED_NOTE,
   chatWordsFor,
   claudeAiInstructions,
+  PROVIDER_NOTE,
   SHOWN_BEFORE_NOTE,
-  copiesNote, stillSaidNote, deletedNote,
+  copiesNote, stillSaidAsk, deletedNote,
   claudeAiNightLine,
   withoutNightSession,
   NO_CHAIN_NIGHT_LINE,
@@ -1990,7 +1992,7 @@ export class McpServer {
       for (const id of store.list({ type: "memory", archived: false, notSource: "told", learnedOnFrom: from })) {
         const row = store.row(id);
         // Not current: replaced, or settled over by a newer memory (`updates`, a settle) — the newer one says it now.
-        if (taken.has(id) || headOf(store, id) !== null) continue;
+        if (taken.has(id) || notCurrent(store, id)) continue;
         if (row === undefined || row.superseded_by !== null || row.created_at === null || row.created_at < since || isCardFact(row)) continue;
         if ((row.about !== null && row.about !== undefined && row.about !== "owner") || row.body.includes(FROM_ONBOARDING) || store.isHeld(id)) continue;
         recent.push({ id, body: row.body });
@@ -2412,6 +2414,24 @@ export class McpServer {
     return this.hostSession() ?? this.session ?? UNBOUND_SESSION;
   }
 
+  /**
+   * IDS A DELETE'S OWN ANSWER GAVE (2026-12-23), by conversation as `seenBySession`: they can be deleted, and that
+   * undone, in this conversation, and nothing else (not `feelingsNow`, `remark` or an update: those read
+   * `shownToCaller`). True: given with no title, so its own delete and undo say none either, unless it was opened since.
+   */
+  private readonly givenByDelete = new Map<string, Map<string, boolean>>();
+
+  private giveByDelete(still: StillSaid): void {
+    if (still.said === null) return;
+    const key = this.seenKey();
+    const had = this.givenByDelete.get(key) ?? new Map<string, boolean>();
+    for (const x of [...still.named.map((n) => n.id), ...still.more]) if (!had.has(x)) had.set(x, false);
+    for (const x of still.unnamed) had.set(x, true);
+    this.givenByDelete.delete(key);
+    this.givenByDelete.set(key, had);
+    while (this.givenByDelete.size > SEEN_SESSIONS) this.givenByDelete.delete(this.givenByDelete.keys().next().value as string);
+  }
+
   /** Remember that the calling session was shown these memories. */
   private markSeen(ids: readonly string[], key?: string): void {
     if (ids.length === 0) return;
@@ -2571,8 +2591,11 @@ export class McpServer {
       const store = this.counterpart.store;
       if (store.row(id) === undefined) return { ok: false, reason: "unknown-id", detail: `No memory ${id} in this store.` };
       const { shown } = this.shownToCaller();
+      const given = this.givenByDelete.get(this.seenKey())?.get(id);
+      const known = shown.has(id) || given !== undefined;
+      const quiet = !shown.has(id) && given === true;
       if (undo) {
-        if (!shown.has(id)) {
+        if (!known) {
           return { ok: false, reason: "not-shown", detail: `${id} was not shown in this conversation: recall the handle "${DELETED_HANDLE}" to see what can still be brought back.` };
         }
         const out = releaseHold(store, id);
@@ -2595,7 +2618,7 @@ export class McpServer {
         // Back in the wake at the next turn-end's render (WS1): nothing was shown that should not be.
         markWakeBehind(store, "removal");
         const back = titles === 0 ? "" : " Its title is back on what was named after it.";
-        return { ok: true, reason: out.reason, id, title: out.title, note: `Back: "${out.title}" is a memory again, as it was.${back}${said === null ? "" : ` ${said}`}` };
+        return { ok: true, reason: out.reason, id, ...(quiet ? {} : { title: out.title }), note: `Back: ${quiet ? "it" : `"${out.title}"`} is a memory again, as it was.${back}${said === null ? "" : ` ${said}`}` };
       }
       // HOSTED'S NIGHTS RUN IN THE PERSON'S CHAT (HN1), so the env marks
       // above never see them: while this store has a dream begun and not yet
@@ -2620,7 +2643,7 @@ export class McpServer {
         };
         return { ok: false, reason: refusal, detail: detail[refusal] ?? refusal };
       }
-      if (!shown.has(id)) {
+      if (!known) {
         this.emit("mcp.remember.remove", id, { ok: false, reason: "not-shown", undo: false });
         return {
           ok: false,
@@ -2662,12 +2685,13 @@ export class McpServer {
       }
       // What still says it, and stays: the memories a merge was put together from, or the merge, for one of those.
       const on = this.folderOn();
-      const still = stillSaid(store, id, out.copies, { ...(on === undefined ? {} : { on }), here: this.scope });
+      const still = stillSaid(store, id, out.copies, { ...(on === undefined ? {} : { on }), here: this.scope, quiet });
+      this.giveByDelete(still);
       const cut = cutNow ? this.counterpart.cutMentions({ ids: [id, ...out.copies], by: "session", night: false, session: this.session }) : null;
       this.emit("mcp.remember.remove.mentions", id, { places: mentionCount(mentioned), cut: cut === null ? false : cut.items > 0 });
       if (out.reason === "already-held" && cut !== null && cut.items > 0) this.republishWake();
       if (out.reason === "held") {
-        this.noteHeld(id, out.title);
+        if (!quiet) this.noteHeld(id, out.title);
         this.republishWake();
         // WHAT ELSE HOLDS ITS WORDS BESIDE THE STORE (WS2, 2026-12-09), as the
         // console's removal chases them: the turn lane's cached lists, and the
@@ -2685,17 +2709,19 @@ export class McpServer {
         ok: true,
         reason: out.reason,
         id,
-        title: out.title,
-        written: localDate(out.createdAt, zone),
+        ...(quiet ? {} : { title: out.title, written: localDate(out.createdAt, zone) }),
         erasedAfter: new Date(out.erasableAt).toISOString(),
         note: [
-          deletedNote(out.title, this.removalOpts.erasedBy ?? "local", still.said !== null),
-          copiesNote(out.copies.length, remindersGoing(store, id, out.copies)),
+          deletedNote(quiet ? null : out.title, this.removalOpts.erasedBy ?? "local", still.said !== null),
+          // What stays comes first; the lines after it are about the one deleted again.
+          still.said === null ? null : `${still.said} About the deleted one:`,
+          copiesNote(out.copies.length, quiet ? [] : remindersGoing(store, id, out.copies)),
           titleCutWords(titlesCut),
           mentionWords(mentioned, { cut: cut !== null && cut.items > 0, here: this.scope, nightRuns: this.counterpart.dreams.setting() !== "off", pageWaits: cut?.pageWaits === true }),
           SHOWN_BEFORE_NOTE,
-          // Last, since it ends on a question; and past the lines about "it", the one deleted.
-          stillSaidNote(still, this.removalOpts.erasedBy ?? "local", out.reason === "already-held" && cutNow),
+          still.said !== null && this.removalOpts.erasedBy === "hosted" ? PROVIDER_NOTE : null,
+          // Last, since it asks; not again on a second ask that only cuts what mentions it.
+          out.reason === "already-held" && cutNow ? null : stillSaidAsk(still),
         ]
           .filter((x): x is string => x !== null)
           .join(" "),

@@ -217,7 +217,7 @@ describe("HD1 on hosted: delete one memory from chat, undo within 24 hours, eras
     assert.match(String(heldOut["note"]), /it's gone from our backups within about two days\./);
     // Our backups only: the host's own disk snapshots are named, with no promised time (ROADMAP 12:35).
     // Its last sentence; in a store this young, DEL1's note on how it looked for other mentions follows.
-    assert.match(String(heldOut["note"]), /Our hosting provider also keeps short-term snapshots of its disks for its own recovery, and rotates them on its own schedule\.( I only looked for places that cite it or quote its title; text that mentions it in other words isn't found yet\.)? Lines shown earlier in this conversation that named it are from before the delete; the wake and recall no longer show this memory\.$/);
+    assert.match(String(heldOut["note"]), /Our hosting provider also keeps short-term snapshots of its disks for its own recovery, and rotates them on its own schedule\.( I only looked for places that cite it or quote its title; text that mentions it in other words isn't found yet\.)? Lines shown earlier in this conversation that named it are from before the delete\.$/);
     // A second ask is the first one's answer.
     const again = (await call("delete_memory", { session: s1, id: victim })) as Record<string, unknown>;
     assert.equal(again["ok"], true);
@@ -301,6 +301,50 @@ describe("HD1 on hosted: delete one memory from chat, undo within 24 hours, eras
     } finally {
       control.close();
     }
+  });
+
+  test("a night's merge: its originals are listed, one with no title, and each goes by the id the answer gave, in that chat only", async () => {
+    const r = await rig();
+    const who = await connect(r, "merge@example.com");
+    const url = `${r.origin}/mcp`;
+    const auth = bearer(who.access);
+    const call = (name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => tool(url, name, args, auth);
+    const inStore = <T>(fn: (store: NonNullable<Parameters<Parameters<App["tenants"]["withTenant"]>[2]>[1]>["counterpart"]["store"]) => T): Promise<T> =>
+      r.app.tenants.withTenant(who.storeId, {}, (t, server) => t.serial(async () => fn(server.counterpart.store)));
+    const day = String((await call("wake", {}))["session"]);
+    const plain = String((await call("remember", { session: day, text: "Ottoline fires the kiln on Fridays." }))["id"]);
+    const held = String((await call("remember", { session: day, text: "Ottoline is selling the kiln in May. Please don't mention it to Bram." }))["id"]);
+    const night = String((await call("wake", { night: true }))["session"]);
+    await call("dream", { phase: "launch", session: night });
+    await call("dream", { phase: "writer", session: night });
+    const dream = String((await call("dream", { phase: "begin", session: night }))["dream"]);
+    const proposed = await call("dream", { phase: "propose", session: night, dream, changes: [{ action: "merge", ids: [plain, held], text: "Ottoline runs the kiln every Friday evening." }] });
+    const merged = String((proposed["made"] as { id: string }[])[0]?.id);
+    assert.match(merged, /^mem_/, JSON.stringify(proposed));
+    await call("dream", { phase: "journal", session: night, dream, title: "The kiln", text: "A warm kiln." });
+
+    // Two chats, side by side: only the one that got the answer can use the ids in it.
+    const chat = String((await call("wake", {}))["session"]);
+    const other = String((await call("wake", {}))["session"]);
+    assert.equal((await call("delete_memory", { session: chat, id: held }))["reason"], "not-shown");
+    await call("recall", { session: chat, ids: [merged] });
+    const first = await call("delete_memory", { session: chat, id: merged });
+    assert.equal(first["ok"], true, JSON.stringify(first));
+    const note = String(first["note"]);
+    assert.ok(note.startsWith(`Deleted: "Ottoline runs the kiln every Friday evening.". It's hidden now and erased in 24 hours; say "undo that" before then to bring it back. What it said may also be in other memories, and isn't gone from here or from the backups until those are deleted too: "Ottoline fires the kiln on Fridays." (${plain}); 1 not named here (${held}). About the deleted one: `), note);
+    assert.ok(note.endsWith("Ask the person whether the other memories should go too; don't open or describe the one not named here. On a yes, delete each by its id."), note);
+    assert.doesNotMatch(JSON.stringify(first), /selling|Bram|gone from our backups/);
+    assert.equal((await call("delete_memory", { session: other, id: held }))["reason"], "not-shown");
+    const quiet = await call("delete_memory", { session: chat, id: held });
+    assert.equal(quiet["reason"], "held", JSON.stringify(quiet));
+    const back = await call("delete_memory", { session: chat, id: held, undo: true });
+    assert.equal(back["reason"], "released", JSON.stringify(back));
+    for (const said of [quiet, back]) assert.doesNotMatch(JSON.stringify(said), /selling|Bram|"title"|"written"/);
+    await call("delete_memory", { session: chat, id: held });
+    await call("delete_memory", { session: chat, id: plain });
+    r.clock.at = Date.now() + REMOVAL_HOLD_MS + 60_000;
+    await until(async () => (await inStore((s) => s.holds().length)) === 0, "the timer's erase");
+    assert.deepEqual(await inStore((s) => [merged, plain, held].map((x) => s.row(x)?.body)), ["", "", ""]);
   });
 
   test("a night under way in the store (claude.ai's in-chat night): a delete waits until it has finished; an undo always goes through (fix round item 1, ROADMAP 11:55)", async () => {

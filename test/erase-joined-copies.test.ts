@@ -139,6 +139,8 @@ async function eraseAsBefore(id: string): Promise<void> {
   use((s) => s.setMetaMany(records));
 }
 
+const STAYS_ONE = "What it said may also be in another memory, and isn't gone from here or from the backups until that one is deleted too: ";
+
 describe("an exact copy joined to the memory goes with it", () => {
   test("the spellings here are the ones the night and the seam use", () => {
     expect(JOIN_RECORD_PREFIX).toBe(MERGE_RECORD_PREFIX);
@@ -179,7 +181,7 @@ describe("an exact copy joined to the memory goes with it", () => {
     let r = sc(await s.call("remember", { remove: { id: main } }))["remove"] as Record<string, unknown>;
     expect(r["ok"]).toBe(true);
     expect([...(r["copies"] as string[])].sort()).toEqual([...copies].sort());
-    expect(String(r["note"])).toContain("2 exact copies joined to it are deleted with it");
+    expect(String(r["note"])).toContain("Its 2 exact copies go with it, and an undo brings back all of them.");
     // Asked twice: the same hold, the same copies.
     r = sc(await s.call("remember", { remove: { id: main } }))["remove"] as Record<string, unknown>;
     expect(r["reason"]).toBe("already-held");
@@ -296,14 +298,14 @@ test("a copy's own reminder goes too, and the answer says so", async () => {
   const s = server(A);
   await s.call("recall", { ids: [a] });
   const said = sc(await s.call("remember", { remove: { id: a } }))["remove"] as Record<string, unknown>;
-  expect(String(said["note"])).toContain("an undo brings back both. The copy had a reminder that this one didn't have, for 2031-03-01: it goes too.");
+  expect(String(said["note"])).toContain("Its exact copy goes with it, and an undo brings back both. The copy's own reminder, for 2031-03-01, goes too.");
 });
 
 describe("what stays, and is named", () => {
   test("erasing the archived copy alone leaves the one that stands, and says so", async () => {
     const { main, copies } = await joined(A, B);
     const said = await cli(["remove", copies[0]!, "--confirm"], copies[0]!);
-    expect(said).toContain(`The same words were saved another time, and that memory is still here: "${WORDS}" (${main})`);
+    expect(said).toContain(`${STAYS_ONE}"${WORDS}" (${main})`);
     expect(peek((s) => [s.row(main)?.body, s.row(main)?.archived])).toEqual([WORDS, 0]);
     expect(peek((s) => s.row(copies[0]!)?.body)).toBe("");
   });
@@ -312,7 +314,7 @@ describe("what stays, and is named", () => {
     const { main, copies } = await joined(A, B);
     use((s) => s.revise(copies[0]!, { body: `${WORDS} And the ladles.`, reason: "reworded" }));
     const said = await cli(["remove", main, "--confirm"], main);
-    expect(said).toContain("A memory once joined to this one is still here: ");
+    expect(said).toContain(STAYS_ONE);
     expect(peek((s) => s.row(copies[0]!)?.body)).toContain("ladles");
     expect(peek(copiesLeftBehind)).toEqual([{ id: copies[0]!, of: main, exact: false }]);
   });
@@ -322,7 +324,7 @@ describe("what stays, and is named", () => {
     use((s) => s["ops"].run("UPDATE memories SET archived = 0, archived_reason = NULL, updated_at = ? WHERE id = ?", s.now() + 60_000, copies[0]!));
     expect(peek((s) => exactCopiesOf(s, main))).toEqual([]);
     const said = await cli(["remove", main, "--confirm"], main);
-    expect(said).toContain(`The same words were saved another time, and that memory is still here: "${WORDS}" (${copies[0]!})`);
+    expect(said).toContain(`${STAYS_ONE}"${WORDS}" (${copies[0]!})`);
     expect(peek((s) => s.row(copies[0]!)?.body)).toBe(WORDS);
   });
 
@@ -378,11 +380,11 @@ describe("what stays, and is named", () => {
   test("two saved the same and not yet joined: the other is named, by the console and in chat", async () => {
     const a = await save(A, WORDS);
     const b = await save(B, WORDS);
-    expect(await cli(["remove", a])).toContain(`The same words were saved another time, and that memory is still here: "${WORDS}" (${b})`);
+    expect(await cli(["remove", a])).toContain(`${STAYS_ONE}"${WORDS}" (${b})`);
     const s = server(A);
     await s.call("recall", { ids: [a] });
     const r = sc(await s.call("remember", { remove: { id: a } }))["remove"] as Record<string, unknown>;
-    expect(String(r["note"])).toContain(`that memory is still here: "${WORDS}" (${b})`);
+    expect(String(r["note"])).toContain(`${STAYS_ONE}"${WORDS}" (${b})`);
     expect(s.counterpart.store.isHeld(b)).toBe(false);
   });
 });

@@ -103,16 +103,22 @@ export function exactCopiesOf(store: Store, id: string): string[] {
 /**
  * `same`: the same sentence, standing on its own (or the memory this one was joined to). `joined`: joined to it, and
  * not shown to be an exact, unchanged copy. `made-from`: a dream wrote it from this one. `source`: this one was
- * written by a dream from it. `earlier`: one that this one updated or corrected.
+ * written by a dream from it. `earlier`: one that this one
+ * updated, which stays as an earlier version. `corrected`: one it corrected, kept out of recall. `replaced`: a row
+ * whose place it took, kept the same way.
  */
-export type OtherWords = { readonly id: string; readonly how: "same" | "joined" | "made-from" | "source" | "earlier" };
+export type OtherWords = { readonly id: string; readonly how: "same" | "joined" | "made-from" | "source" | "earlier" | "corrected" | "replaced" };
 
 /** The sources of a pair in which one says the same as the other, and corrects nothing (`recall/standing.ts#SAME_SAID_SOURCES`; a test pins them equal). */
 export const SAME_SAID: ReadonlySet<string> = new Set(["fold", "dream-merge", "retell"]);
 
-/** The memories that `id` updated or corrected, by a settle that still stands: an erase of `id` puts them back (`owner-op-seam.ts`). */
-export function standsOver(store: Store, id: string): string[] {
-  return (store.contradictionsOf([id]).get(id) ?? []).flatMap((p) => (p.state === "settled" && p.via === null && p.how !== "open" && p.holds === id && p.over !== null && !SAME_SAID.has(p.source ?? "") ? [p.over] : []));
+/** The memories that `id` updated or corrected, by a settle that still stands. An erase of `id` leaves them so (`owner-op-seam.ts`). */
+function standsOver(store: Store, id: string): { id: string; how: "earlier" | "corrected" }[] {
+  return (store.contradictionsOf([id]).get(id) ?? []).flatMap((p) =>
+    p.state === "settled" && p.via === null && (p.how === "changed" || p.how === "corrected") && p.holds === id && p.over !== null && !SAME_SAID.has(p.source ?? "")
+      ? [{ id: p.over, how: p.how === "corrected" ? ("corrected" as const) : ("earlier" as const) }]
+      : [],
+  );
 }
 
 /** The rows whose place `id` took. */
@@ -152,7 +158,10 @@ export function otherWordsOf(store: Store, id: string, taken: readonly string[])
   };
   for (const r of store["ops"].all<{ id: string }>("SELECT id FROM memories WHERE type IN ('memory', 'schema') AND content_hash = ? AND body = ? ORDER BY id", root.content_hash, root.body)) add(r.id, "same");
   for (const at of [id, ...taken]) for (const j of joinedInto(store, at)) add(j.id, "joined");
-  for (const at of [id, ...taken]) for (const x of [...standsOver(store, at), ...replacedBy(store, at)]) add(x, "earlier");
+  for (const at of [id, ...taken]) {
+    for (const x of standsOver(store, at)) add(x.id, x.how);
+    for (const x of replacedBy(store, at)) add(x, "replaced");
+  }
   // What a night wrote from it, and from that in turn.
   const later = new Set([id, ...taken]);
   for (const at of later) {
