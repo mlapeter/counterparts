@@ -31,6 +31,8 @@ import { HANDOFF_META_SCOPE, handoffAuthorship, handoffTitle, isHandoffDoc, sess
 import { belowReach, strength } from "../../core/physics/index.js";
 import type { MemoryPhysics } from "../../core/types.js";
 import { headOf, isSelfPage, standingOf } from "../../core/recall/index.js";
+import { RECURRING_META, remindersWas } from "../../core/prospective/index.js";
+import type { ReminderWas } from "../../core/prospective/index.js";
 import { stemTerm } from "../../core/store/index.js";
 import type { ProseDoc } from "../../core/store/index.js";
 import { parseChapterAddress, resolveChapter } from "../../core/self/chapter-address.js";
@@ -800,7 +802,7 @@ export function expandHandle(
         body: shownBody(store, id, read.doc.body),
         // Base-level strength from `physics/`, not a raw use count.
         strength: strength(read.physics, store.livedDay()),
-        ...withSameAs(store, id, standingField(store, id, true), opts.closed),
+        ...withSameAs(store, id, withDateWas(store, id, standingField(store, id, true), opts.closed), opts.closed),
         ...fromField(store, id, opts.sessionId, counterpart.spans),
       },
     ],
@@ -1010,6 +1012,41 @@ export function nightlyMade(row: { source: string | null; origin_ref: string | n
 function fromField(store: Counterpart["store"], id: string, reader: string, spans?: Counterpart["spans"]): { from?: string } {
   const from = provenanceOf(store, id, reader, spans);
   return from === null ? {} : { from };
+}
+
+/** How a date a memory no longer has came off it (`core/prospective`'s `REMINDER_WAS_META`), after "its date was 2026-04-20: ". */
+const DATE_WAS_WORDS: Readonly<Record<ReminderWas["how"], string>> = {
+  carried: "carried on",
+  moved: "moved to another date",
+  left: "not carried on, the newer one names another day",
+  cancelled: "cancelled",
+  done: "done",
+};
+
+/**
+ * A MEMORY WHOSE DATE MOVED ON, WAS CANCELLED OR IS DONE says so when it is
+ * read by id (2026-12-26): the date is off the row, so nothing is due by it,
+ * and it is told here in the past tense, with the memory that took it off
+ * unless this asker may not see that one. A date the memory has again is not
+ * told as gone. Never throws.
+ */
+function withDateWas(store: Counterpart["store"], id: string, field: { standing?: string }, closed?: ReadonlySet<string>): { standing?: string } {
+  try {
+    const row = store.row(id);
+    if (row === undefined || row.type !== "memory") return field;
+    const meta = store.readProse(id).meta;
+    const had = remindersWas(meta).filter((w) => w.date !== row.event_date);
+    if (had.length === 0) return field;
+    const denied = new Set(store.deniedIds());
+    const rule = row.event_date === null && typeof meta[RECURRING_META] === "string" ? `, repeating ${meta[RECURRING_META]}` : "";
+    const told = had.map((w, i) => {
+      const by = denied.has(w.by) || closed?.has(w.by) === true || store.row(w.by) === undefined ? "" : ` (${w.by})`;
+      return `its date was ${w.date}${i === had.length - 1 ? rule : ""}: ${DATE_WAS_WORDS[w.how]}${by}`;
+    });
+    return { standing: [...(field.standing === undefined ? [] : [field.standing]), ...told].join("; ") };
+  } catch {
+    return field;
+  }
 }
 
 /** A memory's standing as a result field, or nothing. Never throws. */
