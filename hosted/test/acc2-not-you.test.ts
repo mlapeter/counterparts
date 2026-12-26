@@ -260,7 +260,7 @@ describe("ACC2: Use a different email", () => {
       assert.equal(res.status, 400);
       const text = await res.text();
       assert.match(text, /<h1>Start again from your AI<\/h1>/);
-      assert.match(text, /you&#39;re done\. If not, go back to your AI \(claude\.ai, ChatGPT or Gemini\) and connect Counterparts again\./);
+      assert.match(text, /Go back to your AI \(claude\.ai, ChatGPT or Gemini\) and connect Counterparts again\./);
     }
     assert.equal((await b.go("/account")).status, 200, "a dead sign-in signs nobody out");
 

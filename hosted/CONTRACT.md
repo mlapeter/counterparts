@@ -74,15 +74,11 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     - The press ends any session the pressing browser carries. When that session is someone else's, the page says so
       before the press: "You're signed in here as X; this signs you in as Y instead" (a forwarded link is otherwise a
       silent login CSRF).
-    - A CONNECT's link (an `/oauth/…` `next`) opened in another browser has no sign-in button (12-26): it says to go back
-      to the app or window where the connect started and type the email's code there (`pages.ts#CONNECT_ELSEWHERE_WORDS`).
-      The Allow page lives in the browser that started, the code works only there (§10a), and a press elsewhere would
-      use it up; so the page spends nothing and signs no one in, and a press sent anyway gets the same page. One quiet
-      link goes on to the ordinary page above, for the account page.
+    - Finished in another browser, an `/oauth/…` `next` lands on `/account?from=elsewhere` instead, which says
+      "Signed in here. To finish connecting Claude, go back to the browser where you started": the Allow page lives
+      in the browser that started the connect.
     - The single-use claim is one `UPDATE … WHERE used_at IS NULL`; a second press, from any browser, is refused.
     - A link finished in another browser is audited `login.link.other-browser` (no detail), counted by §40.
-    - The email for a connect puts the code first, to type where the connect started, and the link second (12-26;
-      `email.ts#signInMail`, `connecting`). Any other sign-in's email is unchanged, byte for byte (`test/connect-email.test.ts`).
 10a. **The email also carries a 6-digit code, which works only in the browser that asked** (11-25, PR B): read the
     mail on a phone, type the code on the laptop. Typed in the "check your email" page's box (`POST /login/code`,
     CSRF- and Origin-checked; the box rides on every sent page, whatever the ask's outcome). The page leads with one
@@ -843,7 +839,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     with `(none)` for those with none, each sum to `accounts`.
     `otherBrowser7d` (11-25) is the sign-in links finished in a browser other than the one that asked, sign-ups and
     sign-ins alike, in the last 7 days: the `login.link.other-browser` audit rows (§10) of the same people (no
-    tombstone, no reviewer's account). Since 12-26 a connect's link isn't finished elsewhere (§10), so it isn't in this. A missing
+    tombstone, no reviewer's account). A missing
     or wrong token is `401`; with no token configured the path is a `404`, as any unknown path. `no-store`.
     "Used" and "active" read `people.last_seen_on`: the UTC day (`YYYY-MM-DD`) of the person's last MCP
     `tools/call` that reached their store, any tool, answered or refused (`server.ts#onToolCall`,
@@ -898,7 +894,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     script (§15); the boxes are selectable without it. With a connection, the steps are gone.
     **SU2 (12-02, the stranger walk):** the steps follow the site's SITE1 wording (claude.ai/plugins; every tool on
     Always allow except Delete a memory). With no connected AI (a new account, or a returning one that disconnected
-    its last AI) the page leads with "One thing left: connect Counterparts to your AI", then the steps, a folded ChatGPT section (it uses the memory only when named with
+    its last AI) the page leads with "One thing left: connect Counterparts to your AI" ("Your Counterparts account"
+    on `?from=elsewhere`), then the steps, a folded ChatGPT section (it uses the memory only when named with
     @Counterparts), and the dashboard as a plain link, not the button; the order below is a connected account's.
     (WARM2: the sign-up page, "Check your email" and the emails no longer carry NX1's next-step line; the account
     page itself is the next step.)
@@ -916,9 +913,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     **EXP1 (12-06, Mike / ROADMAP 12-05):** the claude.ai block is the site's v2 block word for word
     (`content.ts#INSTRUCTIONS` at site 101968c): point 5 checks Counterparts (recall) as well as the built-in
     memory and says which one answered, and no line asks to keep tool notices back (it could swallow the night's
-    question). **v3 (12-23)** replaced it with one paragraph, the site's `content.ts#INSTRUCTIONS` word for word; the
-    ChatGPT block is unchanged. v3 keeps the first meeting for a plain "hi", so step 4 says to just say hi.
-    Gemini gets a permissions step before "Say hi": on gemini.google.com/customize/connectors, under
+    question). Gemini gets a permissions step before "Say hi": on gemini.google.com/customize/connectors, under
     App actions, every tool on Always allow except Delete a memory; "Say hi" names @Counterparts. Still no Gemini
     block (one tried 12-05 brought no wake).
     **The page's order** (11-25, Mike: "a weird wall of text"): what a returning person came for first. "Signed in
@@ -1022,11 +1017,6 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     - **Logged too:** the library's own `server_error` is also told to `onError` as `auth` (counted once, as
       `server.oauth.<Name>`), so every counted server error has its `[hosted] error` line. A kind is computed inside
       its own guard (an error whose `name` getter throws is `Other`), so it never costs the log line.
-    - **Why a connect was refused** (12-26, `src/oauth-refusals.ts`): each refusal from registering to trading the code,
-      our own pages' included (which raise no library error), is one `[hosted] oauth.refused step= client= reason= n=`
-      line, every word from a fixed list, thinned by the hour. The library's description is compared, never passed on.
-      A refused refresh keeps `oauth.refresh.refused`. The counts and the emails' lines are unchanged. Tested through
-      the door with values planted in everything a request carries (`test/oauth-refusals.test.ts`).
 
 48. **The hooks key** (PLG1 piece 1, 2026-12-03; `src/hooks-keys.ts`, `src/pages.ts`, `src/accounts.ts`). A
     per-person key a Claude plugin's hook sends to the hooks door (§49), so a hook in a cloud session can say
@@ -1321,29 +1311,6 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     share as it was. `/demo/state` says `devicesJoined: true` to every browser of a visitor a link has joined, while
     sharing is on. Test: `demo2-keep.test.ts`.
   - The erase drops the link and every joined browser.
-  - **A write names its chat (TRY-CHAT-ID, 12-23).** A browser's tabs share one cookie, and a join in one tab moves it
-    under the others. `chat`, in the answers of `/demo/state`, `/demo/turn`, `/demo/new` and `/demo/adopt` (absent with
-    no visitor), names the visitor, so both browsers of a shared chat read the same one and it outlives a restart. It is
-    a labelled one-way hash of the person id (128 random bits, never sent to a visitor's browser), needs no column,
-    opens nothing and is only compared. The page sends it with turn, new, erase, keep and share.
-    - Another chat's id, or an id that isn't a string, while the cookie names a live visitor: 409
-      `{error: "chat-changed", reply}`, no Set-Cookie, nothing done or counted. It comes before the off, resting, proof
-      and limit answers, with no await up to the door's `busy`.
-    - The cookie names no live visitor (expired, erased, sharing turned off): the id is not looked at and each door
-      answers as before, so the page starts again by itself. A request whose own cookie a join has just replaced is
-      still refused: that browser has another chat.
-    - No id (a page from before the check): as before, until a link of the chat lives or has joined a browser; then the
-      same 409, from the browser that made the chat too.
-    - An answer still out when its browser joins sets no cookie, not the old one again, a new visitor's (an expired chat
-      starting again) or the erase's clearing one: `adopt` remembers the replaced cookie's hash in memory for
-      `DEMO_REPLACED_COOKIE_MS`, past the longest turn. A `/demo/state` that arrives with that cookie and finds no
-      visitor forgets it: the join's answer was lost, and the browser may start again.
-    - `/demo/adopt` isn't checked: a tab behind a join that opens another link with `replace` ends that join. It writes
-      into no chat.
-    - Not closed: a browser's FIRST message ever still out when that browser joins. The join's request carries no cookie to
-      tie the two together, so the message's new cookie can land over the joined one. The joined tab's writes are then
-      refused, never misdelivered.
-    - Test: `try-chat-id.test.ts`.
   - The token is never in a log, event, count, email, error or debug field.
 
   Test: `try6d-share.test.ts`.

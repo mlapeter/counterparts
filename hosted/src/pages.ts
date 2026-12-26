@@ -50,7 +50,6 @@ import { foxHtml, sceneHtml } from "./fox.js";
 import { MOVE_IN_WORDS } from "./move-in.js";
 import type { MoveInResult } from "./move-in.js";
 import type { CookieNames } from "./web.js";
-import type { Reason } from "./oauth-refusals.js";
 import { COPY_SCRIPT, Csrf, RateLimit, clientIp, cookie, cookieNames, escapeHtml, page, parseCookies, readForm, redirect, safeNext, sameOrigin, SITE_URL } from "./web.js";
 
 const BROWSER_MAX_AGE_S = 400 * 24 * 60 * 60;
@@ -131,10 +130,6 @@ export interface PagesOptions {
   readonly pendingLabel?: (uid: string) => Promise<string | null>;
   /** DIR3: is a pending OAuth sign-in a claude.ai connect (`oauth.ts#pendingClaudeAi`)? For the welcome's directory lines. */
   readonly pendingClaudeAi?: (uid: string) => Promise<boolean>;
-  /** A sign-in in the middle of a connect (`next` is its Allow page, by uid) was refused, or finished in another browser: for the log (`oauth.ts#signInRefused`). */
-  readonly onConnectSignInRefused?: (uid: string, reason: Reason) => void;
-  /** The same connect's sign-in was finished by the email's code, where it started: for the log (`oauth.ts#signedInByCode`). */
-  readonly onConnectCodeUsed?: (uid: string) => void;
   /** Origins a browser may read `/spots` from (SU1). Default `SPOTS_ORIGINS`: the site only. */
   readonly spotsOrigins?: readonly string[];
   /** How long a download's sending may take before it is cut off (OWN1). Default `EXPORT_SEND_MS`. */
@@ -272,9 +267,6 @@ const CODE_OR_LINK_WORDS = "Click the link in the email we sent you, or type its
 const addressHtml = (email: string): string => `<strong>${escapeHtml(email)}</strong>`;
 const sentLead = (email: string): string =>
   email.length === 0 ? `<p>${escapeHtml(CODE_OR_LINK_WORDS)}</p>` : `<p>Click the link in the email we sent to ${addressHtml(email)}, or type its 6-digit code here.</p>`;
-/** The same while connecting an AI, whose email puts the code first too (`email.ts#signInMail`, `connecting`). */
-const sentConnectLead = (email: string): string =>
-  `<p>Type the 6-digit code from the email we sent ${email.length === 0 ? "you" : `to ${addressHtml(email)}`}, or open its link in this same app or window.</p>`;
 /** After Send again: only the newest email's code works (`Accounts#useCode`), so say which. */
 const againLead = (email: string): string => `<p>We sent a new email to ${addressHtml(email)}. Use the newest one: click its link, or type its code here.</p>`;
 /**
@@ -299,12 +291,6 @@ const tooManyLead = (email: string, resend: boolean): string =>
   `<p>Too many emails were asked for in the last hour, so we didn&rsquo;t send one to ${addressHtml(email)} just now. ${resend ? "Use the newest one you have, or try again in an hour." : "Try again in an hour."}</p>`;
 /** The check-your-email page's fold (WARM2): where the code works, and where the link does. */
 const CODE_HERE_WORDS = "The code works only here, in this browser. The link works on any device.";
-/** The same while connecting an AI, which can only finish here (`CONNECT_ELSEWHERE_WORDS`). */
-const SENT_WORDS_CONNECT = "If that address can sign in or sign up, a link is on its way. It works once, for 15 minutes.";
-const SENT_WORDS_BUSY_CONNECT = "If that address has an account, a link is on its way. It works once, for 15 minutes.";
-const CODE_HERE_CONNECT_WORDS = "If the link opens somewhere else, come back here and type the code.";
-/** The same with no code box (Send again while busy). */
-const LINK_HERE_CONNECT_WORDS = "Open the link in this same app or window.";
 /** CALM1 (2026-12-18): the sign-in email can land in spam; said in view under the lead, on every check-your-email page. */
 export const SPAM_FOLDER_WORDS = "If it isn't there in a minute, check your spam folder.";
 /** The code box's caps (PR B), on top of a code's own 5 tries: per IP and per address an hour, and per address a day. */
@@ -348,14 +334,14 @@ export const SIGN_UP_CLAUDE_CODE = { lead: "Use Claude Code?", link: "Install it
  * THE SETUP STEPS (leak 4 of the 11-25 funnel walk): a new account's /account opens with them, so nobody signs
  * up, adds the connector and sees nothing happen. Their facts follow counterparts-site features/claude-ai/
  * SetupPage.tsx and content.ts (SU2, 2026-12-02: claude.ai/plugins, every tool on Always allow except Delete a
- * memory, the older Customize > Connectors menu as a fallback) and the instruction block below: the site's v3
- * claude.ai block, word for word (2026-12-23: one paragraph, in place of v2's five points; ChatGPT's block is its own
- * and stays as it was). WARM2 (Mike, 12-03) made them a small wizard: one step
+ * memory, the older Customize > Connectors menu as a fallback) and the instruction block below: the site's v2
+ * claude.ai block, word for word (EXP1, 2026-12-06, from site main 101968c; point 5 says to check Counterparts as
+ * well as the built-in memory, and no line asks to keep tool notices back, which could swallow a night question). WARM2 (Mike, 12-03) made them a small wizard: one step
  * at a time, each one or two lines with what to do, and the reasons and edge cases in a "Why?" or "Details" fold
  * beside it. The facts are still a SECOND COPY of the site's: when the site's steps or its instruction block
  * change, change these too (and the other way round). TRY3 (2026-12-16, Mike: emotion is one of the most important
- * parts): both blocks ask for how I seem to feel. The site's copies are counterparts-site
- * features/claude-ai/content.ts INSTRUCTIONS and features/start/GetStarted.tsx.
+ * parts) changed point 3 here FIRST, in both blocks: it asks for how I seem to feel, a word with a level. The site's
+ * copies (counterparts-site features/claude-ai/content.ts INSTRUCTIONS, features/start/GetStarted.tsx) follow.
  */
 const CONNECTOR_NAME = "Counterparts";
 /** DIR1 (12-20): the listing's name in Claude's connectors directory (published 12-19), and its page there (ROADMAP opened it 12-20). */
@@ -365,11 +351,12 @@ export const DIRECTORY_LISTING_URL = "https://claude.ai/directory/counterparts-m
 export const BY_ADDRESS_FOLD = "Can’t connect from the directory? Add it by address";
 /** The one tool kept on Needs approval in claude.ai's Permissions tab, by the title claude.ai shows (`src/adapters/mcp/tools.ts`). */
 const DELETE_TOOL = "Delete a memory";
-/** The setup text's sentence about nightly sorting, word for word as in SETUP_INSTRUCTIONS below. */
-export const SORTING_SENTENCE = "When wake says last night's memories are due for sorting and I've set that to run by itself, do it before you answer me, unless I need help right away.";
-/** On the connected page, for people who pasted claude.ai's setup text before it had this sentence (12-23). */
-export const SORTING_SENTENCE_WORDS = `Pasted the setup text into Claude before? If you've set nightly sorting to run by itself, check that your Counterparts instructions in Claude's settings have this sentence, and add it if not: ${SORTING_SENTENCE}`;
-export const SETUP_INSTRUCTIONS = `I use the Counterparts connector as my long-term memory. At the start of each chat, call its wake tool and look up anything that helps. When I tell you something lasting about me, my plans or how I like things, save it, with how I seem to feel, unless I call it private or it's someone else's secret. When I say goodbye, save a short chapter. When wake says last night's memories are due for sorting and I've set that to run by itself, do it before you answer me, unless I need help right away. Memory comes first, your full answer last. Let it show that you know me. No need to narrate checking or saving, but tell me whenever I ask. When I ask what you remember, say which part is from Counterparts. Keep our first meeting for when I just say hi.`;
+export const SETUP_INSTRUCTIONS = `I use Counterparts (the counterparts connector) as my long-term memory, and as yours: it lets you carry who you are and what we've done from one chat to the next.
+1. Before your first reply in a conversation, call its wake tool, even if my first message is a question. Keep the session id it returns and pass it on later Counterparts calls.
+2. If wake brings something for me (something due today, something left open between us, a question about last night), tell me briefly early on.
+3. When something worth keeping comes up (about me, a decision, how I like to work, a plan or promise with its date, how the conversation felt), save it with remember, with how I seem to feel about it as a feeling word and a level, like "nervous (mild)" or "proud (strong)". You don't need to ask me each time.
+4. When we're wrapping up, write a short chapter of the conversation with the chapter tool.
+5. Use your built-in memory too. When I say "my memory" or ask what you remember, check Counterparts (recall) as well, and say which one an answer came from.`;
 
 /**
  * A box of text to copy with its Copy button on it (WARM2; before it the site's CopyBlock, the button under the
@@ -485,9 +472,8 @@ ${copyBox("cp-mcp", mcp, "connector address")}
     { title: CLAUDE_STEP_TITLES[2], ...CLAUDE_INSTRUCTIONS_STEP },
     {
       title: CLAUDE_STEP_TITLES[3],
-      // v3 (12-23): the block keeps the first meeting for a plain "hi", so a first message with a question won't get it.
-      body: `<p>Open a new chat and just say hi, so Claude can suggest a short first meeting; after that, just talk.</p>`,
-      fold: why(`<p class="muted">You don&rsquo;t have to tell it what to keep; ask &ldquo;what do you remember about me?&rdquo; whenever you like.</p>`, "Details"),
+      body: `<p>Start a new chat and say hi.</p>`,
+      fold: why(`<p class="muted">The first time, Counterparts suggests a short first meeting. After that you don&rsquo;t have to tell it what to keep; ask &ldquo;what do you remember about me?&rdquo; whenever you like.</p>`, "Details"),
       finish: `<a class="cp-button" href="${CLAUDE_NEW_CHAT}">Open Claude and say hi</a>`,
     },
   ], optionalStep === "" ? "" : `<div class="cp-optional">\n${optionalStep}</div>\n`, from);
@@ -754,19 +740,6 @@ export const EXPORT_BUSY_WORDS = "Another download is being prepared; try again 
 export const AUTO_CONTINUE_SCRIPT = `(function(){var f=document.querySelector('form[action="/login/link"]');if(!f)return;var b=f.querySelector("button");if(b){b.hidden=true;setTimeout(function(){b.hidden=false},15000)}window.addEventListener("pageshow",function(e){if(e.persisted&&b)b.hidden=false});f.submit()})()`;
 export const ONE_MORE_CLICK_WORDS = "Opening the link doesn't make your account; pressing this button does, so an email scanner that opens links can't sign you up.";
 
-/**
- * A CONNECT'S LINK OPENED SOMEWHERE ELSE (12-26): often the email app's own browser on a phone. The connect can only
- * finish where it started (the Allow page's cookie is there), and the email's code works only there; opening the link
- * spends neither. So this page has no sign-in button, whose press would use up the code, and "browser" isn't said.
- */
-export const CONNECT_ELSEWHERE_WORDS = {
-  heading: "Go back to where you started",
-  lead: "To finish connecting your AI, return to the app or window where you started. Type the 6-digit code from our newest email there.",
-  gone: "Can't find it? Start connecting again from your AI.",
-  notYou: "Didn't ask for this? Close this page. Nothing has changed.",
-  account: "Open your account here instead",
-} as const;
-
 /*
  * NO "FULL" (WARM2, Mike 12-03): sign-up never closes, so no page or email says hosted is full or sends anyone to
  * a waiting list. The spots only count (/spots) and alert (AL1).
@@ -940,9 +913,6 @@ export const LAST_SEEN_SINCE = Date.UTC(2026, 10, 24);
 
 /** GAUNTLET-R1: the plugin block's fold for an account with no claude.ai connection. */
 export const PLUGIN_FOLD_WORDS = "Use claude.ai too? Add the Counterparts plugin there";
-/** Signed in here from a connect's go-back page ("Open your account here instead"): that used up the code, so the connect starts over. */
-export const CONNECT_LEFT_FROM = "connect";
-export const CONNECT_LEFT_WORDS = "Still connecting an AI? Go back to it and start connecting again.";
 /** GAUNTLET-R1: the query a plain sign-up by someone already signed in lands with (`/account` or the dashboard). */
 export const ALREADY_SIGNED_IN_FROM = "signed-in";
 /** The words /account shows for it, before the "Signed in as" line it already has. */
@@ -1161,7 +1131,6 @@ ${
     const nonce = randomBytes(16).toString("base64");
     const token = escapeHtml(csrf.token(box.browser));
     const from = box.from ?? NO_ATTRIBUTION;
-    const connect = box.next.startsWith("/oauth/");
     // A live invite code the ask carried rides on Send again (review of #923). Anything else typed in that box, which
     // may be a real password, is never written back into the page: it gets `codeMissedHtml` instead. Wrong address?
     // opens the form with the code's box (`invite=1`) either way, rather than put the code in a URL.
@@ -1199,14 +1168,14 @@ ${hidden("r", from.source)}${hidden("ref", from.referrer)}${hidden("land", from.
 `
         : ""
     }${resend}
-${why(`<p class="muted">${escapeHtml(!connect ? details : details === SENT_WORDS_OPEN ? SENT_WORDS_CONNECT : details === SENT_WORDS_BUSY ? SENT_WORDS_BUSY_CONNECT : details)}</p>\n<p class="muted">${escapeHtml(!connect ? CODE_HERE_WORDS : codeBox ? CODE_HERE_CONNECT_WORDS : LINK_HERE_CONNECT_WORDS)}</p>`, "Details")}`;
+${why(`<p class="muted">${escapeHtml(details)}</p>\n<p class="muted">${escapeHtml(CODE_HERE_WORDS)}</p>`, "Details")}`;
     page(res, status, { title: "Check your email", nonce, body: `${foxHtml(nonce)}\n<h1>Check your email</h1>\n${lead}${missed}\n<p class="muted">${escapeHtml(SPAM_FOLDER_WORDS)}</p>\n${codeForm}` });
   };
 
   /**
    * WHERE A SIGN-IN LANDS (WARM2, 06): someone with a connected AI goes to the dashboard, the page they come back
    * for; the account page is its settings, one link away. Only for the bare default (`/account`): a section of it
-   * (`#setup`, from an email), an Allow page and the dashboard itself go where they asked.
+   * (`#setup`, from an email), `?from=elsewhere`, an Allow page and the dashboard itself go where they asked.
    * Nothing connected yet: the account page, whose setup steps are their next step.
    */
   /**
@@ -1221,26 +1190,6 @@ ${why(`<p class="muted">${escapeHtml(!connect ? details : details === SENT_WORDS
     if (current === null || current !== opts.accounts.usedLinkPerson(token)) return false;
     redirect(res, await landing(current, safeNext(rawNext)));
     return true;
-  };
-  /** Say why a sign-in stopped, only when it was part of connecting an AI. `next` is what the form or link carried. */
-  const connectRefused = (next: string | null | undefined, reason: Reason): void => {
-    const uid = /^\/oauth\/allow\/([A-Za-z0-9_-]{8,64})$/.exec(safeNext(next))?.[1];
-    if (uid !== undefined) opts.onConnectSignInRefused?.(uid, reason);
-  };
-  /** The page for a connect's link opened where the connect didn't start (`CONNECT_ELSEWHERE_WORDS`). Signs no one in, spends nothing. */
-  const connectElsewhere = (req: IncomingMessage, res: ServerResponse, token: string, email: string, next: string): void => {
-    connectRefused(next, "link-elsewhere");
-    const w = CONNECT_ELSEWHERE_WORDS;
-    const current = personOf(req);
-    // Someone who does want in here gets the link's ordinary page, its question and its button (whose press uses up the
-    // code, as ever), or their account if this is already theirs.
-    const account = current !== null && opts.accounts.person(current)?.email === email ? "/account" : `/login/link?${new URLSearchParams({ token, next: `/account?from=${CONNECT_LEFT_FROM}` }).toString()}`;
-    const nonce = randomBytes(16).toString("base64");
-    page(res, 200, {
-      title: w.heading,
-      nonce,
-      body: `${foxHtml(nonce)}\n<h1>${escapeHtml(w.heading)}</h1>\n<p>${escapeHtml(w.lead)}</p>\n<p>${escapeHtml(w.gone)}</p>\n<p class="muted">${escapeHtml(w.notYou)}</p>\n<p class="muted"><a href="${escapeHtml(account)}">${escapeHtml(w.account)}</a></p>`,
-    });
   };
   const landing = async (personId: string, next: string): Promise<string> => {
     if (next !== "/account" || opts.connections === undefined) return next;
@@ -1421,7 +1370,6 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       const form = await readForm(req);
       if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf"))) {
         message(res, 403, "Start again", "This form expired or came from somewhere else. Open the sign-in page again.", { href: "/login", text: "Sign in" });
-        connectRefused(form?.get("next"), "form-expired");
         return true;
       }
       const next = safeNext(form.get("next"));
@@ -1480,7 +1428,7 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
         // or the page would say who has an account by how long it took.
         // Styled HTML with its plain text beside it (OB1); the link, code and expiry are the same in both.
         void opts.mailer
-          .send({ to: asked.to, ...signInMail({ signUp: asked.signUp, link, code: asked.code, minutes, connecting: next.startsWith("/oauth/"), ...(keepFor === null ? {} : { note: DEMO_KEEP_MAIL_WORDS }) }) })
+          .send({ to: asked.to, ...signInMail({ signUp: asked.signUp, link, code: asked.code, minutes, ...(keepFor === null ? {} : { note: DEMO_KEEP_MAIL_WORDS }) }) })
           .catch(() => {
             // The page says the same thing either way; the failure is the operator's to see.
             try {
@@ -1501,7 +1449,7 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       const keepLine = keepFor === null ? "" : `\n<p><strong>${escapeHtml(DEMO_KEEP_SENT_WORDS)}</strong></p>`;
       if (busy && form.get("again") === "1" && box.email.length > 0) sentPage(res, busyAgainLead(box.email) + keepLine, box, 200, SENT_WORDS_BUSY, true, false);
       else if (busy) sentPage(res, busyLead(box.email) + keepLine, box, 200, SENT_WORDS_BUSY);
-      else sentPage(res, (form.get("again") === "1" && box.email.length > 0 ? againLead(box.email) : next.startsWith("/oauth/") ? sentConnectLead(box.email) : sentLead(box.email)) + keepLine, box);
+      else sentPage(res, (form.get("again") === "1" && box.email.length > 0 ? againLead(box.email) : sentLead(box.email)) + keepLine, box);
       return true;
     }
     if (p === "/login/code" && req.method === "POST") {
@@ -1510,7 +1458,6 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       const form = await readForm(req);
       if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf"))) {
         message(res, 403, "Start again", "This form expired or came from somewhere else. Open the sign-in page again.", { href: "/login", text: "Sign in" });
-        connectRefused(form?.get("next"), "form-expired");
         return true;
       }
       const next = safeNext(form.get("next"));
@@ -1521,11 +1468,9 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
         ? opts.accounts.useCode({ browser: browser!, email, code: form.get("code"), addressAllowed: () => codeAddressAllowed(email) })
         : ({ ok: false, reason: "wrong" } as const);
       if (!used.ok) {
-        connectRefused(next, used.reason === "suspended" ? "account-suspended" : "code-wrong");
         sentPage(res, wrongLead(email), { browser: browser!, email, next }, 400);
         return true;
       }
-      if (next.startsWith("/oauth/allow/")) opts.onConnectCodeUsed?.(next.slice("/oauth/allow/".length));
       await signIn(req, res, used, next);
       return true;
     }
@@ -1538,15 +1483,10 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       const seen = token.length < 16 || token.length > 128 ? ({ ok: false, reason: "unknown" } as const) : opts.accounts.peekLink({ token, browser });
       if (!seen.ok) {
         if (await spentByThem(req, res, seen.reason, token, url.searchParams.get("next"))) return true;
-        connectRefused(url.searchParams.get("next"), `link-${seen.reason}`);
         message(res, 400, "That link can't be used", "It has expired, was already used, or isn't one of ours. Ask for a new one.", { href: "/login", text: "Ask for a new link" });
         return true;
       }
       const next = safeNext(url.searchParams.get("next"));
-      if (!seen.sameBrowser && next.startsWith("/oauth/")) {
-        connectElsewhere(req, res, token, seen.email, next);
-        return true;
-      }
       const nonce = randomBytes(16).toString("base64");
       // The press ends any session this browser carries (one browser, one session): if it is someone
       // else's, say so before the press (review of #860: a forwarded link is a login CSRF otherwise).
@@ -1598,25 +1538,22 @@ ${switching}${form}`,
       const form = await readForm(req);
       if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf"))) {
         message(res, 403, "Start again", "This page expired or came from somewhere else. Open the link in your email again.", { href: "/login", text: "Ask for a new link" });
-        connectRefused(form?.get("next"), "form-expired");
         return true;
       }
       const token = form.get("token") ?? "";
       const known = token.length >= 16 && token.length <= 128;
-      const next = safeNext(form.get("next"));
-      const seen = known && next.startsWith("/oauth/") ? opts.accounts.peekLink({ token, browser: browser! }) : null;
-      if (seen?.ok === true && !seen.sameBrowser) {
-        // The GET shows no button for this; a page left open from before it did, or a made-up form.
-        connectElsewhere(req, res, token, seen.email, next);
-        return true;
-      }
+      const seen = known ? opts.accounts.peekLink({ token, browser: browser! }) : null;
       const used = known ? opts.accounts.useLink({ token, browser: browser! }) : ({ ok: false, reason: "unknown" } as const);
       if (!used.ok) {
         if (await spentByThem(req, res, used.reason, token, form.get("next") ?? null)) return true;
-        connectRefused(form.get("next"), used.reason === "suspended" ? "account-suspended" : `link-${used.reason}`);
         message(res, 400, "That link can't be used", "It has expired, was already used, or isn't one of ours. Ask for a new one.", { href: "/login", text: "Ask for a new link" });
         return true;
       }
+      // An OAuth connect's Allow page lives in the browser that started it (the provider's own
+      // cookie): finished in another browser, the link lands on the account page instead.
+      const asked = safeNext(form.get("next"));
+      // `?from=elsewhere` has the account page say why (review of #860: or a new person re-adds the connector).
+      const next = seen?.ok === true && !seen.sameBrowser && asked.startsWith("/oauth/") ? "/account?from=elsewhere" : asked;
       await signIn(req, res, used, next);
       return true;
     }
@@ -1670,6 +1607,7 @@ ${switching}${form}`,
       // The plugin's optional step lives in the claude.ai wizard, which is on this page in view only for the setup page and
       // for someone whose first AI is claude.ai; for ChatGPT or Gemini first it is the connected page's own block, in settings.
       const pluginInWizard = setUp || unfinished?.host === "setup";
+      const elsewhere = url.searchParams.get("from") === "elsewhere";
       const nonce = randomBytes(16).toString("base64");
       const mcp = `${opts.publicOrigin}/mcp`;
       const who = `<div class="cp-who"><p>Signed in as <strong>${escapeHtml(person.email ?? "")}</strong>.</p>
@@ -1681,11 +1619,11 @@ ${switching}${form}`,
       // DEMO D2: what became of the demo a "Keep this one" sign-in was tied to (`signIn`).
       const demoFrom = /^demo-(moved|left|elsewhere|gone|failed|cancelled)$/.exec(url.searchParams.get("from") ?? "")?.[1] as KeepOutcome | undefined;
       const alreadyIn = url.searchParams.get("from") === ALREADY_SIGNED_IN_FROM;
-      const fromLine = demoFrom !== undefined
+      const elsewhereLine = elsewhere
+        ? `<p><strong>Signed in here. To finish connecting, go back to the browser where you started.</strong></p>\n`
+        : demoFrom !== undefined
           ? `<p><strong>${escapeHtml(DEMO_KEEP_WORDS[demoFrom])}</strong></p>\n`
-          : url.searchParams.get("from") === CONNECT_LEFT_FROM
-            ? `<p><strong>${escapeHtml(CONNECT_LEFT_WORDS)}</strong></p>\n`
-            : alreadyIn
+          : alreadyIn
             ? // The setup pages keep "Signed in as" and Sign out in the closed "Your account" fold, so the line names the
               // email itself; the connected page shows them right under it.
               `<p><strong>${escapeHtml(ALREADY_SIGNED_IN_WORDS)}</strong>${steps ? ` Signed in as <strong>${escapeHtml(person.email ?? "")}</strong>; to use another email, sign out under <a href="#your-account">Your account</a>.` : ""}</p>\n`
@@ -1825,7 +1763,7 @@ ${why(`<p class="muted">Times are ${escapeHtml(zoneName)}. &ldquo;Last used&rdqu
         unfinished === null
           ? ""
           : `<h1>Finish setting up</h1>
-${fromLine}<p><strong>Connected to ${escapeHtml(unfinished.client)} &#10003;</strong> ${escapeHtml(FINISH_SETUP_BANNER)}.</p>
+${elsewhereLine}<p><strong>Connected to ${escapeHtml(unfinished.client)} &#10003;</strong> ${escapeHtml(FINISH_SETUP_BANNER)}.</p>
 ${
   unfinished.host === "setup"
     ? setupStepsHtml(mcp, pluginStep, STEPS_AFTER_ALLOW.setup)
@@ -1851,7 +1789,7 @@ ${privacy}
         : setUp
         ? `${sceneHtml(nonce, "nap")}
 <h1>Connect your AI</h1>
-${fromLine}<p><strong>${escapeHtml(NONE_CONNECTED_WORDS)}</strong> Your memory is ready. Which AI do you use?</p>
+${elsewhereLine}<p><strong>${escapeHtml(NONE_CONNECTED_WORDS)}</strong> Your memory is ready. Which AI do you use?</p>
 ${CHOICE_HTML}
 ${connectSteps(mcp, pluginOffered ? pluginHtml("h3") : "")}
 ${rows.length === 0 ? "" : `<h2>Your connections</h2>\n${rowsHtml}\n`}<details id="your-account"><summary>Your account</summary>
@@ -1860,9 +1798,9 @@ ${privacy}
 </details>
 <script nonce="${nonce}">${COPY_SCRIPT};${PLUGIN_SCRIPT};${wizardScript(wizKey)};${OPEN_FOLD};${CONNECTED_CHECK_SCRIPT}</script>`
         : `<h1>Your account</h1>
-${fromLine}${who}<h2>Connected AIs</h2>
+${elsewhereLine}${who}<h2>Connected AIs</h2>
 ${rowsHtml}
-${hasClaudeAi ? `<p class="muted">${escapeHtml(SORTING_SENTENCE_WORDS)}</p>\n` : ""}<details id="connect-another"><summary>Connect another AI</summary>
+<details id="connect-another"><summary>Connect another AI</summary>
 ${CHOICE_HTML}
 ${connectSteps(mcp)}
 </details>

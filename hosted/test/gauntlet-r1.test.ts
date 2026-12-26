@@ -18,7 +18,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { hooksEnv } from "../src/main.js";
-import { ALREADY_SIGNED_IN_WORDS, CONNECTED_CHECK_SCRIPT, NONE_CONNECTED_WORDS, PLUGIN_FOLD_WORDS, SETUP_INSTRUCTIONS, SORTING_SENTENCE, SORTING_SENTENCE_WORDS } from "../src/pages.js";
+import { ALREADY_SIGNED_IN_WORDS, CONNECTED_CHECK_SCRIPT, NONE_CONNECTED_WORDS, PLUGIN_FOLD_WORDS } from "../src/pages.js";
 import { toldSet } from "../../src/core/told.js";
 import { rpc, tempRoot } from "./helpers.js";
 import { Browser, bearer, connect, csrfOf, rig, signInByLink } from "./oauth-rig.js";
@@ -192,10 +192,6 @@ describe("GAUNTLET-R1 item 4: a ChatGPT account reads ChatGPT, not Claude", () =
     const c = await (await claude.browser.go("/account")).text();
     assert.ok(text(c).includes("We store what your AI writes") && text(c).includes("by asking your AI"));
     assert.ok(!c.includes('id="plugin-fold"') && c.includes('<h2 id="plugin">'));
-    // 12-23: the setup text's sorting sentence, for people who pasted an earlier one; claude.ai's accounts only.
-    assert.equal(text(c).split(SORTING_SENTENCE_WORDS).length, 2);
-    assert.ok(SETUP_INSTRUCTIONS.includes(SORTING_SENTENCE));
-    assert.ok(!html.includes("Pasted the setup text"));
   });
 
   test("the Memories tab's \"I'm …\" names no host, whatever the AI; hosted's starter note names no one AI (new stores)", async () => {
