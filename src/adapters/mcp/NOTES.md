@@ -2987,6 +2987,11 @@ Test: `test/facts-room-left.test.ts`.
   deleted after opening it. Its own answers carry no title, no date and none of its words.
   Ids only, kept in the store for a day (meta `removal.given`): hosted closes an idle store after ten minutes, and the
   yes can come later.
+- **One deleted without its title stays that way until it is erased or brought back** (2026-12-26): the hold's reason
+  records it (`removal-hold.ts#heldList` gives a null title), so recall's `deleted` lists its id and dates in any chat,
+  as an id an answer gave, not as one shown. The owner's console and dashboard are unchanged.
+- **A delete refused as `not-shown` doesn't say to open that id**: one wording for every id, so it doesn't tell which are
+  not to be named. Asking for the first delete again gives its ids again.
 - **An earlier version whose replacement was erased says so** in both questions, by id and at a turn; meaning mode's
   FADED list now says "earlier" for any replaced memory (it listed them bare), and the wake's lines that quote a
   title (a session with no chapter, "Since the last night", "Today, elsewhere") pass it over, during the hold too.
