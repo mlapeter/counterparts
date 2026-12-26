@@ -1012,7 +1012,8 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   asked." and shows them. M counts only the matches before the window above that bar
   (the header's "N more match outside it" counts both sides). On the result (and
   `counterparts ask --json`) they are `fromBefore: { items, of }`; `counterparts ask`'s
-  short list and the dashboard's ask do not show them yet (`ask --full` does). In a
+  short list and the dashboard's ask say how many match outside the time asked and how to see
+  them, not the memories themselves (`ask --full` shows the block). In a
   window with an open start, of two matches that tie, the one that happened later leads
   (event date, before the learned time). A yearless "as of" a day not yet come this year
   is last year's (`time-ask.ts`), where "by" and "until" take the nearest.
@@ -1026,8 +1027,13 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
     window that began before today and runs past it ("in December", asked in mid-December) shows it only when it holds
     no match, and then `FACTS_FROM_BEFORE_SIZE` (3): it may ask about the past. On
     the result `fromBefore: { items, of, ahead: true }`; the recall event logs `time: "told-before"`, `matched` beside it.
-  - The header counts what lies outside a past window (`· N more match outside it`), whether or not the window holds
-    anything, so the asker can ask again without the time.
+    A match inside it is weak by the best score anywhere, not the window's own, so something else dated then never
+    leads for want of a better one; what that drops is under "also due" when it is due then, else counted as weak.
+  - "By", "until" and "as of" today, with no topic and not asked about the past, is today's window, not everything
+    until it. "Due" is no topic for a time still to come: "what's due next week?" lists that week.
+  - The header counts what lies outside the window (`· N more match outside it`), whether or not the window holds
+    anything; more than five adds `; ask again without the time to see them`. Nothing matched but something due then
+    says that, not to try other words.
   - "Tonight", "this evening" and a clock time today, still ahead and not asked about the past, are today's plan: the
     clock filters nothing.
   - "Last time" with a topic ("what did we decide last time about the wall") leads with that session's rows and filters

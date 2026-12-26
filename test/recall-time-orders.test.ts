@@ -137,11 +137,60 @@ describe("a time still to come orders", () => {
     const on = await recall("what's on next week?");
     expect(on.results).toEqual([due]);
     expect(on.text).not.toContain(LABEL);
-    // "Due" is searched as a word, so what is due then is listed apart from matches, as ever.
+    // "Due" is no topic: it asks for that list, not for a memory that says "due" of another month.
+    told("2026-12-02", "Rent is due on the first.", { eventDate: "2027-01-01" });
     const asked = await recall("what's due next week?");
-    expect(asked.text).toContain("also due in this window (1), not matches");
-    expect(asked.text).toContain(due);
+    expect(asked.results).toEqual([due]);
     expect(asked.text).not.toContain(LABEL);
+  });
+
+  test("by, until or as of today, with no topic, is today's list: what is due today, not everything told", async () => {
+    for (let i = 0; i < 12; i += 1) told(`2026-11-${String(i + 10)}`, `Bought ${["bread", "a lamp", "a ladder", "a scarf", "candles", "a kettle", "a basket", "a pillow", "a hammer", "a bucket", "twine", "a mirror"][i] as string} on the way home.`);
+    const form = told("2026-12-14", "The tax form has to be in by Wednesday.", { eventDate: "2026-12-16" });
+    for (const [q, cue] of [["What do I have to do by today?", "by today"], ["What do I have until today?", "until today"], ["What do I have as of today?", "as of today"], ["What do I have to do by December 16?", "by December 16"], ["What's due by today?", "by today"]] as const) {
+      const got = await recall(q);
+      expect([q, got.results]).toEqual([q, [form]]);
+      expect(got.time).toBe(`time: ${cue} → 12-16`);
+    }
+    // Asked about the past, or with a topic, it still reaches back.
+    expect((await recall("What did I do until today?")).matched).toBeGreaterThan(12);
+    const topic = await recall("What do I know about the kettle as of today?");
+    expect(topic.time).toStartWith("time: as of today → through 12-16");
+    expect(topic.matched).toBe(1);
+  });
+
+  test("something else dated then doesn't lead for want of a better match: it's under also due when it's due, or a weak match", async () => {
+    const plans = ["plant garlic along the wall", "order raised beds", "mulch the roses", "move the compost", "prune the apple tree", "buy a rain barrel"].map((p, i) => told(`2026-11-${String(10 + i)}`, `Garden plan: ${p} in the garden.`));
+    const letter = told("2026-12-15", "The newsletter goes out, with a small word about the community garden among the many other things it lists this month.", { eventDate: "2026-12-22" });
+    const talk = told("2026-12-15", "A lecture on bridges, tunnels and harbour walls, in the hall by the garden centre car park across the river from the station.", { occurredOn: "2026-12-23" });
+    const got = await recall("What garden plan should I prune, mulch, plant or order in the garden next week?");
+    expect(got.results).toEqual([]);
+    expect(got.before.length).toBe(5);
+    expect(plans).toEqual(expect.arrayContaining(got.before));
+    expect(got.text).toContain("also due in this window (1), not matches");
+    expect(got.text.slice(got.text.indexOf("also due in this window"))).toContain(letter);
+    expect(got.text).not.toContain(talk);
+    expect(got.text).toContain("1 weak match not shown");
+    // Its own question still finds it as a result.
+    expect((await recall("When does the newsletter go out next week?")).results).toEqual([letter]);
+  });
+
+  test("nothing matches but something is due then: said so, not \"try other words\"", async () => {
+    const due = told("2026-12-01", "Return the borrowed ladder.", { eventDate: "2026-12-22" });
+    const got = await recall("anything about the trombone next week?");
+    expect(got.matched).toBe(0);
+    expect(got.text).toContain("Nothing in the time asked matched the words, but something is due then.");
+    expect(got.text).toContain(due);
+    expect(got.text).not.toContain("Nothing matched. Try");
+  });
+
+  test("more than five outside the time asked: the count says to ask again without the time", async () => {
+    const how = "; ask again without the time to see them";
+    ["oak", "ash", "elm", "yew", "fir"].forEach((w, i) => told(`2026-11-0${String(i + 1)}`, `The zither case is made of ${w}.`));
+    for (const q of ["the zither case next week", "what about the zither case on 2026-11-20?"]) expect((await recall(q)).time).toEndWith(" · 5 more match outside it");
+    told("2026-11-06", "The zither case is made of pine.");
+    for (const q of ["the zither case next week", "what about the zither case on 2026-11-20?"]) expect((await recall(q)).time).toEndWith(` · 6 more match outside it${how}`);
+    expect((await recall("the zither case")).matched).toBe(6);
   });
 
   test("tonight, asked forward, is today's plan; asked about the past it is still the evening", async () => {

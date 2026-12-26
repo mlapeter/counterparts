@@ -366,7 +366,8 @@ export async function recallCommand(
           learnedOn: (id) => facts.memories.find((m) => m.id === id)?.learned ?? null,
           dim: paint(io, env).dim,
           emptyIndex: facts.memories.length === 0 && counterpart.store.wordIndexEmpty(),
-          outsideTime: facts.fromBefore?.items.length ?? 0,
+          outsideTime: { of: facts.time?.outside ?? 0, inFull: facts.fromBefore?.items.length ?? 0 },
+          alsoDue: facts.alsoDue === undefined ? 0 : facts.alsoDue.items.length + facts.alsoDue.more,
         },
       );
       return EXIT.ok;
@@ -465,11 +466,17 @@ export function printAskList(
     /** The store's word index is empty beside live rows (EX1): a store file
      *  moved in, a hosted download, that no writable open has seen yet. */
     readonly emptyIndex?: boolean;
-    /** Matches the time asked left out, shown by `--full` under their own label (`FactsResult.fromBefore`). */
-    readonly outsideTime?: number;
+    /** Matches the time asked left out, and how many of them `--full` shows under their own label (`FactsResult.fromBefore`). */
+    readonly outsideTime?: { readonly of: number; readonly inFull: number };
+    /** Due in the time asked, though the words don't match (`FactsResult.alsoDue`). */
+    readonly alsoDue?: number;
   } = {},
 ): void {
   const found = Math.max(result.matched ?? 0, result.memories.length);
+  // WHAT THE TIME ASKED LEFT OUT (2026-12-26): this list shows results only, so it says how many more, and how to see them.
+  const { of = 0, inFull = 0 } = opts.outsideTime ?? {};
+  const them = of === 1 ? "it" : "them";
+  const toSee = inFull === 0 ? `ask again without the time to see ${them}` : inFull >= of ? `--full shows ${them}` : `--full shows ${String(inFull)} of them, or ask again without the time`;
   if (found === 0) {
     io.out(`Nothing found (${how}).`);
     if (opts.emptyIndex === true) {
@@ -479,10 +486,12 @@ export function printAskList(
       io.out(`  The next Claude Code or Claude Desktop session that uses this memory rebuilds it as it opens it (not in a folder where memory is off or observer only); or run: ${BIN.cli} verify --rebuild`);
       return;
     }
-    if ((opts.outsideTime ?? 0) > 0) {
-      io.out(`  Nothing is dated in the time asked, but ${opts.outsideTime === 1 ? "1 memory" : `${String(opts.outsideTime)} memories`} from outside it came close: --full shows ${opts.outsideTime === 1 ? "it" : "them"}.`);
-      return;
+    const due = opts.alsoDue ?? 0;
+    if (due > 0) io.out(`  ${String(due)} ${due === 1 ? "thing is" : "things are"} due then, though the words don't match: --full lists ${due === 1 ? "it" : "them"}.`);
+    if (of > 0) {
+      io.out(`  Nothing dated in the time asked matches, but ${of === 1 ? "1 memory" : `${String(of)} memories`} outside it ${of === 1 ? "does" : "do"}: ${toSee}.`);
     }
+    if (of > 0 || due > 0) return;
     // A faded match is counted in `matched` and listed with the rest (2026-10-10).
     io.out(
       result.considered === 0
@@ -506,6 +515,7 @@ export function printAskList(
     io.out(`${" ".repeat(mark.length)}${dim(`${askMeta(m, opts.learnedOn?.(m.id) ?? null)}${m.faded === true ? " · faded" : ""}`)}`);
   });
   io.out("");
+  if (of > 0) io.out(`${String(of)} more ${of === 1 ? "matches" : "match"} outside the time asked: ${toSee}.`);
   io.out(
     found > ASK_SHOWN
       ? "More: --full for all of them with detail, or --id <id> for one in full."

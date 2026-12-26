@@ -237,7 +237,7 @@ function span(w) {
 /** The time a facts question named (`FactsResult.time`), in a line; "" when it named none. */
 export function timeWords(t) {
   if (!t) return "";
-  const outside = t.outside > 0 ? ", " + t.outside + " more outside it" : "";
+  const outside = t.outside > 0 ? ", " + t.outside + " more outside it (ask again without the time to see " + (t.outside === 1 ? "it" : "them") + ")" : "";
   if (t.anchor && t.anchor.date === null) {
     return t.anchor.kind === "event"
       ? "nothing I hold names “" + t.anchor.phrase + "”, so time left nothing out"

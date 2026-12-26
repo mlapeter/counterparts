@@ -3047,7 +3047,14 @@ Test: `test/update-keeps-own-date.test.ts`.
 - **A window that straddles today** ("in December", asked in it) answers as it did: it may ask about the past, so it gains
   no rows beside its own, and its block shows only when it holds nothing (review: the first cut had added some).
 - **The cost.** `counterparts ask`'s short list and the dashboard's ask show results only, so an undated plan asked
-  about under a week to come is no longer in those two; with nothing else found, `ask` says `--full` shows it. A narrow forward question gains up to five labelled rows it may not need.
+  about under a week to come is no longer in those two; both say how many match outside the time asked and how to see
+  them. The dashboard doesn't list what is also due (it never did). A narrow forward question gains up to five labelled
+  rows it may not need.
+- **From the review.** "What do I have to do by today?" read as everything told until today, with today's task pages
+  down: with no topic it keeps today's window. "By Friday" with no topic still lists from the start, as it did before.
+  A memory of something else, due that week, led as the only match: the weak bar is now set by the best match anywhere
+  for a time still to come. That alone turned "what's due next week?" into no matches ("due" matched "Rent due" of
+  another month), so "due" is no topic there.
 - **Three misreadings fixed with it**: "tonight" asked forward filtered by the clock on what was told that evening; "as
   of today" and "since last week" were read as that day and that week alone; "last time" with a topic hid every other
   session, and "the last time I went to the dentist" was read as our last session.

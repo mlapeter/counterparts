@@ -234,6 +234,10 @@ describe("facts: every match, counted and paged", () => {
     expect(after.memories.map((x) => x.id)).not.toContain(ids.said as string);
     expect(page.timeWords(after.time)).toContain(`${dates.dateOr("2026-06-05")} onward`);
     expect(page.timeWords(after.time)).not.toContain("9999");
+    // What the time left out isn't listed on this page, so it says how to see it.
+    const time = after.time as NonNullable<FactsResult["time"]>;
+    expect(page.timeWords({ ...time, outside: 3 })).toEndWith(", 3 more outside it (ask again without the time to see them)");
+    expect(page.timeWords({ ...time, outside: 0 })).not.toContain("outside");
   });
 
   test("nothing answers: said so, with what to try", async () => {
