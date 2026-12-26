@@ -109,6 +109,8 @@ async function rig(model: ScriptedModel = new ScriptedModel(), opts: { embedder?
 /** One browser: the site's page talking to `/demo/*` (with the site's Origin) and the app's own pages, one cookie jar. */
 class Browser {
   readonly jar = new Map<string, string>();
+  /** The chat the page shows (`chat`, TRY-CHAT-ID), sent with every write as the page does. */
+  private chat: string | null = null;
   private readonly base: string;
   constructor(base: string) {
     this.base = base;
@@ -134,9 +136,12 @@ class Browser {
     return this.go(target, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() });
   }
   async demo(path: string, body?: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
-    const res = await this.go(path, body === undefined ? { headers: { origin: SITE } } : { method: "POST", headers: { origin: SITE, "content-type": "application/json" }, body: JSON.stringify(body) });
+    const res = await this.go(path, body === undefined ? { headers: { origin: SITE } } : { method: "POST", headers: { origin: SITE, "content-type": "application/json" }, body: JSON.stringify(this.chat === null ? body : { chat: this.chat, ...body }) });
     const text = await res.text();
-    return { status: res.status, body: text.length === 0 ? {} : (JSON.parse(text) as Record<string, unknown>) };
+    const answer = text.length === 0 ? {} : (JSON.parse(text) as Record<string, unknown>);
+    if (typeof answer["chat"] === "string") this.chat = answer["chat"];
+    else if (answer["visitor"] === false || answer["erased"] !== undefined) this.chat = null;
+    return { status: res.status, body: answer };
   }
   async say(text: string): Promise<{ status: number; body: Record<string, unknown> }> {
     if (this.cookie("cp_demo") !== null) return this.demo("/demo/turn", { text });
@@ -240,8 +245,8 @@ async function shareRig(): Promise<{ r: Rig; a: Browser; b: Browser; k: string; 
   const demoId = r.app.accounts.peopleOfKind("demo")[0]!.personId;
   const shared = await a.demo("/demo/share", {});
   assert.equal(shared.body["said"], DEMO_WORDS.shareMade);
-  assert.equal(DEMO_WORDS.shareMade, "Anyone with this link can see this chat and what it kept, continue it, or erase it.");
-  assert.equal(shared.body["saidSmall"], "Erasing or saving ends the link.");
+  assert.equal(DEMO_WORDS.shareMade, "Anyone with this link can see this chat and what it kept, continue it, save what it kept to a new account of their own, or erase it. Anyone who already opened it stays in.");
+  assert.equal(shared.body["saidSmall"], "Erasing or saving ends this chat for everyone in it.");
   const k = /#k=([A-Za-z0-9_-]{43})$/.exec(shared.body["url"] as string)![1]!;
   const b = new Browser(r.origin);
   assert.equal((await b.demo("/demo/adopt", { k })).status, 200);
