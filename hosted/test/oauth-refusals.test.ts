@@ -7,7 +7,7 @@ import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, test } from "node:test";
 
 import { eventLine } from "../src/main.js";
-import { clientType } from "../src/oauth.js";
+import { SIGN_IN_OVER, clientType } from "../src/oauth.js";
 import { CLIENT_TYPES, REASONS, RefusalLines, STEPS, reasonOf } from "../src/oauth-refusals.js";
 import { pressLink, refreshTarget, tempRoot } from "./helpers.js";
 import { Browser, CALLBACK, CLAUDE_CODE_CIMD_URL, csrfOf, rig, signInByLink } from "./oauth-rig.js";
@@ -55,7 +55,11 @@ test("a finished sign-in opened again, at the return and at Allow: already finis
   const back = await answer(b, allow);
   assert.match((await b.go(back, html)).headers.get("location")!, /[?&]code=/);
   assert.deepEqual(await said(), [], "a connect that works says nothing");
-  assert.equal((await b.go(back, html)).status, 400);
+  const over = await b.go(back, html);
+  assert.equal(over.status, 400);
+  // The page doesn't tell someone who just connected that they didn't.
+  const page = await over.text();
+  assert.ok(page.includes(SIGN_IN_OVER.heading) && page.includes("if it shows Counterparts as connected") && !page.includes("That connection didn"));
   assert.equal((await b.go(allow, html)).status, 400);
   assert.deepEqual(await said(), ["return claude already-finished", "allow claude already-finished"]);
   assert.deepEqual(r.app.errors.day(), { "oauth.authorize.invalid_request": 1 });

@@ -544,7 +544,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       },
     },
     fetch: opts.fetch ?? cimdFetch,
-    renderError: async (ctx: KoaContextWithOIDC, out: { error: string; error_description?: string }) => {
+    renderError: async (ctx: KoaContextWithOIDC, out: { error: string; error_description?: string }, err?: unknown) => {
       // WARM1: the pages' own frame, look and CSP (web.ts), with a nonce of its own.
       const nonce = randomBytes(16).toString("base64");
       // No form on this page: it posts nowhere (review nit, 12-02).
@@ -552,7 +552,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       ctx.set("X-Frame-Options", "DENY");
       ctx.set("X-Content-Type-Options", "nosniff");
       ctx.type = "html";
-      ctx.body = pageHtml({ title: "Sign-in problem", nonce, body: oauthErrorBody(nonce, out) });
+      ctx.body = pageHtml({ title: "Sign-in problem", nonce, body: oauthErrorBody(nonce, out, (err as { name?: unknown } | undefined)?.name === "SessionNotFound" ? SIGN_IN_OVER : undefined) });
     },
   } as unknown as Configuration;
 
@@ -1372,11 +1372,21 @@ export const OAUTH_ERROR_WORDS: Readonly<Record<string, string>> = {
 };
 export const OAUTH_ERROR_UNKNOWN_WORDS = `Connecting your AI didn't work. Start connecting again from your AI. If it keeps happening, copy the error below and send it to ${QUOTA_CONTACT}.`;
 
-export function oauthErrorBody(nonce: string, out: { error: string; error_description?: string }): string {
-  const words = Object.prototype.hasOwnProperty.call(OAUTH_ERROR_WORDS, out.error) ? OAUTH_ERROR_WORDS[out.error]! : OAUTH_ERROR_UNKNOWN_WORDS;
+/**
+ * A sign-in opened again after it finished (Back, a reload, "continue" pressed once the app has its answer), after it
+ * expired, or in a browser that didn't start it (12-26): "That connection didn't work" told people who had just
+ * connected that they hadn't. The server can't always tell which, so the page says how the person can.
+ */
+export const SIGN_IN_OVER = {
+  heading: "This sign-in is already finished, or has expired",
+  words: "Check your AI first: if it shows Counterparts as connected, you're done and can close this page. If not, start connecting again from your AI, and stay in the same browser until you're back there.",
+} as const;
+
+export function oauthErrorBody(nonce: string, out: { error: string; error_description?: string }, instead?: { readonly heading: string; readonly words: string }): string {
+  const words = instead !== undefined ? instead.words : Object.prototype.hasOwnProperty.call(OAUTH_ERROR_WORDS, out.error) ? OAUTH_ERROR_WORDS[out.error]! : OAUTH_ERROR_UNKNOWN_WORDS;
   const code = `${out.error}${out.error_description === undefined ? "" : `: ${out.error_description}`}`;
   return `${foxHtml(nonce)}
-<h1>That connection didn't work</h1>
+<h1>${escapeHtml(instead?.heading ?? "That connection didn't work")}</h1>
 <p>${escapeHtml(words)}</p>
 <p><a class="cp-button" href="/account#setup">See the setup steps</a></p>
 <p class="cp-err">Error: <span id="cp-err">${escapeHtml(code)}</span></p>
