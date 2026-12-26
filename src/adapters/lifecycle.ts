@@ -79,7 +79,7 @@ import { capabilities, TUNABLES } from "./config.js";
 import type { AdapterConfig, CapabilityReport } from "./config.js";
 import { countTranslated, readHandleResolutions, translateExpansions } from "./expansions.js";
 import type { ExpansionsRead } from "./expansions.js";
-import { CLAUDE_AI_HOST, DEFAULT_HOST } from "./hosts.js";
+import { CLAUDE_AI_HOST, DEFAULT_HOST, LOCAL_APP_HOST } from "./hosts.js";
 import { pruneLog } from "./log/index.js";
 import {
   SCOPE_EVENT,
@@ -101,6 +101,7 @@ import type { ScopeVerdict } from "./scopes.js";
 import {
   ASK_ROW_COUNTING,
   claimedByOther,
+  hostOf,
   isLive,
   listSessions,
   owedWriteUps,
@@ -879,6 +880,8 @@ export class Lifecycle implements HostLifecycle {
         ...(input.source === undefined ? {} : { source: input.source }),
         // A host that runs its own nights has no use for handoffs (`WakeHere.withoutHandoffs`).
         ...(input.withoutHandoffs === true ? { withoutHandoffs: true } : {}),
+        // Another local app's chat sees no other folder's dated work (`WakeHere.ownDatesOnly`).
+        ...(this.host === LOCAL_APP_HOST ? { ownDatesOnly: true } : {}),
         // What a handoff's release is compared with (2026-10-01): the version
         // on disk NOW, which a long-running server's own may not be.
         installed: manifestVersionOnDisk(),
@@ -1001,7 +1004,8 @@ export class Lifecycle implements HostLifecycle {
           scope: r.scope,
           startedAt: r.startedAt,
           lastAt: Math.max(r.lastBoundaryAt, r.endedAt ?? 0),
-          live: isLive(r, now),
+          // Nothing ends another local app's chat, so one there is never said to be open (2026-12-26).
+          live: isLive(r, now) && hostOf(r) !== LOCAL_APP_HOST,
           endedAt: r.endedAt,
           model: r.model ?? null,
           headless: r.entrypoint !== undefined && NON_INTERACTIVE_ENTRYPOINTS.has(r.entrypoint),
@@ -1200,9 +1204,12 @@ export class Lifecycle implements HostLifecycle {
    * The setting is read once per wake, from beside this lifecycle's
    * configuration; with no configuration named, or a setting that will not
    * read, nothing crosses. A pseudo-scope (`claude-desktop:`) is a place, not
-   * a path, and is looked up as written. Never throws.
+   * a path, and is looked up as written. Never throws. Another local app's
+   * wake names no other folder's work (2026-12-26): what the open folder holds
+   * is what any extension of that app may read.
    */
   protected chapterExports(): ((scope: string) => boolean) | undefined {
+    if (this.host === LOCAL_APP_HOST) return undefined;
     const config = this.configPath;
     if (config === undefined || config.length === 0) return undefined;
     let read: ReturnType<typeof readScopes>;
