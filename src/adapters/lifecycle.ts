@@ -68,7 +68,7 @@ import type {
 import { NEVER_VOUCHED, promptKey } from "../core/remember/index.js";
 import { calendarDate } from "../core/self/index.js";
 import { ONE_TAG, markerFields, storeMarker } from "./store-id.js";
-import { HOSTED_MEET_OFFER_DAYS, MEET_OFFER_DAYS, ahaDue, ahaLine, markAha, meetPending, meetState, noteOffered, offerDue, offerLine, onboardingMarker, repeatOffer, settleOffer } from "../core/onboarding.js";
+import { ahaDue, ahaLine, markAha, meetOfferDays, meetPending, meetState, noteOffered, offerDue, offerLine, onboardingMarker, repeatOffer, serverMade, settleOffer } from "../core/onboarding.js";
 import { localClock, localDate, localTime, readableDate } from "../core/time.js";
 import { PLAIN_CROSS_LOOKBACK_DAYS } from "../core/prospective/index.js";
 import { crossingWindow, readPresence } from "./presence.js";
@@ -1120,11 +1120,12 @@ export class Lifecycle implements HostLifecycle {
       const on = input.at ?? store.today();
       // ON CLAUDE.AI, ONE OFFER (DIR3b, ONB1 rolled back there): one day, so never a repeat.
       const web = this.host === CLAUDE_AI_HOST;
-      const offer = offerDue(store, { on, session: input.sessionId, ...(web ? { days: HOSTED_MEET_OFFER_DAYS } : {}) });
+      const offer = offerDue(store, { on, session: input.sessionId, days: meetOfferDays(store, web) });
       if (offer.due) {
         return {
           kind: "offer",
-          text: offerLine(offer.state, { web, repeat: !web && repeatOffer(store, on) }),
+          // A store the server made had no plugin installed: claude.ai's "added Counterparts" is what happened.
+          text: offerLine(offer.state, { web: web || serverMade(store), repeat: !web && repeatOffer(store, on) }),
           commit: () => {
             noteOffered(store, { on, session: input.sessionId, state: false });
             this.emit("adapter.meet.offered", { state: offer.state });
@@ -1192,7 +1193,7 @@ export class Lifecycle implements HostLifecycle {
   meetPending(input: { readonly at?: string | undefined }): boolean {
     try {
       const store = this.counterpart.store;
-      return meetPending(store, input.at ?? store.today(), this.host === CLAUDE_AI_HOST ? HOSTED_MEET_OFFER_DAYS : MEET_OFFER_DAYS);
+      return meetPending(store, input.at ?? store.today(), meetOfferDays(store, this.host === CLAUDE_AI_HOST));
     } catch {
       return false;
     }

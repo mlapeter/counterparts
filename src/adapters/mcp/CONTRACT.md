@@ -473,6 +473,13 @@ actually wrote (chapter), the written self page or the version a write to it pro
     Desktop session on the store in 7 days (`claudeWasHereLately`); nothing is claimed. The
     morning share is carried there by the same 7 days, and otherwise left unclaimed.
     Asked for in words, the `dream` tool answers as on any host.
+    And a store this stdio server made by itself (an app that found it in a registry, no
+    `counterparts install`) is marked at its first open (`onboarding.ts#markServerMade`); the
+    first chat to wake on it while it holds no memory begins it (`beginServerMade`): the first
+    meeting is offered, on one day only, and the starter memories are planted, in words true
+    where nothing was installed (`told.ts#SERVER_MADE_WORDS`). No mark, no
+    change: a store a hook, `init`, the remote door or an earlier build made still reads the
+    meeting `done`.
     (Measured 2026-10-01: that holds for the Code tab's OWN server, but the counterparts
     tools its model calls are Desktop's server's — guarantee 21.)
 19. **[M] Desktop binds PER CALL, and says when it guessed** (2026-09-30). Guarantee 10's

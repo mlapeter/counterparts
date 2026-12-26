@@ -51,7 +51,7 @@ import { MOVE_UP_VERSION_KEY } from "../../src/adapters/cli/move-up.js";
 import { AUTO_RESET_KEY, AUTO_RESET_NOTICE_KEY, DREAMING_SETTING_KEY } from "../../src/core/dream/index.js";
 import { BIRTH_ROUTES, DATABASE_FILE, PROSE_TYPES, SCHEMA_VERSION, SUBJECT_KINDS, Store } from "../../src/core/store/index.js";
 import { openDb, runtimeIsBun } from "../../src/core/store/db.js";
-import { HOSTED_NIGHTS_V2_AUTO_WORDS, LOCAL_V2_EARLIER_WORDS, TOLD_BODY_PREFIX, TOLD_REVISE_REASONS, toldSet, toldV1Words } from "../../src/core/told.js";
+import { HOSTED_NIGHTS_V2_AUTO_WORDS, LOCAL_V2_EARLIER_WORDS, SERVER_MADE_WORDS, TOLD_BODY_PREFIX, TOLD_REVISE_REASONS, toldSet, toldV1Words } from "../../src/core/told.js";
 import { MEMORY_SOURCES } from "../../src/core/types.js";
 import type { Band, Kind } from "../../src/core/types.js";
 
@@ -103,6 +103,7 @@ function plantedBodies(): Set<string> {
   }
   for (const bodies of HOSTED_NIGHTS_V2_AUTO_WORDS.values()) for (const b of bodies) out.add(b);
   for (const bodies of LOCAL_V2_EARLIER_WORDS.values()) for (const b of bodies) out.add(b);
+  for (const b of SERVER_MADE_WORDS.values()) out.add(b);
   return out;
 }
 
