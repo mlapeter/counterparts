@@ -30,7 +30,7 @@ import type { Recurrence } from "./time.js";
 import { markWakeBehind } from "./self/index.js";
 import { ownerNames } from "./sleep/index.js";
 import { isBeliefRow } from "./recall/index.js";
-import { headOf } from "./recall/standing.js";
+import { headOf, notCurrent } from "./recall/standing.js";
 import { noteCloseHintTaken } from "./close-hint.js";
 import { holdsUntilOf } from "./types.js";
 import { relayHolds, sameMemoryOf } from "./same-links.js";
@@ -1255,7 +1255,7 @@ function revisesOpen(cp: Counterpart, p: Proposal): boolean {
 /** Live: not archived, superseded or settled over (`recall/standing.ts#headOf` finds nothing past it). */
 function liveThreadRow(cp: Counterpart, id: string): boolean {
   const row = cp.store.row(id);
-  return row !== undefined && row.archived !== 1 && row.superseded_by === null && headOf(cp.store, id) === null;
+  return row !== undefined && row.archived !== 1 && row.superseded_by === null && !notCurrent(cp.store, id);
 }
 
 /**

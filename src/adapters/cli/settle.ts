@@ -33,6 +33,8 @@ export function settleLine(counterpart: Counterpart, pair: ContradictionRow): st
   const by = last === undefined ? "" : ` — ${who(last)}, lived day ${String(last.day)}${last.why === null ? "" : `: "${last.why}"`}`;
   if (pair.via !== null) return `${pair.id}  closed through ${pair.via}${by}`;
   if (pair.how === "open") return `${pair.id}  open: ${pair.a} and ${pair.b} disagree${by}`;
+  // Kept without its words when the one that held was erased: its other memory still isn't current, and an undo brings it back.
+  if (pair.over !== null && pair.holds !== null && counterpart.store.deniedIds().includes(pair.holds) && !counterpart.store.isHeld(pair.holds)) return `${pair.id}  ${pair.how ?? "settled"}: ${pair.over}, by a memory erased since${by}`;
   return `${pair.id}  ${pair.how ?? "settled"}: ${pair.holds ?? "?"} holds over ${pair.over ?? "?"}${by}`;
 }
 

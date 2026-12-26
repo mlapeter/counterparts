@@ -7,7 +7,8 @@
 The `counterparts` command: status, install, and the owner-only operations — removal,
 export, backup and restore. No model-reachable path may perform them. A model may hold one
 memory for removal on the person's word; the erase runs only in the console or in a sweep
-after 24 hours of wall-clock time (HD1, 2026-11-04).
+after 24 hours of wall-clock time (HD1, 2026-11-04). An exact copy joined to the memory goes
+with it, on the same hold and undo (2026-12-23); what else still says it is named, not taken.
 
 ## 2. Brain analog
 

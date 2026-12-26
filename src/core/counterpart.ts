@@ -61,6 +61,7 @@ import {
   ASKED_MAX,
   askedTurn,
   Recall,
+  replacementGone,
   headOf,
   judgedThrough,
   loadGateState,
@@ -1393,6 +1394,7 @@ export class Counterpart {
       // An unmarked skill still counts here though craft travels (2026-10-21):
       // what a folder did today is named by its craft as much as its work.
       if (!isWorkMemory({ about: m.about, kind: m.kind as Kind, originScope: m.scope, journal: false })) continue;
+      if (replacementGone(this.store, m.id)) continue;
       const key = gate.norm(m.scope);
       const held = out.get(key) ?? [];
       held.push({ id: m.id, title: m.title, at: m.at, tier: m.tier });
@@ -2381,6 +2383,8 @@ export class Counterpart {
         if (folder === null || norm(folder) !== norm(scope)) continue;
         const born = row.created_at ?? 0;
         if (born <= at) continue;
+        // Nor an earlier version whose replacement was deleted (2026-12-23).
+        if (replacementGone(this.store, id)) continue;
         // Nor one whose request about who may be told the quote would drop: the next newest, or none (2026-12-23).
         const quote = laterQuote(row);
         if (quote === null) {

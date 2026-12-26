@@ -68,7 +68,7 @@ import { redactSecrets, redactTitle, redactedTo } from "../encode/secrets.js";
 import { lookupWord } from "../feelings-wheel.js";
 import { emotionalIntensity } from "../physics/index.js";
 import { isReaderHostRow, readerWrittenLine } from "../reader-note.js";
-import { earlierMarkOf, headOf, isHandoff, isSelfPage } from "../recall/index.js";
+import { earlierMarkOf, notCurrent, isHandoff, isSelfPage } from "../recall/index.js";
 import { aboutMe, acceptsReflectedFeeling, keepCore, laterFeelingWasReflections, promotionRecordKey, reconsiderWords, retireCore, selfRelevantFeeling } from "../sleep/index.js";
 import {
   ABOUT_MARKS,
@@ -2163,7 +2163,7 @@ export class Reflections {
       if (typeof cid !== "string") continue;
       if (offeredHolds.has(cid) && !offeredStale.has(cid)) {
         const r = this.store.row(cid);
-        if (r === undefined || r.archived !== 0 || r.superseded_by !== null || headOf(this.store, cid) !== null) closeRefused.push({ id: cid, reason: "no-longer-live" });
+        if (r === undefined || r.archived !== 0 || r.superseded_by !== null || notCurrent(this.store, cid)) closeRefused.push({ id: cid, reason: "no-longer-live" });
         else holdsMarked.push(cid);
         continue;
       }
@@ -4394,7 +4394,7 @@ export class Reflections {
     try {
       for (const r of this.store.holdsUntilHeads(1)) {
         // Settled over (a default `how: changed` revision leaves the old row live): the head holds now (review of #1022, F3).
-        if (marked.has(r.id) || headOf(this.store, r.id) !== null) continue;
+        if (marked.has(r.id) || notCurrent(this.store, r.id)) continue;
         let holds: string | null;
         try {
           holds = holdsUntilOf(JSON.parse(r.meta) as Record<string, unknown>);

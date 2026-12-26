@@ -44,6 +44,9 @@ function groupOf(reason: string): ArchiveGroup {
   return group;
 }
 
+/** A corrected memory whose correction was erased since: no newer one holds. */
+export const CORRECTION_ERASED = "corrected — the correction was erased; this one stays readable";
+
 /** EVERY `archived_reason` the code writes, in the order the health bar draws them. */
 export const ARCHIVE_WORDS: readonly ArchiveReasonWords[] = [
   { reason: "handoff-cleared", many: "old handoff notes cleared", one: "old handoff note cleared", group: groupOf("handoff-cleared") },

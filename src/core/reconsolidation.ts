@@ -89,7 +89,7 @@ import { shownBody } from "./self/mentions.js";
 import { NOT_CARRIED_REMIND_META, THREAD_CLOSED_BY_META_KEY, UNRESOLVED_META_KEY } from "./mint.js";
 import { band, changedFade, cosine, emotionalIntensity, fadeOf, strength, unfade } from "./physics/index.js";
 import { CUE_MODE_META, DATE_FROM_META, DATE_MOVED_TO_META, cueModeOf, recurrenceOf } from "./prospective/index.js";
-import { earlierMarkOf, headOf, isBeliefRow, isHandoff } from "./recall/index.js";
+import { earlierMarkOf, headOf, notCurrent, isBeliefRow, isHandoff } from "./recall/index.js";
 import { SAME_SAID_SOURCES } from "./recall/standing.js";
 import { similarity } from "./remember/index.js";
 import { RECURRING_META, isStoreError, rowToPhysics, rowTombstoned, saidByOf, statusOf, stemTerm } from "./store/index.js";
@@ -1218,7 +1218,7 @@ export function settleMovedReminders(store: Store, opts: { retarget?: Retarget; 
       } catch {
         continue;
       }
-      if (typeof to !== "string" || headOf(store, id) !== null) {
+      if (typeof to !== "string" || notCurrent(store, id)) {
         passed += 1;
         continue;
       }
@@ -1355,7 +1355,10 @@ export function undo(
   // core) is put away with it, so the old memory back in the core does not
   // stand beside a core copy of the words that were weighed against it.
   const crossing = pair.source === "pressure" && last.holds !== null && last.over !== null && mintedByCrossing(store, last.holds, last.over);
-  const back = !crossing && wasFlagged(pair) ? "unsettled" : "withdrawn";
+  // Its other memory erased since (2026-12-23): no question is left between the two.
+  const holder = last.holds === null ? undefined : store.row(last.holds);
+  const erased = holder !== undefined && rowTombstoned(holder);
+  const back = !crossing && !erased && wasFlagged(pair) ? "unsettled" : "withdrawn";
   // A REMINDER THE SETTLE CARRIED goes back (2026-10-11, Group 2b) — while the
   // holder still has that date and the memory it came from has none since.
   let reminderBack: ReminderMove | null = null;
@@ -1599,7 +1602,7 @@ export function detectSlot(store: Store, input: { id: string; exclude?: readonly
         if (ownTitle !== null && theirs !== null && theirs.length === ownTitle.length && cosine(ownTitle, theirs) >= T.SLOT_TITLE_COSINE) rule = "title";
       }
       if (rule === null) continue;
-      if (headOf(store, id) !== null || store.contradictionEverBetween(input.id, id)) continue;
+      if (notCurrent(store, id) || store.contradictionEverBetween(input.id, id)) continue;
       // Already waiting as the older of a proposal: one open proposal at a time.
       if ((store.contradictionsOf([id]).get(id) ?? []).some((p) => p.state === "unsettled" && p.source === SLOT_SOURCE && p.a === id)) continue;
       found.push({ over: id, cosine: round(cos), rule, sameSession: c.origin_session !== null && c.origin_session === session });
@@ -1682,7 +1685,7 @@ export function detectRetelling(store: Store, input: { id: string; exclude?: rea
       // Held or erased: not there for the person (the stored neighbour list may predate the hold).
       denied ??= new Set(store.deniedIds());
       if (denied.has(id)) continue;
-      if (headOf(store, id) !== null || store.contradictionEverBetween(input.id, id)) continue;
+      if (notCurrent(store, id) || store.contradictionEverBetween(input.id, id)) continue;
       // Already waiting as the older of a slot proposal: that question is the dream's (as `detectSlot`).
       if ((store.contradictionsOf([id]).get(id) ?? []).some((p) => p.state === "unsettled" && p.source === SLOT_SOURCE && p.a === id)) continue;
       found.push({ over: id, cosine: round(cos), words: round(words), sameSession: c.origin_session !== null && c.origin_session === session });
@@ -2367,7 +2370,7 @@ export function writeNeighbours(
     }
     if (lex < T.NEIGHBOUR_LEXICAL && (cos === null || cos < T.NEIGHBOUR_COSINE)) continue;
     const onSubject = asks !== null && (asks.line === null || similarity(text, asks.line) >= T.NEIGHBOUR_LEXICAL);
-    const ask = onSubject && headOf(store, id) === null && askFrom(c, input.askFolders);
+    const ask = onSubject && !notCurrent(store, id) && askFrom(c, input.askFolders);
     scored.push({ id, score: Math.max(lex, cos ?? 0), row: c, ask, ...(ask ? { folder: askFolderOf(c, input.askFolders) } : {}) });
   }
   scored.sort((a, b) => Number(own.has(b.id)) - Number(own.has(a.id)) || b.score - a.score || (a.id < b.id ? -1 : 1));

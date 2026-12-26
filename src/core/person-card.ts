@@ -478,7 +478,7 @@ export function speaksOfQuiet(store: Pick<Store, "subjectsOf">, quiet: QuietPeop
 }
 
 const SAME = (p: ContradictionRow): boolean => p.source !== null && SAME_SAID_SOURCES.has(p.source);
-const wordsOf = (r: { readonly title: string | null; readonly body: string }): string => (r.title === null || r.title.length === 0 ? r.body : `${r.title}\n${r.body}`);
+export const wordsOf = (r: { readonly title: string | null; readonly body: string }): string => (r.title === null || r.title.length === 0 ? r.body : `${r.title}\n${r.body}`);
 
 /** Archived because it was joined to a near-copy, by a night or by the duplicate check: the same thing, said once. */
 const joined = (row: MemoryRow): boolean => row.archived === 1 && ["merged", "dream-merge"].includes(row.archived_reason ?? "");
