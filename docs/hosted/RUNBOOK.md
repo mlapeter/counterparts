@@ -623,7 +623,9 @@ server errors (500s) by KIND only: what failed and where, never who, never what 
     app sent (`pkce-missing`, `redirect-uri`, `resource`, `prompt`...): the full list is `hosted/src/oauth-refusals.ts`.
   - **How often going back works**: each connect whose link was opened elsewhere is one `reason=link-elsewhere` line; if
     the person then types the code where they started and finishes, one `[hosted] oauth.recovered step=return ...
-    reason=link-elsewhere`. Compare the two. A mail scanner opening the link counts in the first only, and a restart
+    reason=link-elsewhere`. Compare them by `n`, not by counting lines, which are thinned: `n` counts within an hour
+    and starts again at 1, so for each app add up the last `n` before each restart at 1. Past 5 in an hour the true
+    number can be a little higher than the last `n` said. A mail scanner opening the link counts in the first only, and a restart
     between the two loses the second.
   - A bare `step=authorize client=unknown reason=client-id-missing` is usually a scanner opening the address.
   - Never who: no email, id, address or anything the request said. The first five an hour of one step, app and

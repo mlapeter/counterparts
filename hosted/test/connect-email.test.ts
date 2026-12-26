@@ -54,6 +54,22 @@ test("Check your email: while connecting, the code first; any other sign-in keep
   const other = await pageAt("/account");
   assert.ok(other.includes(ordinary) && !other.includes(connect));
 });
+test("the busy hour while connecting: words that fit whether or not the page has a code box; an ordinary ask as before", async () => {
+  r.app.accounts.setSpots(50);
+  r.app.accounts.setEmailsPerHour(1);
+  const b = new Browser(r.origin);
+  const at = async (next: string, again: boolean): Promise<string> =>
+    (await b.form("/login", { csrf: csrfOf(await (await b.go(`/login?next=${encodeURIComponent(next)}`)).text()), email: "busy@example.com", next, ...(again ? { again: "1" } : {}) })).text();
+  const allow = await connecting(b);
+  await at(allow, false);
+  const first = await at(allow, false);
+  assert.ok(first.includes("Lots of people are signing up") && first.includes('name="code"') && first.includes("come back here and type the code") && !first.includes("whichever device"));
+  const again = await at(allow, true);
+  assert.ok(again.includes("Lots of people are signing up") && !again.includes('name="code"') && again.includes("Open the link in this same app or window."));
+  assert.ok(!/type the code|whichever device|any device/.test(again));
+  const ordinary = await at("/account", true);
+  assert.ok(!ordinary.includes('name="code"') && ordinary.includes("signs in whichever device opens it.") && ordinary.includes("The link works on any device."));
+});
 const sha = (s: string): string => createHash("sha256").update(s).digest("hex");
 const FOOT = "If you didn't ask for this, you can ignore this email. The link signs in whoever opens it, so keep it to yourself.\n";
 
@@ -83,8 +99,9 @@ test("while connecting an AI: the code first, the link second, a sign-up and a s
     assert.equal(subject, signUp ? "Finish signing up for Counterparts" : "Your Counterparts sign-in link");
     assert.equal(
       text,
-      `Counterparts\n\nYou asked to ${signUp ? "sign up for" : "sign in to"} Counterparts, the memory for your AI.\n\nTo finish connecting your AI, type this code in the app or window where you started: CODE\n\nOr open this link in that same app or window. The code and the link work once, for 15 minutes.\n\nLINK\n\n${FOOT}`,
+      `Counterparts\n\nYou asked to ${signUp ? "sign up for" : "sign in to"} Counterparts, the memory for your AI.\n\nTo finish connecting your AI, type this code in the app or window where you started: CODE\n\nOr open this link in that same app or window. The code and the link work once, for 15 minutes.\n\nLINK\n\nIf you didn't ask for this, you can ignore this email. The code and the link can sign someone in as you, so keep them to yourself.\n`,
     );
+    assert.ok(html.includes("The code and the link can sign someone in as you, so keep them to yourself.") && !html.includes("The link signs in whoever"));
     // The HTML says the same in the same order: one link, no image or script.
     const at = [">You asked to", ">To finish connecting your AI, type this code", ">CODE<", ">Or open this link in that same app", 'href="LINK"', ">If you didn&#39;t ask for this"].map((w) => html.indexOf(w));
     assert.ok(at.every((n) => n > 0), at.join());

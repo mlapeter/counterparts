@@ -63,7 +63,7 @@ test("a finished sign-in opened again, at the return and at Allow: already finis
   assert.ok(page.includes(SIGN_IN_OVER.heading) && page.includes("if it shows Counterparts as connected") && !page.includes("That connection didn"));
   const allowOver = await b.go(allow, html);
   assert.equal(allowOver.status, 400);
-  assert.match(await allowOver.text(), /If your AI already shows Counterparts as connected/);
+  assert.match(await allowOver.text(), /If your AI already shows Counterparts as connected, you&#39;re done\. If not, go back to your AI \(claude\.ai, ChatGPT or Gemini\) and connect Counterparts again\./);
   assert.deepEqual(await said(), ["return claude already-finished", "allow claude already-finished"]);
   assert.deepEqual(r.app.errors.day(), { "oauth.authorize.invalid_request": 1 });
 });
@@ -171,8 +171,9 @@ test("the quiet link, pressed: signed in there as ever, and the code is then use
   };
   const a = await ask1("quiet@example.com", allow);
   const quiet = /<a href="([^"]+)">Open your account here instead/.exec(await (await phone.go(a.link, html)).text())![1]!.replaceAll("&amp;", "&");
-  assert.equal((await pressLink(phone, new URL(quiet, r.origin).toString())).headers.get("location"), "/account");
-  assert.equal((await phone.go("/account")).status, 200);
+  assert.equal((await pressLink(phone, new URL(quiet, r.origin).toString())).headers.get("location"), "/account?from=connect");
+  assert.ok((await (await phone.go("/account?from=connect")).text()).includes("<p><strong>Still connecting an AI? Go back to it and start connecting again.</strong></p>"));
+  assert.ok(!(await (await phone.go("/account")).text()).includes("Still connecting an AI?"));
   assert.equal((await first.form("/login/code", { csrf: csrfOf(a.sent), email: "quiet@example.com", code: a.code, next: allow })).status, 400);
   await said();
   const plain = await ask1("plain@example.com", "/account");

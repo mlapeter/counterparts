@@ -301,7 +301,10 @@ const tooManyLead = (email: string, resend: boolean): string =>
 const CODE_HERE_WORDS = "The code works only here, in this browser. The link works on any device.";
 /** The same while connecting an AI, which can only finish here (`CONNECT_ELSEWHERE_WORDS`). */
 const SENT_WORDS_CONNECT = "If that address can sign in or sign up, a link is on its way. It works once, for 15 minutes.";
+const SENT_WORDS_BUSY_CONNECT = "If that address has an account, a link is on its way. It works once, for 15 minutes.";
 const CODE_HERE_CONNECT_WORDS = "If the link opens somewhere else, come back here and type the code.";
+/** The same with no code box (Send again while busy). */
+const LINK_HERE_CONNECT_WORDS = "Open the link in this same app or window.";
 /** CALM1 (2026-12-18): the sign-in email can land in spam; said in view under the lead, on every check-your-email page. */
 export const SPAM_FOLDER_WORDS = "If it isn't there in a minute, check your spam folder.";
 /** The code box's caps (PR B), on top of a code's own 5 tries: per IP and per address an hour, and per address a day. */
@@ -758,7 +761,7 @@ export const ONE_MORE_CLICK_WORDS = "Opening the link doesn't make your account;
  */
 export const CONNECT_ELSEWHERE_WORDS = {
   heading: "Go back to where you started",
-  lead: "To finish connecting your AI, return to the app or window where you started. Type the 6-digit code from this same email there.",
+  lead: "To finish connecting your AI, return to the app or window where you started. Type the 6-digit code from our newest email there.",
   gone: "Can't find it? Start connecting again from your AI.",
   notYou: "Didn't ask for this? Close this page. Nothing has changed.",
   account: "Open your account here instead",
@@ -937,6 +940,9 @@ export const LAST_SEEN_SINCE = Date.UTC(2026, 10, 24);
 
 /** GAUNTLET-R1: the plugin block's fold for an account with no claude.ai connection. */
 export const PLUGIN_FOLD_WORDS = "Use claude.ai too? Add the Counterparts plugin there";
+/** Signed in here from a connect's go-back page ("Open your account here instead"): that used up the code, so the connect starts over. */
+export const CONNECT_LEFT_FROM = "connect";
+export const CONNECT_LEFT_WORDS = "Still connecting an AI? Go back to it and start connecting again.";
 /** GAUNTLET-R1: the query a plain sign-up by someone already signed in lands with (`/account` or the dashboard). */
 export const ALREADY_SIGNED_IN_FROM = "signed-in";
 /** The words /account shows for it, before the "Signed in as" line it already has. */
@@ -1155,6 +1161,7 @@ ${
     const nonce = randomBytes(16).toString("base64");
     const token = escapeHtml(csrf.token(box.browser));
     const from = box.from ?? NO_ATTRIBUTION;
+    const connect = box.next.startsWith("/oauth/");
     // A live invite code the ask carried rides on Send again (review of #923). Anything else typed in that box, which
     // may be a real password, is never written back into the page: it gets `codeMissedHtml` instead. Wrong address?
     // opens the form with the code's box (`invite=1`) either way, rather than put the code in a URL.
@@ -1192,7 +1199,7 @@ ${hidden("r", from.source)}${hidden("ref", from.referrer)}${hidden("land", from.
 `
         : ""
     }${resend}
-${why(`<p class="muted">${escapeHtml(details === SENT_WORDS_OPEN && box.next.startsWith("/oauth/") ? SENT_WORDS_CONNECT : details)}</p>\n<p class="muted">${escapeHtml(box.next.startsWith("/oauth/") ? CODE_HERE_CONNECT_WORDS : CODE_HERE_WORDS)}</p>`, "Details")}`;
+${why(`<p class="muted">${escapeHtml(!connect ? details : details === SENT_WORDS_OPEN ? SENT_WORDS_CONNECT : details === SENT_WORDS_BUSY ? SENT_WORDS_BUSY_CONNECT : details)}</p>\n<p class="muted">${escapeHtml(!connect ? CODE_HERE_WORDS : codeBox ? CODE_HERE_CONNECT_WORDS : LINK_HERE_CONNECT_WORDS)}</p>`, "Details")}`;
     page(res, status, { title: "Check your email", nonce, body: `${foxHtml(nonce)}\n<h1>Check your email</h1>\n${lead}${missed}\n<p class="muted">${escapeHtml(SPAM_FOLDER_WORDS)}</p>\n${codeForm}` });
   };
 
@@ -1227,7 +1234,7 @@ ${why(`<p class="muted">${escapeHtml(details === SENT_WORDS_OPEN && box.next.sta
     const current = personOf(req);
     // Someone who does want in here gets the link's ordinary page, its question and its button (whose press uses up the
     // code, as ever), or their account if this is already theirs.
-    const account = current !== null && opts.accounts.person(current)?.email === email ? "/account" : `/login/link?${new URLSearchParams({ token, next: "/account" }).toString()}`;
+    const account = current !== null && opts.accounts.person(current)?.email === email ? "/account" : `/login/link?${new URLSearchParams({ token, next: `/account?from=${CONNECT_LEFT_FROM}` }).toString()}`;
     const nonce = randomBytes(16).toString("base64");
     page(res, 200, {
       title: w.heading,
@@ -1676,7 +1683,9 @@ ${switching}${form}`,
       const alreadyIn = url.searchParams.get("from") === ALREADY_SIGNED_IN_FROM;
       const fromLine = demoFrom !== undefined
           ? `<p><strong>${escapeHtml(DEMO_KEEP_WORDS[demoFrom])}</strong></p>\n`
-          : alreadyIn
+          : url.searchParams.get("from") === CONNECT_LEFT_FROM
+            ? `<p><strong>${escapeHtml(CONNECT_LEFT_WORDS)}</strong></p>\n`
+            : alreadyIn
             ? // The setup pages keep "Signed in as" and Sign out in the closed "Your account" fold, so the line names the
               // email itself; the connected page shows them right under it.
               `<p><strong>${escapeHtml(ALREADY_SIGNED_IN_WORDS)}</strong>${steps ? ` Signed in as <strong>${escapeHtml(person.email ?? "")}</strong>; to use another email, sign out under <a href="#your-account">Your account</a>.` : ""}</p>\n`

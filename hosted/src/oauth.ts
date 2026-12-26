@@ -847,8 +847,8 @@ ${step(2, CLAUDE_STEP_TITLES[1], CLAUDE_PERMISSIONS_STEP)}
   };
 
   /** A sign-in that can't go on (expired, done, another browser's): the app starts a new one. Never a 500, never /account. */
-  const startAgain = (res: ServerResponse, why: string): void => {
-    page(res, 400, { title: "Start again from your AI", body: `<h1>Start again from your AI</h1><p>${escapeHtml(why)} Go back to your AI (claude.ai, ChatGPT or Gemini) and connect Counterparts again.</p>` });
+  const startAgain = (res: ServerResponse, why: string, back = "Go back"): void => {
+    page(res, 400, { title: "Start again from your AI", body: `<h1>Start again from your AI</h1><p>${escapeHtml(why)} ${back} to your AI (claude.ai, ChatGPT or Gemini) and connect Counterparts again.</p>` });
   };
 
   const allowPage = async (req: IncomingMessage, res: ServerResponse, uid: string): Promise<void> => {
@@ -858,7 +858,7 @@ ${step(2, CLAUDE_STEP_TITLES[1], CLAUDE_PERMISSIONS_STEP)}
       details = await provider.interactionDetails(req, res);
     } catch (err) {
       await lostSignIn("allow", uid, err);
-      startAgain(res, "This sign-in has expired, was already finished, or was started in another browser. If your AI already shows Counterparts as connected, you're done.");
+      startAgain(res, "This sign-in has expired, was already finished, or was started in another browser. If your AI already shows Counterparts as connected, you're done.", "If not, go back");
       return;
     }
     const asking = String((details.params as Record<string, unknown>)["client_id"] ?? "");

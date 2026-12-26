@@ -181,16 +181,17 @@ export function signInMail(opts: { readonly signUp: boolean; readonly link: stri
   if (opts.connecting === true) {
     const codeFirst = "To finish connecting your AI, type this code in the app or window where you started:";
     const linkNext = `Or open this link in that same app or window. The code and the link work once, for ${minutes} minutes.${opts.note === undefined ? "" : ` ${opts.note}`}`;
+    const keep = "If you didn't ask for this, you can ignore this email. The code and the link can sign someone in as you, so keep them to yourself.";
     return {
       subject,
-      text: `Counterparts\n\n${why}\n\n${codeFirst} ${code}\n\n${linkNext}\n\n${link}\n\n${foot}\n`,
+      text: `Counterparts\n\n${why}\n\n${codeFirst} ${code}\n\n${linkNext}\n\n${link}\n\n${keep}\n`,
       html: layout({
         preheader: why,
         label: signUp ? "Sign up" : "Sign in",
         title: signUp ? "Finish signing up" : "Your sign-in code",
         body: [esc(why), esc(codeFirst), exact(code), esc(linkNext)],
         button: { text: signUp ? "Finish signing up" : "Sign in to Counterparts", href: link },
-        footer: [esc(foot)],
+        footer: [esc(keep)],
       }),
     };
   }
