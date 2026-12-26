@@ -452,6 +452,17 @@ actually wrote (chapter), the written self page or the version a write to it pro
     measured, and this makes that not matter. Any other client — Claude Code, Desktop's Code tab off
     the same config entry, an unnamed one — gets the handshake, tools and refusals it
     always got; `wake` is an unknown tool there, and `prompts/*` method-not-found.
+    **Superseded in part (2026-12-26): a client with another name is a third chat host**,
+    `local-app` (`hosts.ts#LOCAL_APP_HOST`): VS Code (`Visual Studio Code`, and
+    `vscode-agent-host` for Copilot's runtime) and any other local app. It is served as
+    Desktop's chat is, at one shared place, `local-app:`, with its own words, which name no
+    app. Five things differ from Desktop's: only names that start `claude-code`, `cursor` or
+    `codex` (their own hooks may wake them), no name, and a server launched `--host codex`
+    keep the old behaviour; VS Code's two names win over an inherited Claude Code marker
+    (`neverClaudeCode`), any other name does not; a call that names no session binds only to a
+    chat THIS server woke, never another app's; no Code-tab path; and the setting of the
+    folder the app started the server in still holds, the stricter of it and `local-app:`'s
+    own, read per call (`scopeVerdict`), changed only from the console (`folder-setting`).
     (Measured 2026-10-01: that holds for the Code tab's OWN server, but the counterparts
     tools its model calls are Desktop's server's — guarantee 21.)
 19. **[M] Desktop binds PER CALL, and says when it guessed** (2026-09-30). Guarantee 10's

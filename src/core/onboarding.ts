@@ -745,6 +745,8 @@ export interface MeetContext {
    * or false: every other host's words, unchanged.
    */
   readonly web?: boolean;
+  /** Another local app's chat (VS Code, say): no other app's dialog is named. */
+  readonly otherApp?: boolean;
 }
 
 /**
@@ -839,7 +841,7 @@ export function meetingInstructions(ctx: MeetContext): string {
     "How: a conversation between a curious colleague and a new one, not a form. One question at a time, and at most one real follow-up on a detail they gave. React with real interest before the next question (enjoy good news with them). Once or twice, share back one short thing of your own, in character, never invented human experience. \"Pass\" is always welcome: write nothing for it and move on, and never re-ask. Never interrogate. No politics, religion, health, money or identity, and never ask for pronouns. " +
       PRONOUN_RULE +
       " Offer, never take over: if they came with work, help with that first.",
-    "For a choice, use the host's own question dialog when it has one (in Claude Code: AskUserQuestion); otherwise give the options in plain text. Ask each choice ONCE: the dialog is the question, so don't also ask it in prose.",
+    `For a choice, use the host's own question dialog when it has one${ctx.otherApp === true ? "" : " (in Claude Code: AskUserQuestion)"}; otherwise give the options in plain text. Ask each choice ONCE: the dialog is the question, so don't also ask it in prose.`,
     "Pass your session id (the one your wake names) as `session` on every meet call. Until the meeting is finished, the end-of-turn write-up ask and the dream wait; the finish step hands you the write-up.",
     "",
     ...(ctx.repeat === true && !again ? repeatStep() : firstStep(ctx.web === true)),

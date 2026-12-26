@@ -77,6 +77,26 @@ runs in.
 
 Your memory lives in `~/.counterparts/`.
 
+**VS Code and other apps that run local MCP servers**: add `counterparts-mcp` as a stdio
+server in the app. In VS Code that is `.vscode/mcp.json` (or your user `mcp.json`):
+
+```json
+{ "servers": { "counterparts": { "type": "stdio", "command": "npx", "args": ["-y", "-p", "counterparts", "counterparts-mcp"] } } }
+```
+
+A chat there starts by calling the `wake` tool, which brings your memory. Allow the
+counterparts tools when the app first asks, or a chat can't wake on its own. These apps'
+chats share one place in the memory, `local-app:`, whichever folder is open; a folder you
+turned off, paused or set to observer stays that way there. Two limits:
+
+- If you turn on VS Code's `chat.useClaudeHooks` (off by default) and Claude Code's hooks are
+  installed, those hooks start the chat too, so it is woken twice. Leave that setting off.
+- An app started from a Claude Code terminal inherits that terminal's environment. VS Code is
+  recognised anyway; another app may be taken for Claude Code and offered no `wake`. Open it
+  from the Dock or an ordinary terminal instead.
+
+Cursor can load Claude Code's hooks itself, so it is offered no `wake` for now.
+
 **Claude Desktop** (macOS): `counterparts install --host claude-desktop` connects its chats to
 the same memory. Then, in Claude Desktop, set the counterparts tools to **Always allow**, or a
 chat cannot wake on its own: Desktop asks before each tool, and until it may, the model does

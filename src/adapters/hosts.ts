@@ -212,13 +212,15 @@ export function hostOfClient(clientName: unknown): string | null {
 /**
  * VS CODE, WHATEVER ITS ENVIRONMENT SAYS (2026-12-26). `code` typed in a Claude
  * Code terminal hands VS Code that terminal's environment, markers included, and
- * VS Code hands it to its MCP servers. Claude Code never sends this name, so
- * here the name wins over `claudeCodeEnvMarker`. Only a name known to be an
+ * VS Code hands it to its MCP servers. Claude Code never sends these names, so
+ * here the name wins over `claudeCodeEnvMarker`. Only names known to be an
  * app's own: a proxy that Claude Code started also sends an unknown name, and
- * the markers are right about it. (`Visual Studio Code - Insiders` included.)
+ * the markers are right about it. VS Code 1.149 was seen to send two, from two
+ * servers of ours it starts side by side: `Visual Studio Code` (the editor;
+ * Insiders adds a suffix) and `vscode-agent-host` (Copilot's agent runtime).
  */
 export function neverClaudeCode(clientName: unknown): boolean {
-  return typeof clientName === "string" && clientName.startsWith("Visual Studio Code");
+  return typeof clientName === "string" && (clientName.startsWith("Visual Studio Code") || clientName === "vscode-agent-host");
 }
 
 /**

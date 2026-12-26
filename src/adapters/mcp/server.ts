@@ -1907,6 +1907,7 @@ export class McpServer {
         folders: this.meetAsksWhere(),
         plugin: this.install === "plugin" && !this.desktop,
         web: this.host === CLAUDE_AI_HOST,
+        ...(this.host === LOCAL_APP_HOST ? { otherApp: true } : {}),
         state,
         repeat,
       });

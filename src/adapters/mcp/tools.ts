@@ -1872,6 +1872,14 @@ function forLocalApp(spec: ToolSpec): ToolSpec {
   if (spec.name === "wake") return LOCAL_APP_WAKE;
   const properties = (spec.inputSchema as { properties?: Record<string, unknown> }).properties ?? {};
   const own: ToolSpec = properties["session"] === DESKTOP_SESSION_PROPERTY ? { ...spec, inputSchema: { ...spec.inputSchema, properties: { ...properties, session: LOCAL_APP_SESSION_PROPERTY } } } : spec;
+  if (spec.name === "scope") {
+    return {
+      ...own,
+      summary:
+        "Read or set whether memory is on for this app's chats (and other apps' connected the same way): on, observer (reads only), off, pause, resume. A folder's own setting still holds in that folder; reading shows it. It writes no memory and still answers where memory is off. `updates` alone: off when they say stop reminding them about updates.",
+      admission: "To READ when they ask whether memory is on; to SET the moment they say 'remember here', 'just read', 'not here' or 'pause this'.",
+    };
+  }
   if (spec.name !== "dream") return own;
   return {
     ...own,
