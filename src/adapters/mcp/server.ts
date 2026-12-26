@@ -1976,6 +1976,7 @@ export class McpServer {
         plugin: this.install === "plugin" && !this.desktop,
         web: this.host === CLAUDE_AI_HOST,
         ...(this.host === LOCAL_APP_HOST ? { otherApp: true } : {}),
+        ...(this.host === DESKTOP_HOST && this.callAs === null ? { desktopChat: true } : {}),
         state,
         repeat,
       });

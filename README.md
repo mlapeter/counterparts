@@ -69,8 +69,9 @@ walkthrough is in [`docs/QUICKSTART.md`](docs/QUICKSTART.md).
   newest version number. It sends nothing about you, and you can turn it off (see
   [Status](#status)).
 - The text of a conversation is kept only until it's written up: since 0.3.21 it is deleted
-  3 days after that, or about two weeks after the conversation goes quiet, whichever comes
-  first, the next time Counterparts runs. It is never in a backup.
+  3 days after that and the session's end, or about two weeks after the conversation goes quiet, whichever comes
+  first, the next time Counterparts runs. If transcript search is on, a copy for searching
+  stays as long as Claude Code keeps its own transcript. Neither is ever in a backup.
 - What's stripped before anything is kept, in the memories and in that conversation text:
   credentials in recognisable shapes (API keys, tokens, private keys, passwords in URLs, a
   value after a name like `password=` or `api_key:`), and most passwords named in a sentence

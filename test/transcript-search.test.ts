@@ -22,6 +22,7 @@ import { McpServer } from "../src/adapters/mcp/server.js";
 import { MEMORY_MAY_LINE, TRANSCRIPTS_CLAIM, memoryNewer } from "../src/adapters/mcp/transcripts.js";
 import { CLAUDE_AI_HOST, DESKTOP_HOST, LOCAL_APP_HOST } from "../src/adapters/hosts.js";
 import { toolDefinitions } from "../src/adapters/mcp/tools.js";
+import { retentionJob } from "../src/adapters/claude-code/bin/runner.js";
 import { recordSession } from "../src/adapters/sessions.js";
 import { setScope, writeScopes, readScopes } from "../src/adapters/scopes.js";
 import { CHECK_LOG_WAKE_LINE, TRANSCRIPTS_NOTICE, TRANSCRIPTS_NOTICE_KEY, refreshTranscripts, searchLogs, transcriptIndexExists } from "../src/adapters/transcripts.js";
@@ -457,6 +458,37 @@ describe("retention: rows from spans die with their span", () => {
       r.index.close();
     }
     expect((await recall(s, { mode: "transcripts", question: "walrus contract" }))["reason"]).toBe("no-match");
+  });
+});
+
+describe("what the first meeting says is kept (`onboarding.ts#RETENTION_LINE`)", () => {
+  test("a Claude Code conversation: its text goes 3 days after the session ends written up, and the search copy stays while Claude Code keeps its file", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    c.store.setMeta(TRANSCRIPTS_NOTICE_KEY, iso(T0));
+    live(c, now, "sess-a", A, [typed("The walrus contract is signed on Tuesday.", T0, A)]);
+    const wrote = await new McpServer({ counterpart: c, session: "sess-a", scope: A, now: () => now.t }).call("session_end", { session: "sess-a", memories: [{ text: "The walrus contract is signed on Tuesday." }] });
+    expect(wrote.isError).not.toBe(true);
+    const file = join(projects, projectSlug(A), "sess-a.jsonl");
+    const pass = (days: number): void => {
+      now.t = T0 + days * DAY;
+      retentionJob({ counterpart: c, date: iso(now.t).slice(0, 10) });
+    };
+    const held = (): boolean => c.spans.spans(A).some((x) => x.text.includes("walrus"));
+    const found = async (): Promise<unknown> => (await recall(server(c, () => now.t, A, { host: true }), { mode: "transcripts", question: "walrus contract" }))["reason"];
+    // Still open: written up, and past 3 days.
+    pass(4);
+    expect(held()).toBe(true);
+    recordSession(storeDir, { sessionId: "sess-a", scope: A, phase: "end", at: now.t });
+    pass(6);
+    expect(held()).toBe(true);
+    pass(8);
+    expect(held()).toBe(false);
+    // Past 14 days, the search copy is still there; it goes with Claude Code's file.
+    pass(20);
+    expect(await found()).toBe("found");
+    rmSync(file);
+    expect(await found()).toBe("no-match");
   });
 });
 
