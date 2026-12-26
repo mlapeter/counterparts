@@ -21,7 +21,8 @@ import { setScope, writeScopes } from "../src/adapters/scopes.js";
 import type { ScopeMode } from "../src/adapters/scopes.js";
 import { hostOf, listSessions, readSession, recordSession } from "../src/adapters/sessions.js";
 import { coverageLines } from "../src/adapters/cli/coverage.js";
-import { BOOTSTRAP } from "../src/core/self/index.js";
+import { BOOTSTRAP, BRIEFING_KEY, WAKE_SHOWN_KEY } from "../src/core/self/index.js";
+import { Store } from "../src/core/store/index.js";
 import { localDate } from "../src/core/time.js";
 import { Machine } from "./fixtures/app-door.js";
 
@@ -181,6 +182,21 @@ describe("one folder, several apps and Claude Code", () => {
       expect((await there.call("recall", { handle: "still open" }))["items"]).toEqual([]);
       // Once the worker has composed the wake, it still isn't there.
       await Bun.sleep(3000);
+    }
+    // Nor under a ceiling the published wake was not made for, or with no record of one (an older build's).
+    await there.quit();
+    await a.quit();
+    for (const ceiling of [null, 7777]) {
+      const store = Store.open({ dir: on.store });
+      const shown = JSON.parse(store.getMeta(WAKE_SHOWN_KEY)!) as Record<string, unknown>;
+      expect(store.getMeta(BRIEFING_KEY)).toContain("Zephyr");
+      store.setMeta(WAKE_SHOWN_KEY, JSON.stringify({ ...shown, ceiling }));
+      store.close();
+      const again = await on.open(VSCODE, { cwd: borealis });
+      const text = (await again.wake()).text;
+      expect(text).not.toContain("Zephyr");
+      expect(text.includes(LOCAL_APP_NO_BRIEFING)).toBe(ceiling === null);
+      await again.quit();
     }
     // The folder it was written for has it.
     expect((await (await on.open("vscode-agent-host", { cwd: acme })).wake()).text).toContain("Zephyr: the vault plans");

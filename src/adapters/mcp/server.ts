@@ -289,7 +289,7 @@ export function asksStillOpen(question: string): boolean {
   const folded = question.toLowerCase().replace(/[’']/g, "").replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim();
   return STILL_OPEN_QUESTIONS.has(folded);
 }
-import { BOOTSTRAP, BRIEFING_KEY, markWakeBehind, openCarry, openSettlesCounts, STILL_OPEN_HANDLE, WAKE_BUILD_KEY } from "../../core/self/index.js";
+import { BOOTSTRAP, BRIEFING_KEY, markWakeBehind, openCarry, openSettlesCounts, STILL_OPEN_HANDLE, WAKE_BUILD_KEY, wakeShown } from "../../core/self/index.js";
 import { chaseSidebarStatus } from "../sidebar-chase.js";
 import type { PageWriterMode } from "../../core/self/index.js";
 import { holding } from "../../core/person-hold.js";
@@ -4905,10 +4905,15 @@ export class McpServer {
     }
     // ANOTHER LOCAL APP'S CHAT IS IN A FOLDER, so its wake is put together for that folder at the start, as Claude
     // Code's is. That takes a ceiling, and with none configured the published bundle would come as it is: every
-    // folder's open items (a chat host with one shared place has nothing to keep apart).
-    const budget = this.lifecycleOpts.config?.injectionBudgetBytes ?? (this.host === LOCAL_APP_HOST ? CLAUDE_CODE_BUDGET_BYTES : undefined);
-    const woke = lc.composeWake(composeInput, budget, () => [lc.onboardingMarker(input)]);
-    const wokeText = this.host === LOCAL_APP_HOST && woke.reason === "absent" ? woke.text.replace(BOOTSTRAP, () => LOCAL_APP_NO_BRIEFING) : woke.text;
+    // folder's open items (a chat host with one shared place has nothing to keep apart). The published one's own
+    // ceiling first: under another the core declines to assemble. And where it still declined (a bundle an older
+    // build published, or one with no ceiling), the plain line stands in, never the bundle of every folder.
+    const ownFolder = this.host === LOCAL_APP_HOST;
+    const set = this.lifecycleOpts.config?.injectionBudgetBytes;
+    const budget = ownFolder ? (wakeShown(store)?.ceiling ?? set ?? CLAUDE_CODE_BUDGET_BYTES) : set;
+    let woke = lc.composeWake(composeInput, budget, () => [lc.onboardingMarker(input)]);
+    if (ownFolder && woke.reason !== "absent" && woke.shape?.assembled !== true) woke = { ...woke, text: LOCAL_APP_NO_BRIEFING, tagged: false };
+    const wokeText = ownFolder && woke.reason === "absent" ? woke.text.replace(BOOTSTRAP, () => LOCAL_APP_NO_BRIEFING) : woke.text;
     const stillOpenShown = (): void => lc.noteStillOpenShownFor(input, woke);
     const cardsShown = (): void => lc.noteStartCardsFor(input, woke);
     if (defer) commits.push(stillOpenShown, cardsShown);

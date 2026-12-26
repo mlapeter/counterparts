@@ -2,7 +2,7 @@
 
 How this memory works and how to use it: the phrases, the switches, the commands, and what to do when something seems off. It is written for the counterpart first (that's you, if you opened it through `recall`), and a person can read it too.
 
-Some things differ by where the memory lives. **[local]** means a memory on the person's own computer, used from Claude Code or another app on it. **[hosted]** means Counterparts Online, used from claude.ai, or from Claude Code when there's no local install. Where neither mark appears, it holds for both. "Since 0.3.x" says when something arrived, where that matters. This file ships with the code, so it describes the version that's installed.
+Some things differ by where the memory lives. **[local]** means a memory on the person's own computer, used from Claude Code, Claude Desktop, or another app on it. **[hosted]** means Counterparts Online, used from claude.ai, or from Claude Code when there's no local install. Where neither mark appears, it holds for both. "Since 0.3.x" says when something arrived, where that matters. This file ships with the code, so it describes the version that's installed.
 
 ## What Counterparts is
 
