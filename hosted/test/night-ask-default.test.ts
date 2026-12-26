@@ -127,7 +127,7 @@ async function firstDay(r: Rig, opts: { met?: boolean } = {}): Promise<void> {
   }
   const again = await call(r, "wake", {});
   await workerRuns(r);
-  assert.doesNotMatch(again.text, /dreaming asks first|Run it now, before you reply/);
+  assert.doesNotMatch(again.text, /dreaming asks first|runs it .*, now, before you reply/);
 }
 
 async function meta(r: Rig, key: string): Promise<string | undefined> {
@@ -139,8 +139,8 @@ async function dayRow(r: Rig): Promise<{ state: string; session: string | null }
 }
 
 /** The run-the-night instruction (`auto`'s line) and the ask (`ask`'s), by words each alone carries. */
-const RUNS = /Run it now, before you reply/;
-const ASKS = /dreaming asks first\. After you answer .*, ask once, in one plain sentence of your own/;
+const RUNS = /this conversation runs it .*, now, before you reply/;
+const ASKS = /dreaming asks first\. .* Otherwise, after you answer .*, ask once, in one plain sentence of your own/;
 
 describe("DIR2: a new hosted account starts on dreaming ask", () => {
   for (const met of [false, true]) {

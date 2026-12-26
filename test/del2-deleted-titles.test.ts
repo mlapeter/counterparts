@@ -206,7 +206,7 @@ describe("claude.ai: delete_memory reaches the listing", () => {
     await s.call("remember", { session: sid, kind: "fact", text: KEEP, title: KEEP_TITLE, about: "owner" });
     const victim = String(sc(await s.call("remember", { session: sid, kind: "fact", text: VICTIM, title: TITLE, about: "owner" }))["id"]);
     const before = await wakeOf(s);
-    expect(before).toContain(`no chapter — "${TITLE}" (${victim})`);
+    expect(before).toContain(`no chapter — "${TITLE} …" (${victim})`);
     const b = String(sc(await s.call("wake", {}))["session"]);
     await s.call("recall", { session: b, ids: [victim] });
     const del = await s.call("delete_memory", { session: b, id: victim });

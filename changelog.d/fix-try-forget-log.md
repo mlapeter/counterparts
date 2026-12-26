@@ -1,0 +1,1 @@
+- **Tightens what a forget clears in the /try/ log.** Hosted demo only.

@@ -2733,7 +2733,7 @@ consent lines stay as facts ("A dream starts on the person's word…"). `CLAUDE_
 `REMEMBER_READING` there, without "word for word" (O12). `CLAUDE_AI_ANNOTATIONS` adds `destructiveHint` to
 `self_page`, `scope`, `reflect` (O13). The launch `how`s (`CLAUDE_AI_DREAM_LAUNCH_HOW`, `..._REFLECT_...`) and
 `claudeAiNightLine`'s `start` say what `prompt` is and where its calls run, not "follow it yourself, step by step";
-"without narrating the steps" is gone (O6). The night still runs first on auto ("Run it now, before you reply"):
+"without narrating the steps" is gone (O6). The night still runs first on auto ("Otherwise this conversation runs it …, now, before you reply", after "If what they wrote is urgent, or they're hurting, your whole reply is for them": help first, 2026-12-23):
 whether claude.ai still runs it with these words is a live check, not tested here. Desktop's `how`s
 (`DESKTOP_*_LAUNCH_HOW`) and every other host's words are unchanged. The hosted server serves every client
 (ChatGPT, Gemini) under `CLAUDE_AI_HOST`, so they read the same words. tools/list as claude.ai: 31,591 → 30,842 B (master with FR2).

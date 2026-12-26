@@ -82,7 +82,7 @@ describe("GAUNTLET-R3 item 3: ChatGPT's setup steps", () => {
     const gpt = await chatgptSteps(await open());
     assert.ok(gpt.includes(CHATGPT_ALLOW_STEP.why));
     const words = text(gpt);
-    assert.ok(words.includes("Always allow covers all of Counterparts’ tools, Delete a memory too, so ChatGPT won’t ask before deleting one either; a deleted memory can be brought back for 24 hours."));
+    assert.ok(words.includes("Always allow covers all of Counterparts’ tools, Delete a memory too, so ChatGPT shows no card before deleting a memory, though it may ask you in the chat. A deleted memory can be brought back for 24 hours."));
     assert.equal(words.split("Delete a memory too").length, 2, "said once");
   });
 

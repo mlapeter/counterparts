@@ -66,6 +66,9 @@ export interface McpServerOptions {
   registryDir?: string;
   /** **CAL.** Liveness window for a lazily-bound claim (`adapters/sessions.ts`). */
   sessionTtlMs?: number;
+  /** This host delivers the published wake and refreshes it after a write (`hosted/src/refresh.ts`, 2026-12-22): a
+   *  small store's wake renders one a write put behind, and a settle marks it behind. Absent, neither. */
+  keepsWakeFresh?: boolean;
   /**
    * The most one tool result may measure, by `wireChars` of its serialized
    * `structuredContent` (`withinCeiling`). Default `TOOL_RESULT_CEILING.CHARS`;

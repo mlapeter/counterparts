@@ -1,0 +1,1 @@
+- **The hosted hook wake follows a place's setting.** Paused or off, it answers with one line that says so.

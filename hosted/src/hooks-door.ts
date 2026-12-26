@@ -10,7 +10,7 @@
  *          `Counterparts-Wake-Id` header, for the ack.
  *   POST /hooks/wake/ack    {"v":1,"wake":"<id>"}
  *     200: `{"v":1,"committed":true|false}`. False: nothing waits under that id (unknown, already acked,
- *          expired, or its store closed meanwhile), so nothing was marked.
+ *          expired, its store closed meanwhile, or the place off or paused by then), so nothing was marked.
  *
  * THE GATE, in order: a query string refused (400 `query`: nothing rides in a URL); POST only (405); any
  * `Origin` header refused (403: no browser has a reason to call this);
@@ -46,6 +46,9 @@
  * the same safe way. An ack is the person's own (another key's person gets `committed: false`) and counts
  * against the same rate budget. Once it takes its id, a failure isn't retryable, so its words
  * (`HOOKS_ACK_WORDS`) say the wake shows again rather than "try again".
+ *
+ * THE PLACE'S SETTING: off or paused, the answer is the `wake` tool's refusal, one line and no id; so too, in its own
+ * words, a setting that won't read (`McpServer#hookPlaceShut`).
  *
  * THE LEAD LINE: `HOOK_WAKE_LEAD` tells the model this is the wake and not to call the `wake` tool; when a share
  * or the write-up pointer may be waiting (`hookWake`'s `later`), which only that tool carries, it is
@@ -215,7 +218,7 @@ interface Pending {
   readonly personId: string;
   readonly storeId: string;
   readonly server: McpServer;
-  readonly commit: () => void;
+  readonly commit: () => boolean;
   readonly expires: number;
 }
 
@@ -544,8 +547,8 @@ export function hooksDoor(
           // The store was closed and opened again since the wake: its held marks belong to a server that's gone
           // (`forget` drops them at the close; this is the backstop).
           if (server !== p.server) return false;
-          p.commit();
-          return true;
+          // False when the place was paused or turned off since: nothing is marked.
+          return p.commit();
         }),
       );
       if (committed) {

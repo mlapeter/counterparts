@@ -205,7 +205,7 @@ describe("GAUNTLET-R4 item D: the first wake of a day reads today", () => {
         throw new TypeError("invented failure");
       };
       try {
-        return { out: c.catchUpDay("2026-12-19"), said: c.events("counterpart.wake.day-catch-up.failed").map((e) => e.data) };
+        return { out: c.catchUpWake("2026-12-19"), said: c.events("counterpart.wake.day-catch-up.failed").map((e) => e.data) };
       } finally {
         store.getMeta = real;
       }

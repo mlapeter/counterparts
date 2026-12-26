@@ -56,7 +56,7 @@ import { lastExchange, quoteOf, LAST_EXCHANGE_HANDLE } from "./handoff/last-exch
 import { LAST_HERE_LIFE_DAYS, chaptersOn, placeWords } from "./handoff/last-here.js";
 import type { ChapterHere } from "./handoff/last-here.js";
 import { SHAPED_CONTEXT, WAKE_BYTE_COUNTS, flatten, fixedPointTotal, prefaceLine, WAKE_SYSTEM } from "./self/briefing.js";
-import { byteLength } from "./self/identity.js";
+import { byteLength, hintWithheld } from "./self/identity.js";
 import { readSentinel, settledOver } from "./self/index.js";
 import { WAKE_SHAPE_LIMITS as SHAPE } from "./self/tunables.js";
 import type { WakeDelivery, WakeResult } from "./self/index.js";
@@ -570,7 +570,13 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
   );
   const retold = new Set([...toldToday].filter((id) => !shownEarlier.has(id)));
   const later = scope.length === 0 ? null : safe(() => sinceHere(cp, scope, since, { handoffSession: newest?.session ?? null, handoffAt: newestAt, reader, lead: lead5, chapters: chaptersHere, skip: cueIds, folders: hereFolders, closing: sunkClosing }), null);
-  const sinceAged = (later?.items ?? []).map((s) => ({ ...s, age: ageOf(s.chapter ? s.at : Math.min(s.at, factAt(s.id))) }));
+  // With no page, "Since, here" leaves to the hints what they list; one they leave out for its request about who may be told isn't said here instead (2026-12-23).
+  const noPage = safe(() => cp.self.page() === null, false);
+  const leftOut = (id: string): boolean => {
+    const r = noPage ? store.row(id) : undefined;
+    return r !== undefined && hintWithheld({ body: r.body, ...(r.title === null ? {} : { title: r.title }) }, cp.self.tunables);
+  };
+  const sinceAged = (later?.items ?? []).filter((s) => s.chapter || !leftOut(s.id)).map((s) => ({ ...s, age: ageOf(s.chapter ? s.at : Math.min(s.at, factAt(s.id))) }));
   const open = safe(() => cp.self.stillOpen(day, cp["threadReader"](here?.scope, here?.exportsFrom), ownerParked(store, day)), { items: [], parked: 0 });
   const lane = safe(() => laneHeld(store, day), (_id: string) => null as "waiting" | "parked" | null);
   const folders = ourFolders;
