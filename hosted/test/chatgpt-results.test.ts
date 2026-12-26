@@ -8,7 +8,7 @@ import { afterEach, beforeEach, test } from "node:test";
 
 import { UNNAMED_CALL_NOTE, answerForChatGpt, forChatGpt, wakeForChatGpt } from "../../src/adapters/mcp/chatgpt-results.js";
 import { CHATGPT_ANNOTATIONS } from "../../src/adapters/mcp/tools.js";
-import { pageEndLine, pageTooLargeLine, pageTopLine } from "../../src/core/self/briefing.js";
+import { WAKE_WHOLE_SENTENCE, pageEndLine, pageTooLargeLine, pageTopLine } from "../../src/core/self/briefing.js";
 import { days, world } from "./chatgpt-listing-scenario.js";
 import type { Caller, Json, WireResult, World } from "./chatgpt-listing-scenario.js";
 import { rpc, tempRoot } from "./helpers.js";
@@ -140,6 +140,9 @@ test("the wake's rarer lines", () => {
     wakeForChatGpt("No briefing has been composed yet — this store has not lived a boundary.\n\nYesterday here:\n- a\nSince: 3 items; recall \"handoffs\"\n(+1 more; recall \"handoffs\")\n\n<!-- counterparts:wake/end day=1 -->"),
     'This memory is new: there is no summary of earlier conversations yet.\n\nYesterday:\n- a\nSince: 3 items; recall with question "yesterday", mode facts\n(+1 more; recall with question "yesterday", mode facts)',
   );
+  for (const file of [WAKE_WHOLE_SENTENCE, "If a note says this was too large and saved to a file, read that file: it holds all of this, down to the counterparts:wake/end line."]) {
+    assert.equal(wakeForChatGpt(`Counterparts memory, day 3 · 23 memories (composed at the last boundary). ${file}`), "Counterparts memory, day 3 · 23 memories.");
+  }
   // Each length of the page: its frame in plain words, what it holds as it was written, tags and all.
   const mine = "<!-- counterparts:mine -->\nYesterday here:\n(End of something.)";
   for (const [rung, said] of [["whole", ""], ["short", "(The short version of my page. The self_page tool reads it whole.)\n"], ["outline", "(My page in outline: each section's heading and first sentence. The self_page tool reads it whole.)\n"], ["headings", "(My page's section headings. The self_page tool reads it whole.)\n"]] as const) {

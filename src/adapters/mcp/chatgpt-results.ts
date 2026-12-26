@@ -19,7 +19,7 @@
  * `withoutHandoffs`): what a handoff names is left out of "Still open", so cutting its lines here would lose a question.
  */
 import { BOOTSTRAP } from "../../core/self/index.js";
-import { LEGACY_WAKE_WHOLE_SENTENCE, PUBLISHED_WORDS, WAKE_WHOLE_SENTENCE, pageEndLine, readPageTopLine } from "../../core/self/briefing.js";
+import { PUBLISHED_WORDS, pageEndLine, readPageTopLine } from "../../core/self/briefing.js";
 import type { PageRung } from "../../core/self/briefing.js";
 import type { ToolResult } from "./server-options.js";
 
@@ -108,7 +108,8 @@ export function wakeForChatGpt(text: string): string {
     if (line === "" && dropped && out[out.length - 1] === "") continue;
     dropped = false;
     if (/^Counterparts memory, day \d+ · /.test(line)) {
-      out.push([WAKE_WHOLE_SENTENCE, LEGACY_WAKE_WHOLE_SENTENCE].reduce((t, s) => t.replace(` ${s}`, ""), line).replace(PUBLISHED_WORDS, ""));
+      // `briefing-delivery.ts#WAKE_WHOLE_SENTENCE`, and its longer form before 2026-10-16.
+      out.push(line.replace(/ If (?:this was|a note says this was too large and) saved to a file, .*$/, "").replace(PUBLISHED_WORDS, ""));
       continue;
     }
     const door = HANDOFFS_DOOR.exec(line);

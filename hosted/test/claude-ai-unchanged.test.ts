@@ -40,8 +40,8 @@ test("a claude.ai connection gets the tool list and every result it got before",
     const got: Record<string, string> = { "tools/list": JSON.stringify(await claude.rpc("tools/list", {})) };
     for (const { step, result } of await days(w, claude)) {
       // The night's bundles list ties in the order of random ids, so no two runs hash alike: `chatgpt-results.test.ts`
-      // compares those with what the engine answered.
-      if (step !== "dream" && step !== "reflect") got[step] = norm(JSON.stringify(result));
+      // compares those with what the engine answered, and the manual, a document that changes with most releases.
+      if (!["dream", "reflect", 'recall "manual"'].includes(step)) got[step] = norm(JSON.stringify(result));
     }
     if (process.env["DUMP_CLAUDE_AI"] !== undefined) writeFileSync(process.env["DUMP_CLAUDE_AI"], JSON.stringify(got, null, 1));
     const hashes = Object.fromEntries(Object.entries(got).map(([k, v]) => [k, createHash("sha256").update(v).digest("hex").slice(0, 32)]));
