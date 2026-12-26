@@ -1144,7 +1144,8 @@ export class Counterpart {
       const day = this.store.livedDay();
       // Read today, so a plain reminder is due today only on its own date
       // (2026-10-20, `horizonFor`'s `readToday`), not the day before it too.
-      const asked = horizonFor(this.prospective, at, day, { readToday: READ_TODAY_AT_START });
+      const read = horizonFor(this.prospective, at, day, { readToday: READ_TODAY_AT_START });
+      const asked = here?.ownDatesOnly === true ? this.ownDates(read, here) : read;
       // FIRST CLAIM ON THE SESSION-START ROOM (2026-10-12, RANDOM's ruling,
       // lightly held): a dated item due today or within the next few days
       // takes room before "Last here", "Last said here", "Today, elsewhere"
@@ -1191,6 +1192,13 @@ export class Counterpart {
       this.emit("counterpart.wake.assemble.failed", undefined, { code: errCode(err) });
       return null;
     }
+  }
+
+  /** What is coming up without another folder's work (`WakeHere.ownDatesOnly`): listed and counted alike. */
+  private ownDates(read: ReturnType<typeof horizonFor>, here: WakeHere): ReturnType<typeof horizonFor> {
+    const away = this.plainAway([...read.items.map((i) => i.id), ...read.more], here.scope, here.exportsFrom);
+    const mine = (i: { readonly id: string }): boolean => !away.has(i.id);
+    return { items: read.items.filter(mine), more: read.more.filter((id) => !away.has(id)), moreItems: read.moreItems.filter(mine), toldItems: read.toldItems.filter(mine) };
   }
 
   /**

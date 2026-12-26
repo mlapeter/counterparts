@@ -15,8 +15,8 @@
  * search sees only the session's own folder unless the owner set
  * `transcripts.everywhere`. A short refresh runs first (150 ms, a 100 ms
  * busy wait), and what it could not reach is counted ("N sessions not yet
- * indexed"). Offered only to a Claude Code client whose entry point handed
- * the server a wiring; Desktop, claude.ai, Codex and hosted never see it.
+ * indexed"). Offered only to a Claude Code client, or another local app in a
+ * folder, whose entry point handed the server a wiring; Desktop, claude.ai, Codex and hosted never see it.
  */
 import { clipWire, wireChars } from "../../core/fit/index.js";
 import { localDate, localStamp, startOfLocalDay, addDays, isDay } from "../../core/time.js";

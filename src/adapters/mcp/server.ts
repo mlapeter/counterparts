@@ -344,6 +344,7 @@ import {
   LOCAL_APP_NO_BRIEFING,
   localAppUninstallWords,
   LOCAL_APP_NO_FOLDER,
+  localAppTurnBackOn,
   claudeAiInstructions,
   PROVIDER_NOTE,
   SHOWN_BEFORE_NOTE,
@@ -1606,13 +1607,28 @@ export class McpServer {
   /**
    * ANOTHER LOCAL APP WITH NO PROJECT OPEN (2026-12-26): its server started in the home folder, or above it (`/`),
    * where a setting would govern every folder inside. Its chats file there as such an app's calls always did, and
-   * what the person set there holds; no call from there changes it, and none says to.
+   * what the person set there holds. The one change taken there is turning that very folder back on when it has its
+   * own `off` or pause (`noProjectBackOn`).
    */
   private noProjectOpen(): boolean {
     if (this.host !== LOCAL_APP_HOST || isPseudoScope(this.scope)) return false;
     const home = canonicalScopePath(homedir());
     const here = canonicalScopePath(this.scope);
     return here === home || dirname(here) === here || home.startsWith(`${here}${sep}`);
+  }
+
+  /**
+   * With no project open: the way back on, for a folder that was itself turned off or paused, and only that. "" where
+   * nothing was set there, where a folder above is not on (turning this one on would reach every folder that one keeps
+   * off), and at the top (`/`), whose entry is the setting for every folder.
+   */
+  private noProjectBackOn(): string {
+    if (this.scopesFile === null) return "";
+    const { registry } = readScopes(this.scopesFile);
+    const own = ownEntry(registry, this.scope)?.mode;
+    const above = dirname(canonicalScopePath(this.scope));
+    if ((own !== "off" && own !== "paused") || above === canonicalScopePath(this.scope)) return "";
+    return ["on", "unset"].includes(lookupScope(registry, above).mode) ? localAppTurnBackOn(own === "paused") : "";
   }
 
   /** Is `scope`'s write shut here? Desktop's own `observer` entry never shuts it; a store's, or another app's launch folder's, does. */
@@ -1655,7 +1671,7 @@ export class McpServer {
       // In the host's words (`hosts.ts`): Claude Code's name the directory and
       // the entry that set it; Desktop's name its own place. Never `.`.
       detail: this.noProjectOpen()
-        ? `Counterparts is ${verdict.mode} here. Nothing is recorded or read. ${LOCAL_APP_NO_FOLDER}`
+        ? `Counterparts is ${verdict.mode} here. Nothing is recorded or read. ${LOCAL_APP_NO_FOLDER}${this.noProjectBackOn()}`
         : (verdict.mode === "paused" ? words.pausedRefusal : words.offRefusal)(this.refusalPlace(verdict)),
     });
   }
@@ -1779,7 +1795,7 @@ export class McpServer {
           ...(read === null || read.refused.length === 0
             ? {}
             : { registryRefused: read.refused.map((r) => `${r.key} (${r.detail})`) }),
-          detail: this.noProjectOpen() ? LOCAL_APP_NO_FOLDER : verdict.mode === "unset" ? words.scopeReadUnset : words.scopeReadSet,
+          detail: this.noProjectOpen() ? `${LOCAL_APP_NO_FOLDER}${this.noProjectBackOn()}` : verdict.mode === "unset" ? words.scopeReadUnset : words.scopeReadSet,
         },
         false,
       );
@@ -1805,7 +1821,11 @@ export class McpServer {
           "This server was launched without a scope registry to write, so it can only read. Use `counterparts scope <path> --on|--observer|--off` instead.",
       });
     }
-    if (this.noProjectOpen()) return this.refuse("scope", "no-folder", { detail: `Nothing was changed. ${LOCAL_APP_NO_FOLDER}` });
+    // With no project open, the one change taken is undoing that very folder's own `off` or pause.
+    if (this.noProjectOpen()) {
+      const back = this.noProjectBackOn();
+      if (back === "" || (mode !== "on" && mode !== "resume")) return this.refuse("scope", "no-folder", { detail: `Nothing was changed. ${LOCAL_APP_NO_FOLDER}${back}` });
+    }
     if (read !== null && read.error !== null) {
       return this.refuse("scope", "registry-unreadable", {
         registry: file,
@@ -3740,12 +3760,13 @@ export class McpServer {
 
   /**
    * Is `recall`'s `transcripts` mode offered here (P8 lane S)? Only when the
-   * entry point handed in a wiring, to a Claude Code client (never Desktop,
-   * claude.ai or Codex, whose host this server may become at `initialize`),
-   * and never under observer.
+   * entry point handed in a wiring, to a Claude Code client or another local
+   * app in a folder (as such an app had it before it was a host of its own;
+   * never Desktop, claude.ai or Codex, whose host this server may become at
+   * `initialize`), and never under observer.
    */
   private transcriptsOffered(): boolean {
-    return this.transcripts !== null && this.host === DEFAULT_HOST && !this.observer;
+    return this.transcripts !== null && (this.host === DEFAULT_HOST || this.host === LOCAL_APP_HOST) && !this.observer;
   }
 
   /**
@@ -5101,6 +5122,7 @@ export class McpServer {
   private wakeSharePending(input: SessionInput): boolean {
     if (this.observer) return false;
     try {
+      if (this.shareIsClaudes()) return false;
       const pending = this.counterpart.reflections.pendingShare({ session: input.sessionId });
       if (pending === null) return false;
       const record = pending.session === null ? null : readSession(this.registryDir, pending.session);
@@ -5108,6 +5130,11 @@ export class McpServer {
     } catch {
       return false;
     }
+  }
+
+  /** Another local app where Claude has been lately: the night, and so its share, is Claude's to tell. */
+  private shareIsClaudes(): boolean {
+    return this.host === LOCAL_APP_HOST && this.claudeWasHereLately();
   }
 
   /**
@@ -5119,10 +5146,17 @@ export class McpServer {
    * session that reflected keeps its share to tell. Claude Code's own carry is
    * its prompt hook's (`hooks.ts#dreamLines`), by the same rule. A tool result
    * is certain delivery, so the claim is safe here. Never throws.
+   *
+   * ANOTHER LOCAL APP takes one only where Claude has not been lately, as
+   * with the night's offer; otherwise it stays unclaimed, for Claude to tell.
    */
   private wakeShareLine(input: SessionInput): string | null {
     if (this.observer) return null;
     try {
+      if (this.shareIsClaudes()) {
+        this.emit("mcp.wake.share", input.sessionId, { carried: false, reason: "claudes" });
+        return null;
+      }
       const reflections = this.counterpart.reflections;
       const pending = reflections.pendingShare({ session: input.sessionId });
       if (pending === null) return null;

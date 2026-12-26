@@ -236,7 +236,7 @@ export function beginServerMade(store: Store): void {
   if (store.getMeta(ONBOARDING_SERVER_MADE_KEY) !== "made" || store.getMeta(ONBOARDING_MEET_KEY) !== undefined || store.countMemories() > 0) return;
   if (store.updateMeta(ONBOARDING_SERVER_MADE_KEY, (now) => (now === "made" ? "begun" : undefined)) !== "begun") return;
   beginNewInstall(store, { dreaming: false });
-  plantTold(store, "local");
+  plantTold(store, "local", { serverMade: true });
 }
 
 /** The line a chat's wake opens with while such a store holds no memory of its own; null otherwise. Never throws. */
@@ -801,7 +801,7 @@ export interface MeetContext {
    * or false: every other host's words, unchanged.
    */
   readonly web?: boolean;
-  /** Another local app's chat (VS Code, say): no other app's dialog is named. */
+  /** Another local app's chat (VS Code, say): no other app's dialog is named, and what is kept is its own (`LOCAL_APP_RETENTION_LINE`). */
   readonly otherApp?: boolean;
 }
 
@@ -832,6 +832,17 @@ export const RETENTION_LINE =
  */
 export const WEB_RETENTION_LINE =
   "Counterparts never receives our conversations themselves: only what I save with its tools, as memories and chapters. Memories stay until they fade or are removed.";
+
+/**
+ * WHAT IS KEPT, IN ANOTHER LOCAL APP (2026-12-26): no hook, so no conversation text; but `remember` (and a meeting's
+ * answer, saved through it) first writes the note as sent, secrets redacted, to `spans/<key>/jots.jsonl`, landed or
+ * refused. Measured: such a chat is never "ended", so its copy goes once its session record is pruned (7 days) or,
+ * with a refused note in it, at the ceiling: 14 days from that chat's last note (`RETENTION_MAX_MS`, the default),
+ * at the next daily pass. Chapters, handoffs and a write-up's memories leave no such copy, a recall's question
+ * nothing. "The memory server", since a person can have Claude Code's hooks run in VS Code too.
+ */
+export const LOCAL_APP_RETENTION_LINE =
+  "The memory server in this app never receives our conversation, only what I send its tools. It keeps the memories, chapters and handoff notes I save, and your answers in this meeting. The wording of each note I save as we talk, your answers here and any note it refused included, is also kept in a separate file. That copy is deleted at most 14 days after the last note I saved in that chat, the next time Counterparts is used. Backups hold what I saved, not that file. Memories stay until they fade or you remove them.";
 
 /** How a person on the web stops it: the connector is theirs to remove. GAUNTLET-R2 (item 4): no host named, since
  *  ChatGPT and Gemini read this too (claude.ai calls it a connector, ChatGPT a plugin). */
@@ -932,7 +943,7 @@ export function meetingInstructions(ctx: MeetContext): string {
     "If they ask, now or later (say these, don't paraphrase):",
     ctx.web === true
       ? `   what's kept: "${WEB_RETENTION_LINE}"`
-      : `   where it lives: everything is in ${ctx.home} on this computer. What's kept: "${RETENTION_LINE}"`,
+      : `   where it lives: everything is in ${ctx.home} on this computer. What's kept: "${ctx.otherApp === true ? LOCAL_APP_RETENTION_LINE : RETENTION_LINE}"`,
     `   removing it: ${ctx.web === true ? WEB_UNINSTALL : ctx.uninstall}.`,
     ...(ctx.plugin ? ["   anything else (turn it off, pause it here, forget something, undo a dream): they say it, and you do it with the counterparts tools. Never hand them a `counterparts` command: this install has none."] : []),
   );
