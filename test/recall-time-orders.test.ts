@@ -182,6 +182,22 @@ describe("a past time filters, and says how much lies outside it", () => {
     expect((await recall("what about the greenhouse vent?")).matched).toBe(4);
   });
 
+  test("a window that began before today and runs past it adds no rows beside its own; the count still says", async () => {
+    const inside = told("2026-12-05", "Shipped one bowl to a cousin, with a long note about the weather and the road.", { occurredOn: "2026-12-05" });
+    told("2026-10-02", "The studio shipped glazed bowls, shipped bowls to Ghent.", { occurredOn: "2026-10-02" });
+    for (const q of ["what bowls did we ship in December?", "what bowls did we ship between 12-01 and 12-20?"]) {
+      const got = await recall(q);
+      expect(got.results).toEqual([inside]);
+      expect(got.time).toContain("1 more match outside it");
+      expect(got.text).not.toContain("told before it");
+      expect(got.text).not.toContain("from before it");
+    }
+    // Holding nothing, it shows its best few, as it did.
+    const none = await recall("bowls shipped between 12-10 and 12-20");
+    expect(none.matched).toBe(0);
+    expect(none.before.length).toBe(2);
+  });
+
   test("nothing outside: the header says no count", async () => {
     told("2026-12-09", "The greenhouse vent was oiled.", { occurredOn: "2026-12-09" });
     expect((await recall("what about the greenhouse vent last week?")).time).not.toContain("outside");

@@ -1928,8 +1928,9 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
       before.push(withPart(factItem(ctx, c, r, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, null, canName, faded, dueLine(r, undefined)), c));
     }
   }
-  // Not for a time still to come ("next week", "tomorrow", "what's on today"): its own block is below.
-  if (early === null && window !== null && !planTime && !onlyTime && page === 1 && outside > 0) {
+  // Not for a window that reaches past today ("next week", "what's on today", "in December" asked in mid-December):
+  // a time still to come has its own block, below.
+  if (early === null && window !== null && ahead === null && !onlyTime && page === 1 && outside > 0) {
     const firstK = kept.slice(0, FACTS_FROM_BEFORE_SIZE);
     const rankBar = firstK.length < FACTS_FROM_BEFORE_SIZE ? 0 : Math.min(...firstK.map((c) => c.score));
     // AN OPEN END ("after D", "since D"; HR2, OM10's P-A2): the state at the
@@ -2042,7 +2043,9 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     early === null &&
     before.length === 0 &&
     window !== null &&
-    planTime &&
+    ahead !== null &&
+    // A window that began before today ("in December", asked in it) may ask about the past: only when it holds nothing.
+    (planTime || matched === 0) &&
     !onlyTime &&
     page === 1 &&
     outside > 0 &&
@@ -2062,7 +2065,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
       .sort(order);
     const picks: Candidate[] = [];
     for (const c of earlier) {
-      if (picks.length >= FACTS_FROM_BEFORE_OPEN_SIZE) break;
+      if (picks.length >= (planTime ? FACTS_FROM_BEFORE_OPEN_SIZE : FACTS_FROM_BEFORE_SIZE)) break;
       const doc = read(c.id);
       if (doc === null) continue;
       const toks = likeness(doc);

@@ -985,7 +985,9 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
     M):`, at most `FACTS_FROM_BEFORE_OPEN_SIZE` (5) matches wholly before it, whatever the window holds, each above the
     outside count's weak bar, never a near-duplicate of a result, a repeat, or one with a reminder date on or after the
     window's first day (`beforeWindow`). A memory with no date is dated by the day it was told, so it is there too, never
-    an unlabelled result. Never in `matched`; in `ids` when shown; page 1 only; not for a question that is only time. On
+    an unlabelled result. Never in `matched`; in `ids` when shown; page 1 only; not for a question that is only time. A
+    window that began before today and runs past it ("in December", asked in mid-December) shows it only when it holds
+    no match, and then `FACTS_FROM_BEFORE_SIZE` (3): it may ask about the past. On
     the result `fromBefore: { items, of, ahead: true }`; the recall event logs `time: "told-before"`, `matched` beside it.
   - The header counts what lies outside a past window (`· N more match outside it`), whether or not the window holds
     anything, so the asker can ask again without the time.
