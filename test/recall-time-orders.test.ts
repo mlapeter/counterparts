@@ -149,9 +149,11 @@ describe("a time still to come orders", () => {
     const soon = told("2026-12-01", "The kiln inspector visits.", { eventDate: "2026-12-22" });
     const garden = told("2026-11-20", "Garden plan: mulch the roses.");
     told("2026-11-21", "We planned the shelf wall, and scheduled the painter.");
+    // Done today, and told last: in today's list, after what is due.
+    const walk = told("2026-12-16", "Walked the dog by the river.", { occurredOn: "2026-12-16", status: "done" });
     for (const q of ["What's planned today?", "What's the plan for today?", "What's scheduled today?"]) {
       const got = await recall(q);
-      expect([q, got.results, got.before]).toEqual([q, [due], []]);
+      expect([q, got.results, got.before]).toEqual([q, [due, walk], []]);
     }
     expect((await recall("What are my plans for next week?")).results).toEqual([soon]);
     const topic = await recall("What's the plan for the garden next week?");

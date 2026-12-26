@@ -200,7 +200,7 @@ import {
 import type { DayWindow, FeelingWhose, SemanticSource, TimeAsk } from "../../core/recall/index.js";
 import { STOPWORDS } from "../../core/recall/reference.js";
 import { recurringWindowAt, withTunables } from "../../core/prospective/index.js";
-import { statusOf, stemTerm, tokenize } from "../../core/store/index.js";
+import { PLAN_STATUSES, statusOf, stemTerm, tokenize } from "../../core/store/index.js";
 import type { ContradictionRow, RecallRow, SameLink } from "../../core/store/index.js";
 import { addDays, daysBetween, localDate, localTime, occurrenceBetween, parseCalendarDate, readableMonth, readableRecurrence } from "../../core/time.js";
 import type { Recurrence } from "../../core/time.js";
@@ -1691,8 +1691,10 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
         : c.timeBy === "event"
           ? (parseCalendarDate(r.occurred_on ?? "")?.first ?? "")
           : (learnedOf(r, zone) ?? "");
-    dated.set(c.id, d);
-    return d;
+    // On one day, what is due or planned before what was only done or told then.
+    const at = `${d} ${c.timeBy === "due" || PLAN_STATUSES.some((s) => s === r.status) ? "0" : "1"}`;
+    dated.set(c.id, at);
+    return at;
   };
   const byDate = (a: Candidate, b: Candidate): number => {
     const x = whenOf(a);
