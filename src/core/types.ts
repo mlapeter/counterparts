@@ -101,6 +101,17 @@ export const SECOND_HAND_META_KEY = "secondHand";
 export const WRITTEN_UP_BY_META_KEY = "writtenUpBy";
 
 /**
+ * THE DATE A LATER UPDATE LEFT BEHIND (2026-12-26, `counterpart-deposit.ts#carryFacts`): on a memory with no
+ * `occurredOn` that updates one with a date, the id of the one that holds it. Kept along a chain of updates until one
+ * sends a date, so recall can still say when it happened (`facts.ts`, the `earlier:` lines). An id, not the date: a
+ * deleted memory's date must not live on here.
+ */
+export const DATE_LEFT_ON_META_KEY = "dateLeftOn";
+/** Beside it, `true`: this memory's `done` was carried too, not sent, so it says nothing of a later occasion
+ *  (`counterpart-wake-news.ts#happenedAlready`). */
+export const DONE_CARRIED_META_KEY = "doneCarried";
+
+/**
  * RELAYS POINT HOME (S2, 2026-12-20): a memory written from what another
  * session passed on carries the original's id, and the session that relayed
  * it, in meta (no store-format change). The two are linked "same as" at birth
@@ -150,6 +161,25 @@ export function cutPhrase(text: string, max: number): string {
 export function settlesWhenOf(meta: Readonly<Record<string, unknown>>): string | null {
   const v = meta[SETTLES_WHEN_META_KEY];
   return typeof v === "string" && v.trim().length > 0 ? v.trim() : null;
+}
+
+/** The memory that holds the date this one left behind (`DATE_LEFT_ON_META_KEY`), or null. */
+export function dateLeftOnOf(row: { meta: string | null }): string | null {
+  const v = metaOf(row)[DATE_LEFT_ON_META_KEY];
+  return typeof v === "string" && v.length > 0 ? v : null;
+}
+
+/** Was this memory's `done` carried by a later update that left the date behind (`DONE_CARRIED_META_KEY`)? */
+export function doneCarried(row: { meta: string | null }): boolean {
+  return metaOf(row)[DONE_CARRIED_META_KEY] === true;
+}
+
+function metaOf(row: { meta: string | null }): Record<string, unknown> {
+  try {
+    return (JSON.parse(row.meta ?? "{}") ?? {}) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
 }
 
 /**

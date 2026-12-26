@@ -736,7 +736,12 @@ inferred) and `status` (done, planned, proposed, asked), all optional. **[M]** N
 refuses a memory: one that cannot be read is dropped and said in the answer's `facts`, with
 what to send instead (`server-args.ts#readWriteFacts`). **[M]** A revision by `updates` carries
 each over from the memory it revises unless one is sent (null: none); nothing moves off the
-old memory (`counterpart-deposit.ts#carryFacts`), except that a plan status (planned, proposed,
+old memory (`counterpart-deposit.ts#carryFacts`). **[M]** `occurredOn` is carried only by a correction
+(`how: "corrected"`) or by an update told the same day; an update told on a later day has its own day, so
+the old date is not carried, and the reply names it (`facts.occurredOnNotCarried`) with how to send it (2026-12-26). The days compared
+are the ones lived: a write-up's own. The same words land again when `updates` names the memory that holds them and the
+date sent is another (`#redates`). A `done` carried without its date does not settle a reminder (`meta.doneCarried`), and
+the `earlier:` line in recall says when the dated one happened (`meta.dateLeftOn`). **[M]** A plan status (planned, proposed,
 asked) is not carried onto a revision of a dated memory, or of an open item dated or not (W1, 2026-12-20), that
 sends `unresolved: false` and no date of its own (2026-11-19); the reply says `facts.statusNotCarried`. Such a close
 with no status sent carries no title either, and the reply asks for one (`titleAsked`), as a

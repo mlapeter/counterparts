@@ -309,7 +309,7 @@ export function factLines(m) {
   if (unnamed > 0 && wrong.length === 0) parts.push(esc(plural(unnamed, "corrected version") + " hidden"));
   const earlier = (m.earlier || []).map((e) =>
     '<div class="mearlier">' + (e.folded ? "part" : "earlier") + ': “' + esc(e.text) + "”" +
-      esc((e.learned ? " (learned " + dateOr(e.learned) + ")" : "") + (e.changed ? (e.folded ? ", folded in " : ", changed ") + dateOr(e.changed) : "")) +
+      esc((e.happened || e.learned ? " (" + [e.happened ? e.happened.word + " " + dateOr(e.happened.on) : "", e.learned ? "learned " + dateOr(e.learned) : ""].filter(Boolean).join(", ") + ")" : "") + (e.changed ? (e.folded ? ", folded in " : ", changed ") + dateOr(e.changed) : "")) +
       (e.id ? " " + withIdMarks(e.id) : "") + "</div>").join("") +
     (m.earlierMore > 0 ? '<div class="mearlier">+' + m.earlierMore + " more earlier</div>" : "") +
     (m.partsMore > 0 ? '<div class="mearlier">+' + m.partsMore + (m.partsMore === 1 ? " more part" : " more parts") + "</div>" : "") +

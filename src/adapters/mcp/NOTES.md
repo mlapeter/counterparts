@@ -2998,6 +2998,37 @@ Test: `test/facts-room-left.test.ts`.
 
 Tests: `test/delete-names-the-rest.test.ts`, `test/earlier-after-fade.test.ts`.
 
+## 2026-12-26 — A later update has its own day (lightly held)
+
+- **What changed.** `updates` used to carry the revised memory's `occurredOn` whenever none was sent (v12, 2026-10-03).
+  It carries it now only for `how: "corrected"`, or when the update is told on the same local day as the memory it
+  revises (`counterpart-deposit.ts#carryFacts`; the day it was learned, in the person's zone). `saidBy` and `status`
+  carry as before.
+- **Why.** `changed`, the default, says both were true at their time. "Fixed", told two weeks after "broke" and dated the
+  day it broke, was missed by a question about the week it was fixed, and the wake's news skipped it as old.
+- **The days compared are the ones lived.** A write-up made the next morning tells the day before
+  (`ctx.writeUp.happenedOn`; the revised memory by `types.ts#livedOn`), so a detail of the same day keeps the date.
+- **Said, not guessed.** Nothing puts today's date in its place: when it was told is already on the memory, and recall
+  finds it by that day. The reply names the date it left (`facts.occurredOnNotCarried`, `occurredOnNote`), for a detail
+  added late that really is of that day, and offers "or the day it did happen".
+- **Its way back works with the same words.** Words already stored are a repeat (`duplicate-content`), except when
+  `updates` names the memory that holds them and the date sent is another one, "none" included
+  (`counterpart-deposit.ts#redates`, at `SubmitContext.repeats`). Sent twice, the second is a repeat. Through
+  `remember`, `session_end` and a write-up.
+- **A carried `done` doesn't settle a reminder.** Undated, it can't be told from an earlier visit of the same name: a
+  detail added to last month's "Dentist appointment went fine" took tomorrow's appointment off the wake. The memory
+  keeps where the date is (`meta.dateLeftOn`, an id) and that its `done` was carried (`meta.doneCarried`);
+  `happenedAlready` passes such a row over. Sending `status` or `occurredOn` says it of this time. Both marks go along a
+  chain of updates until one sends a date.
+- **Recall still answers "when was it?"** Under the update, `earlier:` says when that one happened, where the memory
+  over it has another date or none: `earlier: "…" (happened Sun 11-08, learned 11-09), changed 12-02`. Updated twice, the
+  one with the date is found by `dateLeftOn` and listed too. The dashboard's ask draws the same.
+- **Not changed.** The same day told twice, by two sessions, is still read as one day's telling. A core memory's
+  successor still takes the old date (`carryInto`). Memories already stored keep what they have. A merge at night still
+  takes its best source's date.
+
+Test: `test/update-keeps-own-date.test.ts`.
+
 ## 2026-12-26 — A past time filters, a time still to come orders (lightly held)
 
 - **The loss.** On recorded benchmark questions, a time word in a question about the future hid what answered it:
