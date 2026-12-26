@@ -231,7 +231,7 @@ import { acceptsReflectedFeeling, keepCore, ownerNames, retireCore } from "./sle
 import { DAYS_END_JOURNAL_SHARE, MERGE_DEPTH, WRITER_JOURNAL_CHARS, WRITER_JOURNAL_SHARE, daySummaries, isOfDay, journalBlockChars } from "./self/writer.js";
 import { chapterSummaries } from "./self/summaries.js";
 import { claimKey, cutSentences, pageClaims } from "./self/page.js";
-import { MENTION_CUT_BODY, MENTION_CUT_REASON, MENTION_CUT_REVISE_REASON, NO_MENTIONS, dropMentions, holdsKey, findMentions, markMentions, pendingKeys, pendingMentions, readMentionItems, recordMentions, shownBody } from "./self/mentions.js";
+import { carryHandoffMentions, MENTION_CUT_BODY, MENTION_CUT_REASON, MENTION_CUT_REVISE_REASON, NO_MENTIONS, dropMentions, holdsKey, findMentions, markMentions, pendingKeys, pendingMentions, readMentionItems, recheckEarlierHandoffs, recordMentions, shownBody } from "./self/mentions.js";
 import type { DayTold, MentionItem, Mentions, PendingKeys } from "./self/mentions.js";
 import { TITLE_CUT_REASON, TITLE_RESTORE_REASON, isChapterRow, memoryTitleOf, readTitleCuts, rowsQuotingTitle, titleBeforeCut, titleCutRows, writeTitleCuts } from "./self/deleted-titles.js";
 import { setDownNote } from "./self/set-down.js";
@@ -251,7 +251,7 @@ import { happenedAlready } from "./counterpart-wake-news.js";
 import type { Cue, ElsewhereListed, SinceItem } from "./counterpart-wake-shape.js";
 import type { CoreDecision, CoreDecisionActor } from "./sleep/index.js";
 import type { CyclePartial, CycleReport } from "./sleep/index.js";
-import { ABOUT_MARKS, CORE_ABOUT_MARKS, Store, aboutMarkOf, assertSafeDataDir, rowTombstoned, hashText, indexTextOf } from "./store/index.js";
+import { earlierHandoffOf, ABOUT_MARKS, CORE_ABOUT_MARKS, Store, aboutMarkOf, assertSafeDataDir, rowTombstoned, hashText, indexTextOf } from "./store/index.js";
 import type {
   AboutMark,
   AddFeelingsResult,
@@ -3158,6 +3158,13 @@ export class Counterpart {
    */
   private handoffBehind(out: HandoffWrite): HandoffWrite {
     if (out.written) markWakeBehind(this.store, "handoff");
+    if (out.earlier !== undefined && out.id !== null) {
+      try {
+        carryHandoffMentions(this.store, out.id, out.earlier, this.nowFn());
+      } catch (err) {
+        this.emit("counterpart.handoff.mentions.failed", out.earlier, { error: errCode(err) });
+      }
+    }
     return out;
   }
 
@@ -3223,6 +3230,7 @@ export class Counterpart {
     if (this.observer) return out;
     try {
       const want = opts.ids === undefined ? null : new Set(opts.ids);
+      if (opts.night) recheckEarlierHandoffs(this.store, this.nowFn());
       const pending = pendingMentions(this.store).filter((i) => want === null || want.has(i.id));
       if (pending.length === 0) return out;
       // Looked for again while the words are there (a hold's window): the record only adds.
@@ -3266,10 +3274,13 @@ export class Counterpart {
           /* one summary that will not read is left as it was */
         }
       }
+      const cutHandoffs = new Set<string>();
       for (const [row, keys] of merge((i) => i.handoffs)) {
         if (denied.has(row)) continue;
         const live = liveHandoffRows(this.store).find((r) => r.id === row);
-        if (live === undefined) continue;
+        // An earlier version of one is cut in place: it is archived already, and in no wake.
+        const of = live === undefined ? this.earlierHandoffOf(row) : null;
+        if (live === undefined && of === null) continue;
         try {
           const body = this.store.readProse(row).body;
           const cut = cutSentences(body, (x) => keys.has(claimKey(x)));
@@ -3278,9 +3289,11 @@ export class Counterpart {
           const model = this.store.row(row)?.model ?? null;
           const empty = cut.body.trim().length === 0;
           this.store.revise(row, { body: empty ? MENTION_CUT_BODY : cut.body, reason, ...(model === null ? {} : { model }) });
-          if (empty) this.retireHandoff(row, { scope: live.scope, ...(opts.session === undefined ? {} : { session: opts.session }) });
-          else markWakeBehind(this.store, "handoff");
-          out.handoffs += 1;
+          if (live !== undefined && empty) this.retireHandoff(row, { scope: live.scope, ...(opts.session === undefined ? {} : { session: opts.session }) });
+          else if (live !== undefined) markWakeBehind(this.store, "handoff");
+          // Counted once with its earlier versions, as the delete's answer names it.
+          cutHandoffs.add(of ?? row);
+          out.handoffs = cutHandoffs.size;
         } catch {
           /* one handoff that will not read is left as it was */
         }
@@ -3332,10 +3345,19 @@ export class Counterpart {
     }
   }
 
+  /** The handoff this row is an earlier version of (`EARLIER_OF_META`), or null. */
+  private earlierHandoffOf(id: string): string | null {
+    const row = this.store.row(id);
+    return row === undefined ? null : earlierHandoffOf(row);
+  }
+
   /** Does this summary or handoff, live and readable, still hold one of `keys`? An unreadable one does, for safety. */
   private placeHolds(row: string, keys: readonly string[], summary: boolean): boolean {
     try {
       const r = this.store.row(row);
+      if (!summary && this.earlierHandoffOf(row) !== null) {
+        return !this.store.deniedIds().includes(row) && holdsKey(this.store.readProse(row).body, new Set(keys));
+      }
       if (r === undefined || r.archived === 1) return false;
       if (!summary && liveHandoffRows(this.store).every((h) => h.id !== row)) return false;
       return holdsKey(this.store.readProse(row).body, new Set(keys));

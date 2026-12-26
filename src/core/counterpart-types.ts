@@ -898,6 +898,8 @@ export interface ReminderCarryPlan {
   readonly from: string | null;
   readonly inherited: readonly ("eventDate" | "remind" | "recurring")[];
   readonly recurringDropped?: boolean;
+  /** It was done, or closed in words: the date it had is recorded as done, not cancelled (`DATE_WAS_META`). */
+  readonly done?: true;
   /** The date a close in words spent while still ahead (2026-11-19; `DepositReminder.droppedAhead`). */
   readonly droppedAhead?: string;
   /** Its mode then (`DepositReminder.droppedRemind`). */

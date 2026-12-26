@@ -91,7 +91,7 @@ import { forgetOwedItems } from "../../core/counterpart-wake-shape.js";
 export interface RemovalPlan {
   readonly targetId: string;
   readonly valid: boolean;
-  readonly reason: "ok" | "unknown-id" | "not-memory-bearing" | "already-removed" | "is-the-self-page";
+  readonly reason: "ok" | "unknown-id" | "not-memory-bearing" | "already-removed" | "is-the-self-page" | "deleted-with-its-handoff";
   /** IDS ONLY. Other memories whose text overlaps the doomed content (§16 G15). */
   readonly contamination: readonly string[];
   /** What the chase will visit, by surface name. Counts, never contents. */
@@ -220,6 +220,12 @@ export type RemovalRefusal = Exclude<RemovalPlan["reason"], "ok">;
  * is removable: `--confirm` and the sweep finish it.
  */
 export { removalRefusal };
+
+/** Has this row been erased already? */
+function gone(store: Store, id: string): boolean {
+  const row = store.row(id);
+  return row === undefined || rowTombstoned(row);
+}
 
 /**
  * A memory's words for the erase: its prose, or — when it is on a HOLD, which
@@ -759,6 +765,7 @@ export function planRemoval(
   }
 
   const versions = store.versions(targetId);
+  const earlier = store.earlierHandoffs(targetId).filter((e) => !gone(store, e.id)).length;
   const edges = store.edgesFrom(targetId);
   const prospective = store.prospectiveFor(targetId);
   // Read WITH the rest (§16 G13): the buffer is searched for this memory's span
@@ -793,6 +800,7 @@ export function planRemoval(
     surfaces: [
       { surface: "prose", count: 1 },
       { surface: "versions", count: versions.length },
+      ...(earlier === 0 ? [] : [{ surface: "earlier versions of this handoff", count: earlier }]),
       { surface: "edges", count: edges.length },
       { surface: "prospective", count: prospective.length },
       { surface: "operational rows", count: 1 },
@@ -1007,6 +1015,28 @@ export function ownerRemoval(
   // Box 2, and the `chased` stage with it: the seam appends the record INSIDE
   // its own transaction, so the rows and the record land together or not at all.
   // What survives is named in the report, never implied (§16 G15).
+  //
+  // A HANDOFF'S EARLIER VERSIONS GO WITH IT (2026-12-26): each is an entry of
+  // its own, so each gets its own record and chase; the log and the index are
+  // cleared once, below, for all of them.
+  // And any whose handoff an older build erased alone: its words go now.
+  const earlier = store.earlierHandoffs().filter((e) => (e.of === request.targetId || gone(store, e.of)) && !gone(store, e.id));
+  let earlierGone = 0;
+  for (const e of earlier) {
+    try {
+      const record = (stage: RemovalNote["stage"]): void => {
+        store.appendRemovalRecord({ memoryId: e.id, stage, actor: request.actor, reason: `${request.reason} [with ${e.of}]` });
+      };
+      record("dark");
+      chaseRemoved(store, e.id, request.actor);
+      record("complete");
+      earlierGone += 1;
+    } catch {
+      /* counted below */
+    }
+  }
+  if (earlierGone > 0) chased.push(`earlier versions of this handoff(${String(earlierGone)})`);
+  if (earlierGone < earlier.length) unchased.push(`earlier versions of this handoff (${String(earlier.length - earlierGone)})`);
   try {
     const report = chaseRemoved(store, request.targetId, request.actor);
     for (const surface of report.removed) chased.push(`${surface.surface}(${surface.count})`);
