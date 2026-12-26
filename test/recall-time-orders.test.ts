@@ -1,0 +1,270 @@
+/**
+ * A TIME IN A QUESTION NEVER HIDES ITS TOPIC (2026-12-26). A past time filters:
+ * what lies outside it is counted in the header, so the asker can ask again
+ * without it. A time still to come orders: what is dated or due then leads, and
+ * the best of what was told before follows, labelled as not dated then. And the
+ * readings that filtered by the wrong window: "tonight", a bound word before a
+ * day's name, "last time". All through `recall`, the door a session asks by.
+ * Hermetic: a fresh temp dir per test, removed after; invented text.
+ */
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { McpServer } from "../src/adapters/mcp/index.js";
+import { readTimeAsk } from "../src/core/recall/time-ask.js";
+import { Counterpart } from "../src/core/counterpart.js";
+
+/** A Wednesday, 6 pm: this week began on the 14th, last week on the 7th. */
+const NOW = "2026-12-16T18:00:00Z";
+const LABEL = "told before it, not dated in the time asked";
+
+let dir: string;
+let clock = 0;
+let c: Counterpart;
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "counterparts-time-orders-"));
+  clock = Date.parse("2026-10-01T12:00:00Z");
+  c = Counterpart.open({ dir: join(dir, "store"), snapshotsDir: join(dir, "snaps"), now: () => clock, timeZone: "UTC" });
+  // Others around them: a word most memories hold tells nothing apart.
+  for (const text of ["Ana grows tomatoes on the balcony.", "The library card runs out in spring.", "Ben takes the early train.", "The bike has a slow puncture.", "The hallway lamp takes a small bulb.", "The piano was tuned by Lena.", "The recycling moved to the side gate.", "The attic ladder squeaks."]) c.store.put({ type: "memory", kind: "fact", body: text });
+});
+
+afterEach(() => {
+  c.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+interface Fact {
+  title?: string;
+  occurredOn?: string;
+  eventDate?: string;
+  status?: "planned" | "done";
+}
+/** A memory told on a day. */
+function told(on: string, body: string, more: Fact = {}): string {
+  clock = Date.parse(on.length === 10 ? `${on}T15:00:00Z` : on);
+  return c.store.put({ type: "memory", kind: "fact", body, ...more });
+}
+
+interface Answer {
+  text: string;
+  /** What the header counts as matched. */
+  matched: number;
+  time: string;
+  /** Its numbered results. */
+  results: string[];
+  /** What it shows under the label for a time still to come. */
+  before: string[];
+}
+async function recall(question: string, at = NOW, page?: number): Promise<Answer> {
+  clock = Date.parse(at);
+  const s = new McpServer({ counterpart: c, session: "sess_time_orders", scope: "/scope/one", registryDir: join(dir, "store"), now: () => clock });
+  const text = String((await s.call("recall", { question, mode: "facts", ...(page === undefined ? {} : { page }) })).structuredContent["answer"]);
+  const lines = text.split("\n");
+  const from = lines.findIndex((l) => l.startsWith(LABEL));
+  const ids = (some: string[], lead: RegExp): string[] => some.filter((l) => lead.test(l)).map((l) => /mem_[0-9a-f]+/.exec(l)?.[0] ?? "?");
+  return {
+    text,
+    matched: Number(/^(\d+) match/.exec(text)?.[1]),
+    time: lines.find((l) => l.startsWith("time: ")) ?? "",
+    results: ids(from < 0 ? lines : lines.slice(0, from), /^\d+\. /),
+    before: from < 0 ? [] : ids(lines.slice(from, lines.findIndex((l, i) => i > from && (l.startsWith("next matches") || l.startsWith("also due"))) >>> 0), /^- /),
+  };
+}
+
+describe("a time still to come orders", () => {
+  test("meal prep next week: tastes told on a day, or on none, follow under the label; none is a result", async () => {
+    const taste = told("2026-11-03", "Noor can't stand mushrooms in a meal, and loves lentil soup.", { occurredOn: "2026-11-02" });
+    const prep = told("2026-11-20", "Noor does her meal prep on Sundays, four boxes at a time.");
+    const got = await recall("What should Noor meal prep for next week?");
+    expect(got.time).toBe("time: next week → 12-21..12-27 · 2 more match outside it");
+    expect(got.matched).toBe(0);
+    expect(got.results).toEqual([]);
+    expect(got.before.sort()).toEqual([taste, prep].sort());
+    expect(got.text).toContain("Nothing matched inside the time asked.");
+    expect(got.text).toContain(`${LABEL} (the best 2 of 2):`);
+  });
+
+  test("what is due then leads, and what was told of it follows, never counted as a result", async () => {
+    const due = told("2026-12-01", "Dentist for Noor, bring the x-rays.", { eventDate: "2026-12-22" });
+    const about = told("2026-11-10", "Noor's dentist said to rinse with salt water.", { occurredOn: "2026-11-09" });
+    const got = await recall("what about Noor's dentist next week?");
+    expect(got.matched).toBe(1);
+    expect(got.results).toEqual([due]);
+    expect(got.before).toEqual([about]);
+  });
+
+  test("an undated plan is still found: dinner next Thursday, written with no date", async () => {
+    const plan = told("2026-12-15", "Dinner with Omar next Thursday at the noodle place.");
+    const got = await recall("dinner with Omar next week?");
+    expect(got.results).toEqual([]);
+    expect(got.before).toEqual([plan]);
+  });
+
+  test("never under it: a reminder due after the time asked, or a repeat", async () => {
+    const later = told("2026-12-01", "The zither lesson fee is due.", { eventDate: "2027-01-15" });
+    clock = Date.parse("2026-12-01T15:00:00Z");
+    const s = new McpServer({ counterpart: c, session: "sess_zither", scope: "/scope/one", registryDir: join(dir, "store"), now: () => clock });
+    const weekly = String((await s.call("remember", { text: "Zither lesson with Lena.", eventDate: "2026-12-14", recurring: "weekly" })).structuredContent["id"]);
+    expect(weekly).toMatch(/^mem_/);
+    const got = await recall("zither lesson tomorrow?");
+    expect(got.time).toContain("2 more match outside it");
+    expect(got.before).toEqual([]);
+    expect(got.text).not.toContain(later);
+    expect(got.text).not.toContain(weekly);
+  });
+
+  test("at most five, on the first page only", async () => {
+    const say = ["glazed twice", "cracked in the frost", "sold to a cafe", "fired too hot", "given to Lena", "used for soup", "stacked by size", "photographed outside"];
+    say.forEach((s, i) => told(`2026-11-0${String(i + 1)}`, `The stoneware bowls were ${s}.`));
+    // Eleven due then fill more than a page.
+    for (let i = 0; i < 11; i += 1) told("2026-12-02", `Stoneware bowls order ${["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven"][i] as string}, pack and post to ${["Ghent", "Lyon", "Turin", "Porto", "Graz", "Bern", "Oslo", "Riga", "Cork", "Split", "Brno"][i] as string}.`, { eventDate: "2026-12-23" });
+    const first = await recall("stoneware bowls next week");
+    expect(first.matched).toBe(11);
+    expect(first.before.length).toBe(5);
+    expect(first.text).toContain(`${LABEL} (the best 5 of 8):`);
+    const second = await recall("stoneware bowls next week", NOW, 2);
+    expect(second.results.length).toBeGreaterThan(0);
+    expect(second.text).not.toContain(LABEL);
+  });
+
+  test("only a time, no topic: what is due then and nothing else", async () => {
+    const due = told("2026-12-01", "Return the borrowed ladder.", { eventDate: "2026-12-22" });
+    told("2026-12-02", "The borrowed ladder is green.");
+    const on = await recall("what's on next week?");
+    expect(on.results).toEqual([due]);
+    expect(on.text).not.toContain(LABEL);
+    // "Due" is searched as a word, so what is due then is listed apart from matches, as ever.
+    const asked = await recall("what's due next week?");
+    expect(asked.text).toContain("also due in this window (1), not matches");
+    expect(asked.text).toContain(due);
+    expect(asked.text).not.toContain(LABEL);
+  });
+
+  test("tonight, asked forward, is today's plan; asked about the past it is still the evening", async () => {
+    const plan = told("2026-12-16T08:00:00Z", "Choir rehearsal, doors at seven.", { eventDate: "2026-12-16" });
+    const songs = told("2026-11-20", "The choir rehearsal songs are in the blue folder.");
+    const forward = await recall("what do I need for choir rehearsal tonight?");
+    expect(forward.results).toEqual([plan]);
+    expect(forward.before).toEqual([songs]);
+    const morning = told("2026-12-16T08:30:00Z", "Choir warm-up went flat in the kitchen.");
+    const evening = told("2026-12-16T20:30:00Z", "Choir sang the carol twice.");
+    const past = await recall("what happened with the choir tonight?", "2026-12-16T22:00:00Z");
+    expect(past.results).toContain(evening);
+    expect(past.results).not.toContain(morning);
+  });
+});
+
+describe("a past time filters, and says how much lies outside it", () => {
+  test("none inside: every match outside is counted, dated or not, before it or after, and the best from before shown as ever", async () => {
+    told("2026-11-02", "The greenhouse vent sticks.", { occurredOn: "2026-11-01" });
+    told("2026-11-04", "The greenhouse heater was serviced.");
+    told("2026-12-15", "The greenhouse door hinge broke.", { occurredOn: "2026-12-15" });
+    const got = await recall("what happened in the greenhouse on 2026-11-20?");
+    expect(got.matched).toBe(0);
+    expect(got.time).toBe("time: 2026-11-20 → 11-20 · 3 more match outside it");
+    expect(got.text).toContain("outside the window, from before it (the best 2 of 2; not in the time asked):");
+    // Asked again without the time: that many, no more and no fewer.
+    expect((await recall("what happened in the greenhouse?")).matched).toBe(3);
+  });
+
+  test("a few inside: they are the results, and the rest are counted", async () => {
+    const inside = told("2026-12-09", "The greenhouse vent was oiled.", { occurredOn: "2026-12-09" });
+    told("2026-11-02", "The greenhouse vent sticks.", { occurredOn: "2026-11-01" });
+    told("2026-11-04", "The greenhouse vent handle is brass.");
+    told("2026-10-08", "A greenhouse vent costs forty.", { occurredOn: "2026-10-07" });
+    const got = await recall("what about the greenhouse vent last week?");
+    expect(got.results).toEqual([inside]);
+    expect(got.time).toMatch(/^time: last week → 12-07\.\.12-13, .* · 3 more match outside it$/);
+    expect((await recall("what about the greenhouse vent?")).matched).toBe(4);
+  });
+
+  test("nothing outside: the header says no count", async () => {
+    told("2026-12-09", "The greenhouse vent was oiled.", { occurredOn: "2026-12-09" });
+    expect((await recall("what about the greenhouse vent last week?")).time).not.toContain("outside");
+  });
+});
+
+describe("a word that bounds a date bounds a day's name too", () => {
+  const said = (q: string): string => {
+    const t = readTimeAsk(q, { now: Date.parse(NOW), zone: "UTC" });
+    return `${t?.cue ?? "-"} ${t?.said?.from ?? ""}..${t?.said?.to ?? ""}`;
+  };
+  const DAYS = { today: ["2026-12-16", "2026-12-16", "2026-12-15"], yesterday: ["2026-12-15", "2026-12-15", "2026-12-14"], "last week": ["2026-12-07", "2026-12-13", "2026-12-06"] } as const;
+  for (const [name, [first, last, eve]] of Object.entries(DAYS)) {
+    test(`since, before, until, by, as of ${name}`, () => {
+      expect(said(`the fence since ${name}`)).toBe(`since ${name} ${first}..2026-12-16`);
+      expect(said(`the fence before ${name}`)).toBe(`before ${name} 0001-01-01..${eve}`);
+      for (const word of ["until", "by", "as of"]) expect(said(`the fence ${word} ${name}`)).toBe(`${word} ${name} 0001-01-01..${last}`);
+    });
+  }
+
+  test("since something N weeks ago runs to today; a since in another clause does not", () => {
+    expect(said("what have I painted since I started again three weeks ago?")).toBe("since three weeks ago 2026-11-23..2026-12-16");
+    expect(said("since I moved, what did I eat three days ago?")).toBe("three days ago 2026-12-13..2026-12-13");
+  });
+
+  test("not a bound: the day before yesterday, the week before last week, a day still to come", () => {
+    expect(said("what did we do the day before yesterday?")).toBe("the day before yesterday 2026-12-14..2026-12-14");
+    expect(said("what did we do the week before last week?")).toBe("last week 2026-12-07..2026-12-13");
+    expect(said("what is due by tomorrow?")).toBe("tomorrow 2026-12-17..2026-12-17");
+    expect(said("the fence before next week")).toBe("next week 2026-12-21..2026-12-27");
+  });
+
+  test("through recall: before today, as of yesterday and since last week hold what they say", async () => {
+    const old = told("2026-11-10", "The fence was painted green.", { occurredOn: "2026-11-10" });
+    const lately = told("2026-12-15", "The fence was painted blue.", { occurredOn: "2026-12-15" });
+    const now = told("2026-12-16T09:00:00Z", "The fence lost a board.", { occurredOn: "2026-12-16" });
+    expect((await recall("the fence before today")).results.sort()).toEqual([old, lately].sort());
+    expect((await recall("the fence as of yesterday")).results.sort()).toEqual([old, lately].sort());
+    expect((await recall("the fence since last week")).results.sort()).toEqual([lately, now].sort());
+  });
+
+  test("by today still reads what is due today", async () => {
+    const due = told("2026-12-01", "Varnish the oak shelf.", { eventDate: "2026-12-16" });
+    expect((await recall("what oak shelf work do I need to finish by today?")).text).toContain(`due Wed 12-16`);
+    expect((await recall("the oak shelf by today")).results).toEqual([due]);
+  });
+});
+
+describe("last time", () => {
+  async function sessions(): Promise<{ before: string; last: string }> {
+    const write = async (session: string, at: string, text: string): Promise<string> => {
+      clock = Date.parse(at);
+      const s = new McpServer({ counterpart: c, session, scope: "/scope/one", registryDir: join(dir, "store"), now: () => clock });
+      return String((await s.call("remember", { text })).structuredContent["id"]);
+    };
+    return {
+      before: await write("sess_earlier", "2026-12-02T15:00:00Z", "Decided the garden wall gets a cedar trellis."),
+      last: await write("sess_last", "2026-12-10T15:00:00Z", "Decided the garden wall gets lime wash first."),
+    };
+  }
+
+  test("with a topic: that session's leads, nothing is filtered, and the header says so", async () => {
+    const { before, last } = await sessions();
+    const got = await recall("what did we decide last time about the garden wall?");
+    expect(got.results).toEqual([last, before]);
+    expect(got.time).toBe("time: last time → 12-10 (session sess_las, its rows first), nothing filtered by date");
+  });
+
+  test("alone: that session, as before", async () => {
+    const { before, last } = await sessions();
+    const got = await recall("what did we decide last time?");
+    expect(got.results).toEqual([last]);
+    expect(got.time).toBe("time: last time → 12-10 (session sess_las, its rows first)");
+    expect(got.text).not.toContain(before);
+  });
+
+  test("\"the last time I went to the dentist\" is the visit's: no time read, and no empty header", async () => {
+    await sessions();
+    const visit = told("2026-06-04", "Went to the dentist, one filling.", { occurredOn: "2026-06-04" });
+    for (const q of ["when was the last time I went to the dentist?", "did I see the dentist for the last time?"]) {
+      const got = await recall(q);
+      expect(got.results).toContain(visit);
+      expect(got.time).toBe("");
+    }
+  });
+});
