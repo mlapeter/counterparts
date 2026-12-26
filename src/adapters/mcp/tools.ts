@@ -70,7 +70,7 @@ import { MANUAL_HANDLE } from "./manual.js";
 import { DELETED_HANDLE } from "../../core/removal-hold.js";
 import { MEET_STEPS } from "../../core/onboarding.js";
 import { DATED_RULE } from "../../core/date-hint.js";
-import { CLAUDE_AI_HOST, DESKTOP_HOST } from "../hosts.js";
+import { CLAUDE_AI_HOST, DESKTOP_HOST, LOCAL_APP_HOST } from "../hosts.js";
 
 export type ToolName =
   | "remember"
@@ -1854,6 +1854,35 @@ function withDesktopWords(spec: ToolSpec): ToolSpec {
 export const DESKTOP_TOOLS: readonly ToolSpec[] = [...TOOLS.map((t) => withDesktopWords(withDesktopSession(t))), WAKE];
 
 /**
+ * WHAT ANY OTHER LOCAL APP IS OFFERED (2026-12-26): Desktop's list, with the few
+ * words that name an app or its Code tab said for any app. Built from Desktop's,
+ * so a tool or field added there arrives here (a test holds that no app is named).
+ */
+export const LOCAL_APP_WAKE: ToolSpec = {
+  ...WAKE,
+  summary:
+    "Start here, first, in every new chat: wakes your memory of this person (who you are with them, what is open and coming up, today's reminders) and returns a session id.",
+  admission: "Once, before your first reply in a new chat, a hello included; then pass the id as session on every call.",
+  negativeExamples: ["Do NOT call it again in the same chat: ask recall instead."],
+};
+
+const LOCAL_APP_SESSION_PROPERTY = { type: "string", description: "This chat's session id from wake." };
+
+function forLocalApp(spec: ToolSpec): ToolSpec {
+  if (spec.name === "wake") return LOCAL_APP_WAKE;
+  const properties = (spec.inputSchema as { properties?: Record<string, unknown> }).properties ?? {};
+  const own: ToolSpec = properties["session"] === DESKTOP_SESSION_PROPERTY ? { ...spec, inputSchema: { ...spec.inputSchema, properties: { ...properties, session: LOCAL_APP_SESSION_PROPERTY } } } : spec;
+  if (spec.name !== "dream") return own;
+  return {
+    ...own,
+    admission:
+      "Call launch only after the owner says \"dream\" (or yes) to the day's dream line, and follow its prompt yourself, here in the chat, step by step. This chat starts nothing on its own. setting: auto for \"dream on your own\", off for 'no dreams', ask to be asked; decline for not today.",
+  };
+}
+
+export const LOCAL_APP_TOOLS: readonly ToolSpec[] = DESKTOP_TOOLS.map(forLocalApp);
+
+/**
  * `wake` FOR CLAUDE.AI (2026-10-26, the claude.ai trial). The same tool and the
  * same server code as Desktop's; the words are for a chat on the web — no Code
  * tab, and no end of conversation this server can see, so it says to remember
@@ -2414,6 +2443,7 @@ export const CLAUDE_AI_TOOLS: readonly ToolSpec[] = [
 export function toolListFor(host: boolean | string): readonly ToolSpec[] {
   if (host === true || host === DESKTOP_HOST) return DESKTOP_TOOLS;
   if (host === CLAUDE_AI_HOST) return CLAUDE_AI_TOOLS;
+  if (host === LOCAL_APP_HOST) return LOCAL_APP_TOOLS;
   return TOOLS;
 }
 
@@ -2479,14 +2509,14 @@ export function renderDescription(spec: ToolSpec): string {
 
 /**
  * WHO IS SENT `_meta["anthropic/alwaysLoad"]` (2026-11-13): the hosts that are
- * not Desktop and not claude.ai — Claude Code, and any other host, which
+ * not a chat host's (Desktop, claude.ai, another local app) — Claude Code, and any other host, which
  * `toolListFor` serves Claude Code's list. Decided by the HOST, not by which
  * list object came back, so a list derived from `TOOLS` later cannot drop the
  * flag silently; Desktop's and claude.ai's copies spread the same spec, and
  * the key is not theirs.
  */
 export function servesAlwaysLoad(host: boolean | string): boolean {
-  return !(host === true || host === DESKTOP_HOST || host === CLAUDE_AI_HOST);
+  return !(host === true || host === DESKTOP_HOST || host === CLAUDE_AI_HOST || host === LOCAL_APP_HOST);
 }
 
 /**

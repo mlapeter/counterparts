@@ -101,7 +101,7 @@ import { homedir } from "node:os";
 
 import { NONESSENTIAL_TRAFFIC_ENV, UPDATE_CHECK_ENV, UPDATE_OFF_KEY, askedOff, updateSwitch } from "../update-check.js";
 import type { UpdateSwitch } from "../update-check.js";
-import { CLAUDE_AI_HOST, CODEX_HOST, CODEX_HOST_NAME, CODE_TAB_ENTRYPOINT, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, chatScopeOf, claudeCodeEnvMarker, hostOfClient, isChatHost, isPseudoScope, isReaderHost, NO_NIGHT_CHAIN_SEEN_KEY, readsText, remoteHostOf, runsNoNightChain, wordingFor } from "../hosts.js";
+import { CLAUDE_AI_HOST, CODEX_HOST, CODEX_HOST_NAME, CODE_TAB_ENTRYPOINT, DEFAULT_HOST, DESKTOP_HOST, LOCAL_APP_HOST, chatScopeOf, claudeCodeEnvMarker, hostOfClient, isChatHost, isPseudoScope, isReaderHost, neverClaudeCode, NO_NIGHT_CHAIN_SEEN_KEY, readsText, remoteHostOf, runsNoNightChain, wordingFor } from "../hosts.js";
 import { READER_FEELINGS_META_KEY, READER_SAID_BY_META_KEY, READER_US_META_KEY, isCounterpartIdentityRow, readerLabel, writesReaderSelf, writesReaderUs } from "../../core/reader-note.js";
 import type { ReaderSelf } from "../../core/reader-note.js";
 import { PLUGIN_ROOT_ENV, recordedForThisCopy } from "../plugin.js";
@@ -333,6 +333,7 @@ import {
   STILL_DATED_SHOWN,
   TITLE_ASKED_NOTE,
   chatWordsFor,
+  localAppDreamLine,
   claudeAiInstructions,
   PROVIDER_NOTE,
   SHOWN_BEFORE_NOTE,
@@ -462,6 +463,10 @@ export class McpServer {
   /** The host this server serves, for its words about the host (`hosts.ts`).
    *  Set at construction, and by a Claude Desktop client at `initialize`. */
   host: string;
+  /** The folder another local app started this server in, whose setting still holds (`scopeVerdict`); null for every other host. */
+  private launchFolder: string | null = null;
+  /** The sessions this server's own `wake` started (`bindDesktopCall`, another local app). */
+  private readonly woken = new Set<string>();
   /** The `clientInfo.name` the client sent at `initialize`, or null. */
   clientName: string | null = null;
   /** The `clientInfo.version` it sent beside it, or null (the claude.ai trial's call log reads both). */
@@ -682,9 +687,9 @@ export class McpServer {
 
   /**
    * Is this server talking to a HOOKLESS CHAT HOST — Claude Desktop's chat (or
-   * Cowork), or claude.ai over the web (2026-10-26)? Everything this name gates
-   * (`wake`, per-call binding, the write-up ask on a result) is the same for
-   * both; where they differ (the Code tab, the words) the code reads `host`.
+   * Cowork), claude.ai over the web (2026-10-26), or another local app
+   * (2026-12-26)? Everything this name gates (`wake`, per-call binding, the
+   * write-up ask on a result) is the same for all; where they differ (the Code tab, the words) the code reads `host`.
    */
   get desktop(): boolean {
     return isChatHost(this.host);
@@ -696,26 +701,28 @@ export class McpServer {
   }
 
   /**
-   * A CLAUDE DESKTOP CLIENT HAS SAID WHO IT IS (at `initialize`): this server
-   * now serves Desktop — its place is `claude-desktop:`, whatever directory the
-   * app started the process in, and its launch record says so (it was written
+   * A CLAUDE DESKTOP CLIENT, OR ANOTHER LOCAL APP, HAS SAID WHO IT IS (at
+   * `initialize`): this server now serves it — its place is that host's one
+   * shared place (`claude-desktop:`, `local-app:`), whatever directory the app started the process in, and its launch record says so (it was written
    * at launch under that directory, before anyone had spoken). A launch that
    * declared `--scope` keeps it: somebody named the place on purpose.
    */
-  private becomeDesktop(client: string): void {
-    const wasDesktop = this.desktop;
-    this.host = DESKTOP_HOST;
-    if (this.scopeSource !== "flag" && this.placeScope !== DESKTOP_SCOPE) {
-      this.placeScope = DESKTOP_SCOPE;
+  private becomeChatHost(host: string, client: string): void {
+    const wasChat = this.desktop;
+    this.host = host;
+    const place = chatScopeOf(host);
+    if (place !== null && this.scopeSource !== "flag" && this.placeScope !== place) {
+      if (host === LOCAL_APP_HOST) this.launchFolder = this.placeScope;
+      this.placeScope = place;
       this.scopeSource = "host";
       const identity = this.identity;
       if (identity !== null) {
         forgetServerLaunch(this.registryDir, identity.pid);
-        this.identity = { ...identity, scope: DESKTOP_SCOPE };
+        this.identity = { ...identity, scope: place };
         this.beat(true);
       }
     }
-    if (!wasDesktop) this.emit("mcp.host", undefined, { host: this.host, client, scope: this.scope });
+    if (!wasChat) this.emit("mcp.host", undefined, { host: this.host, client, scope: this.scope });
   }
 
   events(name?: string): McpEvent[] {
@@ -787,13 +794,16 @@ export class McpServer {
         }
         // A server LAUNCHED as another chat host keeps it (2026-10-26): claude.ai's
         // remote client may say `claude-ai` too, which is Desktop's chat's name.
+        // Codex's (`--host codex`) is told so too, and is never another local app's.
         const launchedChat = this.desktop && this.host !== DESKTOP_HOST;
-        if (!launchedChat && hostOfClient(clientName) === DESKTOP_HOST) {
+        const says = hostOfClient(clientName);
+        if (!launchedChat && (says === DESKTOP_HOST || (says === LOCAL_APP_HOST && this.host === DEFAULT_HOST))) {
           // THE BELT: a process Claude Code started stays Claude Code's, whatever
           // its client says (`hosts.ts#claudeCodeEnvMarker`) — and the log says
           // which signal won.
-          const marker = claudeCodeEnvMarker(this.env);
-          if (marker === null) this.becomeDesktop(this.clientName ?? "");
+          // VS Code's own name is the one that wins over an inherited marker (`neverClaudeCode`).
+          const marker = neverClaudeCode(clientName) ? null : claudeCodeEnvMarker(this.env);
+          if (marker === null) this.becomeChatHost(says, this.clientName ?? "");
           else this.emit("mcp.host.kept", undefined, { client: this.clientName, host: this.host, marker });
         }
         this.emit("mcp.initialize", undefined, {
@@ -1052,7 +1062,9 @@ export class McpServer {
       this.callBoundBy = "night-claim";
       return;
     }
-    const latest = latestLiveSession(this.registryDir, this.host, now, this.sessionTtlMs);
+    // OTHER LOCAL APPS SHARE A HOST BUT NOT A SERVER: each app starts its own, so only a session this
+    // server woke is a guess worth making; the newest of all could be another app's.
+    const latest = latestLiveSession(this.registryDir, this.host, now, this.sessionTtlMs, this.host === LOCAL_APP_HOST ? this.woken : undefined);
     if (latest === null) {
       this.callRefusal = {
         reason: "session-required",
@@ -1552,7 +1564,13 @@ export class McpServer {
    */
   private scopeVerdict(scope: string = this.scope): ScopeVerdict {
     if (this.scopesFile === null) return { mode: "unset", matched: null, entry: null };
-    return lookupScope(readScopes(this.scopesFile).registry, scope);
+    const { registry } = readScopes(this.scopesFile);
+    const own = lookupScope(registry, scope);
+    // ANOTHER LOCAL APP KEEPS THE FOLDER'S SETTING TOO (2026-12-26): these apps open folders, and one the
+    // person set off, paused or observer was so for them before their chats had a shared place. The stricter holds.
+    if (this.launchFolder === null || scope !== this.placeScope || stanceOfMode(own.mode) === "off") return own;
+    const folder = lookupScope(registry, this.launchFolder);
+    return stanceOfMode(folder.mode) === "on" ? own : folder;
   }
 
   /**
@@ -1730,6 +1748,16 @@ export class McpServer {
       return this.refuse("scope", "no-registry", {
         detail:
           "This server was launched without a scope registry to write, so it can only read. Use `counterparts scope <path> --on|--observer|--off` instead.",
+      });
+    }
+    // The folder's setting is the person's, made at the console: this tool sets only the apps' shared place, so
+    // "on" here would say on while the folder keeps it shut.
+    if ((mode === "on" || mode === "resume") && this.launchFolder !== null && verdict.matched !== null && verdict.matched !== this.placeScope) {
+      const at = this.refusalPlace(verdict);
+      const flag = verdict.mode === "paused" ? "--resume" : "--on";
+      return this.refuse("scope", "folder-setting", {
+        setBy: verdict.matched,
+        detail: `The setting is the folder's (${at.inherited ?? at.here}), which this tool does not change from here. Nothing was changed. The person can run \`${at.entryCommand(flag)}\`.`,
       });
     }
     if (read !== null && read.error !== null) {
@@ -4838,6 +4866,7 @@ export class McpServer {
       ...(nobody ? { attended: false } : {}),
     };
     lc.noteSession("start", input);
+    this.woken.add(input.sessionId);
     // The first meeting's marker rides in the wake's head tag (2026-10-20,
     // ONE TAG), as a Claude Code session start carries it.
     // A host that runs its own nights (`nights: "host"`) has no use for handoffs:
@@ -4941,7 +4970,7 @@ export class McpServer {
           ...(share === null ? [] : [share]),
           `${lead}\n${ONE_TAG_LINE ? tags : ""}${woke.text}`.trimEnd(),
           ...(notices.length === 0 ? [] : [notices.join("\n")]),
-          ...(dream === null ? [] : [`${dream}\n${chatWordsFor(this.host).dreamNote}`]),
+          ...(dream === null ? [] : [`${dream}\n${chatWordsFor(this.host).dreamNote}`.trimEnd()]),
           ...(meet === null ? [] : [meet.text]),
         ].join("\n\n");
     // Another chat host's shape has no fit of its own (no door carries it today): cut on a line, holding no mark.
@@ -5128,6 +5157,7 @@ export class McpServer {
       }
       if (!dreams.claimOffer(offer)) return null;
       this.emit("mcp.wake.dream", undefined, { told: true, state: offer.state });
+      if (this.host === LOCAL_APP_HOST) return localAppDreamLine({ session: input.sessionId, reflects: offer.reflects, who: this.counterpart.ownerDisplayName() ?? "the person" });
       return offer.context;
     } catch {
       return null;
