@@ -530,6 +530,12 @@ export interface WakeHere {
    * as before. `session_end`'s handoff field is unchanged.
    */
   readonly withoutHandoffs?: boolean;
+  /**
+   * ONLY DATES THAT ARE THIS READER'S (2026-12-26, another local app's chat): the wake put together at a start
+   * leaves another folder's work out of "Coming up", by the rule its plain reminders already follow
+   * (`Counterpart#plainAway`). The newer shape does so for every reader. Absent: as before.
+   */
+  readonly ownDatesOnly?: boolean;
 }
 
 /** One session in the host's registry, as `WakeHere.sessions` hands it. */

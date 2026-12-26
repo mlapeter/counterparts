@@ -827,6 +827,8 @@ export class Store {
   readonly embedderVerdict: EmbedderVerdict;
   /** The migration this open ran, and the copy taken before it; null when none. */
   readonly migration: MigrationNote | null;
+  /** Did this open create the store's file? Two processes opening a new store at once can both say yes. */
+  readonly created: boolean;
   /** The provenance clock (§I7). The ONE `Date.now` in this file is its default. */
   private readonly nowFn: () => number;
   /** The configured zone, as given; `zone()` resolves it per call. */
@@ -938,6 +940,7 @@ export class Store {
     // named refusal as the schema-behind case: to a reader, "not created yet"
     // and "not migrated yet" are one condition — nothing here to read.
     const fresh = !existsSync(paths.operational(this.dir));
+    this.created = fresh;
     if (this.observer && fresh) {
       throw new StoreError("STORE_UNINITIALIZED", {
         path: paths.operational(this.dir),

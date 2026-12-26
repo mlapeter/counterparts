@@ -20,7 +20,7 @@ import { claudeCodeHost } from "../src/adapters/claude-code/transcripts-wiring.j
 import { transcriptsFindings } from "../src/adapters/claude-code/doctor-transcripts.js";
 import { McpServer } from "../src/adapters/mcp/server.js";
 import { MEMORY_MAY_LINE, TRANSCRIPTS_CLAIM, memoryNewer } from "../src/adapters/mcp/transcripts.js";
-import { CLAUDE_AI_HOST, DESKTOP_HOST } from "../src/adapters/hosts.js";
+import { CLAUDE_AI_HOST, DESKTOP_HOST, LOCAL_APP_HOST } from "../src/adapters/hosts.js";
 import { toolDefinitions } from "../src/adapters/mcp/tools.js";
 import { recordSession } from "../src/adapters/sessions.js";
 import { setScope, writeScopes, readScopes } from "../src/adapters/scopes.js";
@@ -300,6 +300,39 @@ describe("recall transcripts, through MCP", () => {
     expect(r.inputSchema.properties["mode"]?.enum).toContain("transcripts");
     expect(TRANSCRIPTS_CLAIM.claim.length).toBeLessThanOrEqual(250);
     for (const host of [DESKTOP_HOST, CLAUDE_AI_HOST]) expect(JSON.stringify(toolDefinitions(host))).not.toContain("transcripts\"");
+  });
+});
+
+describe("another local app, in a folder", () => {
+  /** The same server, after an `initialize` that says its client is VS Code. */
+  async function vscode(c: Counterpart, now: () => number, scope: string): Promise<McpServer> {
+    const s = server(c, now, scope, { host: true });
+    await s.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: "Visual Studio Code", version: "1" } } } as never);
+    return s;
+  }
+
+  test("it is offered the mode, finds what was said in its own folder, and nothing said in another", async () => {
+    const now = { t: T0 };
+    const c = open(() => now.t);
+    live(c, now, "sess-alpha", A, [typed("Repaint the boathouse in sage green before the regatta.", T0, A)]);
+    live(c, now, "sess-beta", B, [typed("The quokka ledger reconciliation is due Thursday.", T0 + 2000, B)]);
+    const s = await vscode(c, () => now.t, A);
+    const listed = (await s.handle({ jsonrpc: "2.0", id: 2, method: "tools/list" } as never)) as unknown as { result: { tools: { name: string; description: string }[] } };
+    expect(listed.result.tools.some((t) => t.name === "wake")).toBe(true);
+    expect(listed.result.tools.find((t) => t.name === "recall")!.description).toContain(TRANSCRIPTS_CLAIM.claim);
+    const answers = [
+      await recall(s, { mode: "transcripts", question: "boathouse" }),
+      await recall(s, { mode: "transcripts", question: "quokka ledger" }),
+      await recall(s, { handle: "transcripts" }),
+      await recall(s, { handle: "log:sess-beta#0-1" }),
+    ];
+    expect(String(answers[0]!["answer"])).toContain("log:sess-alpha#");
+    expect(answers[1]!["reason"]).toBe("no-match");
+    expect(String(answers[2]!["answer"])).toContain("sess-alpha");
+    expect(JSON.stringify(answers)).not.toMatch(/quokka ledger recon|Claude|Desktop|Codex/);
+    expect(String(answers[2]!["answer"])).not.toContain("sess-beta");
+    for (const top of ["/", root]) expect((await recall(await vscode(c, () => now.t, top), { mode: "transcripts", question: "boathouse" }))["reason"]).toBe("no-match");
+    expect(LOCAL_APP_HOST).toBe(String((s as unknown as { host: string }).host));
   });
 });
 

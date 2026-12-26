@@ -25,7 +25,7 @@ import {
 } from "../sessions.js";
 import type { FolderOn } from "../sessions.js";
 import { foldersOn, readScopes, scopesPath } from "../scopes.js";
-import { DESKTOP_HOST } from "../hosts.js";
+import { DESKTOP_HOST, LOCAL_APP_HOST } from "../hosts.js";
 import { catchUpOf, CATCH_UP_RUN_PREFIX, catchUpWords } from "./night-catch-up.js";
 import type { DoctorInput } from "./doctor.js";
 import { tilde, finding } from "./doctor-finding.js";
@@ -228,10 +228,11 @@ export function crashWriteUpFindings(input: DoctorInput, store: Store, owedReadi
     // `counterparts coverage` says them): nothing is captured there, so the
     // ledger holds nothing for them to owe.
     const zoneY = store.zone();
-    const desk = listSessions(store.dir).filter(
-      (r) => hostOf(r) === DESKTOP_HOST && (localDate(r.startedAt, zoneY) === yesterday || localDate(r.lastBoundaryAt, zoneY) === yesterday),
-    ).length;
+    const chats = listSessions(store.dir).filter((r) => localDate(r.startedAt, zoneY) === yesterday || localDate(r.lastBoundaryAt, zoneY) === yesterday);
+    const desk = chats.filter((r) => hostOf(r) === DESKTOP_HOST).length;
+    const apps = chats.filter((r) => hostOf(r) === LOCAL_APP_HOST).length;
     if (desk > 0) yesterdayWords += `, and ${String(desk)} Claude Desktop chat${desk === 1 ? "" : "s"} (unmeasured: no transcript)`;
+    if (apps > 0) yesterdayWords += `, and ${String(apps)} chat${apps === 1 ? "" : "s"} in other apps (unmeasured: no transcript)`;
     const progress = readWriteUpProgress(store);
     for (const [key, p] of Object.entries(progress)) {
       if (p.waiting !== true) continue;

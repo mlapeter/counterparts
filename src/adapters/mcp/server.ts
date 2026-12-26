@@ -97,11 +97,13 @@ import {
 } from "../scopes.js";
 import type { ScopeCommandContext, ScopeMode, ScopeRegistry, ScopeVerdict } from "../scopes.js";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
+import { dirname, sep } from "node:path";
 
 import { NONESSENTIAL_TRAFFIC_ENV, UPDATE_CHECK_ENV, UPDATE_OFF_KEY, askedOff, updateSwitch } from "../update-check.js";
 import type { UpdateSwitch } from "../update-check.js";
-import { CLAUDE_AI_HOST, CODEX_HOST, CODEX_HOST_NAME, CODE_TAB_ENTRYPOINT, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, chatScopeOf, claudeCodeEnvMarker, hostOfClient, isChatHost, isPseudoScope, isReaderHost, NO_NIGHT_CHAIN_SEEN_KEY, readsText, remoteHostOf, runsNoNightChain, wordingFor } from "../hosts.js";
+import { CLAUDE_AI_HOST, CODEX_HOST, CODEX_HOST_NAME, CODE_TAB_ENTRYPOINT, DEFAULT_HOST, DESKTOP_HOST, LOCAL_APP_HOST, chatScopeOf, claudeCodeEnvMarker, hostOfClient, isChatHost, isPseudoScope, isReaderHost, neverClaudeCode, NO_NIGHT_CHAIN_SEEN_KEY, readsText, remoteHostOf, runsNoNightChain, wordingFor } from "../hosts.js";
 import { READER_FEELINGS_META_KEY, READER_SAID_BY_META_KEY, READER_US_META_KEY, isCounterpartIdentityRow, readerLabel, writesReaderSelf, writesReaderUs } from "../../core/reader-note.js";
 import type { ReaderSelf } from "../../core/reader-note.js";
 import { PLUGIN_ROOT_ENV, recordedForThisCopy } from "../plugin.js";
@@ -118,7 +120,9 @@ import {
   addressMemory,
   answerIds,
   answerText,
+  beginServerMade,
   meetAlreadyKept,
+  newMemoryLine,
   nameAnswerText,
   sameAnswerKept,
   finishText,
@@ -140,7 +144,7 @@ import {
 } from "../../core/onboarding.js";
 import type { AnswerStep, MeetStep, RetiredAnswerStep, StyleChoice } from "../../core/onboarding.js";
 import type { RefusalPlace } from "../hosts.js";
-import { TUNABLES as ADAPTER_TUNABLES } from "../config.js";
+import { CLAUDE_CODE_BUDGET_BYTES, TUNABLES as ADAPTER_TUNABLES } from "../config.js";
 import type { AdapterConfig, WriterTier } from "../config.js";
 import { Lifecycle, plainContextLine } from "../lifecycle.js";
 import type { SessionInput } from "../lifecycle.js";
@@ -153,6 +157,7 @@ import type { Spawner } from "../spawn.js";
 import {
   NIGHT_RUNNER_PREFIX,
   SERVER_HEARTBEAT_MS,
+  SESSION_PRUNE_MS,
   SESSION_TTL_MS,
   DESKTOP_WAKE_KEY,
   canonicalScope,
@@ -176,7 +181,9 @@ import {
   touchDesktopSession,
   versionNewer,
 } from "../sessions.js";
-import type { ServerRecord } from "../sessions.js";
+import type { ServerRecord, SessionRecord } from "../sessions.js";
+import { appName, recordWrote, wroteOf } from "./wrote.js";
+import type { CounterpartEvent } from "../../core/counterpart-types.js";
 import {
   JOURNAL_GLOSS,
   RECALL_BODY_CHARS,
@@ -287,7 +294,7 @@ export function asksStillOpen(question: string): boolean {
   const folded = question.toLowerCase().replace(/[’']/g, "").replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim();
   return STILL_OPEN_QUESTIONS.has(folded);
 }
-import { BRIEFING_KEY, markWakeBehind, openCarry, openSettlesCounts, STILL_OPEN_HANDLE, WAKE_BUILD_KEY } from "../../core/self/index.js";
+import { BOOTSTRAP, BRIEFING_KEY, markWakeBehind, openCarry, openSettlesCounts, STILL_OPEN_HANDLE, WAKE_BUILD_KEY, wakeShown } from "../../core/self/index.js";
 import { chaseSidebarStatus } from "../sidebar-chase.js";
 import type { PageWriterMode } from "../../core/self/index.js";
 import { holding } from "../../core/person-hold.js";
@@ -333,6 +340,11 @@ import {
   STILL_DATED_SHOWN,
   TITLE_ASKED_NOTE,
   chatWordsFor,
+  localAppDreamLine,
+  LOCAL_APP_NO_BRIEFING,
+  localAppUninstallWords,
+  LOCAL_APP_NO_FOLDER,
+  localAppTurnBackOn,
   claudeAiInstructions,
   PROVIDER_NOTE,
   SHOWN_BEFORE_NOTE,
@@ -462,6 +474,8 @@ export class McpServer {
   /** The host this server serves, for its words about the host (`hosts.ts`).
    *  Set at construction, and by a Claude Desktop client at `initialize`. */
   host: string;
+  /** The sessions this server's own `wake` started (`bindDesktopCall`, another local app). */
+  private readonly woken = new Set<string>();
   /** The `clientInfo.name` the client sent at `initialize`, or null. */
   clientName: string | null = null;
   /** The `clientInfo.version` it sent beside it, or null (the claude.ai trial's call log reads both). */
@@ -473,6 +487,7 @@ export class McpServer {
    * `clientName` stands in. Set for one `handle`; calls on one server run one at a time.
    */
   private callClient: string | null | undefined = undefined;
+  private readonly wrote: NonNullable<ReturnType<typeof wroteOf>>[] = [];
   /** The field this call's result sends once (`resultOnce`), cut at the end of `call`; null: none. */
   private onceField: string | null = null;
   /** This call carried a connection id the door doesn't know (GW1 review: after a deploy): no night line, no claim. */
@@ -682,9 +697,9 @@ export class McpServer {
 
   /**
    * Is this server talking to a HOOKLESS CHAT HOST — Claude Desktop's chat (or
-   * Cowork), or claude.ai over the web (2026-10-26)? Everything this name gates
-   * (`wake`, per-call binding, the write-up ask on a result) is the same for
-   * both; where they differ (the Code tab, the words) the code reads `host`.
+   * Cowork), claude.ai over the web (2026-10-26), or another local app
+   * (2026-12-26)? Everything this name gates (`wake`, per-call binding, the
+   * write-up ask on a result) is the same for all; where they differ (the Code tab, the words) the code reads `host`.
    */
   get desktop(): boolean {
     return isChatHost(this.host);
@@ -696,26 +711,27 @@ export class McpServer {
   }
 
   /**
-   * A CLAUDE DESKTOP CLIENT HAS SAID WHO IT IS (at `initialize`): this server
-   * now serves Desktop — its place is `claude-desktop:`, whatever directory the
-   * app started the process in, and its launch record says so (it was written
-   * at launch under that directory, before anyone had spoken). A launch that
+   * A CLAUDE DESKTOP CLIENT, OR ANOTHER LOCAL APP, HAS SAID WHO IT IS (at
+   * `initialize`): this server now serves it. Desktop's place is
+   * `claude-desktop:`, whatever directory the app started the process in, and its launch record says so (it was written
+   * at launch under that directory, before anyone had spoken); another local app has none, and stays in its folder. A launch that
    * declared `--scope` keeps it: somebody named the place on purpose.
    */
-  private becomeDesktop(client: string): void {
-    const wasDesktop = this.desktop;
-    this.host = DESKTOP_HOST;
-    if (this.scopeSource !== "flag" && this.placeScope !== DESKTOP_SCOPE) {
-      this.placeScope = DESKTOP_SCOPE;
+  private becomeChatHost(host: string, client: string): void {
+    const wasChat = this.desktop;
+    this.host = host;
+    const place = chatScopeOf(host);
+    if (place !== null && this.scopeSource !== "flag" && this.placeScope !== place) {
+      this.placeScope = place;
       this.scopeSource = "host";
       const identity = this.identity;
       if (identity !== null) {
         forgetServerLaunch(this.registryDir, identity.pid);
-        this.identity = { ...identity, scope: DESKTOP_SCOPE };
+        this.identity = { ...identity, scope: place };
         this.beat(true);
       }
     }
-    if (!wasDesktop) this.emit("mcp.host", undefined, { host: this.host, client, scope: this.scope });
+    if (!wasChat) this.emit("mcp.host", undefined, { host: this.host, client, scope: this.scope });
   }
 
   events(name?: string): McpEvent[] {
@@ -787,13 +803,16 @@ export class McpServer {
         }
         // A server LAUNCHED as another chat host keeps it (2026-10-26): claude.ai's
         // remote client may say `claude-ai` too, which is Desktop's chat's name.
+        // Codex's (`--host codex`) is told so too, and is never another local app's.
         const launchedChat = this.desktop && this.host !== DESKTOP_HOST;
-        if (!launchedChat && hostOfClient(clientName) === DESKTOP_HOST) {
+        const says = hostOfClient(clientName);
+        if (!launchedChat && (says === DESKTOP_HOST || (says === LOCAL_APP_HOST && this.host === DEFAULT_HOST))) {
           // THE BELT: a process Claude Code started stays Claude Code's, whatever
           // its client says (`hosts.ts#claudeCodeEnvMarker`) — and the log says
           // which signal won.
-          const marker = claudeCodeEnvMarker(this.env);
-          if (marker === null) this.becomeDesktop(this.clientName ?? "");
+          // VS Code's own name is the one that wins over an inherited marker (`neverClaudeCode`).
+          const marker = neverClaudeCode(clientName) ? null : claudeCodeEnvMarker(this.env);
+          if (marker === null) this.becomeChatHost(says, this.clientName ?? "");
           else this.emit("mcp.host.kept", undefined, { client: this.clientName, host: this.host, marker });
         }
         this.emit("mcp.initialize", undefined, {
@@ -946,12 +965,32 @@ export class McpServer {
       this.writePart(out);
       return this.sendOnce(out);
     } finally {
+      this.recordWrites();
       this.onceField = null;
       this.callSession = null;
       this.callBoundBy = null;
       this.callRefusal = null;
       this.callObserver = null;
       this.callAs = null;
+    }
+  }
+
+  /** A core event (`openServer`): one that says a dream, a reflection or the page was written is kept for the call's end. */
+  sawEvent(e: CounterpartEvent): void {
+    const w = wroteOf(e);
+    if (w !== null) this.wrote.push(w);
+  }
+
+  /** WHICH APP WROTE IT (`wrote.ts`): a row for each write this call made, while the call's app and session still stand. */
+  private recordWrites(): void {
+    const wrote = this.wrote.splice(0);
+    if (wrote.length === 0) return;
+    try {
+      const client = this.callClient === undefined ? this.clientName : this.callUnknownConnection ? null : this.callClient;
+      const host = this.callAs !== null ? this.placeHost : this.wokenHost();
+      for (const w of wrote) recordWrote(this.counterpart.store, { at: this.nowFn(), ...w, app: appName(client), host, session: this.session ?? this.hostSession() });
+    } catch {
+      /* evidence only: never costs the write or its answer */
     }
   }
 
@@ -1042,6 +1081,14 @@ export class McpServer {
         };
         return;
       }
+      // ANOTHER APP'S CHAT FILES UNDER ITS FOLDER: an id woken in a different one is not this folder's.
+      if (this.host === LOCAL_APP_HOST && !sameScope(record.scope, this.scope)) {
+        this.callRefusal = {
+          reason: "scope-mismatch",
+          detail: "That session was started in a different folder. Call `wake` here for a session id of this folder's, and use that one.",
+        };
+        return;
+      }
       this.callSession = claimed;
       this.callBoundBy = "named";
       return;
@@ -1052,7 +1099,9 @@ export class McpServer {
       this.callBoundBy = "night-claim";
       return;
     }
-    const latest = latestLiveSession(this.registryDir, this.host, now, this.sessionTtlMs);
+    // OTHER LOCAL APPS SHARE A HOST BUT NOT A SERVER: each app starts its own, so only a session this
+    // server woke is a guess worth making; the newest of all could be another app's.
+    const latest = latestLiveSession(this.registryDir, this.host, now, this.sessionTtlMs, this.host === LOCAL_APP_HOST ? this.woken : undefined);
     if (latest === null) {
       this.callRefusal = {
         reason: "session-required",
@@ -1556,6 +1605,39 @@ export class McpServer {
   }
 
   /**
+   * ANOTHER LOCAL APP WITH NO PROJECT OPEN (2026-12-26): its server started in the home folder, or above it (`/`),
+   * where a setting would govern every folder inside. Its chats file there as such an app's calls always did, and
+   * what the person set there holds. The one change taken there is turning that very folder back on when it has its
+   * own `off` or pause (`noProjectBackOn`).
+   */
+  private noProjectOpen(): boolean {
+    if (this.host !== LOCAL_APP_HOST || isPseudoScope(this.scope)) return false;
+    const home = canonicalScopePath(homedir());
+    const here = canonicalScopePath(this.scope);
+    return here === home || dirname(here) === here || home.startsWith(`${here}${sep}`);
+  }
+
+  /**
+   * With no project open: the way back on, for a folder that was itself turned off or paused, and only that. "" where
+   * nothing was set there, where a folder above is not on (turning this one on would reach every folder that one keeps
+   * off), and at the top (`/`), whose entry is the setting for every folder.
+   */
+  private noProjectBackOn(): string {
+    if (this.scopesFile === null) return "";
+    const { registry } = readScopes(this.scopesFile);
+    const own = ownEntry(registry, this.scope)?.mode;
+    const above = dirname(canonicalScopePath(this.scope));
+    if ((own !== "off" && own !== "paused") || above === canonicalScopePath(this.scope)) return "";
+    return ["on", "unset"].includes(lookupScope(registry, above).mode) ? localAppTurnBackOn(own === "paused") : "";
+  }
+
+  /** Is `scope`'s write shut here? Desktop's own `observer` entry never shuts it; a store's, or another app's launch folder's, does. */
+  private scopeShut(): boolean {
+    if (!this.desktop || this.callAs !== null) return this.observer;
+    return this.storeObserver || (this.host === LOCAL_APP_HOST && this.launchObserver);
+  }
+
+  /**
    * WHICH FOLDERS ARE ON, FOR THE REFLECTION'S MARKS (review of #558): those
    * the folder setting has on (or unset, which is on), as
    * `lifecycle.ts#chapterExports` decides what crosses. A folder's work,
@@ -1585,10 +1667,12 @@ export class McpServer {
     const words = wordingFor(this.placeHost);
     return this.refuse(tool, "scope-off", {
       scope: this.scope,
-      ...(verdict.matched === null ? {} : { setBy: verdict.matched }),
+      ...(verdict.matched === null || this.noProjectOpen() ? {} : { setBy: verdict.matched }),
       // In the host's words (`hosts.ts`): Claude Code's name the directory and
       // the entry that set it; Desktop's name its own place. Never `.`.
-      detail: (verdict.mode === "paused" ? words.pausedRefusal : words.offRefusal)(this.refusalPlace(verdict)),
+      detail: this.noProjectOpen()
+        ? `Counterparts is ${verdict.mode} here. Nothing is recorded or read. ${LOCAL_APP_NO_FOLDER}${this.noProjectBackOn()}`
+        : (verdict.mode === "paused" ? words.pausedRefusal : words.offRefusal)(this.refusalPlace(verdict)),
     });
   }
 
@@ -1639,7 +1723,7 @@ export class McpServer {
     if (value !== "off" && value !== "on") {
       return this.refuse("scope", "updates-unusable", { detail: "`updates` takes off or on." });
     }
-    if (this.desktop && this.callAs === null ? this.storeObserver : this.observer) return this.standDown("scope");
+    if (this.scopeShut()) return this.standDown("scope");
     const store = this.counterpart.store;
     if (value === "off") store.setMeta(UPDATE_OFF_KEY, "off");
     else store.updateMeta(UPDATE_OFF_KEY, (current) => (current === undefined ? undefined : null));
@@ -1692,10 +1776,15 @@ export class McpServer {
           scope: this.scope,
           mode: verdict.mode,
           stance: stanceOfMode(verdict.mode),
-          ...(verdict.matched === null ? {} : { setBy: verdict.matched }),
-          ...(verdict.entry?.since === undefined ? {} : { since: verdict.entry.since }),
-          ...(verdict.entry?.note === undefined ? {} : { note: verdict.entry.note }),
-          ...(verdict.mode === "paused" ? { resumesTo: resumeTarget(verdict.entry) } : {}),
+          // With no project open the entry is one for every folder inside: only what holds here is said.
+          ...(verdict.matched === null || this.noProjectOpen()
+            ? {}
+            : {
+                setBy: verdict.matched,
+                ...(verdict.entry?.since === undefined ? {} : { since: verdict.entry.since }),
+                ...(verdict.entry?.note === undefined ? {} : { note: verdict.entry.note }),
+                ...(verdict.mode === "paused" ? { resumesTo: resumeTarget(verdict.entry) } : {}),
+              }),
           ...registry,
           // Counterparts' daily update check (U1b), on or off, for "are you checking?".
           ...(this.host === CLAUDE_AI_HOST ? {} : { updates: this.updateCheckSwitch() === "none" ? "on" : "off" }),
@@ -1706,7 +1795,7 @@ export class McpServer {
           ...(read === null || read.refused.length === 0
             ? {}
             : { registryRefused: read.refused.map((r) => `${r.key} (${r.detail})`) }),
-          detail: verdict.mode === "unset" ? words.scopeReadUnset : words.scopeReadSet,
+          detail: this.noProjectOpen() ? `${LOCAL_APP_NO_FOLDER}${this.noProjectBackOn()}` : verdict.mode === "unset" ? words.scopeReadUnset : words.scopeReadSet,
         },
         false,
       );
@@ -1725,12 +1814,17 @@ export class McpServer {
     // own server stands: its directory's `observer` locks this door too, as it
     // does in Claude Code (review of #309) — Desktop's exemption is for
     // `claude-desktop:`'s own entry only.
-    if (this.desktop && this.callAs === null ? this.storeObserver : this.observer) return this.standDown("scope");
+    if (this.scopeShut()) return this.standDown("scope");
     if (file === null) {
       return this.refuse("scope", "no-registry", {
         detail:
           "This server was launched without a scope registry to write, so it can only read. Use `counterparts scope <path> --on|--observer|--off` instead.",
       });
+    }
+    // With no project open, the one change taken is undoing that very folder's own `off` or pause.
+    if (this.noProjectOpen()) {
+      const back = this.noProjectBackOn();
+      if (back === "" || (mode !== "on" && mode !== "resume")) return this.refuse("scope", "no-folder", { detail: `Nothing was changed. ${LOCAL_APP_NO_FOLDER}${back}` });
     }
     if (read !== null && read.error !== null) {
       return this.refuse("scope", "registry-unreadable", {
@@ -1871,14 +1965,17 @@ export class McpServer {
         }
       }
       const name = this.counterpart.ownerDisplayName();
+      const configPath = this.lifecycleOpts.configPath;
+      const home = memoryHomeWords(this.counterpart.store.dir, configPath);
       const script = meetingInstructions({
         name,
-        uninstall: uninstallRouteWords(this.install, this.desktop),
-        home: memoryHomeWords(this.counterpart.store.dir, this.lifecycleOpts.configPath),
+        uninstall: this.host === LOCAL_APP_HOST ? localAppUninstallWords(configPath !== undefined && existsSync(configPath), home) : uninstallRouteWords(this.install, this.desktop),
+        home,
         dreaming: this.counterpart.dreams.setting(),
         folders: this.meetAsksWhere(),
         plugin: this.install === "plugin" && !this.desktop,
         web: this.host === CLAUDE_AI_HOST,
+        ...(this.host === LOCAL_APP_HOST ? { otherApp: true } : {}),
         state,
         repeat,
       });
@@ -2029,7 +2126,7 @@ export class McpServer {
    */
   private meetAsksWhere(): boolean {
     const file = this.scopesFile;
-    if (file === null || isPseudoScope(this.scope)) return false;
+    if (file === null || isPseudoScope(this.scope) || this.noProjectOpen()) return false;
     try {
       const read = readScopes(file);
       return read.error === null && read.refused.length === 0 && (read.registry === null || Object.keys(read.registry.scopes).length === 0);
@@ -2042,7 +2139,7 @@ export class McpServer {
   private meetWhere(answer: string, done: (extra: Record<string, unknown>) => ToolResult): ToolResult {
     if (answer !== "every" && answer !== "this") return this.refuse("meet", "where-unknown", { detail: 'answer is "every" or "this".' });
     const file = this.scopesFile;
-    if (file === null || isPseudoScope(this.scope)) {
+    if (file === null || isPseudoScope(this.scope) || this.noProjectOpen()) {
       return this.refuse("meet", "no-folder", { detail: "There is no folder setting to write here; skip this question." });
     }
     const read = readScopes(file);
@@ -3663,12 +3760,13 @@ export class McpServer {
 
   /**
    * Is `recall`'s `transcripts` mode offered here (P8 lane S)? Only when the
-   * entry point handed in a wiring, to a Claude Code client (never Desktop,
-   * claude.ai or Codex, whose host this server may become at `initialize`),
-   * and never under observer.
+   * entry point handed in a wiring, to a Claude Code client or another local
+   * app in a folder (as such an app had it before it was a host of its own;
+   * never Desktop, claude.ai or Codex, whose host this server may become at
+   * `initialize`), and never under observer.
    */
   private transcriptsOffered(): boolean {
-    return this.transcripts !== null && this.host === DEFAULT_HOST && !this.observer;
+    return this.transcripts !== null && (this.host === DEFAULT_HOST || this.host === LOCAL_APP_HOST) && !this.observer;
   }
 
   /**
@@ -4824,6 +4922,14 @@ export class McpServer {
     const lc = this.lifecycle();
     const store = this.counterpart.store;
     const now = this.nowFn();
+    // THE FIRST CHAT ON A STORE THE STDIO SERVER MADE (2026-12-26): begun here, before anything reads it.
+    if (!night) {
+      try {
+        beginServerMade(store);
+      } catch {
+        /* no offer, never no wake */
+      }
+    }
     // WHO READS THIS WAKE (the putty's review, 2026-11-13): the host's word
     // (`CLAUDE_CODE_SESSION_ATTENDED`) when it gives one; with none, a chat a
     // person opened, since this tool is only a chat host's. Not attended, the
@@ -4838,6 +4944,7 @@ export class McpServer {
       ...(nobody ? { attended: false } : {}),
     };
     lc.noteSession("start", input);
+    this.woken.add(input.sessionId);
     // The first meeting's marker rides in the wake's head tag (2026-10-20,
     // ONE TAG), as a Claude Code session start carries it.
     // A host that runs its own nights (`nights: "host"`) has no use for handoffs:
@@ -4851,7 +4958,20 @@ export class McpServer {
       const caught = this.counterpart.catchUpWake(input.at, this.keepsWakeFresh);
       if (caught !== null) this.emit(caught.triggers.includes("day") ? "mcp.wake.day-caught-up" : "mcp.wake.caught-up", undefined, { reason: caught.reason, bytes: caught.bytes });
     }
-    const woke = lc.composeWake(composeInput, this.lifecycleOpts.config?.injectionBudgetBytes, () => [lc.onboardingMarker(input)]);
+    // ANOTHER LOCAL APP'S CHAT IS IN A FOLDER, so its wake is put together for that folder at the start, as Claude
+    // Code's is. That takes a ceiling, and with none configured the published bundle would come as it is: every
+    // folder's open items (a chat host with one shared place has nothing to keep apart). The published one's own
+    // ceiling first: under another the core declines to assemble. And where it still declined (a bundle an older
+    // build published, or one with no ceiling), the plain line stands in, never the bundle of every folder.
+    const ownFolder = this.host === LOCAL_APP_HOST;
+    const set = this.lifecycleOpts.config?.injectionBudgetBytes;
+    const budget = ownFolder ? (wakeShown(store)?.ceiling ?? set ?? CLAUDE_CODE_BUDGET_BYTES) : set;
+    let woke = lc.composeWake(composeInput, budget, () => [lc.onboardingMarker(input)]);
+    if (ownFolder && woke.reason !== "absent" && woke.shape?.assembled !== true) woke = { ...woke, text: LOCAL_APP_NO_BRIEFING, tagged: false };
+    // Said in the lead of a chat on a store the stdio server made, until a memory is in it; then no other line says so.
+    const fresh = newMemoryLine(store);
+    const plainer = fresh !== null ? "" : ownFolder ? LOCAL_APP_NO_BRIEFING : BOOTSTRAP;
+    const wokeText = woke.reason === "absent" ? woke.text.replace(BOOTSTRAP, () => plainer) : woke.text;
     const stillOpenShown = (): void => lc.noteStillOpenShownFor(input, woke);
     const cardsShown = (): void => lc.noteStartCardsFor(input, woke);
     if (defer) commits.push(stillOpenShown, cardsShown);
@@ -4890,7 +5010,7 @@ export class McpServer {
     const head = `Counterparts session for this chat: ${input.sessionId}. Pass session: ${input.sessionId} on session_end, chapter, dream and reflect in this chat.`;
     // Or, when the wake has no head tag, as one tag in front of it (`tagLead`).
     const tags = tagLead(woke.tags ?? [lc.onboardingMarker(input)], woke.text, woke.tagged === true);
-    const lead = [lc.nowLine(), ...(ONE_TAG_LINE ? [] : [tags.trimEnd()]), ...told.map((r) => plainContextLine(r))].join("\n");
+    const lead = [lc.nowLine(), ...(fresh === null ? [] : [fresh]), ...(ONE_TAG_LINE ? [] : [tags.trimEnd()]), ...told.map((r) => plainContextLine(r))].join("\n");
     // THE FIRST MEETING'S LINE (2026-10-11): the same offer, or the second
     // session's memory, a Claude Code session start carries. A tool result is
     // certain delivery, so it is committed here.
@@ -4939,9 +5059,9 @@ export class McpServer {
       : [
           head,
           ...(share === null ? [] : [share]),
-          `${lead}\n${ONE_TAG_LINE ? tags : ""}${woke.text}`.trimEnd(),
+          `${lead}\n${ONE_TAG_LINE ? tags : ""}${wokeText}`.trimEnd(),
           ...(notices.length === 0 ? [] : [notices.join("\n")]),
-          ...(dream === null ? [] : [`${dream}\n${chatWordsFor(this.host).dreamNote}`]),
+          ...(dream === null ? [] : [`${dream}\n${chatWordsFor(this.host).dreamNote}`.trimEnd()]),
           ...(meet === null ? [] : [meet.text]),
         ].join("\n\n");
     // Another chat host's shape has no fit of its own (no door carries it today): cut on a line, holding no mark.
@@ -4949,7 +5069,8 @@ export class McpServer {
     if (cutHere) commits.length = 0;
     const body = cutHere && fitBytes !== undefined ? cutToFit(composed, fitBytes) : composed;
     // Deferred: no write-up pointer (delivering it is its mark); a later `wake` gives it.
-    const pointer = defer || code
+    // Nor another local app's: the stretch it would point at is a Claude Code session's in the same folder.
+    const pointer = defer || code || this.host === LOCAL_APP_HOST
       ? ""
       : lc.deliverWriteUpAsk(input, Buffer.byteLength(body, "utf8"), {
           limit: ADAPTER_TUNABLES.TOOL_RESULT_CHARS,
@@ -5001,6 +5122,7 @@ export class McpServer {
   private wakeSharePending(input: SessionInput): boolean {
     if (this.observer) return false;
     try {
+      if (this.shareIsClaudes()) return false;
       const pending = this.counterpart.reflections.pendingShare({ session: input.sessionId });
       if (pending === null) return false;
       const record = pending.session === null ? null : readSession(this.registryDir, pending.session);
@@ -5008,6 +5130,11 @@ export class McpServer {
     } catch {
       return false;
     }
+  }
+
+  /** Another local app where Claude has been lately: the night, and so its share, is Claude's to tell. */
+  private shareIsClaudes(): boolean {
+    return this.host === LOCAL_APP_HOST && this.claudeWasHereLately();
   }
 
   /**
@@ -5019,10 +5146,17 @@ export class McpServer {
    * session that reflected keeps its share to tell. Claude Code's own carry is
    * its prompt hook's (`hooks.ts#dreamLines`), by the same rule. A tool result
    * is certain delivery, so the claim is safe here. Never throws.
+   *
+   * ANOTHER LOCAL APP takes one only where Claude has not been lately, as
+   * with the night's offer; otherwise it stays unclaimed, for Claude to tell.
    */
   private wakeShareLine(input: SessionInput): string | null {
     if (this.observer) return null;
     try {
+      if (this.shareIsClaudes()) {
+        this.emit("mcp.wake.share", input.sessionId, { carried: false, reason: "claudes" });
+        return null;
+      }
       const reflections = this.counterpart.reflections;
       const pending = reflections.pendingShare({ session: input.sessionId });
       if (pending === null) return null;
@@ -5120,6 +5254,13 @@ export class McpServer {
     if (this.observer || input.at === undefined) return null;
     try {
       const dreams = this.counterpart.dreams;
+      // ANOTHER LOCAL APP TAKES NO NIGHT THAT IS CLAUDE'S (2026-12-26): it asks only on "ask" (on "auto", not even
+      // when the headless run could not start) and only where Claude has not been lately. Unclaimed, so the day's
+      // question still reaches a Claude Code or Claude Desktop session. Asked for in words, the night runs.
+      if (this.host === LOCAL_APP_HOST && (dreams.setting() === "auto" || this.claudeWasHereLately())) {
+        this.emit("mcp.wake.dream", undefined, { left: "claude" });
+        return null;
+      }
       const offer = dreams.offer({ at: input.at, session: input.sessionId });
       if (offer === null) return null;
       if (offer.headless) {
@@ -5128,10 +5269,23 @@ export class McpServer {
       }
       if (!dreams.claimOffer(offer)) return null;
       this.emit("mcp.wake.dream", undefined, { told: true, state: offer.state });
+      if (this.host === LOCAL_APP_HOST) return localAppDreamLine({ session: input.sessionId, reflects: offer.reflects, who: this.counterpart.ownerDisplayName() ?? "the person" });
       return offer.context;
     } catch {
       return null;
     }
+  }
+
+  /** Did a person use this store from Claude Code or Claude Desktop in the last 7 days? (The registry keeps a record that long.) */
+  private claudeWasHereLately(): boolean {
+    const since = this.nowFn() - SESSION_PRUNE_MS;
+    return listSessions(this.registryDir).some(
+      (r) =>
+        [DEFAULT_HOST, DESKTOP_HOST].includes(hostOf(r)) &&
+        Math.max(r.lastBoundaryAt, r.endedAt ?? 0) >= since &&
+        !r.sessionId.startsWith(NIGHT_RUNNER_PREFIX) &&
+        !NON_INTERACTIVE_ENTRYPOINTS.has(r.entrypoint ?? ""),
+    );
   }
 
   /**
@@ -5612,8 +5766,16 @@ export class McpServer {
   private corroborate(claimed: string): boolean {
     const record = readSession(this.registryDir, claimed);
     if (record === null) return false;
-    if (!isLive(record, this.nowFn(), this.sessionTtlMs)) return false;
+    if (!isLive(record, this.nowFn(), this.sessionTtlMs) || !this.mayBeMine(record)) return false;
     return sameScope(record.scope, this.scope);
+  }
+
+  /**
+   * ANOTHER LOCAL APP AND CLAUDE CODE CAN SHARE A FOLDER (2026-12-26), so the folder no longer tells their sessions
+   * apart: an app's server takes only an app's session, and every other server never takes one.
+   */
+  private mayBeMine(record: SessionRecord): boolean {
+    return (hostOf(record) === LOCAL_APP_HOST) === (this.host === LOCAL_APP_HOST);
   }
 
   private pageWriterMark(
@@ -5692,7 +5854,7 @@ export class McpServer {
     }
 
     const record = readSession(this.registryDir, claimed);
-    if (record === null) {
+    if (record === null || !this.mayBeMine(record)) {
       this.emit("mcp.session.unbound", undefined, { reason: "unknown" });
       return this.refuse(tool, "session-unknown", {
         detail:
