@@ -476,7 +476,8 @@ actually wrote (chapter), the written self page or the version a write to it pro
     And a store this stdio server made by itself (an app that found it in a registry, no
     `counterparts install`) is marked at its first open (`onboarding.ts#markServerMade`); the
     first chat to wake on it while it holds no memory begins it (`beginServerMade`): the first
-    meeting is offered, on one day only, and the starter memories are planted. No mark, no
+    meeting is offered, on one day only, and the starter memories are planted, in words true
+    where nothing was installed (`told.ts#SERVER_MADE_WORDS`). No mark, no
     change: a store a hook, `init`, the remote door or an earlier build made still reads the
     meeting `done`.
     (Measured 2026-10-01: that holds for the Code tab's OWN server, but the counterparts

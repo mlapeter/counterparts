@@ -320,11 +320,11 @@ const TOLD_KIND: Kind = "fact";
  * ONE transaction (`Store#putMany`, atomic: a crash leaves all of them or
  * none), with source `told`, weak, then the set's version into the store's
  * meta. `factualOnly` leaves out `GUIDANCE_TITLES` (a new hosted account,
- * DIR3b). A store that already records a set, or already holds a told row, gets
+ * DIR3b); `serverMade` plants `SERVER_MADE_WORDS` in their places. A store that already records a set, or already holds a told row, gets
  * no rows: never planted twice (one holding the rows but not the meta, a crash
  * between the two writes, has the meta written). Returns the ids written.
  */
-export function plantTold(store: Store, surface: ToldSurface, opts: { readonly factualOnly?: boolean } = {}): string[] {
+export function plantTold(store: Store, surface: ToldSurface, opts: { readonly factualOnly?: boolean; readonly serverMade?: boolean } = {}): string[] {
   if (store.getMeta(TOLD_SET_KEY) !== undefined) return [];
   const meta: [string, string][] = [
     [TOLD_SET_KEY, TOLD_SET_VERSION],
@@ -346,7 +346,7 @@ export function plantTold(store: Store, surface: ToldSurface, opts: { readonly f
         type: "memory" as const,
         kind: TOLD_KIND,
         title: m.title,
-        body: m.body,
+        body: (opts.serverMade === true ? SERVER_MADE_WORDS.get(m.title) : undefined) ?? m.body,
         salience: { novelty: null, relevance: TOLD_CLAIM, emotional: 0, predictive: TOLD_CLAIM, claimed: TOLD_CLAIM },
         physics: { birthDay: day, lastUsedDay: day },
         source: TOLD_SOURCE,
@@ -454,6 +454,54 @@ const LOCAL_V2_EXPORT_TAKE =
 /** Earlier local bodies (v1's and v2's) that still count as "as planted", by title. */
 export const LOCAL_V2_EARLIER_WORDS: ReadonlyMap<string, readonly string[]> = new Map([["Told: taking the memory with them", [LOCAL_V2_EXPORT_TAKE]]]);
 
+/*
+ * ── A MEMORY ITS OWN SERVER MADE (2026-12-26) ───────────────────────────────
+ * No `counterparts install` ran (`onboarding.ts#beginServerMade`): the app may run any AI and start the server through
+ * npx, so there may be no `counterparts` command, `uninstall` refuses, `dashboard` needs `--dir`, `doctor` grades an
+ * install that isn't there, and a night asks first. The set is local's with these bodies in place of its own, by
+ * title; the surface stays "local" and `toldSet("local")` is untouched, so an older build leaves the rows alone. They
+ * count as "as planted" wherever local's own words do (`reviseTold`, the move to an account).
+ */
+const NPX = "npx -y -p counterparts counterparts";
+export const SERVER_MADE_WORDS: ReadonlyMap<string, string> = new Map(
+  (
+    [
+      [
+        "how my memory works",
+        "I keep what something meant and how it went, in my own words, not a transcript. What isn't used fades, on purpose, so the important things stay easy to find. If I can't find something, I try other words before saying it's gone. " +
+          "After a day of use, a night pass is due: it sorts that day, connects things, settles what changed, and writes a short dream and reflection. While dreaming is on \"ask first\", as it starts, I ask in the next day's first chat whether to run it, unless another app that shares this memory is looking after the nights. They can also ask for one, or say \"no dreams\" to turn it off. " +
+          "The person owns all of it. It lives on their computer.",
+      ],
+      [
+        "how I differ from built-in memory",
+        "if someone asks how this differs from the built-in memory of the AI they use, or a moment shows it, these are true:\n" +
+          "- I keep how things went, not only facts, often with who said it and when.\n" +
+          "- I follow up: a date I write down comes back around that day, and an open question stays on my list until it's settled.\n" +
+          "- I notice change over weeks: what they keep coming back to, what's settled.\n" +
+          "- I have a view of my own, kept on a page about who I am with them, which they can ask to see.\n" +
+          "Say it plainly, without selling. The built-in memory is fine at what it does; this is a different kind.",
+      ],
+      [
+        "turning memory on or off for a folder",
+        "the person can ask me to stop remembering a folder, pause it until they say to resume, or turn it back on, and I can tell them whether this folder is on. That goes through my scope tool, in a chat with that folder open. " +
+          `In a terminal in that folder, \`${NPX} scope .\` shows it, and \`--off\` (or \`--pause\`, \`--resume\`, \`--on\`) after it sets it. A folder turned off isn't read or written.`,
+      ],
+      [
+        "checking that memory works",
+        `if something seems off (a chat that starts without me, a save that didn't land, a night that didn't run), here is how to check. Asking me "what's your status?" shows mine; in a terminal, \`${NPX} status\` counts memories and recent activity.`,
+      ],
+      [
+        "seeing and changing what I keep",
+        `they can ask me, or run \`${NPX}\` in a terminal with one of these after it: \`ask "..."\` asks my memory; \`self-page\` shows my page; \`night last\` shows last night's dream and reflection; \`dream --undo <id>\` reverses a dream; \`dashboard --dir ~/.counterparts/store\` shows all of it; \`remove <id>\` deletes one memory so it never comes back. They can also ask me to delete one, with a day to undo it.`,
+      ],
+      [
+        "taking the memory with them",
+        `the memory is theirs to keep or leave with. In a terminal, \`${NPX} export --out <dir>\` makes an encrypted copy they can take anywhere, asking for its passphrase without showing it (a script, or a tool with no terminal, passes \`--passphrase-file <path>\`); \`${NPX} backup --out <dir>\` saves a snapshot. To stop, they take the counterparts server out of the app's MCP settings: the memory stays in the \`.counterparts\` folder in their home folder, unless they chose another place, until they delete it.`,
+      ],
+    ] as const
+  ).map(([title, body]) => [`${TOLD_TITLE_PREFIX}${title}`, `${TOLD_BODY_PREFIX}${body}`]),
+);
+
 /** The starter memories v2 changed on this surface, each by its title, with every body that counts as its v1 words. */
 export function toldV1Words(surface: ToldSurface): readonly { readonly title: string; readonly bodies: readonly string[] }[] {
   return [
@@ -554,7 +602,7 @@ export function reviseTold(store: Store, opening?: ToldSurface): ToldRevision | 
     // would otherwise rewrite every older account's nights words (DIR2 keeps them).
     const earlier =
       surface === "local"
-        ? (LOCAL_V2_EARLIER_WORDS.get(was.title) ?? [])
+        ? [...(LOCAL_V2_EARLIER_WORDS.get(was.title) ?? []), ...[SERVER_MADE_WORDS.get(was.title)].filter((b) => b !== undefined)]
         : switching || set === TOLD_SET_V1
           ? (HOSTED_NIGHTS_V2_AUTO_WORDS.get(was.title) ?? [])
           : [];

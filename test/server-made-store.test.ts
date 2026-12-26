@@ -9,12 +9,13 @@
  * Claude Code markers this suite may itself run under are passed on.
  */
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { MEET_LINE_OPEN, ONBOARDING_MEET_KEY, ONBOARDING_OFFERED_KEY, ONBOARDING_SERVER_MADE_KEY, lastOffer, meetState, serverMade } from "../src/core/onboarding.js";
+import { LOCAL_APP_RETENTION_LINE, MEET_LINE_OPEN, ONBOARDING_MEET_KEY, ONBOARDING_OFFERED_KEY, ONBOARDING_SERVER_MADE_KEY, RETENTION_LINE, lastOffer, meetState, serverMade } from "../src/core/onboarding.js";
 import { BOOTSTRAP } from "../src/core/self/index.js";
 import { Store } from "../src/core/store/index.js";
-import { toldSet } from "../src/core/told.js";
+import { SERVER_MADE_WORDS, TOLD_SURFACE_KEY, plantTold, reviseTold, toldSet } from "../src/core/told.js";
 import { Machine } from "./fixtures/app-door.js";
 
 const VSCODE = "Visual Studio Code";
@@ -126,4 +127,84 @@ test("a store `counterparts install` made keeps its own offer: the installed wor
   expect(first).toContain("They installed a memory plugin to be known.");
   inStore((s) => s.setMeta(ONBOARDING_OFFERED_KEY, JSON.stringify({ ...lastOffer(s), on: "2026-01-02", session: "earlier" })));
   expect((await app.wake()).text).toContain("On an earlier day you offered the person a first meeting");
+}, 60_000);
+
+const TERMINAL = "npx -y -p counterparts counterparts";
+const told = (s: Store): { title: string; body: string }[] => s.toldIds().map((id) => ({ title: String(s.row(id)!.title), body: s.row(id)!.body }));
+
+test("its starter notes are true for an app on its own: the night asks first, no bare command, no one AI's memory", async () => {
+  const wake = (await (await on.open(VSCODE)).wake()).text;
+  expect(wake).toContain(MEET_LINE_OPEN);
+  const rows = inStore(told);
+  expect(rows.map((r) => r.title).sort()).toEqual(toldSet("local").map((m) => m.title).sort());
+  for (const [title, body] of SERVER_MADE_WORDS) expect(rows.find((r) => r.title === title)?.body).toBe(body);
+  const all = rows.map((r) => r.body).join("\n");
+  expect(all).not.toMatch(/Claude|in the background|counterparts (doctor|uninstall)/);
+  // Every command a person might type starts with npx.
+  for (const line of all.match(/`counterparts [^`]*`/g) ?? []) throw new Error(`a bare command: ${line}`);
+  expect(all).toContain('While dreaming is on "ask first"');
+}, 60_000);
+
+test("every command those notes name runs there, with nothing installed; a folder turned off in the terminal is off in the app", async () => {
+  // The default place, in this test's own empty home: nothing is named, as for a person who only added the server.
+  expect(on.env["HOME"]).toBe(on.home);
+  const { COUNTERPARTS_CONFIG: _c, COUNTERPARTS_REQUIRE_EXPLICIT_DIR: _d, ...bare } = on.env;
+  const store = join(on.home, ".counterparts", "store");
+  const folder = on.folder("project");
+  const seed = Bun.spawn([process.execPath, join(import.meta.dir, "..", "src", "adapters", "mcp", "bin", "serve.ts")], { cwd: folder, env: bare, stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+  const ask = [
+    { id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: VSCODE, version: "1" } } },
+    { id: 2, method: "tools/call", params: { name: "wake", arguments: {} } },
+    { id: 3, method: "tools/call", params: { name: "remember", arguments: { text: "Juniper keeps a red paper kite in the hall closet." } } },
+  ];
+  seed.stdin.write(ask.map((m) => `${JSON.stringify({ jsonrpc: "2.0", ...m })}\n`).join(""));
+  await seed.stdin.end();
+  await seed.exited;
+  expect(existsSync(join(store, "counterparts.sqlite"))).toBe(true);
+  const cli = (...args: string[]): { code: number; out: string } => {
+    const p = Bun.spawnSync([process.execPath, join(import.meta.dir, "..", "src", "adapters", "cli", "bin", "counterparts.ts"), ...args], { cwd: folder, env: bare, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    return { code: p.exitCode, out: p.stdout.toString() + p.stderr.toString() };
+  };
+  const pass = join(on.root, "pass");
+  await Bun.write(pass, "a kite needs a tail");
+  const named = [["status"], ["ask", "kite"], ["self-page"], ["night", "last"], ["scope", "."], ["export", "--out", on.folder("out"), "--passphrase-file", pass], ["backup", "--out", on.folder("kept")], ["scope", ".", "--off"]];
+  for (const args of named) expect({ args, code: cli(...args).code }).toEqual({ args, code: 0 });
+  expect(cli("ask", "kite").out).toContain("red paper kite");
+  // These need a real id; what matters is that they open this memory rather than ask for an install.
+  for (const args of [["remove", "mem_none"], ["dream", "--undo", "drm_none"]]) expect(cli(...args).out).not.toContain("no configuration");
+  // Off in the terminal is off in the app.
+  const again = Bun.spawn([process.execPath, join(import.meta.dir, "..", "src", "adapters", "mcp", "bin", "serve.ts")], { cwd: folder, env: bare, stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+  again.stdin.write(ask.slice(0, 2).map((m) => `${JSON.stringify({ jsonrpc: "2.0", ...m })}\n`).join(""));
+  await again.stdin.end();
+  expect(await new Response(again.stdout).text()).toContain("scope-off");
+}, 90_000);
+
+test("moved to an account, or read by a later set, these notes count as planted, never as the person's words", () => {
+  inStore((s) => {
+    s.advanceClock("2026-12-26");
+    plantTold(s, "local", { serverMade: true });
+    expect(s.getMeta(TOLD_SURFACE_KEY)).toBe("local");
+    // The same set and surface: nothing is re-worded.
+    expect(reviseTold(s)).toBeNull();
+    expect(reviseTold(s, "hosted")).toMatchObject({ kept: 0, failed: 0 });
+    expect(told(s).map((r) => r.body).sort()).toEqual(toldSet("hosted").map((m) => m.body).sort());
+  });
+});
+
+test("the meeting says exactly what this app's memory keeps: no conversation, and a note's wording beside it for a while", async () => {
+  const app = await on.open(VSCODE);
+  const { session } = await app.wake();
+  const script = String((await app.call("meet", { session }))["script"]);
+  expect(script).toContain(LOCAL_APP_RETENTION_LINE);
+  expect(script).not.toContain(RETENTION_LINE);
+  // What the line rests on: a note and a refused one are in the separate file; a chapter, a handoff and a question are not.
+  await app.call("remember", { session, text: "Juniper keeps a red paper kite in the hall closet." });
+  expect((await app.call("remember", { session, text: "ZQREFUSED" }))["stored"]).toBe(false);
+  await app.call("recall", { session, mode: "facts", question: "where is the ZQASKED kite" });
+  await app.call("chapter", { session, text: "We talked about ZQCHAPTER string." });
+  await app.call("session_end", { session, memories: [{ text: "Juniper likes ZQENDED string best." }], handoff: "ZQHANDOFF: cut the tail next." });
+  const spans = join(on.store, "spans");
+  const kept = (readdirSync(spans, { recursive: true }) as string[]).filter((f) => f.endsWith(".jsonl")).map((f) => readFileSync(join(spans, f), "utf8")).join("\n");
+  for (const there of ["red paper kite", "ZQREFUSED"]) expect(kept).toContain(there);
+  expect(kept).not.toMatch(/ZQASKED|ZQCHAPTER|ZQENDED|ZQHANDOFF/);
 }, 60_000);
