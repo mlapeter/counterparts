@@ -490,15 +490,14 @@ export function recordMentions(store: Store, id: string, m: Mentions, now: numbe
 export function recheckEarlierHandoffs(store: Store, now: number): void {
   try {
     const denied = new Set(store.deniedIds());
-    const earlier = store.earlierHandoffs().filter((e) => !denied.has(e.id));
-    if (earlier.length === 0) return;
-    for (const i of readMentionItems(store)) {
-      if (!denied.has(i.id)) continue;
+    const items = readMentionItems(store).filter((i) => denied.has(i.id));
+    if (items.length === 0) return;
+    const earlier = store.earlierHandoffs().flatMap((e) => (denied.has(e.id) ? [] : [{ ...e, prose: store.readProse(e.id) }]));
+    for (const i of items) {
       const known = new Set([...i.page, ...i.days, ...[i.summaries, i.handoffs, i.chapters].flatMap((m) => Object.values(m).flat())]);
       const handoffs = earlier.flatMap((e) => {
-        const prose = store.readProse(e.id);
-        const keys = keysIn(prose.body, (s) => known.has(claimKey(s)) || s.includes(i.id));
-        const scope = prose.meta[HANDOFF_META_SCOPE];
+        const keys = keysIn(e.prose.body, (s) => known.has(claimKey(s)) || s.includes(i.id));
+        const scope = e.prose.meta[HANDOFF_META_SCOPE];
         return keys.length === 0 ? [] : [{ id: e.id, scope: typeof scope === "string" ? scope : "", keys, of: e.of }];
       });
       if (handoffs.length > 0) recordMentions(store, i.id, { ...NO_MENTIONS, handoffs }, now);

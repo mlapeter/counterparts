@@ -23,7 +23,8 @@ import type { DashboardSource } from "../src/adapters/dashboard/index.js";
 import { healthView, memoryDetail, memoryListView, memoryWords, overviewView } from "../src/adapters/dashboard/web/views.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
-import { MENTIONS_KEY } from "../src/core/self/mentions.js";
+import { closedToNight } from "../src/core/dream/slices.js";
+import { MENTIONS_KEY, findMentions } from "../src/core/self/mentions.js";
 import { WAKE_SHAPE_KEY } from "../src/core/self/tunables.js";
 import { DEFAULT_RETENTION_DAYS } from "../src/core/store/operational.js";
 import { REMOVAL_HOLD_MS } from "../src/core/store/index.js";
@@ -356,6 +357,69 @@ describe("a delete reaches the earlier versions", () => {
     const other = String((await s.call("remember", { text: "The boat shed key hangs behind the door.", title: "Shed key" })).structuredContent["id"]);
     ownerRemoval(cp.store, { targetId: other, actor: "owner", reason: "asked", requestedAt: clock });
     expect(cp.store.row(kept)?.body).toBe("");
+  });
+
+  const remove = async (s: McpServer, id: string): Promise<Record<string, unknown>> => {
+    await s.call("recall", { ids: [id] });
+    return (await s.call("remember", { remove: { id } })).structuredContent["remove"] as Record<string, unknown>;
+  };
+  const erase = (targetId: string): void => {
+    expect(ownerRemoval(cp.store, { targetId, actor: "owner", reason: "asked", requestedAt: clock }).unchased).toEqual([]);
+  };
+  const records = (id: string): number => cp.store.removalRecord(id).length;
+
+  test("one earlier version erased, or the whole handoff on a hold or erased: the session's next one is written all the same", async () => {
+    const s = as("sess_skiff");
+    const id = String((await handoff(s, FIRST))["id"]);
+    await handoff(s, SECOND);
+    erase(cp.store.earlierHandoffs(id)[0]?.id as string);
+    expect(await handoff(s, THIRD)).toMatchObject({ written: true, id });
+    expect((await remove(s, id))["ok"]).toBe(true);
+    const fresh = await handoff(s, "The skiff is moored; check the rope on Monday.");
+    expect(fresh["written"]).toBe(true);
+    expect(fresh["id"]).not.toBe(id);
+    clock += REMOVAL_HOLD_MS + 60_000;
+    sweepHeldRemovals(cp.store, { now: clock });
+    expect((await handoff(s, "The rope is checked; the mooring holds."))["written"]).toBe(true);
+    expect(cp.store.earlierHandoffs(String(fresh["id"]))).toHaveLength(1);
+  });
+
+  test("one handoff held, then erased: a memory another handoff mentions is still found and cut in its earlier version, and a closed folder's stays closed", async () => {
+    const s = as("sess_skiff");
+    const w = await mentioned(s);
+    await handoff(s, `${w.cite} The hull is sanded.`);
+    // Written after, so it is read first.
+    const gone = as("sess_oars");
+    const id = String((await handoff(gone, FIRST))["id"]);
+    await handoff(gone, SECOND);
+    const kept = cp.store.earlierHandoffs(w.id)[0]?.id as string;
+    const shut = (): boolean => closedToNight(cp.store, () => false).has(kept);
+    expect(shut()).toBe(true);
+    await remove(gone, id);
+    expect(shut()).toBe(true);
+    const look = (): unknown => findMentions(cp.store, w.mem, null, null).handoffs.map((h) => h.id).sort();
+    expect(look()).toEqual([w.id, kept].sort());
+    clock += REMOVAL_HOLD_MS + 60_000;
+    sweepHeldRemovals(cp.store, { now: clock });
+    expect(shut()).toBe(true);
+    expect(look()).toEqual([w.id, kept].sort());
+    const out = await remove(s, w.mem);
+    expect((out["alsoMentioned"] as { handoffs: unknown[] }).handoffs).toHaveLength(1);
+    expect(cp.cutMentions({ ids: [w.mem], by: "owner", night: false }).handoffs).toBe(1);
+    expect(cp.store.readProse(kept).body).toBe("Then sand the hull.");
+  });
+
+  test("an erased one is erased once: a later erase of something else adds no record to it, and its handoff's id is all it keeps", async () => {
+    const s = as("sess_skiff");
+    const id = String((await handoff(s, FIRST))["id"]);
+    await handoff(s, SECOND);
+    const kept = cp.store.earlierHandoffs(id)[0]?.id as string;
+    erase(id);
+    const had = records(kept);
+    expect(had).toBeGreaterThan(0);
+    erase(String((await s.call("remember", { text: "The boat shed key hangs behind the door.", title: "Shed key" })).structuredContent["id"]));
+    expect(records(kept)).toBe(had);
+    expect(cp.store.faultedIds()).toEqual([]);
   });
 });
 

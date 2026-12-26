@@ -784,8 +784,10 @@ export function closedToNight(store: Store, on: FolderOn): ReadonlySet<string> {
   }
   try {
     for (const h of liveHandoffRows(store)) if (shut(h.scope)) closed.add(h.id);
-    // The earlier versions of a closed one are closed with it (2026-12-26).
+    // The earlier versions of a closed one are closed with it (2026-12-26). A deleted one opens for no one.
+    const denied = new Set(store.deniedIds());
     for (const h of store.earlierHandoffs()) {
+      if (denied.has(h.id)) continue;
       const scope: unknown = store.readProse(h.id).meta[HANDOFF_META_SCOPE];
       if (shut(typeof scope === "string" ? scope : "")) closed.add(h.id);
     }

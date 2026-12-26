@@ -195,9 +195,10 @@ export function resolveRef(
  */
 function heldLabel(store: ReadOnlyStore, id: string): string | null {
   try {
-    // A handoff's earlier version is hidden by the handoff's hold.
     const row = store.row(id);
-    const hold = store.holdState((row === undefined ? null : earlierHandoffOf(row)) ?? id);
+    const of = row === undefined ? null : earlierHandoffOf(row);
+    // Its own hold; else, for a handoff's earlier version, the handoff's.
+    const hold = store.holdState(id) ?? (of === null ? null : store.holdState(of));
     if (hold === null) return null;
     if (hold.claims > 0) return ABSENCE.held;
     const when = localClock(hold.at + REMOVAL_HOLD_MS, store.zone());

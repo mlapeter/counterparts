@@ -6097,7 +6097,7 @@ export class Store {
 
   /** `ids`, and the earlier versions of any handoff among them. */
   private withEarlierHandoffs(ids: string[]): string[] {
-    if (ids.length === 0) return ids;
+    if (!ids.some((id) => id.startsWith("sch_"))) return ids;
     const all = new Set(ids);
     for (const e of this.earlierHandoffs()) if (all.has(e.of)) all.add(e.id);
     return all.size === ids.length ? ids : [...all];
