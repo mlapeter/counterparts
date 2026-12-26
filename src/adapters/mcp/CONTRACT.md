@@ -629,6 +629,17 @@ revises it or not. Counted: `holds.hint.shown` (ref the entry) and `holds.hint.r
 rule, a revision within seven lived days). Recall's fact line says `holds until …`, and "(the night
 read that it may have happened, <date>)" once the reflection marked it. `tools/list` is unchanged.
 
+**[M] What an update takes out of view is shown to its writer** (2026-12-23, lightly held; switch
+`remember.SHOW_LEAVING`, off by default; `leaves-view.ts`). When `updates` settled as changed, the
+answer to `remember`, or to a `session_end` entry (three a call at most), carries `leavesView`
+`{from, title?, learned?, text}` and one line, `leavesViewNote`: the old text's sentences whose
+details neither the new text nor another live memory holds, whole, about 500 characters. No model,
+nothing stored, nothing refused. None for corrected, both stand, a held update, one time of a
+repeat, a write-up or a night run; none when the old memory was already replaced or in dispute, is
+closed to this asker, or was made from a removed one. A sentence a corrected or a held-for-deletion
+memory states is left out. One that limits who may be told (`excerpt.ts#limitsSharing`) comes along
+whole, or nothing is shown. Counted without words: `mcp.leaves_view`. `tools/list` is unchanged.
+
 **[M] A day ahead an undated write names is said** (P8 lane P0, 2026-12-06, lightly held;
 `core/date-hint.ts`, `McpServer#dateHintOf`). A stored `remember` or `session_end` entry that
 sent no `eventDate` (nor cleared one), carried none over by revision, and is not `done`, whose

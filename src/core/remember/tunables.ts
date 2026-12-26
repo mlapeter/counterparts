@@ -127,6 +127,15 @@ export const TUNABLES = {
    * a stored one but recall's line.
    */
   HOLDS_UNTIL: false as boolean,
+  /**
+   * WHAT AN UPDATE TAKES OUT OF VIEW (2026-12-23, an experiment, lightly held).
+   * The switch, OFF by default. On: the answer to a `remember` or a
+   * `session_end` entry whose `updates` settled as changed shows the sentences
+   * of the old text that neither the new one nor another live memory states,
+   * and asks the writer to keep what still holds
+   * (the MCP adapter's `leaves-view.ts`). Off: the answers are as before, byte for byte.
+   */
+  SHOW_LEAVING: false as boolean,
 } as const;
 
 /**

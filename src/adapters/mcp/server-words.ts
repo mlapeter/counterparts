@@ -357,6 +357,12 @@ export const MAY_NO_LONGER_HOLD_HINT =
 export const HOLDS_UNTIL_NOTE =
   "settlesWhen without unresolved: kept as what this holds until, not an open item. A later write saying it happened lists it. If it is open, update it with unresolved: true.";
 
+/** Beside what an update took out of view (2026-12-23, `leaves-view.ts`). */
+export const LEAVES_VIEW_NOTE =
+  "The old text just left view, and `leavesView` is in no memory now. If any of it still holds and will matter later, save that now in a short memory of its own (remember, no `updates`); leave what this changed or corrected, and what is over.";
+/** The same, when some of it limits who may be told. */
+export const LEAVES_VIEW_LIMITS_NOTE = `${LEAVES_VIEW_NOTE} Keep who may not be told with it.`;
+
 /** The note on a listed item that was asked of the owner (SO1 step 1b). */
 export function mayCloseAskedNote(owner: string | null): string {
   const who = owner === null || owner.trim() === "" ? "the owner" : owner.trim();

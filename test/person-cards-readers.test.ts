@@ -159,6 +159,7 @@ const READERS: Readonly<Record<string, readonly [number, string]>> = {
   "adapters/fired.ts": [1, "counts"],
   "adapters/mcp/deliberate.ts": [4, "by exact title, which a card fact hasn't; counts"],
   "adapters/mcp/facts.ts": [4, "skips"],
+  "adapters/mcp/leaves-view.ts": [1, "skips"],
   "adapters/mcp/meaning.ts": [5, "skips"],
   "adapters/mcp/server.ts": [2, "skips; the last counts"],
   "adapters/mcp/transcripts.ts": [1, "skips"],
