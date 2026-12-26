@@ -32,7 +32,7 @@ import { ownerNames } from "./sleep/index.js";
 import { isBeliefRow } from "./recall/index.js";
 import { headOf, notCurrent } from "./recall/standing.js";
 import { noteCloseHintTaken } from "./close-hint.js";
-import { dateLeftOnOf, holdsUntilOf, livedOn } from "./types.js";
+import { dateLeftOnOf, doneCarried, holdsUntilOf, livedOn } from "./types.js";
 import { relayHolds, sameMemoryOf } from "./same-links.js";
 import { TUNABLES as REMEMBER_TUNABLES } from "./remember/tunables.js";
 import { namedOtherDays } from "./date-hint.js";
@@ -221,8 +221,9 @@ export async function deposit(
     // 2026-11-10): the same words from the counterpart's host land as its own.
     // The other way round (a reader repeating the counterpart) stays a repeat.
     // NOR DOES ANOTHER DATE FOR THE SAME WORDS (2026-12-26, `redates`): `updates` names the memory that holds them.
+    // Not from a reader host: it doesn't change what the counterpart knows.
     repeats: (prior: { id: string; contentHash: string }) =>
-      !deletedPrior(prior.id) && (ctx.host !== undefined || !mintedReaderNote(cp, prior.id)) && !redates(cp, draft, ctx.facts?.occurredOn, prior),
+      !deletedPrior(prior.id) && (ctx.host !== undefined || !mintedReaderNote(cp, prior.id)) && (ctx.host !== undefined || !redates(cp, draft, ctx.facts?.occurredOn, prior)),
   };
   // The claim waits for the memory (`settleProposal`, below the mint).
   const result = await prepareProposal(cp.spans, draft, submit);
@@ -707,8 +708,8 @@ function deletedProposals(cp: Counterpart): ReadonlySet<string> {
 /**
  * THE SAME WORDS, ANOTHER DATE (2026-12-26): does this write give a memory a date it doesn't have, naming it in
  * `updates` and saying its words again? That is a change, not a repeat: the reply that names a date left behind asks
- * for exactly this. Read at the memory that stands now for the one named (`headOf`). Sent twice, the second is a
- * repeat: the earlier write's own memory stands, with that date. Never throws: unknown reads as no.
+ * for exactly this. Only where the one named stands now: naming an earlier version would leave two that hold. Sent
+ * twice, the second is a repeat: the earlier write's own memory stands, with that date. Never throws: unknown reads as no.
  */
 function redates(cp: Counterpart, draft: unknown, sent: string | null | undefined, prior: { id: string; contentHash: string }): boolean {
   if (sent === undefined || typeof draft !== "object" || draft === null) return false;
@@ -720,7 +721,7 @@ function redates(cp: Counterpart, draft: unknown, sent: string | null | undefine
       return row !== undefined && row.archived === 0 && row.superseded_by === null && !notCurrent(cp.store, id) ? row : undefined;
     };
     const has = (row: MemoryRow): boolean => occurredOnOf(row.occurred_on ?? null) === occurredOnOf(sent);
-    const row = standing(headOf(cp.store, named) ?? named);
+    const row = standing(named);
     if (row === undefined || contentHashOf(row.body) !== prior.contentHash || has(row)) return false;
     return !cp.store.list({ type: "memory", originRef: prior.id }).some((id) => {
       const own = standing(id);
@@ -1157,7 +1158,9 @@ export function carryFacts(cp: Counterpart, p: Proposal, sent: SentFacts | undef
   const dropped = { ...(planDropped === null ? {} : { planDropped, from: target as string }), ...(dateDropped === null ? {} : { dateDropped, from: target as string }) };
   // Where the date is, for the reader (`DATE_LEFT_ON_META_KEY`): here, or where an undated memory revised here left it.
   const left = occurredOn !== null || row === undefined || sent?.occurredOn === null ? null : dateDropped !== null ? (target as string) : dateLeftOnOf(row);
-  const dateLeft = left === null ? {} : { dateLeft: { on: left, doneCarried: sent?.status === undefined && status === "done" } };
+  // Its `done` is the old date's only where that date is left behind, or was already: a `done` sent since is this time's.
+  const carriedDone = sent?.status === undefined && status === "done" && (dateDropped !== null || (row !== undefined && doneCarried(row)));
+  const dateLeft = left === null ? {} : { dateLeft: { on: left, doneCarried: carriedDone } };
   if (occurredOn === null && saidBy === null && status === null && inherited.length === 0) {
     return (sent === undefined || Object.keys(sent).length === 0) && planDropped === null && dateDropped === null && left === null ? null : { occurredOn, saidBy, status, inherited, from: null, ...dropped, ...dateLeft };
   }

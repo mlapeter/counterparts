@@ -487,17 +487,21 @@ function contentTokens(text: string): string[] {
   return [...new Set(tokenize(text))].filter((t) => !STOPWORDS.has(t) && !ASKS_NOTHING.has(t) && !/^\d{1,2}$/.test(t));
 }
 
-/** Words that only ask for the list of what is due. */
-const DUE_WORDS = new Set(["need", "must", "due", "overdue", "finish", "complete", "left", "deadline", "deadlines", "task", "tasks", "thing", "things"]);
+/** Words that ask for the list of a time still to come, not for a topic (2026-12-26): "what's due next week?", "what's planned today?" */
+const LIST_WORDS: ReadonlySet<string> = new Set(["due", "plan", "plans", "planned", "scheduled"]);
+/** With those, words that ask what there is to do by a day. */
+const DUE_WORDS = new Set([...LIST_WORDS, "need", "must", "overdue", "finish", "complete", "left", "deadline", "deadlines", "task", "tasks", "todo", "todos", "thing", "things", "needs", "doing", "coming", "list", "remind", "reminder", "reminders"]);
 
 /**
  * "WHAT DO I HAVE TO DO BY FRIDAY?" (2026-12-26): the last day that list runs to, for a question with no other topic
  * and not about the past; else null. "Before" is through the day before, "before my trip on the 14th" too.
  */
 function dueBy(question: string, today: string): { cue: string; last: string } | null {
-  const m = /\b(by|until|till|up to|up until|through|before)\s+([^,?!]+?)\s*(?:[,?!]|\.?$)/iu.exec(question);
+  // "By Friday, December 18" is that date; "by end of day tomorrow", tomorrow.
+  const asked = question.replace(/\b(?:end of day,?|(?:mon|tues|wednes|thurs|fri|satur|sun)day,?(?=\s+(?:the\s+)?(?!at\b)(?:[a-z]+\s+)?\d))\s+/iu, "");
+  const m = /\b(by|until|till|up to|up until|through|before)\s+([^,?!]+?)\s*(?:[,?!]|\.?$)/iu.exec(asked);
   if (m === null) return null;
-  const rest = question.replace(m[0], " ").replace(/\b(?:get|be)\b(.{0,20}?)\bdone\b/iu, "$1");
+  const rest = asked.replace(m[0], " ").replace(/\b(?:get|be)\b(.{0,20}?)\bdone\b|\bha(?:ve|s)\b(.{0,8}?)\bgot\b|['’]ve got\b/iu, "$1 $2");
   if (PAST_ASK.test(rest) || !contentTokens(rest).every((t) => DUE_WORDS.has(t))) return null;
   const named = (m[2] as string).split(/\s+on\s+/iu).pop()?.replace(/^(?:the\s+)?end of (?=next\b|(?:the|this) year)/iu, "").replace(/^the year$/iu, "this year");
   const day = parseCalendarDate(readLooseDate(named, today, "ahead")?.text);
@@ -730,6 +734,8 @@ export interface FactsTime {
   };
   /** Matches that fell outside the window (the same ways, not weak). */
   readonly outside: number;
+  /** A list of what is due by a day (`dueBy`). */
+  readonly dueBy?: true;
   /**
    * A soft word ("lately"): `said` is the past week, `window` is null —
    * nothing was filtered; matches inside `said` were ranked first. Absent for
@@ -1215,8 +1221,8 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   // "Tonight", asked forward, is today's plan: a plan is dated by its day, and what was learned today by no hour of tonight.
   const stillToCome = readTime !== null && readTime.clock !== null && readTime.bareClock !== true && readTime.clock.to > localKey(now, zone) && !PAST_ASK.test(question);
   let time = theVisits ? null : readTime !== null && stillToCome ? { ...readTime, clock: null } : readTime;
-  // A bound already gone ("until October", in December), or today's, is read as ever.
-  const list = time?.said?.from === OPEN_START && time.said.to <= today ? null : dueBy(question, today);
+  // A bound already gone ("until October", in December) is read as ever.
+  const list = time?.said?.from === OPEN_START && time.said.to < today ? null : dueBy(question, today);
   if (list !== null) time = { cue: list.cue, said: { from: today, to: list.last }, window: { from: today, to: list.last }, stretch: 0, clock: null, anchor: null, rest: "" };
   let rest = time?.rest ?? question;
   let window: DayWindow | null = time?.window ?? null;
@@ -1307,17 +1313,17 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   // ── the four ways ───────────────────────────────────────────────────────
   const w = words(rest);
   const subjectIds = safe(() => ctx.counterpart.schemas?.subjectsIn(rest) ?? [], [] as string[]);
-  // "What's due next week?" names no topic either: "due" asks for the list itself, and matched "Rent due" of another month.
-  const noTopic = subjectIds.length === 0 && w.tokens.every((t) => t === "due");
-  // "WHAT DO I HAVE TO DO BY TODAY?" is today's list (2026-12-26): with no topic, and not about the past, a bound at
-  // today keeps today's window. Read through today, it listed everything ever told, and what is due today came last.
+  // "What's due next week?" names no topic either: "due" matched "Rent due" of another month (`LIST_WORDS`).
+  const noTopic = subjectIds.length === 0 && w.tokens.every((t) => LIST_WORDS.has(t));
+  // "WHAT DO I HAVE AS OF TODAY?" is today's list (2026-12-26): with no topic, and not about the past, it keeps today's
+  // window. Read through today, it listed everything ever told, and what is due today came last. "By today": `dueBy`.
   if (
     time !== null &&
     time.anchor === null &&
     time.said?.from === OPEN_START &&
     time.said.to === today &&
     noTopic &&
-    (UNTIL_WORDS.test(time.cue) || /^as (?:of|at)\b/i.test(time.cue)) &&
+    /^as (?:of|at)\b/i.test(time.cue) &&
     !PAST_ASK.test(question)
   ) {
     window = { from: today, to: today };
@@ -1374,7 +1380,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   // Today alone reads them only when the question is not about the past
   // ("what's on today", not "what did I do today": second review of #815).
   // "By today" too: what is due today is due by then.
-  const todayAhead = said !== null && said.to === today && (said.from === today || (said.from === OPEN_START && UNTIL_WORDS.test(time?.cue ?? ""))) && !PAST_ASK.test(question);
+  const todayAhead = said !== null && said.to === today && (said.from === today || (said.from === OPEN_START && UNTIL_WORDS.test(time?.cue ?? ""))) && (list !== null || !PAST_ASK.test(question));
   const reachesAhead = said !== null && said.to !== OPEN_END && (said.to > today || todayAhead);
   const ahead: DayWindow | null = window !== null && said !== null && reachesAhead ? { from: said.from > today ? said.from : today, to: said.to } : null;
   /**
@@ -1724,8 +1730,10 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
         : c.timeBy === "event"
           ? (parseCalendarDate(r.occurred_on ?? "")?.first ?? "")
           : (learnedOf(r, zone) ?? "");
-    dated.set(c.id, d);
-    return d;
+    // On one day, what is due or planned before what was only done or told then.
+    const at = `${d} ${c.timeBy === "due" || PLAN_STATUSES.some((s) => s === r.status) ? "0" : "1"}`;
+    dated.set(c.id, at);
+    return at;
   };
   const byDate = (a: Candidate, b: Candidate): number => {
     const x = whenOf(a);
@@ -2232,6 +2240,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
             stretch: anchor?.kind === "event" && anchor.date !== null ? FACTS_ANCHOR_DAYS : time.stretch,
             ...(anchor === undefined ? {} : { anchor }),
             outside,
+            ...(list === null ? {} : { dueBy: true as const }),
             ...(softWindow === null ? {} : { soft: true as const }),
             ...(thin === null
               ? {}
@@ -2413,6 +2422,9 @@ function factItem(
     }
     return (b.changed ?? "").localeCompare(a.changed ?? "");
   });
+  // The one that holds the date is always among those shown (a merge's two parts would fill them).
+  const datedAt = dated === null ? -1 : earlier.findIndex((e) => e.id === dated);
+  if (datedAt >= FACTS_EARLIER_SHOWN) earlier.splice(FACTS_EARLIER_SHOWN - 1, 0, ...earlier.splice(datedAt, 1));
   // Corrected: those the question's words reach first (a search that names
   // one should find it here), then the latest corrected.
   wrong.sort((a, b) => b.reached - a.reached || (b.corrected ?? "").localeCompare(a.corrected ?? "") || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -3086,7 +3098,7 @@ function renderAt(r: FactsResult, today: string, excerpt: number, fill: boolean,
   const earlier = withBefore ? beforeLines(r, today, excerpt, fill, withEdge, whole, parts) : [];
   if (r.matched === 0 && earlier.length === 0) {
     lines.push("");
-    lines.push(also.length > 0 ? "Nothing in the time asked matched the words, but something is due then." : "Nothing matched. Try the words the memory itself would use, a person or project it names, or a wider time.");
+    lines.push(also.length > 0 ? "Nothing in the time asked matched the words, but something is due then." : r.time?.dueBy === true ? "Nothing with a date is due or planned by then, and nothing is overdue." : "Nothing matched. Try the words the memory itself would use, a person or project it names, or a wider time.");
     if (also.length > 0) lines.push("", ...also);
     return lines.join("\n");
   }

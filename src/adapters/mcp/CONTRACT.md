@@ -1029,8 +1029,13 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
     the result `fromBefore: { items, of, ahead: true }`; the recall event logs `time: "told-before"`, `matched` beside it.
     A match inside it is weak by the best score anywhere, not the window's own, so something else dated then never
     leads for want of a better one; what that drops is under "also due" when it is due then, else counted as weak.
-  - "By", "until" and "as of" today, with no topic and not asked about the past, is today's window, not everything
-    until it. "Due" is no topic for a time still to come: "what's due next week?" lists that week.
+  - "By", "until", "through" or "before" a day or period today or later, with no topic and not asked about the past
+    ("what do I have to do by Friday?", `dueBy`), lists what is due, or planned for a day, from today through it (for
+    "before", through the day before it), soonest first. First comes what is overdue and still owed, as "Coming up"
+    reads it, from any folder, with `overdue: true` and `, overdue` on its `due` line; a repeat missed last time shows
+    that day. What was only told or done in that time is not in it. `time.dueBy` marks the answer, and with nothing in
+    it the answer says so. With a topic nothing here applies. "As of" today, with no topic, is today's window. "Due", "plan", "plans", "planned" and "scheduled" are no topic for a time still to
+    come (`LIST_WORDS`): "what's due next week?" and "what are my plans for next week?" list that week.
   - The header counts what lies outside the window (`· N more match outside it`), whether or not the window holds
     anything; more than five adds `; ask again without the time to see them`. Nothing matched but something due then
     says that, not to try other words.

@@ -3014,12 +3014,15 @@ Tests: `test/delete-names-the-rest.test.ts`, `test/earlier-after-fade.test.ts`.
 - **Its way back works with the same words.** Words already stored are a repeat (`duplicate-content`), except when
   `updates` names the memory that holds them and the date sent is another one, "none" included
   (`counterpart-deposit.ts#redates`, at `SubmitContext.repeats`). Sent twice, the second is a repeat. Through
-  `remember`, `session_end` and a write-up.
+  `remember`, `session_end` and a write-up. Only where the id named is the memory that stands now (an earlier one
+  would leave two that hold), and not from a reader app.
 - **A carried `done` doesn't settle a reminder.** Undated, it can't be told from an earlier visit of the same name: a
   detail added to last month's "Dentist appointment went fine" took tomorrow's appointment off the wake. The memory
   keeps where the date is (`meta.dateLeftOn`, an id) and that its `done` was carried (`meta.doneCarried`);
   `happenedAlready` passes such a row over. Sending `status` or `occurredOn` says it of this time. Both marks go along a
-  chain of updates until one sends a date.
+  chain of updates until one sends a date, and onto a night's merge. `doneCarried` is set only where a date is left
+  behind, or was already: a `done` sent for this time stands through a later fix of its words.
+- **Rollback.** 0.4.12 ignores both marks: there a later detail can hide a reminder again.
 - **Recall still answers "when was it?"** Under the update, `earlier:` says when that one happened, where the memory
   over it has another date or none: `earlier: "…" (happened Sun 11-08, learned 11-09), changed 12-02`. Updated twice, the
   one with the date is found by `dateLeftOn` and listed too. The dashboard's ask draws the same.
@@ -3051,10 +3054,11 @@ Test: `test/update-keeps-own-date.test.ts`.
   them. The dashboard doesn't list what is also due (it never did). A narrow forward question gains up to five labelled
   rows it may not need.
 - **From the review.** "What do I have to do by today?" read as everything told until today, with today's task pages
-  down: with no topic it keeps today's window. "By Friday" with no topic still lists from the start, as it did before.
+  down: with no topic it keeps today's window ("By Friday", below).
   A memory of something else, due that week, led as the only match: the weak bar is now set by the best match anywhere
   for a time still to come. That alone turned "what's due next week?" into no matches ("due" matched "Rent due" of
-  another month), so "due" is no topic there.
+  another month), so "due" is no topic there; nor are "plan", "plans", "planned" and "scheduled" ("what's planned
+  today?" put the answer last). On one day, what is due or planned comes before what was only done or told then.
 - **Three misreadings fixed with it**: "tonight" asked forward filtered by the clock on what was told that evening; "as
   of today" and "since last week" were read as that day and that week alone; "last time" with a topic hid every other
   session, and "the last time I went to the dentist" was read as our last session.
@@ -3063,3 +3067,21 @@ Test: `test/update-keeps-own-date.test.ts`.
 
 Tests: `test/recall-time-orders.test.ts`; four assertions changed in `recall-also-due`, `recall-time-ahead` and
 `recall-om27a`.
+
+## "What do I have to do by Friday?" (2026-12-26)
+
+"By Friday" was read as no time at all, so "Friday" was the topic, and the answer was whatever said Friday. With no
+topic, a bound today or later now lists what is due from today to then, overdue first (`facts.ts#dueBy`).
+
+- **A small reader of its own**, in front of `readTimeAsk`'s, so a question with a topic is read as before. The day is
+  `readLooseDate`'s, the reader reminders use.
+- **Only what is due or planned for a day.** The first version kept the window's usual rows, and what was told today
+  was in a list of things to do.
+- **Overdue is `Counterpart#comingUp`'s**, read only, so recall and the wake can't disagree on what is still owed.
+- **"By today" is the same rule**, so it lists what is overdue too. Before, it gave today's rows only.
+- "Get done", "be done" and "have I got to" ask forward, though "done" and "got" mark the past elsewhere.
+- **Left:** a repeat both missed and due again in the time shows once, as overdue. An undated plan ("dinner on
+  Thursday", saved with no date) isn't in the list. Holidays aren't read ("before Christmas"). The console's `ask`
+  lists the same rows but doesn't print due dates, nor does the dashboard.
+
+Tests: `test/recall-due-by-day.test.ts`.

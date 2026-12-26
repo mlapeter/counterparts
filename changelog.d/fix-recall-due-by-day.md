@@ -1,0 +1,3 @@
+- **"What do I have to do by Friday?" lists what's due by Friday,** soonest first, starting with anything overdue and
+  still open, marked as overdue. "Until", "before", "by the end of the month" and "before my trip on the 14th" work the
+  same way. A question about something in particular, or about the past, is answered as before.
