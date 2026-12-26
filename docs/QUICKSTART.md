@@ -96,6 +96,9 @@ none open, usually your home folder. Known limits:
   from the Dock or an ordinary terminal instead.
 - These apps start no nightly sorting by themselves. If one is all you use, leave dreaming on
   "ask first" (the default there) rather than "auto", or nothing sorts what was saved.
+- On a memory you also use from Claude Code or Claude Desktop, the night's sorting stays theirs:
+  these apps don't offer it if you used either in the last 7 days. Say "dream" in one and it
+  runs there, unless dreaming is off or has already run that day.
 
 Cursor can load Claude Code's hooks itself, so it is offered no `wake` for now.
 

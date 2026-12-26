@@ -465,6 +465,9 @@ actually wrote (chapter), the written self page or the version a write to it pro
     session (`mayBeMine`), an app never one from another folder; no Code-tab path and no
     write-up pointer; and with no project open (started in the home folder or above it) the
     `scope` tool and the meeting's folder question change nothing (`noProjectOpen`).
+    Its wake offers the night only on "ask", and only with no attended Claude Code or Claude
+    Desktop session on the store in 7 days (`claudeWasHereLately`); nothing is claimed.
+    Asked for in words, the `dream` tool answers as on any host.
     (Measured 2026-10-01: that holds for the Code tab's OWN server, but the counterparts
     tools its model calls are Desktop's server's — guarantee 21.)
 19. **[M] Desktop binds PER CALL, and says when it guessed** (2026-09-30). Guarantee 10's
