@@ -133,6 +133,8 @@ export interface PagesOptions {
   readonly pendingClaudeAi?: (uid: string) => Promise<boolean>;
   /** A sign-in in the middle of a connect (`next` is its Allow page, by uid) was refused, or finished in another browser: for the log (`oauth.ts#signInRefused`). */
   readonly onConnectSignInRefused?: (uid: string, reason: Reason) => void;
+  /** The same connect's sign-in was finished by the email's code, where it started: for the log (`oauth.ts#signedInByCode`). */
+  readonly onConnectCodeUsed?: (uid: string) => void;
   /** Origins a browser may read `/spots` from (SU1). Default `SPOTS_ORIGINS`: the site only. */
   readonly spotsOrigins?: readonly string[];
   /** How long a download's sending may take before it is cut off (OWN1). Default `EXPORT_SEND_MS`. */
@@ -294,6 +296,9 @@ const tooManyLead = (email: string, resend: boolean): string =>
   `<p>Too many emails were asked for in the last hour, so we didn&rsquo;t send one to ${addressHtml(email)} just now. ${resend ? "Use the newest one you have, or try again in an hour." : "Try again in an hour."}</p>`;
 /** The check-your-email page's fold (WARM2): where the code works, and where the link does. */
 const CODE_HERE_WORDS = "The code works only here, in this browser. The link works on any device.";
+/** The same while connecting an AI, which can only finish here (`CONNECT_ELSEWHERE_WORDS`). */
+const SENT_WORDS_CONNECT = "If that address can sign in or sign up, a link is on its way. It works once, for 15 minutes.";
+const CODE_HERE_CONNECT_WORDS = "If the link opens somewhere else, come back here and type the code.";
 /** CALM1 (2026-12-18): the sign-in email can land in spam; said in view under the lead, on every check-your-email page. */
 export const SPAM_FOLDER_WORDS = "If it isn't there in a minute, check your spam folder.";
 /** The code box's caps (PR B), on top of a code's own 5 tries: per IP and per address an hour, and per address a day. */
@@ -1184,7 +1189,7 @@ ${hidden("r", from.source)}${hidden("ref", from.referrer)}${hidden("land", from.
 `
         : ""
     }${resend}
-${why(`<p class="muted">${escapeHtml(details)}</p>\n<p class="muted">${escapeHtml(CODE_HERE_WORDS)}</p>`, "Details")}`;
+${why(`<p class="muted">${escapeHtml(details === SENT_WORDS_OPEN && box.next.startsWith("/oauth/") ? SENT_WORDS_CONNECT : details)}</p>\n<p class="muted">${escapeHtml(box.next.startsWith("/oauth/") ? CODE_HERE_CONNECT_WORDS : CODE_HERE_WORDS)}</p>`, "Details")}`;
     page(res, status, { title: "Check your email", nonce, body: `${foxHtml(nonce)}\n<h1>Check your email</h1>\n${lead}${missed}\n<p class="muted">${escapeHtml(SPAM_FOLDER_WORDS)}</p>\n${codeForm}` });
   };
 
@@ -1510,6 +1515,7 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
         sentPage(res, wrongLead(email), { browser: browser!, email, next }, 400);
         return true;
       }
+      if (next.startsWith("/oauth/allow/")) opts.onConnectCodeUsed?.(next.slice("/oauth/allow/".length));
       await signIn(req, res, used, next);
       return true;
     }

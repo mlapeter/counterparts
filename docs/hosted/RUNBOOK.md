@@ -622,8 +622,9 @@ server errors (500s) by KIND only: what failed and where, never who, never what 
     `link-used`, `link-expired`, `code-wrong`, `form-expired`, `person-declined`, `stuck-after-allow`. The rest name what the
     app sent (`pkce-missing`, `redirect-uri`, `resource`, `prompt`...): the full list is `hosted/src/oauth-refusals.ts`.
   - **How often going back works**: each connect whose link was opened elsewhere is one `reason=link-elsewhere` line; if
-    it then finishes, one `[hosted] oauth.recovered step=return ... reason=link-elsewhere`. Compare the two. A mail
-    scanner opening the link counts as opened, and a restart between the two loses the second.
+    the person then types the code where they started and finishes, one `[hosted] oauth.recovered step=return ...
+    reason=link-elsewhere`. Compare the two. A mail scanner opening the link counts in the first only, and a restart
+    between the two loses the second.
   - A bare `step=authorize client=unknown reason=client-id-missing` is usually a scanner opening the address.
   - Never who: no email, id, address or anything the request said. The first five an hour of one step, app and
     reason are each said, then the 10th, 100th and every 1,000th (`n`). The steps on our own pages (`sign-in`, `allow`)

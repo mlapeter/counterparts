@@ -144,6 +144,22 @@ test("A CONNECT'S LINK OPENED ELSEWHERE, start to finish: told to go back, the c
   assert.equal((await new Browser(r.origin).go(link, html)).status, 400);
 });
 
+test("a link a mail scanner opened, then opened where the connect started: that isn't going back, so no `recovered`", async () => {
+  const events: string[] = [];
+  await r.close();
+  r = await rig(tmp.root, { onEvent: (name) => void (/^oauth\.re(fused|covered)$/.test(name) && events.push(name)) });
+  const first = new Browser(r.origin);
+  const allow = await start(first, await register());
+  const sent = await (await first.form("/login", { csrf: csrfOf(await (await first.go(`/login?next=${encodeURIComponent(allow)}`)).text()), email: "scan@example.com", next: allow })).text();
+  assert.ok(sent.includes("If the link opens somewhere else, come back here and type the code.") && !sent.includes("works on any device") && !sent.includes("whichever device"));
+  const link = /https?:\/\/\S+/.exec(r.mail.sent.at(-1)!.text)![0];
+  await new Browser(r.origin).go(link, html);
+  assert.equal((await pressLink(first, link)).headers.get("location"), allow);
+  assert.match((await first.go(await answer(first, allow), html)).headers.get("location")!, /[?&]code=/);
+  await new Promise((done) => setTimeout(done, 30));
+  assert.deepEqual(events, ["oauth.refused"]);
+});
+
 test("the quiet link, pressed: signed in there as ever, and the code is then used up; an ordinary link opened elsewhere is unchanged", async () => {
   const first = new Browser(r.origin);
   const phone = new Browser(r.origin);

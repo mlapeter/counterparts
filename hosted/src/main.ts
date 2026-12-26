@@ -768,7 +768,7 @@ export function eventLine(name: string, store: string, detail?: string): string 
   if (name === "oauth.revoked") return `[hosted] ${name}${said}: an app cancelled its own token\n`;
   if (name === "oauth.refresh.refused") return `[hosted] ${name}${said}: the token door refused a refresh; n counts this process's since it started, apps it knows and unknown ones apart (said at 1, 10, 100, then every 1,000th)\n`;
   if (name === "oauth.refused") return `[hosted] ${name}${said}: connecting an AI was refused, or stopped, at this step; n counts this step, app and reason within an hour (the first 5 said, then 10, 100 and every 1,000th). docs/hosted/RUNBOOK.md, Errors, has the reasons\n`;
-  if (name === "oauth.recovered") return `[hosted] ${name}${said}: a connect whose emailed link was opened elsewhere went back and finished; pairs with oauth.refused reason=link-elsewhere\n`;
+  if (name === "oauth.recovered") return `[hosted] ${name}${said}: a connect whose emailed link was opened elsewhere was finished with the code where it started; pairs with oauth.refused reason=link-elsewhere\n`;
   if (name === "hooks.setting-unreadable") return `[hosted] error ${name} storeTag=${store}: this store's memory setting (scopes.json) is there and can't be read, so a hook wake carried no memories and said so. Its person can't repair the file. Said once until it reads again\n`;
   if (name === "alert.failed") return `[hosted] ${name} which=${store}: an alert to HOSTED_ALERT_EMAIL didn't send; the next check (ten minutes) tries again\n`;
   // `storeTag=` is `storeTag` (SHA-256, the restore CLI's tag); `store=` is server.ts's per-process HMAC tag.

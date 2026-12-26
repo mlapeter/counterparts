@@ -9,7 +9,7 @@
  * with its own constants, never passed on: it can echo a request. So no email, id, IP, parameter, client name, redirect
  * URL, state, code or token can be in a line. A refused refresh keeps its own line (`oauth.refresh.refused`).
  *
- * `oauth.recovered` is the same line for the other half of `link-elsewhere`: that connect then finished.
+ * `oauth.recovered` is the same line for the other half of `link-elsewhere`: that connect was signed in by the code and finished.
  *
  * THINNED by step, client and reason together, by the hour (`RefusalLines`): the first five are each said, then the
  * 10th, 100th, 1,000th and every 1,000th. Not `saidAt` over the process's life, as the 401s are: this is for the two
@@ -33,7 +33,7 @@ export const REASONS = [
   "session-changed",
   "another-sign-in",
   "form-expired",
-  "link-elsewhere", // the emailed link was opened in another browser: told to go back; `oauth.recovered` if the connect then finishes
+  "link-elsewhere", // the emailed link was opened in another browser: told to go back; `oauth.recovered` if the code then finishes the connect
   "link-used",
   "link-expired",
   "link-unknown",

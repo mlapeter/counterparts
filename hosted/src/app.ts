@@ -603,6 +603,7 @@ export function createApp(opts: AppOptions): App {
     pendingLabel: (uid: string): Promise<string | null> => oauth?.pendingLabel(uid) ?? Promise.resolve(null),
     pendingClaudeAi: (uid: string): Promise<boolean> => oauth?.pendingClaudeAi(uid) ?? Promise.resolve(false),
     onConnectSignInRefused: (uid, reason) => oauth?.signInRefused(uid, reason),
+    onConnectCodeUsed: (uid) => oauth?.signedInByCode(uid),
     ...(backups === null ? {} : { onSignup: (_personId: string, storeId: string) => backups.ensureStore(storeId) }),
     // AL1: a new account may cross a spots threshold. Not awaited: an alert never delays a sign-up.
     ...(alerts === null ? {} : { onCreated: () => void alerts.check() }),

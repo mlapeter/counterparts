@@ -127,7 +127,7 @@ export function arrivalOn(setting: true | readonly string[] | undefined, email: 
  * own line); `oauth.revoked`: an app cancelled its own token at /oauth/revoke; `oauth.refresh.refused`: the token door
  * refused a refresh, said at `saidAt`'s counts (`n=`). `oauth.refused`: any other refusal of a connect, from registering
  * to trading the code: its step, the app's type and a reason, each from a fixed list (`oauth-refusals.ts`).
- * `oauth.recovered`: a connect whose link was opened elsewhere (`link-elsewhere`) went on to finish; the same words.
+ * `oauth.recovered`: a connect whose link was opened elsewhere (`link-elsewhere`) was signed in by the code and finished; the same words.
  */
 export type ConnectionEvent = "oauth.refresh.reused" | "oauth.revoked" | "oauth.refresh.refused" | "oauth.refused" | "oauth.recovered";
 
@@ -152,6 +152,8 @@ export interface OAuth {
   pendingClaudeAi(uid: string): Promise<boolean>;
   /** The sign-in form or link of a pending connect was refused, or finished in another browser (`pages.ts`): its log line. Never throws. */
   signInRefused(uid: string, reason: Reason): void;
+  /** A pending connect's sign-in was finished by the email's code (`pages.ts`), for `oauth.recovered`. Never throws. */
+  signedInByCode(uid: string): void;
   close(): void;
 }
 
@@ -631,8 +633,10 @@ export function createOAuth(opts: OAuthOptions): OAuth {
   // WHY A CONNECT WAS REFUSED (12-26, `oauth-refusals.ts`): one thinned line, fixed words only. Log only: never a gate.
   const lines = new RefusalLines((detail) => opts.onConnection?.("oauth.refused", detail));
   const recovered = new RefusalLines((detail) => opts.onConnection?.("oauth.recovered", detail));
-  /** Waiting sign-ins whose emailed link was opened elsewhere, by uid: said once each, and again if they finish. In memory, the newest 1,000. */
-  const elsewhere = new Set<string>();
+  /** Waiting sign-ins whose emailed link was opened elsewhere, by uid, and whether the code was then used where it
+   * started: said once each, and again if they finish that way (not by the link: a mail scanner may be what opened it
+   * elsewhere). In memory, the newest 1,000. */
+  const elsewhere = new Map<string, boolean>();
   /**
    * Sign-ins answered (Allow, Deny) and handed back, by uid, so one no longer waiting is known to have finished: in
    * memory, the newest 1,000, never logged. Kept at the hand-back, before any return, so two returns at once can't race it.
@@ -682,7 +686,10 @@ export function createOAuth(opts: OAuthOptions): OAuth {
   });
   watch("authorization.success", (ctx) => {
     const uid = ctx.oidc?.entities?.Interaction?.uid;
-    if (ctx.oidc?.route === "resume" && uid !== undefined && elsewhere.delete(uid)) recovered.refused("return", typeOfCtx(ctx), "link-elsewhere");
+    if (ctx.oidc?.route !== "resume" || uid === undefined) return;
+    const byCode = elsewhere.get(uid);
+    elsewhere.delete(uid);
+    if (byCode === true) recovered.refused("return", typeOfCtx(ctx), "link-elsewhere");
   });
   watch("pushed_authorization_request.error", (ctx, err) => lines.refused("authorize", typeOfCtx(ctx), reasonOf(err)));
   watch("registration_create.error", (ctx, err) => {
@@ -1348,13 +1355,16 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     signInRefused: (uid, reason) => {
       if (reason === "link-elsewhere") {
         if (elsewhere.has(uid)) return;
-        const [oldest] = elsewhere;
+        const [oldest] = elsewhere.keys();
         if (elsewhere.size >= 1000 && oldest !== undefined) elsewhere.delete(oldest);
-        elsewhere.add(uid);
+        elsewhere.set(uid, false);
       }
       void waitingType(uid)
         .catch(() => null)
         .then((type) => lines.refused("sign-in", type ?? answered.get(uid) ?? "unknown", reason));
+    },
+    signedInByCode: (uid) => {
+      if (elsewhere.has(uid)) elsewhere.set(uid, true);
     },
     close: () => store.close(),
   };
