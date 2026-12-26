@@ -10,6 +10,7 @@ import { UNNAMED_CALL_NOTE, answerForChatGpt, forChatGpt, wakeForChatGpt } from 
 import { WAKE_WHOLE_SENTENCE, pageEndLine, pageTooLargeLine, pageTopLine } from "../../src/core/self/briefing.js";
 import { eventLine } from "../src/main.js";
 import { signInWord } from "../src/oauth.js";
+import { seedSample } from "../src/sample.js";
 import { days, world } from "./chatgpt-listing-scenario.js";
 import type { Caller, Json, WireResult, World } from "./chatgpt-listing-scenario.js";
 import { rpc, tempRoot } from "./helpers.js";
@@ -112,8 +113,9 @@ test("a call that names no session never says another conversation's id", async 
   const calls: [string, Json][] = [
     ["session_end", { handoff: "Next: the gate.", retireHandoff: ["sch_000000000000"], drewOn: [kept["id"]], rated: [{ id: kept["id"], score: 2 }], memories: [] }],
     ["chapter", { text: "We talked about the gate.", drewOn: [kept["id"]] }],
-    ["dream", { phase: "begin" }],
-    ["reflect", { phase: "begin" }],
+    ["dream", { phase: "launch" }],
+    ["dream", { phase: "decline" }],
+    ["reflect", { phase: "launch" }],
     ["scope", { action: "show" }],
     ["scope", { mode: "paused" }],
     ["remember", { title: "Tea", text: "Sam drinks tea in the afternoon.", about: "owner" }],
@@ -133,6 +135,69 @@ test("a call that names no session never says another conversation's id", async 
       const s = r.structuredContent;
       for (const d of [s["handoff"], (s["retired"] as Json[])[0], s["drewOn"]] as Json[]) assert.match(String(d["detail"]), /This call named none, so it was filed under the most recent session, which may be another conversation's\.$/);
     }
+  }
+});
+
+/** The dream recorded as begun or claimed today, inside the store. */
+const night = (): Promise<{ session: string | null; state: string } | null> =>
+  w.inside((s) => {
+    const row = s.counterpart.store.dreamAsk(s.counterpart.store.today());
+    return row === undefined ? null : { session: row.session ?? null, state: row.state };
+  });
+
+test("ChatGPT's nameless dream or reflect starts nothing under another conversation, and the same call with its id starts", async () => {
+  const claude = await w.as("claude-ai");
+  await claude.call("status");
+  await w.inside(seedSample);
+  await w.nextDay();
+  const gpt = await w.as("chatgpt");
+  const mine = String((await gpt.call("wake")).structuredContent["session"]);
+  const theirs = String((await claude.call("wake")).structuredContent["session"]);
+  await claude.call("remember", { session: theirs, title: "Gate", text: "Sam will paint the gate green in the spring.", about: "owner", saidBy: "owner" });
+  // Nobody's claim to go with: only the most recent chat, claude.ai's, is left.
+  if ((await night()) !== null) await claude.call("dream", { phase: "decline", session: theirs });
+  const before = await night();
+  for (const tool of ["dream", "reflect"]) for (const phase of ["launch", "begin"]) for (const session of [{}, { session: "" }]) {
+    const r = await gpt.call(tool, { phase, ...session });
+    assert.equal(r.isError, true, `${tool} ${phase}`);
+    assert.equal(r.structuredContent["reason"], "session-ambiguous", `${tool} ${phase}`);
+    assert.match(String(r.structuredContent["detail"]), /^Nothing has started: .*the id `wake` returned/);
+    assert.ok(!JSON.stringify(r).includes(theirs.slice(0, 8)));
+  }
+  assert.deepEqual(await night(), before);
+  const named = await gpt.call("dream", { phase: "begin", session: mine });
+  assert.equal(named.isError ?? false, false, JSON.stringify(named.structuredContent).slice(0, 300));
+  assert.equal(named.structuredContent["session"], mine);
+});
+
+test("claude.ai's nameless begin still goes with the most recent conversation", async () => {
+  const claude = await w.as("claude-ai");
+  await claude.call("status");
+  await w.inside(seedSample);
+  await w.nextDay();
+  const s = String((await claude.call("wake")).structuredContent["session"]);
+  await claude.call("remember", { session: s, title: "Gate", text: "Sam will paint the gate green in the spring.", about: "owner", saidBy: "owner" });
+  if ((await night()) !== null) await claude.call("dream", { phase: "decline", session: s });
+  const r = await claude.call("dream", { phase: "begin" });
+  assert.equal(r.isError ?? false, false, JSON.stringify(r.structuredContent).slice(0, 300));
+  assert.equal(r.structuredContent["boundTo"], s);
+});
+
+test("a nameless night call that goes with tonight's claim works, and never says the id of the conversation that holds it", async () => {
+  const claude = await w.as("claude-ai");
+  await claude.call("status");
+  await w.inside(seedSample);
+  await w.nextDay();
+  const theirs = String((await claude.call("wake")).structuredContent["session"]);
+  await claude.call("remember", { session: theirs, title: "Gate", text: "Sam will paint the gate green in the spring.", about: "owner", saidBy: "owner" });
+  await claude.call("dream", { session: theirs, phase: "launch" });
+  assert.equal((await night())?.session, theirs, "they hold tonight");
+  const gpt = await w.as("chatgpt");
+  for (const [tool, args] of [["dream", { phase: "launch" }], ["reflect", { phase: "launch" }], ["dream", { phase: "begin" }], ["dream", { phase: "decline" }]] as [string, Json][]) {
+    const r = await gpt.call(tool, args);
+    assert.notEqual(r.structuredContent["reason"], "session-ambiguous", `${tool} ${JSON.stringify(args)}`);
+    assert.ok(!JSON.stringify(r).includes(theirs), `${tool} ${JSON.stringify(args)}: ${JSON.stringify(r).slice(0, 600)}`);
+    if (tool === "dream") assert.equal(r.isError ?? false, false, JSON.stringify(r.structuredContent).slice(0, 300));
   }
 });
 

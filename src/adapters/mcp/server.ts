@@ -241,6 +241,9 @@ import type { FitIndex, FitMechanism } from "../../core/fit/index.js";
 const NIGHT_CLAIM_DREAM_PHASES: ReadonlySet<string> = new Set(["launch", "begin", "part", "propose", "journal", "writer", "decline", "setting"]);
 const NIGHT_CLAIM_REFLECT_PHASES: ReadonlySet<string> = new Set(["launch", "begin", "part", "finish", "settle", "told", "close", "reopen", "join"]);
 
+/** Does a call name its session? */
+const namesSession = (args: Record<string, unknown> | undefined): boolean => typeof args?.["session"] === "string" && args["session"].length > 0;
+
 const RECALL_ID_KEYS: ReadonlySet<string> = new Set(["ids", "handle"]);
 
 /** How many items the `still open` handle gives a page (2026-10-25). CAL. */
@@ -343,6 +346,7 @@ import {
   STILL_DATED_SHOWN,
   TITLE_ASKED_NOTE,
   WHICH_CONVERSATION,
+  WHOSE_NIGHT,
   chatWordsFor,
   claudeAiInstructions,
   SHOWN_BEFORE_NOTE,
@@ -890,7 +894,7 @@ export class McpServer {
     }
     const answered = await this.call(name, (args as Record<string, unknown>) ?? {});
     // CHATGPT READS NO MACHINERY (2026-12-26, `chatgpt-results.ts`): its connections only, and only on the wire.
-    const result = this.wokenHost() === CHATGPT_HOST ? forChatGpt(canonicalToolName(name), answered) : answered;
+    const result = this.wokenHost() === CHATGPT_HOST ? forChatGpt(canonicalToolName(name), answered, namesSession(args as Record<string, unknown> | undefined)) : answered;
     try {
       this.afterCall?.(canonicalToolName(name));
     } catch {
@@ -1011,12 +1015,14 @@ export class McpServer {
    *
    * THE REMOTE DOOR (2026-12-23) differs twice: a named id is taken after the four hours too (`mayComeBack`), and a
    * nameless `chapter` is filed only when no other chat could have sent it (`couldBeAnother`), else refused
-   * `session-ambiguous` and asked for its id. A nameless `session_end` always keeps its memories, as `remember` does.
+   * `session-ambiguous` and asked for its id. So is ChatGPT's nameless `dream` or `reflect` that would START one
+   * (`launch`, `begin`; 2026-12-26): begun under another chat, it holds the day against the chat it belongs to. One
+   * that goes with tonight's claim starts as before. A nameless `session_end` always keeps its memories, as `remember` does.
    */
   private bindDesktopCall(args: Record<string, unknown>, tool?: string): void {
     const now = this.nowFn();
     const claimed = args["session"];
-    if (typeof claimed === "string" && claimed.length > 0) {
+    if (typeof claimed === "string" && namesSession(args)) {
       const record = isSessionId(claimed) ? readSession(this.registryDir, claimed) : null;
       // claude.ai's (2026-10-26): only its own sessions bind, and its words name no Code tab.
       if (this.host !== DESKTOP_HOST && (record === null || hostOf(record) !== this.host)) {
@@ -1081,6 +1087,10 @@ export class McpServer {
         reason: "session-required",
         detail: chatWordsFor(this.host).noSession,
       };
+      return;
+    }
+    if ((tool === "dream" || tool === "reflect") && (args["phase"] === "launch" || args["phase"] === "begin") && this.wokenHost() === CHATGPT_HOST) {
+      this.callRefusal = { reason: "session-ambiguous", detail: WHOSE_NIGHT };
       return;
     }
     this.callSession = latest.sessionId;

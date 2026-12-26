@@ -14,7 +14,8 @@
  * skipped. `status` alone is a list of what to say, and only when it is the census.
  *
  * NOT TOUCHED: `dream` and `reflect` bundles and prompts, which the night works from (its byte room, short ids, and the
- * `session:` its next step is matched by). Only the echo of whose conversation a nameless call was filed under goes.
+ * `session:` its next step is matched by). Only the echo of whose conversation a nameless call went with goes, whichever
+ * way it was matched (the most recent one, or tonight's claim); no step reads that field.
  *
  * The wake's handoffs and "Open here now" are left out before this, as it is composed (`server.ts#composeChatWake`,
  * `withoutHandoffs`): what a handoff names is left out of "Still open", so cutting its lines here would lose a question.
@@ -220,14 +221,14 @@ function statusFor(p: Payload): Payload {
 
 // ── every tool ─────────────────────────────────────────────────────────────
 
-function payloadFor(tool: string, given: Payload, refused: boolean): Payload {
+function payloadFor(tool: string, given: Payload, refused: boolean, named: boolean): Payload {
   if (tool === "wake" && typeof given["wake"] === "string") return { ...given, wake: wakeForChatGpt(given["wake"]) };
   const p = tool === "status" ? statusFor(given) : given;
   const out: Payload = {};
-  // The night's own work goes as it is, but for whose conversation a nameless call was filed under. A refusal is not work.
+  // The night's own work goes as it is, but for whose conversation a nameless call went with. A refusal is not work.
   const night = !refused && (tool === "dream" || tool === "reflect");
   for (const [k, v] of Object.entries(p)) {
-    if (night ? k === "boundTo" || k === "boundBy" || (k === "session" && p["boundTo"] !== undefined) : TOP_DROPPED.has(k)) continue;
+    if (night ? k === "boundTo" || k === "boundBy" || (k === "session" && !named) : TOP_DROPPED.has(k)) continue;
     if (night && k !== "bindNote") out[k] = v;
     else if (k === "bindNote") out[k] = UNNAMED_CALL_NOTE;
     else if (NOTE_FIELDS.has(k) && typeof v === "string") out[k] = noteWords(v);
@@ -246,8 +247,9 @@ function payloadFor(tool: string, given: Payload, refused: boolean): Payload {
 /**
  * The result as ChatGPT gets it, in both copies: `structuredContent`, and each text item that is that payload (its
  * JSON, or the wake's words). A text item that is neither (a meeting's script, a held removal's line) stays as it is.
+ * `named`: did the call name its session.
  */
-export function forChatGpt(tool: string, result: ToolResult): ToolResult {
+export function forChatGpt(tool: string, result: ToolResult, named = true): ToolResult {
   const refused = result.isError === true;
   const wake = tool === "wake" && typeof result.structuredContent["wake"] === "string";
   const content = result.content.map((c) => {
@@ -256,10 +258,10 @@ export function forChatGpt(tool: string, result: ToolResult): ToolResult {
     if (!c.text.startsWith("{")) return c;
     try {
       const p = JSON.parse(c.text) as unknown;
-      return isObject(p) ? { ...c, text: JSON.stringify(payloadFor(tool, p, refused), null, 2) } : c;
+      return isObject(p) ? { ...c, text: JSON.stringify(payloadFor(tool, p, refused, named), null, 2) } : c;
     } catch {
       return c;
     }
   });
-  return { ...result, content, structuredContent: payloadFor(tool, result.structuredContent, refused) };
+  return { ...result, content, structuredContent: payloadFor(tool, result.structuredContent, refused, named) };
 }
