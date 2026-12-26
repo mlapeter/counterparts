@@ -38,6 +38,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
 5. **At most one worker per store, and at most `max` in all.** Extra boundaries coalesce into one more run.
 6. **The call log holds ids and codes only**, plus the store as an HMAC under a per-process salt: matchable, not
    nameable. It never holds a token.
+   - **A client connecting leaves one `[hosted] mcp.client` line** (2026-12-26, `server.ts`, thinned by `saidAt` per store
+     and client): how its sign-in was recognised (`oauth.ts#signInWord`), its name and whose results it gets. Only an
+     app we don't know that signs in by address has its address's host said.
 7. **`/mcp` refuses** anything but POST (`405`), a foreign `Origin` (`403`), and a body that is not
    `application/json` (`415`). The last closes the local door's `text/plain` simple-request hole.
    - Each refusal is one plain sentence (DIR1, `server.ts#DOOR_WORDS`): what happened and what to do,

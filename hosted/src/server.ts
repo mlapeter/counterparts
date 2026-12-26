@@ -37,7 +37,8 @@ import { createHmac, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 
-import { ConnectionClients, handleMcpPost } from "../../src/adapters/remote/http.js";
+import { CHATGPT_HOST, remoteAiOf } from "../../src/adapters/hosts.js";
+import { ConnectionClients, MAX_CONNECTION_CLIENTS, handleMcpPost } from "../../src/adapters/remote/http.js";
 import type { CallRecord } from "../../src/adapters/remote/http.js";
 import type { LimitReason, McpLimits } from "./limits.js";
 import { StoreLocked, StoreNeedsRestore } from "./tenants.js";
@@ -55,6 +56,8 @@ export interface Caller {
    * wake names the AI that called it, not the door's `claude-ai`. Absent: the connection's client name decides.
    */
   readonly host?: string;
+  /** How the sign-in's client was recognised, for the log alone (`oauth.ts#signInWord`): never what it was given or who it is for. */
+  readonly signIn?: string;
 }
 
 /** Token → caller, or null. The token is never logged by anything here. */
@@ -103,7 +106,7 @@ export interface HostedServerOptions {
   /** Per-account limits on `/mcp` (`limits.ts`). Absent ⇒ none (tests of the earlier steps). */
   readonly limits?: McpLimits;
   /** Told each limit refusal and each store refused for a missing restore, with the hashed store tag only. A throw is swallowed. */
-  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized", store: string, detail?: string) => void;
+  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "mcp.client", store: string, detail?: string) => void;
   /**
    * Told each error that became a 500 or a JSON-RPC "internal error": where (`call` a tool or method threw,
    * `door` the MCP transport, `tenant` opening or queuing the store, `route` anything else), the hashed store
@@ -241,6 +244,14 @@ export function createHostedServer(opts: HostedServerOptions): Server {
   // How many /mcp calls this process has answered 401 (GAUNTLET-R4 E), said on each one's log line.
   let unauthorizedCount = 0;
   let noTokenCount = 0;
+  // Which client connected, how its sign-in was recognised, and whose words it gets (`mcp.client`).
+  const connected = new ConnectCounts();
+  const noteClient = (caller: Caller, store: string, name: string | null | undefined): void => {
+    const results = remoteAiOf(caller.host, name) === CHATGPT_HOST ? "chatgpt" : "claude-ai";
+    const said = `signin=${caller.signIn ?? "unknown"} name=${clientWord(name)} results=${results}`;
+    const n = connected.next(`${store} ${said}`);
+    if (saidAt(n)) event("mcp.client", store, `${said} n=${String(n)}`);
+  };
 
   const mcp = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     // A BROWSER CLIENT ON THE ALLOW-LIST (DIR1: MCP Inspector's web page): its preflight is answered and
@@ -351,6 +362,8 @@ export function createHostedServer(opts: HostedServerOptions): Server {
               return call();
             });
           const limited = limits === undefined ? target.server : limits.wrap(target.server, caller.personId, caller.storeId, (reason) => event(`limit.${reason}`, store));
+          const conn = req.headers["mcp-session-id"];
+          const met = typeof conn === "string" && clients.get(conn) !== undefined;
           // GAUNTLET-R1: each message carries the AI its token was issued to, for what wake names (`Caller.host`).
           const host = caller.host;
           const mcpServer: typeof limited =
@@ -375,6 +388,9 @@ export function createHostedServer(opts: HostedServerOptions): Server {
             // locked or a token revoked meanwhile, never a 200 "internal error".
             refusal: (err) => (err instanceof StoreLocked || err instanceof TokenRevoked ? unauthorized : err instanceof RecheckFailed ? { status: 503, headers: { "Retry-After": "30" } } : null),
             onCall: (r) => {
+              // A client connecting: its `initialize`, or a tools/list on a connection the door never met.
+              if (r.ok && r.method === "initialize") noteClient(caller, store, r.client);
+              else if (r.ok && r.method === "tools/list" && !met) noteClient(caller, store, null);
               if (r.method === "tools/call") {
                 try {
                   opts.onToolCall?.(caller.personId);
@@ -437,7 +453,7 @@ export function createHostedServer(opts: HostedServerOptions): Server {
       /* a log, not a gate */
     }
   };
-  const event = (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized", store: string, detail?: string): void => {
+  const event = (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "mcp.client", store: string, detail?: string): void => {
     try {
       if (detail === undefined) opts.onEvent?.(name, store);
       else opts.onEvent?.(name, store, detail);
@@ -534,6 +550,22 @@ export function clientWord(raw: string | null | undefined): string {
   if (typeof raw !== "string") return "unknown";
   const word = (raw.trim().split(/[\s/]/, 1)[0] ?? "").replace(/[^\w.-]/g, "").slice(0, 40);
   return word.length === 0 ? "unknown" : word;
+}
+
+/** How often each client connected, by store, sign-in and name: bounded, as a client names itself (the oldest is let go). */
+export class ConnectCounts {
+  private readonly counts = new Map<string, number>();
+  private readonly max: number;
+  constructor(max = MAX_CONNECTION_CLIENTS) {
+    this.max = max;
+  }
+  next(key: string): number {
+    const n = (this.counts.get(key) ?? 0) + 1;
+    this.counts.delete(key);
+    this.counts.set(key, n);
+    if (this.counts.size > this.max) this.counts.delete(this.counts.keys().next().value as string);
+    return n;
+  }
 }
 
 /** The no-token counts a 401 line is said at (GAUNTLET-R4 E): 1, 10, 100, 1,000, then every 1,000th. */
