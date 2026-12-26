@@ -85,15 +85,17 @@ server in the app. In VS Code that is `.vscode/mcp.json` (or your user `mcp.json
 ```
 
 A chat there starts by calling the `wake` tool, which brings your memory. Allow the
-counterparts tools when the app first asks, or a chat can't wake on its own. These apps'
-chats share one place in the memory, `local-app:`, whichever folder is open; a folder you
-turned off, paused or set to observer stays that way there. Two limits:
+counterparts tools when the app first asks, or a chat can't wake on its own. What a chat saves
+is filed under the folder the app started the server in, usually the one you have open; with
+none open, usually your home folder. Known limits:
 
 - If you turn on VS Code's `chat.useClaudeHooks` (off by default) and Claude Code's hooks are
   installed, those hooks start the chat too, so it is woken twice. Leave that setting off.
 - An app started from a Claude Code terminal inherits that terminal's environment. VS Code is
   recognised anyway; another app may be taken for Claude Code and offered no `wake`. Open it
   from the Dock or an ordinary terminal instead.
+- These apps start no nightly sorting by themselves. If one is all you use, leave dreaming on
+  "ask first" (the default there) rather than "auto", or nothing sorts what was saved.
 
 Cursor can load Claude Code's hooks itself, so it is offered no `wake` for now.
 

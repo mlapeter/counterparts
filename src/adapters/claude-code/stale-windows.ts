@@ -35,7 +35,7 @@
  */
 import { CACHE_SCHEMA_VERSION, SCHEMA_VERSION } from "../../core/store/index.js";
 import type { Store } from "../../core/store/index.js";
-import { DESKTOP_HOST, DESKTOP_SCOPE, LOCAL_APP_SCOPE, isPseudoScope, wordingFor } from "../hosts.js";
+import { DESKTOP_HOST, DESKTOP_SCOPE, isPseudoScope, wordingFor } from "../hosts.js";
 import type { InstallRoute } from "../plugin.js";
 import { pidAlive, readServerRecords, serverBelieved } from "../sessions.js";
 import { windowStep } from "../update-words.js";
@@ -51,8 +51,6 @@ export interface StaleWindows {
   readonly windows: number;
   /** Claude Desktop's own server is one of them. */
   readonly desktop: boolean;
-  /** Another local app's server (VS Code's, say) is one of them. */
-  readonly apps?: boolean;
   /** The route those windows' step is for: theirs when they share one, else `either`. */
   readonly route: InstallRoute;
   /** Every one of those windows is in Desktop's Code tab. */
@@ -101,7 +99,6 @@ export function staleWindows(input: {
     return {
       windows: each.length,
       desktop: older.some((r) => r.scope === DESKTOP_SCOPE),
-      ...(older.some((r) => r.scope === LOCAL_APP_SCOPE) ? { apps: true } : {}),
       route: routes.size === 1 ? (each[0]?.route ?? "either") : "either",
       codeTab: each.length > 0 && each.every((w) => w.codeTab),
     };
@@ -112,7 +109,7 @@ export function staleWindows(input: {
 
 /** The sentence, from what was found. Pure. */
 export function staleWindowsWords(found: StaleWindows): string | null {
-  if (found.windows === 0 && !found.desktop && found.apps !== true) return null;
+  if (found.windows === 0 && !found.desktop) return null;
   const parts: string[] = [];
   const step = windowStep(found.route, found.codeTab);
   if (found.windows === 1) {
@@ -123,9 +120,6 @@ export function staleWindowsWords(found: StaleWindows): string | null {
   if (found.desktop) {
     const quit = wordingFor(DESKTOP_HOST).reconnectFirst;
     parts.push(`Claude Desktop, open since before that, can't use it until you ${quit.charAt(0).toLowerCase()}${quit.slice(1)}.`);
-  }
-  if (found.apps === true) {
-    parts.push("Another app connected to this memory (VS Code, say), open since before that, can't use it until its counterparts server is restarted or the app is reopened.");
   }
   return `${STALE_WINDOWS_LEAD} "My memory was just upgraded to a newer version. ${parts.join(" ")}"`;
 }

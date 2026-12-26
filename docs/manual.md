@@ -2,7 +2,7 @@
 
 How this memory works and how to use it: the phrases, the switches, the commands, and what to do when something seems off. It is written for the counterpart first (that's you, if you opened it through `recall`), and a person can read it too.
 
-Some things differ by where the memory lives. **[local]** means a memory on the person's own computer, used from Claude Code or Claude Desktop. **[hosted]** means Counterparts Online, used from claude.ai, or from Claude Code when there's no local install. Where neither mark appears, it holds for both. "Since 0.3.x" says when something arrived, where that matters. This file ships with the code, so it describes the version that's installed.
+Some things differ by where the memory lives. **[local]** means a memory on the person's own computer, used from Claude Code or another app on it. **[hosted]** means Counterparts Online, used from claude.ai, or from Claude Code when there's no local install. Where neither mark appears, it holds for both. "Since 0.3.x" says when something arrived, where that matters. This file ships with the code, so it describes the version that's installed.
 
 ## What Counterparts is
 
@@ -124,7 +124,7 @@ If something seems off (no wake, no night), check before guessing: `status`, and
 - [local] It runs on macOS, Linux and Windows (Windows is new: tell us how it goes). Bun on macOS is the setup in daily use; Node (22.15+), Linux and Windows pass a smoke test but have no daily user yet. On Windows it's installed with npm and Node; memory lives in the .counterparts folder in your user folder; Claude Code runs the hooks in Git Bash when Git for Windows is installed and in PowerShell when it isn't, and both work; quit Claude Code before uninstalling or starting fresh, which can't see running processes there. In WSL it works as on Linux. The sidebar mod hasn't been tried on Windows yet.
 - [local] A plugin install has no counterparts command in the terminal: the person uses /counterparts:doctor, /counterparts:dashboard and /counterparts:uninstall instead.
 - [local] `counterparts install --host claude-desktop` connects Claude Desktop's chat to the same memory. Desktop's chat has no hooks: the `wake` tool starts each chat, there are no footnotes, and the write-up is asked on a tool result once a chat has gone on a while.
-- [local] VS Code, and most other apps that run Counterparts as a local MCP server, work the same way: `wake` starts each chat, and their chats share one place in the memory.
+- [local] VS Code, and most other apps that run Counterparts as a local MCP server, start each chat with `wake` too. What a chat saves is filed under the folder the app started the memory server in. If the app runs it through npx there may be no counterparts command in the terminal: put npx -y -p counterparts in front of any counterparts command here. Where nothing was ever installed that way, uninstall has nothing to do: take the server out of the app's settings, and the memory is the .counterparts folder in the home folder.
 - [hosted] The account page lists the connected AIs, with when each was last used, and disconnects one.
 - A tool that refuses says why and what to do. Pass that on in plain words, don't retry blindly.
 

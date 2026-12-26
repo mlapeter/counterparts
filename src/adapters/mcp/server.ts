@@ -97,7 +97,9 @@ import {
 } from "../scopes.js";
 import type { ScopeCommandContext, ScopeMode, ScopeRegistry, ScopeVerdict } from "../scopes.js";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
+import { dirname, sep } from "node:path";
 
 import { NONESSENTIAL_TRAFFIC_ENV, UPDATE_CHECK_ENV, UPDATE_OFF_KEY, askedOff, updateSwitch } from "../update-check.js";
 import type { UpdateSwitch } from "../update-check.js";
@@ -140,7 +142,7 @@ import {
 } from "../../core/onboarding.js";
 import type { AnswerStep, MeetStep, RetiredAnswerStep, StyleChoice } from "../../core/onboarding.js";
 import type { RefusalPlace } from "../hosts.js";
-import { TUNABLES as ADAPTER_TUNABLES } from "../config.js";
+import { CLAUDE_CODE_BUDGET_BYTES, TUNABLES as ADAPTER_TUNABLES } from "../config.js";
 import type { AdapterConfig, WriterTier } from "../config.js";
 import { Lifecycle, plainContextLine } from "../lifecycle.js";
 import type { SessionInput } from "../lifecycle.js";
@@ -176,7 +178,7 @@ import {
   touchDesktopSession,
   versionNewer,
 } from "../sessions.js";
-import type { ServerRecord } from "../sessions.js";
+import type { ServerRecord, SessionRecord } from "../sessions.js";
 import {
   JOURNAL_GLOSS,
   RECALL_BODY_CHARS,
@@ -287,7 +289,7 @@ export function asksStillOpen(question: string): boolean {
   const folded = question.toLowerCase().replace(/[’']/g, "").replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim();
   return STILL_OPEN_QUESTIONS.has(folded);
 }
-import { BRIEFING_KEY, markWakeBehind, openCarry, openSettlesCounts, STILL_OPEN_HANDLE, WAKE_BUILD_KEY } from "../../core/self/index.js";
+import { BOOTSTRAP, BRIEFING_KEY, markWakeBehind, openCarry, openSettlesCounts, STILL_OPEN_HANDLE, WAKE_BUILD_KEY } from "../../core/self/index.js";
 import { chaseSidebarStatus } from "../sidebar-chase.js";
 import type { PageWriterMode } from "../../core/self/index.js";
 import { holding } from "../../core/person-hold.js";
@@ -334,6 +336,9 @@ import {
   TITLE_ASKED_NOTE,
   chatWordsFor,
   localAppDreamLine,
+  LOCAL_APP_NO_BRIEFING,
+  localAppUninstallWords,
+  LOCAL_APP_NO_FOLDER,
   claudeAiInstructions,
   PROVIDER_NOTE,
   SHOWN_BEFORE_NOTE,
@@ -463,8 +468,6 @@ export class McpServer {
   /** The host this server serves, for its words about the host (`hosts.ts`).
    *  Set at construction, and by a Claude Desktop client at `initialize`. */
   host: string;
-  /** The folder another local app started this server in, whose setting still holds (`scopeVerdict`); null for every other host. */
-  private launchFolder: string | null = null;
   /** The sessions this server's own `wake` started (`bindDesktopCall`, another local app). */
   private readonly woken = new Set<string>();
   /** The `clientInfo.name` the client sent at `initialize`, or null. */
@@ -702,9 +705,9 @@ export class McpServer {
 
   /**
    * A CLAUDE DESKTOP CLIENT, OR ANOTHER LOCAL APP, HAS SAID WHO IT IS (at
-   * `initialize`): this server now serves it — its place is that host's one
-   * shared place (`claude-desktop:`, `local-app:`), whatever directory the app started the process in, and its launch record says so (it was written
-   * at launch under that directory, before anyone had spoken). A launch that
+   * `initialize`): this server now serves it. Desktop's place is
+   * `claude-desktop:`, whatever directory the app started the process in, and its launch record says so (it was written
+   * at launch under that directory, before anyone had spoken); another local app has none, and stays in its folder. A launch that
    * declared `--scope` keeps it: somebody named the place on purpose.
    */
   private becomeChatHost(host: string, client: string): void {
@@ -712,7 +715,6 @@ export class McpServer {
     this.host = host;
     const place = chatScopeOf(host);
     if (place !== null && this.scopeSource !== "flag" && this.placeScope !== place) {
-      if (host === LOCAL_APP_HOST) this.launchFolder = this.placeScope;
       this.placeScope = place;
       this.scopeSource = "host";
       const identity = this.identity;
@@ -1049,6 +1051,14 @@ export class McpServer {
         this.callRefusal = {
           reason: "session-not-live",
           detail: "That session has been quiet too long to still be this chat's. Call `wake` for a fresh session id, and use that one.",
+        };
+        return;
+      }
+      // ANOTHER APP'S CHAT FILES UNDER ITS FOLDER: an id woken in a different one is not this folder's.
+      if (this.host === LOCAL_APP_HOST && !sameScope(record.scope, this.scope)) {
+        this.callRefusal = {
+          reason: "scope-mismatch",
+          detail: "That session was started in a different folder. Call `wake` here for a session id of this folder's, and use that one.",
         };
         return;
       }
@@ -1564,13 +1574,25 @@ export class McpServer {
    */
   private scopeVerdict(scope: string = this.scope): ScopeVerdict {
     if (this.scopesFile === null) return { mode: "unset", matched: null, entry: null };
-    const { registry } = readScopes(this.scopesFile);
-    const own = lookupScope(registry, scope);
-    // ANOTHER LOCAL APP KEEPS THE FOLDER'S SETTING TOO (2026-12-26): these apps open folders, and one the
-    // person set off, paused or observer was so for them before their chats had a shared place. The stricter holds.
-    if (this.launchFolder === null || scope !== this.placeScope || stanceOfMode(own.mode) === "off") return own;
-    const folder = lookupScope(registry, this.launchFolder);
-    return stanceOfMode(folder.mode) === "on" ? own : folder;
+    return lookupScope(readScopes(this.scopesFile).registry, scope);
+  }
+
+  /**
+   * ANOTHER LOCAL APP WITH NO PROJECT OPEN (2026-12-26): its server started in the home folder, or above it (`/`),
+   * where a setting would govern every folder inside. Its chats file there as such an app's calls always did, and
+   * what the person set there holds; no call from there changes it, and none says to.
+   */
+  private noProjectOpen(): boolean {
+    if (this.host !== LOCAL_APP_HOST || isPseudoScope(this.scope)) return false;
+    const home = canonicalScopePath(homedir());
+    const here = canonicalScopePath(this.scope);
+    return here === home || dirname(here) === here || home.startsWith(`${here}${sep}`);
+  }
+
+  /** Is `scope`'s write shut here? Desktop's own `observer` entry never shuts it; a store's, or another app's launch folder's, does. */
+  private scopeShut(): boolean {
+    if (!this.desktop || this.callAs !== null) return this.observer;
+    return this.storeObserver || (this.host === LOCAL_APP_HOST && this.launchObserver);
   }
 
   /**
@@ -1603,10 +1625,12 @@ export class McpServer {
     const words = wordingFor(this.placeHost);
     return this.refuse(tool, "scope-off", {
       scope: this.scope,
-      ...(verdict.matched === null ? {} : { setBy: verdict.matched }),
+      ...(verdict.matched === null || this.noProjectOpen() ? {} : { setBy: verdict.matched }),
       // In the host's words (`hosts.ts`): Claude Code's name the directory and
       // the entry that set it; Desktop's name its own place. Never `.`.
-      detail: (verdict.mode === "paused" ? words.pausedRefusal : words.offRefusal)(this.refusalPlace(verdict)),
+      detail: this.noProjectOpen()
+        ? `Counterparts is ${verdict.mode} here. Nothing is recorded or read. ${LOCAL_APP_NO_FOLDER}`
+        : (verdict.mode === "paused" ? words.pausedRefusal : words.offRefusal)(this.refusalPlace(verdict)),
     });
   }
 
@@ -1657,7 +1681,7 @@ export class McpServer {
     if (value !== "off" && value !== "on") {
       return this.refuse("scope", "updates-unusable", { detail: "`updates` takes off or on." });
     }
-    if (this.desktop && this.callAs === null ? this.storeObserver : this.observer) return this.standDown("scope");
+    if (this.scopeShut()) return this.standDown("scope");
     const store = this.counterpart.store;
     if (value === "off") store.setMeta(UPDATE_OFF_KEY, "off");
     else store.updateMeta(UPDATE_OFF_KEY, (current) => (current === undefined ? undefined : null));
@@ -1710,10 +1734,15 @@ export class McpServer {
           scope: this.scope,
           mode: verdict.mode,
           stance: stanceOfMode(verdict.mode),
-          ...(verdict.matched === null ? {} : { setBy: verdict.matched }),
-          ...(verdict.entry?.since === undefined ? {} : { since: verdict.entry.since }),
-          ...(verdict.entry?.note === undefined ? {} : { note: verdict.entry.note }),
-          ...(verdict.mode === "paused" ? { resumesTo: resumeTarget(verdict.entry) } : {}),
+          // With no project open the entry is one for every folder inside: only what holds here is said.
+          ...(verdict.matched === null || this.noProjectOpen()
+            ? {}
+            : {
+                setBy: verdict.matched,
+                ...(verdict.entry?.since === undefined ? {} : { since: verdict.entry.since }),
+                ...(verdict.entry?.note === undefined ? {} : { note: verdict.entry.note }),
+                ...(verdict.mode === "paused" ? { resumesTo: resumeTarget(verdict.entry) } : {}),
+              }),
           ...registry,
           // Counterparts' daily update check (U1b), on or off, for "are you checking?".
           ...(this.host === CLAUDE_AI_HOST ? {} : { updates: this.updateCheckSwitch() === "none" ? "on" : "off" }),
@@ -1724,7 +1753,7 @@ export class McpServer {
           ...(read === null || read.refused.length === 0
             ? {}
             : { registryRefused: read.refused.map((r) => `${r.key} (${r.detail})`) }),
-          detail: verdict.mode === "unset" ? words.scopeReadUnset : words.scopeReadSet,
+          detail: this.noProjectOpen() ? LOCAL_APP_NO_FOLDER : verdict.mode === "unset" ? words.scopeReadUnset : words.scopeReadSet,
         },
         false,
       );
@@ -1743,23 +1772,14 @@ export class McpServer {
     // own server stands: its directory's `observer` locks this door too, as it
     // does in Claude Code (review of #309) — Desktop's exemption is for
     // `claude-desktop:`'s own entry only.
-    if (this.desktop && this.callAs === null ? this.storeObserver : this.observer) return this.standDown("scope");
+    if (this.scopeShut()) return this.standDown("scope");
     if (file === null) {
       return this.refuse("scope", "no-registry", {
         detail:
           "This server was launched without a scope registry to write, so it can only read. Use `counterparts scope <path> --on|--observer|--off` instead.",
       });
     }
-    // The folder's setting is the person's, made at the console: this tool sets only the apps' shared place, so
-    // "on" here would say on while the folder keeps it shut.
-    if ((mode === "on" || mode === "resume") && this.launchFolder !== null && verdict.matched !== null && verdict.matched !== this.placeScope) {
-      const at = this.refusalPlace(verdict);
-      const flag = verdict.mode === "paused" ? "--resume" : "--on";
-      return this.refuse("scope", "folder-setting", {
-        setBy: verdict.matched,
-        detail: `The setting is the folder's (${at.inherited ?? at.here}), which this tool does not change from here. Nothing was changed. The person can run \`${at.entryCommand(flag)}\`.`,
-      });
-    }
+    if (this.noProjectOpen()) return this.refuse("scope", "no-folder", { detail: `Nothing was changed. ${LOCAL_APP_NO_FOLDER}` });
     if (read !== null && read.error !== null) {
       return this.refuse("scope", "registry-unreadable", {
         registry: file,
@@ -1899,10 +1919,12 @@ export class McpServer {
         }
       }
       const name = this.counterpart.ownerDisplayName();
+      const configPath = this.lifecycleOpts.configPath;
+      const home = memoryHomeWords(this.counterpart.store.dir, configPath);
       const script = meetingInstructions({
         name,
-        uninstall: uninstallRouteWords(this.install, this.desktop),
-        home: memoryHomeWords(this.counterpart.store.dir, this.lifecycleOpts.configPath),
+        uninstall: this.host === LOCAL_APP_HOST ? localAppUninstallWords(configPath !== undefined && existsSync(configPath), home) : uninstallRouteWords(this.install, this.desktop),
+        home,
         dreaming: this.counterpart.dreams.setting(),
         folders: this.meetAsksWhere(),
         plugin: this.install === "plugin" && !this.desktop,
@@ -2058,7 +2080,7 @@ export class McpServer {
    */
   private meetAsksWhere(): boolean {
     const file = this.scopesFile;
-    if (file === null || isPseudoScope(this.scope)) return false;
+    if (file === null || isPseudoScope(this.scope) || this.noProjectOpen()) return false;
     try {
       const read = readScopes(file);
       return read.error === null && read.refused.length === 0 && (read.registry === null || Object.keys(read.registry.scopes).length === 0);
@@ -2071,7 +2093,7 @@ export class McpServer {
   private meetWhere(answer: string, done: (extra: Record<string, unknown>) => ToolResult): ToolResult {
     if (answer !== "every" && answer !== "this") return this.refuse("meet", "where-unknown", { detail: 'answer is "every" or "this".' });
     const file = this.scopesFile;
-    if (file === null || isPseudoScope(this.scope)) {
+    if (file === null || isPseudoScope(this.scope) || this.noProjectOpen()) {
       return this.refuse("meet", "no-folder", { detail: "There is no folder setting to write here; skip this question." });
     }
     const read = readScopes(file);
@@ -4881,7 +4903,12 @@ export class McpServer {
       const caught = this.counterpart.catchUpWake(input.at, this.keepsWakeFresh);
       if (caught !== null) this.emit(caught.triggers.includes("day") ? "mcp.wake.day-caught-up" : "mcp.wake.caught-up", undefined, { reason: caught.reason, bytes: caught.bytes });
     }
-    const woke = lc.composeWake(composeInput, this.lifecycleOpts.config?.injectionBudgetBytes, () => [lc.onboardingMarker(input)]);
+    // ANOTHER LOCAL APP'S CHAT IS IN A FOLDER, so its wake is put together for that folder at the start, as Claude
+    // Code's is. That takes a ceiling, and with none configured the published bundle would come as it is: every
+    // folder's open items (a chat host with one shared place has nothing to keep apart).
+    const budget = this.lifecycleOpts.config?.injectionBudgetBytes ?? (this.host === LOCAL_APP_HOST ? CLAUDE_CODE_BUDGET_BYTES : undefined);
+    const woke = lc.composeWake(composeInput, budget, () => [lc.onboardingMarker(input)]);
+    const wokeText = this.host === LOCAL_APP_HOST && woke.reason === "absent" ? woke.text.replace(BOOTSTRAP, () => LOCAL_APP_NO_BRIEFING) : woke.text;
     const stillOpenShown = (): void => lc.noteStillOpenShownFor(input, woke);
     const cardsShown = (): void => lc.noteStartCardsFor(input, woke);
     if (defer) commits.push(stillOpenShown, cardsShown);
@@ -4969,7 +4996,7 @@ export class McpServer {
       : [
           head,
           ...(share === null ? [] : [share]),
-          `${lead}\n${ONE_TAG_LINE ? tags : ""}${woke.text}`.trimEnd(),
+          `${lead}\n${ONE_TAG_LINE ? tags : ""}${wokeText}`.trimEnd(),
           ...(notices.length === 0 ? [] : [notices.join("\n")]),
           ...(dream === null ? [] : [`${dream}\n${chatWordsFor(this.host).dreamNote}`.trimEnd()]),
           ...(meet === null ? [] : [meet.text]),
@@ -4979,7 +5006,8 @@ export class McpServer {
     if (cutHere) commits.length = 0;
     const body = cutHere && fitBytes !== undefined ? cutToFit(composed, fitBytes) : composed;
     // Deferred: no write-up pointer (delivering it is its mark); a later `wake` gives it.
-    const pointer = defer || code
+    // Nor another local app's: the stretch it would point at is a Claude Code session's in the same folder.
+    const pointer = defer || code || this.host === LOCAL_APP_HOST
       ? ""
       : lc.deliverWriteUpAsk(input, Buffer.byteLength(body, "utf8"), {
           limit: ADAPTER_TUNABLES.TOOL_RESULT_CHARS,
@@ -5643,8 +5671,16 @@ export class McpServer {
   private corroborate(claimed: string): boolean {
     const record = readSession(this.registryDir, claimed);
     if (record === null) return false;
-    if (!isLive(record, this.nowFn(), this.sessionTtlMs)) return false;
+    if (!isLive(record, this.nowFn(), this.sessionTtlMs) || !this.mayBeMine(record)) return false;
     return sameScope(record.scope, this.scope);
+  }
+
+  /**
+   * ANOTHER LOCAL APP AND CLAUDE CODE CAN SHARE A FOLDER (2026-12-26), so the folder no longer tells their sessions
+   * apart: an app's server takes only an app's session, and every other server never takes one.
+   */
+  private mayBeMine(record: SessionRecord): boolean {
+    return (hostOf(record) === LOCAL_APP_HOST) === (this.host === LOCAL_APP_HOST);
   }
 
   private pageWriterMark(
@@ -5723,7 +5759,7 @@ export class McpServer {
     }
 
     const record = readSession(this.registryDir, claimed);
-    if (record === null) {
+    if (record === null || !this.mayBeMine(record)) {
       this.emit("mcp.session.unbound", undefined, { reason: "unknown" });
       return this.refuse(tool, "session-unknown", {
         detail:

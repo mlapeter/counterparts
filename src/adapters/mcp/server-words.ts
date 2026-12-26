@@ -2,7 +2,7 @@
 import type { StillSaid } from "../../core/other-words.js";
 import { homedir } from "node:os";
 import { basename, dirname } from "node:path";
-import { CLAUDE_AI_HOST, CLAUDE_AI_SCOPE, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, LOCAL_APP_HOST, LOCAL_APP_SCOPE, wordingFor } from "../hosts.js";
+import { CLAUDE_AI_HOST, CLAUDE_AI_SCOPE, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, LOCAL_APP_HOST, wordingFor } from "../hosts.js";
 import type { InstallRoute } from "../plugin.js";
 import { newerStoreRemedy, newerStoreWords, reloadStep } from "../update-words.js";
 import type { NewerStoreInput } from "../update-words.js";
@@ -177,6 +177,17 @@ export function uninstallRouteWords(install: InstallRoute, desktop: boolean): st
   return "type /counterparts:uninstall in Claude Code (or, for an npm install, run counterparts uninstall in a terminal)";
 }
 
+/**
+ * The same for another local app, which may run this through `npx` with no `counterparts` command. `counterparts
+ * uninstall` refuses where no install was ever made (no configuration), so there the memory is a folder to delete.
+ */
+export function localAppUninstallWords(installed: boolean, home: string): string {
+  const out = "take the counterparts server out of this app's MCP settings";
+  return installed
+    ? `${out}, then run npx -y -p counterparts counterparts uninstall in a terminal (it asks whether to keep the memory)`
+    : `${out} and quit the app; the memory stays in the folder ${home} until they delete it themselves`;
+}
+
 /** Where the memory lives, as a person types it: the folder the configuration sits in (`~/.counterparts`), else the store's. */
 export function memoryHomeWords(storeDir: string, configPath: string | undefined, home: string = homedir()): string {
   const base = configPath !== undefined && configPath.length > 0 ? dirname(configPath) : basename(storeDir) === "store" ? dirname(storeDir) : storeDir;
@@ -195,6 +206,17 @@ export function desktopBindNote(session: string): string {
 /** What a Desktop call that needs a session is told when none is live. */
 export const NO_DESKTOP_SESSION =
   "No Claude Desktop session is live. Call the `wake` tool first: it starts this chat's session and returns its id. (In a Claude Code session — Desktop's Code tab — do not call wake: pass the session id your wake or Stop ask names.)";
+
+/**
+ * NOTHING COMPOSED YET, for any other local app: said in place of core's `BOOTSTRAP` ("has not lived a boundary").
+ * True of a new memory and of one that holds something no night or worker has composed yet.
+ */
+export const LOCAL_APP_NO_BRIEFING =
+  "This memory is new or hasn't been summarised yet. Anything already saved can be found with recall; save what matters as you talk.";
+
+/** The `scope` tool, and the meeting's folder question, where another app has no project open (`server.ts#noProjectOpen`). */
+export const LOCAL_APP_NO_FOLDER =
+  "No project folder is open in this app: its memory server was started in the home folder, or above it, and a setting there would reach every folder inside. To turn memory on or off for a project, open its folder in this app and ask there.";
 
 /** The two above for any other local app. The fallback is this server's own newest wake, never another app's (`server.ts#bindDesktopCall`). */
 export function localAppBindNote(session: string): string {
@@ -540,8 +562,8 @@ export interface ChatWords {
   /** Where a call with no session ran: "Claude Desktop's place (claude-desktop:)"; the remote door's names no scope
    *  (GAUNTLET-R2, item 2). */
   readonly placeWords: string;
-  /** The place its chats share. */
-  readonly place: string;
+  /** The place its chats share; null where a chat's place is its folder. */
+  readonly place: string | null;
   readonly instructions: string;
   readonly noSession: string;
   readonly bindNote: (session: string) => string;
@@ -563,8 +585,8 @@ export const CHAT_WORDS: Readonly<Record<string, ChatWords>> = {
   },
   [LOCAL_APP_HOST]: {
     sessionWords: "session",
-    placeWords: `the place these apps' chats share (${LOCAL_APP_SCOPE})`,
-    place: LOCAL_APP_SCOPE,
+    placeWords: "the folder this app started the server in",
+    place: null,
     instructions: LOCAL_APP_INSTRUCTIONS,
     noSession: NO_LOCAL_APP_SESSION,
     bindNote: localAppBindNote,

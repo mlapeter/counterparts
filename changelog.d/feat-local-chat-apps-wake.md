@@ -3,7 +3,7 @@
   Desktop, now gets the `wake` tool, and is told to call it first in every chat. Until now it
   got the memory tools and no start, so each chat began not knowing you. Its tools and
   answers no longer mention Claude.
-- **What changes if you already used Counterparts in such an app:** what its chats save is
-  now filed under one place shared by these apps (`local-app:`) instead of the open folder,
-  and every tool takes the chat's session id. Memories already saved stay where they are, and
-  a folder you turned off, paused or set to observer stays that way.
+- **What changes if you already used Counterparts in such an app:** what its chats save stays
+  filed under the open folder, as before, and every tool now takes the chat's session id. With
+  no project open, a chat there can no longer switch memory on or off for your whole home
+  folder.

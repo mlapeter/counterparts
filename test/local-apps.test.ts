@@ -1,46 +1,43 @@
 /**
  * ANY OTHER LOCAL APP (2026-12-26): VS Code and every other stdio MCP client
  * that says a name this build has no host for is a third hookless chat host. It
- * gets `wake`, words that name no app, one place shared with its kind, and it
- * keeps the setting of the folder it was started in. Claude Code, Codex, Cursor
- * and a client with no name see what they always saw.
+ * gets `wake` and words that name no app, and files under the folder it was
+ * started in, as it always did. Claude Code, Codex, Cursor and a client with no
+ * name see what they always saw.
  *
  * Hermetic (CLAUDE.md): a fresh temp directory per test, a fake home for every
- * process started, no worker spawned in-process. The Claude Code markers this
- * suite may itself run under are never passed on.
+ * process started, no worker spawned in-process.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { HOST_WORDING, LOCAL_APP_HOST, LOCAL_APP_SCOPE, hostOfClient, neverClaudeCode, upgradeWords } from "../src/adapters/hosts.js";
+import { HOST_WORDING, LOCAL_APP_HOST, hostOfClient, neverClaudeCode, upgradeWords } from "../src/adapters/hosts.js";
 import { DESKTOP_TOOLS, TOOL_NAMES, openServer, serveStdio, toolDefinitions } from "../src/adapters/mcp/index.js";
 import type { McpServer, ToolResult } from "../src/adapters/mcp/index.js";
-import { chatWordsFor, localAppDreamLine, settingSaidFor } from "../src/adapters/mcp/server-words.js";
+import { LOCAL_APP_NO_BRIEFING, LOCAL_APP_NO_FOLDER, chatWordsFor, localAppDreamLine, localAppUninstallWords, settingSaidFor } from "../src/adapters/mcp/server-words.js";
 import { LOCAL_APP_TOOLS } from "../src/adapters/mcp/tools.js";
 import { setScope, writeScopes } from "../src/adapters/scopes.js";
 import type { ScopeMode } from "../src/adapters/scopes.js";
 import { hostOf, listSessions, readSession, recordSession } from "../src/adapters/sessions.js";
 import { coverageLines } from "../src/adapters/cli/coverage.js";
+import { BOOTSTRAP } from "../src/core/self/index.js";
 import { localDate } from "../src/core/time.js";
+import { Machine } from "./fixtures/app-door.js";
 
 const VSCODE = "Visual Studio Code";
 /** What another app must never be told about. */
 const OTHER_APPS = /Claude|Desktop|Code tab|Codex|terminal(?! *\.)|\/mcp|Agent tool|Stop ask/;
-const SERVE = join(import.meta.dir, "..", "src", "adapters", "mcp", "bin", "serve.ts");
 
-let root: string;
+let on: Machine;
 let dir: string;
-let scopesFile: string;
 const open: { close(): void }[] = [];
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "counterparts-local-apps-")));
-  dir = join(root, "store");
-  scopesFile = join(root, "scopes.json");
+  on = new Machine();
+  dir = on.store;
 });
-afterEach(() => {
+afterEach(async () => {
   for (const c of open.splice(0)) {
     try {
       c.close();
@@ -48,22 +45,18 @@ afterEach(() => {
       /* already closed */
     }
   }
-  rmSync(root, { recursive: true, force: true });
+  await on.away();
 });
 
-type Answer = { result?: Record<string, unknown>; error?: { code: number } };
-
-/** An app's server, after its `initialize`; `list` is the tools it was offered. */
-async function app(name: string, opts: Parameters<typeof openServer>[0] = {}): Promise<{ s: McpServer; init: Record<string, unknown>; list: { name: string }[] }> {
+/** An app's server in this process, after its `initialize`: for a clock or a version a real process can't be given. */
+async function app(name: string, opts: Parameters<typeof openServer>[0] = {}): Promise<McpServer> {
   const s = openServer({ dir, env: {}, manifestVersion: () => null, lifecycle: { spawner: () => ({ pid: 4242 }) }, ...opts });
   open.push(s.counterpart);
-  const out: Answer[] = [];
   const input = (async function* () {
     yield `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name, version: "1" } } })}\n`;
-    yield `${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" })}\n`;
   })();
-  await serveStdio(s, input, { write: (chunk) => void chunk.trim().split("\n").forEach((l) => out.push(JSON.parse(l) as Answer)) });
-  return { s, init: out[0]!.result!, list: out[1]!.result!["tools"] as { name: string }[] };
+  await serveStdio(s, input, { write: () => undefined });
+  return s;
 }
 
 const said = (r: ToolResult): Record<string, unknown> => r.structuredContent;
@@ -71,32 +64,11 @@ async function wake(s: McpServer): Promise<{ session: string; text: string }> {
   const w = said(await s.call("wake", {}));
   return { session: String(w["session"]), text: String(w["wake"]) };
 }
-
-/** The shipped server as an app starts it: its own process, a fake home, real stdio. */
-async function door(client: string | undefined, o: { env?: Record<string, string>; args?: string[] } = {}): Promise<{ init: Record<string, unknown>; tools: string[]; wake: Answer }> {
-  const at = mkdtempSync(join(root, "door-"));
-  mkdirSync(join(at, "home"));
-  const config = join(at, "claude-code.json");
-  writeFileSync(config, JSON.stringify({ dataDir: join(at, "store") }));
-  const p = Bun.spawn([process.execPath, SERVE, "--dir", join(at, "store"), ...(o.args ?? [])], {
-    cwd: at,
-    env: { PATH: process.env["PATH"] ?? "", HOME: join(at, "home"), COUNTERPARTS_CONFIG: config, COUNTERPARTS_UPDATE_CHECK: "off", COUNTERPARTS_REQUIRE_EXPLICIT_DIR: "1", ...o.env },
-    stdin: "pipe",
-    stdout: "pipe",
-    stderr: "ignore",
-  });
-  const lines = [
-    { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, ...(client === undefined ? {} : { clientInfo: { name: client, version: "1" } }) } },
-    { jsonrpc: "2.0", method: "notifications/initialized" },
-    { jsonrpc: "2.0", id: 2, method: "tools/list" },
-    { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "wake", arguments: {} } },
-  ];
-  p.stdin.write(lines.map((l) => `${JSON.stringify(l)}\n`).join(""));
-  await p.stdin.end();
-  const answers = (await new Response(p.stdout).text()).trim().split("\n").map((l) => JSON.parse(l) as Answer);
-  await p.exited;
-  return { init: answers[0]!.result!, tools: (answers[1]!.result!["tools"] as { name: string }[]).map((t) => t.name), wake: answers[2]! };
-}
+const set = (folder: string, mode: ScopeMode, from: Parameters<typeof setScope>[0] = null): ReturnType<typeof setScope> => {
+  const next = setScope(from, folder, mode, { at: new Date().toISOString() });
+  writeScopes(on.scopes, next);
+  return next;
+};
 
 describe("who is another local app", () => {
   test("any name but Desktop's and the clients that may have hooks of their own; no name is nobody", () => {
@@ -106,32 +78,36 @@ describe("who is another local app", () => {
     for (const name of ["claude-code", "some-proxy", undefined]) expect(neverClaudeCode(name)).toBe(false);
   });
 
-  test("through the shipped server's own stdio: who is offered wake, and gets one", async () => {
-    const woken = [
-      await door(VSCODE),
-      await door("vscode-agent-host"),
-      await door("some-app"),
+  test("through the shipped server's own stdio: who is offered wake, and gets one, in the folder it was started in", async () => {
+    const folder = on.folder("kites");
+    const woken: Parameters<Machine["open"]>[] = [
+      [VSCODE],
+      ["vscode-agent-host"],
+      ["some-app"],
       // Opened from a Claude Code terminal: the markers are inherited, and the name wins.
-      await door(VSCODE, { env: { CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli" } }),
-      await door("vscode-agent-host", { env: { CLAUDECODE: "1" } }),
+      [VSCODE, { env: { CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli" } }],
+      ["vscode-agent-host", { env: { CLAUDECODE: "1" } }],
     ];
-    for (const d of woken) {
-      expect(d.tools).toEqual([...TOOL_NAMES, "wake"]);
-      expect(String(d.init["instructions"])).toContain("call its wake tool first");
-      expect((d.wake.result!["structuredContent"] as Record<string, unknown>)["scope"]).toBe(LOCAL_APP_SCOPE);
-      expect(JSON.stringify([d.init, d.wake])).not.toMatch(OTHER_APPS);
+    for (const [name, o] of woken) {
+      const a = await on.open(name, { ...o, cwd: folder });
+      expect(await a.tools()).toEqual([...TOOL_NAMES, "wake"]);
+      expect(String(a.init["instructions"])).toContain("call its wake tool first");
+      const w = await a.wake();
+      expect(w.scope).toBe(folder);
+      expect(JSON.stringify([a.init, w])).not.toMatch(OTHER_APPS);
     }
-    const asBefore = [
-      await door(undefined),
-      await door("claude-code"),
-      await door("cursor-vscode"),
+    const asBefore: Parameters<Machine["open"]>[] = [
+      [undefined],
+      ["claude-code"],
+      ["cursor-vscode"],
       // A proxy Claude Code started: the markers are right about it.
-      await door("some-proxy", { env: { CLAUDECODE: "1" } }),
-      await door(VSCODE, { args: ["--host", "codex"] }),
+      ["some-proxy", { env: { CLAUDECODE: "1" } }],
+      [VSCODE, { args: ["--host", "codex"] }],
     ];
-    for (const d of asBefore) {
-      expect(d.tools).toEqual([...TOOL_NAMES]);
-      expect(d.wake.error?.code).toBe(-32601);
+    for (const [name, o] of asBefore) {
+      const a = await on.open(name, { ...o, cwd: folder });
+      expect(await a.tools()).toEqual([...TOOL_NAMES]);
+      expect((await a.send("tools/call", { name: "wake", arguments: {} })).error?.code).toBe(-32601);
     }
   }, 60_000);
 });
@@ -140,16 +116,19 @@ describe("the words", () => {
   test("no tool, instruction, refusal or setting names another app", () => {
     expect(LOCAL_APP_TOOLS.map((t) => t.name)).toEqual(DESKTOP_TOOLS.map((t) => t.name));
     expect(JSON.stringify(toolDefinitions(LOCAL_APP_HOST))).not.toMatch(OTHER_APPS);
-    const at = { here: LOCAL_APP_SCOPE, inherited: null, entryCommand: (f: string) => f, hereCommand: (f: string) => f };
+    const at = { here: "~/kites", inherited: null, entryCommand: (f: string) => `COMMAND ${f}`, hereCommand: (f: string) => `COMMAND ${f}` };
     const w = HOST_WORDING[LOCAL_APP_HOST]!;
     const chat = chatWordsFor(LOCAL_APP_HOST);
-    const all = [w.reconnect, w.reconnectFirst, w.scopeOff, w.scopeOn, w.scopeReadSet, w.scopeReadUnset, w.offRefusal(at), w.pausedRefusal(at), w.offRefusal({ ...at, inherited: "~/x" }), w.pausedRefusal({ ...at, inherited: "~/x" }), chat.instructions, chat.noSession, chat.bindNote("s"), chat.placeWords, ...Object.values(settingSaidFor(LOCAL_APP_HOST)), ...[null, "drm_1"].map((reflects) => localAppDreamLine({ session: "s", reflects, who: "Juniper" }))];
+    const refusals = [w.offRefusal(at), w.pausedRefusal(at), w.offRefusal({ ...at, inherited: "/" }), w.pausedRefusal({ ...at, inherited: "/" })];
+    const all = [...refusals, w.reconnect, w.reconnectFirst, w.scopeOff, w.scopeOn, w.scopeReadSet, w.scopeReadUnset, chat.instructions, chat.noSession, chat.bindNote("s"), chat.placeWords, LOCAL_APP_NO_FOLDER, LOCAL_APP_NO_BRIEFING, ...Object.values(settingSaidFor(LOCAL_APP_HOST)), ...[null, "drm_1"].map((reflects) => localAppDreamLine({ session: "s", reflects, who: "Juniper" }))];
     for (const line of all) expect(line).not.toMatch(OTHER_APPS);
+    // The way back on is the tool, for this folder: no command an `npx` user lacks, and never the parent's setting.
+    for (const line of refusals) expect(line).not.toContain("COMMAND");
     expect(JSON.stringify(upgradeWords(new Set([LOCAL_APP_HOST])))).not.toMatch(OTHER_APPS);
   });
 
   test("nor does what the tools answer: the meeting, a launch, an update waiting, a stale id", async () => {
-    const { s } = await app(VSCODE, { manifestVersion: () => "99.0.0" });
+    const s = await app(VSCODE, { manifestVersion: () => "99.0.0", scope: on.folder("kites"), scopesFile: on.scopes });
     const w = await wake(s);
     expect(w.text).toContain("Counterparts was updated. Restart the counterparts MCP server in this app");
     const answers = [
@@ -161,50 +140,115 @@ describe("the words", () => {
       said(await s.call("scope", {})),
     ];
     for (const a of answers) expect(JSON.stringify(a)).not.toMatch(OTHER_APPS);
-    // The meeting's one "in a terminal" is a command the person types (how to remove Counterparts).
-    const meeting = JSON.stringify(said(await s.call("meet", { session: w.session }))).replaceAll("run counterparts uninstall in a terminal", "");
+    const meeting = String(said(await s.call("meet", { session: w.session }))["script"]);
+    // `counterparts uninstall` refuses where nothing was ever installed, so it is named only where it works.
+    expect(meeting).toContain("take the counterparts server out of this app's MCP settings and quit the app; the memory stays in the folder");
+    expect(meeting).not.toContain("counterparts uninstall");
+    const uninstall = localAppUninstallWords(true, "~/.counterparts");
+    expect(uninstall).toContain("npx -y -p counterparts counterparts uninstall");
     expect(meeting).toContain("own question dialog when it has one; otherwise");
-    expect(meeting).not.toMatch(OTHER_APPS);
+    for (const line of [meeting, uninstall.replace("in a terminal", "")]) expect(line).not.toMatch(OTHER_APPS);
+  });
+
+  test("the first wake, before anything is composed, is plain about it, empty or not; other hosts keep core's line", async () => {
+    const s = await app(VSCODE);
+    const empty = (await wake(s)).text;
+    await s.call("remember", { text: "Juniper keeps a red paper kite in the hall closet." });
+    for (const text of [empty, (await wake(s)).text]) {
+      expect(text).toContain(LOCAL_APP_NO_BRIEFING);
+      expect(text).not.toContain(BOOTSTRAP);
+    }
+    expect((await wake(await app("claude-ai"))).text).toContain(BOOTSTRAP);
   });
 });
 
-describe("two apps, or an app and Claude Code, on one store", () => {
-  test("a call that names no session is filed under a chat its own app woke, never the other's; a named one goes where it says", async () => {
-    const a = (await app(VSCODE)).s;
-    const b = (await app("some-app")).s;
+describe("one folder, several apps and Claude Code", () => {
+  test("what was written for one folder is not shown in an app opened in another, a handoff included", async () => {
+    const [acme, borealis] = [on.folder("acme"), on.folder("borealis")];
+    const a = await on.open(VSCODE, { cwd: acme });
+    const inA = await a.wake();
+    await a.call("remember", { session: inA.session, about: "work", unresolved: true, settlesWhen: "the vault moves", text: "The Zephyr vault behind the bakery is secret until the spring move." });
+    await a.call("remember", { session: inA.session, about: "work", title: "Zephyr lock", text: "The Zephyr lock takes a brass key." });
+    await a.call("remember", { session: inA.session, about: "work", eventDate: "tomorrow", text: "Zephyr inspection with the bakery owner." });
+    await a.call("chapter", { session: inA.session, title: "Zephyr drawings", text: "We drew the Zephyr vault's south wall and argued about hinges." });
+    const left = await a.call("session_end", { session: inA.session, memories: [], handoff: "Zephyr: the vault plans are half drawn; the north wall is next." });
+    expect((left["handoff"] as Record<string, unknown>)["written"]).toBe(true);
+    const there = await on.open(VSCODE, { cwd: borealis });
+    for (let i = 0; i < 2; i += 1) {
+      expect((await there.wake()).text).not.toContain("Zephyr");
+      expect(JSON.stringify(await there.call("recall", { handle: "handoffs" }))).not.toContain("Zephyr:");
+      // (`comingUp` beside it lists other folders' dates to a chat that asks, on every host.)
+      expect((await there.call("recall", { handle: "still open" }))["items"]).toEqual([]);
+      // Once the worker has composed the wake, it still isn't there.
+      await Bun.sleep(3000);
+    }
+    // The folder it was written for has it.
+    expect((await (await on.open("vscode-agent-host", { cwd: acme })).wake()).text).toContain("Zephyr: the vault plans");
+  }, 60_000);
+
+  test("what an app saved before it had `wake` is still open there after", async () => {
+    const folder = on.folder("kites");
+    // No name at all is still served as every such app was before.
+    const before = await on.open(undefined, { cwd: folder });
+    expect((await before.call("remember", { about: "work", unresolved: true, settlesWhen: "the string arrives", text: "Waiting on Juniper to order more kite string." }))["stored"]).toBe(true);
+    await before.quit();
+    const after = await on.open(VSCODE, { cwd: folder });
+    await after.wake();
+    expect(JSON.stringify(await after.call("recall", { handle: "still open" }))).toContain("kite string");
+  }, 60_000);
+
+  test("a call that names no session is filed under a chat its own app woke, never the other's", async () => {
+    const a = await app(VSCODE);
+    const b = await app("some-app");
     const inA = await wake(a);
     // B has woken nothing: A's session is live and the newest, and is not B's to guess.
     expect(said(await b.call("chapter", { text: "A line from B." }))["reason"]).toBe("session-required");
     const inB = await wake(b);
     expect(said(await a.call("remember", { text: "A paper kite needs a tail of about six feet." }))["boundTo"]).toBe(inA.session);
     expect(said(await b.call("remember", { text: "Linen thread holds better than cotton on a kite." }))["boundTo"]).toBe(inB.session);
-    expect(said(await a.call("chapter", { session: inA.session, text: "We talked about kites." }))["stored"]).toBe(true);
-    expect(readSession(dir, inA.session)).toMatchObject({ host: LOCAL_APP_HOST, scope: LOCAL_APP_SCOPE });
+    expect(readSession(dir, inA.session)).toMatchObject({ host: LOCAL_APP_HOST, scope: a.scope });
   });
 
-  test("a restarted server still takes the id its chat was given", async () => {
-    const before = await wake((await app(VSCODE)).s);
-    const after = (await app(VSCODE)).s;
-    expect(said(await after.call("chapter", { text: "No id." }))["reason"]).toBe("session-required");
-    expect(said(await after.call("chapter", { session: before.session, text: "We went on about kites after the restart." }))["stored"]).toBe(true);
-  });
+  test("one server, two chats: each call goes where it names; a restart keeps the id; another folder's is refused", async () => {
+    const [folder, other] = [on.folder("kites"), on.folder("boats")];
+    const a = await on.open(VSCODE, { cwd: folder });
+    const [one, two] = [await a.wake(), await a.wake()];
+    expect((await a.call("chapter", { session: one.session, text: "We talked about paper kites and their tails." }))["stored"]).toBe(true);
+    expect((await a.call("chapter", { session: two.session, text: "We talked about mending the box kite." }))["stored"]).toBe(true);
+    await a.quit();
+    const back = await on.open(VSCODE, { cwd: folder });
+    expect((await back.call("chapter", { text: "No id." }))["reason"]).toBe("session-required");
+    expect((await back.call("chapter", { session: one.session, text: "We went on about kites after the restart." }))["stored"]).toBe(true);
+    expect((await (await on.open(VSCODE, { cwd: other })).call("chapter", { session: one.session, text: "Not this folder's." }))["reason"]).toBe("scope-mismatch");
+  }, 60_000);
 
-  test("an app cannot speak as a Claude Code session, nor Claude Code as an app's chat", async () => {
-    const project = join(root, "proj");
-    mkdirSync(project);
-    recordSession(dir, { sessionId: "cc-1", scope: project, phase: "start", entrypoint: "claude-desktop" });
-    const { s } = await app(VSCODE);
-    const { session } = await wake(s);
-    expect(said(await s.call("chapter", { session: "cc-1", text: "Not mine." }))["reason"]).toBe("session-unknown");
-    const code = (await app("claude-code", { scope: project })).s;
-    expect(said(await code.call("chapter", { session, text: "Not mine either." }))["reason"]).toBe("scope-mismatch");
-    expect(said(await code.call("chapter", { session: "cc-1", text: "A stretch of work on the kite shop." }))["stored"]).toBe(true);
-  });
+  test("in the same folder an app never acts as a Claude Code session, nor Claude Code as an app's chat, handoffs included", async () => {
+    const folder = on.folder("kites");
+    const vs = await on.open(VSCODE, { cwd: folder });
+    const { session } = await vs.wake();
+    recordSession(dir, { sessionId: "cc-1", scope: folder, phase: "start" });
+    const code = await on.open("claude-code", { cwd: folder, env: { CLAUDECODE: "1", CLAUDE_PROJECT_DIR: folder } });
+    const tries = (id: string): [string, Record<string, unknown>][] => [
+      ["chapter", { session: id, text: "Not mine to write." }],
+      ["session_end", { session: id, memories: [], handoff: "Not mine to leave." }],
+      ["session_end", { session: id, memories: [], retireHandoff: ["han_1"] }],
+    ];
+    for (const [tool, args] of tries("cc-1")) expect((await vs.call(tool, args))["reason"]).toBe("session-unknown");
+    for (const [tool, args] of tries(session)) expect((await code.call(tool, args))["reason"]).toBe("session-unknown");
+    // Nor by writing the other's session up.
+    const up = await vs.call("session_end", { session, writeUp: "cc-1" });
+    expect(up["stored"]).toBe(false);
+    // The other's name on a tool that runs unbound binds nothing either.
+    expect((await vs.call("remember", { session: "cc-1", text: "A paper kite needs a tail of about six feet." }))["sessionRefused"]).toBe("session-unknown");
+    // Each still has its own.
+    expect((await vs.call("session_end", { session, memories: [], handoff: "The tail is measured; cut it next." }))["handoff"]).toMatchObject({ written: true });
+    expect((await code.call("session_end", { session: "cc-1", memories: [], handoff: "The shop page is drafted." }))["handoff"]).toMatchObject({ written: true });
+  }, 60_000);
 
   test("the night: the day's question goes to one chat in one app, in words for it; on auto nobody is asked; one run at a time", async () => {
     const at = new Date("2026-09-26T12:00:00").getTime();
-    const a = (await app(VSCODE, { now: () => at })).s;
-    const b = (await app("some-app", { now: () => at })).s;
+    const a = await app(VSCODE, { now: () => at });
+    const b = await app("some-app", { now: () => at });
     const c = a.counterpart;
     for (let d = 10; d <= 20; d += 1) c.store.advanceClock(`2026-09-${String(d)}`);
     const day = c.store.livedDay();
@@ -227,46 +271,66 @@ describe("two apps, or an app and Claude Code, on one store", () => {
   });
 });
 
-describe("the folder an app is working in keeps its setting", () => {
-  const set = (folder: string, mode: ScopeMode): void => writeScopes(scopesFile, setScope(null, folder, mode, { at: new Date().toISOString() }));
-
-  test("off, paused or observer there holds for the app's chats, at once, and the shared place's tool does not undo it", async () => {
-    const folder = join(root, "books");
-    mkdirSync(folder);
-    const started = process.cwd();
-    let s: McpServer;
-    try {
-      process.chdir(folder);
-      s = (await app(VSCODE, { scopesFile })).s;
-    } finally {
-      process.chdir(started);
-    }
-    expect(s.scope).toBe(LOCAL_APP_SCOPE);
-    await wake(s);
-    for (const [mode, flag] of [["off", "--on"], ["paused", "--resume"]] as const) {
-      set(folder, mode);
-      const refused = said(await s.call("wake", {}));
+describe("a folder's setting", () => {
+  test("turned off or paused from the app, it is turned back on from the app, for that folder alone", async () => {
+    const folder = on.folder("books");
+    const a = await on.open(VSCODE, { cwd: folder });
+    for (const [mode, back] of [["off", "on"], ["pause", "resume"]] as const) {
+      expect(await a.call("scope", { mode })).toMatchObject({ set: true, scope: folder, stance: "off" });
+      const refused = await a.call("wake");
       expect(refused["reason"]).toBe("scope-off");
-      expect(String(refused["detail"])).toContain("the folder this app is working in");
-      expect(String(refused["detail"])).toContain(flag);
+      expect(String(refused["detail"])).toContain(`mode \`${back}\``);
       expect(String(refused["detail"])).not.toMatch(OTHER_APPS);
-      expect(said(await s.call("scope", {}))).toMatchObject({ stance: "off", setBy: folder });
-      expect(said(await s.call("scope", { mode: "on" }))["reason"]).toBe("folder-setting");
+      expect(await a.call("scope", { mode: back })).toMatchObject({ set: true, scope: folder, stance: "on" });
+      expect((await a.wake()).scope).toBe(folder);
     }
+  }, 60_000);
+
+  test("memory off everywhere but one folder: another folder turns itself on alone, and nothing says to turn on all", async () => {
+    const [kept, folder] = [on.folder("kept"), on.folder("books")];
+    set(kept, "on", set("/", "off"));
+    const a = await on.open(VSCODE, { cwd: folder });
+    const detail = String((await a.call("wake"))["detail"]);
+    expect(detail).toContain("for this folder alone");
+    expect(detail).not.toContain("counterparts scope");
+    expect(await a.call("scope", { mode: "on" })).toMatchObject({ set: true, scope: folder });
+    const after = JSON.parse(readFileSync(on.scopes, "utf8")) as { scopes: Record<string, { mode: string }> };
+    expect([after.scopes["/"]?.mode, after.scopes[kept]?.mode, after.scopes[folder]?.mode]).toEqual(["off", "on", "on"]);
+  }, 60_000);
+
+  test("observer set before the app opened: it reads, writes nothing, and cannot open itself", async () => {
+    const folder = on.folder("books");
+    await (await on.open(VSCODE, { cwd: folder })).quit();
     set(folder, "observer");
-    expect(said(await s.call("wake", {}))["stoodDown"]).toBe(true);
-    expect(said(await s.call("remember", { text: "Nothing is written here." }))["stoodDown"]).toBe(true);
-    // The folder on again; the shared place's own off is the tool's to set and undo.
-    set(folder, "on");
-    expect(said(await s.call("scope", { mode: "off" }))["set"]).toBe(true);
-    expect(said(await s.call("status", {}))["reason"]).toBe("scope-off");
-    expect(said(await s.call("scope", { mode: "on" }))["set"]).toBe(true);
-    expect(said(await s.call("status", {}))["reason"]).toBeUndefined();
-  });
+    const a = await on.open(VSCODE, { cwd: folder });
+    for (const [tool, args] of [["wake", {}], ["remember", { text: "Nothing is written here." }], ["scope", { mode: "on" }]] as const) expect((await a.call(tool, args))["stoodDown"]).toBe(true);
+  }, 60_000);
+
+  test("with no project open (the home folder, and `/`): it files there as before, and reaches no setting for every folder", async () => {
+    for (const cwd of [on.home, "/"]) {
+      writeFileSync(on.scopes, JSON.stringify({ version: 1, scopes: {} }));
+      const a = await on.open(VSCODE, { cwd });
+      const untouched = readFileSync(on.scopes, "utf8");
+      const w = await a.wake();
+      expect(w.scope).toBe(cwd);
+      expect((await a.call("remember", { session: w.session, text: `Juniper flies kites near ${cwd}.` }))["stored"]).toBe(true);
+      for (const mode of ["on", "off", "observer", "pause", "resume"]) expect((await a.call("scope", { mode }))["reason"]).toBe("no-folder");
+      expect((await a.call("meet", { session: w.session, step: "where", answer: "this" }))["reason"]).toBe("no-folder");
+      expect(readFileSync(on.scopes, "utf8")).toBe(untouched);
+      // Off there still holds, and neither the refusal nor a read offers the setting up.
+      set(cwd, "off");
+      for (const answer of [await a.call("wake"), await a.call("scope")]) {
+        expect(answer["setBy"]).toBeUndefined();
+        expect(String(answer["detail"])).toContain("open its folder in this app");
+        expect(String(answer["detail"])).not.toContain("counterparts scope");
+      }
+      expect((await a.call("wake"))["reason"]).toBe("scope-off");
+    }
+  }, 60_000);
 });
 
 test("coverage counts these chats as unmeasured, apart from Claude Desktop's", async () => {
-  const { s } = await app(VSCODE);
+  const s = await app(VSCODE);
   await wake(s);
   expect(listSessions(dir).map(hostOf)).toEqual([LOCAL_APP_HOST]);
   const today = localDate(Date.now(), s.counterpart.store.zone());

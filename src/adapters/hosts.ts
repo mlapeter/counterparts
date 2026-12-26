@@ -89,13 +89,12 @@ export const CLAUDE_AI_SCOPE = "claude-ai:";
 /**
  * ANY OTHER APP ON THIS COMPUTER (2026-12-26): a local stdio MCP client that
  * says a name this build has no host for (VS Code and the rest). No hooks, so
- * no session start: `wake` is its start, as Desktop's chat's is. All of them
- * share one host and one place for now. Its words name no app.
+ * no session start: `wake` is its start, as Desktop's chat's is. They share one
+ * host and NO place: these apps open folders, so a chat files under the folder
+ * its server was started in, as such an app's calls always did. Its words name
+ * no app.
  */
 export const LOCAL_APP_HOST = "local-app";
-
-/** The one place those apps' chats share. */
-export const LOCAL_APP_SCOPE = "local-app:";
 
 /**
  * THE HOOKLESS CHAT HOSTS and the place each files under. A server serving one
@@ -106,17 +105,16 @@ export const LOCAL_APP_SCOPE = "local-app:";
 export const CHAT_HOST_SCOPES: Readonly<Record<string, string>> = {
   ["claude-desktop"]: "claude-desktop:",
   [CLAUDE_AI_HOST]: CLAUDE_AI_SCOPE,
-  [LOCAL_APP_HOST]: LOCAL_APP_SCOPE,
 };
 
 /** Is `host` a chat host with no hooks (Desktop's chat, claude.ai, another local app)? */
 export function isChatHost(host: string): boolean {
-  return Object.prototype.hasOwnProperty.call(CHAT_HOST_SCOPES, host);
+  return host === LOCAL_APP_HOST || Object.prototype.hasOwnProperty.call(CHAT_HOST_SCOPES, host);
 }
 
 /** The place a chat host files under, or null for a host with directories. */
 export function chatScopeOf(host: string): string | null {
-  return isChatHost(host) ? (CHAT_HOST_SCOPES[host] as string) : null;
+  return CHAT_HOST_SCOPES[host] ?? null;
 }
 
 /**
@@ -427,25 +425,24 @@ export const HOST_WORDING: Readonly<Record<string, HostWording>> = {
     scopeShowsRegistry: false,
   },
   // Another app on this computer: how it restarts a server is its own, so the
-  // words say what to do and not where. A folder's own setting still holds
-  // there (`server.ts#scopeVerdict`); `inherited` is that folder.
+  // words say what to do and not where. Its place is a real folder. Someone
+  // running through `npx` has no `counterparts` command, so the way back is the
+  // `scope` tool, for this folder alone; a parent's setting is never offered up.
   [LOCAL_APP_HOST]: {
     reconnect: "Restart the counterparts MCP server in this app, or quit and reopen the app, to load it.",
     reconnectFirst: "Restart the counterparts MCP server in this app, or quit and reopen the app",
     scopeOff:
-      "Chats in this app, and in other apps connected the same way, are no longer recorded or read. Every other tool will refuse until it is turned back on — including in a new chat, which is the point.",
+      "This folder is no longer recorded or read. Every other tool will refuse here until it is turned back on — including in a new chat, which is the point.",
     scopeOn:
-      "Recorded. This takes effect immediately, for every chat in this app and in other apps connected the same way. Nothing is collected from before now: no transcript is kept here, so only what is written through the tools is remembered.",
+      "Recorded. This takes effect immediately, for this folder. Nothing is collected from before now: no transcript is kept here, so only what is written through the tools is remembered.",
     offRefusal: (at) =>
-      at.inherited === null
-        ? `Counterparts is off for this app's chats. Nothing is recorded or read here — call \`scope\` with mode \`on\`, or run \`${at.hereCommand("--on")}\`.`
-        : `Counterparts is off for ${at.inherited}, the folder this app is working in. Nothing is recorded or read here — run \`${at.entryCommand("--on")}\` to turn it back on.`,
+      `Counterparts is off for ${at.inherited === null ? `this folder (${at.here})` : `this folder (${at.here}), because it is off for ${at.inherited}`}. Nothing is recorded or read here. When they say so, call \`scope\` with mode \`on\` to turn it on for this folder${at.inherited === null ? "" : " alone"}.`,
     pausedRefusal: (at) =>
       at.inherited === null
-        ? `Counterparts is paused for this app's chats. Nothing is recorded or read here until it is resumed — call \`scope\` with mode \`resume\`, or run \`${at.entryCommand("--resume")}\`.`
-        : `Counterparts is paused for ${at.inherited}, the folder this app is working in. Nothing is recorded or read here until it is resumed — run \`${at.entryCommand("--resume")}\`.`,
-    scopeReadSet: "This is what is set for this app's chats, or for the folder it is working in (`setBy` says which).",
-    scopeReadUnset: "Nothing is set for this app's chats or the folder it is working in, so it is on by default. Ask the user before setting it.",
+        ? `Counterparts is paused for this folder (${at.here}). Nothing is recorded or read here until it is resumed. When they say so, call \`scope\` with mode \`resume\`.`
+        : `Counterparts is paused for this folder (${at.here}), because it is paused for ${at.inherited}. Nothing is recorded or read here. When they say so, call \`scope\` with mode \`on\` to turn it on for this folder alone.`,
+    scopeReadSet: "This is what is set for this folder (`setBy` names the folder that set it).",
+    scopeReadUnset: "Nothing is set for this folder or any parent, so it is on by default. Ask the user before setting it.",
     scopeShowsRegistry: true,
   },
   // Codex starts its MCP servers with each session (CX2, 2026-11-09): a newer
