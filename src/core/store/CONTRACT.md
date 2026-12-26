@@ -324,9 +324,6 @@ store property is the `VACUUM INTO`, and that is G19. The code's numbering wins.
     traces rather than assumes: the removal record and the tombstone carry no hash at all,
     the dashboard blanked it for confidential rows (until that mark was retired, 2026-10-21), and `store.put`'s emitted `hash` reaches
     no durable row. If it ever starts riding telemetry that lands on disk, look again.*
-    *An earlier version of a handoff (`meta.earlierOf`, 2026-12-26) is denied while its handoff
-    is, by `deniedIds()` and every read by id; its tombstone keeps that one id, an address, so
-    what counts removals counts it with its handoff.*
 11. **[M] Every top-level path in the data directory is classified**: in the backup set, or
     on an explicit documented exclusion list. Adding a directory breaks the build until it
     is classified (scar §2.11 — v1 silently omitted the canonical episode journal from

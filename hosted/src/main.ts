@@ -742,7 +742,7 @@ export function serverVersion(env: Record<string, string | undefined>): string {
 export function eventLine(name: string, store: string, detail?: string): string {
   // UP1: a move-in, by `storeTag` (`none` before a store is known). The detail is ours: a refusal's check
   // (`too-big`, `staged-500 child`), a failure's `stage=<step> error=<class>` (a code or an error's name).
-  const said = detail === undefined || !/^[\w .:=-]{1,160}$/.test(detail) ? "" : ` ${detail}`;
+  const said = detail === undefined || !/^[\w .:=-]{1,120}$/.test(detail) ? "" : ` ${detail}`;
   if (name === "store.import.failed") return `[hosted] ${name} storeTag=${store}${said}: a move-in (UP1) failed at this step and answered 500, the person's online memory as it was; but stage=resume is the store's return to the sidecar after the files moved (the answer stood; its backup restarts at the next start). The audit has it\n`;
   // `/readyz`'s fresh look at a database file: which check (`control`, `keys`) and the error's code, nothing else.
   if (name === "readyz.look.failed") return `[hosted] error ${name} check=${store}${said}\n`;
@@ -763,8 +763,6 @@ export function eventLine(name: string, store: string, detail?: string): string 
   if (name === "demo.crisis.alert.failed") return `[hosted] error ${name}: the crisis check's down email to HOSTED_ALERT_EMAIL didn't send; the streak's next failure tries again\n`;
   // GAUNTLET-R4 E: a /mcp call answered 401 — this process's count, why, and the client's name (`server.ts#clientWord`); never a token.
   if (name === "door.unauthorized") return `[hosted] ${name}${said}: a /mcp call was answered 401 (no token, or one that didn't check); n counts this process's since it started\n`;
-  // A client connecting (`server.ts#noteClient`): beside the `mcp` line, which has its version but not how the sign-in was recognised.
-  if (name === "mcp.client") return `[hosted] ${name} store=${store}${said}\n`;
   // A connection's end at the token doors, and a refresh refused: the app's word and the OAuth error's (`oauth.ts#ConnectionEvent`).
   if (name === "oauth.refresh.reused") return `[hosted] ${name}${said}: a refresh token was used a second time, so its connection ended; the app has to connect again\n`;
   if (name === "oauth.revoked") return `[hosted] ${name}${said}: an app cancelled its own token\n`;

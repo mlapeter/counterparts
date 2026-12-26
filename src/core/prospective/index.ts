@@ -265,67 +265,6 @@ export function recurrenceOf(doc: Pick<ProseDoc, "eventDate"> & { readonly meta?
 export const DATE_FROM_META = "reminderFrom";
 export const DATE_MOVED_TO_META = "reminderMovedTo";
 
-/**
- * THE DATE A MEMORY HAD, KEPT ON IT FOR GOOD (2026-12-26). A date that moves
- * on, is cancelled or is done leaves its column, so nothing can fire it, list
- * it or match a window by it; the row's version holds it only as long as
- * versions are kept. So the write that takes it off also records it here: the
- * date, what became of it and the memory that said so. A list, oldest first,
- * since a date can come back to a memory and leave again. Read by
- * `recall/standing.ts` for a memory asked for by its id, and by nothing that
- * schedules: no reader here or in `windows.ts` looks at it.
- *
- *   carried    the newer memory has the same date
- *   moved      the newer memory has another date
- *   left       the newer memory names another day in its words, and has none
- *   cancelled  taken off, with nothing in its place
- *   done       it was done, or closed
- */
-export const DATE_WAS_META = "reminderWas";
-
-export type ReminderEnd = "carried" | "moved" | "left" | "cancelled" | "done";
-
-export interface ReminderWas {
-  readonly date: string;
-  readonly how: ReminderEnd;
-  /** The memory that took it off. */
-  readonly by: string;
-}
-
-const REMINDER_ENDS: ReadonlySet<unknown> = new Set<ReminderEnd>(["carried", "moved", "left", "cancelled", "done"]);
-
-/** The dates a memory had, oldest first. Anything that is not one is passed over. */
-export function datesWas(meta: Readonly<Record<string, unknown>>): ReminderWas[] {
-  const raw = meta[DATE_WAS_META];
-  if (!Array.isArray(raw)) return [];
-  return raw.filter((r): r is ReminderWas => {
-    const w = r as Partial<ReminderWas> | null;
-    return typeof w === "object" && w !== null && typeof w.date === "string" && REMINDER_ENDS.has(w.how) && typeof w.by === "string";
-  });
-}
-
-/** The meta a clear writes with it: `id`'s date as it stands, added to what it had. Nothing for an undated or unreadable one. */
-export function dateWasPatch(store: Pick<Store, "row" | "readProse">, id: string, how: ReminderEnd, by: string): Record<string, unknown> {
-  try {
-    const date = store.row(id)?.event_date ?? null;
-    if (date === null) return {};
-    return { [DATE_WAS_META]: [...datesWas(store.readProse(id).meta), { date, how, by }] };
-  } catch {
-    return {};
-  }
-}
-
-/** The meta an undo writes as it puts `date` back: the newest record of it goes. */
-export function dateBackPatch(store: Pick<Store, "readProse">, id: string, date: string): Record<string, unknown> {
-  try {
-    const had = datesWas(store.readProse(id).meta);
-    if (had.at(-1)?.date !== date) return {};
-    return { [DATE_WAS_META]: had.length === 1 ? null : had.slice(0, -1) };
-  } catch {
-    return {};
-  }
-}
-
 /** How many occurrences `movedOccurrence` walks toward the new day before it stops (a daily repeat over ~3 years). */
 const MOVE_WALK_MAX = 1200;
 

@@ -75,7 +75,7 @@ import { loadGateState } from "../../core/recall/index.js";
 import type { SemanticSource } from "../../core/recall/index.js";
 import { headOf, requestsOf } from "../../core/recall/standing.js";
 import { AUTHOR_DIMENSIONS } from "../../core/remember/index.js";
-import { earlierHandoffOf, CACHE_SCHEMA_VERSION, CORE_ABOUT_MARKS, SCHEMA_VERSION, StoreError, paths, schemaAhead } from "../../core/store/index.js";
+import { CACHE_SCHEMA_VERSION, CORE_ABOUT_MARKS, SCHEMA_VERSION, StoreError, paths, schemaAhead } from "../../core/store/index.js";
 import type { AboutMark, DreamRow, FeelingInput, MemoryRow, TraitInput } from "../../core/store/index.js";
 import { isLocked } from "../../core/store/db.js";
 import type { Band, Kind } from "../../core/types.js";
@@ -102,7 +102,7 @@ import { homedir } from "node:os";
 
 import { NONESSENTIAL_TRAFFIC_ENV, UPDATE_CHECK_ENV, UPDATE_OFF_KEY, askedOff, updateSwitch } from "../update-check.js";
 import type { UpdateSwitch } from "../update-check.js";
-import { CHATGPT_HOST, CLAUDE_AI_HOST, CODEX_HOST, CODEX_HOST_NAME, CODE_TAB_ENTRYPOINT, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, chatScopeOf, claudeCodeEnvMarker, hostOfClient, isChatHost, isPseudoScope, isReaderHost, NO_NIGHT_CHAIN_SEEN_KEY, readsText, remoteAiOf, runsNoNightChain, wordingFor } from "../hosts.js";
+import { CLAUDE_AI_HOST, CODEX_HOST, CODEX_HOST_NAME, CODE_TAB_ENTRYPOINT, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, chatScopeOf, claudeCodeEnvMarker, hostOfClient, isChatHost, isPseudoScope, isReaderHost, NO_NIGHT_CHAIN_SEEN_KEY, readsText, remoteHostOf, runsNoNightChain, wordingFor } from "../hosts.js";
 import { READER_FEELINGS_META_KEY, READER_SAID_BY_META_KEY, READER_US_META_KEY, isCounterpartIdentityRow, readerLabel, writesReaderSelf, writesReaderUs } from "../../core/reader-note.js";
 import type { ReaderSelf } from "../../core/reader-note.js";
 import { PLUGIN_ROOT_ENV, recordedForThisCopy } from "../plugin.js";
@@ -208,7 +208,7 @@ import type { DreamReadable, QuestionNightWhy } from "./nights.js";
 import { noteDreamRecalled } from "../../core/dream/recalled.js";
 import { cosine } from "../../core/physics/index.js";
 import type { DreamTouch } from "../../core/dream/recalled.js";
-import { claudeAiWakeText, cutToFit, fitClaudeAiWake, hookBytes, leftOffWords, sameYouLine } from "./chat-wake.js";
+import { claudeAiWakeText, cutToFit, fitClaudeAiWake, hookBytes, sameYouLine } from "./chat-wake.js";
 import type { ClaudeAiWakeParts, HookWakeFit } from "./chat-wake.js";
 
 /** Why a dream rode beside a question's answer, as the result says it. */
@@ -240,9 +240,6 @@ import type { FitIndex, FitMechanism } from "../../core/fit/index.js";
  */
 const NIGHT_CLAIM_DREAM_PHASES: ReadonlySet<string> = new Set(["launch", "begin", "part", "propose", "journal", "writer", "decline", "setting"]);
 const NIGHT_CLAIM_REFLECT_PHASES: ReadonlySet<string> = new Set(["launch", "begin", "part", "finish", "settle", "told", "close", "reopen", "join"]);
-
-/** Does a call name its session? */
-const namesSession = (args: Record<string, unknown> | undefined): boolean => typeof args?.["session"] === "string" && args["session"].length > 0;
 
 const RECALL_ID_KEYS: ReadonlySet<string> = new Set(["ids", "handle"]);
 
@@ -307,13 +304,12 @@ import { CONDITION_LINE, listedAs } from "../../core/said-line.js";
 import { BRIEFING_KEY, markWakeBehind, openCarry, openSettlesCounts, STILL_OPEN_HANDLE, WAKE_BUILD_KEY } from "../../core/self/index.js";
 import { chaseSidebarStatus } from "../sidebar-chase.js";
 import type { PageWriterMode } from "../../core/self/index.js";
-import { forChatGpt } from "./chatgpt-results.js";
 import { canonicalToolName, toolDefinitions, toolSpec } from "./tools.js";
 import { CHECK_LOG_LINE, transcriptsAsk, transcriptsRecall, withTranscripts } from "./transcripts.js";
 import type { TranscriptsOption } from "./transcripts.js";
 import { smallHint, withWriterTier } from "./writer-tier.js";
 import { MANUAL_HANDLE, MANUAL_PATH, findSection, installedManual, manualAsk, manualIndexText } from "./manual.js";
-import { DELETED_HANDLE, heldList, heldWakeLine, holdForRemoval, releaseHold, removalRefusal, withItsHandoffWords } from "../../core/removal-hold.js";
+import { DELETED_HANDLE, heldList, heldWakeLine, holdForRemoval, releaseHold, removalRefusal } from "../../core/removal-hold.js";
 import { mentionCount, mentionPlaces, mentionWords, undoMentionWords } from "../../core/self/mentions.js";
 import { titleCutWords } from "../../core/self/deleted-titles.js";
 import { SET_DOWN_HANDLE, lineOnPage, preparePage, readSetDowns } from "../../core/self/set-down.js";
@@ -346,7 +342,6 @@ import {
   STILL_DATED_SHOWN,
   TITLE_ASKED_NOTE,
   WHICH_CONVERSATION,
-  WHOSE_NIGHT,
   chatWordsFor,
   claudeAiInstructions,
   SHOWN_BEFORE_NOTE,
@@ -758,13 +753,14 @@ export class McpServer {
 
   /**
    * THE HOST WAKE NAMES (GAUNTLET-R1, 2026-12-19): this server's host, except on the remote door, where one
-   * `claude-ai` server serves every AI on the account: there, the AI this call came from (`hosts.ts#remoteAiOf`).
+   * `claude-ai` server serves every AI on the account: there, the AI this call came from (`hosts.ts#remoteHostOf`).
    * The door's word first (the sign-in's client), then this call's own connection's client name; never
    * `clientName`, which is whoever initialized last (`resultOnce` keeps the same rule).
    */
   private wokenHost(): string {
     if (this.host !== CLAUDE_AI_HOST) return this.host;
-    return remoteAiOf(this.callHost, this.callUnknownConnection ? null : this.callClient) ?? this.host;
+    if (this.callHost !== undefined) return this.callHost;
+    return (this.callUnknownConnection ? null : remoteHostOf(this.callClient)) ?? this.host;
   }
 
   private async handleRequest(request: Request): Promise<Response | null> {
@@ -892,9 +888,7 @@ export class McpServer {
     if (args !== undefined && (args === null || typeof args !== "object" || Array.isArray(args))) {
       return failure(id, ERROR_CODES.INVALID_PARAMS, "arguments must be an object");
     }
-    const answered = await this.call(name, (args as Record<string, unknown>) ?? {});
-    // CHATGPT READS NO MACHINERY (2026-12-26, `chatgpt-results.ts`): its connections only, and only on the wire.
-    const result = this.wokenHost() === CHATGPT_HOST ? forChatGpt(canonicalToolName(name), answered, namesSession(args as Record<string, unknown> | undefined)) : answered;
+    const result = await this.call(name, (args as Record<string, unknown>) ?? {});
     try {
       this.afterCall?.(canonicalToolName(name));
     } catch {
@@ -1015,14 +1009,12 @@ export class McpServer {
    *
    * THE REMOTE DOOR (2026-12-23) differs twice: a named id is taken after the four hours too (`mayComeBack`), and a
    * nameless `chapter` is filed only when no other chat could have sent it (`couldBeAnother`), else refused
-   * `session-ambiguous` and asked for its id. So is ChatGPT's nameless `dream` or `reflect` that would START one
-   * (`launch`, `begin`; 2026-12-26): begun under another chat, it holds the day against the chat it belongs to. One
-   * that goes with tonight's claim starts as before. A nameless `session_end` always keeps its memories, as `remember` does.
+   * `session-ambiguous` and asked for its id. A nameless `session_end` always keeps its memories, as `remember` does.
    */
   private bindDesktopCall(args: Record<string, unknown>, tool?: string): void {
     const now = this.nowFn();
     const claimed = args["session"];
-    if (typeof claimed === "string" && namesSession(args)) {
+    if (typeof claimed === "string" && claimed.length > 0) {
       const record = isSessionId(claimed) ? readSession(this.registryDir, claimed) : null;
       // claude.ai's (2026-10-26): only its own sessions bind, and its words name no Code tab.
       if (this.host !== DESKTOP_HOST && (record === null || hostOf(record) !== this.host)) {
@@ -1087,10 +1079,6 @@ export class McpServer {
         reason: "session-required",
         detail: chatWordsFor(this.host).noSession,
       };
-      return;
-    }
-    if ((tool === "dream" || tool === "reflect") && (args["phase"] === "launch" || args["phase"] === "begin") && this.wokenHost() === CHATGPT_HOST) {
-      this.callRefusal = { reason: "session-ambiguous", detail: WHOSE_NIGHT };
       return;
     }
     this.callSession = latest.sessionId;
@@ -2663,7 +2651,6 @@ export class McpServer {
           const detail: Record<string, string> = {
             "not-held": `${id} is not deleted: there is nothing to undo.`,
             "already-removed": `${id} was already erased; nothing can bring it back.`,
-            "deleted-with-its-handoff": withItsHandoffWords(store, id),
             "already-erasing": `${id} is being erased now: its 24 hours have passed, and it can't be brought back.`,
             "unknown-id": `No memory ${id} in this store.`,
           };
@@ -2697,7 +2684,6 @@ export class McpServer {
         const detail: Record<string, string> = {
           "is-the-self-page": `${id} is my page about who I am with the person, not one memory; it isn't deleted. Ask me to change what it says (self_page) instead.`,
           "not-memory-bearing": `${id} is not a memory that can be deleted.`,
-          "deleted-with-its-handoff": withItsHandoffWords(store, id),
           "already-removed": `${id} was already erased.`,
           "unknown-id": `No memory ${id} in this store.`,
         };
@@ -3891,15 +3877,6 @@ export class McpServer {
     );
   }
 
-  /** The newest handoff's words for a ChatGPT wake. One that can't be read costs its line, never the wake. */
-  private leftOff(): string | null {
-    try {
-      return leftOffWords(this.counterpart.readHandoffs(this.scope ?? ""));
-    } catch {
-      return null;
-    }
-  }
-
   private handoffsHereTool(): ToolResult {
     const listed = this.counterpart.handoffsHere(this.scope ?? "");
     const after = this.counterpart.sinceNewestHere(this.scope ?? "", this.folderOn());
@@ -4801,10 +4778,7 @@ export class McpServer {
     // A host that runs its own nights (`nights: "host"`) has no use for handoffs:
     // its wake says nothing of one, nor of another open session (journal finding 18).
     // A resident's wake (`code`) keeps them: Claude Code's shape, and its own continuity.
-    // A ChatGPT chat's (2026-12-26) is composed without them too, as their lines name another conversation, and a
-    // handoff shown takes what it names out of "Still open"; the newest one's own words are said after it (`leftOff`).
-    const chatGpt = !code && !defer && this.wokenHost() === CHATGPT_HOST;
-    const composeInput = { ...input, ...((this.nights === "host" && !code) || chatGpt ? { withoutHandoffs: true } : {}), ...(defer ? { deferStillOpen: true } : {}) };
+    const composeInput = { ...input, ...(this.nights === "host" && !code ? { withoutHandoffs: true } : {}), ...(defer ? { deferStillOpen: true } : {}) };
     // A WAKE READS THE STORE AS IT IS NOW: with no wake budget (the remote door's default), the published bundle is
     // delivered as it is, so one from an earlier day is rendered again first, and with `keepsWakeFresh` one from
     // before a write, on a small store (`Counterpart#catchUpWake`; a no-op otherwise). The budget stays opt-in.
@@ -4872,7 +4846,6 @@ export class McpServer {
       wake: `${ONE_TAG_LINE ? tags : ""}${woke.text}`,
       // No host shares a claude.ai store yet: the line waits for one that does.
       sameYou: sameYouLine(this.counterpart.ownerDisplayName(), []),
-      leftOff: chatGpt && !night && this.nights !== "host" ? this.leftOff() : null,
       notices,
       night: nightLine,
       meet: meet === null ? null : meet.text,
@@ -4904,8 +4877,7 @@ export class McpServer {
     if (cutHere) commits.length = 0;
     const body = cutHere && fitBytes !== undefined ? cutToFit(composed, fitBytes) : composed;
     // Deferred: no write-up pointer (delivering it is its mark); a later `wake` gives it.
-    // Nor on ChatGPT: it asks for another conversation's words by that conversation's id. Unclaimed, so another host gets it.
-    const pointer = defer || code || chatGpt
+    const pointer = defer || code
       ? ""
       : lc.deliverWriteUpAsk(input, Buffer.byteLength(body, "utf8"), {
           limit: ADAPTER_TUNABLES.TOOL_RESULT_CHARS,
@@ -5388,9 +5360,6 @@ export class McpServer {
           if (row.archived === 0 && !denied.has(id)) journal += 1;
           continue;
         }
-        // An earlier version of a handoff is not a memory born or replaced: the
-        // handoff is counted once, however often its session wrote it.
-        if (earlierHandoffOf(row) !== null) continue;
         born += 1;
         if (denied.has(id)) {
           gone += 1;
@@ -5425,13 +5394,9 @@ export class McpServer {
     const removedIds = new Set<string>();
     for (const row of store.removalRecord()) {
       if (row.stage !== "complete") continue;
-      const removed = store.row(row.memory_id);
-      // Counted with the handoff it was an earlier version of, when that went too.
-      const of = removed === undefined ? null : earlierHandoffOf(removed);
-      if (of !== null && denied.has(of)) continue;
       removedIds.add(row.memory_id);
       dates.add(localDate(row.at, store.zone()));
-      const kind = removed?.kind ?? "unknown";
+      const kind = store.row(row.memory_id)?.kind ?? "unknown";
       removedKinds[kind] = (removedKinds[kind] ?? 0) + 1;
     }
 

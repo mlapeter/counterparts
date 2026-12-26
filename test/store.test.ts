@@ -1966,7 +1966,6 @@ describe("observer mode is enforced at the store seam", () => {
     clearNextChangeDays: [],
     setCacheNote: ["habituation", "{}"],
     putUnless: [mem("x"), () => false],
-    reviseKeeping: ["mem_000000000000", {}, mem("x"), "r"],
     // v14 (2026-10-21, wave 2's one bump): pre-provisioned, no caller yet.
     tagMemory: ["mem_000000000000", ["tag"], "write"],
     linkSame: ["mem_000000000001", "mem_000000000000", "night"],

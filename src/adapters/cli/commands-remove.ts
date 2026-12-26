@@ -346,9 +346,7 @@ function printRemovalPlan(io: Io, plan: RemovalPlan): void {
 function removalRefusalLine(reason: RemovalPlan["reason"], targetId: string): string {
   return reason === "is-the-self-page"
     ? `refused: ${targetId} is the self page, and removal is not how a page goes away — it would tombstone the row that every session's wake and the schema index read. Unwrite it with 'counterparts self-page --clear', which keeps what it said as a version you can restore.`
-    : reason === "deleted-with-its-handoff"
-      ? `refused: ${targetId} is an earlier version of a handoff deleted in chat, and goes with it. Remove the handoff itself to erase both now.`
-      : `refused: ${reason} (${targetId})`;
+    : `refused: ${reason} (${targetId})`;
 }
 
 // ── remove, the interactive door ────────────────────────────────────────────

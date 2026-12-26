@@ -30,7 +30,6 @@ import {
   isJournal,
   readMarker,
 } from "../../core/sleep/index.js";
-import { earlierHandoffOf } from "../../core/store/index.js";
 import type { Band, Kind } from "../../core/types.js";
 import { PLAIN } from "./ansi.js";
 import type { Style } from "./ansi.js";
@@ -106,7 +105,6 @@ function tally(src: DashboardSource, day: number): Tally {
   for (const id of store.list()) {
     const row = store.row(id);
     if (row === undefined) continue;
-    if (earlierHandoffOf(row) !== null) continue;
     if (row.archived === 1) {
       out.archived += 1;
       const reason = row.archived_reason ?? "no reason recorded";

@@ -16,7 +16,7 @@ import { chapterHosts, readChapterLead } from "../self/episodes.js";
 import { automaticSummaryText, chapterSummaries } from "../self/summaries.js";
 import { pendingKeys, shownBody } from "../self/mentions.js";
 import type { PendingKeys } from "../self/mentions.js";
-import { HANDOFF_META_SCOPE, liveHandoffRows } from "../handoff/index.js";
+import { liveHandoffRows } from "../handoff/index.js";
 import { isDirectoryScope, isWorkMemory, projectFolder } from "../self/work.js";
 import type { WorkFacts } from "../self/work.js";
 import { MERGE_DEPTH } from "../self/writer.js";
@@ -784,13 +784,6 @@ export function closedToNight(store: Store, on: FolderOn): ReadonlySet<string> {
   }
   try {
     for (const h of liveHandoffRows(store)) if (shut(h.scope)) closed.add(h.id);
-    // The earlier versions of a closed one are closed with it (2026-12-26). A deleted one opens for no one.
-    const denied = new Set(store.deniedIds());
-    for (const h of store.earlierHandoffs()) {
-      if (denied.has(h.id)) continue;
-      const scope: unknown = store.readProse(h.id).meta[HANDOFF_META_SCOPE];
-      if (shut(typeof scope === "string" ? scope : "")) closed.add(h.id);
-    }
   } catch {
     /* no handoffs to close */
   }

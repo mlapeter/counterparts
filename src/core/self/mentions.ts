@@ -37,7 +37,7 @@
  */
 import { basename } from "node:path";
 
-import { HANDOFF_META_SCOPE, HANDOFF_META_WRITTEN_AT, liveHandoffRows } from "../handoff/index.js";
+import { liveHandoffRows } from "../handoff/index.js";
 import type { Store } from "../store/index.js";
 import { claimKey, cutSentences, pageClaims } from "./page.js";
 import type { SelfPage } from "./page.js";
@@ -113,8 +113,7 @@ export interface MentionItem {
 export interface Mentions {
   readonly page: readonly string[];
   readonly summaries: readonly { readonly id: string; readonly episodeId: string; readonly chapter: number; readonly date: string; readonly keys: readonly string[] }[];
-  /** `of`: an earlier version of that handoff, kept as its own entry; told as one place with it. */
-  readonly handoffs: readonly { readonly id: string; readonly scope: string; readonly keys: readonly string[]; readonly of?: string }[];
+  readonly handoffs: readonly { readonly id: string; readonly scope: string; readonly keys: readonly string[] }[];
   /** Journal chapters (DEL2): the episode, the date it was last written, the keys. */
   readonly chapters: readonly { readonly id: string; readonly date: string; readonly keys: readonly string[] }[];
   /** Day's-end summaries, by the date each tells. */
@@ -125,15 +124,8 @@ export interface Mentions {
 
 export const NO_MENTIONS: Mentions = { page: [], summaries: [], handoffs: [], chapters: [], days: [] };
 
-/** The handoffs it is mentioned in, each once however many earlier versions of it hold the sentence. */
-function handoffPlaces(m: Mentions): Mentions["handoffs"][number][] {
-  const seen = new Map<string, Mentions["handoffs"][number]>();
-  for (const h of m.handoffs) if (!seen.has(h.of ?? h.id)) seen.set(h.of ?? h.id, h);
-  return [...seen.values()];
-}
-
 export function mentionCount(m: Mentions): number {
-  return m.page.length + m.summaries.length + handoffPlaces(m).length + m.chapters.length + m.days.length;
+  return m.page.length + m.summaries.length + m.handoffs.length + m.chapters.length + m.days.length;
 }
 
 // ── the matcher ─────────────────────────────────────────────────────────────
@@ -288,18 +280,6 @@ export function findMentions(store: Store, id: string, doc: MemoryWords | null, 
       }
       const keys = keysIn(body, hit);
       if (keys.length > 0) handoffs.push({ id: h.id, scope: h.scope, keys });
-    }
-    // THE EARLIER VERSIONS OF ONE (2026-12-26): read by id, so found and cut like it.
-    for (const h of store.earlierHandoffs()) {
-      if (h.id === id || denied.has(h.id)) continue;
-      try {
-        const prose = store.readProse(h.id);
-        const keys = keysIn(prose.body, hit);
-        const scope = prose.meta[HANDOFF_META_SCOPE];
-        if (keys.length > 0) handoffs.push({ id: h.id, scope: typeof scope === "string" ? scope : "", keys, of: h.of });
-      } catch {
-        continue;
-      }
     }
     // THE JOURNAL'S OWN TEXT (DEL2): a chapter is my account of the session,
     // prose like a summary, so it is told, left out of the wake, and cut at
@@ -479,92 +459,6 @@ export function recordMentions(store: Store, id: string, m: Mentions, now: numbe
   return item;
 }
 
-/**
- * AN EARLIER VERSION AN OLDER BUILD PASSED OVER (2026-12-26). A build from
- * before handoffs kept their earlier versions records and cuts a deleted
- * memory's sentences in the live one alone, and settles the item. So the night
- * looks again: an earlier version that holds a sentence the item recorded
- * anywhere, or that names the memory's id, is a place of its own, and the item
- * waits again.
- *
- * NEVER WORDS WRITTEN SINCE: once the memory was erased, or its item settled,
- * the same sentence in a later text is the person's anew (they may have saved
- * it again). So only a text written before that is looked in, only for
- * `KEEP_MS` after the item settled, and a settled item waits again for these
- * places alone, not for the page or a handoff it was cut from before.
- */
-export function recheckEarlierHandoffs(store: Store, now: number): void {
-  try {
-    const denied = new Set(store.deniedIds());
-    const due = (i: MentionItem): boolean => denied.has(i.id) && (i.settledAt === null || now - i.settledAt < MENTIONS_TUNABLES.KEEP_MS);
-    const items = readMentionItems(store);
-    if (!items.some(due)) return;
-    // Each text read and split once, however many items look in it.
-    const texts: { id: string; of: string; writtenAt: number }[] = [];
-    const byKey = new Map<string, number[]>();
-    const cited: { text: number; key: string; sentence: string }[] = [];
-    for (const e of store.earlierHandoffs()) {
-      if (denied.has(e.id)) continue;
-      let doc;
-      try {
-        doc = store.readProse(e.id);
-      } catch {
-        continue; // one that will not read stops none of the others
-      }
-      const { body, meta } = doc;
-      const at = meta[HANDOFF_META_WRITTEN_AT];
-      const n = texts.push({ ...e, writtenAt: typeof at === "number" ? at : (store.row(e.id)?.created_at ?? now) }) - 1;
-      for (const sentence of pageClaims(body)) {
-        const key = claimKey(sentence);
-        const has = byKey.get(key);
-        if (has === undefined) byKey.set(key, [n]);
-        else has.push(n);
-        // An id is written `<type>_<hex>`.
-        if (sentence.includes("_")) cited.push({ text: n, key, sentence });
-      }
-    }
-    if (texts.length === 0) return;
-    let found = false;
-    const next = items.map((i) => {
-      if (!due(i)) return i;
-      const erasedAt = store.removalRecord(i.id).find((r) => r.stage === "dark")?.at;
-      const until = Math.min(erasedAt ?? Infinity, i.settledAt ?? Infinity);
-      const at: Record<string, readonly string[]> = {};
-      const add = (n: number, key: string): void => {
-        const t = texts[n];
-        if (t !== undefined && t.writtenAt < until) at[t.id] = union(at[t.id] ?? [], [key]);
-      };
-      for (const key of new Set([...i.page, ...i.days, ...[i.summaries, i.handoffs, i.chapters].flatMap((m) => Object.values(m).flat())]))
-        for (const n of byKey.get(key) ?? []) add(n, key);
-      for (const c of cited) if (c.sentence.includes(i.id)) add(c.text, c.key);
-      if (Object.keys(at).length === 0) return i;
-      found = true;
-      if (i.settledAt !== null) return { ...i, page: [], summaries: {}, chapters: {}, handoffs: at, settledAt: null };
-      const handoffs: Record<string, readonly string[]> = { ...i.handoffs };
-      for (const [id, keys] of Object.entries(at)) handoffs[id] = union(handoffs[id] ?? [], keys);
-      return { ...i, handoffs };
-    });
-    if (found) writeItems(store, next, now);
-  } catch {
-    /* the night's cut goes on with what is recorded */
-  }
-}
-
-/**
- * WORDS MOVED TO A ROW OF THEIR OWN (a handoff written again): what waits to
- * be cut from `from` waits on `to` too, so a delete made before the rewrite
- * still reaches the words it named. Nothing waiting: nothing written.
- */
-export function carryHandoffMentions(store: Store, from: string, to: string, now: number): void {
-  const waiting = new Set(pendingMentions(store).filter((i) => i.handoffs[from] !== undefined).map((i) => i.id));
-  if (waiting.size === 0) return;
-  writeItems(
-    store,
-    readMentionItems(store).map((i) => (waiting.has(i.id) ? { ...i, handoffs: { ...i.handoffs, [to]: i.handoffs[from] ?? [] } } : i)),
-    now,
-  );
-}
-
 /** Mark items cut, and settle those `settled` names (nothing of them left to cut). */
 export function markMentions(store: Store, ids: readonly string[], now: number, settled: ReadonlySet<string>): void {
   const want = new Set(ids);
@@ -676,13 +570,12 @@ export function mentionPlaces(m: Mentions, opts: { here?: string } = {}): {
   chapters: { chapter: string; date: string }[];
   days: string[];
 } {
-  const places = handoffPlaces(m);
-  const named = places.filter((h) => namedHere(h.scope, opts.here));
+  const named = m.handoffs.filter((h) => namedHere(h.scope, opts.here));
   return {
     page: m.page.length,
     summaries: m.summaries.map((s) => ({ chapter: `${s.episodeId}#${String(s.chapter)}`, date: s.date })),
     handoffs: named.map((h) => ({ folder: h.scope.length === 0 ? "" : basename(h.scope) })),
-    handoffsElsewhere: places.length - named.length,
+    handoffsElsewhere: m.handoffs.length - named.length,
     chapters: m.chapters.map((c) => ({ chapter: c.id, date: c.date })),
     days: m.days.map((d) => d.about),
   };
@@ -705,12 +598,11 @@ function placesWords(m: Mentions, here: string | undefined): string {
     parts.push(`${count(m.summaries.length, "chapter summary", "chapter summaries")} (${shown.join("; ")}${more > 0 ? `; +${String(more)} more` : ""})`);
   }
   if (m.handoffs.length > 0) {
-    const places = handoffPlaces(m);
-    const named = places.filter((h) => namedHere(h.scope, here));
+    const named = m.handoffs.filter((h) => namedHere(h.scope, here));
     const folders = [...new Set(named.map((h) => (h.scope.length === 0 ? "" : basename(h.scope))).filter((f) => f.length > 0))];
-    const elsewhere = places.length - named.length;
+    const elsewhere = m.handoffs.length - named.length;
     const where = [...(folders.length === 0 ? [] : [`in ${folders.slice(0, 3).join(", ")}`]), ...(elsewhere === 0 ? [] : [`${String(elsewhere)} in another folder`])];
-    parts.push(`${count(places.length, "handoff", "handoffs")}${where.length === 0 ? "" : ` (${where.join("; ")})`}`);
+    parts.push(`${count(m.handoffs.length, "handoff", "handoffs")}${where.length === 0 ? "" : ` (${where.join("; ")})`}`);
   }
   if (m.chapters.length > 0) {
     const shown = m.chapters.slice(0, 3).map((c) => `${c.id}${c.date === "" ? "" : `, ${c.date}`}`);

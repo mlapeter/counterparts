@@ -5,8 +5,7 @@ import { nightClosedOf, reopenNightClosed } from "./open-close.js";
 import type { MintResult } from "./mint.js";
 import { screenTags } from "./tag-screen.js";
 import { lineOf } from "./fit/index.js";
-import { cueModeOf, recurrenceOf, dateWasPatch, DATE_FROM_META, DATE_LINEAGE_MAX, DATE_MOVED_TO_META, QUIETED_SAID_BY_META } from "./prospective/index.js";
-import type { ReminderEnd } from "./prospective/index.js";
+import { cueModeOf, recurrenceOf, DATE_FROM_META, DATE_LINEAGE_MAX, DATE_MOVED_TO_META, QUIETED_SAID_BY_META } from "./prospective/index.js";
 import { OCCURRENCE_OF_META } from "./store/index.js";
 import { errCode, OWN_PLUMBING_META_KEY, ownPlumbingCue, prepareProposal, settleProposal } from "./remember/index.js";
 import type { OwnPlumbingCue, Proposal, SubmitContext, SubmitResult, ProposalSource } from "./remember/index.js";
@@ -427,7 +426,7 @@ export async function deposit(
   // A series moved or ended takes the one-offs still ahead with it (fix round of #949).
   if (carry.retire !== undefined && !cp.observer) chain.push(...carry.retire.filter((id) => !chain.includes(id)));
   const moved = carry.from === null ? null : cp["moveReminder"](carry, mint.id);
-  const ended = moved === null ? { closed: [], skipped: [] } : closeReminderChain(cp, chain, mint.id, carry.done === true ? "done" : "cancelled");
+  const ended = moved === null ? { closed: [], skipped: [] } : closeReminderChain(cp, chain, mint.id);
   // Back to its own day (fix round 2 of #949): the occurrence a move had closed
   // is armed again on the memory it was closed on, which the new holder's
   // lineage reads.
@@ -1589,7 +1588,6 @@ export function carryReminder(cp: Counterpart, p: Proposal, sentStatus: MemorySt
     },
     from,
     inherited,
-    ...(eventDate === null && (sentStatus === "done" || spent) ? { done: true as const } : {}),
     ...(wanted !== null && recurring === null ? { recurringDropped: true } : {}),
     ...(droppedAhead ? { droppedAhead: priorDate, droppedRemind: priorMode } : {}),
     ...(namedOther.length > 0 ? { namedOther: { was: priorDate, days: namedOther, remind: priorMode } } : {}),
@@ -1679,7 +1677,7 @@ export function closeOccurrenceFor(cp: Counterpart, occ: { holder: string; recur
       moving !== undefined
         ? offs.filter((o) => o.occurrence === movedOcc)
         : offs.filter((o) => (closed !== null && o.occurrence === closed) || cp.prospective.openOccurrence(o.id, at) !== null);
-    if (spent.length > 0) alsoClosed = closeReminderChain(cp, spent.map((o) => o.id), by, moving === undefined ? "done" : "moved").closed;
+    if (spent.length > 0) alsoClosed = closeReminderChain(cp, spent.map((o) => o.id), by).closed;
     if (out === null) {
       const anchor = cp.store.row(occ.holder)?.event_date ?? null;
       next = anchor === null ? null : (occurrenceOnOrAfter(anchor, occ.recurring, at)?.date ?? null);
@@ -1735,19 +1733,10 @@ export function reminderHolder(cp: Counterpart, target: string, followThread = t
   return null;
 }
 
-/** What became of the date `carry` takes off its memory (`DATE_WAS_META`). */
-function movedHow(cp: Counterpart, carry: ReminderCarryPlan): ReminderEnd {
-  const next = carry.proposal.eventDate;
-  if (next !== null) return next === cp.store.row(carry.from as string)?.event_date ? "carried" : "moved";
-  if (carry.done === true) return "done";
-  return carry.namedOther === undefined ? "cancelled" : "left";
-}
-
 /**
  * The other half of `carryReminder`: the revised row's date is cleared, so the
- * reminder lives on exactly one memory — the newest. The old memory keeps the
- * date it had as a record (`DATE_WAS_META`), for good, and `Store#revise`
- * keeps it in the version it writes (constitution 7). A failed clear does not
+ * reminder lives on exactly one memory — the newest. `Store#revise` keeps the
+ * old date in the version it writes (constitution 7). A failed clear does not
  * fail a deposit that is already on disk; it is emitted and reported.
  */
 export function moveReminder(cp: Counterpart, carry: ReminderCarryPlan, successor: string): DepositReminder {
@@ -1758,7 +1747,7 @@ export function moveReminder(cp: Counterpart, carry: ReminderCarryPlan, successo
     // it leaves behind land in one transaction or not at all.
     cp.store.revise(from, {
       eventDate: null,
-      meta: { [DATE_MOVED_TO_META]: successor, ...dateWasPatch(cp.store, from, movedHow(cp, carry), successor) },
+      meta: { [DATE_MOVED_TO_META]: successor },
       reason: "reminder-moved",
     });
     moved = true;
@@ -1833,8 +1822,7 @@ export function reminderChain(cp: Counterpart, from: string): string[] {
 /**
  * The other half of `reminderChain`: each of its memories that still holds a
  * date has it cleared, marked spent by the closing memory
- * (`REMINDER_SPENT_BY_META`, as a `done` holder marks the one it spends), and
- * the date it had recorded on it (`DATE_WAS_META`), `how` it ended.
+ * (`REMINDER_SPENT_BY_META`, as a `done` holder marks the one it spends).
  * `closeThread`'s guard first (review of #493): a protected memory keeps its
  * date and comes back as `skipped`, for the reply to list. An undo of the write's settle puts back the holder's date
  * only, not these (the settle records one reminder).
@@ -1843,7 +1831,6 @@ export function closeReminderChain(
   cp: Counterpart,
   chain: readonly string[],
   successor: string,
-  how: ReminderEnd,
 ): { closed: string[]; skipped: string[] } {
   const closed: string[] = [];
   const skipped: string[] = [];
@@ -1856,7 +1843,7 @@ export function closeReminderChain(
       continue;
     }
     try {
-      cp.store.revise(id, { eventDate: null, meta: { [REMINDER_SPENT_BY_META]: successor, ...dateWasPatch(cp.store, id, how, successor) }, reason: "reminder-spent" });
+      cp.store.revise(id, { eventDate: null, meta: { [REMINDER_SPENT_BY_META]: successor }, reason: "reminder-spent" });
       closed.push(id);
     } catch (err) {
       cp["emit"]("counterpart.reminder.chain.failed", id, { successor, error: errCode(err) });

@@ -474,7 +474,6 @@ describe("SEAMS A — the observer predicate is hoisted, and stand-down totality
       clearNextChangeDays: [],
       setCacheNote: ["habituation", "{}"],
       putUnless: [{ type: "memory", kind: "fact", body: "x" }, () => false],
-      reviseKeeping: [seedId, {}, { type: "memory", kind: "fact", body: "x" }, "r"],
       // v14 (2026-10-21, wave 2's one bump): pre-provisioned, no caller yet.
       tagMemory: [seedId, ["tag"], "write"],
       untagMemory: [seedId],

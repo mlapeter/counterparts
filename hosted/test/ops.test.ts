@@ -814,7 +814,7 @@ describe("/mcp's limits, per account", () => {
     assert.equal(result.structuredContent["retryAfterSeconds"], 60);
     assert.match(String(result.structuredContent["message"]), /Nothing was lost\. Try again in about a minute/);
     assert.match(result.content[0]!.text, /rate-limited/);
-    assert.deepEqual(events.filter((e) => e !== "mcp.client"), ["limit.rate-limited"]);
+    assert.deepEqual(events, ["limit.rate-limited"]);
     const other = await rpc(url, "tools/call", { name: "status", arguments: {} }, bearer(two.access));
     assert.notEqual((other.body["result"] as { isError?: boolean }).isError, true);
   });

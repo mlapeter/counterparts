@@ -95,9 +95,7 @@ const FILE_MARGIN = 510;
 // 2026-12-10 (DEL1): a delete's mentions (self/mentions.ts, read by the page, the summaries, the handoffs, the
 // console's removal and the night) took the directory flavor's split bundle to 443; its margin moved to 450, 62
 // under the limit.
-// 2026-12-26: what ChatGPT gets back (chatgpt-results.ts) took the directory to 451 on this branch; its margin moves to
-// 460, as it did on master on 12-23, 52 under the limit.
-const MARGINS: Record<string, number> = { full: FILE_MARGIN, directory: 460, core: 420, sidebar: 250 };
+const MARGINS: Record<string, number> = { full: FILE_MARGIN, directory: 450, core: 420, sidebar: 250 };
 const withinMargin = (flavor: string, count: number): void => {
   const margin = MARGINS[flavor] ?? FILE_MARGIN;
   if (count > margin) {

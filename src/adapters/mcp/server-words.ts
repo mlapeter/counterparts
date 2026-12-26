@@ -399,10 +399,6 @@ export const NO_CLAUDE_AI_SESSION =
 export const WHICH_CONVERSATION =
   "This chapter isn't saved yet: more than one conversation could have sent this, or this one has been quiet a while. Send it again with `session`: the id `wake` returned at the start of this conversation. If this conversation never called `wake`, call it now and use the id it returns.";
 
-/** ChatGPT's nameless `dream` or `reflect` that would start one under the most recent chat, perhaps another's (2026-12-26). */
-export const WHOSE_NIGHT =
-  "Nothing has started: this call named no session, so it could have started under another conversation. Send it again with `session`: the id `wake` returned at the start of this conversation. If this conversation never called `wake`, call it now and use the id it returns.";
-
 /** On a nameless `session_end` that saved something there (2026-12-23): its handoff refusal asks for the id, and the
  *  memories need no second sending. */
 export const MEMORIES_SAVED_NOTE = "The memories are saved: don't send them again.";

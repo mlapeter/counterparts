@@ -153,31 +153,6 @@ async function scratchEmpty(): Promise<string[]> {
 }
 
 describe("OWN1: the readable download", () => {
-  test("a handoff the person deleted is not in it, nor on their dashboard, nor any text its session wrote over (2026-12-26)", async () => {
-    const me = await connected();
-    const mcp = `${me.r.origin}/mcp`;
-    const call = (name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => tool(mcp, name, { session: me.session, ...args }, bearer(me.access));
-    const texts = ["Next: the heron count is due on Friday.", "Next: the heron count is sent; ask about the pond."];
-    let id = "";
-    for (const handoff of texts) id = String(((await call("session_end", { handoff }))["handoff"] as Record<string, unknown>)["id"]);
-    const files = async (): Promise<string> => {
-      const page = await (await me.browser.go("/account")).text();
-      const res = await me.browser.form("/account/export-readable", { csrf: csrfOf(page) });
-      assert.equal(res.status, 200);
-      return [...unzip(Buffer.from(await res.arrayBuffer())).values()].join("\n");
-    };
-    const listed = async (): Promise<string> => (await me.browser.go("/dashboard/api/memories/list?state=all")).text();
-    const before = await files();
-    for (const t of texts) assert.ok(before.includes(t), t);
-    const read = ((await call("recall", { ids: [id] }))["memories"] as Record<string, unknown>[])[0]!;
-    const earlier = /the version before this one: (sch_\w+)/.exec(String(read["standing"]))![1]!;
-    const card = async (): Promise<string> => (await me.browser.go(`/dashboard/api/memory?id=${earlier}`)).text();
-    assert.match(await card(), /due on Friday/);
-    assert.equal((await call("delete_memory", { id }))["ok"], true);
-    const after = (await files()) + (await listed()) + (await card());
-    assert.ok(!after.includes("heron count"), "nothing of it, now or before");
-  });
-
   test("the button sits beside the SQLite one and says what it is; the zip holds the README, the self page and one file per memory; the live store is untouched and nothing is left behind", async () => {
     const events: string[] = [];
     const me = await connected(events);

@@ -19,7 +19,6 @@
  */
 import { band, rep, sal, strength } from "../../core/physics/index.js";
 import { isJournal } from "../../core/sleep/index.js";
-import { earlierHandoffOf } from "../../core/store/index.js";
 import type { Band, Kind } from "../../core/types.js";
 import { PLAIN } from "./ansi.js";
 import type { Style } from "./ansi.js";
@@ -93,8 +92,6 @@ function renderList(src: DashboardSource, opts: BrowseOptions): string {
     // `self`, band `episodic` and strength 0.00, and it would be counted in the
     // footer — a census that is wrong by exactly the number of days lived.
     if (isJournal(row)) continue;
-    // Nor a handoff's earlier version, which is part of the handoff and read by its id.
-    if (earlierHandoffOf(row) !== null) continue;
     let gist: string;
     let s: number;
     let b: Band;

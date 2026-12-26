@@ -95,10 +95,6 @@ clothes. **Hold debts, lose deadlines.**
   had delivered it). The next occurrence comes back as ever. Ending the repeat is still
   `eventDate: null` or `recurring: null` (NOTES §21), which the tools publish as `"none"`
   since GM2 (2026-12-03; `server-args.ts#readNoneWords` reads it as null).
-  **A date that leaves a memory stays on record** (2026-12-26): moved, cancelled or done, it
-  leaves `event_date`, so nothing fires, lists or filters by it, and `meta.reminderWas` keeps
-  the date, what became of it and the memory that said so, for good. `recall` by id says it;
-  nothing that schedules reads it. An undone settle takes its record back.
   **One occurrence can be moved** (2026-12-04, lightly held): a write that `updates` a
   repeating reminder with a new DAY off its rule and no `recurring` sent moves one
   occurrence, not the series — the occurrence of the series nearest the new day, never one
