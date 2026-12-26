@@ -218,6 +218,10 @@ export const LOCAL_APP_NO_BRIEFING =
 export const LOCAL_APP_NO_FOLDER =
   "No project folder is open in this app: its memory server was started in the home folder, or above it, and a setting there would reach every folder inside. To turn memory on or off for a project, open its folder in this app and ask there.";
 
+/** Added where that very folder was itself turned off or paused (from an earlier version, say): the way back on. */
+export const localAppTurnBackOn = (paused: boolean): string =>
+  ` This folder itself was ${paused ? "paused" : "turned off"}. When they say so, call \`scope\` with mode \`${paused ? "resume" : "on"}\` to turn it back on.`;
+
 /** The two above for any other local app. The fallback is this server's own newest wake, never another app's (`server.ts#bindDesktopCall`). */
 export function localAppBindNote(session: string): string {
   return `No session was named, so this call was filed under the newest chat this app woke here — ${session}, which may not be this one. Every tool takes "session" here: pass the id wake gave this chat, so its calls stay together.`;
