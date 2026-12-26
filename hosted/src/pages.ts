@@ -351,6 +351,10 @@ export const DIRECTORY_LISTING_URL = "https://claude.ai/directory/counterparts-m
 export const BY_ADDRESS_FOLD = "Can’t connect from the directory? Add it by address";
 /** The one tool kept on Needs approval in claude.ai's Permissions tab, by the title claude.ai shows (`src/adapters/mcp/tools.ts`). */
 const DELETE_TOOL = "Delete a memory";
+/** The setup text's sentence about nightly sorting, word for word as in SETUP_INSTRUCTIONS below. */
+export const SORTING_SENTENCE = "When wake says last night's memories are due for sorting and I've set that to run by itself, do it before you answer me, unless I need help right away.";
+/** On the connected page, for people who pasted claude.ai's setup text before it had this sentence (12-23). */
+export const SORTING_SENTENCE_WORDS = `Pasted the setup text into Claude before? If you've set nightly sorting to run by itself, check that your Counterparts instructions in Claude's settings have this sentence, and add it if not: ${SORTING_SENTENCE}`;
 export const SETUP_INSTRUCTIONS = `I use the Counterparts connector as my long-term memory. At the start of each chat, call its wake tool and look up anything that helps. When I tell you something lasting about me, my plans or how I like things, save it, with how I seem to feel, unless I call it private or it's someone else's secret. When I say goodbye, save a short chapter. When wake says last night's memories are due for sorting and I've set that to run by itself, do it before you answer me, unless I need help right away. Memory comes first, your full answer last. Let it show that you know me. No need to narrate checking or saving, but tell me whenever I ask. When I ask what you remember, say which part is from Counterparts. Keep our first meeting for when I just say hi.`;
 
 /**
@@ -1796,7 +1800,7 @@ ${privacy}
         : `<h1>Your account</h1>
 ${elsewhereLine}${who}<h2>Connected AIs</h2>
 ${rowsHtml}
-<details id="connect-another"><summary>Connect another AI</summary>
+${hasClaudeAi ? `<p class="muted">${escapeHtml(SORTING_SENTENCE_WORDS)}</p>\n` : ""}<details id="connect-another"><summary>Connect another AI</summary>
 ${CHOICE_HTML}
 ${connectSteps(mcp)}
 </details>
