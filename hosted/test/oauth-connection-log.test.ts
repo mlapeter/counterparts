@@ -105,13 +105,13 @@ test("an app cancelling its own token, refresh or access: one line; another app'
   clean(secrets);
 });
 
-test("a refused refresh names its error; an app it doesn't know is unknown, whatever its request said; a refused code isn't one", async () => {
+test("a refused refresh names its error; an app it doesn't know is unknown, whatever its request said; a refused code has its own line", async () => {
   const c = await signUp("refused@example.com");
   assert.equal((await refresh(c, "made-up-token")).body.error, "invalid_grant");
   const unknown = await refresh({ ...c, clientId: "nobody-registered" }, c.refresh);
   assert.equal(unknown.body.error, "invalid_client");
   assert.equal((await post("/oauth/token", { grant_type: "authorization_code", client_id: c.clientId, code: "made-up", redirect_uri: "https://claude.ai/api/mcp/auth_callback", code_verifier: "x".repeat(43) })).status, 400);
-  assert.deepEqual(lines.map((l) => l.split(":")[0]), ["[hosted] oauth.refresh.refused n=1 client=claude.ai error=invalid_grant", "[hosted] oauth.refresh.refused n=1 client=unknown error=invalid_client"]);
+  assert.deepEqual(lines.map((l) => l.split(":")[0]), ["[hosted] oauth.refresh.refused n=1 client=claude.ai error=invalid_grant", "[hosted] oauth.refresh.refused n=1 client=unknown error=invalid_client", "[hosted] oauth.refused step=token client=claude reason=code-unknown n=1"]);
   clean([c.access, c.refresh, "made-up-token", "nobody-registered", ...idsOf(c)]);
 });
 

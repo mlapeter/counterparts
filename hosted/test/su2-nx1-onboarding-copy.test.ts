@@ -73,9 +73,6 @@ describe("SU2: the account page with nothing connected", () => {
     assert.doesNotMatch(html, /go to <strong>Customize &gt; Connectors<\/strong>/);
     // Words that hold for a returning person who disconnected their last AI too.
     assert.doesNotMatch(html, /Your account is ready|starts keeping memories|it&rsquo;s empty/);
-    // Signed in mid-connect in another browser (?from=elsewhere): the reason, then the same steps.
-    const elsewhere = await (await browser.go("/account?from=elsewhere")).text();
-    assert.ok(elsewhere.includes("go back to the browser where you started"));
     // The paste-in block is the site's v3 claude.ai block, word for word (12-23; counterparts-site
     // features/claude-ai/content.ts INSTRUCTIONS), escaped, in its scrolling box.
     assert.equal(

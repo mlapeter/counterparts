@@ -166,8 +166,11 @@ ${footer}
  * keep it to yourself." (the #860 review's point, said calmly: the link is a key). No alarm lines; the subject names
  * what it is. The expiry is still said once, true to `LINK_MS` (the caller's `minutes`). The dusk strip (WARM1) is
  * off it again: the mail Gmail put in Primary (hosted 697a96f1, 12-02) had none, so the HTML is back to that shape.
+ * `connecting` (12-26): asked for while connecting an AI, which finishes only where it started (`pages.ts#
+ * CONNECT_ELSEWHERE_WORDS`), and an email app often opens the link somewhere else. So the code comes first and the link
+ * second; the rest is the same note, and any other sign-in's email is unchanged.
  */
-export function signInMail(opts: { readonly signUp: boolean; readonly link: string; readonly code: string; readonly minutes: string; readonly note?: string }): { subject: string; text: string; html: string } {
+export function signInMail(opts: { readonly signUp: boolean; readonly link: string; readonly code: string; readonly minutes: string; readonly note?: string; readonly connecting?: boolean }): { subject: string; text: string; html: string } {
   const { signUp, link, code, minutes } = opts;
   const subject = signUp ? "Finish signing up for Counterparts" : "Your Counterparts sign-in link";
   const why = signUp ? "You asked to sign up for Counterparts, the memory for your AI." : "You asked to sign in to Counterparts, the memory for your AI.";
@@ -175,6 +178,23 @@ export function signInMail(opts: { readonly signUp: boolean; readonly link: stri
   const lead = `${signUp ? "To finish signing up" : "To sign in"}, open this link on the device you want to use. It works once, for ${minutes} minutes.${opts.note === undefined ? "" : ` ${opts.note}`}`;
   const codeLine = "Or type this code on the page where you asked, in that same browser:";
   const foot = "If you didn't ask for this, you can ignore this email. The link signs in whoever opens it, so keep it to yourself.";
+  if (opts.connecting === true) {
+    const codeFirst = "To finish connecting your AI, type this code in the app or window where you started:";
+    const linkNext = `Or open this link in that same app or window. The code and the link work once, for ${minutes} minutes.${opts.note === undefined ? "" : ` ${opts.note}`}`;
+    const keep = "If you didn't ask for this, you can ignore this email. The code and the link can sign someone in as you, so keep them to yourself.";
+    return {
+      subject,
+      text: `Counterparts\n\n${why}\n\n${codeFirst} ${code}\n\n${linkNext}\n\n${link}\n\n${keep}\n`,
+      html: layout({
+        preheader: why,
+        label: signUp ? "Sign up" : "Sign in",
+        title: signUp ? "Finish signing up" : "Your sign-in code",
+        body: [esc(why), esc(codeFirst), exact(code), esc(linkNext)],
+        button: { text: signUp ? "Finish signing up" : "Sign in to Counterparts", href: link },
+        footer: [esc(keep)],
+      }),
+    };
+  }
   const text = `Counterparts\n\n${why}\n\n${lead}\n\n${link}\n\n${codeLine} ${code}\n\n${foot}\n`;
   const html = layout({
     preheader: why,
