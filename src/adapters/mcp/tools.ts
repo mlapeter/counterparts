@@ -438,7 +438,7 @@ const RECURRING_PROPERTY = {
  */
 const OCCURRED_ON_PROPERTY = {
   type: "string",
-  description: "When it happened: a date, month, range or \"yesterday\"; \"none\" carries no date onto a revision. A later update needs its own.",
+  description: "When it happened (an update: its own): a date, month, range or \"yesterday\"; \"none\": no date.",
 } as const;
 
 const SAID_BY_PROPERTY = { type: "string", enum: ["owner", "self", "inferred"] } as const;
