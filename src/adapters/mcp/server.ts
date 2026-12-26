@@ -309,7 +309,7 @@ import { CHECK_LOG_LINE, transcriptsAsk, transcriptsRecall, withTranscripts } fr
 import type { TranscriptsOption } from "./transcripts.js";
 import { smallHint, withWriterTier } from "./writer-tier.js";
 import { MANUAL_HANDLE, MANUAL_PATH, findSection, installedManual, manualAsk, manualIndexText } from "./manual.js";
-import { DELETED_HANDLE, heldList, heldWakeLine, holdForRemoval, releaseHold, removalRefusal } from "../../core/removal-hold.js";
+import { DELETED_HANDLE, heldList, heldWakeLine, holdForRemoval, releaseHold, removalRefusal, withItsHandoffWords } from "../../core/removal-hold.js";
 import { mentionCount, mentionPlaces, mentionWords, undoMentionWords } from "../../core/self/mentions.js";
 import { titleCutWords } from "../../core/self/deleted-titles.js";
 import { SET_DOWN_HANDLE, lineOnPage, preparePage, readSetDowns } from "../../core/self/set-down.js";
@@ -2651,6 +2651,7 @@ export class McpServer {
           const detail: Record<string, string> = {
             "not-held": `${id} is not deleted: there is nothing to undo.`,
             "already-removed": `${id} was already erased; nothing can bring it back.`,
+            "deleted-with-its-handoff": withItsHandoffWords(store, id),
             "already-erasing": `${id} is being erased now: its 24 hours have passed, and it can't be brought back.`,
             "unknown-id": `No memory ${id} in this store.`,
           };
@@ -2684,6 +2685,7 @@ export class McpServer {
         const detail: Record<string, string> = {
           "is-the-self-page": `${id} is my page about who I am with the person, not one memory; it isn't deleted. Ask me to change what it says (self_page) instead.`,
           "not-memory-bearing": `${id} is not a memory that can be deleted.`,
+          "deleted-with-its-handoff": withItsHandoffWords(store, id),
           "already-removed": `${id} was already erased.`,
           "unknown-id": `No memory ${id} in this store.`,
         };

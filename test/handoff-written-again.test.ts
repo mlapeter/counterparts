@@ -24,7 +24,8 @@ import { healthView, memoryDetail, memoryListView, memoryWords, overviewView } f
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { closedToNight } from "../src/core/dream/slices.js";
-import { MENTIONS_KEY, findMentions } from "../src/core/self/mentions.js";
+import { claimKey } from "../src/core/self/page.js";
+import { MENTIONS_KEY, findMentions, recheckEarlierHandoffs } from "../src/core/self/mentions.js";
 import { WAKE_SHAPE_KEY } from "../src/core/self/tunables.js";
 import { DEFAULT_RETENTION_DAYS } from "../src/core/store/operational.js";
 import { REMOVAL_HOLD_MS } from "../src/core/store/index.js";
@@ -187,6 +188,15 @@ describe("a delete reaches the earlier versions", () => {
     return { mem, id, cite };
   }
 
+  const remove = async (s: McpServer, id: string): Promise<Record<string, unknown>> => {
+    await s.call("recall", { ids: [id] });
+    return (await s.call("remember", { remove: { id } })).structuredContent["remove"] as Record<string, unknown>;
+  };
+  const erase = (targetId: string): void => {
+    expect(ownerRemoval(cp.store, { targetId, actor: "owner", reason: "asked", requestedAt: clock }).unchased).toEqual([]);
+  };
+  const records = (id: string): number => cp.store.removalRecord(id).length;
+
   test("the memory a handoff mentioned: told as one handoff, hidden at once, cut now from every version", async () => {
     const s = as("sess_skiff");
     const w = await mentioned(s);
@@ -284,11 +294,17 @@ describe("a delete reaches the earlier versions", () => {
     expect(shown.opened[1]).toContain(FIRST);
     for (const w of [FIRST, SECOND]) expect(shown.files).toContain(w);
 
-    await s.call("recall", { ids: [id] });
+    await s.call("recall", { ids: [id, ...kept] });
     await s.call("remember", { remove: { id } });
     const held = doors([id, ...kept]);
     for (const w of WORDS) for (const said of [held.lists, held.files, ...held.opened]) expect(said).not.toContain(w);
     for (const o of held.opened) expect(o).toContain("deleted in chat");
+    // Asked for by itself, one says it goes, and comes back, with its handoff.
+    for (const arg of [{ id: kept[0] }, { id: kept[0], undo: true }]) {
+      const out = (await s.call("remember", { remove: arg })).structuredContent["remove"] as Record<string, unknown>;
+      expect(out).toMatchObject({ ok: false, reason: "deleted-with-its-handoff" });
+      expect(out["detail"]).toBe(`${String(kept[0])} is an earlier version of the handoff ${id}, and is deleted together with it. Undoing that handoff's delete brings both back.`);
+    }
     // Hidden is not a change that waits: the wake composed after it is current.
     cp.rebrief({ budgetBytes: 12_000, at: cp.store.today() });
     expect(cp.wakeIsBehind()).toBe(false);
@@ -345,6 +361,60 @@ describe("a delete reaches the earlier versions", () => {
     expect(cp.cutMentions({ by: "session", night: true }).items).toBe(0);
   });
 
+  test("a memory saved again after its erase: a new chat's sentence about it stays in its earlier version, that night and 40 days on", async () => {
+    const s = as("sess_skiff");
+    const w = await mentioned(s);
+    const said = "The skiff was a present from Oriel.";
+    await handoff(s, `${w.cite} ${said} Then sand the hull.`);
+    await remove(s, w.mem);
+    clock += REMOVAL_HOLD_MS + 60_000;
+    sweepHeldRemovals(cp.store, { now: clock });
+    const items = (): { handoffs: Record<string, string[]>; settledAt: number | null }[] => JSON.parse(cp.store.getMeta(MENTIONS_KEY) ?? "[]");
+    // Their record holds that sentence too, as it does when the memory's own words found it.
+    cp.store.setMeta(MENTIONS_KEY, JSON.stringify(items().map((i) => ({ ...i, handoffs: { ...i.handoffs, [w.id]: [...(i.handoffs[w.id] ?? []), claimKey(said)] } }))));
+    const night = (): unknown => cp.cutMentions({ by: "session", night: true });
+    clock += 60_000;
+    const t = as("sess_later");
+    // One text between the erase and the night, one after it.
+    const id = String((await handoff(t, `${said} She is on the trailer.`))["id"]);
+    clock += 60_000;
+    await handoff(t, "The trailer is hitched for the lake run.");
+    night();
+    expect(items().every((i) => i.settledAt !== null)).toBe(true);
+    clock += 86_400_000;
+    await s.call("remember", { text: VICTIM, title: "Oriel's present" });
+    await handoff(t, `${said} The trailer is unhitched.`);
+    clock += 60_000;
+    await handoff(t, "The trailer is back in the yard.");
+    const holding = (): number => cp.store.earlierHandoffs(id).filter((e) => cp.store.readProse(e.id).body.includes(said)).length;
+    expect(holding()).toBe(2);
+    for (const days of [0, 1, 40]) {
+      clock += days * 86_400_000;
+      night();
+      expect(holding()).toBe(2);
+    }
+  });
+
+  test("the re-check reopens a settled record for the earlier version alone, and not after its seven days", async () => {
+    const s = as("sess_skiff");
+    const w = await mentioned(s);
+    await handoff(s, `${w.cite} The hull is sanded.`);
+    const kept = cp.store.earlierHandoffs(w.id)[0]?.id as string;
+    await remove(s, w.mem);
+    clock += REMOVAL_HOLD_MS + 60_000;
+    sweepHeldRemovals(cp.store, { now: clock });
+    const [item] = JSON.parse(cp.store.getMeta(MENTIONS_KEY) ?? "[]") as { handoffs: Record<string, string[]>; settledAt: number | null }[];
+    cp.store.revise(w.id, { body: "The hull is sanded.", reason: "mention-cut" });
+    const left = { ...item, handoffs: { [w.id]: item?.handoffs[w.id] }, settledAt: clock };
+    cp.store.setMeta(MENTIONS_KEY, JSON.stringify([left]));
+    const at = clock;
+    recheckEarlierHandoffs(cp.store, at + 7 * 86_400_000);
+    expect(JSON.parse(cp.store.getMeta(MENTIONS_KEY) ?? "[]")).toEqual([left]);
+    recheckEarlierHandoffs(cp.store, at + 6 * 86_400_000);
+    expect(JSON.parse(cp.store.getMeta(MENTIONS_KEY) ?? "[]")).toMatchObject([{ settledAt: null, handoffs: { [kept]: item?.handoffs[w.id] } }]);
+    expect(Object.keys((JSON.parse(cp.store.getMeta(MENTIONS_KEY) ?? "[]") as typeof left[])[0]?.handoffs ?? {})).toEqual([kept]);
+  });
+
   test("an older build erased a handoff alone: its earlier versions are hidden, and the next erase takes them", async () => {
     const s = as("sess_skiff");
     const id = String((await handoff(s, FIRST))["id"]);
@@ -358,15 +428,6 @@ describe("a delete reaches the earlier versions", () => {
     ownerRemoval(cp.store, { targetId: other, actor: "owner", reason: "asked", requestedAt: clock });
     expect(cp.store.row(kept)?.body).toBe("");
   });
-
-  const remove = async (s: McpServer, id: string): Promise<Record<string, unknown>> => {
-    await s.call("recall", { ids: [id] });
-    return (await s.call("remember", { remove: { id } })).structuredContent["remove"] as Record<string, unknown>;
-  };
-  const erase = (targetId: string): void => {
-    expect(ownerRemoval(cp.store, { targetId, actor: "owner", reason: "asked", requestedAt: clock }).unchased).toEqual([]);
-  };
-  const records = (id: string): number => cp.store.removalRecord(id).length;
 
   test("one earlier version erased, or the whole handoff on a hold or erased: the session's next one is written all the same", async () => {
     const s = as("sess_skiff");

@@ -37,7 +37,7 @@
  */
 import { basename } from "node:path";
 
-import { HANDOFF_META_SCOPE, liveHandoffRows } from "../handoff/index.js";
+import { HANDOFF_META_SCOPE, HANDOFF_META_WRITTEN_AT, liveHandoffRows } from "../handoff/index.js";
 import type { Store } from "../store/index.js";
 import { claimKey, cutSentences, pageClaims } from "./page.js";
 import type { SelfPage } from "./page.js";
@@ -485,23 +485,60 @@ export function recordMentions(store: Store, id: string, m: Mentions, now: numbe
  * memory's sentences in the live one alone, and settles the item. So the night
  * looks again: an earlier version that holds a sentence the item recorded
  * anywhere, or that names the memory's id, is a place of its own, and the item
- * waits again. Only while the item is kept (`KEEP_MS`).
+ * waits again.
+ *
+ * NEVER WORDS WRITTEN SINCE: once the memory was erased, or its item settled,
+ * the same sentence in a later text is the person's anew (they may have saved
+ * it again). So only a text written before that is looked in, only for
+ * `KEEP_MS` after the item settled, and a settled item waits again for these
+ * places alone, not for the page or a handoff it was cut from before.
  */
 export function recheckEarlierHandoffs(store: Store, now: number): void {
   try {
     const denied = new Set(store.deniedIds());
-    const items = readMentionItems(store).filter((i) => denied.has(i.id));
-    if (items.length === 0) return;
-    const earlier = store.earlierHandoffs().flatMap((e) => (denied.has(e.id) ? [] : [{ ...e, prose: store.readProse(e.id) }]));
-    for (const i of items) {
-      const known = new Set([...i.page, ...i.days, ...[i.summaries, i.handoffs, i.chapters].flatMap((m) => Object.values(m).flat())]);
-      const handoffs = earlier.flatMap((e) => {
-        const keys = keysIn(e.prose.body, (s) => known.has(claimKey(s)) || s.includes(i.id));
-        const scope = e.prose.meta[HANDOFF_META_SCOPE];
-        return keys.length === 0 ? [] : [{ id: e.id, scope: typeof scope === "string" ? scope : "", keys, of: e.of }];
-      });
-      if (handoffs.length > 0) recordMentions(store, i.id, { ...NO_MENTIONS, handoffs }, now);
+    const due = (i: MentionItem): boolean => denied.has(i.id) && (i.settledAt === null || now - i.settledAt < MENTIONS_TUNABLES.KEEP_MS);
+    const items = readMentionItems(store);
+    if (!items.some(due)) return;
+    // Each text read and split once, however many items look in it.
+    const texts: { id: string; of: string; writtenAt: number }[] = [];
+    const byKey = new Map<string, number[]>();
+    const cited: { text: number; key: string; sentence: string }[] = [];
+    for (const e of store.earlierHandoffs()) {
+      if (denied.has(e.id)) continue;
+      const { body, meta } = store.readProse(e.id);
+      const at = meta[HANDOFF_META_WRITTEN_AT];
+      const n = texts.push({ ...e, writtenAt: typeof at === "number" ? at : (store.row(e.id)?.created_at ?? now) }) - 1;
+      for (const sentence of pageClaims(body)) {
+        const key = claimKey(sentence);
+        const has = byKey.get(key);
+        if (has === undefined) byKey.set(key, [n]);
+        else has.push(n);
+        // An id is written `<type>_<hex>`.
+        if (sentence.includes("_")) cited.push({ text: n, key, sentence });
+      }
     }
+    if (texts.length === 0) return;
+    let found = false;
+    const next = items.map((i) => {
+      if (!due(i)) return i;
+      const erasedAt = store.removalRecord(i.id).find((r) => r.stage === "dark")?.at;
+      const until = Math.min(erasedAt ?? Infinity, i.settledAt ?? Infinity);
+      const at: Record<string, readonly string[]> = {};
+      const add = (n: number, key: string): void => {
+        const t = texts[n];
+        if (t !== undefined && t.writtenAt < until) at[t.id] = union(at[t.id] ?? [], [key]);
+      };
+      for (const key of new Set([...i.page, ...i.days, ...[i.summaries, i.handoffs, i.chapters].flatMap((m) => Object.values(m).flat())]))
+        for (const n of byKey.get(key) ?? []) add(n, key);
+      for (const c of cited) if (c.sentence.includes(i.id)) add(c.text, c.key);
+      if (Object.keys(at).length === 0) return i;
+      found = true;
+      if (i.settledAt !== null) return { ...i, page: [], summaries: {}, chapters: {}, handoffs: at, settledAt: null };
+      const handoffs: Record<string, readonly string[]> = { ...i.handoffs };
+      for (const [id, keys] of Object.entries(at)) handoffs[id] = union(handoffs[id] ?? [], keys);
+      return { ...i, handoffs };
+    });
+    if (found) writeItems(store, next, now);
   } catch {
     /* the night's cut goes on with what is recorded */
   }

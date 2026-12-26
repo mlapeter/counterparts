@@ -91,7 +91,7 @@ import { forgetOwedItems } from "../../core/counterpart-wake-shape.js";
 export interface RemovalPlan {
   readonly targetId: string;
   readonly valid: boolean;
-  readonly reason: "ok" | "unknown-id" | "not-memory-bearing" | "already-removed" | "is-the-self-page";
+  readonly reason: "ok" | "unknown-id" | "not-memory-bearing" | "already-removed" | "is-the-self-page" | "deleted-with-its-handoff";
   /** IDS ONLY. Other memories whose text overlaps the doomed content (§16 G15). */
   readonly contamination: readonly string[];
   /** What the chase will visit, by surface name. Counts, never contents. */
