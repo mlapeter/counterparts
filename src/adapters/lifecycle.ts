@@ -880,6 +880,8 @@ export class Lifecycle implements HostLifecycle {
         ...(input.source === undefined ? {} : { source: input.source }),
         // A host that runs its own nights has no use for handoffs (`WakeHere.withoutHandoffs`).
         ...(input.withoutHandoffs === true ? { withoutHandoffs: true } : {}),
+        // Another local app's chat sees no other folder's dated work (`WakeHere.ownDatesOnly`).
+        ...(this.host === LOCAL_APP_HOST ? { ownDatesOnly: true } : {}),
         // What a handoff's release is compared with (2026-10-01): the version
         // on disk NOW, which a long-running server's own may not be.
         installed: manifestVersionOnDisk(),
