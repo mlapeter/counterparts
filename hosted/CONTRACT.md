@@ -81,6 +81,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       link goes on to the ordinary page above, for the account page.
     - The single-use claim is one `UPDATE … WHERE used_at IS NULL`; a second press, from any browser, is refused.
     - A link finished in another browser is audited `login.link.other-browser` (no detail), counted by §40.
+    - The email for a connect puts the code first, to type where the connect started, and the link second (12-26;
+      `email.ts#signInMail`, `connecting`). Any other sign-in's email is unchanged, byte for byte (`test/connect-email.test.ts`).
 10a. **The email also carries a 6-digit code, which works only in the browser that asked** (11-25, PR B): read the
     mail on a phone, type the code on the laptop. Typed in the "check your email" page's box (`POST /login/code`,
     CSRF- and Origin-checked; the box rides on every sent page, whatever the ask's outcome). The page leads with one

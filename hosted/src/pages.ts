@@ -1470,7 +1470,7 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
         // or the page would say who has an account by how long it took.
         // Styled HTML with its plain text beside it (OB1); the link, code and expiry are the same in both.
         void opts.mailer
-          .send({ to: asked.to, ...signInMail({ signUp: asked.signUp, link, code: asked.code, minutes, ...(keepFor === null ? {} : { note: DEMO_KEEP_MAIL_WORDS }) }) })
+          .send({ to: asked.to, ...signInMail({ signUp: asked.signUp, link, code: asked.code, minutes, connecting: next.startsWith("/oauth/"), ...(keepFor === null ? {} : { note: DEMO_KEEP_MAIL_WORDS }) }) })
           .catch(() => {
             // The page says the same thing either way; the failure is the operator's to see.
             try {

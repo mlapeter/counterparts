@@ -112,7 +112,7 @@ test("A CONNECT'S LINK OPENED ELSEWHERE, start to finish: told to go back, the c
   const sent = await (await first.form("/login", { csrf: csrfOf(await (await first.go(`/login?next=${encodeURIComponent(allow)}`)).text()), email, next: allow })).text();
   const mail = r.mail.sent.at(-1)!.text;
   const link = /https?:\/\/\S+/.exec(mail)![0];
-  const code = /that same browser: (\d{6})/.exec(mail)![1]!;
+  const code = /(?:that same browser|where you started): (\d{6})/.exec(mail)![1]!;
 
   // The phone's email app: one plain page, no button, no steps, no code, nobody signed in. Twice, as a reload.
   const opened = await phone.go(link, html);
@@ -167,7 +167,7 @@ test("the quiet link, pressed: signed in there as ever, and the code is then use
   const ask1 = async (email: string, next: string): Promise<{ link: string; sent: string; code: string }> => {
     const sent = await (await first.form("/login", { csrf: csrfOf(await (await first.go(`/login?next=${encodeURIComponent(next)}`)).text()), email, next })).text();
     const mail = r.mail.sent.at(-1)!.text;
-    return { sent, link: /https?:\/\/\S+/.exec(mail)![0], code: /that same browser: (\d{6})/.exec(mail)![1]! };
+    return { sent, link: /https?:\/\/\S+/.exec(mail)![0], code: /(?:that same browser|where you started): (\d{6})/.exec(mail)![1]! };
   };
   const a = await ask1("quiet@example.com", allow);
   const quiet = /<a href="([^"]+)">Open your account here instead/.exec(await (await phone.go(a.link, html)).text())![1]!.replaceAll("&amp;", "&");

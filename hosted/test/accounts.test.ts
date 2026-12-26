@@ -774,7 +774,7 @@ describe("G4: the beta note, and the bare address", () => {
 });
 
 describe("PR B: the 6-digit code, only in the browser that asked", () => {
-  const codeOf = (r: Rig): string => /in that same browser: (\d{6})/.exec(r.mail.sent.at(-1)!.text)![1]!;
+  const codeOf = (r: Rig): string => /(?:in that same browser|where you started): (\d{6})/.exec(r.mail.sent.at(-1)!.text)![1]!;
   const notIt = (code: string, by = 1): string => String((Number(code) + by) % 1_000_000).padStart(6, "0");
   /** Type `code` in the code box of `body` (a "check your email" page), as `browser`. */
   const typeCode = async (browser: Browser, body: string, code: string, extra: Record<string, string> = {}): Promise<Response> =>
