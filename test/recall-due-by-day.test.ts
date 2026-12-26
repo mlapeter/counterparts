@@ -126,18 +126,21 @@ describe("no topic, a day or a period still to come", () => {
   test("overdue only while it is still owed: done, closed, or a fact whose day went by is not listed", async () => {
     const m = await seed();
     await told("2026-12-12", "Paid the glaze supplier.", { updates: m.overdue, status: "done", occurredOn: "2026-12-12" });
+    // More than a week late: not in "Coming up", nor here.
+    const old = await task("2026-11-20", "Renew the library card.", "2026-12-04");
     const quiet = await told("2026-12-05", "The street market is on the tenth.", { eventDate: "2026-12-10" });
     const open = await told("2026-12-05", "Ask Priya about the hall.", { eventDate: "2026-12-09", unresolved: true });
     const got = await ask("What do I have to do by Friday?");
     expect(got.ids).toEqual([open, m.today, m.friday]);
     expect(got.text).not.toContain(quiet);
+    expect(got.text).not.toContain(old);
     expect(got.text).toContain("due Wed 12-09, overdue");
   });
 
   test("a plan dated by the day it is for counts; nothing due says none", async () => {
     const none = await ask("What do I have to do by Friday?");
     expect(none.ids).toEqual([]);
-    expect(none.text).toContain("Nothing with a date is due or planned by then, and nothing is overdue.");
+    expect(none.text).toContain("Nothing with a date is due or planned by then, and nothing from the last week is overdue.");
     const dinner = await told("2026-12-10", "Dinner with Sam at the noodle place.", { occurredOn: "2026-12-17", status: "planned" });
     expect((await ask("What do I have to do by Friday?")).ids).toEqual([dinner]);
   });

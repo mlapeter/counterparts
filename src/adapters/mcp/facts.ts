@@ -1403,7 +1403,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   for (const p of pairs) {
     if (p.state === "settled" && p.how === "changed" && p.over !== null && p.holds !== null) nowOf.set(p.over, p.holds);
   }
-  // Overdue and still owed, as the wake's "Coming up" reads it, for a list of what is due by a day.
+  // Overdue and still owed, as the wake's "Coming up" reads it (a week back, `GRACE_DAYS`), for a list of what is due by a day.
   const cues = list === null ? null : safe(() => ctx.counterpart.comingUp?.({ scope: ctx.scope ?? "", exportsFrom: () => true }) ?? null, null);
   const late = new Map([...(cues?.overdue ?? []), ...(cues?.otherFolders ?? []).filter((c) => c.past && c.owed)].map((c) => [c.id, c.due ?? ""]));
   const due =
@@ -3098,7 +3098,7 @@ function renderAt(r: FactsResult, today: string, excerpt: number, fill: boolean,
   const earlier = withBefore ? beforeLines(r, today, excerpt, fill, withEdge, whole, parts) : [];
   if (r.matched === 0 && earlier.length === 0) {
     lines.push("");
-    lines.push(also.length > 0 ? "Nothing in the time asked matched the words, but something is due then." : r.time?.dueBy === true ? "Nothing with a date is due or planned by then, and nothing is overdue." : "Nothing matched. Try the words the memory itself would use, a person or project it names, or a wider time.");
+    lines.push(also.length > 0 ? "Nothing in the time asked matched the words, but something is due then." : r.time?.dueBy === true ? "Nothing with a date is due or planned by then, and nothing from the last week is overdue." : "Nothing matched. Try the words the memory itself would use, a person or project it names, or a wider time.");
     if (also.length > 0) lines.push("", ...also);
     return lines.join("\n");
   }

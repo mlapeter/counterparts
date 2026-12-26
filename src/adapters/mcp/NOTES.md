@@ -3078,6 +3078,7 @@ topic, a bound today or later now lists what is due from today to then, overdue 
 - **Only what is due or planned for a day.** The first version kept the window's usual rows, and what was told today
   was in a list of things to do.
 - **Overdue is `Counterpart#comingUp`'s**, read only, so recall and the wake can't disagree on what is still owed.
+  It reaches a week back: something later than that isn't in the list. All of it would push the week's tasks off the page.
 - **"By today" is the same rule**, so it lists what is overdue too. Before, it gave today's rows only.
 - "Get done", "be done" and "have I got to" ask forward, though "done" and "got" mark the past elsewhere.
 - **Left:** a repeat both missed and due again in the time shows once, as overdue. An undated plan ("dinner on
