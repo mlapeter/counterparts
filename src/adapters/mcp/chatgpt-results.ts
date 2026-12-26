@@ -19,9 +19,8 @@
  * `withoutHandoffs`): what a handoff names is left out of "Still open", so cutting its lines here would lose a question.
  */
 import { BOOTSTRAP } from "../../core/self/index.js";
-import { PAGE_END_LINES, readPageTopLine } from "../../core/self/briefing-page.js";
-import type { PageRung } from "../../core/self/briefing-page.js";
-import { LEGACY_WAKE_WHOLE_SENTENCE, PUBLISHED_WORDS, WAKE_WHOLE_SENTENCE } from "../../core/self/briefing-delivery.js";
+import { LEGACY_WAKE_WHOLE_SENTENCE, PUBLISHED_WORDS, WAKE_WHOLE_SENTENCE, pageEndLine, readPageTopLine } from "../../core/self/briefing.js";
+import type { PageRung } from "../../core/self/briefing.js";
 import type { ToolResult } from "./server-options.js";
 
 type Payload = Record<string, unknown>;
@@ -32,7 +31,7 @@ const isObject = (v: unknown): v is Payload => v !== null && typeof v === "objec
 const TOP_DROPPED: ReadonlySet<string> = new Set(["session", "path", "semantic", "considered", "storeSize", "chars", "boundTo", "boundBy", "scope", "appearsAtWake"]);
 
 /** Said in place of a note that names the conversation a nameless call was filed under, which may be another's. */
-export const UNNAMED_CALL_NOTE = "This call named no session, so it was filed under the most recent conversation, which may not be this one. Pass the session id wake gave this conversation.";
+export const UNNAMED_CALL_NOTE = "No session was named, so this call was filed under the most recent session here, which may be another conversation's. Pass the session id wake gave this conversation.";
 
 /** What another conversation is called, in place of its id. */
 const OTHER = "another conversation";
@@ -84,18 +83,19 @@ const SINCE_DOOR = 'recall with question "yesterday", mode facts';
 /** `wake`'s text: the server's frame in plain words. Everything between the page's top and end lines is as it was. */
 export function wakeForChatGpt(text: string): string {
   const out: string[] = [];
-  const ends = new Set<string>(Object.values(PAGE_END_LINES));
   let page: "before" | "in" | "after" = "before";
+  let end: string | null = null;
   let dropped = false;
   for (const line of text.split("\n")) {
     if (page === "in") {
-      if (ends.has(line)) page = "after";
+      if (line === end) page = "after";
       out.push(line);
       continue;
     }
-    const rung = page === "before" ? (readPageTopLine(line)?.rung ?? null) : null;
+    const rung: PageRung | null = page === "before" ? (readPageTopLine(line)?.rung ?? null) : null;
     if (rung !== null) {
-      page = rung === "line" ? "after" : "in";
+      end = pageEndLine(rung);
+      page = end === null ? "after" : "in";
       const top = PAGE_TOP[rung];
       if (top !== null) out.push(top);
       continue;
@@ -134,22 +134,33 @@ const TIME_LINE = /^(time: .*) \(session \S{1,8}, its rows first\)/;
 /** The meaning arc's stretch with no chapter is headed by its session's whole id. */
 const ARC_LINE = /^(\d{4}-\d{2}-\d{2}|undated) {2}session \S+ · (no chapter written|not under a chapter)/;
 
+/** How strongly each was felt is a number of ours; which feeling, and whose, is not. */
+const FEELINGS_LINE = /^ {2}feelings — (?:mine|the owner's): .*$/;
+
 /** A recall answer's lines, less how it searched and whose session it was. A memory's own words are never a line these match. */
 export function answerForChatGpt(answer: string): string {
-  return answer
-    .split("\n")
-    .filter((l) => !/^by words only — (?:recall by meaning is off|the question could not be embedded)$/.test(l))
-    .map((l) =>
-      l
-        .replace(MATCH_LINE, "$1$2")
-        .replace(LEARNED_LINE, `$1 · $2${OTHER}$3`)
-        .replace(JOURNAL_LINE, `$1 · ${OTHER}`)
+  let head = false; // under a match, before its line of who and when: what follows that is the memory's own
+  const out: string[] = [];
+  for (const l of answer.split("\n")) {
+    if (/^by words only — (?:recall by meaning is off|the question could not be embedded)$/.test(l)) continue;
+    const match = l.replace(MATCH_LINE, "$1$2");
+    if (match !== l) {
+      head = true;
+      out.push(match);
+      continue;
+    }
+    const who = head ? l.replace(LEARNED_LINE, `$1 · $2${OTHER}$3`).replace(JOURNAL_LINE, `$1 · ${OTHER}`) : l;
+    if (/^ {3}(?:learned|my journal · written) /.test(l)) head = false;
+    out.push(
+      who
         .replace(HEARD_LINE, `$1${OTHER}$2`)
         .replace(TIME_LINE, "$1 (that conversation first)")
         .replace(ARC_LINE, "$1  a conversation · $2")
+        .replace(FEELINGS_LINE, (x) => x.replace(/ \.\d+(?=,| \||$)/g, ""))
         .replace(/^(note: .*?) \(meaning search off: [a-z-]+\)/, "$1"),
-    )
-    .join("\n");
+    );
+  }
+  return out.join("\n");
 }
 
 const FROM_SESSION = new RegExp(`^((?:a dream launched from )?)${SESSION}(?=,|$| \\()`);
@@ -182,8 +193,9 @@ function statusFor(p: Payload): Payload {
   const open = isObject(p["openItems"]) ? p["openItems"]["open"] : undefined;
   const removed = isObject(p["removed"]) ? p["removed"]["count"] : undefined;
   const { live, archived, superseded, journal, byKind: _k, byBand: _b, symmetry: _s, removed: _r, counts: _c, clock: _d, openItems: _o, stance: _t, ...beside } = p;
-  void superseded; // counted in `archived`
-  return { memories: live, faded: archived, journalEntries: journal, openQuestions: open, removed, ...beside };
+  // Two counts in the census (a replaced memory is archived or only marked), one plain one here.
+  const gone = Number(archived ?? 0) + Number(superseded ?? 0);
+  return { memories: live, fadedOrReplaced: gone, journalEntries: journal, openItems: open, removed, ...beside };
 }
 
 // ── every tool ─────────────────────────────────────────────────────────────
@@ -192,9 +204,12 @@ function payloadFor(tool: string, given: Payload): Payload {
   if (tool === "wake" && typeof given["wake"] === "string") return { ...given, wake: wakeForChatGpt(given["wake"]) };
   const p = tool === "status" ? statusFor(given) : given;
   const out: Payload = {};
+  // The night's own work goes as it is, but for whose conversation a nameless call was filed under.
+  const night = tool === "dream" || tool === "reflect";
   for (const [k, v] of Object.entries(p)) {
-    if (TOP_DROPPED.has(k)) continue;
-    if (k === "bindNote") out[k] = UNNAMED_CALL_NOTE;
+    if (night ? k === "boundTo" || k === "boundBy" : TOP_DROPPED.has(k)) continue;
+    if (night && k !== "bindNote") out[k] = v;
+    else if (k === "bindNote") out[k] = UNNAMED_CALL_NOTE;
     else if (NOTE_FIELDS.has(k) && typeof v === "string") out[k] = noteWords(v);
     else if (k === "answer" && tool === "recall" && typeof v === "string") out[k] = answerForChatGpt(v);
     else if (k === "memories" && tool === "recall" && Array.isArray(v)) out[k] = v.map(memoryFor);
