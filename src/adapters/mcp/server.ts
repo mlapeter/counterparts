@@ -157,6 +157,7 @@ import type { Spawner } from "../spawn.js";
 import {
   NIGHT_RUNNER_PREFIX,
   SERVER_HEARTBEAT_MS,
+  SESSION_PRUNE_MS,
   SESSION_TTL_MS,
   DESKTOP_WAKE_KEY,
   canonicalScope,
@@ -5196,6 +5197,13 @@ export class McpServer {
     if (this.observer || input.at === undefined) return null;
     try {
       const dreams = this.counterpart.dreams;
+      // ANOTHER LOCAL APP TAKES NO NIGHT THAT IS CLAUDE'S (2026-12-26): it asks only on "ask" (on "auto", not even
+      // when the headless run could not start) and only where Claude has not been lately. Unclaimed, so the day's
+      // question still reaches a Claude Code or Claude Desktop session. Asked for in words, the night runs.
+      if (this.host === LOCAL_APP_HOST && (dreams.setting() === "auto" || this.claudeWasHereLately())) {
+        this.emit("mcp.wake.dream", undefined, { left: "claude" });
+        return null;
+      }
       const offer = dreams.offer({ at: input.at, session: input.sessionId });
       if (offer === null) return null;
       if (offer.headless) {
@@ -5209,6 +5217,18 @@ export class McpServer {
     } catch {
       return null;
     }
+  }
+
+  /** Did a person use this store from Claude Code or Claude Desktop in the last 7 days? (The registry keeps a record that long.) */
+  private claudeWasHereLately(): boolean {
+    const since = this.nowFn() - SESSION_PRUNE_MS;
+    return listSessions(this.registryDir).some(
+      (r) =>
+        [DEFAULT_HOST, DESKTOP_HOST].includes(hostOf(r)) &&
+        Math.max(r.lastBoundaryAt, r.endedAt ?? 0) >= since &&
+        !r.sessionId.startsWith(NIGHT_RUNNER_PREFIX) &&
+        !NON_INTERACTIVE_ENTRYPOINTS.has(r.entrypoint ?? ""),
+    );
   }
 
   /**

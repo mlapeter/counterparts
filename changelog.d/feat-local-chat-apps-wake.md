@@ -7,3 +7,6 @@
   filed under the open folder, as before, and every tool now takes the chat's session id. With
   no project open, a chat there can no longer switch memory on or off for your whole home
   folder.
+- **The night stays Claude's where you use Claude.** Such an app doesn't offer the night's
+  sorting on "auto", or if you used Claude Code or Claude Desktop on that memory in the last
+  7 days. Ask for it there and it runs, unless dreaming is off or has already run that day.

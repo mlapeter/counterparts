@@ -9,7 +9,7 @@
  * process started, no worker spawned in-process.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { HOST_WORDING, LOCAL_APP_HOST, hostOfClient, neverClaudeCode, upgradeWords } from "../src/adapters/hosts.js";
@@ -71,6 +71,15 @@ const set = (folder: string, mode: ScopeMode, from: Parameters<typeof setScope>[
   writeScopes(on.scopes, next);
   return next;
 };
+
+/** Lived days and memories enough that a night is owed. */
+function owesANight(c: McpServer["counterpart"]): void {
+  for (let d = 10; d <= 20; d += 1) c.store.advanceClock(`2026-09-${String(d)}`);
+  const day = c.store.livedDay();
+  for (const body of ["Juniper flies kites on the long beach.", "The red kite lost its tail in spring.", "Juniper wants a box kite next.", "Kite paper is kept flat under the atlas."]) {
+    c.store.put({ type: "memory", kind: "fact", body, salience: { relevance: 0.5, emotional: 0, predictive: 0.5 }, physics: { birthDay: day, lastUsedDay: day } });
+  }
+}
 
 describe("who is another local app", () => {
   test("any name but Desktop's and the clients that may have hooks of their own; no name is nobody", () => {
@@ -268,11 +277,7 @@ describe("one folder, several apps and Claude Code", () => {
     const a = await app(VSCODE, { now: () => at });
     const b = await app("some-app", { now: () => at });
     const c = a.counterpart;
-    for (let d = 10; d <= 20; d += 1) c.store.advanceClock(`2026-09-${String(d)}`);
-    const day = c.store.livedDay();
-    for (const body of ["Juniper flies kites on the long beach.", "The red kite lost its tail in spring.", "Juniper wants a box kite next.", "Kite paper is kept flat under the atlas."]) {
-      c.store.put({ type: "memory", kind: "fact", body, salience: { relevance: 0.5, emotional: 0, predictive: 0.5 }, physics: { birthDay: day, lastUsedDay: day } });
-    }
+    owesANight(c);
     expect(c.dreams.setSetting("auto", { by: "owner" }).ok).toBe(true);
     expect((await wake(a)).text).not.toContain("a night's memory work is due");
     expect(c.dreams.setSetting("ask", { by: "owner" }).ok).toBe(true);
@@ -286,6 +291,61 @@ describe("one folder, several apps and Claude Code", () => {
     expect((await a.call("dream", { phase: "launch", session: first.session })).isError).not.toBe(true);
     expect((await a.call("dream", { phase: "begin", session: first.session })).isError).not.toBe(true);
     expect(said(await b.call("dream", { phase: "begin", session: second.session }))["reason"]).toBe("dreaming-now");
+  });
+
+  test("the night stays Claude's where Claude is in use: no offer and nothing started or claimed; asked for in words, it runs", async () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const at = new Date("2026-09-26T12:00:00").getTime();
+    const DUE = "a night's memory work is due";
+    const a = await app(VSCODE, { now: () => at });
+    const c = a.counterpart;
+    owesANight(c);
+    const today = localDate(at, c.store.zone());
+    const offered = async (): Promise<boolean> => (await wake(a)).text.includes(DUE);
+    const untouched = (): void => {
+      expect(c.store.dreamAsk(today)).toBeUndefined();
+      expect(c.store.dreams({ limit: 5 })).toEqual([]);
+    };
+    // On auto: nothing, and nothing either on a day Claude's own run could not start (Claude Code asks then).
+    expect(c.dreams.setSetting("auto", { by: "owner" }).ok).toBe(true);
+    expect(await offered()).toBe(false);
+    expect(c.dreams.nightRun()).toBeNull();
+    c.dreams.recordNightRun({ run: "nrn_kite", date: today, session: "cc-1", state: "could-not-start", reason: "no-claude", startedAt: at } as Parameters<typeof c.dreams.recordNightRun>[0]);
+    expect(c.dreams.offer({ at: today, session: "cc-1" })?.fallback).toBe(true);
+    expect(await offered()).toBe(false);
+    untouched();
+    // On ask: not within 7 days of a Claude Code or Claude Desktop session, open or ended.
+    expect(c.dreams.setSetting("ask", { by: "owner" }).ok).toBe(true);
+    for (const host of [undefined, "claude-desktop"]) {
+      const claude = { sessionId: `claude-${String(host)}`, scope: on.folder("shop"), ...(host === undefined ? {} : { host }) };
+      recordSession(dir, { ...claude, phase: "start", at: at - 6 * DAY });
+      expect(await offered()).toBe(false);
+      recordSession(dir, { ...claude, phase: "end", at: at - 6 * DAY });
+      expect(await offered()).toBe(false);
+      untouched();
+      rmSync(join(dir, "sessions", `${claude.sessionId}.json`));
+    }
+    // The person's word runs it all the same, on ask and on auto.
+    recordSession(dir, { sessionId: "cc-2", scope: on.folder("shop"), phase: "start", at: at - DAY });
+    const { session } = await wake(a);
+    for (const setting of ["auto", "ask"] as const) {
+      expect(c.dreams.setSetting(setting, { by: "owner" }).ok).toBe(true);
+      expect((await a.call("dream", { phase: "launch", session })).isError).not.toBe(true);
+    }
+    expect((await a.call("dream", { phase: "begin", session })).isError).not.toBe(true);
+  });
+
+  test("with Claude gone for over a week, or only its unattended runs, the app is asked as before", async () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const at = new Date("2026-09-26T12:00:00").getTime();
+    const a = await app(VSCODE, { now: () => at });
+    owesANight(a.counterpart);
+    expect(a.counterpart.dreams.setSetting("ask", { by: "owner" }).ok).toBe(true);
+    const scope = on.folder("shop");
+    recordSession(dir, { sessionId: "cc-old", scope, phase: "start", at: at - 8 * DAY });
+    recordSession(dir, { sessionId: "cc-bot", scope, phase: "start", at: at - DAY, entrypoint: "sdk-cli" });
+    recordSession(dir, { sessionId: "writeup-nrn_1", scope, phase: "start", at: at - DAY });
+    expect((await wake(a)).text).toContain("a night's memory work is due");
   });
 });
 
