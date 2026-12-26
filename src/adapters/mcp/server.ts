@@ -102,7 +102,7 @@ import { homedir } from "node:os";
 
 import { NONESSENTIAL_TRAFFIC_ENV, UPDATE_CHECK_ENV, UPDATE_OFF_KEY, askedOff, updateSwitch } from "../update-check.js";
 import type { UpdateSwitch } from "../update-check.js";
-import { CHATGPT_HOST, CLAUDE_AI_HOST, CODEX_HOST, CODEX_HOST_NAME, CODE_TAB_ENTRYPOINT, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, chatScopeOf, claudeCodeEnvMarker, hostOfClient, isChatHost, isPseudoScope, isReaderHost, NO_NIGHT_CHAIN_SEEN_KEY, readsText, remoteHostOf, runsNoNightChain, wordingFor } from "../hosts.js";
+import { CHATGPT_HOST, CLAUDE_AI_HOST, CODEX_HOST, CODEX_HOST_NAME, CODE_TAB_ENTRYPOINT, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, chatScopeOf, claudeCodeEnvMarker, hostOfClient, isChatHost, isPseudoScope, isReaderHost, NO_NIGHT_CHAIN_SEEN_KEY, readsText, remoteAiOf, runsNoNightChain, wordingFor } from "../hosts.js";
 import { READER_FEELINGS_META_KEY, READER_SAID_BY_META_KEY, READER_US_META_KEY, isCounterpartIdentityRow, readerLabel, writesReaderSelf, writesReaderUs } from "../../core/reader-note.js";
 import type { ReaderSelf } from "../../core/reader-note.js";
 import { PLUGIN_ROOT_ENV, recordedForThisCopy } from "../plugin.js";
@@ -208,7 +208,7 @@ import type { DreamReadable, QuestionNightWhy } from "./nights.js";
 import { noteDreamRecalled } from "../../core/dream/recalled.js";
 import { cosine } from "../../core/physics/index.js";
 import type { DreamTouch } from "../../core/dream/recalled.js";
-import { claudeAiWakeText, cutToFit, fitClaudeAiWake, hookBytes, sameYouLine } from "./chat-wake.js";
+import { claudeAiWakeText, cutToFit, fitClaudeAiWake, hookBytes, leftOffWords, sameYouLine } from "./chat-wake.js";
 import type { ClaudeAiWakeParts, HookWakeFit } from "./chat-wake.js";
 
 /** Why a dream rode beside a question's answer, as the result says it. */
@@ -305,7 +305,7 @@ import { BRIEFING_KEY, markWakeBehind, openCarry, openSettlesCounts, STILL_OPEN_
 import { chaseSidebarStatus } from "../sidebar-chase.js";
 import type { PageWriterMode } from "../../core/self/index.js";
 import { forChatGpt } from "./chatgpt-results.js";
-import { canonicalToolName, toolDefinitions, toolSpec, withChatGptAnnotations } from "./tools.js";
+import { canonicalToolName, toolDefinitions, toolSpec } from "./tools.js";
 import { CHECK_LOG_LINE, transcriptsAsk, transcriptsRecall, withTranscripts } from "./transcripts.js";
 import type { TranscriptsOption } from "./transcripts.js";
 import { smallHint, withWriterTier } from "./writer-tier.js";
@@ -319,7 +319,7 @@ import { COMING_UP_AHEAD, SET_DOWN_LIMITS } from "../../core/self/tunables.js";
 import { REMOVAL_HOLD_MS } from "../../core/store/index.js";
 import type { ManualAsk } from "./manual.js";
 import { writeUpDoor } from "./write-up.js";
-import type { ToolName, ToolSpec } from "./tools.js";
+import type { ToolName } from "./tools.js";
 import { scriptArgs } from "../runtime.js";
 import {
   SERVER_NAME,
@@ -754,14 +754,13 @@ export class McpServer {
 
   /**
    * THE HOST WAKE NAMES (GAUNTLET-R1, 2026-12-19): this server's host, except on the remote door, where one
-   * `claude-ai` server serves every AI on the account: there, the AI this call came from (`hosts.ts#remoteHostOf`).
+   * `claude-ai` server serves every AI on the account: there, the AI this call came from (`hosts.ts#remoteAiOf`).
    * The door's word first (the sign-in's client), then this call's own connection's client name; never
    * `clientName`, which is whoever initialized last (`resultOnce` keeps the same rule).
    */
   private wokenHost(): string {
     if (this.host !== CLAUDE_AI_HOST) return this.host;
-    if (this.callHost !== undefined) return this.callHost;
-    return (this.callUnknownConnection ? null : remoteHostOf(this.callClient)) ?? this.host;
+    return remoteAiOf(this.callHost, this.callUnknownConnection ? null : this.callClient) ?? this.host;
   }
 
   private async handleRequest(request: Request): Promise<Response | null> {
@@ -838,9 +837,7 @@ export class McpServer {
         // THE WRITER TIER (P2): composed after transcripts; the identity unless this
         // server is `small` AND serves Claude Code or Codex (`writer-tier.ts`).
         const tier = withWriterTier(this.writerTier, this.host);
-        // CHATGPT'S OWN HINTS (2026-12-26): its connections only (`tools.ts#CHATGPT_ANNOTATIONS`).
-        const shape = this.wokenHost() === CHATGPT_HOST ? withChatGptAnnotations : this.transcriptsOffered() ? (spec: ToolSpec) => tier(withTranscripts(spec)) : tier;
-        const tools = toolDefinitions(this.host, shape);
+        const tools = toolDefinitions(this.host, this.transcriptsOffered() ? (spec) => tier(withTranscripts(spec)) : tier);
         this.emit("mcp.tools.list", undefined, { tools: tools.length });
         return success(id, { tools });
       }
@@ -4783,8 +4780,8 @@ export class McpServer {
     // A host that runs its own nights (`nights: "host"`) has no use for handoffs:
     // its wake says nothing of one, nor of another open session (journal finding 18).
     // A resident's wake (`code`) keeps them: Claude Code's shape, and its own continuity.
-    // Nor has a ChatGPT chat (2026-12-26): what one left is for a coding session, and another conversation's id is not
-    // its business. Here and not in `chatgpt-results.ts`: a handoff shown takes what it names out of "Still open".
+    // A ChatGPT chat's (2026-12-26) is composed without them too, as their lines name another conversation, and a
+    // handoff shown takes what it names out of "Still open"; the newest one's own words are said after it (`leftOff`).
     const chatGpt = !code && !defer && this.wokenHost() === CHATGPT_HOST;
     const composeInput = { ...input, ...((this.nights === "host" && !code) || chatGpt ? { withoutHandoffs: true } : {}), ...(defer ? { deferStillOpen: true } : {}) };
     // A WAKE READS THE STORE AS IT IS NOW: with no wake budget (the remote door's default), the published bundle is
@@ -4854,6 +4851,7 @@ export class McpServer {
       wake: `${ONE_TAG_LINE ? tags : ""}${woke.text}`,
       // No host shares a claude.ai store yet: the line waits for one that does.
       sameYou: sameYouLine(this.counterpart.ownerDisplayName(), []),
+      leftOff: chatGpt && !night && this.nights !== "host" ? leftOffWords(this.counterpart.readHandoffs(this.scope ?? "")) : null,
       notices,
       night: nightLine,
       meet: meet === null ? null : meet.text,

@@ -13,10 +13,12 @@
  * or the counterpart wrote are never edited: text rules match only whole lines the server composes, and the page is
  * skipped. `status` alone is a list of what to say, and only when it is the census.
  *
- * NOT TOUCHED: `dream` and `reflect` bundles and prompts, which the night works from (its byte room, short ids).
+ * NOT TOUCHED: `dream` and `reflect` bundles and prompts, which the night works from (its byte room, short ids, and the
+ * `session:` its next step is matched by). Only the echo of whose conversation a nameless call was filed under goes.
  *
  * The wake's handoffs and "Open here now" are left out before this, as it is composed (`server.ts#composeChatWake`,
  * `withoutHandoffs`): what a handoff names is left out of "Still open", so cutting its lines here would lose a question.
+ * The newest one's own words are said there instead (`chat-wake.ts#leftOffWords`), and pass here untouched.
  */
 import { BOOTSTRAP } from "../../core/self/index.js";
 import { PUBLISHED_WORDS, pageEndLine, readPageTopLine } from "../../core/self/briefing.js";
@@ -28,7 +30,7 @@ type Payload = Record<string, unknown>;
 const isObject = (v: unknown): v is Payload => v !== null && typeof v === "object" && !Array.isArray(v);
 
 /** Machinery at the top of a result. A `session` here only echoes the call's; `wake`'s, which later calls need, is kept (`wakeFor`). */
-const TOP_DROPPED: ReadonlySet<string> = new Set(["session", "path", "semantic", "considered", "storeSize", "chars", "boundTo", "boundBy", "scope", "appearsAtWake"]);
+const TOP_DROPPED: ReadonlySet<string> = new Set(["session", "path", "semantic", "considered", "storeSize", "chars", "boundTo", "boundBy", "scope", "setBy", "appearsAtWake"]);
 
 /** Said in place of a note that names the conversation a nameless call was filed under, which may be another's. */
 export const UNNAMED_CALL_NOTE = "No session was named, so this call was filed under the most recent session here, which may be another conversation's. Pass the session id wake gave this conversation.";
@@ -54,7 +56,23 @@ const NOTE_WORDS: readonly (readonly [string, string])[] = [
   ["memory is paused for claude.ai.", "memory is paused."],
 ];
 
-const noteWords = (s: string): string => NOTE_WORDS.reduce((t, [from, to]) => t.split(from).join(to), s);
+const reworded = (s: string): string => NOTE_WORDS.reduce((t, [from, to]) => t.split(from).join(to), s);
+
+/** The server's words around what it quotes. From the first quote mark to the last may be a title, which may hold marks of its own: never edited. */
+function noteWords(s: string): string {
+  const marks = [...s.matchAll(/["“”]/g)].map((m) => m.index);
+  const [first, last] = [marks[0], marks[marks.length - 1]];
+  return first === undefined || last === undefined ? reworded(s) : reworded(s.slice(0, first)) + s.slice(first, last + 1) + reworded(s.slice(last + 1));
+}
+
+/** `server-session-end.ts#filedUnder`: the conversation a nameless call was filed under, by its id. */
+const FILED_UNDER = / \([0-9a-zA-Z_.:-]+\), which may be another chat's/;
+
+/** An outcome's own detail (`handoff`, `retired`, `drewOn`, `rated`), with no other conversation's id in it. */
+function detailFor(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(detailFor);
+  return isObject(v) && typeof v["detail"] === "string" ? { ...v, detail: v["detail"].replace(FILED_UNDER, ", which may be another conversation's") } : v;
+}
 
 // ── the wake ───────────────────────────────────────────────────────────────
 
@@ -69,7 +87,7 @@ const PAGE_TOP: Readonly<Record<PageRung, string | null>> = {
 
 /** The wake's own lines, whole, in words with no folder in them. */
 const WAKE_LINES: Readonly<Record<string, string>> = {
-  [BOOTSTRAP]: "This memory is new: there is no summary of earlier conversations yet.",
+  [BOOTSTRAP]: "There is no summary of earlier conversations yet. Recall finds what has been saved.",
   "Where this folder stands:": "Where things stand:",
   "Since yesterday, here:": "Since yesterday:",
   "Nothing here since yesterday.": "Nothing new since yesterday.",
@@ -129,7 +147,8 @@ const SESSION = "session [0-9a-zA-Z_.:-]{1,8}(?: on [^·,()]+)?";
 /** The two lines under a match that say who wrote it and when, as `facts.ts#itemLines` prints them. */
 const LEARNED_LINE = new RegExp(`^( {3}learned .*?) · ((?:a dream launched from )?)${SESSION}((?: \\(placed by when it was written\\))?(?: · updated \\S+)? · (?:CURRENT|earlier — now |folded into ).*)$`);
 const JOURNAL_LINE = new RegExp(`^( {3}my journal · written .*?) · ${SESSION}$`);
-const HEARD_LINE = new RegExp(`^( {3}also heard via )session \\S+(, same words · ${ID})$`);
+/** On the end of a learned line (`facts.ts`): the same words came from another conversation too. */
+const HEARD = new RegExp(`( · also heard via )(?:session \\S+|another session)(, same words · ${ID})`, "g");
 /** "what was said last time": the time line names that session. */
 const TIME_LINE = /^(time: .*) \(session \S{1,8}, its rows first\)/;
 /** The meaning arc's stretch with no chapter is headed by its session's whole id. */
@@ -150,11 +169,11 @@ export function answerForChatGpt(answer: string): string {
       out.push(match);
       continue;
     }
-    const who = head ? l.replace(LEARNED_LINE, `$1 · $2${OTHER}$3`).replace(JOURNAL_LINE, `$1 · ${OTHER}`) : l;
-    if (/^ {3}(?:learned|my journal · written) /.test(l)) head = false;
+    const own = head && /^ {3}(?:learned|my journal · written) /.test(l);
+    const who = own ? l.replace(LEARNED_LINE, `$1 · $2${OTHER}$3`).replace(JOURNAL_LINE, `$1 · ${OTHER}`).replace(HEARD, `$1${OTHER}$2`) : l;
+    if (own) head = false;
     out.push(
       who
-        .replace(HEARD_LINE, `$1${OTHER}$2`)
         .replace(TIME_LINE, "$1 (that conversation first)")
         .replace(ARC_LINE, "$1  a conversation · $2")
         .replace(FEELINGS_LINE, (x) => x.replace(/ \.\d+(?=,| \||$)/g, ""))
@@ -208,15 +227,16 @@ function payloadFor(tool: string, given: Payload): Payload {
   // The night's own work goes as it is, but for whose conversation a nameless call was filed under.
   const night = tool === "dream" || tool === "reflect";
   for (const [k, v] of Object.entries(p)) {
-    if (night ? k === "boundTo" || k === "boundBy" : TOP_DROPPED.has(k)) continue;
+    if (night ? k === "boundTo" || k === "boundBy" || (k === "session" && p["boundTo"] !== undefined) : TOP_DROPPED.has(k)) continue;
     if (night && k !== "bindNote") out[k] = v;
     else if (k === "bindNote") out[k] = UNNAMED_CALL_NOTE;
     else if (NOTE_FIELDS.has(k) && typeof v === "string") out[k] = noteWords(v);
     else if (k === "answer" && tool === "recall" && typeof v === "string") out[k] = answerForChatGpt(v);
     else if (k === "memories" && tool === "recall" && Array.isArray(v)) out[k] = v.map(memoryFor);
     else if (k === "handoffs" && Array.isArray(v)) out[k] = v.map(handoffFor);
-    else if (k === "handoff") out[k] = handoffFor(v);
-    else if (k === "retireHandoff" && Array.isArray(v)) out[k] = v.map(handoffFor);
+    else if (k === "handoff") out[k] = detailFor(handoffFor(v));
+    else if (k === "retired" && Array.isArray(v)) out[k] = v.map((h) => detailFor(handoffFor(h)));
+    else if (k === "drewOn" || k === "rated") out[k] = detailFor(v);
     else if (k === "settled") out[k] = withoutKeys(v, "faded");
     else out[k] = v;
   }

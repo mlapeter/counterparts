@@ -23,13 +23,17 @@ export const CHATGPT = JSON.parse(readFileSync(new URL("./fixtures/chatgpt-clien
 const CLAUDE_AI_ID = "https://claude.ai/oauth/mcp-oauth-client-metadata";
 const CLAUDE_AI_BACK = "https://claude.ai/api/mcp/auth_callback";
 const CLAUDE_AI_DOC = { client_id: CLAUDE_AI_ID, client_name: "Claude", redirect_uris: [CLAUDE_AI_BACK], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] };
+/** An app we don't know, that signs in by its address. */
+const ELSEWHERE = { ...CLAUDE_AI_DOC, client_id: "https://apps.example.com/client.json", client_name: "Elsewhere", redirect_uris: ["https://apps.example.com/back"] };
 const EMAIL = "dana@example.com";
 const DAY = 86_400_000;
 
-export type Ai = "chatgpt" | "claude-ai" | "registered";
+export type Ai = "chatgpt" | "claude-ai" | "registered" | "elsewhere";
 
 export interface World {
   r: Rig;
+  /** The app's log events so far. */
+  events: { name: string; store: string; detail?: string }[];
   /** Sign in as an AI on the same account (one store). */
   as(ai: Ai): Promise<Caller>;
   /** Run inside the store's own server. */
@@ -45,18 +49,21 @@ export interface Caller {
 /** A rig whose store clock starts on a fixed day and moves a minute a call and a millisecond a read, so two runs say the same dates in the same order. */
 export async function world(root: string): Promise<World> {
   let now = Date.parse("2026-03-03T17:00:00Z");
-  const r = await rig(root, { storeClock: () => ++now });
+  const events: World["events"] = [];
+  const r = await rig(root, { storeClock: () => ++now, onEvent: (name, store, detail) => void events.push({ name, store, ...(detail === undefined ? {} : { detail }) }) });
   r.cimd.set(CLAUDE_AI_ID, CLAUDE_AI_DOC);
   r.cimd.set(CHATGPT.client_id, CHATGPT);
+  r.cimd.set(ELSEWHERE.client_id, ELSEWHERE);
   let browser: Browser | undefined;
   const store = (): string => readdirSync(join(root, "data", "tenants"))[0] as string;
   const inside = <T>(fn: (server: McpServer) => T | Promise<T>): Promise<T> =>
     (r.app as unknown as { tenants: { withTenant: (id: string, o: object, f: (t: unknown, s: McpServer) => Promise<T>) => Promise<T> } }).tenants.withTenant(store(), {}, async (_t, s) => fn(s));
   return {
     r,
+    events,
     inside,
     async as(ai) {
-      const who = ai === "chatgpt" ? { clientId: CHATGPT.client_id, redirectUri: CHATGPT.redirect_uris[0] as string } : ai === "claude-ai" ? { clientId: CLAUDE_AI_ID, redirectUri: CLAUDE_AI_BACK } : {};
+      const who = ai === "chatgpt" ? { clientId: CHATGPT.client_id, redirectUri: CHATGPT.redirect_uris[0] as string } : ai === "claude-ai" ? { clientId: CLAUDE_AI_ID, redirectUri: CLAUDE_AI_BACK } : ai === "elsewhere" ? { clientId: ELSEWHERE.client_id, redirectUri: ELSEWHERE.redirect_uris[0] as string } : {};
       const connected = await connect(r, { ...who, email: EMAIL, ...(browser === undefined ? {} : { browser }) });
       browser = connected.browser;
       const send = async (method: string, params: Json): Promise<Json> => {

@@ -294,6 +294,25 @@ export function appWord(clientId: string, redirectUris: readonly string[]): stri
   return hosts.size === 1 && host !== undefined && KNOWN_HOSTS.has(host) ? host : "other";
 }
 
+/**
+ * HOW A SIGN-IN'S CLIENT WAS RECOGNISED, for the log line a connection leaves (`server.ts`, `mcp.client`): `chatgpt` or
+ * `claude` by its exact address; `registered`, an app that registered itself (Gemini does); else `other`, with the
+ * host of the address it signs in by: letters, digits, `.`, `-` and a port, its last 40 (the end is who owns it).
+ * An address that is a bare IP is said as `ip`.
+ */
+export function signInWord(clientId: string): string {
+  const kind = connectionKind(clientId, []);
+  if (kind !== undefined) return kind;
+  if (!/^https:\/\//i.test(clientId)) return "registered";
+  try {
+    const { host, hostname } = new URL(clientId);
+    const ip = hostname.startsWith("[") || /^[\d.]+$/.test(hostname);
+    return `other host=${ip ? "ip" : host.replace(/[^\w.:-]/g, "").slice(-40)}`;
+  } catch {
+    return "other host=unknown";
+  }
+}
+
 /** The Allow page's name for Gemini, by Google's relay (EXP1). */
 export const GEMINI_ALLOW_NAME = "Gemini (Google)";
 
@@ -1171,7 +1190,7 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     // redirect URIs, is named by its connection's client name instead, `hosts.ts#REMOTE_CLIENT_HOSTS`).
     const kind = typeof at.clientId === "string" ? connectionKind(at.clientId, []) : undefined;
     const host = kind === "chatgpt" ? "chatgpt" : kind === "claude" ? "claude-ai" : undefined;
-    return { personId, storeId: person.storeId, ...(person.timeZone === null ? {} : { timeZone: person.timeZone }), ...(host === undefined ? {} : { host }) };
+    return { personId, storeId: person.storeId, ...(person.timeZone === null ? {} : { timeZone: person.timeZone }), ...(host === undefined ? {} : { host }), ...(typeof at.clientId === "string" ? { signIn: signInWord(at.clientId) } : {}) };
   };
 
   const connections = {

@@ -3,8 +3,7 @@
  * on a socket, a real OAuth connect with ChatGPT's own CIMD document, real `/mcp` calls; a temp root per test):
  *   - item 1: the ChatGPT steps on /account carry a "Let ChatGPT use it without asking" step (the approval card's
  *     "Always allow"), after "Tell ChatGPT to use it", so the step after Allow is unchanged; tools/list, as ChatGPT
- *     gets it, keeps chapter not destructive and every tool closed-world, delete_memory destructive (remember and
- *     session_end say destructive to ChatGPT since 2026-12-26, for its directory: both can replace a memory);
+ *     gets it, keeps remember and chapter not destructive and closed-world, delete_memory destructive;
  *   - item 2: ChatGPT's wake carries no scope name (it read "claude-ai:" out loud); the scope itself is unchanged:
  *     a memory saved from ChatGPT is filed under `claude-ai:` as before;
  *   - item 3: ChatGPT's paste block asks for quiet saves;
@@ -104,13 +103,13 @@ describe("GAUNTLET-R2 item 1: ChatGPT's approval cards", () => {
     assert.doesNotMatch(words, /never asks? again|won’t ask again|Allow all/);
   });
 
-  test("tools/list as ChatGPT gets it: chapter adds, not destructive, closed-world; remember, session_end and delete_memory destructive; reads are read-only", async () => {
+  test("tools/list as ChatGPT gets it: remember and chapter add, not destructive, closed-world; delete_memory stays destructive; reads are read-only", async () => {
     const r = await open();
     const { headers } = await chatgpt(r);
     const listed = await rpc(`${r.origin}/mcp`, "tools/list", {}, headers);
     const tools = (listed.body["result"] as { tools: { name: string; annotations: Record<string, unknown> }[] }).tools;
     const a = (name: string): Record<string, unknown> => tools.find((t) => t.name === name)!.annotations;
-    for (const name of ["remember", "session_end", "chapter"]) assert.deepEqual({ ...a(name), title: undefined }, { title: undefined, readOnlyHint: false, destructiveHint: name !== "chapter", idempotentHint: false, openWorldHint: false }, name);
+    for (const name of ["remember", "chapter"]) assert.deepEqual({ ...a(name), title: undefined }, { title: undefined, readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }, name);
     assert.equal(a("delete_memory")["destructiveHint"], true);
     assert.equal(a("recall")["readOnlyHint"], true);
     assert.equal(a("status")["readOnlyHint"], true);

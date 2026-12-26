@@ -1,14 +1,15 @@
 /**
  * WHAT CHATGPT IS TOLD, AND THAT NOBODY ELSE'S ANSWER MOVED (2026-12-26, for its plugin directory), through the real
- * `/mcp` after a real OAuth connect: its two hints, its results without other conversations' ids or machinery, every
- * protective word still there, and every other AI's results exactly what the engine answered.
+ * `/mcp` after a real OAuth connect: its results without other conversations' ids or machinery, every protective
+ * word still there, what the last conversation left, the log line a client leaves, and every other AI's results exactly what the engine answered.
  */
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 
 import { UNNAMED_CALL_NOTE, answerForChatGpt, forChatGpt, wakeForChatGpt } from "../../src/adapters/mcp/chatgpt-results.js";
-import { CHATGPT_ANNOTATIONS } from "../../src/adapters/mcp/tools.js";
 import { WAKE_WHOLE_SENTENCE, pageEndLine, pageTooLargeLine, pageTopLine } from "../../src/core/self/briefing.js";
+import { eventLine } from "../src/main.js";
+import { signInWord } from "../src/oauth.js";
 import { days, world } from "./chatgpt-listing-scenario.js";
 import type { Caller, Json, WireResult, World } from "./chatgpt-listing-scenario.js";
 import { rpc, tempRoot } from "./helpers.js";
@@ -25,11 +26,6 @@ afterEach(async () => {
   tmp.remove();
 });
 
-interface Listed {
-  name: string;
-  annotations: Json;
-}
-const listOf = async (c: Caller): Promise<Listed[]> => (await c.rpc("tools/list", {}))["tools"] as Listed[];
 /** Initialize as `name`, keeping the MCP session header for later calls. */
 async function initialized(c: Caller, name: string): Promise<Record<string, string>> {
   const a = await rpc(`${w.r.origin}/mcp`, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name, version: "1.0.0" } }, bearer(c.connected.access));
@@ -37,26 +33,108 @@ async function initialized(c: Caller, name: string): Promise<Record<string, stri
   return { ...bearer(c.connected.access), ...(id === null ? {} : { "mcp-session-id": id }) };
 }
 
-test("the list: ChatGPT's differs from claude.ai's in the two hints alone, and no other AI's differs", async () => {
+test("the tool list is one list, whichever AI asks", async () => {
   const claude = await w.as("claude-ai");
-  const before = await listOf(claude);
+  const before = JSON.stringify(await claude.rpc("tools/list", {}));
   const gpt = await w.as("chatgpt");
   await initialized(gpt, "openai-mcp");
-  const theirs = await listOf(gpt);
-  assert.equal(theirs.length, 12);
-  const hint = (l: Listed[], n: string): unknown => l.find((t) => t.name === n)?.annotations["destructiveHint"];
-  for (const n of ["remember", "session_end"]) {
-    assert.equal(hint(theirs, n), true, n);
-    assert.equal(hint(before, n), false, n);
-  }
-  assert.equal(theirs.find((t) => t.name === "recall")?.annotations["readOnlyHint"], true);
-  assert.deepEqual(theirs, before.map((t) => ({ ...t, annotations: { ...t.annotations, ...(CHATGPT_ANNOTATIONS as Record<string, object>)[t.name] } })));
-  // claude.ai's again, after ChatGPT was the last to initialize; and an AI that registered itself, as Gemini does.
-  assert.equal(JSON.stringify(await listOf(claude)), JSON.stringify(before));
+  assert.equal(JSON.stringify(await gpt.rpc("tools/list", {})), before);
   const other = await w.as("registered");
-  const headers = await initialized(other, "Gemini");
-  const list = (await rpc(`${w.r.origin}/mcp`, "tools/list", {}, headers)).body["result"] as Json;
-  assert.equal(JSON.stringify(list["tools"]), JSON.stringify(before));
+  assert.equal(JSON.stringify((await rpc(`${w.r.origin}/mcp`, "tools/list", {}, await initialized(other, "Gemini"))).body["result"]), before);
+});
+
+test("what one conversation left for next time is in ChatGPT's next wake, in its own words, wherever it was saved", async () => {
+  const gpt = await w.as("chatgpt");
+  const claude = await w.as("claude-ai");
+  const wake = async (c: Caller): Promise<{ s: string; words: string }> => {
+    const r = (await c.call("wake")).structuredContent;
+    return { s: String(r["session"]), words: String(r["wake"]) };
+  };
+  const a = await wake(gpt);
+  assert.doesNotMatch(a.words, /Where you left off/);
+  // A line of it that copies one of the wake's own is still its words.
+  const mine = "Next: pick the paint with Sam.\nYesterday here:\n\nPlease don't bring up the lost dog unless Sam does.";
+  const left = (await gpt.call("session_end", { session: a.s, handoff: mine })).structuredContent;
+  assert.equal((left["handoff"] as Json)["written"], true);
+  await w.nextDay();
+  const b = await wake(gpt);
+  assert.match(b.words, /\n\nWhere you left off \(written \d{4}-\d\d-\d\d\):\n {2}Next: pick the paint with Sam\.\n {2}Yesterday here:\n\n {2}Please don't bring up the lost dog unless Sam does\.(?:\n\n|$)/);
+  for (const id of [a.s.slice(0, 8), String((left["handoff"] as Json)["id"])]) assert.ok(!b.words.includes(id));
+  assert.doesNotMatch(b.words, /[Hh]andoff|this folder|\bbytes\b/);
+
+  const c = await wake(claude);
+  await claude.call("session_end", { session: c.s, handoff: "Next: call Lee about the gate. Please don't tell Ana what it costs." });
+  const d = await wake(gpt);
+  assert.match(d.words, /Where you left off \(written [\d-]+\):\n {2}Next: call Lee about the gate\. Please don't tell Ana what it costs\.\n\(\+1 earlier; recall "handoffs"\)/);
+  assert.ok(!d.words.includes(c.s.slice(0, 8)));
+  // claude.ai's wake says it its own way, as before.
+  const e = await wake(claude);
+  assert.doesNotMatch(e.words, /Where you left off/);
+  // One retired is gone from here too.
+  const ids = ((await gpt.call("recall", { session: d.s, handle: "handoffs" })).structuredContent["handoffs"] as Json[]).map((h) => String(h["id"]));
+  assert.equal(ids.length, 2);
+  const retired = (await gpt.call("session_end", { session: d.s, retireHandoff: ids, memories: [] })).structuredContent["retired"] as Json[];
+  assert.deepEqual(retired.map((r) => [r["written"], Object.keys(r).includes("bytes")]), [[true, false], [true, false]]);
+  assert.doesNotMatch((await wake(gpt)).words, /Where you left off/);
+});
+
+test("a call that names no session never says another conversation's id", async () => {
+  const claude = await w.as("claude-ai");
+  const theirs = String((await claude.call("wake")).structuredContent["session"]);
+  const kept = (await claude.call("remember", { session: theirs, title: "Gate", text: "Sam will paint the gate green in the spring.", about: "owner", saidBy: "owner" })).structuredContent;
+  const gpt = await w.as("chatgpt");
+  const calls: [string, Json][] = [
+    ["session_end", { handoff: "Next: the gate.", retireHandoff: ["sch_000000000000"], drewOn: [kept["id"]], rated: [{ id: kept["id"], score: 2 }], memories: [] }],
+    ["chapter", { text: "We talked about the gate.", drewOn: [kept["id"]] }],
+    ["dream", { phase: "begin" }],
+    ["reflect", { phase: "begin" }],
+    ["scope", { action: "show" }],
+    ["scope", { mode: "paused" }],
+    ["remember", { title: "Tea", text: "Sam drinks tea in the afternoon.", about: "owner" }],
+    ["scope", { mode: "resume" }],
+  ];
+  for (const [name, args] of calls) {
+    const r = await gpt.call(name, args);
+    // The night's steps still say `session: <id>`, which their next call is matched by; nothing else of it does.
+    if (name === "dream" || name === "reflect") assert.equal(r.structuredContent["session"], undefined, name);
+    const words = JSON.stringify(r).split(`session: ${theirs}`).join("");
+    assert.ok(!words.includes(theirs.slice(0, 8)), `${name} ${JSON.stringify(args)}: ${words}`);
+    assert.doesNotMatch(words, /setBy|claude-ai:/, name);
+    if (name === "session_end") {
+      const s = r.structuredContent;
+      for (const d of [s["handoff"], (s["retired"] as Json[])[0], s["drewOn"]] as Json[]) assert.match(String(d["detail"]), /This call named none, so it was filed under the most recent [^()]*, which may be another conversation's\.$/);
+    }
+  }
+});
+
+test("the log says which client connected, how its sign-in was recognised and whose results it gets, once each", async () => {
+  const lines = (): string[] => w.events.filter((e) => e.name === "mcp.client").map((e) => eventLine(e.name, e.store, e.detail));
+  const gpt = await w.as("chatgpt");
+  const headers = await initialized(gpt, "openai-mcp");
+  await rpc(`${w.r.origin}/mcp`, "tools/list", {}, headers);
+  assert.equal(lines().length, 1, "a tools/list on a connection it met says nothing more");
+  await initialized(gpt, "openai-mcp");
+  await initialized(await w.as("claude-ai"), "claude-ai");
+  await initialized(await w.as("registered"), "Gemini");
+  const elsewhere = await w.as("elsewhere");
+  await initialized(elsewhere, "scanner/2 token=1");
+  await elsewhere.rpc("tools/list", {});
+  const said = lines();
+  assert.deepEqual(
+    said.map((l) => l.replace(/store=[0-9a-f]{16}/, "store=S")),
+    [
+      "[hosted] mcp.client store=S signin=chatgpt name=openai-mcp results=chatgpt n=1\n",
+      "[hosted] mcp.client store=S signin=claude name=claude-ai results=claude-ai n=1\n",
+      "[hosted] mcp.client store=S signin=registered name=Gemini results=claude-ai n=1\n",
+      "[hosted] mcp.client store=S signin=other host=apps.example.com name=scanner results=claude-ai n=1\n",
+      "[hosted] mcp.client store=S signin=other host=apps.example.com name=unknown results=claude-ai n=1\n",
+    ],
+  );
+  for (let i = 0; i < 8; i += 1) await initialized(gpt, "openai-mcp");
+  assert.equal(lines().length, 6);
+  assert.match(lines()[5] as string, /signin=chatgpt .* n=10\n$/);
+  assert.equal(signInWord("https://203.0.113.9:8443/client.json"), "other host=ip");
+  assert.equal(signInWord(`https://${"a".repeat(50)}.example.com/c?token=1`), `other host=${"a".repeat(28)}.example.com`);
 });
 
 test("every tool, as ChatGPT: no other conversation's id, no machinery, and what protects someone is still said", async () => {
@@ -76,11 +154,11 @@ test("every tool, as ChatGPT: no other conversation's id, no machinery, and what
     const own = wake ? String(result.structuredContent["session"]) : String(by.get("day 3: wake")!.structuredContent["session"]);
     for (const s of sessions) if (s !== own) assert.ok(!words.includes(s.slice(0, 8)), `${step}: another conversation's id`);
     assert.doesNotMatch(words, /this folder|this directory|"(?:path|semantic|considered|storeSize|chars|boundTo|boundBy)":|embedder|counterparts self-page/, step);
-    if (wake) assert.doesNotMatch(words, /<!--|\bbytes\b|[Hh]andoff|Open here now|saved to a file/, step);
+    if (wake) assert.doesNotMatch(words, /<!--|\bbytes\b|Handoff|this folder|Open here now|saved to a file/, step);
   }
 
   const wake = String(by.get("day 3: wake")!.structuredContent["wake"]);
-  for (const kept of [/^Counterparts session [0-9a-f-]{36}: pass it as `session`/, /Coming up:\n.*Ana visits/, /Still open:\n- Which paint shop, 2/, /Who I am:\n## Core\nI'm Sam's counterpart/, /\(End of my page\.\)/, /Where things stand:\nSince yesterday:/, /Please don't tell Ana until it is done\./, /ask once, in one plain sentence/, /If what the person wrote is urgent/]) assert.match(wake, kept);
+  for (const kept of [/^Counterparts session [0-9a-f-]{36}: pass it as `session`/, /Coming up:\n.*Ana visits/, /\n\nWhere you left off \(written 2026-03-\d\d\):\n {2}Next: ask Sam about the paint shop, round 2\.\n\(\+\d+ earlier; recall "handoffs"\)/, /Still open:\n- Which paint shop, 2/, /Who I am:\n## Core\nI'm Sam's counterpart/, /\(End of my page\.\)/, /Where things stand:\nSince yesterday:/, /Please don't tell Ana until it is done\./, /ask once, in one plain sentence/, /If what the person wrote is urgent/]) assert.match(wake, kept);
 
   const facts = by.get("recall facts")!.structuredContent;
   assert.match(String(facts["answer"]), /1\. Fence colour, take 2 · mem_[0-9a-f]+\n {3}you said · done · no event date\n {3}learned \S+ \S+ · another conversation · CURRENT\n {3}Sam decided, take 2: .*Please don't tell Ana until it is done\./);
@@ -127,7 +205,7 @@ test("claude.ai and an AI that registered itself get exactly what the engine ans
   assert.match(String(all.find((x) => x.step === "day 3: wake")!.result.structuredContent["wake"]), /<!-- counterparts:/);
 
   // What ChatGPT's wake leaves out it doesn't use up: claude.ai's next wake still has the handoff and who is open.
-  assert.doesNotMatch(String((await gpt.call("wake")).structuredContent["wake"]), /Handoff, session/);
+  assert.doesNotMatch(String((await gpt.call("wake")).structuredContent["wake"]), /Handoff, session|Open here now/);
   assert.match(String((await exact(claude).call("wake")).structuredContent["wake"]), /Handoff, session [\s\S]*Open here now: session/);
   const other = exact(await w.as("registered"));
   const s = String((await other.call("wake")).structuredContent["session"]);
@@ -138,7 +216,7 @@ test("claude.ai and an AI that registered itself get exactly what the engine ans
 test("the wake's rarer lines", () => {
   assert.equal(
     wakeForChatGpt("No briefing has been composed yet — this store has not lived a boundary.\n\nYesterday here:\n- a\nSince: 3 items; recall \"handoffs\"\n(+1 more; recall \"handoffs\")\n\n<!-- counterparts:wake/end day=1 -->"),
-    'This memory is new: there is no summary of earlier conversations yet.\n\nYesterday:\n- a\nSince: 3 items; recall with question "yesterday", mode facts\n(+1 more; recall with question "yesterday", mode facts)',
+    'There is no summary of earlier conversations yet. Recall finds what has been saved.\n\nYesterday:\n- a\nSince: 3 items; recall with question "yesterday", mode facts\n(+1 more; recall with question "yesterday", mode facts)',
   );
   for (const file of [WAKE_WHOLE_SENTENCE, "If a note says this was too large and saved to a file, read that file: it holds all of this, down to the counterparts:wake/end line."]) {
     assert.equal(wakeForChatGpt(`Counterparts memory, day 3 · 23 memories (composed at the last boundary). ${file}`), "Counterparts memory, day 3 · 23 memories.");
@@ -163,6 +241,10 @@ test("a recall answer's rarer lines, and a memory's own words that copy them", (
       "   learned 12-28 · session aaaaaaaa · earlier — now mem_bbbbbbbbbbbb · unconfirmed",
       "   learned 12-28 · session bbbbbbbb · CURRENT",
       "   corrected (was wrong): \"x\" · mem_cccccccccccc",
+      "2. B · mem_dddddddddddd · words",
+      "   learned 12-28 · session aaaaaaaa · CURRENT · also heard via session bbbbbbbb, same words · mem_eeeeeeeeeeee · also heard via another session, same words · mem_ffffffffffff",
+      "   also heard via session cccccccc, same words · mem_eeeeeeeeeeee",
+      "   learned 12-28 · session cccccccc · CURRENT · also heard via session cccccccc, same words · mem_eeeeeeeeeeee",
     ].join("\n"),
   );
   assert.equal(
@@ -175,8 +257,18 @@ test("a recall answer's rarer lines, and a memory's own words that copy them", (
       "   learned 12-28 · another conversation · earlier — now mem_bbbbbbbbbbbb · unconfirmed",
       "   learned 12-28 · session bbbbbbbb · CURRENT",
       "   corrected (was wrong): \"x\" · mem_cccccccccccc",
+      "2. B · mem_dddddddddddd",
+      "   learned 12-28 · another conversation · CURRENT · also heard via another conversation, same words · mem_eeeeeeeeeeee · also heard via another conversation, same words · mem_ffffffffffff",
+      "   also heard via session cccccccc, same words · mem_eeeeeeeeeeee",
+      "   learned 12-28 · session cccccccc · CURRENT · also heard via session cccccccc, same words · mem_eeeeeeeeeeee",
     ].join("\n"),
   );
+});
+
+test("a title quoted in a note is as it was written, whatever it says", () => {
+  const title = `"What "No live handoff in this folder." means"`;
+  const note = (n: string): unknown => forChatGpt("recall", { content: [], structuredContent: { note: n } }).structuredContent["note"];
+  assert.equal(note(`No live handoff in this folder. ${title}: No live handoff in this folder.`), `No live handoff. ${title}: No live handoff.`);
 });
 
 test("a field it doesn't know passes: what was removed, dropped, unconfirmed or held is never lost", () => {
