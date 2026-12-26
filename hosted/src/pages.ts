@@ -334,14 +334,14 @@ export const SIGN_UP_CLAUDE_CODE = { lead: "Use Claude Code?", link: "Install it
  * THE SETUP STEPS (leak 4 of the 11-25 funnel walk): a new account's /account opens with them, so nobody signs
  * up, adds the connector and sees nothing happen. Their facts follow counterparts-site features/claude-ai/
  * SetupPage.tsx and content.ts (SU2, 2026-12-02: claude.ai/plugins, every tool on Always allow except Delete a
- * memory, the older Customize > Connectors menu as a fallback) and the instruction block below: the site's v2
- * claude.ai block, word for word (EXP1, 2026-12-06, from site main 101968c; point 5 says to check Counterparts as
- * well as the built-in memory, and no line asks to keep tool notices back, which could swallow a night question). WARM2 (Mike, 12-03) made them a small wizard: one step
+ * memory, the older Customize > Connectors menu as a fallback) and the instruction block below: the site's v3
+ * claude.ai block, word for word (2026-12-23: one paragraph, in place of v2's five points; ChatGPT's block is its own
+ * and stays as it was). WARM2 (Mike, 12-03) made them a small wizard: one step
  * at a time, each one or two lines with what to do, and the reasons and edge cases in a "Why?" or "Details" fold
  * beside it. The facts are still a SECOND COPY of the site's: when the site's steps or its instruction block
  * change, change these too (and the other way round). TRY3 (2026-12-16, Mike: emotion is one of the most important
- * parts) changed point 3 here FIRST, in both blocks: it asks for how I seem to feel, a word with a level. The site's
- * copies (counterparts-site features/claude-ai/content.ts INSTRUCTIONS, features/start/GetStarted.tsx) follow.
+ * parts): both blocks ask for how I seem to feel. The site's copies are counterparts-site
+ * features/claude-ai/content.ts INSTRUCTIONS and features/start/GetStarted.tsx.
  */
 const CONNECTOR_NAME = "Counterparts";
 /** DIR1 (12-20): the listing's name in Claude's connectors directory (published 12-19), and its page there (ROADMAP opened it 12-20). */
@@ -351,12 +351,7 @@ export const DIRECTORY_LISTING_URL = "https://claude.ai/directory/counterparts-m
 export const BY_ADDRESS_FOLD = "Can’t connect from the directory? Add it by address";
 /** The one tool kept on Needs approval in claude.ai's Permissions tab, by the title claude.ai shows (`src/adapters/mcp/tools.ts`). */
 const DELETE_TOOL = "Delete a memory";
-export const SETUP_INSTRUCTIONS = `I use Counterparts (the counterparts connector) as my long-term memory, and as yours: it lets you carry who you are and what we've done from one chat to the next.
-1. Before your first reply in a conversation, call its wake tool, even if my first message is a question. Keep the session id it returns and pass it on later Counterparts calls.
-2. If wake brings something for me (something due today, something left open between us, a question about last night), tell me briefly early on.
-3. When something worth keeping comes up (about me, a decision, how I like to work, a plan or promise with its date, how the conversation felt), save it with remember, with how I seem to feel about it as a feeling word and a level, like "nervous (mild)" or "proud (strong)". You don't need to ask me each time.
-4. When we're wrapping up, write a short chapter of the conversation with the chapter tool.
-5. Use your built-in memory too. When I say "my memory" or ask what you remember, check Counterparts (recall) as well, and say which one an answer came from.`;
+export const SETUP_INSTRUCTIONS = `I use the Counterparts connector as my long-term memory. At the start of each chat, call its wake tool and look up anything that helps. When I tell you something lasting about me, my plans or how I like things, save it, with how I seem to feel, unless I call it private or it's someone else's secret. When I say goodbye, save a short chapter. When wake says last night's memories are due for sorting and I've set that to run by itself, do it before you answer me, unless I need help right away. Memory comes first, your full answer last. Let it show that you know me. No need to narrate checking or saving, but tell me whenever I ask. When I ask what you remember, say which part is from Counterparts. Keep our first meeting for when I just say hi.`;
 
 /**
  * A box of text to copy with its Copy button on it (WARM2; before it the site's CopyBlock, the button under the
@@ -472,8 +467,9 @@ ${copyBox("cp-mcp", mcp, "connector address")}
     { title: CLAUDE_STEP_TITLES[2], ...CLAUDE_INSTRUCTIONS_STEP },
     {
       title: CLAUDE_STEP_TITLES[3],
-      body: `<p>Start a new chat and say hi.</p>`,
-      fold: why(`<p class="muted">The first time, Counterparts suggests a short first meeting. After that you don&rsquo;t have to tell it what to keep; ask &ldquo;what do you remember about me?&rdquo; whenever you like.</p>`, "Details"),
+      // v3 (12-23): the block keeps the first meeting for a plain "hi", so a first message with a question won't get it.
+      body: `<p>Open a new chat and just say hi, so Claude can suggest a short first meeting; after that, just talk.</p>`,
+      fold: why(`<p class="muted">You don&rsquo;t have to tell it what to keep; ask &ldquo;what do you remember about me?&rdquo; whenever you like.</p>`, "Details"),
       finish: `<a class="cp-button" href="${CLAUDE_NEW_CHAT}">Open Claude and say hi</a>`,
     },
   ], optionalStep === "" ? "" : `<div class="cp-optional">\n${optionalStep}</div>\n`, from);

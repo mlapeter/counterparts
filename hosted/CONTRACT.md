@@ -913,7 +913,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     **EXP1 (12-06, Mike / ROADMAP 12-05):** the claude.ai block is the site's v2 block word for word
     (`content.ts#INSTRUCTIONS` at site 101968c): point 5 checks Counterparts (recall) as well as the built-in
     memory and says which one answered, and no line asks to keep tool notices back (it could swallow the night's
-    question). Gemini gets a permissions step before "Say hi": on gemini.google.com/customize/connectors, under
+    question). **v3 (12-23)** replaced it with one paragraph, the site's `content.ts#INSTRUCTIONS` word for word; the
+    ChatGPT block is unchanged. v3 keeps the first meeting for a plain "hi", so step 4 says to just say hi.
+    Gemini gets a permissions step before "Say hi": on gemini.google.com/customize/connectors, under
     App actions, every tool on Always allow except Delete a memory; "Say hi" names @Counterparts. Still no Gemini
     block (one tried 12-05 brought no wake).
     **The page's order** (11-25, Mike: "a weird wall of text"): what a returning person came for first. "Signed in
