@@ -102,7 +102,7 @@ import { homedir } from "node:os";
 
 import { NONESSENTIAL_TRAFFIC_ENV, UPDATE_CHECK_ENV, UPDATE_OFF_KEY, askedOff, updateSwitch } from "../update-check.js";
 import type { UpdateSwitch } from "../update-check.js";
-import { CLAUDE_AI_HOST, CODEX_HOST, CODEX_HOST_NAME, CODE_TAB_ENTRYPOINT, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, chatScopeOf, claudeCodeEnvMarker, hostOfClient, isChatHost, isPseudoScope, isReaderHost, NO_NIGHT_CHAIN_SEEN_KEY, readsText, remoteHostOf, runsNoNightChain, wordingFor } from "../hosts.js";
+import { CHATGPT_HOST, CLAUDE_AI_HOST, CODEX_HOST, CODEX_HOST_NAME, CODE_TAB_ENTRYPOINT, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, chatScopeOf, claudeCodeEnvMarker, hostOfClient, isChatHost, isPseudoScope, isReaderHost, NO_NIGHT_CHAIN_SEEN_KEY, readsText, remoteHostOf, runsNoNightChain, wordingFor } from "../hosts.js";
 import { READER_FEELINGS_META_KEY, READER_SAID_BY_META_KEY, READER_US_META_KEY, isCounterpartIdentityRow, readerLabel, writesReaderSelf, writesReaderUs } from "../../core/reader-note.js";
 import type { ReaderSelf } from "../../core/reader-note.js";
 import { PLUGIN_ROOT_ENV, recordedForThisCopy } from "../plugin.js";
@@ -304,7 +304,8 @@ import { CONDITION_LINE, listedAs } from "../../core/said-line.js";
 import { BRIEFING_KEY, markWakeBehind, openCarry, openSettlesCounts, STILL_OPEN_HANDLE, WAKE_BUILD_KEY } from "../../core/self/index.js";
 import { chaseSidebarStatus } from "../sidebar-chase.js";
 import type { PageWriterMode } from "../../core/self/index.js";
-import { canonicalToolName, toolDefinitions, toolSpec } from "./tools.js";
+import { forChatGpt } from "./chatgpt-results.js";
+import { canonicalToolName, toolDefinitions, toolSpec, withChatGptAnnotations } from "./tools.js";
 import { CHECK_LOG_LINE, transcriptsAsk, transcriptsRecall, withTranscripts } from "./transcripts.js";
 import type { TranscriptsOption } from "./transcripts.js";
 import { smallHint, withWriterTier } from "./writer-tier.js";
@@ -318,7 +319,7 @@ import { COMING_UP_AHEAD, SET_DOWN_LIMITS } from "../../core/self/tunables.js";
 import { REMOVAL_HOLD_MS } from "../../core/store/index.js";
 import type { ManualAsk } from "./manual.js";
 import { writeUpDoor } from "./write-up.js";
-import type { ToolName } from "./tools.js";
+import type { ToolName, ToolSpec } from "./tools.js";
 import { scriptArgs } from "../runtime.js";
 import {
   SERVER_NAME,
@@ -837,7 +838,9 @@ export class McpServer {
         // THE WRITER TIER (P2): composed after transcripts; the identity unless this
         // server is `small` AND serves Claude Code or Codex (`writer-tier.ts`).
         const tier = withWriterTier(this.writerTier, this.host);
-        const tools = toolDefinitions(this.host, this.transcriptsOffered() ? (spec) => tier(withTranscripts(spec)) : tier);
+        // CHATGPT'S OWN HINTS (2026-12-26): its connections only (`tools.ts#CHATGPT_ANNOTATIONS`).
+        const shape = this.wokenHost() === CHATGPT_HOST ? withChatGptAnnotations : this.transcriptsOffered() ? (spec: ToolSpec) => tier(withTranscripts(spec)) : tier;
+        const tools = toolDefinitions(this.host, shape);
         this.emit("mcp.tools.list", undefined, { tools: tools.length });
         return success(id, { tools });
       }
@@ -888,7 +891,9 @@ export class McpServer {
     if (args !== undefined && (args === null || typeof args !== "object" || Array.isArray(args))) {
       return failure(id, ERROR_CODES.INVALID_PARAMS, "arguments must be an object");
     }
-    const result = await this.call(name, (args as Record<string, unknown>) ?? {});
+    const answered = await this.call(name, (args as Record<string, unknown>) ?? {});
+    // CHATGPT READS NO MACHINERY (2026-12-26, `chatgpt-results.ts`): its connections only, and only on the wire.
+    const result = this.wokenHost() === CHATGPT_HOST ? forChatGpt(canonicalToolName(name), answered) : answered;
     try {
       this.afterCall?.(canonicalToolName(name));
     } catch {
@@ -4778,7 +4783,10 @@ export class McpServer {
     // A host that runs its own nights (`nights: "host"`) has no use for handoffs:
     // its wake says nothing of one, nor of another open session (journal finding 18).
     // A resident's wake (`code`) keeps them: Claude Code's shape, and its own continuity.
-    const composeInput = { ...input, ...(this.nights === "host" && !code ? { withoutHandoffs: true } : {}), ...(defer ? { deferStillOpen: true } : {}) };
+    // Nor has a ChatGPT chat (2026-12-26): what one left is for a coding session, and another conversation's id is not
+    // its business. Here and not in `chatgpt-results.ts`: a handoff shown takes what it names out of "Still open".
+    const chatGpt = !code && !defer && this.wokenHost() === CHATGPT_HOST;
+    const composeInput = { ...input, ...((this.nights === "host" && !code) || chatGpt ? { withoutHandoffs: true } : {}), ...(defer ? { deferStillOpen: true } : {}) };
     // A WAKE READS THE STORE AS IT IS NOW: with no wake budget (the remote door's default), the published bundle is
     // delivered as it is, so one from an earlier day is rendered again first, and with `keepsWakeFresh` one from
     // before a write, on a small store (`Counterpart#catchUpWake`; a no-op otherwise). The budget stays opt-in.
@@ -4877,7 +4885,8 @@ export class McpServer {
     if (cutHere) commits.length = 0;
     const body = cutHere && fitBytes !== undefined ? cutToFit(composed, fitBytes) : composed;
     // Deferred: no write-up pointer (delivering it is its mark); a later `wake` gives it.
-    const pointer = defer || code
+    // Nor on ChatGPT: it asks for another conversation's words by that conversation's id. Unclaimed, so another host gets it.
+    const pointer = defer || code || chatGpt
       ? ""
       : lc.deliverWriteUpAsk(input, Buffer.byteLength(body, "utf8"), {
           limit: ADAPTER_TUNABLES.TOOL_RESULT_CHARS,

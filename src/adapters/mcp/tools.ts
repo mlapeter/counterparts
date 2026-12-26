@@ -2399,6 +2399,22 @@ function withClaudeAiAnnotations(spec: ToolSpec): ToolSpec {
   return a === undefined ? spec : { ...spec, annotations: { ...spec.annotations, ...a } };
 }
 
+/**
+ * CHATGPT'S HINTS, WHERE THEY DIFFER (2026-12-26, for its plugin directory). OpenAI reads "destructive" as able to
+ * overwrite, and says being able to undo doesn't change that: `remember` (`updates`, `settle`) and `session_end` (its
+ * entries' `updates`) can replace an earlier memory. Served to a ChatGPT connection only (`McpServer#wokenHost`), over
+ * claude.ai's list; every other AI's list is unchanged.
+ */
+export const CHATGPT_ANNOTATIONS: Readonly<Partial<Record<ToolName, Partial<ToolAnnotations>>>> = {
+  remember: { destructiveHint: true },
+  session_end: { destructiveHint: true },
+};
+
+export function withChatGptAnnotations(spec: ToolSpec): ToolSpec {
+  const a = CHATGPT_ANNOTATIONS[spec.name];
+  return a === undefined ? spec : { ...spec, annotations: { ...spec.annotations, ...a } };
+}
+
 /** The tools a claude.ai server offers: `wake` first, then every host's, each
  *  able to name its session, in the chat's words where those differ, then
  *  `delete_memory`. */
