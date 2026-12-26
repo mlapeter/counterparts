@@ -2997,3 +2997,22 @@ Test: `test/facts-room-left.test.ts`.
   title (a session with no chapter, "Since the last night", "Today, elsewhere") pass it over, during the hold too.
 
 Tests: `test/delete-names-the-rest.test.ts`, `test/earlier-after-fade.test.ts`.
+
+## 2026-12-26 — A later update has its own day (lightly held)
+
+- **What changed.** `updates` used to carry the revised memory's `occurredOn` whenever none was sent (v12, 2026-10-03).
+  It carries it now only for `how: "corrected"`, or when the update is told on the same local day as the memory it
+  revises (`counterpart-deposit.ts#carryFacts`; the day it was learned, in the person's zone). `saidBy` and `status`
+  carry as before.
+- **Why.** `changed`, the default, says both were true at their time. "Fixed", told two weeks after "broke" and dated the
+  day it broke, was missed by a question about the week it was fixed; the wake's news skipped it as old; and a done
+  update with an old date did not settle a reminder (`happenedAlready` asks when it says it happened).
+- **Said, not guessed.** Nothing puts today's date in its place: when it was told is already on the memory, and recall
+  finds it by that day. The reply names the date it left (`facts.occurredOnNotCarried`, `occurredOnNote`), for a detail
+  added late that really is of that day.
+- **The reply's way back was tried through the tool.** The same words sent again are refused as `duplicate-content`,
+  so it says to reword a little, with `how: "corrected"`. The note beside `occurredOn: "none"` (`noneEndedEcho`) still
+  only says to send the date with the id.
+- **Memories already stored keep what they have.** A merge at night still takes its best source's date.
+
+Test: `test/update-keeps-own-date.test.ts`.

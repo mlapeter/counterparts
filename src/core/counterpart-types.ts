@@ -593,6 +593,9 @@ export interface DepositFacts {
    *  memory or an open item (2026-11-19; W1, 2026-12-20,
    *  `counterpart-deposit.ts#carryFacts`). Absent otherwise. */
   readonly planDropped?: MemoryStatus;
+  /** The revised memory's `occurredOn`, not carried onto an update told on a
+   *  later day (2026-12-26, `counterpart-deposit.ts#carryFacts`). Absent otherwise. */
+  readonly dateDropped?: string;
 }
 
 export interface DepositContext {

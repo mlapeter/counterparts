@@ -175,6 +175,10 @@ const DATE_PASSED_NOTE = "That date has already passed — it won't come back as
 const PLAN_DROPPED_NOTE =
   "`unresolved: false` closed it, so the plan status it had was not carried over. If it is still a plan, send status with it.";
 
+/** The date a later update left on the memory it revises (2026-12-26, `carryFacts`): said, with how to keep it. A day, month, range or year. */
+const dateDroppedNote = (was: string): string =>
+  `This is a later update, so the earlier memory's date (${was}) was not carried over. If this happened then too, send it again with updates: this memory's id, how: "corrected" and occurredOn: "${was}", reworded a little (the same text counts as already stored).`;
+
 /** A one-off reminder still ahead, spent by `unresolved: false` (2026-11-19): said loudly, so a wrong drop can be put back. */
 function droppedAheadNote(date: string, remind: "plain" | "quiet", alsoClosed: boolean): string {
   const chain = alsoClosed ? " (and the earlier memories of it in `alsoClosed`)" : "";
@@ -700,6 +704,7 @@ export function factsEcho(deposit: DepositResult, read: FactsRead): Record<strin
       ...((f?.status ?? null) === null || f === undefined ? {} : { status: f.status }),
       ...(f === undefined || f.inherited.length === 0 ? {} : { carriedOver: [...f.inherited], from: f.from }),
       ...(f?.planDropped === undefined ? {} : { statusNotCarried: f.planDropped, statusNote: PLAN_DROPPED_NOTE }),
+      ...(f?.dateDropped === undefined ? {} : { occurredOnNotCarried: f.dateDropped, occurredOnNote: dateDroppedNote(f.dateDropped) }),
       ...dropped,
       ...(read.notes.length === 0 ? {} : { note: read.notes.join(" ") }),
     },

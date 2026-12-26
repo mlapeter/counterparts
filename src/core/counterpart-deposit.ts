@@ -25,7 +25,7 @@ import {
   REMINDER_SPENT_BY_META,
 } from "./reconsolidation.js";
 import type { SlotOutcome, HeldUpdate } from "./reconsolidation.js";
-import { isDay, occurrenceOnOrAfter, parseCalendarDate } from "./time.js";
+import { isDay, localDate, occurrenceOnOrAfter, parseCalendarDate } from "./time.js";
 import type { Recurrence } from "./time.js";
 import { markWakeBehind } from "./self/index.js";
 import { ownerNames } from "./sleep/index.js";
@@ -1083,7 +1083,7 @@ export function carryTitle(cp: Counterpart, p: Proposal, closes: boolean): { car
  * it) — what it left out, taken from the memory it revises. A field sent as
  * null carries nothing. Unlike the reminder nothing MOVES: the old memory
  * keeps its own three, which describe its words truly. Null when nothing
- * was sent and nothing carried.
+ * was sent, carried or left behind.
  */
 export function carryFacts(cp: Counterpart, p: Proposal, sent: SentFacts | undefined, targetDated = false): DepositFacts | null {
   const target = p.updates?.method === "declared" ? p.updates.resolved : null;
@@ -1099,7 +1099,14 @@ export function carryFacts(cp: Counterpart, p: Proposal, sent: SentFacts | undef
     if (prior !== null) inherited.push(field);
     return prior;
   };
-  const occurredOn = pick("occurredOn", sent?.occurredOn, occurredOnOf(row?.occurred_on ?? null));
+  // A LATER UPDATE HAS ITS OWN DAY (2026-12-26): `changed` says both were true at their time, so an update
+  // told on a later day than the memory it revises did not happen on that memory's date. Carried, it hid "fixed"
+  // under the day of "broke". A correction is of the same event, and one told the same day is a detail of it: both
+  // carry it. Not carried, the reply names it (`dateDropped`); the old memory keeps it.
+  const priorOn = occurredOnOf(row?.occurred_on ?? null);
+  const told = Number.isFinite(p.at) && p.at > 0 ? localDate(p.at, cp.store.zone()) : cp.store.today();
+  const dateDropped = sent?.occurredOn === undefined && priorOn !== null && p.how !== "corrected" && row !== undefined && row.learned_on < told ? priorOn : null;
+  const occurredOn = pick("occurredOn", sent?.occurredOn, dateDropped === null ? priorOn : null);
   const saidBy = pick("saidBy", sent?.saidBy, saidByOf(row?.said_by ?? null));
   // A CLOSE IN WORDS CARRIES NO PLAN (2026-11-19, follow-up of #854): a
   // revision that sends `unresolved: false` and no date of its own says the
@@ -1116,9 +1123,9 @@ export function carryFacts(cp: Counterpart, p: Proposal, sent: SentFacts | undef
   const closesInWords = p.threadSaid === true && p.unresolved === false && p.dateIntent?.eventDate !== "set" && targetDated;
   const planDropped = sent?.status === undefined && closesInWords && priorStatus !== null && PLAN_STATUSES.includes(priorStatus) ? priorStatus : null;
   const status = pick("status", sent?.status, planDropped === null ? priorStatus : null);
-  const dropped = planDropped === null ? {} : { planDropped, from: target as string };
+  const dropped = { ...(planDropped === null ? {} : { planDropped, from: target as string }), ...(dateDropped === null ? {} : { dateDropped, from: target as string }) };
   if (occurredOn === null && saidBy === null && status === null && inherited.length === 0) {
-    return (sent === undefined || Object.keys(sent).length === 0) && planDropped === null ? null : { occurredOn, saidBy, status, inherited, from: null, ...dropped };
+    return (sent === undefined || Object.keys(sent).length === 0) && planDropped === null && dateDropped === null ? null : { occurredOn, saidBy, status, inherited, from: null, ...dropped };
   }
   return { occurredOn, saidBy, status, inherited, from: inherited.length > 0 ? (target as string) : null, ...dropped };
 }
