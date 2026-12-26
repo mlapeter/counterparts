@@ -75,7 +75,7 @@ import { loadGateState } from "../../core/recall/index.js";
 import type { SemanticSource } from "../../core/recall/index.js";
 import { headOf, requestsOf } from "../../core/recall/standing.js";
 import { AUTHOR_DIMENSIONS } from "../../core/remember/index.js";
-import { CACHE_SCHEMA_VERSION, CORE_ABOUT_MARKS, SCHEMA_VERSION, StoreError, paths, schemaAhead } from "../../core/store/index.js";
+import { earlierHandoffOf, CACHE_SCHEMA_VERSION, CORE_ABOUT_MARKS, SCHEMA_VERSION, StoreError, paths, schemaAhead } from "../../core/store/index.js";
 import type { AboutMark, DreamRow, FeelingInput, MemoryRow, TraitInput } from "../../core/store/index.js";
 import { isLocked } from "../../core/store/db.js";
 import type { Band, Kind } from "../../core/types.js";
@@ -5360,6 +5360,9 @@ export class McpServer {
           if (row.archived === 0 && !denied.has(id)) journal += 1;
           continue;
         }
+        // An earlier version of a handoff is not a memory born or replaced: the
+        // handoff is counted once, however often its session wrote it.
+        if (earlierHandoffOf(row) !== null) continue;
         born += 1;
         if (denied.has(id)) {
           gone += 1;

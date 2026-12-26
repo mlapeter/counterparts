@@ -2765,6 +2765,24 @@ export function rowToSalience(row: MemoryRow): Salience {
 export const RECURRING_META = "recurring";
 
 /**
+ * AN EARLIER VERSION OF A HANDOFF, kept as its own entry (2026-12-26): the id
+ * of the handoff whose words these were before its session wrote them again.
+ * Such a row is born archived and is read by id only.
+ */
+export const EARLIER_OF_META = "earlierOf";
+
+/** The handoff `row` is an earlier version of, or null. Never throws. */
+export function earlierHandoffOf(row: { readonly type: string; readonly kind: string; readonly archived: number; readonly meta: string }): string | null {
+  if (row.type !== "schema" || row.kind !== "place" || row.archived !== 1 || !row.meta.includes(`"${EARLIER_OF_META}"`)) return null;
+  try {
+    const of: unknown = (JSON.parse(row.meta) as Record<string, unknown>)[EARLIER_OF_META];
+    return typeof of === "string" ? of : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * A ONE-TIME MOVE OF A REPEAT (2026-12-04): on the one-off memory a move wrote,
  * `{ reminder, occurrence }` — the repeating reminder and the occurrence it
  * stands in for — so a later write at the reminder's id can find it (a second

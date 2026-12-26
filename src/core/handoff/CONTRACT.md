@@ -49,10 +49,12 @@ this host a directory is what a piece of work *is*.
   row; reworded 2026-10-24); the row is then let go by the ordinary prune, because it
   is born unprotected in the episodic band with nothing on any salience dimension. Adding a
   sweep for it would be a second forgetting for one row (constitution line 15).
-- **No archived row per revision.** A newer handoff from the same session for the same
-  directory REVISES that session's row, so the one it replaces is an ordinary version,
-  bounded by the ordinary version retention. The self page's precedent; the alternative
-  leaves superseded rows for every reader of `list()` to skip.
+- **No second live row per revision.** A newer handoff from the same session for the same
+  directory REVISES that session's row, so its id stands. The words it replaces are kept as an
+  archived entry (guarantee 2). Until 2026-12-26 they were only a version, so that no reader of
+  `list()` had a row to skip; but versions go after 90 lived days and no door reads them, so a
+  session that wrote twice lost its first text. The readers that count archived rows skip these
+  (`store#earlierHandoffOf`).
 - **No merging of sessions' handoffs.** Until 2026-09-30 a directory had ONE row and every
   session's write revised it, so the last session to end replaced the others' pointer —
   measured that day, when "Two builds are in flight" was overwritten by a session that
@@ -90,8 +92,11 @@ the fortnight: one to three lines, no row and no durable event (§5 G11).
    `reinforced_days` structurally pinned at zero, `physics#promotionEligibility` can never
    be satisfied and the row can never cross into the identity band.
 2. **[M] One live row per directory per session** (since 2026-09-30; per directory
-   before). The same session's second write revises its first; the body it replaces is a
-   readable version on the same row. A different session's write mints its own row and
+   before). The same session's second write revises its first; the body it replaces is kept
+   for good as an entry of its own (`meta.earlierOf` names the live row), archived from birth
+   in the same transaction, so it is in no wake, list, count or search and opens by its id
+   (2026-12-26). The same words again, or words already kept, add none. A delete of the
+   handoff, or of a memory it mentions, reaches them. A different session's write mints its own row and
    touches no other. The row's key is `meta.scope` and `meta.session`, both of which every
    row written since 2026-09-20 already carried, so the rows that existed before are keyed
    by the session that last wrote them — no migration.

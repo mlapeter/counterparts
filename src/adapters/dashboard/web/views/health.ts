@@ -10,6 +10,7 @@ import { readPageTopLine } from "../../../../core/self/briefing.js";
 import { symmetryCheck } from "../../../../core/physics/index.js";
 import { MARKER_UNSET, MERGE_ARCHIVE_REASON, PRUNE_ARCHIVE_REASON, readMarker } from "../../../../core/sleep/index.js";
 import { cadenceFor, markerDue } from "../../../../core/sleep/markers.js";
+import { earlierHandoffOf } from "../../../../core/store/index.js";
 import type { Phase } from "../../../../core/sleep/types.js";
 import type { Kind } from "../../../../core/types.js";
 import { localDate } from "../../../../core/time.js";
@@ -438,7 +439,7 @@ export function healthView(src: DashboardSource): HealthView {
   const byReason = new Map<string, string[]>();
   for (const id of store.list()) {
     const row = store.row(id);
-    if (row === undefined || row.archived !== 1) continue;
+    if (row === undefined || row.archived !== 1 || earlierHandoffOf(row) !== null) continue;
     const reason = row.archived_reason ?? "";
     if (reason === REMOVED_BY_OWNER) continue;
     archivedAt.set(id, row.updated_at ?? row.created_at ?? 0);

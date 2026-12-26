@@ -33,7 +33,7 @@ import type { MemoryPhysics } from "../../core/types.js";
 import { headOf, isSelfPage, standingOf } from "../../core/recall/index.js";
 import { RECURRING_META, remindersWas } from "../../core/prospective/index.js";
 import type { ReminderWas } from "../../core/prospective/index.js";
-import { stemTerm } from "../../core/store/index.js";
+import { earlierHandoffOf, stemTerm } from "../../core/store/index.js";
 import type { ProseDoc } from "../../core/store/index.js";
 import { parseChapterAddress, resolveChapter } from "../../core/self/chapter-address.js";
 import { nightKindOf, readNight } from "./nights.js";
@@ -779,6 +779,10 @@ export function expandHandle(
   // as an internal error. A memory a chat deleted (held) or the owner removed
   // reads as not-found here, as it does to every other reader.
   if (store.deniedIds().includes(id)) return { ...base, reason: "handle-unknown", memories: [], considered: 0 };
+  // AN EARLIER VERSION OF A DELETED HANDOFF is deleted with it (2026-12-26).
+  const row = store.row(id);
+  const earlierOf = row === undefined ? null : earlierHandoffOf(row);
+  if (earlierOf !== null && store.deniedIds().includes(earlierOf)) return { ...base, reason: "handle-unknown", memories: [], considered: 0 };
   const read = store.read(id);
   // THE SELF PAGE IS NOT EXPANDED HERE either (2026-09-18). It is excluded from
   // activation, so it never appears in a result to be followed up — and the one
@@ -802,7 +806,7 @@ export function expandHandle(
         body: shownBody(store, id, read.doc.body),
         // Base-level strength from `physics/`, not a raw use count.
         strength: strength(read.physics, store.livedDay()),
-        ...withSameAs(store, id, withDateWas(store, id, standingField(store, id, true), opts.closed), opts.closed),
+        ...withSameAs(store, id, withDateWas(store, id, isHandoffDoc(read.doc) ? handoffVersions(store, id, earlierOf) : standingField(store, id, true), opts.closed), opts.closed),
         ...fromField(store, id, opts.sessionId, counterpart.spans),
       },
     ],
@@ -1012,6 +1016,27 @@ export function nightlyMade(row: { source: string | null; origin_ref: string | n
 function fromField(store: Counterpart["store"], id: string, reader: string, spans?: Counterpart["spans"]): { from?: string } {
   const from = provenanceOf(store, id, reader, spans);
   return from === null ? {} : { from };
+}
+
+/**
+ * A HANDOFF WRITTEN MORE THAN ONCE (2026-12-26), read by id: the one that
+ * stands names the version before it, and each earlier version names the one
+ * that stands and the one before itself, so all of them can be opened and none
+ * but the newest reads as current. Never throws.
+ */
+function handoffVersions(store: Counterpart["store"], id: string, of: string | null): { standing?: string } {
+  try {
+    const denied = new Set(store.deniedIds());
+    const all = store.earlierHandoffs(of ?? id).filter((e) => !denied.has(e.id));
+    const before = of === null ? all[0] : all[all.findIndex((e) => e.id === id) + 1];
+    const said = [
+      ...(of === null ? [] : [`an earlier version of the handoff ${of}, which its session wrote again`]),
+      ...(before === undefined ? [] : [`the version before this one: ${before.id}`]),
+    ];
+    return said.length === 0 ? {} : { standing: said.join("; ") };
+  } catch {
+    return {};
+  }
 }
 
 /** How a date a memory no longer has came off it (`core/prospective`'s `REMINDER_WAS_META`), after "its date was 2026-04-20: ". */

@@ -79,7 +79,9 @@ import {
   SHORT_RETENTION_DAYS,
   SHORT_RETENTION_NAMES,
   OCCURRENCE_OF_META,
+  EARLIER_OF_META,
   RECURRING_META,
+  earlierHandoffOf,
   SCHEMA_VERSION,
   SUBJECT_KINDS,
   buildLogKeys,
@@ -482,7 +484,7 @@ export type {
  * anchor as a one-off date already passed. Only a DAY repeats; on a month, a
  * range or a year the key is inert. `prospective/` is its reader.
  */
-export { OCCURRENCE_OF_META, RECURRING_META };
+export { EARLIER_OF_META, OCCURRENCE_OF_META, RECURRING_META, earlierHandoffOf };
 
 /**
  * THE DAY THIS STORE CAME INTO EXISTENCE — one meta row, written once.
@@ -687,6 +689,8 @@ export const WRITE_METHODS = [
   "setCacheNote",
   // 2026-10-21 (the card twins): a put whose precondition is asked under the write lock.
   "putUnless",
+  // 2026-12-26 (a handoff written again): the words it replaces, kept as their own entry.
+  "reviseKeeping",
   // v14 (2026-10-21, wave 2's one bump): pre-provisioned, no caller yet.
   "tagMemory",
   "untagMemory",
@@ -1903,6 +1907,22 @@ export class Store {
     this.deindexOne(oldId);
     this.emit("store.supersede", oldId, { successor: newId, reason });
     return newId;
+  }
+
+  /**
+   * A REVISE THAT KEEPS WHAT IT REPLACES AS ITS OWN ENTRY (2026-12-26): the
+   * earlier words go in as a row that is archived from birth, and the revise
+   * lands with them or not at all, so the two are never live side by side. The
+   * entry is not indexed, as no archived row is.
+   */
+  reviseKeeping(id: string, patch: Parameters<Store["revise"]>[1], earlier: PutInput, reason: string): { version: number; earlier: string } {
+    const out = this.mutate("reviseKeeping", () => {
+      const kept = this.insertOne(earlier).id;
+      this.ops.run("UPDATE memories SET archived = 1, archived_reason = ? WHERE id = ?", reason, kept);
+      return { version: this.revise(id, patch), earlier: kept };
+    });
+    this.emit("store.put", out.earlier, { type: earlier.type, kind: earlier.kind, archived: reason });
+    return out;
   }
 
   /** Archive is a state, not a deletion: the id stays resolvable (§4.2 G3). */
@@ -5060,6 +5080,11 @@ export class Store {
   /** The live one-offs a one-time move wrote for `reminder`'s occurrences (`OCCURRENCE_OF_META`, 2026-12-04). */
   occurrenceMoves(reminder: string): { id: string; eventDate: string; occurrence: string }[] {
     return memoryReads.occurrenceMoves(this, reminder);
+  }
+
+  /** The earlier versions handoffs left (`EARLIER_OF_META`), newest first: one handoff's, or every one. */
+  earlierHandoffs(of?: string): { id: string; of: string }[] {
+    return memoryReads.earlierHandoffs(this, of);
   }
 
   recurringMemories(opts?: { archived?: boolean }): RecurringMemory[] {

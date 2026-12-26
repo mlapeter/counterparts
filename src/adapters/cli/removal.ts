@@ -759,6 +759,7 @@ export function planRemoval(
   }
 
   const versions = store.versions(targetId);
+  const earlier = store.earlierHandoffs(targetId).length;
   const edges = store.edgesFrom(targetId);
   const prospective = store.prospectiveFor(targetId);
   // Read WITH the rest (§16 G13): the buffer is searched for this memory's span
@@ -793,6 +794,7 @@ export function planRemoval(
     surfaces: [
       { surface: "prose", count: 1 },
       { surface: "versions", count: versions.length },
+      ...(earlier === 0 ? [] : [{ surface: "earlier versions of this handoff", count: earlier }]),
       { surface: "edges", count: edges.length },
       { surface: "prospective", count: prospective.length },
       { surface: "operational rows", count: 1 },
@@ -1007,6 +1009,27 @@ export function ownerRemoval(
   // Box 2, and the `chased` stage with it: the seam appends the record INSIDE
   // its own transaction, so the rows and the record land together or not at all.
   // What survives is named in the report, never implied (§16 G15).
+  //
+  // A HANDOFF'S EARLIER VERSIONS GO WITH IT (2026-12-26): each is an entry of
+  // its own, so each gets its own record and chase; the log and the index are
+  // cleared once, below, for all of them.
+  const earlier = store.earlierHandoffs(request.targetId);
+  let earlierGone = 0;
+  for (const e of earlier) {
+    try {
+      const record = (stage: RemovalNote["stage"]): void => {
+        store.appendRemovalRecord({ memoryId: e.id, stage, actor: request.actor, reason: `${request.reason} [with ${request.targetId}]` });
+      };
+      record("dark");
+      chaseRemoved(store, e.id, request.actor);
+      record("complete");
+      earlierGone += 1;
+    } catch {
+      /* counted below */
+    }
+  }
+  if (earlierGone > 0) chased.push(`earlier versions of this handoff(${String(earlierGone)})`);
+  if (earlierGone < earlier.length) unchased.push(`earlier versions of this handoff (${String(earlier.length - earlierGone)})`);
   try {
     const report = chaseRemoved(store, request.targetId, request.actor);
     for (const surface of report.removed) chased.push(`${surface.surface}(${surface.count})`);
