@@ -803,6 +803,8 @@ export interface MeetContext {
   readonly web?: boolean;
   /** Another local app's chat (VS Code, say): no other app's dialog is named, and what is kept is its own (`LOCAL_APP_RETENTION_LINE`). */
   readonly otherApp?: boolean;
+  /** A Claude Desktop chat, not its Code tab: what is kept is its own (`DESKTOP_RETENTION_LINE`). */
+  readonly desktopChat?: boolean;
 }
 
 /**
@@ -810,6 +812,10 @@ export interface MeetContext {
  * same words in the meeting, the write-up ask and the dream's prompt.
  */
 export const PRONOUN_RULE = "Until they say their pronouns, use their name or \"they\".";
+
+/** Claude Code's conversations, as `RETENTION_LINE` and Claude Desktop's line both say them. */
+const CODE_TEXT_GOES = "deleted 3 days after the session has ended and I've written it up, and at the latest 14 days after it goes quiet, the next time Counterparts runs";
+const CODE_SEARCH_COPY = "If transcript search is on, a copy for searching stays as long as Claude Code keeps its own transcript.";
 
 /**
  * WHAT IS KEPT, word for word (D): Claude is never to paraphrase retention, so
@@ -820,9 +826,16 @@ export const PRONOUN_RULE = "Until they say their pronouns, use their name or \"
  * last activity, owed or not; backups never copy `spans/`
  * (`store/paths.ts#LAYOUT`). A configuration may set other numbers
  * (`retention` in claude-code.json); this line says the defaults.
+ *
+ * CORRECTED 2026-12-26 (it said "deleted 3 days after I've written it up, and
+ * never kept more than 14 days"): the 3 days wait for the session's end, the 14
+ * run from its last activity, so a conversation gone on with for weeks keeps
+ * its first words; and since transcript search (12-06) the search copy
+ * (`core/transcripts/search.ts`) follows Claude Code's own file, 30 days by
+ * Claude Code's default. A plugin build reads no such file: hence the "if".
  */
 export const RETENTION_LINE =
-  "Our conversation text is kept only so I can turn it into memories: it's deleted 3 days after I've written it up, and never kept more than 14 days. Backups never include it. Memories stay until they fade or you remove them, and you can delete the conversation text, the backups or the activity log on their own at any time.";
+  `Our conversation text is kept so I can turn it into memories: it's ${CODE_TEXT_GOES}. ${CODE_SEARCH_COPY} Backups never include either. Memories stay until they fade or you remove them, and you can delete the conversation text, the backups or the activity log on their own at any time.`;
 
 /**
  * WHAT IS KEPT, ON THE WEB (claude.ai, OL1b item 7): there is no transcript and
@@ -842,7 +855,14 @@ export const WEB_RETENTION_LINE =
  * nothing. "The memory server", since a person can have Claude Code's hooks run in VS Code too.
  */
 export const LOCAL_APP_RETENTION_LINE =
-  "The memory server in this app never receives our conversation, only what I send its tools. It keeps the memories, chapters and handoff notes I save, and your answers in this meeting. The wording of each note I save as we talk, your answers here and any note it refused included, is also kept in a separate file. That copy is deleted at most 14 days after the last note I saved in that chat, the next time Counterparts is used. Backups hold what I saved, not that file. Memories stay until they fade or you remove them.";
+  "This app's memory server never receives our conversation, only what I send its tools: the memories, chapters and handoff notes I save, and your answers here. It also keeps a separate copy of each note's wording, even one it refused; that copy is deleted at the latest 14 days after this chat's last note, the next time Counterparts runs. Backups leave that copy out. Memories stay until they fade or you remove them.";
+
+/**
+ * WHAT IS KEPT, IN A CLAUDE DESKTOP CHAT (2026-12-26): it has no hook either, so the same holds; and the same memory is
+ * often Claude Code's too, whose conversations are kept. Not for a call served as a Claude Code session (Desktop's Code
+ * tab): Claude Code's hooks run there, and `RETENTION_LINE` is the true one.
+ */
+export const DESKTOP_RETENTION_LINE = `${LOCAL_APP_RETENTION_LINE} If you use Claude Code with this memory, the text of those conversations is kept too: it's ${CODE_TEXT_GOES}. ${CODE_SEARCH_COPY}`;
 
 /** How a person on the web stops it: the connector is theirs to remove. GAUNTLET-R2 (item 4): no host named, since
  *  ChatGPT and Gemini read this too (claude.ai calls it a connector, ChatGPT a plugin). */
@@ -943,7 +963,7 @@ export function meetingInstructions(ctx: MeetContext): string {
     "If they ask, now or later (say these, don't paraphrase):",
     ctx.web === true
       ? `   what's kept: "${WEB_RETENTION_LINE}"`
-      : `   where it lives: everything is in ${ctx.home} on this computer. What's kept: "${ctx.otherApp === true ? LOCAL_APP_RETENTION_LINE : RETENTION_LINE}"`,
+      : `   where it lives: everything is in ${ctx.home} on this computer. What's kept: "${ctx.otherApp === true ? LOCAL_APP_RETENTION_LINE : ctx.desktopChat === true ? DESKTOP_RETENTION_LINE : RETENTION_LINE}"`,
     `   removing it: ${ctx.web === true ? WEB_UNINSTALL : ctx.uninstall}.`,
     ...(ctx.plugin ? ["   anything else (turn it off, pause it here, forget something, undo a dream): they say it, and you do it with the counterparts tools. Never hand them a `counterparts` command: this install has none."] : []),
   );
