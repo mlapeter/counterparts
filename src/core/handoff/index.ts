@@ -50,12 +50,19 @@
  * replaced by a session that knew nothing of either). The wake shows every live
  * one for the directory, newest first, each saying which session wrote it.
  *
+ * **What it replaces stays readable, for good** (2026-12-26). Versions go 90
+ * lived days on, and no door reads them, so a session that wrote its handoff
+ * twice lost the first. The words it replaces are now also kept as an entry of
+ * their own (`EARLIER_OF_META`), archived from birth: read by its id, named by
+ * the live one's, and in no wake, list, count or search.
+ *
  * **It expires in LIVED days** (`store.livedDay()`), not calendar days, because
  * a fortnight of holidays is not a fortnight of work. An expired handoff stops
  * being shown and stops being written over: the row is simply left to the prune.
  */
 import type { LastHere, LaterHere } from "./last-here.js";
-import type { MemoryStatus, ProseDoc, Store } from "../store/index.js";
+import { EARLIER_OF_META } from "../store/index.js";
+import type { MemoryStatus, ProseDoc, PutInput, Store } from "../store/index.js";
 import { isKnownSession, isModelId } from "../types.js";
 import { CONDITION_LINE, HANDOFF_CONDITION_LINE, SAID_BARE, SAID_NAMES, SAID_WHOLE, asksPast, listedAs, quoted, saidLine, sharingAsks } from "../said-line.js";
 import type { SaidSource } from "../said-line.js";
@@ -314,6 +321,8 @@ export interface HandoffWrite {
    * the same call. Absent on every other outcome.
    */
   readonly others?: readonly HandoffNeighbour[];
+  /** The entry the words this write replaced are kept as; absent when it replaced none, or they were kept already. */
+  readonly earlier?: string;
 }
 
 /** Another session's live handoff here, as a write's result names it. */
@@ -1826,6 +1835,7 @@ export class Handoffs {
     const existing = findHandoffRow(this.store, scope, session);
     let id: string;
     let version: number;
+    let earlier: string | null = null;
     // THE STORE'S OWN REFUSALS ARE NAMED TOO. `put` and `revise` refuse inputs
     // of their own — a body that is whitespace or NUL only, a lone surrogate
     // (F5, the floor) — and an uncaught throw here would leave the caller a
@@ -1849,12 +1859,9 @@ export class Handoffs {
         version = 0;
       } else {
         id = existing;
-        version = this.store.revise(id, {
-          body: text,
-          title: handoffTitle(scope),
-          meta,
-          reason: "handoff",
-        });
+        const patch = { body: text, title: handoffTitle(scope), meta, reason: "handoff" };
+        // `handoff-cleared`, a retired handoff's own reason: to an older version it is one.
+        ({ version, earlier } = this.store.reviseKeeping(existing, patch, () => this.earlierEntry(existing, text), "handoff-cleared"));
       }
     } catch (err) {
       const code = (err as { code?: string }).code;
@@ -1911,6 +1918,36 @@ export class Handoffs {
       redacted,
       showsForDays: HANDOFF_LIFE_DAYS,
       others: this.neighbours(scope, session, day),
+      ...(earlier === null ? {} : { earlier }),
+    };
+  }
+
+  /**
+   * THE ENTRY THE WORDS OF `id` ARE KEPT AS when `next` replaces them, or null
+   * when there is nothing to keep: the same words again, or words an earlier
+   * entry of this handoff already holds. A retired handoff's shape, with who
+   * wrote it and when, and the handoff it was.
+   */
+  private earlierEntry(id: string, next: string): PutInput | null {
+    const doc = this.store.readProse(id);
+    if (doc.body === next) return null;
+    for (const e of this.store.earlierHandoffs(id)) {
+      try {
+        if (this.store.readProse(e.id).body === doc.body) return null;
+      } catch {
+        /* a deleted one holds nothing */
+      }
+    }
+    const at = handoffAuthorship(this.store, id)?.at ?? null;
+    const model = this.store.row(id)?.model ?? null;
+    return {
+      type: "schema",
+      kind: HANDOFF_KIND,
+      ...(doc.title === undefined ? {} : { title: doc.title }),
+      body: doc.body,
+      learnedOn: doc.learnedOn,
+      ...(model === null ? {} : { model }),
+      meta: { ...doc.meta, ...(at === null ? {} : { [HANDOFF_META_WRITTEN_AT]: at }), [EARLIER_OF_META]: id },
     };
   }
 

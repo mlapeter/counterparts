@@ -31,7 +31,9 @@ import { HANDOFF_META_SCOPE, handoffAuthorship, handoffTitle, isHandoffDoc, sess
 import { belowReach, strength } from "../../core/physics/index.js";
 import type { MemoryPhysics } from "../../core/types.js";
 import { headOf, isSelfPage, standingOf } from "../../core/recall/index.js";
-import { stemTerm } from "../../core/store/index.js";
+import { RECURRING_META, datesWas } from "../../core/prospective/index.js";
+import type { ReminderWas } from "../../core/prospective/index.js";
+import { earlierHandoffOf, stemTerm } from "../../core/store/index.js";
 import type { ProseDoc } from "../../core/store/index.js";
 import { parseChapterAddress, resolveChapter } from "../../core/self/chapter-address.js";
 import { nightKindOf, readNight } from "./nights.js";
@@ -777,6 +779,8 @@ export function expandHandle(
   // as an internal error. A memory a chat deleted (held) or the owner removed
   // reads as not-found here, as it does to every other reader.
   if (store.deniedIds().includes(id)) return { ...base, reason: "handle-unknown", memories: [], considered: 0 };
+  const row = store.row(id);
+  const earlierOf = row === undefined ? null : earlierHandoffOf(row);
   const read = store.read(id);
   // THE SELF PAGE IS NOT EXPANDED HERE either (2026-09-18). It is excluded from
   // activation, so it never appears in a result to be followed up — and the one
@@ -800,7 +804,7 @@ export function expandHandle(
         body: shownBody(store, id, read.doc.body),
         // Base-level strength from `physics/`, not a raw use count.
         strength: strength(read.physics, store.livedDay()),
-        ...withSameAs(store, id, standingField(store, id, true), opts.closed),
+        ...withSameAs(store, id, withDateWas(store, id, isHandoffDoc(read.doc) ? handoffVersions(store, id, earlierOf) : standingField(store, id, true), opts.closed), opts.closed),
         ...fromField(store, id, opts.sessionId, counterpart.spans),
       },
     ],
@@ -1010,6 +1014,62 @@ export function nightlyMade(row: { source: string | null; origin_ref: string | n
 function fromField(store: Counterpart["store"], id: string, reader: string, spans?: Counterpart["spans"]): { from?: string } {
   const from = provenanceOf(store, id, reader, spans);
   return from === null ? {} : { from };
+}
+
+/**
+ * A HANDOFF WRITTEN MORE THAN ONCE (2026-12-26), read by id: the one that
+ * stands names the version before it, and each earlier version names the one
+ * that stands and the one before itself, so all of them can be opened and none
+ * but the newest reads as current. Never throws.
+ */
+function handoffVersions(store: Counterpart["store"], id: string, of: string | null): { standing?: string } {
+  try {
+    const denied = new Set(store.deniedIds());
+    const all = store.earlierHandoffs(of ?? id).filter((e) => !denied.has(e.id));
+    const before = of === null ? all[0] : all[all.findIndex((e) => e.id === id) + 1];
+    const said = [
+      ...(of === null ? [] : [`an earlier version of the handoff ${of}, which its session wrote again`]),
+      ...(before === undefined ? [] : [`the version before this one: ${before.id}`]),
+    ];
+    return said.length === 0 ? {} : { standing: said.join("; ") };
+  } catch {
+    return {};
+  }
+}
+
+/** How a date a memory no longer has came off it (`core/prospective`'s `DATE_WAS_META`), after "its date was 2026-04-20: ". */
+const DATE_WAS_WORDS: Readonly<Record<ReminderWas["how"], string>> = {
+  carried: "carried on",
+  moved: "moved to another date",
+  left: "not carried on, the newer one names another day",
+  cancelled: "cancelled",
+  done: "done",
+};
+
+/**
+ * A MEMORY WHOSE DATE MOVED ON, WAS CANCELLED OR IS DONE says so when it is
+ * read by id (2026-12-26): the date is off the row, so nothing is due by it,
+ * and it is told here in the past tense, with the memory that took it off
+ * unless this asker may not see that one. A date the memory has again is not
+ * told as gone. Never throws.
+ */
+function withDateWas(store: Counterpart["store"], id: string, field: { standing?: string }, closed?: ReadonlySet<string>): { standing?: string } {
+  try {
+    const row = store.row(id);
+    if (row === undefined || row.type !== "memory") return field;
+    const meta = store.readProse(id).meta;
+    const had = datesWas(meta).filter((w) => w.date !== row.event_date);
+    if (had.length === 0) return field;
+    const denied = new Set(store.deniedIds());
+    const rule = row.event_date === null && typeof meta[RECURRING_META] === "string" ? `, repeating ${meta[RECURRING_META]}` : "";
+    const told = had.map((w, i) => {
+      const by = denied.has(w.by) || closed?.has(w.by) === true || store.row(w.by) === undefined ? "" : ` (${w.by})`;
+      return `its date was ${w.date}${i === had.length - 1 ? rule : ""}: ${DATE_WAS_WORDS[w.how]}${by}`;
+    });
+    return { standing: [...(field.standing === undefined ? [] : [field.standing]), ...told].join("; ") };
+  } catch {
+    return field;
+  }
 }
 
 /** A memory's standing as a result field, or nothing. Never throws. */

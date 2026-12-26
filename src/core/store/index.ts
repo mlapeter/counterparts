@@ -79,7 +79,9 @@ import {
   SHORT_RETENTION_DAYS,
   SHORT_RETENTION_NAMES,
   OCCURRENCE_OF_META,
+  EARLIER_OF_META,
   RECURRING_META,
+  earlierHandoffOf,
   SCHEMA_VERSION,
   SUBJECT_KINDS,
   buildLogKeys,
@@ -482,7 +484,7 @@ export type {
  * anchor as a one-off date already passed. Only a DAY repeats; on a month, a
  * range or a year the key is inert. `prospective/` is its reader.
  */
-export { OCCURRENCE_OF_META, RECURRING_META };
+export { EARLIER_OF_META, OCCURRENCE_OF_META, RECURRING_META, earlierHandoffOf };
 
 /**
  * THE DAY THIS STORE CAME INTO EXISTENCE — one meta row, written once.
@@ -687,6 +689,8 @@ export const WRITE_METHODS = [
   "setCacheNote",
   // 2026-10-21 (the card twins): a put whose precondition is asked under the write lock.
   "putUnless",
+  // 2026-12-26 (a handoff written again): the words it replaces, kept as their own entry.
+  "reviseKeeping",
   // v14 (2026-10-21, wave 2's one bump): pre-provisioned, no caller yet.
   "tagMemory",
   "untagMemory",
@@ -1903,6 +1907,27 @@ export class Store {
     this.deindexOne(oldId);
     this.emit("store.supersede", oldId, { successor: newId, reason });
     return newId;
+  }
+
+  /**
+   * A REVISE THAT KEEPS WHAT IT REPLACES AS ITS OWN ENTRY (2026-12-26): the
+   * earlier words go in as a row that is archived from birth, and the revise
+   * lands with them or not at all, so the two are never live side by side. The
+   * entry is not indexed, as no archived row is. `earlier` is asked inside the
+   * transaction, so what it reads is what the revise replaces, whatever another
+   * process wrote before it; null keeps nothing, and the revise lands alone.
+   */
+  reviseKeeping(id: string, patch: Parameters<Store["revise"]>[1], earlier: () => PutInput | null, reason: string): { version: number; earlier: string | null } {
+    let entry: PutInput | null = null;
+    const out = this.mutate("reviseKeeping", () => {
+      entry = earlier();
+      const kept = entry === null ? null : this.insertOne(entry).id;
+      if (kept !== null) this.ops.run("UPDATE memories SET archived = 1, archived_reason = ? WHERE id = ?", reason, kept);
+      return { version: this.revise(id, patch), earlier: kept };
+    });
+    const put = entry as PutInput | null;
+    if (put !== null && out.earlier !== null) this.emit("store.put", out.earlier, { type: put.type, kind: put.kind, archived: reason });
+    return out;
   }
 
   /** Archive is a state, not a deletion: the id stays resolvable (§4.2 G3). */
@@ -5062,6 +5087,11 @@ export class Store {
     return memoryReads.occurrenceMoves(this, reminder);
   }
 
+  /** The earlier versions handoffs left (`EARLIER_OF_META`), newest first: one handoff's, or every one. */
+  earlierHandoffs(of?: string): { id: string; of: string }[] {
+    return memoryReads.earlierHandoffs(this, of);
+  }
+
   recurringMemories(opts?: { archived?: boolean }): RecurringMemory[] {
     return memoryReads.recurringMemories(this, opts);
   }
@@ -6050,15 +6080,27 @@ export class Store {
    * owner-side sweep erases it after the window. Two clauses, never "the
    * latest stage": the sweep's own `requested`, appended between the hold and
    * `dark`, must not bring a held memory back for that moment.
+   *
+   * And a denied handoff's EARLIER VERSIONS (`EARLIER_OF_META`, 2026-12-26):
+   * hidden with it wherever the list is read, and back with it on an undo.
    */
   deniedIds(): string[] {
-    return this.ops
+    const ids = this.ops
       .all<{ memory_id: string }>(
         `SELECT DISTINCT memory_id FROM removal_record WHERE stage IN ('dark', 'chased', 'complete')
          UNION
          SELECT memory_id FROM removal_record GROUP BY memory_id HAVING ${HELD_HAVING}`,
       )
       .map((r) => r.memory_id);
+    return this.withEarlierHandoffs(ids);
+  }
+
+  /** `ids`, and the earlier versions of any handoff among them. */
+  private withEarlierHandoffs(ids: string[]): string[] {
+    if (!ids.some((id) => id.startsWith("sch_"))) return ids;
+    const all = new Set(ids);
+    for (const e of this.earlierHandoffs()) if (all.has(e.of)) all.add(e.id);
+    return all.size === ids.length ? ids : [...all];
   }
 
   /**
@@ -6077,7 +6119,7 @@ export class Store {
    * ids denied since that publish are `deniedIds()` less these. A read.
    */
   deniedIdsAsOf(seq: number): string[] {
-    return this.ops
+    const ids = this.ops
       .all<{ memory_id: string }>(
         `SELECT DISTINCT memory_id FROM removal_record WHERE seq <= ? AND stage IN ('dark', 'chased', 'complete')
          UNION
@@ -6086,6 +6128,7 @@ export class Store {
         seq,
       )
       .map((r) => r.memory_id);
+    return this.withEarlierHandoffs(ids);
   }
 
   /**
@@ -6503,6 +6546,14 @@ export class Store {
 
   /** Emit-free (§14.1 G8: reads are pure) — this is called on every read path. */
   private isDenied(id: string): boolean {
+    if (this.isRecordedDenied(id)) return true;
+    // An earlier version of a denied handoff, as `deniedIds()` has it.
+    const row = id.startsWith("sch_") ? this.row(id) : undefined;
+    const of = row === undefined ? null : earlierHandoffOf(row);
+    return of !== null && this.isRecordedDenied(of);
+  }
+
+  private isRecordedDenied(id: string): boolean {
     // `deniedIds()`'s two clauses, for one id: taken dark, or on a hold (HD1).
     const denied = this.ops.get<{ dark: number; held: number | null }>(
       `SELECT SUM(CASE WHEN stage IN ('dark','chased','complete') THEN 1 ELSE 0 END) AS dark,

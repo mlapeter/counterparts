@@ -75,7 +75,7 @@ import { loadGateState } from "../../core/recall/index.js";
 import type { SemanticSource } from "../../core/recall/index.js";
 import { headOf, requestsOf } from "../../core/recall/standing.js";
 import { AUTHOR_DIMENSIONS } from "../../core/remember/index.js";
-import { CACHE_SCHEMA_VERSION, CORE_ABOUT_MARKS, SCHEMA_VERSION, StoreError, paths, schemaAhead } from "../../core/store/index.js";
+import { earlierHandoffOf, CACHE_SCHEMA_VERSION, CORE_ABOUT_MARKS, SCHEMA_VERSION, StoreError, paths, schemaAhead } from "../../core/store/index.js";
 import type { AboutMark, DreamRow, FeelingInput, MemoryRow, TraitInput } from "../../core/store/index.js";
 import { isLocked } from "../../core/store/db.js";
 import type { Band, Kind } from "../../core/types.js";
@@ -309,7 +309,7 @@ import { CHECK_LOG_LINE, transcriptsAsk, transcriptsRecall, withTranscripts } fr
 import type { TranscriptsOption } from "./transcripts.js";
 import { smallHint, withWriterTier } from "./writer-tier.js";
 import { MANUAL_HANDLE, MANUAL_PATH, findSection, installedManual, manualAsk, manualIndexText } from "./manual.js";
-import { DELETED_HANDLE, heldList, heldWakeLine, holdForRemoval, releaseHold, removalRefusal } from "../../core/removal-hold.js";
+import { DELETED_HANDLE, heldList, heldWakeLine, holdForRemoval, releaseHold, removalRefusal, withItsHandoffWords } from "../../core/removal-hold.js";
 import { mentionCount, mentionPlaces, mentionWords, undoMentionWords } from "../../core/self/mentions.js";
 import { titleCutWords } from "../../core/self/deleted-titles.js";
 import { SET_DOWN_HANDLE, lineOnPage, preparePage, readSetDowns } from "../../core/self/set-down.js";
@@ -2651,6 +2651,7 @@ export class McpServer {
           const detail: Record<string, string> = {
             "not-held": `${id} is not deleted: there is nothing to undo.`,
             "already-removed": `${id} was already erased; nothing can bring it back.`,
+            "deleted-with-its-handoff": withItsHandoffWords(store, id),
             "already-erasing": `${id} is being erased now: its 24 hours have passed, and it can't be brought back.`,
             "unknown-id": `No memory ${id} in this store.`,
           };
@@ -2684,6 +2685,7 @@ export class McpServer {
         const detail: Record<string, string> = {
           "is-the-self-page": `${id} is my page about who I am with the person, not one memory; it isn't deleted. Ask me to change what it says (self_page) instead.`,
           "not-memory-bearing": `${id} is not a memory that can be deleted.`,
+          "deleted-with-its-handoff": withItsHandoffWords(store, id),
           "already-removed": `${id} was already erased.`,
           "unknown-id": `No memory ${id} in this store.`,
         };
@@ -5360,6 +5362,9 @@ export class McpServer {
           if (row.archived === 0 && !denied.has(id)) journal += 1;
           continue;
         }
+        // An earlier version of a handoff is not a memory born or replaced: the
+        // handoff is counted once, however often its session wrote it.
+        if (earlierHandoffOf(row) !== null) continue;
         born += 1;
         if (denied.has(id)) {
           gone += 1;
@@ -5394,9 +5399,13 @@ export class McpServer {
     const removedIds = new Set<string>();
     for (const row of store.removalRecord()) {
       if (row.stage !== "complete") continue;
+      const removed = store.row(row.memory_id);
+      // Counted with the handoff it was an earlier version of, when that went too.
+      const of = removed === undefined ? null : earlierHandoffOf(removed);
+      if (of !== null && denied.has(of)) continue;
       removedIds.add(row.memory_id);
       dates.add(localDate(row.at, store.zone()));
-      const kind = store.row(row.memory_id)?.kind ?? "unknown";
+      const kind = removed?.kind ?? "unknown";
       removedKinds[kind] = (removedKinds[kind] ?? 0) + 1;
     }
 

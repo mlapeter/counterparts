@@ -10,6 +10,8 @@ import {
   rowToPhysics,
   OCCURRENCE_OF_META,
   RECURRING_META,
+  EARLIER_OF_META,
+  earlierHandoffOf,
   CLAIMS_ERA_RECORDED_KEY,
   ERA_WRITTEN_AT_META,
   reachExempt,
@@ -451,6 +453,19 @@ export function occurrenceMoves(store: Store, reminder: string): { id: string; e
     }
   }
   return out;
+}
+
+/** The earlier versions handoffs left (`EARLIER_OF_META`), newest first: one handoff's, or every one. */
+export function earlierHandoffs(store: Store, of?: string): { id: string; of: string }[] {
+  const rows = store["ops"].all<Pick<MemoryRow, "id" | "type" | "kind" | "archived" | "meta">>(
+    `SELECT id, type, kind, archived, meta FROM memories
+      WHERE type = 'schema' AND kind = 'place' AND archived = 1 AND meta LIKE '%"${EARLIER_OF_META}":"%'
+      ORDER BY rowid DESC`,
+  );
+  return rows.flatMap((r) => {
+    const live = earlierHandoffOf(r);
+    return live === null || (of !== undefined && live !== of) ? [] : [{ id: r.id, of: live }];
+  });
 }
 
 export function recurringMemories(store: Store, opts: { archived?: boolean } = {}): RecurringMemory[] {

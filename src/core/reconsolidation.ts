@@ -86,7 +86,7 @@ import { namedOtherDays } from "./date-hint.js";
 import { lineOf } from "./fit/index.js";
 import { NOT_CARRIED_REMIND_META, THREAD_CLOSED_BY_META_KEY, UNRESOLVED_META_KEY } from "./mint.js";
 import { band, changedFade, cosine, emotionalIntensity, fadeOf, strength, unfade } from "./physics/index.js";
-import { CUE_MODE_META, DATE_FROM_META, DATE_MOVED_TO_META, cueModeOf, recurrenceOf } from "./prospective/index.js";
+import { CUE_MODE_META, DATE_FROM_META, DATE_MOVED_TO_META, cueModeOf, recurrenceOf, dateBackPatch, dateWasPatch } from "./prospective/index.js";
 import { earlierMark, foldedOver, headOf, isBeliefRow, isHandoff } from "./recall/index.js";
 import { similarity } from "./remember/index.js";
 import { RECURRING_META, isStoreError, rowToPhysics, rowTombstoned, statusOf, stemTerm } from "./store/index.js";
@@ -758,7 +758,7 @@ type ReminderMove = { from: string; fromMeta: Record<string, unknown>; to: strin
 /** A `done` holder spends the memory's reminder: the date goes, so it does not fire on a plan already carried out; an undo puts it back. */
 function reminderSpend(store: Store, from: string, by: string): ReminderMove | null {
   const date = store.row(from)?.event_date ?? null;
-  return date === null ? null : { from, fromMeta: { [REMINDER_SPENT_BY_META]: by }, to: null, eventDate: date, toMeta: {} };
+  return date === null ? null : { from, fromMeta: { [REMINDER_SPENT_BY_META]: by, ...dateWasPatch(store, from, "done", by) }, to: null, eventDate: date, toMeta: {} };
 }
 
 /** A reminder a door carries: from the memory it is over, to the one that holds. */
@@ -776,7 +776,7 @@ function reminderCarry(store: Store, from: string, to: string): ReminderMove | n
   }
   return {
     from,
-    fromMeta: { [DATE_MOVED_TO_META]: to },
+    fromMeta: { [DATE_MOVED_TO_META]: to, ...dateWasPatch(store, from, "carried", to) },
     to,
     eventDate: date,
     toMeta: { [CUE_MODE_META]: mode, [DATE_FROM_META]: from, ...(rule === null ? {} : { [RECURRING_META]: rule }) },
@@ -797,7 +797,7 @@ function namedOtherOf(store: Store, from: string, to: string, today: string): { 
     const days = namedOtherDays({ title: next.title, text: next.body }, { date, title: old.title, text: old.body }, today).map((d) => d.day);
     if (days.length === 0) return null;
     const mode = cueModeOf(old);
-    return { move: { from, fromMeta: { [DATE_MOVED_TO_META]: to }, to: null, eventDate: date, toMeta: {}, holderMeta: { id: to, meta: { [NOT_CARRIED_REMIND_META]: mode } } }, days, plain: mode === "plain" };
+    return { move: { from, fromMeta: { [DATE_MOVED_TO_META]: to, ...dateWasPatch(store, from, "left", to) }, to: null, eventDate: date, toMeta: {}, holderMeta: { id: to, meta: { [NOT_CARRIED_REMIND_META]: mode } } }, days, plain: mode === "plain" };
   } catch {
     return null;
   }
@@ -1322,9 +1322,9 @@ export function undo(
     const from = store.row(r.from);
     if (r.to === null && from !== undefined && from.event_date === null) {
       // Spent, or left behind for another day named (DB4): whichever key it wrote goes.
-      reminderBack = { to: null, toMeta: {}, from: r.from, eventDate: r.eventDate, fromMeta: { [REMINDER_SPENT_BY_META]: null, [DATE_MOVED_TO_META]: null } };
+      reminderBack = { to: null, toMeta: {}, from: r.from, eventDate: r.eventDate, fromMeta: { [REMINDER_SPENT_BY_META]: null, [DATE_MOVED_TO_META]: null, ...dateBackPatch(store, r.from, r.eventDate) } };
     } else if (r.to !== null && to !== undefined && to !== null && from !== undefined && to.event_date === r.eventDate && from.event_date === null) {
-      reminderBack = { to: r.to, toMeta: { [DATE_FROM_META]: null, [CUE_MODE_META]: null, [RECURRING_META]: null }, from: r.from, eventDate: r.eventDate, fromMeta: { [DATE_MOVED_TO_META]: null } };
+      reminderBack = { to: r.to, toMeta: { [DATE_FROM_META]: null, [CUE_MODE_META]: null, [RECURRING_META]: null }, from: r.from, eventDate: r.eventDate, fromMeta: { [DATE_MOVED_TO_META]: null, ...dateBackPatch(store, r.from, r.eventDate) } };
     } else {
       notes.push(`${r.to ?? r.from}'s date has moved on since, so the reminder stayed where it is.`);
     }
