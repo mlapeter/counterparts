@@ -629,8 +629,11 @@ export function createOAuth(opts: OAuthOptions): OAuth {
   }
   // WHY A CONNECT WAS REFUSED (12-26, `oauth-refusals.ts`): one thinned line, fixed words only. Log only: never a gate.
   const lines = new RefusalLines((detail) => opts.onConnection?.("oauth.refused", detail));
-  /** Sign-ins whose answer was read, by uid, so a second look says so: in memory, the newest 1,000, never logged. */
-  const finished = new Map<string, ClientType>();
+  /**
+   * Sign-ins answered (Allow, Deny) and handed back, by uid, so one no longer waiting is known to have finished: in
+   * memory, the newest 1,000, never logged. Kept at the hand-back, before any return, so two returns at once can't race it.
+   */
+  const answered = new Map<string, ClientType>();
   /** An app known by its id alone: a document's URL as sent. Nothing is fetched. */
   const typeOfId = (id: unknown): ClientType => (typeof id === "string" && /^https:\/\//i.test(id) ? clientType(id, []) : "unknown");
   /** Which app a waiting sign-in is for, or null when it isn't waiting. Fetches nothing (as `pendingLabel`). */
@@ -646,26 +649,18 @@ export function createOAuth(opts: OAuthOptions): OAuth {
   const lostSignIn = async (step: Step, uid: string, err?: unknown): Promise<void> => {
     try {
       const waiting = await waitingType(uid);
-      const known = finished.get(uid);
+      const known = answered.get(uid);
       const reason = reasonOf(err);
-      if (known !== undefined) lines.refused(step, known, "already-finished");
-      else if (waiting === null) lines.refused(step, "unknown", "expired-or-finished");
+      if (waiting === null) lines.refused(step, known ?? "unknown", known === undefined ? "expired-or-finished" : "already-finished");
       else lines.refused(step, waiting, reason === "other" ? "cookie-missing" : reason);
     } catch {
       lines.refused(step, "unknown", "other");
     }
   };
-  type Refused = { path?: string; oidc?: { route?: string; params?: Record<string, unknown>; body?: Record<string, unknown>; client?: { clientId: string; redirectUris?: string[] }; entities?: { Interaction?: { uid: string } } } };
+  type Refused = { path?: string; oidc?: { route?: string; params?: Record<string, unknown>; body?: Record<string, unknown>; client?: { clientId: string; redirectUris?: string[] }; } };
   const typeOfCtx = (ctx: Refused): ClientType => {
     const c = ctx.oidc?.client;
     return c === undefined ? typeOfId(ctx.oidc?.params?.["client_id"]) : clientType(c.clientId, c.redirectUris ?? []);
-  };
-  const finish = (ctx: Refused): void => {
-    const uid = ctx.oidc?.entities?.Interaction?.uid;
-    if (ctx.oidc?.route !== "resume" || uid === undefined) return;
-    const oldest = finished.size >= 1000 ? finished.keys().next().value : undefined;
-    if (oldest !== undefined) finished.delete(oldest);
-    finished.set(uid, typeOfCtx(ctx));
   };
   const watch = (name: string, listener: (ctx: Refused, err: unknown) => void): void => {
     (provider.on as (name: string, listener: (ctx: Refused, err: unknown) => void) => unknown).call(provider, name, (ctx, err) => {
@@ -676,11 +671,9 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       }
     });
   };
-  watch("interaction.ended", finish);
   watch("authorization.error", (ctx, err) => {
     if (ctx.oidc?.route !== "resume") return lines.refused("authorize", typeOfCtx(ctx), reasonOf(err));
     if ((err as { name?: unknown } | null)?.name === "SessionNotFound") return void lostSignIn("return", /^\/oauth\/authorize\/([A-Za-z0-9_-]{8,64})$/.exec(ctx.path ?? "")?.[1] ?? "", err);
-    finish(ctx);
     lines.refused("return", typeOfCtx(ctx), reasonOf(err));
   });
   watch("pushed_authorization_request.error", (ctx, err) => lines.refused("authorize", typeOfCtx(ctx), reasonOf(err)));
@@ -754,6 +747,14 @@ export function createOAuth(opts: OAuthOptions): OAuth {
    */
   const handBack = async (req: IncomingMessage, res: ServerResponse, result: Parameters<Provider["interactionResult"]>[2], hold?: (to: string, nonce: string) => string): Promise<void> => {
     const to = await provider.interactionResult(req, res, result, { mergeWithLastSubmission: false });
+    try {
+      const uid = to.slice(to.lastIndexOf("/") + 1);
+      const oldest = answered.size >= 1000 ? answered.keys().next().value : undefined;
+      if (oldest !== undefined) answered.delete(oldest);
+      answered.set(uid, (await waitingType(uid)) ?? "unknown");
+    } catch {
+      /* for a log line, not a gate */
+    }
     if (hold !== undefined) {
       // DIR1: the page after Allow (`arrivalPage`): no refresh; its button is the way on.
       const nonce = randomBytes(16).toString("base64");
@@ -1339,7 +1340,7 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     signInRefused: (uid, reason) => {
       void waitingType(uid)
         .catch(() => null)
-        .then((type) => lines.refused("sign-in", type ?? finished.get(uid) ?? "unknown", reason));
+        .then((type) => lines.refused("sign-in", type ?? answered.get(uid) ?? "unknown", reason));
     },
     close: () => store.close(),
   };

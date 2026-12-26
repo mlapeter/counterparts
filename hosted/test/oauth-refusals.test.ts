@@ -65,6 +65,18 @@ test("a finished sign-in opened again, at the return and at Allow: already finis
   assert.deepEqual(r.app.errors.day(), { "oauth.authorize.invalid_request": 1 });
 });
 
+test("the return asked for twice at once, as a double press does: one connects, the other is already finished, every time", async () => {
+  const b = new Browser(r.origin);
+  const id = await register();
+  await signInByLink(r, b, "twice@example.com", invite(), await start(b, id));
+  for (let i = 0; i < 5; i += 1) {
+    const back = await answer(b, await start(b, await register()));
+    const both = await Promise.all([b.go(back, html), b.go(back, html)]);
+    assert.deepEqual(both.map((x) => x.status).sort(), [303, 400]);
+    assert.deepEqual(await said(), ["return claude already-finished"]);
+  }
+});
+
 test("another browser: the emailed link finished there, and the Allow page opened there; then gone altogether", async () => {
   const b = new Browser(r.origin);
   const allow = await start(b, await register());
