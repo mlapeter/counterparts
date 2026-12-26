@@ -442,6 +442,11 @@ export const CLAUDE_AI_DREAM_NOTE =
  */
 export const CLAUDE_AI_NIGHT_SAID = "I sorted yesterday's memories just now. Tell me if you'd rather I ask first next time.";
 
+/** Help comes first (2026-12-23), for the night line and the setup sentence's offer. */
+function helpFirst(who: string): string {
+  return `If what ${who} wrote is urgent, or they're hurting, your whole reply is for them`;
+}
+
 /**
  * THE FIRST CHAT OF THE DAY RUNS THE NIGHT (HN1, 2026-11-04; Mike 11-03, the
  * hosted plan's "First-week talk"). claude.ai has no background and nothing
@@ -475,7 +480,7 @@ export function claudeAiNightLine(p: { readonly setting: "auto" | "ask"; readonl
       : `call the reflect tool with phase "launch", dream: ${p.reflects}; it returns the reflection's procedure as text, and every call it names runs here, in order`;
   const what = p.reflects === null ? "Last night's sorting is due" : "Last night's reflection was cut off";
   const later = `If ${p.who} says "ask first", call the dream tool with phase "setting", value: "ask"; if "no dreams", value: "off".`;
-  const help = `If what ${p.who} wrote is urgent, or they're hurting, your whole reply is for them`;
+  const help = helpFirst(p.who);
   if (p.setting === "auto") {
     return `Counterparts: ${what}. ${help}, and it goes to a later conversation by itself. Otherwise this conversation runs it (the first today; no other conversation is told), now, before you reply: ${start}. The prompt's "final message" rule is for a night routine, not this chat: your final message is your reply to ${p.who}, with the dream's line shown once as it came back. Then write that reply: answer what they said, and say this line once — "${CLAUDE_AI_NIGHT_SAID}" ${later}`;
   }
@@ -497,10 +502,10 @@ export const SORTING_OFFERED_KEY = "adapter.mcp.sortingOffered";
 /**
  * THE OFFER, AFTER THE NIGHT LINE (2026-12-23, `server.ts#sortingOfferDue`): it rides only in a wake that also hands
  * this chat the sorting, so it says what to do with both: the sorting first, and the offer only if it didn't run here.
- * Help comes first, as in the night line. Claude can see the person's instructions and we can't, so it checks them.
+ * Help comes first, in the night line's own words (`helpFirst`). Claude can see the person's instructions and we can't, so it checks them.
  */
 export function sortingOfferLine(who: string): string {
-  return `Counterparts: an earlier chat was handed the sorting and didn't run it. Still run it now, as above. If what ${who} wrote is urgent, or they're hurting, or the sorting ran in this chat, or their instructions already have the sentence below, leave the rest of this out. Otherwise end your reply with these words, once, exactly:\n${SORTING_OFFER}`;
+  return `Counterparts: an earlier chat was handed the sorting and didn't run it. Still run it now, as above. ${helpFirst(who)}. Otherwise, only if the sorting doesn't run in this chat and ${who}'s instructions don't already have the sentence below, end your reply with these words, once, exactly:\n${SORTING_OFFER}`;
 }
 
 /**

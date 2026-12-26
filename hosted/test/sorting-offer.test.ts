@@ -112,7 +112,7 @@ describe("the missing sentence, offered once after a missed night", () => {
     assert.ok(sorting(next) && offered(next), next.text.slice(-900));
     assert.ok(next.text.indexOf("Last night's sorting is due") < next.text.indexOf(SORTING_OFFER), "the sorting still comes first");
     const line = next.text.slice(next.text.indexOf("an earlier chat was handed"));
-    assert.ok(line.includes("is urgent, or they're hurting, or the sorting ran in this chat, or their instructions already have the sentence below, leave the rest of this out"));
+    assert.ok(line.includes("is urgent, or they're hurting, your whole reply is for them. Otherwise, only if the sorting doesn't run in this chat"));
     assert.ok(Buffer.byteLength(next.text, "utf8") <= ADAPTER_TUNABLES.TOOL_RESULT_CHARS);
     assert.notEqual(await mark(r), undefined);
     // Missed again and again: once is all.
