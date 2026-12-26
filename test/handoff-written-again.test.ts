@@ -355,7 +355,18 @@ describe("a delete reaches the earlier versions", () => {
     cp.store.setMeta(MENTIONS_KEY, JSON.stringify(items));
     expect(cp.store.readProse(kept).body).toContain("Oriel");
     clock += 86_400_000;
+    // One that will not read, of another handoff, stops none of the others.
+    const o = as("sess_oars");
+    const other = String((await handoff(o, "The oars are in the loft."))["id"]);
+    await handoff(o, "The oars are back on the skiff.");
+    const faulted = cp.store.earlierHandoffs(other)[0]?.id as string;
+    const real = cp.store.readProse.bind(cp.store);
+    cp.store.readProse = (id) => {
+      if (id === faulted) throw new Error("unreadable");
+      return real(id);
+    };
     expect(cp.cutMentions({ by: "session", night: true })).toMatchObject({ handoffs: 1, settled: 1 });
+    cp.store.readProse = real;
     expect(cp.store.readProse(kept).body).toBe("Then sand the hull.");
     // And no night after it has anything to do.
     expect(cp.cutMentions({ by: "session", night: true }).items).toBe(0);

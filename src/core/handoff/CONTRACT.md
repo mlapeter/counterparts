@@ -98,7 +98,8 @@ the fortnight: one to three lines, no row and no durable event (§5 G11).
    (2026-12-26). The same words again, or words already kept, add none. A delete of the
    handoff, or of a memory it mentions, reaches them: the store's deny list names them with their
    handoff, so no door reads them from the moment of the hold, and no list or count shows them as
-   rows of their own. The night looks again at them for a delete an older build cut only in the live row. A different session's write mints its own row and
+   rows of their own. The night looks again at them for a delete an older build cut only in the live row:
+   for seven days after that cut, and only in a text written before it and before the erase. A different session's write mints its own row and
    touches no other. The row's key is `meta.scope` and `meta.session`, both of which every
    row written since 2026-09-20 already carried, so the rows that existed before are keyed
    by the session that last wrote them — no migration.

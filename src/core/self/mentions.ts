@@ -505,7 +505,13 @@ export function recheckEarlierHandoffs(store: Store, now: number): void {
     const cited: { text: number; key: string; sentence: string }[] = [];
     for (const e of store.earlierHandoffs()) {
       if (denied.has(e.id)) continue;
-      const { body, meta } = store.readProse(e.id);
+      let doc;
+      try {
+        doc = store.readProse(e.id);
+      } catch {
+        continue; // one that will not read stops none of the others
+      }
+      const { body, meta } = doc;
       const at = meta[HANDOFF_META_WRITTEN_AT];
       const n = texts.push({ ...e, writtenAt: typeof at === "number" ? at : (store.row(e.id)?.created_at ?? now) }) - 1;
       for (const sentence of pageClaims(body)) {
