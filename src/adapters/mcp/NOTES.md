@@ -3016,7 +3016,7 @@ Tests: `test/delete-names-the-rest.test.ts`, `test/earlier-after-fade.test.ts`.
 - **A window that straddles today** ("in December", asked in it) answers as it did: it may ask about the past, so it gains
   no rows beside its own, and its block shows only when it holds nothing (review: the first cut had added some).
 - **The cost.** `counterparts ask`'s short list and the dashboard's ask show results only, so an undated plan asked
-  about under a week to come is in `ask --full` and in recall, not in those two. A narrow forward question gains up to five labelled rows it may not need.
+  about under a week to come is no longer in those two; with nothing else found, `ask` says `--full` shows it. A narrow forward question gains up to five labelled rows it may not need.
 - **Three misreadings fixed with it**: "tonight" asked forward filtered by the clock on what was told that evening; "as
   of today" and "since last week" were read as that day and that week alone; "last time" with a topic hid every other
   session, and "the last time I went to the dentist" was read as our last session.

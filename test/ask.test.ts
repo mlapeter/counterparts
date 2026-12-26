@@ -544,3 +544,18 @@ describe("note embeds on write", () => {
     },
   );
 });
+
+describe("ask about a time still to come (2026-12-26)", () => {
+  test("an undated plan is not a result dated then: the short list says it came close, and --full shows it", async () => {
+    seedLighthouse();
+    const s = findable(Store.open({ dir }));
+    const plan = s.put({ type: "memory", kind: "fact", title: "Kayak plan", body: "Kayak outing with Omar next Thursday." });
+    s.close();
+    const short = await ask(["kayak outing with Omar next week"]);
+    expect(short.out[0]).toMatch(/^Nothing found \(/);
+    expect(short.out[1]).toBe("  Nothing is dated in the time asked, but 1 memory from outside it came close: --full shows it.");
+    const full = (await ask(["kayak outing with Omar next week", "--full"])).out.join("\n");
+    expect(full).toContain("told before it, not dated in the time asked (the best 1 of 1):");
+    expect(full).toContain(plan);
+  });
+});

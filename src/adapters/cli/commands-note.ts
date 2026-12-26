@@ -366,6 +366,7 @@ export async function recallCommand(
           learnedOn: (id) => facts.memories.find((m) => m.id === id)?.learned ?? null,
           dim: paint(io, env).dim,
           emptyIndex: facts.memories.length === 0 && counterpart.store.wordIndexEmpty(),
+          outsideTime: facts.fromBefore?.items.length ?? 0,
         },
       );
       return EXIT.ok;
@@ -464,6 +465,8 @@ export function printAskList(
     /** The store's word index is empty beside live rows (EX1): a store file
      *  moved in, a hosted download, that no writable open has seen yet. */
     readonly emptyIndex?: boolean;
+    /** Matches the time asked left out, shown by `--full` under their own label (`FactsResult.fromBefore`). */
+    readonly outsideTime?: number;
   } = {},
 ): void {
   const found = Math.max(result.matched ?? 0, result.memories.length);
@@ -474,6 +477,10 @@ export function printAskList(
       // say why nothing came, and what does (EX1).
       io.out("  This memory's word index is empty: the file was moved in and nothing has opened it to write yet.");
       io.out(`  The next Claude Code or Claude Desktop session that uses this memory rebuilds it as it opens it (not in a folder where memory is off or observer only); or run: ${BIN.cli} verify --rebuild`);
+      return;
+    }
+    if ((opts.outsideTime ?? 0) > 0) {
+      io.out(`  Nothing is dated in the time asked, but ${opts.outsideTime === 1 ? "1 memory" : `${String(opts.outsideTime)} memories`} from outside it came close: --full shows ${opts.outsideTime === 1 ? "it" : "them"}.`);
       return;
     }
     // A faded match is counted in `matched` and listed with the rest (2026-10-10).
