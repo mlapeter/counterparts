@@ -2090,7 +2090,7 @@ every facts question.
   of its own, and those are most plans as written: "dinner with Sam next week" lost "Dinner with Sam next Thursday at
   7…", and "what did we decide about tomorrow's shop launch" lost the decision. A window that starts today or later and
   runs past it now filters only what carries a date (an event date or a reminder date outside it); the undated stay,
-  after the matches inside (`lookAhead`), not scored up. "No date" means a memory row: a journal, its chapter copy and
+  after the matches inside (`lookAhead`, gone since 2026-12-26: labelled as told before it), not scored up. "No date" means a memory row: a journal, its chapter copy and
 what the night wrote are accounts of days already lived and stay filtered (on the wren replay the first cut of this
 kept 17 of them under "between 12 and 18 October"; with them out, 5 undated notes remain beside the one in-window
 match, the price of not dropping undated plans). Chosen over the soft words' bonus as the simpler of the two:
@@ -2477,7 +2477,7 @@ Recall's description is back to 3,954.
     counted outside. The first fix capped every closed window; the coordinator narrowed it the same day: "last
     week", "in September", "on <date>", an anchor and the last session keep the fold, the current version
     leading, because there a time is often only a cue and the person wants the state now. Not for a window
-    still to come (`lookAhead`).
+    still to come (`lookAhead` then, `planTime` since 2026-12-26).
   - Under a window still to come, a reminder due after it was shown "from before it" (learned today, so before
     next week). Such windows have no block now, and `beforeWindow` also refuses a row whose reminder date is on or
     after the window's start, or a repeat.
@@ -2997,3 +2997,28 @@ Test: `test/facts-room-left.test.ts`.
   title (a session with no chapter, "Since the last night", "Today, elsewhere") pass it over, during the hold too.
 
 Tests: `test/delete-names-the-rest.test.ts`, `test/earlier-after-fade.test.ts`.
+
+## 2026-12-26 — A past time filters, a time still to come orders (lightly held)
+
+- **The loss.** On recorded benchmark questions, a time word in a question about the future hid what answered it:
+  "what should I plan for next week" kept only what was dated in that week, and tastes and habits told months ago were
+  gone. A past time rarely did: there the time is what is asked.
+- **What a time still to come does now** (`facts.ts#planTime`). What is dated or due then is the result, as before. Up to
+  five of what was told before follow under "told before it, not dated in the time asked", whether or not the window
+  holds something.
+- **Three earlier decisions this overturns.** #815 kept undated matches as unlabelled results of a week to come
+  (`lookAhead`, gone): they are in the labelled block now, beside the dated ones, which had been hidden. #904 gave a
+  window to come no block, because a reminder due after it read as an answer: `beforeWindow` refuses that one by itself.
+  #1004 showed its block only when the window held nothing: one due item hid everything told of the same thing.
+- **Rejected: no filter at all.** Lifting the window whenever it holds little also lifted stated past days, and returned
+  many more unrelated memories for the same finds. Also a bar on the block (only what outscores the window's best): it
+  dropped wanted memories and still let old appointments through.
+- **The cost.** A narrow forward question gains up to five labelled rows it may not need.
+- **Three misreadings fixed with it**: "tonight" asked forward filtered by the clock on what was told that evening; "as
+  of today" and "since last week" were read as that day and that week alone; "last time" with a topic hid every other
+  session, and "the last time I went to the dentist" was read as our last session.
+- **Left:** "in January" asked in December with no forward word is still last January; a question whose words and
+  meaning never reach the memory ("what should I cook" and a taste for a dish) is not helped.
+
+Tests: `test/recall-time-orders.test.ts`; four assertions changed in `recall-also-due`, `recall-time-ahead` and
+`recall-om27a`.

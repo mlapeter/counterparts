@@ -120,6 +120,12 @@
  *     ("until early May", "after June"; not a bare name a verb follows,
  *     `MONTH_ENDS`), a list of dates as one window first to last (`listOf`),
  *     and a time in a how-long ask read soft (`INTERVAL_ASK`);
+ *   - **a bound word before a day's name** (2026-12-26): "since", "before", "until",
+ *     "by", "after" and "as of" bound "today", "yesterday", "last week", "last
+ *     month" and "last Friday" as they bound a date, and "since I started again
+ *     three weeks ago" runs from those days to today. A day still to come keeps
+ *     its own reading ("by tomorrow" is tomorrow), as do "after today", "the
+ *     day before yesterday" and "the week before last week";
  *   - **anchors**: an event ("around the cut-over", "during the release") or
  *     the last session ("where did we leave off", "last session"); a phrase
  *     with no topic is none ("during our chats", "the recent period": P1,

@@ -901,8 +901,8 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   "tomorrow", "the day after tomorrow", "this weekend", "next week" (next Monday to
   Sunday), "next month", "the coming week" / "the week ahead" / "the next week" (today and
   the seven after), "the next N days", "the next month" (rolling); a window still to
-  come does not stretch, and filters only what carries a date: a match with neither an
-  event date nor a reminder date stays, ranked after those inside (review of #815).
+  come does not stretch, and hides no topic (2026-12-26, below: until then a match with no
+  date of its own stayed as a result, review of #815).
   "This week" and "this month" end today, as before.
   "Upcoming", "next Saturday" and "this Saturday" are not read. **A window whose days as
   asked run past today, or that is today alone, also takes a memory by its reminder
@@ -966,8 +966,7 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   window ("last week", "in September", "on <date>", an anchor, the last session) folds
   as before, the current version leading with the older one on its `earlier:` line:
   there a time is often only a cue, and the person wants the state now (coordinator's
-  ruling, 2026-12-02). A window still to come ("next week", "tomorrow", today read as ahead)
-  has no block: everything learned by now lies before it. Never in `matched`, never a
+  ruling, 2026-12-02). A time still to come has a block of its own (next). Never in `matched`, never a
   result or a rank; in the answer's `ids` only when the answer kept the block
   (`renderFactsShown`: shown with their words, seen and quotable; dropped for room, not).
   Page 1 only; not for a question that is only time. Dropped when room runs
@@ -980,6 +979,21 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   window with an open start, of two matches that tie, the one that happened later leads
   (event date, before the learned time). A yearless "as of" a day not yet come this year
   is last year's (`time-ask.ts`), where "by" and "until" take the nearest.
+- **[M]** **A past time filters; a time still to come orders** (2026-12-26, from a benchmark loss read; lightly held).
+  - A window that starts today or later ("next week", "tomorrow", "January 20" ahead, "today" not asked about the past):
+    what is dated or due in it is the result; then, under `told before it, not dated in the time asked (the best N of
+    M):`, at most `FACTS_FROM_BEFORE_OPEN_SIZE` (5) matches wholly before it, whatever the window holds, each above the
+    outside count's weak bar, never a near-duplicate of a result, a repeat, or one with a reminder date on or after the
+    window's first day (`beforeWindow`). A memory with no date is dated by the day it was told, so it is there too, never
+    an unlabelled result. Never in `matched`; in `ids` when shown; page 1 only; not for a question that is only time. On
+    the result `fromBefore: { items, of, ahead: true }`; the recall event logs `time: "told-before"`, `matched` beside it.
+  - The header counts what lies outside a past window (`· N more match outside it`), whether or not the window holds
+    anything, so the asker can ask again without the time.
+  - "Tonight", "this evening" and a clock time today, still ahead and not asked about the past, are today's plan: the
+    clock filters nothing.
+  - "Last time" with a topic ("what did we decide last time about the wall") leads with that session's rows and filters
+    nothing (`time: last time → <date> (session <id>, its rows first), nothing filtered by date`). Alone it is that
+    session. "The last time I went to the dentist" is the visit's: no time is read.
 - **[M]** **Nearer the edge, nearer the state asked about** (HR2, 2026-12-10, from the
   OM10 HaluMem loss read and its review; lightly held, revisit after the answer-only
   run). Ranking and the before-block only; no window, bar, count or fold changes.
