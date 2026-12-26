@@ -3014,12 +3014,15 @@ Tests: `test/delete-names-the-rest.test.ts`, `test/earlier-after-fade.test.ts`.
 - **Its way back works with the same words.** Words already stored are a repeat (`duplicate-content`), except when
   `updates` names the memory that holds them and the date sent is another one, "none" included
   (`counterpart-deposit.ts#redates`, at `SubmitContext.repeats`). Sent twice, the second is a repeat. Through
-  `remember`, `session_end` and a write-up.
+  `remember`, `session_end` and a write-up. Only where the id named is the memory that stands now (an earlier one
+  would leave two that hold), and not from a reader app.
 - **A carried `done` doesn't settle a reminder.** Undated, it can't be told from an earlier visit of the same name: a
   detail added to last month's "Dentist appointment went fine" took tomorrow's appointment off the wake. The memory
   keeps where the date is (`meta.dateLeftOn`, an id) and that its `done` was carried (`meta.doneCarried`);
   `happenedAlready` passes such a row over. Sending `status` or `occurredOn` says it of this time. Both marks go along a
-  chain of updates until one sends a date.
+  chain of updates until one sends a date, and onto a night's merge. `doneCarried` is set only where a date is left
+  behind, or was already: a `done` sent for this time stands through a later fix of its words.
+- **Rollback.** 0.4.12 ignores both marks: there a later detail can hide a reminder again.
 - **Recall still answers "when was it?"** Under the update, `earlier:` says when that one happened, where the memory
   over it has another date or none: `earlier: "…" (happened Sun 11-08, learned 11-09), changed 12-02`. Updated twice, the
   one with the date is found by `dateLeftOn` and listed too. The dashboard's ask draws the same.

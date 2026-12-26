@@ -2377,6 +2377,9 @@ function factItem(
     }
     return (b.changed ?? "").localeCompare(a.changed ?? "");
   });
+  // The one that holds the date is always among those shown (a merge's two parts would fill them).
+  const datedAt = dated === null ? -1 : earlier.findIndex((e) => e.id === dated);
+  if (datedAt >= FACTS_EARLIER_SHOWN) earlier.splice(FACTS_EARLIER_SHOWN - 1, 0, ...earlier.splice(datedAt, 1));
   // Corrected: those the question's words reach first (a search that names
   // one should find it here), then the latest corrected.
   wrong.sort((a, b) => b.reached - a.reached || (b.corrected ?? "").localeCompare(a.corrected ?? "") || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
