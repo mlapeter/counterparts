@@ -248,15 +248,15 @@ describe("in chat", () => {
 
       // Another chat: the list has its id and dates, and the named one's title.
       chat();
-      const list = sc(await s.call("recall", { handle: "deleted" }));
+      const listed = await s.call("recall", { handle: "deleted" });
+      const list = sc(listed);
       const items = list["items"] as Record<string, unknown>[];
       expect(list["total"]).toBe(2);
       expect(items.find((i) => i["id"] === merged)?.["title"]).toBe(MERGED);
       expect(Object.keys(items.find((i) => i["id"] === secret) ?? {}).sort()).toEqual(["deleted", "erasedAfter", "id"]);
-      expect(JSON.stringify(list)).not.toMatch(/selling|in May|Bram/);
+      expect(JSON.stringify(listed)).not.toMatch(/selling|in May|Bram/);
       expect(String(list["note"])).toContain("don't open or describe it");
-      // Listed is not shown: nothing else opens it, and by its id it says nothing.
-      expect((sc(await s.call("remember", { remark: { id: secret, about: "work", why: "a try" } }))["remark"] as Record<string, unknown>)["reason"]).toBe("not-shown-or-gone");
+      // By its id it says nothing.
       expect(JSON.stringify(await s.call("recall", { ids: [secret] }))).not.toMatch(/selling|in May|Bram/);
       // Asked again there, then undone: neither names it.
       const again = await ask({ id: secret });
@@ -265,6 +265,9 @@ describe("in chat", () => {
       expect(back).toMatchObject({ ok: true, reason: "released" });
       expect(String(back["note"])).toStartWith("Back: it is a memory again");
       for (const said of [again, back]) expect(JSON.stringify(said)).not.toMatch(secretWords);
+
+      // Listed, and even brought back, is not shown: nothing else can be done with it here.
+      expect((sc(await s.call("remember", { remark: { id: secret, about: "work", why: "a try" } }))["remark"] as Record<string, unknown>)["reason"]).toBe("not-shown-or-gone");
 
       // Held again, the console still finishes it: it is the owner's own.
       expect(await ask({ id: secret })).toMatchObject({ ok: true, reason: "held" });
