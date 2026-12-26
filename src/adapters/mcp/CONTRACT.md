@@ -474,6 +474,10 @@ actually wrote (chapter), the written self page or the version a write to it pro
     meeting is offered, on one day only, and the starter memories are planted. No mark, no
     change: a store a hook, `init`, the remote door or an earlier build made still reads the
     meeting `done`.
+    And every dream begun or resumed, reflection begun and self page written through a memory
+    server, on any host, leaves one row naming the app (its `clientInfo.name`, cleaned and cut),
+    the host and the session (`wrote.ts`). A `wrote.` meta row, like the build log: nothing sweeps
+    it and no feed or count reads it. Never any memory text; a row that fails costs nothing else.
     (Measured 2026-10-01: that holds for the Code tab's OWN server, but the counterparts
     tools its model calls are Desktop's server's — guarantee 21.)
 19. **[M] Desktop binds PER CALL, and says when it guessed** (2026-09-30). Guarantee 10's

@@ -182,6 +182,8 @@ import {
   versionNewer,
 } from "../sessions.js";
 import type { ServerRecord, SessionRecord } from "../sessions.js";
+import { appName, recordWrote, wroteOf } from "./wrote.js";
+import type { CounterpartEvent } from "../../core/counterpart-types.js";
 import {
   JOURNAL_GLOSS,
   RECALL_BODY_CHARS,
@@ -484,6 +486,7 @@ export class McpServer {
    * `clientName` stands in. Set for one `handle`; calls on one server run one at a time.
    */
   private callClient: string | null | undefined = undefined;
+  private readonly wrote: NonNullable<ReturnType<typeof wroteOf>>[] = [];
   /** The field this call's result sends once (`resultOnce`), cut at the end of `call`; null: none. */
   private onceField: string | null = null;
   /** This call carried a connection id the door doesn't know (GW1 review: after a deploy): no night line, no claim. */
@@ -961,12 +964,32 @@ export class McpServer {
       this.writePart(out);
       return this.sendOnce(out);
     } finally {
+      this.recordWrites();
       this.onceField = null;
       this.callSession = null;
       this.callBoundBy = null;
       this.callRefusal = null;
       this.callObserver = null;
       this.callAs = null;
+    }
+  }
+
+  /** A core event (`openServer`): one that says a dream, a reflection or the page was written is kept for the call's end. */
+  sawEvent(e: CounterpartEvent): void {
+    const w = wroteOf(e);
+    if (w !== null) this.wrote.push(w);
+  }
+
+  /** WHICH APP WROTE IT (`wrote.ts`): a row for each write this call made, while the call's app and session still stand. */
+  private recordWrites(): void {
+    const wrote = this.wrote.splice(0);
+    if (wrote.length === 0) return;
+    try {
+      const client = this.callClient === undefined ? this.clientName : this.callUnknownConnection ? null : this.callClient;
+      const host = this.callAs !== null ? this.placeHost : this.wokenHost();
+      for (const w of wrote) recordWrote(this.counterpart.store, { at: this.nowFn(), ...w, app: appName(client), host, session: this.session ?? this.hostSession() });
+    } catch {
+      /* evidence only: never costs the write or its answer */
     }
   }
 
