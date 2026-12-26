@@ -2684,7 +2684,7 @@ export class McpServer {
         return {
           ok: false,
           reason: "not-shown",
-          detail: `${id} was not shown in this conversation, so it was not deleted. If the answer to a delete gave this id without a title, don't open or describe it: find that first delete with recall's handle "${DELETED_HANDLE}", ask for it again by its id, and this one can then be deleted. Otherwise ask the person which memory they mean, and find it with recall by what they say.`,
+          detail: `${id} was not shown in this conversation, so it was not deleted. If the answer to a delete gave this id without a title, don't open or describe it: find that first delete with recall's handle "${DELETED_HANDLE}", call delete_memory again with its id, and this one can then be deleted. Otherwise ask the person which memory they mean, and find it with recall by what they say.`,
         };
       }
       const out = holdForRemoval(store, id, { unnamed: quiet });
