@@ -843,7 +843,7 @@ ${step(2, CLAUDE_STEP_TITLES[1], CLAUDE_PERMISSIONS_STEP)}
       details = await provider.interactionDetails(req, res);
     } catch (err) {
       await lostSignIn("allow", uid, err);
-      startAgain(res, "This sign-in has expired, was already finished, or was started in another browser.");
+      startAgain(res, "This sign-in has expired, was already finished, or was started in another browser. If your AI already shows Counterparts as connected, you're done.");
       return;
     }
     const asking = String((details.params as Record<string, unknown>)["client_id"] ?? "");

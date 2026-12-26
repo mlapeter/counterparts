@@ -60,7 +60,9 @@ test("a finished sign-in opened again, at the return and at Allow: already finis
   // The page doesn't tell someone who just connected that they didn't.
   const page = await over.text();
   assert.ok(page.includes(SIGN_IN_OVER.heading) && page.includes("if it shows Counterparts as connected") && !page.includes("That connection didn"));
-  assert.equal((await b.go(allow, html)).status, 400);
+  const allowOver = await b.go(allow, html);
+  assert.equal(allowOver.status, 400);
+  assert.match(await allowOver.text(), /If your AI already shows Counterparts as connected/);
   assert.deepEqual(await said(), ["return claude already-finished", "allow claude already-finished"]);
   assert.deepEqual(r.app.errors.day(), { "oauth.authorize.invalid_request": 1 });
 });
