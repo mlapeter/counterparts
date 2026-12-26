@@ -200,9 +200,9 @@ import {
 import type { DayWindow, FeelingWhose, SemanticSource, TimeAsk } from "../../core/recall/index.js";
 import { STOPWORDS } from "../../core/recall/reference.js";
 import { recurringWindowAt, withTunables } from "../../core/prospective/index.js";
-import { statusOf, stemTerm, tokenize } from "../../core/store/index.js";
+import { PLAN_STATUSES, statusOf, stemTerm, tokenize } from "../../core/store/index.js";
 import type { ContradictionRow, RecallRow, SameLink } from "../../core/store/index.js";
-import { addDays, daysBetween, localDate, localTime, occurrenceBetween, parseCalendarDate, readableMonth, readableRecurrence } from "../../core/time.js";
+import { addDays, calendarOverlaps, daysBetween, localDate, localTime, occurrenceBetween, parseCalendarDate, readableMonth, readableRecurrence, readLooseDate } from "../../core/time.js";
 import type { Recurrence } from "../../core/time.js";
 import { updatedDay } from "../../core/updated.js";
 import { dateLeftOnOf, holdsUntilOf, UNBOUND_SESSION } from "../../core/types.js";
@@ -487,6 +487,25 @@ function contentTokens(text: string): string[] {
   return [...new Set(tokenize(text))].filter((t) => !STOPWORDS.has(t) && !ASKS_NOTHING.has(t) && !/^\d{1,2}$/.test(t));
 }
 
+/** Words that only ask for the list of what is due. */
+const DUE_WORDS = new Set(["need", "must", "due", "overdue", "finish", "complete", "left", "deadline", "deadlines", "task", "tasks", "thing", "things"]);
+
+/**
+ * "WHAT DO I HAVE TO DO BY FRIDAY?" (2026-12-26): the last day that list runs to, for a question with no other topic
+ * and not about the past; else null. "Before" is through the day before, "before my trip on the 14th" too.
+ */
+function dueBy(question: string, today: string): { cue: string; last: string } | null {
+  const m = /\b(by|until|till|up to|up until|through|before)\s+([^,?!]+?)\s*(?:[,?!]|\.?$)/iu.exec(question);
+  if (m === null) return null;
+  const rest = question.replace(m[0], " ").replace(/\b(?:get|be)\b(.{0,20}?)\bdone\b/iu, "$1");
+  if (PAST_ASK.test(rest) || !contentTokens(rest).every((t) => DUE_WORDS.has(t))) return null;
+  const named = (m[2] as string).split(/\s+on\s+/iu).pop()?.replace(/^(?:the\s+)?end of (?=next\b|(?:the|this) year)/iu, "").replace(/^the year$/iu, "this year");
+  const day = parseCalendarDate(readLooseDate(named, today, "ahead")?.text);
+  if (day === null) return null;
+  const last = /^before$/iu.test(m[1] as string) && !/\bend of\b/iu.test(m[2] as string) ? addDays(day.first, -1) : day.last;
+  return last < today ? null : { cue: m[0].replace(/\W+$/u, ""), last };
+}
+
 /**
  * What facts mode reads off the counterpart — a `Counterpart` is one; a tool
  * holding only a store and a recall (`tools/recall-bench`) can pass those, and
@@ -496,6 +515,7 @@ export interface FactsSource {
   readonly store: Counterpart["store"];
   readonly recall: { readonly tunables: Counterpart["recall"]["tunables"] };
   readonly schemas?: Pick<Counterpart["schemas"], "subjectsIn" | "aliasIndex">;
+  readonly comingUp?: Counterpart["comingUp"];
   readonly spans?: Counterpart["spans"];
   readonly chaptersHereFor?: Counterpart["chaptersHereFor"];
 }
@@ -630,6 +650,8 @@ export interface FactItem {
   readonly due?: string;
   /** How a repeating reminder comes round ("every Tuesday"); absent for a one-off. */
   readonly every?: string;
+  /** That day has gone by and it is still owed: in a list of what is due by a day. */
+  readonly overdue?: true;
   /** When it was learned, `YYYY-MM-DD` in the store's zone (a chapter: when first written). */
   readonly learned: string | null;
   /** A chapter's latest write, when later than `learned`. */
@@ -741,6 +763,7 @@ export interface FactTailItem {
   readonly date: string | null;
   /** The window took it by its reminder date, which `date` then is (shown `due <date>`). */
   readonly due?: true;
+  readonly overdue?: true;
   readonly journal: boolean;
   readonly faded: boolean;
   /**
@@ -1192,6 +1215,9 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   // "Tonight", asked forward, is today's plan: a plan is dated by its day, and what was learned today by no hour of tonight.
   const stillToCome = readTime !== null && readTime.clock !== null && readTime.bareClock !== true && readTime.clock.to > localKey(now, zone) && !PAST_ASK.test(question);
   let time = theVisits ? null : readTime !== null && stillToCome ? { ...readTime, clock: null } : readTime;
+  // A bound already gone ("until October", in December), or today's, is read as ever.
+  const list = time?.said?.from === OPEN_START && time.said.to <= today ? null : dueBy(question, today);
+  if (list !== null) time = { cue: list.cue, said: { from: today, to: list.last }, window: { from: today, to: list.last }, stretch: 0, clock: null, anchor: null, rest: "" };
   let rest = time?.rest ?? question;
   let window: DayWindow | null = time?.window ?? null;
   let anchor: FactsTime["anchor"];
@@ -1371,20 +1397,30 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   for (const p of pairs) {
     if (p.state === "settled" && p.how === "changed" && p.over !== null && p.holds !== null) nowOf.set(p.over, p.holds);
   }
+  // Overdue and still owed, as the wake's "Coming up" reads it, for a list of what is due by a day.
+  const cues = list === null ? null : safe(() => ctx.counterpart.comingUp?.({ scope: ctx.scope ?? "", exportsFrom: () => true }) ?? null, null);
+  const late = new Map([...(cues?.overdue ?? []), ...(cues?.otherFolders ?? []).filter((c) => c.past && c.owed)].map((c) => [c.id, c.due ?? ""]));
   const due =
-    ahead === null ? undefined : (r: RecallRow): string | null => (nowOf.has(r.id) ? null : dueIn(r, ahead, today, repeats(), closedOccurrence, happened));
+    ahead === null ? undefined : (r: RecallRow): string | null => (nowOf.has(r.id) ? null : late.get(r.id) ?? dueIn(r, ahead, today, repeats(), closedOccurrence, happened));
+  /** What puts a row in the window; in that list, only a day it is due or planned for, never the day it was told. */
+  const placed = (r: RecallRow, w: DayWindow): TimeBy | null =>
+    list === null ? inWindow(r, w, time?.clock ?? null, zone, chapterDates, due)
+      : due?.(r) != null ? "due"
+      : r.occurred_on !== null && PLAN_STATUSES.some((s) => s === r.status) && calendarOverlaps(r.occurred_on, w.from, w.to) ? "event" : null;
   /**
    * The reminder date a result's line names (`FactItem.due`): a one-off's as
    * stored; a repeat's occurrence — the one the window took it by, else the
    * next on or after today — never its anchor (a birthday's 1990).
    */
-  const dueLine = (r: RecallRow, by: TimeBy | undefined): { date: string; every?: string } | null => {
+  const dueLine = (r: RecallRow, by: TimeBy | undefined): { date: string; every?: string; overdue?: true } | null => {
     if (r.event_date === null || r.event_date.length === 0) return null;
     const repeat = repeats().get(r.id);
-    if (repeat === undefined) return { date: r.event_date };
-    const at = (by === "due" && due !== undefined ? due(r) : null) ?? occurrenceBetween(repeat.anchor, repeat.rule, today, OPEN_END) ?? r.event_date;
+    const missed = late.get(r.id);
+    const overdue = missed === undefined ? {} : { overdue: true as const };
+    if (repeat === undefined) return { date: r.event_date, ...overdue };
+    const at = missed ?? (by === "due" && due !== undefined ? due(r) : null) ?? occurrenceBetween(repeat.anchor, repeat.rule, today, OPEN_END) ?? r.event_date;
     const every = readableRecurrence(repeat.anchor, repeat.rule);
-    return { date: at, ...(every === "" ? {} : { every }) };
+    return { date: at, ...(every === "" ? {} : { every }), ...overdue };
   };
 
   // A question that is only time asks for the window, and its meaning is
@@ -1431,7 +1467,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   if (onlyTime && window !== null) {
     for (const [id, r] of rows) {
       if (r.type === "schema") continue;
-      if (inWindow(r, window, time?.clock ?? null, zone, chapterDates, due) !== null) add(id, "time", 0.1);
+      if (placed(r, window) !== null) add(id, "time", 0.1);
     }
   }
   /** Is this row the anchor session's own — its words, not the nightly run's? */
@@ -1457,7 +1493,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
       continue;
     }
     if (window !== null) {
-      const by = inWindow(r, window, time?.clock ?? null, zone, chapterDates, due);
+      const by = placed(r, window);
       if (by === null) {
         beyond.set(id, c);
         pool.delete(id);
@@ -1851,7 +1887,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     finder ??= partFinder({ store, pairs: allPairs, nowOf, rows, denied, read, learnedOf: (r) => learnedOf(r, zone), readerOf: (id) => readerOf(store.row(id)), weights: w.weights, ...(ctx.mayShow === undefined ? {} : { mayShow: ctx.mayShow }) });
     const within = (id: string): boolean => {
       const r = rows.get(id) ?? (denied.has(id) ? undefined : (store.row(id) as RecallRow | undefined));
-      return r !== undefined && (ok === undefined ? window === null || inWindow(r, window, time?.clock ?? null, zone, chapterDates, due) !== null : ok(r));
+      return r !== undefined && (ok === undefined ? window === null || placed(r, window) !== null : ok(r));
     };
     const part = finder(c.id, matched, new Set(item.earlier.flatMap((e) => (e.id === undefined ? [] : [e.id]))), {
       score: (id) => {
@@ -2127,7 +2163,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
       id: c.id,
       line: plainLine(title !== null && title.trim().length > 0 ? title : doc.body, FACTS_TAIL_TITLE_CHARS),
       date: dueOn ?? (event !== null && event.length > 0 ? event : learnedOf(r, zone)),
-      ...(dueOn === null ? {} : { due: true as const }),
+      ...(dueOn === null ? {} : { due: true as const, ...(late.has(c.id) ? { overdue: true as const } : {}) }),
       journal,
       faded: fadedIds.has(c.id),
       ...(head === null ? {} : { now: after?.erased === true ? "erased" : canName(head) ? head : "a later version", ...(after?.erased === true ? { nowErased: true as const } : after?.faded === true ? { nowFaded: true as const } : after?.folded === true ? { folded: true as const } : {}) }),
@@ -2223,7 +2259,7 @@ function factItem(
   window: DayWindow | null,
   canName: (id: string) => boolean,
   faded: boolean,
-  due: { readonly date: string; readonly every?: string } | null,
+  due: { readonly date: string; readonly every?: string; readonly overdue?: true } | null,
 ): FactItem {
   const store = ctx.counterpart.store;
   const journal = row.type === "episode";
@@ -2409,7 +2445,7 @@ function factItem(
     status: row.status,
     occurredOn: row.occurred_on,
     // A journal entry is no reminder.
-    ...(due === null || journal ? {} : { due: due.date, ...(due.every === undefined ? {} : { every: due.every }) }),
+    ...(due === null || journal ? {} : { due: due.date, ...(due.every === undefined ? {} : { every: due.every }), ...(due.overdue === true ? { overdue: true as const } : {}) }),
     learned,
     ...(lastWritten !== null && lastWritten !== learned ? { lastWritten } : {}),
     ...((): { updated?: string } => {
@@ -2607,7 +2643,7 @@ function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: nu
     const dueSaid =
       m.due === undefined || (m.occurredOn !== null && m.due === m.occurredOn)
         ? null
-        : `due ${shortDateWithWeekday(m.due, today)}${m.every === undefined ? "" : `, ${m.every}`}${m.timeBy === "due" ? " (in the window by this date)" : ""}`;
+        : `due ${shortDateWithWeekday(m.due, today)}${m.every === undefined ? "" : `, ${m.every}`}${m.overdue === true ? ", overdue" : m.timeBy === "due" ? " (in the window by this date)" : ""}`;
     const occurred = [happened, dueSaid].filter((s): s is string => s !== null).join(" · ") || "no event date";
     out.push(`   ${saidWords(m.saidBy, m.status)} · ${occurred}`);
     if (m.reader !== undefined) out.push(`   ${m.reader}`);
@@ -2920,7 +2956,7 @@ function tailLines(r: FactsResult, today: string): string[] {
   const first = (r.page - 1) * FACTS_PAGE_SIZE + r.memories.length;
   const out = [`next ${String(r.tail.length)}, titles only (open any by id):`];
   r.tail.forEach((t, i) => {
-    const date = t.date === null ? "" : ` · ${t.due === true ? "due " : ""}${shortDate(t.date, today)}`;
+    const date = t.date === null ? "" : ` · ${t.due === true ? "due " : ""}${shortDate(t.date, today)}${t.overdue === true ? ", overdue" : ""}`;
     const earlier = t.now === undefined ? "" : t.nowErased === true ? `${EARLIER_ERASED}: ` : `${earlierMark(t.now, t.folded === true, t.nowFaded === true)}: `;
     out.push(`${String(first + i + 1)}. ${t.journal ? "[journal] " : ""}${earlier}${t.line} · ${t.id}${date}${t.faded ? " · faded" : ""}`);
   });
