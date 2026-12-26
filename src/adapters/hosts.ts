@@ -216,6 +216,9 @@ export function remoteHostOf(clientName: string | null | undefined): string | nu
   return typeof clientName === "string" && Object.hasOwn(REMOTE_CLIENT_HOSTS, clientName) ? (REMOTE_CLIENT_HOSTS[clientName] as string) : null;
 }
 
+/** claude.ai's `clientInfo.name` (above): with the door's word, which Claude Code's sign-in shares, a chat on claude.ai for sure. */
+export const CLAUDE_AI_CLIENT = "Anthropic/ClaudeAI";
+
 /** The store meta key set once at the first `initialize` from such a client (GW1): it survives a deploy. */
 export const NO_NIGHT_CHAIN_SEEN_KEY = "adapter.hosts.noNightChainSeen";
 

@@ -485,6 +485,24 @@ export function claudeAiNightLine(p: { readonly setting: "auto" | "ask"; readonl
   );
 }
 
+/** The sentence of claude.ai's setup text (12-23, `hosted/src/pages.ts#SETUP_INSTRUCTIONS`) that has a chat run the night. */
+export const SORTING_SENTENCE = "When wake says last night's memories are due for sorting and I've set that to run by itself, do it before you answer me, unless I need help right away.";
+
+/** What a person who pasted an older setup text is told, once, after a missed night: the owner's approved words. */
+export const SORTING_OFFER = `Last night's sorting didn't run. If you'd like it to happen by itself, add this sentence to your Counterparts instructions in Claude's settings: ${SORTING_SENTENCE}`;
+
+/** The store meta key holding the day the offer went out: once per account. An older build never reads it, and leaves it. */
+export const SORTING_OFFERED_KEY = "adapter.mcp.sortingOffered";
+
+/**
+ * THE OFFER, AFTER THE NIGHT LINE (2026-12-23, `server.ts#sortingOfferDue`): it rides only in a wake that also hands
+ * this chat the sorting, so it says what to do with both: the sorting first, and the offer only if it didn't run here.
+ * Help comes first, as in the night line. Claude can see the person's instructions and we can't, so it checks them.
+ */
+export function sortingOfferLine(who: string): string {
+  return `Counterparts: an earlier chat was handed the sorting and didn't run it. Still run it now, as above. If what ${who} wrote is urgent, or they're hurting, or the sorting ran in this chat, or their instructions already have the sentence below, leave the rest of this out. Otherwise end your reply with these words, once, exactly:\n${SORTING_OFFER}`;
+}
+
 /**
  * THE NIGHT, FOR A CLIENT THAT CAN'T RUN IT IN ITS CHAT (GW1, 2026-12-05;
  * `hosts.ts#NO_NIGHT_CHAIN_CLIENTS`): one plain line, on auto or ask (off says nothing), in the

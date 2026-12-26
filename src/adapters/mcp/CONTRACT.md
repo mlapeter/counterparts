@@ -498,6 +498,10 @@ actually wrote (chapter), the written self page or the version a write to it pro
     A connection id the hosted door doesn't know (after a deploy) gets no night line and claims nothing,
     but only on a store that has had such a client (`adapter.hosts.noNightChainSeen`, set once at its
     `initialize`); any other store keeps the fallback to the last initialize's name.
+    **The missing sentence, once** (2026-12-23, `sortingOfferDue`): on `auto`, a claude.ai chat (the door's
+    word and the client's name) whose wake carries the night line, after a night handed to a chat today or
+    yesterday that didn't run, also ends with the setup text's sorting sentence to pass on. Help first, by
+    words, as the night line. Once per store: `adapter.mcp.sortingOffered`, a meta key an older build ignores.
     `nights: "host"` (JS1, 2026-11-13; absent: `first-chat`, unchanged) is for a host that
     runs nights itself: the chat wake carries no night line and claims nothing. Since
     2026-11-16 (journal finding 18) its wake also reads no handoff and names no other open

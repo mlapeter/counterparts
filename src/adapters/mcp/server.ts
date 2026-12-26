@@ -102,7 +102,7 @@ import { homedir } from "node:os";
 
 import { NONESSENTIAL_TRAFFIC_ENV, UPDATE_CHECK_ENV, UPDATE_OFF_KEY, askedOff, updateSwitch } from "../update-check.js";
 import type { UpdateSwitch } from "../update-check.js";
-import { CLAUDE_AI_HOST, CODEX_HOST, CODEX_HOST_NAME, CODE_TAB_ENTRYPOINT, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, chatScopeOf, claudeCodeEnvMarker, hostOfClient, isChatHost, isPseudoScope, isReaderHost, NO_NIGHT_CHAIN_SEEN_KEY, readsText, remoteHostOf, runsNoNightChain, wordingFor } from "../hosts.js";
+import { CLAUDE_AI_CLIENT, CLAUDE_AI_HOST, CODEX_HOST, CODEX_HOST_NAME, CODE_TAB_ENTRYPOINT, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, chatScopeOf, claudeCodeEnvMarker, hostOfClient, isChatHost, isPseudoScope, isReaderHost, NO_NIGHT_CHAIN_SEEN_KEY, readsText, remoteHostOf, runsNoNightChain, wordingFor } from "../hosts.js";
 import { READER_FEELINGS_META_KEY, READER_SAID_BY_META_KEY, READER_US_META_KEY, isCounterpartIdentityRow, readerLabel, writesReaderSelf, writesReaderUs } from "../../core/reader-note.js";
 import type { ReaderSelf } from "../../core/reader-note.js";
 import { PLUGIN_ROOT_ENV, recordedForThisCopy } from "../plugin.js";
@@ -349,6 +349,8 @@ import {
   claudeAiNightLine,
   withoutNightSession,
   NO_CHAIN_NIGHT_LINE,
+  SORTING_OFFERED_KEY,
+  sortingOfferLine,
   CHAT_FEELINGS_LINE,
 } from "./server-words.js";
 import { resolveScope, SEEN_SESSIONS, EVENT_RING } from "./server-options.js";
@@ -4815,6 +4817,8 @@ export class McpServer {
     const unknown = !noChain && !defer && this.callUnknownConnection && this.noNightChainSeen();
     const firstChat = claudeAi && !night && !code && this.nights === "first-chat";
     if (unknown && firstChat) this.quietUnknownNight(input);
+    // Read before this wake claims the day: its own claim must not look like a missed night.
+    const offerSorting = firstChat && !defer && this.sortingOfferDue(input);
     const nightLine = firstChat && !unknown ? this.claudeAiNight(input, defer ? commits : null, noChain) : null;
     // Deferred: no share (carrying it is its claim, and builds its words), so a later `wake` carries it.
     const share = night || defer || code ? null : this.wakeShareLine(input);
@@ -4875,7 +4879,9 @@ export class McpServer {
     // Another chat host's shape has no fit of its own (no door carries it today): cut on a line, holding no mark.
     const cutHere = defer && fitBytes !== undefined && !claudeAi && hookBytes(composed) > fitBytes;
     if (cutHere) commits.length = 0;
-    const body = cutHere && fitBytes !== undefined ? cutToFit(composed, fitBytes) : composed;
+    const fittedBody = cutHere && fitBytes !== undefined ? cutToFit(composed, fitBytes) : composed;
+    // Only the wake that won the day's claim carries it, so of two chats opening at once, one does.
+    const body = offerSorting && nightLine !== null ? this.withSortingOffer(fittedBody, input) : fittedBody;
     // Deferred: no write-up pointer (delivering it is its mark); a later `wake` gives it.
     const pointer = defer || code
       ? ""
@@ -5001,6 +5007,39 @@ export class McpServer {
       if (offer !== null && offer.setting !== "off") this.emit("mcp.wake.dream", input.sessionId, { told: false, reason: "unknown-connection" });
     } catch {
       /* a log line, never a wake */
+    }
+  }
+
+  /**
+   * THE MISSING SENTENCE, OFFERED ONCE (2026-12-23): is this a claude.ai chat, on automatic, never offered, where the
+   * sorting was handed to a chat today or yesterday and didn't run? A day nobody chatted has no `dream_asks` row, so
+   * it is no miss; nor is a day with any dream on it, cut off or undone. Reads only. Never throws (false).
+   */
+  private sortingOfferDue(input: SessionInput): boolean {
+    if (this.observer || input.at === undefined || this.callHost !== CLAUDE_AI_HOST || this.callClient !== CLAUDE_AI_CLIENT) return false;
+    try {
+      const { store, dreams } = this.counterpart;
+      if (dreams.setting() !== "auto" || store.getMeta(SORTING_OFFERED_KEY) !== undefined) return false;
+      const recent = store.dreams({ limit: 5 });
+      return [input.at, addDays(input.at, -1)].some((date) => {
+        const ask = store.dreamAsk(date);
+        return ask?.state === "launched" && !recent.some((d) => d.date === date || d.started_at >= ask.at);
+      });
+    } catch {
+      return false;
+    }
+  }
+
+  /** The wake with the offer at its end, marked first; unchanged with no room for it (a later miss offers it) or no mark. */
+  private withSortingOffer(body: string, input: SessionInput): string {
+    try {
+      const text = `${body}\n\n${sortingOfferLine(this.counterpart.ownerDisplayName() ?? "the person")}`;
+      if (Buffer.byteLength(text, "utf8") > ADAPTER_TUNABLES.TOOL_RESULT_CHARS) return body;
+      this.counterpart.store.setMeta(SORTING_OFFERED_KEY, input.at ?? "");
+      this.emit("mcp.wake.sorting-offer", input.sessionId, {});
+      return text;
+    } catch {
+      return body;
     }
   }
 
