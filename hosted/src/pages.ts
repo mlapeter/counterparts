@@ -743,6 +743,19 @@ export const EXPORT_BUSY_WORDS = "Another download is being prepared; try again 
 export const AUTO_CONTINUE_SCRIPT = `(function(){var f=document.querySelector('form[action="/login/link"]');if(!f)return;var b=f.querySelector("button");if(b){b.hidden=true;setTimeout(function(){b.hidden=false},15000)}window.addEventListener("pageshow",function(e){if(e.persisted&&b)b.hidden=false});f.submit()})()`;
 export const ONE_MORE_CLICK_WORDS = "Opening the link doesn't make your account; pressing this button does, so an email scanner that opens links can't sign you up.";
 
+/**
+ * A CONNECT'S LINK OPENED SOMEWHERE ELSE (12-26): often the email app's own browser on a phone. The connect can only
+ * finish where it started (the Allow page's cookie is there), and the email's code works only there; opening the link
+ * spends neither. So this page has no sign-in button, whose press would use up the code, and "browser" isn't said.
+ */
+export const CONNECT_ELSEWHERE_WORDS = {
+  heading: "Go back to where you started",
+  lead: "To finish connecting your AI, return to the app or window where you started. Type the 6-digit code from this same email there.",
+  gone: "Can't find it? Start connecting again from your AI.",
+  notYou: "Didn't ask for this? Close this page. Nothing has changed.",
+  account: "Open your account here instead",
+} as const;
+
 /*
  * NO "FULL" (WARM2, Mike 12-03): sign-up never closes, so no page or email says hosted is full or sends anyone to
  * a waiting list. The spots only count (/spots) and alert (AL1).
@@ -1178,7 +1191,7 @@ ${why(`<p class="muted">${escapeHtml(details)}</p>\n<p class="muted">${escapeHtm
   /**
    * WHERE A SIGN-IN LANDS (WARM2, 06): someone with a connected AI goes to the dashboard, the page they come back
    * for; the account page is its settings, one link away. Only for the bare default (`/account`): a section of it
-   * (`#setup`, from an email), `?from=elsewhere`, an Allow page and the dashboard itself go where they asked.
+   * (`#setup`, from an email), an Allow page and the dashboard itself go where they asked.
    * Nothing connected yet: the account page, whose setup steps are their next step.
    */
   /**
@@ -1198,6 +1211,21 @@ ${why(`<p class="muted">${escapeHtml(details)}</p>\n<p class="muted">${escapeHtm
   const connectRefused = (next: string | null | undefined, reason: Reason): void => {
     const uid = /^\/oauth\/allow\/([A-Za-z0-9_-]{8,64})$/.exec(safeNext(next))?.[1];
     if (uid !== undefined) opts.onConnectSignInRefused?.(uid, reason);
+  };
+  /** The page for a connect's link opened where the connect didn't start (`CONNECT_ELSEWHERE_WORDS`). Signs no one in, spends nothing. */
+  const connectElsewhere = (req: IncomingMessage, res: ServerResponse, token: string, email: string, next: string): void => {
+    connectRefused(next, "link-elsewhere");
+    const w = CONNECT_ELSEWHERE_WORDS;
+    const current = personOf(req);
+    // Someone who does want in here gets the link's ordinary page, its question and its button (whose press uses up the
+    // code, as ever), or their account if this is already theirs.
+    const account = current !== null && opts.accounts.person(current)?.email === email ? "/account" : `/login/link?${new URLSearchParams({ token, next: "/account" }).toString()}`;
+    const nonce = randomBytes(16).toString("base64");
+    page(res, 200, {
+      title: w.heading,
+      nonce,
+      body: `${foxHtml(nonce)}\n<h1>${escapeHtml(w.heading)}</h1>\n<p>${escapeHtml(w.lead)}</p>\n<p>${escapeHtml(w.gone)}</p>\n<p class="muted">${escapeHtml(w.notYou)}</p>\n<p class="muted"><a href="${escapeHtml(account)}">${escapeHtml(w.account)}</a></p>`,
+    });
   };
   const landing = async (personId: string, next: string): Promise<string> => {
     if (next !== "/account" || opts.connections === undefined) return next;
@@ -1499,6 +1527,10 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
         return true;
       }
       const next = safeNext(url.searchParams.get("next"));
+      if (!seen.sameBrowser && next.startsWith("/oauth/")) {
+        connectElsewhere(req, res, token, seen.email, next);
+        return true;
+      }
       const nonce = randomBytes(16).toString("base64");
       // The press ends any session this browser carries (one browser, one session): if it is someone
       // else's, say so before the press (review of #860: a forwarded link is a login CSRF otherwise).
@@ -1555,7 +1587,13 @@ ${switching}${form}`,
       }
       const token = form.get("token") ?? "";
       const known = token.length >= 16 && token.length <= 128;
-      const seen = known ? opts.accounts.peekLink({ token, browser: browser! }) : null;
+      const next = safeNext(form.get("next"));
+      const seen = known && next.startsWith("/oauth/") ? opts.accounts.peekLink({ token, browser: browser! }) : null;
+      if (seen?.ok === true && !seen.sameBrowser) {
+        // The GET shows no button for this; a page left open from before it did, or a made-up form.
+        connectElsewhere(req, res, token, seen.email, next);
+        return true;
+      }
       const used = known ? opts.accounts.useLink({ token, browser: browser! }) : ({ ok: false, reason: "unknown" } as const);
       if (!used.ok) {
         if (await spentByThem(req, res, used.reason, token, form.get("next") ?? null)) return true;
@@ -1563,13 +1601,6 @@ ${switching}${form}`,
         message(res, 400, "That link can't be used", "It has expired, was already used, or isn't one of ours. Ask for a new one.", { href: "/login", text: "Ask for a new link" });
         return true;
       }
-      // An OAuth connect's Allow page lives in the browser that started it (the provider's own
-      // cookie): finished in another browser, the link lands on the account page instead.
-      const asked = safeNext(form.get("next"));
-      // `?from=elsewhere` has the account page say why (review of #860: or a new person re-adds the connector).
-      const elsewhere = seen?.ok === true && !seen.sameBrowser && asked.startsWith("/oauth/");
-      const next = elsewhere ? "/account?from=elsewhere" : asked;
-      if (elsewhere) connectRefused(asked, "link-elsewhere");
       await signIn(req, res, used, next);
       return true;
     }
@@ -1623,7 +1654,6 @@ ${switching}${form}`,
       // The plugin's optional step lives in the claude.ai wizard, which is on this page in view only for the setup page and
       // for someone whose first AI is claude.ai; for ChatGPT or Gemini first it is the connected page's own block, in settings.
       const pluginInWizard = setUp || unfinished?.host === "setup";
-      const elsewhere = url.searchParams.get("from") === "elsewhere";
       const nonce = randomBytes(16).toString("base64");
       const mcp = `${opts.publicOrigin}/mcp`;
       const who = `<div class="cp-who"><p>Signed in as <strong>${escapeHtml(person.email ?? "")}</strong>.</p>
@@ -1635,9 +1665,7 @@ ${switching}${form}`,
       // DEMO D2: what became of the demo a "Keep this one" sign-in was tied to (`signIn`).
       const demoFrom = /^demo-(moved|left|elsewhere|gone|failed|cancelled)$/.exec(url.searchParams.get("from") ?? "")?.[1] as KeepOutcome | undefined;
       const alreadyIn = url.searchParams.get("from") === ALREADY_SIGNED_IN_FROM;
-      const elsewhereLine = elsewhere
-        ? `<p><strong>Signed in here. To finish connecting, go back to the browser where you started.</strong></p>\n`
-        : demoFrom !== undefined
+      const fromLine = demoFrom !== undefined
           ? `<p><strong>${escapeHtml(DEMO_KEEP_WORDS[demoFrom])}</strong></p>\n`
           : alreadyIn
             ? // The setup pages keep "Signed in as" and Sign out in the closed "Your account" fold, so the line names the
@@ -1779,7 +1807,7 @@ ${why(`<p class="muted">Times are ${escapeHtml(zoneName)}. &ldquo;Last used&rdqu
         unfinished === null
           ? ""
           : `<h1>Finish setting up</h1>
-${elsewhereLine}<p><strong>Connected to ${escapeHtml(unfinished.client)} &#10003;</strong> ${escapeHtml(FINISH_SETUP_BANNER)}.</p>
+${fromLine}<p><strong>Connected to ${escapeHtml(unfinished.client)} &#10003;</strong> ${escapeHtml(FINISH_SETUP_BANNER)}.</p>
 ${
   unfinished.host === "setup"
     ? setupStepsHtml(mcp, pluginStep, STEPS_AFTER_ALLOW.setup)
@@ -1805,7 +1833,7 @@ ${privacy}
         : setUp
         ? `${sceneHtml(nonce, "nap")}
 <h1>Connect your AI</h1>
-${elsewhereLine}<p><strong>${escapeHtml(NONE_CONNECTED_WORDS)}</strong> Your memory is ready. Which AI do you use?</p>
+${fromLine}<p><strong>${escapeHtml(NONE_CONNECTED_WORDS)}</strong> Your memory is ready. Which AI do you use?</p>
 ${CHOICE_HTML}
 ${connectSteps(mcp, pluginOffered ? pluginHtml("h3") : "")}
 ${rows.length === 0 ? "" : `<h2>Your connections</h2>\n${rowsHtml}\n`}<details id="your-account"><summary>Your account</summary>
@@ -1814,7 +1842,7 @@ ${privacy}
 </details>
 <script nonce="${nonce}">${COPY_SCRIPT};${PLUGIN_SCRIPT};${wizardScript(wizKey)};${OPEN_FOLD};${CONNECTED_CHECK_SCRIPT}</script>`
         : `<h1>Your account</h1>
-${elsewhereLine}${who}<h2>Connected AIs</h2>
+${fromLine}${who}<h2>Connected AIs</h2>
 ${rowsHtml}
 <details id="connect-another"><summary>Connect another AI</summary>
 ${CHOICE_HTML}

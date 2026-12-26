@@ -74,9 +74,11 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     - The press ends any session the pressing browser carries. When that session is someone else's, the page says so
       before the press: "You're signed in here as X; this signs you in as Y instead" (a forwarded link is otherwise a
       silent login CSRF).
-    - Finished in another browser, an `/oauth/…` `next` lands on `/account?from=elsewhere` instead, which says
-      "Signed in here. To finish connecting Claude, go back to the browser where you started": the Allow page lives
-      in the browser that started the connect.
+    - A CONNECT's link (an `/oauth/…` `next`) opened in another browser has no sign-in button (12-26): it says to go back
+      to the app or window where the connect started and type the email's code there (`pages.ts#CONNECT_ELSEWHERE_WORDS`).
+      The Allow page lives in the browser that started, the code works only there (§10a), and a press elsewhere would
+      use it up; so the page spends nothing and signs no one in, and a press sent anyway gets the same page. One quiet
+      link goes on to the ordinary page above, for the account page.
     - The single-use claim is one `UPDATE … WHERE used_at IS NULL`; a second press, from any browser, is refused.
     - A link finished in another browser is audited `login.link.other-browser` (no detail), counted by §40.
 10a. **The email also carries a 6-digit code, which works only in the browser that asked** (11-25, PR B): read the
@@ -839,7 +841,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     with `(none)` for those with none, each sum to `accounts`.
     `otherBrowser7d` (11-25) is the sign-in links finished in a browser other than the one that asked, sign-ups and
     sign-ins alike, in the last 7 days: the `login.link.other-browser` audit rows (§10) of the same people (no
-    tombstone, no reviewer's account). A missing
+    tombstone, no reviewer's account). Since 12-26 a connect's link isn't finished elsewhere (§10), so it isn't in this. A missing
     or wrong token is `401`; with no token configured the path is a `404`, as any unknown path. `no-store`.
     "Used" and "active" read `people.last_seen_on`: the UTC day (`YYYY-MM-DD`) of the person's last MCP
     `tools/call` that reached their store, any tool, answered or refused (`server.ts#onToolCall`,
@@ -894,8 +896,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     script (§15); the boxes are selectable without it. With a connection, the steps are gone.
     **SU2 (12-02, the stranger walk):** the steps follow the site's SITE1 wording (claude.ai/plugins; every tool on
     Always allow except Delete a memory). With no connected AI (a new account, or a returning one that disconnected
-    its last AI) the page leads with "One thing left: connect Counterparts to your AI" ("Your Counterparts account"
-    on `?from=elsewhere`), then the steps, a folded ChatGPT section (it uses the memory only when named with
+    its last AI) the page leads with "One thing left: connect Counterparts to your AI", then the steps, a folded ChatGPT section (it uses the memory only when named with
     @Counterparts), and the dashboard as a plain link, not the button; the order below is a connected account's.
     (WARM2: the sign-up page, "Check your email" and the emails no longer carry NX1's next-step line; the account
     page itself is the next step.)

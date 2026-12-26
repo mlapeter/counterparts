@@ -3,14 +3,15 @@
  * nothing a request carried. A temp root per test; invented people.
  */
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { afterEach, beforeEach, test } from "node:test";
 
 import { eventLine } from "../src/main.js";
 import { SIGN_IN_OVER, clientType } from "../src/oauth.js";
+import { CONNECT_ELSEWHERE_WORDS } from "../src/pages.js";
 import { CLIENT_TYPES, REASONS, RefusalLines, STEPS, reasonOf } from "../src/oauth-refusals.js";
-import { pressLink, refreshTarget, tempRoot } from "./helpers.js";
-import { Browser, CALLBACK, CLAUDE_CODE_CIMD_URL, csrfOf, rig, signInByLink } from "./oauth-rig.js";
+import { pressLink, refreshTarget, rpc, tempRoot } from "./helpers.js";
+import { Browser, CALLBACK, CLAUDE_CODE_CIMD_URL, bearer, csrfOf, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
 
 let tmp: { root: string; remove: () => void };
@@ -79,19 +80,90 @@ test("the return asked for twice at once, as a double press does: one connects, 
   }
 });
 
-test("another browser: the emailed link finished there, and the Allow page opened there; then gone altogether", async () => {
+test("another browser: the emailed link opened there, and the Allow page opened there; then gone altogether", async () => {
   const b = new Browser(r.origin);
   const allow = await start(b, await register());
   await b.form("/login", { csrf: csrfOf(await (await b.go(`/login?next=${encodeURIComponent(allow)}`)).text()), email: "phone@example.com", invite: invite(), next: allow });
   const link = /https?:\/\/\S+/.exec(r.mail.sent.at(-1)!.text)![0];
   const phone = new Browser(r.origin);
-  assert.equal((await pressLink(phone, link)).headers.get("location"), "/account?from=elsewhere");
+  assert.match(await (await pressLink(phone, link)).text(), /Go back to where you started/);
   assert.deepEqual(await said(), ["sign-in claude link-elsewhere"]);
   await phone.go(allow, html);
   await phone.go(allow.replace("/allow/", "/authorize/"), html);
-  await b.go(link, html);
+  await pressLink(b, link);
+  await phone.go(link, html);
   await phone.go("/oauth/authorize/abcdefghijklmnop", html);
   assert.deepEqual(await said(), ["allow claude cookie-missing", "return claude cookie-missing", "sign-in claude link-used", "return unknown expired-or-finished"]);
+});
+
+test("A CONNECT'S LINK OPENED ELSEWHERE, start to finish: told to go back, the code typed where it started, connected", async () => {
+  const first = new Browser(r.origin);
+  const phone = new Browser(r.origin);
+  const events: string[] = [];
+  await r.close();
+  r = await rig(tmp.root, { onEvent: (name, store, detail) => void (/^oauth\.re(fused|covered)$/.test(name) && events.push(eventLine(name, store, detail).split(":")[0]!)) });
+  Object.assign(first, { base: r.origin });
+  Object.assign(phone, { base: r.origin });
+  const verifier = "v".repeat(43);
+  const id = await register();
+  const challenge = createHash("sha256").update(verifier).digest("base64url");
+  const allow = (await first.go(ask(id, { code_challenge: challenge }), html)).headers.get("location")!;
+  const email = "in-app@example.com";
+  const sent = await (await first.form("/login", { csrf: csrfOf(await (await first.go(`/login?next=${encodeURIComponent(allow)}`)).text()), email, next: allow })).text();
+  const mail = r.mail.sent.at(-1)!.text;
+  const link = /https?:\/\/\S+/.exec(mail)![0];
+  const code = /that same browser: (\d{6})/.exec(mail)![1]!;
+
+  // The phone's email app: one plain page, no button, no steps, no code, nobody signed in. Twice, as a reload.
+  const opened = await phone.go(link, html);
+  assert.equal(opened.status, 200);
+  const page = await opened.text();
+  for (const w of Object.values(CONNECT_ELSEWHERE_WORDS)) assert.ok(page.includes(w.replaceAll("'", "&#39;")), w);
+  assert.ok(!/<form/.test(page) && !page.includes("Add the connector") && !page.includes(code) && !page.includes(email));
+  await phone.go(link, html);
+  // A press sent anyway (a page open from before) spends nothing either.
+  const quiet = /<a href="([^"]+)">Open your account here instead/.exec(page)![1]!.replaceAll("&amp;", "&");
+  const ordinary = await (await phone.go(quiet, html)).text();
+  assert.match(ordinary, /Sign in on this browser as in-app@example\.com\?/);
+  const token = new URL(link).searchParams.get("token")!;
+  assert.match(await (await phone.form("/login/link", { csrf: csrfOf(ordinary), token, next: allow })).text(), /Go back to where you started/);
+  assert.equal((await phone.go("/account")).headers.get("location"), "/login?next=%2Faccount", "nobody is signed in there");
+  // The code is no use there, or to anyone else: only where the connect started.
+  assert.equal((await phone.form("/login/code", { csrf: csrfOf(ordinary), email, code, next: allow })).status, 400);
+
+  const typed = await first.form("/login/code", { csrf: csrfOf(sent), email, code, next: allow });
+  assert.equal(typed.headers.get("location"), allow);
+  const back = new URL((await first.go(await answer(first, allow), html)).headers.get("location")!);
+  const tokens = await fetch(`${r.origin}/oauth/token`, { method: "POST", body: new URLSearchParams({ grant_type: "authorization_code", client_id: id, code: back.searchParams.get("code")!, redirect_uri: CALLBACK, code_verifier: verifier, resource: `${r.origin}/mcp` }) });
+  assert.equal(tokens.status, 200);
+  const access = ((await tokens.json()) as { access_token: string }).access_token;
+  assert.equal((await rpc(`${r.origin}/mcp`, "tools/list", undefined, bearer(access))).status, 200);
+  await new Promise((done) => setTimeout(done, 30));
+  assert.deepEqual(events, ["[hosted] oauth.refused step=sign-in client=claude reason=link-elsewhere n=1", "[hosted] oauth.refused step=sign-in client=claude reason=code-wrong n=1", "[hosted] oauth.recovered step=return client=claude reason=link-elsewhere n=1"]);
+  // One use still covers both: the link is spent by the code.
+  assert.equal((await new Browser(r.origin).go(link, html)).status, 400);
+});
+
+test("the quiet link, pressed: signed in there as ever, and the code is then used up; an ordinary link opened elsewhere is unchanged", async () => {
+  const first = new Browser(r.origin);
+  const phone = new Browser(r.origin);
+  const allow = await start(first, await register());
+  const ask1 = async (email: string, next: string): Promise<{ link: string; sent: string; code: string }> => {
+    const sent = await (await first.form("/login", { csrf: csrfOf(await (await first.go(`/login?next=${encodeURIComponent(next)}`)).text()), email, next })).text();
+    const mail = r.mail.sent.at(-1)!.text;
+    return { sent, link: /https?:\/\/\S+/.exec(mail)![0], code: /that same browser: (\d{6})/.exec(mail)![1]! };
+  };
+  const a = await ask1("quiet@example.com", allow);
+  const quiet = /<a href="([^"]+)">Open your account here instead/.exec(await (await phone.go(a.link, html)).text())![1]!.replaceAll("&amp;", "&");
+  assert.equal((await pressLink(phone, new URL(quiet, r.origin).toString())).headers.get("location"), "/account");
+  assert.equal((await phone.go("/account")).status, 200);
+  assert.equal((await first.form("/login/code", { csrf: csrfOf(a.sent), email: "quiet@example.com", code: a.code, next: allow })).status, 400);
+  await said();
+  const plain = await ask1("plain@example.com", "/account");
+  const other = new Browser(r.origin);
+  assert.match(await (await other.go(plain.link, html)).text(), /Sign in on this browser as plain@example\.com\?/);
+  assert.equal((await pressLink(other, plain.link)).headers.get("location"), "/account");
+  assert.deepEqual(await said(), []);
 });
 
 test("the person's own answers: Deny, a stale form, a wrong code; and two tabs allowed before either goes back", async () => {

@@ -618,9 +618,12 @@ server errors (500s) by KIND only: what failed and where, never who, never what 
     `vscode`, `local` (an app on the person's computer), `other`, `unknown`.
   - `reason`, the ones a person can cause: `already-finished` (Back or a reload after it worked: often connected),
     `cookie-missing` (still waiting, but in another browser, or cookies were lost), `expired-or-finished` (over an
-    hour, or finished before the last restart), `link-elsewhere` (the emailed link was finished in another browser),
+    hour, or finished before the last restart), `link-elsewhere` (the emailed link was opened in another browser, which says to go back),
     `link-used`, `link-expired`, `code-wrong`, `form-expired`, `person-declined`, `stuck-after-allow`. The rest name what the
     app sent (`pkce-missing`, `redirect-uri`, `resource`, `prompt`...): the full list is `hosted/src/oauth-refusals.ts`.
+  - **How often going back works**: each connect whose link was opened elsewhere is one `reason=link-elsewhere` line; if
+    it then finishes, one `[hosted] oauth.recovered step=return ... reason=link-elsewhere`. Compare the two. A mail
+    scanner opening the link counts as opened, and a restart between the two loses the second.
   - A bare `step=authorize client=unknown reason=client-id-missing` is usually a scanner opening the address.
   - Never who: no email, id, address or anything the request said. The first five an hour of one step, app and
     reason are each said, then the 10th, 100th and every 1,000th (`n`). The steps on our own pages (`sign-in`, `allow`)

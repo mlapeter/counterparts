@@ -127,8 +127,9 @@ export function arrivalOn(setting: true | readonly string[] | undefined, email: 
  * own line); `oauth.revoked`: an app cancelled its own token at /oauth/revoke; `oauth.refresh.refused`: the token door
  * refused a refresh, said at `saidAt`'s counts (`n=`). `oauth.refused`: any other refusal of a connect, from registering
  * to trading the code: its step, the app's type and a reason, each from a fixed list (`oauth-refusals.ts`).
+ * `oauth.recovered`: a connect whose link was opened elsewhere (`link-elsewhere`) went on to finish; the same words.
  */
-export type ConnectionEvent = "oauth.refresh.reused" | "oauth.revoked" | "oauth.refresh.refused" | "oauth.refused";
+export type ConnectionEvent = "oauth.refresh.reused" | "oauth.revoked" | "oauth.refresh.refused" | "oauth.refused" | "oauth.recovered";
 
 export interface OAuth {
   readonly provider: Provider;
@@ -629,6 +630,9 @@ export function createOAuth(opts: OAuthOptions): OAuth {
   }
   // WHY A CONNECT WAS REFUSED (12-26, `oauth-refusals.ts`): one thinned line, fixed words only. Log only: never a gate.
   const lines = new RefusalLines((detail) => opts.onConnection?.("oauth.refused", detail));
+  const recovered = new RefusalLines((detail) => opts.onConnection?.("oauth.recovered", detail));
+  /** Waiting sign-ins whose emailed link was opened elsewhere, by uid: said once each, and again if they finish. In memory, the newest 1,000. */
+  const elsewhere = new Set<string>();
   /**
    * Sign-ins answered (Allow, Deny) and handed back, by uid, so one no longer waiting is known to have finished: in
    * memory, the newest 1,000, never logged. Kept at the hand-back, before any return, so two returns at once can't race it.
@@ -657,7 +661,7 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       lines.refused(step, "unknown", "other");
     }
   };
-  type Refused = { path?: string; oidc?: { route?: string; params?: Record<string, unknown>; body?: Record<string, unknown>; client?: { clientId: string; redirectUris?: string[] }; } };
+  type Refused = { path?: string; oidc?: { route?: string; params?: Record<string, unknown>; body?: Record<string, unknown>; client?: { clientId: string; redirectUris?: string[] }; entities?: { Interaction?: { uid: string } } } };
   const typeOfCtx = (ctx: Refused): ClientType => {
     const c = ctx.oidc?.client;
     return c === undefined ? typeOfId(ctx.oidc?.params?.["client_id"]) : clientType(c.clientId, c.redirectUris ?? []);
@@ -675,6 +679,10 @@ export function createOAuth(opts: OAuthOptions): OAuth {
     if (ctx.oidc?.route !== "resume") return lines.refused("authorize", typeOfCtx(ctx), reasonOf(err));
     if ((err as { name?: unknown } | null)?.name === "SessionNotFound") return void lostSignIn("return", /^\/oauth\/authorize\/([A-Za-z0-9_-]{8,64})$/.exec(ctx.path ?? "")?.[1] ?? "", err);
     lines.refused("return", typeOfCtx(ctx), reasonOf(err));
+  });
+  watch("authorization.success", (ctx) => {
+    const uid = ctx.oidc?.entities?.Interaction?.uid;
+    if (ctx.oidc?.route === "resume" && uid !== undefined && elsewhere.delete(uid)) recovered.refused("return", typeOfCtx(ctx), "link-elsewhere");
   });
   watch("pushed_authorization_request.error", (ctx, err) => lines.refused("authorize", typeOfCtx(ctx), reasonOf(err)));
   watch("registration_create.error", (ctx, err) => {
@@ -1338,6 +1346,12 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
       }
     },
     signInRefused: (uid, reason) => {
+      if (reason === "link-elsewhere") {
+        if (elsewhere.has(uid)) return;
+        const [oldest] = elsewhere;
+        if (elsewhere.size >= 1000 && oldest !== undefined) elsewhere.delete(oldest);
+        elsewhere.add(uid);
+      }
       void waitingType(uid)
         .catch(() => null)
         .then((type) => lines.refused("sign-in", type ?? answered.get(uid) ?? "unknown", reason));
