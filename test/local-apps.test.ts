@@ -22,6 +22,7 @@ import type { ScopeMode } from "../src/adapters/scopes.js";
 import { hostOf, listSessions, readSession, recordSession } from "../src/adapters/sessions.js";
 import { coverageLines } from "../src/adapters/cli/coverage.js";
 import { BOOTSTRAP, BRIEFING_KEY, WAKE_SHOWN_KEY } from "../src/core/self/index.js";
+import { WAKE_SHAPE_KEY } from "../src/core/self/tunables.js";
 import { Store } from "../src/core/store/index.js";
 import { localDate } from "../src/core/time.js";
 import { Machine } from "./fixtures/app-door.js";
@@ -191,6 +192,7 @@ describe("one folder, several apps and Claude Code", () => {
       const shown = JSON.parse(store.getMeta(WAKE_SHOWN_KEY)!) as Record<string, unknown>;
       expect(store.getMeta(BRIEFING_KEY)).toContain("Zephyr");
       store.setMeta(WAKE_SHOWN_KEY, JSON.stringify({ ...shown, ceiling }));
+      store.setMeta(WAKE_SHAPE_KEY, "off"); // the published wake is read only with the shape off
       store.close();
       const again = await on.open(VSCODE, { cwd: borealis });
       const text = (await again.wake()).text;
