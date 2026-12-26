@@ -218,6 +218,14 @@ actually wrote (chapter), the written self page or the version a write to it pro
    examples carry no "Do NOT" (each said as a fact about the tool, the test holds it),
    remember's reading sentence there drops "word for word", and `self_page`, `scope` and
    `reflect` carry `destructiveHint` too. Every other host's words are unchanged.
+   **And ChatGPT's results have words of their own (2026-12-26).** A result on its way to a ChatGPT connection loses
+   other conversations' ids, search internals and sizes in one pass (`chatgpt-results.ts`, called from
+   `callFromParams`). It drops known machinery by name, so a protective field always passes. Its wake is composed
+   without handoffs, so "Still open" keeps what one names, and then says the newest one's own words whole, private
+   requests included ("Where you left off", `chat-wake.ts#leftOffWords`). A nameless `dream` or
+   `reflect` that would start one (`launch`, `begin`) goes with tonight's claim or is refused `session-ambiguous`,
+   nothing started: under the most recent chat it would hold the day against its own. The tool list is every AI's, and no other
+   AI's results change: `hosted/test/chatgpt-results.test.ts`.
    **A declared writer tier can serve more (P2, 2026-12-17).** An install that declares
    `"writer": {"tier": "small"}` (or a host's `--writer-tier small`) is served, on Claude Code
    and Codex only, today's words plus one appended block (`writer-tier.ts`: a checklist after
