@@ -152,8 +152,10 @@ export interface AppOptions {
    * `/readyz`'s fresh look (`readyz.look.failed`): the check's name, and the
    * error's code as `detail`. `hooks.setting-unreadable`: by `storeTag`, a store's memory setting the hook wake
    * couldn't read (`hooks-door.ts`). A connection that ends at the token doors or a refresh refused
-   * (`oauth.ts#ConnectionEvent`): `none`, and `client=<word>` with a refusal's error word. `mcp.client`: a client
-   * connected, by `server.ts`'s store tag, with how its sign-in was recognised, its name and whose results it gets.
+   * (`oauth.ts#ConnectionEvent`): `none`, and `client=<word>` with a refusal's error word. A connect refused
+   * (`oauth.refused`): `none`, and `step= client= reason= n=`, fixed words (`oauth-refusals.ts`);
+   * `oauth.recovered`, the same shape. `mcp.client`: a client connected, by `server.ts`'s store tag, with how its
+   * sign-in was recognised, its name and whose results it gets.
    */
   readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "mcp.client" | "hooks.setting-unreadable" | ConnectionEvent | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "store.waiting-empty" | "readyz.look.failed" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent | DemoEvent | ResidentEvent, store: string, detail?: string) => void;
   /** The clock for accounts (a pending delete's deadline, sessions, links), the pages, the limits and the sweeps. */
@@ -601,6 +603,8 @@ export function createApp(opts: AppOptions): App {
     // ACC2: the app a pending sign-in is for, for "Use a different email"'s sign-in line.
     pendingLabel: (uid: string): Promise<string | null> => oauth?.pendingLabel(uid) ?? Promise.resolve(null),
     pendingClaudeAi: (uid: string): Promise<boolean> => oauth?.pendingClaudeAi(uid) ?? Promise.resolve(false),
+    onConnectSignInRefused: (uid, reason) => oauth?.signInRefused(uid, reason),
+    onConnectCodeUsed: (uid) => oauth?.signedInByCode(uid),
     ...(backups === null ? {} : { onSignup: (_personId: string, storeId: string) => backups.ensureStore(storeId) }),
     // AL1: a new account may cross a spots threshold. Not awaited: an alert never delays a sign-up.
     ...(alerts === null ? {} : { onCreated: () => void alerts.check() }),

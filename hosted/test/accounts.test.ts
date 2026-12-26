@@ -261,16 +261,14 @@ describe("signing up and signing in", () => {
     assert.doesNotMatch(await (await victim.go(own.link!)).text(), /signed in here as/);
   });
 
-  test("an OAuth connect finished in another browser lands on the account page, which says to go back to the browser that started it", async () => {
+  test("an OAuth connect's link opened in another browser says to go back, and signs no one in", async () => {
     const r = await rig();
     const { code } = r.accounts.createInvite({ maxUses: 3 });
     const a = await askLink(r, new Browser(r.base), "oauth-elsewhere@example.com", code, "/oauth/allow/abc123");
     const phone = new Browser(r.base);
     const pressed = await pressLink(phone, a.link!);
-    assert.equal(pressed.headers.get("location"), "/account?from=elsewhere");
-    const page = await (await phone.go(pressed.headers.get("location")!)).text();
-    assert.match(page, /Signed in here\. To finish connecting, go back to the browser where you started\./);
-    assert.doesNotMatch(await (await phone.go("/account")).text(), /go back to the browser where you started/);
+    assert.match(await pressed.text(), /<h1>Go back to where you started<\/h1>/);
+    assert.equal((await phone.go("/account")).status, 303);
   });
 
   test("an expired link: refused at the open and at the press", async () => {
@@ -776,7 +774,7 @@ describe("G4: the beta note, and the bare address", () => {
 });
 
 describe("PR B: the 6-digit code, only in the browser that asked", () => {
-  const codeOf = (r: Rig): string => /in that same browser: (\d{6})/.exec(r.mail.sent.at(-1)!.text)![1]!;
+  const codeOf = (r: Rig): string => /(?:in that same browser|where you started): (\d{6})/.exec(r.mail.sent.at(-1)!.text)![1]!;
   const notIt = (code: string, by = 1): string => String((Number(code) + by) % 1_000_000).padStart(6, "0");
   /** Type `code` in the code box of `body` (a "check your email" page), as `browser`. */
   const typeCode = async (browser: Browser, body: string, code: string, extra: Record<string, string> = {}): Promise<Response> =>
