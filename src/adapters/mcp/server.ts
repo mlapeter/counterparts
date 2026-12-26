@@ -3879,6 +3879,15 @@ export class McpServer {
     );
   }
 
+  /** The newest handoff's words for a ChatGPT wake. One that can't be read costs its line, never the wake. */
+  private leftOff(): string | null {
+    try {
+      return leftOffWords(this.counterpart.readHandoffs(this.scope ?? ""));
+    } catch {
+      return null;
+    }
+  }
+
   private handoffsHereTool(): ToolResult {
     const listed = this.counterpart.handoffsHere(this.scope ?? "");
     const after = this.counterpart.sinceNewestHere(this.scope ?? "", this.folderOn());
@@ -4851,7 +4860,7 @@ export class McpServer {
       wake: `${ONE_TAG_LINE ? tags : ""}${woke.text}`,
       // No host shares a claude.ai store yet: the line waits for one that does.
       sameYou: sameYouLine(this.counterpart.ownerDisplayName(), []),
-      leftOff: chatGpt && !night && this.nights !== "host" ? leftOffWords(this.counterpart.readHandoffs(this.scope ?? "")) : null,
+      leftOff: chatGpt && !night && this.nights !== "host" ? this.leftOff() : null,
       notices,
       night: nightLine,
       meet: meet === null ? null : meet.text,

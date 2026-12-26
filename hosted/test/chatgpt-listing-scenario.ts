@@ -1,7 +1,6 @@
 /**
  * ONE STORE, EVERY TOOL, OVER THE REAL `/mcp` (2026-12-26): the sample memory and three invented days, called as
- * whichever AI the caller connected. Shared by the ChatGPT results test and the claude.ai before-and-after one, so it
- * uses nothing the ChatGPT change added. Hermetic: the caller's temp root, a clock the scenario moves.
+ * whichever AI the caller connected (`chatgpt-results.test.ts`). Hermetic: the caller's temp root, a clock the scenario moves.
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
