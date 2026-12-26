@@ -487,6 +487,9 @@ function contentTokens(text: string): string[] {
   return [...new Set(tokenize(text))].filter((t) => !STOPWORDS.has(t) && !ASKS_NOTHING.has(t) && !/^\d{1,2}$/.test(t));
 }
 
+/** Words that ask for the list of a time still to come, not for a topic (2026-12-26): "what's due next week?", "what's planned today?" */
+const LIST_WORDS: ReadonlySet<string> = new Set(["due", "plan", "plans", "planned", "scheduled"]);
+
 /**
  * What facts mode reads off the counterpart — a `Counterpart` is one; a tool
  * holding only a store and a recall (`tools/recall-bench`) can pass those, and
@@ -1281,8 +1284,8 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   // ── the four ways ───────────────────────────────────────────────────────
   const w = words(rest);
   const subjectIds = safe(() => ctx.counterpart.schemas?.subjectsIn(rest) ?? [], [] as string[]);
-  // "What's due next week?" names no topic either: "due" asks for the list itself, and matched "Rent due" of another month.
-  const noTopic = subjectIds.length === 0 && w.tokens.every((t) => t === "due");
+  // "What's due next week?" names no topic either: "due" matched "Rent due" of another month (`LIST_WORDS`).
+  const noTopic = subjectIds.length === 0 && w.tokens.every((t) => LIST_WORDS.has(t));
   // "WHAT DO I HAVE TO DO BY TODAY?" is today's list (2026-12-26): with no topic, and not about the past, a bound at
   // today keeps today's window. Read through today, it listed everything ever told, and what is due today came last.
   if (

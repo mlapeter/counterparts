@@ -1030,7 +1030,8 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
     A match inside it is weak by the best score anywhere, not the window's own, so something else dated then never
     leads for want of a better one; what that drops is under "also due" when it is due then, else counted as weak.
   - "By", "until" and "as of" today, with no topic and not asked about the past, is today's window, not everything
-    until it. "Due" is no topic for a time still to come: "what's due next week?" lists that week.
+    until it. "Due", "plan", "plans", "planned" and "scheduled" are no topic for a time still to
+    come (`LIST_WORDS`): "what's due next week?" and "what are my plans for next week?" list that week.
   - The header counts what lies outside the window (`· N more match outside it`), whether or not the window holds
     anything; more than five adds `; ask again without the time to see them`. Nothing matched but something due then
     says that, not to try other words.

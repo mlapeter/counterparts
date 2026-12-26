@@ -144,6 +144,21 @@ describe("a time still to come orders", () => {
     expect(asked.text).not.toContain(LABEL);
   });
 
+  test("plan, plans, planned and scheduled alone ask for the list of a time still to come; with a topic, or about the past, they don't", async () => {
+    const due = told("2026-12-01", "Return the borrowed ladder.", { eventDate: "2026-12-16" });
+    const soon = told("2026-12-01", "The kiln inspector visits.", { eventDate: "2026-12-22" });
+    const garden = told("2026-11-20", "Garden plan: mulch the roses.");
+    told("2026-11-21", "We planned the shelf wall, and scheduled the painter.");
+    for (const q of ["What's planned today?", "What's the plan for today?", "What's scheduled today?"]) {
+      const got = await recall(q);
+      expect([q, got.results, got.before]).toEqual([q, [due], []]);
+    }
+    expect((await recall("What are my plans for next week?")).results).toEqual([soon]);
+    const topic = await recall("What's the plan for the garden next week?");
+    expect(topic.before[0]).toBe(garden);
+    expect((await recall("What was planned last month?")).text).toContain("We planned the shelf wall");
+  });
+
   test("by, until or as of today, with no topic, is today's list: what is due today, not everything told", async () => {
     for (let i = 0; i < 12; i += 1) told(`2026-11-${String(i + 10)}`, `Bought ${["bread", "a lamp", "a ladder", "a scarf", "candles", "a kettle", "a basket", "a pillow", "a hammer", "a bucket", "twine", "a mirror"][i] as string} on the way home.`);
     const form = told("2026-12-14", "The tax form has to be in by Wednesday.", { eventDate: "2026-12-16" });

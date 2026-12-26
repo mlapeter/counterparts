@@ -3057,7 +3057,8 @@ Test: `test/update-keeps-own-date.test.ts`.
   down: with no topic it keeps today's window. "By Friday" with no topic still lists from the start, as it did before.
   A memory of something else, due that week, led as the only match: the weak bar is now set by the best match anywhere
   for a time still to come. That alone turned "what's due next week?" into no matches ("due" matched "Rent due" of
-  another month), so "due" is no topic there.
+  another month), so "due" is no topic there; nor are "plan", "plans", "planned" and "scheduled" ("what's planned
+  today?" put the answer last).
 - **Three misreadings fixed with it**: "tonight" asked forward filtered by the clock on what was told that evening; "as
   of today" and "since last week" were read as that day and that week alone; "last time" with a topic hid every other
   session, and "the last time I went to the dentist" was read as our last session.
