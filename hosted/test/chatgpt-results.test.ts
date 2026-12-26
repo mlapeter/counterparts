@@ -70,12 +70,38 @@ test("what one conversation left for next time is in ChatGPT's next wake, in its
   // claude.ai's wake says it its own way, as before.
   const e = await wake(claude);
   assert.doesNotMatch(e.words, /Where you left off/);
+  // One the person deleted is gone at once, through its hold; the one before it is the newest then.
+  const listed = async (): Promise<string[]> => ((await gpt.call("recall", { session: d.s, handle: "handoffs" })).structuredContent["handoffs"] as Json[]).map((h) => String(h["id"]));
+  const newest = (await listed())[0] as string;
+  await gpt.call("recall", { session: d.s, ids: [newest] });
+  assert.equal((await gpt.call("delete_memory", { session: d.s, id: newest })).structuredContent["ok"], true);
+  assert.doesNotMatch((await wake(gpt)).words, /call Lee|what it costs/);
+  await gpt.call("delete_memory", { session: d.s, id: newest, undo: true });
+  assert.match((await wake(gpt)).words, /call Lee/);
   // One retired is gone from here too.
-  const ids = ((await gpt.call("recall", { session: d.s, handle: "handoffs" })).structuredContent["handoffs"] as Json[]).map((h) => String(h["id"]));
+  const ids = await listed();
   assert.equal(ids.length, 2);
   const retired = (await gpt.call("session_end", { session: d.s, retireHandoff: ids, memories: [] })).structuredContent["retired"] as Json[];
   assert.deepEqual(retired.map((r) => [r["written"], Object.keys(r).includes("bytes")]), [[true, false], [true, false]]);
   assert.doesNotMatch((await wake(gpt)).words, /Where you left off/);
+});
+
+test("the same words saved in two conversations: the real line says another conversation, twice, and no id", async () => {
+  const gpt = await w.as("chatgpt");
+  const claude = await w.as("claude-ai");
+  const ids: string[] = [];
+  const kept: string[] = [];
+  for (const [c, text] of [[claude, "Sam said the gate gets painted green in the spring."], [gpt, "sam said the gate gets painted green in the spring"]] as const) {
+    const s = String((await c.call("wake")).structuredContent["session"]);
+    ids.push(s.slice(0, 8));
+    kept.push(String((await c.call("remember", { session: s, title: "Gate colour", text, about: "owner", saidBy: "owner" })).structuredContent["id"]));
+  }
+  // The night's link between the two, which makes them one line.
+  assert.equal(await w.inside((e) => e.counterpart.store.linkSame(kept[1] as string, kept[0] as string, "night")), true);
+  const s = String((await gpt.call("wake")).structuredContent["session"]);
+  const answer = String((await gpt.call("recall", { session: s, question: "what colour is the gate", mode: "facts" })).structuredContent["answer"]);
+  assert.match(answer, /\n {3}learned [^\n]* · another conversation[^\n]* · also heard via another conversation, same words · mem_[0-9a-f]+/);
+  for (const id of ids) assert.ok(!answer.includes(id), answer);
 });
 
 test("a call that names no session never says another conversation's id", async () => {
@@ -91,6 +117,9 @@ test("a call that names no session never says another conversation's id", async 
     ["scope", { action: "show" }],
     ["scope", { mode: "paused" }],
     ["remember", { title: "Tea", text: "Sam drinks tea in the afternoon.", about: "owner" }],
+    ["recall", { handle: "still open" }],
+    ["dream", { phase: "begin" }],
+    ["reflect", { phase: "begin" }],
     ["scope", { mode: "resume" }],
   ];
   for (const [name, args] of calls) {
@@ -99,10 +128,10 @@ test("a call that names no session never says another conversation's id", async 
     if (name === "dream" || name === "reflect") assert.equal(r.structuredContent["session"], undefined, name);
     const words = JSON.stringify(r).split(`session: ${theirs}`).join("");
     assert.ok(!words.includes(theirs.slice(0, 8)), `${name} ${JSON.stringify(args)}: ${words}`);
-    assert.doesNotMatch(words, /setBy|claude-ai:/, name);
+    assert.doesNotMatch(words, /setBy|claude-ai:|for claude\.ai/, name);
     if (name === "session_end") {
       const s = r.structuredContent;
-      for (const d of [s["handoff"], (s["retired"] as Json[])[0], s["drewOn"]] as Json[]) assert.match(String(d["detail"]), /This call named none, so it was filed under the most recent [^()]*, which may be another conversation's\.$/);
+      for (const d of [s["handoff"], (s["retired"] as Json[])[0], s["drewOn"]] as Json[]) assert.match(String(d["detail"]), /This call named none, so it was filed under the most recent session, which may be another conversation's\.$/);
     }
   }
 });

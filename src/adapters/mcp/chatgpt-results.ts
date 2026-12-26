@@ -220,12 +220,12 @@ function statusFor(p: Payload): Payload {
 
 // ── every tool ─────────────────────────────────────────────────────────────
 
-function payloadFor(tool: string, given: Payload): Payload {
+function payloadFor(tool: string, given: Payload, refused: boolean): Payload {
   if (tool === "wake" && typeof given["wake"] === "string") return { ...given, wake: wakeForChatGpt(given["wake"]) };
   const p = tool === "status" ? statusFor(given) : given;
   const out: Payload = {};
-  // The night's own work goes as it is, but for whose conversation a nameless call was filed under.
-  const night = tool === "dream" || tool === "reflect";
+  // The night's own work goes as it is, but for whose conversation a nameless call was filed under. A refusal is not work.
+  const night = !refused && (tool === "dream" || tool === "reflect");
   for (const [k, v] of Object.entries(p)) {
     if (night ? k === "boundTo" || k === "boundBy" || (k === "session" && p["boundTo"] !== undefined) : TOP_DROPPED.has(k)) continue;
     if (night && k !== "bindNote") out[k] = v;
@@ -248,6 +248,7 @@ function payloadFor(tool: string, given: Payload): Payload {
  * JSON, or the wake's words). A text item that is neither (a meeting's script, a held removal's line) stays as it is.
  */
 export function forChatGpt(tool: string, result: ToolResult): ToolResult {
+  const refused = result.isError === true;
   const wake = tool === "wake" && typeof result.structuredContent["wake"] === "string";
   const content = result.content.map((c) => {
     if (c.type !== "text") return c;
@@ -255,10 +256,10 @@ export function forChatGpt(tool: string, result: ToolResult): ToolResult {
     if (!c.text.startsWith("{")) return c;
     try {
       const p = JSON.parse(c.text) as unknown;
-      return isObject(p) ? { ...c, text: JSON.stringify(payloadFor(tool, p), null, 2) } : c;
+      return isObject(p) ? { ...c, text: JSON.stringify(payloadFor(tool, p, refused), null, 2) } : c;
     } catch {
       return c;
     }
   });
-  return { ...result, content, structuredContent: payloadFor(tool, result.structuredContent) };
+  return { ...result, content, structuredContent: payloadFor(tool, result.structuredContent, refused) };
 }
