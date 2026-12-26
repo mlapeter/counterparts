@@ -73,26 +73,19 @@ describe("SU2: the account page with nothing connected", () => {
     assert.doesNotMatch(html, /go to <strong>Customize &gt; Connectors<\/strong>/);
     // Words that hold for a returning person who disconnected their last AI too.
     assert.doesNotMatch(html, /Your account is ready|starts keeping memories|it&rsquo;s empty/);
-    // The paste-in block is the site's v2 claude.ai block, word for word (EXP1; counterparts-site
-    // features/claude-ai/content.ts INSTRUCTIONS at 101968c), escaped, in its scrolling box; TRY3 (12-16) changed
-    // point 3 here first (how I seem to feel, a word with a level), the site's copy to follow.
+    // The paste-in block is the site's v3 claude.ai block, word for word (12-23; counterparts-site
+    // features/claude-ai/content.ts INSTRUCTIONS), escaped, in its scrolling box.
     assert.equal(
       SETUP_INSTRUCTIONS,
-      [
-      "I use Counterparts (the counterparts connector) as my long-term memory, and as yours: it lets you carry who you are and what we've done from one chat to the next.",
-      "1. Before your first reply in a conversation, call its wake tool, even if my first message is a question. Keep the session id it returns and pass it on later Counterparts calls.",
-      "2. If wake brings something for me (something due today, something left open between us, a question about last night), tell me briefly early on.",
-      "3. When something worth keeping comes up (about me, a decision, how I like to work, a plan or promise with its date, how the conversation felt), save it with remember, with how I seem to feel about it as a feeling word and a level, like \"nervous (mild)\" or \"proud (strong)\". You don't need to ask me each time.",
-      "4. When we're wrapping up, write a short chapter of the conversation with the chapter tool.",
-      "5. Use your built-in memory too. When I say \"my memory\" or ask what you remember, check Counterparts (recall) as well, and say which one an answer came from.",
-    ].join("\n"),
+      "I use the Counterparts connector as my long-term memory. At the start of each chat, call its wake tool and look up anything that helps. When I tell you something lasting about me, my plans or how I like things, save it, with how I seem to feel, unless I call it private or it's someone else's secret. When I say goodbye, save a short chapter. When wake says last night's memories are due for sorting and I've set that to run by itself, do it before you answer me, unless I need help right away. Memory comes first, your full answer last. Let it show that you know me. No need to narrate checking or saving, but tell me whenever I ask. When I ask what you remember, say which part is from Counterparts. Keep our first meeting for when I just say hi.",
     );
-    assert.ok(SETUP_INSTRUCTIONS.endsWith('\n5. Use your built-in memory too. When I say "my memory" or ask what you remember, check Counterparts (recall) as well, and say which one an answer came from.'));
-    assert.doesNotMatch(SETUP_INSTRUCTIONS, /tool notices/, "no line keeps tool notices back: it could swallow the night's question");
+    // Step 4 fits it: the first meeting waits for a plain "hi". ChatGPT's step and block don't change.
+    assert.ok(html.includes("<p>Open a new chat and just say hi, so Claude can suggest a short first meeting; after that, just talk.</p>"));
     const escClaude = SETUP_INSTRUCTIONS.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     assert.ok(html.includes(`id="cp-instructions" tabindex="0" aria-label="instructions for Claude">${escClaude}</pre>`));
     // ChatGPT: the same address, Add custom MCP server, its instructions block (CG3), and @Counterparts as the fallback.
     const gpt = html.slice(at(html, '<section class="cp-wiz" id="chatgpt">'), at(html, '<details id="your-account">'));
+    assert.ok(gpt.includes("<p>Start a new chat and say hi.</p>"));
     assert.ok(gpt.includes(`<pre class="cp-paste cp-addr" id="cp-mcp-chatgpt">${r.origin}/mcp</pre>`));
     // GPT1 (12-23): on a computer, and what to do when a plan won't allow it, both before the fold.
     const step1 = gpt.slice(0, at(gpt, "<details"));
@@ -111,10 +104,9 @@ describe("SU2: the account page with nothing connected", () => {
     const esc = CHATGPT_INSTRUCTIONS.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     assert.ok(gpt.includes(`<pre class="cp-paste cp-scroll" id="cp-instructions-chatgpt" tabindex="0" aria-label="instructions for ChatGPT">${esc}</pre>`));
     assert.match(CHATGPT_INSTRUCTIONS, /^I use Counterparts \(the Counterparts connector\)/);
-    // TRY3 (12-16): both blocks ask for how I seem to feel, a word with a level, in point 3.
-    for (const block of [SETUP_INSTRUCTIONS, CHATGPT_INSTRUCTIONS]) assert.ok(block.includes('\n3. When something worth keeping comes up') && block.includes('save it with remember, with how I seem to feel about it as a feeling word and a level, like "nervous (mild)" or "proud (strong)".'));
-    // GAUNTLET-R2 (item 3): ChatGPT's point 3 asks for quiet saves too; claude.ai's is as it was.
-    assert.ok(SETUP_INSTRUCTIONS.includes("You don't need to ask me each time.\n4."));
+    // TRY3 (12-16): both blocks ask for how I seem to feel; ChatGPT's in point 3, a word with a level.
+    assert.ok(SETUP_INSTRUCTIONS.includes("save it, with how I seem to feel"));
+    assert.ok(CHATGPT_INSTRUCTIONS.includes('\n3. When something worth keeping comes up') && CHATGPT_INSTRUCTIONS.includes('save it with remember, with how I seem to feel about it as a feeling word and a level, like "nervous (mild)" or "proud (strong)".'));
     // GAUNTLET-R3 (item 4): and says it outright.
     assert.ok(CHATGPT_INSTRUCTIONS.includes("Save quietly: don't ask me first, and don't mention saving unless I ask.\n4."));
     assert.match(CHATGPT_INSTRUCTIONS, /\n5\. When I say "my memory" or ask what you remember, check Counterparts \(recall\) as well as ChatGPT's memory, and say which one an answer came from\.$/);

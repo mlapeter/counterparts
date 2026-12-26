@@ -916,7 +916,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     **EXP1 (12-06, Mike / ROADMAP 12-05):** the claude.ai block is the site's v2 block word for word
     (`content.ts#INSTRUCTIONS` at site 101968c): point 5 checks Counterparts (recall) as well as the built-in
     memory and says which one answered, and no line asks to keep tool notices back (it could swallow the night's
-    question). Gemini gets a permissions step before "Say hi": on gemini.google.com/customize/connectors, under
+    question). **v3 (12-23)** replaced it with one paragraph, the site's `content.ts#INSTRUCTIONS` word for word; the
+    ChatGPT block is unchanged. v3 keeps the first meeting for a plain "hi", so step 4 says to just say hi.
+    Gemini gets a permissions step before "Say hi": on gemini.google.com/customize/connectors, under
     App actions, every tool on Always allow except Delete a memory; "Say hi" names @Counterparts. Still no Gemini
     block (one tried 12-05 brought no wake).
     **The page's order** (11-25, Mike: "a weird wall of text"): what a returning person came for first. "Signed in
@@ -1319,6 +1321,29 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     share as it was. `/demo/state` says `devicesJoined: true` to every browser of a visitor a link has joined, while
     sharing is on. Test: `demo2-keep.test.ts`.
   - The erase drops the link and every joined browser.
+  - **A write names its chat (TRY-CHAT-ID, 12-23).** A browser's tabs share one cookie, and a join in one tab moves it
+    under the others. `chat`, in the answers of `/demo/state`, `/demo/turn`, `/demo/new` and `/demo/adopt` (absent with
+    no visitor), names the visitor, so both browsers of a shared chat read the same one and it outlives a restart. It is
+    a labelled one-way hash of the person id (128 random bits, never sent to a visitor's browser), needs no column,
+    opens nothing and is only compared. The page sends it with turn, new, erase, keep and share.
+    - Another chat's id, or an id that isn't a string, while the cookie names a live visitor: 409
+      `{error: "chat-changed", reply}`, no Set-Cookie, nothing done or counted. It comes before the off, resting, proof
+      and limit answers, with no await up to the door's `busy`.
+    - The cookie names no live visitor (expired, erased, sharing turned off): the id is not looked at and each door
+      answers as before, so the page starts again by itself. A request whose own cookie a join has just replaced is
+      still refused: that browser has another chat.
+    - No id (a page from before the check): as before, until a link of the chat lives or has joined a browser; then the
+      same 409, from the browser that made the chat too.
+    - An answer still out when its browser joins sets no cookie, not the old one again, a new visitor's (an expired chat
+      starting again) or the erase's clearing one: `adopt` remembers the replaced cookie's hash in memory for
+      `DEMO_REPLACED_COOKIE_MS`, past the longest turn. A `/demo/state` that arrives with that cookie and finds no
+      visitor forgets it: the join's answer was lost, and the browser may start again.
+    - `/demo/adopt` isn't checked: a tab behind a join that opens another link with `replace` ends that join. It writes
+      into no chat.
+    - Not closed: a browser's FIRST message ever still out when that browser joins. The join's request carries no cookie to
+      tie the two together, so the message's new cookie can land over the joined one. The joined tab's writes are then
+      refused, never misdelivered.
+    - Test: `try-chat-id.test.ts`.
   - The token is never in a log, event, count, email, error or debug field.
 
   Test: `try6d-share.test.ts`.
