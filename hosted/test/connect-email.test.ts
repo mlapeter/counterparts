@@ -44,6 +44,16 @@ async function connecting(b: Browser): Promise<string> {
   const q = new URLSearchParams({ client_id: id, redirect_uri: CALLBACK, response_type: "code", scope: "memory", code_challenge: "a".repeat(43), code_challenge_method: "S256" });
   return (await b.go(`/oauth/authorize?${q.toString()}`)).headers.get("location")!;
 }
+test("Check your email: while connecting, the code first; any other sign-in keeps its line", async () => {
+  const b = new Browser(r.origin);
+  const pageAt = async (next: string): Promise<string> => (await b.form("/login", { csrf: csrfOf(await (await b.go(`/login?next=${encodeURIComponent(next)}`)).text()), email: "page@example.com", next })).text();
+  const connect = "<p>Type the 6-digit code from the email we sent to <strong>page@example.com</strong>, or open its link in this same app or window.</p>";
+  const ordinary = "<p>Click the link in the email we sent to <strong>page@example.com</strong>, or type its 6-digit code here.</p>";
+  const during = await pageAt(await connecting(b));
+  assert.ok(during.includes(connect) && !during.includes(ordinary));
+  const other = await pageAt("/account");
+  assert.ok(other.includes(ordinary) && !other.includes(connect));
+});
 const sha = (s: string): string => createHash("sha256").update(s).digest("hex");
 const FOOT = "If you didn't ask for this, you can ignore this email. The link signs in whoever opens it, so keep it to yourself.\n";
 

@@ -272,6 +272,9 @@ const CODE_OR_LINK_WORDS = "Click the link in the email we sent you, or type its
 const addressHtml = (email: string): string => `<strong>${escapeHtml(email)}</strong>`;
 const sentLead = (email: string): string =>
   email.length === 0 ? `<p>${escapeHtml(CODE_OR_LINK_WORDS)}</p>` : `<p>Click the link in the email we sent to ${addressHtml(email)}, or type its 6-digit code here.</p>`;
+/** The same while connecting an AI, whose email puts the code first too (`email.ts#signInMail`, `connecting`). */
+const sentConnectLead = (email: string): string =>
+  `<p>Type the 6-digit code from the email we sent ${email.length === 0 ? "you" : `to ${addressHtml(email)}`}, or open its link in this same app or window.</p>`;
 /** After Send again: only the newest email's code works (`Accounts#useCode`), so say which. */
 const againLead = (email: string): string => `<p>We sent a new email to ${addressHtml(email)}. Use the newest one: click its link, or type its code here.</p>`;
 /**
@@ -1491,7 +1494,7 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       const keepLine = keepFor === null ? "" : `\n<p><strong>${escapeHtml(DEMO_KEEP_SENT_WORDS)}</strong></p>`;
       if (busy && form.get("again") === "1" && box.email.length > 0) sentPage(res, busyAgainLead(box.email) + keepLine, box, 200, SENT_WORDS_BUSY, true, false);
       else if (busy) sentPage(res, busyLead(box.email) + keepLine, box, 200, SENT_WORDS_BUSY);
-      else sentPage(res, (form.get("again") === "1" && box.email.length > 0 ? againLead(box.email) : sentLead(box.email)) + keepLine, box);
+      else sentPage(res, (form.get("again") === "1" && box.email.length > 0 ? againLead(box.email) : next.startsWith("/oauth/") ? sentConnectLead(box.email) : sentLead(box.email)) + keepLine, box);
       return true;
     }
     if (p === "/login/code" && req.method === "POST") {
