@@ -25,7 +25,7 @@
 import { cardFactOf } from "./person-card.js";
 import { isSelfPageRow } from "./self/page.js";
 import { REMOVAL_HOLD_MS } from "./store/index.js";
-import { exactCopiesOf } from "./store/joined-copies.js";
+import { exactCopiesOf, heldSaying } from "./store/joined-copies.js";
 import type { Store } from "./store/index.js";
 
 /** Everything a removal (or a hold) can say instead of going ahead. */
@@ -40,13 +40,24 @@ export const HOLD_WHY = "asked in chat";
 /** What a joined exact copy's hold records: the memory it went with, by id. */
 const WITH = `${HOLD_WHY}, with `;
 
+/** What the hold records when the delete's answer gave no title: nothing later may give it either. Never starts as `WITH` does. */
+const UNNAMED = `${HOLD_WHY}, title not given`;
+
+const heldReason = (store: Store, id: string): string => store.removalRecord(id).filter((r) => r.stage === "held").at(-1)?.reason ?? "";
+
+/** Was `id` deleted without its title being given? A copy says the same words, so it is as the memory it went with. */
+function heldUnnamed(store: Store, id: string): boolean {
+  const why = heldReason(store, id);
+  return (why.startsWith(WITH) ? heldReason(store, why.slice(WITH.length)) : why) === UNNAMED;
+}
+
 /**
  * THE MEMORY AN EXACT COPY IS HELD WITH (2026-12-23), or null: the copy was put on its hold by that memory's delete
  * (`holdForRemoval`), and that memory is still on its own. The two are one delete: listed, undone and erased as one.
  */
 export function heldWith(store: Store, id: string): string | null {
   if (store.holdState(id) === null) return null;
-  const why = store.removalRecord(id).filter((r) => r.stage === "held").at(-1)?.reason ?? "";
+  const why = heldReason(store, id);
   if (!why.startsWith(WITH)) return null;
   const main = why.slice(WITH.length);
   return store.holdState(main) === null ? null : main;
@@ -54,7 +65,8 @@ export function heldWith(store: Store, id: string): string | null {
 
 /** The copies held with `id`. */
 function heldCopies(store: Store, id: string): string[] {
-  return store.holds().map((h) => h.id).filter((x) => x !== id && heldWith(store, x) === id);
+  // Asked by the reason, so a delete costs the same however many others wait.
+  return heldSaying(store, `${WITH}${id}`).filter((x) => x !== id && heldWith(store, x) === id);
 }
 
 /** The active holds that are a delete of their own: not a copy held with another. */
@@ -122,8 +134,10 @@ export type HoldOutcome =
  * an id already held (the deadline stays the first hold's — a second ask does
  * not buy a second day). Throws only when the record cannot be written, which
  * is the one failure where doing nothing is correct (§16 G10).
+ *
+ * `unnamed`: the answer to this delete gives no title, so the list of what waits gives none either (`heldList`).
  */
-export function holdForRemoval(store: Store, id: string, opts: { actor?: string } = {}): HoldOutcome {
+export function holdForRemoval(store: Store, id: string, opts: { actor?: string; unnamed?: boolean } = {}): HoldOutcome {
   // Any active hold — claimed by the sweep too: a second `held` after a claim
   // would void the claim and open an undo on a memory being erased (R1).
   const already = store.holdState(id);
@@ -133,7 +147,7 @@ export function holdForRemoval(store: Store, id: string, opts: { actor?: string 
     // One write (2026-12-23): a memory never waits without its copy, nor the copy without it.
     store.removalStep(() => {
       const copies = exactCopiesOf(store, id).filter((c) => store.holdState(c) === null);
-      store.appendRemovalRecord({ memoryId: id, stage: "held", actor: opts.actor ?? "self", reason: HOLD_WHY });
+      store.appendRemovalRecord({ memoryId: id, stage: "held", actor: opts.actor ?? "self", reason: opts.unnamed === true ? UNNAMED : HOLD_WHY });
       // ITS JOINED EXACT COPIES GO WITH IT (2026-12-23, `store/joined-copies.ts`): the same sentence, saved twice.
       for (const c of copies) store.appendRemovalRecord({ memoryId: c, stage: "held", actor: opts.actor ?? "self", reason: `${WITH}${id}` });
       // WHAT A PERSON'S CARD SAYS FROM IT GOES THE SAME WAY (2026-12-23): it is this memory's words again.
@@ -246,20 +260,29 @@ export function claimHold(store: Store, id: string, now: number, opts: { actor?:
   ) > 0;
 }
 
+export interface HeldItem {
+  readonly id: string;
+  readonly title: string | null;
+  readonly heldAt: number;
+  readonly erasableAt: number;
+}
+
 /**
  * The holds waiting, with their titles and when each may be erased: the
  * `deleted` handle's list. A person card's fact held with the memory it came
  * from isn't one of them: it goes and comes back with that memory. One deleted
  * on its own is, without its words (`dream/cards.ts`). A joined copy held with
- * its memory isn't one either (`heldWith`).
+ * its memory isn't one either (`heldWith`). `title` null: it was deleted without
+ * being named, so it isn't named here, in this chat or another.
  */
-export function heldList(store: Store): { id: string; title: string; heldAt: number; erasableAt: number }[] {
+export function heldList(store: Store): HeldItem[] {
   const denied = new Set(store.deniedIds());
-  return store.pendingHolds().flatMap((h) => {
+  return store.pendingHolds().flatMap((h): HeldItem[] => {
     if (heldWith(store, h.id) !== null) return [];
     const at = { heldAt: h.at, erasableAt: h.at + REMOVAL_HOLD_MS };
     const fact = cardFactOf(store.row(h.id));
     if (fact !== null) return fact.sources.some((s) => denied.has(s) || denied.has(store.row(s)?.superseded_by ?? "")) ? [] : [{ id: h.id, title: "a fact on a person's card", ...at }];
+    if (heldUnnamed(store, h.id)) return [{ id: h.id, title: null, ...at }];
     const doc = store.heldProse(h.id);
     return [{ id: h.id, title: doc === null ? h.id : heldTitle(doc), ...at }];
   });

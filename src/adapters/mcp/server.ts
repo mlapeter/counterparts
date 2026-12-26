@@ -2448,11 +2448,14 @@ export class McpServer {
   }
 
   private giveByDelete(still: StillSaid): void {
-    if (still.said === null) return;
+    if (still.said !== null) this.giveIds([...still.named.map((n) => n.id), ...still.more], still.unnamed);
+  }
+
+  private giveIds(named: readonly string[], unnamed: readonly string[]): void {
     const key = this.seenKey();
     const had = this.givenHere();
-    for (const x of [...still.named.map((n) => n.id), ...still.more]) if (!had.has(x)) had.set(x, false);
-    for (const x of still.unnamed) had.set(x, true);
+    for (const x of named) if (!had.has(x)) had.set(x, false);
+    for (const x of unnamed) had.set(x, true);
     this.givenByDelete.delete(key);
     this.givenByDelete.set(key, had);
     while (this.givenByDelete.size > SEEN_SESSIONS) this.givenByDelete.delete(this.givenByDelete.keys().next().value as string);
@@ -2681,10 +2684,10 @@ export class McpServer {
         return {
           ok: false,
           reason: "not-shown",
-          detail: `${id} was not shown in this conversation, so it was not deleted. Recall it, tell the person which memory it is, then delete it if they still want that.`,
+          detail: `${id} was not shown in this conversation, so it was not deleted. If the answer to a delete gave this id without a title, don't open or describe it: find that first delete with recall's handle "${DELETED_HANDLE}", ask for it again by its id, and this one can then be deleted. Otherwise ask the person which memory they mean, and find it with recall by what they say.`,
         };
       }
-      const out = holdForRemoval(store, id);
+      const out = holdForRemoval(store, id, { unnamed: quiet });
       this.emit("mcp.remember.remove", id, { ok: out.ok, reason: out.reason, undo: false });
       if (!out.ok) return { ok: false, reason: out.reason, detail: out.reason };
       // The host's clock is told when the earliest waiting hold falls due
@@ -5297,24 +5300,27 @@ export class McpServer {
    * recall's `deleted` handle (HD1, 2026-11-04): the memories a chat deleted
    * that still wait to be erased, by title, with when each was deleted and
    * when it goes. They count as shown, so one can be undone from a later chat
-   * than the one that deleted it.
+   * than the one that deleted it. One deleted without being named has its id
+   * and dates only: it can be undone too, and does not count as shown.
    */
   private deletedTool(): ToolResult {
     const store = this.counterpart.store;
     const zone = store.zone();
     const items = heldList(store);
-    this.markSeen(items.map((i) => i.id));
+    const unnamed = items.filter((i) => i.title === null).map((i) => i.id);
+    this.markSeen(items.filter((i) => i.title !== null).map((i) => i.id));
+    if (unnamed.length > 0) this.giveIds([], unnamed);
     this.emit("mcp.recall.deleted", undefined, { total: items.length });
     return this.result({
       path: "handle",
       reason: "deleted",
       handle: DELETED_HANDLE,
       total: items.length,
-      items: items.map((i) => ({ id: i.id, title: i.title, deleted: localDate(i.heldAt, zone), erasedAfter: new Date(i.erasableAt).toISOString() })),
+      items: items.map((i) => ({ id: i.id, ...(i.title === null ? {} : { title: i.title }), deleted: localDate(i.heldAt, zone), erasedAfter: new Date(i.erasableAt).toISOString() })),
       note:
         items.length === 0
           ? "Nothing deleted in chat is waiting to be erased."
-          : `Each is hidden, and erased once its time passes. ${this.host === CLAUDE_AI_HOST ? "delete_memory with" : "remember with remove:"} {id, undo: true} brings one back before then.`,
+          : `Each is hidden, and erased once its time passes. ${this.host === CLAUDE_AI_HOST ? "delete_memory with" : "remember with remove:"} {id, undo: true} brings one back before then.${unnamed.length === 0 ? "" : " One with no title here wasn't named when it was deleted: give its dates, and don't open or describe it."}`,
     }, false);
   }
 

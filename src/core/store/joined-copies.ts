@@ -71,6 +71,11 @@ function unchangedSince(store: Store, row: MemoryRow, j: Join): boolean {
   return versions.length >= row.revision && !versions.some((v) => v.archived_at >= ev.at);
 }
 
+/** The ids that ever went on a hold for exactly this reason, oldest hold first. Whether one is on it still is the caller's to ask. */
+export function heldSaying(store: Store, reason: string): string[] {
+  return store["ops"].all<{ id: string }>("SELECT memory_id AS id FROM removal_record WHERE stage = 'held' AND reason = ? GROUP BY memory_id ORDER BY MAX(at), memory_id", reason).map((r) => r.id);
+}
+
 /** The last word on its removal is an undo: someone brought this one back. */
 const broughtBack = (store: Store, id: string): boolean => store.removalRecord(id).at(-1)?.stage === "released";
 
@@ -81,6 +86,8 @@ const broughtBack = (store: Store, id: string): boolean => store.removalRecord(i
 export function exactCopiesOf(store: Store, id: string): string[] {
   const root = store.row(id);
   if (root === undefined || root.type !== "memory" || root.body === "") return [];
+  // Nothing was joined to it, as for most: no need to ask about every id ever erased.
+  if (joinedInto(store, id).length === 0) return [];
   const gone = new Set(store.deniedIds().filter((x) => store.holdState(x) === null));
   const onHold = store.holdState(id) !== null;
   const words = new Set([root.body, ...store.versions(id).map((v) => v.body)]);

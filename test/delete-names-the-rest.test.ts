@@ -19,9 +19,11 @@ import { CLAUDE_AI_HOST } from "../src/adapters/hosts.js";
 import { stillSaidAsk } from "../src/adapters/mcp/server-words.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
+import { setScope, writeScopes } from "../src/adapters/scopes.js";
 import type { SpawnPlan } from "../src/adapters/spawn.js";
 import { stillSaid } from "../src/core/other-words.js";
-import { SAME_SAID } from "../src/core/store/joined-copies.js";
+import { heldList, holdForRemoval, releaseHold } from "../src/core/removal-hold.js";
+import { JOIN_RECORD_PREFIX, SAME_SAID } from "../src/core/store/joined-copies.js";
 import { SAME_SAID_SOURCES } from "../src/core/recall/standing.js";
 import { REMOVAL_HOLD_MS, Store } from "../src/core/store/index.js";
 
@@ -54,7 +56,7 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-function server(o: { scope?: string; host?: string; configPath?: string } = {}): McpServer {
+function server(o: { scope?: string; host?: string; scopesFile?: string } = {}): McpServer {
   n += 1;
   return openServer({
     dir,
@@ -62,7 +64,7 @@ function server(o: { scope?: string; host?: string; configPath?: string } = {}):
     scope: o.scope ?? HERE,
     session: `${String(n).padStart(8, "0")}-5555-4555-8555-555555555555`,
     ...(o.host === undefined ? {} : { host: o.host }),
-    ...(o.configPath === undefined ? {} : { configPath: o.configPath }),
+    ...(o.scopesFile === undefined ? {} : { scopesFile: o.scopesFile }),
     lifecycle: { spawner: (_plan: SpawnPlan) => ({ pid: 4242 }) },
     manifestVersion: () => null,
   });
@@ -132,7 +134,7 @@ describe("in chat", () => {
     const ids = [await save(LINES[0]!), await save(LINES[1]!)];
     const merged = night({ action: "merge", ids, text: MERGED });
     const note = String((await remove(ids[0]!))["note"]);
-    expect(note).toContain(`${STAYS_ONE}"${MERGED}" (${merged}, takes what came from other memories with it).`);
+    expect(note).toContain(`${STAYS_ONE}"${MERGED}" (${merged}, deleting it also removes what came from other memories).`);
     expect(note).not.toMatch(BACKUPS);
     expect(s.counterpart.store.isHeld(merged)).toBe(false);
   });
@@ -147,7 +149,7 @@ describe("in chat", () => {
     expect((r["stillHere"] as { named: { id: string }[] }).named.map((x) => x.id)).toEqual(ids);
     await s.call("delete_memory", { id: gist, undo: true });
     r = sc(await s.call("delete_memory", { id: ids[0]! }));
-    expect(String(r["note"])).toContain(`Fridays belong to the kiln." (${gist}, takes what came from other memories with it)`);
+    expect(String(r["note"])).toContain(`Fridays belong to the kiln." (${gist}, deleting it also removes what came from other memories)`);
   });
 
   test("many: a few named, the rest counted", async () => {
@@ -222,6 +224,92 @@ describe("in chat", () => {
     // Another conversation wasn't given it.
     reopen();
     expect((await ask({ id: held }))["reason"]).toBe("not-shown");
+  });
+
+  for (const why of ["told in confidence", "a folder switched off"] as const) {
+    test(`one not named (${why}): another chat's list and undo don't name it either, and the owner's console does`, async () => {
+      const scopesFile = join(root, "scopes.json");
+      let secret: string;
+      if (why === "told in confidence") secret = await save("Ottoline is selling the kiln in May. Please don't mention it to Bram.");
+      else {
+        reopen({ scope: AWAY });
+        secret = await save("Ottoline is selling the kiln in May.");
+        writeScopes(scopesFile, setScope(setScope(null, HERE, "on", { at: "2026-12-23" }), AWAY, "off", { at: "2026-12-23" }));
+      }
+      const chat = (): void => reopen(why === "told in confidence" ? {} : { scopesFile });
+      const ask = async (a: Record<string, unknown>): Promise<Record<string, unknown>> => sc(await s.call("remember", { remove: a }))["remove"] as Record<string, unknown>;
+      const secretWords = /selling|in May|Bram|"title"/;
+      chat();
+      const plain = await save(LINES[0]!);
+      const merged = night({ action: "merge", ids: [plain, secret], text: MERGED });
+      chat();
+      expect(((await remove(merged))["stillHere"] as { unnamed: string[] }).unnamed).toEqual([secret]);
+      expect(await ask({ id: secret })).toMatchObject({ ok: true, reason: "held" });
+
+      // Another chat: the list has its id and dates, and the named one's title.
+      chat();
+      const list = sc(await s.call("recall", { handle: "deleted" }));
+      const items = list["items"] as Record<string, unknown>[];
+      expect(list["total"]).toBe(2);
+      expect(items.find((i) => i["id"] === merged)?.["title"]).toBe(MERGED);
+      expect(Object.keys(items.find((i) => i["id"] === secret) ?? {}).sort()).toEqual(["deleted", "erasedAfter", "id"]);
+      expect(JSON.stringify(list)).not.toMatch(/selling|in May|Bram/);
+      expect(String(list["note"])).toContain("don't open or describe it");
+      // Listed is not shown: nothing else opens it, and by its id it says nothing.
+      expect((sc(await s.call("remember", { remark: { id: secret, about: "work", why: "a try" } }))["remark"] as Record<string, unknown>)["reason"]).toBe("not-shown-or-gone");
+      expect(JSON.stringify(await s.call("recall", { ids: [secret] }))).not.toMatch(/selling|in May|Bram/);
+      // Asked again there, then undone: neither names it.
+      const again = await ask({ id: secret });
+      expect(again).toMatchObject({ ok: true, reason: "already-held" });
+      const back = await ask({ id: secret, undo: true });
+      expect(back).toMatchObject({ ok: true, reason: "released" });
+      expect(String(back["note"])).toStartWith("Back: it is a memory again");
+      for (const said of [again, back]) expect(JSON.stringify(said)).not.toMatch(secretWords);
+
+      // Held again, the console still finishes it: it is the owner's own.
+      expect(await ask({ id: secret })).toMatchObject({ ok: true, reason: "held" });
+      s.counterpart.close();
+      expect(await cli(["remove", secret])).toContain("held — deleted in chat and hidden since");
+      expect(await cli(["remove", secret, "--confirm"], secret)).not.toContain("refused");
+      s = server();
+      expect(s.counterpart.store.row(secret)?.body).toBe("");
+    });
+  }
+
+  test("a refused yes for an id nobody was shown doesn't say to open it, and says how to go on", async () => {
+    const plain = await save(LINES[0]!);
+    const secret = await save("Ottoline is selling the kiln in May. Please don't mention it to Bram.");
+    const merged = night({ action: "merge", ids: [plain, secret], text: MERGED });
+    reopen();
+    await remove(merged);
+    reopen();
+    const ask = async (a: Record<string, unknown>): Promise<Record<string, unknown>> => sc(await s.call("remember", { remove: a }))["remove"] as Record<string, unknown>;
+    const no = await ask({ id: secret });
+    expect(no["reason"]).toBe("not-shown");
+    expect(String(no["detail"])).toContain("don't open or describe it");
+    expect(String(no["detail"])).not.toMatch(/Recall it|tell the person which/);
+    // The way it gives works, and nothing was named on it.
+    await s.call("recall", { handle: "deleted" });
+    expect(await ask({ id: merged })).toMatchObject({ ok: true, reason: "already-held" });
+    const yes = await ask({ id: secret });
+    expect(yes).toMatchObject({ ok: true, reason: "held" });
+    expect(JSON.stringify(yes)).not.toMatch(/selling|Bram|"title"/);
+  });
+
+  test("a joined copy of one not named: one hold, one undo, and no title if it is ever listed alone", async () => {
+    const store = s.counterpart.store;
+    const body = "Ottoline is selling the kiln in May.";
+    const [main, copy] = [store.put({ type: "memory", kind: "fact", body }), store.put({ type: "memory", kind: "fact", body })];
+    store.archive(copy, "merged");
+    store.setMeta(`${JOIN_RECORD_PREFIX}${copy}`, JSON.stringify({ originalId: main, day: 1, reason: "identical-content-hash" }));
+    expect(holdForRemoval(store, main, { unnamed: true })).toMatchObject({ ok: true, copies: [copy] });
+    expect(heldList(store).map((h) => [h.id, h.title])).toEqual([[main, null]]);
+    expect(releaseHold(store, main)).toMatchObject({ ok: true, copies: [copy] });
+    expect(heldList(store)).toEqual([]);
+    // The memory alone brought back, as a version that doesn't know copies would: the copy is listed, still with no title.
+    holdForRemoval(store, main, { unnamed: true });
+    store.appendRemovalRecord({ memoryId: main, stage: "released", actor: "self", reason: "asked in chat" });
+    expect(heldList(store).map((h) => [h.id, h.title])).toEqual([[copy, null]]);
   });
 
   test("deleting one that isn't named names nothing beside it", async () => {

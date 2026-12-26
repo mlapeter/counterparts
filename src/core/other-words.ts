@@ -71,7 +71,7 @@ export function stillSaid(store: Store, id: string, taken: readonly string[], op
   const kind = (o: OtherWords): string => {
     if (o.how === "corrected" || o.how === "replaced") return o.how === "corrected" ? "corrected, and no longer shown" : "an earlier version, no longer shown";
     if (o.how === "earlier") return "an earlier version";
-    return o.how === "made-from" && writtenFrom(store, [o.id]).length > 1 ? "takes what came from other memories with it" : "";
+    return o.how === "made-from" && writtenFrom(store, [o.id]).length > 1 ? "deleting it also removes what came from other memories" : "";
   };
   const kinds = new Map<string, OtherWords[]>();
   for (const o of others) kinds.set(kind(o), [...(kinds.get(kind(o)) ?? []), o]);
