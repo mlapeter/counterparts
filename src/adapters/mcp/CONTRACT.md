@@ -465,6 +465,12 @@ actually wrote (chapter), the written self page or the version a write to it pro
     session (`mayBeMine`), an app never one from another folder; no Code-tab path and no
     write-up pointer; and with no project open (started in the home folder or above it) the
     `scope` tool and the meeting's folder question change nothing (`noProjectOpen`).
+    And a store this stdio server made by itself (an app that found it in a registry, no
+    `counterparts install`) is marked at its first open (`onboarding.ts#markServerMade`); the
+    first chat to wake on it while it holds no memory begins it (`beginServerMade`): the first
+    meeting is offered, on one day only, and the starter memories are planted. No mark, no
+    change: a store a hook, `init`, the remote door or an earlier build made still reads the
+    meeting `done`.
     (Measured 2026-10-01: that holds for the Code tab's OWN server, but the counterparts
     tools its model calls are Desktop's server's — guarantee 21.)
 19. **[M] Desktop binds PER CALL, and says when it guessed** (2026-09-30). Guarantee 10's

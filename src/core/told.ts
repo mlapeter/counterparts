@@ -17,7 +17,8 @@
  *
  * NEW STORES ONLY, for the plant. Called where a new store's starting state is
  * written and nowhere else: `counterparts install` (and `start-fresh`, which
- * re-uses it) on a store that call created (`cli/commands-install.ts`), and the
+ * re-uses it) on a store that call created (`cli/commands-install.ts`), the first
+ * chat on a store the stdio server made (`onboarding.ts#beginServerMade`), and the
  * hosted server when a person's store is created
  * (`hosted/src/tenants.ts#startNewStore`). An upgrade, a re-install over a store
  * that exists, `init`, and a store a hook opened never get them; and a store

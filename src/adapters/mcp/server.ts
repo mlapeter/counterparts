@@ -120,7 +120,9 @@ import {
   addressMemory,
   answerIds,
   answerText,
+  beginServerMade,
   meetAlreadyKept,
+  newMemoryLine,
   nameAnswerText,
   sameAnswerKept,
   finishText,
@@ -4875,6 +4877,14 @@ export class McpServer {
     const lc = this.lifecycle();
     const store = this.counterpart.store;
     const now = this.nowFn();
+    // THE FIRST CHAT ON A STORE THE STDIO SERVER MADE (2026-12-26): begun here, before anything reads it.
+    if (!night) {
+      try {
+        beginServerMade(store);
+      } catch {
+        /* no offer, never no wake */
+      }
+    }
     // WHO READS THIS WAKE (the putty's review, 2026-11-13): the host's word
     // (`CLAUDE_CODE_SESSION_ATTENDED`) when it gives one; with none, a chat a
     // person opened, since this tool is only a chat host's. Not attended, the
@@ -4913,7 +4923,10 @@ export class McpServer {
     const budget = ownFolder ? (wakeShown(store)?.ceiling ?? set ?? CLAUDE_CODE_BUDGET_BYTES) : set;
     let woke = lc.composeWake(composeInput, budget, () => [lc.onboardingMarker(input)]);
     if (ownFolder && woke.reason !== "absent" && woke.shape?.assembled !== true) woke = { ...woke, text: LOCAL_APP_NO_BRIEFING, tagged: false };
-    const wokeText = ownFolder && woke.reason === "absent" ? woke.text.replace(BOOTSTRAP, () => LOCAL_APP_NO_BRIEFING) : woke.text;
+    // Said in the lead of a chat on a store the stdio server made, until a memory is in it; then no other line says so.
+    const fresh = newMemoryLine(store);
+    const plainer = fresh !== null ? "" : ownFolder ? LOCAL_APP_NO_BRIEFING : BOOTSTRAP;
+    const wokeText = woke.reason === "absent" ? woke.text.replace(BOOTSTRAP, () => plainer) : woke.text;
     const stillOpenShown = (): void => lc.noteStillOpenShownFor(input, woke);
     const cardsShown = (): void => lc.noteStartCardsFor(input, woke);
     if (defer) commits.push(stillOpenShown, cardsShown);
@@ -4952,7 +4965,7 @@ export class McpServer {
     const head = `Counterparts session for this chat: ${input.sessionId}. Pass session: ${input.sessionId} on session_end, chapter, dream and reflect in this chat.`;
     // Or, when the wake has no head tag, as one tag in front of it (`tagLead`).
     const tags = tagLead(woke.tags ?? [lc.onboardingMarker(input)], woke.text, woke.tagged === true);
-    const lead = [lc.nowLine(), ...(ONE_TAG_LINE ? [] : [tags.trimEnd()]), ...told.map((r) => plainContextLine(r))].join("\n");
+    const lead = [lc.nowLine(), ...(fresh === null ? [] : [fresh]), ...(ONE_TAG_LINE ? [] : [tags.trimEnd()]), ...told.map((r) => plainContextLine(r))].join("\n");
     // THE FIRST MEETING'S LINE (2026-10-11): the same offer, or the second
     // session's memory, a Claude Code session start carries. A tool result is
     // certain delivery, so it is committed here.
