@@ -177,7 +177,7 @@ const PLAN_DROPPED_NOTE =
 
 /** The date a later update left on the memory it revises (2026-12-26, `carryFacts`): said, with how to keep it. A day, month, range or year. */
 const dateDroppedNote = (was: string): string =>
-  `This is a later update, so the earlier memory's date (${was}) was not carried over. If this happened then too, send it again with updates: this memory's id, how: "corrected" and occurredOn: "${was}", reworded a little (the same text counts as already stored).`;
+  `This is a later update, so the earlier memory's date (${was}) was not carried over. If it does have a date, send it again with updates: this memory's id, how: "corrected" and occurredOn: "${was}", or the day it did happen.`;
 
 /** A one-off reminder still ahead, spent by `unresolved: false` (2026-11-19): said loudly, so a wrong drop can be put back. */
 function droppedAheadNote(date: string, remind: "plain" | "quiet", alsoClosed: boolean): string {
@@ -1245,7 +1245,7 @@ export function noneEndedEcho(deposit: DepositResult, ended: NoneEnded): Record<
     out.push({ field: "recurring", was: ended.recurring, note: `The ${ended.recurring} repeat ended. To keep it, send recurring: "${ended.recurring}" with this memory's id.` });
   }
   if (ended.occurredOn !== undefined) {
-    out.push({ field: "occurredOn", was: ended.occurredOn, note: `When it happened (${ended.occurredOn}) was not carried over. To keep it, send occurredOn: "${ended.occurredOn}" with this memory's id.` });
+    out.push({ field: "occurredOn", was: ended.occurredOn, note: `When it happened (${ended.occurredOn}) was not carried over. To keep it, send it again with updates: this memory's id, how: "corrected" and occurredOn: "${ended.occurredOn}".` });
   }
   return { ended: out };
 }

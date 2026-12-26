@@ -602,6 +602,8 @@ export interface DepositFacts {
   /** The revised memory's `occurredOn`, not carried onto an update told on a
    *  later day (2026-12-26, `counterpart-deposit.ts#carryFacts`). Absent otherwise. */
   readonly dateDropped?: string;
+  /** The memory that holds that date, or the one an undated memory revised here had left it on; and whether `done` was carried, not sent. */
+  readonly dateLeft?: { readonly on: string; readonly doneCarried: boolean };
 }
 
 export interface DepositContext {

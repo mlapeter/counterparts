@@ -197,7 +197,7 @@ import type { ContradictionRow, RecallRow, SameLink } from "../../core/store/ind
 import { addDays, daysBetween, localDate, localTime, occurrenceBetween, parseCalendarDate, readableMonth, readableRecurrence } from "../../core/time.js";
 import type { Recurrence } from "../../core/time.js";
 import { updatedDay } from "../../core/updated.js";
-import { holdsUntilOf, UNBOUND_SESSION } from "../../core/types.js";
+import { dateLeftOnOf, holdsUntilOf, UNBOUND_SESSION } from "../../core/types.js";
 import { holdsMayHaveEnded } from "../../core/close-hint.js";
 import { holdsUntilDate } from "../../core/remember/proposals.js";
 import {
@@ -508,6 +508,8 @@ export interface EarlierVersion {
   /** Its title, or the start of its words. */
   readonly text: string;
   readonly learned: string | null;
+  /** When it happened (or was planned for), when the memory it is under has another date or none (2026-12-26). */
+  readonly happened?: { readonly on: string; readonly word: string };
   /** When it stopped being current, `YYYY-MM-DD` in the store's zone. */
   readonly changed: string | null;
   /** A separate memory (a `changed` pair) has an id to open; an in-place version has none. */
@@ -2254,6 +2256,9 @@ function factItem(
       changed: v.archived_at > 0 ? localDate(v.archived_at, zone) : null,
     });
   }
+  // When an earlier one happened, where this one's own line doesn't already say it.
+  const happenedThen = (o: { occurred_on?: string | null; status?: string | null }): Pick<EarlierVersion, "happened"> =>
+    (o.occurred_on ?? null) === null || o.occurred_on === row.occurred_on ? {} : { happened: { on: o.occurred_on as string, word: happenedWord(o.status ?? null) } };
   let corrected = 0;
   const wrong: (CorrectedVersion & { reached: number })[] = [];
   const asked = new Set(tokens);
@@ -2269,6 +2274,7 @@ function factItem(
       earlier.push({
         text: plainLine(o.title ?? o.body, 60),
         learned: o.learned_on.length > 0 ? o.learned_on : null,
+        ...(isFoldPair(p) ? {} : happenedThen(o)),
         changed: localDate(p.updated_at, zone),
         id: p.over,
         ...(isFoldPair(p) ? { folded: true as const } : {}),
@@ -2295,6 +2301,15 @@ function factItem(
     } else if (p.state === "unsettled" && p.a === c.id) {
       const b = store.row(p.b);
       if (b !== undefined && b.archived === 0 && b.superseded_by === null && canName(p.b)) standing.push(`unsettled — may be out of date, see ${p.b}`);
+    }
+  }
+  // THE DATE A LATER UPDATE LEFT BEHIND (2026-12-26): updated twice, the memory that holds it is no longer one of the
+  // pairs above, so it is read by the id the update kept.
+  const dated = row.occurred_on !== null ? null : safe(() => dateLeftOnOf(store.row(c.id) ?? { meta: null }), null);
+  if (dated !== null && canName(dated) && !earlier.some((e) => e.id === dated)) {
+    const o = safe(() => store.row(dated), undefined);
+    if (o !== undefined && o.body.length > 0 && o.occurred_on !== null) {
+      earlier.push({ text: plainLine(o.title ?? o.body, 60), learned: o.learned_on.length > 0 ? o.learned_on : null, ...happenedThen(o), changed: null, id: dated });
     }
   }
   // "now" names the END of the chain, the memory recall's standing, a write's
@@ -2575,7 +2590,8 @@ function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: nu
     out.push(`   learned ${m.learned === null ? "date unknown" : `${shortDate(m.learned, today)}${at}`}${by}${where}${who}${updated} · ${standing}${extra}`);
   }
   for (const e of m.earlier) {
-    const learned = e.learned === null ? "" : ` (learned ${shortDate(e.learned, today)})`;
+    const dates = [...(e.happened === undefined ? [] : [`${e.happened.word} ${shortDateWithWeekday(e.happened.on, today)}`]), ...(e.learned === null ? [] : [`learned ${shortDate(e.learned, today)}`])];
+    const learned = dates.length === 0 ? "" : ` (${dates.join(", ")})`;
     // A fold's part was gathered, not replaced: `part: …, folded in <date>`.
     const changed = e.changed === null ? "" : `, ${e.folded === true ? "folded in" : "changed"} ${shortDate(e.changed, today)}`;
     out.push(`   ${e.folded === true ? "part" : "earlier"}: "${e.text}"${learned}${changed}${e.id === undefined ? "" : ` · ${e.id}`}`);

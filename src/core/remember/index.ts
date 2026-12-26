@@ -47,6 +47,7 @@ export {
   AUTHOR_DIMENSIONS,
   DRAFT_FIELDS,
   NO_GATE,
+  contentHashOf,
   intake,
   markCovered,
   prepareProposal,
