@@ -175,9 +175,9 @@ describe("WK-feel: claude.ai's and ChatGPT's wake ask for feelings", () => {
     const shas = Object.fromEntries(Object.entries(got).map(([k, v]) => [k, sha(v)]));
     assert.deepEqual(shas, MASTER_WAKES);
     assert.equal(sha(toolDefinitions("claude-ai")), "62fbe060b59bbdba"); // #1160: +62 B, `onRequest` on a set-down line, both doors, nothing else (was 795cde5cdb45e84c)
-    assert.equal(sha(toolDefinitions("claude-code")), "bf11a3e63f07b9e0"); // #1160: +62 B, `onRequest` on a set-down line, both doors, nothing else (was c1ba45ccc6b9b3e6)
-    assert.equal(sha(toolDefinitions("claude-desktop")), "43972ee52bab5aed"); // #1160: +62 B, `onRequest` on a set-down line, both doors, nothing else (was 6fd75e5c5a1e3730)
-    assert.equal(sha(toolDefinitions("codex")), "bf11a3e63f07b9e0"); // #1160: +62 B, `onRequest` on a set-down line, both doors, nothing else (was c1ba45ccc6b9b3e6)
+    assert.equal(sha(toolDefinitions("claude-code")), "971156caa00c7e03"); // 2026-12-26: recall's time claim says a time still to come hides no topic, nothing else (was bf11a3e63f07b9e0)
+    assert.equal(sha(toolDefinitions("claude-desktop")), "9434e76c8359576e"); // 2026-12-26: recall's time claim says a time still to come hides no topic, nothing else (was 43972ee52bab5aed)
+    assert.equal(sha(toolDefinitions("codex")), "971156caa00c7e03"); // 2026-12-26: recall's time claim says a time still to come hides no topic, nothing else (was bf11a3e63f07b9e0)
     assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "99fa6b20c1bbb43d"); // #1076: remember's updates say leaving out feelings carries them (was 90880a444f499f2b)
   });
 
