@@ -31,7 +31,7 @@ import { HANDOFF_META_SCOPE, handoffAuthorship, handoffTitle, isHandoffDoc, sess
 import { belowReach, strength } from "../../core/physics/index.js";
 import type { MemoryPhysics } from "../../core/types.js";
 import { headOf, isSelfPage, standingOf } from "../../core/recall/index.js";
-import { RECURRING_META, remindersWas } from "../../core/prospective/index.js";
+import { RECURRING_META, datesWas } from "../../core/prospective/index.js";
 import type { ReminderWas } from "../../core/prospective/index.js";
 import { earlierHandoffOf, stemTerm } from "../../core/store/index.js";
 import type { ProseDoc } from "../../core/store/index.js";
@@ -1039,7 +1039,7 @@ function handoffVersions(store: Counterpart["store"], id: string, of: string | n
   }
 }
 
-/** How a date a memory no longer has came off it (`core/prospective`'s `REMINDER_WAS_META`), after "its date was 2026-04-20: ". */
+/** How a date a memory no longer has came off it (`core/prospective`'s `DATE_WAS_META`), after "its date was 2026-04-20: ". */
 const DATE_WAS_WORDS: Readonly<Record<ReminderWas["how"], string>> = {
   carried: "carried on",
   moved: "moved to another date",
@@ -1060,7 +1060,7 @@ function withDateWas(store: Counterpart["store"], id: string, field: { standing?
     const row = store.row(id);
     if (row === undefined || row.type !== "memory") return field;
     const meta = store.readProse(id).meta;
-    const had = remindersWas(meta).filter((w) => w.date !== row.event_date);
+    const had = datesWas(meta).filter((w) => w.date !== row.event_date);
     if (had.length === 0) return field;
     const denied = new Set(store.deniedIds());
     const rule = row.event_date === null && typeof meta[RECURRING_META] === "string" ? `, repeating ${meta[RECURRING_META]}` : "";

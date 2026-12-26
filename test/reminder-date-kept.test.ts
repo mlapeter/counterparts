@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { DEFAULT_RETENTION_DAYS } from "../src/core/store/operational.js";
-import { remindersWas } from "../src/core/prospective/index.js";
+import { datesWas } from "../src/core/prospective/index.js";
 
 let dir: string;
 let clock = 0;
@@ -145,11 +145,11 @@ describe("a reminder's date, after it leaves the memory", () => {
     const later = await remember({ title: "Canoe, by the ranger", text: "The ranger takes the green canoe back to the boathouse for us." });
     const settled = counterpart.settleContradiction({ over: old, holds: later, how: "changed", actor: "owner" });
     expect(settled.ok).toBe(true);
-    expect(remindersWas(counterpart.store.readProse(old).meta)).toEqual([{ date: "2026-11-20", how: "carried", by: later }]);
+    expect(datesWas(counterpart.store.readProse(old).meta)).toEqual([{ date: "2026-11-20", how: "carried", by: later }]);
     const undone = counterpart.undoContradiction({ pair: settled.ok ? settled.pair : "", actor: "owner" });
     expect(undone.ok).toBe(true);
     expect(counterpart.store.row(old)?.event_date).toBe("2026-11-20");
-    expect(remindersWas(counterpart.store.readProse(old).meta)).toEqual([]);
+    expect(datesWas(counterpart.store.readProse(old).meta)).toEqual([]);
     expect((await read(old)).standing ?? "").not.toContain("its date was");
   });
 });

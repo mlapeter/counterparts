@@ -281,7 +281,7 @@ export const DATE_MOVED_TO_META = "reminderMovedTo";
  *   cancelled  taken off, with nothing in its place
  *   done       it was done, or closed
  */
-export const REMINDER_WAS_META = "reminderWas";
+export const DATE_WAS_META = "reminderWas";
 
 export type ReminderEnd = "carried" | "moved" | "left" | "cancelled" | "done";
 
@@ -295,8 +295,8 @@ export interface ReminderWas {
 const REMINDER_ENDS: ReadonlySet<unknown> = new Set<ReminderEnd>(["carried", "moved", "left", "cancelled", "done"]);
 
 /** The dates a memory had, oldest first. Anything that is not one is passed over. */
-export function remindersWas(meta: Readonly<Record<string, unknown>>): ReminderWas[] {
-  const raw = meta[REMINDER_WAS_META];
+export function datesWas(meta: Readonly<Record<string, unknown>>): ReminderWas[] {
+  const raw = meta[DATE_WAS_META];
   if (!Array.isArray(raw)) return [];
   return raw.filter((r): r is ReminderWas => {
     const w = r as Partial<ReminderWas> | null;
@@ -305,22 +305,22 @@ export function remindersWas(meta: Readonly<Record<string, unknown>>): ReminderW
 }
 
 /** The meta a clear writes with it: `id`'s date as it stands, added to what it had. Nothing for an undated or unreadable one. */
-export function reminderWasPatch(store: Pick<Store, "row" | "readProse">, id: string, how: ReminderEnd, by: string): Record<string, unknown> {
+export function dateWasPatch(store: Pick<Store, "row" | "readProse">, id: string, how: ReminderEnd, by: string): Record<string, unknown> {
   try {
     const date = store.row(id)?.event_date ?? null;
     if (date === null) return {};
-    return { [REMINDER_WAS_META]: [...remindersWas(store.readProse(id).meta), { date, how, by }] };
+    return { [DATE_WAS_META]: [...datesWas(store.readProse(id).meta), { date, how, by }] };
   } catch {
     return {};
   }
 }
 
 /** The meta an undo writes as it puts `date` back: the newest record of it goes. */
-export function reminderBackPatch(store: Pick<Store, "readProse">, id: string, date: string): Record<string, unknown> {
+export function dateBackPatch(store: Pick<Store, "readProse">, id: string, date: string): Record<string, unknown> {
   try {
-    const had = remindersWas(store.readProse(id).meta);
+    const had = datesWas(store.readProse(id).meta);
     if (had.at(-1)?.date !== date) return {};
-    return { [REMINDER_WAS_META]: had.length === 1 ? null : had.slice(0, -1) };
+    return { [DATE_WAS_META]: had.length === 1 ? null : had.slice(0, -1) };
   } catch {
     return {};
   }
