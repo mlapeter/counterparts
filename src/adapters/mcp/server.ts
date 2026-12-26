@@ -5397,9 +5397,13 @@ export class McpServer {
     const removedIds = new Set<string>();
     for (const row of store.removalRecord()) {
       if (row.stage !== "complete") continue;
+      const removed = store.row(row.memory_id);
+      // Counted with the handoff it was an earlier version of, when that went too.
+      const of = removed === undefined ? null : earlierHandoffOf(removed);
+      if (of !== null && denied.has(of)) continue;
       removedIds.add(row.memory_id);
       dates.add(localDate(row.at, store.zone()));
-      const kind = store.row(row.memory_id)?.kind ?? "unknown";
+      const kind = removed?.kind ?? "unknown";
       removedKinds[kind] = (removedKinds[kind] ?? 0) + 1;
     }
 

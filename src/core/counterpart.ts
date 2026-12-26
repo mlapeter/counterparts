@@ -231,7 +231,7 @@ import { acceptsReflectedFeeling, keepCore, ownerNames, retireCore } from "./sle
 import { DAYS_END_JOURNAL_SHARE, MERGE_DEPTH, WRITER_JOURNAL_CHARS, WRITER_JOURNAL_SHARE, daySummaries, isOfDay, journalBlockChars } from "./self/writer.js";
 import { chapterSummaries } from "./self/summaries.js";
 import { claimKey, cutSentences, pageClaims } from "./self/page.js";
-import { carryHandoffMentions, MENTION_CUT_BODY, MENTION_CUT_REASON, MENTION_CUT_REVISE_REASON, NO_MENTIONS, dropMentions, holdsKey, findMentions, markMentions, pendingKeys, pendingMentions, readMentionItems, recordMentions, shownBody } from "./self/mentions.js";
+import { carryHandoffMentions, MENTION_CUT_BODY, MENTION_CUT_REASON, MENTION_CUT_REVISE_REASON, NO_MENTIONS, dropMentions, holdsKey, findMentions, markMentions, pendingKeys, pendingMentions, readMentionItems, recheckEarlierHandoffs, recordMentions, shownBody } from "./self/mentions.js";
 import type { DayTold, MentionItem, Mentions, PendingKeys } from "./self/mentions.js";
 import { TITLE_CUT_REASON, TITLE_RESTORE_REASON, isChapterRow, memoryTitleOf, readTitleCuts, rowsQuotingTitle, titleBeforeCut, titleCutRows, writeTitleCuts } from "./self/deleted-titles.js";
 import { setDownNote } from "./self/set-down.js";
@@ -3230,6 +3230,7 @@ export class Counterpart {
     if (this.observer) return out;
     try {
       const want = opts.ids === undefined ? null : new Set(opts.ids);
+      if (opts.night) recheckEarlierHandoffs(this.store, this.nowFn());
       const pending = pendingMentions(this.store).filter((i) => want === null || want.has(i.id));
       if (pending.length === 0) return out;
       // Looked for again while the words are there (a hold's window): the record only adds.

@@ -221,6 +221,12 @@ export type RemovalRefusal = Exclude<RemovalPlan["reason"], "ok">;
  */
 export { removalRefusal };
 
+/** Has this row been erased already? */
+function gone(store: Store, id: string): boolean {
+  const row = store.row(id);
+  return row === undefined || rowTombstoned(row);
+}
+
 /**
  * A memory's words for the erase: its prose, or — when it is on a HOLD, which
  * the deny-list refuses by name — the same prose read through the hold
@@ -759,7 +765,7 @@ export function planRemoval(
   }
 
   const versions = store.versions(targetId);
-  const earlier = store.earlierHandoffs(targetId).length;
+  const earlier = store.earlierHandoffs(targetId).filter((e) => !gone(store, e.id)).length;
   const edges = store.edgesFrom(targetId);
   const prospective = store.prospectiveFor(targetId);
   // Read WITH the rest (§16 G13): the buffer is searched for this memory's span
@@ -1013,12 +1019,13 @@ export function ownerRemoval(
   // A HANDOFF'S EARLIER VERSIONS GO WITH IT (2026-12-26): each is an entry of
   // its own, so each gets its own record and chase; the log and the index are
   // cleared once, below, for all of them.
-  const earlier = store.earlierHandoffs(request.targetId);
+  // And any whose handoff an older build erased alone: its words go now.
+  const earlier = store.earlierHandoffs().filter((e) => (e.of === request.targetId || gone(store, e.of)) && !gone(store, e.id));
   let earlierGone = 0;
   for (const e of earlier) {
     try {
       const record = (stage: RemovalNote["stage"]): void => {
-        store.appendRemovalRecord({ memoryId: e.id, stage, actor: request.actor, reason: `${request.reason} [with ${request.targetId}]` });
+        store.appendRemovalRecord({ memoryId: e.id, stage, actor: request.actor, reason: `${request.reason} [with ${e.of}]` });
       };
       record("dark");
       chaseRemoved(store, e.id, request.actor);

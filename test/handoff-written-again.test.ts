@@ -12,16 +12,22 @@
  * Hermetic (CLAUDE.md): a fresh temp dir per test, removed in `afterEach`.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { exportStore } from "../src/adapters/cli/export.js";
 import { ownerRemoval, planRemoval, sweepHeldRemovals } from "../src/adapters/cli/removal.js";
+import { renderBrowse, sourceOf } from "../src/adapters/dashboard/index.js";
+import type { DashboardSource } from "../src/adapters/dashboard/index.js";
+import { healthView, memoryDetail, memoryListView, memoryWords, overviewView } from "../src/adapters/dashboard/web/views.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
+import { MENTIONS_KEY } from "../src/core/self/mentions.js";
 import { WAKE_SHAPE_KEY } from "../src/core/self/tunables.js";
 import { DEFAULT_RETENTION_DAYS } from "../src/core/store/operational.js";
 import { REMOVAL_HOLD_MS } from "../src/core/store/index.js";
+import { chaseRemoved } from "../src/core/store/owner-op-seam.js";
 
 const SCOPE = "/work/boat-shed";
 const FIRST = "Next: sand the hull of the blue skiff, then varnish the oars.";
@@ -40,6 +46,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const c of readers.splice(0)) c.close();
+  for (const o of outs.splice(0)) rmSync(o, { recursive: true, force: true });
   cp.close();
   rmSync(dir, { recursive: true, force: true });
 });
@@ -61,6 +69,15 @@ async function read(s: McpServer, id: string): Promise<Read | undefined> {
 }
 /** The id a read's standing names as the version before it. */
 const before = (r: Read | undefined): string | undefined => /the version before this one: (sch_\w+)/.exec(r?.standing ?? "")?.[1];
+
+/** The store as the dashboard opens it. */
+const readers: Counterpart[] = [];
+const outs: string[] = [];
+function dash(): DashboardSource {
+  const c = Counterpart.open({ dir, observer: true, now: () => clock, timeZone: "UTC" });
+  readers.push(c);
+  return sourceOf(c);
+}
 
 /** The wake the next session here starts with. */
 function wakeText(): string {
@@ -239,4 +256,128 @@ describe("a delete reaches the earlier versions", () => {
     gone(id);
     expect(cp.store.row(first)?.body).toBe("");
   });
+
+  /** Everything the dashboard, the console and the readable export say, and one id opened. */
+  function doors(ids: readonly string[]): { lists: string; opened: string[]; files: string } {
+    const src = dash();
+    const target = mkdtempSync(join(tmpdir(), "counterparts-handoff-out-"));
+    outs.push(target);
+    expect(exportStore(cp.store, { target, plaintext: true, markdown: true, versions: true }).ok).toBe(true);
+    const files = readdirSync(target, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => readFileSync(join(f.parentPath, f.name), "utf8")).join("\n");
+    return {
+      lists: JSON.stringify([memoryListView(src, { state: "archived" }), memoryListView(src, { state: "all" }), overviewView(src), healthView(src)]) + renderBrowse(src, { archived: true }),
+      opened: ids.map((id) => JSON.stringify(memoryDetail(src, id)) + JSON.stringify(memoryWords(src, id)) + renderBrowse(src, { id })),
+      files,
+    };
+  }
+
+  test("through its hold, no door says a word of an earlier version; undone, each opens again by its id", async () => {
+    const s = as("sess_skiff");
+    const id = String((await handoff(s, FIRST))["id"]);
+    await handoff(s, SECOND);
+    await handoff(s, THIRD);
+    const kept = cp.store.earlierHandoffs(id).map((e) => e.id);
+    const WORDS = [FIRST, SECOND, THIRD];
+    const shown = doors(kept);
+    expect(shown.opened[0]).toContain(SECOND);
+    expect(shown.opened[1]).toContain(FIRST);
+    for (const w of [FIRST, SECOND]) expect(shown.files).toContain(w);
+
+    await s.call("recall", { ids: [id] });
+    await s.call("remember", { remove: { id } });
+    const held = doors([id, ...kept]);
+    for (const w of WORDS) for (const said of [held.lists, held.files, ...held.opened]) expect(said).not.toContain(w);
+    for (const o of held.opened) expect(o).toContain("deleted in chat");
+    // Hidden is not a change that waits: the wake composed after it is current.
+    cp.rebrief({ budgetBytes: 12_000, at: cp.store.today() });
+    expect(cp.wakeIsBehind()).toBe(false);
+
+    await s.call("remember", { remove: { id, undo: true } });
+    expect((doors(kept)).opened[1]).toContain(FIRST);
+  });
+
+  test("however often it is rewritten, it adds nothing to a put-away list or count; erased, it is one removal", async () => {
+    const s = as("sess_skiff");
+    const id = String((await handoff(s, FIRST))["id"]);
+    const count = (): unknown => {
+      const src = dash();
+      const l = memoryListView(src, { state: "archived" });
+      return [l, overviewView(src).tiles, healthView(src).archive.total];
+    };
+    const before = count();
+    for (let i = 0; i < 12; i++) await handoff(s, `Coat ${String(i)} is on the oars; the next coat goes on tomorrow.`);
+    expect(count()).toEqual(before);
+    const [alone, ...kept] = cp.store.earlierHandoffs(id).map((e) => e.id) as [string, ...string[]];
+    // One the owner removes by itself is a removal of its own, while its handoff stands.
+    ownerRemoval(cp.store, { targetId: alone, actor: "owner", reason: "asked", requestedAt: clock });
+    const removed = (): string[] => healthView(dash()).archive.reasons.find((r) => r.reason === "removed-by-owner")?.items.map((i) => i.id) ?? [];
+    expect(removed()).toEqual([alone]);
+    ownerRemoval(cp.store, { targetId: id, actor: "owner", reason: "asked", requestedAt: clock });
+    expect(removed()).toEqual([id]);
+    expect(kept.every((k) => cp.store.row(k)?.body === "" && cp.store.row(k)?.meta === JSON.stringify({ earlierOf: id }))).toBe(true);
+    expect(((await as("sess_any").call("status", {})).structuredContent["removed"] as { count: number }).count).toBe(1);
+    expect(memoryListView(dash(), { state: "archived" }).total).toBe(1);
+  });
+
+  test("an older build cut only the live handoff and settled: the next night cuts the earlier one too", async () => {
+    const s = as("sess_skiff");
+    const w = await mentioned(s);
+    await handoff(s, `${w.cite} The hull is sanded.`);
+    const kept = cp.store.earlierHandoffs(w.id)[0]?.id as string;
+    await s.call("recall", { ids: [w.mem] });
+    await s.call("remember", { remove: { id: w.mem } });
+    clock += REMOVAL_HOLD_MS + 60_000;
+    sweepHeldRemovals(cp.store, { now: clock });
+    // What that build leaves: the live one cut, the item settled, no word of the earlier one in it.
+    cp.store.revise(w.id, { body: "The hull is sanded.", reason: "mention-cut" });
+    const items = JSON.parse(cp.store.getMeta(MENTIONS_KEY) ?? "[]") as { handoffs: Record<string, string[]>; settledAt: number | null }[];
+    for (const i of items) {
+      delete i.handoffs[kept];
+      i.settledAt = clock;
+    }
+    cp.store.setMeta(MENTIONS_KEY, JSON.stringify(items));
+    expect(cp.store.readProse(kept).body).toContain("Oriel");
+    clock += 86_400_000;
+    expect(cp.cutMentions({ by: "session", night: true })).toMatchObject({ handoffs: 1, settled: 1 });
+    expect(cp.store.readProse(kept).body).toBe("Then sand the hull.");
+    // And no night after it has anything to do.
+    expect(cp.cutMentions({ by: "session", night: true }).items).toBe(0);
+  });
+
+  test("an older build erased a handoff alone: its earlier versions are hidden, and the next erase takes them", async () => {
+    const s = as("sess_skiff");
+    const id = String((await handoff(s, FIRST))["id"]);
+    await handoff(s, SECOND);
+    const kept = cp.store.earlierHandoffs(id)[0]?.id as string;
+    cp.store.appendRemovalRecord({ memoryId: id, stage: "dark", actor: "owner", reason: "asked" });
+    chaseRemoved(cp.store, id, "owner");
+    expect(cp.store.row(kept)?.body).toBe(FIRST);
+    expect(await read(s, kept)).toBeUndefined();
+    const other = String((await s.call("remember", { text: "The boat shed key hangs behind the door.", title: "Shed key" })).structuredContent["id"]);
+    ownerRemoval(cp.store, { targetId: other, actor: "owner", reason: "asked", requestedAt: clock });
+    expect(cp.store.row(kept)?.body).toBe("");
+  });
+});
+
+test("two processes on one session's handoff: the words the second replaces are the first's, and both are kept", async () => {
+  const s = as("sess_skiff");
+  const id = String((await handoff(s, FIRST))["id"]);
+  const other = Counterpart.open({ dir, now: () => clock, timeZone: "UTC" });
+  try {
+    const real = cp.store.reviseKeeping.bind(cp.store);
+    let raced = false;
+    cp.store.reviseKeeping = (...a) => {
+      if (!raced) {
+        raced = true;
+        expect(other.writeHandoff(SECOND, { scope: SCOPE, session: "sess_skiff" }).written).toBe(true);
+      }
+      return real(...a);
+    };
+    await handoff(s, THIRD);
+    expect(raced).toBe(true);
+  } finally {
+    other.close();
+  }
+  expect(cp.store.readProse(id).body).toBe(THIRD);
+  expect(cp.store.earlierHandoffs(id).map((e) => cp.store.readProse(e.id).body)).toEqual([SECOND, FIRST]);
 });

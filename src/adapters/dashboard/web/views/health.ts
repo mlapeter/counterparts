@@ -454,11 +454,18 @@ export function healthView(src: DashboardSource): HealthView {
   // removal by the owner, and a released one is back. They stay in `removals`
   // above, under their own words; a hold the sweep finished is `complete` here.
   const removedLatest = new Map<string, (typeof removals)[number]>();
-  for (const r of removals) if (REMOVAL_STAGES.has(r.stage)) removedLatest.set(r.id, r);
+  // An earlier version that went with its handoff is no row of its own; one removed alone is.
+  const denied = new Set(store.deniedIds());
+  const ofHandoff = (id: string): boolean => {
+    const row = store.row(id);
+    const of = row === undefined ? null : earlierHandoffOf(row);
+    return of !== null && denied.has(of);
+  };
+  for (const r of removals) if (REMOVAL_STAGES.has(r.stage) && !ofHandoff(r.id)) removedLatest.set(r.id, r);
   const removedIds = new Set<string>(removedLatest.keys());
   for (const id of store.list()) {
     const row = store.row(id);
-    if (row !== undefined && row.archived === 1 && row.archived_reason === REMOVED_BY_OWNER) removedIds.add(id);
+    if (row !== undefined && row.archived === 1 && row.archived_reason === REMOVED_BY_OWNER && !ofHandoff(id)) removedIds.add(id);
   }
   const reasons: HealthView["archive"]["reasons"] = [];
   type Item = HealthView["archive"]["reasons"][number]["items"][number];

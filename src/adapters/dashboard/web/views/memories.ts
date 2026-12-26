@@ -9,7 +9,7 @@
 import { CORE_EMOTIONS } from "../../../../core/feelings-wheel.js";
 import { TUNABLES as PHYSICS, band as bandOf, strength as strengthOf } from "../../../../core/physics/index.js";
 import { curveSinceDay, isEntityCard, isJournal, ownerNames } from "../../../../core/sleep/index.js";
-import { rowToPhysics } from "../../../../core/store/index.js";
+import { earlierHandoffOf, rowToPhysics } from "../../../../core/store/index.js";
 import type { Band, Kind, MemoryPhysics } from "../../../../core/types.js";
 import { NEVER, NONE } from "../../layout.js";
 import { BANDS, KINDS } from "../../registries.js";
@@ -524,6 +524,8 @@ export function memoryListView(
     const row = store.row(id);
     if (row === undefined || isJournal(row)) continue;
     if (row.archived !== 1 && denied.has(id)) continue;
+    // Part of its handoff, not a memory put away: read by its id.
+    if (earlierHandoffOf(row) !== null) continue;
     const isArchived = row.archived === 1;
     if (isArchived) archived += 1;
     else live += 1;

@@ -480,6 +480,35 @@ export function recordMentions(store: Store, id: string, m: Mentions, now: numbe
 }
 
 /**
+ * AN EARLIER VERSION AN OLDER BUILD PASSED OVER (2026-12-26). A build from
+ * before handoffs kept their earlier versions records and cuts a deleted
+ * memory's sentences in the live one alone, and settles the item. So the night
+ * looks again: an earlier version that holds a sentence the item recorded
+ * anywhere, or that names the memory's id, is a place of its own, and the item
+ * waits again. Only while the item is kept (`KEEP_MS`).
+ */
+export function recheckEarlierHandoffs(store: Store, now: number): void {
+  try {
+    const denied = new Set(store.deniedIds());
+    const earlier = store.earlierHandoffs().filter((e) => !denied.has(e.id));
+    if (earlier.length === 0) return;
+    for (const i of readMentionItems(store)) {
+      if (!denied.has(i.id)) continue;
+      const known = new Set([...i.page, ...i.days, ...[i.summaries, i.handoffs, i.chapters].flatMap((m) => Object.values(m).flat())]);
+      const handoffs = earlier.flatMap((e) => {
+        const prose = store.readProse(e.id);
+        const keys = keysIn(prose.body, (s) => known.has(claimKey(s)) || s.includes(i.id));
+        const scope = prose.meta[HANDOFF_META_SCOPE];
+        return keys.length === 0 ? [] : [{ id: e.id, scope: typeof scope === "string" ? scope : "", keys, of: e.of }];
+      });
+      if (handoffs.length > 0) recordMentions(store, i.id, { ...NO_MENTIONS, handoffs }, now);
+    }
+  } catch {
+    /* the night's cut goes on with what is recorded */
+  }
+}
+
+/**
  * WORDS MOVED TO A ROW OF THEIR OWN (a handoff written again): what waits to
  * be cut from `from` waits on `to` too, so a delete made before the rewrite
  * still reaches the words it named. Nothing waiting: nothing written.

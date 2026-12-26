@@ -779,10 +779,8 @@ export function expandHandle(
   // as an internal error. A memory a chat deleted (held) or the owner removed
   // reads as not-found here, as it does to every other reader.
   if (store.deniedIds().includes(id)) return { ...base, reason: "handle-unknown", memories: [], considered: 0 };
-  // AN EARLIER VERSION OF A DELETED HANDOFF is deleted with it (2026-12-26).
   const row = store.row(id);
   const earlierOf = row === undefined ? null : earlierHandoffOf(row);
-  if (earlierOf !== null && store.deniedIds().includes(earlierOf)) return { ...base, reason: "handle-unknown", memories: [], considered: 0 };
   const read = store.read(id);
   // THE SELF PAGE IS NOT EXPANDED HERE either (2026-09-18). It is excluded from
   // activation, so it never appears in a result to be followed up — and the one

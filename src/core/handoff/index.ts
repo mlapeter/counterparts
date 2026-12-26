@@ -1860,10 +1860,8 @@ export class Handoffs {
       } else {
         id = existing;
         const patch = { body: text, title: handoffTitle(scope), meta, reason: "handoff" };
-        const kept = this.earlierEntry(id, text);
-        if (kept === null) version = this.store.revise(id, patch);
         // `handoff-cleared`, a retired handoff's own reason: to an older version it is one.
-        else ({ version, earlier } = this.store.reviseKeeping(id, patch, kept, "handoff-cleared"));
+        ({ version, earlier } = this.store.reviseKeeping(existing, patch, () => this.earlierEntry(existing, text), "handoff-cleared"));
       }
     } catch (err) {
       const code = (err as { code?: string }).code;

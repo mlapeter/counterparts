@@ -6,6 +6,7 @@
  */
 import { band, sal, strength } from "../../../../core/physics/index.js";
 import { isJournal } from "../../../../core/sleep/index.js";
+import { earlierHandoffOf } from "../../../../core/store/index.js";
 import type { Band, Kind } from "../../../../core/types.js";
 import { NEVER, NONE } from "../../layout.js";
 import type { DashboardSource } from "../../source.js";
@@ -76,6 +77,8 @@ export function census(src: DashboardSource, opts: CensusOptions = {}): MemoryLi
     if (row.archived !== 1 && denied.has(id)) continue;
     // The journal is not a memory. See the file header.
     if (isJournal(row)) continue;
+    // Nor is a handoff's earlier version: it is part of the handoff, read by its id.
+    if (earlierHandoffOf(row) !== null) continue;
     try {
       const physics = store.physicsOf(id);
       const doc = store.readProse(id);
