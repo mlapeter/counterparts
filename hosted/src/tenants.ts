@@ -178,6 +178,12 @@ export interface TenantsOptions {
    */
   readonly sameLinks?: boolean;
   /**
+   * Loose lines (2026-12-23; `McpServerOptions.looseLines`): a small store's facts
+   * answer ends with the nearest memories it doesn't show, not as matches. Absent or
+   * false: off, every answer as it was (`HOSTED_LOOSE_LINES=1` turns them on).
+   */
+  readonly looseLines?: boolean;
+  /**
    * How long a chat's session stays live after its last boundary
    * (`McpServerOptions.sessionTtlMs`, 2026-11-16): a host that runs its own
    * nights hours after the evening (the living journal, ~03:00) names the
@@ -662,6 +668,7 @@ export class Tenants {
       ...(this.opts.shares === undefined ? {} : { shares: this.opts.shares }),
       ...(this.opts.sharesPerWeek === undefined ? {} : { sharesPerWeek: this.opts.sharesPerWeek }),
       sameLinks,
+      ...(this.opts.looseLines === true ? { looseLines: true } : {}),
       // Its wakes are the published bundle, which a write must not leave behind (`refresh.ts`).
       ...(budget === undefined ? { keepsWakeFresh: true } : {}),
       lifecycle: {

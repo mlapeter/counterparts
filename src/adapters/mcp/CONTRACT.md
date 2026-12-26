@@ -1075,6 +1075,17 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   from before the window and this tail go, before any excerpt is cut below 300
   (then excerpts 300 → 150 → 60 → 0; review of #544 — it went after the cut to 60 before). Only deliberate facts answers change — ambient footnotes and meaning mode
   do not. Size and wording are for Mike's review.
+- **[M]** **Loose lines** (2026-12-23, `facts-loose.ts`; off unless a host passes `looseLines`; lightly held). On
+  a store of at most `LOOSE_STORE_MAX` (30) live memories, starter ones apart, page 1 of a facts answer with no time
+  in the question ends with up to `LOOSE_LINES` (10) memories the page doesn't show, nearest to the question first,
+  under `LOOSE_LABEL`, which says they are not matches. Guarantees: (a) today's answer comes first, byte for byte,
+  dreams included, and the lines take only the room it leaves under 12,000 characters (`withLoose`, the last step, so
+  any filling of the page with matches goes before it); (b) a memory's words are whole or it is not listed, so a
+  condition on who may hear it is never cut off; (c) never a deleted, held, archived, corrected, replaced, folded or
+  disputed memory, a chapter's copy, a starter, another host's note about itself, or one from a folder that is off or
+  paused (`mayBeLoose`, the one place for that rule; an unreadable setting shuts every folder); (d) not in `ids`,
+  `matched`, the seen set or the `asked` records: neither listing nor quoting one credits it, opening it by id does.
+  The durable row carries a count, `loose`. The night's readers get none.
 - **[M]** `ids` / `handle` read a chapter address `epi_…#N` as that chapter
   (`self/chapter-address.ts#resolveChapter`): its words, `address`, and its `moments`.
 - **[M]** `ids` / `handle` read a dream's id `drm_…` or a reflection's `rfl_…` as a

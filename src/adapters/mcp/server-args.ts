@@ -74,6 +74,8 @@ export interface RecallRowFields {
   /** How long the recall took, ms (FD1 step 5, 2026-11-07): a question's mode
    *  answer (embedding left out), or an address's read. */
   readonly elapsedMs?: number;
+  /** How many loose lines a facts answer ended with (`facts-loose.ts`): not matches, so neither `shown` nor delivered. */
+  readonly loose?: number;
 }
 
 /**
