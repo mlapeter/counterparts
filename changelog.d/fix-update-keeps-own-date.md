@@ -3,3 +3,4 @@
   correction, or for a detail added the same day. Your AI is told which date was left out, and can send it again, or
   the right one, with the same words. Asked when something happened, recall now gives the date beside the earlier
   version. Memories already saved are not changed.
+  Going back to 0.4.12: it ignores what this version notes on a late detail, so there one can hide a reminder again.

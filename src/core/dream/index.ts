@@ -78,7 +78,7 @@ import {
 import type { AboutMark, AboutSetter, DreamChangeRow, DreamRow, DreamShownRow, FeelingInput, MemoryRow, MemoryStatus, ProseDoc, SaidBy, Store } from "../store/index.js";
 import { TUNABLES as PHYSICS } from "../physics/index.js";
 import { addDays, isDay } from "../time.js";
-import { livedOn } from "../types.js";
+import { dateLeftOnOf, DATE_LEFT_ON_META_KEY, DONE_CARRIED_META_KEY, doneCarried, livedOn } from "../types.js";
 import type { Kind } from "../types.js";
 import { NOTHING_CLOSED, namesClosed, nightFolder } from "./slices.js";
 import { DREAM_MARK, carriesDreamMark } from "./mark.js";
@@ -2280,6 +2280,9 @@ export class Dreams {
         const saidBy = saidByOf(best.r.said_by);
         const status = statusOf(best.r.status);
         const occurredOn = occurredOnOf(best.r.occurred_on);
+        // No date of its own: where a later update left it, the best source's first (2026-12-26).
+        const leftOn = occurredOn !== null ? null : ([best.r, ...rs].map(dateLeftOnOf).find((id) => id !== null) ?? null);
+        const left = leftOn === null ? {} : { [DATE_LEFT_ON_META_KEY]: leftOn, ...(doneCarried(best.r) ? { [DONE_CARRIED_META_KEY]: true } : {}) };
         const names = this.namesToKeep(rs, words.text, change.title, day);
         // FILED BY ITS ORIGINALS' FOLDERS (FS1, 2026-11-04), not the launching session's (`nightFolder`).
         const folder = nightFolder(this.store, rs, { about: about?.about ?? null, kind: best.r.kind as Kind });
@@ -2298,7 +2301,7 @@ export class Dreams {
             consolidated: best.p.legacy === true && best.p.consolidated,
           },
           ...(best.r.source !== null ? { source: best.r.source as never } : {}),
-          meta: { dream: dream.id, mergedFrom: ids, ...era },
+          meta: { dream: dream.id, mergedFrom: ids, ...era, ...left },
           origin: { ...(dream.session === null ? {} : { session: dream.session }), ...(folder === null ? {} : { scope: folder }), ref: `dream:${dream.id}` },
           ...(dream.model === null ? {} : { model: dream.model }),
           ...(about === null ? {} : { about: about.about, ...(about.aboutBy === null ? {} : { aboutBy: about.aboutBy }) }),

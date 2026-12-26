@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
 import { recordSession } from "../src/adapters/sessions.js";
+import { CODEX_HOST } from "../src/adapters/hosts.js";
 import { WAKE_SHAPE_KEY } from "../src/core/counterpart-wake-shape.js";
 
 type Payload = Record<string, unknown>;
@@ -201,6 +202,22 @@ for (const [door, write] of DOORS) {
       expect(await run("date", { occurredOn: "2026-12-13" })).toEqual([false, false, false]);
     });
 
+    test("a `done` sent for this time stands through a fix of its words: the reminder stays settled", async () => {
+      const s = server();
+      s.counterpart.store.setMeta(WAKE_SHAPE_KEY, "on");
+      at("2026-11-12T15:00:00Z");
+      const visit = await write(s, { text: "The dentist appointment went fine: a cleaning, no cavities.", title: "Dentist appointment went fine", occurredOn: "2026-11-10", saidBy: "owner", status: "done" });
+      at("2026-12-01T15:00:00Z");
+      const due = await write(s, { text: "Dentist appointment on Monday 14 December at nine, for the crown.", title: "Dentist appointment", eventDate: "2026-12-14", remind: "plain", saidBy: "owner", status: "planned" });
+      const listed = (): boolean => s.counterpart.wake(20_000, { date: "2026-12-14" }, { scope: "/proj/kiln" }).text.includes(due.id);
+      at("2026-12-14T17:00:00Z");
+      expect(listed()).toBe(true);
+      const done = await write(s, { text: "The dentist appointment went fine: the crown is on.", updates: visit.id, status: "done" });
+      expect(listed()).toBe(false);
+      await write(s, { text: "The dentist appointment went fine: Rosa put the crown on.", updates: done.id, how: "corrected" });
+      expect(listed()).toBe(false);
+    });
+
     test("recall still says when the earlier one happened, after one later detail and after two", async () => {
       const s = server();
       for (const text of ["Ana grows tomatoes on the balcony.", "The library card runs out in spring.", "Ben prefers the early train.", "The bike has a slow puncture.", "The piano was tuned by Lena."]) await write(s, { text });
@@ -250,12 +267,46 @@ for (const [door, write] of DOORS) {
       expect((none.reply["ended"] as Payload[]).map((e) => e["note"])).toEqual([
         `When it happened (2026-12-01) was not carried over. To keep it, send it again with updates: this memory's id, how: "corrected" and occurredOn: "2026-12-01".`,
       ]);
+      // Naming an earlier version instead would leave two that hold.
+      expect((await raw({ ...FIXED, updates: moved.id, how: "corrected", occurredOn: "2026-11-30" }))["reason"]).toBe("duplicate-content");
       const back = await write(s, { ...FIXED, updates: none.id, how: "corrected", occurredOn: "2026-12-01" });
       expect(on(s, back.id)).toBe("2026-12-01");
       expect((await raw({ ...FIXED, updates: none.id, how: "corrected", occurredOn: "2026-12-01" }))["reason"]).toBe("duplicate-content");
     });
   });
 }
+
+test("a reader app's same words with another date stay a repeat", async () => {
+  const s = server();
+  const old = (await s.call("remember", BROKE)).structuredContent;
+  at("2026-12-02T17:00:00Z");
+  const reader = openServer({ dir: join(root, "store"), registryDir: join(root, "store"), snapshotsDir: join(root, "snaps"), session: "sess_reader", scope: "/proj/kiln", host: CODEX_HOST, now: () => clock, storeNow: () => clock, timeZone: "UTC" });
+  open.push(reader);
+  const got = (await reader.call("remember", { ...BROKE, updates: old["id"], occurredOn: "2026-12-01" })).structuredContent;
+  expect([got["stored"], got["reason"]]).toEqual([false, "duplicate-content"]);
+  expect(on(s, String(old["id"]))).toBe("2026-11-18");
+});
+
+test("a night's merge keeps where the date is: recall still says when", async () => {
+  const s = server();
+  for (const text of ["Ana grows tomatoes on the balcony.", "The library card runs out in spring.", "Ben prefers the early train."]) await s.call("remember", { text });
+  const say = async (entry: Payload): Promise<string> => String((await s.call("remember", entry)).structuredContent["id"]);
+  at("2026-11-09T15:00:00Z");
+  const party = await say({ text: "Mia's birthday party was at the climbing hall, twelve kids came.", title: "Mia's birthday party", occurredOn: "2026-11-08", status: "done", about: "owner" });
+  const cake = await say({ text: "At Mia's birthday party in the climbing hall Priya brought the cake.", status: "done", about: "owner" });
+  at("2026-12-02T15:00:00Z");
+  const detail = await say({ text: "Mia's birthday party was at the climbing hall; the cake was lemon.", updates: party, about: "owner" });
+  at("2026-12-03T09:00:00Z");
+  const begun = s.counterpart.dreams.begin({ session: "sess_night", scope: "/proj/kiln" });
+  if (!begun.ok) throw new Error(begun.reason);
+  const out = s.counterpart.dreams.propose({ dream: begun.bundle.dream, session: "sess_night", changes: [{ action: "merge", ids: [detail, cake], title: "Mia's birthday party", text: "Mia's birthday party at the climbing hall: a lemon cake that Priya brought." }] });
+  if (!out.ok) throw new Error(out.reason);
+  expect(out.results.map((r) => r.ok)).toEqual([true]);
+  const merged = String((out.results[0] as { id?: string }).id);
+  const answer = String((await s.call("recall", { mode: "facts", question: "When was Mia's birthday party?" })).structuredContent["answer"]);
+  expect(answer.split("\n").find((l) => l.startsWith("1. "))).toContain(merged);
+  expect(answer).toContain(`   earlier: "Mia's birthday party" (happened Sun 11-08, learned 11-09) · ${party}`);
+});
 
 test("a write-up the next morning is of the day it writes up: the same day keeps the date, a later one doesn't", async () => {
   const s = server();
