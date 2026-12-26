@@ -37,6 +37,8 @@ import { OidcStore } from "./oauth-adapter.js";
 import { CLAUDE_INSTRUCTIONS_STEP, CLAUDE_PERMISSIONS_STEP, CLAUDE_STEP_TITLES, setupFinished } from "./pages.js";
 import type { ConnectionView, Pages } from "./pages.js";
 import { OAUTH_EVENTS, OAUTH_KINDS } from "./errors.js";
+import { DECLINED_DESCRIPTION, ONLY_SCOPE_DESCRIPTION, RefusalLines, STUCK_DESCRIPTION, reasonOf } from "./oauth-refusals.js";
+import type { ClientType, Reason, Step } from "./oauth-refusals.js";
 import { saidAt, resourceMetadataUrl, resourceUrl } from "./server.js";
 import type { Authenticate, Caller, Route } from "./server.js";
 import { COPY_SCRIPT, RateLimit, clientIp, escapeHtml, page, pageCsp, pageHtml, parseCookies, readForm, redirect, sameOrigin } from "./web.js";
@@ -75,9 +77,6 @@ export const INTERACTION_TTL_S = 60 * 60;
  */
 export const DECLINABLE: ReadonlySet<string> = new Set(["openid", "offline_access", "profile", "email", "address", "phone"]);
 
-/** What the app is told when Allow couldn't finish its sign-in (the loop guard, CG2). Plain, for either cause. */
-const STUCK_DESCRIPTION = "the sign-in could not finish after Allow; start connecting again from the app";
-
 export interface OAuthOptions {
   readonly publicOrigin: string;
   readonly accounts: Accounts;
@@ -96,7 +95,7 @@ export interface OAuthOptions {
    */
   readonly onError?: (event: string, err: unknown) => void;
   /**
-   * Told when a connection ends at the token doors or a refresh is refused (`ConnectionEvent`), with
+   * Told when a connection ends at the token doors, or a refresh or a connect is refused (`ConnectionEvent`), with
    * `client=<word>` and a refusal's OAuth error word: never a token, a hash of one, or any id. A throw is swallowed.
    */
   readonly onConnection?: (event: ConnectionEvent, detail: string) => void;
@@ -126,9 +125,10 @@ export function arrivalOn(setting: true | readonly string[] | undefined, email: 
 /**
  * `oauth.refresh.reused`: a refresh token used a second time ended its connection (and that refresh is refused too, its
  * own line); `oauth.revoked`: an app cancelled its own token at /oauth/revoke; `oauth.refresh.refused`: the token door
- * refused a refresh, said at `saidAt`'s counts (`n=`).
+ * refused a refresh, said at `saidAt`'s counts (`n=`). `oauth.refused`: any other refusal of a connect, from registering
+ * to trading the code: its step, the app's type and a reason, each from a fixed list (`oauth-refusals.ts`).
  */
-export type ConnectionEvent = "oauth.refresh.reused" | "oauth.revoked" | "oauth.refresh.refused";
+export type ConnectionEvent = "oauth.refresh.reused" | "oauth.revoked" | "oauth.refresh.refused" | "oauth.refused";
 
 export interface OAuth {
   readonly provider: Provider;
@@ -149,6 +149,8 @@ export interface OAuth {
   pendingLabel(uid: string): Promise<string | null>;
   /** DIR3: is a pending sign-in a claude.ai connect (`connectionKind` "claude", not Claude Code)? False when none, or expired. */
   pendingClaudeAi(uid: string): Promise<boolean>;
+  /** The sign-in form or link of a pending connect was refused, or finished in another browser (`pages.ts`): its log line. Never throws. */
+  signInRefused(uid: string, reason: Reason): void;
   close(): void;
 }
 
@@ -292,6 +294,32 @@ export function appWord(clientId: string, redirectUris: readonly string[]): stri
   const hosts = new Set(/^https:\/\//i.test(clientId) ? [] : redirectUris.map(returnsTo));
   const [host] = hosts;
   return hosts.size === 1 && host !== undefined && KNOWN_HOSTS.has(host) ? host : "other";
+}
+
+/** The apps known by a host of theirs, for `clientType`. */
+const TYPE_HOSTS: Readonly<Record<string, ClientType>> = { "claude.ai": "claude", "claude.com": "claude", "chatgpt.com": "chatgpt", "cursor.com": "cursor", "www.cursor.com": "cursor", "vscode.dev": "vscode", "insiders.vscode.dev": "vscode" };
+
+/**
+ * An app's type for a refusal's line (`oauth-refusals.ts`): by its document's host, or by where it returns, loopback
+ * left aside when it also returns elsewhere (Cursor and VS Code register both). Never by the name it gives itself.
+ */
+export function clientType(clientId: string, redirectUris: readonly string[]): ClientType {
+  if (clientId === CLAUDE_CODE_CLIENT_ID) return "claude-code";
+  const typeOf = (uri: string): ClientType => {
+    try {
+      const u = new URL(uri);
+      if (u.protocol === "cursor:") return "cursor";
+      return u.protocol === "https:" && Object.hasOwn(TYPE_HOSTS, u.host) ? TYPE_HOSTS[u.host]! : "other";
+    } catch {
+      return "other";
+    }
+  };
+  if (/^https:\/\//i.test(clientId)) return typeOf(clientId);
+  if (isGeminiRelay(clientId, redirectUris)) return "gemini";
+  if (isLoopbackOnly(redirectUris)) return "local";
+  const types = new Set(redirectUris.filter((u) => !isLoopbackOnly([u])).map(typeOf));
+  const [type] = types;
+  return types.size === 1 && type !== undefined ? type : "other";
 }
 
 /** The Allow page's name for Gemini, by Google's relay (EXP1). */
@@ -599,6 +627,73 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       });
     });
   }
+  // WHY A CONNECT WAS REFUSED (12-26, `oauth-refusals.ts`): one thinned line, fixed words only. Log only: never a gate.
+  const lines = new RefusalLines((detail) => opts.onConnection?.("oauth.refused", detail));
+  /** Sign-ins whose answer was read, by uid, so a second look says so: in memory, the newest 1,000, never logged. */
+  const finished = new Map<string, ClientType>();
+  /** An app known by its id alone: a document's URL as sent. Nothing is fetched. */
+  const typeOfId = (id: unknown): ClientType => (typeof id === "string" && /^https:\/\//i.test(id) ? clientType(id, []) : "unknown");
+  /** Which app a waiting sign-in is for, or null when it isn't waiting. Fetches nothing (as `pendingLabel`). */
+  const waitingType = async (uid: string): Promise<ClientType | null> => {
+    const interaction = await provider.Interaction.find(uid);
+    if (interaction === undefined || interaction.exp * 1000 <= Date.now()) return null;
+    const id = String((interaction.params as Record<string, unknown>)["client_id"] ?? "");
+    if (/^https:\/\//i.test(id)) return clientType(id, []);
+    const client = await provider.Client.find(id);
+    return client === undefined ? "unknown" : clientType(client.clientId, client.redirectUris ?? []);
+  };
+  /** A sign-in this browser can't go on with, and the library's error: over, waiting for another browser, or gone. */
+  const lostSignIn = async (step: Step, uid: string, err?: unknown): Promise<void> => {
+    try {
+      const waiting = await waitingType(uid);
+      const known = finished.get(uid);
+      const reason = reasonOf(err);
+      if (known !== undefined) lines.refused(step, known, "already-finished");
+      else if (waiting === null) lines.refused(step, "unknown", "expired-or-finished");
+      else lines.refused(step, waiting, reason === "other" ? "cookie-missing" : reason);
+    } catch {
+      lines.refused(step, "unknown", "other");
+    }
+  };
+  type Refused = { path?: string; oidc?: { route?: string; params?: Record<string, unknown>; body?: Record<string, unknown>; client?: { clientId: string; redirectUris?: string[] }; entities?: { Interaction?: { uid: string } } } };
+  const typeOfCtx = (ctx: Refused): ClientType => {
+    const c = ctx.oidc?.client;
+    return c === undefined ? typeOfId(ctx.oidc?.params?.["client_id"]) : clientType(c.clientId, c.redirectUris ?? []);
+  };
+  const finish = (ctx: Refused): void => {
+    const uid = ctx.oidc?.entities?.Interaction?.uid;
+    if (ctx.oidc?.route !== "resume" || uid === undefined) return;
+    const oldest = finished.size >= 1000 ? finished.keys().next().value : undefined;
+    if (oldest !== undefined) finished.delete(oldest);
+    finished.set(uid, typeOfCtx(ctx));
+  };
+  const watch = (name: string, listener: (ctx: Refused, err: unknown) => void): void => {
+    (provider.on as (name: string, listener: (ctx: Refused, err: unknown) => void) => unknown).call(provider, name, (ctx, err) => {
+      try {
+        listener(ctx, err);
+      } catch {
+        /* a log, not a gate */
+      }
+    });
+  };
+  watch("interaction.ended", finish);
+  watch("authorization.error", (ctx, err) => {
+    if (ctx.oidc?.route !== "resume") return lines.refused("authorize", typeOfCtx(ctx), reasonOf(err));
+    if ((err as { name?: unknown } | null)?.name === "SessionNotFound") return void lostSignIn("return", /^\/oauth\/authorize\/([A-Za-z0-9_-]{8,64})$/.exec(ctx.path ?? "")?.[1] ?? "", err);
+    finish(ctx);
+    lines.refused("return", typeOfCtx(ctx), reasonOf(err));
+  });
+  watch("pushed_authorization_request.error", (ctx, err) => lines.refused("authorize", typeOfCtx(ctx), reasonOf(err)));
+  watch("registration_create.error", (ctx, err) => {
+    const uris = ctx.oidc?.body?.["redirect_uris"];
+    const strings = Array.isArray(uris) ? uris.filter((u): u is string => typeof u === "string") : [];
+    lines.refused("register", strings.length === 0 ? "unknown" : clientType("", strings), reasonOf(err));
+  });
+  watch("grant.error", (ctx, err) => {
+    // A refused refresh has its own line (above).
+    if (ctx.oidc?.params?.["grant_type"] !== "refresh_token") lines.refused("token", typeOfCtx(ctx), reasonOf(err));
+  });
+
   // At 1 or more hops koa trusts X-Forwarded-Proto (`ctx.secure`, the cookies'
   // `secure` flag). `maxIpsCount` makes koa's `ctx.ip` pick the same entry as
   // clientIp; the library reads `ctx.ip` only for the device flow, which is off.
@@ -745,11 +840,14 @@ ${step(2, CLAUDE_STEP_TITLES[1], CLAUDE_PERMISSIONS_STEP)}
     let details: Awaited<ReturnType<Provider["interactionDetails"]>>;
     try {
       details = await provider.interactionDetails(req, res);
-    } catch {
+    } catch (err) {
+      await lostSignIn("allow", uid, err);
       startAgain(res, "This sign-in has expired, was already finished, or was started in another browser.");
       return;
     }
+    const asking = String((details.params as Record<string, unknown>)["client_id"] ?? "");
     if (details.uid !== uid) {
+      lines.refused("allow", typeOfId(asking), "another-sign-in");
       startAgain(res, "This sign-in doesn't match the one this browser started.");
       return;
     }
@@ -788,6 +886,7 @@ ${step(2, CLAUDE_STEP_TITLES[1], CLAUDE_PERMISSIONS_STEP)}
     const params = details.params as Record<string, unknown>;
     const client = await provider.Client.find(String(params["client_id"]));
     if (client === undefined || person === null) {
+      lines.refused("allow", typeOfId(asking), "client-unknown");
       startAgain(res, "The app that sent you here isn't known.");
       return;
     }
@@ -839,6 +938,7 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     // POST: the person's answer.
     const form = await readForm(req);
     if (form === null || !sameOrigin(req, origin) || !pages.csrf.check(parseCookies(req).get(pages.cookieNames.browser), form.get("csrf"))) {
+      lines.refused("allow", clientType(client.clientId, client.redirectUris ?? []), "form-expired");
       page(res, 403, { title: "Start again", body: `<h1>Start again</h1><p>This form expired or came from somewhere else.</p>` });
       return;
     }
@@ -865,7 +965,7 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     }
     if (form.get("decision") !== "allow") {
       accounts.audit(personId, null, "oauth.denied", null);
-      await handBack(req, res, { error: "access_denied", error_description: "the person declined" });
+      await handBack(req, res, { error: "access_denied", error_description: DECLINED_DESCRIPTION });
       return;
     }
     // A request that still doesn't ask for `memory` can't be given anything: end it with
@@ -876,7 +976,7 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     // a sign-in pushed by PAR (POST to authorize is not served: the library's enableHttpPostMethods is off).
     const requested = String(params["scope"] ?? "").split(" ").filter((s) => s.length > 0);
     if (!requested.includes(SCOPE)) {
-      await handBack(req, res, { error: "access_denied", error_description: `this server offers only ${SCOPE}` });
+      await handBack(req, res, { error: "access_denied", error_description: `${ONLY_SCOPE_DESCRIPTION} ${SCOPE}` });
       return;
     }
     // DIR1 (12-20): an earlier Allow of this person for this same app that never gave anything out (Allow pressed
@@ -1122,11 +1222,13 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
       const starts = p === "/oauth/authorize" || p === "/oauth/par";
       if ((req.method === "POST" && ((p === "/oauth/register" && !registerLimit.take(ip)) || (p === "/oauth/token" && !tokenLimit.take(ip)))) || (starts && !authorizeLimit.take(ip))) {
         req.resume();
+        lines.refused(p === "/oauth/register" ? "register" : p === "/oauth/token" ? "token" : "authorize", typeOfId(url.searchParams.get("client_id")), "rate-limit");
         limited(res);
         return true;
       }
       const readable = req.method !== "POST" ? true : p === "/oauth/token" ? await narrowRefreshScope(req) : p === "/oauth/revoke" ? await preReadClientForm(req, false) : p === "/oauth/register" ? await lenientRegistration(req) : true;
       if (!readable) {
+        if (p !== "/oauth/revoke") lines.refused(p === "/oauth/register" ? "register" : "token", "unknown", "body");
         // The library's own answer to a body it can't read, headers and all (its token CORS: the
         // request's Origin or `*`, `Vary: Origin`, `WWW-Authenticate` exposed; pinned in the CG2 tests).
         // Registration (GM1) answers the same.
@@ -1233,6 +1335,11 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
       } catch {
         return false;
       }
+    },
+    signInRefused: (uid, reason) => {
+      void waitingType(uid)
+        .catch(() => null)
+        .then((type) => lines.refused("sign-in", type ?? finished.get(uid) ?? "unknown", reason));
     },
     close: () => store.close(),
   };

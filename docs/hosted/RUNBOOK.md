@@ -611,6 +611,20 @@ server errors (500s) by KIND only: what failed and where, never who, never what 
   `server.<where>.<Error>` is a 500 or an MCP internal error; the container log has a `[hosted] error where=...`
   line for each, with its code and code locations. `demo.crisis.<reason>` is the /try/ demo's crisis check failing
   (above, the demo). A day with no errors sends nothing.
+- **Why a connect was refused**: the container log has a line for each, for example
+  `[hosted] oauth.refused step=return client=claude reason=already-finished n=1`. Search the log for `oauth.refused`.
+  - `step`: `register`, `authorize` (the app asks), `sign-in` (the form, code or emailed link), `allow`, `return` (after
+    Allow, on the way back to the app), `token`. `client`: `claude`, `claude-code`, `chatgpt`, `gemini`, `cursor`,
+    `vscode`, `local` (an app on the person's computer), `other`, `unknown`.
+  - `reason`, the ones a person can cause: `already-finished` (Back or a reload after it worked: often connected),
+    `cookie-missing` (still waiting, but in another browser, or cookies were lost), `expired-or-finished` (over an
+    hour, or finished before the last restart), `link-elsewhere` (the emailed link was finished in another browser),
+    `link-used`, `link-expired`, `code-wrong`, `form-expired`, `person-declined`, `stuck-after-allow`. The rest name what the
+    app sent (`pkce-missing`, `redirect-uri`, `resource`, `prompt`...): the full list is `hosted/src/oauth-refusals.ts`.
+  - A bare `step=authorize client=unknown reason=client-id-missing` is usually a scanner opening the address.
+  - Never who: no email, id, address or anything the request said. The first five an hour of one step, app and
+    reason are each said, then the 10th, 100th and every 1,000th (`n`). The steps on our own pages (`sign-in`, `allow`)
+    and `rate-limit` are in the log only, not in the counts.
 - **The hourly alert**: when a kind happens 20 times within an hour, an email at once ("server.route.TypeError
   20 times in the last hour", or "5 kinds of error past their line in the last hour", listing each with its
   count). One email names every kind past its line, and at most one goes an hour. An app's expired refresh

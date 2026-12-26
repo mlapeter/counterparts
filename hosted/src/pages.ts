@@ -50,6 +50,7 @@ import { foxHtml, sceneHtml } from "./fox.js";
 import { MOVE_IN_WORDS } from "./move-in.js";
 import type { MoveInResult } from "./move-in.js";
 import type { CookieNames } from "./web.js";
+import type { Reason } from "./oauth-refusals.js";
 import { COPY_SCRIPT, Csrf, RateLimit, clientIp, cookie, cookieNames, escapeHtml, page, parseCookies, readForm, redirect, safeNext, sameOrigin, SITE_URL } from "./web.js";
 
 const BROWSER_MAX_AGE_S = 400 * 24 * 60 * 60;
@@ -130,6 +131,8 @@ export interface PagesOptions {
   readonly pendingLabel?: (uid: string) => Promise<string | null>;
   /** DIR3: is a pending OAuth sign-in a claude.ai connect (`oauth.ts#pendingClaudeAi`)? For the welcome's directory lines. */
   readonly pendingClaudeAi?: (uid: string) => Promise<boolean>;
+  /** A sign-in in the middle of a connect (`next` is its Allow page, by uid) was refused, or finished in another browser: for the log (`oauth.ts#signInRefused`). */
+  readonly onConnectSignInRefused?: (uid: string, reason: Reason) => void;
   /** Origins a browser may read `/spots` from (SU1). Default `SPOTS_ORIGINS`: the site only. */
   readonly spotsOrigins?: readonly string[];
   /** How long a download's sending may take before it is cut off (OWN1). Default `EXPORT_SEND_MS`. */
@@ -1191,6 +1194,11 @@ ${why(`<p class="muted">${escapeHtml(details)}</p>\n<p class="muted">${escapeHtm
     redirect(res, await landing(current, safeNext(rawNext)));
     return true;
   };
+  /** Say why a sign-in stopped, only when it was part of connecting an AI. `next` is what the form or link carried. */
+  const connectRefused = (next: string | null | undefined, reason: Reason): void => {
+    const uid = /^\/oauth\/allow\/([A-Za-z0-9_-]{8,64})$/.exec(safeNext(next))?.[1];
+    if (uid !== undefined) opts.onConnectSignInRefused?.(uid, reason);
+  };
   const landing = async (personId: string, next: string): Promise<string> => {
     if (next !== "/account" || opts.connections === undefined) return next;
     try {
@@ -1370,6 +1378,7 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       const form = await readForm(req);
       if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf"))) {
         message(res, 403, "Start again", "This form expired or came from somewhere else. Open the sign-in page again.", { href: "/login", text: "Sign in" });
+        connectRefused(form?.get("next"), "form-expired");
         return true;
       }
       const next = safeNext(form.get("next"));
@@ -1458,6 +1467,7 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       const form = await readForm(req);
       if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf"))) {
         message(res, 403, "Start again", "This form expired or came from somewhere else. Open the sign-in page again.", { href: "/login", text: "Sign in" });
+        connectRefused(form?.get("next"), "form-expired");
         return true;
       }
       const next = safeNext(form.get("next"));
@@ -1468,6 +1478,7 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
         ? opts.accounts.useCode({ browser: browser!, email, code: form.get("code"), addressAllowed: () => codeAddressAllowed(email) })
         : ({ ok: false, reason: "wrong" } as const);
       if (!used.ok) {
+        connectRefused(next, used.reason === "suspended" ? "account-suspended" : "code-wrong");
         sentPage(res, wrongLead(email), { browser: browser!, email, next }, 400);
         return true;
       }
@@ -1483,6 +1494,7 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       const seen = token.length < 16 || token.length > 128 ? ({ ok: false, reason: "unknown" } as const) : opts.accounts.peekLink({ token, browser });
       if (!seen.ok) {
         if (await spentByThem(req, res, seen.reason, token, url.searchParams.get("next"))) return true;
+        connectRefused(url.searchParams.get("next"), `link-${seen.reason}`);
         message(res, 400, "That link can't be used", "It has expired, was already used, or isn't one of ours. Ask for a new one.", { href: "/login", text: "Ask for a new link" });
         return true;
       }
@@ -1538,6 +1550,7 @@ ${switching}${form}`,
       const form = await readForm(req);
       if (form === null || !sameOrigin(req, opts.publicOrigin) || !csrf.check(browser, form.get("csrf"))) {
         message(res, 403, "Start again", "This page expired or came from somewhere else. Open the link in your email again.", { href: "/login", text: "Ask for a new link" });
+        connectRefused(form?.get("next"), "form-expired");
         return true;
       }
       const token = form.get("token") ?? "";
@@ -1546,6 +1559,7 @@ ${switching}${form}`,
       const used = known ? opts.accounts.useLink({ token, browser: browser! }) : ({ ok: false, reason: "unknown" } as const);
       if (!used.ok) {
         if (await spentByThem(req, res, used.reason, token, form.get("next") ?? null)) return true;
+        connectRefused(form.get("next"), used.reason === "suspended" ? "account-suspended" : `link-${used.reason}`);
         message(res, 400, "That link can't be used", "It has expired, was already used, or isn't one of ours. Ask for a new one.", { href: "/login", text: "Ask for a new link" });
         return true;
       }
@@ -1553,7 +1567,9 @@ ${switching}${form}`,
       // cookie): finished in another browser, the link lands on the account page instead.
       const asked = safeNext(form.get("next"));
       // `?from=elsewhere` has the account page say why (review of #860: or a new person re-adds the connector).
-      const next = seen?.ok === true && !seen.sameBrowser && asked.startsWith("/oauth/") ? "/account?from=elsewhere" : asked;
+      const elsewhere = seen?.ok === true && !seen.sameBrowser && asked.startsWith("/oauth/");
+      const next = elsewhere ? "/account?from=elsewhere" : asked;
+      if (elsewhere) connectRefused(asked, "link-elsewhere");
       await signIn(req, res, used, next);
       return true;
     }

@@ -1017,6 +1017,11 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     - **Logged too:** the library's own `server_error` is also told to `onError` as `auth` (counted once, as
       `server.oauth.<Name>`), so every counted server error has its `[hosted] error` line. A kind is computed inside
       its own guard (an error whose `name` getter throws is `Other`), so it never costs the log line.
+    - **Why a connect was refused** (12-26, `src/oauth-refusals.ts`): each refusal from registering to trading the code,
+      our own pages' included (which raise no library error), is one `[hosted] oauth.refused step= client= reason= n=`
+      line, every word from a fixed list, thinned by the hour. The library's description is compared, never passed on.
+      A refused refresh keeps `oauth.refresh.refused`. The counts and the emails' lines are unchanged. Tested through
+      the door with values planted in everything a request carries (`test/oauth-refusals.test.ts`).
 
 48. **The hooks key** (PLG1 piece 1, 2026-12-03; `src/hooks-keys.ts`, `src/pages.ts`, `src/accounts.ts`). A
     per-person key a Claude plugin's hook sends to the hooks door (§49), so a hook in a cloud session can say
