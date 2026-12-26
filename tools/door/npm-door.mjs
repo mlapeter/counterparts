@@ -310,7 +310,7 @@ function mcpRound(requests) {
     child.stderr.on("data", (b) => (err += b));
     child.on("error", (e) => done(`spawn error: ${e.message}`));
     const lines = [
-      { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "npm-door", version: "1" } } },
+      { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "claude-code", version: "npm-door" } } },
       { jsonrpc: "2.0", method: "notifications/initialized" },
       ...requests,
     ];

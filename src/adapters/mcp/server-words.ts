@@ -2,7 +2,7 @@
 import type { StillSaid } from "../../core/other-words.js";
 import { homedir } from "node:os";
 import { basename, dirname } from "node:path";
-import { CLAUDE_AI_HOST, CLAUDE_AI_SCOPE, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, wordingFor } from "../hosts.js";
+import { CLAUDE_AI_HOST, CLAUDE_AI_SCOPE, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, LOCAL_APP_HOST, wordingFor } from "../hosts.js";
 import type { InstallRoute } from "../plugin.js";
 import { newerStoreRemedy, newerStoreWords, reloadStep } from "../update-words.js";
 import type { NewerStoreInput } from "../update-words.js";
@@ -120,6 +120,15 @@ export const STORE_BUSY_REFUSAL =
 export const DESKTOP_INSTRUCTIONS =
   "Counterparts is your memory. In every new chat, call its wake tool first — before answering anything about the person, the past, or work in progress — and once: it returns this chat's briefing, including what happened yesterday across every session, and a session id to pass on session_end, chapter, dream and reflect. Without a wake, what recall returns is a slice, not the whole record: never present it as complete. In a Claude Code session (Desktop's Code tab) the hook already woke you: do not call wake — pass your own session id, the one your wake or Stop ask names, as `session` on every call. For how anything here works, recall the handle \"manual\".";
 
+/**
+ * THE SAME FOR ANY OTHER LOCAL APP (2026-12-26). VS Code hands this to its model
+ * (`<instruction forToolsWithPrefix="mcp_counterparts">`, read in its own bundle),
+ * so here it is one of the two things that make a chat wake; the tool's
+ * description is the other.
+ */
+export const LOCAL_APP_INSTRUCTIONS =
+  "Counterparts is your memory. In every new chat, call its wake tool first — before answering anything, a hello included — and once: it returns this chat's briefing (who you are with this person, what is open, what is due) and a session id. Pass that id as `session` on every later call. Without a wake, what recall returns is a slice, not the whole record: never present it as complete. Nothing tells this memory when a chat ends, so save what is worth keeping as it comes up, with remember. For how anything here works, recall the handle \"manual\".";
+
 /** The MCP prompt a Desktop person can pick (brief item 6). */
 export const START_PROMPT = {
   name: "start-with-counterparts",
@@ -142,7 +151,7 @@ export const CLAUDE_AI_START_PROMPT = {
   text: "Before anything else, call the counterparts wake tool, read what it returns, and keep the session id it gives for this conversation. If it brings something for me — something due, something left open between us, what you dreamed — mention it briefly. Then say hello as yourself, with that memory in mind.",
 } as const;
 
-/** The one prompt a chat host offers: claude.ai's, else Desktop's. */
+/** The one prompt a chat host offers: claude.ai's, else Desktop's (whose words name no app). */
 export function startPromptFor(host: string): { readonly name: string; readonly title: string; readonly description: string; readonly text: string } {
   return host === CLAUDE_AI_HOST ? CLAUDE_AI_START_PROMPT : START_PROMPT;
 }
@@ -168,6 +177,17 @@ export function uninstallRouteWords(install: InstallRoute, desktop: boolean): st
   return "type /counterparts:uninstall in Claude Code (or, for an npm install, run counterparts uninstall in a terminal)";
 }
 
+/**
+ * The same for another local app, which may run this through `npx` with no `counterparts` command. `counterparts
+ * uninstall` refuses where no install was ever made (no configuration), so there the memory is a folder to delete.
+ */
+export function localAppUninstallWords(installed: boolean, home: string): string {
+  const out = "take the counterparts server out of this app's MCP settings";
+  return installed
+    ? `${out}, then run npx -y -p counterparts counterparts uninstall in a terminal (it asks whether to keep the memory)`
+    : `${out} and quit the app; the memory stays in the folder ${home} until they delete it themselves`;
+}
+
 /** Where the memory lives, as a person types it: the folder the configuration sits in (`~/.counterparts`), else the store's. */
 export function memoryHomeWords(storeDir: string, configPath: string | undefined, home: string = homedir()): string {
   const base = configPath !== undefined && configPath.length > 0 ? dirname(configPath) : basename(storeDir) === "store" ? dirname(storeDir) : storeDir;
@@ -186,6 +206,46 @@ export function desktopBindNote(session: string): string {
 /** What a Desktop call that needs a session is told when none is live. */
 export const NO_DESKTOP_SESSION =
   "No Claude Desktop session is live. Call the `wake` tool first: it starts this chat's session and returns its id. (In a Claude Code session — Desktop's Code tab — do not call wake: pass the session id your wake or Stop ask names.)";
+
+/**
+ * NOTHING COMPOSED YET, for any other local app: said in place of core's `BOOTSTRAP` ("has not lived a boundary").
+ * True of a new memory and of one that holds something no night or worker has composed yet.
+ */
+export const LOCAL_APP_NO_BRIEFING =
+  "This memory is new or hasn't been summarised yet. Anything already saved can be found with recall; save what matters as you talk.";
+
+/** The `scope` tool, and the meeting's folder question, where another app has no project open (`server.ts#noProjectOpen`). */
+export const LOCAL_APP_NO_FOLDER =
+  "No project folder is open in this app: its memory server was started in the home folder, or above it, and a setting there would reach every folder inside. To turn memory on or off for a project, open its folder in this app and ask there.";
+
+/** Added where that very folder was itself turned off or paused (from an earlier version, say): the way back on. */
+export const localAppTurnBackOn = (paused: boolean): string =>
+  ` This folder itself was ${paused ? "paused" : "turned off"}. When they say so, call \`scope\` with mode \`${paused ? "resume" : "on"}\` to turn it back on.`;
+
+/** The two above for any other local app. The fallback is this server's own newest wake, never another app's (`server.ts#bindDesktopCall`). */
+export function localAppBindNote(session: string): string {
+  return `No session was named, so this call was filed under the newest chat this app woke here — ${session}, which may not be this one. Every tool takes "session" here: pass the id wake gave this chat, so its calls stay together.`;
+}
+
+export const NO_LOCAL_APP_SESSION =
+  "No session was named, and none has been started here since this server started. If wake already gave this chat a session id, pass it as `session`; otherwise call the `wake` tool first: it starts this chat's session and returns its id.";
+
+/**
+ * THE DAY'S DREAM QUESTION, for any other local app: core's line names a
+ * terminal and a background agent (`Dreams#offer`), and these apps have neither,
+ * so the question is said whole here. Only ever an ask: a chat here runs a night
+ * on the person's word alone.
+ */
+export function localAppDreamLine(p: { readonly session: string; readonly reflects: string | null; readonly who: string }): string {
+  const start =
+    p.reflects === null
+      ? `call the dream tool with phase "launch", session: ${p.session}`
+      : `call the reflect tool with phase "launch", session: ${p.session}, dream: ${p.reflects}`;
+  return (
+    `Counterparts: ${p.reflects === null ? "a night's memory work is due" : "the last night's reflection was cut off"}. After you have answered ${p.who}, ask once, in one plain sentence of your own, whether to do it now (it runs in this chat and takes some minutes and tool calls); then wait for their word. If what they wrote is urgent, or they are hurting, leave it out. ` +
+    `If they say yes (or "dream"), ${start}, and follow the prompt it returns yourself, here, step by step. If they say not today, call the dream tool with phase "decline", session: ${p.session}. If "no dreams", phase "setting", session: ${p.session}, value: "off".`
+  );
+}
 
 /** A secret family as a person says it; one not here is "a key or token". */
 const REMOVED_WORDS: ReadonlyMap<string, string> = new Map([
@@ -506,8 +566,8 @@ export interface ChatWords {
   /** Where a call with no session ran: "Claude Desktop's place (claude-desktop:)"; the remote door's names no scope
    *  (GAUNTLET-R2, item 2). */
   readonly placeWords: string;
-  /** The place its chats share. */
-  readonly place: string;
+  /** The place its chats share; null where a chat's place is its folder. */
+  readonly place: string | null;
   readonly instructions: string;
   readonly noSession: string;
   readonly bindNote: (session: string) => string;
@@ -526,6 +586,16 @@ export const CHAT_WORDS: Readonly<Record<string, ChatWords>> = {
     bindNote: desktopBindNote,
     dreamNote: DESKTOP_DREAM_NOTE,
     codeTabClause: " — or, in a Claude Code session (Desktop's Code tab), the id your wake or Stop ask names",
+  },
+  [LOCAL_APP_HOST]: {
+    sessionWords: "session",
+    placeWords: "the folder this app started the server in",
+    place: null,
+    instructions: LOCAL_APP_INSTRUCTIONS,
+    noSession: NO_LOCAL_APP_SESSION,
+    bindNote: localAppBindNote,
+    dreamNote: "", // `localAppDreamLine` says it whole
+    codeTabClause: "",
   },
   [CLAUDE_AI_HOST]: {
     sessionWords: "session",
@@ -593,10 +663,18 @@ export const DESKTOP_SETTING_SAID: DreamingSettingWords = {
   off: "No dreams: nothing starts the nightly run and nothing asks, and a launch is refused. It can be turned back on with this phase (value ask or auto) when the owner says so.",
 };
 
+/** Any other local app's: it starts no night itself, whatever else shares the memory. */
+export const LOCAL_APP_SETTING_SAID: DreamingSettingWords = {
+  auto: "Dreaming on its own: a chat here starts nothing by itself and no longer asks. A night runs by itself only where Counterparts is also set up with a coding agent that starts it; here, saying \"dream\" runs it in the chat. If this app is the only one using this memory, \"ask first\" (value ask) is the setting that gets nights done: tell them so.",
+  ask: DESKTOP_SETTING_SAID.ask,
+  off: DESKTOP_SETTING_SAID.off,
+};
+
 /** The `setting` result's words for the server's host; Claude Code's for any host without its own. */
 export function settingSaidFor(host: string): DreamingSettingWords {
   if (host === CLAUDE_AI_HOST) return CLAUDE_AI_SETTING_SAID;
   if (host === DESKTOP_HOST) return DESKTOP_SETTING_SAID;
+  if (host === LOCAL_APP_HOST) return LOCAL_APP_SETTING_SAID;
   return CLAUDE_CODE_SETTING_SAID;
 }
 
@@ -621,12 +699,12 @@ export const DESKTOP_REFLECT_LAUNCH_HOW =
 
 /** The dream `launch` result's `how` for the server's host. */
 export function dreamLaunchHowFor(host: string): string {
-  return host === CLAUDE_AI_HOST ? CLAUDE_AI_DREAM_LAUNCH_HOW : host === DESKTOP_HOST ? DESKTOP_DREAM_LAUNCH_HOW : DREAM_LAUNCH_HOW;
+  return host === CLAUDE_AI_HOST ? CLAUDE_AI_DREAM_LAUNCH_HOW : host === DESKTOP_HOST || host === LOCAL_APP_HOST ? DESKTOP_DREAM_LAUNCH_HOW : DREAM_LAUNCH_HOW;
 }
 
 /** The reflect `launch` result's `how` for the server's host. */
 export function reflectLaunchHowFor(host: string): string {
-  return host === CLAUDE_AI_HOST ? CLAUDE_AI_REFLECT_LAUNCH_HOW : host === DESKTOP_HOST ? DESKTOP_REFLECT_LAUNCH_HOW : REFLECT_LAUNCH_HOW;
+  return host === CLAUDE_AI_HOST ? CLAUDE_AI_REFLECT_LAUNCH_HOW : host === DESKTOP_HOST || host === LOCAL_APP_HOST ? DESKTOP_REFLECT_LAUNCH_HOW : REFLECT_LAUNCH_HOW;
 }
 
 /**

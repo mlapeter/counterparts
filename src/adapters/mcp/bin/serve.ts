@@ -60,6 +60,7 @@ import { updateLineInputHere, updateNoticeLine, urgentUpdateLine } from "../../u
 import { SPAWN_REFUSAL_PREFIX, SPAWN_START_COUNT_KEY, SPAWN_START_DATE_KEY } from "../../lifecycle.js";
 import { WORKER_RUNNER_PATH } from "../../spawn.js";
 import { CODEX_HOST, claudeCodeEnvMarker } from "../../hosts.js";
+import { markServerMade } from "../../../core/onboarding.js";
 import { localDate } from "../../../core/time.js";
 import type { Store } from "../../../core/store/index.js";
 import { hostScope, openServer } from "../index.js";
@@ -583,6 +584,16 @@ async function main(): Promise<void> {
       });
     },
   });
+  // NO INSTALL MADE THIS STORE: this launch did, for an app that found the server in a registry. Marked, so the first
+  // chat on it is offered the first meeting (`core/onboarding.ts#beginServerMade`). The plugin's store is not one of
+  // these: its first run above went through `install`. A lost mark costs the offer, never the server.
+  if (server.counterpart.store.created) {
+    try {
+      markServerMade(server.counterpart.store);
+    } catch {
+      /* as before: no offer */
+    }
+  }
   // THE BUILD THIS PROCESS WILL KEEP FOR THE REST OF THE SESSION, left where
   // the hooks can compare it with the installed one every turn
   // (`server.ts#recordLaunch`). Taken away again at a clean exit; a server the

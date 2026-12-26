@@ -17,12 +17,19 @@
  * rules; and a `start-fresh` store begins with its own state. No schema
  * change: these are meta rows like the dreaming setting.
  *
- * ABSENT MEANS DONE. Only `install` writes `not_started`, and only into a store
+ * ABSENT MEANS DONE. `install` writes `not_started`, and only into a store
  * it has just created (`beginNewInstall`). Every store that existed before
  * this build — Mike's included — has no key, reads `done`, and is never
  * offered a meeting; nothing is written to it on upgrade. The second-session
  * line needs an EXPLICIT `done` (written by the meeting itself), so an
  * upgraded store never gets one either.
+ *
+ * AND A STORE THE STDIO SERVER MADE BY ITSELF (2026-12-26): an app that starts
+ * our server from a registry runs no `install`. That server leaves a mark
+ * (`markServerMade`), which changes nothing on its own; the first chat to wake
+ * while the store holds no memory begins it as `install` would have
+ * (`beginServerMade`). A store a hook, `init` or the remote door makes has no
+ * mark and still reads `done`.
  *
  * THE MEETING HOLDS THE HOUSEKEEPING (round 1, 2026-10-12, from Mike's first
  * fresh-user trial). While it runs in a session (`meetingHold`), that
@@ -40,11 +47,12 @@ import { AUTO_RESET_KEY, DREAMING_SETTING_KEY } from "./dream/index.js";
 import { STOPWORDS } from "./recall/reference.js";
 import type { Store } from "./store/index.js";
 import { WAKE_SHAPE_KEY } from "./self/tunables.js";
+import { TOLD_SOURCE, plantTold } from "./told.js";
 
 type MetaReader = Pick<Store, "getMeta">;
 type MetaStore = Pick<Store, "getMeta" | "setMeta" | "setMetaMany">;
 
-/** The meeting's state. `not_started` only ever on a store `install` made. */
+/** The meeting's state. `not_started` only ever on a store begun new (`beginNewInstall`). */
 export const MEET_STATES = ["not_started", "offered", "later", "done", "skipped"] as const;
 export type MeetState = (typeof MEET_STATES)[number];
 
@@ -124,6 +132,9 @@ export const ONBOARDING_AHA_KEY = "onboarding.aha";
 /** `{ session, at }`: the last `meet` call (a read or a step), its session and the moment (ms). */
 export const ONBOARDING_ACTIVE_KEY = "onboarding.active";
 
+/** `made`, then `begun`: the stdio server made this store itself, with no `install` (`markServerMade`, `beginServerMade`). */
+export const ONBOARDING_SERVER_MADE_KEY = "onboarding.serverMade";
+
 /** The dreaming setting a NEW install starts on (Mike, 2026-10-11). A store with no setting still reads `ask`. */
 export const NEW_INSTALL_DREAMING = "auto";
 
@@ -197,6 +208,46 @@ export function meetState(store: MetaReader): MeetState {
   }
 }
 
+/**
+ * THE STDIO SERVER MADE THIS STORE (`mcp/bin/serve.ts`, the one caller, only when its own open created the file). Only
+ * a mark: every reader still finds the meeting `done`, so an app that starts its server and never chats, a Claude Code
+ * that did the same, and a memory saved before any chat woke leave nothing half begun.
+ */
+export function markServerMade(store: Pick<Store, "updateMeta">): void {
+  store.updateMeta(ONBOARDING_SERVER_MADE_KEY, (now) => (now === undefined ? "made" : undefined));
+}
+
+/** Was this store begun by its first chat (`beginServerMade`)? Not one only marked. */
+export function serverMade(store: MetaReader): boolean {
+  try {
+    return store.getMeta(ONBOARDING_SERVER_MADE_KEY) === "begun";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * THE FIRST CHAT ON SUCH A STORE begins it as `install` begins one it made: the meeting to come, the wake's shape, the
+ * starter memories; dreaming left to ask, as hosted and `start-fresh` leave it (an app with no hooks runs no night by
+ * itself). Only while it holds no memory and has no word on the meeting. The mark is claimed in one transaction, so of
+ * two servers (VS Code starts two side by side) one begins it.
+ */
+export function beginServerMade(store: Store): void {
+  if (store.getMeta(ONBOARDING_SERVER_MADE_KEY) !== "made" || store.getMeta(ONBOARDING_MEET_KEY) !== undefined || store.countMemories() > 0) return;
+  if (store.updateMeta(ONBOARDING_SERVER_MADE_KEY, (now) => (now === "made" ? "begun" : undefined)) !== "begun") return;
+  beginNewInstall(store, { dreaming: false });
+  plantTold(store, "local", { serverMade: true });
+}
+
+/** The line a chat's wake opens with while such a store holds no memory of its own; null otherwise. Never throws. */
+export function newMemoryLine(store: MetaReader & Pick<Store, "countMemories">): string | null {
+  try {
+    return serverMade(store) && store.countMemories({ notSource: TOLD_SOURCE }) === 0 ? "This is a new memory: it holds no memories yet." : null;
+  } catch {
+    return null;
+  }
+}
+
 /** What the dashboard (and so the mod) reads: no answer text, ever. */
 export interface OnboardingView {
   readonly meet: MeetState;
@@ -255,6 +306,11 @@ export const MEET_OFFER_DAYS = 2;
  * claude.ai host (`lifecycle.ts`); every local host keeps `MEET_OFFER_DAYS`.
  */
 export const HOSTED_MEET_OFFER_DAYS = 1;
+
+/** On how many days this store's offer is made: one on claude.ai, and one, on every host, for a store the server made. */
+export function meetOfferDays(store: MetaReader, web: boolean): number {
+  return web || serverMade(store) ? HOSTED_MEET_OFFER_DAYS : MEET_OFFER_DAYS;
+}
 
 /** The last offer, or null; `days` is how many calendar days it has been made on. */
 export function lastOffer(store: MetaReader): { on: string; session: string; days: number } | null {
@@ -745,6 +801,8 @@ export interface MeetContext {
    * or false: every other host's words, unchanged.
    */
   readonly web?: boolean;
+  /** Another local app's chat (VS Code, say): no other app's dialog is named, and what is kept is its own (`LOCAL_APP_RETENTION_LINE`). */
+  readonly otherApp?: boolean;
 }
 
 /**
@@ -774,6 +832,17 @@ export const RETENTION_LINE =
  */
 export const WEB_RETENTION_LINE =
   "Counterparts never receives our conversations themselves: only what I save with its tools, as memories and chapters. Memories stay until they fade or are removed.";
+
+/**
+ * WHAT IS KEPT, IN ANOTHER LOCAL APP (2026-12-26): no hook, so no conversation text; but `remember` (and a meeting's
+ * answer, saved through it) first writes the note as sent, secrets redacted, to `spans/<key>/jots.jsonl`, landed or
+ * refused. Measured: such a chat is never "ended", so its copy goes once its session record is pruned (7 days) or,
+ * with a refused note in it, at the ceiling: 14 days from that chat's last note (`RETENTION_MAX_MS`, the default),
+ * at the next daily pass. Chapters, handoffs and a write-up's memories leave no such copy, a recall's question
+ * nothing. "The memory server", since a person can have Claude Code's hooks run in VS Code too.
+ */
+export const LOCAL_APP_RETENTION_LINE =
+  "The memory server in this app never receives our conversation, only what I send its tools. It keeps the memories, chapters and handoff notes I save, and your answers in this meeting. The wording of each note I save as we talk, your answers here and any note it refused included, is also kept in a separate file. That copy is deleted at most 14 days after the last note I saved in that chat, the next time Counterparts is used. Backups hold what I saved, not that file. Memories stay until they fade or you remove them.";
 
 /** How a person on the web stops it: the connector is theirs to remove. GAUNTLET-R2 (item 4): no host named, since
  *  ChatGPT and Gemini read this too (claude.ai calls it a connector, ChatGPT a plugin). */
@@ -839,7 +908,7 @@ export function meetingInstructions(ctx: MeetContext): string {
     "How: a conversation between a curious colleague and a new one, not a form. One question at a time, and at most one real follow-up on a detail they gave. React with real interest before the next question (enjoy good news with them). Once or twice, share back one short thing of your own, in character, never invented human experience. \"Pass\" is always welcome: write nothing for it and move on, and never re-ask. Never interrogate. No politics, religion, health, money or identity, and never ask for pronouns. " +
       PRONOUN_RULE +
       " Offer, never take over: if they came with work, help with that first.",
-    "For a choice, use the host's own question dialog when it has one (in Claude Code: AskUserQuestion); otherwise give the options in plain text. Ask each choice ONCE: the dialog is the question, so don't also ask it in prose.",
+    `For a choice, use the host's own question dialog when it has one${ctx.otherApp === true ? "" : " (in Claude Code: AskUserQuestion)"}; otherwise give the options in plain text. Ask each choice ONCE: the dialog is the question, so don't also ask it in prose.`,
     "Pass your session id (the one your wake names) as `session` on every meet call. Until the meeting is finished, the end-of-turn write-up ask and the dream wait; the finish step hands you the write-up.",
     "",
     ...(ctx.repeat === true && !again ? repeatStep() : firstStep(ctx.web === true)),
@@ -874,7 +943,7 @@ export function meetingInstructions(ctx: MeetContext): string {
     "If they ask, now or later (say these, don't paraphrase):",
     ctx.web === true
       ? `   what's kept: "${WEB_RETENTION_LINE}"`
-      : `   where it lives: everything is in ${ctx.home} on this computer. What's kept: "${RETENTION_LINE}"`,
+      : `   where it lives: everything is in ${ctx.home} on this computer. What's kept: "${ctx.otherApp === true ? LOCAL_APP_RETENTION_LINE : RETENTION_LINE}"`,
     `   removing it: ${ctx.web === true ? WEB_UNINSTALL : ctx.uninstall}.`,
     ...(ctx.plugin ? ["   anything else (turn it off, pause it here, forget something, undo a dream): they say it, and you do it with the counterparts tools. Never hand them a `counterparts` command: this install has none."] : []),
   );
