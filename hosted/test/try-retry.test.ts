@@ -65,8 +65,8 @@ interface Api {
   /** The next answers, for the reply's calls and for the crisis check's. */
   reply: Step[];
   check: Step[];
-  /** Every request sent, with the seconds its clock had (the SDK's own header). */
-  sent: { kind: "reply" | "check"; clock: number }[];
+  /** Every request sent, with the seconds its clock had (the SDK's own header) and its conversation. */
+  sent: { kind: "reply" | "check"; clock: number; messages: string }[];
   lines: string[];
   row: () => SpendRow;
 }
@@ -77,8 +77,9 @@ async function started(demo: Partial<DemoOptions> = {}, clientTimeoutMs = DEMO_C
   const sent: Api["sent"] = [];
   const lines: string[] = [];
   const fetchStub = async (_url: unknown, init: RequestInit = {}): Promise<Response> => {
-    const kind = (JSON.parse(init.body as string) as { max_tokens: number }).max_tokens === 16 ? "check" : "reply";
-    sent.push({ kind, clock: Number(new Headers(init.headers).get("x-stainless-timeout") ?? "0") });
+    const asked = JSON.parse(init.body as string) as { max_tokens: number; messages: unknown[] };
+    const kind = asked.max_tokens === 16 ? "check" : "reply";
+    sent.push({ kind, clock: Number(new Headers(init.headers).get("x-stainless-timeout") ?? "0"), messages: JSON.stringify(asked.messages) });
     const step = (kind === "check" ? check : reply).shift();
     return (step ?? says(kind === "check" ? "NO" : "Noted."))(init);
   };
@@ -181,6 +182,9 @@ describe("/try/: a reply whose connection was lost", () => {
     assert.equal(t.status, 200, JSON.stringify(t.body));
     assert.equal(t.body["reply"], "I'll remember that.");
     assert.equal(api.sent.length, 3);
+    // The same call again, the save's answer in it: not the turn from its start.
+    assert.equal(api.sent[2]!.messages, api.sent[1]!.messages);
+    assert.match(api.sent[2]!.messages, /tool_result/);
     const kept = t.body["kept"] as { text?: string }[];
     assert.equal(kept.filter((k) => JSON.stringify(k).includes("walnut bread")).length, 1, JSON.stringify(kept));
   });

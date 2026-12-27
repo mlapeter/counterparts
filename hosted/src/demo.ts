@@ -257,7 +257,8 @@ export const DEMO_MAX_TOKENS = 1500;
  * Tool calls answered in one turn (TRY3, 12-16: 3 cut Mike's correction off half-way; correcting five memories takes
  * a remember and five settles), and model calls in it: one call a round, so six answered calls, a seventh told no, and
  * the reply is eight. SPEND STAYS BOUNDED: every model call reserves its own worst case against the day's cap before it
- * runs (`spend.ts#MeteredModel.create`), so a turn costs at most `DEMO_MAX_ROUNDS` calls of `DEMO_MAX_TOKENS` out each,
+ * runs (`spend.ts#MeteredModel.create`), so a turn costs at most `DEMO_MAX_ROUNDS` calls of `DEMO_MAX_TOKENS` out each
+ * (twice that if every one of them lost its connection and was made once more: `Demo#create`, each try reserved),
  * and never passes the cap: a call the cap can't cover ends the turn (`OverCap`).
  */
 export const DEMO_MAX_ROUNDS = 8;
@@ -284,7 +285,7 @@ export const DEMO_CHALLENGE_TTL_MS = 10 * 60 * 1000;
 export const DEMO_SITE_ORIGIN = "https://counterparts.ai";
 /** Each model call's own clock, its one retry included (`Demo#create`), so a stuck call can't hold a visitor's turn for the SDK's 10 minutes. */
 export const DEMO_CALL_TIMEOUT_MS = 60_000;
-/** The wait before the one retry of a call that lost its connection; with less than this left on the call's clock after it, none is made. */
+/** The wait before the one retry of a call that lost its connection; with less than twice this left on the call's clock, none is made. */
 export const DEMO_RETRY_WAIT_MS = 300;
 
 /**
@@ -3423,14 +3424,14 @@ export class Demo {
    * the chat erased, the switch off, the cap), the first error stands, as if there were no retry.
    */
   private async create(v: VisitorRow, call: "reply" | "check", req: ModelRequest): Promise<ModelResponse> {
-    const started = performance.now();
+    const until = performance.now() + (req.timeoutMs ?? DEMO_CALL_TIMEOUT_MS);
     try {
       return await this.metered!.create(req);
     } catch (lost) {
-      if (!lostConnection(lost)) throw lost;
+      if (!lostConnection(lost) || until - performance.now() < 2 * DEMO_RETRY_WAIT_MS) throw lost;
       await new Promise((r) => setTimeout(r, DEMO_RETRY_WAIT_MS));
-      const left = Math.floor((req.timeoutMs ?? DEMO_CALL_TIMEOUT_MS) - (performance.now() - started));
-      if (left < DEMO_RETRY_WAIT_MS || !this.live(v)) throw lost;
+      if (!this.live(v)) throw lost;
+      const left = Math.max(1, Math.floor(until - performance.now()));
       const again = await this.metered!.create({ ...req, timeoutMs: left }).then((res) => ({ res }), (err: unknown) => ({ err }));
       if ("err" in again && (again.err instanceof OverCap || again.err instanceof SpendClosed)) throw lost;
       this.count(DEMO_COUNT.retries);
