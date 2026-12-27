@@ -178,6 +178,9 @@ describe("facts: every match, counted and paged", () => {
     expect(seen(row)).toContain(`earlier: “${earlier?.text ?? ""}”`);
     expect(seen(row)).toContain(`changed ${dates.dateOr(earlier?.changed ?? null)}`);
     expect(row).toContain(`data-open="${ids.old}"`);
+    // When it happened, where the memory over it has another date or none.
+    const dated = page.factRow({ ...now, earlier: [{ ...(earlier as FactItem["earlier"][number]), happened: { on: "2026-09-01", word: "happened" } }] }, []);
+    expect(seen(dated)).toContain(`(happened ${dates.dateOr("2026-09-01")}, learned ${dates.dateOr(earlier?.learned ?? null)}), changed`);
 
     const boat = (await ask<FactsResult>({ question: "zqboat pier", mode: "facts" })).answer;
     const right = boat.memories.find((x) => x.id === ids.right) as FactItem;

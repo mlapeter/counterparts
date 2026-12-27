@@ -438,7 +438,7 @@ const RECURRING_PROPERTY = {
  */
 const OCCURRED_ON_PROPERTY = {
   type: "string",
-  description: "When it happened: a date, month, range or \"yesterday\"; \"none\" carries no date onto a revision.",
+  description: "When it happened (an update: send its own): day, month, range or \"yesterday\"; \"none\": no date.",
 } as const;
 
 const SAID_BY_PROPERTY = { type: "string", enum: ["owner", "self", "inferred"] } as const;
@@ -483,7 +483,7 @@ const TAGS_PROPERTY = {
 /** The claim `remember` and `session_end` share for the three fields (v12). */
 const WRITE_FACTS_PRIVILEGE: Privilege = {
   claim:
-    "`occurredOn`, `saidBy` and `status` are FIELDS you fill, never read out of your text. One that cannot be read is dropped and said beside the memory, which is stored all the same; revising a memory by its id with `updates` carries all three over unless you send your own (occurredOn \"none\": no date carried).",
+    "`occurredOn`, `saidBy` and `status` are FIELDS you fill, never read out of your text. One that cannot be read is dropped and said beside the memory, which is stored all the same; revising a memory by its id with `updates` carries all three over unless you send your own (occurredOn only on a correction or the same day; \"none\": no date carried).",
   mechanizedBy:
     "src/adapters/mcp/server.ts#readWriteFacts -> src/core/counterpart.ts#carryFacts -> src/core/mint.ts#mintProposal -> src/core/store/index.ts#insertOne (occurred_on, said_by, status)",
 };

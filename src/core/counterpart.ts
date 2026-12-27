@@ -6900,8 +6900,8 @@ export class Counterpart {
     return depositPart.carryAbout(this, p, sent);
   }
 
-  private carryFacts(p: Proposal, sent: SentFacts | undefined, targetDated?: boolean): DepositFacts | null {
-    return depositPart.carryFacts(this, p, sent, targetDated);
+  private carryFacts(p: Proposal, sent: SentFacts | undefined, targetDated?: boolean, livedDay?: string | null): DepositFacts | null {
+    return depositPart.carryFacts(this, p, sent, targetDated, livedDay);
   }
 
   private closeThread(

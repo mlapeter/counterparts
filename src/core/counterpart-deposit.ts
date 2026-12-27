@@ -7,7 +7,7 @@ import { screenTags } from "./tag-screen.js";
 import { lineOf } from "./fit/index.js";
 import { cueModeOf, recurrenceOf, DATE_FROM_META, DATE_LINEAGE_MAX, DATE_MOVED_TO_META, QUIETED_SAID_BY_META } from "./prospective/index.js";
 import { OCCURRENCE_OF_META } from "./store/index.js";
-import { errCode, OWN_PLUMBING_META_KEY, ownPlumbingCue, prepareProposal, settleProposal } from "./remember/index.js";
+import { contentHashOf, errCode, OWN_PLUMBING_META_KEY, ownPlumbingCue, prepareProposal, settleProposal } from "./remember/index.js";
 import type { OwnPlumbingCue, Proposal, SubmitContext, SubmitResult, ProposalSource } from "./remember/index.js";
 import {
   settleMovedReminder,
@@ -25,14 +25,14 @@ import {
   REMINDER_SPENT_BY_META,
 } from "./reconsolidation.js";
 import type { SlotOutcome, HeldUpdate } from "./reconsolidation.js";
-import { isDay, occurrenceOnOrAfter, parseCalendarDate } from "./time.js";
+import { isDay, localDate, occurrenceOnOrAfter, parseCalendarDate } from "./time.js";
 import type { Recurrence } from "./time.js";
 import { markWakeBehind } from "./self/index.js";
 import { ownerNames } from "./sleep/index.js";
 import { isBeliefRow } from "./recall/index.js";
 import { headOf, notCurrent } from "./recall/standing.js";
 import { noteCloseHintTaken } from "./close-hint.js";
-import { holdsUntilOf } from "./types.js";
+import { dateLeftOnOf, doneCarried, holdsUntilOf, livedOn } from "./types.js";
 import { relayHolds, sameMemoryOf } from "./same-links.js";
 import { TUNABLES as REMEMBER_TUNABLES } from "./remember/tunables.js";
 import { namedOtherDays } from "./date-hint.js";
@@ -220,7 +220,10 @@ export async function deposit(
     // A READER'S NOTE NEVER BLOCKS THE COUNTERPART'S OWN WRITE (option B,
     // 2026-11-10): the same words from the counterpart's host land as its own.
     // The other way round (a reader repeating the counterpart) stays a repeat.
-    repeats: (prior: { id: string }) => !deletedPrior(prior.id) && (ctx.host !== undefined || !mintedReaderNote(cp, prior.id)),
+    // NOR DOES ANOTHER DATE FOR THE SAME WORDS (2026-12-26, `redates`): `updates` names the memory that holds them.
+    // Not from a reader host: it doesn't change what the counterpart knows.
+    repeats: (prior: { id: string; contentHash: string }) =>
+      !deletedPrior(prior.id) && (ctx.host !== undefined || !mintedReaderNote(cp, prior.id)) && (ctx.host !== undefined || !redates(cp, draft, ctx.facts?.occurredOn, prior)),
   };
   // The claim waits for the memory (`settleProposal`, below the mint).
   const result = await prepareProposal(cp.spans, draft, submit);
@@ -264,7 +267,7 @@ export async function deposit(
   // or at an OPEN ITEM, dated or not (W1, 2026-12-20): there the flag can only close it.
   const targetDated = carry.from !== null || carry.occurrence !== undefined;
   const closesInWords = closesInWordsAt(cp, carry.proposal, targetDated);
-  const carried = cp["carryFacts"](carry.proposal, ctx.facts, targetDated || closesInWords);
+  const carried = cp["carryFacts"](carry.proposal, ctx.facts, targetDated || closesInWords, ctx.writeUp?.happenedOn);
   // A READER HOST NEVER WRITES `said_by = self` (CX2 fix round, `reader-note.ts`):
   // in this store `self` is the counterpart, so not even one a revision would carry.
   const facts = carried !== null && ctx.host !== undefined && carried.saidBy === "self" ? { ...carried, saidBy: null } : carried;
@@ -272,6 +275,7 @@ export async function deposit(
   // revision that leaves `saidBy` out is judged by the speaker it carries.
   // The memory it revises, after the update guard (a held `updates` names none).
   const revised = carry.proposal.updates?.resolved ?? null;
+  if (carried?.dateLeft !== undefined) carry = { ...carry, proposal: { ...carry.proposal, dateLeft: carried.dateLeft } };
   const quieted = speakerQuiets(cp, carry, facts?.saidBy ?? null, ctx.saidByUnread === true, revised);
   if (quieted) carry = { ...carry, proposal: { ...carry.proposal, remind: "quiet", remindQuieted: true } };
   // NOT CONFIRMED STAYS NOT CONFIRMED (review of #960): a revision of a quieted
@@ -701,6 +705,33 @@ function deletedProposals(cp: Counterpart): ReadonlySet<string> {
   return out;
 }
 
+/**
+ * THE SAME WORDS, ANOTHER DATE (2026-12-26): does this write give a memory a date it doesn't have, naming it in
+ * `updates` and saying its words again? That is a change, not a repeat: the reply that names a date left behind asks
+ * for exactly this. Only where the one named stands now: naming an earlier version would leave two that hold. Sent
+ * twice, the second is a repeat: the earlier write's own memory stands, with that date. Never throws: unknown reads as no.
+ */
+function redates(cp: Counterpart, draft: unknown, sent: string | null | undefined, prior: { id: string; contentHash: string }): boolean {
+  if (sent === undefined || typeof draft !== "object" || draft === null) return false;
+  const named = (draft as { updates?: unknown }).updates;
+  if (typeof named !== "string" || named.length === 0) return false;
+  try {
+    const standing = (id: string): MemoryRow | undefined => {
+      const row = cp.store.row(id);
+      return row !== undefined && row.archived === 0 && row.superseded_by === null && !notCurrent(cp.store, id) ? row : undefined;
+    };
+    const has = (row: MemoryRow): boolean => occurredOnOf(row.occurred_on ?? null) === occurredOnOf(sent);
+    const row = standing(named);
+    if (row === undefined || contentHashOf(row.body) !== prior.contentHash || has(row)) return false;
+    return !cp.store.list({ type: "memory", originRef: prior.id }).some((id) => {
+      const own = standing(id);
+      return own !== undefined && has(own);
+    });
+  } catch {
+    return false;
+  }
+}
+
 /** Did this proposal mint a reader host's own note (`reader-note.ts`)? Never throws: unknown reads as no. */
 function mintedReaderNote(cp: Counterpart, proposalId: string): boolean {
   try {
@@ -1083,9 +1114,9 @@ export function carryTitle(cp: Counterpart, p: Proposal, closes: boolean): { car
  * it) — what it left out, taken from the memory it revises. A field sent as
  * null carries nothing. Unlike the reminder nothing MOVES: the old memory
  * keeps its own three, which describe its words truly. Null when nothing
- * was sent and nothing carried.
+ * was sent, carried or left behind.
  */
-export function carryFacts(cp: Counterpart, p: Proposal, sent: SentFacts | undefined, targetDated = false): DepositFacts | null {
+export function carryFacts(cp: Counterpart, p: Proposal, sent: SentFacts | undefined, targetDated = false, livedDay: string | null = null): DepositFacts | null {
   const target = p.updates?.method === "declared" ? p.updates.resolved : null;
   let row: MemoryRow | undefined;
   try {
@@ -1099,7 +1130,15 @@ export function carryFacts(cp: Counterpart, p: Proposal, sent: SentFacts | undef
     if (prior !== null) inherited.push(field);
     return prior;
   };
-  const occurredOn = pick("occurredOn", sent?.occurredOn, occurredOnOf(row?.occurred_on ?? null));
+  // A LATER UPDATE HAS ITS OWN DAY (2026-12-26): `changed` says both were true at their time, so an update
+  // told on a later day than the memory it revises did not happen on that memory's date. Carried, it hid "fixed"
+  // under the day of "broke". A correction is of the same event, and one told the same day is a detail of it: both
+  // carry it. Not carried, the reply names it (`dateDropped`); the old memory keeps it. The days compared are the
+  // ones lived: a write-up made the next morning tells the day before (`livedDay`, `livedOn`).
+  const priorOn = occurredOnOf(row?.occurred_on ?? null);
+  const told = livedDay ?? (Number.isFinite(p.at) && p.at > 0 ? localDate(p.at, cp.store.zone()) : cp.store.today());
+  const dateDropped = sent?.occurredOn === undefined && priorOn !== null && p.how !== "corrected" && row !== undefined && livedOn(row) < told ? priorOn : null;
+  const occurredOn = pick("occurredOn", sent?.occurredOn, dateDropped === null ? priorOn : null);
   const saidBy = pick("saidBy", sent?.saidBy, saidByOf(row?.said_by ?? null));
   // A CLOSE IN WORDS CARRIES NO PLAN (2026-11-19, follow-up of #854): a
   // revision that sends `unresolved: false` and no date of its own says the
@@ -1116,11 +1155,16 @@ export function carryFacts(cp: Counterpart, p: Proposal, sent: SentFacts | undef
   const closesInWords = p.threadSaid === true && p.unresolved === false && p.dateIntent?.eventDate !== "set" && targetDated;
   const planDropped = sent?.status === undefined && closesInWords && priorStatus !== null && PLAN_STATUSES.includes(priorStatus) ? priorStatus : null;
   const status = pick("status", sent?.status, planDropped === null ? priorStatus : null);
-  const dropped = planDropped === null ? {} : { planDropped, from: target as string };
+  const dropped = { ...(planDropped === null ? {} : { planDropped, from: target as string }), ...(dateDropped === null ? {} : { dateDropped, from: target as string }) };
+  // Where the date is, for the reader (`DATE_LEFT_ON_META_KEY`): here, or where an undated memory revised here left it.
+  const left = occurredOn !== null || row === undefined || sent?.occurredOn === null ? null : dateDropped !== null ? (target as string) : dateLeftOnOf(row);
+  // Its `done` is the old date's only where that date is left behind, or was already: a `done` sent since is this time's.
+  const carriedDone = sent?.status === undefined && status === "done" && (dateDropped !== null || (row !== undefined && doneCarried(row)));
+  const dateLeft = left === null ? {} : { dateLeft: { on: left, doneCarried: carriedDone } };
   if (occurredOn === null && saidBy === null && status === null && inherited.length === 0) {
-    return (sent === undefined || Object.keys(sent).length === 0) && planDropped === null ? null : { occurredOn, saidBy, status, inherited, from: null, ...dropped };
+    return (sent === undefined || Object.keys(sent).length === 0) && planDropped === null && dateDropped === null && left === null ? null : { occurredOn, saidBy, status, inherited, from: null, ...dropped, ...dateLeft };
   }
-  return { occurredOn, saidBy, status, inherited, from: inherited.length > 0 ? (target as string) : null, ...dropped };
+  return { occurredOn, saidBy, status, inherited, from: inherited.length > 0 ? (target as string) : null, ...dropped, ...dateLeft };
 }
 
 /**

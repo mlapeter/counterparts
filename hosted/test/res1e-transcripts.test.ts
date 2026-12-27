@@ -675,12 +675,12 @@ describe("RES1e: every host's tool list unchanged", () => {
     r.model.push(() => ({ text: "Noted." }));
     await post(r, "/resident/reel/turn", { k, text: "A kept line." });
     assert.ok(toolNames(r.model.requests.at(-1)!).includes("forget_conversation"), "the diary's tools were built");
-    assert.equal(sha(toolDefinitions("claude-ai")), "62fbe060b59bbdba"); // #1160: +62 B, `onRequest` on a set-down line, both doors, nothing else (was 795cde5cdb45e84c)
+    assert.equal(sha(toolDefinitions("claude-ai")), "04220d4b9fe4f4c7"); // 2026-12-26: occurredOn says to send an update's own, remember and session_end alone (was 62fbe060b59bbdba)
     assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 30860); // #1160: +62 B, `onRequest` on a set-down line, both doors, nothing else (was 30798)
-    assert.equal(sha(toolDefinitions("claude-code")), "bf11a3e63f07b9e0"); // #1160: +62 B, `onRequest` on a set-down line, both doors, nothing else (was c1ba45ccc6b9b3e6)
-    assert.equal(sha(toolDefinitions("claude-desktop")), "43972ee52bab5aed"); // #1160: +62 B, `onRequest` on a set-down line, both doors, nothing else (was 6fd75e5c5a1e3730)
-    assert.equal(sha(toolDefinitions("codex")), "bf11a3e63f07b9e0"); // #1160: +62 B, `onRequest` on a set-down line, both doors, nothing else (was c1ba45ccc6b9b3e6)
-    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "99fa6b20c1bbb43d"); // #1076: remember's updates say leaving out feelings carries them (was 90880a444f499f2b)
+    assert.equal(sha(toolDefinitions("claude-code")), "f648b4ba21f28390"); // 2026-12-26: occurredOn says to send an update's own, remember and session_end alone (was bf11a3e63f07b9e0)
+    assert.equal(sha(toolDefinitions("claude-desktop")), "f1b63e3fb06a3b96"); // 2026-12-26: occurredOn says to send an update's own, remember and session_end alone (was 43972ee52bab5aed)
+    assert.equal(sha(toolDefinitions("codex")), "f648b4ba21f28390"); // 2026-12-26: occurredOn says to send an update's own, remember and session_end alone (was bf11a3e63f07b9e0)
+    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "c4b7b4dcf2d3f41d"); // 2026-12-26: occurredOn says to send an update's own, remember and session_end alone (was 99fa6b20c1bbb43d)
     // /mcp's tool list for an account is served from the same definitions: unsigned, it answers 401 as ever.
     const mcp = await fetch(`${r.base}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
     assert.equal(mcp.status, 401);
