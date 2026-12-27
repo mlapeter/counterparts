@@ -1029,9 +1029,19 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
     the result `fromBefore: { items, of, ahead: true }`; the recall event logs `time: "told-before"`, `matched` beside it.
     A match inside it is weak by the best score anywhere, not the window's own, so something else dated then never
     leads for want of a better one; what that drops is under "also due" when it is due then, else counted as weak.
-  - "By", "until" and "as of" today, with no topic and not asked about the past, is today's window, not everything
-    until it. "Due", "plan", "plans", "planned" and "scheduled" are no topic for a time still to
-    come (`LIST_WORDS`): "what's due next week?" and "what are my plans for next week?" list that week.
+  - "By", "until", "through" or "before" a day or period today or later, with no topic and not asked about the past
+    ("what do I have to do by Friday?", `dueBy`), lists what is due, or planned for a day, from today through it (for
+    "before", through the day before it), soonest first. First comes what is overdue and still owed, as "Coming up"
+    reads it (due in the last `GRACE_DAYS`, 7, any folder's), with `overdue: true` and `, overdue` on its `due` line;
+    a repeat missed last time shows that day. A memory with no status is planned for its day when that is today, or
+    was still ahead when it was told. What was only told or done in that time is not in it; "by today" also takes what
+    was told today with no day, planned or left open. "Before my trip on the 14th" takes the trip's day and ends by
+    saying so (`time.beforeEvent`). `time.dueBy` marks the answer, and with nothing in it the answer says so. Page 1
+    counts what is older and still owed under the `time:` line (`time.olderOpen`; no repeat, nothing said done since,
+    a near-copy for the same day once): `older: 3 reminders more than a week late are still open; to read them, recall
+    with ids: …`, the newest `FACTS_OLDER_IDS` (10) by id. With a topic nothing here applies. "As of" today, with no
+    topic, is today's window. "Due", "plan", "plans", "planned" and "scheduled" are no topic for a time still to come
+    (`LIST_WORDS`): "what's due next week?" and "what are my plans for next week?" list that week.
   - The header counts what lies outside the window (`· N more match outside it`), whether or not the window holds
     anything; more than five adds `; ask again without the time to see them`. Nothing matched but something due then
     says that, not to try other words.

@@ -3054,7 +3054,7 @@ Test: `test/update-keeps-own-date.test.ts`.
   them. The dashboard doesn't list what is also due (it never did). A narrow forward question gains up to five labelled
   rows it may not need.
 - **From the review.** "What do I have to do by today?" read as everything told until today, with today's task pages
-  down: with no topic it keeps today's window. "By Friday" with no topic still lists from the start, as it did before.
+  down: with no topic it keeps today's window ("By Friday", below).
   A memory of something else, due that week, led as the only match: the weak bar is now set by the best match anywhere
   for a time still to come. That alone turned "what's due next week?" into no matches ("due" matched "Rent due" of
   another month), so "due" is no topic there; nor are "plan", "plans", "planned" and "scheduled" ("what's planned
@@ -3067,3 +3067,29 @@ Test: `test/update-keeps-own-date.test.ts`.
 
 Tests: `test/recall-time-orders.test.ts`; four assertions changed in `recall-also-due`, `recall-time-ahead` and
 `recall-om27a`.
+
+## "What do I have to do by Friday?" (2026-12-26)
+
+"By Friday" was read as no time at all, so "Friday" was the topic, and the answer was whatever said Friday. With no
+topic, a bound today or later now lists what is due from today to then, overdue first (`facts.ts#dueBy`).
+
+- **A small reader of its own**, in front of `readTimeAsk`'s, so a question with a topic is read as before. The day is
+  `readLooseDate`'s, the reader reminders use.
+- **Only what is due or planned for a day.** The first version kept the window's usual rows, and what was told today
+  was in a list of things to do.
+- **Overdue is `Counterpart#comingUp`'s**, read only, so recall and the wake can't disagree on what is still owed.
+  It reaches a week back: what is later than that would push the week's tasks off the page, so one line counts it.
+- **That line gives ids.** No question or handle lists an old plain reminder ("still open" has only what was marked
+  unresolved, "coming up" stops at the week), and `recall` with ids opens them.
+- **Every folder's are found**, a paused or off one's too, as any asked recall finds them; "Coming up" leaves those out.
+- **From the review.** "Before May" was read as last May and answered nothing: "before" now looks ahead unless the
+  question is about the past. "By today" had lost what was told today with no day ("call the bank back today"). An
+  appointment with its day and no status was missing. "What's planned by Theo on Friday?" had lost Theo.
+- An overdue reminder dated by its own day ("for Sat 12-12") had no `due` line, so its mark was lost; it has one now.
+- **"By today" is the same rule**, so it lists what is overdue too. Before, it gave today's rows only.
+- "Get done", "be done" and "have I got to" ask forward, though "done" and "got" mark the past elsewhere.
+- **Left:** a repeat both missed and due again in the time shows once, as overdue. An undated plan ("dinner on
+  Thursday", saved with no date) isn't in the list. Holidays aren't read ("before Christmas"). The console's `ask`
+  lists the same rows but doesn't print due dates, nor does the dashboard.
+
+Tests: `test/recall-due-by-day.test.ts`.
