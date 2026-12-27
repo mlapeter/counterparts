@@ -2,7 +2,7 @@
 
 ## 0.4.13 — 2026-12-28
 
-Worth updating for. Deleting a memory now deletes exact copies of it too, the start of a chat is more careful with something you asked to keep from someone, recall is better with questions about time ("What do I have to do by Friday?"), and VS Code and other local apps start a chat with your memory.
+Worth updating for. Deleting a memory now deletes exact copies of it too, one part of the start of a chat is more careful with something you asked to keep from someone, recall is better with questions about time ("What do I have to do by Friday?"), and VS Code and other local apps start a chat with your memory.
 
 **To update:** npm: `npm install -g counterparts@latest` (or `bun add -g counterparts@latest`). Plugin or sidebar: in Claude Code, `/plugin` → Marketplaces → counterparts → **Update marketplace**. Then quit every open Claude Code session, and the dashboard and Claude Desktop if you use them, and start them again. You don't need to run `counterparts connect`.
 
@@ -13,6 +13,8 @@ No store-format change, and nothing you've saved is rewritten.
 - **If you switched person cards on** (they're off unless you did), first run `counterparts dream --cards off`, then `counterparts person-cards-show clear`. 0.4.12 would treat the cards' facts as ordinary memories. This erases those facts and keeps the memories they came from.
 - **A detail you added late can hide a reminder there.** 0.4.12 doesn't read the marks this version puts on such a detail.
 - **A memory deleted in the last 24 hours without its title being given is listed by its title there,** until it's erased.
+
+**Known gap:** the start of a chat can still show a memory's title without a request that came with it, such as "don't mention this to anyone", in "Since yesterday, here" and "Elsewhere". This version fixes it in "Might be relevant". 0.4.12 has the gap in all three.
 
 **Recall**
 
@@ -26,7 +28,7 @@ No store-format change, and nothing you've saved is rewritten.
 
 **The start of a chat**
 
-- **It says when it leaves part of a memory out.** "Might be relevant" showed only a memory's first paragraph, so "please don't mention this to Mark" in the second was dropped with no sign. Now a short memory is shown whole, and a longer one ends with "…" and its id. A longer one that asks for something to be kept from someone, in the common English ways of saying it, isn't listed there; asking still finds it. This was the known gap in 0.4.12. Requests in other wordings or languages get the "…" and the id.
+- **It says when it leaves part of a memory out.** "Might be relevant" showed only a memory's first paragraph, so "please don't mention this to Mark" in the second was dropped with no sign. Now a short memory is shown whole, and a longer one ends with "…" and its id. A longer one that asks for something to be kept from someone, in the common English ways of saying it, isn't listed there; asking still finds it. Requests in other wordings or languages get the "…" and the id.
 - **A folder you turned off, paused or set to observe stays out of other folders' "Might be relevant",** including what was saved before you changed the setting. It comes back when the folder is on again.
 - **A new memory keeps showing what you told it.** In the first days, ordinary memories dropped off the list two or three days after they were saved.
 - **It opens with yesterday's summary more often.** A summary that repeats a line your counterpart took off its own page is still held back, as is one from a day you asked for a line to go. A paraphrase can get past that check.
