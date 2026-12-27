@@ -1043,8 +1043,8 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
     topic, is today's window. "Due", "plan", "plans", "planned" and "scheduled" are no topic for a time still to come
     (`LIST_WORDS`): "what's due next week?" and "what are my plans for next week?" list that week. After it, except for
     "due" alone, come plans with no date: `planned, with no date given (the newest N of M):`, at most five, page 1 only,
-    planned by status or, with none, by a word of the question; never one closed, done or replaced
-    (`fromBefore.undated`).
+    status `planned` or, with none, a word of the question; never `proposed` or `asked`, nor one closed, done or
+    replaced (`fromBefore.undated`). They are the results' own rows, so shown or not by the same rules.
   - The header counts what lies outside the window (`· N more match outside it`), whether or not the window holds
     anything; more than five adds `; ask again without the time to see them`. Nothing matched but something due then
     says that, not to try other words.

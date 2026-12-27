@@ -3098,9 +3098,10 @@ Tests: `test/recall-due-by-day.test.ts`.
 ## Plans with no date (2026-12-27)
 
 "What are my plans next week?" lists what is dated then. A plan told with no date ("the plan is dinner next Thursday
-with Omar") had come back by its word "plan" in 0.4.12, and was then only counted. It now follows the dated ones, under
-a label. A plan's status is enough, where 0.4.12 needed the word. Newest first: which of them is meant for that week
-can't be told.
+with Omar") had come back by its word "plan" in 0.4.12, and was then only counted. It now follows the dated ones,
+under a label. Status `planned` is enough, where 0.4.12 needed the word. Not `asked` or `proposed`: an open question
+isn't a plan, and the newest of many would push the plan out. Newest first: which of them is meant for that week can't
+be told.
 
 - **Left:** "Dinner next Thursday with Omar", saved with no status, says nowhere that it is a plan, so it isn't listed.
   A list of what is due by a day doesn't get this block. The dashboard shows results only.

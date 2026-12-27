@@ -172,6 +172,14 @@ describe("a time still to come orders", () => {
     expect([...got].sort()).toEqual([plan, walk, later].sort());
   });
 
+  test("five newer open questions and proposals don't stand in for one undated plan", async () => {
+    const dinner = told("2026-12-01", "Dinner next Thursday with Omar.", { status: "planned" });
+    for (const [i, t] of ["Asked Sam: publish on Friday?", "Which paint for the hall?", "Move the stand-up to nine?", "Should the shed get a lock?", "Swap the bench for a table?"].entries()) told("2026-12-15", t, { status: i % 2 === 0 ? "asked" : "proposed" });
+    const { text } = await recall("What are my plans next week?");
+    expect(text).toContain("planned, with no date given (the newest 1 of 1):");
+    expect(text.split("\n").filter((l) => l.startsWith("- ")).map((l) => l.includes(dinner))).toEqual([true]);
+  });
+
   test("undated plans follow the dated ones in a list of a time still to come: marked, the newest five, counted", async () => {
     const LABEL = "planned, with no date given";
     const block = (text: string): string[] => {

@@ -2203,13 +2203,13 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     }
   }
   // "WHAT ARE MY PLANS NEXT WEEK?" (2026-12-27): a plan told with no date ("dinner next Thursday with Omar") may be for
-  // then, and the list of what is dated can't hold it. After that list, labelled: planned by its status, or by a word
-  // of the question when it has none.
+  // then, and the list of what is dated can't hold it. After that list, labelled: status `planned` (an open question
+  // or a proposal is no plan yet), or with none, a word of the question.
   const undated = onlyTime && ahead !== null && page === 1 && w.tokens.some((t) => t !== "due");
   if (undated) {
     const plans = [...rows.values()]
       .filter((r) => r.type === "memory" && r.occurred_on === null && r.event_date === null && !pool.has(r.id) && !nowOf.has(r.id) && !isTold(r))
-      .filter((r) => PLAN_STATUSES.some((s) => s === r.status) || (r.status === null && w.scores.has(r.id)))
+      .filter((r) => r.status === "planned" || (r.status === null && w.scores.has(r.id)))
       .filter((r) => metaOf({ ...r, meta: store.row(r.id)?.meta ?? null })["unresolved"] !== false)
       .sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0));
     beforeOf = plans.length;
