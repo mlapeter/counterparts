@@ -39,6 +39,7 @@ import type { ConnectionView, Pages } from "./pages.js";
 import { OAUTH_EVENTS, OAUTH_KINDS } from "./errors.js";
 import { DECLINED_DESCRIPTION, ONLY_SCOPE_DESCRIPTION, RefusalLines, STUCK_DESCRIPTION, reasonOf } from "./oauth-refusals.js";
 import type { ClientType, Reason, Step } from "./oauth-refusals.js";
+import { GEMINI_PATHS } from "./gemini.js";
 import { saidAt, resourceMetadataUrl, resourceUrl } from "./server.js";
 import type { Authenticate, Caller, Route } from "./server.js";
 import { COPY_SCRIPT, RateLimit, clientIp, escapeHtml, page, pageCsp, pageHtml, parseCookies, readForm, redirect, sameOrigin } from "./web.js";
@@ -79,6 +80,8 @@ export const DECLINABLE: ReadonlySet<string> = new Set(["openid", "offline_acces
 
 export interface OAuthOptions {
   readonly publicOrigin: string;
+  /** A sign-in may be for the Gemini address too (`gemini.ts`). Absent: only `/mcp`. */
+  readonly gemini?: boolean;
   readonly accounts: Accounts;
   readonly pages: Pages;
   /** `HOSTED_DATA_ROOT/control/oauth.sqlite`. */
@@ -157,9 +160,9 @@ export interface OAuth {
   close(): void;
 }
 
-/** Both spellings of the resource people paste: `/mcp` and `/mcp/`. Nothing else. */
-export function isOurResource(value: unknown, publicOrigin: string): boolean {
-  const ours = resourceUrl(publicOrigin);
+/** Both spellings of the resource people paste: `/mcp` and `/mcp/`. Nothing else. `gemini`: that address's two instead. */
+export function isOurResource(value: unknown, publicOrigin: string, gemini = false): boolean {
+  const ours = resourceUrl(publicOrigin, gemini);
   return value === ours || value === `${ours}/`;
 }
 
@@ -397,9 +400,9 @@ export function asPublicClient(metadata: Record<string, unknown>): void {
   metadata["token_endpoint_auth_method"] = "none";
 }
 
-export function protectedResourceMetadata(publicOrigin: string): Record<string, unknown> {
+export function protectedResourceMetadata(publicOrigin: string, gemini = false): Record<string, unknown> {
   return {
-    resource: resourceUrl(publicOrigin),
+    resource: resourceUrl(publicOrigin, gemini),
     authorization_servers: [publicOrigin],
     scopes_supported: [SCOPE],
     bearer_methods_supported: ["header"],
@@ -426,6 +429,8 @@ export function createOAuth(opts: OAuthOptions): OAuth {
   const store = new OidcStore(opts.storePath);
   const RESOURCE = resourceUrl(origin);
   const { accounts, pages } = opts;
+  /** An address a sign-in may name: `/mcp`, and the Gemini one while it is on. */
+  const isServed = (value: unknown): boolean => isOurResource(value, origin) || (opts.gemini === true && isOurResource(value, origin, true));
 
   // Signing keys: no ID tokens are issued (`openid` is never granted: a client
   // that asks for it, as ChatGPT does, has it recorded as declined at Allow, CG2)
@@ -559,8 +564,11 @@ export function createOAuth(opts: OAuthOptions): OAuth {
         enabled: true,
         defaultResource: () => RESOURCE,
         useGrantedResource: () => true,
-        getResourceServerInfo: (_ctx: unknown, resource: string) => {
-          if (!isOurResource(resource, origin)) throw new errors.InvalidTarget("resource must be this server's /mcp");
+        getResourceServerInfo: (ctx: KoaContextWithOIDC, resource: string) => {
+          if (!isServed(resource)) throw new errors.InvalidTarget("resource must be this server's /mcp");
+          // One sign-in, one address: a sign-in for both could turn one's refresh token into the other's access token.
+          const named = [ctx.oidc?.params?.["resource"] ?? []].flat();
+          if (opts.gemini === true && new Set(named.map((r) => isOurResource(r, origin, true))).size > 1) throw new errors.InvalidTarget("a sign-in is for one address");
           return { scope: SCOPE, audience: resource, accessTokenFormat: "opaque", accessTokenTTL: ACCESS_TTL_S };
         },
       },
@@ -1022,7 +1030,7 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     for (const g of store.grantsOf(personId)) if (g.clientId === client.clientId && store.neverIssued(g.id)) store.revokeGrant(g.id);
     const grant = new provider.Grant({ accountId: personId, clientId: client.clientId });
     const asked = params["resource"];
-    const resources = (Array.isArray(asked) ? asked : asked === undefined ? [RESOURCE] : [asked]).map(String).filter((r) => isOurResource(r, origin));
+    const resources = (Array.isArray(asked) ? asked : asked === undefined ? [RESOURCE] : [asked]).map(String).filter(isServed);
     for (const r of resources.length === 0 ? [RESOURCE] : resources) grant.addResourceScope(r, SCOPE);
     // `memory` asked for as a plain scope too (it is in `scopes`): granted as
     // such, and nothing else — no other scope exists to grant.
@@ -1232,14 +1240,15 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
 
   const route: Route = async (req, res, url) => {
     const p = url.pathname;
-    if (p === "/.well-known/oauth-protected-resource/mcp" || p === "/.well-known/oauth-protected-resource" || p === "/.well-known/oauth-protected-resource/mcp/") {
+    const gemini = opts.gemini === true && GEMINI_PATHS.has(p.replace(/^\/\.well-known\/oauth-protected-resource/, ""));
+    if (gemini || p === "/.well-known/oauth-protected-resource/mcp" || p === "/.well-known/oauth-protected-resource" || p === "/.well-known/oauth-protected-resource/mcp/") {
       if (req.method === "OPTIONS") {
         res.writeHead(204, CORS).end();
         return true;
       }
       if (req.method !== "GET" && req.method !== "HEAD") return false;
       req.resume();
-      json(res, 200, protectedResourceMetadata(origin));
+      json(res, 200, protectedResourceMetadata(origin, gemini));
       return true;
     }
     if (p === "/.well-known/oauth-authorization-server" || p === "/.well-known/openid-configuration") {
@@ -1293,10 +1302,10 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
 
   // ── the resource server side ──────────────────────────────────────────────
 
-  const authenticate: Authenticate = async (token: string): Promise<Caller | null> => {
+  const authenticate: Authenticate = async (token: string, gemini = false): Promise<Caller | null> => {
     const at = await provider.AccessToken.find(token);
     if (at === undefined || at.isExpired) return null;
-    if (!isOurResource(at.aud, origin)) return null;
+    if (!isOurResource(at.aud, origin, gemini)) return null;
     if (!String(at.scope ?? "").split(" ").includes(SCOPE)) return null;
     if (at.grantId === undefined || (await provider.Grant.find(at.grantId)) === undefined) return null;
     const personId = at.accountId;
@@ -1308,7 +1317,7 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     // redirect URIs, is named by its connection's client name instead, `hosts.ts#REMOTE_CLIENT_HOSTS`).
     const kind = typeof at.clientId === "string" ? connectionKind(at.clientId, []) : undefined;
     const host = kind === "chatgpt" ? "chatgpt" : kind === "claude" ? "claude-ai" : undefined;
-    return { personId, storeId: person.storeId, ...(person.timeZone === null ? {} : { timeZone: person.timeZone }), ...(host === undefined ? {} : { host }), ...(typeof at.clientId === "string" ? { signIn: signInWord(at.clientId) } : {}) };
+    return { personId, storeId: person.storeId, grant: at.grantId, ...(person.timeZone === null ? {} : { timeZone: person.timeZone }), ...(host === undefined ? {} : { host }), ...(typeof at.clientId === "string" ? { signIn: signInWord(at.clientId) } : {}) };
   };
 
   const connections = {

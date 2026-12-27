@@ -40,6 +40,7 @@ import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { CHATGPT_HOST, remoteAiOf } from "../../src/adapters/hosts.js";
 import { ConnectionClients, MAX_CONNECTION_CLIENTS, handleMcpPost } from "../../src/adapters/remote/http.js";
 import type { CallRecord } from "../../src/adapters/remote/http.js";
+import { GEMINI_PATH, GEMINI_PATHS } from "./gemini.js";
 import type { LimitReason, McpLimits } from "./limits.js";
 import { StoreLocked, StoreNeedsRestore } from "./tenants.js";
 import type { Tenants } from "./tenants.js";
@@ -56,12 +57,14 @@ export interface Caller {
    * wake names the AI that called it, not the door's `claude-ai`. Absent: the connection's client name decides.
    */
   readonly host?: string;
+  /** The sign-in this token came from, which stays through every refresh. Never logged. */
+  readonly grant?: string;
   /** How the sign-in's client was recognised, for the log alone (`oauth.ts#signInWord`): never what it was given or who it is for. */
   readonly signIn?: string;
 }
 
-/** Token → caller, or null. The token is never logged by anything here. */
-export type Authenticate = (token: string) => Promise<Caller | null>;
+/** Token → caller, or null. The token is never logged by anything here. `gemini`: at that address, whose tokens are its own (`gemini.ts`). */
+export type Authenticate = (token: string, gemini?: boolean) => Promise<Caller | null>;
 
 /** Another route's handler: true when it answered. */
 export type Route = (req: IncomingMessage, res: ServerResponse, url: URL) => boolean | Promise<boolean>;
@@ -81,6 +84,8 @@ export interface HostedServerOptions {
   /** Routes tried, in order, before the 404 (accounts, OAuth pages). */
   readonly routes?: readonly Route[];
   readonly maxBodyBytes?: number;
+  /** Serve the Gemini address too (`gemini.ts`). Absent: it is an unknown path. */
+  readonly gemini?: boolean;
   /** The call log: ids and codes only (`http.ts#CallRecord`) plus the hashed store. */
   readonly onCall?: (record: HostedCallRecord) => void;
   /**
@@ -168,13 +173,13 @@ export function errorLine(where: ErrorWhere, store: string | null, err: unknown)
 }
 
 /** The Protected Resource Metadata URL the 401 points at (path-inserted, RFC 9728 §3.1). */
-export function resourceMetadataUrl(publicOrigin: string): string {
-  return `${publicOrigin}/.well-known/oauth-protected-resource/mcp`;
+export function resourceMetadataUrl(publicOrigin: string, gemini = false): string {
+  return `${publicOrigin}/.well-known/oauth-protected-resource${gemini ? GEMINI_PATH : "/mcp"}`;
 }
 
 /** The resource people paste, exactly. */
-export function resourceUrl(publicOrigin: string): string {
-  return `${publicOrigin}/mcp`;
+export function resourceUrl(publicOrigin: string, gemini = false): string {
+  return `${publicOrigin}${gemini ? GEMINI_PATH : "/mcp"}`;
 }
 
 const BASE_HEADERS: Record<string, string> = {
@@ -234,11 +239,10 @@ export function createHostedServer(opts: HostedServerOptions): Server {
   // routing (below), so the HTML pages, redirects and the OAuth library's answers carry it
   // too; the explicit spreads into this server's own answers say the same value.
   const hsts: Record<string, string> = origin.startsWith("https://") ? { "Strict-Transport-Security": HSTS } : {};
-  const challenge = (error?: string): Record<string, string> => ({
-    "WWW-Authenticate": `Bearer resource_metadata="${resourceMetadataUrl(origin)}"${error === undefined ? "" : `, error="${error}"`}`,
+  const challengeAt = (gemini: boolean, error?: string): Record<string, string> => ({
+    "WWW-Authenticate": `Bearer resource_metadata="${resourceMetadataUrl(origin, gemini)}"${error === undefined ? "" : `, error="${error}"`}`,
   });
 
-  const unauthorized = { status: 401, headers: challenge("invalid_token") };
   // Who each connection is (GW1): one server per store serves every connection, so the door remembers.
   const clients = new ConnectionClients();
   // How many /mcp calls this process has answered 401 (GAUNTLET-R4 E), said on each one's log line.
@@ -253,7 +257,9 @@ export function createHostedServer(opts: HostedServerOptions): Server {
     if (saidAt(n)) event("mcp.client", store, `${said} n=${String(n)}`);
   };
 
-  const mcp = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+  const mcp = async (req: IncomingMessage, res: ServerResponse, gemini: boolean): Promise<void> => {
+    const challenge = (error?: string): Record<string, string> => challengeAt(gemini, error);
+    const unauthorized = { status: 401, headers: challenge("invalid_token") };
     // A BROWSER CLIENT ON THE ALLOW-LIST (DIR1: MCP Inspector's web page): its preflight is answered and
     // its answers readable. Nothing for any other origin, and nothing changes for a call with no Origin.
     const from0 = req.headers["origin"];
@@ -283,7 +289,7 @@ export function createHostedServer(opts: HostedServerOptions): Server {
     // to sign in again (review of the OL2 stack, info).
     let caller: Caller | null;
     try {
-      caller = token === null ? null : await opts.authenticate(token);
+      caller = token === null ? null : await opts.authenticate(token, gemini);
     } catch (err) {
       report("auth", null, err);
       req.resume();
@@ -353,7 +359,7 @@ export function createHostedServer(opts: HostedServerOptions): Server {
             target.serial(async () => {
               let now: Caller | null;
               try {
-                now = await opts.authenticate(token!);
+                now = await opts.authenticate(token!, gemini);
               } catch (err) {
                 report("auth", store, err);
                 throw new RecheckFailed();
@@ -483,7 +489,8 @@ export function createHostedServer(opts: HostedServerOptions): Server {
         text(res, 400, DOOR_WORDS.badTarget);
         return;
       }
-      if (MCP_PATHS.has(url.pathname)) return mcp(req, res);
+      if (MCP_PATHS.has(url.pathname)) return mcp(req, res, false);
+      if (opts.gemini === true && GEMINI_PATHS.has(url.pathname)) return mcp(req, res, true);
       if (url.pathname === "/healthz" && (req.method === "GET" || req.method === "HEAD")) {
         req.resume();
         text(res, 200, "ok\n", hsts);

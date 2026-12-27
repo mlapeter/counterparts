@@ -4,7 +4,9 @@
  * bytes, so a change that must not reach `/mcp` can be shown not to (`gemini-address.test.ts` compares the Gemini
  * address off and on), and one commit compared with another:
  *
- *   node --import ./src/adapters/node-hooks.mjs hosted/test/mcp-capture.ts <file>
+ *   UNKNOWN=yes node --import ./src/adapters/node-hooks.mjs hosted/test/mcp-capture.ts <file>
+ *
+ * `GEMINI=on` turns the Gemini address on; `UNKNOWN=yes` asks at its paths too, which answer as unknown ones while it is off.
  *
  * How two runs agree: the store's clock is the scenario's, and the randomness of `node:crypto` and `crypto` is drawn
  * from a fixed seed, so ids, codes and tokens repeat. What is still replaced, and nothing else: this run's address, the
@@ -166,15 +168,15 @@ async function one(ai: Ai, client: string | undefined, extra: Partial<AppOptions
   return heard;
 }
 
-export async function capture(opts: { extra?: Partial<AppOptions>; unknown?: boolean; ais?: readonly Ai[] } = {}): Promise<Heard[]> {
+async function capture(opts: { extra: Partial<AppOptions>; unknown: boolean }): Promise<Heard[]> {
   const out: Heard[] = [];
   const clients: Partial<Record<Ai, string>> = { "claude-ai": "Anthropic/ClaudeAI", chatgpt: "openai-mcp", gemini: "Gemini" };
-  for (const ai of opts.ais ?? (["claude-ai", "chatgpt", "gemini"] as const)) out.push(...(await seeded(ai, () => one(ai, clients[ai], opts.extra ?? {}, opts.unknown ?? true))));
+  for (const ai of ["claude-ai", "chatgpt", "gemini"] as const) out.push(...(await seeded(ai, () => one(ai, clients[ai], opts.extra, opts.unknown))));
   return out;
 }
 
 const file = process.argv[2];
 if (process.argv[1]?.endsWith("mcp-capture.ts") === true && file !== undefined) {
   const extra = process.env["GEMINI"] === "on" ? ({ gemini: true } as Partial<AppOptions>) : {};
-  writeFileSync(file, `${JSON.stringify(await capture({ extra, unknown: process.env["UNKNOWN"] !== "no" }), null, 1)}\n`);
+  writeFileSync(file, `${JSON.stringify(await capture({ extra, unknown: process.env["UNKNOWN"] === "yes" }), null, 1)}\n`);
 }
