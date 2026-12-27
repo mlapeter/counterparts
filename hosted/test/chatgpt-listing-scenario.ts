@@ -6,6 +6,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import type { McpServer } from "../../src/adapters/mcp/index.js";
+import type { AppOptions } from "../src/app.js";
 import { seedSample } from "../src/sample.js";
 import { rpc } from "./helpers.js";
 import { bearer, connect, rig } from "./oauth-rig.js";
@@ -27,14 +28,17 @@ const ELSEWHERE = { ...CLAUDE_AI_DOC, client_id: "https://apps.example.com/clien
 const EMAIL = "dana@example.com";
 const DAY = 86_400_000;
 
-export type Ai = "chatgpt" | "claude-ai" | "registered" | "elsewhere";
+/** A Gemini custom app's return address (GM1). */
+const GEMINI_BACK = "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-1234567890abcdef-counterparts_ai";
+
+export type Ai = "chatgpt" | "claude-ai" | "registered" | "elsewhere" | "gemini";
 
 export interface World {
   r: Rig;
   /** The app's log events so far. */
   events: { name: string; store: string; detail?: string }[];
-  /** Sign in as an AI on the same account (one store). */
-  as(ai: Ai): Promise<Caller>;
+  /** Sign in as an AI on the same account (one store); with `client`, `initialize` under that name first and keep the connection. */
+  as(ai: Ai, client?: string): Promise<Caller>;
   /** Run inside the store's own server. */
   inside<T>(fn: (server: McpServer) => T | Promise<T>): Promise<T>;
   nextDay(): Promise<void>;
@@ -46,10 +50,10 @@ export interface Caller {
 }
 
 /** A rig whose store clock starts on a fixed day and moves a minute a call and a millisecond a read, so two runs say the same dates in the same order. */
-export async function world(root: string): Promise<World> {
+export async function world(root: string, extra: Partial<AppOptions> = {}): Promise<World> {
   let now = Date.parse("2026-03-03T17:00:00Z");
   const events: World["events"] = [];
-  const r = await rig(root, { storeClock: () => ++now, onEvent: (name, store, detail) => void events.push({ name, store, ...(detail === undefined ? {} : { detail }) }) });
+  const r = await rig(root, { storeClock: () => ++now, onEvent: (name, store, detail) => void events.push({ name, store, ...(detail === undefined ? {} : { detail }) }), ...extra });
   r.cimd.set(CLAUDE_AI_ID, CLAUDE_AI_DOC);
   r.cimd.set(CHATGPT.client_id, CHATGPT);
   r.cimd.set(ELSEWHERE.client_id, ELSEWHERE);
@@ -61,13 +65,18 @@ export async function world(root: string): Promise<World> {
     r,
     events,
     inside,
-    async as(ai) {
-      const who = ai === "chatgpt" ? { clientId: CHATGPT.client_id, redirectUri: CHATGPT.redirect_uris[0] as string } : ai === "claude-ai" ? { clientId: CLAUDE_AI_ID, redirectUri: CLAUDE_AI_BACK } : ai === "elsewhere" ? { clientId: ELSEWHERE.client_id, redirectUri: ELSEWHERE.redirect_uris[0] as string } : {};
+    async as(ai, client) {
+      const who = ai === "chatgpt" ? { clientId: CHATGPT.client_id, redirectUri: CHATGPT.redirect_uris[0] as string } : ai === "claude-ai" ? { clientId: CLAUDE_AI_ID, redirectUri: CLAUDE_AI_BACK } : ai === "elsewhere" ? { clientId: ELSEWHERE.client_id, redirectUri: ELSEWHERE.redirect_uris[0] as string } : ai === "gemini" ? { redirectUri: GEMINI_BACK } : {};
       const connected = await connect(r, { ...who, email: EMAIL, ...(browser === undefined ? {} : { browser }) });
       browser = connected.browser;
+      let headers = bearer(connected.access);
+      if (client !== undefined) {
+        const init = await rpc(`${r.origin}/mcp`, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: client, version: "1.0.0" } }, headers);
+        headers = { ...headers, "mcp-session-id": String(init.headers.get("mcp-session-id")) };
+      }
       const send = async (method: string, params: Json): Promise<Json> => {
         now += 60_000;
-        const a = await rpc(`${r.origin}/mcp`, method, params, bearer(connected.access));
+        const a = await rpc(`${r.origin}/mcp`, method, params, headers);
         const result = a.body["result"];
         if (result === undefined) throw new Error(`${method}: ${JSON.stringify(a.body)}`);
         return result as Json;
