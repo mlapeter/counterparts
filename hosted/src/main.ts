@@ -753,6 +753,7 @@ export function eventLine(name: string, store: string, detail?: string): string 
   // DEMO D1: the demo's own, names only (never a visitor, an address or words).
   if (name === "demo.cap") return `[hosted] ${name}: the /try/ demo reached today's spend cap and rests until 00:00 UTC (main.ts demo)\n`;
   if (name === "demo.alert.failed") return `[hosted] ${name}: the demo's cap email to HOSTED_ALERT_EMAIL didn't send; the next cap hit tries again\n`;
+  if (name === "demo.retry") return `[hosted] ${name}${said}: a /try/ model call lost its connection before any answer and was made once more\n`;
   if (name === "demo.disk-low") return `[hosted] ${name}: the /try/ demo refused a new visitor, the data volume has under 1 GB free\n`;
   if (name === "demo.erased" || name === "demo.erase.failed") return `[hosted] ${name}\n`;
   // CRISIS-DOWN (12-19): the demo's crisis check, codes only (`reason=`, an error's class, counts and minutes). Each

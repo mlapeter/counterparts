@@ -186,6 +186,15 @@ export class AnthropicModel implements Model {
   }
 }
 
+/**
+ * Was the connection lost before any of the answer came? The SDK's `APIConnectionError` (thrown only while waiting for
+ * the response to begin; a body cut off half-way is another error), and not its timeout subclass, an abort of ours, or
+ * an error the API answered with a status.
+ */
+export function lostConnection(err: unknown): boolean {
+  return err instanceof Anthropic.APIConnectionError && !(err instanceof Anthropic.APIConnectionTimeoutError);
+}
+
 /** One scripted step: what the model "says" given the request so far. */
 export type ScriptedStep = (req: ModelRequest) => {
   readonly text?: string;
