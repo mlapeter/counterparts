@@ -185,7 +185,7 @@ export interface Proposal {
    * sent (2026-12-26). Set by `Counterpart#deposit`, not a draft field; minted as `DATE_LEFT_ON_META_KEY` and
    * `DONE_CARRIED_META_KEY`.
    */
-  dateLeft?: { readonly on: string; readonly doneCarried: boolean };
+  dateLeft?: { readonly on?: string; readonly doneCarried: boolean };
   /** A reminder's mode not carried because the words name another day (DB4); written to `meta.notCarriedRemind`. */
   notCarriedRemind?: "plain" | "quiet";
   /**

@@ -305,3 +305,44 @@ describe("as it was", () => {
     for (const q of ["What did I have until October?", "What do I have until October?"]) expect([q, (await ask(q)).time]).toEqual([q, "time: until October → through 10-31"]);
   });
 });
+
+describe("undated plans after the list: shown by the results' own rules", () => {
+  /** The words a memory is shown with in an answer: its lines after the one that names it. */
+  const shown = (text: string, id: string): string[] => {
+    const lines = text.split("\n");
+    const at = lines.findIndex((l) => l.includes(id));
+    const end = lines.findIndex((l, i) => i > at && !l.startsWith("   "));
+    return at < 0 ? [] : lines.slice(at + 1, end < 0 ? undefined : end);
+  };
+
+  test("another folder's, whatever its setting: found where a question about it finds it as a result", async () => {
+    const kiln = s;
+    s = serve("/proj/shed");
+    const dinner = await told("2026-12-10", "Dinner next Thursday with Omar at the noodle place.", { status: "planned" });
+    s.counterpart.close();
+    s = kiln;
+    for (const mode of ["on", "off", "paused", "observer"]) {
+      writeFileSync(join(root, "scopes.json"), JSON.stringify({ version: SCOPES_VERSION, scopes: { "/proj/shed": { mode, since: "2026-12-01T00:00:00Z" } } }));
+      const about = await ask("dinner with Omar at the noodle place");
+      expect([mode, about.ids]).toEqual([mode, [dinner]]);
+      const plans = await ask("What are my plans next week?");
+      expect(plans.text).toContain("planned, with no date given (the newest 1 of 1):");
+      expect([mode, shown(plans.text, dinner)]).toEqual([mode, shown(about.text, dinner)]);
+    }
+  });
+
+  test("told in confidence: the request not to pass it on is shown with it, as in a result", async () => {
+    const party = await told("2026-12-10", `A surprise dinner for Lena next Thursday at the noodle place. ${"Omar books the long table by the window and Priya brings the cake and the candles. ".repeat(12)}Please don't tell Lena about it, she thinks we are all away.`, { status: "planned" });
+    const about = shown((await ask("surprise dinner at the noodle place")).text, party);
+    const plans = shown((await ask("What are my plans next week?")).text, party);
+    expect(about.join(" ")).toContain("don't tell Lena");
+    expect(plans.join(" ")).toContain("don't tell Lena");
+  });
+
+  test("a deleted one is not shown", async () => {
+    const dinner = await told("2026-12-10", "Dinner next Thursday with Omar at the noodle place.", { status: "planned" });
+    expect((await ask("What are my plans next week?")).text).toContain(dinner);
+    expect(((await s.call("remember", { remove: { id: dinner } })).structuredContent["remove"] as { ok?: boolean }).ok).toBe(true);
+    expect((await ask("What are my plans next week?")).text).not.toContain(dinner);
+  });
+});

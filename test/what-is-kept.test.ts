@@ -71,7 +71,8 @@ test("a Claude Desktop chat: only what it sends is held, and each note's own cop
   expect((await call(s, "remember", { session, text: "ZQREFUSED" }))["stored"]).toBe(false);
   expect(apart()).not.toMatch(/ZQASKED|ZQCHAPTER/);
   // Nothing ends a chat there, so the 3 days it used to say never started.
-  for (const days of [4, 6.9, 13.5]) {
+  // Whole days apart, so no two fall on one date: the step runs once a date, and 13.5 with 14.1 shared one from noon UTC on.
+  for (const days of [4, 6.9, 13]) {
     later(s, days, from);
     expect(apart()).toContain("red paper kite");
     expect(apart()).toContain("ZQREFUSED");
