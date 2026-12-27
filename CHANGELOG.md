@@ -1,5 +1,66 @@
 # Changelog
 
+## 0.4.13 — 2026-12-28
+
+Worth updating for. Deleting a memory now deletes exact copies of it too, the start of a chat is more careful with something you asked to keep from someone, recall is better with questions about time ("What do I have to do by Friday?"), and VS Code and other local apps start a chat with your memory.
+
+**To update:** npm: `npm install -g counterparts@latest` (or `bun add -g counterparts@latest`). Plugin or sidebar: in Claude Code, `/plugin` → Marketplaces → counterparts → **Update marketplace**. Then quit every open Claude Code session, and the dashboard and Claude Desktop if you use them, and start them again. You don't need to run `counterparts connect`.
+
+No store-format change, and nothing you've saved is rewritten.
+
+**To go back:** `counterparts disconnect`, install 0.4.12, `counterparts connect`. 0.4.12 opens the same memory. Three things to know:
+
+- **If you switched person cards on** (they're off unless you did), first run `counterparts dream --cards off`, then `counterparts person-cards-show clear`. 0.4.12 would treat the cards' facts as ordinary memories. This erases those facts and keeps the memories they came from.
+- **A detail you added late can hide a reminder there.** 0.4.12 doesn't read the marks this version puts on such a detail.
+- **A memory deleted in the last 24 hours without its title being given is listed by its title there,** until it's erased.
+
+**Recall**
+
+- **"What do I have to do by Friday?" lists what's due by Friday,** soonest first. It starts with what was due in the last week and is still open, marked as overdue, and says how many older reminders are still open. "Until", "before" and "by the end of the month" work the same way.
+- **Asking about next week no longer hides what you said before.** "What should I cook for Noor next week?" used to look only at what was dated next week. Now that comes first, then up to five things you told it before, marked as not dated in the time asked. Asking about the past still looks only at that time. Either way, the answer says how many matches lie outside it.
+- **"What's due next week?" and "What are my plans for next week?" list that week,** and "What do I have to do by today?" gives today's list.
+- **More times are read as meant.** "Tonight" is this evening's plans, "since last week" runs up to today, and "the last time I went to the dentist" is about the dentist, not your last conversation.
+- **Asking how something felt is quick again on a large memory.** 0.4.12 made it slower the more you had saved.
+- **A long facts answer shows its best results whole where there's room.** Those answers are about 5% longer.
+- **Journal chapters no longer come up beside your messages.** They were rarely useful there. A chapter's short summary still can, and searching still finds the chapters.
+
+**The start of a chat**
+
+- **It says when it leaves part of a memory out.** "Might be relevant" showed only a memory's first paragraph, so "please don't mention this to Mark" in the second was dropped with no sign. Now a short memory is shown whole, and a longer one ends with "…" and its id. A longer one that asks for something to be kept from someone, in the common English ways of saying it, isn't listed there; asking still finds it. This was the known gap in 0.4.12. Requests in other wordings or languages get the "…" and the id.
+- **A folder you turned off, paused or set to observe stays out of other folders' "Might be relevant",** including what was saved before you changed the setting. It comes back when the folder is on again.
+- **A new memory keeps showing what you told it.** In the first days, ordinary memories dropped off the list two or three days after they were saved.
+- **It opens with yesterday's summary more often.** A summary that repeats a line your counterpart took off its own page is still held back, as is one from a day you asked for a line to go. A paraphrase can get past that check.
+- **Someone who needs help gets help first.** When a new person's first message is urgent or painful, the offer of a first meeting waits.
+
+**Saving and deleting**
+
+- **Deleting a memory also deletes exact copies of it** that the night had joined to it. Your AI then says which related memories are still there, and gives only an id for one told in confidence or kept in a folder you switched off.
+- **Erasing a memory also clears the fingerprint (a hash) of its text** from the record of when it was saved.
+- **A later update no longer takes the old memory's date.** "The kiln is fixed" used to be dated the day the kiln broke. A correction, or a detail added the same day, still keeps the date. Your AI is told which date was left out and can set it. Memories you already have aren't changed.
+- **A detail you add late no longer hides a coming reminder.** Adding to last month's finished appointment leaves tomorrow's reminder in place.
+
+**VS Code and other local apps**
+
+- **They start a chat with your memory.** An app that runs Counterparts as a local MCP server, other than Claude Code, Codex, Cursor and Claude Desktop, now gets the `wake` tool and is told to call it first. We haven't yet checked that a signed-in VS Code does so by itself. Setup and known limits are in the [Quickstart](docs/QUICKSTART.md).
+- **If you already used Counterparts in such an app:** what its chats save stays filed under the open folder. With no project open, a chat there can no longer turn memory on or off for your whole home folder; if it was already off or paused there, a chat can turn it back on.
+- **The night stays with Claude if you use Claude.** Such an app doesn't offer the night's sorting on "auto", or if you used Claude Code or Claude Desktop on that memory in the last 7 days. Ask for it there and it runs, unless dreaming is off or has already run that day.
+- **A new memory made by an app offers the first meeting,** once, after answering what you asked first. It starts with the same few starter notes an install does.
+
+**Also**
+
+- **The first meeting says exactly what is kept,** in Claude Desktop and Claude Code. Claude Desktop said your conversation was kept for 3 days; Counterparts never receives it there, only what the chat saves, plus a copy of each note's wording for at most 14 days after the chat's last one. Only the words changed.
+- **Counterparts keeps which app wrote a dream, a reflection or its own page:** the app's name, its kind and the session, none of your words. Nothing shows it yet.
+- **Less work after each reply on a large memory.**
+- **Person cards, an experiment, off by default.** A night can keep a small card of standing facts about you and people you both know, shown when you name them or at the start of a chat. We don't suggest turning it on yet.
+
+**Hosted** (already live; nothing to update)
+
+- **A second chat the same day knows what the first one saved,** and the first chat after saving a /try/ demo knows you.
+- **Help comes before the nightly sorting** when the day's first chat opens with something urgent or painful (claude.ai and ChatGPT).
+- **The ChatGPT steps and emails say to use a computer,** and what to do if ChatGPT won't let you add it.
+- **Forgetting in the /try/ demo takes the earlier versions too,** and clears more from its log.
+- **A paused or switched-off place says so** when Claude Code connects to hosted, the account page's privacy note names no one AI, and the server starts faster after an update.
+
 ## 0.4.12 — 2026-12-23
 
 A small release with two changes: an updated memory keeps its feelings, and a search for facts also shows the older memory that matched, under the summary it went into. No hurry if you're already on 0.4.11.

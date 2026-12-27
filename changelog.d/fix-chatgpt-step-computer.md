@@ -1,1 +1,0 @@
-- **The ChatGPT steps say up front to use a computer, and what to do if ChatGPT won't let you add it.** Hosted only.
