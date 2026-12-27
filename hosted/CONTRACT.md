@@ -351,7 +351,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     off with a warning at start, never a refused start: `HOSTED_COUNTS_TOKEN` (§40; 24+ characters, no whitespace),
     `HOSTED_ALERT_EMAIL` (§42; one address), `HOSTED_STORAGE_ALERT_BYTES` (§42; a whole number of bytes),
     `HOSTED_OPENAI_APPS_CHALLENGE` (one token, no spaces: `GET` and `HEAD /.well-known/openai-apps-challenge` answer
-    it as plain text, exactly, never cached; unset or blank, that path is an ordinary 404. `src/openai-challenge.ts`).
+    it as plain text, exactly, never cached; unset or blank, that path is an ordinary 404. `src/openai-challenge.ts`),
+    `HOSTED_GEMINI` (`on` serves the Gemini address, below; anything else is off).
 23. **Rate limits** on the open endpoints: 30 registrations an hour per IP, 600 token calls an hour per IP, and 300
     authorization starts an hour per IP (each can make the server fetch a CIMD document).
 
@@ -1577,6 +1578,21 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   start, so an unforget days later never reopens it.
 - **Readers**: the resident, and the two link holders through `POST /resident/<name>/past` (`{k}` lists, `{k, id}`
   opens one read-only), behind the same gate and the same 404 as the other doors. The admin page reads none of it.
+
+### The Gemini address (2026-12-27: `src/gemini.ts`, `src/gemini-notes.ts`; core seam `McpCallContext.apart`)
+
+- **Off unless `HOSTED_GEMINI=on`.** Off, `/mcp/gemini/v1` and its sign-in metadata answer as any unknown path. On or
+  off, `/mcp` answers the same bytes (`test/gemini-address.test.ts`).
+- **A token opens the one address its sign-in named** as `resource`. A sign-in that names none is for `/mcp`, so its
+  token gets a 401 at the Gemini address; one that names both is refused.
+- **Five tools:** `search_memories`, `get_memory`, `save_memory`, `update_memory`, `delete_memory` (with `undo`). No other
+  tool can be called there. Each goes through `recall`, `remember` or `delete_memory`, behind the same limits.
+- **A result is built from a list of what may be said:** saved notes in their own words, dates, ids, plain facts. No
+  session, handoff, score or request to the assistant. What ordinary recall withholds is withheld; the counterpart's
+  notes about itself, its page, nights and chapters are left out. A note's words on who may be told come with it.
+- **A call there joins no chat.** Only a note shown to that connection in the last hour can be deleted or updated; the
+  record is in memory (200 notes a connection, 2,000 connections), so after a restart the answer is to search first. An
+  undo asks for no such showing, since a deleted note can't be searched for and an undo only restores.
 
 ## What it drops, for now
 

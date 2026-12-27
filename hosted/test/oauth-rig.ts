@@ -155,12 +155,14 @@ export interface ConnectOptions {
   invite?: string;
   /** The `scope` asked for at authorize. Default `memory` (claude.ai's). */
   scope?: string;
+  /** The MCP address connected. Default `/mcp`. */
+  path?: string;
 }
 
 /** Everything a connector client does, from the 401 to a token. */
 export async function connect(r: Rig, opts: ConnectOptions = {}): Promise<Connected> {
   const redirectUri = opts.redirectUri ?? CALLBACK;
-  const unauth = await rpc(`${r.origin}/mcp`, "tools/list");
+  const unauth = await rpc(`${r.origin}${opts.path ?? "/mcp"}`, "tools/list");
   assert.equal(unauth.status, 401);
   const pointer = /resource_metadata="([^"]+)"/.exec(String(unauth.headers.get("www-authenticate")))![1]!;
   const prm = (await (await fetch(pointer)).json()) as { resource: string; authorization_servers: string[] };

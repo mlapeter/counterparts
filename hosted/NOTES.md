@@ -1739,3 +1739,19 @@ two meta reads a call (0.02 ms).
   what is due today and overdue, which must all be read; left until a store looks like that.
 - **Not for a store with a wake budget** (the demo, a resident): those have the shaped wake, which names later items itself.
 - **A month ("in April") is named too**, by its month, though it never enters the horizon.
+
+## The Gemini address (2026-12-27)
+
+- **A real connection that gets a 401 right after Allow: look at `resource` first.** A sign-in whose `/oauth/authorize`
+  carries no `resource` is read as one for `/mcp` (the library's default, needed by older clients), and its token doesn't
+  open the Gemini address. Naming it only at the token step is refused (`invalid_target`). We don't guess the address
+  from the client's name or return address.
+- **Why the layer stands outside the limiter:** the limiter goes by tool name and writes its own refusals, so inside it
+  they would have reached Gemini as they are.
+- **Why it answers `initialize` itself:** the store's server is shared by every AI on the account. It would keep this
+  client's name, and a Gemini-like name marks the account for good as one with a client that runs no nights.
+- **Why the "shown" record is at the door:** a store's server closes after ten idle minutes.
+- **Known gaps:** a save there doesn't mark setup done on the account page (that hook goes by the tool's name on `/mcp`).
+  A core memory with no mark saying whose it is isn't shown there, even if it is the person's. When the update guard finds
+  the two notes unrelated, the new words are kept as a note of their own and the answer says so. A search page can hold
+  fewer than ten notes, since what is left out there is dropped after the page is made.

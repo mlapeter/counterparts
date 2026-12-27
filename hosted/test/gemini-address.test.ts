@@ -119,7 +119,8 @@ describe("the switch", () => {
     assert.deepEqual([(await signIn(r, [GEMINI], undefined)).error, (await signIn(r, ["/mcp/nobody/v1"], undefined)).error], ["invalid_target", "invalid_target"]);
   });
 
-  test("on: claude.ai, ChatGPT and a Gemini custom app get the same bytes at /mcp as with it off, their sign-in and refresh included", { skip: "Bun" in globalThis ? "bun draws its random bytes elsewhere, so no two runs there are the same bytes" : false }, async () => {
+  // Not under bun: the randomness there can't be seeded, so no two runs are the same bytes, switch or no switch. Node's run is the one that counts.
+  ("Bun" in globalThis ? test.skip : test)("on: claude.ai, ChatGPT and a Gemini custom app get the same bytes at /mcp as with it off, their sign-in and refresh included", async () => {
     const [off, on] = await Promise.all([captured("off"), captured("on")]);
     assert.ok(off.length > 250);
     assert.equal(on.length, off.length);

@@ -41,6 +41,7 @@ import { CHATGPT_HOST, remoteAiOf } from "../../src/adapters/hosts.js";
 import { ConnectionClients, MAX_CONNECTION_CLIENTS, handleMcpPost } from "../../src/adapters/remote/http.js";
 import type { CallRecord } from "../../src/adapters/remote/http.js";
 import { GEMINI_PATH, GEMINI_PATHS } from "./gemini.js";
+import { ShownThere, geminiServer } from "./gemini-notes.js";
 import type { LimitReason, McpLimits } from "./limits.js";
 import { StoreLocked, StoreNeedsRestore } from "./tenants.js";
 import type { Tenants } from "./tenants.js";
@@ -111,7 +112,7 @@ export interface HostedServerOptions {
   /** Per-account limits on `/mcp` (`limits.ts`). Absent ⇒ none (tests of the earlier steps). */
   readonly limits?: McpLimits;
   /** Told each limit refusal and each store refused for a missing restore, with the hashed store tag only. A throw is swallowed. */
-  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "mcp.client", store: string, detail?: string) => void;
+  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "gemini.refused" | "mcp.client", store: string, detail?: string) => void;
   /**
    * Told each error that became a 500 or a JSON-RPC "internal error": where (`call` a tool or method threw,
    * `door` the MCP transport, `tenant` opening or queuing the store, `route` anything else), the hashed store
@@ -250,8 +251,9 @@ export function createHostedServer(opts: HostedServerOptions): Server {
   let noTokenCount = 0;
   // Which client connected, how its sign-in was recognised, and whose words it gets (`mcp.client`).
   const connected = new ConnectCounts();
-  const noteClient = (caller: Caller, store: string, name: string | null | undefined): void => {
-    const results = remoteAiOf(caller.host, name) === CHATGPT_HOST ? "chatgpt" : "claude-ai";
+  const shownThere = new ShownThere();
+  const noteClient = (caller: Caller, store: string, name: string | null | undefined, gemini: boolean): void => {
+    const results = gemini ? "gemini" : remoteAiOf(caller.host, name) === CHATGPT_HOST ? "chatgpt" : "claude-ai";
     const said = `signin=${caller.signIn ?? "unknown"} name=${clientWord(name)} results=${results}`;
     const n = connected.next(`${store} ${said}`);
     if (saidAt(n)) event("mcp.client", store, `${said} n=${String(n)}`);
@@ -340,7 +342,7 @@ export function createHostedServer(opts: HostedServerOptions): Server {
     req.socket.once("close", release);
     for (const [k, v] of Object.entries(hsts)) res.setHeader(k, v);
     try {
-      await opts.tenants.withTenant(caller.storeId, caller.timeZone === undefined ? {} : { timeZone: caller.timeZone }, (target) =>
+      await opts.tenants.withTenant(caller.storeId, caller.timeZone === undefined ? {} : { timeZone: caller.timeZone }, (target, own) =>
         new Promise<void>((done) => {
           res.once("close", () => done());
           res.once("finish", () => done());
@@ -372,8 +374,14 @@ export function createHostedServer(opts: HostedServerOptions): Server {
           const met = typeof conn === "string" && clients.get(conn) !== undefined;
           // GAUNTLET-R1: each message carries the AI its token was issued to, for what wake names (`Caller.host`).
           const host = caller.host;
-          const mcpServer: typeof limited =
-            host === undefined
+          const mcpServer: typeof limited = gemini
+            ? geminiServer(limited, {
+                store: own.counterpart.store,
+                shown: shownThere.of(caller.grant),
+                onRefused: (tool, reason) => event("gemini.refused", store, `tool=${tool} reason=${reason}`),
+                onError: (err) => report("call", store, err),
+              })
+            : host === undefined
               ? limited
               : {
                   handle: (request, context) => limited.handle(request, { ...context, host }),
@@ -395,8 +403,8 @@ export function createHostedServer(opts: HostedServerOptions): Server {
             refusal: (err) => (err instanceof StoreLocked || err instanceof TokenRevoked ? unauthorized : err instanceof RecheckFailed ? { status: 503, headers: { "Retry-After": "30" } } : null),
             onCall: (r) => {
               // A client connecting: its `initialize`, or a tools/list on a connection the door never met.
-              if (r.ok && r.method === "initialize") noteClient(caller, store, r.client);
-              else if (r.ok && r.method === "tools/list" && !met) noteClient(caller, store, null);
+              if (r.ok && r.method === "initialize") noteClient(caller, store, r.client, gemini);
+              else if (r.ok && r.method === "tools/list" && !met) noteClient(caller, store, null, gemini);
               if (r.method === "tools/call") {
                 try {
                   opts.onToolCall?.(caller.personId);
@@ -459,7 +467,7 @@ export function createHostedServer(opts: HostedServerOptions): Server {
       /* a log, not a gate */
     }
   };
-  const event = (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "mcp.client", store: string, detail?: string): void => {
+  const event = (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "gemini.refused" | "mcp.client", store: string, detail?: string): void => {
     try {
       if (detail === undefined) opts.onEvent?.(name, store);
       else opts.onEvent?.(name, store, detail);

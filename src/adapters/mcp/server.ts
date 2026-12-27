@@ -488,6 +488,8 @@ export class McpServer {
    * `clientName` stands in. Set for one `handle`; calls on one server run one at a time.
    */
   private callClient: string | null | undefined = undefined;
+  /** What this call's connection was shown, when it belongs to no chat here (`remote/http.ts#McpCallContext.apart`); null for every other call. */
+  private callApart: ReadonlySet<string> | null = null;
   /** The field this call's result sends once (`resultOnce`), cut at the end of `call`; null: none. */
   private onceField: string | null = null;
   /** This call carried a connection id the door doesn't know (GW1 review: after a deploy): no night line, no claim. */
@@ -743,14 +745,16 @@ export class McpServer {
    * One request in, one response out — or `null` for a notification, which is
    * answered with nothing at all.
    */
-  async handle(request: Request, context: { readonly client?: string | null; readonly unknownConnection?: boolean; readonly host?: string } = {}): Promise<Response | null> {
+  async handle(request: Request, context: { readonly client?: string | null; readonly unknownConnection?: boolean; readonly host?: string; readonly apart?: ReadonlySet<string> } = {}): Promise<Response | null> {
     this.callClient = context.client;
+    this.callApart = context.apart ?? null;
     this.callUnknownConnection = context.unknownConnection === true;
     this.callHost = typeof context.host === "string" && context.host.length > 0 ? context.host : undefined;
     try {
       return await this.handleRequest(request);
     } finally {
       this.callClient = undefined;
+      this.callApart = null;
       this.callUnknownConnection = false;
       this.callHost = undefined;
     }
@@ -939,7 +943,7 @@ export class McpServer {
     const place = this.desktop ? stanceOfMode(this.scopeVerdict().mode) : null;
     this.callObserver = place === null ? null : place === "observer";
     if (this.callAs !== null) this.emit("mcp.session.served", this.callAs.session, { tool: name, host: DEFAULT_HOST });
-    const desktopCall = this.desktop && this.callAs === null && name !== "wake" && !this.observer && place !== "off";
+    const desktopCall = this.desktop && this.callApart === null && this.callAs === null && name !== "wake" && !this.observer && place !== "off";
     if (desktopCall) this.bindDesktopCall(args, name);
     let result: ToolResult | null = null;
     try {
@@ -2496,7 +2500,7 @@ export class McpServer {
 
   /** Remember that the calling session was shown these memories. */
   private markSeen(ids: readonly string[], key?: string): void {
-    if (ids.length === 0) return;
+    if (ids.length === 0 || this.callApart !== null) return;
     key ??= this.seenKey();
     const set = this.seenBySession.get(key) ?? new Set<string>();
     for (const id of ids) set.add(id);
@@ -2562,6 +2566,7 @@ export class McpServer {
    * the session is known. Read by `feelingsNow` and `remark` alike.
    */
   private shownToCaller(): { session: string; shown: Set<string> } {
+    if (this.callApart !== null) return { session: UNBOUND_SESSION, shown: new Set(this.callApart) };
     const session = this.seenKey();
     const shown = new Set(this.seenBySession.get(session) ?? []);
     if (session !== UNBOUND_SESSION) {
@@ -5205,6 +5210,7 @@ export class McpServer {
   private readonly heldNotices = new Map<string, { id: string; title: string }[]>();
 
   private noteHeld(id: string, title: string): void {
+    if (this.callApart !== null) return;
     const key = this.seenKey();
     const list = (this.heldNotices.get(key) ?? []).filter((n) => n.id !== id);
     list.push({ id, title });
@@ -5221,6 +5227,7 @@ export class McpServer {
 
   /** `heldForRemoval` on a recall result, once per hold, while it is still undoable. Never throws. */
   private withHeldNotice(res: ToolResult): ToolResult {
+    if (this.callApart !== null) return res;
     try {
       const key = this.seenKey();
       const list = this.heldNotices.get(key);

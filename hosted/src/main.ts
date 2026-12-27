@@ -766,7 +766,7 @@ export function eventLine(name: string, store: string, detail?: string): string 
   // GAUNTLET-R4 E: a /mcp call answered 401 — this process's count, why, and the client's name (`server.ts#clientWord`); never a token.
   if (name === "door.unauthorized") return `[hosted] ${name}${said}: a /mcp call was answered 401 (no token, or one that didn't check); n counts this process's since it started\n`;
   // A client connecting (`server.ts#noteClient`): beside the `mcp` line, which has its version but not how the sign-in was recognised.
-  if (name === "mcp.client") return `[hosted] ${name} store=${store}${said}\n`;
+  if (name === "mcp.client" || name === "gemini.refused") return `[hosted] ${name} store=${store}${said}\n`;
   // A connection's end at the token doors, and a refresh refused: the app's word and the OAuth error's (`oauth.ts#ConnectionEvent`).
   if (name === "oauth.refresh.reused") return `[hosted] ${name}${said}: a refresh token was used a second time, so its connection ended; the app has to connect again\n`;
   if (name === "oauth.revoked") return `[hosted] ${name}${said}: an app cancelled its own token\n`;
