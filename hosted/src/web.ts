@@ -233,7 +233,9 @@ export const PAGE_STYLE = [
   ".cp-js .cp-step{display:none}.cp-js .cp-step.cp-on,.cp-js .cp-step.cp-done{display:block}",
   ".cp-optional{margin:.5rem 0 1rem;padding-top:.6rem;border-top:1px solid var(--line)}.cp-js .cp-optional{display:none}.cp-js.cp-reached .cp-optional{display:block}",
   ".cp-js .cp-done .cp-step-b{display:none}.cp-js .cp-done .cp-step-h{margin:0;color:var(--ink-2);cursor:pointer}",
-  ".cp-js .cp-done:not(.cp-unseen) .cp-num{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-size:0}.cp-js .cp-done:not(.cp-unseen) .cp-num::before{content:\"\\2713\";font-size:13px}",
+  ".cp-js .cp-done .cp-num{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-size:0}.cp-js .cp-done .cp-num::before{content:\"\\2713\";font-size:13px}",
+  // The Allow passed with no connection seen (12-27): the same folded line, with its number, not the tick.
+  ".cp-js .cp-unseen .cp-num{background:var(--tint);border-color:var(--line);color:inherit;font-size:13px}.cp-js .cp-unseen .cp-num::before{content:none}",
   // The OAuth error's code, small, under the human words.
   ".cp-err{font:12px/1.5 var(--mono);color:var(--ink-2);overflow-wrap:anywhere}",
   ":focus-visible{outline:3px solid var(--accent);outline-offset:3px}",
