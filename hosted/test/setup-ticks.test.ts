@@ -45,7 +45,7 @@ describe("setup ticks: the page", () => {
       const all = steps(html, id);
       assert.deepEqual(all.flatMap((s, i) => (s.includes("cp-notyet") ? [i] : [])), [at], id);
       assert.ok(all[at]!.includes("click <strong>Allow</strong>"), "the step that says Allow");
-      assert.ok(all[at]!.includes(`<div class="cp-notyet" role="status"><div hidden><p><strong>We don&rsquo;t see ${name} connected yet. Did you click Allow?</strong></p>\n<button type="button" class="cp-anyway">Go on anyway</button></div></div>`));
+      assert.ok(all[at]!.includes(`<div class="cp-notyet" hidden><p tabindex="-1"><strong>We don&rsquo;t see ${name} connected yet. Did you click Allow?</strong></p>\n<button type="button" class="cp-anyway">Go on anyway</button></div>\n<button type="button" class="cp-next">`));
       assert.deepEqual(all.flatMap((s, i) => (s.includes(FIRST_REPLY_WORDS) ? [i] : [])), [all.length - 1]);
     }
     assert.ok(steps(html, "chatgpt")[0]!.includes('<a href="https://counterparts.ai/chatgpt/#setup" target="_blank" rel="noopener">See what this looks like</a>'));
@@ -88,13 +88,13 @@ function page(kept?: string) {
     return { className, hidden: true, on, attrs: new Map<string, string>(), step: null as unknown,
       classList: { add: (c: string) => void cls.add(c), toggle: (c: string, v: boolean) => void (v ? cls.add(c) : cls.delete(c)), contains: (c: string) => cls.has(c) },
       setAttribute(k: string, v: string) { this.attrs.set(k, v); }, removeAttribute(k: string) { this.attrs.delete(k); },
-      addEventListener: (t: string, f: Fn) => void (t === "click" && on.push(f)), focus: () => undefined, scrollIntoView: () => undefined,
+      addEventListener: (t: string, f: Fn) => void (t === "click" && on.push(f)), focus: () => undefined, blur: () => undefined, getBoundingClientRect: () => ({ top: 0 }), querySelector: () => el(), scrollIntoView: () => undefined,
       closest(q: string): unknown { return q === ".cp-step" ? this.step : q.split(",").includes(`.${this.className}`) ? this : null; },
       click() { let stopped = false; const e = { target: this, stopPropagation: () => void (stopped = true) }; for (const f of caught) f(e); if (!stopped) for (const f of on) f(e); } };
   };
   const list = Array.from({ length: 4 }, (_, i) => {
     const h = el(), next = el("cp-next"), anyway = el("cp-anyway"), msg = el();
-    const s = { classList: el().classList, h, next, anyway, msg, querySelector: (q: string) => (q === ".cp-step-h" ? h : q === ".cp-next" ? next : q.startsWith(".cp-notyet") && i === 0 ? msg : null) };
+    const s = { classList: el().classList, h, next, anyway, msg, querySelector: (q: string) => (q === ".cp-step-h" ? h : q === ".cp-next" ? next : q === ".cp-notyet" && i === 0 ? msg : null) };
     next.step = anyway.step = s;
     return s;
   });
@@ -103,7 +103,7 @@ function page(kept?: string) {
   const localStorage = { get length() { return store.size; }, key: (i: number) => [...store.keys()][i] ?? null, getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
   class XMLHttpRequest { status = 0; responseText = ""; onloadend = (): void => undefined; open(): void {} setRequestHeader(): void {} send(): void { asks.push(this); } }
   new Function("document", "localStorage", "location", "history", "window", "XMLHttpRequest", "setTimeout", "setInterval", "Date", `${wizardScript("me")};${CONNECTED_CHECK_SCRIPT}`)(
-    doc, localStorage, { hash: "", reload: () => void reloads++ }, {}, { addEventListener: () => undefined, XMLHttpRequest }, XMLHttpRequest, (f: () => void, ms: number) => void timers.push({ f, ms }), (f: () => void, ms: number) => void timers.push({ f, ms }), { now: () => now },
+    doc, localStorage, { hash: "", reload: () => void reloads++ }, {}, { addEventListener: () => undefined, scrollBy: () => undefined, XMLHttpRequest }, XMLHttpRequest, (f: () => void, ms: number) => void timers.push({ f, ms }), (f: () => void, ms: number) => void timers.push({ f, ms }), { now: () => now },
   );
   return {
     list, asks, timers, kept: () => store.get(key), reloads: () => reloads, later: (ms: number) => void (now += ms),

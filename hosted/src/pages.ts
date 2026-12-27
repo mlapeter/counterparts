@@ -408,7 +408,7 @@ function wizardHtml(id: SetupHost, title: string, steps: readonly Step[], after 
       (st, i) => `<li class="cp-step"><h3 class="cp-step-h"><span class="cp-num">${String(i + 1)}</span> ${escapeHtml(st.title)}</h3>
 <div class="cp-step-b">${st.body}${st.finish !== undefined && (ask || from > 0) ? `\n<p>${FIRST_REPLY_WORDS}</p>` : ""}
 ${st.fold ?? ""}
-${st.finish ?? `<button type="button" class="cp-next">Done, next</button>`}${ask && i === STEPS_AFTER_ALLOW[id] - 1 ? notSeenHtml(id) : ""}</div></li>`,
+${ask && i === STEPS_AFTER_ALLOW[id] - 1 ? notSeenHtml(id) : ""}${st.finish ?? `<button type="button" class="cp-next">Done, next</button>`}</div></li>`,
     )
     .join("\n");
   // FIN1: `from` is the step it opens on (the ones before it are done, with a tick); only the connected-no-call page sets it.
@@ -421,19 +421,20 @@ ${after}</section>`;
 }
 
 /**
- * Under the step with the Allow, after its button (so the button stays where it is). The outer element is always there, so
- * a screen reader hears the message when the script shows the inner one.
+ * In the step with the Allow, above its button. The script moves the focus to the message when it shows it, so a screen
+ * reader says it, and Tab goes on to "Go on anyway".
  */
-const notSeenHtml = (id: SetupHost): string => `
-<div class="cp-notyet" role="status"><div hidden><p><strong>We don&rsquo;t see ${HOST_NAMES[id]} connected yet. Did you click Allow?</strong></p>
-<button type="button" class="cp-anyway">Go on anyway</button></div></div>`;
+const notSeenHtml = (id: SetupHost): string => `<div class="cp-notyet" hidden><p tabindex="-1"><strong>We don&rsquo;t see ${HOST_NAMES[id]} connected yet. Did you click Allow?</strong></p>
+<button type="button" class="cp-anyway">Go on anyway</button></div>
+`;
 const HOST_NAMES: Readonly<Record<SetupHost, string>> = { setup: "claude.ai", chatgpt: "ChatGPT", gemini: "Gemini" };
 /**
- * Under "Say hi", what a working first chat looks like. Every AI's first wake carries the meeting's offer, which names
- * Counterparts (`onboarding.ts#offerLine`), once per account: so "your first chat", and not in the "Connect another AI"
- * fold, where the offer may be spent.
+ * Under "Say hi", what a working first chat looks like. An account's first wake, from any AI, carries the meeting's offer,
+ * which introduces Counterparts (`onboarding.ts#offerLine`); once only, and not when the person needs help first. So "in
+ * your first chat" and "may": someone who comes back after disconnecting reads this page too. Not in the "Connect
+ * another AI" fold, where the offer is likely spent.
  */
-export const FIRST_REPLY_WORDS = "In your first chat, the reply should mention Counterparts or offer a short first meeting; if it does neither, go back and check from step 1.";
+export const FIRST_REPLY_WORDS = "In your first chat, the reply should mention Counterparts, and may offer a short first meeting; if it does neither, go back and check from step 1.";
 
 /** Where "Say hi" opens: a new chat. */
 const CLAUDE_NEW_CHAT = "https://claude.ai/new";
@@ -709,7 +710,8 @@ const OPEN_FOLD = `(function(){var o=function(){try{var t=location.hash.length>1
  * so a reload opens where the person was; the tab already rides in the hash. The connected page's "Connect another
  * AI" wizards start at step 1 and clear the kept step: once an AI is connected it has done its job.
  * WALK4 (3, the 12-03 walk5): what is kept is the furthest step reached, apart from the open one, so opening a done
- * step again (to copy the address again) keeps the later ticks, and its "Done, next" goes back to the furthest step.
+ * step again (to copy the address again) keeps the later ticks, and its "Done, next" goes back to the furthest step
+ * (12-27: on the setup page, the step with the Allow asks again first; "Go on anyway" goes back there too).
  * Still per browser: a phone and a laptop each keep their own. Any wizard's id in the hash picks its tab.
  * ONB 4 (12-16, walk7 #7, walk8 #11): the kept step is per account too: its key is `cp-wiz-<id>:<who>`, `who` a short
  * hash of the person's id (`wizardKey`), so a second account in the same browser starts at step 1 (signing out
@@ -737,12 +739,13 @@ export const wizardScript = (who: string): string => `(function(){var who=${JSON
  * whatever the answer, so someone with nothing connected got a tick on every step and "say hi". Now a no keeps them on
  * the step, with a message and "Go on anyway"; a yes reloads, as above; no answer in 2 seconds, or a failed one, lets
  * them go on (without the tick: `wizardScript`). The press is caught before the wizard hears it and pressed again to go
- * on. A press while one waits is ignored, and so is any within 0.7 s of the message, so a double press neither asks
- * twice nor lands on "Go on anyway". A press while a timed ask is out takes that one's answer.
+ * on. A press while one waits is ignored, and so is any within 0.7 s of the message, so a double press doesn't ask twice.
+ * The message opens above the button and the page scrolls by as much, so the button stays under the pointer: another
+ * press there asks again, and never lands on "Go on anyway". A press while a timed ask is out takes that one's answer.
  * Not in the "Connect another AI" fold or on FIN1's page: the answer is about the person, not one AI, and there it is
  * always yes.
  */
-export const CONNECTED_CHECK_SCRIPT = `(function(){if(!window.XMLHttpRequest)return;var busy=false,done=false,t0=Date.now(),want=null,shown=0,pass=false;function tell(no){var f=want;want=null;if(f)f(no)}function ask(){if(busy||done||document.visibilityState==="hidden")return;busy=true;var x=new XMLHttpRequest();x.open("GET","/account/connected");x.timeout=10000;x.setRequestHeader("Cache-Control","no-store");x.onloadend=function(){busy=false;var j=null;try{j=x.status===200?JSON.parse(x.responseText):null}catch(e){}if(done)return;if(j&&j.connected===true){done=true;want=null;location.reload()}else tell(!!j&&j.connected===false)};x.send()}document.addEventListener("visibilitychange",ask);window.addEventListener("focus",ask);document.addEventListener("click",function(e){var b=!pass&&e.target&&e.target.closest&&e.target.closest(".cp-next,.cp-anyway");if(!b)return;var s=b.closest(".cp-step"),m=s.querySelector(".cp-notyet>div");if(!m){ask();return}e.stopPropagation();if(want||Date.now()-shown<700)return;function on(){m.hidden=true;pass=true;s.querySelector(".cp-next").click();pass=false}if(b.className==="cp-anyway"){on();return}m.hidden=true;var f=want=function(no){if(!no){on();return}m.hidden=false;shown=Date.now();m.scrollIntoView({block:"nearest"})};setTimeout(function(){if(want===f)tell(false)},2000);ask()},true);var w=setInterval(function(){if(Date.now()-t0>1800000){clearInterval(w);return}ask()},5000)})()`;
+export const CONNECTED_CHECK_SCRIPT = `(function(){if(!window.XMLHttpRequest)return;var busy=false,done=false,t0=Date.now(),want=null,shown=0,pass=false;function tell(no){var f=want;want=null;if(f)f(no)}function ask(){if(busy||done||document.visibilityState==="hidden")return;busy=true;var x=new XMLHttpRequest();x.open("GET","/account/connected");x.timeout=10000;x.setRequestHeader("Cache-Control","no-store");x.onloadend=function(){busy=false;var j=null;try{j=x.status===200?JSON.parse(x.responseText):null}catch(e){}if(done)return;if(j&&j.connected===true){done=true;want=null;location.reload()}else tell(!!j&&j.connected===false)};x.send()}document.addEventListener("visibilitychange",ask);window.addEventListener("focus",ask);document.addEventListener("click",function(e){var b=!pass&&e.target&&e.target.closest&&e.target.closest(".cp-next,.cp-anyway");if(!b)return;var s=b.closest(".cp-step"),n=s.querySelector(".cp-next"),m=s.querySelector(".cp-notyet");if(!m){ask();return}e.stopPropagation();if(want||Date.now()-shown<700)return;function hide(v){var y=n.getBoundingClientRect().top;m.hidden=v;window.scrollBy(0,n.getBoundingClientRect().top-y)}function on(){hide(true);pass=true;n.click();pass=false}if(b.className==="cp-anyway"){on();return}var f=want=function(no){if(!no){on();return}if(m.hidden)hide(false);shown=Date.now();var t=m.querySelector("p");t.blur();t.focus({preventScroll:true});m.scrollIntoView({block:"nearest"})};setTimeout(function(){if(want===f)tell(false)},2000);ask()},true);var w=setInterval(function(){if(Date.now()-t0>1800000){clearInterval(w);return}ask()},5000)})()`;
 
 /** The readable download's line on /account (OWN1). */
 export const READABLE_EXPORT_WORDS = "Or as readable files, one per memory, in one zip (not encrypted either): open them in any text editor.";
