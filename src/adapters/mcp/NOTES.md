@@ -3081,8 +3081,10 @@ topic, a bound today or later now lists what is due from today to then, overdue 
   It reaches a week back: what is later than that would push the week's tasks off the page, so one line counts it.
 - **That line gives ids.** No question or handle lists an old plain reminder ("still open" has only what was marked
   unresolved, "coming up" stops at the week), and `recall` with ids opens them.
-- **The folder setting closes overdue and older ones**, as it does in "Coming up". What is due in the time itself is
-  found from any folder, as any asked recall is.
+- **Every folder's are found**, a paused or off one's too, as any asked recall finds them; "Coming up" leaves those out.
+- **From the review.** "Before May" was read as last May and answered nothing: "before" now looks ahead unless the
+  question is about the past. "By today" had lost what was told today with no day ("call the bank back today"). An
+  appointment with its day and no status was missing. "What's planned by Theo on Friday?" had lost Theo.
 - An overdue reminder dated by its own day ("for Sat 12-12") had no `due` line, so its mark was lost; it has one now.
 - **"By today" is the same rule**, so it lists what is overdue too. Before, it gave today's rows only.
 - "Get done", "be done" and "have I got to" ask forward, though "done" and "got" mark the past elsewhere.

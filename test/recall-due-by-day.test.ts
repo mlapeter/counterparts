@@ -111,7 +111,13 @@ describe("no topic, a day or a period still to come", () => {
       const got = await ask(q);
       expect([q, got.ids]).toEqual([q, [m.overdue, m.today, m.friday, m.sunday, m.monthEnd]]);
       expect(got.time).toEndWith(" → 12-16..2027-01-13");
+      expect(got.text).toEndWith('\n\nThis lists what is due before Thu 2027-01-14. For "my trip" itself, ask about it by name.');
     }
+    const fair = await ask("What's due before the school fair on Friday?");
+    expect(fair.ids).toEqual([m.overdue, m.today]);
+    expect(fair.text).toEndWith('\n\nThis lists what is due before Fri 12-18. For "the school fair" itself, ask about it by name.');
+    // A day of its own is no event.
+    expect((await ask("What do I have to do before Friday?")).text).not.toContain("ask about it by name");
   });
 
   test("a repeating reminder: its next one inside the time, not once it is past the bound", async () => {
@@ -193,7 +199,7 @@ describe("no topic, a day or a period still to come", () => {
     for (const id of newest) expect(JSON.stringify(read.structuredContent)).toContain(id);
   });
 
-  test("a folder the setting closes: its overdue and older reminders are neither listed nor counted elsewhere", async () => {
+  test("another folder's overdue and older reminders are found from here, whatever its setting, as any asked recall finds them", async () => {
     const shed = serve("/proj/shed");
     const kiln = s;
     s = shed;
@@ -201,13 +207,11 @@ describe("no topic, a day or a period still to come", () => {
     const late = await task("2026-11-10", "Return the borrowed drill to Omar.", "2026-12-12");
     shed.counterpart.close();
     s = kiln;
-    const open = await ask("What do I have to do by Friday?");
-    expect(open.ids).toEqual([late]);
-    expect(open.text).toContain(older);
-    for (const mode of ["off", "paused", "observer"]) {
+    for (const mode of ["on", "off", "paused", "observer"]) {
       writeFileSync(join(root, "scopes.json"), JSON.stringify({ version: SCOPES_VERSION, scopes: { "/proj/shed": { mode, since: "2026-12-01T00:00:00Z" } } }));
-      const shut = await ask("What do I have to do by Friday?");
-      expect([mode, shut.ids, shut.text.includes("older: ")]).toEqual([mode, [], false]);
+      const got = await ask("What do I have to do by Friday?");
+      expect([mode, got.ids, got.text.includes(`recall with ids: ${older}\n`)]).toEqual([mode, [late], true]);
+      expect([mode, (await ask("borrowed drill for Omar")).ids]).toEqual([mode, [late]]);
     }
   });
 
@@ -218,9 +222,77 @@ describe("no topic, a day or a period still to come", () => {
     const dinner = await told("2026-12-10", "Dinner with Sam at the noodle place.", { occurredOn: "2026-12-17", status: "planned" });
     expect((await ask("What do I have to do by Friday?")).ids).toEqual([dinner]);
   });
+
+  test("before May is the May to come, not the one gone; asked about the past, it is the one gone", async () => {
+    const m = await seed();
+    const april = await task("2026-12-05", "The allotment rent goes to the council.", "2027-04-10");
+    const all = [m.overdue, m.today, m.friday, m.sunday, m.monthEnd];
+    for (const [q, to, ids] of [
+      ["Is there anything due before May?", "2027-04-30", [...all, m.trip, m.january, april]],
+      ["What do I have to do before January?", "12-31", all],
+      ["What's due before the end of April?", "2027-04-30", [...all, m.trip, m.january, april]],
+    ] as const) {
+      const got = await ask(q);
+      expect([q, got.ids]).toEqual([q, [...ids]]);
+      expect(got.time).toEndWith(` → 12-16..${to}`);
+    }
+    expect((await ask("What did we plan before May?")).time).toBe("time: before May → through 04-30");
+  });
+
+  test("by today also takes what was told today with no day, planned or left open; by Friday doesn't", async () => {
+    const m = await seed();
+    const bank = await told("2026-12-16", "I need to call the bank back today.", { status: "planned" });
+    const cleaning = await told("2026-12-16", "Still have to pick up the dry cleaning this evening.", { unresolved: true });
+    await told("2026-12-16", "Called the plumber about the boiler.", { status: "done" });
+    await told("2026-12-16", "Theo likes his coffee black.");
+    await told("2026-12-15", "I need to find the bicycle pump.", { status: "planned" });
+    for (const q of ["What do I have to do by today?", "What do I have to do by the end of today?"]) {
+      const got = await ask(q);
+      expect(got.ids[0]).toBe(m.overdue);
+      expect([q, [...got.ids.slice(1)].sort()]).toEqual([q, [m.today, bank, cleaning].sort()]);
+    }
+    expect((await ask("What do I have to do by Friday?")).ids).toEqual([m.overdue, m.today, m.friday]);
+  });
+
+  test("an appointment with its own day and no status is in the list; one told after its day, or done, isn't", async () => {
+    const dentist = await told("2026-12-10", "The dentist appointment is at nine.", { occurredOn: "2026-12-18" });
+    const lunch = await told("2026-12-16", "Lunch with Lena is at one.", { occurredOn: "2026-12-16" });
+    await told("2026-12-16", "Fixed the kitchen sink with a new washer.", { occurredOn: "2026-12-16", status: "done" });
+    await told("2026-12-16", "The concert was on Tuesday evening.", { occurredOn: "2026-12-15" });
+    expect((await ask("What do I have to do by Friday?")).ids).toEqual([lunch, dentist]);
+    expect((await ask("What do I have to do by today?")).ids).toEqual([lunch]);
+  });
+
+  test("other ways to ask the same", async () => {
+    const m = await seed();
+    for (const q of ["What are my to-dos by Friday?", "Show me what's due by Friday, please.", "Please show what I have to do by Friday.", "What am I supposed to do by Friday?", "What's still open by Friday?", "What do I have to do by 12/18?", "What's due by 12/18?"]) {
+      const got = await ask(q);
+      expect([q, got.ids]).toEqual([q, [m.overdue, m.today, m.friday]]);
+      expect(got.time).toEndWith(" → 12-16..12-18");
+    }
+  });
 });
 
 describe("as it was", () => {
+  test("by a person on a day is about the person: only \"before\" takes what comes before \"on\" for the day's", async () => {
+    await seed();
+    const slides = await told("2026-12-05", "Theo planned the talk on kilns.", { occurredOn: "2026-12-18", status: "planned" });
+    const got = await ask("What's planned by Theo on Friday?");
+    expect(got.time).not.toContain("by Theo");
+    expect(got.ids[0]).toBe(slides);
+  });
+
+  test("asked about the past, never this list", async () => {
+    await seed();
+    for (const q of [
+      "What did I finish by Friday?", "What was due by Friday?", "What did I get done by Friday?", "What had I done by Friday?", "What was I supposed to do by Friday?", "What got done by Friday?",
+      "What did I have to do before the weekend?", "What was planned before May?", "What did we plan before May?", "What did I do before my trip on the 14th?", "What had to be done by today?", "What was still open by 12/18?", "What did I do by the end of today?",
+    ]) {
+      const got = await ask(q);
+      expect([q, / → 12-16\.\./.test(got.time), got.text.includes("overdue"), got.text.includes("older: ")]).toEqual([q, false, false, false]);
+    }
+  });
+
   test("a topic, the past, and a bound already gone are read as before", async () => {
     const m = await seed();
     const topic = await ask("What do I have to do about the tax form by Friday?");
