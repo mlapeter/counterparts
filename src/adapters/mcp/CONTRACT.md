@@ -1041,7 +1041,10 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
     a near-copy for the same day once): `older: 3 reminders more than a week late are still open; to read them, recall
     with ids: …`, the newest `FACTS_OLDER_IDS` (10) by id. With a topic nothing here applies. "As of" today, with no
     topic, is today's window. "Due", "plan", "plans", "planned" and "scheduled" are no topic for a time still to come
-    (`LIST_WORDS`): "what's due next week?" and "what are my plans for next week?" list that week.
+    (`LIST_WORDS`): "what's due next week?" and "what are my plans for next week?" list that week. After it, except for
+    "due" alone, come plans with no date: `planned, with no date given (the newest N of M):`, at most five, page 1 only,
+    planned by status or, with none, by a word of the question; never one closed, done or replaced
+    (`fromBefore.undated`).
   - The header counts what lies outside the window (`· N more match outside it`), whether or not the window holds
     anything; more than five adds `; ask again without the time to see them`. Nothing matched but something due then
     says that, not to try other words.
@@ -1049,7 +1052,8 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
     clock filters nothing.
   - "Last time" with a topic ("what did we decide last time about the wall") leads with that session's rows and filters
     nothing (`time: last time → <date> (session <id>, its rows first), nothing filtered by date`). Alone it is that
-    session. "The last time I went to the dentist" is the visit's: no time is read.
+    session. "The last time we discussed it" is our talk's too; "the last time I went to the dentist" is the visit's: no
+    time is read.
 - **[M]** **Nearer the edge, nearer the state asked about** (HR2, 2026-12-10, from the
   OM10 HaluMem loss read and its review; lightly held, revisit after the answer-only
   run). Ranking and the before-block only; no window, bar, count or fold changes.

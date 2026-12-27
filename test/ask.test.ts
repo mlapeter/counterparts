@@ -561,6 +561,18 @@ describe("ask about a time still to come (2026-12-26)", () => {
     expect(full).toContain(plan);
   });
 
+  test("asked only for the plans of a time to come, one saved with no date is pointed to, not \"none was close enough\"", async () => {
+    seedLighthouse();
+    const s = findable(Store.open({ dir }));
+    const plan = s.put({ type: "memory", kind: "fact", title: "Kayak outing", body: "Kayak outing with Omar next Thursday.", status: "planned" });
+    s.close();
+    const short = await ask(["what are my plans next week?"]);
+    expect(short.out).toContain("  Nothing dated in the time asked matches, but 1 memory outside it does: --full shows it.");
+    const full = (await ask(["what are my plans next week?", "--full"])).out.join("\n");
+    expect(full).toContain("planned, with no date given (the newest 1 of 1):");
+    expect(full).toContain(plan);
+  });
+
   test("results or not, the short list says how many match outside the time asked, and how to see them", async () => {
     seedLighthouse();
     const s = findable(Store.open({ dir }));
