@@ -456,7 +456,7 @@ describe("e. a window that leaves almost nothing filters nothing", () => {
     const { s, insideId } = gardenStore("2026-09-05");
     const got = await facts(s, "what did I decide about the zqgarden on Sep 5?");
     expect(results(got.answer)).toEqual([insideId]);
-    expect(timeLine(got.answer)).toBe("time: Sep 5 → 09-05 · 11 more match outside it");
+    expect(timeLine(got.answer)).toBe("time: Sep 5 → 09-05 · 11 more match outside it; ask again without the time to see them");
   });
 
   test("through the tool: still a filter with two inside, under a cutoff with an open start, or with few outside", async () => {

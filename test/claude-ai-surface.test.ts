@@ -277,7 +277,8 @@ const REVIEWED: Record<string, unknown> = {
       "64a5726c89",
       "056871d394",
       "48e3efba7f",
-      "2b61cb92b2",
+      // 2026-12-26: the time claim says a time still to come hides no topic. Not rendered on claude.ai; its fields still hold.
+      "f3d8302b86",
       "b84c95ecb4",
       "756d217645"
     ],

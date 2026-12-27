@@ -2459,7 +2459,8 @@ writer; no score claimed. All facts-path only (`readTimeAsk` has one caller).
   because it read last January and P-E fired. Now such a window, stated (no anchor, soft word or clock), with topic
   words, page 1, holding no match, shows its best `FACTS_FROM_BEFORE_SIZE` told before it under "nothing is dated or
   due then; the best N of M told before it" (`fromBefore.ahead`, recall event `time: "told-before"`). It never pads an
-  answer with results. A row with a reminder date on or after the window's first day, or a repeat, is never one
+  answer with results. *(Changed 2026-12-26: it shows beside results too, up to five, labelled "told before it, not dated
+  in the time asked"; `mcp/NOTES.md`.)* A row with a reminder date on or after the window's first day, or a repeat, is never one
   (`beforeWindow`'s refusal): that was #904's real bug, a reminder due after the window read as an answer, which is
   why #904 turned the before-block off for windows to come altogether.
 - **(ii) The window after** (`mcp/facts.ts`, `FactsResult.fromBefore.after`). A stated day, range, week or month that

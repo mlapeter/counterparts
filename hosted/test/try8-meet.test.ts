@@ -276,9 +276,9 @@ describe("TRY8: every host's tool list unchanged", () => {
     // was 65861f8ef3f2adc6 / 30849.
     assert.equal(sha(toolDefinitions("claude-ai")), "04220d4b9fe4f4c7"); // 2026-12-26: occurredOn says to send an update's own, remember and session_end alone (was 62fbe060b59bbdba)
     assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 30860); // #1160: +62 B, `onRequest` on a set-down line, both doors, nothing else (was 30798)
-    assert.equal(sha(toolDefinitions("claude-code")), "f648b4ba21f28390"); // 2026-12-26: occurredOn says to send an update's own, remember and session_end alone (was bf11a3e63f07b9e0)
-    assert.equal(sha(toolDefinitions("claude-desktop")), "f1b63e3fb06a3b96"); // 2026-12-26: occurredOn says to send an update's own, remember and session_end alone (was 43972ee52bab5aed)
-    assert.equal(sha(toolDefinitions("codex")), "f648b4ba21f28390"); // 2026-12-26: occurredOn says to send an update's own, remember and session_end alone (was bf11a3e63f07b9e0)
+    assert.equal(sha(toolDefinitions("claude-code")), "3cd62607bfe3e910"); // 2026-12-26: recall's time claim says a time still to come hides no topic, nothing else (was f648b4ba21f28390)
+    assert.equal(sha(toolDefinitions("claude-desktop")), "322e56038195ecc0"); // 2026-12-26: recall's time claim says a time still to come hides no topic, nothing else (was f1b63e3fb06a3b96)
+    assert.equal(sha(toolDefinitions("codex")), "3cd62607bfe3e910"); // 2026-12-26: recall's time claim says a time still to come hides no topic, nothing else (was f648b4ba21f28390)
     assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "c4b7b4dcf2d3f41d"); // 2026-12-26: occurredOn says to send an update's own, remember and session_end alone (was 99fa6b20c1bbb43d)
   });
 });

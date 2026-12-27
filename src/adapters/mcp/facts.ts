@@ -78,6 +78,14 @@
  * and holds nothing says so and shows its best few outside it
  * (`fromBefore.early`).
  *
+ * A PAST TIME FILTERS, A TIME STILL TO COME ORDERS (2026-12-26, lightly held):
+ * a window that starts today or later has what is dated or due then as its
+ * results, and the best `FACTS_FROM_BEFORE_OPEN_SIZE` of what was told before it
+ * after them, labelled as not dated then (`fromBefore.ahead`). "Tonight" asked
+ * forward is today's plan, not a filter by the clock. "Last time" with a topic
+ * leads with that session's rows and filters nothing; "the last time I …" is no
+ * time at all (`LAST_TIME_IT`).
+ *
  * A memory matched several ways scores the sum, so it ranks higher; recency
  * only breaks ties. Nothing here calls `Recall.build()` — this is its own
  * path, with its own pool and its own ranking, and tuning ambient recall does
@@ -192,7 +200,7 @@ import {
 import type { DayWindow, FeelingWhose, SemanticSource, TimeAsk } from "../../core/recall/index.js";
 import { STOPWORDS } from "../../core/recall/reference.js";
 import { recurringWindowAt, withTunables } from "../../core/prospective/index.js";
-import { statusOf, stemTerm, tokenize } from "../../core/store/index.js";
+import { PLAN_STATUSES, statusOf, stemTerm, tokenize } from "../../core/store/index.js";
 import type { ContradictionRow, RecallRow, SameLink } from "../../core/store/index.js";
 import { addDays, daysBetween, localDate, localTime, occurrenceBetween, parseCalendarDate, readableMonth, readableRecurrence } from "../../core/time.js";
 import type { Recurrence } from "../../core/time.js";
@@ -452,6 +460,12 @@ const ASKS_NOTHING = new Set([
   "many", "much", "often", "typical", "typically", "usually",
 ]);
 
+/** The words that bound a time still to come: "by today", "until Friday". */
+const UNTIL_WORDS = /^(?:by|until|till|up |through)/i;
+
+/** "The last time I went to the dentist", "for the last time": the thing's own time. Not "the last time we spoke", which is a session. */
+const LAST_TIME_IT = /\bthe\s+last\s+time\b(?!\s+(?:we|you\s+and\s+i|i)\s+(?:spoke|talked|chatted|met)\b)/i;
+
 /**
  * A question about what has happened (second review of #815): under "today"
  * it reads no reminder dates, so "what did I do today" answers as it always
@@ -472,6 +486,9 @@ const PAST_ASK = new RegExp(
 function contentTokens(text: string): string[] {
   return [...new Set(tokenize(text))].filter((t) => !STOPWORDS.has(t) && !ASKS_NOTHING.has(t) && !/^\d{1,2}$/.test(t));
 }
+
+/** Words that ask for the list of a time still to come, not for a topic (2026-12-26): "what's due next week?", "what's planned today?" */
+const LIST_WORDS: ReadonlySet<string> = new Set(["due", "plan", "plans", "planned", "scheduled"]);
 
 /**
  * What facts mode reads off the counterpart — a `Counterpart` is one; a tool
@@ -779,8 +796,9 @@ export interface FactsResult {
      */
     readonly after?: true;
     /**
-     * Set when a stated window still to come holds no match (OM27-A fix
-     * round): `items` are the best told before it, none due in or after it.
+     * Set when the time asked is a stated one still to come (OM27-A; with or
+     * without a match in it since 2026-12-26): `items` are the best told before
+     * it, `FACTS_FROM_BEFORE_OPEN_SIZE` at most, none due in or after it.
      */
     readonly ahead?: true;
   };
@@ -1171,7 +1189,12 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   };
 
   // ── time ────────────────────────────────────────────────────────────────
-  const time = safe(() => readTimeAsk(question, { now, zone }), null);
+  const readTime = safe(() => readTimeAsk(question, { now, zone }), null);
+  // "THE LAST TIME I went to the dentist" is the visit's, not our last talk's: no time to filter or lead by.
+  const theVisits = readTime?.cue === "last time" && LAST_TIME_IT.test(question) && contentTokens(readTime.rest).length > 0;
+  // "Tonight", asked forward, is today's plan: a plan is dated by its day, and what was learned today by no hour of tonight.
+  const stillToCome = readTime !== null && readTime.clock !== null && readTime.bareClock !== true && readTime.clock.to > localKey(now, zone) && !PAST_ASK.test(question);
+  let time = theVisits ? null : readTime !== null && stillToCome ? { ...readTime, clock: null } : readTime;
   let rest = time?.rest ?? question;
   let window: DayWindow | null = time?.window ?? null;
   let anchor: FactsTime["anchor"];
@@ -1247,7 +1270,9 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   } else if (time?.anchor?.kind === "session") {
     const found = lastSession(ctx, rows, zone);
     if (found !== null) {
-      window = { from: found.from, to: found.to };
+      // "What did we decide last time about the fence?" names its topic: that session's rows lead, and nothing is
+      // filtered, or a decision of the session before is hidden. "Last time" alone, or "last session", is the window.
+      if (time.cue !== "last time" || contentTokens(time.rest).length === 0) window = { from: found.from, to: found.to };
       anchorSession = found.session;
       anchorStretch = found.stretch;
       anchor = { kind: "session", phrase: time.cue, date: found.from === found.to ? found.from : `${found.from}..${found.to}`, session: found.session };
@@ -1259,6 +1284,22 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   // ── the four ways ───────────────────────────────────────────────────────
   const w = words(rest);
   const subjectIds = safe(() => ctx.counterpart.schemas?.subjectsIn(rest) ?? [], [] as string[]);
+  // "What's due next week?" names no topic either: "due" matched "Rent due" of another month (`LIST_WORDS`).
+  const noTopic = subjectIds.length === 0 && w.tokens.every((t) => LIST_WORDS.has(t));
+  // "WHAT DO I HAVE TO DO BY TODAY?" is today's list (2026-12-26): with no topic, and not about the past, a bound at
+  // today keeps today's window. Read through today, it listed everything ever told, and what is due today came last.
+  if (
+    time !== null &&
+    time.anchor === null &&
+    time.said?.from === OPEN_START &&
+    time.said.to === today &&
+    noTopic &&
+    (UNTIL_WORDS.test(time.cue) || /^as (?:of|at)\b/i.test(time.cue)) &&
+    !PAST_ASK.test(question)
+  ) {
+    window = { from: today, to: today };
+    time = { ...time, said: window, window, stretch: 0 };
+  }
   const subjects: { id: string; name: string }[] = [];
   const subjectScore = new Map<string, number>();
   const unit = Math.max(w.idfTotal, informativeness(1, storeSize), 1e-9);
@@ -1309,23 +1350,16 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   const said = time?.anchor === null && time.soft !== true && time.clock === null ? time.said : null;
   // Today alone reads them only when the question is not about the past
   // ("what's on today", not "what did I do today": second review of #815).
-  const todayAhead = said !== null && said.from === today && said.to === today && !PAST_ASK.test(question);
+  // "By today" too: what is due today is due by then.
+  const todayAhead = said !== null && said.to === today && (said.from === today || (said.from === OPEN_START && UNTIL_WORDS.test(time?.cue ?? ""))) && !PAST_ASK.test(question);
   const reachesAhead = said !== null && said.to !== OPEN_END && (said.to > today || todayAhead);
   const ahead: DayWindow | null = window !== null && said !== null && reachesAhead ? { from: said.from > today ? said.from : today, to: said.to } : null;
   /**
-   * A window that starts today or later and runs past it ("next week",
-   * "tomorrow", "the coming week"): what carries no date of its own (no event
-   * date, no reminder date) is not filtered out by it but ranked after what is
-   * inside it (review of #815): "dinner with Sam next Thursday", written with
-   * no date, still answers "dinner with Sam next week". A row that carries a
-   * date outside the window is still outside it.
+   * A TIME STILL TO COME ORDERS, A PAST ONE FILTERS (2026-12-26): a window that starts today or later ("next week",
+   * "tomorrow", "what's on today") is when the plan is for, not when what bears on it was told. What is dated or due
+   * then is the result; the best of what was told before follows, labelled (`fromBefore.ahead`), dated or not.
    */
-  const lookAhead = ahead !== null && said !== null && said.from >= today && said.to > today;
-  // A journal, its chapter copy and what the night wrote are accounts of days
-  // already lived, dated by them: never "no date" here (the replay of the wren
-  // run kept 17 of them under a week still to come).
-  const undated = (r: RecallRow): boolean =>
-    r.type === "memory" && r.source !== "episode" && nightlyMade(r) === null && (r.occurred_on ?? "") === "" && (r.event_date ?? "") === "";
+  const planTime = ahead !== null && said !== null && said.from >= today;
   // The reader's fence, as the wake's own read with no host fence: what was written in this folder.
   const here = ctx.scope?.trim().replace(/\/+$/, "");
   const happenedOpts = here === undefined || here.length === 0 ? {} : { open: (r: { origin_scope: string | null }) => (r.origin_scope ?? "").trim().replace(/\/+$/, "") === here };
@@ -1358,7 +1392,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
 
   // A question that is only time asks for the window, and its meaning is
   // "what happened": the embedding of that would rank noise.
-  const onlyTime = window !== null && w.tokens.length === 0 && subjectIds.length === 0;
+  const onlyTime = window !== null && (planTime ? noTopic : w.tokens.length === 0 && subjectIds.length === 0);
   const meaningScore = new Map<string, number>();
   let meaningCapped = false;
   if (ctx.vector !== null && ctx.vector.length > 0 && !onlyTime) {
@@ -1427,8 +1461,6 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     }
     if (window !== null) {
       const by = inWindow(r, window, time?.clock ?? null, zone, chapterDates, due);
-      // A window still to come keeps what carries no date (`lookAhead`): unlabeled, after what is inside.
-      if (by === null && lookAhead && undated(r)) continue;
       if (by === null) {
         beyond.set(id, c);
         pool.delete(id);
@@ -1468,7 +1500,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   // week", "in September", "on <date>", an anchor, the last session) folds as
   // ever, the current version leading: there a time is often only a cue, and
   // the person wants the state now (coordinator's ruling, 2026-12-02).
-  const capFold = window !== null && window.from === OPEN_START && window.to !== OPEN_END && !lookAhead ? window : null;
+  const capFold = window !== null && window.from === OPEN_START && window.to !== OPEN_END ? window : null;
   const foldEarlier = (into: Map<string, Candidate>, capped: DayWindow | null): void => {
     for (const [id, c] of [...into]) {
       let head = id;
@@ -1517,17 +1549,23 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   };
   const top = best(pool);
   const topLived = best(pool, true);
+  // The best match anywhere, in the window or not: what sets each bar outside it.
+  const topAll = Math.max(top, best(beyond));
+  const topAllLived = Math.max(topLived, best(beyond, true));
   if (!onlyTime && top > 0) {
+    // FOR A TIME STILL TO COME that bar holds inside the window too (2026-12-26): what bears on the plan is mostly told
+    // before it, so by the window's own best a memory of something else, dated then, led as the only match. One due
+    // then is still listed, under "also due".
+    const bars = planTime ? { all: topAll, lived: topAllLived } : { all: top, lived: topLived };
     for (const [id, c] of [...pool]) {
-      if (c.score < FACTS_WEAK_FRACTION * (told(id) ? top : topLived)) {
-        weak += 1;
+      if (c.score < FACTS_WEAK_FRACTION * (told(id) ? bars.all : bars.lived)) {
+        const r = rows.get(id);
+        if (!planTime || due === undefined || r === undefined || due(r) === null) weak += 1;
         pool.delete(id);
       }
     }
   }
-  // Outside the window, by the same bars — the best match anywhere sets each.
-  const topAll = Math.max(top, best(beyond));
-  const topAllLived = Math.max(topLived, best(beyond, true));
+  // Outside the window, by the same bars.
   let outside = 0;
   for (const c of beyond.values()) {
     const bar = told(c.id) ? topAll : topAllLived;
@@ -1607,7 +1645,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   // matches the one nearest D leads, for the ORDER only (after the weak tail
   // is cut, as the soft word's), so a much stronger older match still wins.
   const cutoff =
-    window !== null && window.from === OPEN_START && window.to !== OPEN_END && !lookAhead && !onlyTime && /^as (?:of|at)\b/i.test(time?.cue ?? "")
+    window !== null && window.from === OPEN_START && window.to !== OPEN_END && !onlyTime && /^as (?:of|at)\b/i.test(time?.cue ?? "")
       ? window.to
       : null;
   if (cutoff !== null && top > 0) {
@@ -1639,10 +1677,8 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   // `core/told.ts`): whatever the scores, lived matches first, then the seeds,
   // each by its match. A seed is never dropped for a lived one either (the weak
   // tail above sets a lived match's bar from lived matches only).
-  // A WINDOW STILL TO COME (review of #815): what is inside it before what
-  // carries no date and was kept (`lookAhead`); a question that is only such
-  // a window lists by date, soonest first ("what's on next week").
-  const outsideAhead = (c: Candidate): number => (lookAhead && c.timeBy === undefined ? 1 : 0);
+  // A WINDOW STILL TO COME (review of #815): a question that is only such a
+  // window lists by date, soonest first ("what's on next week").
   const dated = new Map<string, string>();
   const whenOf = (c: Candidate): string => {
     if (!(onlyTime && ahead !== null)) return "";
@@ -1655,8 +1691,10 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
         : c.timeBy === "event"
           ? (parseCalendarDate(r.occurred_on ?? "")?.first ?? "")
           : (learnedOf(r, zone) ?? "");
-    dated.set(c.id, d);
-    return d;
+    // On one day, what is due or planned before what was only done or told then.
+    const at = `${d} ${c.timeBy === "due" || PLAN_STATUSES.some((s) => s === r.status) ? "0" : "1"}`;
+    dated.set(c.id, at);
+    return at;
   };
   const byDate = (a: Candidate, b: Candidate): number => {
     const x = whenOf(a);
@@ -1675,7 +1713,6 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   };
   const order = (a: Candidate, b: Candidate): number =>
     (told(a.id) ? 1 : 0) - (told(b.id) ? 1 : 0) ||
-    outsideAhead(a) - outsideAhead(b) ||
     byDate(a, b) ||
     b.score + (b.lead ?? 0) - (a.score + (a.lead ?? 0)) ||
     lastHappened(a, b) ||
@@ -1923,8 +1960,8 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
       before.push(withPart(factItem(ctx, c, r, read(c.id) as { title: string | null; body: string }, pairs, w.tokens, w.weights, today, zone, null, canName, faded, dueLine(r, undefined)), c));
     }
   }
-  // Not for a window that reaches past today ("next week", "tomorrow", "what's on today"): what is
-  // learned by now is all "before" it, and a reminder due after it is no answer (review of #904).
+  // Not for a window that reaches past today ("next week", "what's on today", "in December" asked in mid-December):
+  // a time still to come has its own block, below.
   if (early === null && window !== null && ahead === null && !onlyTime && page === 1 && outside > 0) {
     const firstK = kept.slice(0, FACTS_FROM_BEFORE_SIZE);
     const rankBar = firstK.length < FACTS_FROM_BEFORE_SIZE ? 0 : Math.min(...firstK.map((c) => c.score));
@@ -2024,25 +2061,25 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
       before.push(tw1.has(c) ? item : { ...item, edge: true });
     }
   }
-  // ── a window still to come that holds nothing (OM27-A fix round) ──────
-  // "What's the conference starting January 20 about?" asked in December,
-  // the plan written on the day it was TOLD (occurred 12-10, no reminder
-  // date: a weak writer's shape) holds no row inside the coming window, and
-  // the page was empty. Its best `FACTS_FROM_BEFORE_SIZE` told before the
-  // window are shown under their own label, never as results, page 1 only,
-  // and only for a stated window (no anchor, soft word or clock) with topic
-  // words and nothing inside. A row with a reminder date on or after the
-  // window's first day, or a repeat, is never one (`beforeWindow`): that is
-  // what made #904 turn the before-block off for windows to come (a reminder
-  // due after the window read as an answer).
+  // ── a time still to come: what was told before it (OM27-A, widened 2026-12-26) ──
+  // "What should I cook next week?" is answered by tastes told in March, and
+  // "the conference starting January 20" by a plan dated the day it was TOLD:
+  // neither lies in the coming window, and one row that did used to hide them.
+  // The best `FACTS_FROM_BEFORE_OPEN_SIZE` told before the window follow what is
+  // in it, under their own label, never as results, page 1 only, and only for a
+  // stated window (no anchor, soft word or clock) with topic words. A row with a
+  // reminder date on or after the window's first day, or a repeat, is never one
+  // (`beforeWindow`): that is what made #904 turn the before-block off for windows
+  // to come (a reminder due after the window read as an answer).
   if (
     early === null &&
     before.length === 0 &&
     window !== null &&
     ahead !== null &&
+    // A window that began before today ("in December", asked in it) may ask about the past: only when it holds nothing.
+    (planTime || matched === 0) &&
     !onlyTime &&
     page === 1 &&
-    matched === 0 &&
     outside > 0 &&
     w.tokens.length > 0 &&
     time !== null &&
@@ -2060,7 +2097,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
       .sort(order);
     const picks: Candidate[] = [];
     for (const c of earlier) {
-      if (picks.length >= FACTS_FROM_BEFORE_SIZE) break;
+      if (picks.length >= (planTime ? FACTS_FROM_BEFORE_OPEN_SIZE : FACTS_FROM_BEFORE_SIZE)) break;
       const doc = read(c.id);
       if (doc === null) continue;
       const toks = likeness(doc);
@@ -2942,7 +2979,7 @@ function beforeLines(r: FactsResult, today: string, excerpt: number, fill: boole
       : r.fromBefore?.after === true
         ? `nothing from the time asked; from after it instead (the best ${String(b.length)} of ${String(of)}; not in the time asked):`
         : r.fromBefore?.ahead === true
-          ? `nothing is dated or due then; the best ${String(b.length)} of ${String(of)} told before it (not in the time asked):`
+          ? `told before it, not dated in the time asked (the best ${String(b.length)} of ${String(of)}):`
         : `outside the window, from before it (the best ${String(b.length)} of ${String(of)}; not in the time asked):`,
   ];
   // What the open end added past TW1's picks is shown at 300 (HR2, after LC1).
@@ -2978,7 +3015,8 @@ function renderAt(r: FactsResult, today: string, excerpt: number, fill: boolean,
             : w.from === w.to
               ? shortDate(w.from, today)
               : `${shortDate(w.from, today)}..${shortDate(w.to, today)}`;
-    const out = t.outside > 0 ? ` · ${String(t.outside)} more match outside it` : "";
+    // More than the blocks below ever show: how to see them.
+    const out = t.outside > 0 ? ` · ${String(t.outside)} more match outside it${t.outside > FACTS_FROM_BEFORE_OPEN_SIZE ? "; ask again without the time to see them" : ""}` : "";
     if (t.thin !== undefined) {
       // A window that left almost nothing (`FACTS_THIN_INSIDE`): read, said, and not used as a filter.
       const clockSpan = t.thin.clock === undefined ? "" : `, ${t.thin.clock.from.slice(11)}–${t.thin.clock.to.slice(11)}`;
@@ -2995,7 +3033,7 @@ function renderAt(r: FactsResult, today: string, excerpt: number, fill: boolean,
           : `time: ${t.cue} — no earlier session found, so nothing was filtered by time`,
       );
     } else if (t.anchor !== undefined) {
-      const what = t.anchor.kind === "event" ? `${t.anchor.phrase} → ${shortDate(t.anchor.date, today)}${t.anchor.id === undefined ? "" : ` (${t.anchor.id})`}` : `${t.cue} → ${shortDate(t.anchor.date, today)}${t.anchor.session === undefined ? "" : ` (session ${t.anchor.session.slice(0, 8)}, its rows first)`}`;
+      const what = t.anchor.kind === "event" ? `${t.anchor.phrase} → ${shortDate(t.anchor.date, today)}${t.anchor.id === undefined ? "" : ` (${t.anchor.id})`}` : `${t.cue} → ${shortDate(t.anchor.date, today)}${t.anchor.session === undefined ? "" : ` (session ${t.anchor.session.slice(0, 8)}, its rows first)`}${t.window === null ? ", nothing filtered by date" : ""}`;
       const stretch = t.anchor.kind === "event" ? `, window ${span(t.window)}` : "";
       lines.push(`time: ${what}${stretch}${out}`);
     } else if (t.soft === true) {
@@ -3020,7 +3058,7 @@ function renderAt(r: FactsResult, today: string, excerpt: number, fill: boolean,
   const earlier = withBefore ? beforeLines(r, today, excerpt, fill, withEdge, whole, parts) : [];
   if (r.matched === 0 && earlier.length === 0) {
     lines.push("");
-    lines.push("Nothing matched. Try the words the memory itself would use, a person or project it names, or a wider time.");
+    lines.push(also.length > 0 ? "Nothing in the time asked matched the words, but something is due then." : "Nothing matched. Try the words the memory itself would use, a person or project it names, or a wider time.");
     if (also.length > 0) lines.push("", ...also);
     return lines.join("\n");
   }
