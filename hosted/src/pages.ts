@@ -399,14 +399,16 @@ interface Step {
 /**
  * One AI's steps as the wizard (WARM2, 3a). With no script every step shows, as a numbered list. `after` (HTML, already
  * escaped) follows the list: WALK6's optional plugin step, shown with the script only once the last step is reached.
+ * `ask` (the setup page only, where nothing is connected): the step with the Allow holds the message its "Done, next"
+ * shows when no connection is seen (`CONNECTED_CHECK_SCRIPT`).
  */
-function wizardHtml(id: string, title: string, steps: readonly Step[], after = "", from = 0): string {
+function wizardHtml(id: SetupHost, title: string, steps: readonly Step[], after = "", from = 0, ask = false): string {
   const items = steps
     .map(
       (st, i) => `<li class="cp-step"><h3 class="cp-step-h"><span class="cp-num">${String(i + 1)}</span> ${escapeHtml(st.title)}</h3>
-<div class="cp-step-b">${st.body}
+<div class="cp-step-b">${st.body}${st.finish !== undefined && (ask || from > 0) ? `\n<p>${FIRST_REPLY_WORDS}</p>` : ""}
 ${st.fold ?? ""}
-${st.finish ?? `<button type="button" class="cp-next">Done, next</button>`}</div></li>`,
+${st.finish ?? `<button type="button" class="cp-next">Done, next</button>`}${ask && i === STEPS_AFTER_ALLOW[id] - 1 ? notSeenHtml(id) : ""}</div></li>`,
     )
     .join("\n");
   // FIN1: `from` is the step it opens on (the ones before it are done, with a tick); only the connected-no-call page sets it.
@@ -417,6 +419,21 @@ ${items}
 </ol>
 ${after}</section>`;
 }
+
+/**
+ * Under the step with the Allow, after its button (so the button stays where it is). The outer element is always there, so
+ * a screen reader hears the message when the script shows the inner one.
+ */
+const notSeenHtml = (id: SetupHost): string => `
+<div class="cp-notyet" role="status"><div hidden><p><strong>We don&rsquo;t see ${HOST_NAMES[id]} connected yet. Did you click Allow?</strong></p>
+<button type="button" class="cp-anyway">Go on anyway</button></div></div>`;
+const HOST_NAMES: Readonly<Record<SetupHost, string>> = { setup: "claude.ai", chatgpt: "ChatGPT", gemini: "Gemini" };
+/**
+ * Under "Say hi", what a working first chat looks like. Every AI's first wake carries the meeting's offer, which names
+ * Counterparts (`onboarding.ts#offerLine`), once per account: so "your first chat", and not in the "Connect another AI"
+ * fold, where the offer may be spent.
+ */
+export const FIRST_REPLY_WORDS = "In your first chat, the reply should mention Counterparts or offer a short first meeting; if it does neither, go back and check from step 1.";
 
 /** Where "Say hi" opens: a new chat. */
 const CLAUDE_NEW_CHAT = "https://claude.ai/new";
@@ -459,7 +476,7 @@ ${copyBox("cp-instructions", SETUP_INSTRUCTIONS, "instructions for Claude", true
 } as const;
 
 /** The claude.ai steps. `mcp` is this server's connector address. */
-function setupStepsHtml(mcp: string, optionalStep = "", from = 0): string {
+function setupStepsHtml(mcp: string, optionalStep = "", from = 0, ask = false): string {
   return wizardHtml("setup", "In claude.ai", [
     {
       title: CLAUDE_STEP_TITLES[0],
@@ -490,7 +507,7 @@ ${copyBox("cp-mcp", mcp, "connector address")}
       fold: why(`<p class="muted">You don&rsquo;t have to tell it what to keep; ask &ldquo;what do you remember about me?&rdquo; whenever you like.</p>`, "Details"),
       finish: `<a class="cp-button" href="${CLAUDE_NEW_CHAT}">Open Claude and say hi</a>`,
     },
-  ], optionalStep === "" ? "" : `<div class="cp-optional">\n${optionalStep}</div>\n`, from);
+  ], optionalStep === "" ? "" : `<div class="cp-optional">\n${optionalStep}</div>\n`, from, ask);
 }
 
 /*
@@ -539,7 +556,7 @@ export const CHATGPT_ALLOW_STEP = {
   why: "Otherwise ChatGPT may stop to ask again and again. ChatGPT may ask before an app saves something, and the card lists what it&rsquo;s about to save. It&rsquo;s going into your own memory, for you. Always allow covers all of Counterparts&rsquo; tools, Delete a memory too, so ChatGPT shows no card before deleting a memory, though it may ask you in the chat. A deleted memory can be brought back for 24 hours. You can change this later in <strong>Settings &gt; Integrations &gt; Plugins &gt; Counterparts</strong>, under <strong>Permission</strong>.",
 } as const;
 
-function chatgptStepsHtml(mcp: string, from = 0): string {
+function chatgptStepsHtml(mcp: string, from = 0, ask = false): string {
   return wizardHtml("chatgpt", "In ChatGPT", [
     {
       title: "Add the connector",
@@ -551,7 +568,7 @@ function chatgptStepsHtml(mcp: string, from = 0): string {
       body: `<p><strong>Do this on a computer</strong>, at chatgpt.com, not in the mobile app. On your phone now? You&rsquo;re signed up. Open <strong>${escapeHtml(new URL(mcp).host)}/account#chatgpt</strong> on your computer and sign in with the same email.</p>
 <p>On <a href="https://chatgpt.com/plugins"${OUT}>chatgpt.com/plugins</a>, click <strong>Add</strong> at the top right (not a <strong>+</strong> beside another plugin), then <strong>Add custom MCP server</strong>. Name it <strong>${CONNECTOR_NAME}</strong> and paste this address:</p>
 ${copyBox("cp-mcp-chatgpt", mcp, "connector address for ChatGPT")}
-<p>Leave <strong>OAuth</strong> as it is. ChatGPT then shows a red box, &ldquo;Custom MCP servers introduce risk&rdquo;: it says that about every server you add yourself, and ${CONNECTOR_NAME} only works on your own memory. Tick <strong>I understand and want to continue</strong> to accept the warning, then click <strong>Create as a plugin</strong> (scroll down if you don&rsquo;t see it).</p>
+<p>Leave <strong>OAuth</strong> as it is. ChatGPT then shows a red box, &ldquo;Custom MCP servers introduce risk&rdquo;: it says that about every server you add yourself, and ${CONNECTOR_NAME} only works on your own memory. Tick <strong>I understand and want to continue</strong> to accept the warning, then click <strong>Create as a plugin</strong> (scroll down if you don&rsquo;t see it). <a href="${SITE_URL}/chatgpt/#setup"${OUT}>See what this looks like</a></p>
 <p>In the window or tab that opens, click <strong>Continue to ${CONNECTOR_NAME}</strong>, sign in with your email if it asks, then click <strong>Allow</strong>.</p>
 <p><strong>ChatGPT won&rsquo;t let you add it?</strong> It worked on both Free and Plus when we tested it in December 2026. Write to <a href="mailto:${QUOTA_CONTACT}">${QUOTA_CONTACT}</a> and tell us which plan you&rsquo;re on. You can still try the demo at <a href="${SITE_URL}/try/"${OUT}>counterparts.ai/try</a>.</p>
 ${COME_BACK}`,
@@ -588,7 +605,7 @@ ${copyBox("cp-instructions-chatgpt", CHATGPT_INSTRUCTIONS, "instructions for Cha
       body: `<p>Start a new chat and say hi.</p>`,
       finish: `<a class="cp-button" href="${CHATGPT_NEW_CHAT}">Open ChatGPT and say hi</a>`,
     },
-  ], "", from);
+  ], "", from, ask);
 }
 
 /** Where Gemini's "Say hi" opens (the dashboard's home names the same address, `start.js`). */
@@ -606,7 +623,7 @@ const GEMINI_NEW_CHAT = "https://gemini.google.com/";
  */
 /** Where Gemini's tool permissions are set (EXP1). */
 const GEMINI_CONNECTORS = "https://gemini.google.com/customize/connectors";
-function geminiStepsHtml(mcp: string, from = 0): string {
+function geminiStepsHtml(mcp: string, from = 0, ask = false): string {
   return wizardHtml("gemini", "In Gemini (beta)", [
     {
       title: "Open Connectors",
@@ -638,7 +655,7 @@ ${COME_BACK}`,
       fold: why(`<p class="muted">Gemini doesn&rsquo;t reach for ${CONNECTOR_NAME} on its own yet, so mention <strong>@${CONNECTOR_NAME}</strong> when you want your memory in a chat.</p>`),
       finish: `<a class="cp-button" href="${GEMINI_NEW_CHAT}">Open Gemini and say hi</a>`,
     },
-  ], "", from);
+  ], "", from, ask);
 }
 
 /**
@@ -663,9 +680,9 @@ const CHOICE_LINKS: Record<SetupHost, string> = {
 /** The tabs for these AIs (FIN1: the "Connect another AI" fold lists the others only), in the tabs' order. */
 const choiceHtml = (hosts: readonly SetupHost[] = SETUP_HOSTS): string => `<nav class="cp-tabs" id="connect" aria-label="Which AI do you use?">${hosts.map((h) => CHOICE_LINKS[h]).join("")}</nav>`;
 const CHOICE_HTML = choiceHtml();
-/** These AIs' steps, in the tabs' order (default: all three). */
-const connectSteps = (mcp: string, optionalStep = "", hosts: readonly SetupHost[] = SETUP_HOSTS): string =>
-  hosts.map((h) => (h === "setup" ? setupStepsHtml(mcp, optionalStep) : h === "chatgpt" ? chatgptStepsHtml(mcp) : geminiStepsHtml(mcp))).join("\n");
+/** These AIs' steps, in the tabs' order (default: all three). `ask`: the setup page's (`wizardHtml`). */
+const connectSteps = (mcp: string, optionalStep = "", hosts: readonly SetupHost[] = SETUP_HOSTS, ask = false): string =>
+  hosts.map((h) => (h === "setup" ? setupStepsHtml(mcp, optionalStep, 0, ask) : h === "chatgpt" ? chatgptStepsHtml(mcp, 0, ask) : geminiStepsHtml(mcp, 0, ask))).join("\n");
 /**
  * WALK6: (runs before the wizard's script, so a "Downloaded" line it shows also keeps the optional step in view.)
  * The plugin's Download is a form post that answers with a file, so the page itself doesn't move and the key it
@@ -701,8 +718,12 @@ const OPEN_FOLD = `(function(){var o=function(){try{var t=location.hash.length>1
  * FIN1 (12-11): a wizard with `data-from="N"` opens on step N at least, the steps before it done (the connected page
  * while no tool call has come: the AI is connected, its steps after Allow are left). The tabs act on the wizards their
  * links name only, so that wizard stands beside the "Connect another AI" fold's tabs without being hidden by them.
+ * NO TICK FOR AN ALLOW NOBODY SAW (12-27): on the setup page the step with the Allow (the one holding `.cp-notyet`) is
+ * passed without a tick (`cp-unseen`): its line stays, with its number. Nothing extra is kept for this: the server draws
+ * that page only while nothing is connected, so there the step is never done, whatever is kept, an older page's value
+ * too; once a connection is seen, FIN1's page draws it with its tick. The kept number is still the furthest step reached.
  */
-export const wizardScript = (who: string): string => `(function(){var who=${JSON.stringify(who)},ws=[].slice.call(document.querySelectorAll(".cp-wiz"));ws.forEach(function(w){var s=[].slice.call(w.querySelectorAll(".cp-step"));w.classList.add("cp-js");var b="cp-wiz-"+w.id,k=b+":"+who,keep=!w.closest("#connect-another")&&!document.querySelector(".cp-dead"),far=0;try{for(var i=localStorage.length-1;i>=0;i--){var o=localStorage.key(i);if(o===b||(o&&o.indexOf(b+":")===0&&o!==k))localStorage.removeItem(o)}if(keep)far=Math.floor(Number(localStorage.getItem(k)))||0;else localStorage.removeItem(k)}catch(x){}if(!(far>=0&&far<s.length))far=0;var from=Math.floor(Number(w.getAttribute("data-from")))||0;if(from>far&&from<s.length)far=from;function show(i){if(i>far)far=i;w.classList.toggle("cp-reached",far>=s.length-1||!!w.querySelector("#cp-plugin-said:not([hidden])"));if(keep)try{localStorage.setItem(k,String(far))}catch(x){}s.forEach(function(e,j){var done=j<far&&j!==i;e.classList.toggle("cp-on",j===i);e.classList.toggle("cp-done",done);var h=e.querySelector(".cp-step-h");if(done){h.setAttribute("tabindex","0");h.setAttribute("role","button");h.setAttribute("aria-expanded","false")}else{h.removeAttribute("role");h.removeAttribute("aria-expanded");if(j!==i)h.removeAttribute("tabindex")}})}s.forEach(function(e,j){var n=e.querySelector(".cp-next"),h=e.querySelector(".cp-step-h");if(n)n.addEventListener("click",function(){var to=Math.min(Math.max(j+1,far),s.length-1);show(to);var t=s[to]&&s[to].querySelector(".cp-step-h");if(t){t.setAttribute("tabindex","-1");t.focus()}});var again=function(){if(e.classList.contains("cp-done"))show(j)};h.addEventListener("click",again);h.addEventListener("keydown",function(k){if(k.key==="Enter"||k.key===" "){k.preventDefault();again()}})});show(far)});var t=document.querySelector(".cp-tabs");if(!t)return;var ids=[].slice.call(t.querySelectorAll("a")).map(function(a){return a.getAttribute("href").slice(1)}),tw=ws.filter(function(w){return ids.indexOf(w.id)>=0});if(tw.length<2)return;document.body.classList.add("cp-tabbed");function pick(id){tw.forEach(function(w){w.hidden=w.id!==id});[].slice.call(t.querySelectorAll("a")).forEach(function(a){if(a.getAttribute("href")==="#"+id)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")})}var at=function(){var h=location.hash.slice(1);return ids.indexOf(h)>=0?h:null};pick(at()||ids[0]);t.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a");if(!a)return;e.preventDefault();pick(a.getAttribute("href").slice(1));try{history.replaceState(null,"",a.getAttribute("href"))}catch(x){}});window.addEventListener("hashchange",function(){var h=at();if(h)pick(h)})})()`;
+export const wizardScript = (who: string): string => `(function(){var who=${JSON.stringify(who)},ws=[].slice.call(document.querySelectorAll(".cp-wiz"));ws.forEach(function(w){var s=[].slice.call(w.querySelectorAll(".cp-step"));w.classList.add("cp-js");var b="cp-wiz-"+w.id,k=b+":"+who,keep=!w.closest("#connect-another")&&!document.querySelector(".cp-dead"),far=0;try{for(var i=localStorage.length-1;i>=0;i--){var o=localStorage.key(i);if(o===b||(o&&o.indexOf(b+":")===0&&o!==k))localStorage.removeItem(o)}if(keep)far=Math.floor(Number(localStorage.getItem(k)))||0;else localStorage.removeItem(k)}catch(x){}if(!(far>=0&&far<s.length))far=0;var from=Math.floor(Number(w.getAttribute("data-from")))||0;if(from>far&&from<s.length)far=from;function show(i){if(i>far)far=i;w.classList.toggle("cp-reached",far>=s.length-1||!!w.querySelector("#cp-plugin-said:not([hidden])"));if(keep)try{localStorage.setItem(k,String(far))}catch(x){}s.forEach(function(e,j){var done=j<far&&j!==i;e.classList.toggle("cp-on",j===i);e.classList.toggle("cp-done",done);e.classList.toggle("cp-unseen",done&&!!e.querySelector(".cp-notyet"));var h=e.querySelector(".cp-step-h");if(done){h.setAttribute("tabindex","0");h.setAttribute("role","button");h.setAttribute("aria-expanded","false")}else{h.removeAttribute("role");h.removeAttribute("aria-expanded");if(j!==i)h.removeAttribute("tabindex")}})}s.forEach(function(e,j){var n=e.querySelector(".cp-next"),h=e.querySelector(".cp-step-h");if(n)n.addEventListener("click",function(){var to=Math.min(Math.max(j+1,far),s.length-1);show(to);var t=s[to]&&s[to].querySelector(".cp-step-h");if(t){t.setAttribute("tabindex","-1");t.focus()}});var again=function(){if(e.classList.contains("cp-done"))show(j)};h.addEventListener("click",again);h.addEventListener("keydown",function(k){if(k.key==="Enter"||k.key===" "){k.preventDefault();again()}})});show(far)});var t=document.querySelector(".cp-tabs");if(!t)return;var ids=[].slice.call(t.querySelectorAll("a")).map(function(a){return a.getAttribute("href").slice(1)}),tw=ws.filter(function(w){return ids.indexOf(w.id)>=0});if(tw.length<2)return;document.body.classList.add("cp-tabbed");function pick(id){tw.forEach(function(w){w.hidden=w.id!==id});[].slice.call(t.querySelectorAll("a")).forEach(function(a){if(a.getAttribute("href")==="#"+id)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")})}var at=function(){var h=location.hash.slice(1);return ids.indexOf(h)>=0?h:null};pick(at()||ids[0]);t.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a");if(!a)return;e.preventDefault();pick(a.getAttribute("href").slice(1));try{history.replaceState(null,"",a.getAttribute("href"))}catch(x){}});window.addEventListener("hashchange",function(){var h=at();if(h)pick(h)})})()`;
 
 /**
  * GAUNTLET-R1 (item 2, 12-19): THE SETUP PAGE NOTICES THE CONNECTION. The person opens ChatGPT (or claude.ai, Gemini)
@@ -712,8 +733,16 @@ export const wizardScript = (who: string): string => `(function(){var who=${JSON
  * most), the page asks /account/connected; at the first yes it reloads once, and the server draws FIN1's page
  * ("Connected to ChatGPT ✓", the steps after Allow). The kept step and the tab ride through the reload (localStorage
  * and the hash). Only on the setup page (nothing live); a failed ask changes nothing.
+ * 12-27: "DONE, NEXT" WAITS FOR THE ANSWER on the step with the Allow (step 1; Gemini's step 4). It opened the next step
+ * whatever the answer, so someone with nothing connected got a tick on every step and "say hi". Now a no keeps them on
+ * the step, with a message and "Go on anyway"; a yes reloads, as above; no answer in 2 seconds, or a failed one, lets
+ * them go on (without the tick: `wizardScript`). The press is caught before the wizard hears it and pressed again to go
+ * on. A press while one waits is ignored, and so is any within 0.7 s of the message, so a double press neither asks
+ * twice nor lands on "Go on anyway". A press while a timed ask is out takes that one's answer.
+ * Not in the "Connect another AI" fold or on FIN1's page: the answer is about the person, not one AI, and there it is
+ * always yes.
  */
-export const CONNECTED_CHECK_SCRIPT = `(function(){if(!window.XMLHttpRequest)return;var busy=false,done=false,t0=Date.now();function ask(){if(busy||done||document.visibilityState==="hidden")return;busy=true;var x=new XMLHttpRequest();x.open("GET","/account/connected");x.setRequestHeader("Cache-Control","no-store");x.onload=function(){busy=false;var j=null;try{j=x.status===200?JSON.parse(x.responseText):null}catch(e){}if(j&&j.connected===true&&!done){done=true;location.reload()}};x.onerror=function(){busy=false};x.send()}document.addEventListener("visibilitychange",ask);window.addEventListener("focus",ask);document.addEventListener("click",function(e){if(e.target&&e.target.closest&&e.target.closest(".cp-next"))ask()});var w=setInterval(function(){if(Date.now()-t0>1800000){clearInterval(w);return}ask()},5000)})()`;
+export const CONNECTED_CHECK_SCRIPT = `(function(){if(!window.XMLHttpRequest)return;var busy=false,done=false,t0=Date.now(),want=null,shown=0,pass=false;function tell(no){var f=want;want=null;if(f)f(no)}function ask(){if(busy||done||document.visibilityState==="hidden")return;busy=true;var x=new XMLHttpRequest();x.open("GET","/account/connected");x.timeout=10000;x.setRequestHeader("Cache-Control","no-store");x.onloadend=function(){busy=false;var j=null;try{j=x.status===200?JSON.parse(x.responseText):null}catch(e){}if(done)return;if(j&&j.connected===true){done=true;want=null;location.reload()}else tell(!!j&&j.connected===false)};x.send()}document.addEventListener("visibilitychange",ask);window.addEventListener("focus",ask);document.addEventListener("click",function(e){var b=!pass&&e.target&&e.target.closest&&e.target.closest(".cp-next,.cp-anyway");if(!b)return;var s=b.closest(".cp-step"),m=s.querySelector(".cp-notyet>div");if(!m){ask();return}e.stopPropagation();if(want||Date.now()-shown<700)return;function on(){m.hidden=true;pass=true;s.querySelector(".cp-next").click();pass=false}if(b.className==="cp-anyway"){on();return}m.hidden=true;var f=want=function(no){if(!no){on();return}m.hidden=false;shown=Date.now();m.scrollIntoView({block:"nearest"})};setTimeout(function(){if(want===f)tell(false)},2000);ask()},true);var w=setInterval(function(){if(Date.now()-t0>1800000){clearInterval(w);return}ask()},5000)})()`;
 
 /** The readable download's line on /account (OWN1). */
 export const READABLE_EXPORT_WORDS = "Or as readable files, one per memory, in one zip (not encrypted either): open them in any text editor.";
@@ -1853,7 +1882,7 @@ ${privacy}
 <h1>Connect your AI</h1>
 ${fromLine}<p><strong>${escapeHtml(NONE_CONNECTED_WORDS)}</strong> Your memory is ready. Which AI do you use?</p>
 ${CHOICE_HTML}
-${connectSteps(mcp, pluginOffered ? pluginHtml("h3") : "")}
+${connectSteps(mcp, pluginOffered ? pluginHtml("h3") : "", SETUP_HOSTS, true)}
 ${rows.length === 0 ? "" : `<h2>Your connections</h2>\n${rowsHtml}\n`}<details id="your-account"><summary>Your account</summary>
 ${who}${settings}
 ${privacy}
