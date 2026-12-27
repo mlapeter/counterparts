@@ -71,6 +71,13 @@ async function seeded<T>(seed: string, fn: () => Promise<T>): Promise<T> {
 
 /** Refusals and odd calls the days don't make. */
 async function refusals(w: World, me: Caller): Promise<void> {
+  // Before any chat has woken: calls that name no session, and have none to go with.
+  const early = String((await me.call("remember", { title: "Gate code", text: "The garden gate sticks when it rains.", about: "world" })).structuredContent["id"]);
+  await me.call("delete_memory", { id: early });
+  await me.call("recall", { question: "the garden gate", mode: "facts" });
+  await me.call("delete_memory", { id: early });
+  await me.call("recall", { question: "the garden gate", mode: "facts" });
+  await me.call("delete_memory", { id: early, undo: true });
   const s = String((await me.call("wake")).structuredContent["session"]);
   const kept = String((await me.call("remember", { session: s, title: "Shed key", text: "The shed key hangs behind the pantry door.", about: "world" })).structuredContent["id"]);
   const now = String((await me.call("remember", { session: s, title: "Shed key", text: "The shed key now hangs by the back step.", updates: kept, how: "changed" })).structuredContent["id"]);
