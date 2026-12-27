@@ -506,6 +506,7 @@ function dueBy(question: string, today: string, read: TimeAsk | null): { cue: st
   if (m === null) return null;
   const rest = asked.replace(m[0], " ").replace(/\b(?:get|be)\b(.{0,20}?)\bdone\b|\bha(?:ve|s)\b(.{0,8}?)\bgot\b|['’]ve got\b/iu, "$1 $2");
   if (PAST_ASK.test(rest) || !contentTokens(rest).every((t) => DUE_WORDS.has(t))) return null;
+  const cue = m[0].replace(/\W+$/u, "");
   const before = /^before$/iu.test(m[1] as string);
   const bound = read?.said?.from === OPEN_START ? read.said.to : null;
   // "Until October", in December, is the one gone. "Before May" is read as last May too, but nothing is due before that.
@@ -514,9 +515,10 @@ function dueBy(question: string, today: string, read: TimeAsk | null): { cue: st
   const said = on?.[2] ?? (m[2] as string);
   const named = said.replace(/^(?:the\s+)?end of (?=next\b|today\b|(?:the|this) year)/iu, "").replace(/^the year$/iu, "this year");
   const day = parseCalendarDate(readLooseDate(named, today, "ahead")?.text);
-  const last = day === null ? bound : before && !/\bend of\b/iu.test(said) ? addDays(day.first, -1) : day.last;
+  // Only the whole phrase: "before this week's newsletter" is about the newsletter.
+  const last = day === null ? (read?.cue === cue ? bound : null) : before && !/\bend of\b/iu.test(said) ? addDays(day.first, -1) : day.last;
   if (last === null || last < today) return null;
-  return { cue: m[0].replace(/\W+$/u, ""), last, ...(on === null ? {} : { event: on[1] as string }) };
+  return { cue, last, ...(on === null ? {} : { event: on[1] as string }) };
 }
 
 /**

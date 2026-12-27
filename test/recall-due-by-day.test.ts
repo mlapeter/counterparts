@@ -280,6 +280,8 @@ describe("as it was", () => {
     const got = await ask("What's planned by Theo on Friday?");
     expect(got.time).not.toContain("by Theo");
     expect(got.ids[0]).toBe(slides);
+    const letter = await told("2026-12-05", "The newsletter goes out with a photo of the kiln.", { eventDate: "2026-12-22" });
+    expect((await ask("What should I finish before this week's newsletter?")).ids).toEqual([letter]);
   });
 
   test("asked about the past, never this list", async () => {
