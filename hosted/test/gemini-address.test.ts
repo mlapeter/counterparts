@@ -121,7 +121,9 @@ describe("the switch", () => {
 
   // Not under bun: the randomness there can't be seeded, so no two runs are the same bytes, switch or no switch. Node's run is the one that counts.
   ("Bun" in globalThis ? test.skip : test)("on: claude.ai, ChatGPT and a Gemini custom app get the same bytes at /mcp as with it off, their sign-in and refresh included", async () => {
-    const [off, on] = await Promise.all([captured("off"), captured("on")]);
+    let [off, on] = await Promise.all([captured("off"), captured("on")]);
+    // A port taken between the rig's look and its listen starts that app twice, and the second takes other random bytes.
+    if (JSON.stringify(off) !== JSON.stringify(on)) [off, on] = [await captured("off"), await captured("on")];
     assert.ok(off.length > 250);
     assert.equal(on.length, off.length);
     on.forEach((h, i) => assert.deepEqual(h, off[i] as Heard));
@@ -161,6 +163,11 @@ describe("a token is for one address", () => {
     assert.deepEqual(await opens(r, onlyFirst.access), { mcp: 401, gemini: 200 });
     const onlyLater = await signIn(r, [], GEMINI, nowhere);
     assert.deepEqual([onlyLater.status, onlyLater.error, onlyLater.access], [400, "invalid_target", undefined]);
+    // One client holding a sign-in for each: neither refreshes into the other.
+    for (const [s, other] of [[nowhere, GEMINI], [onlyFirst, "/mcp"]] as const) {
+      const no = await token(r, { grant_type: "refresh_token", refresh_token: s.refresh as string, client_id: s.clientId, resource: `${r.origin}${other}` });
+      assert.deepEqual([no.error, no.access], ["invalid_target", undefined]);
+    }
     // The first connection still works, and still only there.
     assert.deepEqual(await opens(r, nowhere.access), { mcp: 200, gemini: 401 });
   });

@@ -153,7 +153,12 @@ function mayShow(store: Store, id: string): ReturnType<Store["row"]> {
   const whose = row.about === "owner" || row.about === "work" || row.about === "world";
   if (!whose && (row.kind === "self" || isCounterpartIdentityRow(row))) return undefined;
   if (row.source === "episode" || row.source === "dreamed" || row.source === "reflection" || (row.origin_ref ?? "").startsWith("reflection:")) return undefined;
-  const meta = JSON.parse(row.meta || "{}") as Json;
+  let meta: Json;
+  try {
+    meta = JSON.parse(row.meta || "{}") as Json;
+  } catch {
+    return undefined; // what it is can't be told
+  }
   return ["chapter", "chapterSummary", "reflection", "dreamed"].some((k) => k in meta) ? undefined : row;
 }
 
@@ -273,7 +278,8 @@ export function geminiServer(inner: HttpMcpServer, opts: GeminiServerOptions): H
     const removed = typeof got["removed"] === "string" ? { left_out: "A password, key or card number was taken out before saving; the rest was kept." } : {};
     if (over === undefined) return { saved: true, id, ...removed };
     if (headOf(store, over) === id) return { updated: true, id, replaces: over, earlier_version: "kept", ...removed };
-    return { updated: false, saved: true, id, message: "The new words were saved as a note of their own. The earlier note was left as it was, because the two look unrelated.", ...removed };
+    const unrelated = (got["settled"] as Json | undefined)?.["held"] === true ? ", because the two look unrelated" : "";
+    return { updated: false, saved: true, id, message: `The new words were saved as a note of their own. The earlier note was left as it was${unrelated}.`, ...removed };
   };
 
   const update = async (args: Json): Promise<Json> => {

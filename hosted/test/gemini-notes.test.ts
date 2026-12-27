@@ -148,6 +148,8 @@ describe("the five tools", () => {
     assert.deepEqual((await gemini.call("get_memory", { id })).body["note"], { ...note, replaced_by: next }, "the earlier version is kept");
     assert.match(String((await gemini.call("update_memory", { id, text: "Sam's bike is in the green shed." })).body["message"]), /^Not updated: a newer version/);
 
+    const apart = (await gemini.call("update_memory", { id: next, text: "Lee's violin lesson moved to Thursday evenings at the library." })).body;
+    assert.deepEqual(apart, { updated: false, saved: true, id: apart["id"], message: "The new words were saved as a note of their own. The earlier note was left as it was, because the two look unrelated." });
     const gone = await gemini.call("delete_memory", { id: next });
     assert.deepEqual(Object.keys(gone.body), ["deleted", "id", "can_be_undone_until"]);
     assert.match(String(gone.body["can_be_undone_until"]), /^2026-03-04T/);
