@@ -41,7 +41,7 @@ interface Fact {
   title?: string;
   occurredOn?: string;
   eventDate?: string;
-  status?: "planned" | "done";
+  status?: "planned" | "done" | "asked" | "proposed";
 }
 /** A memory told on a day. */
 function told(on: string, body: string, more: Fact = {}): string {
