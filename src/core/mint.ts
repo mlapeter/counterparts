@@ -308,7 +308,7 @@ export function mintProposal(store: Store, proposal: Proposal, opts: MintOptions
   if (proposal.reminderFrom !== undefined) meta[DATE_FROM_META] = proposal.reminderFrom;
   // The memory that holds the date a later update left behind (2026-12-26), until this one has a date.
   if (proposal.dateLeft !== undefined) {
-    meta[DATE_LEFT_ON_META_KEY] = proposal.dateLeft.on;
+    if (proposal.dateLeft.on !== undefined) meta[DATE_LEFT_ON_META_KEY] = proposal.dateLeft.on;
     if (proposal.dateLeft.doneCarried) meta[DONE_CARRIED_META_KEY] = true;
   }
   // Undated because its words name another day (DB4): the mode it would have had, for when it is dated.

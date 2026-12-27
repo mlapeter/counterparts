@@ -1159,8 +1159,10 @@ export function carryFacts(cp: Counterpart, p: Proposal, sent: SentFacts | undef
   // Where the date is, for the reader (`DATE_LEFT_ON_META_KEY`): here, or where an undated memory revised here left it.
   const left = occurredOn !== null || row === undefined || sent?.occurredOn === null ? null : dateDropped !== null ? (target as string) : dateLeftOnOf(row);
   // Its `done` is the old date's only where that date is left behind, or was already: a `done` sent since is this time's.
-  const carriedDone = sent?.status === undefined && status === "done" && (dateDropped !== null || (row !== undefined && doneCarried(row)));
-  const dateLeft = left === null ? {} : { dateLeft: { on: left, doneCarried: carriedDone } };
+  // A date taken off ("none") leaves it behind too, with nothing to name (2026-12-27): undated, it quieted a reminder due.
+  const dateGone = dateDropped !== null || (sent?.occurredOn === null && priorOn !== null);
+  const carriedDone = sent?.status === undefined && status === "done" && (dateGone || (row !== undefined && doneCarried(row)));
+  const dateLeft = left === null && (!carriedDone || occurredOn !== null) ? {} : { dateLeft: { ...(left === null ? {} : { on: left }), doneCarried: carriedDone } };
   if (occurredOn === null && saidBy === null && status === null && inherited.length === 0) {
     return (sent === undefined || Object.keys(sent).length === 0) && planDropped === null && dateDropped === null && left === null ? null : { occurredOn, saidBy, status, inherited, from: null, ...dropped, ...dateLeft };
   }

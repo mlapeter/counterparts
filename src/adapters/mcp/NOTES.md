@@ -3020,7 +3020,8 @@ Tests: `test/delete-names-the-rest.test.ts`, `test/earlier-after-fade.test.ts`.
   detail added to last month's "Dentist appointment went fine" took tomorrow's appointment off the wake. The memory
   keeps where the date is (`meta.dateLeftOn`, an id) and that its `done` was carried (`meta.doneCarried`);
   `happenedAlready` passes such a row over. Sending `status` or `occurredOn` says it of this time. Both marks go along a
-  chain of updates until one sends a date, and onto a night's merge. `doneCarried` is set only where a date is left
+  chain of updates until one sends a date, and onto a night's merge. A date taken off (`"none"`) marks a carried `done`
+  too (2026-12-27): with no mark, last month's visit quieted tomorrow's reminder. `doneCarried` is set only where a date is left
   behind, or was already: a `done` sent for this time stands through a later fix of its words.
 - **Rollback.** 0.4.12 ignores both marks: there a later detail can hide a reminder again.
 - **Recall still answers "when was it?"** Under the update, `earlier:` says when that one happened, where the memory
@@ -3093,3 +3094,16 @@ topic, a bound today or later now lists what is due from today to then, overdue 
   lists the same rows but doesn't print due dates, nor does the dashboard.
 
 Tests: `test/recall-due-by-day.test.ts`.
+
+## Plans with no date (2026-12-27)
+
+"What are my plans next week?" lists what is dated then. A plan told with no date ("the plan is dinner next Thursday
+with Omar") had come back by its word "plan" in 0.4.12, and was then only counted. It now follows the dated ones,
+under a label. Status `planned` is enough, where 0.4.12 needed the word. Not `asked` or `proposed`: an open question
+isn't a plan, and the newest of many would push the plan out. Newest first: which of them is meant for that week can't
+be told.
+
+- **Left:** "Dinner next Thursday with Omar", saved with no status, says nowhere that it is a plan, so it isn't listed.
+  A list of what is due by a day doesn't get this block. The dashboard shows results only.
+- "The last time we discussed", "went over", "worked on" or "had a conversation about" it is our last talk, as "talked
+  about" was. It is the last one of all, not the last one about that: recall has no such search.

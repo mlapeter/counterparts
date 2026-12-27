@@ -466,7 +466,7 @@ const ASKS_NOTHING = new Set([
 const UNTIL_WORDS = /^(?:by|until|till|up |through)/i;
 
 /** "The last time I went to the dentist", "for the last time": the thing's own time. Not "the last time we spoke", which is a session. */
-const LAST_TIME_IT = /\bthe\s+last\s+time\b(?!\s+(?:we|you\s+and\s+i|i)\s+(?:spoke|talked|chatted|met)\b)/i;
+const LAST_TIME_IT = /\bthe\s+last\s+time\b(?!\s+(?:we|you\s+and\s+i|i)\s+(?:spoke|talked|chatted|met|discussed|went\s+over|worked\s+on|had\s+a\s+(?:conversation|chat|talk))\b)/i;
 
 /**
  * A question about what has happened (second review of #815): under "today"
@@ -842,6 +842,8 @@ export interface FactsResult {
      * it, `FACTS_FROM_BEFORE_OPEN_SIZE` at most, none due in or after it.
      */
     readonly ahead?: true;
+    /** With `ahead`, for a question that only asks for the plans of that time: `items` are plans with no date, the newest. */
+    readonly undated?: true;
   };
   /**
    * The title tail: up to `FACTS_TAIL_SIZE` matches after this page's, in
@@ -2200,6 +2202,26 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
       }
     }
   }
+  // "WHAT ARE MY PLANS NEXT WEEK?" (2026-12-27): a plan told with no date ("dinner next Thursday with Omar") may be for
+  // then, and the list of what is dated can't hold it. After that list, labelled: status `planned` (an open question
+  // or a proposal is no plan yet), or with none, a word of the question.
+  const undated = onlyTime && ahead !== null && page === 1 && w.tokens.some((t) => t !== "due");
+  if (undated) {
+    const plans = [...rows.values()]
+      .filter((r) => r.type === "memory" && r.occurred_on === null && r.event_date === null && !pool.has(r.id) && !nowOf.has(r.id) && !isTold(r))
+      .filter((r) => r.status === "planned" || (r.status === null && w.scores.has(r.id)))
+      .filter((r) => metaOf({ ...r, meta: store.row(r.id)?.meta ?? null })["unresolved"] !== false)
+      .sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0));
+    beforeOf = plans.length;
+    toldAhead = plans.length > 0;
+    for (const r of plans) {
+      const doc = before.length < FACTS_FROM_BEFORE_OPEN_SIZE ? read(r.id) : null;
+      if (doc === null || keptLikeness.some((k) => alike(k, likeness(doc)) >= FACTS_NEAR_DUPLICATE)) continue;
+      keptLikeness.push(likeness(doc));
+      const c: Candidate = { id: r.id, score: 0, ways: new Set(w.scores.has(r.id) ? (["words"] as const) : []), foldedEarlier: new Map() };
+      before.push(factItem(ctx, c, r, doc, pairs, w.tokens, w.weights, today, zone, null, canName, safe(() => hasFaded(store.physicsOf(r.id), day), false), null));
+    }
+  }
   // The title tail: the next matches, one line each, from what the walk kept.
   const tail: FactTailItem[] = kept.slice(page * FACTS_PAGE_SIZE, page * FACTS_PAGE_SIZE + FACTS_TAIL_SIZE).map((c) => {
     const r = rows.get(c.id) as RecallRow;
@@ -2269,7 +2291,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     page,
     pages,
     memories,
-    ...(before.length === 0 ? {} : { fromBefore: { items: before, of: beforeOf, ...(early === null ? {} : { early }), ...(after ? { after: true as const } : {}), ...(toldAhead ? { ahead: true as const } : {}) } }),
+    ...(before.length === 0 ? {} : { fromBefore: { items: before, of: beforeOf, ...(early === null ? {} : { early }), ...(after ? { after: true as const } : {}), ...(toldAhead ? { ahead: true as const } : {}), ...(undated ? { undated: true as const } : {}) } }),
     tail,
     ...(alsoDue === undefined ? {} : { alsoDue }),
     faded: fadedMatched,
@@ -2688,7 +2710,7 @@ function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: nu
   const mark = m.journal ? "[journal] " : "";
   const ch = m.chapter === undefined ? "" : ` (chapter ${String(m.chapter.n)} of ${String(m.chapter.of)})`;
   // A match from before the window (TW1) is not one of the page's ranks: a dash, not a number.
-  out.push(`${i === "-" ? "-" : `${String(i)}.`} ${mark}${m.line} · ${m.id}${ch} · ${m.ways.join(", ")}${m.faded ? " · faded: weak, below reach" : ""}`);
+  out.push(`${i === "-" ? "-" : `${String(i)}.`} ${mark}${m.line} · ${m.id}${ch}${m.ways.length === 0 ? "" : ` · ${m.ways.join(", ")}`}${m.faded ? " · faded: weak, below reach" : ""}`);
   if (m.journal) {
     out.push(`   my journal · written ${shortDate(m.learned, today)}${m.lastWritten === undefined || m.lastWritten === null ? "" : `..${shortDate(m.lastWritten, today)}`}${m.where === null ? "" : ` in ${m.where}`}${m.who === null ? "" : ` · ${m.who}`}`);
   } else {
@@ -3065,6 +3087,8 @@ function beforeLines(r: FactsResult, today: string, excerpt: number, fill: boole
       ? `nothing is dated that early (the first dated is ${shortDate(early, today)}); the best ${String(b.length)} of ${String(of)} outside the window:`
       : r.fromBefore?.after === true
         ? `nothing from the time asked; from after it instead (the best ${String(b.length)} of ${String(of)}; not in the time asked):`
+        : r.fromBefore?.undated === true
+          ? `planned, with no date given (the newest ${String(b.length)} of ${String(of)}):`
         : r.fromBefore?.ahead === true
           ? `told before it, not dated in the time asked (the best ${String(b.length)} of ${String(of)}):`
         : `outside the window, from before it (the best ${String(b.length)} of ${String(of)}; not in the time asked):`,

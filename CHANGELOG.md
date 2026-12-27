@@ -11,17 +11,17 @@ No store-format change, and nothing you've saved is rewritten.
 **To go back:** `counterparts disconnect`, install 0.4.12, `counterparts connect`. 0.4.12 opens the same memory. Three things to know:
 
 - **If you switched person cards on** (they're off unless you did), first run `counterparts dream --cards off`, then `counterparts person-cards-show clear`. 0.4.12 would treat the cards' facts as ordinary memories. This erases those facts and keeps the memories they came from.
-- **A detail you added late can hide a reminder there.** 0.4.12 doesn't read the marks this version puts on such a detail.
+- **A detail you added late to something finished can hide a reminder for the same thing there,** and so can a finished memory whose date you took off. 0.4.12 doesn't read the marks this version puts on them.
 - **A memory deleted in the last 24 hours without its title being given is listed by its title there,** until it's erased.
 
-**Known gap:** the start of a chat can still show a memory's title without a request that came with it, such as "don't mention this to anyone", in "Since yesterday, here" and "Elsewhere". This version fixes it in "Might be relevant". 0.4.12 has the gap in all three.
+**Known gap:** the start of a chat can still show a memory's title without a request that came with it, such as "don't mention this to anyone", in "Since yesterday, here" and "Elsewhere". In "Might be relevant", a short memory now comes whole, with its request; a longer one is left out when we recognise the request, and otherwise ends with "…" and its id. 0.4.12 has the gap in all three.
 
 **Recall**
 
 - **"What do I have to do by Friday?" lists what's due by Friday,** soonest first. It starts with what was due in the last week and is still open, marked as overdue, and says how many older reminders are still open. "Until", "before" and "by the end of the month" work the same way.
 - **Asking about next week no longer hides what you said before.** "What should I cook for Noor next week?" used to look only at what was dated next week. Now that comes first, then up to five things you told it before, marked as not dated in the time asked. Asking about the past still looks only at that time. Either way, the answer says how many matches lie outside it.
-- **"What's due next week?" and "What are my plans for next week?" list that week,** and "What do I have to do by today?" gives today's list.
-- **More times are read as meant.** "Tonight" is this evening's plans, "since last week" runs up to today, and "the last time I went to the dentist" is about the dentist, not your last conversation.
+- **"What's due next week?" and "What are my plans for next week?" list that week,** and "What do I have to do by today?" gives today's list. Asking for your plans also lists up to five you gave no date, after the dated ones and marked so.
+- **More times are read as meant.** "Tonight" is this evening's plans, "since last week" runs up to today, and "the last time I went to the dentist" is about the dentist, not your last conversation, while "the last time we discussed the garden wall" puts your last conversation first.
 - **Asking how something felt is quick again on a large memory.** 0.4.12 made it slower the more you had saved.
 - **A long facts answer shows its best results whole where there's room.** Those answers are about 5% longer.
 - **Journal chapters no longer come up beside your messages.** They were rarely useful there. A chapter's short summary still can, and searching still finds the chapters.
@@ -39,7 +39,7 @@ No store-format change, and nothing you've saved is rewritten.
 - **Deleting a memory also deletes exact copies of it** that the night had joined to it. Your AI then says which related memories are still there, and gives only an id for one told in confidence or kept in a folder you switched off.
 - **Erasing a memory also clears the fingerprint (a hash) of its text** from the record of when it was saved.
 - **A later update no longer takes the old memory's date.** "The kiln is fixed" used to be dated the day the kiln broke. A correction, or a detail added the same day, still keeps the date. Your AI is told which date was left out and can set it. Memories you already have aren't changed.
-- **A detail you add late no longer hides a coming reminder.** Adding to last month's finished appointment leaves tomorrow's reminder in place.
+- **A detail you add late no longer hides a coming reminder.** Adding to last month's finished appointment leaves tomorrow's reminder in place, and so does taking the date off it.
 
 **VS Code and other local apps**
 

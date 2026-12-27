@@ -149,9 +149,17 @@ for (const [door, write] of DOORS) {
         String((await s.call("recall", { mode: "facts", question })).structuredContent["answer"]).split("\n").filter((l) => /^\d+\. /.test(l)).join("\n");
       expect(await found("what happened with the pottery studio kiln in early December?")).toContain(next.id);
       // On its own day the old one is there still, folded under what replaced it.
-      const then = String((await s.call("recall", { mode: "facts", question: "what happened to the pottery studio kiln on 2026-11-18?" })).structuredContent["answer"]);
-      expect(then).toContain(`earlier: "Kiln broke"`);
-      expect(then).toContain(old.id);
+      const on = async (day: string): Promise<{ matched: unknown; lines: string[] }> => {
+        const r = (await s.call("recall", { mode: "facts", question: `what happened to the pottery studio kiln on ${day}?` })).structuredContent;
+        return { matched: r["matched"], lines: String(r["answer"]).split("\n") };
+      };
+      const then = await on("2026-11-18");
+      expect(then.matched).toBe(1);
+      const first = then.lines.findIndex((l) => l.startsWith("1. "));
+      expect(then.lines[first]).toContain(next.id);
+      expect(then.lines.slice(first).find((l) => l.startsWith(`   earlier: "Kiln broke"`))).toContain(old.id);
+      // And it is that day that finds it: a day nothing happened on finds nothing.
+      expect((await on("2026-11-19")).matched).toBe(0);
     });
 
     test("the wake: a done update told on the day settles a reminder that names the same thing, listed or said outright", async () => {
@@ -216,6 +224,31 @@ for (const [door, write] of DOORS) {
       expect(listed()).toBe(false);
       await write(s, { text: "The dentist appointment went fine: Rosa put the crown on.", updates: done.id, how: "corrected" });
       expect(listed()).toBe(false);
+    });
+
+    test("a date taken off (\"none\") leaves a carried `done` settling nothing; a `done` sent for this time still does", async () => {
+      const s = server();
+      const c = s.counterpart;
+      const V = { text: "The dentist appointment went fine: a cleaning, no cavities.", title: "Dentist appointment went fine" };
+      at("2026-11-12T15:00:00Z");
+      const visit = await write(s, { ...V, occurredOn: "2026-11-10", saidBy: "owner", status: "done" });
+      at("2026-12-01T15:00:00Z");
+      const due = await write(s, { text: "Dentist appointment on Tuesday 15 December at nine, for the crown.", title: "Dentist appointment", eventDate: "2026-12-15", remind: "plain", saidBy: "owner", status: "planned" });
+      const state = (): boolean[] => [
+        c.plainDueToday({ at: "2026-12-15", scope: "/proj/kiln" }).some((r) => r.memoryId === due.id),
+        c.comingUp({ scope: "/proj/kiln" }).today.some((r) => r.id === due.id),
+      ];
+      // The day before: the same words with the date taken off, then other words, each with no status.
+      at("2026-12-14T17:00:00Z");
+      const same = await write(s, { ...V, updates: visit.id, occurredOn: "none" });
+      const other = await write(s, { text: "The dentist appointment went fine: a cleaning, and Rosa found no cavities.", updates: same.id, occurredOn: "none" });
+      expect([same.id, other.id].map((id) => [c.store.row(id)?.occurred_on, c.store.row(id)?.status])).toEqual([[null, "done"], [null, "done"]]);
+      at("2026-12-15T09:00:00Z");
+      expect(state()).toEqual([true, true]);
+      // Tomorrow's visit, said done.
+      at("2026-12-15T17:00:00Z");
+      await write(s, { text: "The dentist appointment went fine: the crown is on.", updates: other.id, status: "done" });
+      expect(state()).toEqual([false, false]);
     });
 
     test("recall still says when the earlier one happened, after one later detail and after two", async () => {

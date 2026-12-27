@@ -41,7 +41,7 @@ interface Fact {
   title?: string;
   occurredOn?: string;
   eventDate?: string;
-  status?: "planned" | "done";
+  status?: "planned" | "done" | "asked" | "proposed";
 }
 /** A memory told on a day. */
 function told(on: string, body: string, more: Fact = {}): string {
@@ -158,7 +158,57 @@ describe("a time still to come orders", () => {
     expect((await recall("What are my plans for next week?")).results).toEqual([soon]);
     const topic = await recall("What's the plan for the garden next week?");
     expect(topic.before[0]).toBe(garden);
-    expect((await recall("What was planned last month?")).text).toContain("We planned the shelf wall");
+    const past = await recall("What was planned last month?");
+    expect(past.text).toContain("We planned the shelf wall");
+    expect(past.text).not.toContain("the borrowed ladder");
+  });
+
+  test("on one day, what is planned comes before what was done, with no reminder on it", async () => {
+    const plan = told("2026-12-10", "Lunch with Lena at the noodle place.", { occurredOn: "2026-12-16", status: "planned" });
+    const walk = told("2026-12-16", "Walked the dog by the river.", { occurredOn: "2026-12-16", status: "done" });
+    const later = told("2026-12-16", "Fixed the kitchen sink.", { occurredOn: "2026-12-16", status: "done" });
+    const got = (await recall("What's planned today?")).results;
+    expect(got[0]).toBe(plan);
+    expect([...got].sort()).toEqual([plan, walk, later].sort());
+  });
+
+  test("five newer open questions and proposals don't stand in for one undated plan", async () => {
+    const dinner = told("2026-12-01", "Dinner next Thursday with Omar.", { status: "planned" });
+    for (const [i, t] of ["Asked Sam: publish on Friday?", "Which paint for the hall?", "Move the stand-up to nine?", "Should the shed get a lock?", "Swap the bench for a table?"].entries()) told("2026-12-15", t, { status: i % 2 === 0 ? "asked" : "proposed" });
+    const { text } = await recall("What are my plans next week?");
+    expect(text).toContain("planned, with no date given (the newest 1 of 1):");
+    expect(text.split("\n").filter((l) => l.startsWith("- ")).map((l) => l.includes(dinner))).toEqual([true]);
+  });
+
+  test("undated plans follow the dated ones in a list of a time still to come: marked, the newest five, counted", async () => {
+    const LABEL = "planned, with no date given";
+    const block = (text: string): string[] => {
+      const lines = text.split("\n");
+      const at = lines.findIndex((l) => l.startsWith(LABEL));
+      return at < 0 ? [] : [lines[at] as string, ...lines.slice(at).filter((l) => l.startsWith("- ")).map((l) => /mem_[0-9a-f]+/.exec(l)?.[0] ?? "?")];
+    };
+    // By its status alone: nothing else in it says it's a plan.
+    const dinner = told("2026-12-15", "Dinner next Thursday with Omar.", { status: "planned" });
+    for (const q of ["What are my plans next week?", "What's planned next week?"]) {
+      const got = await recall(q);
+      expect([q, got.results, block(got.text)]).toEqual([q, [], [`${LABEL} (the newest 1 of 1):`, dinner]]);
+      expect(got.text).not.toContain("Nothing matched. Try");
+    }
+    // By its words, with no status; not one done, closed, replaced, or dated another day.
+    const letter = told("2026-12-01", "The newsletter goes out.", { eventDate: "2026-12-22" });
+    const words = told("2026-12-14", "The plan is a picnic by the lake with Priya.");
+    told("2026-12-14", "We planned the shelf wall together.", { status: "done" });
+    told("2026-12-14", "The planned boat trip with Theo.", { occurredOn: "2027-02-03", status: "planned" });
+    told("2026-12-14", "Rehang the attic door.", { eventDate: "2027-03-01", status: "planned" });
+    const got = await recall("What are my plans next week?");
+    expect(got.results).toEqual([letter]);
+    expect(block(got.text)).toEqual([`${LABEL} (the newest 2 of 2):`, dinner, words]);
+    expect(got.text.indexOf(letter)).toBeLessThan(got.text.indexOf(LABEL));
+
+    const more = ["Paint the fence", "Phone the clinic", "Sweep the chimney", "Order new filters", "Mail the parcel"].map((t, i) => told(`2026-11-${String(10 + i)}`, `${t} before the visitors come.`, { status: "planned" }));
+    expect(block((await recall("What are my plans next week?")).text)).toEqual([`${LABEL} (the newest 5 of 7):`, dinner, words, ...[...more].reverse().slice(0, 3)]);
+    // Only for the list, still to come: not what's due, not with a topic, not about the past.
+    for (const q of ["What's due next week?", "What do I have next week?", "What's the plan for the newsletter next week?", "What was planned last week?"]) expect([q, (await recall(q)).text.includes(LABEL)]).toEqual([q, false]);
   });
 
   test("by, until or as of today, with no topic, is today's list: what is due today, not everything told", async () => {
@@ -330,6 +380,19 @@ describe("last time", () => {
     const got = await recall("what did we decide last time about the garden wall?");
     expect(got.results).toEqual([last, before]);
     expect(got.time).toBe("time: last time → 12-10 (session sess_las, its rows first), nothing filtered by date");
+  });
+
+  test("the last time we discussed, went over or worked on it is our last talk too: its rows lead a stronger, older match", async () => {
+    const { last } = await sessions();
+    const strong = told("2026-10-02", "We decided the garden wall: the garden wall stays pine, decided with Holt for the garden wall.");
+    for (const v of ["talked about", "discussed", "went over", "worked on", "had a conversation about", "had a chat about"]) {
+      const got = await recall(`What did we decide the last time we ${v} the garden wall?`);
+      expect([v, got.time]).toEqual([v, "time: last time → 12-10 (session sess_las, its rows first), nothing filtered by date"]);
+      expect([v, got.results[0]]).toEqual([v, last]);
+      expect(got.results).toContain(strong);
+    }
+    // Without the session, the stronger one would lead.
+    expect((await recall("What did we decide about the garden wall?")).results[0]).toBe(strong);
   });
 
   test("alone: that session, as before", async () => {

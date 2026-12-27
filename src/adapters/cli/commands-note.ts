@@ -366,7 +366,7 @@ export async function recallCommand(
           learnedOn: (id) => facts.memories.find((m) => m.id === id)?.learned ?? null,
           dim: paint(io, env).dim,
           emptyIndex: facts.memories.length === 0 && counterpart.store.wordIndexEmpty(),
-          outsideTime: { of: facts.time?.outside ?? 0, inFull: facts.fromBefore?.items.length ?? 0 },
+          outsideTime: { of: Math.max(facts.time?.outside ?? 0, facts.fromBefore?.of ?? 0), inFull: facts.fromBefore?.items.length ?? 0 },
           alsoDue: facts.alsoDue === undefined ? 0 : facts.alsoDue.items.length + facts.alsoDue.more,
         },
       );
