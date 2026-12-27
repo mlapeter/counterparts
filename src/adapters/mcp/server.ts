@@ -4207,7 +4207,8 @@ export class McpServer {
     // 200 ms ask (the FD1 step 5 read).
     const startedAt = this.nowFn();
     if (mode === "facts") {
-      const r = factsRecall({ ...ctx, mayShow: this.mayShowPart() }, question, { page });
+      const on = this.folderOn();
+      const r = factsRecall({ ...ctx, mayShow: this.mayShowPart(), ...(on === undefined ? {} : { folderOn: on }) }, question, { page });
       const rendered = renderFactsShown(r);
       // Everything below is measured and chosen on the page without the lines
       // under its summaries; they go in last, if the whole result has room.

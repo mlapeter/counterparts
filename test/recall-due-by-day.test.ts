@@ -5,12 +5,13 @@
  * per test, removed after; invented text.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
+import { SCOPES_VERSION } from "../src/adapters/scopes.js";
 
 /** A Wednesday. */
 const NOW = "2026-12-16T18:00:00Z";
@@ -18,10 +19,13 @@ let root: string;
 let clock = 0;
 let s: McpServer;
 
+const serve = (scope = "/proj/kiln"): McpServer =>
+  openServer({ dir: join(root, "store"), registryDir: join(root, "store"), snapshotsDir: join(root, "snaps"), session: `sess_${scope.slice(-4)}`, scope, scopesFile: join(root, "scopes.json"), now: () => clock, storeNow: () => clock, timeZone: "UTC" });
+
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), "counterparts-due-by-"));
   clock = Date.parse("2026-11-02T12:00:00Z");
-  s = openServer({ dir: join(root, "store"), snapshotsDir: join(root, "snaps"), session: "sess_due_by", scope: "/proj/kiln", now: () => clock, storeNow: () => clock, timeZone: "UTC" });
+  s = serve();
   // Told before, and today: none of it is due.
   for (const [i, text] of ["Ana grows tomatoes on the balcony.", "The library card runs out in spring.", "Ben takes the early train.", "The bike has a slow puncture.", "The piano was tuned by Lena.", "The attic ladder squeaks."].entries()) await told(`2026-11-0${String(i + 3)}`, text);
   await told("2026-12-16", "Walked the dog by the river this morning.", { occurredOn: "2026-12-16", status: "done" });
@@ -126,15 +130,85 @@ describe("no topic, a day or a period still to come", () => {
   test("overdue only while it is still owed: done, closed, or a fact whose day went by is not listed", async () => {
     const m = await seed();
     await told("2026-12-12", "Paid the glaze supplier.", { updates: m.overdue, status: "done", occurredOn: "2026-12-12" });
-    // More than a week late: not in "Coming up", nor here.
+    // More than a week late: not in "Coming up", nor in the list (its own line is below).
     const old = await task("2026-11-20", "Renew the library card.", "2026-12-04");
     const quiet = await told("2026-12-05", "The street market is on the tenth.", { eventDate: "2026-12-10" });
     const open = await told("2026-12-05", "Ask Priya about the hall.", { eventDate: "2026-12-09", unresolved: true });
     const got = await ask("What do I have to do by Friday?");
     expect(got.ids).toEqual([open, m.today, m.friday]);
     expect(got.text).not.toContain(quiet);
-    expect(got.text).not.toContain(old);
+    expect(got.ids).not.toContain(old);
     expect(got.text).toContain("due Wed 12-09, overdue");
+  });
+
+  test("overdue shows when the reminder's day is also the day it is for", async () => {
+    const id = await task("2026-12-03", "Lunch with Noor to return the keys.", "2026-12-12", { occurredOn: "2026-12-12" });
+    const got = await ask("What do I have to do by Friday?");
+    expect(got.ids).toEqual([id]);
+    expect(got.text).toContain("for Sat 12-12 · due Sat 12-12, overdue");
+  });
+
+  test("reminders more than a week late: one line says how many are still open, each once, and its ids open them", async () => {
+    const line = (text: string): string | undefined => text.split("\n").find((l) => l.startsWith("older: "));
+    const open = await task("2026-11-10", "Renew the library card at the desk.", "2026-11-20");
+    // Nothing due by then, and nothing overdue: the line is there too.
+    const one = await ask("What do I have to do by Friday?");
+    expect(one.text).toContain("Nothing with a date is due or planned by then, and nothing from the last week is overdue.");
+    expect(line(one.text)).toBe(`older: 1 reminder more than a week late is still open; to read it, recall with ids: ${open}`);
+
+    // The same one saved again; one moved to a day still to come; one done; one closed; a fact nobody owes; a repeat; one eight days late, one seven.
+    await task("2026-11-11", "Renew the library card, at the desk.", "2026-11-20");
+    const first = await task("2026-11-10", "Ask Priya about renting the hall.", "2026-11-25");
+    const moved = await task("2026-11-26", "Ask Priya about renting the hall, she is back in January.", "2027-01-08", { updates: first });
+    const form = await task("2026-11-10", "Send Omar the signed lease.", "2026-11-22");
+    await told("2026-11-22", "Sent Omar the signed lease.", { updates: form, status: "done", occurredOn: "2026-11-22" });
+    const thread = await told("2026-11-10", "Which glaze did Lena pick for the bowls?", { eventDate: "2026-11-24", unresolved: true });
+    await told("2026-11-25", "Lena picked the celadon glaze for the bowls.", { updates: thread, unresolved: false });
+    await told("2026-11-10", "The street market is on the square.", { eventDate: "2026-11-21" });
+    await task("2026-11-10", "The recycling and the bins go out on the kerb.", "2026-11-15", { recurring: "monthly" });
+    const eight = await task("2026-11-10", "Book the ferry for the spring trip.", "2026-12-08");
+    const seven = await task("2026-11-10", "Oil the hinges on the garden gate.", "2026-12-09");
+    const got = await ask("What do I have to do by Friday?");
+    expect(got.ids[0]).toBe(seven);
+    expect(line(got.text)).toBe(`older: 2 reminders more than a week late are still open; to read them, recall with ids: ${eight}, ${open}`);
+    expect(got.text).not.toContain(moved);
+    const ids = /ids: (.*)$/.exec(line(got.text) as string)?.[1]?.split(", ") as string[];
+    const read = JSON.stringify((await s.call("recall", { ids })).structuredContent);
+    expect(read).toContain("Renew the library card at the desk.");
+    expect(read).toContain("Book the ferry for the spring trip.");
+    // Only in a list of what is due by a day.
+    expect(line((await ask("What do I have to do about the ferry by Friday?")).text)).toBeUndefined();
+    expect(line((await ask("What's due next week?")).text)).toBeUndefined();
+  });
+
+  test("more than ten older ones: the newest ten are named, and recall takes them at once", async () => {
+    const things = ["Paint the fence", "Phone the clinic", "Sweep the chimney", "Order new filters", "Mail the parcel", "Water the ferns", "Sort the receipts", "Fix the hall lamp", "Call the roofer", "Wash the curtains", "Sharpen the shears", "Empty the attic"];
+    const made: string[] = [];
+    for (const [i, t] of things.entries()) made.push(await task("2026-11-08", `${t} before the visitors come.`, `2026-11-${String(10 + i)}`));
+    const text = (await ask("What do I have to do by Friday?")).text;
+    const newest = [...made].reverse().slice(0, 10);
+    expect(text).toContain(`older: 12 reminders more than a week late are still open; to read the newest 10, recall with ids: ${newest.join(", ")}\n`);
+    const read = await s.call("recall", { ids: newest });
+    expect(read.isError ?? false).toBe(false);
+    for (const id of newest) expect(JSON.stringify(read.structuredContent)).toContain(id);
+  });
+
+  test("a folder the setting closes: its overdue and older reminders are neither listed nor counted elsewhere", async () => {
+    const shed = serve("/proj/shed");
+    const kiln = s;
+    s = shed;
+    const older = await task("2026-11-10", "Renew the library card at the desk.", "2026-11-20");
+    const late = await task("2026-11-10", "Return the borrowed drill to Omar.", "2026-12-12");
+    shed.counterpart.close();
+    s = kiln;
+    const open = await ask("What do I have to do by Friday?");
+    expect(open.ids).toEqual([late]);
+    expect(open.text).toContain(older);
+    for (const mode of ["off", "paused", "observer"]) {
+      writeFileSync(join(root, "scopes.json"), JSON.stringify({ version: SCOPES_VERSION, scopes: { "/proj/shed": { mode, since: "2026-12-01T00:00:00Z" } } }));
+      const shut = await ask("What do I have to do by Friday?");
+      expect([mode, shut.ids, shut.text.includes("older: ")]).toEqual([mode, [], false]);
+    }
   });
 
   test("a plan dated by the day it is for counts; nothing due says none", async () => {

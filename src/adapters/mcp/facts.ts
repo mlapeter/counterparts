@@ -199,7 +199,9 @@ import {
 } from "../../core/recall/index.js";
 import type { DayWindow, FeelingWhose, SemanticSource, TimeAsk } from "../../core/recall/index.js";
 import { STOPWORDS } from "../../core/recall/reference.js";
-import { recurringWindowAt, withTunables } from "../../core/prospective/index.js";
+import { memoryClosedTo } from "../../core/dream/slices.js";
+import type { FolderOn } from "../../core/dream/slices.js";
+import { owedOf, recurringWindowAt, withTunables } from "../../core/prospective/index.js";
 import { PLAN_STATUSES, statusOf, stemTerm, tokenize } from "../../core/store/index.js";
 import type { ContradictionRow, RecallRow, SameLink } from "../../core/store/index.js";
 import { addDays, calendarOverlaps, daysBetween, localDate, localTime, occurrenceBetween, parseCalendarDate, readableMonth, readableRecurrence, readLooseDate } from "../../core/time.js";
@@ -262,6 +264,8 @@ export const FACTS_EARLIER_SHOWN = 2;
 export const FACTS_CORRECTED_SHOWN = 3;
 /** Overlap at or above which two results are near-duplicates (the gate's `NEAR_DUPLICATE`; `alike`). */
 export const FACTS_NEAR_DUPLICATE = 0.85;
+/** How many older open reminders a list of what is due by a day names: what `recall` with ids takes at once. */
+export const FACTS_OLDER_IDS = 10;
 /** How far an event anchor's window reaches each side of its date. */
 export const FACTS_ANCHOR_DAYS = 2;
 
@@ -538,6 +542,8 @@ export interface FactsContext {
   readonly closed?: ReadonlySet<string>;
   /** May a folded memory's words be shown under its summary here: not closed by the folder setting, nor another project's work. None at the console: all. */
   readonly mayShow?: (id: string) => boolean;
+  /** The folder setting, for what a list shows or counts as overdue, as the `coming up` handle reads it. None: every folder. */
+  readonly folderOn?: FolderOn;
 }
 
 export type FactWay = "words" | "meaning" | "subject" | "time" | "session";
@@ -736,6 +742,8 @@ export interface FactsTime {
   readonly outside: number;
   /** A list of what is due by a day (`dueBy`). */
   readonly dueBy?: true;
+  /** With it, on page 1: reminders due before the week `overdue` reaches back, still owed. The newest `FACTS_OLDER_IDS`, by id. */
+  readonly olderOpen?: { readonly of: number; readonly ids: readonly string[] };
   /**
    * A soft word ("lately"): `said` is the past week, `window` is null —
    * nothing was filtered; matches inside `said` were ranked first. Absent for
@@ -1404,7 +1412,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     if (p.state === "settled" && p.how === "changed" && p.over !== null && p.holds !== null) nowOf.set(p.over, p.holds);
   }
   // Overdue and still owed, as the wake's "Coming up" reads it (a week back, `GRACE_DAYS`), for a list of what is due by a day.
-  const cues = list === null ? null : safe(() => ctx.counterpart.comingUp?.({ scope: ctx.scope ?? "", exportsFrom: () => true }) ?? null, null);
+  const cues = list === null ? null : safe(() => ctx.counterpart.comingUp?.({ scope: ctx.scope ?? "", exportsFrom: ctx.folderOn ?? (() => true) }) ?? null, null);
   const late = new Map([...(cues?.overdue ?? []), ...(cues?.otherFolders ?? []).filter((c) => c.past && c.owed)].map((c) => [c.id, c.due ?? ""]));
   const due =
     ahead === null ? undefined : (r: RecallRow): string | null => (nowOf.has(r.id) ? null : late.get(r.id) ?? dueIn(r, ahead, today, repeats(), closedOccurrence, happened));
@@ -1777,6 +1785,25 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     }
   };
   const kept: Candidate[] = [];
+  /** Older than `overdue` reaches: still owed and not said done, a folder's the setting closes left out, a near-copy for the same day once. */
+  const olderOpen = (): string[] => {
+    const since = addDays(today, -prospectiveTunables.GRACE_DAYS);
+    const past = [...rows.values()].flatMap((r) => {
+      const last = r.event_date === null || nowOf.has(r.id) || neverAResult(r) || repeats().has(r.id) ? undefined : parseCalendarDate(r.event_date)?.last;
+      return last === undefined || last >= since ? [] : [{ id: r.id, last, at: r.created_at ?? 0 }];
+    });
+    const heard: { last: string; words: Likeness }[] = [];
+    return past.sort((a, b) => (a.last === b.last ? a.at - b.at : b.last.localeCompare(a.last))).flatMap(({ id, last }) => {
+      const row = store.row(id);
+      if (row === undefined || row.band === "identity" || !owedOf(row) || (ctx.folderOn !== undefined && memoryClosedTo(store, row, ctx.folderOn, here))) return [];
+      const doc = happenedAlready(store, id, today) === null ? read(id) : null;
+      const words = doc === null ? null : likeness(doc);
+      if (words === null || heard.some((h) => h.last === last && alike(h.words, words) >= FACTS_NEAR_DUPLICATE)) return [];
+      heard.push({ last, words });
+      return [id];
+    });
+  };
+  const older = list === null || page !== 1 ? [] : safe(olderOpen, []);
   const keptLikeness: Likeness[] = [];
   // "SAME AS" LINKS (S2, 2026-12-20): both memories stay, and a link never
   // hides words. A matched memory linked to a result already kept is never
@@ -2241,6 +2268,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
             ...(anchor === undefined ? {} : { anchor }),
             outside,
             ...(list === null ? {} : { dueBy: true as const }),
+            ...(older.length === 0 ? {} : { olderOpen: { of: older.length, ids: older.slice(0, FACTS_OLDER_IDS) } }),
             ...(softWindow === null ? {} : { soft: true as const }),
             ...(thin === null
               ? {}
@@ -2653,7 +2681,7 @@ function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: nu
     // memory with one read as "no reminder date" and was written down as such.
     // Beside an event date only when it says something more (a different day).
     const dueSaid =
-      m.due === undefined || (m.occurredOn !== null && m.due === m.occurredOn)
+      m.due === undefined || (m.occurredOn !== null && m.due === m.occurredOn && m.overdue !== true)
         ? null
         : `due ${shortDateWithWeekday(m.due, today)}${m.every === undefined ? "" : `, ${m.every}`}${m.overdue === true ? ", overdue" : m.timeBy === "due" ? " (in the window by this date)" : ""}`;
     const occurred = [happened, dueSaid].filter((s): s is string => s !== null).join(" · ") || "no event date";
@@ -3082,6 +3110,10 @@ function renderAt(r: FactsResult, today: string, excerpt: number, fill: boolean,
     } else {
       const stretch = t.stretch > 0 ? `, stretched ${String(t.stretch)} day${t.stretch === 1 ? "" : "s"} each side` : "";
       lines.push(`time: ${t.cue} → ${span(t.said)}${stretch}${out}`);
+    }
+    if (t.olderOpen !== undefined) {
+      const { of, ids } = t.olderOpen;
+      lines.push(`older: ${String(of)} reminder${of === 1 ? "" : "s"} more than a week late ${of === 1 ? "is" : "are"} still open; to read ${of === 1 ? "it" : of > ids.length ? `the newest ${String(ids.length)}` : "them"}, recall with ids: ${ids.join(", ")}`);
     }
   }
   if (r.subjects.length > 0) lines.push(`about: ${r.subjects.map((s) => s.name).join(", ")}`);
