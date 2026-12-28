@@ -1610,5 +1610,7 @@ Known, accepted for now, and only with `named-and-start` on:
   feeling, and not among that person's four newest. The card shows them as living until a night happens to read it.
 - A loss told in confidence in words neither list knows shows the card as it was until a night answers `lost`.
 - News left out because it hints at a confidence isn't mentioned, so a fact it makes untrue shows until a night takes it off.
+  On the day of a confidence that rule is wide (one shared word, `mayCover`), so ordinary news can be left out too.
+- A confidence a night answers `something` holds nobody, even if the night took no fact off.
 
 Tests: `test/person-cards-hold.test.ts`, `test/card-losses.test.ts`.

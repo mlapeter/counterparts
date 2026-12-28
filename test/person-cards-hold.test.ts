@@ -206,6 +206,7 @@ describe("told of since a night read them", () => {
       },
       "news it was asked of after": async () => [await remember("Kitto is having the operation on his knee on Friday."), await remember("Please don't repeat what I told you about Kitto today.")],
       "of a fact on the card": () => remember("Between us, and don't tell anyone: Kitto hates the loud brass and is giving up at dusk."),
+      "the fact itself, asked after": () => remember("Please don't repeat what I told you about Kitto today."),
       "a night said it changes something": async (kitto) => {
         const told = await remember("Between us, and don't tell anyone: Kitto sold the barge.");
         const fact = w.c.store.metaWithPrefix("person.card.").get(`person.card.${kitto}`) as string;
@@ -220,6 +221,10 @@ describe("told of since a night read them", () => {
     expect(got["news that hints at it"]?.named).toBe(`${CARDS_NAMED_HEADER}\n${bare}`);
     expect(got["news it was asked of after"]?.named).not.toMatch(/operation|knee|Friday/u);
     expect(got["of a fact on the card"]?.named).toBe(`${CARDS_NAMED_HEADER}\n- Kitto: Lived aboard a barge.`);
+    // At the start too, where a confidence used to keep him out whole.
+    expect(got["of a fact on the card"]?.start).not.toContain("loud brass");
+    expect(got["of a fact on the card"]?.start).toContain("Kitto: Lived aboard a barge");
+    expect(got["the fact itself, asked after"]).toEqual({ named: expect.not.stringMatching(/loud brass|barge/u), start: expect.not.stringMatching(/loud brass|barge/u) });
     expect(got["a night said it changes something"]?.named).toBe(`${CARDS_NAMED_HEADER}\n- Kitto: Plays loud brass at dusk.`);
     expect(got["a night said it changes something"]?.start).toContain("Kitto: Plays loud brass");
     for (const [k, v] of Object.entries(got)) expect([k, /exam|failed|circus|sold|giving up|may not be current|confidence|don't tell/u.test(v.named + v.start)]).toEqual([k, false]);
