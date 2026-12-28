@@ -47,7 +47,7 @@ async function open(): Promise<Rig> {
 
 const KEEP_OPEN = "<p><strong>Keep this page open:</strong> after you click <strong>Allow</strong>, come back here for the next steps.</p>";
 /** claude.ai's: one more press finishes the connect, on the page after Allow. Its button's own name, so the two can't drift. */
-const KEEP_OPEN_CLAUDE = `<p><strong>Keep this page open:</strong> after you click <strong>Allow</strong>, press <strong>${ARRIVAL_WORDS.button}</strong> to finish. Then come back here for the next steps.</p>`;
+const KEEP_OPEN_CLAUDE = `<p><strong>Keep this page open:</strong> after you click <strong>Allow</strong>, if you see <strong>${ARRIVAL_WORDS.button}</strong>, press it to finish. Then come back here for the next steps.</p>`;
 const section = (html: string, id: string): string => {
   const from = html.indexOf(`<section class="cp-wiz" id="${id}">`);
   assert.ok(from >= 0, id);

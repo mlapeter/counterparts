@@ -344,6 +344,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     address once a day, by link or by code. Counted by the sign-in page as it happens, an ask only after the answer is
     out (its time must not say whether a link was sent, §12); a count that fails is swallowed and said once
     (`links.count.failed`). Our own addresses and reviewers are not counted at all. Test: `link-counts.test.ts`.
+    One line more: how often the page after Allow was shown, and how often that connect then finished, on the day it
+    was shown (pages, not people). What ties the two is held in memory only, so a restart loses a finish.
 
     `mail [--include-ours]` (`src/mail.ts`, MAIL1) is the same read-only open (`funnel.ts#readFile`) over the same two
     files: per account not ours, the address masked in-process (`m***@host`; the only command here that reads an
@@ -880,8 +882,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       as `https://www.reddit.com`: no page or search terms) and the path of the counterparts.ai page it landed on.
     - Per day, how many sign-in emails were asked for, how many the mail service refused, and how many links and codes
       were used, for addresses with an account and without one: totals only, no address, hash or id, kept with no end
-      (12-28). The site's list of what hosted counts ("accounts, how many are used and active, and where sign-ups came
-      from") should gain it.
+      (12-28). The same for how often the page after Allow was shown and the claude.ai connect then finished. The
+      site's privacy page lists both (12-28).
     - No full URL, query string, IP or device is kept for this. They live with the account, are read only as counts
       by the operator (§40), and are erased with the account (§31c); a login link's copy goes with the link (a day
       past its expiry, or at the erase).

@@ -227,6 +227,8 @@ export const PAGE_STYLE = [
   ".cp-tabbed .cp-tabs~.cp-wiz>h2{display:none}",
   // DIR1's page after Allow: its one button stays in view at the bottom of the window while the steps scroll above it.
   ".cp-arrival-bar{position:sticky;bottom:0;margin:1rem 0 0;padding:.75rem 0;background:var(--panel);border-top:1px solid var(--line)}.cp-arrival-bar p{margin:0 0 .5rem;font-weight:700}",
+  // So a link reached by Tab scrolls clear of the bar, not behind it.
+  "html:has(.cp-arrival-bar){scroll-padding-bottom:9rem}",
   ".cp-steps{list-style:none;margin:0 0 1rem;padding:0}.cp-steps>li{padding:.6rem 0}",
   ".cp-step-h{display:flex;align-items:center;gap:.6rem;margin:0 0 .6rem;font-size:1.05rem}",
   ".cp-num{flex:none;display:inline-flex;align-items:center;justify-content:center;width:1.7rem;height:1.7rem;border-radius:999px;background:var(--tint);border:1px solid var(--line);font:800 13px/1 var(--sans)}",

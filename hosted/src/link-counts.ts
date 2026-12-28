@@ -191,7 +191,7 @@ export function renderLinkCounts(input: { readonly first: string | null; readonl
     "  people with an account already:",
     line("all", "known", window),
     `  of these, while connecting an AI: ${connecting("known")}`,
-    `  the page after Allow on claude.ai: shown ${String(page(ARRIVAL_COUNT.shown))} times, the connect then finished ${String(page(ARRIVAL_COUNT.finished))}`,
+    `  the page after Allow on claude.ai: shown ${String(page(ARRIVAL_COUNT.shown))} times, the connect then finished ${String(page(ARRIVAL_COUNT.finished))} (someone who starts over is counted twice, and a restart can lose a finish)`,
     "  (emails: every one sent, Send again included; failed: the mail service refused it. An email in spam, a bounce and a change of mind all read as asked and not used)",
   ];
 }

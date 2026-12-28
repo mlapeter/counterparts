@@ -453,9 +453,9 @@ const OUT = ` target="_blank" rel="noopener"`;
 const COME_BACK = `<p><strong>Keep this page open:</strong> after you click <strong>Allow</strong>, come back here for the next steps.</p>`;
 /**
  * claude.ai's own (12-28): there one more press finishes the connect, on the page after Allow (`oauth.ts#ARRIVAL_WORDS.button`;
- * a test holds the two names equal). Someone who comes back here before it isn't connected. ChatGPT and Gemini finish at Allow.
+ * a test holds the two names equal). Someone who comes back here before it isn't connected. "If you see": with setup finished, that page isn't shown. ChatGPT and Gemini finish at Allow.
  */
-const COME_BACK_CLAUDE = `<p><strong>Keep this page open:</strong> after you click <strong>Allow</strong>, press <strong>Connect and go back to Claude</strong> to finish. Then come back here for the next steps.</p>`;
+const COME_BACK_CLAUDE = `<p><strong>Keep this page open:</strong> after you click <strong>Allow</strong>, if you see <strong>Connect and go back to Claude</strong>, press it to finish. Then come back here for the next steps.</p>`;
 
 /** The claude.ai steps' names, as the wizard shows them (the tests read them from here). */
 export const CLAUDE_STEP_TITLES = ["Add the connector", "Let Claude use it without asking", "Tell Claude to use it", "Say hi"] as const;
