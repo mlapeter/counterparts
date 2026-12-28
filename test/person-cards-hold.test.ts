@@ -682,3 +682,49 @@ test("`named` is as it was: nothing asked, said, offered or held", async () => {
   // What it read is kept, unseen, so turning the start on doesn't begin from nothing.
   expect(Object.keys(holdRecord(w.c.store, kitto).read).length).toBeGreaterThan(2);
 }, 120_000);
+
+test("a store no night has ever looked at, switched on: no card, no error; news of a card with no `cards.read` is the line, and a night puts it right", async () => {
+  const kitto = w.person("Kitto");
+  const src = await remember("Kitto practises the tuba each evening.");
+  await remember("Kitto grew up on a barge by the lock.");
+  await cli("named-and-start");
+  expect(w.c.store.getMeta(CARDS_READ_KEY)).toBeUndefined();
+  expect([start(), say("Has Kitto eaten?").includes("don't tell")]).toEqual(["", false]);
+  await night(only(kitto, { facts: [{ text: "Plays loud brass at dusk.", from: [src] }] }));
+  expect(start()).toContain("Kitto: Plays loud brass");
+  await remember("Kitto mended the ferry bell.");
+  w.sql(`delete from meta where key = '${CARDS_READ_KEY}'`);
+  expect(start()).not.toContain("Kitto");
+  expect(say("Has Kitto eaten?")).toContain(LINE);
+  await night(only(kitto));
+  expect(start()).toContain("Kitto: Plays loud brass");
+}, 120_000);
+
+test("switched on, then off: a start and a name say what they did before, and the night asks nothing more", async () => {
+  const { kitto } = await family();
+  await cli("off");
+  await remember("Between us, and don't tell anyone: Kitto's heart stopped on the ferry.");
+  const was = [start(), say("Has Kitto eaten?")];
+  expect(was).toEqual(["", ""]);
+  await cli("named-and-start");
+  expect(say("Has Kitto eaten?")).toContain(LINE);
+  await cli("off");
+  expect([start(), say("Has Kitto eaten?")]).toEqual(was);
+  expect(cardsStart(w.c.store).since).toBeUndefined();
+  const asked = await night(only(kitto));
+  expect(`${asked.read}${asked.prompt}${asked.tool}`).not.toMatch(/DOES IT CHANGE|`changes`|"says"/u);
+}, 120_000);
+
+for (const told of [
+  "Between us, and don't tell anyone: Kitto and I are not speaking any more.",
+  "Between us, and don't tell anyone: Kitto and I have split up.",
+  "Between us, and don't tell anyone: I'd rather you didn't bring Kitto up again.",
+  "Don't tell anyone, but please never mention Kitto to me.",
+]) {
+  test(`told today in confidence, and maybe a parting or a request: not one fact of the card until a night has said: ${told}`, async () => {
+    await family();
+    await remember(told);
+    expect(start()).not.toContain("Kitto");
+    expect(say("Has Kitto eaten?")).not.toMatch(/brass|barge/u);
+  }, 120_000);
+}
