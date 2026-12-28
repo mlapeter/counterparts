@@ -70,7 +70,34 @@ const CONFIDED = [
   "Wennick lost his place at the bakery. I'd hate for Pell to get wind of it.",
 ];
 
+/** Beside `ORDINARY`'s missing details: who wasn't told, who isn't to be, and anything that could be either. */
+CONFIDED.push(
+  "Wennick turns fifty next week; not to be told.",
+  "Pell turns fifty next week, and she hasn't been told.",
+  "Wennick is ill again. Mum was not told.",
+  "Wennick is ill again. Mum not told.",
+  "Wennick is ill again (the children were not told why).",
+  "Wennick moved house. Don't tell Pell the address.",
+  "Wennick's wedding date is set, but not told yet.",
+  "The date was not told to anyone.",
+  "Wennick rang Pell, and I didn't say why.",
+  "Wennick didn't say why to his mother.",
+  "Wennick told his mother he was away but didn't say where.",
+  "Wennick turns fifty (exact day not told). Don't tell Pell about the party.",
+  "Wennick won't say where he goes on Fridays.",
+);
+
 const ORDINARY = [
+  "Wennick turns fifty next week.",
+  "Wennick turns fifty next week (exact day not told).",
+  "Wennick turns fifty next week (his birthday; exact day not told).",
+  "Wennick moved house (address not told).",
+  "Wennick moved house; the address wasn't told.",
+  "Wennick has a new job. Which one, I was not told.",
+  "Wennick has a new job, but I wasn't told where.",
+  "Wennick has a new dog (name not told).",
+  "Wennick left early. He didn't say why.",
+  "Pell is away until Sunday; she didn't say where.",
   "Wennick hates not knowing when the ferry goes.",
   "Pell hates people who know everything.",
   "Wennick is allergic to walnuts.",

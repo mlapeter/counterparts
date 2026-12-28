@@ -369,15 +369,18 @@ export function namedCards(cp: Counterpart, input: NamedCardsInput): string {
 }
 
 /**
- * WHOSE WORDS THE NEWS IS, as it is said: nothing for the owner's own, or null when it isn't to be said at all. What
- * was only inferred, or talk; and illness, trouble or a judgement of them on any word but the owner's or their own.
+ * WHOSE WORDS THE NEWS IS, as it is said: nothing for the owner's own, or null when it isn't to be said at all: talk,
+ * and illness, trouble or a judgement of them on any word but the owner's or their own. What was only inferred says
+ * so, as a fact on the card does: one guess that they like the new kayak kept five facts from being said.
  */
-function whoseNews(row: MemoryRow, names: Iterable<string>, owners: Iterable<string>): string | null {
+function whoseNews(row: MemoryRow, names: ReadonlySet<string>, owners: Iterable<string>): string | null {
   const by = saidByOf(row.said_by);
   const text = `${row.title ?? ""}\n${row.body}`;
-  if (by === "inferred" || rumoured(text)) return null;
+  // "I heard from Marta" is Marta's own word, not talk.
+  const from = [...names].filter((n) => n.length > 1).map((n) => n.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")).join("|");
+  if (rumoured(from.length === 0 ? text : text.replace(new RegExp(`\\bheard (?:back )?from (?:${from})(?![\\p{L}\\p{N}'’])`, "giu"), "spoke to them"))) return null;
   if ((sensitive(text) || judges(text)) && (by !== "owner" || secondHand(text, names, owners))) return null;
-  return by === "owner" ? "" : by === "self" ? " (I said)" : " (speaker unknown)";
+  return by === "owner" ? "" : by === "self" ? " (I said)" : by === "inferred" ? " (inferred)" : " (speaker unknown)";
 }
 
 /**

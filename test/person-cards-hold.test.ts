@@ -256,7 +256,7 @@ describe("told of since a night read them", () => {
     expect(named).not.toMatch(/bakery|barge|tuba/u);
   }, 120_000);
 
-  test("WHOSE WORDS: said when it wasn't the owner; a guess, talk, or somebody else's word on an illness or on what he is like is the line", async () => {
+  test("WHOSE WORDS: said when it wasn't the owner, a guess too; talk, or somebody else's word on an illness or on what he is like is the line", async () => {
     w.whose = true;
     const { kitto } = await family();
     const read = w.c.store.getMeta(`person.hold.${kitto}`) as string;
@@ -266,7 +266,7 @@ describe("told of since a night read them", () => {
       ["Odalind told me Kitto won the rowing cup.", "owner", ""],
       ["I suggested the cello to Kitto, and we chose one together.", "self", " (I said)"],
       ["Kitto seems depressed lately.", "inferred", null],
-      ["Kitto would probably enjoy a trip to the lighthouse.", "inferred", null],
+      ["Kitto would probably enjoy a trip to the lighthouse.", "inferred", " (inferred)"],
       ["Kitto looks depressed to me these days.", "self", null],
       ["Odalind told me Kitto has cancer.", "owner", null],
       ["Odalind tells me Kitto has cancer.", "owner", null],
@@ -289,6 +289,35 @@ describe("told of since a night read them", () => {
       w.c.store.setMeta(`person.hold.${kitto}`, JSON.stringify({ ...r, says: { ...r.says, [id]: { hash: w.c.store.row(id)?.content_hash, says: "nothing", at: Date.now() } } }));
     }
     expect(got).toEqual(Object.fromEntries(cases.map(([t, , want]) => [t, want])));
+  }, 240_000);
+
+  test("AN ORDINARY PERSON, five facts and nothing wrong: the facts, the day after a night and after each ordinary mention", async () => {
+    const said = ["Marta is my aunt and lives in a yellow house in Tromso.", "Marta taught geography for thirty years.", "Aunt Marta is allergic to shellfish.", "Marta gave me her old brass compass when I left home.", "Marta and my mother skied to school together."];
+    const ids: string[] = [];
+    for (const [i, t] of said.entries()) ids.push(await remember(t, { saidBy: i === 3 ? "inferred" : "owner" }));
+    const marta = w.person("Marta");
+    await cli("named-and-start");
+    const facts = ["Has a yellow house up north.", "Was a teacher of maps.", "Can't eat prawns.", "Passed on a compass.", "Went to lessons on skis."];
+    await night(only(marta, { facts: facts.map((text, i) => ({ text, from: [ids[i]] })) }));
+    const shows = (): number => facts.filter((f) => say("Has Marta eaten?").includes(f.slice(0, -1))).length;
+    expect(start()).toContain("Marta:");
+    expect(shows()).toBe(3);
+    for (const [t, saidBy] of [
+      ["Marta called about the train times for Friday.", "owner"],
+      ["Marta seems to enjoy the new kayak.", "inferred"],
+      ["Marta turns seventy next week (her birthday; exact day not told).", "self"],
+      ["I heard from Marta today: the maps are finished.", "owner"],
+      ["Marta said her knee is sore after the hike.", "owner"],
+      ["Marta told us the story of the lost dog again.", "owner"],
+      ["Marta is off to Bergen this morning and is back on Tuesday.", "self"],
+    ] as const) {
+      const id = await remember(t, { saidBy });
+      expect([t, shows(), say("Has Marta eaten?").includes(`[${id}]: ${t}`)]).toEqual([t, 3, true]);
+    }
+    await night(everyone());
+    expect(shows()).toBe(3);
+    expect(say("Has Marta eaten?")).not.toContain(TOLD_SINCE);
+    expect(start()).toContain("Marta:");
   }, 240_000);
 
   test("nobody noted who said it: so it says, and an illness is the line", async () => {
