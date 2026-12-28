@@ -108,7 +108,7 @@ the volume, and what leaves for R2 is sealed to a recovery key whose private hal
    | `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` | `60`, so Litestream's last sync finishes before a redeploy kills the old container (unverified; check Railway's current name for it) |
    | `HOSTED_COUNTS_TOKEN` | optional: the bearer token for `GET /ops/counts` ("The counts endpoint" below). `openssl rand -hex 32`; 24+ characters, no spaces. Unset: that path is a 404 |
    | `HOSTED_OPENAI_APPS_CHALLENGE` | optional: the token OpenAI gives when you verify the domain for ChatGPT's directory, answered at `/.well-known/openai-apps-challenge`. One token, no spaces. Unset or blank: that path is a 404 |
-   | `HOSTED_FUNNEL_OURS` | optional: our own addresses the `funnel` command leaves out, comma-separated, `*` for any run of characters (Mike's and Katie's; the public ones are built in). Read by `funnel` and `mail`, and by the server at its start for the daily totals of sign-in links. Unset: only the built-in ones are left out, and `funnel` says so |
+   | `HOSTED_FUNNEL_OURS` | optional: our own addresses the `funnel` command leaves out, comma-separated, `*` for any run of characters (Mike's and Katie's; the public ones are built in). Read by `funnel` and `mail`. Unset: only the built-in ones are left out, and `funnel` says so |
    | `HOSTED_ALERT_EMAIL` | optional: your address for the alerts ("Alerts to you" below). Unset: no alert is sent |
    | `HOSTED_STORAGE_ALERT_BYTES` | optional: the first storage alert at this many used bytes instead of 70% of the volume. Leave unset |
    | `DEMO_ANTHROPIC_API_KEY` | optional: the /try/ demo's own Anthropic key ("The /try/ demo" below). Unset or empty: the demo's doors answer "off" and no model is called |
@@ -288,14 +288,7 @@ opened once, no AI connected), **connected** (an AI allowed, by a connection now
 tool call), **used** (a tool call on record, the last over 7 days ago) and **used 7d**. Then how many of the used made
 their last tool call on a later day than they signed up, and which AI the connected and used picked (claude.ai, Claude
 Code, ChatGPT, Gemini, other; unknown when the connection and its event are both gone). A link asked for and never
-used is in none of these: no account was made, and its row is erased a day after it expires.
-
-At the end, **sign-in emails asked for, and used** (12-28), the last 14 UTC days, new people first: **asked** (addresses
-sent a link that day, Send again not counted twice), **used** (signed in with one of that day's links or codes, even
-after midnight), **emails** (every one sent) and **failed** (the mail service refused it). A low **used %** for new
-people means they are lost before the first click: look for mail landing in spam. Day totals only, tied to no one. The
-first day is a part day, and so is one with a `links.count.failed` line in the log. Our own addresses are left out as
-they are counted, so a change to `HOSTED_FUNNEL_OURS` doesn't change past days, and `--include-ours` doesn't add them.
+clicked isn't counted: those rows are erased a day after they expire.
 
 Last, where each sign-up came from (DIR1, 2026-12-20), approximate and from what control already keeps: **site** (the
 site's landing page was recorded, kept since 2026-12-07), **conn claude** (no landing, and the first Allow was
@@ -304,9 +297,9 @@ upper bound), **conn other** (the same from another AI), **none** (the rest). A 
 who pressed Allow and closed the page after it without its button (their `oauth.allowed` event stays; nothing works).
 
 **Two DIR1 switches, both off by default** (Railway variables; a redeploy picks them up, and unsetting one goes back):
-- `HOSTED_ARRIVAL_PAGE`: after Allow, a claude.ai connect from someone who hasn't finished setup (a site sign-up too, since 12-28)
-  sees "Two quick things so it works well" (the instructions with Copy, Always allow) and a "Connect
-  and go back to Claude" button, always in view, instead of going straight back. Three values: unset (or empty, or `off`) is off; `all` is
+- `HOSTED_ARRIVAL_PAGE`: after Allow, a claude.ai connect from someone who didn't come through the site and hasn't
+  finished setup sees "Two quick things so it works well" (the instructions with Copy, Always allow) and a "Done, take
+  me back to Claude" button, instead of going straight back. Three values: unset (or empty, or `off`) is off; `all` is
   everyone; anything else is a comma-separated list of email globs, matched against the signed-in person's email at
   Allow (whole address, any case, `*` any run of characters, the style of `HOSTED_FUNNEL_OURS`), for example
   `*gauntlet3*` for a walk account alone. Turn it on for everyone only after a walk inside claude.ai's real connect
@@ -446,9 +439,8 @@ each takes effect at the next request, no restart):
 
 **How the money works:** replies are Claude Sonnet 5.5 until the day's spend (spent plus calls still out) reaches 80% of
 the cap, then Claude Haiku 5.5. Every model call reserves its worst case before it is sent and settles to the real
-cost after; a call that fails (a timeout, a dropped connection) is counted at its whole worst case. A call that lost its
-connection before any answer came is made once more, with its own reservation (logged `[hosted] demo.retry
-call=<reply|check> worked=<yes|no>`, counted in the digest as `retried`); nothing else is retried. So the day's spend stays under the cap, short of a worst case estimated too low (the
+cost after; a call that fails (a timeout, a dropped connection) is counted at its whole worst case, and the demo's
+model never retries by itself. So the day's spend stays under the cap, short of a worst case estimated too low (the
 input is counted at three characters a token; a message is at most 600). A new visitor's store is made only after a
 first call's worth is reserved, so a day at its cap makes no stores. The switch is read again before every call,
 between a turn's rounds too. Server-side model fallbacks are off: a refused reply gets the demo's own line. At the cap

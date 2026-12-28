@@ -13,7 +13,6 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 
 import * as oauth from "oauth4webapi";
 
-import { ARRIVAL_WORDS } from "../src/oauth.js";
 import { RECONNECT_CLAUDE_HTML } from "../src/pages.js";
 import { pressLink, tempRoot } from "./helpers.js";
 import { Browser, CALLBACK, CLAUDE_CODE_CIMD, CLAUDE_CODE_CIMD_URL, connect, csrfOf, insecure, rig, signInByLink } from "./oauth-rig.js";
@@ -46,8 +45,6 @@ async function open(): Promise<Rig> {
 }
 
 const KEEP_OPEN = "<p><strong>Keep this page open:</strong> after you click <strong>Allow</strong>, come back here for the next steps.</p>";
-/** claude.ai's: one more press finishes the connect, on the page after Allow. Its button's own name, so the two can't drift. */
-const KEEP_OPEN_CLAUDE = `<p><strong>Keep this page open:</strong> after you click <strong>Allow</strong>, if you see <strong>${ARRIVAL_WORDS.button}</strong>, press it to finish. Then come back here for the next steps.</p>`;
 const section = (html: string, id: string): string => {
   const from = html.indexOf(`<section class="cp-wiz" id="${id}">`);
   assert.ok(from >= 0, id);
@@ -64,11 +61,11 @@ describe("BACK1: come back after Allow", () => {
     const claude = section(html, "setup");
     assert.ok(claude.includes('<a href="https://claude.ai/plugins" target="_blank" rel="noopener">claude.ai/plugins</a>, click <strong>Add</strong>'));
     // ONB (12-16): step 1 ends by naming where Counterparts is after Allow.
-    assert.ok(claude.includes(`<p>Sign in with your email if it asks, then click <strong>Allow</strong>. Then click <strong>Counterparts Memory</strong> under <strong>Your plugins</strong>.</p>\n${KEEP_OPEN_CLAUDE}`));
-    assert.ok(claude.indexOf(KEEP_OPEN_CLAUDE) < claude.indexOf("Let Claude use it without asking"), "under step 1");
+    assert.ok(claude.includes(`<p>Sign in with your email if it asks, then click <strong>Allow</strong>. Then click <strong>Counterparts Memory</strong> under <strong>Your plugins</strong>.</p>\n${KEEP_OPEN}`));
+    assert.ok(claude.indexOf(KEEP_OPEN) < claude.indexOf("Let Claude use it without asking"), "under step 1");
     // The phone line follows the keep-open paragraph, muted, still under step 1; no Free-plan limit, no phone-app claim.
     const PHONE = '<p class="muted">On a phone? Add the connector from a computer, in claude.ai in a browser. On a Team or Enterprise plan, an owner adds it first; then you click <strong>Connect</strong>.</p>';
-    assert.ok(claude.includes(`${KEEP_OPEN_CLAUDE}\n${PHONE}`));
+    assert.ok(claude.includes(`${KEEP_OPEN}\n${PHONE}`));
     assert.ok(claude.indexOf(PHONE) < claude.indexOf("Let Claude use it without asking"), "phone line under step 1");
     assert.equal(html.split("On a phone?").length - 1, 1, "claude.ai step 1 only");
     assert.equal(claude.split("Team or Enterprise").length - 1, 1, "the Team/Enterprise point once on the step");

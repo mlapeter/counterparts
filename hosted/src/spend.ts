@@ -14,9 +14,7 @@
  * the cap must hold whatever happened (the #1002 review). A process that dies between the two
  * leaves a reservation behind: it counts until the period ends. Every way it can go wrong
  * makes the cap stricter, never looser. A model behind this should not retry by itself
- * (`maxRetries: 0`): one reservation covers one request. Whoever wants a second try calls
- * `create` again, so it has its own reservation and the cap can refuse it (`demo.ts#create`
- * does, once, for a lost connection).
+ * (`maxRetries: 0`): one reservation covers one request.
  */
 import type { Db } from "../../src/core/store/db.js";
 import { costMicros, estimateInputTokens, worstCaseMicros } from "./model.js";

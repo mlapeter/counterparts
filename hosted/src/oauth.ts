@@ -39,7 +39,6 @@ import type { ConnectionView, Pages } from "./pages.js";
 import { OAUTH_EVENTS, OAUTH_KINDS } from "./errors.js";
 import { DECLINED_DESCRIPTION, ONLY_SCOPE_DESCRIPTION, RefusalLines, STUCK_DESCRIPTION, reasonOf } from "./oauth-refusals.js";
 import type { ClientType, Reason, Step } from "./oauth-refusals.js";
-import type { LinkCounts } from "./link-counts.js";
 import { saidAt, resourceMetadataUrl, resourceUrl } from "./server.js";
 import type { Authenticate, Caller, Route } from "./server.js";
 import { COPY_SCRIPT, RateLimit, clientIp, escapeHtml, page, pageCsp, pageHtml, parseCookies, readForm, redirect, sameOrigin } from "./web.js";
@@ -59,12 +58,10 @@ export const ARRIVAL_ONCE_SCRIPT = `(function(){var a=document.querySelector("a.
 /** DIR1: the page after Allow (`arrivalPage`). The steps themselves are the account page's (`pages.ts`). */
 export const ARRIVAL_WORDS = {
   heading: "Two quick things so it works well",
-  lead: "Copy the instructions now if you can; the second step is done in claude.ai once you're back.",
+  lead: "You're almost connected: the button at the bottom finishes it and takes you back to Claude. Copy the instructions now; the second step is done in claude.ai once you're back.",
   later: "Both stay on your account page too, until Claude first keeps something.",
-  /** Over the button, which stays in view (12-28, ROADMAP): leaving without it is not connected, and it never waits for the steps. */
-  oneLeft: "One click left: this connects Claude.",
-  button: "Connect and go back to Claude",
-  /** On the Allow page, when the page after it will show the steps, in place of DIR3's pointer or BACK1's line. */
+  button: "Done, take me back to Claude",
+  /** On the Allow page, for someone who didn't come through the site, in place of DIR3's pointer to it. */
   next: "After you click Allow, we'll show the two quick things left, then send you back to Claude.",
 } as const;
 
@@ -111,8 +108,6 @@ export interface OAuthOptions {
    * Allow page, the hand-back and the nudge are as before it.
    */
   readonly arrivalPage?: true | readonly string[];
-  /** Totals: how often that page is shown, and how often the connect then finishes (`link-counts.ts`). */
-  readonly arrivalCounts?: Pick<LinkCounts, "arrivalShown" | "arrivalFinished">;
 }
 
 /**
@@ -602,11 +597,9 @@ export function createOAuth(opts: OAuthOptions): OAuth {
   // Idempotent (`skipNudge` touches only a nudge not yet settled). Emitted inside the library: never throw.
   (provider.on as (name: string, listener: (ctx: unknown) => void) => unknown).call(provider, "grant.success", (ctx: unknown) => {
     try {
-      const oidc = (ctx as { oidc?: { params?: { grant_type?: unknown }; entities?: { AuthorizationCode?: { accountId?: unknown; grantId?: unknown } } } }).oidc;
+      const oidc = (ctx as { oidc?: { params?: { grant_type?: unknown }; entities?: { AuthorizationCode?: { accountId?: unknown } } } }).oidc;
       const accountId = oidc?.params?.grant_type === "authorization_code" ? oidc.entities?.AuthorizationCode?.accountId : undefined;
       if (typeof accountId === "string") accounts.skipNudge(accountId);
-      const grantId = typeof accountId === "string" ? oidc?.entities?.AuthorizationCode?.grantId : undefined;
-      if (typeof grantId === "string") opts.arrivalCounts?.arrivalFinished(grantId);
     } catch {
       /* a note, not a gate */
     }
@@ -825,15 +818,14 @@ export function createOAuth(opts: OAuthOptions): OAuth {
    *   - Claude Code, ChatGPT, Gemini, and anyone whose setup is done get the usual hand-back, unchanged.
    */
   /**
-   * Who gets it: the switch on, a claude.ai connect (not Claude Code), and setup not finished. Until 12-28 not someone
-   * who signed up through the site, whose steps were taken to be open in another tab. The site's claude.ai buttons now
-   * open Claude's directory in that same tab, so for an account made earlier (by email, or for a ChatGPT that hasn't
-   * saved anything yet: its first save finishes setup, `setupFinished`) they aren't.
+   * Who gets it: the switch on, a claude.ai connect (not Claude Code), someone who didn't come through the site (the
+   * site's and /account's own steps are open in their tab: BACK1's line stays theirs), and setup not finished.
    */
   const arrives = (clientId: string, redirectUris: readonly string[], personId: string): boolean =>
     arrivalOn(opts.arrivalPage, accounts.person(personId)?.email ?? null) &&
     connectionKind(clientId, redirectUris) === "claude" &&
     clientId !== CLAUDE_CODE_CLIENT_ID &&
+    !cameThroughSite(accounts.attributionOf(personId)) &&
     !setupFinished(accounts, personId);
 
   const arrivalPage = (to: string, nonce: string): string => {
@@ -846,8 +838,7 @@ ${step(1, CLAUDE_STEP_TITLES[2], CLAUDE_INSTRUCTIONS_STEP)}
 ${step(2, CLAUDE_STEP_TITLES[1], CLAUDE_PERMISSIONS_STEP)}
 </ol>
 <p class="muted">${escapeHtml(ARRIVAL_WORDS.later)}</p>
-<div class="cp-arrival-bar"><p>${escapeHtml(ARRIVAL_WORDS.oneLeft)}</p>
-<a class="cp-button cp-arrival-done" href="${escapeHtml(to)}">${escapeHtml(ARRIVAL_WORDS.button)}</a></div>
+<p><a class="cp-button cp-arrival-done" href="${escapeHtml(to)}">${escapeHtml(ARRIVAL_WORDS.button)}</a></p>
 <script nonce="${nonce}">${COPY_SCRIPT};${ARRIVAL_ONCE_SCRIPT}</script>`;
   };
 
@@ -963,7 +954,7 @@ ${step(2, CLAUDE_STEP_TITLES[1], CLAUDE_PERMISSIONS_STEP)}
               : `<p>${escapeHtml(DIRECTORY_WORDS.instructions)} <a href="${escapeHtml(DIRECTORY_SETUP_URL)}" ${newTab}>${escapeHtml(DIRECTORY_WORDS.instructionsLink)}</a></p>\n`) +
             (opts.pluginOffered?.(personId) === true ? `<p class="muted">${escapeHtml(DIRECTORY_WORDS.plugin)} <a href="${escapeHtml(pluginStepUrl(origin))}" ${newTab}>${escapeHtml(DIRECTORY_WORDS.pluginLink)}</a></p>\n` : "")
           : "";
-      const comeBack = arrivalNext ? pointer : !firstConnect ? "" : fromSite || kind !== "claude" ? `<p>After you click <strong>Allow</strong>, go back to the Counterparts page you came from for the next steps.</p>\n` : pointer;
+      const comeBack = !firstConnect ? "" : fromSite || kind !== "claude" ? `<p>After you click <strong>Allow</strong>, go back to the Counterparts page you came from for the next steps.</p>\n` : pointer;
       page(res, 200, {
         title: "Allow access",
         body: `<h1>Connect ${escapeHtml(label)} to your memory?</h1>
@@ -1058,7 +1049,6 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     // DIR1: not yet on the page after Allow, which can be closed before the connect finishes; the nudge's sweep checks
     // for a working connection then (`app.ts`, `connected`).
     if (!arrival) accounts.skipNudge(personId);
-    else opts.arrivalCounts?.arrivalShown(personId, grantId);
     await handBack(req, res, { login: { accountId: personId }, consent: { grantId } }, arrival ? arrivalPage : undefined);
   };
 

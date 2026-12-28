@@ -33,7 +33,6 @@ import { dashboardRoute } from "./dashboard.js";
 import { faviconRoute } from "./favicon.js";
 import type { ConnectionView, Pages } from "./pages.js";
 import { createHostedServer } from "./server.js";
-import { likeOf, OUR_ADDRESSES } from "./funnel.js";
 import { hooksDoor } from "./hooks-door.js";
 import { cloudPluginPresent, cloudPluginZip, pluginAllowlist } from "./cloud-plugin.js";
 import type { HooksLimitsOptions } from "./hooks-door.js";
@@ -54,7 +53,6 @@ import { vacuumInto } from "../../src/core/store/pre-migration.js";
 import { zipDirectory } from "./zip.js";
 import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, UPLOADS_EVERY_MS, UploadWatch, keyObject, legacyKeyObject, replicaPrefix, serverDatabasePaths, serverPathInside, tenantDatabasePaths, tenantDatabasePrefix, tombstoneObject } from "./backup.js";
 import type { KeylessReason, LitestreamRun, Sidecar, UploadsEvent } from "./backup.js";
-import { LinkCounts } from "./link-counts.js";
 import { McpLimits, STORE_QUOTA_BYTES, dirBytes, storeBytes } from "./limits.js";
 import { Alerts } from "./alerts.js";
 import { ErrorCounts, oauthKind } from "./errors.js";
@@ -159,12 +157,7 @@ export interface AppOptions {
    * `oauth.recovered`, the same shape. `mcp.client`: a client connected, by `server.ts`'s store tag, with how its
    * sign-in was recognised, its name and whose results it gets.
    */
-  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "mcp.client" | "hooks.setting-unreadable" | ConnectionEvent | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "links.count.failed" | "store.waiting-empty" | "readyz.look.failed" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent | DemoEvent | ResidentEvent, store: string, detail?: string) => void;
-  /**
-   * Our own and test addresses (globs, `funnel.ts#patternsFrom`), left out of the daily totals of sign-in links
-   * (`link-counts.ts`). Absent: the built-in ones.
-   */
-  readonly ourAddresses?: readonly string[];
+  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "mcp.client" | "hooks.setting-unreadable" | ConnectionEvent | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "store.waiting-empty" | "readyz.look.failed" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent | DemoEvent | ResidentEvent, store: string, detail?: string) => void;
   /** The clock for accounts (a pending delete's deadline, sessions, links), the pages, the limits and the sweeps. */
   readonly now?: () => number;
   /** How often the server finishes deletes while it runs: erases that were cut short, pending deletes now due, and a chat's deletes whose 24-hour hold has passed (HD1). Ten minutes by default. */
@@ -596,7 +589,6 @@ export function createApp(opts: AppOptions): App {
   const pluginOffered = (personId: string): boolean => opts.hooksDoor === true && opts.hooksPluginDownload === true && cloudPluginPresent() && pluginFor(personId);
   // DEMO D2: the demo is made after the pages (it needs the delete path); the pages reach it through this.
   let demoRef: Demo | null = null;
-  const linkCounts = new LinkCounts({ accounts, ...(opts.now === undefined ? {} : { now: opts.now }), ours: (opts.ourAddresses ?? OUR_ADDRESSES).map(likeOf), onFailed: () => opts.onEvent?.("links.count.failed", "") });
   const pages = accountPages({
     accounts,
     mailer: opts.mailer,
@@ -616,7 +608,6 @@ export function createApp(opts: AppOptions): App {
     ...(backups === null ? {} : { onSignup: (_personId: string, storeId: string) => backups.ensureStore(storeId) }),
     // AL1: a new account may cross a spots threshold. Not awaited: an alert never delays a sign-up.
     ...(alerts === null ? {} : { onCreated: () => void alerts.check() }),
-    linkCounts,
     // EM1: the welcome, once, after the sign-up's first sign-in. The send is not awaited; DIR3's one local read
     // first (`pages.ts#signIn`: is the pending sign-in a claude.ai connect?) is, so the page waits on that read only.
     ...(onboard === null ? {} : { onWelcome: (personId: string, how: { readonly claudeAiConnect: boolean }) => void onboard.welcome(personId, how) }),
@@ -689,7 +680,6 @@ export function createApp(opts: AppOptions): App {
     pages,
     pluginOffered,
     ...(opts.arrivalPage === undefined ? {} : { arrivalPage: opts.arrivalPage }),
-    arrivalCounts: linkCounts,
     storePath: join(opts.dataRoot, "control", "oauth.sqlite"),
     ...(opts.trustProxy === undefined ? {} : { trustProxy: opts.trustProxy }),
     ...(opts.cookieKeys === undefined ? {} : { cookieKeys: opts.cookieKeys }),

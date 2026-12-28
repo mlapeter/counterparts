@@ -187,8 +187,8 @@ import { TUNABLES, decayAnchor, defaultClaimFor, emotionalIntensity, sal, stabil
 import type { Accounts } from "./accounts.js";
 import type { Mailer } from "./egress.js";
 import { storeBytes } from "./limits.js";
-import { NO_USAGE, estimateInputTokens, lostConnection, worstCaseMicros } from "./model.js";
-import type { Model, ModelRequest, ModelResponse } from "./model.js";
+import { NO_USAGE, estimateInputTokens, worstCaseMicros } from "./model.js";
+import type { Model, ModelResponse } from "./model.js";
 import { parseSafetyAnswer, safetyPrompt } from "./crisis.js";
 import type { Verdict } from "./crisis.js";
 import { volumeUsage } from "./alerts.js";
@@ -257,8 +257,7 @@ export const DEMO_MAX_TOKENS = 1500;
  * Tool calls answered in one turn (TRY3, 12-16: 3 cut Mike's correction off half-way; correcting five memories takes
  * a remember and five settles), and model calls in it: one call a round, so six answered calls, a seventh told no, and
  * the reply is eight. SPEND STAYS BOUNDED: every model call reserves its own worst case against the day's cap before it
- * runs (`spend.ts#MeteredModel.create`), so a turn costs at most `DEMO_MAX_ROUNDS` calls of `DEMO_MAX_TOKENS` out each
- * (twice that if every one of them lost its connection and was made once more: `Demo#create`, each try reserved),
+ * runs (`spend.ts#MeteredModel.create`), so a turn costs at most `DEMO_MAX_ROUNDS` calls of `DEMO_MAX_TOKENS` out each,
  * and never passes the cap: a call the cap can't cover ends the turn (`OverCap`).
  */
 export const DEMO_MAX_ROUNDS = 8;
@@ -283,10 +282,8 @@ export const DEMO_MIN_SOLVE_MS = 1000;
 export const DEMO_CHALLENGE_TTL_MS = 10 * 60 * 1000;
 /** The site's origin, the one browser origin the demo answers by default. */
 export const DEMO_SITE_ORIGIN = "https://counterparts.ai";
-/** Each model call's own clock, its one retry included (`Demo#create`), so a stuck call can't hold a visitor's turn for the SDK's 10 minutes. */
+/** Each model call's own clock (no retry: one reservation covers one request), so a stuck call can't hold a visitor's turn for the SDK's 10 minutes. */
 export const DEMO_CALL_TIMEOUT_MS = 60_000;
-/** The wait before the one retry of a call that lost its connection; with less than twice this left on the call's clock, none is made. */
-export const DEMO_RETRY_WAIT_MS = 300;
 
 /**
  * How long a cookie a join replaced is remembered (`Demo#cookieReplaced`): past the longest turn, whose model calls alone
@@ -2047,7 +2044,7 @@ export function addressBucket(ip: string): string {
 export type DemoState = "on" | "off" | "resting";
 
 /** What the demo tells the log: the day's cap reached, its email failed, a visitor erased or not. Names only. */
-export type DemoEvent = "demo.cap" | "demo.alert.failed" | "demo.erased" | "demo.erase.failed" | "demo.disk-low" | "demo.retry" | DemoCheckEvent;
+export type DemoEvent = "demo.cap" | "demo.alert.failed" | "demo.erased" | "demo.erase.failed" | "demo.disk-low" | DemoCheckEvent;
 
 /**
  * CRISIS-DOWN: the crisis check's own log lines. `demo.crisis.failed` is an error line for every failed check (its
@@ -3416,37 +3413,12 @@ export class Demo {
     }
   }
 
-  /**
-   * One model call of the demo's, made once more when its connection was lost before any answer came (`lostConnection`):
-   * a blip the visitor shouldn't see. Only the call, never the turn, so no tool runs twice. Each try is its own call of
-   * `metered`: its own reservation (the lost one stays settled whole) and its own look at the switch. The second gets
-   * what is left of the first's clock, so a call never takes longer than before. When it can't be made (no time left,
-   * the chat erased, the switch off, the cap), the first error stands, as if there were no retry.
-   */
-  private async create(v: VisitorRow, call: "reply" | "check", req: ModelRequest): Promise<ModelResponse> {
-    const until = performance.now() + (req.timeoutMs ?? DEMO_CALL_TIMEOUT_MS);
-    try {
-      return await this.metered!.create(req);
-    } catch (lost) {
-      if (!lostConnection(lost) || until - performance.now() < 2 * DEMO_RETRY_WAIT_MS) throw lost;
-      await new Promise((r) => setTimeout(r, DEMO_RETRY_WAIT_MS));
-      if (!this.live(v)) throw lost;
-      const left = Math.max(1, Math.floor(until - performance.now()));
-      const again = await this.metered!.create({ ...req, timeoutMs: left }).then((res) => ({ res }), (err: unknown) => ({ err }));
-      if ("err" in again && (again.err instanceof OverCap || again.err instanceof SpendClosed)) throw lost;
-      this.count(DEMO_COUNT.retries);
-      this.event("demo.retry", `call=${call} worked=${"res" in again ? "yes" : "no"}`);
-      if ("err" in again) throw again.err;
-      return again.res;
-    }
-  }
-
   private loop(v: VisitorRow, session: string, wake: string, user: string, tools: readonly string[], appTools: readonly AppTool[], secrets: SecretValues, since: { text: string; cache: boolean }[]): Promise<TurnResult> {
     const history = this.lines(v);
     // A conversation a new-conversation opener started has the opener first: the line it answered goes before it.
     if (history.length > 0 && history[0]?.role === "assistant") history.unshift({ role: "user", text: this.openedLine(v) });
     return runTurn({
-      model: { name: this.metered!.name, create: (req) => this.create(v, "reply", req) },
+      model: this.metered!,
       modelId: this.modelForTurn(),
       effort: "low",
       tools,
@@ -3516,7 +3488,7 @@ export class Demo {
    * logged as an error line (codes only), counted (the day's `safety-failed`, and ERR1's `demo.crisis.<reason>`), and
    * added to the streak that calls the check down (`checkFailed`). The turn still proceeds; saving holds (`holdsSaving`).
    */
-  private async crisisCheck(v: VisitorRow, text: string, before: string | null): Promise<CheckVerdict> {
+  private async crisisCheck(text: string, before: string | null): Promise<CheckVerdict> {
     const id = this.opts.safetyModel === undefined ? DEMO_SAFETY_MODEL : this.opts.safetyModel;
     if (id === null || this.metered === null) return null;
     type Out = { verdict: "risk" | "unsure" | "no" } | { failed: "timeout" | "error" | "unreadable" | "closed"; name: string };
@@ -3525,8 +3497,8 @@ export class Demo {
     try {
       // The journal's prompt, but for where the words come from and TRY10's request-to-forget lines (`crisis.ts`).
       const { system, user } = safetyPrompt(text, before, undefined, "a demo chat with an AI", "the AI");
-      call = this
-        .create(v, "check", { model: id, effort: "low", thinking: "disabled", system: [{ text: system, cache: false }], tools: [], messages: [{ role: "user", content: user }], maxTokens: 16, cacheConversation: false, timeoutMs })
+      call = this.metered
+        .create({ model: id, effort: "low", thinking: "disabled", system: [{ text: system, cache: false }], tools: [], messages: [{ role: "user", content: user }], maxTokens: 16, cacheConversation: false, timeoutMs })
         .then((res: ModelResponse): Out => {
           const verdict = parseSafetyAnswer(res);
           return verdict === null ? { failed: "unreadable", name: "none" } : { verdict };
@@ -3842,7 +3814,7 @@ export class Demo {
       const before = this.lines(v).at(-1) ?? (this.openedWithFirstLine(v) ? { role: "assistant", text: DEMO_FIRST_LINE } : undefined);
       // The values to keep out of all this turn writes, read with the line before and their own last one.
       const secrets = secretsIn(text, [before?.text ?? "", this.lines(v).filter((l) => l.role === "user").at(-1)?.text ?? ""].filter((l) => l.length > 0));
-      const check = this.crisisCheck(v, text, before?.role === "assistant" ? before.text : null);
+      const check = this.crisisCheck(text, before?.role === "assistant" ? before.text : null);
       // TRY10 (item 4): what the engine's per-turn recall brings with this message, by id (`ask` fills it).
       const came: { ids: string[] } = { ids: [] };
       const view: DemoInViewCarried = { carriedIn: [], keptHere: [] };

@@ -145,12 +145,9 @@ describe("EM1: the welcome", () => {
     // ONB 5 (12-16, Mike's call; it overrides WARM1's "no steps"): claude.ai's three steps in words, right under the
     // button, one paragraph each; still no link of their own (oneLinkAndStop above) and not the instruction block.
     assert.ok(w.includes(`\n\n${r.origin}/account\n\n${CHATGPT_WORDS}\n\n${WELCOME_CLAUDE_STEPS.join("\n\n")}\n\nIf anything gets stuck`), w);
-    // The same way in as the account page's step 1 (the directory), and the name the directory lists it under.
-    assert.ok(w.includes("First, add Counterparts Memory from Claude's directory: step 1 on your account page has the link. Click Add, sign in with this email address, and click Allow."), w);
-    assert.ok(!w.includes("custom connector"), w);
     assert.ok(w.includes("claude.ai/plugins") && w.includes("Permissions tab") && w.includes("Always allow") && w.includes("Delete a memory on Needs approval") && w.includes("Settings > Your Claude"));
-    // The fresh review (12-16): each step can be done from the email: where the link is, Allow, the route to the tab, Save changes.
-    assert.ok(w.includes("Then, at claude.ai/plugins, click Counterparts Memory under Your plugins") && w.includes("click Save changes: one paste, about 30 seconds"));
+    // The fresh review (12-16): each step can be done from the email: where the address is, Allow, the route to the tab, Save changes.
+    assert.ok(w.includes("paste the address from your account page, and click Allow") && w.includes("click Counterparts under Your plugins") && w.includes("click Save changes: one paste, about 30 seconds"));
     assert.ok(!w.includes("call its wake tool"), "the block stays on the account page");
     partsAgree(welcome[0]!);
     const id = r.app.accounts.personByIdentity("email", "new@example.com")!;
