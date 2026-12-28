@@ -827,7 +827,8 @@ export function createOAuth(opts: OAuthOptions): OAuth {
   /**
    * Who gets it: the switch on, a claude.ai connect (not Claude Code), and setup not finished. Until 12-28 not someone
    * who signed up through the site, whose steps were taken to be open in another tab. The site's claude.ai buttons now
-   * open Claude's directory in that same tab, so for an account made earlier (by email, or for ChatGPT) they aren't.
+   * open Claude's directory in that same tab, so for an account made earlier (by email, or for a ChatGPT that hasn't
+   * saved anything yet: its first save finishes setup, `setupFinished`) they aren't.
    */
   const arrives = (clientId: string, redirectUris: readonly string[], personId: string): boolean =>
     arrivalOn(opts.arrivalPage, accounts.person(personId)?.email ?? null) &&

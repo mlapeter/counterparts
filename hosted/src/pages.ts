@@ -451,6 +451,11 @@ const CHATGPT_NEW_CHAT = "https://chatgpt.com/";
 const OUT = ` target="_blank" rel="noopener"`;
 /** The line under the step that sends the person away to Allow: this page stays open for the rest. */
 const COME_BACK = `<p><strong>Keep this page open:</strong> after you click <strong>Allow</strong>, come back here for the next steps.</p>`;
+/**
+ * claude.ai's own (12-28): there one more press finishes the connect, on the page after Allow (`oauth.ts#ARRIVAL_WORDS.button`;
+ * a test holds the two names equal). Someone who comes back here before it isn't connected. ChatGPT and Gemini finish at Allow.
+ */
+const COME_BACK_CLAUDE = `<p><strong>Keep this page open:</strong> after you click <strong>Allow</strong>, press <strong>Connect and go back to Claude</strong> to finish. Then come back here for the next steps.</p>`;
 
 /** The claude.ai steps' names, as the wizard shows them (the tests read them from here). */
 export const CLAUDE_STEP_TITLES = ["Add the connector", "Let Claude use it without asking", "Tell Claude to use it", "Say hi"] as const;
@@ -490,7 +495,7 @@ function setupStepsHtml(mcp: string, optionalStep = "", from = 0, ask = false): 
       // DIR1 walk (12-20): the listing's top button is "Add" (a row's is "Connect"); it is listed as "Counterparts Memory".
       body: `<p>Open <a href="${DIRECTORY_LISTING_URL}"${OUT}>${DIRECTORY_NAME} in Claude&rsquo;s directory</a> and click <strong>Add</strong>.</p>
 <p>Sign in with your email if it asks, then click <strong>Allow</strong>. Then click <strong>${DIRECTORY_NAME}</strong> under <strong>Your plugins</strong>.</p>
-${COME_BACK}
+${COME_BACK_CLAUDE}
 <p class="muted">On a phone? Add the connector from a computer, in claude.ai in a browser. On a Team or Enterprise plan, an owner adds it first; then you click <strong>Connect</strong>.</p>
 <p class="muted">Already connected it from the directory? Skip to step 2. Add it only once: a second copy doubles every tool.</p>`,
       fold: why(
