@@ -167,15 +167,27 @@ describe("DIR1: the page after Allow", () => {
     assert.doesNotMatch(account, /Finish setting up/);
   });
 
-  test("a site sign-up (or /account's) keeps today's path: BACK1's line on the Allow page, the usual hand-back", async () => {
+  test("a site sign-up gets the two steps too (12-28), and its button finishes the connect; with the switch off, BACK1's line and the usual hand-back", async () => {
     const r = await open(ON);
     const b = new Browser(r.origin);
     const p = await signUpInsideConnect(r, b, "site@example.com", "/claude-ai/");
     const allow = await (await b.go(p.allowPath)).text();
-    assert.ok(allow.includes(BACK1_LINE) && !allow.includes(ARRIVAL_WORDS.next));
+    assert.ok(allow.includes(escapeHtml(ARRIVAL_WORDS.next)) && !allow.includes(BACK1_LINE));
     const html = await (await b.form(p.allowPath, { csrf: csrfOf(allow), decision: "allow" })).text();
-    assert.equal(arrivalTarget(html), null);
-    assert.ok(refreshTarget(html) !== null, "the usual refresh");
+    assert.ok(html.includes(CLAUDE_INSTRUCTIONS_STEP.body) && html.includes(CLAUDE_PERMISSIONS_STEP.body));
+    const to = arrivalTarget(html);
+    assert.ok(to !== null, "the button, not the usual refresh");
+    const access = await finish(r, b, p, to!);
+    assert.equal((await rpc(`${r.origin}/mcp`, "tools/list", {}, bearer(access))).status, 200);
+
+    const off = await open();
+    const c = new Browser(off.origin);
+    const q = await signUpInsideConnect(off, c, "site-off@example.com", "/claude-ai/");
+    const before = await (await c.go(q.allowPath)).text();
+    assert.ok(before.includes(BACK1_LINE) && !before.includes(ARRIVAL_WORDS.next));
+    const back = await (await c.form(q.allowPath, { csrf: csrfOf(before), decision: "allow" })).text();
+    assert.equal(arrivalTarget(back), null);
+    assert.ok(refreshTarget(back) !== null, "the usual refresh");
   });
 
   test("the switch off (the default): a directory sign-up gets today's Allow page (DIR3's pointer), the usual hand-back, and the nudge settled at Allow", async () => {
@@ -421,7 +433,7 @@ describe("DIR1: the funnel counts sign-ups by source", () => {
     // A site sign-up connecting from claude.ai.
     const b2 = new Browser(r.origin);
     const p2 = await signUpInsideConnect(r, b2, "site@example.com", "/claude-ai/");
-    await finish(r, b2, p2, refreshTarget(await (await pressAllow(b2, p2)).text())!);
+    await finish(r, b2, p2, arrivalTarget(await (await pressAllow(b2, p2)).text())!);
     // ChatGPT connect-first.
     await connect(r, { clientId: CHATGPT.client_id, redirectUri: CHATGPT.redirect_uris[0]!, email: "gpt@example.com", invite: r.app.accounts.createInvite().code });
     // A plain sign-up that never connects.
