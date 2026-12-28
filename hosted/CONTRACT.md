@@ -1245,10 +1245,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   The page shows a few plain words in its place, the same on the answer and on a reload. Test: `demo-secrets.test.ts`.
 - **Spend fails closed.** Each model call reserves its worst case against the day's cap (`spend.ts`, pot `demo`,
   the UTC day, in the control database) before it is sent, and settles to the real usage after; a call that throws
-  is settled at its whole reservation, and the demo's model never retries by itself. A call that lost its connection
-  before any answer came is made once more by the demo (`Demo#create`), with its own reservation and inside the first
-  try's clock; a timeout, an error the API answered or an answer cut off half-way is not. Test: `try-retry.test.ts`.
-  The switch is asked again before every call (`SpendClosed`). A new visitor's store is made only after a first call's worth is held. The turn's model
+  is settled at its whole reservation, and the demo's model never retries by itself. The switch is asked again
+  before every call (`SpendClosed`). A new visitor's store is made only after a first call's worth is held. The turn's model
   is chosen once at its start: Sonnet 5.5 below `DEMO_SWITCH_SHARE` (80%) of the cap, Haiku 5.5 from there. At
   the cap the demo answers "resting" and sends one email a day. The switch (`settings` row `demo`, `main.ts demo`)
   is read on every request, and an unreadable row reads as off.

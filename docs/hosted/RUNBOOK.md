@@ -439,9 +439,8 @@ each takes effect at the next request, no restart):
 
 **How the money works:** replies are Claude Sonnet 5.5 until the day's spend (spent plus calls still out) reaches 80% of
 the cap, then Claude Haiku 5.5. Every model call reserves its worst case before it is sent and settles to the real
-cost after; a call that fails (a timeout, a dropped connection) is counted at its whole worst case. A call that lost its
-connection before any answer came is made once more, with its own reservation (logged `[hosted] demo.retry
-call=<reply|check> worked=<yes|no>`, counted in the digest as `retried`); nothing else is retried. So the day's spend stays under the cap, short of a worst case estimated too low (the
+cost after; a call that fails (a timeout, a dropped connection) is counted at its whole worst case, and the demo's
+model never retries by itself. So the day's spend stays under the cap, short of a worst case estimated too low (the
 input is counted at three characters a token; a message is at most 600). A new visitor's store is made only after a
 first call's worth is reserved, so a day at its cap makes no stores. The switch is read again before every call,
 between a turn's rounds too. Server-side model fallbacks are off: a refused reply gets the demo's own line. At the cap
