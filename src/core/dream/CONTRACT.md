@@ -294,7 +294,8 @@ dreamer is the model (a background agent the session launches), outside this pro
   write from (a confidence that may be a loss, an unclear name, a long one) only by answering that it changes `nothing`. Whoever is
   held is asked about first, those with a place at the start before the rest, the owner beside the five; what holds them is read before anything older.
   ONLY WHAT WAS TOLD SINCE THE SWITCH, and the day before it (`startFrom`), holds anyone: on a store of 16,000 memories waiting for
-  all of it left the start empty for weeks. A death, a parting or a request from any time still hides them until a night has judged it,
+  all of it left the start empty for weeks. And of what is older each person's four newest and four most felt (`Holds.keys`, chosen once, by the
+  first night), read before anything else: a softly worded death is nearly always one of those. A death, a parting or a request from any time still hides them until a night has judged it,
   found by words over everything told (`quietPeople`, and once more when a card is new). Switching off forgets when it began; `person.hold.<id>` stays. `person.hold.<id>` keeps ids, hashes and answers, no words; `unhide --not-a-loss` lifts it.
   `test/card-losses.test.ts` holds the wordings, both sides, and every change runs against all of it. `noLonger` takes
   a fact, or every fact from a memory, or a relation off, holds nothing, and refuses an id it can't place. `unfair`

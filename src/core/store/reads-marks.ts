@@ -163,6 +163,19 @@ export function peopleUse(store: Store, sinceDay: number): { id: string; all: nu
   );
 }
 
+/** Live memories about someone told by `until`, each with how strongly it was felt (`person-hold.ts#Holds.keys`). */
+export function memoriesFeltOf(store: Store, subjectId: string, until: number): { id: string; told: number; felt: number }[] {
+  if (!store["hasTable"]("memory_subjects")) return [];
+  const peak = store["hasTable"]("feelings") ? "MAX(COALESCE((SELECT MAX(f.strength) FROM feelings f WHERE f.memory_id = m.id), 0), COALESCE(m.emotional, 0))" : "COALESCE(m.emotional, 0)";
+  return store["ops"].all<{ id: string; told: number; felt: number }>(
+    `SELECT m.id AS id, COALESCE(m.created_at, 0) AS told, ${peak} AS felt
+         FROM memory_subjects s JOIN memories m ON m.id = s.memory_id
+        WHERE s.subject_id = ? AND m.type = 'memory' AND m.archived = 0 AND COALESCE(m.created_at, 0) <= ? ORDER BY told DESC, m.id`,
+    subjectId,
+    until,
+  );
+}
+
 export function subjectsLinkedVia(store: Store, via: string): string[] {
   if (!store["hasTable"]("memory_subjects")) return [];
   return store["ops"]

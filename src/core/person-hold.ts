@@ -16,9 +16,11 @@
  * answer (`lost`). The night is asked of each. "Unclear" holds: it may be one.
  *
  * ONLY WHAT WAS TOLD SINCE THE SWITCH, and the day before it (`startFrom`), is
- * waited for: a store with years in it would take the nights weeks to read. What
- * is older holds nobody by itself. A death, a parting or a request in it does,
- * found by words over everything ever told (`quietPeople`), until a night judges it.
+ * waited for, and of what is older each person's newest and most felt memories
+ * (`Holds.keys`): a death told softly is among those. A store with years in it
+ * would take the nights weeks to read. The rest holds nobody by itself. A death,
+ * a parting or a request in it does, found by words over everything ever told
+ * (`quietPeople`), until a night judges it.
  *
  * What a night can read is released once the night has read it and given them an
  * entry. What it can't write from (told in confidence, unclear who is meant, too
@@ -47,6 +49,8 @@ export const HOLD_LIMITS = {
   MAYBE: 200,
   /** How long before the switch news still counts: told the day before, no night may have read it. */
   BEFORE_MS: 86_400_000,
+  /** Of what is older, how many of the newest and how many of the most felt a night reads before someone is shown. */
+  KEYS: 4,
 } as const;
 
 export const SAYS = ["nothing", "something", "lost", "unclear"] as const;
@@ -66,6 +70,8 @@ export interface HoldRecord {
   readonly says: Readonly<Record<string, Answered>>;
   /** Memories that say their name but belong to nobody: it may be them. */
   readonly maybe: readonly string[];
+  /** Of what was told before the switch, what holds them until it is read (`Holds.keys`), as a night chose it; none before one has. */
+  readonly keys?: readonly string[];
 }
 
 const record = (v: unknown): Record<string, never> => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, never>) : {});
@@ -74,7 +80,8 @@ export function holdRecord(store: Pick<Store, "getMeta">, id: string): HoldRecor
   try {
     const v = record(JSON.parse(store.getMeta(`${HOLD_PREFIX}${id}`) ?? "null"));
     const maybe = v["maybe"] as unknown;
-    return { read: record(v["read"]), says: record(v["says"]), maybe: Array.isArray(maybe) ? maybe.filter((x): x is string => typeof x === "string") : [] };
+    const keys = v["keys"] as unknown;
+    return { read: record(v["read"]), says: record(v["says"]), maybe: Array.isArray(maybe) ? maybe.filter((x): x is string => typeof x === "string") : [], ...(Array.isArray(keys) ? { keys: keys.filter((x): x is string => typeof x === "string") } : {}) };
   } catch {
     return { read: {}, says: {}, maybe: [] };
   }
@@ -103,10 +110,15 @@ export function cardsStart(store: Pick<Store, "getMeta">): CardsStart {
 /** What was told after this holds someone until a night has read it. Before any night or command noted the switch, the last days do. */
 export const startFrom = (store: Pick<Store, "getMeta" | "now">): number => cardsStart(store).since ?? store.now() - HOLD_LIMITS.BEFORE_MS;
 /** The switch, as the command turns it: on, from now; off, forgotten, so turning it on again starts anew. What nights read is kept. */
-export function noteSwitch(store: Pick<Store, "getMeta" | "updateMeta" | "now">, was: boolean): void {
+export function noteSwitch(store: Pick<Store, "getMeta" | "setMeta" | "updateMeta" | "metaWithPrefix" | "now">, was: boolean): void {
   if (holding(store) === was) return;
   const since = store.now() - HOLD_LIMITS.BEFORE_MS;
   store.updateMeta(CARDS_START_KEY, () => (was ? null : JSON.stringify({ since, looked: since })));
+  // Which older memories hold someone is chosen again, from what was told by now.
+  for (const key of store.metaWithPrefix(HOLD_PREFIX).keys()) {
+    const { keys: _chosen, ...r } = holdRecord(store, key.slice(HOLD_PREFIX.length));
+    saveHold(store, key.slice(HOLD_PREFIX.length), r);
+  }
 }
 
 /** One memory that holds someone. */
@@ -158,6 +170,34 @@ export class Holds {
     return this.look(id, false, true);
   }
 
+  /** Can a night read this and write from it, for them? */
+  private readable(row: MemoryRow, id: string, person: MemoryRow, names: ReadonlySet<string>): boolean {
+    return !isReaderHostRow(row) && row.body.length <= HOLD_LIMITS.READ_CHARS && !this.closed.has(row.id) && !this.checks.overtaken(row.id) && clearlyAbout(wordsOf(row), nameOf(person), aliasesOf(person)) && !this.givenAway(row.body, id, names);
+  }
+
+  /**
+   * THEIR NEWEST AND MOST FELT MEMORIES from before the switch, whatever their
+   * age: "she slipped away in the night" is in no list of words, and it is
+   * nearly always one of these. Only what a night can read, or be asked of.
+   */
+  keys(id: string): string[] {
+    const person = this.store.row(id);
+    if (person === undefined || id === OWNER_CARD_ID) return [];
+    const names = nameWords(person);
+    const old = this.store.memoriesFeltOf(id, startFrom(this.store));
+    const top = (list: typeof old): string[] => {
+      const out: string[] = [];
+      for (const m of list) {
+        if (out.length >= HOLD_LIMITS.KEYS) break;
+        const row = this.store.row(m.id);
+        if (row === undefined || !counts(row) || this.checks.gone(m.id)) continue;
+        if (this.checks.confided(m.id) ? mayTellOfLoss(wordsOf(row)) && !this.closed.has(m.id) : this.readable(row, id, person, names)) out.push(m.id);
+      }
+      return out;
+    };
+    return [...new Set([...top(old), ...top([...old].sort((a, b) => b.felt - a.felt || b.told - a.told))])];
+  }
+
   private look(id: string, one: boolean, secrets = false): News[] {
     const { store, checks } = this;
     const person = store.row(id);
@@ -165,8 +205,9 @@ export class Holds {
     const rec = holdRecord(store, id);
     const names = nameWords(person);
     const from = startFrom(store);
+    const keys = new Set(rec.keys ?? this.keys(id));
     // Read or answered for once, and worded anew since: news however old.
-    const known = (mid: string): boolean => rec.read[mid] !== undefined || rec.says[mid] !== undefined;
+    const known = (mid: string): boolean => keys.has(mid) || rec.read[mid] !== undefined || rec.says[mid] !== undefined;
     const out = new Map<string, News>();
     // Its own words, wide: "he" is them where they aren't named.
     const whom = { names, role: cardRecord(store, id).role?.is ?? null, owners: (this.owners ??= ownerWords(store)), before: nameOf(person) };
@@ -190,7 +231,7 @@ export class Holds {
       if (confided && said?.says === "something" && said.lost === false) return;
       const secret = confided && said === null && !mayBeLoss(row);
       if (secret && !secrets) return;
-      const plain = linked && said === null && !isReaderHostRow(row) && row.body.length <= HOLD_LIMITS.READ_CHARS && !this.closed.has(mid) && !checks.overtaken(mid) && !confided && clearlyAbout(wordsOf(row), nameOf(person), aliasesOf(person)) && !this.givenAway(row.body, id, names);
+      const plain = linked && said === null && !confided && this.readable(row, id, person, names);
       out.set(mid, { id: mid, row, plain, said, secret });
     };
     const linked = store.memoriesNamingAs(id);

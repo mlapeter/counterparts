@@ -610,6 +610,7 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
   // Only now is each memory looked at closely, for as many people as a night asks about.
   const newer = (a: string, b: string): number => (night.light.get(b)?.at ?? 0) - (night.light.get(a)?.at ?? 0) || (a < b ? -1 : 1);
   const tonight: { who: Known; unread: MemoryRow[]; seen: MemoryRow[]; first: MemoryRow[]; asks: readonly News[] }[] = [];
+  const keysOf = (id: string): ReadonlySet<string> => new Set(holds === null || carded.has(id) ? holdRecord(store, id).keys : holds.keys(id));
   for (const { who, unread, doubt, news, asks } of waiting) {
     if ((hold ? tonight.filter((p) => p.who.id !== OWNER_CARD_ID) : tonight).length >= T.PEOPLE) break;
     const usable = (ids: readonly string[]): MemoryRow[] => {
@@ -621,13 +622,14 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
       }
       return out;
     };
-    const fresh = usable([...unread].sort(newer));
+    const key = keysOf(who.id);
+    const fresh = usable([...unread].sort((a, b) => Number(key.has(b)) - Number(key.has(a)) || newer(a, b)));
     const mine = new Set(who.memories);
     const seen = usable(cardRecord(store, who.id).read.filter((id) => mine.has(id) && night.light.has(id)));
     if (!doubt && asks.length === 0 && (fresh.length === 0 || (fresh.length + seen.length < T.MIN_MEMORIES && !carded.has(who.id)))) continue;
     // With no card yet, what will hold them once there is one.
     const holds = new Set(news.filter((n) => n.plain).map((n) => n.id));
-    const first = !hold || who.id === OWNER_CARD_ID ? [] : fresh.filter((r) => (carded.has(who.id) ? holds.has(r.id) : (night.light.get(r.id)?.at ?? 0) > from));
+    const first = !hold || who.id === OWNER_CARD_ID ? [] : fresh.filter((r) => (carded.has(who.id) ? holds.has(r.id) : (night.light.get(r.id)?.at ?? 0) > from || key.has(r.id)));
     tonight.push({ who, unread: fresh, seen, first, asks });
   }
   // Whoever comes first is asked about first.
@@ -740,7 +742,9 @@ function noteStart(store: Store, night: Night): void {
     const r = holdRecord(store, id);
     const maybe = holds.unlinked(id, nameWords(store.row(id))).map((m) => m.id).filter((x) => r.says[x]?.says !== "nothing" || r.says[x]?.hash !== store.row(x)?.content_hash);
     const newest = maybe.sort((a, b) => (store.row(b)?.created_at ?? 0) - (store.row(a)?.created_at ?? 0) || (a < b ? -1 : 1)).slice(0, HOLD_LIMITS.MAYBE).sort();
-    if (JSON.stringify(newest) !== JSON.stringify(r.maybe)) saveHold(store, id, { ...r, maybe: newest });
+    // Chosen once: the same ones hold until they are read, whatever is felt or put away later.
+    const keys = r.keys ?? holds.keys(id);
+    if (JSON.stringify([newest, keys]) !== JSON.stringify([r.maybe, r.keys])) saveHold(store, id, { ...r, maybe: newest, keys });
   }
   store.setMeta(CARDS_START_KEY, JSON.stringify({ since, looked: night.at }));
 }

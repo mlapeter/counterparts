@@ -2,8 +2,9 @@
   default). With `counterparts person-cards-show named-and-start`, someone you've told of since a
   night last read about them isn't at the start of a chat until a night has. When you name them, their
   card comes with what you've told since, saying so when it wasn't you who said it, or is only a guess. If that can't
-  all be shown, or part of it is hearsay, a line says the card may not be current. What
-  you told more than a day before switching it on isn't waited for, except that anyone who may have died, whom you may have parted
+  all be shown, or part of it is hearsay, a line says the card may not be current.
+  After switching it on, someone appears once a night has read their newest and most strongly felt memories,
+  usually the first night; the rest isn't waited for. Anyone who may have died, whom you may have parted
   from, or whom you asked not to be reminded of stays out of sight until a night has judged it.
 - **One thing told in confidence no longer hides a person's whole card.** It's left out, with any fact that would
   give it away, and the rest shows. If it may be a death or a parting, the card still waits for a night.

@@ -1601,3 +1601,14 @@ longest once on. Intake, not retention.
   match work prompts, opened ~1% of the time).
 
 Test: `test/look-back.test.ts`.
+
+## Person cards: what holding on news doesn't catch (2026-12-28)
+
+Known, accepted for now, and only with `named-and-start` on:
+
+- A death or parting told more than a day before the switch, saved plainly, in soft words no list knows, with little
+  feeling, and not among that person's four newest. The card shows them as living until a night happens to read it.
+- A loss told in confidence in words neither list knows shows the card as it was until a night answers `lost`.
+- News left out because it hints at a confidence isn't mentioned, so a fact it makes untrue shows until a night takes it off.
+
+Tests: `test/person-cards-hold.test.ts`, `test/card-losses.test.ts`.

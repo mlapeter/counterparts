@@ -553,7 +553,7 @@ function heldBy(store: Counterpart["store"], id: string, name: string): string[]
   const asked = news.filter((n) => !n.plain && n.said?.says !== "something" && n.said?.says !== "lost");
   return [
     unread.length === news.length ? `${name} isn't at the start of a chat, and when you name them their card comes with what you've told me since, or, if that's too much to show, a line saying it may not be current:` : `${name} isn't at the start of a chat, and when you name them I only say that what I have may not be current:`,
-    ...(unread.length === 0 ? [] : [`  told since a night last read about them (${some(unread)}). A night's reading lifts it.`]),
+    ...(unread.length === 0 ? [] : [`  no night has read these yet (${some(unread)}). A night's reading lifts it.`]),
     ...(changed.length === 0 ? [] : [`  a night read that something changes their card, or may be a loss, in what can't be written there (${some(changed)}).`]),
     ...(asked.length === 0 ? [] : [`  told in confidence and maybe of a loss, or maybe of somebody else (${some(asked)}). A night that can be shown it may say it changes nothing; one too long, or from a closed folder, waits for you.`]),
     `  If nothing there changes their card: counterparts person-cards-show unhide ${id} --not-a-loss`,

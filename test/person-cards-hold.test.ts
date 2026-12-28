@@ -574,17 +574,23 @@ describe("who the night reads first", () => {
     }
   }, 120_000);
 
-  test("switched on over years of memories: whoever has a card is there at once; only what is told from the day before on is waited for", async () => {
+  test("switched on over years of memories: there after the first night, which reads the newest and most felt; the rest is not waited for", async () => {
     await family();
     expect(await cli("named")).toContain("named");
-    w.sql("update memories set created_at = created_at - 864000000, updated_at = updated_at - 864000000");
-    for (let i = 0; i < 9; i++) await remember(`Kitto and the ${["heron", "ladder", "kettle", "gate", "violin", "ferry", "lamp", "orchard", "bell"][i] as string}: ${`${["reeds", "rungs", "steam", "hinges", "strings", "ropes", "wicks", "pears", "chimes"][i] as string} again. `.repeat(230)}`);
-    w.sql("update memories set created_at = created_at - 864000000, updated_at = updated_at - 864000000 where body like 'Kitto and the %'");
+    const old = (days: number): void => w.sql(`update memories set created_at = created_at - ${days * 86_400_000}, updated_at = updated_at - ${days * 86_400_000}`);
+    old(10);
+    for (let i = 0; i < 40; i++) w.c.store.linkSubjects([{ memoryId: w.memory(`Kitto and the ${["heron", "ladder", "kettle", "gate"][i % 4] as string}, number ${i}: ${`${["reeds", "rungs", "steam", "hinges"][i % 4] as string} again. `.repeat(100)}`, { saidBy: "owner" }), subjectId: kittoId() }], "write");
+    old(10);
     const on = await cli("named-and-start");
     expect(on).toContain("Person cards here: named-and-start.");
-    expect(on).not.toContain("isn't at the start");
-    // Before any night has run.
-    expect(start()).toContain("Kitto: Plays loud brass");
+    expect(start()).not.toContain("Kitto");
+    let nights = 0;
+    while (!start().includes("Kitto: Plays loud brass") && nights < 4) {
+      await night(everyone());
+      nights += 1;
+    }
+    expect(nights).toBe(1);
+    expect(Object.keys(holdRecord(w.c.store, kittoId()).read).length).toBeLessThan(30);
     expect(say("Has Kitto eaten?")).toContain("Plays loud brass");
     await remember("The chair where Kitto sat is empty now.");
     expect(start()).not.toContain("Kitto");
@@ -593,6 +599,30 @@ describe("who the night reads first", () => {
     expect((await night(everyone())).read).toContain("The chair where Kitto sat is empty now.");
     expect(start()).toContain("Kitto: Plays loud brass");
   }, 120_000);
+  const kittoId = (): string => w.rows<{ id: string }>("select id from memories where type = 'schema' and title = 'Kitto'")[0]?.id as string;
+
+  for (const card of [true, false]) for (const back of [60, 600]) {
+    test(`a death told softly before the switch, strongly felt, ${back} mentions back, ${card ? "a card already there" : "no card yet"}: never shown as living before a night has read it`, async () => {
+      const kitto = card ? (await family()).kitto : w.person("Kitto");
+      if (card) await cli("named");
+      const death = await remember("Kitto slipped off quietly at dawn, and the house is so still.", { feelings: [{ emotion: "sad", strength: 0.95 }] });
+      const link = (id: string): void => void w.c.store.linkSubjects([{ memoryId: id, subjectId: kitto }], "write");
+      let src = "";
+      for (let i = 0; i < back; i++) link((src = w.memory(`Kitto and the ${["heron", "ladder", "kettle", "gate"][i % 4] as string}, number ${i}: ${["reeds", "rungs", "steam", "hinges"][i % 4] as string} by the ${["lock", "weir", "mill"][i % 3] as string}, a long while ago now.`, { saidBy: "owner" })));
+      w.sql("update memories set created_at = created_at - 8640000000, updated_at = updated_at - 8640000000 where type = 'memory'");
+      await cli("named-and-start");
+      expect(start()).not.toContain("Kitto");
+      // Named, never the card alone: with this beside it, or only the line.
+      if (card) expect(say("Has Kitto eaten?")).toMatch(/Kitto slipped off quietly at dawn|may not be current/u);
+      const first = await night((read) => {
+        const died = read.includes(`${death} `);
+        return { people: [entry(kitto, { ...(card ? {} : { facts: [{ text: "Plays loud brass at dusk.", from: [src] }] }), ...(died ? { ended: "died", endedFrom: [death] } : {}) })] };
+      });
+      expect(first.read).toContain("Kitto slipped off quietly at dawn");
+      expect(start()).not.toContain("Kitto");
+      expect(say("Has Kitto eaten?")).not.toMatch(/Kitto: Plays/u);
+    }, 120_000);
+  }
 
   test("told the evening before the switch, and no night has read it: held all the same", async () => {
     await family();
