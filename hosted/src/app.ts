@@ -596,6 +596,7 @@ export function createApp(opts: AppOptions): App {
   const pluginOffered = (personId: string): boolean => opts.hooksDoor === true && opts.hooksPluginDownload === true && cloudPluginPresent() && pluginFor(personId);
   // DEMO D2: the demo is made after the pages (it needs the delete path); the pages reach it through this.
   let demoRef: Demo | null = null;
+  const linkCounts = new LinkCounts({ accounts, ...(opts.now === undefined ? {} : { now: opts.now }), ours: (opts.ourAddresses ?? OUR_ADDRESSES).map(likeOf), onFailed: () => opts.onEvent?.("links.count.failed", "") });
   const pages = accountPages({
     accounts,
     mailer: opts.mailer,
@@ -615,7 +616,7 @@ export function createApp(opts: AppOptions): App {
     ...(backups === null ? {} : { onSignup: (_personId: string, storeId: string) => backups.ensureStore(storeId) }),
     // AL1: a new account may cross a spots threshold. Not awaited: an alert never delays a sign-up.
     ...(alerts === null ? {} : { onCreated: () => void alerts.check() }),
-    linkCounts: new LinkCounts({ accounts, ours: (opts.ourAddresses ?? OUR_ADDRESSES).map(likeOf), onFailed: () => opts.onEvent?.("links.count.failed", "") }),
+    linkCounts,
     // EM1: the welcome, once, after the sign-up's first sign-in. The send is not awaited; DIR3's one local read
     // first (`pages.ts#signIn`: is the pending sign-in a claude.ai connect?) is, so the page waits on that read only.
     ...(onboard === null ? {} : { onWelcome: (personId: string, how: { readonly claudeAiConnect: boolean }) => void onboard.welcome(personId, how) }),
@@ -688,6 +689,7 @@ export function createApp(opts: AppOptions): App {
     pages,
     pluginOffered,
     ...(opts.arrivalPage === undefined ? {} : { arrivalPage: opts.arrivalPage }),
+    arrivalCounts: linkCounts,
     storePath: join(opts.dataRoot, "control", "oauth.sqlite"),
     ...(opts.trustProxy === undefined ? {} : { trustProxy: opts.trustProxy }),
     ...(opts.cookieKeys === undefined ? {} : { cookieKeys: opts.cookieKeys }),

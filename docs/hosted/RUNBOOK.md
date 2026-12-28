@@ -305,8 +305,8 @@ who pressed Allow and closed the page after it without its button (their `oauth.
 
 **Two DIR1 switches, both off by default** (Railway variables; a redeploy picks them up, and unsetting one goes back):
 - `HOSTED_ARRIVAL_PAGE`: after Allow, a claude.ai connect from someone who hasn't finished setup (a site sign-up too, since 12-28)
-  sees "Two quick things so it works well" (the instructions with Copy, Always allow) and a "Done, take
-  me back to Claude" button, instead of going straight back. Three values: unset (or empty, or `off`) is off; `all` is
+  sees "Two quick things so it works well" (the instructions with Copy, Always allow) and a "Connect
+  and go back to Claude" button, always in view, instead of going straight back. Three values: unset (or empty, or `off`) is off; `all` is
   everyone; anything else is a comma-separated list of email globs, matched against the signed-in person's email at
   Allow (whole address, any case, `*` any run of characters, the style of `HOSTED_FUNNEL_OURS`), for example
   `*gauntlet3*` for a walk account alone. Turn it on for everyone only after a walk inside claude.ai's real connect

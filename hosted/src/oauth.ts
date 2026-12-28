@@ -39,6 +39,7 @@ import type { ConnectionView, Pages } from "./pages.js";
 import { OAUTH_EVENTS, OAUTH_KINDS } from "./errors.js";
 import { DECLINED_DESCRIPTION, ONLY_SCOPE_DESCRIPTION, RefusalLines, STUCK_DESCRIPTION, reasonOf } from "./oauth-refusals.js";
 import type { ClientType, Reason, Step } from "./oauth-refusals.js";
+import type { LinkCounts } from "./link-counts.js";
 import { saidAt, resourceMetadataUrl, resourceUrl } from "./server.js";
 import type { Authenticate, Caller, Route } from "./server.js";
 import { COPY_SCRIPT, RateLimit, clientIp, escapeHtml, page, pageCsp, pageHtml, parseCookies, readForm, redirect, sameOrigin } from "./web.js";
@@ -58,9 +59,11 @@ export const ARRIVAL_ONCE_SCRIPT = `(function(){var a=document.querySelector("a.
 /** DIR1: the page after Allow (`arrivalPage`). The steps themselves are the account page's (`pages.ts`). */
 export const ARRIVAL_WORDS = {
   heading: "Two quick things so it works well",
-  lead: "You're almost connected: the button at the bottom finishes it and takes you back to Claude. Copy the instructions now; the second step is done in claude.ai once you're back.",
+  lead: "Copy the instructions now if you can; the second step is done in claude.ai once you're back.",
   later: "Both stay on your account page too, until Claude first keeps something.",
-  button: "Done, take me back to Claude",
+  /** Over the button, which stays in view (12-28, ROADMAP): leaving without it is not connected, and it never waits for the steps. */
+  oneLeft: "One click left: this connects Claude.",
+  button: "Connect and go back to Claude",
   /** On the Allow page, when the page after it will show the steps, in place of DIR3's pointer or BACK1's line. */
   next: "After you click Allow, we'll show the two quick things left, then send you back to Claude.",
 } as const;
@@ -108,6 +111,8 @@ export interface OAuthOptions {
    * Allow page, the hand-back and the nudge are as before it.
    */
   readonly arrivalPage?: true | readonly string[];
+  /** Totals: how often that page is shown, and how often the connect then finishes (`link-counts.ts`). */
+  readonly arrivalCounts?: Pick<LinkCounts, "arrivalShown" | "arrivalFinished">;
 }
 
 /**
@@ -597,9 +602,11 @@ export function createOAuth(opts: OAuthOptions): OAuth {
   // Idempotent (`skipNudge` touches only a nudge not yet settled). Emitted inside the library: never throw.
   (provider.on as (name: string, listener: (ctx: unknown) => void) => unknown).call(provider, "grant.success", (ctx: unknown) => {
     try {
-      const oidc = (ctx as { oidc?: { params?: { grant_type?: unknown }; entities?: { AuthorizationCode?: { accountId?: unknown } } } }).oidc;
+      const oidc = (ctx as { oidc?: { params?: { grant_type?: unknown }; entities?: { AuthorizationCode?: { accountId?: unknown; grantId?: unknown } } } }).oidc;
       const accountId = oidc?.params?.grant_type === "authorization_code" ? oidc.entities?.AuthorizationCode?.accountId : undefined;
       if (typeof accountId === "string") accounts.skipNudge(accountId);
+      const grantId = typeof accountId === "string" ? oidc?.entities?.AuthorizationCode?.grantId : undefined;
+      if (typeof grantId === "string") opts.arrivalCounts?.arrivalFinished(grantId);
     } catch {
       /* a note, not a gate */
     }
@@ -838,7 +845,8 @@ ${step(1, CLAUDE_STEP_TITLES[2], CLAUDE_INSTRUCTIONS_STEP)}
 ${step(2, CLAUDE_STEP_TITLES[1], CLAUDE_PERMISSIONS_STEP)}
 </ol>
 <p class="muted">${escapeHtml(ARRIVAL_WORDS.later)}</p>
-<p><a class="cp-button cp-arrival-done" href="${escapeHtml(to)}">${escapeHtml(ARRIVAL_WORDS.button)}</a></p>
+<div class="cp-arrival-bar"><p>${escapeHtml(ARRIVAL_WORDS.oneLeft)}</p>
+<a class="cp-button cp-arrival-done" href="${escapeHtml(to)}">${escapeHtml(ARRIVAL_WORDS.button)}</a></div>
 <script nonce="${nonce}">${COPY_SCRIPT};${ARRIVAL_ONCE_SCRIPT}</script>`;
   };
 
@@ -1049,6 +1057,7 @@ ${comeBack}<button type="submit" name="decision" value="allow">Allow</button>
     // DIR1: not yet on the page after Allow, which can be closed before the connect finishes; the nudge's sweep checks
     // for a working connection then (`app.ts`, `connected`).
     if (!arrival) accounts.skipNudge(personId);
+    else opts.arrivalCounts?.arrivalShown(personId, grantId);
     await handBack(req, res, { login: { accountId: personId }, consent: { grantId } }, arrival ? arrivalPage : undefined);
   };
 

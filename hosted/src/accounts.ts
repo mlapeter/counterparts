@@ -1343,6 +1343,13 @@ export class Accounts {
     return { askedAt: row.asked_at, fresh: row.fresh === 1, ours: row.ours === 1, firstAsk: row.earlier === 0, firstUse: row.other_used === 0 };
   }
 
+  /** Is this person one of ours (an address matching `ours`, or a `kind`)? Compared in SQL, as `linkFacts` does. */
+  isOurs(personId: string, ours: readonly string[]): boolean {
+    const like = ["0", ...ours.map(() => "i.value LIKE ? ESCAPE '\\'")].join(" OR ");
+    const row = this.db.get<{ ours: number }>(`SELECT (p.kind IS NOT NULL OR EXISTS (SELECT 1 FROM identities i WHERE i.person_id = p.id AND i.kind = 'email' AND (${like}))) AS ours FROM people p WHERE p.id = ?`, ...ours, personId);
+    return row?.ours === 1;
+  }
+
   // ── other ways in (JS1, 2026-11-13) ───────────────────────────────────────
 
   /** The person who owns this identity (`kind`, `value`), or null. Any state: a deleted person has no identities left (`markDeleted`). */

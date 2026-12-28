@@ -29,6 +29,14 @@ import { utcDay } from "./accounts.js";
 
 export const LINK_POT = "sign-in";
 
+/**
+ * THE PAGE AFTER ALLOW (`oauth.ts#arrivalPage`): does its one more press lose people? Each time it is shown, and each time
+ * a connect it was shown for then finished, on the day it was shown. Someone who starts over is shown it twice. What ties a
+ * finish to its page is held in memory only, so one finished after a restart reads as not finished.
+ */
+export const ARRIVAL_COUNT = { shown: "after-allow:shown", finished: "after-allow:finished" } as const;
+const ARRIVALS_HELD = 1000;
+
 export type LinkWho = "new" | "known";
 
 /** Each count's name, after `new:` or `known:`, and when it goes up by one. All on the day the link was asked for. */
@@ -68,12 +76,16 @@ export class LinkCounts {
   private readonly accounts: Accounts;
   private readonly ours: readonly string[];
   private readonly onFailed: (() => void) | undefined;
+  private readonly now: () => number;
   private failed = false;
+  /** Connects shown the page after Allow and not finished yet: the grant, and the day. Never written down. */
+  private readonly arrivals = new Map<string, string>();
 
   /** `ours`: LIKE patterns (`funnel.ts#likeOf`). `onFailed` is told once per process. */
-  constructor(opts: { accounts: Accounts; ours: readonly string[]; onFailed?: () => void }) {
+  constructor(opts: { accounts: Accounts; ours: readonly string[]; now?: () => number; onFailed?: () => void }) {
     this.accounts = opts.accounts;
     this.ours = opts.ours;
+    this.now = opts.now ?? Date.now;
     this.onFailed = opts.onFailed;
   }
 
@@ -96,11 +108,39 @@ export class LinkCounts {
     this.count(linkId, (f) => (f.firstUse ? [how === "link" ? LINK_COUNT.usedLink : LINK_COUNT.usedCode, ...(connecting ? [LINK_COUNT.usedConnecting] : [])] : []));
   }
 
+  /** The page after Allow is about to be shown for this connect. */
+  arrivalShown(personId: string, grantId: string): void {
+    this.quietly(() => {
+      if (this.accounts.isOurs(personId, this.ours)) return;
+      const day = utcDay(this.now());
+      const oldest = this.arrivals.size >= ARRIVALS_HELD ? this.arrivals.keys().next().value : undefined;
+      if (oldest !== undefined) this.arrivals.delete(oldest);
+      this.arrivals.set(grantId, day);
+      this.accounts.dayCounts.add(LINK_POT, day, ARRIVAL_COUNT.shown);
+    });
+  }
+
+  /** A connect finished (its code was exchanged): counted when that page was shown for it, once. */
+  arrivalFinished(grantId: string): void {
+    this.quietly(() => {
+      const day = this.arrivals.get(grantId);
+      if (day === undefined) return;
+      this.arrivals.delete(grantId);
+      this.accounts.dayCounts.add(LINK_POT, day, ARRIVAL_COUNT.finished);
+    });
+  }
+
   private count(linkId: string, names: (f: LinkFacts) => readonly string[]): void {
-    try {
+    this.quietly(() => {
       const f = this.accounts.linkFacts(linkId, this.ours);
       if (f === null || f.ours) return;
       for (const name of names(f)) this.accounts.dayCounts.add(LINK_POT, utcDay(f.askedAt), `${f.fresh ? "new" : "known"}:${name}`);
+    });
+  }
+
+  private quietly(add: () => void): void {
+    try {
+      add();
     } catch {
       if (this.failed) return;
       this.failed = true;
@@ -138,6 +178,7 @@ export function renderLinkCounts(input: { readonly first: string | null; readonl
     const cells = [asked, used, asked === 0 ? "-" : `${String(Math.round((100 * used) / asked))}%`, sum(who, days, c.usedLink), sum(who, days, c.usedCode), sum(who, days, c.emails), sum(who, days, c.mailFailed)];
     return `  ${label.padEnd(12)}${cells.map((v) => String(v).padStart(9)).join("")}`;
   };
+  const page = (name: string): number => rows.filter((r) => window.includes(r.day) && r.name === name).reduce((a, r) => a + r.n, 0);
   const connecting = (who: LinkWho): string => `asked ${String(sum(who, window, c.askedConnecting))}, used ${String(sum(who, window, c.usedConnecting))}`;
   return [
     head,
@@ -150,6 +191,7 @@ export function renderLinkCounts(input: { readonly first: string | null; readonl
     "  people with an account already:",
     line("all", "known", window),
     `  of these, while connecting an AI: ${connecting("known")}`,
+    `  the page after Allow on claude.ai: shown ${String(page(ARRIVAL_COUNT.shown))} times, the connect then finished ${String(page(ARRIVAL_COUNT.finished))}`,
     "  (emails: every one sent, Send again included; failed: the mail service refused it. An email in spam, a bounce and a change of mind all read as asked and not used)",
   ];
 }

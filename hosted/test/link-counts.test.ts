@@ -14,7 +14,7 @@ import { openDb } from "../../src/core/store/db.js";
 import type { AppOptions } from "../src/app.js";
 import { demoCountsBlock } from "../src/demo-counts.js";
 import { likeOf, OUR_ADDRESSES } from "../src/funnel.js";
-import { LINK_POT, renderLinkCounts } from "../src/link-counts.js";
+import { ARRIVAL_COUNT, LINK_POT, LinkCounts, renderLinkCounts } from "../src/link-counts.js";
 import { eventLine } from "../src/main.js";
 import { MAIN, pressLink, tempRoot } from "./helpers.js";
 import { Browser, connect, csrfOf, rig, signInByLink } from "./oauth-rig.js";
@@ -190,5 +190,28 @@ describe("sign-in links asked for and used, by the day", () => {
     assert.match(old, /^  2031-01-20\s+0\s+0\s+-\s.*\(so far\)$/m);
     assert.match(old, /the last 14 days/);
     assert.equal(renderLinkCounts({ first: "2031-01-19", rows }, now).join("\n").match(/^  2031-01-\d\d /gm)!.length, 2);
+  });
+
+  test("the page after Allow: ours are left out, a finish needs its page, once, and goes on the page's day", async () => {
+    const x = await start();
+    const { accounts } = x.app;
+    const person = async (email: string): Promise<string> => {
+      await signInByLink(x, new Browser(x.origin), email, x.app.accounts.createInvite().code, "/account");
+      return accounts.personByIdentity("email", email)!;
+    };
+    const wren = await person("wren@example.com");
+    const ours = await person("walker@ours.example");
+    const c = new LinkCounts({ accounts, ours: [likeOf("*@ours.example")], now: () => at });
+    const day = utc(at);
+    c.arrivalShown(ours, "g-ours");
+    c.arrivalFinished("g-ours");
+    c.arrivalFinished("g-never-shown");
+    c.arrivalShown(wren, "g1");
+    at += DAY;
+    c.arrivalFinished("g1");
+    c.arrivalFinished("g1");
+    const page = Object.fromEntries(Object.entries(await counts(x)).filter(([k]) => k.includes("after-allow")));
+    assert.deepEqual(page, { [`${day} ${ARRIVAL_COUNT.shown}`]: 1, [`${day} ${ARRIVAL_COUNT.finished}`]: 1 });
+    assert.match(renderLinkCounts({ first: day, rows: accounts.dayCounts.since(LINK_POT, day) }, at).join("\n"), /page after Allow on claude\.ai: shown 1 times, the connect then finished 1/);
   });
 });
