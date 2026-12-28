@@ -49,6 +49,14 @@ const TURN =
   /\b(?:(?:bring|mention|talk|speak|hear|think|rais|remind|ask|show|tell|separat|divorc|broke|break|split|leav|mov|marriage|wedding|engagement|bur[iy]|lost|los[se]|griev|mourn|estrang|cremat|widow|kill|drown|murder)\p{L}*|rest in peace|keep|forget|enough|no more|limits|die[ds]?|dying|dead|death|deceased|passed|passing|suicide|life|funeral|wake|memorial|obituary|eulogy|ashes|grave\p{L}*|coffin|hospice|grief|make it|made it|save|gone|longer|late|heaven|left|dumped|walked|wants out|ended|over|parted|ex|cut|together|custody|affair|cheated)\b/iu;
 export const maySayTurn = (text: string): boolean => TURN.test(text);
 
+const GRAVE =
+  /\b(?:di(?:e|es|ed)|dying|dead|deaths?|deceased|fatal(?:ly| \p{L}*(?:crash|accident|illness|fall|stroke|attack))|passed (?:away|on|over|last|this|in|at|yesterday)|(?:his|her|their|'s) passing|funerals?|burials?|bur(?:y|ied|ying)|memorial|obituary|eulogy|ashes|graves?(?:side|yard|stone)?|coffin|hospice|morgue|mortuary|undertaker|coroner|autopsy|suicid\p{L}*|(?:killed|hanged|drowned|(?:was|been|got) shot)|took (?:his|her|their) (?:own )?life|overdos\p{L}*|od'd|cremat\p{L}*|mourn\p{L}*|grie(?:f|v\p{L}*)|widow\p{L}*|bereave\p{L}*|condolences?|heart (?:\p{L}+ )?(?:stopped|gave out|failed)|stopped breathing|switch(?:ed|ing) off the machines?|life support|(?:say|said|saying) goodbye|slipped away|(?:didn't|won't|not going to|not) (?:make it|wake up|come home|coming home|be coming back|coming back)|gone (?:for good|forever|now)|no longer (?:here|with us)|lost (?:him|her|them)|divorc\p{L}*|separat(?:ed|ing|ion)|split(?:ting)? up|br(?:oke|eak|eaking|oken) (?:up|it off)|(?:left|leaving|leaves|dumped|walked out on) (?:me|us|him|her)|mov(?:ed|ing) out|walked out|custody|affair|cheat(?:ed|ing)|estrange\p{L}*|cut (?:off|ties)|no contact|(?:the|her|his) ring off|call(?:ed|ing) (?:it )?off(?: the (?:wedding|engagement|marriage))?|(?:marriage|relationship|engagement|between (?:us|them)|it)(?: is|'s| was) over|back (?:to|at) (?:his|her|their) (?:mother|father|parents|mum|mom|dad)\p{L}*)\b/iu;
+/**
+ * MAY A CONFIDENCE TELL OF A LOSS, whoever's it is? Wider than `looksLikeLoss`, which hides a card outright: a word
+ * anywhere in it, of anyone. Wrong, it holds the card till a night has said; so only asked of what was told in confidence.
+ */
+export const mayTellOfLoss = (text: string): boolean => GRAVE.test(plain(text));
+
 // ── "don't bring them up again" ─────────────────────────────────────────────
 
 /** What may follow the name when nothing narrows the ask: "don't mention Sam at the party" is about the party. */

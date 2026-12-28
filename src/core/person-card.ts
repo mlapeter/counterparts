@@ -756,6 +756,28 @@ export function ownerCoreId(store: Pick<Store, "list" | "row">): string | null {
 }
 
 /**
+ * CONFIDED SINCE THE NIGHT LOOKED: "don't tell anyone about that" said this
+ * morning covers what the card has held for a week, and what was told since.
+ * `rows`: the memories it stands on; `text`: what it says.
+ */
+export function confidedSince(store: CardStore, personId: string, at: number, checks: CardChecks = new CardChecks(store)): (rows: readonly (MemoryRow | undefined)[], text: string) => boolean {
+  const since = new Confidences();
+  const asked = new Requests(store, ownerWords(store));
+  const names = personId === OWNER_CARD_ID ? new Set<string>() : nameWords(store.row(personId));
+  for (const m of store.memoryTextsSince(at)) {
+    if (!confidenceRow(m)) continue;
+    asked.add(m, 1);
+    if (checks.confided(m.id)) since.add({ id: m.id, text: wordsOf(m), at: 1, subjects: aboutWhom(store, m.id) });
+  }
+  return (rows, text) => {
+    if (asked.covering(rows, personId, 0).length > 0) return true;
+    if (since.all.length === 0) return false;
+    const words = tellingWords(text, names);
+    return since.givesAway(words, personId) || since.mayCover(words, personId, names, 0).length > 0;
+  };
+}
+
+/**
  * A PERSON'S CARD, ready to show: nothing corrected, deleted, archived or
  * confided is on it, nor anything a confidence told since the night looked
  * would give away. `personId` is the person's card row id, or `OWNER_CARD_ID`.
@@ -778,27 +800,13 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
     if (me === "out" || me === "waiting") return null;
     const checks = new CardChecks(store);
     const allow = opts.allow ?? ((): boolean => true);
-    // CONFIDED SINCE THE NIGHT LOOKED: "don't tell anyone about that" said this
-    // morning covers what the card has held for a week.
-    const since = new Confidences();
     const owners = ownerWords(store);
-    const asked = new Requests(store, owners);
     const known = personId === OWNER_CARD_ID ? new Set<string>() : nameWords(store.row(personId));
-    for (const m of store.memoryTextsSince(rec.checkedAt)) {
-      if (!confidenceRow(m)) continue;
-      asked.add(m, 1);
-      if (checks.confided(m.id)) since.add({ id: m.id, text: wordsOf(m), at: 1, subjects: aboutWhom(store, m.id) });
-    }
+    const covered = confidedSince(store, personId, rec.checkedAt, checks);
     const doubt = new Set(rec.doubt);
-    const names = known;
     const died = me === "died";
     const ended = me === "ended";
-    const givenAway = (id: string, text: string): boolean => {
-      if (asked.covering(standsOn(store, id), personId, 0).length > 0) return true;
-      if (since.all.length === 0) return false;
-      const words = tellingWords(text, names);
-      return since.givesAway(words, personId) || since.mayCover(words, personId, names, 0).length > 0;
-    };
+    const givenAway = (id: string, text: string): boolean => covered(standsOn(store, id), text);
     const facts: PersonCardFact[] = [];
     for (const id of rec.facts) {
       if (doubt.has(id) || checks.factBlocked(id, allow) !== null) continue;

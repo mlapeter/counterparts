@@ -10,6 +10,11 @@
  *     one of it can't be shown, or it is too much, one line says the card may
  *     not be current, and nothing else, the same whatever the reason.
  *
+ * A CONFIDENCE HOLDS NOBODY (Mike, 12-28): it is left out, and so is any fact that
+ * would give it away; the rest of the card shows. Unless it may tell of a death or
+ * a parting, or ask that they not be spoken of: by its words, or by a night's
+ * answer (`lost`). The night is asked of each. "Unclear" holds: it may be one.
+ *
  * ONLY WHAT WAS TOLD SINCE THE SWITCH, and the day before it (`startFrom`), is
  * waited for: a store with years in it would take the nights weeks to read. What
  * is older holds nobody by itself. A death, a parting or a request in it does,
@@ -22,8 +27,8 @@
  *
  * The record keeps ids, a hash of the words and the answer: never the words.
  */
-import { namesPerson } from "./card-words.js";
-import { CARDS_SHOW_KEY, CardChecks, OWNER_CARD_ID, cardPeople, cardRecord, clearlyAbout, confidenceRow, isCardFact, nameWords, quietPeople, standing } from "./person-card.js";
+import { looksLikeLoss, mayTellOfLoss, namesPerson, wayOut } from "./card-words.js";
+import { CARDS_SHOW_KEY, CardChecks, OWNER_CARD_ID, cardPeople, cardRecord, clearlyAbout, confidenceRow, isCardFact, nameWords, ownerWords, quietPeople, standing } from "./person-card.js";
 import type { Relation } from "./person-card.js";
 import { isReaderHostRow } from "./store/index.js";
 import type { MemoryRow, Store } from "./store/index.js";
@@ -44,7 +49,7 @@ export const HOLD_LIMITS = {
   BEFORE_MS: 86_400_000,
 } as const;
 
-export const SAYS = ["nothing", "something", "unclear"] as const;
+export const SAYS = ["nothing", "something", "lost", "unclear"] as const;
 export type Says = (typeof SAYS)[number];
 export interface Answered {
   readonly hash: string;
@@ -52,6 +57,8 @@ export interface Answered {
   readonly at: number;
   /** The night that said it; none when the owner did. */
   readonly run?: string;
+  /** "Something", by a night that could have said `lost`: older ones couldn't, so theirs may be a death. */
+  readonly lost?: false;
 }
 export interface HoldRecord {
   /** What a night read and answered for: each memory, with the words it had. */
@@ -110,6 +117,8 @@ export interface News {
   readonly plain: boolean;
   /** What a night said of it as it reads now; null: nothing yet. */
   readonly said: Answered | null;
+  /** Told in confidence, and no word of a loss in it: a night is asked, and it holds nobody. */
+  readonly secret: boolean;
 }
 
 type Told = ReturnType<Store["memoryTextsSince"]>[number];
@@ -121,6 +130,7 @@ export class Holds {
   private readonly closed: ReadonlySet<string>;
   private readonly givenAway: (text: string, person: string, names: ReadonlySet<string>) => boolean;
   private texts: readonly Told[] | null = null;
+  private owners: ReadonlySet<string> | null = null;
 
   constructor(store: Store, o: { readonly closed?: ReadonlySet<string>; readonly givenAway?: (text: string, person: string, names: ReadonlySet<string>) => boolean; readonly texts?: readonly Told[] } = {}) {
     this.store = store;
@@ -140,6 +150,15 @@ export class Holds {
 
   /** What holds this person, oldest first; `one`: any of it will do. */
   of(id: string, one = false): News[] {
+    return this.look(id, one).filter((n) => !n.secret);
+  }
+
+  /** The same, and the confidences a night is still to be asked of. */
+  toAnswer(id: string): News[] {
+    return this.look(id, false, true);
+  }
+
+  private look(id: string, one: boolean, secrets = false): News[] {
     const { store, checks } = this;
     const person = store.row(id);
     if (person === undefined || id === OWNER_CARD_ID) return [];
@@ -149,6 +168,9 @@ export class Holds {
     // Read or answered for once, and worded anew since: news however old.
     const known = (mid: string): boolean => rec.read[mid] !== undefined || rec.says[mid] !== undefined;
     const out = new Map<string, News>();
+    // Its own words, wide: "he" is them where they aren't named.
+    const whom = { names, role: cardRecord(store, id).role?.is ?? null, owners: (this.owners ??= ownerWords(store)), before: nameOf(person) };
+    const mayBeLoss = (row: MemoryRow): boolean => mayTellOfLoss(wordsOf(row)) || looksLikeLoss(wordsOf(row), whom) !== null || wayOut(wordsOf(row), whom)?.out === true;
     const add = (mid: string, linked: boolean): void => {
       if (out.has(mid)) return;
       const row = store.row(mid);
@@ -157,14 +179,19 @@ export class Holds {
       const s = rec.says[mid];
       const said = s !== undefined && s.hash === row.content_hash ? s : null;
       // Corrected since, and nothing said it changes the card: what stands now is the news, or was read.
-      if (said?.says !== "something") {
+      if (said?.says !== "something" && said?.says !== "lost") {
         const now = standing(store, mid);
         const by = now === mid ? undefined : store.row(now);
         if (by !== undefined && by.archived === 0 && counts(by) && !checks.gone(now)) return;
       }
       if (said?.says === "nothing" || (linked && said === null && rec.read[mid] === row.content_hash)) return;
-      const plain = linked && said === null && !isReaderHostRow(row) && row.body.length <= HOLD_LIMITS.READ_CHARS && !this.closed.has(mid) && !checks.overtaken(mid) && !checks.confided(mid) && clearlyAbout(wordsOf(row), nameOf(person), aliasesOf(person)) && !this.givenAway(row.body, id, names);
-      out.set(mid, { id: mid, row, plain, said });
+      const confided = checks.confided(mid);
+      // Of a confidence a night has said it is no loss: left out, like the rest of it.
+      if (confided && said?.says === "something" && said.lost === false) return;
+      const secret = confided && said === null && !mayBeLoss(row);
+      if (secret && !secrets) return;
+      const plain = linked && said === null && !isReaderHostRow(row) && row.body.length <= HOLD_LIMITS.READ_CHARS && !this.closed.has(mid) && !checks.overtaken(mid) && !confided && clearlyAbout(wordsOf(row), nameOf(person), aliasesOf(person)) && !this.givenAway(row.body, id, names);
+      out.set(mid, { id: mid, row, plain, said, secret });
     };
     const linked = store.memoriesNamingAs(id);
     const mine = new Set(linked.map((m) => m.id));
@@ -180,10 +207,10 @@ export class Holds {
       // Settled as it reads now: the row needn't be looked at.
       if (rec.says[m.id]?.hash === m.hash ? rec.says[m.id]?.says === "nothing" : m.archived === 0 && rec.read[m.id] === m.hash) continue;
       if (m.archived === 0) add(m.id, true);
-      else if (rec.says[m.id]?.hash === m.hash && m.superseded_by === null) {
+      else if (rec.says[m.id]?.hash === m.hash && rec.says[m.id]?.lost !== false && m.superseded_by === null) {
         // Faded, and a night had said it changes something: that doesn't fade with it.
         const row = store.row(m.id);
-        if (row !== undefined && row.archived_reason === "pruned" && counts(row) && !checks.gone(m.id)) out.set(m.id, { id: m.id, row, plain: false, said: rec.says[m.id] ?? null });
+        if (row !== undefined && row.archived_reason === "pruned" && counts(row) && !checks.gone(m.id)) out.set(m.id, { id: m.id, row, plain: false, said: rec.says[m.id] ?? null, secret: false });
       }
       else if (m.superseded_by !== null) {
         // Replaced by words that may not name them ("he ..."): those are about them all the same.

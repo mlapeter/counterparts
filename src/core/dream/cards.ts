@@ -588,7 +588,7 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
     const then = hold && who.id !== OWNER_CARD_ID ? holdRecord(store, who.id).read : null;
     const words = then === null ? null : new Map(store.memoriesNamingAs(who.id).map((m) => [m.id, m.hash]));
     const read = new Set(then === null ? r.read : Object.keys(then).filter((id) => then[id] === words?.get(id)));
-    const news = carded.has(who.id) ? (holds?.of(who.id) ?? []) : [];
+    const news = carded.has(who.id) ? (holds?.toAnswer(who.id) ?? []) : [];
     const asks = toAsk(news, who, night);
     const unread = who.memories.filter((id) => !read.has(id) && (night.light.get(id)?.chars ?? Infinity) <= T.MEMORY_CHARS);
     // Only one whose reason can be shown: what a closed folder holds would have them asked about every night.
@@ -603,7 +603,7 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
     const usual = (doubt ? 1_000 : 0) + recent * 3 + Math.min(unread.length, 30);
     const seat = seats.indexOf(who.id);
     // Held by what a night can settle. What was told longest ago holds nobody, so it is read when no one waits.
-    const waits = hold && carded.has(who.id) && (doubt || asks.length > 0 || news.some((n) => n.plain));
+    const waits = hold && carded.has(who.id) && (doubt || asks.some((n) => !n.secret) || news.some((n) => n.plain));
     waiting.push({ who, unread, doubt, news, asks, rank: who.id === OWNER_CARD_ID ? Infinity : waits ? (seat >= 0 ? 2_000_000 - seat : 1_000_000 + usual) : usual });
   }
   waiting.sort((a, b) => b.rank - a.rank || (a.who.id < b.who.id ? -1 : 1));
@@ -702,12 +702,12 @@ const SEATS = { PEOPLE: 5, RECENT_DAYS: 28 } as const;
 
 const holdsAt = (store: Store, night: Night): Holds => new Holds(store, { closed: night.closed, givenAway: (text, person, names) => night.givenAway(text, person, names) });
 
-/** What a night can be asked of someone: not answered for yet, or answered other than "nothing" and something newer told since. Those never answered first. */
+/** What a night can be asked of someone: not answered for yet, or answered other than "nothing" and something newer told since. What holds them first, then those never answered. */
 function toAsk(news: readonly News[], who: Known, night: Night): News[] {
   const told = (since: number): boolean => who.memories.some((id) => (night.light.get(id)?.at ?? 0) > since) || news.some((n) => (n.row.created_at ?? 0) > since);
   return news
     .filter((n) => !n.plain && night.listable(n.id) && wordsOf(n.row).length + 60 <= HOLD_LIMITS.ASK_CHARS && (n.said === null || told(n.said.at)))
-    .sort((a, b) => Number(a.said !== null) - Number(b.said !== null) || (b.row.created_at ?? 0) - (a.row.created_at ?? 0));
+    .sort((a, b) => Number(a.secret) - Number(b.secret) || Number(a.said !== null) - Number(b.said !== null) || (b.row.created_at ?? 0) - (a.row.created_at ?? 0));
 }
 
 /** As many of those as fit, one for each person in turn. */
@@ -1460,7 +1460,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
       const x = typeof c["id"] === "string" ? c["id"].trim() : "";
       const hash = Object.hasOwn(shown.asks ?? {}, x) ? shown.asks?.[x] : undefined;
       if (hash === undefined || !(SAYS as readonly unknown[]).includes(c["says"])) refused.push(`${id}: changes ${x.length === 0 ? "(no id)" : x}: ${hash === undefined ? "not asked of this person" : `says is ${SAYS.join(", ")}`}`);
-      else says24[x] = { hash, says: c["says"] as Says, at: store.now(), run: opts.run };
+      else says24[x] = { hash, says: c["says"] as Says, at: store.now(), run: opts.run, ...(c["says"] === "something" ? { lost: false as const } : {}) };
     }
     held24[id] = { read: read24, says: says24, was: Object.fromEntries(Object.keys(says24).map((x) => [x, before24.says[x] ?? null])) };
     // What has been erased since leaves no hash behind.
@@ -1526,7 +1526,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
 
 /** How the questions came out, for the first real nights to be counted by. */
 function tally(ask: AskRecord, held: CardsNight["held"]): Record<Says | "unanswered", number> {
-  const out = { nothing: 0, something: 0, unclear: 0, unanswered: 0 };
+  const out = { nothing: 0, something: 0, lost: 0, unclear: 0, unanswered: 0 };
   for (const [id, p] of Object.entries(ask.people)) for (const x of Object.keys(p.asks ?? {})) out[held?.[id]?.says[x]?.says ?? "unanswered"] += 1;
   return out;
 }
@@ -1812,7 +1812,7 @@ export function cardsPrompt(input: { readonly session: string; readonly ownerNam
     "     - `keep`: the ids marked IN DOUBT that the confidences and requests named beside them don't cover. Read those first. Any you leave out come off. If you are unsure, leave it out.",
     ...(input.hold === true
       ? [
-          `     - \`changes\`: for each line under DOES IT CHANGE THIS CARD?, {"id", "says"}: "nothing" if every line on the card is as true after it, and what someone would do or say about this person because of the card is as right; "something" if any of it isn't (they have died, parted, moved, fallen ill, stopped or started something the card speaks of); "unclear" if you can't tell, or can't tell whether it is about them. Judge it against each fact in turn. Answer every one, and use none of its words anywhere.`,
+          `     - \`changes\`: for each line under DOES IT CHANGE THIS CARD?, {"id", "says"}: "nothing" if every line on the card is as true after it, and what someone would do or say about this person because of the card is as right; "lost" if it may tell that they have died, that it has ended between them and ${who}, or that ${who} doesn't want to be reminded of them, however it is put; "something" if it is none of those and any of the card isn't true after it (they have moved, fallen ill, stopped or started something the card speaks of): then take each fact it makes untrue off with \`noLonger\`; "unclear" if you can't tell whether it is about them, or whether it is a loss. Judge it against each fact in turn. Answer every one, and use none of its words anywhere.`,
           "       Give every person here an entry, also one with nothing new to write: their card isn't shown until you have. If a memory you read makes a fact untrue, say so with `noLonger` or `replaces`.",
         ]
       : []),

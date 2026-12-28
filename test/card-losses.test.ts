@@ -6,7 +6,7 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import { livesOn, plainLoss, looksLikeLoss, mayMean, maySayTurn, wayOut } from "../src/core/card-words.js";
+import { livesOn, plainLoss, looksLikeLoss, mayMean, maySayTurn, mayTellOfLoss, wayOut } from "../src/core/card-words.js";
 import type { Whom } from "../src/core/card-words.js";
 
 const kitto: Whom = { names: ["kitto"], role: "child", owners: ["signe"] };
@@ -140,6 +140,15 @@ for (const [name, table, hides] of [["a death hides", DIED, true], ["an ending h
     expect(table.flatMap(([who, list]) => list.filter((t) => (how(who, t) !== null) !== hides))).toEqual([]);
   });
 }
+
+/** Told in confidence, a loss still holds the card: by the words above, or a wider list asked only of confidences (`person-hold.ts`). */
+test("in confidence: every death and ending above holds, and an ordinary secret doesn't", () => {
+  const holds = (who: Whom, t: string): boolean => mayTellOfLoss(t) || looksLikeLoss(t, { ...who, before: who.before ?? [...who.names][0] ?? null }) !== null;
+  const missed = [...DIED, ...ENDED].flatMap(([who, list]) => list.map((t) => [who, `Between us, and don't tell anyone: ${t}`] as const)).filter(([who, t]) => !holds(who, t)).map(([, t]) => t);
+  expect(missed).toEqual([]);
+  for (const t of ["Oda's heart stopped.", "We had to say goodbye to Oda.", "We switched off the machines. Oda was so small.", "Oda OD'd.", "Oda's gone back to her mother's, and she took the ring off.", "He slipped away in the night."]) expect([t, holds(oda, `Don't tell anyone, but ${t}`)]).toEqual([t, true]);
+  for (const t of ["Kitto failed the harbour exam.", "Kitto gave the tuba to the ferryman.", "Kitto is looking for another job.", "Kitto has debts, and owes the baker.", "We're planning a party for Kitto on Friday.", "Kitto is seeing a doctor about his knee."]) expect([t, holds(kitto, `Between us, and don't tell anyone: ${t}`)]).toEqual([t, false]);
+});
 
 describe("asked to be left out", () => {
   const way = (who: Whom, t: string): string => {
