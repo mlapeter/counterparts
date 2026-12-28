@@ -26,8 +26,9 @@
  *   - store opened, no AI: `stores.opened_at` (the store's files were made once: a first chat, a download
  *     from the account page, a restore; a look at the account page or the dashboard makes none);
  *   - signed up only: a `people` row and nothing after.
- * A link asked for and never clicked is not counted: `login_links` rows are erased a day after they
- * expire, so it can't be told by week, and the output says so.
+ * A link asked for and never used is in none of them (there is no person, and `login_links` rows are erased a day after
+ * they expire). Under the tables, the last 14 days' totals of sign-in emails asked for and used say how many there are,
+ * new people first: `link-counts.ts`, day totals kept since that began, tied to no one and to no row above.
  *
  * WHICH AI, for the connected and the used: from each person's grants and `oauth.allowed` events, the
  * client id, named in fixed words: claude.ai, Claude Code, ChatGPT (`KNOWN_CLIENTS`, exact CIMD URLs),
@@ -54,6 +55,8 @@ import { existsSync } from "node:fs";
 
 import { isLocked } from "../../src/core/store/db.js";
 import { utcDay } from "./accounts.js";
+import { LINK_DAYS, LINK_POT, renderLinkCounts } from "./link-counts.js";
+import type { LinkCountRow } from "./link-counts.js";
 import { isGeminiRelay, KNOWN_CLIENTS } from "./oauth.js";
 import { BUSY_WAIT_MS, openReadOnly, weekLabel, weekStart } from "./signups.js";
 import type { ReadOnlyDb } from "./signups.js";
@@ -108,6 +111,8 @@ export interface FunnelInput {
   readonly deleted: number;
   /** oauth.sqlite wasn't there: connections were read from account events only. */
   readonly noOauthDb: boolean;
+  /** The daily totals of sign-in links (`link-counts.ts`): the first day counted, and the last days' rows. Absent: none yet. */
+  readonly links?: { readonly first: string | null; readonly rows: readonly LinkCountRow[] };
 }
 
 const pad = (s: string, n: number): string => s.padStart(n);
@@ -123,7 +128,7 @@ export function renderFunnel(input: FunnelInput, now: number): string {
   }
   lines.push(`counted: ${String(people.length)} (accounts that exist now, a pending delete included)`);
   lines.push(`deleted: ${String(input.deleted)} (accounts deleted since; their records are wiped, so they are neither staged nor checked against the exclusions)`);
-  lines.push("not counted: a link asked for and never clicked (links are erased a day after they expire, so it can't be told by week)");
+  lines.push("not in these tables: a link asked for and never used (no account was made); the daily totals at the end count those");
   if (input.noOauthDb) lines.push("note: there is no control/oauth.sqlite; connections were read from account events only");
   lines.push("");
   lines.push("deepest stage reached, per sign-up week:");
@@ -162,6 +167,8 @@ export function renderFunnel(input: FunnelInput, now: number): string {
     const reached = (stages: readonly Stage[]): number => g.filter((p) => stages.includes(p.stage)).length;
     lines.push(`  ${SOURCE_LABEL[src].padEnd(12)}${[g.length, reached(["connected", "used", "used7d"]), reached(["used", "used7d"]), reached(["used7d"])].map((n) => pad(String(n), 11)).join("")}  ${SOURCE_WORDS[src]}`);
   }
+  lines.push("");
+  lines.push(...renderLinkCounts(input.links ?? { first: null, rows: [] }, now));
   return lines.join("\n");
 }
 
@@ -257,7 +264,13 @@ export function funnelCommand(
         )
         .all(...likes) as PersonRow[];
       const allowed = db.prepare("SELECT person_id, detail, at FROM audit WHERE action = 'oauth.allowed' AND person_id IS NOT NULL ORDER BY at").all() as { person_id: string; detail: string | null; at: number }[];
-      return { people, allowed };
+      // The links' daily totals. A volume from before any day count has no such table.
+      const counted = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'day_counts'").all() as unknown[]).length > 0;
+      const links = {
+        first: counted ? ((db.prepare("SELECT min(day) AS first FROM day_counts WHERE pot = ?").all(LINK_POT) as { first: string | null }[])[0]?.first ?? null) : null,
+        rows: counted ? (db.prepare("SELECT day, name, n FROM day_counts WHERE pot = ? AND day >= ?").all(LINK_POT, utcDay(now - (LINK_DAYS - 1) * DAY_MS)) as LinkCountRow[]) : [],
+      };
+      return { people, allowed, links };
     })!;
     const oauth = readFile(paths.oauth, "control/oauth.sqlite", true, (db) => {
       const grants = db.prepare("SELECT account_id, json_extract(payload, '$.clientId') AS client_id FROM oidc WHERE model = 'Grant' AND account_id IS NOT NULL").all() as { account_id: string; client_id: string | null }[];
@@ -309,7 +322,7 @@ export function funnelCommand(
       const source: Source = p.landed === 1 ? "site" : !connectFirst ? "none" : first.client !== null && aiOf(first.client, oauth?.clients.get(first.client)) === "claude.ai" ? "connectClaudeAi" : "connectOther";
       people.push({ week: weekStart(p.created_at), stage, cameBack: p.last_seen_on !== null && p.last_seen_on > utcDay(p.created_at), ais: AIS.filter((a) => ais.includes(a)), source });
     }
-    return { text: renderFunnel({ people, excluded: opts.includeOurs === true ? null : excluded, extraPatterns: patterns.extra, deleted, noOauthDb: oauth === null }, now) };
+    return { text: renderFunnel({ people, excluded: opts.includeOurs === true ? null : excluded, extraPatterns: patterns.extra, deleted, noOauthDb: oauth === null, links: control.links }, now) };
   } catch (err) {
     if (err instanceof Refused) return { refusal: err.message };
     return { refusal: refusals("control").unreadable };
