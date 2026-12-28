@@ -200,7 +200,7 @@ describe("FUN1: main.ts funnel on a volume seeded through createApp", () => {
     assert.match(text, /^excluded: 5 \(our own, test and reviewer accounts; built-in patterns and 1 from HOSTED_FUNNEL_OURS\)$/m);
     assert.match(text, /^counted: 9 /m);
     assert.match(text, /^deleted: 1 /m);
-    assert.match(text, /^not counted: a link asked for and never clicked/m);
+    assert.match(text, /^not in these tables: a link asked for and never used/m);
 
     // signed up, opened, connected, used, used 7d, total
     assert.deepEqual(weekRow(text, weekLabel(weekStart(midWeekAgo(2)))), [1, 0, 0, 1, 1, 3]);
@@ -275,5 +275,6 @@ describe("FUN1: the pieces", () => {
     const text = renderFunnel({ people: [], excluded: 0, extraPatterns: 0, deleted: 0, noOauthDb: true }, Date.now());
     assert.match(text, /^  all\s+0\s+0\s+0\s+0\s+0\s+0$/m);
     assert.match(text, /^note: there is no control\/oauth\.sqlite/m);
+    assert.match(text, /^sign-in emails asked for, and used .*\n  nothing counted yet$/m);
   });
 });

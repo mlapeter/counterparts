@@ -42,6 +42,7 @@ import { HOOKS_KEYS_MAX, HOOKS_KEY_LABEL_MAX } from "./hooks-keys.js";
 import type { HooksKeyView, IssueResult } from "./hooks-keys.js";
 import type { Mailer } from "./egress.js";
 import { signInMail } from "./email.js";
+import type { LinkCounts } from "./link-counts.js";
 import { QUOTA_CONTACT } from "./limits.js";
 import { DEMO_KEEP_LOGIN_WORDS, DEMO_KEEP_MAIL_WORDS, DEMO_KEEP_SENT_WORDS, DEMO_KEEP_WORDS } from "./demo.js";
 import type { KeepOutcome } from "./demo.js";
@@ -88,6 +89,8 @@ export interface PagesOptions {
   readonly onSignup?: (personId: string, storeId: string) => Promise<void>;
   /** A sign-up made a person (AL1: the spots alert's check). Not awaited; a throw is swallowed. */
   readonly onCreated?: (personId: string) => void;
+  /** The daily totals of links asked for and used (`link-counts.ts`). None of it throws or changes an answer. */
+  readonly linkCounts?: Pick<LinkCounts, "asked" | "mailFailed" | "used">;
   /**
    * DEMO D2, "KEEP THIS ONE": the /try/ demo's side of a sign-up (`demo.ts`). This sign-in page is the way in, as it
    * is for everyone; the demo only ties a link it sends to the visitor who asked to keep their demo, and moves that
@@ -1514,6 +1517,7 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
         void opts.mailer
           .send({ to: asked.to, ...signInMail({ signUp: asked.signUp, link, code: asked.code, minutes, connecting: next.startsWith("/oauth/"), ...(keepFor === null ? {} : { note: DEMO_KEEP_MAIL_WORDS }) }) })
           .catch(() => {
+            opts.linkCounts?.mailFailed(asked.linkId);
             // The page says the same thing either way; the failure is the operator's to see.
             try {
               opts.accounts.audit(null, null, "mail.failed", null);
@@ -1521,6 +1525,8 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
               /* a late failure on a closed or busy database is not an unhandled rejection */
             }
           });
+        // Counted once this answer is out (`LinkCounts#asked`), so it can't be read from the answer's time.
+        opts.linkCounts?.asked(asked.linkId, next.startsWith("/oauth/"));
       }
       // The box carries the address as typed and normalized, sent or not (a refused ask's box can never sign in).
       const box = { browser: browser!, email: email.slice(0, 320), next, from, invite: form.get("invite") ?? "" };
@@ -1557,6 +1563,7 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
         sentPage(res, wrongLead(email), { browser: browser!, email, next }, 400);
         return true;
       }
+      opts.linkCounts?.used(used.linkId, "code", next.startsWith("/oauth/"));
       if (next.startsWith("/oauth/allow/")) opts.onConnectCodeUsed?.(next.slice("/oauth/allow/".length));
       await signIn(req, res, used, next);
       return true;
@@ -1649,6 +1656,7 @@ ${switching}${form}`,
         message(res, 400, "That link can't be used", "It has expired, was already used, or isn't one of ours. Ask for a new one.", { href: "/login", text: "Ask for a new link" });
         return true;
       }
+      opts.linkCounts?.used(used.linkId, "link", next.startsWith("/oauth/"));
       await signIn(req, res, used, next);
       return true;
     }

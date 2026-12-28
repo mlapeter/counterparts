@@ -339,6 +339,11 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     same read-only open, fixed refusals) and opens no person's store. Our own, test and reviewer accounts are left
     out as one count: `OUR_ADDRESSES` plus `HOSTED_FUNNEL_OURS` (comma-separated globs), matched in SQL, so no
     address reaches the process.
+    Under its tables, the last 14 UTC days of sign-in emails asked for against links used, new people first
+    (`src/link-counts.ts`, 12-28): day totals in `day_counts`, pot `sign-in`, on the day the link was ASKED FOR, one
+    address once a day, by link or by code. Counted by the sign-in page as it happens, an ask only after the answer is
+    out (its time must not say whether a link was sent, §12); a count that fails is swallowed and said once
+    (`links.count.failed`). Our own addresses and reviewers are not counted at all. Test: `link-counts.test.ts`.
 
     `mail [--include-ours]` (`src/mail.ts`, MAIL1) is the same read-only open (`funnel.ts#readFile`) over the same two
     files: per account not ours, the address masked in-process (`m***@host`; the only command here that reads an
@@ -873,6 +878,10 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       (§40), beside the day of its last chat (§37).
     - When the sign-up link carried them: a short campaign tag, the referring site's address (its origin only, such
       as `https://www.reddit.com`: no page or search terms) and the path of the counterparts.ai page it landed on.
+    - Per day, how many sign-in emails were asked for, how many the mail service refused, and how many links and codes
+      were used, for addresses with an account and without one: totals only, no address, hash or id, kept with no end
+      (12-28). The site's list of what hosted counts ("accounts, how many are used and active, and where sign-ups came
+      from") should gain it.
     - No full URL, query string, IP or device is kept for this. They live with the account, are read only as counts
       by the operator (§40), and are erased with the account (§31c); a login link's copy goes with the link (a day
       past its expiry, or at the erase).
