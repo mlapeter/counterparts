@@ -107,7 +107,7 @@ async function family(): Promise<{ kitto: string; odalind: string; src: string }
       entry(odalind, { facts: [{ text: "Goes boating with Kitto at weekends.", from: [row] }, { text: "Makes loaves for sailors.", from: [row] }] }),
     ],
   }));
-  expect(cardsStart(w.c.store).ready).toBeDefined();
+  expect(cardsStart(w.c.store).since).toBeDefined();
   return { kitto, odalind, src };
 }
 
@@ -269,6 +269,9 @@ describe("told of since a night read them", () => {
       ["Kitto would probably enjoy a trip to the lighthouse.", "inferred", null],
       ["Kitto looks depressed to me these days.", "self", null],
       ["Odalind told me Kitto has cancer.", "owner", null],
+      ["Odalind tells me Kitto has cancer.", "owner", null],
+      ["Odalind mentions Kitto is depressed again.", "owner", null],
+      ["Kitto tells me he has asthma.", "owner", ""],
       ["My sister said Kitto has epilepsy.", "owner", null],
       ["I was told Kitto is in rehab.", "owner", null],
       ["Apparently Kitto is moving to the coast.", "owner", null],
@@ -500,26 +503,67 @@ describe("who the night reads first", () => {
     }
   }, 120_000);
 
-  test("what was told before the switch is read first: until then only the owner's is at the start, and naming is as `named` is", async () => {
-    const { kitto } = await family();
-    w.c.store.setMeta(CARDS_SHOW_KEY, "named");
+  test("switched on over years of memories: whoever has a card is there at once; only what is told from the day before on is waited for", async () => {
+    await family();
+    expect(await cli("named")).toContain("named");
+    w.sql("update memories set created_at = created_at - 864000000, updated_at = updated_at - 864000000");
     for (let i = 0; i < 9; i++) await remember(`Kitto and the ${["heron", "ladder", "kettle", "gate", "violin", "ferry", "lamp", "orchard", "bell"][i] as string}: ${`${["reeds", "rungs", "steam", "hinges", "strings", "ropes", "wicks", "pears", "chimes"][i] as string} again. `.repeat(230)}`);
-    w.card(OWNER_CARD_ID, { facts: [{ text: "Swims before breakfast.", source: "In the lake again at six, cold as iron, and then porridge." }] });
-    w.c.store.updateMeta("people.cards.start", () => null);
-    w.c.store.setMeta(CARDS_SHOW_KEY, "named-and-start");
-    expect(await cli()).toContain("Nobody but you is at the start of a chat yet");
-    let nights = 0;
-    while (cardsStart(w.c.store).ready === undefined && nights < 6) {
-      expect(start()).toContain("Swims before breakfast.");
-      expect(start()).not.toContain("Kitto");
-      expect(say("Has Kitto eaten?")).toContain("Plays loud brass");
-      await night(everyone());
-      nights += 1;
-    }
-    expect(nights).toBeGreaterThan(1);
-    expect(nights).toBeLessThan(6);
+    w.sql("update memories set created_at = created_at - 864000000, updated_at = updated_at - 864000000 where body like 'Kitto and the %'");
+    const on = await cli("named-and-start");
+    expect(on).toContain("Person cards here: named-and-start.");
+    expect(on).not.toContain("isn't at the start");
+    // Before any night has run.
     expect(start()).toContain("Kitto: Plays loud brass");
-    expect(kitto).toBeDefined();
+    expect(say("Has Kitto eaten?")).toContain("Plays loud brass");
+    await remember("The chair where Kitto sat is empty now.");
+    expect(start()).not.toContain("Kitto");
+    expect(say("Has Kitto eaten?")).toContain(TOLD_SINCE);
+    // Read at once, before the pile of what is older.
+    expect((await night(everyone())).read).toContain("The chair where Kitto sat is empty now.");
+    expect(start()).toContain("Kitto: Plays loud brass");
+  }, 120_000);
+
+  test("told the evening before the switch, and no night has read it: held all the same", async () => {
+    await family();
+    await cli("named");
+    await remember("The chair where Kitto sat is empty now.");
+    await cli("named-and-start");
+    expect(start()).not.toContain("Kitto");
+    expect(say("Has Kitto eaten?")).toContain("The chair where Kitto sat is empty now.");
+  }, 120_000);
+
+  for (const [what, told] of [
+    ["a death", "Kitto died in the spring, at home."],
+    ["a death told in confidence", "Between us, and don't tell anyone: Kitto died in the spring."],
+    ["a parting", "Kitto and I are estranged; it is over between us."],
+    ["a request", "Please don't bring Kitto up again."],
+  ] as const) {
+    test(`${what} from long before the switch, which no night has judged: never at the start`, async () => {
+      const kitto = w.person("Kitto");
+      const old = await remember(told);
+      const src = await remember("Kitto practises the tuba each evening.");
+      await remember("Kitto grew up on a barge by the lock.");
+      w.sql("update memories set created_at = created_at - 8640000000, updated_at = updated_at - 8640000000 where type = 'memory'");
+      await cli("named-and-start");
+      // A night that is shown him and says nothing of it.
+      await night(only(kitto, { facts: [{ text: "Plays loud brass at dusk.", from: [src] }] }));
+      expect(start()).not.toContain("Kitto");
+      expect(say("Has Kitto eaten?")).not.toContain("loud brass");
+      expect(w.c.store.row(old)).toBeDefined();
+    }, 120_000);
+  }
+
+  test("told after the first night with the start on: said beside the card, not kept until older memories are read", async () => {
+    const kitto = w.person("Kitto");
+    const src = await remember("Kitto practises the tuba each evening.");
+    await remember("Kitto grew up on a barge by the lock.");
+    await cli("named-and-start");
+    await night(only(kitto, { facts: [{ text: "Plays loud brass at dusk.", from: [src] }] }));
+    await remember("Kitto slipped away in the night.");
+    const named = say("Has Kitto eaten?");
+    expect(named).toContain(`${TOLD_SINCE}\n`);
+    expect(named).toContain("Kitto slipped away in the night.");
+    expect(start()).not.toContain("Kitto");
   }, 120_000);
 });
 

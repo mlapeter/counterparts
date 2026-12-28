@@ -133,11 +133,12 @@ export function memoriesNaming(store: Store, subjectId: string, opts: { archived
     .map((r) => r.memory_id);
 }
 
-/** The same, archived ones too, each with a hash of its words as they stand: what tells whether a night read it as it reads now. */
-export function memoriesNamingAs(store: Store, subjectId: string): { id: string; hash: string; archived: number; superseded_by: string | null }[] {
+/** The same, archived ones too, each with when it was told or last changed and a hash of its words as they stand: what tells whether a night read it as it reads now. */
+export function memoriesNamingAs(store: Store, subjectId: string): { id: string; hash: string; archived: number; superseded_by: string | null; at: number }[] {
   if (!store["hasTable"]("memory_subjects")) return [];
-  return store["ops"].all<{ id: string; hash: string; archived: number; superseded_by: string | null }>(
-    `SELECT m.id AS id, m.content_hash AS hash, m.archived AS archived, m.superseded_by AS superseded_by
+  return store["ops"].all<{ id: string; hash: string; archived: number; superseded_by: string | null; at: number }>(
+    `SELECT m.id AS id, m.content_hash AS hash, m.archived AS archived, m.superseded_by AS superseded_by,
+            MAX(COALESCE(m.created_at, 0), COALESCE(m.updated_at, 0)) AS at
          FROM memory_subjects s JOIN memories m ON m.id = s.memory_id
         WHERE s.subject_id = ? AND m.type = 'memory' ORDER BY m.id`,
     subjectId,

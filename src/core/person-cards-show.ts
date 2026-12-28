@@ -36,7 +36,7 @@ import { CARD_KIND } from "./recall/session.js";
 import { saidByOf } from "./store/index.js";
 import type { MemoryRow, Store } from "./store/index.js";
 import { stemTerm } from "./store/stem.js";
-import { Holds, cardsStart, holding } from "./person-hold.js";
+import { Holds, holding } from "./person-hold.js";
 import type { News } from "./person-hold.js";
 import type { StartCardsShown } from "./person-cards-start.js";
 import { isKnownSession } from "./types.js";
@@ -325,7 +325,7 @@ export function namedCards(cp: Counterpart, input: NamedCardsInput): string {
     const picked: Picked[] = [];
     let had = false;
     let quiet: QuietPeople | undefined;
-    const holds = holding(cp.store) && cardsStart(cp.store).ready !== undefined ? new Holds(cp.store) : null;
+    const holds = holding(cp.store) ? new Holds(cp.store) : null;
     for (const p of people) {
       if (picked.length >= CARD_LIMITS.NAMED_PEOPLE) break;
       const was = before.get(p.id);

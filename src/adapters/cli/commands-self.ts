@@ -24,7 +24,7 @@ import { chaseWriteAheadLog } from "./removal.js";
 import { settleListLines } from "./settle.js";
 import { reoweCommand, catchUpCommand } from "./catch-up.js";
 import { cardPeople, cardRecord, cardsWriting, clearLoss, ownerCoreId, quietPeople, readPersonCard, setCardsWriting, setOut } from "../../core/person-card.js";
-import { Holds, cardsStart, holding, liftHold } from "../../core/person-hold.js";
+import { Holds, holding, liftHold, noteSwitch } from "../../core/person-hold.js";
 import type { Quiet } from "../../core/person-card.js";
 import { DREAMING_SETTINGS, NIGHT_RUN_FINISHES, cardsNightLines, cardsUndoneLine, forgetCards, undoCardsNight, undoTagNight } from "../../core/dream/index.js";
 import { EXIT, openCounterpart, openRefusalLine, hostConfigFor } from "./commands-shared.js";
@@ -619,13 +619,16 @@ export function personCardsShowCommand(dir: string, io: Io, parsed: Parsed, obse
   }
   const counterpart = openCounterpart(dir, word === undefined || observer);
   try {
-    if (word !== undefined) counterpart.store.setMeta(CARDS_SHOW_KEY, word === "default" ? "" : word);
+    if (word !== undefined) {
+      const was = holding(counterpart.store);
+      counterpart.store.setMeta(CARDS_SHOW_KEY, word === "default" ? "" : word);
+      noteSwitch(counterpart.store, was);
+    }
     io.out(`Person cards here: ${cardsShow(counterpart.store)}.`);
     const quiet = [...quietPeople(counterpart.store)];
     if (holding(counterpart.store)) {
-      const waits = cardsStart(counterpart.store).ready === undefined;
-      if (waits) io.out(cardsWriting(counterpart.store) === "on" ? "  Nobody but you is at the start of a chat yet: the nights first read what was told of the closest people before now. Until then it is as `named`." : "  Nobody but you is at the start of a chat yet: card writing is off here (counterparts dream --cards on), and a night has to read what was told before now.");
-      else for (const id of new Holds(counterpart.store).carded()) if (!quiet.some(([q]) => q === id)) for (const line of heldBy(counterpart.store, id, counterpart.store.row(id)?.title ?? "someone")) io.out(`  ${line}`);
+      if (cardsWriting(counterpart.store) !== "on") io.out("  Card writing is off here (counterparts dream --cards on), so no night reads what you tell: whoever you tell of stays off the start of a chat.");
+      for (const id of new Holds(counterpart.store).carded()) if (!quiet.some(([q]) => q === id)) for (const line of heldBy(counterpart.store, id, counterpart.store.row(id)?.title ?? "someone")) io.out(`  ${line}`);
     }
     const name = (id: string): string => `${counterpart.store.row(id)?.title ?? "someone"} (${id})`;
     const out = quiet.filter(([, q]) => q.state === "out");

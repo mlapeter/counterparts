@@ -10,6 +10,11 @@
  *     one of it can't be shown, or it is too much, one line says the card may
  *     not be current, and nothing else, the same whatever the reason.
  *
+ * ONLY WHAT WAS TOLD SINCE THE SWITCH, and the day before it (`startFrom`), is
+ * waited for: a store with years in it would take the nights weeks to read. What
+ * is older holds nobody by itself. A death, a parting or a request in it does,
+ * found by words over everything ever told (`quietPeople`), until a night judges it.
+ *
  * What a night can read is released once the night has read it and given them an
  * entry. What it can't write from (told in confidence, unclear who is meant, too
  * long) is released only by its answer: it changes nothing. Summaries, dreams
@@ -25,7 +30,7 @@ import type { MemoryRow, Store } from "./store/index.js";
 import { isTold } from "./told.js";
 
 export const HOLD_PREFIX = "person.hold.";
-/** When the switch was first seen by a night, when what was older had been read, and when names were last looked for. */
+/** From when what is told holds someone, and when names were last looked for. */
 export const CARDS_START_KEY = "people.cards.start";
 
 export const HOLD_LIMITS = {
@@ -35,6 +40,8 @@ export const HOLD_LIMITS = {
   ASK_CHARS: 8_000,
   /** Memories kept as maybe meaning someone, the newest. */
   MAYBE: 200,
+  /** How long before the switch news still counts: told the day before, no night may have read it. */
+  BEFORE_MS: 86_400_000,
 } as const;
 
 export const SAYS = ["nothing", "something", "unclear"] as const;
@@ -76,7 +83,6 @@ export function holding(store: Pick<Store, "getMeta">): boolean {
 
 export interface CardsStart {
   readonly since?: number;
-  readonly ready?: number;
   readonly looked?: number;
 }
 export function cardsStart(store: Pick<Store, "getMeta">): CardsStart {
@@ -85,6 +91,15 @@ export function cardsStart(store: Pick<Store, "getMeta">): CardsStart {
   } catch {
     return {};
   }
+}
+
+/** What was told after this holds someone until a night has read it. Before any night or command noted the switch, the last days do. */
+export const startFrom = (store: Pick<Store, "getMeta" | "now">): number => cardsStart(store).since ?? store.now() - HOLD_LIMITS.BEFORE_MS;
+/** The switch, as the command turns it: on, from now; off, forgotten, so turning it on again starts anew. What nights read is kept. */
+export function noteSwitch(store: Pick<Store, "getMeta" | "updateMeta" | "now">, was: boolean): void {
+  if (holding(store) === was) return;
+  const since = store.now() - HOLD_LIMITS.BEFORE_MS;
+  store.updateMeta(CARDS_START_KEY, () => (was ? null : JSON.stringify({ since, looked: since })));
 }
 
 /** One memory that holds someone. */
@@ -130,11 +145,15 @@ export class Holds {
     if (person === undefined || id === OWNER_CARD_ID) return [];
     const rec = holdRecord(store, id);
     const names = nameWords(person);
+    const from = startFrom(store);
+    // Read or answered for once, and worded anew since: news however old.
+    const known = (mid: string): boolean => rec.read[mid] !== undefined || rec.says[mid] !== undefined;
     const out = new Map<string, News>();
     const add = (mid: string, linked: boolean): void => {
       if (out.has(mid)) return;
       const row = store.row(mid);
       if (row === undefined || row.archived === 1 || !counts(row) || checks.gone(mid)) return;
+      if (!known(mid) && Math.max(row.created_at ?? 0, row.updated_at ?? 0) <= from) return;
       const s = rec.says[mid];
       const said = s !== undefined && s.hash === row.content_hash ? s : null;
       // Corrected since, and nothing said it changes the card: what stands now is the news, or was read.
@@ -157,6 +176,7 @@ export class Holds {
     }
     for (const m of linked) {
       if (one && out.size > 0) break;
+      if (m.at <= from && m.superseded_by === null && !known(m.id)) continue;
       // Settled as it reads now: the row needn't be looked at.
       if (rec.says[m.id]?.hash === m.hash ? rec.says[m.id]?.says === "nothing" : m.archived === 0 && rec.read[m.id] === m.hash) continue;
       if (m.archived === 0) add(m.id, true);
@@ -177,7 +197,7 @@ export class Holds {
 
   /** Memories that say this name and are linked to nobody it could be: "Sam", when two are called Sam. */
   unlinked(id: string, names: ReadonlySet<string>): Told[] {
-    this.texts ??= this.store.memoryTextsSince(cardsStart(this.store).looked ?? this.store.now());
+    this.texts ??= this.store.memoryTextsSince(cardsStart(this.store).looked ?? startFrom(this.store));
     const words = [...names].filter((n) => n.length > 2);
     return this.texts.filter((m) => {
       const text = wordsOf(m);

@@ -404,7 +404,7 @@ export function unfair(text: string, saidBy: string | null): string | null {
 
 const SENSITIVE =
   /\b(?:leav(?:e|es|ing) (?:her|his|their) (?:husband|wife|partner|boyfriend|girlfriend)|divorc\w+|separat(?:ed|ing|ion)|affair|cheat(?:ed|ing|s) on|broke up|debts?|in debt|bankrupt\w*|owes|fired|laid off|sacked|gay|lesbian|bisexual|transgender|trans|came out|coming out|arrest\w*|jail|prison|convict\w*|police|abus\w+|abortion|undocumented|visa|salary|earns|affairs|unhappy|adopted|custody)\b/iu;
-const TOLD_BY = /(?:^|[\s"'(])((?:\p{Lu}[\p{L}'-]+|[Mm]y \p{L}+|[Aa] (?:letter|friend|neighbou?r|colleague|post|message)|[Tt]he (?:letter|neighbou?rs?|others|post|email)|[Ss]omeone|[Ss]omebody|[Pp]eople)) (?:told|says?|said|wrote|writes|claim(?:s|ed)|thinks?|reckons|swears|mentioned|let slip|heard)\b/gu;
+const TOLD_BY = /(?:^|[\s"'(])((?:\p{Lu}[\p{L}'-]+|[Mm]y \p{L}+|[Aa] (?:letter|friend|neighbou?r|colleague|post|message)|[Tt]he (?:letter|neighbou?rs?|others|post|email)|[Ss]omeone|[Ss]omebody|[Pp]eople)) (?:told|tells|says?|said|wrote|writes|claim(?:s|ed)|thinks?|reckons|swears|mention(?:s|ed)|let slip|heard)\b/gu;
 const RUMOUR = /\b(?:apparently|supposedly|allegedly|rumou?rs?|(?:I|we)(?:'ve| have)? heard|word is|according to|gossip)\b/iu;
 
 /**
@@ -431,7 +431,7 @@ export function heardFrom(text: string, names: Iterable<string>, owners: Iterabl
 export const rumoured = (text: string): boolean => RUMOUR.test(plain(text));
 /** Does it judge what someone is like? */
 export const judges = (text: string): boolean => CHARACTER.test(plain(text));
-const SAYING = /(\p{L}[\p{L}'-]*)(?: (?:has|had|have|also|just))? (?:told|says?|said|wrote|writes|claim(?:s|ed)|thinks?|reckons|swears|mentioned)\b/giu;
+const SAYING = /(\p{L}[\p{L}'-]*)(?: (?:has|had|have|also|just))? (?:told|tells?|telling|says?|said|saying|wrote|writes|claim(?:s|ed)|thinks?|believes?|reckons|swears|insists|mention(?:s|ed)|heard)\b/giu;
 /**
  * Is somebody else's word in it: anyone's who isn't the person or the owner?
  * For what is told of someone's health or trouble, so stricter than `heardFrom`:
@@ -442,5 +442,5 @@ export function secondHand(text: string, names: Iterable<string>, owners: Iterab
   return [...plain(text).matchAll(SAYING)].some((m) => !own.has((m[1] as string).toLowerCase()));
 }
 /** Does a fact say whose claim it is? */
-export const saysWhose = (fact: string): boolean => /\b(?:says?|said|according to|told|claim(?:s|ed)|heard|wrote|writes|thinks?|by (?:his|her|their) own account)\b/iu.test(fact);
+export const saysWhose = (fact: string): boolean => /\b(?:says?|said|according to|told|tells|claim(?:s|ed)|heard|wrote|writes|thinks?|by (?:his|her|their) own account)\b/iu.test(fact);
 export const sensitive = (fact: string): boolean => SENSITIVE.test(plain(fact)) || HEALTH.test(plain(fact));

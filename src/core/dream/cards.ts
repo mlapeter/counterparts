@@ -69,7 +69,7 @@ import {
   ERASED_CAUSE,
   relationStands,
 } from "../person-card.js";
-import { CARDS_START_KEY, HOLD_LIMITS, HOLD_PREFIX, Holds, SAYS, cardsStart, holdRecord, holding, saveHold, seatOrder } from "../person-hold.js";
+import { CARDS_START_KEY, HOLD_LIMITS, HOLD_PREFIX, Holds, SAYS, cardsStart, holdRecord, holding, saveHold, seatOrder, startFrom } from "../person-hold.js";
 import type { Answered, News, Says } from "../person-hold.js";
 import type { CardRecord, Ending, Relation, Said, SourcesAt } from "../person-card.js";
 import { TUNABLES as PHYSICS, strength } from "../physics/index.js";
@@ -576,36 +576,41 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
       return 0;
     }
   };
-  const waiting: { who: Known; unread: string[]; doubt: boolean; news: News[]; rank: number }[] = [];
-  // DECISION 24: whoever would come with a start first, by what each memory says now, and the owner beside the five.
+  const waiting: { who: Known; unread: string[]; doubt: boolean; news: News[]; asks: News[]; rank: number }[] = [];
+  // DECISION 24: whoever is held first, those with a place at the start before the rest, by what each memory says now; the owner beside the five.
   const hold = holding(store);
   const holds = hold ? holdsAt(store, night) : null;
   const carded = new Set(holds?.carded());
   const seats = hold ? seatOrder(store, SEATS.RECENT_DAYS, SEATS.PEOPLE) : [];
+  const from = startFrom(store);
   for (const who of everyone(ctx, night)) {
     const r = cardRecord(store, who.id);
     const then = hold && who.id !== OWNER_CARD_ID ? holdRecord(store, who.id).read : null;
     const words = then === null ? null : new Map(store.memoriesNamingAs(who.id).map((m) => [m.id, m.hash]));
     const read = new Set(then === null ? r.read : Object.keys(then).filter((id) => then[id] === words?.get(id)));
-    const news = carded.has(who.id) ? toAsk(holds?.of(who.id) ?? [], who, night) : [];
+    const news = carded.has(who.id) ? (holds?.of(who.id) ?? []) : [];
+    const asks = toAsk(news, who, night);
     const unread = who.memories.filter((id) => !read.has(id) && (night.light.get(id)?.chars ?? Infinity) <= T.MEMORY_CHARS);
     // Only one whose reason can be shown: what a closed folder holds would have them asked about every night.
     if (isOut(store, who.id)) continue;
     const newest = Math.max(0, ...unread.map((id) => night.light.get(id)?.at ?? 0));
     const doubt = r.who !== "no" && r.over?.sure === false && (r.over.asked === undefined || (r.over.asks ?? 0) < T.ASK_HELD || newest > r.over.asked || night.at - r.over.asked >= T.ASK_HELD_MS) || r.who !== "no" && r.over?.sure === true && r.over.doubted !== undefined || r.who !== "no" && r.doubt.some((x) => (r.why[x] ?? []).length > 0 && (r.why[x] ?? []).every((c) => c === ERASED_CAUSE || night.whole(c) !== null));
-    if (!doubt && unread.length === 0 && news.length === 0) continue;
+    if (!doubt && unread.length === 0 && asks.length === 0) continue;
     // One with a card already is asked about again as anyone is: a single "no" may be a slip.
     if (r.who === "no" && r.facts.length + r.best.length === 0 && unread.length < T.ASK_AGAIN) continue;
     // A card with something in doubt first, then the people of the last days, then whoever has most nobody has read.
     const recent = unread.filter((id) => day - (night.light.get(id)?.day ?? 0) < T.RECENT_DAYS).length;
+    const usual = (doubt ? 1_000 : 0) + recent * 3 + Math.min(unread.length, 30);
     const seat = seats.indexOf(who.id);
-    waiting.push({ who, unread, doubt, news, rank: seat >= 0 ? 1_000_000 - seat : who.id === OWNER_CARD_ID ? Infinity : (doubt ? 1_000 : 0) + recent * 3 + Math.min(unread.length, 30) });
+    // Held by what a night can settle. What was told longest ago holds nobody, so it is read when no one waits.
+    const waits = hold && carded.has(who.id) && (doubt || asks.length > 0 || news.some((n) => n.plain));
+    waiting.push({ who, unread, doubt, news, asks, rank: who.id === OWNER_CARD_ID ? Infinity : waits ? (seat >= 0 ? 2_000_000 - seat : 1_000_000 + usual) : usual });
   }
   waiting.sort((a, b) => b.rank - a.rank || (a.who.id < b.who.id ? -1 : 1));
   // Only now is each memory looked at closely, for as many people as a night asks about.
   const newer = (a: string, b: string): number => (night.light.get(b)?.at ?? 0) - (night.light.get(a)?.at ?? 0) || (a < b ? -1 : 1);
-  const tonight: { who: Known; unread: MemoryRow[]; seen: MemoryRow[]; news: readonly News[] }[] = [];
-  for (const { who, unread, doubt, news } of waiting) {
+  const tonight: { who: Known; unread: MemoryRow[]; seen: MemoryRow[]; first: MemoryRow[]; asks: readonly News[] }[] = [];
+  for (const { who, unread, doubt, news, asks } of waiting) {
     if ((hold ? tonight.filter((p) => p.who.id !== OWNER_CARD_ID) : tonight).length >= T.PEOPLE) break;
     const usable = (ids: readonly string[]): MemoryRow[] => {
       const out: MemoryRow[] = [];
@@ -619,15 +624,34 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
     const fresh = usable([...unread].sort(newer));
     const mine = new Set(who.memories);
     const seen = usable(cardRecord(store, who.id).read.filter((id) => mine.has(id) && night.light.has(id)));
-    if (!doubt && news.length === 0 && (fresh.length === 0 || (fresh.length + seen.length < T.MIN_MEMORIES && !carded.has(who.id)))) continue;
-    tonight.push({ who, unread: fresh, seen, news });
+    if (!doubt && asks.length === 0 && (fresh.length === 0 || (fresh.length + seen.length < T.MIN_MEMORIES && !carded.has(who.id)))) continue;
+    // With no card yet, what will hold them once there is one.
+    const holds = new Set(news.filter((n) => n.plain).map((n) => n.id));
+    const first = !hold || who.id === OWNER_CARD_ID ? [] : fresh.filter((r) => (carded.has(who.id) ? holds.has(r.id) : (night.light.get(r.id)?.at ?? 0) > from));
+    tonight.push({ who, unread: fresh, seen, first, asks });
   }
+  // Whoever comes first is asked about first.
+  const asks = new Map(askedTonight(tonight.map((p) => p.asks)).map((a, i) => [tonight[i]?.who.id ?? "", a]));
   // Whoever has least to read first, so what they leave goes to who has most.
-  const size = (p: (typeof tonight)[number]): number => p.unread.reduce((n, r) => n + wordsOf(r).length + 60, 0);
-  if (hold) tonight.sort((a, b) => size(a) - size(b));
-  const asks = askedTonight(tonight.map((p) => p.news));
+  const size = (rows: readonly MemoryRow[]): number => rows.reduce((n, r) => n + wordsOf(r).length + 60, 0);
+  if (hold) tonight.sort((a, b) => size(a.unread) - size(b.unread));
   const people: CardsPerson[] = [];
   let room = T.ROOM_CHARS;
+  // WHAT HOLDS SOMEONE IS READ BEFORE WHAT DOESN'T, everybody's: only then what is older, or the owner's.
+  const early = new Map<string, MemoryRow[]>();
+  const held = tonight.filter((p) => p.first.length > 0).sort((a, b) => size(a.first) - size(b.first));
+  for (const [i, p] of held.entries()) {
+    let share = Math.floor(room / (held.length - i));
+    const rows: MemoryRow[] = [];
+    for (const row of p.first) {
+      const cost = size([row]);
+      if (cost > share) continue;
+      share -= cost;
+      room -= cost;
+      rows.push(row);
+    }
+    early.set(p.who.id, rows);
+  }
   for (const [i, p] of tonight.entries()) {
     let share = Math.floor(room / (tonight.length - i));
     // Their own words first, then the strongest; half the places to the newest.
@@ -635,7 +659,7 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
     const by = (a: MemoryRow, b: MemoryRow): number => (powers.get(b.id) ?? 0) - (powers.get(a.id) ?? 0);
     const strong = [...p.unread].sort((a, b) => Number(b.said_by === "owner") - Number(a.said_by === "owner") || by(a, b) || (a.id < b.id ? -1 : 1));
     const newest = [...p.unread].sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0) || (a.id < b.id ? -1 : 1));
-    const shown = new Set<string>();
+    const shown = new Set<string>((early.get(p.who.id) ?? []).map((row) => row.id));
     const show = (row: MemoryRow | undefined, room_: number): boolean => {
       if (row === undefined || shown.has(row.id)) return false;
       const cost = wordsOf(row).length + 60;
@@ -668,7 +692,7 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
     for (let k = 0, n = 0; k < seen.length && n < T.AGAIN; k += 1) for (const l of lists) if (n < T.AGAIN && show(l[k], share - kept)) n += 1;
     if (!hold) news();
     const best = [...p.seen, ...p.unread].filter((r) => shown.has(r.id) && moment(r)).map((r) => r.id);
-    people.push({ id: p.who.id, name: p.who.name, aliases: p.who.aliases, shown: [...shown], best, ...((asks[i] ?? []).length === 0 ? {} : { asks: Object.fromEntries((asks[i] ?? []).map((n) => [n.id, n.row.content_hash])) }) });
+    people.push({ id: p.who.id, name: p.who.name, aliases: p.who.aliases, shown: [...shown], best, ...((asks.get(p.who.id) ?? []).length === 0 ? {} : { asks: Object.fromEntries((asks.get(p.who.id) ?? []).map((n) => [n.id, n.row.content_hash])) }) });
   }
   return { on: true, people };
 }
@@ -705,14 +729,12 @@ function askedTonight(lists: readonly (readonly News[])[]): News[][] {
 
 /**
  * WHERE THE START'S CARDS STAND, kept by each night while they are switched on:
- * since when, who may be meant by a name nobody's memory was linked by, and
- * whether what was told before then has been read of everyone with a place
- * there. Until it has, no start has cards, and naming someone is as `named` is.
+ * since when, and who may be meant by a name nobody's memory was linked by.
  */
 function noteStart(store: Store, night: Night): void {
   if (!holding(store)) return;
   const was = cardsStart(store);
-  const since = was.since ?? night.at;
+  const since = was.since ?? startFrom(store);
   const holds = new Holds(store, { closed: night.closed, givenAway: (text, person, names) => night.givenAway(text, person, names), texts: store.memoryTextsForCards().filter((m) => m.archived === 0) });
   for (const id of holds.carded()) {
     const r = holdRecord(store, id);
@@ -720,10 +742,7 @@ function noteStart(store: Store, night: Night): void {
     const newest = maybe.sort((a, b) => (store.row(b)?.created_at ?? 0) - (store.row(a)?.created_at ?? 0) || (a < b ? -1 : 1)).slice(0, HOLD_LIMITS.MAYBE).sort();
     if (JSON.stringify(newest) !== JSON.stringify(r.maybe)) saveHold(store, id, { ...r, maybe: newest });
   }
-  const seats = seatOrder(store, SEATS.RECENT_DAYS, SEATS.PEOPLE);
-  const read = seats.length > 0 && seats.every((id) => !holds.of(id).some((n) => n.plain && (n.row.created_at ?? 0) <= since));
-  const ready = was.ready ?? (read ? night.at : undefined);
-  store.setMeta(CARDS_START_KEY, JSON.stringify({ since, looked: night.at, ...(ready === undefined ? {} : { ready }) }));
+  store.setMeta(CARDS_START_KEY, JSON.stringify({ since, looked: night.at }));
 }
 
 /** The sweep, then: is there anyone to ask about? With the switch off, no, and nothing is read or written. */

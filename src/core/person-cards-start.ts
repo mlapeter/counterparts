@@ -19,7 +19,7 @@ import type { CardsAtStart } from "./counterpart-types.js";
 import { laneHeading, moreLine, resealed } from "./self/briefing.js";
 import { OWNER_CARD_ID, cardPeople, cardRecord, confidenceRow, isCardFact, nameWords, ownerCoreId, quietPeople, readPersonCard } from "./person-card.js";
 import type { PersonCard, PersonCardFact, QuietPeople, Relation } from "./person-card.js";
-import { FAMILY, Holds, cardsStart, holding } from "./person-hold.js";
+import { FAMILY, Holds, holding } from "./person-hold.js";
 import { CARDS_START_HEADER, CARD_LIMITS, contentWords, factLine, openHere, shared, usable } from "./person-cards-show.js";
 import type { Picked } from "./person-cards-show.js";
 import { byteLength } from "./self/identity.js";
@@ -123,11 +123,9 @@ export function startSeats(cp: Counterpart, wake: string, at: CardsAtStart & { r
     news = (f, card) => toldSince(cp, f, card, new Set([...carded, row ?? ""]));
   }
   const fresh = news;
-  // Nobody but the owner before the nights have read what was told of the people here before the switch (decision 24).
-  const early = news !== null && cardsStart(cp.store).ready === undefined;
   const own = name.length === 0 ? [] : (readPersonCard(cp.store, OWNER_CARD_ID, { allow, quiet })?.facts ?? []).filter((f) => usable(f) && keep(f, name));
   return {
-    people: [...(own.length === 0 ? [] : [{ id: OWNER_CARD_ID, name, facts: own }]), ...(early ? [] : closestPeople(cp, { allow, keep, quiet })).map((p) => ({ id: p.id, name: p.name, facts: p.card.facts }))],
+    people: [...(own.length === 0 ? [] : [{ id: OWNER_CARD_ID, name, facts: own }]), ...closestPeople(cp, { allow, keep, quiet }).map((p) => ({ id: p.id, name: p.name, facts: p.card.facts }))],
   };
 }
 

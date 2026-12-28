@@ -92,7 +92,7 @@ export class CardWorld {
   /** As after a night that read everything told so far and answered for everyone (decision 24, `person-cards-hold.test.ts`). */
   read(): void {
     const { store } = this.c;
-    store.setMeta(CARDS_START_KEY, JSON.stringify({ since: NOW, ready: NOW, looked: Date.now() }));
+    store.setMeta(CARDS_START_KEY, JSON.stringify({ since: NOW, looked: Date.now() }));
     // And what was told in confidence so far.
     store.setMeta(CARDS_READ_KEY, JSON.stringify({ rules: 0, at: Date.now(), said: [] }));
     readWordsAgain(store);

@@ -2,4 +2,10 @@
   default). With `counterparts person-cards-show named-and-start`, someone you've told of since a
   night last read about them isn't at the start of a chat until a night has. When you name them, their
   card comes with what you've told since, saying so when it wasn't you who said it. If that can't
-  all be shown, or part of it is a guess or hearsay, a line says the card may not be current.
+  all be shown, or part of it is a guess or hearsay, a line says the card may not be current. What
+  you told more than a day before switching it on isn't waited for, except that anyone who may have died, whom you may have parted
+  from, or whom you asked not to be reminded of stays out of sight until a night has judged it.
+- **Before going back to 0.4.13 with `named-and-start` on, run `counterparts person-cards-show named`:**
+  naming someone you've told news of is slower there on a large memory.
+- **Deleting a memory that asks for something to be kept quiet names it by its id, not its title,** in a
+  few more wordings ("she hates people knowing").
