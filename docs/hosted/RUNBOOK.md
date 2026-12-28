@@ -108,7 +108,7 @@ the volume, and what leaves for R2 is sealed to a recovery key whose private hal
    | `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` | `60`, so Litestream's last sync finishes before a redeploy kills the old container (unverified; check Railway's current name for it) |
    | `HOSTED_COUNTS_TOKEN` | optional: the bearer token for `GET /ops/counts` ("The counts endpoint" below). `openssl rand -hex 32`; 24+ characters, no spaces. Unset: that path is a 404 |
    | `HOSTED_OPENAI_APPS_CHALLENGE` | optional: the token OpenAI gives when you verify the domain for ChatGPT's directory, answered at `/.well-known/openai-apps-challenge`. One token, no spaces. Unset or blank: that path is a 404 |
-   | `HOSTED_FUNNEL_OURS` | optional: our own addresses the `funnel` command leaves out, comma-separated, `*` for any run of characters (Mike's and Katie's; the public ones are built in). Read by `funnel` and `mail`. Unset: only the built-in ones are left out, and `funnel` says so |
+   | `HOSTED_FUNNEL_OURS` | optional: our own addresses the `funnel` command leaves out, comma-separated, `*` for any run of characters (Mike's and Katie's; the public ones are built in). Read by `funnel` and `mail`, and by the server at its start for the daily totals of sign-in links. Unset: only the built-in ones are left out, and `funnel` says so |
    | `HOSTED_ALERT_EMAIL` | optional: your address for the alerts ("Alerts to you" below). Unset: no alert is sent |
    | `HOSTED_STORAGE_ALERT_BYTES` | optional: the first storage alert at this many used bytes instead of 70% of the volume. Leave unset |
    | `DEMO_ANTHROPIC_API_KEY` | optional: the /try/ demo's own Anthropic key ("The /try/ demo" below). Unset or empty: the demo's doors answer "off" and no model is called |
@@ -288,7 +288,14 @@ opened once, no AI connected), **connected** (an AI allowed, by a connection now
 tool call), **used** (a tool call on record, the last over 7 days ago) and **used 7d**. Then how many of the used made
 their last tool call on a later day than they signed up, and which AI the connected and used picked (claude.ai, Claude
 Code, ChatGPT, Gemini, other; unknown when the connection and its event are both gone). A link asked for and never
-clicked isn't counted: those rows are erased a day after they expire.
+used is in none of these: no account was made, and its row is erased a day after it expires.
+
+At the end, **sign-in emails asked for, and used** (12-28), the last 14 UTC days, new people first: **asked** (addresses
+sent a link that day, Send again not counted twice), **used** (signed in with one of that day's links or codes, even
+after midnight), **emails** (every one sent) and **failed** (the mail service refused it). A low **used %** for new
+people means they are lost before the first click: look for mail landing in spam. Day totals only, tied to no one. The
+first day is a part day, and so is one with a `links.count.failed` line in the log. Our own addresses are left out as
+they are counted, so a change to `HOSTED_FUNNEL_OURS` doesn't change past days, and `--include-ours` doesn't add them.
 
 Last, where each sign-up came from (DIR1, 2026-12-20), approximate and from what control already keeps: **site** (the
 site's landing page was recorded, kept since 2026-12-07), **conn claude** (no landing, and the first Allow was
