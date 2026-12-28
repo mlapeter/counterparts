@@ -61,7 +61,7 @@ export const ARRIVAL_WORDS = {
   lead: "You're almost connected: the button at the bottom finishes it and takes you back to Claude. Copy the instructions now; the second step is done in claude.ai once you're back.",
   later: "Both stay on your account page too, until Claude first keeps something.",
   button: "Done, take me back to Claude",
-  /** On the Allow page, for someone who didn't come through the site, in place of DIR3's pointer to it. */
+  /** On the Allow page, when the page after it will show the steps, in place of DIR3's pointer or BACK1's line. */
   next: "After you click Allow, we'll show the two quick things left, then send you back to Claude.",
 } as const;
 
@@ -818,14 +818,14 @@ export function createOAuth(opts: OAuthOptions): OAuth {
    *   - Claude Code, ChatGPT, Gemini, and anyone whose setup is done get the usual hand-back, unchanged.
    */
   /**
-   * Who gets it: the switch on, a claude.ai connect (not Claude Code), someone who didn't come through the site (the
-   * site's and /account's own steps are open in their tab: BACK1's line stays theirs), and setup not finished.
+   * Who gets it: the switch on, a claude.ai connect (not Claude Code), and setup not finished. Until 12-28 not someone
+   * who signed up through the site, whose steps were taken to be open in another tab. The site's claude.ai buttons now
+   * open Claude's directory in that same tab, so for an account made earlier (by email, or for ChatGPT) they aren't.
    */
   const arrives = (clientId: string, redirectUris: readonly string[], personId: string): boolean =>
     arrivalOn(opts.arrivalPage, accounts.person(personId)?.email ?? null) &&
     connectionKind(clientId, redirectUris) === "claude" &&
     clientId !== CLAUDE_CODE_CLIENT_ID &&
-    !cameThroughSite(accounts.attributionOf(personId)) &&
     !setupFinished(accounts, personId);
 
   const arrivalPage = (to: string, nonce: string): string => {
@@ -954,7 +954,7 @@ ${step(2, CLAUDE_STEP_TITLES[1], CLAUDE_PERMISSIONS_STEP)}
               : `<p>${escapeHtml(DIRECTORY_WORDS.instructions)} <a href="${escapeHtml(DIRECTORY_SETUP_URL)}" ${newTab}>${escapeHtml(DIRECTORY_WORDS.instructionsLink)}</a></p>\n`) +
             (opts.pluginOffered?.(personId) === true ? `<p class="muted">${escapeHtml(DIRECTORY_WORDS.plugin)} <a href="${escapeHtml(pluginStepUrl(origin))}" ${newTab}>${escapeHtml(DIRECTORY_WORDS.pluginLink)}</a></p>\n` : "")
           : "";
-      const comeBack = !firstConnect ? "" : fromSite || kind !== "claude" ? `<p>After you click <strong>Allow</strong>, go back to the Counterparts page you came from for the next steps.</p>\n` : pointer;
+      const comeBack = arrivalNext ? pointer : !firstConnect ? "" : fromSite || kind !== "claude" ? `<p>After you click <strong>Allow</strong>, go back to the Counterparts page you came from for the next steps.</p>\n` : pointer;
       page(res, 200, {
         title: "Allow access",
         body: `<h1>Connect ${escapeHtml(label)} to your memory?</h1>
