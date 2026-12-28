@@ -2090,7 +2090,7 @@ every facts question.
   of its own, and those are most plans as written: "dinner with Sam next week" lost "Dinner with Sam next Thursday at
   7…", and "what did we decide about tomorrow's shop launch" lost the decision. A window that starts today or later and
   runs past it now filters only what carries a date (an event date or a reminder date outside it); the undated stay,
-  after the matches inside (`lookAhead`), not scored up. "No date" means a memory row: a journal, its chapter copy and
+  after the matches inside (`lookAhead`, gone since 2026-12-26: labelled as told before it), not scored up. "No date" means a memory row: a journal, its chapter copy and
 what the night wrote are accounts of days already lived and stay filtered (on the wren replay the first cut of this
 kept 17 of them under "between 12 and 18 October"; with them out, 5 undated notes remain beside the one in-window
 match, the price of not dropping undated plans). Chosen over the soft words' bonus as the simpler of the two:
@@ -2477,7 +2477,7 @@ Recall's description is back to 3,954.
     counted outside. The first fix capped every closed window; the coordinator narrowed it the same day: "last
     week", "in September", "on <date>", an anchor and the last session keep the fold, the current version
     leading, because there a time is often only a cue and the person wants the state now. Not for a window
-    still to come (`lookAhead`).
+    still to come (`lookAhead` then, `planTime` since 2026-12-26).
   - Under a window still to come, a reminder due after it was shown "from before it" (learned today, so before
     next week). Such windows have no block now, and `beforeWindow` also refuses a row whose reminder date is on or
     after the window's start, or a repeat.
@@ -2733,7 +2733,7 @@ consent lines stay as facts ("A dream starts on the person's word…"). `CLAUDE_
 `REMEMBER_READING` there, without "word for word" (O12). `CLAUDE_AI_ANNOTATIONS` adds `destructiveHint` to
 `self_page`, `scope`, `reflect` (O13). The launch `how`s (`CLAUDE_AI_DREAM_LAUNCH_HOW`, `..._REFLECT_...`) and
 `claudeAiNightLine`'s `start` say what `prompt` is and where its calls run, not "follow it yourself, step by step";
-"without narrating the steps" is gone (O6). The night still runs first on auto ("Run it now, before you reply"):
+"without narrating the steps" is gone (O6). The night still runs first on auto ("Otherwise this conversation runs it …, now, before you reply", after "If what they wrote is urgent, or they're hurting, your whole reply is for them": help first, 2026-12-23):
 whether claude.ai still runs it with these words is a live check, not tested here. Desktop's `how`s
 (`DESKTOP_*_LAUNCH_HOW`) and every other host's words are unchanged. The hosted server serves every client
 (ChatGPT, Gemini) under `CLAUDE_AI_HOST`, so they read the same words. tools/list as claude.ai: 31,591 → 30,842 B (master with FR2).
@@ -2957,8 +2957,8 @@ Test: `test/they-said.test.ts`.
   by the page, not by how many memories matched, on a store with deletions too.
 - **An old-style `part:` line is as it was**: it names a part's title by `canName` alone, so it still titles one the new
   line leaves out (an old state, or a closed folder's, to anyone but a night).
-- **A change whose newer memory was then erased** leaves no pair, so the older one reads as folded only, as the page
-  itself reads it. While that newer memory is only held, the pair stands and there is no line.
+- **A change whose newer memory was then erased** keeps its pair since 2026-12-23 (`store/NOTES.md`), as while that
+  newer memory is only held: the older one isn't current, and there is no line. Until then it read as folded only.
 
 ## 2026-12-23 — The room a step leaves (lightly held)
 
@@ -2977,3 +2977,133 @@ Test: `test/they-said.test.ts`.
   that is its own decision, not taken here.
 
 Test: `test/facts-room-left.test.ts`.
+
+## 2026-12-23 — A delete's answer says what still says it (lightly held)
+
+- **After the opening, what is still here comes first**, as one list of titles and ids (`core/other-words.ts#stillSaid`);
+  then what was said of the deleted one, and last the question whether the others should go too.
+- **The ids an answer gave can be deleted, and undone, in that conversation** (`server.ts#givenByDelete`), and count for
+  nothing else: not a recall, not an update, not another conversation. Before, one listed without a title could only be
+  deleted after opening it. Its own answers carry no title, no date and none of its words.
+  Ids only, kept in the store for a day (meta `removal.given`): hosted closes an idle store after ten minutes, and the
+  yes can come later.
+- **One deleted without its title stays that way until it is erased or brought back** (2026-12-26): the hold's reason
+  records it (`removal-hold.ts#heldList` gives a null title), so recall's `deleted` lists its id and dates in any chat,
+  as an id an answer gave, not as one shown. The owner's console and dashboard are unchanged.
+- **A delete refused as `not-shown` doesn't say to open that id**: one wording for every id, so it doesn't tell which are
+  not to be named. Asking for the first delete again gives its ids again.
+- **An earlier version whose replacement was erased says so** in both questions, by id and at a turn; meaning mode's
+  FADED list now says "earlier" for any replaced memory (it listed them bare), and the wake's lines that quote a
+  title (a session with no chapter, "Since the last night", "Today, elsewhere") pass it over, during the hold too.
+
+Tests: `test/delete-names-the-rest.test.ts`, `test/earlier-after-fade.test.ts`.
+
+## 2026-12-26 — A later update has its own day (lightly held)
+
+- **What changed.** `updates` used to carry the revised memory's `occurredOn` whenever none was sent (v12, 2026-10-03).
+  It carries it now only for `how: "corrected"`, or when the update is told on the same local day as the memory it
+  revises (`counterpart-deposit.ts#carryFacts`; the day it was learned, in the person's zone). `saidBy` and `status`
+  carry as before.
+- **Why.** `changed`, the default, says both were true at their time. "Fixed", told two weeks after "broke" and dated the
+  day it broke, was missed by a question about the week it was fixed, and the wake's news skipped it as old.
+- **The days compared are the ones lived.** A write-up made the next morning tells the day before
+  (`ctx.writeUp.happenedOn`; the revised memory by `types.ts#livedOn`), so a detail of the same day keeps the date.
+- **Said, not guessed.** Nothing puts today's date in its place: when it was told is already on the memory, and recall
+  finds it by that day. The reply names the date it left (`facts.occurredOnNotCarried`, `occurredOnNote`), for a detail
+  added late that really is of that day, and offers "or the day it did happen".
+- **Its way back works with the same words.** Words already stored are a repeat (`duplicate-content`), except when
+  `updates` names the memory that holds them and the date sent is another one, "none" included
+  (`counterpart-deposit.ts#redates`, at `SubmitContext.repeats`). Sent twice, the second is a repeat. Through
+  `remember`, `session_end` and a write-up. Only where the id named is the memory that stands now (an earlier one
+  would leave two that hold), and not from a reader app.
+- **A carried `done` doesn't settle a reminder.** Undated, it can't be told from an earlier visit of the same name: a
+  detail added to last month's "Dentist appointment went fine" took tomorrow's appointment off the wake. The memory
+  keeps where the date is (`meta.dateLeftOn`, an id) and that its `done` was carried (`meta.doneCarried`);
+  `happenedAlready` passes such a row over. Sending `status` or `occurredOn` says it of this time. Both marks go along a
+  chain of updates until one sends a date, and onto a night's merge. A date taken off (`"none"`) marks a carried `done`
+  too (2026-12-27): with no mark, last month's visit quieted tomorrow's reminder. `doneCarried` is set only where a date is left
+  behind, or was already: a `done` sent for this time stands through a later fix of its words.
+- **Rollback.** 0.4.12 ignores both marks: there a later detail can hide a reminder again.
+- **Recall still answers "when was it?"** Under the update, `earlier:` says when that one happened, where the memory
+  over it has another date or none: `earlier: "…" (happened Sun 11-08, learned 11-09), changed 12-02`. Updated twice, the
+  one with the date is found by `dateLeftOn` and listed too. The dashboard's ask draws the same.
+- **Not changed.** The same day told twice, by two sessions, is still read as one day's telling. A core memory's
+  successor still takes the old date (`carryInto`). Memories already stored keep what they have. A merge at night still
+  takes its best source's date.
+
+Test: `test/update-keeps-own-date.test.ts`.
+
+## 2026-12-26 — A past time filters, a time still to come orders (lightly held)
+
+- **The loss.** On recorded benchmark questions, a time word in a question about the future hid what answered it:
+  "what should I plan for next week" kept only what was dated in that week, and tastes and habits told months ago were
+  gone. A past time rarely did: there the time is what is asked.
+- **What a time still to come does now** (`facts.ts#planTime`). What is dated or due then is the result, as before. Up to
+  five of what was told before follow under "told before it, not dated in the time asked", whether or not the window
+  holds something.
+- **Three earlier decisions this overturns.** #815 kept undated matches as unlabelled results of a week to come
+  (`lookAhead`, gone): they are in the labelled block now, beside the dated ones, which had been hidden. #904 gave a
+  window to come no block, because a reminder due after it read as an answer: `beforeWindow` refuses that one by itself.
+  #1004 showed its block only when the window held nothing: one due item hid everything told of the same thing.
+- **Rejected: no filter at all.** Lifting the window whenever it holds little also lifted stated past days, and returned
+  many more unrelated memories for the same finds. Also a bar on the block (only what outscores the window's best): it
+  dropped wanted memories and still let old appointments through.
+- **A window that straddles today** ("in December", asked in it) answers as it did: it may ask about the past, so it gains
+  no rows beside its own, and its block shows only when it holds nothing (review: the first cut had added some).
+- **The cost.** `counterparts ask`'s short list and the dashboard's ask show results only, so an undated plan asked
+  about under a week to come is no longer in those two; both say how many match outside the time asked and how to see
+  them. The dashboard doesn't list what is also due (it never did). A narrow forward question gains up to five labelled
+  rows it may not need.
+- **From the review.** "What do I have to do by today?" read as everything told until today, with today's task pages
+  down: with no topic it keeps today's window ("By Friday", below).
+  A memory of something else, due that week, led as the only match: the weak bar is now set by the best match anywhere
+  for a time still to come. That alone turned "what's due next week?" into no matches ("due" matched "Rent due" of
+  another month), so "due" is no topic there; nor are "plan", "plans", "planned" and "scheduled" ("what's planned
+  today?" put the answer last). On one day, what is due or planned comes before what was only done or told then.
+- **Three misreadings fixed with it**: "tonight" asked forward filtered by the clock on what was told that evening; "as
+  of today" and "since last week" were read as that day and that week alone; "last time" with a topic hid every other
+  session, and "the last time I went to the dentist" was read as our last session.
+- **Left:** "in January" asked in December with no forward word is still last January; a question whose words and
+  meaning never reach the memory ("what should I cook" and a taste for a dish) is not helped.
+
+Tests: `test/recall-time-orders.test.ts`; four assertions changed in `recall-also-due`, `recall-time-ahead` and
+`recall-om27a`.
+
+## "What do I have to do by Friday?" (2026-12-26)
+
+"By Friday" was read as no time at all, so "Friday" was the topic, and the answer was whatever said Friday. With no
+topic, a bound today or later now lists what is due from today to then, overdue first (`facts.ts#dueBy`).
+
+- **A small reader of its own**, in front of `readTimeAsk`'s, so a question with a topic is read as before. The day is
+  `readLooseDate`'s, the reader reminders use.
+- **Only what is due or planned for a day.** The first version kept the window's usual rows, and what was told today
+  was in a list of things to do.
+- **Overdue is `Counterpart#comingUp`'s**, read only, so recall and the wake can't disagree on what is still owed.
+  It reaches a week back: what is later than that would push the week's tasks off the page, so one line counts it.
+- **That line gives ids.** No question or handle lists an old plain reminder ("still open" has only what was marked
+  unresolved, "coming up" stops at the week), and `recall` with ids opens them.
+- **Every folder's are found**, a paused or off one's too, as any asked recall finds them; "Coming up" leaves those out.
+- **From the review.** "Before May" was read as last May and answered nothing: "before" now looks ahead unless the
+  question is about the past. "By today" had lost what was told today with no day ("call the bank back today"). An
+  appointment with its day and no status was missing. "What's planned by Theo on Friday?" had lost Theo.
+- An overdue reminder dated by its own day ("for Sat 12-12") had no `due` line, so its mark was lost; it has one now.
+- **"By today" is the same rule**, so it lists what is overdue too. Before, it gave today's rows only.
+- "Get done", "be done" and "have I got to" ask forward, though "done" and "got" mark the past elsewhere.
+- **Left:** a repeat both missed and due again in the time shows once, as overdue. An undated plan ("dinner on
+  Thursday", saved with no date) isn't in the list. Holidays aren't read ("before Christmas"). The console's `ask`
+  lists the same rows but doesn't print due dates, nor does the dashboard.
+
+Tests: `test/recall-due-by-day.test.ts`.
+
+## Plans with no date (2026-12-27)
+
+"What are my plans next week?" lists what is dated then. A plan told with no date ("the plan is dinner next Thursday
+with Omar") had come back by its word "plan" in 0.4.12, and was then only counted. It now follows the dated ones,
+under a label. Status `planned` is enough, where 0.4.12 needed the word. Not `asked` or `proposed`: an open question
+isn't a plan, and the newest of many would push the plan out. Newest first: which of them is meant for that week can't
+be told.
+
+- **Left:** "Dinner next Thursday with Omar", saved with no status, says nowhere that it is a plan, so it isn't listed.
+  A list of what is due by a day doesn't get this block. The dashboard shows results only.
+- "The last time we discussed", "went over", "worked on" or "had a conversation about" it is our last talk, as "talked
+  about" was. It is the last one of all, not the last one about that: recall has no such search.

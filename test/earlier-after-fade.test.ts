@@ -17,8 +17,15 @@ import { toHookInput } from "../src/adapters/claude-code/bin/hook.js";
 import { openAdapter } from "../src/adapters/claude-code/index.js";
 import { ownerRemoval } from "../src/adapters/cli/removal.js";
 import type { AdapterConfig } from "../src/adapters/config.js";
+import { sourceOf } from "../src/adapters/dashboard/source.js";
+import { CORRECTION_ERASED } from "../src/adapters/dashboard/web/views/archive-words.js";
+import { memoryListView } from "../src/adapters/dashboard/web/views/memories.js";
+import { memoryDetail } from "../src/adapters/dashboard/web/views/memory.js";
+import { newestWritten } from "../src/adapters/dashboard/web/views/today.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { scopesPath } from "../src/adapters/scopes.js";
+import { Counterpart } from "../src/core/counterpart.js";
+import { sinceLastNight } from "../src/core/counterpart-wake-news.js";
 import { CORRECTED_ARCHIVE_REASON, FORGOTTEN_REASONS, HEAD_MAX_STEPS, SAME_SAID_SOURCES, earlierMarkOf, headOf, labelHead, standingOf } from "../src/core/recall/index.js";
 import { CORRECTED_REASON, DREAM_MERGE_SOURCE, RETELL_SOURCE, settle, writeNeighbours } from "../src/core/reconsolidation.js";
 import { TUNABLES as SCHEMAS } from "../src/core/schemas/index.js";
@@ -106,6 +113,12 @@ function prompt(a: Adapter, session: string, text: string) {
       { session_id: session, hook_event_name: "UserPromptSubmit", cwd: HERE, prompt: text },
       { scope: HERE, timeZone: ZONE, env: { CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CODE_SESSION_ATTENDED: "1" }, dataDir: join(root, "store") },
     ),
+  );
+}
+
+function wake(a: Adapter, session: string): string {
+  return JSON.stringify(
+    a.sessionStart(toHookInput({ session_id: session, hook_event_name: "SessionStart", cwd: HERE, source: "startup" }, { scope: HERE, timeZone: ZONE, env: { CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CODE_SESSION_ATTENDED: "1" }, dataDir: join(root, "store") })),
   );
 }
 
@@ -225,6 +238,24 @@ describe("the replacement was corrected", () => {
 });
 
 describe("the person deleted the replacement", () => {
+  test("the wake's title lists pass it over: since the last night, and another folder's", async () => {
+    const a = adapter();
+    const x = await remember(a, { title: OLD, text: "The quokkaberry jam is kept in the pantry, on the top shelf, behind the flour.", salience: 1, about: "owner" });
+    const w = await remember(a, { title: "Pantry labels are printed on Mondays", text: "The label printer runs on Mondays.", salience: 1, about: "work" });
+    const p = await remember(a, { title: MIDDLE, text: "Everything in jars was carried out to the garage.", updates: x, how: "changed", salience: 0 });
+    const q = await remember(a, { title: "Labels moved to midweek", text: "The printer is booked on Wednesdays.", updates: w, how: "changed", salience: 0 });
+    const cp = a.counterpart;
+    const gate = { named: () => true, norm: (y: string) => y, reader: null };
+    const news = () => sinceLastNight(cp, today, { scope: HERE, session: "sess-z" } as never).items.map((i) => i.id);
+    const away = () => [...cp["elsewhereTitles"](gate, 0, Date.now() + 1).values()].flat().map((i) => i.id);
+    expect(news()).toContain(x);
+    await hold(a, p);
+    await hold(a, q);
+    expect([news().includes(x), away().includes(w)]).toEqual([false, false]);
+    for (const id of [p, q]) ownerRemoval(cp.store, { targetId: id, actor: "owner", reason: "asked", requestedAt: 0 });
+    expect([news().includes(x), away().includes(w)]).toEqual([false, false]);
+  });
+
   /** Nothing any surface says about `x` names `gone`. */
   async function unnamed(a: Adapter, session: string, x: string, gone: string, title: string): Promise<void> {
     const t = prompt(a, session, ASK);
@@ -234,18 +265,56 @@ describe("the person deleted the replacement", () => {
     expect(said).not.toContain(title);
   }
 
-  test("held in chat, then erased: no label, no id, no title", async () => {
+  test("held in chat, then erased: earlier still, with no id and no title", async () => {
     const a = adapter();
     const x = await old(a);
     const p = await remember(a, { title: MIDDLE, text: "Everything in jars was carried out to the garage.", updates: x, how: "changed" });
     await hold(a, p);
     await unnamed(a, "sess-held", x, p, MIDDLE);
+    expect(standingOf(a.counterpart.store, x)?.prefix).toBe("Earlier (its replacement was deleted): ");
     ownerRemoval(a.counterpart.store, { targetId: p, actor: "owner", reason: "asked", requestedAt: 0 });
     await unnamed(a, "sess-erased", x, p, MIDDLE);
-    expect(labelHead(a.counterpart.store, x)).toBeNull();
+    // Never plain and current (2026-12-23): in the recall of a turn, and in an answer.
+    expect(prompt(a, "sess-erased-2", ASK).injection).toContain("Earlier (its replacement was erased): ");
+    expect(await facts(a, ASK)).toContain("earlier — its replacement was erased");
   });
 
-  test("forgotten first, then held, then erased: the label goes with it", async () => {
+  for (const how of ["changed", "corrected"] as const) {
+    test(`no place shows it plain once what ${how} it is erased: a turn, both questions, by id, the wake, the dashboard`, async () => {
+      const a = adapter();
+      const x = await remember(a, { title: OLD, text: "The quokkaberry jam is kept in the pantry, on the top shelf, behind the flour.", salience: 1, unresolved: true });
+      a.counterpart.refreshWake({ at: today, trigger: "removal" });
+      // Not vacuous: while it stands, the wake carries it.
+      expect(wake(a, "sess-wake-0")).toContain(OLD);
+      const p = await remember(a, { title: MIDDLE, text: "Everything in jars was carried out to the garage.", updates: x, how });
+      await hold(a, p);
+      a.counterpart.refreshWake({ at: today, trigger: "removal" });
+      expect(wake(a, "sess-wake-h")).not.toContain(OLD);
+      ownerRemoval(a.counterpart.store, { targetId: p, actor: "owner", reason: "asked", requestedAt: 0 });
+      a.counterpart.refreshWake({ at: today, trigger: "removal" });
+      expect(wake(a, "sess-wake-1")).not.toContain(OLD);
+
+      const label = how === "changed" ? "earlier; its replacement was erased" : "corrected; the correction was erased";
+      const told = [
+        ["turn", prompt(a, "sess-turn", ASK).injection],
+        ["facts", await facts(a, ASK)],
+        ["meaning", String((await server(a, NIGHT).call("recall", { question: "How has the quokkaberry jam been?", mode: "meaning" })).structuredContent["answer"])],
+      ];
+      for (const [where, said] of told) for (const l of said!.split("\n").filter((y) => y.includes(OLD))) expect([where, l, /earlier|corrected|— its replacement was erased/i.test(where === "facts" ? said! : l)]).toEqual([where, l, true]);
+      if (how === "changed") expect(told.map(([, said]) => said!.includes(OLD))).toEqual([true, true, true]);
+      expect(JSON.stringify((await server(a, NIGHT).call("recall", { ids: [x] })).structuredContent)).toContain(`"standing":"${label}"`);
+
+      const seen = Counterpart.open({ dir: join(root, "store"), observer: true });
+      closers.push(seen);
+      const src = sourceOf(seen);
+      if (how === "changed") expect(memoryListView(src, { limit: 200 }).rows.find((r) => r.id === x)?.earlier).toBe("an earlier version — the newer one was erased");
+      if (how === "corrected") expect(memoryListView(src, { state: "archived" }).rows.find((r) => r.id === x)?.archived).toBe(CORRECTION_ERASED);
+      expect(memoryDetail(src, x)!.timeline.some((t) => t.rel === "became" && t.reason === "erased since")).toBe(true);
+      expect(newestWritten(src, 50).map((r) => r.id)).not.toContain(x);
+    });
+  }
+
+  test("forgotten first, then held, then erased: no id and no title", async () => {
     const a = adapter();
     const x = await old(a);
     const p = await routine(a, MIDDLE, "Everything in jars was carried out to the garage.", { updates: x, how: "changed" });

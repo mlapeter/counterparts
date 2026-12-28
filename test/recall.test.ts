@@ -1021,7 +1021,8 @@ describe("the bounded injection", () => {
       body: "## the lighthouse conversation\n\nWe talked for an hour about the lighthouse at Fernbrook Point and why it stopped turning.",
       source: "episode",
     });
-    const r = new Recall({ store: s });
+    // Chapters are left out by default since 2026-12-23; 14 days is the way back.
+    const r = new Recall({ store: s, tunables: { JOURNAL_FOOTNOTE_DAYS: 14 } });
     const out = r.recall({ sessionId: "s1", text: "what did we say about the lighthouse at Fernbrook Point?" });
     const epi = delivered(out.decision).filter((id) => id.startsWith("epi_"));
     // The ruling keeps it RECALLABLE. If the activation pass stopped delivering

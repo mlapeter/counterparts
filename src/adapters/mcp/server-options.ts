@@ -66,6 +66,9 @@ export interface McpServerOptions {
   registryDir?: string;
   /** **CAL.** Liveness window for a lazily-bound claim (`adapters/sessions.ts`). */
   sessionTtlMs?: number;
+  /** This host delivers the published wake and refreshes it after a write (`hosted/src/refresh.ts`, 2026-12-22): a
+   *  small store's wake renders one a write put behind, and a settle marks it behind. Absent, neither. */
+  keepsWakeFresh?: boolean;
   /**
    * The most one tool result may measure, by `wireChars` of its serialized
    * `structuredContent` (`withinCeiling`). Default `TOOL_RESULT_CEILING.CHARS`;
@@ -309,3 +312,6 @@ export type ScopeSource = "flag" | "project" | "cwd" | "store" | "host";
 
 /** Sessions whose "shown" a server keeps in memory for `feelingsNow` (Desktop serves many). */
 export const SEEN_SESSIONS = 32;
+
+/** Meta: the ids a delete's own answer gave, by conversation, ids only, for a day (`server.ts#givenByDelete`). */
+export const GIVEN_BY_DELETE_KEY = "removal.given";

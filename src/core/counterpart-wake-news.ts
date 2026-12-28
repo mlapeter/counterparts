@@ -26,7 +26,9 @@
  */
 import type { Counterpart } from "./counterpart.js";
 import type { WakeHere } from "./counterpart-types.js";
+import { doneCarried } from "./types.js";
 import { isNightRow, memoryClosedTo, memoryFolder } from "./dream/slices.js";
+import { replacementGone } from "./recall/standing.js";
 import { WAKE_SHAPE_LIMITS as SHAPE } from "./self/tunables.js";
 import { stemTerm } from "./store/stem.js";
 import type { MemoryRow, Store } from "./store/index.js";
@@ -163,7 +165,7 @@ export function sinceLastNight(
     const strength = strengthOf(store, r);
     if (strength < SHAPE.NEWS_FLOOR) continue;
     const title = nameOf(r).replace(/\s+/g, " ");
-    if (title.length === 0) continue;
+    if (title.length === 0 || replacementGone(store, r.id)) continue;
     out.push({ id: r.id, title, at: r.created_at ?? 0, strength, folder: home ? null : folder, person: r.about !== "owner" && r.about !== "us" });
   }
   out.sort((a, b) => b.strength - a.strength || b.at - a.at || (a.id < b.id ? -1 : 1));
@@ -231,6 +233,8 @@ export function happenedAlready(store: Store, id: string, at: string, opts: { re
       if (opts.open !== undefined && !opts.open(r)) continue;
       // Written, and saying it happened, near the item's day: not an earlier visit of the same name.
       if (localDate(r.created_at ?? 0, zone) < earliest) continue;
+      // Done as the memory it updates was, on that one's date: a detail added late to an earlier visit (2026-12-26).
+      if ((r.occurred_on ?? null) === null && doneCarried(r)) continue;
       if ([r.occurred_on, r.happened_on].some((d) => typeof d === "string" && isDay(stampDay(d)) && stampDay(d) < earliest)) continue;
       const have = stems(nameOf(r));
       const shared = [...want].filter((w) => have.has(w)).length;

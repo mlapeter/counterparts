@@ -530,6 +530,12 @@ export interface WakeHere {
    * as before. `session_end`'s handoff field is unchanged.
    */
   readonly withoutHandoffs?: boolean;
+  /**
+   * ONLY DATES THAT ARE THIS READER'S (2026-12-26, another local app's chat): the wake put together at a start
+   * leaves another folder's work out of "Coming up", by the rule its plain reminders already follow
+   * (`Counterpart#plainAway`). The newer shape does so for every reader. Absent: as before.
+   */
+  readonly ownDatesOnly?: boolean;
 }
 
 /** One session in the host's registry, as `WakeHere.sessions` hands it. */
@@ -593,6 +599,11 @@ export interface DepositFacts {
    *  memory or an open item (2026-11-19; W1, 2026-12-20,
    *  `counterpart-deposit.ts#carryFacts`). Absent otherwise. */
   readonly planDropped?: MemoryStatus;
+  /** The revised memory's `occurredOn`, not carried onto an update told on a
+   *  later day (2026-12-26, `counterpart-deposit.ts#carryFacts`). Absent otherwise. */
+  readonly dateDropped?: string;
+  /** The memory that holds that date, or the one an undated memory revised here had left it on (none: the date was taken off); and whether `done` was carried, not sent. */
+  readonly dateLeft?: { readonly on?: string; readonly doneCarried: boolean };
 }
 
 export interface DepositContext {

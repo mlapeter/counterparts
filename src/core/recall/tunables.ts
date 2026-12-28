@@ -265,6 +265,14 @@ export interface RecallTunables {
   /** Does a shown memory whose text names another memory's id bring it along
    *  as a `See also:` footnote? */
   SEE_ALSO_NAMED_IDS: boolean;
+  /**
+   * HOW LONG A JOURNAL CHAPTER MAY COME TO MIND BESIDE A MESSAGE, in lived days
+   * since it was last written: at this age or more it (or a frozen full copy) is
+   * no candidate (`activate.ts#journalAged`). 0: never. Facts, meaning, reads by
+   * id and the wake keep it, and its summary comes as a memory. Read at use;
+   * `harness compare --set recall.JOURNAL_FOOTNOTE_DAYS=14` is what it was.
+   */
+  JOURNAL_FOOTNOTE_DAYS: number;
   /** How many a turn may bring along, at most one per shown memory. Their own
    *  slots after the footnotes and pointers, and the first lines the byte
    *  budget trims. Why 2: on the 10-29 store 42 of 1,711 footnotes (2.5%)
@@ -859,6 +867,10 @@ export const TUNABLES: RecallTunables = {
   // and 71% zero against 0.89 / 35%; both pre-registered tunes are no-ops on live
   // data, and "ping" still has no edge to the rule. Undo: set it back to true.
   SEE_ALSO_NAMED_IDS: false,
+  // 14 -> 0 (2026-12-23, ROADMAP, an experiment): chapters under a week old
+  // rated useful 4 times in 100, against 19% for other memories; 7-13 days, 0 of 3.
+  // Undo: set it back to 14.
+  JOURNAL_FOOTNOTE_DAYS: 0,
   SEE_ALSO_MAX: 2,
   SEE_ALSO_TITLE_BYTES: 100,
 

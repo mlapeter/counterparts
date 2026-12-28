@@ -68,7 +68,7 @@ import type {
 import { NEVER_VOUCHED, promptKey } from "../core/remember/index.js";
 import { calendarDate } from "../core/self/index.js";
 import { ONE_TAG, markerFields, storeMarker } from "./store-id.js";
-import { HOSTED_MEET_OFFER_DAYS, MEET_OFFER_DAYS, ahaDue, ahaLine, markAha, meetPending, meetState, noteOffered, offerDue, offerLine, onboardingMarker, repeatOffer, settleOffer } from "../core/onboarding.js";
+import { ahaDue, ahaLine, markAha, meetOfferDays, meetPending, meetState, noteOffered, offerDue, offerLine, onboardingMarker, repeatOffer, serverMade, settleOffer } from "../core/onboarding.js";
 import { localClock, localDate, localTime, readableDate } from "../core/time.js";
 import { PLAIN_CROSS_LOOKBACK_DAYS } from "../core/prospective/index.js";
 import { crossingWindow, readPresence } from "./presence.js";
@@ -79,7 +79,7 @@ import { capabilities, TUNABLES } from "./config.js";
 import type { AdapterConfig, CapabilityReport } from "./config.js";
 import { countTranslated, readHandleResolutions, translateExpansions } from "./expansions.js";
 import type { ExpansionsRead } from "./expansions.js";
-import { CLAUDE_AI_HOST, DEFAULT_HOST } from "./hosts.js";
+import { CLAUDE_AI_HOST, DEFAULT_HOST, LOCAL_APP_HOST } from "./hosts.js";
 import { pruneLog } from "./log/index.js";
 import {
   SCOPE_EVENT,
@@ -101,6 +101,7 @@ import type { ScopeVerdict } from "./scopes.js";
 import {
   ASK_ROW_COUNTING,
   claimedByOther,
+  hostOf,
   isLive,
   listSessions,
   owedWriteUps,
@@ -879,6 +880,8 @@ export class Lifecycle implements HostLifecycle {
         ...(input.source === undefined ? {} : { source: input.source }),
         // A host that runs its own nights has no use for handoffs (`WakeHere.withoutHandoffs`).
         ...(input.withoutHandoffs === true ? { withoutHandoffs: true } : {}),
+        // Another local app's chat sees no other folder's dated work (`WakeHere.ownDatesOnly`).
+        ...(this.host === LOCAL_APP_HOST ? { ownDatesOnly: true } : {}),
         // What a handoff's release is compared with (2026-10-01): the version
         // on disk NOW, which a long-running server's own may not be.
         installed: manifestVersionOnDisk(),
@@ -1001,7 +1004,8 @@ export class Lifecycle implements HostLifecycle {
           scope: r.scope,
           startedAt: r.startedAt,
           lastAt: Math.max(r.lastBoundaryAt, r.endedAt ?? 0),
-          live: isLive(r, now),
+          // Nothing ends another local app's chat, so one there is never said to be open (2026-12-26).
+          live: isLive(r, now) && hostOf(r) !== LOCAL_APP_HOST,
           endedAt: r.endedAt,
           model: r.model ?? null,
           headless: r.entrypoint !== undefined && NON_INTERACTIVE_ENTRYPOINTS.has(r.entrypoint),
@@ -1116,11 +1120,12 @@ export class Lifecycle implements HostLifecycle {
       const on = input.at ?? store.today();
       // ON CLAUDE.AI, ONE OFFER (DIR3b, ONB1 rolled back there): one day, so never a repeat.
       const web = this.host === CLAUDE_AI_HOST;
-      const offer = offerDue(store, { on, session: input.sessionId, ...(web ? { days: HOSTED_MEET_OFFER_DAYS } : {}) });
+      const offer = offerDue(store, { on, session: input.sessionId, days: meetOfferDays(store, web) });
       if (offer.due) {
         return {
           kind: "offer",
-          text: offerLine(offer.state, { web, repeat: !web && repeatOffer(store, on) }),
+          // A store the server made had no plugin installed: claude.ai's "added Counterparts" is what happened.
+          text: offerLine(offer.state, { web: web || serverMade(store), repeat: !web && repeatOffer(store, on) }),
           commit: () => {
             noteOffered(store, { on, session: input.sessionId, state: false });
             this.emit("adapter.meet.offered", { state: offer.state });
@@ -1188,7 +1193,7 @@ export class Lifecycle implements HostLifecycle {
   meetPending(input: { readonly at?: string | undefined }): boolean {
     try {
       const store = this.counterpart.store;
-      return meetPending(store, input.at ?? store.today(), this.host === CLAUDE_AI_HOST ? HOSTED_MEET_OFFER_DAYS : MEET_OFFER_DAYS);
+      return meetPending(store, input.at ?? store.today(), meetOfferDays(store, this.host === CLAUDE_AI_HOST));
     } catch {
       return false;
     }
@@ -1200,9 +1205,12 @@ export class Lifecycle implements HostLifecycle {
    * The setting is read once per wake, from beside this lifecycle's
    * configuration; with no configuration named, or a setting that will not
    * read, nothing crosses. A pseudo-scope (`claude-desktop:`) is a place, not
-   * a path, and is looked up as written. Never throws.
+   * a path, and is looked up as written. Never throws. Another local app's
+   * wake names no other folder's work (2026-12-26): what the open folder holds
+   * is what any extension of that app may read.
    */
   protected chapterExports(): ((scope: string) => boolean) | undefined {
+    if (this.host === LOCAL_APP_HOST) return undefined;
     const config = this.configPath;
     if (config === undefined || config.length === 0) return undefined;
     let read: ReturnType<typeof readScopes>;

@@ -70,7 +70,7 @@ import { MANUAL_HANDLE } from "./manual.js";
 import { DELETED_HANDLE } from "../../core/removal-hold.js";
 import { MEET_STEPS } from "../../core/onboarding.js";
 import { DATED_RULE } from "../../core/date-hint.js";
-import { CLAUDE_AI_HOST, DESKTOP_HOST } from "../hosts.js";
+import { CLAUDE_AI_HOST, DESKTOP_HOST, LOCAL_APP_HOST } from "../hosts.js";
 
 export type ToolName =
   | "remember"
@@ -438,7 +438,7 @@ const RECURRING_PROPERTY = {
  */
 const OCCURRED_ON_PROPERTY = {
   type: "string",
-  description: "When it happened: a date, month, range or \"yesterday\"; \"none\" carries no date onto a revision.",
+  description: "When it happened (an update: send its own): day, month, range or \"yesterday\"; \"none\": no date.",
 } as const;
 
 const SAID_BY_PROPERTY = { type: "string", enum: ["owner", "self", "inferred"] } as const;
@@ -483,7 +483,7 @@ const TAGS_PROPERTY = {
 /** The claim `remember` and `session_end` share for the three fields (v12). */
 const WRITE_FACTS_PRIVILEGE: Privilege = {
   claim:
-    "`occurredOn`, `saidBy` and `status` are FIELDS you fill, never read out of your text. One that cannot be read is dropped and said beside the memory, which is stored all the same; revising a memory by its id with `updates` carries all three over unless you send your own (occurredOn \"none\": no date carried).",
+    "`occurredOn`, `saidBy` and `status` are FIELDS you fill, never read out of your text. One that cannot be read is dropped and said beside the memory, which is stored all the same; revising a memory by its id with `updates` carries all three over unless you send your own (occurredOn only on a correction or the same day; \"none\": no date carried).",
   mechanizedBy:
     "src/adapters/mcp/server.ts#readWriteFacts -> src/core/counterpart.ts#carryFacts -> src/core/mint.ts#mintProposal -> src/core/store/index.ts#insertOne (occurred_on, said_by, status)",
 };
@@ -797,8 +797,8 @@ const RECALL: ToolSpec = {
     },
     {
       claim:
-        "A time in the question filters (\"last week\", \"in September\", \"3 days ago\", a date, \"since 09-20\", \"this morning\", \"between 12 and 18 Oct\", \"tomorrow\", \"next week\", \"the next 5 days\"): only memories in the window are results, by when it happened, is due (today or a window ahead) or was learned; the header counts matches outside. Its best few from before it follow, labelled \"outside the window\". A past week or month stretches two days each side; a date, range or window ahead is exact; \"before\"/\"after\" a date leave that day out; \"until\"/\"by\"/\"as of\"/\"through\" a date take it in. A window ahead keeps undated matches; with topic words it lists what else is due. \"Around the cut-over\" takes the date of the memory best naming it (the header says it); \"the last session\" or \"where did we leave off\" is the session \"Last here\" named, its rows first. A guessed window left near-empty is lifted, and says so.",
-      mechanizedBy: "src/core/recall/time-ask.ts#readTimeAsk (rangeAsk, coarseRange, listOf, INTERVAL_ASK, bareClock, the forward words) + src/adapters/mcp/facts.ts#factsRecall (inWindow, dueIn, lookAhead, alsoDue, lastSession, beforeWindow, FACTS_FROM_BEFORE_SIZE, FACTS_THIN_INSIDE)",
+        "A time in the question filters (\"last week\", \"in September\", \"3 days ago\", a date, \"since 09-20\", \"this morning\", \"between 12 and 18 Oct\", \"tomorrow\", \"next week\", \"the next 5 days\"): only memories in the window are results, by when it happened, is due (today or a window ahead) or was learned; the header counts matches outside. Its best few from before it follow, labelled \"outside the window\". A past week or month stretches two days each side; a date, range or window ahead is exact; \"before\"/\"after\" a date leave that day out; \"until\"/\"by\"/\"as of\"/\"through\" a date take it in. A time still to come hides no topic: the best told before follow, \"not dated in the time asked\"; with topic words it lists what else is due. \"Around the cut-over\" takes the date of the memory best naming it (the header says it); \"the last session\" or \"where did we leave off\" is the session \"Last here\" named, its rows first. A guessed window left near-empty is lifted, and says so.",
+      mechanizedBy: "src/core/recall/time-ask.ts#readTimeAsk (rangeAsk, coarseRange, listOf, INTERVAL_ASK, bareClock, the forward words) + src/adapters/mcp/facts.ts#factsRecall (inWindow, dueIn, planTime, alsoDue, lastSession, beforeWindow, FACTS_FROM_BEFORE_SIZE, FACTS_THIN_INSIDE)",
     },
     {
       claim:
@@ -1329,7 +1329,7 @@ function listOf(properties: Record<string, unknown>, required: readonly string[]
   return { type: "array", items: shape(properties, required) };
 }
 const CLAIMS_SHAPE = listOf({ text: STR, cites: IDS }, ["text"]);
-const SET_DOWN_SHAPE = listOf({ line: STR, why: STR, skill: STR }, ["line", "why"]);
+const SET_DOWN_SHAPE = listOf({ line: STR, why: STR, skill: STR, onRequest: { type: "boolean" } }, ["line", "why"]);
 export const NIGHT_FIELD_SHAPES: Readonly<Record<"self_page" | "reflect" | "dream", Readonly<Record<string, Record<string, unknown>>>>> = {
   self_page: { claims: CLAIMS_SHAPE, setDown: SET_DOWN_SHAPE },
   reflect: {
@@ -1852,6 +1852,35 @@ function withDesktopWords(spec: ToolSpec): ToolSpec {
 /** The tools a Claude Desktop client is offered: every host's — each able to
  *  name its session, in the chat's words where those differ — and `wake`. */
 export const DESKTOP_TOOLS: readonly ToolSpec[] = [...TOOLS.map((t) => withDesktopWords(withDesktopSession(t))), WAKE];
+
+/**
+ * WHAT ANY OTHER LOCAL APP IS OFFERED (2026-12-26): Desktop's list, with the few
+ * words that name an app or its Code tab said for any app. Built from Desktop's,
+ * so a tool or field added there arrives here (a test holds that no app is named).
+ */
+export const LOCAL_APP_WAKE: ToolSpec = {
+  ...WAKE,
+  summary:
+    "Start here, first, in every new chat: wakes your memory of this person (who you are with them, what is open and coming up, today's reminders) and returns a session id.",
+  admission: "Once, before your first reply in a new chat, a hello included; then pass the id as session on every call.",
+  negativeExamples: ["Do NOT call it again in the same chat: ask recall instead."],
+};
+
+const LOCAL_APP_SESSION_PROPERTY = { type: "string", description: "This chat's session id from wake." };
+
+function forLocalApp(spec: ToolSpec): ToolSpec {
+  if (spec.name === "wake") return LOCAL_APP_WAKE;
+  const properties = (spec.inputSchema as { properties?: Record<string, unknown> }).properties ?? {};
+  const own: ToolSpec = properties["session"] === DESKTOP_SESSION_PROPERTY ? { ...spec, inputSchema: { ...spec.inputSchema, properties: { ...properties, session: LOCAL_APP_SESSION_PROPERTY } } } : spec;
+  if (spec.name !== "dream") return own;
+  return {
+    ...own,
+    admission:
+      "Call launch only after the owner says \"dream\" (or yes) to the day's dream line, and follow its prompt yourself, here in the chat, step by step. This chat starts nothing on its own. setting: auto for \"dream on your own\", off for 'no dreams', ask to be asked; decline for not today.",
+  };
+}
+
+export const LOCAL_APP_TOOLS: readonly ToolSpec[] = DESKTOP_TOOLS.map(forLocalApp);
 
 /**
  * `wake` FOR CLAUDE.AI (2026-10-26, the claude.ai trial). The same tool and the
@@ -2414,6 +2443,7 @@ export const CLAUDE_AI_TOOLS: readonly ToolSpec[] = [
 export function toolListFor(host: boolean | string): readonly ToolSpec[] {
   if (host === true || host === DESKTOP_HOST) return DESKTOP_TOOLS;
   if (host === CLAUDE_AI_HOST) return CLAUDE_AI_TOOLS;
+  if (host === LOCAL_APP_HOST) return LOCAL_APP_TOOLS;
   return TOOLS;
 }
 
@@ -2479,14 +2509,14 @@ export function renderDescription(spec: ToolSpec): string {
 
 /**
  * WHO IS SENT `_meta["anthropic/alwaysLoad"]` (2026-11-13): the hosts that are
- * not Desktop and not claude.ai — Claude Code, and any other host, which
+ * not a chat host's (Desktop, claude.ai, another local app) — Claude Code, and any other host, which
  * `toolListFor` serves Claude Code's list. Decided by the HOST, not by which
  * list object came back, so a list derived from `TOOLS` later cannot drop the
  * flag silently; Desktop's and claude.ai's copies spread the same spec, and
  * the key is not theirs.
  */
 export function servesAlwaysLoad(host: boolean | string): boolean {
-  return !(host === true || host === DESKTOP_HOST || host === CLAUDE_AI_HOST);
+  return !(host === true || host === DESKTOP_HOST || host === CLAUDE_AI_HOST || host === LOCAL_APP_HOST);
 }
 
 /**

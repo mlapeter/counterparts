@@ -452,6 +452,38 @@ actually wrote (chapter), the written self page or the version a write to it pro
     measured, and this makes that not matter. Any other client — Claude Code, Desktop's Code tab off
     the same config entry, an unnamed one — gets the handshake, tools and refusals it
     always got; `wake` is an unknown tool there, and `prompts/*` method-not-found.
+    **Superseded in part (2026-12-26): a client with another name is a third chat host**,
+    `local-app` (`hosts.ts#LOCAL_APP_HOST`): VS Code (`Visual Studio Code`, and
+    `vscode-agent-host` for Copilot's runtime) and any other local app. It is served as
+    Desktop's chat is, with its own words, which name no app, but it has NO place of its own:
+    a chat files under the folder the server was started in, as that app's calls always did.
+    What differs from Desktop's: only names that start `claude-code`, `cursor` or `codex`
+    (their own hooks may wake them), no name, and a server launched `--host codex` keep the
+    old behaviour; VS Code's two names win over an inherited Claude Code marker
+    (`neverClaudeCode`), any other name does not; a call that names no session binds only to a
+    chat THIS server woke; an app and Claude Code sharing a folder never take each other's
+    session (`mayBeMine`), an app never one from another folder; no Code-tab path and no
+    write-up pointer; and with no project open (started in the home folder or above it) the
+    `scope` tool and the meeting's folder question change nothing (`noProjectOpen`), but for
+    undoing that very folder's own `off` or pause (`noProjectBackOn`): never at `/`, nor under
+    a folder that is itself off. "Coming up" leaves out another folder's work on either wake
+    layout (`WakeHere.ownDatesOnly`). `recall`'s `transcripts` mode is offered, by the folder
+    rule it has in Claude Code.
+    Its wake offers the night only on "ask", and only with no attended Claude Code or Claude
+    Desktop session on the store in 7 days (`claudeWasHereLately`); nothing is claimed. The
+    morning share is carried there by the same 7 days, and otherwise left unclaimed.
+    Asked for in words, the `dream` tool answers as on any host.
+    And a store this stdio server made by itself (an app that found it in a registry, no
+    `counterparts install`) is marked at its first open (`onboarding.ts#markServerMade`); the
+    first chat to wake on it while it holds no memory begins it (`beginServerMade`): the first
+    meeting is offered, on one day only, and the starter memories are planted, in words true
+    where nothing was installed (`told.ts#SERVER_MADE_WORDS`). No mark, no
+    change: a store a hook, `init`, the remote door or an earlier build made still reads the
+    meeting `done`.
+    And every dream begun or resumed, reflection begun and self page written through a memory
+    server, on any host, leaves one row naming the app (its `clientInfo.name`, cleaned and cut),
+    the host and the session (`wrote.ts`). A `wrote.` meta row, like the build log: nothing sweeps
+    it and no feed or count reads it. Never any memory text; a row that fails costs nothing else.
     (Measured 2026-10-01: that holds for the Code tab's OWN server, but the counterparts
     tools its model calls are Desktop's server's — guarantee 21.)
 19. **[M] Desktop binds PER CALL, and says when it guessed** (2026-09-30). Guarantee 10's
@@ -704,7 +736,12 @@ inferred) and `status` (done, planned, proposed, asked), all optional. **[M]** N
 refuses a memory: one that cannot be read is dropped and said in the answer's `facts`, with
 what to send instead (`server-args.ts#readWriteFacts`). **[M]** A revision by `updates` carries
 each over from the memory it revises unless one is sent (null: none); nothing moves off the
-old memory (`counterpart-deposit.ts#carryFacts`), except that a plan status (planned, proposed,
+old memory (`counterpart-deposit.ts#carryFacts`). **[M]** `occurredOn` is carried only by a correction
+(`how: "corrected"`) or by an update told the same day; an update told on a later day has its own day, so
+the old date is not carried, and the reply names it (`facts.occurredOnNotCarried`) with how to send it (2026-12-26). The days compared
+are the ones lived: a write-up's own. The same words land again when `updates` names the memory that holds them and the
+date sent is another (`#redates`). A `done` carried without its date does not settle a reminder (`meta.doneCarried`), and
+the `earlier:` line in recall says when the dated one happened (`meta.dateLeftOn`). **[M]** A plan status (planned, proposed,
 asked) is not carried onto a revision of a dated memory, or of an open item dated or not (W1, 2026-12-20), that
 sends `unresolved: false` and no date of its own (2026-11-19); the reply says `facts.statusNotCarried`. Such a close
 with no status sent carries no title either, and the reply asks for one (`titleAsked`), as a
@@ -901,8 +938,8 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   "tomorrow", "the day after tomorrow", "this weekend", "next week" (next Monday to
   Sunday), "next month", "the coming week" / "the week ahead" / "the next week" (today and
   the seven after), "the next N days", "the next month" (rolling); a window still to
-  come does not stretch, and filters only what carries a date: a match with neither an
-  event date nor a reminder date stays, ranked after those inside (review of #815).
+  come does not stretch, and hides no topic (2026-12-26, below: until then a match with no
+  date of its own stayed as a result, review of #815).
   "This week" and "this month" end today, as before.
   "Upcoming", "next Saturday" and "this Saturday" are not read. **A window whose days as
   asked run past today, or that is today alone, also takes a memory by its reminder
@@ -966,8 +1003,7 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   window ("last week", "in September", "on <date>", an anchor, the last session) folds
   as before, the current version leading with the older one on its `earlier:` line:
   there a time is often only a cue, and the person wants the state now (coordinator's
-  ruling, 2026-12-02). A window still to come ("next week", "tomorrow", today read as ahead)
-  has no block: everything learned by now lies before it. Never in `matched`, never a
+  ruling, 2026-12-02). A time still to come has a block of its own (next). Never in `matched`, never a
   result or a rank; in the answer's `ids` only when the answer kept the block
   (`renderFactsShown`: shown with their words, seen and quotable; dropped for room, not).
   Page 1 only; not for a question that is only time. Dropped when room runs
@@ -976,10 +1012,48 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   asked." and shows them. M counts only the matches before the window above that bar
   (the header's "N more match outside it" counts both sides). On the result (and
   `counterparts ask --json`) they are `fromBefore: { items, of }`; `counterparts ask`'s
-  short list and the dashboard's ask do not show them yet (`ask --full` does). In a
+  short list and the dashboard's ask say how many match outside the time asked and how to see
+  them, not the memories themselves (`ask --full` shows the block). In a
   window with an open start, of two matches that tie, the one that happened later leads
   (event date, before the learned time). A yearless "as of" a day not yet come this year
   is last year's (`time-ask.ts`), where "by" and "until" take the nearest.
+- **[M]** **A past time filters; a time still to come orders** (2026-12-26, from a benchmark loss read; lightly held).
+  - A window that starts today or later ("next week", "tomorrow", "January 20" ahead, "today" not asked about the past):
+    what is dated or due in it is the result; then, under `told before it, not dated in the time asked (the best N of
+    M):`, at most `FACTS_FROM_BEFORE_OPEN_SIZE` (5) matches wholly before it, whatever the window holds, each above the
+    outside count's weak bar, never a near-duplicate of a result, a repeat, or one with a reminder date on or after the
+    window's first day (`beforeWindow`). A memory with no date is dated by the day it was told, so it is there too, never
+    an unlabelled result. Never in `matched`; in `ids` when shown; page 1 only; not for a question that is only time. A
+    window that began before today and runs past it ("in December", asked in mid-December) shows it only when it holds
+    no match, and then `FACTS_FROM_BEFORE_SIZE` (3): it may ask about the past. On
+    the result `fromBefore: { items, of, ahead: true }`; the recall event logs `time: "told-before"`, `matched` beside it.
+    A match inside it is weak by the best score anywhere, not the window's own, so something else dated then never
+    leads for want of a better one; what that drops is under "also due" when it is due then, else counted as weak.
+  - "By", "until", "through" or "before" a day or period today or later, with no topic and not asked about the past
+    ("what do I have to do by Friday?", `dueBy`), lists what is due, or planned for a day, from today through it (for
+    "before", through the day before it), soonest first. First comes what is overdue and still owed, as "Coming up"
+    reads it (due in the last `GRACE_DAYS`, 7, any folder's), with `overdue: true` and `, overdue` on its `due` line;
+    a repeat missed last time shows that day. A memory with no status is planned for its day when that is today, or
+    was still ahead when it was told. What was only told or done in that time is not in it; "by today" also takes what
+    was told today with no day, planned or left open. "Before my trip on the 14th" takes the trip's day and ends by
+    saying so (`time.beforeEvent`). `time.dueBy` marks the answer, and with nothing in it the answer says so. Page 1
+    counts what is older and still owed under the `time:` line (`time.olderOpen`; no repeat, nothing said done since,
+    a near-copy for the same day once): `older: 3 reminders more than a week late are still open; to read them, recall
+    with ids: …`, the newest `FACTS_OLDER_IDS` (10) by id. With a topic nothing here applies. "As of" today, with no
+    topic, is today's window. "Due", "plan", "plans", "planned" and "scheduled" are no topic for a time still to come
+    (`LIST_WORDS`): "what's due next week?" and "what are my plans for next week?" list that week. After it, except for
+    "due" alone, come plans with no date: `planned, with no date given (the newest N of M):`, at most five, page 1 only,
+    status `planned` or, with none, a word of the question; never `proposed` or `asked`, nor one closed, done or
+    replaced (`fromBefore.undated`). They are the results' own rows, so shown or not by the same rules.
+  - The header counts what lies outside the window (`· N more match outside it`), whether or not the window holds
+    anything; more than five adds `; ask again without the time to see them`. Nothing matched but something due then
+    says that, not to try other words.
+  - "Tonight", "this evening" and a clock time today, still ahead and not asked about the past, are today's plan: the
+    clock filters nothing.
+  - "Last time" with a topic ("what did we decide last time about the wall") leads with that session's rows and filters
+    nothing (`time: last time → <date> (session <id>, its rows first), nothing filtered by date`). Alone it is that
+    session. "The last time we discussed it" is our talk's too; "the last time I went to the dentist" is the visit's: no
+    time is read.
 - **[M]** **Nearer the edge, nearer the state asked about** (HR2, 2026-12-10, from the
   OM10 HaluMem loss read and its review; lightly held, revisit after the answer-only
   run). Ranking and the before-block only; no window, bar, count or fold changes.

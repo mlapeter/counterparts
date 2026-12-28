@@ -84,6 +84,7 @@
 import { TOOL_RESULT_CEILING, wireChars } from "../fit/index.js";
 import { strength } from "../physics/index.js";
 import { isCardFact } from "../store/card-fact.js";
+import { hashText } from "../store/index.js";
 import type { Store } from "../store/index.js";
 import { calendarDate } from "./calendar.js";
 import { addDays, isDay } from "../time.js";
@@ -95,7 +96,7 @@ import type { SelfPage } from "./page.js";
 import type { SelfTunables } from "./tunables.js";
 import { SELF_TUNABLES } from "./tunables.js";
 import { TOLD_SOURCE, isTold } from "../told.js";
-import { SET_DOWN_RULE, setDownsBackLines } from "./set-down.js";
+import { SET_DOWN_RULE, isSetDownRow, setDownsNamedLines } from "./set-down.js";
 import type { SetDownTouched } from "./set-down.js";
 import { NOMINATED_MARK, NOMINATED_NOTE, PAGE_STORIES_RULE, pageCraftRule, storyReserveWriterNote } from "./stories.js";
 import { PAGE_STORY_LIMITS } from "./tunables.js";
@@ -208,6 +209,13 @@ export interface PageWriterRun {
    */
   readonly summary: string;
   readonly summaryCites: readonly string[];
+  /**
+   * WRITTEN WITHOUT SET-DOWN LINES (2026-12-23): the hash of the summary's words
+   * when the code, never the model, found it so (`Self#recordPageWriterRun`);
+   * "no" when it found otherwise; "" on a row with no summary, or written
+   * before. Other words than those hashed have no mark.
+   */
+  readonly apart: string;
   readonly at: number;
   /** The log's own order, which is the only TOTAL order these rows have: two
    *  rows written in one millisecond share an `at`, and "newest first" has to
@@ -527,6 +535,7 @@ export function pageWriterRuns(
       run: typeof payload["run"] === "string" ? payload["run"] : "",
       summary: typeof payload["summary"] === "string" ? payload["summary"] : "",
       summaryCites: Array.isArray(payload["summaryCites"]) ? payload["summaryCites"].filter((x): x is string => typeof x === "string") : [],
+      apart: typeof payload["apart"] === "string" ? payload["apart"] : "",
       at: row.at,
       seq: row.seq,
     });
@@ -655,6 +664,8 @@ export interface DaySummary {
   readonly at: number;
   /** The lived day it was written on. */
   readonly day: number;
+  /** Written without set-down lines: "yes" only for the very words marked (`PageWriterRun.apart`); "" can't be told. */
+  readonly apart: "yes" | "no" | "";
 }
 
 function summaryOfRun(r: PageWriterRun, hidden: ReadonlySet<string> = new Set()): DaySummary | null {
@@ -664,7 +675,7 @@ function summaryOfRun(r: PageWriterRun, hidden: ReadonlySet<string> = new Set())
   // left out wherever the day is read: the row itself is never rewritten.
   const text = (hidden.size === 0 ? r.summary : cutSentences(r.summary, (x) => hidden.has(claimKey(x))).body).trim();
   if (text.length === 0) return null;
-  return { about: r.about, text, cites: r.summaryCites, session: r.session, run: r.run, at: r.at, day: r.day };
+  return { about: r.about, text, cites: r.summaryCites, session: r.session, run: r.run, at: r.at, day: r.day, apart: r.apart === "no" ? "no" : r.apart === hashText(text) ? "yes" : "" };
 }
 
 /**
@@ -810,7 +821,7 @@ export function dayIsEmpty(store: Store, about: string): boolean {
     for (const id of store.list({ type: "memory", archived: false, learnedOnFrom: about })) {
       const row = store.row(id);
       // A starter memory (S1) is no day's: told at birth, not lived.
-      if (row !== undefined && !isTold(row) && !isCardFact(row) && isOfDay(store, row, about)) return false;
+      if (row !== undefined && !isTold(row) && !isCardFact(row) && isOfDay(store, row, about) && !isSetDownRow(store, row)) return false;
     }
   } catch {
     // A store that will not answer is not a store with an empty day; the safe
@@ -992,6 +1003,8 @@ export function dayMemories(
     if (isTold(row)) continue;
     // Nor a person card's fact: the night's own rewording of a memory that is here itself.
     if (isCardFact(row)) continue;
+    // Nor a line the page set down (2026-12-23): not the day's, and maybe asked off.
+    if (isSetDownRow(store, row)) continue;
     let statement: string;
     try {
       statement = store.read(id).doc.body;
@@ -1247,9 +1260,9 @@ export function writerInstruction(
   // and craft that may move to a skill memory — an own-form store's nightly
   // block only, beside the set-down rule it builds on.
   if (opts.pageInline === true && input.pageForm === "own") lines.push(PAGE_STORIES_RULE, pageCraftRule("`setDown`"), "");
-  // THE WAY BACK (PG1): set-downs life touched since, offered, never restored by themselves.
-  const back = setDownsBackLines(input.setDownsBack ?? [], flattenLine);
-  if (back !== null) lines.push(...back, DATA_NOT_INSTRUCTIONS, "");
+  // THE WAY BACK (PG1): set-downs life touched since, named and never quoted here (2026-12-23).
+  const back = setDownsNamedLines(input.setDownsBack ?? [], input.page?.body ?? "");
+  if (back !== null) lines.push(...back, "");
   // WHAT A SENTENCE RESTS ON (day's end, 2026-10-23): the memories below come
   // with their ids, so a sentence written from one can say so.
   if (input.daysEnd === true) {

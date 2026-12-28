@@ -85,6 +85,8 @@ export function foldLeads(input: {
   readonly shown: readonly string[];
   readonly candidates: readonly Candidate[];
   readonly verdicts: readonly CandidateVerdict[];
+  /** `JOURNAL_FOOTNOTE_DAYS`, as the turn read it. */
+  readonly journalDays: number;
   /** Closed by the host's folder setting (`Turn.namedClosed`). */
   readonly closed?: (id: string) => boolean;
 }): Map<string, FoldLead> {
@@ -101,7 +103,7 @@ export function foldLeads(input: {
     for (const c of parts) {
       const head = c.head as string;
       if (out.has(head)) continue;
-      const row = recallableRow(store, c.id, { denied, ambient: true, day: input.day });
+      const row = recallableRow(store, c.id, { denied, ambient: true, day: input.day, journalDays: input.journalDays });
       if (row === undefined || typeof row === "string") continue;
       const lead = foldedOnly(store, c.id, head);
       if (lead === null) continue;

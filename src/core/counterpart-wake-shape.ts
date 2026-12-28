@@ -56,7 +56,7 @@ import { lastExchange, quoteOf, LAST_EXCHANGE_HANDLE } from "./handoff/last-exch
 import { LAST_HERE_LIFE_DAYS, chaptersOn, placeWords } from "./handoff/last-here.js";
 import type { ChapterHere } from "./handoff/last-here.js";
 import { SHAPED_CONTEXT, WAKE_BYTE_COUNTS, flatten, fixedPointTotal, prefaceLine, WAKE_SYSTEM } from "./self/briefing.js";
-import { byteLength } from "./self/identity.js";
+import { byteLength, hintWithheld } from "./self/identity.js";
 import { readSentinel, settledOver } from "./self/index.js";
 import { WAKE_SHAPE_LIMITS as SHAPE } from "./self/tunables.js";
 import type { WakeDelivery, WakeResult } from "./self/index.js";
@@ -70,7 +70,7 @@ import type { MemoryRow } from "./store/index.js";
 import { TOLD_SOURCE, isTold } from "./told.js";
 import { OWN_PLUMBING_META_KEY } from "./remember/own-plumbing.js";
 import { happenedAlready, lastNightAt, sinceLastNight } from "./counterpart-wake-news.js";
-import { SET_DOWN_HANDLE, SET_DOWN_TOLD_KEY, contentWords, lineOnPage, nightSetDowns, preparePage } from "./self/set-down.js";
+import { SET_DOWN_HANDLE, SET_DOWN_TOLD_KEY, askedOff, contentWords, lineOnPage, nightSetDowns, preparePage } from "./self/set-down.js";
 import { claimKey } from "./self/page.js";
 import type { PreparedPage } from "./self/set-down.js";
 import type { NewsItem } from "./counterpart-wake-news.js";
@@ -570,7 +570,13 @@ export function shapedDelivery(cp: Counterpart, delivery: WakeDelivery, here: Wa
   );
   const retold = new Set([...toldToday].filter((id) => !shownEarlier.has(id)));
   const later = scope.length === 0 ? null : safe(() => sinceHere(cp, scope, since, { handoffSession: newest?.session ?? null, handoffAt: newestAt, reader, lead: lead5, chapters: chaptersHere, skip: cueIds, folders: hereFolders, closing: sunkClosing }), null);
-  const sinceAged = (later?.items ?? []).map((s) => ({ ...s, age: ageOf(s.chapter ? s.at : Math.min(s.at, factAt(s.id))) }));
+  // With no page, "Since, here" leaves to the hints what they list; one they leave out for its request about who may be told isn't said here instead (2026-12-23).
+  const noPage = safe(() => cp.self.page() === null, false);
+  const leftOut = (id: string): boolean => {
+    const r = noPage ? store.row(id) : undefined;
+    return r !== undefined && hintWithheld({ body: r.body, ...(r.title === null ? {} : { title: r.title }) }, cp.self.tunables);
+  };
+  const sinceAged = (later?.items ?? []).filter((s) => s.chapter || !leftOut(s.id)).map((s) => ({ ...s, age: ageOf(s.chapter ? s.at : Math.min(s.at, factAt(s.id))) }));
   const open = safe(() => cp.self.stillOpen(day, cp["threadReader"](here?.scope, here?.exportsFrom), ownerParked(store, day)), { items: [], parked: 0 });
   const lane = safe(() => laneHeld(store, day), (_id: string) => null as "waiting" | "parked" | null);
   const folders = ourFolders;
@@ -1960,7 +1966,8 @@ function nightClosedLine(cp: Counterpart, day: number, folders: ReadonlySet<stri
  * night's again. Only the quoted ones: named by the writer, or clearly gone; a
  * quiet one ("maybe reworded", the lines past a write's cap) is behind the
  * door only. A set-down whose line is on the page now (brought back) or in the
- * night's own words is not told (WK3). Null when there is none.
+ * night's own words is not told (WK3), nor one that went because somebody
+ * asked (2026-12-23, `askedOff`), nor counted. Null when there is none.
  */
 function setDownWakeLine(cp: Counterpart, now: number, own: string | null): { line: string; ids: string[]; night: string } | null {
   const store = cp.store;
@@ -1972,7 +1979,7 @@ function setDownWakeLine(cp: Counterpart, now: number, own: string | null): { li
   const prepared = page === null ? null : preparePage(page);
   const ownPage = own === null ? null : preparePage(own);
   const rows = nightSetDowns(store, night).filter(
-    (r) => r.quiet !== true && (prepared === null || !lineOnPage(r.line, prepared)) && (ownPage === null || !lineOnPage(r.line, ownPage)),
+    (r) => r.quiet !== true && !askedOff(r) && (prepared === null || !lineOnPage(r.line, prepared)) && (ownPage === null || !lineOnPage(r.line, ownPage)),
   );
   if (rows.length === 0) return null;
   const max = SHAPE.SET_DOWN_LINE_CHARS;

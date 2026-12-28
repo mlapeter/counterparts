@@ -366,9 +366,12 @@ store-wide (§12), so a chapter's summary from a folder the owner set off, pause
 was listed in every other folder's SessionStart wake — before Y1 (#621) as after it (Y1 gave
 summaries their chapter's folder; the lane reads a folder only for work, and a summary is a
 journal row). The session-start assembly now leaves such a summary out
-(`AssembleRequest.hintKeptOut`, `Counterpart#hintKeptOut`). Still open: the published render
-and its fallback delivery (as above) list it; and other hints, threads and identity rows from
-a scope-off folder (written before it was set off) still travel store-wide, as recall does.
+(`AssembleRequest.hintKeptOut`, `Counterpart#hintKeptOut`). Since 2026-12-23 any other hint from
+a folder whose setting is read and is not on is left out too, on both roads (the fallback
+delivery has taken the same read since P1). Still open: the published render itself lists
+them; threads and identity rows from a scope-off folder (written before it was set off) still
+travel store-wide, as recall does; and a hint left out leaves its place empty, since the lane
+was chosen for no reader.
 
 **The fallback's "Might be relevant" closed 2026-10-25 (P1):** a delivery of the published
 bundle as it is takes the same read (`Self#wake`'s `hintKeptOut`,
@@ -409,3 +412,27 @@ every folder's open work, as a reader that names none (O2's review). How often t
 is taken, read at review: the bundle is published at the session's reported ceiling (the config's
 `injectionBudgetBytes`, Claude Code's default when unset), so a start misses the assembly mainly
 after a ceiling change, on an older build's bundle, or when the assembly throws.
+
+## 15. The wake's other lists leave a later part of a memory out without saying so — OPEN 2026-12-23
+
+"Might be relevant" shows a memory whole, marks what it leaves out, or skips one whose left-out part limits who may
+be told (`identity.ts#hintLine`, `hintWithheld`). The other lists don't. For a memory whose request to keep it
+private is in its second paragraph, probed on 2026-12-23:
+
+- "Who I am" with no page, "How I work", "Still open" and "Coming up", as `render` composes them
+  (`Self#resolveStatement`): the first paragraph, no "…"; only "Coming up" adds the id. One over `WAKE_LINE_BYTES`:
+  its title and id, no "…".
+- The wake's shape (`counterpart-wake-shape.ts#titleOfRow`), the default on a new store: "Still open" and "Coming up"
+  print the title or the first sentence, with the id and no "…"; a plain reminder due today prints its whole body.
+  "Since yesterday" prints the same with NO id, and "Elsewhere" likewise; what either names is skipped as a hint, so
+  a line there can stand in place of a hint that would have said the whole.
+- "Work here" (`work.ts#workLine`) and the lines of "Where this folder stands" made from handoffs: a title or an
+  excerpt, with the id. The last session's memory there is done (`handoff/index.ts#laterQuote`).
+
+**A line that prints a memory only because no other line named it** can say what a hint left out. Read for on both
+shapes and both deliveries, 2026-12-23: one asks what the hints list, "Since yesterday, here" / "Since, here" in the
+shape, and with no page it leaves out what `hintWithheld` does (`counterpart-wake-shape.ts#shapedDelivery`). Every
+other section either says its item whatever the hints list, and they skip it ("Since yesterday", "Elsewhere",
+"Coming up", "Still open"), or never asks ("Work here", the last session's line, "Today, elsewhere").
+
+A self page is the counterpart's own words and is printed whole, or by its own short version.

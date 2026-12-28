@@ -22,8 +22,10 @@
  *   |----------------------------------|-----------------|--------------------------------------------|
  *   | settled `changed`                | over            | `Earlier (now [head]):` in front (headOf)  |
  *   |   …its replacement forgotten     | over            | `Earlier (its replacement [id] has faded):` |
+ *   |   …its replacement erased        | over            | `Earlier (its replacement was erased):`     |
  *   |                                  | holds           | `(earlier: [over])` after                  |
  *   | settled `corrected`              | over (by id)    | `Corrected by [holds]:` in front           |
+ *   |   …the correction erased         | over (by id)    | `Corrected (the correction was erased):`   |
  *   |                                  | holds           | `(corrects [over])` after                  |
  *   | settled `open`                   | either          | `(disagrees with [other])` after           |
  *   | unsettled, both standing         | the OLDER       | `Unsettled — may be out of date, see [b]:` |
@@ -229,11 +231,22 @@ export function standingOf(
       said.push(`replaced by ${row.superseded_by}`);
     }
   }
-  if (correctedBy.length > 0) {
-    front.push(`Corrected by ${ids(correctedBy)}`);
-    said.push(`corrected by ${correctedBy.slice(0, STANDING_MAX_POINTERS).join(", ")}`);
+  const correctors = correctedBy.filter((x) => !erasedRow(store, x));
+  if (correctors.length > 0) {
+    front.push(`Corrected by ${ids(correctors)}`);
+    said.push(`corrected by ${correctors.slice(0, STANDING_MAX_POINTERS).join(", ")}`);
+  } else if (correctedBy.length > 0) {
+    front.push("Corrected (the correction was erased)");
+    said.push("corrected; the correction was erased");
   }
-  if (now.length > 0) {
+  if (after?.erased === true) {
+    front.push("Earlier (its replacement was erased)");
+    said.push("earlier; its replacement was erased");
+  } else if (after?.held === true && !SAME_SAID_SOURCES.has(newestOverIn(pairs, id)?.source ?? "")) {
+    // Deleted in chat, and still on its hold: no id, and still not current. Nothing said of a fold or a merge.
+    front.push("Earlier (its replacement was deleted)");
+    said.push("earlier; its replacement was deleted");
+  } else if (now.length > 0) {
     // A dream fold's part is part of the fold, not replaced by it (`foldedOver`).
     if (after?.folded === true) {
       front.push(`Folded into ${ids(now)}`);
@@ -336,6 +349,43 @@ function newestOver(store: HeadStore, id: string): ContradictionRow | undefined 
   return newestOverIn(store.contradictionsOf([id]).get(id) ?? [], id);
 }
 
+/** Erased by the person (`store/owner-op-seam.ts`): the address is left, and none of its words. */
+function erasedRow(store: HeadStore, id: string): boolean {
+  const r = store.row(id);
+  return r !== undefined && r.archived === 1 && r.body === "" && r.content_hash === "";
+}
+
+/**
+ * CHANGED OR CORRECTED BY A MEMORY ERASED SINCE (2026-12-23, lightly held): the erase keeps that settle, so this one
+ * is still not current, and there is no id to point to. Not for one that something else now holds over. Never throws.
+ */
+export function changedByErased(store: HeadStore, id: string): boolean {
+  try {
+    const holder = newestHolder(store, id);
+    return holder !== null && erasedRow(store, holder);
+  } catch {
+    return false;
+  }
+}
+
+/** Does this memory no longer stand as current: another holds in its place (`headOf`), or one erased since did? */
+export function notCurrent(store: HeadStore, id: string): boolean {
+  return headOf(store, id) !== null || changedByErased(store, id);
+}
+
+/**
+ * Its replacement was deleted: on its hold, or erased since. The wake's lines that quote a title with no label
+ * pass it over: the replacement can't be quoted in its place, and it would read as today's.
+ */
+export function replacementGone(store: HeadStore, id: string): boolean {
+  try {
+    const after = labelHead(store, id);
+    return after?.erased === true || after?.held === true;
+  } catch {
+    return false;
+  }
+}
+
 /** The `holds` of the newest standing direct changed/corrected settle in which `id` is the `over`; else null. */
 function newestHolder(store: HeadStore, id: string): string | null {
   return newestOver(store, id)?.holds ?? null;
@@ -428,6 +478,8 @@ export interface LabelHead {
   readonly faded: boolean;
   /** `id` is a dream fold and this memory one of its parts: said `folded into` (`foldedOver`'s rule). */
   readonly folded: boolean;
+  /** The one that replaced it was erased (`changedByErased`): `id` names nothing to open. */
+  readonly erased?: true;
   /** Every newer one is held for removal: say no more than "a later version", never `id`. */
   readonly held?: true;
 }
@@ -472,7 +524,7 @@ function lastSettled(store: StandingStore, pairs: readonly ContradictionRow[]): 
  *     corrected it and never the wrong one;
  *   - a holder HELD for removal: never named, so the one before or after it is.
  * It answers the live end; else the last forgotten one, `faded`; else null.
- * Anything else that left (removed, undone, a twin) settles the answer there,
+ * One ERASED since is said to be, with no id. Anything else that left (undone, a twin) settles the answer there,
  * as it ends `headOf`'s walk. Two things leave the memory standing, with no label:
  *   - only a fold or a near-copy (`SAME_SAID_SOURCES`) stood over it, and that
  *     one is gone: it said the same thing;
@@ -493,6 +545,7 @@ export function labelHead(store: StandingStore, id: string): LabelHead | null {
     let end: string | null = null;
     let gone: string | null = null;
     let held: string | null = null;
+    let erased: string | null = null;
     // Past a fold or a near-copy, only live memories are followed, as `headOf` does.
     let sameSaid = start.superseded_by !== null;
     const crossed: ContradictionRow[] = [];
@@ -526,6 +579,7 @@ export function labelHead(store: StandingStore, id: string): LabelHead | null {
       } else {
         const forgotten = FORGOTTEN_REASONS.has(r.archived_reason ?? "");
         if (sameSaid || (!forgotten && r.archived_reason !== CORRECTED_ARCHIVE_REASON)) stopped = true;
+        if (!sameSaid && gone === null && erasedRow(store, next)) erased = next;
         if (!stopped && forgotten && !denied(next)) gone = next;
       }
       next = over(next)?.holds ?? null;
@@ -533,6 +587,7 @@ export function labelHead(store: StandingStore, id: string): LabelHead | null {
     const folded = first !== undefined && isFoldPair(first) && first.holds === (end ?? held);
     if (end !== null) return end === id ? null : { id: end, faded: false, folded };
     if (gone !== null) return { id: gone, faded: true, folded: false };
+    if (erased !== null && held === null) return { id: erased, faded: false, folded: false, erased: true };
     return held === null ? null : { id: held, faded: false, folded, held: true };
   } catch {
     return null;
@@ -550,8 +605,12 @@ export function earlierMark(head: string, folded = false, faded = false): string
   return folded ? `folded into ${head}` : `earlier (now ${head})`;
 }
 
+/** The mark of one whose replacement was erased. */
+export const EARLIER_ERASED = "earlier (its replacement was erased)";
+
 /** `id`'s mark, or null when it stands, or when what holds now is held for deletion. Never throws. */
 export function earlierMarkOf(store: StandingStore, id: string): string | null {
   const h = labelHead(store, id);
+  if (h?.erased === true) return EARLIER_ERASED;
   return h === null || h.held === true ? null : earlierMark(h.id, h.folded, h.faded);
 }

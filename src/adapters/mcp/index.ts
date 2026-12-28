@@ -151,6 +151,7 @@ function embedOf(embedder: OpenServerOptions["embedder"]): Embedder | undefined 
  */
 export function openServer(opts: OpenServerOptions = {}): McpServer {
   const embed = opts.embed ?? embedOf(opts.embedder);
+  let server: McpServer | undefined;
   const counterpart = Counterpart.open({
     ...(embed === undefined ? {} : { embed }),
     ...(opts.dir === undefined ? {} : { dir: opts.dir }),
@@ -163,10 +164,13 @@ export function openServer(opts: OpenServerOptions = {}): McpServer {
     ...(opts.lookBack === true ? { lookBack: true } : {}),
     ...(opts.toldSurface === undefined ? {} : { toldSurface: opts.toldSurface }),
     ...(opts.observer === undefined ? {} : { observer: opts.observer }),
-    ...(opts.onCounterpartEvent === undefined ? {} : { onEvent: opts.onCounterpartEvent }),
+    onEvent: (e) => {
+      server?.sawEvent(e);
+      opts.onCounterpartEvent?.(e);
+    },
     ...(opts.storeNow === undefined ? {} : { now: opts.storeNow }),
   });
-  return new McpServer({
+  server = new McpServer({
     counterpart,
     ...(opts.session === undefined ? {} : { session: opts.session }),
     ...(opts.scope === undefined ? {} : { scope: opts.scope }),
@@ -178,6 +182,7 @@ export function openServer(opts: OpenServerOptions = {}): McpServer {
     ...(opts.scopeCommand === undefined ? {} : { scopeCommand: opts.scopeCommand }),
     ...(opts.install === undefined ? {} : { install: opts.install }),
     ...(opts.sessionTtlMs === undefined ? {} : { sessionTtlMs: opts.sessionTtlMs }),
+    ...(opts.keepsWakeFresh === undefined ? {} : { keepsWakeFresh: opts.keepsWakeFresh }),
     ...(opts.resultCeilingChars === undefined ? {} : { resultCeilingChars: opts.resultCeilingChars }),
     // Which host, and what Claude Desktop's `wake` needs (2026-09-30) — carried
     // through unchanged; the server decides what to do with them.
@@ -197,4 +202,5 @@ export function openServer(opts: OpenServerOptions = {}): McpServer {
     ...(opts.afterCall === undefined ? {} : { afterCall: opts.afterCall }),
     ...(opts.now === undefined ? {} : { now: opts.now }),
   });
+  return server;
 }

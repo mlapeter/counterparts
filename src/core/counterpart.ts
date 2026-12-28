@@ -61,6 +61,7 @@ import {
   ASKED_MAX,
   askedTurn,
   Recall,
+  replacementGone,
   headOf,
   judgedThrough,
   loadGateState,
@@ -146,7 +147,7 @@ import {
   HANDOFF_RESERVE_MARGIN_BYTES,
   reserveBytes,
   Handoffs,
-  excerpt as handoffExcerpt,
+  laterQuote,
   isHandoffRow,
   staleWords,
 } from "./handoff/index.js";
@@ -171,6 +172,7 @@ import type { LeftAs } from "./leaving.js";
 import {
   BRIEFING_KEY,
   briefingStale,
+  wakeBehind,
   wakeShown,
   NIGHT_WRITER_MEMORY_MAX,
   NIGHT_WRITER_TOOL,
@@ -204,6 +206,7 @@ import {
   isDirectoryScope,
   threadPlace,
   folderName,
+  WAKE_CATCH_UP_MAX_MEMORIES,
 } from "./self/index.js";
 import type {
   BriefingResult,
@@ -234,12 +237,12 @@ import { claimKey, cutSentences, pageClaims } from "./self/page.js";
 import { MENTION_CUT_BODY, MENTION_CUT_REASON, MENTION_CUT_REVISE_REASON, NO_MENTIONS, dropMentions, holdsKey, findMentions, markMentions, pendingKeys, pendingMentions, readMentionItems, recordMentions, shownBody } from "./self/mentions.js";
 import type { DayTold, MentionItem, Mentions, PendingKeys } from "./self/mentions.js";
 import { TITLE_CUT_REASON, TITLE_RESTORE_REASON, isChapterRow, memoryTitleOf, readTitleCuts, rowsQuotingTitle, titleBeforeCut, titleCutRows, writeTitleCuts } from "./self/deleted-titles.js";
-import { setDownNote } from "./self/set-down.js";
-import type { SetDownTouched } from "./self/set-down.js";
+import { intactSetDowns, setDownHolds, setDownNote } from "./self/set-down.js";
 import { withNightLine, withTodaySoFar } from "./self/briefing.js";
 import type { WriterJournal } from "./self/writer.js";
+import type { SetDownTouched } from "./self/set-down.js";
 import { dayJournal } from "./dream/slices.js";
-import { NOTHING_CLOSED, closedToNight, isNightRow, memoryClosedTo, memoryFolder, reminderHeldBack } from "./dream/slices.js";
+import { NOTHING_CLOSED, closedToNight, isNightRow, memoryClosedTo, memoryFolder, originalsGone, reminderHeldBack } from "./dream/slices.js";
 import type { FolderOn } from "./dream/slices.js";
 import { DREAM_TUNABLES } from "./dream/tunables.js";
 import { SELF_TUNABLES } from "./self/tunables.js";
@@ -1141,7 +1144,8 @@ export class Counterpart {
       const day = this.store.livedDay();
       // Read today, so a plain reminder is due today only on its own date
       // (2026-10-20, `horizonFor`'s `readToday`), not the day before it too.
-      const asked = horizonFor(this.prospective, at, day, { readToday: READ_TODAY_AT_START });
+      const read = horizonFor(this.prospective, at, day, { readToday: READ_TODAY_AT_START });
+      const asked = here?.ownDatesOnly === true ? this.ownDates(read, here) : read;
       // FIRST CLAIM ON THE SESSION-START ROOM (2026-10-12, RANDOM's ruling,
       // lightly held): a dated item due today or within the next few days
       // takes room before "Last here", "Last said here", "Today, elsewhere"
@@ -1188,6 +1192,13 @@ export class Counterpart {
       this.emit("counterpart.wake.assemble.failed", undefined, { code: errCode(err) });
       return null;
     }
+  }
+
+  /** What is coming up without another folder's work (`WakeHere.ownDatesOnly`): listed and counted alike. */
+  private ownDates(read: ReturnType<typeof horizonFor>, here: WakeHere): ReturnType<typeof horizonFor> {
+    const away = this.plainAway([...read.items.map((i) => i.id), ...read.more], here.scope, here.exportsFrom);
+    const mine = (i: { readonly id: string }): boolean => !away.has(i.id);
+    return { items: read.items.filter(mine), more: read.more.filter((id) => !away.has(id)), moreItems: read.moreItems.filter(mine), toldItems: read.toldItems.filter(mine) };
   }
 
   /**
@@ -1391,6 +1402,7 @@ export class Counterpart {
       // An unmarked skill still counts here though craft travels (2026-10-21):
       // what a folder did today is named by its craft as much as its work.
       if (!isWorkMemory({ about: m.about, kind: m.kind as Kind, originScope: m.scope, journal: false })) continue;
+      if (replacementGone(this.store, m.id)) continue;
       const key = gate.norm(m.scope);
       const held = out.get(key) ?? [];
       held.push({ id: m.id, title: m.title, at: m.at, tier: m.tier });
@@ -2357,6 +2369,7 @@ export class Counterpart {
       if (++tried > LATER_HERE_TRIED) return null;
       denied ??= new Set(this.store.deniedIds());
       let memory: LaterHere["memory"] = null;
+      let unquoted = false;
       let at = -Infinity;
       for (const id of this.store.list({ type: "memory", archived: false, originSession: s.session })) {
         if (denied.has(id)) continue;
@@ -2378,14 +2391,22 @@ export class Counterpart {
         if (folder === null || norm(folder) !== norm(scope)) continue;
         const born = row.created_at ?? 0;
         if (born <= at) continue;
+        // Nor an earlier version whose replacement was deleted (2026-12-23).
+        if (replacementGone(this.store, id)) continue;
+        // Nor one whose request about who may be told the quote would drop: the next newest, or none (2026-12-23).
+        const quote = laterQuote(row);
+        if (quote === null) {
+          unquoted = true;
+          continue;
+        }
         at = born;
-        memory = { id, title: row.title !== null && row.title.trim().length > 0 ? row.title : handoffExcerpt(row.body) };
+        memory = { id, ...quote };
       }
       // Something to show for it: words still held here, or a memory. A
       // session that only ended a turn here (nothing captured) is passed over.
-      if (!s.held && memory === null) continue;
+      if (!s.held && memory === null && !unquoted) continue;
       const zone = this.store.zone();
-      return { session: s.session, when: `${stampWords(localStamp(s.firstAt, zone))}–${stampWords(localStampAfter(s.lastAt, s.firstAt, zone))}`, memory, at: s.lastAt };
+      return { session: s.session, when: `${stampWords(localStamp(s.firstAt, zone))}–${stampWords(localStampAfter(s.lastAt, s.firstAt, zone))}`, memory, ...(memory === null && unquoted ? { unquoted } : {}), at: s.lastAt };
     }
     return null;
   }
@@ -2757,9 +2778,19 @@ export class Counterpart {
       // Y2): a night that ran early in the day may have merged an older memory
       // of a folder since set off, and day's end reads that merge as the day's.
       const denied = new Set(this.store.deniedIds());
+      // A LINE THE PAGE SET DOWN (2026-12-23) has no folder, and is no part of the
+      // day: day's end isn't handed one. A summary the code marked as written
+      // without them (`apart`) passes over them, and over nothing else. Asked
+      // again here, since the reflection may set lines down after the day was
+      // told: one that repeats a line, or tried to cite one, holds, and so does any
+      // when somebody asked for a line to go.
+      const lineWhy = setDownHolds(this.store, date, told.text) ?? (told.apart === "no" ? "set-down" : null);
+      if (lineWhy !== null) return held("memory", lineWhy);
+      const setDown = told.apart === "yes" ? intactSetDowns(this.store, date) : new Set<string>();
       for (const id of this.store.list({ type: "memory", learnedOnFrom: date })) {
         const row = this.store.row(id);
         if (row === undefined || (row.created_at !== null && row.created_at > told.at) || !isOfDay(this.store, row, date)) continue;
+        if (setDown.has(id) && !denied.has(id)) continue;
         const why = shut(isNightRow(row) ? this.nightOriginFolders(row, denied) : [this.memoryFolder(row)]);
         if (why !== null) return held("memory", why);
       }
@@ -2825,17 +2856,41 @@ export class Counterpart {
    * the assembly (`Self#assemble`) and the published bundle delivered as it is
    * (`Self#wake`, `briefing-delivery.ts#hintsForReader`). One
    * whose chapter recorded no folder (from before folders) is kept, as
-   * before: there is no folder to ask about. Other hints are not this read's
-   * (self INTERFACE-GAPS §14). A store that will not answer keeps it out.
+   * before: there is no folder to ask about. A store that will not answer
+   * keeps it out.
+   *
+   * ANY OTHER HINT (2026-12-23) from a folder whose setting IS READ and is not
+   * on (off, paused, observer) is kept out as well; until then it was listed in
+   * every other folder's wake (self INTERFACE-GAPS §14). By the fence's own
+   * rule (`dream/slices.ts#memoryClosedTo`): a night's row by its originals'
+   * folders, one that is gone passed over; with none left, by its own. Where the
+   * setting cannot be read, these stay: they are the person's memories, not a
+   * folder's account of its work, and most hosts' readers name no folder.
+   *
+   * WHATEVER IT IS MARKED, as "Coming up" is (#697) and a plain reminder is
+   * not (`reminderHeldBack`: the person's own is told from a closed folder).
+   * That exception was made for a reminder asked for on a real date and said
+   * once, where silence misses the day (prospective NOTES, 2026-10-30). A hint
+   * is a standing list nobody asked for, shown chat after chat, and recall
+   * still finds what it leaves out, so it takes the list's rule.
    */
   private hintKeptOut(id: string, here: WakeHere): boolean {
     try {
       const row = this.store.row(id);
-      if (row === undefined || row.type !== "memory" || row.source !== "episode" || !(row.origin_ref ?? "").startsWith("epi_")) return false;
-      const folder = this.memoryFolder(row);
-      if (folder === null) return false;
+      if (row === undefined || row.type !== "memory") return false;
       const norm = (s: string): string => s.trim().replace(/\/+$/, "");
       const own = norm(here.scope ?? "");
+      if (row.source !== "episode" || !(row.origin_ref ?? "").startsWith("epi_")) {
+        const setting = here.exportsFrom;
+        if (setting === undefined) return false;
+        const on = (f: string): boolean => norm(f) === own || setting(f) === true;
+        if (memoryClosedTo(this.store, row, on)) return true;
+        if (!isNightRow(row) || !originalsGone(this.store, row)) return false;
+        const folder = this.memoryFolder(row);
+        return folder !== null && norm(folder).length > 0 && !on(folder);
+      }
+      const folder = this.memoryFolder(row);
+      if (folder === null) return false;
       if (own.length > 0 && norm(folder) === own) return false;
       return here.exportsFrom === undefined || here.exportsFrom(folder) !== true;
     } catch {
@@ -6164,7 +6219,7 @@ export class Counterpart {
     /** Most memories carried (the tunable's when absent). */
     max?: number;
     omit?: (m: { id: string; protectedRow: boolean }) => boolean;
-    /** PG1: the set-downs offered back, read once by the caller (`Self#setDownsBack`). */
+    /** PG1: the set-downs named back, read once by the caller (`Self#setDownsBack`). */
     setDownsBack?: readonly SetDownTouched[];
   }): WriterInput {
     const budget = opts.budgetBytes ?? this.self.tunables.PAGE_WRITER_MEMORY_BYTES;
@@ -6271,6 +6326,7 @@ export class Counterpart {
     run?: string;
     summary?: string;
     summaryCites?: readonly string[];
+    drewOnSetDown?: boolean;
   }): boolean {
     return this.self.recordPageWriterRun(run);
   }
@@ -6435,7 +6491,7 @@ export class Counterpart {
     built: ReturnType<Counterpart["pageWriterInput"]>;
     text: string;
   } {
-    // The set-downs offered back (PG1), read once for every fitting try; none
+    // The set-downs named back (PG1), read once for every fitting try; none
     // that names a memory the night may not read.
     const closed = this.nightClosed;
     const setDownsBack = this.self.setDownsBack(this.self.page()?.body ?? null).filter((t) => !closed.has(t.id) && (t.by_memory === undefined || !closed.has(t.by_memory)));
@@ -6657,8 +6713,8 @@ export class Counterpart {
    * ceiling next runs: the turn-end worker (`runner.ts`, after the cycle) and
    * the nightly process (`night-run.ts`, after the child returns). Not at
    * SessionStart, whose wake ranks nothing and writes nothing (self CONTRACT
-   * §5 G1) — except the day's first wake on a store with no wake budget, whose
-   * bundle is yesterday's (`catchUpDay`, GAUNTLET-R4). Its `self.briefing` row
+   * §5 G1) — except on a store with no wake budget whose bundle is behind
+   * (`catchUpWake`). Its `self.briefing` row
    * says `refresh` and which triggers.
    *
    * AND WHEN ANOTHER BUILD PUBLISHED IT (2026-10-02, `version`): the first
@@ -6666,29 +6722,37 @@ export class Counterpart {
    * so a question the new code closes leaves "Still open" for every session
    * after that one, not at the next lived day.
    */
-  refreshWake(input?: { budgetBytes?: number; at?: string; trigger?: WakeTrigger }): WakeRefreshReport {
+  refreshWake(input?: { budgetBytes?: number; at?: string; trigger?: WakeTrigger; publishedRoom?: boolean }): WakeRefreshReport {
     return boundaryPart.refreshWake(this, input);
   }
 
   /**
-   * THE FIRST WAKE OF A DAY READS TODAY (GAUNTLET-R4, 2026-12-20). A store whose wake has no budget of its own
-   * (hosted's claude.ai and ChatGPT stores: the budget is opt-in, `hosted/src/tenants.ts#wakeBudgetBytes`) delivers
-   * the bundle the last boundary published, and the day's first boundary starts only after the first wake is
-   * composed. So the day's first wake served yesterday's bundle: "Coming up" said "none due today" with a plan due
-   * today. Called before that wake is composed: when the published bundle was composed for a date before `at` (or
-   * says no date: a bundle from before this), it is rendered again for `at`, in the room it was composed in
-   * (`WakeShown.ceiling`; none, nothing is invented), as `refreshWake` renders (trigger `day`). Null when there is
-   * nothing to catch up — no bundle, already today's, no ceiling, observer — or anything throws.
+   * A WAKE READS THE STORE AS IT IS NOW (the day: GAUNTLET-R4, 2026-12-20; the writes: 2026-12-22). A store whose wake
+   * has no budget of its own (hosted's claude.ai and ChatGPT stores: the budget is opt-in,
+   * `hosted/src/tenants.ts#wakeBudgetBytes`) delivers the bundle the last worker published, and a wake starts its
+   * worker after it is composed. So the day's first wake read yesterday's bundle, and a second chat the same day read
+   * the one from before the first chat's saves.
+   *
+   * Called before the wake is composed. The bundle is rendered again when:
+   *   - it was composed for a date before `at`, or says no date (trigger `day`);
+   *   - `writes` is set (a host that refreshes after a write), a write put it behind (`wakeIsBehind`), and the store is small (`WAKE_CATCH_UP_MAX_MEMORIES`). This is the
+   *     net for a chat opened before the worker that follows a write has run (`hosted/src/refresh.ts`); a larger store
+   *     takes the bundle that worker made.
+   *
+   * Rendered in the room the bundle was composed in (`WakeShown.ceiling`; none, nothing is invented), as
+   * `refreshWake` renders. Null when there is nothing to catch up (a few meta reads) — no bundle, no ceiling,
+   * observer — or anything throws.
    */
-  catchUpDay(at: string): WakeRefreshReport | null {
+  catchUpWake(at: string, writes = false): WakeRefreshReport | null {
     if (this.observer || this.reportedBudget !== null || !isDay(at)) return null;
     try {
       const bundle = this.store.getMeta(BRIEFING_KEY);
       if (bundle === undefined || bundle.length === 0) return null;
       const shown = wakeShown(this.store);
       if (shown === null || shown.ceiling === null) return null;
-      if (shown.hash === hashText(bundle) && shown.at !== undefined && shown.at >= at) return null;
-      return this.refreshWake({ at, trigger: "day" });
+      const today = shown.hash === hashText(bundle) && shown.at !== undefined && shown.at >= at;
+      if (today && (!writes || !this.wakeIsBehind() || this.store.liveRowCount() > WAKE_CATCH_UP_MAX_MEMORIES)) return null;
+      return this.refreshWake({ at, publishedRoom: true, ...(today ? {} : { trigger: "day" as const }) });
     } catch (err) {
       // Said, never silent (review of #1063): the wake goes on with the published bundle.
       this.emit("counterpart.wake.day-catch-up.failed", undefined, { error: err instanceof Error && err.name.length > 0 ? err.name : "UNKNOWN" });
@@ -6696,8 +6760,16 @@ export class Counterpart {
     }
   }
 
+  /**
+   * Has a write put the published bundle behind (`self/behind.ts`: a memory, a write-up, a handoff, the page, a
+   * removal), or was a memory held or removed since (`briefingStale`)? False with no bundle yet. Meta reads only.
+   */
+  wakeIsBehind(): boolean {
+    return this.store.getMeta(BRIEFING_KEY) !== undefined && (wakeBehind(this.store) !== null || briefingStale(this.store));
+  }
+
   private republish(
-    input: { budgetBytes?: number; at?: string },
+    input: { budgetBytes?: number; at?: string; publishedRoom?: boolean },
     why: "rebrief" | "refresh",
     triggers: readonly WakeTrigger[],
   ): RebriefReport {
@@ -6828,8 +6900,8 @@ export class Counterpart {
     return depositPart.carryAbout(this, p, sent);
   }
 
-  private carryFacts(p: Proposal, sent: SentFacts | undefined, targetDated?: boolean): DepositFacts | null {
-    return depositPart.carryFacts(this, p, sent, targetDated);
+  private carryFacts(p: Proposal, sent: SentFacts | undefined, targetDated?: boolean, livedDay?: string | null): DepositFacts | null {
+    return depositPart.carryFacts(this, p, sent, targetDated, livedDay);
   }
 
   private closeThread(

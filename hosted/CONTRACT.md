@@ -178,6 +178,17 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     bundle, and the worker publishes to that budget too; absent, no key, and wakes are delivered as published.
     Under `storeClock` the worker child is handed the clock's offset (`STORE_CLOCK_OFFSET_ENV`) and opens its
     counterpart on it, so it dates the store as its server does.
+15d. **A briefing that keeps up with the day** (2026-12-22; `src/refresh.ts`): on a store with no wake budget, a write
+    that puts the published bundle behind is followed by the store's ordinary worker, a minute after the last write and
+    at most ten after the first; one such run at a time over all stores, so a worker slot is left for wakes. None for a
+    paused place, a retired store, or a write from before the person's midnight (the next day's first wake renders for
+    its own day). `wake-refresh.due` beside the store outlives a restart, and `Tenants#resumeRefreshes` reads it at
+    start-up. One refused while the place was off or paused is asked for by the call that turns it on again; a write
+    that lands while a refresh runs asks for another. Every open has the person's zone (`TenantsOptions.zoneFor`), so a
+    refresh is for their day. A failed run isn't repeated until the next write, wake or start. A chat opened sooner is covered by its
+    own wake on a small store (`Counterpart#catchUpWake`); a larger store's reads the bundle as published. A save from
+    /try/ asks for its refresh and has it started at once (2026-12-23, `Tenants#refreshNow`): a new account has no
+    bundle yet, so nothing else would tell its first chat what was saved. One that fails never fails the save.
 
 ### OAuth 2.1 (step 4: `src/oauth.ts`, `src/oauth-adapter.ts`, `src/app.ts`, `src/main.ts`)
 
@@ -940,7 +951,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     - **Reply-To is `support@counterparts.ai`** (`Mail.replyTo`, Resend's `reply_to`), which reaches a person, so
       both say "just reply". The sender is `MAIL_FROM`. Links are the server's own origin (`/mcp`,
       `/account#setup`, `/account#chatgpt`) and the site's setup and support pages. Text and HTML are built from one
-      list of paragraphs. No plan claim for claude.ai; ChatGPT "works on the free plan, on the web" (SU2's run).
+      list of paragraphs. No plan claim for claude.ai; ChatGPT's step 1 on
+      /account says to use a computer, and that it worked on Free (12-01) and Plus (12-20) when tested, with no claim about another plan (GPT1).
     - A tombstone never keeps `onboard_mail` (`markDeleted`, and the open's clean-up, as `last_seen_on`).
     - The welcome carries no steps (WARM1): one link to /account. (Before WARM1 it listed steps 2 to 5 and told
       ChatGPT users to start with @Counterparts; CG3 retired that.)
@@ -1040,6 +1052,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       claude.ai web it runs at the first prompt and its context lands a turn late (the spike, 12-03).
       `POST /hooks/wake/ack` `{"v":1,"wake":"<id>"}` answers `{"v":1,"committed":true|false}`. Once its id is
       taken an ack can't be retried, so its failures say the wake shows again next time, never to try again.
+    - **The place's setting** (2026-12-22): off or paused, the answer is the `wake` tool's refusal, one line with no
+      id, and an ack commits nothing. Read fresh each time, so on or resumed is the next wake. A setting that is
+      there and won't read gets one line too (`McpServer#hookPlaceShut`; `test/hook-wake-place.test.ts`).
     - **The cap: the whole answer is at most `HOOK_OUTPUT_MAX_BYTES` (9,000) bytes** (PLG1-F; the spike of
       12-03: on claude.ai web a 9,058-byte hook output arrived whole, a 14.7 KB one reached the model as its
       first ~2 KB and a file pointer). Bytes of the body as the hook prints it, JSON escapes included. The wake
@@ -1335,6 +1350,14 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   last message), the clear dialog's names (`DEMO_CLEAR_WORDS`), what a share link lets its holder do, and that it never
   guesses who sent a visitor or holds a link; it answers privacy questions from those lines only, before any starter
   note. A word the page changes is changed here. Test: `try7-seed.test.ts`.
+- **A forget takes the earlier versions with it (TRY gauntlet).** When a turn deletes a memory, or the reconcile finds
+  one held, every listed memory that gave way to it, down the chain (`earlierVersionsOf`: replaced, corrected, or
+  changed by an update, through any pair that names it), goes on the same 24-hour hold (`holdForRemoval`, the model's
+  own door: hidden now, erased by the timer; audited `removal.held` as the engine's hold is) and off the panel, with one "forgotten" row for the thing forgotten. An undo brings back the one deleted,
+  not its earlier versions. Test: `try11-gauntlet.test.ts`.
+- **`inView`: what each turn's prompt carried (TRY gauntlet).** `/demo/turn`, `/demo/new` and `/demo/state` (the last
+  turn's, with that `turn` beside it) answer `inView: {carriedIn, keptHere, ambient}`, memory ids read off the blocks actually sent (the wake's
+  list; the block kept since; the engine's per-turn recall), kept per turn on `came.view`. Presence, never use.
 
 ### Residents (RES1a, 2026-12-17: `src/residents.ts`, `src/resident-registry.ts`; core seam `McpServer#residentWake`)
 

@@ -380,8 +380,8 @@ describe("recall opens the manual", () => {
     // The cap follows the content, not the other way (11-04, ROADMAP): it was set from
     // #738's size, so a new section raises it rather than trimming reviewed lines.
     // About 2,325 B with "Taking your hosted memory home" (EX1); 2,470 B with "Fields" (trim PR 2,
-    // the long field words the tools no longer serve); a little room above that.
-    expect(Buffer.byteLength(text)).toBeLessThan(2550);
+    // the long field words the tools no longer serve); 2,566 B with "another app on it" (2026-12-26); a little room above that.
+    expect(Buffer.byteLength(text)).toBeLessThan(2600);
     const norm = (x: string): string => x.toLowerCase().replace(/[’]/g, "'");
     // A concrete thing: a code span, a quoted phrase, or a file name.
     const concrete = (line: string): string[] =>

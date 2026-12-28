@@ -87,6 +87,16 @@ export function isReaderHost(host: string | undefined | null): boolean {
 export const CLAUDE_AI_SCOPE = "claude-ai:";
 
 /**
+ * ANY OTHER APP ON THIS COMPUTER (2026-12-26): a local stdio MCP client that
+ * says a name this build has no host for (VS Code and the rest). No hooks, so
+ * no session start: `wake` is its start, as Desktop's chat's is. They share one
+ * host and NO place: these apps open folders, so a chat files under the folder
+ * its server was started in, as such an app's calls always did. Its words name
+ * no app.
+ */
+export const LOCAL_APP_HOST = "local-app";
+
+/**
  * THE HOOKLESS CHAT HOSTS and the place each files under. A server serving one
  * of these mints its sessions with `wake`, binds per call, and carries the
  * write-up ask on a tool result (`mcp/server.ts`, where `desktop` reads "a
@@ -97,14 +107,14 @@ export const CHAT_HOST_SCOPES: Readonly<Record<string, string>> = {
   [CLAUDE_AI_HOST]: CLAUDE_AI_SCOPE,
 };
 
-/** Is `host` a chat host with no hooks (Desktop's chat, claude.ai)? */
+/** Is `host` a chat host with no hooks (Desktop's chat, claude.ai, another local app)? */
 export function isChatHost(host: string): boolean {
-  return Object.prototype.hasOwnProperty.call(CHAT_HOST_SCOPES, host);
+  return host === LOCAL_APP_HOST || Object.prototype.hasOwnProperty.call(CHAT_HOST_SCOPES, host);
 }
 
 /** The place a chat host files under, or null for a host with directories. */
 export function chatScopeOf(host: string): string | null {
-  return isChatHost(host) ? (CHAT_HOST_SCOPES[host] as string) : null;
+  return CHAT_HOST_SCOPES[host] ?? null;
 }
 
 /**
@@ -153,8 +163,9 @@ export function isPseudoScope(scope: string): boolean {
  * the one that holds when Desktop's config entry is ALSO loaded by Desktop's
  * Code tab (there the client is Claude Code, and the answer is null). Measured
  * 2026-09-30 (desktop-chat design §10): `claude-ai` for chat, and
- * `local-agent-mode-<entry name>` for Cowork. Anything else — Claude Code, any
- * other client, no name at all — is null: today's behaviour, unchanged.
+ * `local-agent-mode-<entry name>` for Cowork. Any other name is another local
+ * app's (`LOCAL_APP_HOST`, 2026-12-26). Null keeps Claude Code's behaviour: no
+ * name at all, and the clients whose own hooks may wake them (`HOOKED_CLIENT`).
  */
 /**
  * THE BELT UNDER THE CLIENT'S NAME: what Claude Code exports to every process it
@@ -180,10 +191,34 @@ export function claudeCodeEnvMarker(env: Readonly<Record<string, string | undefi
   return null;
 }
 
+/**
+ * CLIENTS WHOSE HOOKS MAY ALREADY WAKE THEM, by how the name begins: Claude
+ * Code; Cursor, which can load Claude Code's hooks from `~/.claude/settings.json`
+ * (it sends `cursor-vscode`: read in Cursor 3.19.13's own bundle, 2026-12-26;
+ * its command line's name was not measured, hence the prefix); and Codex, which
+ * is registered with `--host codex` when its hooks are ours. A `wake` tool there
+ * would wake them twice.
+ */
+const HOOKED_CLIENT = /^(claude-code|cursor|codex)/i;
+
 export function hostOfClient(clientName: unknown): string | null {
-  if (typeof clientName !== "string") return null;
+  if (typeof clientName !== "string" || clientName.trim().length === 0) return null;
   if (clientName === "claude-ai" || clientName.startsWith("local-agent-mode-")) return DESKTOP_HOST;
-  return null;
+  return HOOKED_CLIENT.test(clientName) ? null : LOCAL_APP_HOST;
+}
+
+/**
+ * VS CODE, WHATEVER ITS ENVIRONMENT SAYS (2026-12-26). `code` typed in a Claude
+ * Code terminal hands VS Code that terminal's environment, markers included, and
+ * VS Code hands it to its MCP servers. Claude Code never sends these names, so
+ * here the name wins over `claudeCodeEnvMarker`. Only names known to be an
+ * app's own: a proxy that Claude Code started also sends an unknown name, and
+ * the markers are right about it. VS Code 1.149 was seen to send two, from two
+ * servers of ours it starts side by side: `Visual Studio Code` (the editor;
+ * Insiders adds a suffix) and `vscode-agent-host` (Copilot's agent runtime).
+ */
+export function neverClaudeCode(clientName: unknown): boolean {
+  return typeof clientName === "string" && (clientName.startsWith("Visual Studio Code") || clientName === "vscode-agent-host");
 }
 
 /**
@@ -389,6 +424,27 @@ export const HOST_WORDING: Readonly<Record<string, HostWording>> = {
     scopeReadUnset: "One account is one memory: they can pause it or turn it off, and back on. Nothing is set, so it is on.",
     scopeShowsRegistry: false,
   },
+  // Another app on this computer: how it restarts a server is its own, so the
+  // words say what to do and not where. Its place is a real folder. Someone
+  // running through `npx` has no `counterparts` command, so the way back is the
+  // `scope` tool, for this folder alone; a parent's setting is never offered up.
+  [LOCAL_APP_HOST]: {
+    reconnect: "Restart the counterparts MCP server in this app, or quit and reopen the app, to load it.",
+    reconnectFirst: "Restart the counterparts MCP server in this app, or quit and reopen the app",
+    scopeOff:
+      "This folder is no longer recorded or read. Every other tool will refuse here until it is turned back on — including in a new chat, which is the point.",
+    scopeOn:
+      "Recorded. This takes effect immediately, for this folder. Nothing is collected from before now: no transcript is kept here, so only what is written through the tools is remembered.",
+    offRefusal: (at) =>
+      `Counterparts is off for ${at.inherited === null ? `this folder (${at.here})` : `this folder (${at.here}), because it is off for ${at.inherited}`}. Nothing is recorded or read here. When they say so, call \`scope\` with mode \`on\` to turn it on for this folder${at.inherited === null ? "" : " alone"}.`,
+    pausedRefusal: (at) =>
+      at.inherited === null
+        ? `Counterparts is paused for this folder (${at.here}). Nothing is recorded or read here until it is resumed. When they say so, call \`scope\` with mode \`resume\`.`
+        : `Counterparts is paused for this folder (${at.here}), because it is paused for ${at.inherited}. Nothing is recorded or read here. When they say so, call \`scope\` with mode \`on\` to turn it on for this folder alone.`,
+    scopeReadSet: "This is what is set for this folder (`setBy` names the folder that set it).",
+    scopeReadUnset: "Nothing is set for this folder or any parent, so it is on by default. Ask the user before setting it.",
+    scopeShowsRegistry: true,
+  },
   // Codex starts its MCP servers with each session (CX2, 2026-11-09): a newer
   // build loads in the next Codex session. Its directories are real ones, so
   // the scope words are Claude Code's, with Codex's machinery named.
@@ -431,6 +487,9 @@ export function wordingFor(host: string = DEFAULT_HOST): HostWording {
 export function upgradeWords(hosts: ReadonlySet<string>): { readonly who: string; readonly open: string } {
   const code = hosts.has(DEFAULT_HOST);
   const desk = hosts.has(DESKTOP_HOST);
+  if (hosts.has(LOCAL_APP_HOST) && !code && !desk) {
+    return { who: "the memory server your app starts", open: "restart the counterparts MCP server in the app you use it from" };
+  }
   if (desk && !code) {
     // Not "quit and reopen it" (2026-10-01, random-f2's item 14): with
     // Desktop left running, the background worker its next chat starts runs

@@ -141,6 +141,7 @@ describe("DIR3 B1: someone who arrives from the directory", () => {
     assert.ok(dir.text.indexOf(`${r.origin}/account\n`) < dir.text.indexOf(DIRECTORY_SETUP_URL) && dir.text.indexOf(DIRECTORY_SETUP_URL) < dir.text.indexOf("just reply"));
     assert.ok(dir.html!.includes(`href="${DIRECTORY_SETUP_URL}"`) && dir.html!.includes(`href="${r.origin}/account#plugin"`));
     assert.deepEqual({ text: dir.text, html: dir.html }, (({ text, html }) => ({ text, html }))(welcomeMail(r.origin, stopOf(dir.text), { plugin: true })));
+    assert.ok(!dir.text.includes("Using ChatGPT?"), "signed up from inside claude.ai: no ChatGPT line");
     // ONB 5: the claude.ai steps are for a sign-up that hasn't added the connector; a directory sign-up has.
     assert.ok(!dir.text.includes("Add custom connector") && !dir.text.includes("Permissions tab"));
 
@@ -195,8 +196,9 @@ describe("DIR3 A: what a reviewer reads, through /mcp as claude.ai", () => {
     const destructive = tools.filter((t) => t.annotations.destructiveHint).map((t) => t.name).sort();
     assert.deepEqual(destructive, ["delete_memory", "dream", "reflect", "scope", "self_page"]);
     // The dated ceiling (`test/claude-ai-surface.test.ts`): 31,591 B on master before DIR3; 30,839 B after MW1; 30,859 B after TRY3's feelings ask.
-    // 30,808 B since 2026-12-23: remember's `updates` says leaving feelings out carries them (claude-ai-surface.test.ts's ceiling).
-    assert.ok(Buffer.byteLength(JSON.stringify({ tools }), "utf8") <= 30_808);
+    // 30,808 B since 2026-12-23: remember's `updates` says leaving feelings out carries them (claude-ai-surface.test.ts's ceiling);
+    // 30,870 B with `onRequest` on a set-down line (#1160).
+    assert.ok(Buffer.byteLength(JSON.stringify({ tools }), "utf8") <= 30_870);
 
     // A dream launch's `how`: what `prompt` is and what the hand-back carries, not "Follow `prompt` yourself".
     const session = String(((await rpc(url, "tools/call", { name: "wake", arguments: {} }, bearer(c.access))).body["result"] as { structuredContent: Record<string, unknown> }).structuredContent["session"]);
@@ -213,7 +215,16 @@ describe("DIR3 A: what a reviewer reads, through /mcp as claude.ai", () => {
       assert.doesNotMatch(line, /follow the prompt|step by step|without narrating/i);
       assert.ok(line.includes("it returns the night's procedure (day's end, the dream, the reflection) as text"));
     }
-    assert.ok(claudeAiNightLine({ session: "s1", setting: "auto", reflects: null, who: "the person" }).includes("Run it now, before you reply"));
+    assert.ok(claudeAiNightLine({ session: "s1", setting: "auto", reflects: null, who: "the person" }).includes(", now, before you reply: "));
+    // Help first (2026-12-23): whose reply it is comes before what is asked, on both settings, a cut-off reflection's too.
+    for (const setting of ["auto", "ask"] as const) {
+      for (const reflects of [null, "drm_1"]) {
+        const line = claudeAiNightLine({ setting, reflects, who: "the person" });
+        const help = line.indexOf("If what the person wrote is urgent, or they're hurting, your whole reply is for them, and ");
+        assert.ok(help > 0 && help < line.indexOf("to a later conversation by itself. Otherwise"), line);
+        assert.ok(line.indexOf("Otherwise") < line.indexOf(setting === "auto" ? "before you reply: call the" : "ask once"), line);
+      }
+    }
     // Every call, in order, said as a fact; the ask branch runs the procedure once the person says yes.
     assert.ok(claudeAiNightLine({ session: "s1", setting: "auto", reflects: null, who: "the person" }).includes("every call it names runs here, in order. The prompt"));
     assert.ok(claudeAiNightLine({ session: "s1", setting: "ask", reflects: null, who: "the person" }).includes("in order; run it then."));

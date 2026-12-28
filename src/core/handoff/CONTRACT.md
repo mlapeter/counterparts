@@ -192,7 +192,9 @@ the fortnight: one to three lines, no row and no durable event (§5 G11).
     names it first — "Last here: session …, <when>, no chapter — "<its newest memory>"
     (mem_…)." (a night's write-up of it, or a note it made — filed in THIS folder only: a
     session at work in two folders never has the other folder's memory quoted here, S2
-    review), or "…, no chapter, not written up yet." — and the newest chapter after it as "Before it" (`laterHereLadder`); the
+    review; since 2026-12-23 with "…" when the memory says more than the quote, and never one whose
+    title or body limits who may be told unless the quote is all of it: the next newest is quoted, or
+    none and the line stops at "no chapter.", `laterQuote`), or "…, no chapter, not written up yet." — and the newest chapter after it as "Before it" (`laterHereLadder`); the
     narrowest rung is the session alone. A chapter puts the wake BEHIND (`self/behind.ts`, trigger `write-up`), so the
     turn-end worker's refresh reserves the line's room on a store whose lanes fill the
     ceiling. It is spliced above the handoff pointer and shares its reserve and share rule
@@ -287,7 +289,15 @@ the fortnight: one to three lines, no row and no durable event (§5 G11).
     that day about another day does not (day's end cannot have picked it), and a row with no
     folder recorded fails it. A row the night wrote (a dream's merge or gist, a reflection's
     entry), cited or of that day, is read by its originals' folders, not the folder the night
-    ran in (review of Y2). A summary held back leaves one row per date and cause
+    ran in (review of Y2). A line the night took off the self page, or the skill it moved into,
+    has no folder and no originals, so it holds the summary, unless the summary's own row is
+    marked as written without such lines (2026-12-23; `self/CONTRACT.md`, what the page sets
+    down): then those rows alone, each as the page's door wrote it
+    (`self/set-down.ts#intactSetDowns`), are passed over. A summary that repeats any line still set down,
+    of any date, or tried to cite one, is held (`set-down`), and so is every summary of a day when,
+    or since when, a line came off because somebody asked (`set-down-request`); the
+    comparison is run again at each wake, since the reflection sets lines down after the day is
+    told. It misses a paraphrase. A summary held back leaves one row per date and cause
     (`handoff.daysummary.held`), kinds only.
     **"Today so far here"** (2026-10-24, lane W1, `self.TODAY_SO_FAR`): at a session start,
     today's chapters written in this folder (the row's directory) before the one "Last

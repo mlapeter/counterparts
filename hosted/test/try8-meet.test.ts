@@ -274,11 +274,11 @@ describe("TRY8: every host's tool list unchanged", () => {
   test("claude.ai, Claude Code, Desktop, Codex and the demo", () => {
     // GAUNTLET-R2 (item 4b): remember's admission says "nothing here asks", not "nothing on claude.ai asks" (-8 bytes);
     // was 65861f8ef3f2adc6 / 30849.
-    assert.equal(sha(toolDefinitions("claude-ai")), "795cde5cdb45e84c"); // #1076: remember's updates say leaving out feelings carries them (was ce0312d31bb439f2)
-    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 30798); // #1076: +73 B, remember's updates say leaving out feelings carries them (was 30725)
-    assert.equal(sha(toolDefinitions("claude-code")), "c1ba45ccc6b9b3e6"); // #1076: remember's updates say leaving out feelings carries them (was 91b2b673c60ca6f5)
-    assert.equal(sha(toolDefinitions("claude-desktop")), "6fd75e5c5a1e3730"); // #1076: remember's updates say leaving out feelings carries them (was 9aeb2e0987104322)
-    assert.equal(sha(toolDefinitions("codex")), "c1ba45ccc6b9b3e6"); // #1076: remember's updates say leaving out feelings carries them (was 91b2b673c60ca6f5)
-    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "99fa6b20c1bbb43d"); // #1076: remember's updates say leaving out feelings carries them (was 90880a444f499f2b)
+    assert.equal(sha(toolDefinitions("claude-ai")), "04220d4b9fe4f4c7"); // 2026-12-26: occurredOn says to send an update's own, remember and session_end alone (was 62fbe060b59bbdba)
+    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 30860); // #1160: +62 B, `onRequest` on a set-down line, both doors, nothing else (was 30798)
+    assert.equal(sha(toolDefinitions("claude-code")), "3cd62607bfe3e910"); // 2026-12-26: recall's time claim says a time still to come hides no topic, nothing else (was f648b4ba21f28390)
+    assert.equal(sha(toolDefinitions("claude-desktop")), "322e56038195ecc0"); // 2026-12-26: recall's time claim says a time still to come hides no topic, nothing else (was f1b63e3fb06a3b96)
+    assert.equal(sha(toolDefinitions("codex")), "3cd62607bfe3e910"); // 2026-12-26: recall's time claim says a time still to come hides no topic, nothing else (was f648b4ba21f28390)
+    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "c4b7b4dcf2d3f41d"); // 2026-12-26: occurredOn says to send an update's own, remember and session_end alone (was 99fa6b20c1bbb43d)
   });
 });

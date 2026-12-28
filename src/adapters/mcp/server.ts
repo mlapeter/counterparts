@@ -72,7 +72,7 @@ import type { Cue } from "../../core/counterpart-wake-shape.js";
 import { placeWords } from "../../core/handoff/last-here.js";
 import { loadGateState } from "../../core/recall/index.js";
 import type { SemanticSource } from "../../core/recall/index.js";
-import { headOf } from "../../core/recall/standing.js";
+import { notCurrent } from "../../core/recall/standing.js";
 import { AUTHOR_DIMENSIONS } from "../../core/remember/index.js";
 import { CACHE_SCHEMA_VERSION, CORE_ABOUT_MARKS, PLAN_STATUSES, SCHEMA_VERSION, StoreError, paths, schemaAhead, statusOf } from "../../core/store/index.js";
 import type { AboutMark, DreamRow, FeelingInput, MemoryRow, TraitInput } from "../../core/store/index.js";
@@ -97,11 +97,13 @@ import {
 } from "../scopes.js";
 import type { ScopeCommandContext, ScopeMode, ScopeRegistry, ScopeVerdict } from "../scopes.js";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
+import { dirname, sep } from "node:path";
 
 import { NONESSENTIAL_TRAFFIC_ENV, UPDATE_CHECK_ENV, UPDATE_OFF_KEY, askedOff, updateSwitch } from "../update-check.js";
 import type { UpdateSwitch } from "../update-check.js";
-import { CLAUDE_AI_HOST, CODEX_HOST, CODEX_HOST_NAME, CODE_TAB_ENTRYPOINT, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, chatScopeOf, claudeCodeEnvMarker, hostOfClient, isChatHost, isPseudoScope, isReaderHost, NO_NIGHT_CHAIN_SEEN_KEY, readsText, remoteHostOf, runsNoNightChain, wordingFor } from "../hosts.js";
+import { CLAUDE_AI_HOST, CODEX_HOST, CODEX_HOST_NAME, CODE_TAB_ENTRYPOINT, DEFAULT_HOST, DESKTOP_HOST, LOCAL_APP_HOST, chatScopeOf, claudeCodeEnvMarker, hostOfClient, isChatHost, isPseudoScope, isReaderHost, neverClaudeCode, NO_NIGHT_CHAIN_SEEN_KEY, readsText, remoteHostOf, runsNoNightChain, wordingFor } from "../hosts.js";
 import { READER_FEELINGS_META_KEY, READER_SAID_BY_META_KEY, READER_US_META_KEY, isCounterpartIdentityRow, readerLabel, writesReaderSelf, writesReaderUs } from "../../core/reader-note.js";
 import type { ReaderSelf } from "../../core/reader-note.js";
 import { PLUGIN_ROOT_ENV, recordedForThisCopy } from "../plugin.js";
@@ -118,7 +120,9 @@ import {
   addressMemory,
   answerIds,
   answerText,
+  beginServerMade,
   meetAlreadyKept,
+  newMemoryLine,
   nameAnswerText,
   sameAnswerKept,
   finishText,
@@ -136,10 +140,11 @@ import {
   recordStyle,
   recordWhere,
   styleMemories,
+  lastOffer,
 } from "../../core/onboarding.js";
 import type { AnswerStep, MeetStep, RetiredAnswerStep, StyleChoice } from "../../core/onboarding.js";
 import type { RefusalPlace } from "../hosts.js";
-import { TUNABLES as ADAPTER_TUNABLES } from "../config.js";
+import { CLAUDE_CODE_BUDGET_BYTES, TUNABLES as ADAPTER_TUNABLES } from "../config.js";
 import type { AdapterConfig, WriterTier } from "../config.js";
 import { Lifecycle, plainContextLine } from "../lifecycle.js";
 import type { SessionInput } from "../lifecycle.js";
@@ -152,6 +157,7 @@ import type { Spawner } from "../spawn.js";
 import {
   NIGHT_RUNNER_PREFIX,
   SERVER_HEARTBEAT_MS,
+  SESSION_PRUNE_MS,
   SESSION_TTL_MS,
   DESKTOP_WAKE_KEY,
   canonicalScope,
@@ -175,7 +181,9 @@ import {
   touchDesktopSession,
   versionNewer,
 } from "../sessions.js";
-import type { ServerRecord } from "../sessions.js";
+import type { ServerRecord, SessionRecord } from "../sessions.js";
+import { appName, recordWrote, wroteOf } from "./wrote.js";
+import type { CounterpartEvent } from "../../core/counterpart-types.js";
 import {
   JOURNAL_GLOSS,
   RECALL_BODY_CHARS,
@@ -286,7 +294,7 @@ export function asksStillOpen(question: string): boolean {
   const folded = question.toLowerCase().replace(/[’']/g, "").replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim();
   return STILL_OPEN_QUESTIONS.has(folded);
 }
-import { BRIEFING_KEY, markWakeBehind, openCarry, openSettlesCounts, STILL_OPEN_HANDLE, WAKE_BUILD_KEY } from "../../core/self/index.js";
+import { BOOTSTRAP, BRIEFING_KEY, markWakeBehind, openCarry, openSettlesCounts, STILL_OPEN_HANDLE, WAKE_BUILD_KEY, wakeShown } from "../../core/self/index.js";
 import { chaseSidebarStatus } from "../sidebar-chase.js";
 import type { PageWriterMode } from "../../core/self/index.js";
 import { holding } from "../../core/person-hold.js";
@@ -296,10 +304,12 @@ import { CHECK_LOG_LINE, transcriptsAsk, transcriptsRecall, withTranscripts } fr
 import type { TranscriptsOption } from "./transcripts.js";
 import { smallHint, withWriterTier } from "./writer-tier.js";
 import { MANUAL_HANDLE, MANUAL_PATH, findSection, installedManual, manualAsk, manualIndexText } from "./manual.js";
+import type { StillSaid } from "../../core/other-words.js";
+import { remindersGoing, stillSaid } from "../../core/other-words.js";
 import { DELETED_HANDLE, heldList, heldWakeLine, holdForRemoval, releaseHold, removalRefusal } from "../../core/removal-hold.js";
 import { mentionCount, mentionPlaces, mentionWords, undoMentionWords } from "../../core/self/mentions.js";
 import { titleCutWords } from "../../core/self/deleted-titles.js";
-import { SET_DOWN_HANDLE, lineOnPage, preparePage, readSetDowns } from "../../core/self/set-down.js";
+import { SET_DOWN_HANDLE, lineOnPage, noteAskedOffOpened, preparePage, readSetDowns } from "../../core/self/set-down.js";
 import { nominateStory } from "../../core/self/stories.js";
 import { SET_DOWN_LIMITS } from "../../core/self/tunables.js";
 import { REMOVAL_HOLD_MS } from "../../core/store/index.js";
@@ -330,15 +340,21 @@ import {
   STILL_DATED_SHOWN,
   TITLE_ASKED_NOTE,
   chatWordsFor,
+  localAppDreamLine,
+  LOCAL_APP_NO_BRIEFING,
+  localAppUninstallWords,
+  LOCAL_APP_NO_FOLDER,
+  localAppTurnBackOn,
   claudeAiInstructions,
+  PROVIDER_NOTE,
   SHOWN_BEFORE_NOTE,
-  deletedNote,
+  copiesNote, stillSaidAsk, deletedNote,
   claudeAiNightLine,
   withoutNightSession,
   NO_CHAIN_NIGHT_LINE,
   CHAT_FEELINGS_LINE,
 } from "./server-words.js";
-import { resolveScope, SEEN_SESSIONS, EVENT_RING } from "./server-options.js";
+import { resolveScope, GIVEN_BY_DELETE_KEY, SEEN_SESSIONS, EVENT_RING } from "./server-options.js";
 import type {
   ScopeSource,
   QuestionEmbedder,
@@ -458,6 +474,8 @@ export class McpServer {
   /** The host this server serves, for its words about the host (`hosts.ts`).
    *  Set at construction, and by a Claude Desktop client at `initialize`. */
   host: string;
+  /** The sessions this server's own `wake` started (`bindDesktopCall`, another local app). */
+  private readonly woken = new Set<string>();
   /** The `clientInfo.name` the client sent at `initialize`, or null. */
   clientName: string | null = null;
   /** The `clientInfo.version` it sent beside it, or null (the claude.ai trial's call log reads both). */
@@ -469,6 +487,7 @@ export class McpServer {
    * `clientName` stands in. Set for one `handle`; calls on one server run one at a time.
    */
   private callClient: string | null | undefined = undefined;
+  private readonly wrote: NonNullable<ReturnType<typeof wroteOf>>[] = [];
   /** The field this call's result sends once (`resultOnce`), cut at the end of `call`; null: none. */
   private onceField: string | null = null;
   /** This call carried a connection id the door doesn't know (GW1 review: after a deploy): no night line, no claim. */
@@ -488,6 +507,8 @@ export class McpServer {
   private readonly scopeCommandCtx: ScopeCommandContext | undefined;
   private readonly install: InstallRoute;
   private readonly sessionTtlMs: number;
+  /** `McpServerOptions.keepsWakeFresh`. */
+  private readonly keepsWakeFresh: boolean;
   private readonly resultCeilingChars: number;
   private readonly onEvent: ((e: McpEvent) => void) | undefined;
   private readonly afterCall: ((tool: string) => void) | undefined;
@@ -561,6 +582,7 @@ export class McpServer {
     this.scopeCommandCtx = opts.scopeCommand;
     this.install = opts.install ?? "either";
     this.sessionTtlMs = opts.sessionTtlMs ?? SESSION_TTL_MS;
+    this.keepsWakeFresh = opts.keepsWakeFresh === true;
     this.resultCeilingChars = opts.resultCeilingChars ?? TOOL_RESULT_CEILING.CHARS;
     this.host = opts.host ?? DEFAULT_HOST;
     this.transcripts = opts.transcripts ?? null;
@@ -675,9 +697,9 @@ export class McpServer {
 
   /**
    * Is this server talking to a HOOKLESS CHAT HOST — Claude Desktop's chat (or
-   * Cowork), or claude.ai over the web (2026-10-26)? Everything this name gates
-   * (`wake`, per-call binding, the write-up ask on a result) is the same for
-   * both; where they differ (the Code tab, the words) the code reads `host`.
+   * Cowork), claude.ai over the web (2026-10-26), or another local app
+   * (2026-12-26)? Everything this name gates (`wake`, per-call binding, the
+   * write-up ask on a result) is the same for all; where they differ (the Code tab, the words) the code reads `host`.
    */
   get desktop(): boolean {
     return isChatHost(this.host);
@@ -689,26 +711,27 @@ export class McpServer {
   }
 
   /**
-   * A CLAUDE DESKTOP CLIENT HAS SAID WHO IT IS (at `initialize`): this server
-   * now serves Desktop — its place is `claude-desktop:`, whatever directory the
-   * app started the process in, and its launch record says so (it was written
-   * at launch under that directory, before anyone had spoken). A launch that
+   * A CLAUDE DESKTOP CLIENT, OR ANOTHER LOCAL APP, HAS SAID WHO IT IS (at
+   * `initialize`): this server now serves it. Desktop's place is
+   * `claude-desktop:`, whatever directory the app started the process in, and its launch record says so (it was written
+   * at launch under that directory, before anyone had spoken); another local app has none, and stays in its folder. A launch that
    * declared `--scope` keeps it: somebody named the place on purpose.
    */
-  private becomeDesktop(client: string): void {
-    const wasDesktop = this.desktop;
-    this.host = DESKTOP_HOST;
-    if (this.scopeSource !== "flag" && this.placeScope !== DESKTOP_SCOPE) {
-      this.placeScope = DESKTOP_SCOPE;
+  private becomeChatHost(host: string, client: string): void {
+    const wasChat = this.desktop;
+    this.host = host;
+    const place = chatScopeOf(host);
+    if (place !== null && this.scopeSource !== "flag" && this.placeScope !== place) {
+      this.placeScope = place;
       this.scopeSource = "host";
       const identity = this.identity;
       if (identity !== null) {
         forgetServerLaunch(this.registryDir, identity.pid);
-        this.identity = { ...identity, scope: DESKTOP_SCOPE };
+        this.identity = { ...identity, scope: place };
         this.beat(true);
       }
     }
-    if (!wasDesktop) this.emit("mcp.host", undefined, { host: this.host, client, scope: this.scope });
+    if (!wasChat) this.emit("mcp.host", undefined, { host: this.host, client, scope: this.scope });
   }
 
   events(name?: string): McpEvent[] {
@@ -780,13 +803,16 @@ export class McpServer {
         }
         // A server LAUNCHED as another chat host keeps it (2026-10-26): claude.ai's
         // remote client may say `claude-ai` too, which is Desktop's chat's name.
+        // Codex's (`--host codex`) is told so too, and is never another local app's.
         const launchedChat = this.desktop && this.host !== DESKTOP_HOST;
-        if (!launchedChat && hostOfClient(clientName) === DESKTOP_HOST) {
+        const says = hostOfClient(clientName);
+        if (!launchedChat && (says === DESKTOP_HOST || (says === LOCAL_APP_HOST && this.host === DEFAULT_HOST))) {
           // THE BELT: a process Claude Code started stays Claude Code's, whatever
           // its client says (`hosts.ts#claudeCodeEnvMarker`) — and the log says
           // which signal won.
-          const marker = claudeCodeEnvMarker(this.env);
-          if (marker === null) this.becomeDesktop(this.clientName ?? "");
+          // VS Code's own name is the one that wins over an inherited marker (`neverClaudeCode`).
+          const marker = neverClaudeCode(clientName) ? null : claudeCodeEnvMarker(this.env);
+          if (marker === null) this.becomeChatHost(says, this.clientName ?? "");
           else this.emit("mcp.host.kept", undefined, { client: this.clientName, host: this.host, marker });
         }
         this.emit("mcp.initialize", undefined, {
@@ -939,12 +965,32 @@ export class McpServer {
       this.writePart(out);
       return this.sendOnce(out);
     } finally {
+      this.recordWrites();
       this.onceField = null;
       this.callSession = null;
       this.callBoundBy = null;
       this.callRefusal = null;
       this.callObserver = null;
       this.callAs = null;
+    }
+  }
+
+  /** A core event (`openServer`): one that says a dream, a reflection or the page was written is kept for the call's end. */
+  sawEvent(e: CounterpartEvent): void {
+    const w = wroteOf(e);
+    if (w !== null) this.wrote.push(w);
+  }
+
+  /** WHICH APP WROTE IT (`wrote.ts`): a row for each write this call made, while the call's app and session still stand. */
+  private recordWrites(): void {
+    const wrote = this.wrote.splice(0);
+    if (wrote.length === 0) return;
+    try {
+      const client = this.callClient === undefined ? this.clientName : this.callUnknownConnection ? null : this.callClient;
+      const host = this.callAs !== null ? this.placeHost : this.wokenHost();
+      for (const w of wrote) recordWrote(this.counterpart.store, { at: this.nowFn(), ...w, app: appName(client), host, session: this.session ?? this.hostSession() });
+    } catch {
+      /* evidence only: never costs the write or its answer */
     }
   }
 
@@ -1035,6 +1081,14 @@ export class McpServer {
         };
         return;
       }
+      // ANOTHER APP'S CHAT FILES UNDER ITS FOLDER: an id woken in a different one is not this folder's.
+      if (this.host === LOCAL_APP_HOST && !sameScope(record.scope, this.scope)) {
+        this.callRefusal = {
+          reason: "scope-mismatch",
+          detail: "That session was started in a different folder. Call `wake` here for a session id of this folder's, and use that one.",
+        };
+        return;
+      }
       this.callSession = claimed;
       this.callBoundBy = "named";
       return;
@@ -1045,7 +1099,9 @@ export class McpServer {
       this.callBoundBy = "night-claim";
       return;
     }
-    const latest = latestLiveSession(this.registryDir, this.host, now, this.sessionTtlMs);
+    // OTHER LOCAL APPS SHARE A HOST BUT NOT A SERVER: each app starts its own, so only a session this
+    // server woke is a guess worth making; the newest of all could be another app's.
+    const latest = latestLiveSession(this.registryDir, this.host, now, this.sessionTtlMs, this.host === LOCAL_APP_HOST ? this.woken : undefined);
     if (latest === null) {
       this.callRefusal = {
         reason: "session-required",
@@ -1250,7 +1306,7 @@ export class McpServer {
       case "remember":
         return this.rememberTool(args);
       case "recall":
-        return this.withHeldNotice(await this.recallTool(args));
+        return this.withHeldNotice(this.noteOpened(await this.recallTool(args)));
       case "status":
         return this.statusTool();
       case "session_end":
@@ -1549,6 +1605,39 @@ export class McpServer {
   }
 
   /**
+   * ANOTHER LOCAL APP WITH NO PROJECT OPEN (2026-12-26): its server started in the home folder, or above it (`/`),
+   * where a setting would govern every folder inside. Its chats file there as such an app's calls always did, and
+   * what the person set there holds. The one change taken there is turning that very folder back on when it has its
+   * own `off` or pause (`noProjectBackOn`).
+   */
+  private noProjectOpen(): boolean {
+    if (this.host !== LOCAL_APP_HOST || isPseudoScope(this.scope)) return false;
+    const home = canonicalScopePath(homedir());
+    const here = canonicalScopePath(this.scope);
+    return here === home || dirname(here) === here || home.startsWith(`${here}${sep}`);
+  }
+
+  /**
+   * With no project open: the way back on, for a folder that was itself turned off or paused, and only that. "" where
+   * nothing was set there, where a folder above is not on (turning this one on would reach every folder that one keeps
+   * off), and at the top (`/`), whose entry is the setting for every folder.
+   */
+  private noProjectBackOn(): string {
+    if (this.scopesFile === null) return "";
+    const { registry } = readScopes(this.scopesFile);
+    const own = ownEntry(registry, this.scope)?.mode;
+    const above = dirname(canonicalScopePath(this.scope));
+    if ((own !== "off" && own !== "paused") || above === canonicalScopePath(this.scope)) return "";
+    return ["on", "unset"].includes(lookupScope(registry, above).mode) ? localAppTurnBackOn(own === "paused") : "";
+  }
+
+  /** Is `scope`'s write shut here? Desktop's own `observer` entry never shuts it; a store's, or another app's launch folder's, does. */
+  private scopeShut(): boolean {
+    if (!this.desktop || this.callAs !== null) return this.observer;
+    return this.storeObserver || (this.host === LOCAL_APP_HOST && this.launchObserver);
+  }
+
+  /**
    * WHICH FOLDERS ARE ON, FOR THE REFLECTION'S MARKS (review of #558): those
    * the folder setting has on (or unset, which is on), as
    * `lifecycle.ts#chapterExports` decides what crosses. A folder's work,
@@ -1578,10 +1667,12 @@ export class McpServer {
     const words = wordingFor(this.placeHost);
     return this.refuse(tool, "scope-off", {
       scope: this.scope,
-      ...(verdict.matched === null ? {} : { setBy: verdict.matched }),
+      ...(verdict.matched === null || this.noProjectOpen() ? {} : { setBy: verdict.matched }),
       // In the host's words (`hosts.ts`): Claude Code's name the directory and
       // the entry that set it; Desktop's name its own place. Never `.`.
-      detail: (verdict.mode === "paused" ? words.pausedRefusal : words.offRefusal)(this.refusalPlace(verdict)),
+      detail: this.noProjectOpen()
+        ? `Counterparts is ${verdict.mode} here. Nothing is recorded or read. ${LOCAL_APP_NO_FOLDER}${this.noProjectBackOn()}`
+        : (verdict.mode === "paused" ? words.pausedRefusal : words.offRefusal)(this.refusalPlace(verdict)),
     });
   }
 
@@ -1632,7 +1723,7 @@ export class McpServer {
     if (value !== "off" && value !== "on") {
       return this.refuse("scope", "updates-unusable", { detail: "`updates` takes off or on." });
     }
-    if (this.desktop && this.callAs === null ? this.storeObserver : this.observer) return this.standDown("scope");
+    if (this.scopeShut()) return this.standDown("scope");
     const store = this.counterpart.store;
     if (value === "off") store.setMeta(UPDATE_OFF_KEY, "off");
     else store.updateMeta(UPDATE_OFF_KEY, (current) => (current === undefined ? undefined : null));
@@ -1685,10 +1776,15 @@ export class McpServer {
           scope: this.scope,
           mode: verdict.mode,
           stance: stanceOfMode(verdict.mode),
-          ...(verdict.matched === null ? {} : { setBy: verdict.matched }),
-          ...(verdict.entry?.since === undefined ? {} : { since: verdict.entry.since }),
-          ...(verdict.entry?.note === undefined ? {} : { note: verdict.entry.note }),
-          ...(verdict.mode === "paused" ? { resumesTo: resumeTarget(verdict.entry) } : {}),
+          // With no project open the entry is one for every folder inside: only what holds here is said.
+          ...(verdict.matched === null || this.noProjectOpen()
+            ? {}
+            : {
+                setBy: verdict.matched,
+                ...(verdict.entry?.since === undefined ? {} : { since: verdict.entry.since }),
+                ...(verdict.entry?.note === undefined ? {} : { note: verdict.entry.note }),
+                ...(verdict.mode === "paused" ? { resumesTo: resumeTarget(verdict.entry) } : {}),
+              }),
           ...registry,
           // Counterparts' daily update check (U1b), on or off, for "are you checking?".
           ...(this.host === CLAUDE_AI_HOST ? {} : { updates: this.updateCheckSwitch() === "none" ? "on" : "off" }),
@@ -1699,7 +1795,7 @@ export class McpServer {
           ...(read === null || read.refused.length === 0
             ? {}
             : { registryRefused: read.refused.map((r) => `${r.key} (${r.detail})`) }),
-          detail: verdict.mode === "unset" ? words.scopeReadUnset : words.scopeReadSet,
+          detail: this.noProjectOpen() ? `${LOCAL_APP_NO_FOLDER}${this.noProjectBackOn()}` : verdict.mode === "unset" ? words.scopeReadUnset : words.scopeReadSet,
         },
         false,
       );
@@ -1718,12 +1814,17 @@ export class McpServer {
     // own server stands: its directory's `observer` locks this door too, as it
     // does in Claude Code (review of #309) — Desktop's exemption is for
     // `claude-desktop:`'s own entry only.
-    if (this.desktop && this.callAs === null ? this.storeObserver : this.observer) return this.standDown("scope");
+    if (this.scopeShut()) return this.standDown("scope");
     if (file === null) {
       return this.refuse("scope", "no-registry", {
         detail:
           "This server was launched without a scope registry to write, so it can only read. Use `counterparts scope <path> --on|--observer|--off` instead.",
       });
+    }
+    // With no project open, the one change taken is undoing that very folder's own `off` or pause.
+    if (this.noProjectOpen()) {
+      const back = this.noProjectBackOn();
+      if (back === "" || (mode !== "on" && mode !== "resume")) return this.refuse("scope", "no-folder", { detail: `Nothing was changed. ${LOCAL_APP_NO_FOLDER}${back}` });
     }
     if (read !== null && read.error !== null) {
       return this.refuse("scope", "registry-unreadable", {
@@ -1864,14 +1965,18 @@ export class McpServer {
         }
       }
       const name = this.counterpart.ownerDisplayName();
+      const configPath = this.lifecycleOpts.configPath;
+      const home = memoryHomeWords(this.counterpart.store.dir, configPath);
       const script = meetingInstructions({
         name,
-        uninstall: uninstallRouteWords(this.install, this.desktop),
-        home: memoryHomeWords(this.counterpart.store.dir, this.lifecycleOpts.configPath),
+        uninstall: this.host === LOCAL_APP_HOST ? localAppUninstallWords(configPath !== undefined && existsSync(configPath), home) : uninstallRouteWords(this.install, this.desktop),
+        home,
         dreaming: this.counterpart.dreams.setting(),
         folders: this.meetAsksWhere(),
         plugin: this.install === "plugin" && !this.desktop,
         web: this.host === CLAUDE_AI_HOST,
+        ...(this.host === LOCAL_APP_HOST ? { otherApp: true } : {}),
+        ...(this.host === DESKTOP_HOST && this.callAs === null ? { desktopChat: true } : {}),
         state,
         repeat,
       });
@@ -1990,7 +2095,7 @@ export class McpServer {
       for (const id of store.list({ type: "memory", archived: false, notSource: "told", learnedOnFrom: from })) {
         const row = store.row(id);
         // Not current: replaced, or settled over by a newer memory (`updates`, a settle) — the newer one says it now.
-        if (taken.has(id) || headOf(store, id) !== null) continue;
+        if (taken.has(id) || notCurrent(store, id)) continue;
         if (row === undefined || row.superseded_by !== null || row.created_at === null || row.created_at < since || isCardFact(row)) continue;
         if ((row.about !== null && row.about !== undefined && row.about !== "owner") || row.body.includes(FROM_ONBOARDING) || store.isHeld(id)) continue;
         recent.push({ id, body: row.body });
@@ -2022,7 +2127,7 @@ export class McpServer {
    */
   private meetAsksWhere(): boolean {
     const file = this.scopesFile;
-    if (file === null || isPseudoScope(this.scope)) return false;
+    if (file === null || isPseudoScope(this.scope) || this.noProjectOpen()) return false;
     try {
       const read = readScopes(file);
       return read.error === null && read.refused.length === 0 && (read.registry === null || Object.keys(read.registry.scopes).length === 0);
@@ -2035,7 +2140,7 @@ export class McpServer {
   private meetWhere(answer: string, done: (extra: Record<string, unknown>) => ToolResult): ToolResult {
     if (answer !== "every" && answer !== "this") return this.refuse("meet", "where-unknown", { detail: 'answer is "every" or "this".' });
     const file = this.scopesFile;
-    if (file === null || isPseudoScope(this.scope)) {
+    if (file === null || isPseudoScope(this.scope) || this.noProjectOpen()) {
       return this.refuse("meet", "no-folder", { detail: "There is no folder setting to write here; skip this question." });
     }
     const read = readScopes(file);
@@ -2412,6 +2517,55 @@ export class McpServer {
     return this.hostSession() ?? this.session ?? UNBOUND_SESSION;
   }
 
+  /**
+   * IDS A DELETE'S OWN ANSWER GAVE (2026-12-23), by conversation as `seenBySession`: they can be deleted, and that
+   * undone, in this conversation, and nothing else (not `feelingsNow`, `remark` or an update: those read
+   * `shownToCaller`). True: given with no title, so its own delete and undo say none either, unless it was opened since.
+   *
+   * Kept in the store too, for a day, ids only: the yes can come after the server was closed for being idle (hosted,
+   * ten minutes), and a refusal then would say to open the one that was not to be opened.
+   */
+  private readonly givenByDelete = new Map<string, Map<string, boolean>>();
+
+  private givenHere(): Map<string, boolean> {
+    const key = this.seenKey();
+    const had = this.givenByDelete.get(key);
+    if (had !== undefined || key === UNBOUND_SESSION) return had ?? new Map();
+    return new Map(Object.entries(this.givenKept()[key]?.ids ?? {}));
+  }
+
+  /** What the store keeps of it: every conversation's of the last day. */
+  private givenKept(): Record<string, { at: number; ids: Record<string, boolean> }> {
+    try {
+      const store = this.counterpart.store;
+      const all = JSON.parse(store.getMeta(GIVEN_BY_DELETE_KEY) ?? "{}") as Record<string, { at: number; ids: Record<string, boolean> }>;
+      return Object.fromEntries(Object.entries(all).filter(([, v]) => store.now() - v.at < REMOVAL_HOLD_MS));
+    } catch {
+      return {};
+    }
+  }
+
+  private giveByDelete(still: StillSaid): void {
+    if (still.said !== null) this.giveIds([...still.named.map((n) => n.id), ...still.more], still.unnamed);
+  }
+
+  private giveIds(named: readonly string[], unnamed: readonly string[]): void {
+    const key = this.seenKey();
+    const had = this.givenHere();
+    for (const x of named) if (!had.has(x)) had.set(x, false);
+    for (const x of unnamed) had.set(x, true);
+    this.givenByDelete.delete(key);
+    this.givenByDelete.set(key, had);
+    while (this.givenByDelete.size > SEEN_SESSIONS) this.givenByDelete.delete(this.givenByDelete.keys().next().value as string);
+    if (key === UNBOUND_SESSION) return;
+    try {
+      const store = this.counterpart.store;
+      store.setMeta(GIVEN_BY_DELETE_KEY, JSON.stringify({ ...this.givenKept(), [key]: { at: store.now(), ids: Object.fromEntries(had) } }));
+    } catch {
+      // In memory still, for as long as this server is open.
+    }
+  }
+
   /** Remember that the calling session was shown these memories. */
   private markSeen(ids: readonly string[], key?: string): void {
     if (ids.length === 0) return;
@@ -2571,8 +2725,11 @@ export class McpServer {
       const store = this.counterpart.store;
       if (store.row(id) === undefined) return { ok: false, reason: "unknown-id", detail: `No memory ${id} in this store.` };
       const { shown } = this.shownToCaller();
+      const given = this.givenHere().get(id);
+      const known = shown.has(id) || given !== undefined;
+      const quiet = !shown.has(id) && given === true;
       if (undo) {
-        if (!shown.has(id)) {
+        if (!known) {
           return { ok: false, reason: "not-shown", detail: `${id} was not shown in this conversation: recall the handle "${DELETED_HANDLE}" to see what can still be brought back.` };
         }
         const out = releaseHold(store, id);
@@ -2588,13 +2745,14 @@ export class McpServer {
         }
         this.dropHeldNotice(id);
         // WHAT WAS WRITTEN ABOUT IT (DEL1): the wake shows those sentences again; what was cut stays cut, and says so.
+        for (const c of out.copies) this.counterpart.dropMentionsOf(c);
         const said = undoMentionWords(this.counterpart.dropMentionsOf(id));
         // THE TITLES THE DELETE TOOK OFF (DEL2) come back: that cut was the delete's own, not one asked for.
-        const titles = this.counterpart.restoreTitlesOf(id);
+        const titles = [id, ...out.copies].reduce((n, x) => n + this.counterpart.restoreTitlesOf(x), 0);
         // Back in the wake at the next turn-end's render (WS1): nothing was shown that should not be.
         markWakeBehind(store, "removal");
         const back = titles === 0 ? "" : " Its title is back on what was named after it.";
-        return { ok: true, reason: out.reason, id, title: out.title, note: `Back: "${out.title}" is a memory again, as it was.${back}${said === null ? "" : ` ${said}`}` };
+        return { ok: true, reason: out.reason, id, ...(quiet ? {} : { title: out.title }), note: `Back: ${quiet ? "it" : `"${out.title}"`} is a memory again, as it was.${back}${said === null ? "" : ` ${said}`}` };
       }
       // HOSTED'S NIGHTS RUN IN THE PERSON'S CHAT (HN1), so the env marks
       // above never see them: while this store has a dream begun and not yet
@@ -2619,15 +2777,15 @@ export class McpServer {
         };
         return { ok: false, reason: refusal, detail: detail[refusal] ?? refusal };
       }
-      if (!shown.has(id)) {
+      if (!known) {
         this.emit("mcp.remember.remove", id, { ok: false, reason: "not-shown", undo: false });
         return {
           ok: false,
           reason: "not-shown",
-          detail: `${id} was not shown in this conversation, so it was not deleted. Recall it, tell the person which memory it is, then delete it if they still want that.`,
+          detail: `${id} was not shown in this conversation, so it was not deleted. If the answer to a delete gave this id without a title, don't open or describe it: find that first delete with recall's handle "${DELETED_HANDLE}", call delete_memory again with its id, and this one can then be deleted. Otherwise ask the person which memory they mean, and find it with recall by what they say.`,
         };
       }
-      const out = holdForRemoval(store, id);
+      const out = holdForRemoval(store, id, { unnamed: quiet });
       this.emit("mcp.remember.remove", id, { ok: out.ok, reason: out.reason, undo: false });
       if (!out.ok) return { ok: false, reason: out.reason, detail: out.reason };
       // The host's clock is told when the earliest waiting hold falls due
@@ -2647,23 +2805,37 @@ export class McpServer {
       // (`now`) cuts them at once — on a second ask too, a turn later.
       const words = store.heldProse(id);
       const mentioned = this.counterpart.recordMentionsOf(id, words);
+      // Its joined exact copies went with it (2026-12-23): a copy can have a title of its own.
+      const copies = out.copies.map((c) => ({ id: c, words: store.heldProse(c) }));
+      for (const c of copies) this.counterpart.recordMentionsOf(c.id, c.words);
       // A TITLE THAT QUOTES IT (DEL2, 2026-12-15): a chapter, or its summary,
       // named after the memory loses that name at once — a name is not prose
       // and does not wait for the night; an undo puts it back.
-      const titlesCut = this.counterpart.cutTitlesOf(id, words);
-      const cut = cutNow ? this.counterpart.cutMentions({ ids: [id], by: "session", night: false, session: this.session }) : null;
+      const titlesCut = { ...this.counterpart.cutTitlesOf(id, words) };
+      for (const c of copies) {
+        const more = this.counterpart.cutTitlesOf(c.id, c.words);
+        titlesCut.chapters += more.chapters;
+        titlesCut.summaries += more.summaries;
+      }
+      // What still says it, and stays: the memories a merge was put together from, or the merge, for one of those.
+      const on = this.folderOn();
+      const still = stillSaid(store, id, out.copies, { ...(on === undefined ? {} : { on }), here: this.scope, quiet });
+      this.giveByDelete(still);
+      const cut = cutNow ? this.counterpart.cutMentions({ ids: [id, ...out.copies], by: "session", night: false, session: this.session }) : null;
       this.emit("mcp.remember.remove.mentions", id, { places: mentionCount(mentioned), cut: cut === null ? false : cut.items > 0 });
       if (out.reason === "already-held" && cut !== null && cut.items > 0) this.republishWake();
       if (out.reason === "held") {
-        this.noteHeld(id, out.title);
+        if (!quiet) this.noteHeld(id, out.title);
         this.republishWake();
         // WHAT ELSE HOLDS ITS WORDS BESIDE THE STORE (WS2, 2026-12-09), as the
         // console's removal chases them: the turn lane's cached lists, and the
         // sidebar's status file (local only: hosted writes none).
         forgetOwedItems(store);
         if (this.removalOpts.erasedBy !== "hosted") {
-          const sidebar = chaseSidebarStatus(store.dir, id);
-          if (sidebar !== null) this.emit("mcp.remember.remove.sidebar", id, { chased: sidebar.chased });
+          for (const x of [id, ...out.copies]) {
+            const sidebar = chaseSidebarStatus(store.dir, x);
+            if (sidebar !== null) this.emit("mcp.remember.remove.sidebar", x, { chased: sidebar.chased });
+          }
         }
       }
       const zone = store.zone();
@@ -2671,18 +2843,25 @@ export class McpServer {
         ok: true,
         reason: out.reason,
         id,
-        title: out.title,
-        written: localDate(out.createdAt, zone),
+        ...(quiet ? {} : { title: out.title, written: localDate(out.createdAt, zone) }),
         erasedAfter: new Date(out.erasableAt).toISOString(),
         note: [
-          deletedNote(out.title, this.removalOpts.erasedBy ?? "local"),
+          deletedNote(quiet ? null : out.title, this.removalOpts.erasedBy ?? "local", still.said !== null),
+          // What stays comes first; the lines after it are about the one deleted again.
+          still.said === null ? null : `${still.said} About the deleted one:`,
+          copiesNote(out.copies.length, quiet ? [] : remindersGoing(store, id, out.copies)),
           titleCutWords(titlesCut),
           mentionWords(mentioned, { cut: cut !== null && cut.items > 0, here: this.scope, nightRuns: this.counterpart.dreams.setting() !== "off", pageWaits: cut?.pageWaits === true }),
           SHOWN_BEFORE_NOTE,
+          still.said !== null && this.removalOpts.erasedBy === "hosted" ? PROVIDER_NOTE : null,
+          // Last, since it asks; not again on a second ask that only cuts what mentions it.
+          out.reason === "already-held" && cutNow ? null : stillSaidAsk(still),
         ]
           .filter((x): x is string => x !== null)
           .join(" "),
         ...(mentionCount(mentioned) === 0 ? {} : { alsoMentioned: mentionPlaces(mentioned, { here: this.scope }) }),
+        ...(out.copies.length === 0 ? {} : { copies: out.copies }),
+        ...(still.said === null ? {} : { stillHere: { named: still.named, more: still.more, unnamed: still.unnamed } }),
         ...(cut === null ? {} : { cut: { page: cut.page, summaries: cut.summaries, handoffs: cut.handoffs } }),
         ...(titlesCut.chapters + titlesCut.summaries === 0 ? {} : { titlesCut }),
       };
@@ -2781,10 +2960,34 @@ export class McpServer {
         // From a reader host the core refuses any settle touching the counterpart's identity (option B).
         ...(this.readerHost() ? { readerHost: true } : {}),
       });
-      return { ...out };
+      return this.settled({ ...out });
     } catch (err) {
       return { ok: false, reason: "threw", detail: String((err as Error).message ?? err) };
     }
+  }
+
+  /**
+   * With `keepsWakeFresh` a settle that landed puts the stored briefing behind: one of its two memories no longer reads
+   * as it did, and that host's wake is the stored briefing. Elsewhere a settle leaves no mark (2026-12-22).
+   */
+  private settled(out: Record<string, unknown>): Record<string, unknown> {
+    if (this.keepsWakeFresh && out["ok"] === true) markWakeBehind(this.counterpart.store, "memory");
+    return out;
+  }
+
+  /** Is this server's place on: not off, paused or observing? Read fresh. */
+  placeOn(): boolean {
+    return !["off", "paused", "observer"].includes(this.scopeVerdict().mode);
+  }
+
+  /**
+   * START THE STORE'S WORKER, for a host that keeps the stored briefing fresh between wakes (`hosted/src/refresh.ts`):
+   * the one a wake starts, with no session behind it. False when it didn't start: an observer, a place set off or
+   * paused, or the spawn's own refusal.
+   */
+  startWorker(): boolean {
+    if (this.observer || !this.placeOn()) return false;
+    return this.lifecycle().spawnWorker().started;
   }
 
   /**
@@ -2822,7 +3025,7 @@ export class McpServer {
         actorId: this.session ?? null,
         why: typeof arg["why"] === "string" && arg["why"].trim().length > 0 ? arg["why"] : "not a retelling: two different things",
       });
-      return { ...out, undo: true };
+      return this.settled({ ...out, undo: true });
     } catch (err) {
       return { ok: false, undo: true, reason: "threw", detail: String((err as Error).message ?? err) };
     }
@@ -3328,6 +3531,26 @@ export class McpServer {
     return told.length === 0 ? fenced : new Set([...fenced, ...told]);
   }
 
+  /** An opening couldn't be recorded: a day this server tells can't be said to be without it. */
+  private askedOffUnknown = false;
+
+  /**
+   * RECALL HANDED OVER A LINE SOMEBODY ASKED OFF THE PAGE (2026-12-23): recorded
+   * whoever asked and by whichever door, so day's end's summary is held when its
+   * writer read one (`self/set-down.ts#openedAskedOff`).
+   */
+  private noteOpened(out: ToolResult): ToolResult {
+    if (this.observer) return out;
+    try {
+      const key = this.seenKey();
+      const night = this.nightReading() || (this.env[NIGHT_CHILD_ENV] ?? "").trim().length > 0;
+      noteAskedOffOpened(this.counterpart.store, JSON.stringify(out.structuredContent), { session: key === UNBOUND_SESSION ? "" : key, night, at: this.nowFn() });
+    } catch {
+      this.askedOffUnknown = true;
+    }
+    return out;
+  }
+
   private nightReading(): boolean {
     if (this.nightRun()) return true;
     const session = this.session;
@@ -3538,12 +3761,13 @@ export class McpServer {
 
   /**
    * Is `recall`'s `transcripts` mode offered here (P8 lane S)? Only when the
-   * entry point handed in a wiring, to a Claude Code client (never Desktop,
-   * claude.ai or Codex, whose host this server may become at `initialize`),
-   * and never under observer.
+   * entry point handed in a wiring, to a Claude Code client or another local
+   * app in a folder (as such an app had it before it was a host of its own;
+   * never Desktop, claude.ai or Codex, whose host this server may become at
+   * `initialize`), and never under observer.
    */
   private transcriptsOffered(): boolean {
-    return this.transcripts !== null && this.host === DEFAULT_HOST && !this.observer;
+    return this.transcripts !== null && (this.host === DEFAULT_HOST || this.host === LOCAL_APP_HOST) && !this.observer;
   }
 
   /**
@@ -4589,7 +4813,8 @@ export class McpServer {
    * session's start (its id must work on the connector at once) and the worker's start. `commit` runs once
    * however often it's called, and never throws.
    *
-   * Through the same gates as `call`: the schema gate first, a stand-down, the size ceiling. Only a chat host
+   * Through the same gates as `call`: the place's setting (`hookPlaceShut`, asked again at `commit`, which is false
+   * when it marked nothing), the schema gate, a stand-down, the size ceiling. Only a chat host
    * has a wake; any other gets `wake`'s refusal and nothing to commit.
    *
    * `fitBytes` (PLG1-F, the spike: a hook's output past ~10,000 characters reaches the model as a 2 KB
@@ -4597,16 +4822,18 @@ export class McpServer {
    * which says what goes first). A part it leaves out isn't marked: "Still open" left out holds no raises, and
    * a wake that had to be cut on a line holds no mark at all.
    */
-  hookWake(opts: { readonly fitBytes?: number } = {}): { readonly result: ToolResult; readonly commit: () => void; readonly later: { readonly share: boolean; readonly pointer: boolean } } {
-    const none = (): void => undefined;
+  hookWake(opts: { readonly fitBytes?: number } = {}): { readonly result: ToolResult; readonly commit: () => boolean; readonly later: { readonly share: boolean; readonly pointer: boolean } } {
+    const none = (): boolean => false;
     const nothing = { share: false, pointer: false };
+    const shut = this.hookPlaceShut();
+    if (shut !== null) return { result: shut, commit: none, later: nothing };
     const stale = this.schemaGate("wake");
     if (stale !== null) return { result: stale, commit: none, later: nothing };
     if (!this.desktop) return { result: this.refuse("wake", "unknown-tool", { tool: "wake" }), commit: none, later: nothing };
     const { result, commits, later } = this.composeChatWake({}, true, opts.fitBytes);
     let done = false;
-    const commit = (): void => {
-      if (done) return;
+    const commit = (): boolean => {
+      if (done || this.hookPlaceShut() !== null) return false;
       done = true;
       for (const c of commits) {
         try {
@@ -4616,8 +4843,21 @@ export class McpServer {
         }
       }
       this.emit("mcp.wake.committed", undefined, { marks: commits.length });
+      return true;
     };
     return { result: this.withinCeiling("wake", {}, result), commit, later };
+  }
+
+  /**
+   * The hook wake's refusal while this place is off or paused, in the `wake` tool's words, read fresh each time; null
+   * when it's on. A setting that is there and won't read, whole or in part, is refused too.
+   */
+  private hookPlaceShut(): ToolResult | null {
+    const verdict = this.scopeVerdict();
+    if (stanceOfMode(verdict.mode) === "off") return this.refuseScopeOff("wake", verdict);
+    const read = this.scopesFile === null ? null : readScopes(this.scopesFile);
+    if (read === null || (read.error === null && read.refused.length === 0)) return null;
+    return this.refuse("wake", "folder-setting-unreadable", { detail: "Counterparts' memory setting couldn't be read, so no memories were loaded here." });
   }
 
   /**
@@ -4683,6 +4923,14 @@ export class McpServer {
     const lc = this.lifecycle();
     const store = this.counterpart.store;
     const now = this.nowFn();
+    // THE FIRST CHAT ON A STORE THE STDIO SERVER MADE (2026-12-26): begun here, before anything reads it.
+    if (!night) {
+      try {
+        beginServerMade(store);
+      } catch {
+        /* no offer, never no wake */
+      }
+    }
     // WHO READS THIS WAKE (the putty's review, 2026-11-13): the host's word
     // (`CLAUDE_CODE_SESSION_ATTENDED`) when it gives one; with none, a chat a
     // person opened, since this tool is only a chat host's. Not attended, the
@@ -4697,20 +4945,34 @@ export class McpServer {
       ...(nobody ? { attended: false } : {}),
     };
     lc.noteSession("start", input);
+    this.woken.add(input.sessionId);
     // The first meeting's marker rides in the wake's head tag (2026-10-20,
     // ONE TAG), as a Claude Code session start carries it.
     // A host that runs its own nights (`nights: "host"`) has no use for handoffs:
     // its wake says nothing of one, nor of another open session (journal finding 18).
     // A resident's wake (`code`) keeps them: Claude Code's shape, and its own continuity.
     const composeInput = { ...input, ...(this.nights === "host" && !code ? { withoutHandoffs: true } : {}), ...(defer ? { deferStillOpen: true } : {}) };
-    // THE FIRST WAKE OF A DAY READS TODAY (GAUNTLET-R4): with no wake budget (the remote door's default), the
-    // published bundle is delivered as it is, so yesterday's is rendered again for today first
-    // (`Counterpart#catchUpDay`; a no-op once today's is published). The budget stays opt-in.
+    // A WAKE READS THE STORE AS IT IS NOW: with no wake budget (the remote door's default), the published bundle is
+    // delivered as it is, so one from an earlier day is rendered again first, and with `keepsWakeFresh` one from
+    // before a write, on a small store (`Counterpart#catchUpWake`; a no-op otherwise). The budget stays opt-in.
     if (this.host === CLAUDE_AI_HOST && this.lifecycleOpts.config?.injectionBudgetBytes === undefined && input.at !== undefined) {
-      const caught = this.counterpart.catchUpDay(input.at);
-      if (caught !== null) this.emit("mcp.wake.day-caught-up", undefined, { reason: caught.reason, bytes: caught.bytes });
+      const caught = this.counterpart.catchUpWake(input.at, this.keepsWakeFresh);
+      if (caught !== null) this.emit(caught.triggers.includes("day") ? "mcp.wake.day-caught-up" : "mcp.wake.caught-up", undefined, { reason: caught.reason, bytes: caught.bytes });
     }
-    const woke = lc.composeWake(composeInput, this.lifecycleOpts.config?.injectionBudgetBytes, () => [lc.onboardingMarker(input)]);
+    // ANOTHER LOCAL APP'S CHAT IS IN A FOLDER, so its wake is put together for that folder at the start, as Claude
+    // Code's is. That takes a ceiling, and with none configured the published bundle would come as it is: every
+    // folder's open items (a chat host with one shared place has nothing to keep apart). The published one's own
+    // ceiling first: under another the core declines to assemble. And where it still declined (a bundle an older
+    // build published, or one with no ceiling), the plain line stands in, never the bundle of every folder.
+    const ownFolder = this.host === LOCAL_APP_HOST;
+    const set = this.lifecycleOpts.config?.injectionBudgetBytes;
+    const budget = ownFolder ? (wakeShown(store)?.ceiling ?? set ?? CLAUDE_CODE_BUDGET_BYTES) : set;
+    let woke = lc.composeWake(composeInput, budget, () => [lc.onboardingMarker(input)]);
+    if (ownFolder && woke.reason !== "absent" && woke.shape?.assembled !== true) woke = { ...woke, text: LOCAL_APP_NO_BRIEFING, tagged: false };
+    // Said in the lead of a chat on a store the stdio server made, until a memory is in it; then no other line says so.
+    const fresh = newMemoryLine(store);
+    const plainer = fresh !== null ? "" : ownFolder ? LOCAL_APP_NO_BRIEFING : BOOTSTRAP;
+    const wokeText = woke.reason === "absent" ? woke.text.replace(BOOTSTRAP, () => plainer) : woke.text;
     const stillOpenShown = (): void => lc.noteStillOpenShownFor(input, woke);
     const cardsShown = (): void => lc.noteStartCardsFor(input, woke);
     if (defer) commits.push(stillOpenShown, cardsShown);
@@ -4749,7 +5011,7 @@ export class McpServer {
     const head = `Counterparts session for this chat: ${input.sessionId}. Pass session: ${input.sessionId} on session_end, chapter, dream and reflect in this chat.`;
     // Or, when the wake has no head tag, as one tag in front of it (`tagLead`).
     const tags = tagLead(woke.tags ?? [lc.onboardingMarker(input)], woke.text, woke.tagged === true);
-    const lead = [lc.nowLine(), ...(ONE_TAG_LINE ? [] : [tags.trimEnd()]), ...told.map((r) => plainContextLine(r))].join("\n");
+    const lead = [lc.nowLine(), ...(fresh === null ? [] : [fresh]), ...(ONE_TAG_LINE ? [] : [tags.trimEnd()]), ...told.map((r) => plainContextLine(r))].join("\n");
     // THE FIRST MEETING'S LINE (2026-10-11): the same offer, or the second
     // session's memory, a Claude Code session start carries. A tool result is
     // certain delivery, so it is committed here.
@@ -4798,9 +5060,9 @@ export class McpServer {
       : [
           head,
           ...(share === null ? [] : [share]),
-          `${lead}\n${ONE_TAG_LINE ? tags : ""}${woke.text}`.trimEnd(),
+          `${lead}\n${ONE_TAG_LINE ? tags : ""}${wokeText}`.trimEnd(),
           ...(notices.length === 0 ? [] : [notices.join("\n")]),
-          ...(dream === null ? [] : [`${dream}\n${chatWordsFor(this.host).dreamNote}`]),
+          ...(dream === null ? [] : [`${dream}\n${chatWordsFor(this.host).dreamNote}`.trimEnd()]),
           ...(meet === null ? [] : [meet.text]),
         ].join("\n\n");
     // Another chat host's shape has no fit of its own (no door carries it today): cut on a line, holding no mark.
@@ -4808,7 +5070,8 @@ export class McpServer {
     if (cutHere) commits.length = 0;
     const body = cutHere && fitBytes !== undefined ? cutToFit(composed, fitBytes) : composed;
     // Deferred: no write-up pointer (delivering it is its mark); a later `wake` gives it.
-    const pointer = defer || code
+    // Nor another local app's: the stretch it would point at is a Claude Code session's in the same folder.
+    const pointer = defer || code || this.host === LOCAL_APP_HOST
       ? ""
       : lc.deliverWriteUpAsk(input, Buffer.byteLength(body, "utf8"), {
           limit: ADAPTER_TUNABLES.TOOL_RESULT_CHARS,
@@ -4860,6 +5123,7 @@ export class McpServer {
   private wakeSharePending(input: SessionInput): boolean {
     if (this.observer) return false;
     try {
+      if (this.shareIsClaudes()) return false;
       const pending = this.counterpart.reflections.pendingShare({ session: input.sessionId });
       if (pending === null) return false;
       const record = pending.session === null ? null : readSession(this.registryDir, pending.session);
@@ -4867,6 +5131,11 @@ export class McpServer {
     } catch {
       return false;
     }
+  }
+
+  /** Another local app where Claude has been lately: the night, and so its share, is Claude's to tell. */
+  private shareIsClaudes(): boolean {
+    return this.host === LOCAL_APP_HOST && this.claudeWasHereLately();
   }
 
   /**
@@ -4878,10 +5147,17 @@ export class McpServer {
    * session that reflected keeps its share to tell. Claude Code's own carry is
    * its prompt hook's (`hooks.ts#dreamLines`), by the same rule. A tool result
    * is certain delivery, so the claim is safe here. Never throws.
+   *
+   * ANOTHER LOCAL APP takes one only where Claude has not been lately, as
+   * with the night's offer; otherwise it stays unclaimed, for Claude to tell.
    */
   private wakeShareLine(input: SessionInput): string | null {
     if (this.observer) return null;
     try {
+      if (this.shareIsClaudes()) {
+        this.emit("mcp.wake.share", input.sessionId, { carried: false, reason: "claudes" });
+        return null;
+      }
       const reflections = this.counterpart.reflections;
       const pending = reflections.pendingShare({ session: input.sessionId });
       if (pending === null) return null;
@@ -4938,6 +5214,11 @@ export class McpServer {
   private claudeAiNight(input: SessionInput, deferTo: (() => void)[] | null = null, noChain = false): string | null {
     if (this.observer || input.at === undefined) return null;
     try {
+      // The chat that is about to offer the first meeting: nobody has been here before, so there is no night to sort,
+      // though a demo save's own worker has lived the store's first day (12-23, `hosted/src/demo.ts#moveTo`). This
+      // same wake records the offer, so the next day's asks as ever.
+      const store = this.counterpart.store;
+      if (meetState(store) === "not_started" && lastOffer(store) === null) return null;
       const dreams = this.counterpart.dreams;
       const offer = dreams.offer({ at: input.at, session: input.sessionId });
       if (offer === null || offer.setting === "off") return null;
@@ -4974,6 +5255,13 @@ export class McpServer {
     if (this.observer || input.at === undefined) return null;
     try {
       const dreams = this.counterpart.dreams;
+      // ANOTHER LOCAL APP TAKES NO NIGHT THAT IS CLAUDE'S (2026-12-26): it asks only on "ask" (on "auto", not even
+      // when the headless run could not start) and only where Claude has not been lately. Unclaimed, so the day's
+      // question still reaches a Claude Code or Claude Desktop session. Asked for in words, the night runs.
+      if (this.host === LOCAL_APP_HOST && (dreams.setting() === "auto" || this.claudeWasHereLately())) {
+        this.emit("mcp.wake.dream", undefined, { left: "claude" });
+        return null;
+      }
       const offer = dreams.offer({ at: input.at, session: input.sessionId });
       if (offer === null) return null;
       if (offer.headless) {
@@ -4982,10 +5270,23 @@ export class McpServer {
       }
       if (!dreams.claimOffer(offer)) return null;
       this.emit("mcp.wake.dream", undefined, { told: true, state: offer.state });
+      if (this.host === LOCAL_APP_HOST) return localAppDreamLine({ session: input.sessionId, reflects: offer.reflects, who: this.counterpart.ownerDisplayName() ?? "the person" });
       return offer.context;
     } catch {
       return null;
     }
+  }
+
+  /** Did a person use this store from Claude Code or Claude Desktop in the last 7 days? (The registry keeps a record that long.) */
+  private claudeWasHereLately(): boolean {
+    const since = this.nowFn() - SESSION_PRUNE_MS;
+    return listSessions(this.registryDir).some(
+      (r) =>
+        [DEFAULT_HOST, DESKTOP_HOST].includes(hostOf(r)) &&
+        Math.max(r.lastBoundaryAt, r.endedAt ?? 0) >= since &&
+        !r.sessionId.startsWith(NIGHT_RUNNER_PREFIX) &&
+        !NON_INTERACTIVE_ENTRYPOINTS.has(r.entrypoint ?? ""),
+    );
   }
 
   /**
@@ -5154,24 +5455,27 @@ export class McpServer {
    * recall's `deleted` handle (HD1, 2026-11-04): the memories a chat deleted
    * that still wait to be erased, by title, with when each was deleted and
    * when it goes. They count as shown, so one can be undone from a later chat
-   * than the one that deleted it.
+   * than the one that deleted it. One deleted without being named has its id
+   * and dates only: it can be undone too, and does not count as shown.
    */
   private deletedTool(): ToolResult {
     const store = this.counterpart.store;
     const zone = store.zone();
     const items = heldList(store);
-    this.markSeen(items.map((i) => i.id));
+    const unnamed = items.filter((i) => i.title === null).map((i) => i.id);
+    this.markSeen(items.filter((i) => i.title !== null).map((i) => i.id));
+    if (unnamed.length > 0) this.giveIds([], unnamed);
     this.emit("mcp.recall.deleted", undefined, { total: items.length });
     return this.result({
       path: "handle",
       reason: "deleted",
       handle: DELETED_HANDLE,
       total: items.length,
-      items: items.map((i) => ({ id: i.id, title: i.title, deleted: localDate(i.heldAt, zone), erasedAfter: new Date(i.erasableAt).toISOString() })),
+      items: items.map((i) => ({ id: i.id, ...(i.title === null ? {} : { title: i.title }), deleted: localDate(i.heldAt, zone), erasedAfter: new Date(i.erasableAt).toISOString() })),
       note:
         items.length === 0
           ? "Nothing deleted in chat is waiting to be erased."
-          : `Each is hidden, and erased once its time passes. ${this.host === CLAUDE_AI_HOST ? "delete_memory with" : "remember with remove:"} {id, undo: true} brings one back before then.`,
+          : `Each is hidden, and erased once its time passes. ${this.host === CLAUDE_AI_HOST ? "delete_memory with" : "remember with remove:"} {id, undo: true} brings one back before then.${unnamed.length === 0 ? "" : " One with no title here wasn't named when it was deleted: give its dates, and don't open or describe it."}`,
     }, false);
   }
 
@@ -5463,8 +5767,16 @@ export class McpServer {
   private corroborate(claimed: string): boolean {
     const record = readSession(this.registryDir, claimed);
     if (record === null) return false;
-    if (!isLive(record, this.nowFn(), this.sessionTtlMs)) return false;
+    if (!isLive(record, this.nowFn(), this.sessionTtlMs) || !this.mayBeMine(record)) return false;
     return sameScope(record.scope, this.scope);
+  }
+
+  /**
+   * ANOTHER LOCAL APP AND CLAUDE CODE CAN SHARE A FOLDER (2026-12-26), so the folder no longer tells their sessions
+   * apart: an app's server takes only an app's session, and every other server never takes one.
+   */
+  private mayBeMine(record: SessionRecord): boolean {
+    return (hostOf(record) === LOCAL_APP_HOST) === (this.host === LOCAL_APP_HOST);
   }
 
   private pageWriterMark(
@@ -5543,7 +5855,7 @@ export class McpServer {
     }
 
     const record = readSession(this.registryDir, claimed);
-    if (record === null) {
+    if (record === null || !this.mayBeMine(record)) {
       this.emit("mcp.session.unbound", undefined, { reason: "unknown" });
       return this.refuse(tool, "session-unknown", {
         detail:

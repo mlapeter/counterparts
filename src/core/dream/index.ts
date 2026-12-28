@@ -51,7 +51,7 @@ import { AliasMap, FIT_TUNABLES, clipWire, fidelityOf, fit, leanNumber, lineOf, 
 import type { Fidelity, FitCandidate, Placed } from "../fit/index.js";
 import { belowReach, curveSal, emotionalIntensity, strength } from "../physics/index.js";
 import type { MemoryPhysics } from "../physics/index.js";
-import { SEE_ALSO_NAMES_READ, earlierMarkOf, headOf, isHandoff, isSelfPage, namedIds, recallableRow } from "../recall/index.js";
+import { SEE_ALSO_NAMES_READ, earlierMarkOf, changedByErased, headOf, notCurrent, isHandoff, isSelfPage, namedIds, recallableRow } from "../recall/index.js";
 import { namesOwner, ownerNames } from "../sleep/index.js";
 import {
   CARRIED_BY_MAX_CHARS,
@@ -78,7 +78,7 @@ import {
 import type { AboutMark, AboutSetter, DreamChangeRow, DreamRow, DreamShownRow, FeelingInput, MemoryRow, MemoryStatus, ProseDoc, SaidBy, Store } from "../store/index.js";
 import { TUNABLES as PHYSICS } from "../physics/index.js";
 import { addDays, isDay } from "../time.js";
-import { livedOn } from "../types.js";
+import { dateLeftOnOf, DATE_LEFT_ON_META_KEY, DONE_CARRIED_META_KEY, doneCarried, livedOn } from "../types.js";
 import type { Kind } from "../types.js";
 import { NOTHING_CLOSED, namesClosed, nightFolder } from "./slices.js";
 import { DREAM_MARK, carriesDreamMark } from "./mark.js";
@@ -2240,7 +2240,7 @@ export class Dreams {
         // merge's originals stay live, settled under the merged memory, and
         // would otherwise be merged into a copy of a copy. Merge the one that
         // holds now.
-        const heads = rs.map((r) => headOf(this.store, r.id));
+        const heads = rs.map((r) => headOf(this.store, r.id) ?? (changedByErased(this.store, r.id) ? "erased" : null));
         if (heads.some((h) => h !== null)) {
           return { action, ok: false, reason: "earlier-is-not-merged", detail: `${rs.flatMap((r, i) => (heads[i] === null ? [] : [`${r.id} (now ${String(heads[i])})`])).join(", ")} is an earlier version; merge the one that holds now.` };
         }
@@ -2280,6 +2280,9 @@ export class Dreams {
         const saidBy = saidByOf(best.r.said_by);
         const status = statusOf(best.r.status);
         const occurredOn = occurredOnOf(best.r.occurred_on);
+        // No date of its own: where a later update left it, the best source's first (2026-12-26).
+        const leftOn = occurredOn !== null ? null : ([best.r, ...rs].map(dateLeftOnOf).find((id) => id !== null) ?? null);
+        const left = leftOn === null ? {} : { [DATE_LEFT_ON_META_KEY]: leftOn, ...(doneCarried(best.r) ? { [DONE_CARRIED_META_KEY]: true } : {}) };
         const names = this.namesToKeep(rs, words.text, change.title, day);
         // FILED BY ITS ORIGINALS' FOLDERS (FS1, 2026-11-04), not the launching session's (`nightFolder`).
         const folder = nightFolder(this.store, rs, { about: about?.about ?? null, kind: best.r.kind as Kind });
@@ -2298,7 +2301,7 @@ export class Dreams {
             consolidated: best.p.legacy === true && best.p.consolidated,
           },
           ...(best.r.source !== null ? { source: best.r.source as never } : {}),
-          meta: { dream: dream.id, mergedFrom: ids, ...era },
+          meta: { dream: dream.id, mergedFrom: ids, ...era, ...left },
           origin: { ...(dream.session === null ? {} : { session: dream.session }), ...(folder === null ? {} : { scope: folder }), ref: `dream:${dream.id}` },
           ...(dream.model === null ? {} : { model: dream.model }),
           ...(about === null ? {} : { about: about.about, ...(about.aboutBy === null ? {} : { aboutBy: about.aboutBy }) }),
@@ -2827,7 +2830,7 @@ export class Dreams {
           // counted; the rest of the dream is still reversed.
           const merged = c.ref === null ? undefined : this.store.row(c.ref);
           // Since 2026-10-11 (review of #427) "moved on" includes a later memory settled over it: it stays live then.
-          if (merged === undefined || merged.archived === 1 || merged.superseded_by !== null || headOf(this.store, merged.id) !== null) {
+          if (merged === undefined || merged.archived === 1 || merged.superseded_by !== null || notCurrent(this.store, merged.id)) {
             kept += 1;
             continue;
           }
@@ -2873,7 +2876,7 @@ export class Dreams {
           // counted, so its parts are not stood back up beside its successor.
           if (detail["fold"] === true && c.ref !== null) {
             const made = this.store.row(c.ref);
-            if (made === undefined || made.archived === 1 || made.superseded_by !== null || headOf(this.store, made.id) !== null) {
+            if (made === undefined || made.archived === 1 || made.superseded_by !== null || notCurrent(this.store, made.id)) {
               kept += 1;
               continue;
             }
@@ -4283,7 +4286,7 @@ function foldExemption(store: Store, r: MemoryRow): string | null {
   if ((r.kind === "self" || r.kind === "person") && typeof r.feeling_peak === "number" && r.feeling_peak >= DREAM_TUNABLES.FOLD_FELT_FLOOR) return "felt";
   if (r.event_date !== null) return "dated";
   if (r.source === "dreamed") return "dreamed";
-  if (headOf(store, r.id) !== null) return "earlier";
+  if (notCurrent(store, r.id)) return "earlier";
   return null;
 }
 

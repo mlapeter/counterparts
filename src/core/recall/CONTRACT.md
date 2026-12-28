@@ -393,7 +393,8 @@ credit at the boundary; reinforcement deltas handed to `physics/`.
    and writes none, so sleep §15 stands, and facts, meaning, reads by id, the wake and the
    dream are untouched. Counted on `recall.decision` as `journalAged`, beside
    `journalCandidates` (the journal's share of the pool and the cut). Chapter summaries fade
-   as memories and are not aged here. Tests: `journal-aged.test.ts`.)*
+   as memories and are not aged here. Tests: `journal-aged.test.ts`.)* *(2026-12-23: a
+   chapter of ANY age is left out, `JOURNAL_FOOTNOTE_DAYS` 0; 14 is the way back.)*
 7. **[M]** Ambiguous handles fire at reduced weight AND train nothing — both halves, with a
    test that greps for the consumer, not the comment (scar §2.6). *(2026-10-29, PP1: a
    candidate an ambiguous handle reached that then rides along as see-also is shown because a

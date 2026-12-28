@@ -1846,6 +1846,13 @@ the embedding, or an address's read, on the server's clock.
 which `mcp.recall`'s `elapsedMs` now shows. N moves to 7 if the 7–13-day chapter ratings stay under ~0.3 and the
 freed slots go to better footnotes (`docs/CHECK-AFTER.md`).
 
+**2026-12-23: no chapter at all** (`JOURNAL_FOOTNOTE_DAYS`, 14 → 0, the roadmap seat, lightly held). They were let in
+by Mike's ruling of 2026-09-04 (§14, "label, don't filter": a chapter may rightly come to mind), which this narrows:
+recall still answers with chapters, labelled, whenever it is asked. The young ones were kept in November because they rated
+near other memories (0.88 under 7 days). Since then 4 of 100 under a week rated useful, against 19% for other memories,
+and 0 of 3 at 7–13 days. The skip covers every ambient tier, and frozen full copies with their chapters. A chapter's
+summary no longer folds into it on a turn, so it comes, and is credited, as the memory it is.
+
 ## LT2 part 1 — where a turn's recall time goes (2026-11-09, measurement only; switch `recall.STEP_TIMING`)
 
 **Why.** The 11-07 read had the typed-turn p50 of `elapsedMs` at 87 ms on lived day 40 and 206 ms on day 46, with
@@ -2452,7 +2459,8 @@ writer; no score claimed. All facts-path only (`readTimeAsk` has one caller).
   because it read last January and P-E fired. Now such a window, stated (no anchor, soft word or clock), with topic
   words, page 1, holding no match, shows its best `FACTS_FROM_BEFORE_SIZE` told before it under "nothing is dated or
   due then; the best N of M told before it" (`fromBefore.ahead`, recall event `time: "told-before"`). It never pads an
-  answer with results. A row with a reminder date on or after the window's first day, or a repeat, is never one
+  answer with results. *(Changed 2026-12-26: it shows beside results too, up to five, labelled "told before it, not dated
+  in the time asked"; `mcp/NOTES.md`.)* A row with a reminder date on or after the window's first day, or a repeat, is never one
   (`beforeWindow`'s refusal): that was #904's real bug, a reminder due after the window read as an answer, which is
   why #904 turned the before-block off for windows to come altogether.
 - **(ii) The window after** (`mcp/facts.ts`, `FactsResult.fromBefore.after`). A stated day, range, week or month that
@@ -2644,6 +2652,10 @@ vanished with its holder too. Hiding still follows #311; only the label changed.
 - **Held for deletion.** The label used to print the id of a replacement deleted in chat until it was
   erased (24 hours). It now names the one before it, or one after it that still stands, or nothing.
   Facts mode keeps "a later version" when there is no other.
+- **Its replacement deleted, or erased since** (2026-12-23, revised, lightly held): "Earlier (its replacement
+  was deleted)", then "(… was erased)", and "Corrected (the correction was erased)", with no id. It had no
+  label at all, so it read as current. An erase now keeps the pair (`store/NOTES.md`), and `notCurrent` is
+  `headOf` or that; the wake goes on hiding it (`self/index.ts#settledOver`), as during the hold.
 - **Past a fold, only live ones** (reviews of #1091): when a fold, or what changed it, was corrected or
   forgotten, the walk stops with the answer it had. What happened to the fold may be about another part.
 - **Changed back** (same reviews): when the chain returns to the memory by the last settle made, it

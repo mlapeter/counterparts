@@ -142,6 +142,66 @@ export const tombstoneObject = (storeId: string): string => `deleted/${storeId}`
 export const replicaPrefix = (storeId: string): string => `tenants/${storeId}/`;
 
 /**
+ * HOW MANY OF START-UP'S PER-STORE READS ARE IN FLIGHT AT ONCE (deploy gap C, 2026-12-21): the tombstone GET of
+ * `tombstoned` and the key-object GETs of `ensureAll`. One at a time, they made the boot grow by a round trip or two per
+ * account (seconds at a few dozen stores, on every deploy). 16 is a fixed bound, not one per store: R2 states no limit on object
+ * reads through its S3 API (its stated limits are one write a second to the same key, which a read doesn't touch, bucket
+ * management, the r2.dev endpoint and the account's REST API, none of them these calls), and 16 keeps the boot's own
+ * sockets and memory small and fixed. Only READS run together: every write stays in the one serial pass it was in.
+ */
+export const STARTUP_READS_IN_FLIGHT = 16;
+
+/** The bucket's key objects for an id (`Backups.bucketKey`): the sealed one, and the old `.wrapped` one read only when there is no sealed one. */
+export interface BucketKey {
+  readonly sealed: string | null;
+  readonly legacy: string | null;
+}
+
+/** The bucket has a key object for this id, in either form. */
+const hasKey = (k: BucketKey): boolean => k.sealed !== null || k.legacy !== null;
+
+/** One read's outcome, kept at its index (`readsInOrder`). */
+export type Settled<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: unknown };
+
+/**
+ * `read(item)` for every item, at most `bound` at once, LAUNCHED IN THE LIST'S ORDER, each outcome kept at its index.
+ * Every read is awaited before this returns: nothing settles after it, and no rejection is left unhandled.
+ *
+ * After the first failure nothing new is launched (an unreachable bucket costs about one timeout, not one per
+ * wave); the reads already in flight finish. Because launches go in order, every index below the lowest failing
+ * one was launched and succeeded, so a caller that walks the results in order and throws at the first failure
+ * throws the SAME error, at the SAME store, as the one-at-a-time loop did. Indices never launched are `undefined`,
+ * and only ever sit past a failure. For reads only: a write here would happen out of order.
+ */
+export async function readsInOrder<I, T>(items: readonly I[], bound: number, read: (item: I) => Promise<T>): Promise<(Settled<T> | undefined)[]> {
+  if (!Number.isInteger(bound) || bound < 1) throw new Error("readsInOrder: the bound is a whole number of at least 1");
+  const out: (Settled<T> | undefined)[] = new Array<Settled<T> | undefined>(items.length).fill(undefined);
+  let next = 0;
+  let failed = false;
+  const worker = async (): Promise<void> => {
+    while (!failed && next < items.length) {
+      const i = next++;
+      try {
+        out[i] = { ok: true, value: await read(items[i]!) };
+      } catch (error) {
+        out[i] = { ok: false, error };
+        failed = true;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(bound, items.length) }, worker));
+  return out;
+}
+
+/** The result at `i` of `readsInOrder`, or its error thrown (an index never launched is a bug: it can't be reached). */
+function settledAt<T>(results: readonly (Settled<T> | undefined)[], i: number): T {
+  const r = results[i];
+  if (r === undefined) throw new Error("readsInOrder: a result read past a failure");
+  if (!r.ok) throw r.error;
+  return r.value;
+}
+
+/**
  * A HOST'S OWN PER-TENANT DATABASES (`AppBackupOptions.tenantDatabases`): a
  * product built on `createApp` that keeps a SQLite file of its own in each
  * tenant's dir (the living journal's `app/app.sqlite`) names it, relative to
@@ -384,6 +444,8 @@ export interface BackupsOptions {
    * of it (a symlink), and so is neither streamed nor restored (`outside`).
    */
   readonly onServerDatabase?: (rel: string, what: "set-aside" | "outside") => void;
+  /** How many of start-up's per-store reads run at once (`STARTUP_READS_IN_FLIGHT` when absent; tests set it). */
+  readonly startupReadsInFlight?: number;
 }
 
 /**
@@ -535,6 +597,17 @@ export class Backups {
    * every live store, so a step that failed once is finished later.
    */
   async ensureStore(storeId: string, opts: { reload?: boolean } = {}): Promise<void> {
+    await this.ensureStoreFrom(storeId, opts, () => this.bucketKey(storeId));
+  }
+
+  /**
+   * `ensureStore`, with the bucket's key objects read by `remoteKey` (`ensureAll` hands in the GET it made ahead,
+   * deploy gap C; everyone else reads it here). For `ensureAll` the GET itself now runs BEFORE this id check (in the
+   * read-ahead); only its USE comes after it, so a bad id still throws "not a store id" first and a read that failed
+   * throws where the GET used to. The early GET of a bad id is harmless: it is a read, and the object store refuses
+   * a key with `..` or a leading `/` (`objectKey`) before any request.
+   */
+  private async ensureStoreFrom(storeId: string, opts: { reload?: boolean }, remoteKey: () => Promise<BucketKey>): Promise<void> {
     if (storeId !== CONTROL_KEY_ID && !STORE_ID.test(storeId)) throw new Error("not a store id");
     // THE BUCKET'S KEY IS NEVER OVERWRITTEN BY A NEW ONE (OL2b). `keys.sqlite`
     // is not replicated, so on a new volume (or after losing that file) a store
@@ -550,7 +623,7 @@ export class Backups {
     // "The same DEK" is read off the sealed value's key id, without opening it.
     // A key object from before WB1 (`.wrapped`, under HOSTED_KEKS) is still
     // adopted while the ring can open it (`KeyStore.adopt`).
-    const remote = await this.bucketKey(storeId);
+    const remote = await remoteKey();
     let wrapped = this.opts.keys.wrapped(storeId);
     let adopted = false;
     // The one exception (the #768 review, M2's follow-on): a store never opened,
@@ -615,7 +688,7 @@ export class Backups {
    * `.wrapped` one, read only when there is no sealed one (a bucket from before
    * `migrate-keys`).
    */
-  async bucketKey(storeId: string): Promise<{ sealed: string | null; legacy: string | null }> {
+  async bucketKey(storeId: string): Promise<BucketKey> {
     const sealed = await this.opts.objects.get(keyObject(storeId));
     if (sealed !== null) return { sealed, legacy: null };
     return { sealed: null, legacy: await this.opts.objects.get(legacyKeyObject(storeId)) };
@@ -623,8 +696,7 @@ export class Backups {
 
   /** The bucket has a key object for this id, in either form. */
   async inBucket(storeId: string): Promise<boolean> {
-    const k = await this.bucketKey(storeId);
-    return k.sealed !== null || k.legacy !== null;
+    return hasKey(await this.bucketKey(storeId));
   }
 
   /** An old `.wrapped` key object, checked to open under the ring for this store (a refusal that says what to do, never a key). */
@@ -665,17 +737,28 @@ export class Backups {
     this.opts.keys.recordFact("control-key-in-bucket");
     let keyless = 0;
     let minted = 0;
-    for (const id of this.opts.liveStores()) {
+    // THE BUCKET'S KEY OBJECTS FOR EVERY LIVE STORE, READ AHEAD, `startupReadsInFlight` at once (deploy gap C).
+    // Only these GETs run together, and only after every global step above. Everything that decides or writes
+    // (keys.sqlite, key files, PUTs, the mint and its checks, `onKeyless`) stays in the one pass below, in this
+    // order, consuming each store's read where its GET used to be. Reading ahead is the same as reading then
+    // because nothing writes a store's key objects in between: the sidecar is held (`hold`, it never writes
+    // `keys/` anyway), the server isn't listening yet, and this pass writes only the key objects of the store it
+    // is on, after that store's read was consumed. A read that failed throws at that store, as before: the stores
+    // before it were done, none after it is touched (the reads past it are only reads).
+    const ids = this.opts.liveStores();
+    const remotes = await readsInOrder(ids, this.readsInFlight, (id) => this.bucketKey(id));
+    for (const [i, id] of ids.entries()) {
+      const remoteKey = async (): Promise<BucketKey> => settledAt(remotes, i);
       // A locked store (a delete pending) with no key here and none in the
       // bucket is never handed to `ensureStore`, which would make one: it is
       // counted keyless and left as it is until its erase or its keep (R6).
-      if (this.opts.locked?.(id) === true && this.opts.keys.wrapped(id) === null && !(await this.inBucket(id))) {
+      if (this.opts.locked?.(id) === true && this.opts.keys.wrapped(id) === null && !hasKey(await remoteKey())) {
         keyless += 1;
         this.opts.onKeyless?.(id, "locked");
         continue;
       }
       try {
-        await this.ensureStore(id, { reload: false });
+        await this.ensureStoreFrom(id, { reload: false }, remoteKey);
       } catch (err) {
         if (err instanceof KeySealed) {
           // Its key is in the bucket, sealed, and not here: never minted over, and
@@ -1476,9 +1559,19 @@ export class Backups {
 
   /** The live stores with a tombstone in the bucket: deleted, whatever the accounts database says. */
   async tombstoned(): Promise<string[]> {
+    // One GET per live store, `startupReadsInFlight` at once (deploy gap C). The answer is the same list, in
+    // `liveStores()` order, and a GET that fails rejects with the error of the FIRST store (in that order) whose
+    // GET failed, as the one-at-a-time loop did. Nothing is marked from here: the caller acts only on the whole list.
+    const ids = this.opts.liveStores();
+    const found = await readsInOrder(ids, this.readsInFlight, async (id) => (await this.opts.objects.get(tombstoneObject(id))) !== null);
     const out: string[] = [];
-    for (const id of this.opts.liveStores()) if ((await this.opts.objects.get(tombstoneObject(id))) !== null) out.push(id);
+    for (let i = 0; i < ids.length; i++) if (settledAt(found, i)) out.push(ids[i]!);
     return out;
+  }
+
+  /** `startupReadsInFlight`, or the default. */
+  private get readsInFlight(): number {
+    return this.opts.startupReadsInFlight ?? STARTUP_READS_IN_FLIGHT;
   }
 }
 
