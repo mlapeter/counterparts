@@ -8,7 +8,7 @@ Another small release for person cards, which are still an experiment and off un
 
 No store-format change, and nothing you've saved is rewritten.
 
-**To go back:** `counterparts disconnect`, install 0.4.15, `counterparts connect`. 0.4.15 opens the same memory. It shows a card's six newest facts, as it did, and doesn't show a fact your counterpart wrote on a card in a session; nothing is deleted, and both come back when you update again. A night run on 0.4.15 can write a fact on a card that 0.4.16 had already written there, so one may appear twice.
+**To go back:** `counterparts disconnect`, install 0.4.15, `counterparts connect`. 0.4.15 opens the same memory and keeps every fact on a card. It doesn't show a fact your counterpart wrote on a card in a session, and its night adds nothing to a card that holds more than six facts unless it names one to replace. A night there can also write again a fact that was written in a session. Everything 0.4.16 wrote is back when you update again.
 
 - **The People page shows people and AIs as two groups.** Your own card stays first, then people, then AIs, each under
   its own heading with a count.
