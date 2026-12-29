@@ -1662,50 +1662,73 @@ kept by name stays", "a kept best memory the night couldn't show whole", "someon
 
 ## 2026-12-29 — person cards: weighed, held loosely, and written in a session
 
-**Weight.** A fact weighs what the strongest memory it was written from weighs today, or its own row when that is more
-(`person-card.ts#factWeight`): a card forms from the strength of the memories about the person, not from a separate
-system. A card reads who they are first, then heaviest first; the night's ask lists the facts in that order.
+**Weight.** A fact weighs the mean strength today of the memories it was written from that still stand, or its own
+row when that is more (`person-card.ts#factWeight`). The mean, not the strongest: with the strongest, one loud memory
+that merely mentions the person carried a fact to the top. Said plainly: weight is in practice salience at write,
+then recency, moved slowly by use. Nothing asks whether a source is about the person; the next build lets whoever
+writes the card rank it. A card reads who they are first, then heaviest first, and the night's ask lists them so.
 
-**Holding and showing are two numbers.** `FACTS_PER_PERSON` was 6 only for the bytes a card costs when a session is
-shown it. A card now holds 24 (a loose bound), and a session is shown who they are and the heaviest of the rest, 6 in
-all (`person-card.ts#FACTS_SHOWN`, `readPersonCard`'s `facts` option; the wake and the named-person reader pass it,
-then pick their three). The dashboard page reads all of them, by weight alone.
+**A card holds more.** `FACTS_PER_PERSON` was 6 only for the bytes a card costs when a session is shown it; it is 24
+now, a loose bound. `readPersonCard` returns every fact, by weight. The session readers (the wake, a turn that names
+someone) filter and fit over the whole card and then take their own count, three (`CARD_LIMITS.FACTS`), as before: a
+cut inside the read, before their filters, left a card whose heaviest facts were unusable with nothing to show, and
+was taken out. The dashboard page reads all of them.
 
 **A full card gives up its lightest.** A new fact that names no `replaces` on a full card takes the lightest one's
-place when it weighs more and that one is no surer; else it is refused as before. The fact that says who they are gives
-way only to another that does. The night's undo restores it (`replaced`).
+place when it weighs more and that one is no surer; else it is refused as before. A new fact that says who they are
+takes the place of the one that did (no less sure), and no other fact takes that one's. The night's undo restores it
+(`replaced`), and puts the record's list back in the order it had.
+
+**The ask at 24.** `renderCards` lists every fact of every card asked about, and the wire loop shed only memories.
+`askCards` now halves how many facts each card lists (down to `FACTS_LISTED`, heaviest kept, "and N lighter not
+listed") before any memory gives way, and the ask's record keeps that number. The ask never tells the night to name
+the lightest: the code picks it. On a card listed short, a `replaces` naming a fact heavier than the card's lightest
+is refused (the night is told to name none, and to use `noLonger` for a fact that is out of date). OPEN: a reworded
+copy of an unlisted fact is accepted; the duplicate check is on the exact words, and no fuzzy check is built.
 
 **The limit was holding.** The gate counts the facts the same run added (`r` is rebuilt after each). A card with more
-than six facts dates from the limit of 10 that stood until 2026-12-28; nothing is taken off such a card.
+than six facts dates from the limit of 10 that stood until 2026-12-28 (read from the history, not checked on a
+store); nothing is taken off such a card.
 
 **Written in a session** (`cards.ts#sayOnCard`, called from `counterpart-deposit.ts#cardFor`). A `remember` or
 `session_end` entry with `kind: person` and exactly one name in `people` is a fact about that person, on their card at
-once. The memory IS the fact: its row carries no mark, the record's `facts` lists it, and it stays an ordinary memory
-(recalled, tagged, counted in its day). What a mark would cost is why there is none: `isCardFact` hides a row from
-recall, identity and the day's page. `Store#onCardIds` (every id any record lists) is what the night's duplicate check,
-a dream's and a reflection's `showable`, and the cards night's own `original` ask instead. It is held to the night's
-bars (one line of `FACT_CHARS`, third person, fair, not confided, no plan or question), so a letter saved as `kind:
-person` is a memory and no fact. Cards code archives only what a night wrote: a session's memory that loses its place
-just comes off the list. A record with `who: null` starts as a person's card only when its row's `subject_kind` is
-`person`; a night's `no` is kept; with the switch off nothing is written.
+once. The memory IS the fact: its row carries no mark, the record lists it, and it stays an ordinary memory (recalled,
+tagged, counted in its day). What a mark would cost is why there is none: `isCardFact` hides a row from recall,
+identity and the day's page. Only a session's own write, never a write-up or a night child's note (`awake`).
+
+What code holds, and nothing more: one line of `FACT_CHARS`; no first person; not `status` planned, proposed or
+asked; the fairness and confidence checks the night's facts pass (`unfair`, `soundsConfided`, `CardChecks#confided`,
+something private told by someone else); never a row from a reader host; and the person's card must be open
+(`cardClosed`: the switch on, the record not removed, no night's "no", not hidden by command, and a record not yet
+judged starts a card only when it is a person's). No word patterns for questions, plans, letters or whether the
+words name the person: whether it is worth a place is the writer's judgement. Refused, the memory is saved all the
+same and the reply says why, by the person's name.
 
 The record keeps these ids under `said`, out of the row's `facts` (`saveRecord` splits them, `cardRecord` joins
 them): a build before this one archives whatever it finds in `facts` that is no night-written fact, and that would
 be an ordinary memory. It carries an unknown key along unread, so on such a build the fact is merely not shown.
-Only a session's own write goes on a card this way, never a write-up or a night child's note (`awake`).
+`saidWho` marks the one of them that says who they are.
+
+**Left be by the night.** `Store#onCardIds` is what the night's duplicate check, a dream's and a reflection's
+`showable`, and the cards night's own `original` ask. It counts only records that can show a card: the switch on, a
+person or an AI, the person not removed or retired. A removed person's record, and one a night answers "no" on, let
+go of their `said` ids (`sweepCards`, `applyCards`; the night's undo puts them back). Cards code archives only what a
+night wrote: a session's memory that loses its place just comes off the list.
 
 **Corrected.** A memory that settles over a fact (changed, corrected, told again) takes its place where it could
-stand on a card itself (`heirOf`): at once in the deposit and at `remember`'s settle-only door (`placeTaken`), and in
-`sweepCards` for a settle made any other way. Before, the sweep only dropped the old one. Where the one that holds is
-on the card already, the old one only goes.
-
-**The ask at 24.** `renderCards` lists every fact of every card asked about, and the wire loop shed only memories.
-`askCards` now halves how many facts each card lists (down to `FACTS_SHOWN`, heaviest kept, "and N lighter not
-listed") before any memory gives way; an unlisted lightest fact needs no naming, since a heavier one takes its place.
+stand on a card itself, on a card that is open, and is no less sure than the fact was (`heirOf`): at once in the
+deposit and at `remember`'s settle-only door (`placeTaken`), and in `sweepCards` for a settle made any other way.
+Otherwise the old fact comes off as it always did, the newer one does not go on, and the reply says so. An heir of
+the fact that says who they are says it in its turn. Where the one that holds is on the card already, the old one
+only goes.
 
 A spread over the days facts were told on was built and taken out the same day: one evening can rightly fill a card.
 
-What this leaves: a fact a session displaced does not come back if that session's memory is deleted (no undo record
-for session writes); a heir is not marked as the who-they-are fact when it replaces one; `people` naming the owner writes nothing on the owner's card.
+Known limits: a paraphrase of a confidence lands on a card unless the write `updates` the confided memory (the night
+has the same blind spot); a night run by an older build can write a fact from a `said` memory, so after coming back
+up a card may say it twice; a fact a session displaced does not come back if that session's memory is deleted (no
+undo record for session writes); `people` naming the owner writes nothing on the owner's card; an engine-made
+retelling is coded to swap the fact but no test triggers one.
 
-Tests: `test/person-cards-weight.test.ts`, through MCP `remember` and `session_end` and whole nights.
+Tests: `test/person-cards-weight.test.ts` (MCP `remember`, `session_end` and whole nights) and
+`test/person-cards-weight-hooks.test.ts` (the real SessionStart and UserPromptSubmit hooks).

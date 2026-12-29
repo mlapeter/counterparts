@@ -2981,7 +2981,10 @@ export class McpServer {
     try {
       if (!out.ok || typeof out.over !== "string" || this.observer) return {};
       const took = placeTaken(this.counterpart.store, out.over);
-      return took === null ? {} : { card: { onCard: true, memory: took.heir, replaced: out.over, note: "It took the place on the person's card of the fact it changed." } };
+      if (took === null) return {};
+      const person = took.name === null || took.name === undefined ? {} : { person: took.name };
+      if (!took.on) return { card: { onCard: false, ...person, off: out.over, note: `The fact it changed came off the card, and nothing took its place: ${took.why}.` } };
+      return { card: { onCard: true, ...person, memory: took.heir, replaced: out.over, note: "It took the place on the person's card of the fact it changed." } };
     } catch {
       return {};
     }

@@ -26,7 +26,7 @@ import type { Counterpart } from "./counterpart.js";
 import type { FolderOn } from "./dream/slices.js";
 import { memoryClosedTo } from "./dream/slices.js";
 import { namesPerson } from "./card-words.js";
-import { CARDS_SHOW_KEY, FACTS_SHOWN, Heard, NOTES_PER_PERSON, OWNER_CARD_ID, cardPeople, nameWords, outOfSight, ownerCoreId, readPersonCard, topLine } from "./person-card.js";
+import { CARDS_SHOW_KEY, Heard, NOTES_PER_PERSON, OWNER_CARD_ID, cardPeople, nameWords, outOfSight, ownerCoreId, readPersonCard, topLine } from "./person-card.js";
 import type { PersonCard, PersonCardFact as CardFact, PersonCardMemory as CardMemory, PersonCardNote as CardNote } from "./person-card.js";
 import { stripBoilerplate } from "./recall/cues.js";
 import { STOPWORDS } from "./recall/reference.js";
@@ -328,7 +328,7 @@ export function namedCards(cp: Counterpart, input: NamedCardsInput): string {
       const was = before.get(p.id);
       if (was?.via === "named") continue;
       // Null: nobody with a card (a project, someone famous), or nothing on it.
-      const card = readPersonCard(cp.store, p.id, { allow, heard, facts: FACTS_SHOWN });
+      const card = readPersonCard(cp.store, p.id, { allow, heard });
       if (card === null) continue;
       const beside = flat(input.beside ?? "");
       const facts = byFit(cp.store, card.facts.filter((f) => usable(f) && !speaks(f.text, p.id) && was?.facts.includes(f.id) !== true && !beside.includes(flat(f.text))), said, names).filter((x) => was === undefined || x.fits);

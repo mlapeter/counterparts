@@ -772,12 +772,12 @@ export function peopleEcho(deposit: DepositResult, sent: readonly string[] | und
 export function cardEcho(deposit: DepositResult): Record<string, unknown> {
   const c = deposit.deposited ? deposit.card : undefined;
   if (c === undefined) return {};
-  const name = (deposit.people ?? []).find((p) => p.id !== null && p.id === c.person)?.name ?? c.person;
-  if (!c.on) return { card: { onCard: false, note: `Saved as an ordinary memory, not on a card: ${c.why}.` } };
+  const name = c.name ?? (deposit.people ?? []).find((p) => p.id !== null && p.id === c.person)?.name ?? null;
+  if (!c.on) return { card: { onCard: false, ...(name === null ? {} : { person: name }), ...(c.off === undefined ? { note: `Saved as an ordinary memory, not on a card: ${c.why}.` } : { off: c.off, note: `The fact it changed came off the card, and this did not take its place: ${c.why}.` }) } };
   return {
     card: {
       onCard: true,
-      person: name,
+      ...(name === null ? {} : { person: name }),
       ...(c.started === true ? { started: "their card begins with this" } : {}),
       ...(c.displaced === undefined ? {} : { displaced: c.displaced, note: "The card was full: this took the place of its lightest fact." }),
       ...(c.replaced === undefined ? {} : { replaced: c.replaced, note: "This took the place of the fact it changed." }),

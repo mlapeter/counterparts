@@ -22,7 +22,7 @@ import type { Seat } from "../src/core/counterpart.js";
 import { CARDS_TUNABLES } from "../src/core/dream/index.js";
 import { ownerRemoval } from "../src/adapters/cli/removal.js";
 import { PEOPLE_FIELD } from "../src/core/counterpart-types.js";
-import { FACTS_SHOWN, cardRecord, factWeight, isCardFact, readPersonCard, setCardsWriting, strengthOf } from "../src/core/person-card.js";
+import { cardRecord, factWeight, isCardFact, readPersonCard, setCardsWriting, strengthOf } from "../src/core/person-card.js";
 import type { PersonCard } from "../src/core/person-card.js";
 
 const SCOPE = "/proj/canal";
@@ -63,10 +63,10 @@ const switchOn = (): void => void using((c) => setCardsWriting(c.store, "on"));
 /** A person's card row, as a birth leaves one; memories link to it at their write. */
 const person = (name: string): string => using((c) => c.store.put({ type: "schema", kind: "person", title: name, body: name, meta: { role: "entity", name, aliases: [] } }));
 
-async function door(tool: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+async function door(tool: string, args: Record<string, unknown>, host?: "codex"): Promise<Record<string, unknown>> {
   const c = open();
   try {
-    const s = new McpServer({ counterpart: c, session: "s-chat", scope: SCOPE, registryDir: dir, env: {} });
+    const s = new McpServer({ counterpart: c, session: "s-chat", scope: SCOPE, registryDir: dir, env: {}, ...(host === undefined ? {} : { host }) });
     const r = await s.call(tool, { session: "s-chat", ...args });
     if (r.isError === true) throw new Error(JSON.stringify(r.structuredContent));
     return r.structuredContent;
@@ -128,8 +128,10 @@ async function fullCard(wen: string, salience?: number): Promise<string[]> {
 }
 
 describe("how much a fact weighs", () => {
-  test("the strongest source, or the fact's own row when that is more; nothing to read weighs nothing", () => {
-    expect(factWeight(0.2, [0.5, 0.9, 0.1])).toBe(0.9);
+  test("the mean of its sources, or the fact's own row when that is more; nothing to read weighs nothing", () => {
+    expect(factWeight(0.2, [0.5, 0.9, 0.1])).toBeCloseTo(0.5, 9);
+    // One loud memory beside a quiet one does not carry the fact.
+    expect(factWeight(0.05, [0.116, 0.922])).toBeCloseTo(0.519, 9);
     expect(factWeight(0.95, [0.5])).toBe(0.95);
     expect(factWeight(0.3, [])).toBe(0.3);
     expect(factWeight(Number.NaN, [Number.NaN])).toBe(0);
@@ -161,17 +163,12 @@ describe("how much a fact weighs", () => {
   });
 });
 
-describe("a card holds more than a session is shown", () => {
-  test("the bound is loose, and what is shown is its own number", () => {
+describe("a card holds more than it did", () => {
+  test("the bound is loose, and every reader is given the whole card, heaviest first", async () => {
     expect(HOLDS).toBe(24);
-    expect(FACTS_SHOWN).toBe(6);
-  });
-
-  test("a session is shown who they are and the heaviest five; the page reads them all", async () => {
     switchOn();
     const wen = person("Wennick");
     const told = ["keeps bees", "mends clocks", "plays the tuba", "bakes rye bread", "sails a dinghy", "collects maps", "paints fences", "grows leeks"];
-    // Seven told strongly over three nights of one week, and one told plainly a day later.
     for (const [i, part] of [told.slice(0, 3), told.slice(3, 6), told.slice(6)].entries()) {
       const from: string[] = [];
       for (const t of part) from.push(await remember(`Wennick ${t}, and has done for many years now.`, t === "grows leeks" ? {} : { salience: 0.9 }));
@@ -183,13 +180,7 @@ describe("a card holds more than a session is shown", () => {
     const all = card(wen)?.facts ?? [];
     expect(all.length).toBe(9);
     expect(all[0]?.text).toBe("Tove's younger brother.");
-    // The page: all of them, heaviest first.
     for (let i = 2; i < all.length; i += 1) expect(all[i - 1]?.weight ?? 0).toBeGreaterThanOrEqual(all[i]?.weight ?? 0);
-    const shown = using((c) => readPersonCard(c.store, wen, { facts: FACTS_SHOWN }))?.facts ?? [];
-    expect(shown.length).toBe(FACTS_SHOWN);
-    expect(shown[0]?.text).toBe("Tove's younger brother.");
-    // The same order as the page, cut short.
-    expect(shown.map((f) => f.id)).toEqual(all.slice(0, FACTS_SHOWN).map((f) => f.id));
   });
 });
 
@@ -296,6 +287,7 @@ describe("the counterpart writes a fact on a card in a session", () => {
     // A second fact joins it; the same words again are not a second fact.
     const second = await say("Wennick mends clocks for half the street.", "Wennick");
     expect(second["card"]).toEqual({ onCard: true, person: "Wennick" });
+    // The record's own order came back from the round trip.
     expect(texts(wen).length).toBe(2);
   });
 
@@ -317,7 +309,7 @@ describe("the counterpart writes a fact on a card in a session", () => {
     const again = idOf(await say("Wennick keeps eight hives of bees at the allotment beside the canal.", "Wennick"));
     expect(texts(wen).length).toBe(2);
     const settled = await door("remember", { settle: { holds: again, over: first, how: "changed", why: "the newer count" } });
-    expect((settled["settle"] as { card?: unknown }).card).toEqual({ onCard: true, memory: again, replaced: first, note: "It took the place on the person's card of the fact it changed." });
+    expect((settled["settle"] as { card?: unknown }).card).toEqual({ onCard: true, person: "Wennick", memory: again, replaced: first, note: "It took the place on the person's card of the fact it changed." });
     expect(texts(wen)).toEqual(["Wennick keeps eight hives of bees at the allotment beside the canal."]);
   });
 
@@ -334,7 +326,7 @@ describe("the counterpart writes a fact on a card in a session", () => {
 
   test("with the switch off, or in words no card fact may have, it is saved as a memory and says why", async () => {
     const off = await say("Wennick keeps bees at the allotment by the canal.", "Wennick");
-    expect(off["card"]).toEqual({ onCard: false, note: "Saved as an ordinary memory, not on a card: person cards are switched off." });
+    expect(off["card"]).toEqual({ onCard: false, person: "Wennick", note: "Saved as an ordinary memory, not on a card: person cards are switched off." });
     expect(row(idOf(off)).archived).toBe(0);
     switchOn();
     const mine = await say("Wennick is my brother and lives two streets away.", "Wennick");
@@ -351,12 +343,12 @@ describe("the counterpart writes a fact on a card in a session", () => {
     switchOn();
     const place = using((c) => c.store.put({ type: "schema", kind: "place", title: "Saltmarsh", body: "Saltmarsh", meta: { role: "entity", name: "Saltmarsh", aliases: [] } }));
     const at = await say("Saltmarsh floods every spring when the river is high.", "Saltmarsh");
-    expect((at["card"] as { onCard: boolean }).onCard).toBe(false);
+    expect(at["card"]).toEqual({ onCard: false, person: "Saltmarsh", note: "Saved as an ordinary memory, not on a card: that name is a place, a project or another kind of thing here, not a person." });
     expect(using((c) => cardRecord(c.store, place).facts)).toEqual([]);
     const wen = person("Wennick");
     using((c) => c.store.setMeta(`person.card.${wen}`, JSON.stringify({ who: "no", facts: [], best: [], read: [], role: null, over: null, checkedAt: 0 })));
     const no = await say("Wennick keeps bees at the allotment by the canal.", "Wennick");
-    expect(no["card"]).toEqual({ onCard: false, note: "Saved as an ordinary memory, not on a card: a night judged that they have no card." });
+    expect(no["card"]).toEqual({ onCard: false, person: "Wennick", note: "Saved as an ordinary memory, not on a card: a night judged that they have no card." });
   });
 
   test("through session_end too", async () => {
@@ -373,7 +365,7 @@ describe("the counterpart writes a fact on a card in a session", () => {
     const lightest = (card(wen)?.facts ?? []).filter((f) => f.who !== true).at(-1) as { id: string; text: string };
     // The six are the owner's words: the counterpart's own, however heavy, moves none of them.
     const own = await say("Wennick has taken up the cello this winter.", "Wennick", { salience: 0.95 });
-    expect(own["card"]).toEqual({ onCard: false, note: "Saved as an ordinary memory, not on a card: the card is full (6), and its lightest fact is surer than this." });
+    expect(own["card"]).toEqual({ onCard: false, person: "Wennick", note: "Saved as an ordinary memory, not on a card: the card is full (6), and its lightest fact is surer than this." });
     expect(texts(wen)).toContain(lightest.text);
     // No heavier than the lightest: refused too.
     nextDay();
@@ -417,8 +409,8 @@ describe("the counterpart writes a fact on a card in a session", () => {
     const bees = (card(wen)?.facts ?? []).find((f) => f.text.startsWith("Keeps six"))?.id as string;
     nextDay();
     const moved = await door("remember", { text: "Wennick works at the print shop now.", saidBy: "self", updates: idOf(first), how: "changed" });
-    expect(moved["card"]).toEqual({ onCard: true, person: wen, replaced: idOf(first), note: "This took the place of the fact it changed." });
-    const fewer = await door("remember", { text: "Wennick keeps four hives of bees at the allotment.", saidBy: "self", updates: bees, how: "corrected" });
+    expect(moved["card"]).toEqual({ onCard: true, person: "Wennick", replaced: idOf(first), note: "This took the place of the fact it changed." });
+    const fewer = await door("remember", { text: "Wennick keeps four hives of bees at the allotment.", saidBy: "owner", updates: bees, how: "corrected" });
     expect((fewer["card"] as { replaced?: string }).replaced).toBe(bees);
     expect([...texts(wen)].sort()).toEqual(["Wennick keeps four hives of bees at the allotment.", "Wennick works at the print shop now."]);
     // And the night's sweep leaves them where they are.
@@ -478,6 +470,110 @@ describe("the counterpart writes a fact on a card in a session", () => {
     void b;
   });
 
+  test("a correction goes on no card that a new fact could not: a removed person's, one a night said no to, a hidden one", async () => {
+    switchOn();
+    const hide = async (id: string): Promise<number> => cliRun(["person-cards-show", "--dir", dir, "hide", id], { io: { out: () => undefined, err: () => undefined, prompt: async () => "" }, env: {} });
+    for (const [n, shut] of (["removed", "no", "hidden"] as const).entries()) {
+      const name = `Quillon${"abc"[n] as string}`;
+      const first = idOf(await say(`${name} works at the harbour office.`, name));
+      const second = idOf(await say(`${name} mends clocks for half the street.`, name));
+      const who = named(name) as string;
+      if (shut === "removed") using((c) => ownerRemoval(c.store, { targetId: who, actor: "owner", reason: "gone", requestedAt: 0 }));
+      if (shut === "no") using((c) => c.store.setMeta(`person.card.${who}`, JSON.stringify({ ...(JSON.parse(c.store.getMeta(`person.card.${who}`) ?? "{}") as object), who: "no" })));
+      if (shut === "hidden") expect(await hide(who)).toBe(0);
+      const before = using((c) => cardRecord(c.store, who).facts);
+      // By a write that names what it changes, and by the settle door.
+      const moved = await door("remember", { text: `${name} works at the print shop now.`, saidBy: "self", updates: first, how: "changed" });
+      const why = { removed: "their record was removed", no: "a night judged that they have no card", hidden: "their card is hidden" }[shut];
+      expect(moved["card"]).toMatchObject({ onCard: false, off: first, note: `The fact it changed came off the card, and this did not take its place: ${why}.` });
+      const other = idOf(await door("remember", { text: `${name} mends clocks and watches for half the street.`, saidBy: "self" }));
+      const settled = await door("remember", { settle: { holds: other, over: second, how: "changed", why: "said more fully" } });
+      expect((settled["settle"] as { card?: unknown }).card).toMatchObject({ onCard: false, off: second, note: `The fact it changed came off the card, and nothing took its place: ${why}.` });
+      // Nothing new was written on the record.
+      expect(using((c) => cardRecord(c.store, who).facts)).toEqual(before);
+      expect(card(who)).toBeNull();
+    }
+  });
+
+  test("a guess never takes the place of what somebody said, the fact that says who they are included; one as sure does, and says who they are in its turn", async () => {
+    switchOn();
+    const wen = person("Wennick");
+    const who = await remember("Wennick is my brother, the younger of the two of us.");
+    await remember("Wennick whistles while he walks to the ferry.");
+    await night(() => one(wen, { facts: [{ text: "Tove's younger brother.", from: [who], who: true }] }));
+    const fact = card(wen)?.facts[0] as { id: string; who?: true };
+    expect(fact.who).toBe(true);
+    const guess = await door("remember", { text: "Wennick is Tove's younger brother, or perhaps her half-brother.", saidBy: "inferred", updates: fact.id, how: "changed" });
+    expect(guess["card"]).toEqual({ onCard: false, person: "Wennick", off: fact.id, note: "The fact it changed came off the card, and this did not take its place: a less sure memory doesn't take the place of what was said." });
+    expect(texts(wen)).toEqual([]);
+  });
+
+  test("an heir of the fact that says who they are says it in its turn", async () => {
+    switchOn();
+    const wen = person("Wennick");
+    const who = await remember("Wennick is my brother, the younger of the two of us.");
+    await remember("Wennick whistles while he walks to the ferry.");
+    await night(() => one(wen, { facts: [{ text: "Tove's younger brother.", from: [who], who: true }] }));
+    const fact = card(wen)?.facts[0] as { id: string };
+    const said = await door("remember", { text: "Wennick is Tove's elder brother, by two years.", saidBy: "owner", updates: fact.id, how: "corrected" });
+    expect(said["card"]).toMatchObject({ onCard: true, person: "Wennick", replaced: fact.id });
+    expect(card(wen)?.facts).toMatchObject([{ id: idOf(said), who: true, text: "Wennick is Tove's elder brother, by two years." }]);
+  });
+
+  test("a host that only reads writes no card fact", async () => {
+    switchOn();
+    const said = await door("remember", { text: "Wennick keeps bees at the allotment by the canal.", saidBy: "self", kind: "person", [PEOPLE_FIELD]: ["Wennick"] }, "codex");
+    expect(JSON.stringify(said["card"])).toContain("written from a host that only reads");
+    expect(using((c) => cardRecord(c.store, named("Wennick") as string).facts)).toEqual([]);
+  });
+
+  test("the owner's own name is nobody's card to write this way, and the reply says what it is", async () => {
+    switchOn();
+    const said = await say("Tove keeps bees at the allotment by the canal.", "Tove");
+    expect((said["card"] as { onCard: boolean; note: string }).onCard).toBe(false);
+    expect((said["card"] as { note: string }).note).not.toContain("they have no record");
+  });
+
+  for (const shut of ["removed", "no", "off"] as const) {
+    test(`a record with no card keeps nothing from the night's duplicate check: ${shut}`, async () => {
+      switchOn();
+      const text = "Wennick is allergic to walnuts and carries tablets for it in his coat.";
+      const a = idOf(await say(text, "Wennick"));
+      const wen = named("Wennick") as string;
+      const b = using((c) => c.store.put({ type: "memory", kind: "person", body: text, source: "authored" }));
+      if (shut === "removed") using((c) => ownerRemoval(c.store, { targetId: wen, actor: "owner", reason: "gone", requestedAt: 0 }));
+      if (shut === "off") using((c) => setCardsWriting(c.store, "off"));
+      if (shut === "no") {
+        await remember("Wennick is a character in the story about the lighthouse.");
+        await remember("Wennick, in that story, rows out to the lighthouse every night.");
+        await night(() => ({ people: [{ id: wen, kind: "no" }] }));
+        // The night took what the session wrote off the record with its answer.
+        expect(using((c) => cardRecord(c.store, wen))).toMatchObject({ who: "no", facts: [], said: [] });
+      }
+      expect(using((c) => c.store.onCardIds().has(a))).toBe(false);
+      for (let i = 0; i < 3; i += 1) {
+        nextDay();
+        const c = open();
+        await c.sessionEnd({ date: new Date(clock).toISOString().slice(0, 10) });
+        c.close();
+      }
+      expect([a, b].map((id) => row(id).archived).sort()).toEqual([0, 1]);
+    });
+  }
+
+  test("a removed person's record lets go of what a session wrote on it, at the next night", async () => {
+    switchOn();
+    const a = idOf(await say("Wennick keeps bees at the allotment by the canal.", "Wennick"));
+    const wen = named("Wennick") as string;
+    using((c) => ownerRemoval(c.store, { targetId: wen, actor: "owner", reason: "gone", requestedAt: 0 }));
+    const orla = person("Orlaith");
+    await remember("Orlaith keeps the lower sluice and has done for years.");
+    await remember("Orlaith rang about the flood boards this morning.");
+    await night(() => one(orla, {}));
+    expect(using((c) => cardRecord(c.store, wen).facts)).toEqual([]);
+    expect(row(a).archived).toBe(0);
+  });
+
   test("a removed person named again gets a fresh card: nothing of the old one comes back", async () => {
     switchOn();
     const old = await say("Wennick keeps bees at the allotment by the canal.", "Wennick");
@@ -516,20 +612,59 @@ test("an ask with many full cards still fits one tool result: each lists its hea
     const id = person(name);
     people.push(id);
     const src = await remember(`${name} keeps a careful record of the tides at the lower sluice.`);
+    // The first one's facts each from a memory of its own, told less and less strongly: heaviest first.
+    const each: string[] = [];
+    if (n === 0) for (let k = 0; k < CARDS_TUNABLES.FACTS_PER_PERSON; k += 1) each.push(await remember(`${name} told tide story number ${String(k)} at the lower sluice, a different one each time.`, { salience: Math.round((0.95 - k * 0.03) * 100) / 100 }));
     await remember(`${name} rang about the ferry strike this morning.`);
     using((c) => {
-      const hash = c.store.row(src)?.content_hash as string;
-      const facts = Array.from({ length: CARDS_TUNABLES.FACTS_PER_PERSON }, (_, k) =>
-        c.store.put({ type: "memory", kind: "person", body: long(n, k), source: "dreamed", saidBy: "owner", meta: { dreamed: true, sources: [src], card: { person: id, run: "nrn_before", at: { [src]: hash } } } }),
-      );
+      const facts = Array.from({ length: CARDS_TUNABLES.FACTS_PER_PERSON }, (_, k) => {
+        const from = each[k] ?? src;
+        return c.store.put({ type: "memory", kind: "person", body: long(n, k), source: "dreamed", saidBy: "owner", meta: { dreamed: true, sources: [from], card: { person: id, run: "nrn_before", at: { [from]: c.store.row(from)?.content_hash as string } } } });
+      });
       c.store.setMeta(`person.card.${id}`, JSON.stringify({ who: "person", facts, best: [], read: [], role: null, over: null, checkedAt: 0, askedAt: n }));
     });
   }
-  const n = await night(() => ({ people: [] }));
+  let named = "";
+  const news = using((c) => c.store.memoriesNaming(people[0] as string).find((id) => (c.store.row(id)?.body ?? "").includes("ferry strike")) as string);
+  const n = await night((read) => {
+    // Nothing tells the night to name the last fact it sees: that one is far from the lightest.
+    expect(read).not.toContain("name the lightest");
+    expect(read).toContain("name none of these in `replaces`");
+    const lines = read.split("\n");
+    const at = lines.findIndex((l, i) => l.startsWith("Facts on the card") && i > lines.findIndex((x) => x.startsWith("## Quillona")));
+    let last = at;
+    while (lines[last + 1]?.startsWith("- ") === true) last += 1;
+    named = (lines[last] as string).slice(2).split(" | ")[0] as string;
+    const whose = people.find((id) => using((c) => cardRecord(c.store, id).facts.includes(named))) as string;
+    return { people: [{ id: whose, kind: "person", facts: [{ text: "Rings round when the ferries strike.", from: [using((c) => c.store.memoriesNaming(whose).find((id) => (c.store.row(id)?.body ?? "").includes("ferry strike")) as string)], replaces: named }] }] };
+  });
+  void news;
+  // Named all the same, a listed fact is not taken off a card whose lighter facts went unlisted.
+  expect(n.refused.length).toBe(1);
+  expect(n.refused[0]).toContain("lighter facts were not listed");
+  expect(row(named).archived).toBe(0);
   expect(n.read).toContain("lighter not listed");
   expect(Buffer.byteLength(JSON.stringify(n.read), "utf8")).toBeLessThanOrEqual(CARDS_TUNABLES.WIRE_CHARS + 2);
   // The memories were not what gave way.
   expect(n.read.split("rang about the ferry strike").length - 1).toBeGreaterThanOrEqual(10);
   // Nothing came off any card for not being listed.
   for (const id of people) expect(using((c) => cardRecord(c.store, id).facts.length)).toBe(CARDS_TUNABLES.FACTS_PER_PERSON);
+});
+
+test("a new fact that says who they are takes the place of the one that did, on a full card, and the undo leaves the list as it was", async () => {
+  switchOn();
+  const wen = person("Wennick");
+  await fullCard(wen);
+  const before = using((c) => cardRecord(c.store, wen).facts);
+  const was = card(wen)?.facts[0] as { id: string; who?: true };
+  expect(was.who).toBe(true);
+  const src = await remember("Wennick is my brother, the younger of the two of us.");
+  await remember("Wennick whistles while he walks to the ferry.");
+  const n = await night(() => one(wen, { facts: [{ text: "Tove's younger brother.", from: [src], who: true }] }));
+  expect(n.refused).toEqual([]);
+  const now = card(wen)?.facts ?? [];
+  expect(now.filter((f) => f.who === true).map((f) => f.text)).toEqual(["Tove's younger brother."]);
+  expect(now.length).toBe(CARDS_TUNABLES.FACTS_PER_PERSON);
+  expect(await undoCards()).toBe(0);
+  expect(using((c) => cardRecord(c.store, wen).facts)).toEqual(before);
 });

@@ -229,10 +229,12 @@ dreamer is the model (a background agent the session launches), outside this pro
   sources, who said it the weakest source's); three best memories a person, chosen from their whole text,
   as links in the person's record (`person.card.<id>`), one changed a night.
   Two people never asked about go before each one asked again.
-  A card holds up to `FACTS_PER_PERSON` facts (24, loose), weighed by the memories they come from
-  (`person-card.ts#factWeight`); full, it gives its lightest to a heavier one no less sure. A session is shown
-  `FACTS_SHOWN` of them. The counterpart may write one in a session (`sayOnCard`: `kind: person`, one name in
-  `people`): that memory is the fact, unmarked, listed by the record, and archived by no cards code.
+  A card holds up to `FACTS_PER_PERSON` facts (24, loose), weighed by the mean strength of the memories they
+  come from (`person-card.ts#factWeight`); full, it gives its lightest to a heavier one no less sure. The read
+  returns them all; a session reader takes three of them (`person-cards-show.ts#CARD_LIMITS`). The counterpart
+  may write one in a session (`sayOnCard`: `kind: person`, one name in `people`): that memory is the fact,
+  unmarked, listed by the record under `said`, and archived by no cards code. Code holds it to one line, no
+  first person, no planned or asked status, the fairness and confidence checks, an open card, no reader host.
   Facts are what one would want to know before talking with the person; an AI's card says it is one (`calledOnCard`).
   A fact is never written from a memory told in confidence (`../confided.ts`, or the answer's `confided`, kept in
   `person.held`): in a fact's own words the condition would be lost.

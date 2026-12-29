@@ -155,6 +155,8 @@ export interface CardRecord {
    * is no night-written fact, and that would be an ordinary memory. It keeps a key it doesn't know, unread.
    */
   readonly said?: readonly string[];
+  /** The one of `said` that says who they are, when it took the place of the fact that did (`dream/cards.ts#heirOf`). */
+  readonly saidWho?: string;
   readonly best: readonly { readonly id: string; readonly since: number }[];
   /** Who the night judged this to be; `no` is nobody with a card (invented, famous, unsure). Null: not judged yet. */
   readonly who: "person" | "ai" | "no" | null;
@@ -178,17 +180,10 @@ export interface ReadCardOptions {
   readonly allow?: (memoryId: string) => boolean;
   /** One reader for several cards. */
   readonly heard?: Heard;
-  /**
-   * At most this many facts: who they are, then the heaviest. What a session is shown (`FACTS_SHOWN`).
-   * Left out: every fact, in the same order.
-   */
-  readonly facts?: number;
 }
 
 type CardStore = Pick<Store, "physicsOf" | "livedDay" | "now" | "memoriesNamingAs" | "getMeta" | "row" | "deniedIds" | "contradictionsOf" | "memoryTextsSince" | "metaWithPrefix" | "list" | "subjectsOf">;
 
-/** The facts of a card a session may be shown from: who they are and the heaviest. The card itself holds more (`dream/cards.ts#FACTS_PER_PERSON`). */
-export const FACTS_SHOWN = 6;
 export const BEST_PER_PERSON = 3;
 export const NOTES_PER_PERSON = 3;
 /** A memory naming more people than this is news of none of them. */
@@ -205,12 +200,15 @@ function metaOf(row: Pick<MemoryRow, "meta">): Record<string, unknown> {
 }
 
 /**
- * HOW MUCH A FACT WEIGHS (2026-12-29): the strength today of the strongest memory it was written from that
- * still stands, or its own row's when that is more, so a fact that is used rises. One with no source left to
- * read weighs what its own row does. A card forms from the strength of the memories about the person.
+ * HOW MUCH A FACT WEIGHS (2026-12-29): the mean strength today of the memories it was written from that still
+ * stand, or its own row's when that is more, so a fact that is used rises. The mean, not the strongest: one loud
+ * memory that merely mentions the person does not carry a fact. One with no source left to read weighs what its
+ * own row does. A card forms from the strength of the memories about the person.
  */
 export function factWeight(own: number, sources: readonly number[]): number {
-  return [own, ...sources].reduce((a, b) => (Number.isFinite(b) && b > a ? b : a), 0);
+  const read = sources.filter((x) => Number.isFinite(x));
+  const mean = read.length === 0 ? 0 : read.reduce((a, b) => a + b, 0) / read.length;
+  return Math.max(Number.isFinite(own) ? own : 0, mean, 0);
 }
 
 /** A memory's strength on a day; 0 for one that can't be read. */
@@ -254,8 +252,13 @@ export function cardRecord(store: Pick<Store, "getMeta">, personId: string): Car
 }
 export function saveRecord(store: Pick<Store, "setMeta">, personId: string, r: CardRecord): void {
   const said = (r.said ?? []).filter((x) => r.facts.includes(x));
-  const { said: _was, ...rest } = r;
-  store.setMeta(`${PERSON_CARD_PREFIX}${personId}`, JSON.stringify({ ...rest, facts: r.facts.filter((x) => !said.includes(x)), ...(said.length === 0 ? {} : { said }) }));
+  const { said: _was, saidWho, ...rest } = r;
+  store.setMeta(`${PERSON_CARD_PREFIX}${personId}`, JSON.stringify({ ...rest, facts: r.facts.filter((x) => !said.includes(x)), ...(said.length === 0 ? {} : { said }), ...(saidWho !== undefined && said.includes(saidWho) ? { saidWho } : {}) }));
+}
+
+/** Does this fact say who they are? The night's mark on its row, or the record's for one written in a session. */
+export function saysWho(r: Pick<CardRecord, "saidWho">, row: Pick<MemoryRow, "id" | "meta"> | undefined): boolean {
+  return row !== undefined && (cardFactOf(row)?.who === true || r.saidWho === row.id);
 }
 
 /** The people who have a card, as `readPersonCard` takes them. */
@@ -737,7 +740,7 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
       const row = store.row(id);
       if (row === undefined || checks.factBlocked(id, allow) !== null || unfair(row.body, row.said_by) !== null) continue;
       confided ||= [id, ...(cardFactOf(row)?.sources ?? [])].some((x) => checks.confided(x));
-      facts.push({ id, text: row.body, saidBy: saidByOf(row.said_by), date: row.learned_on ?? null, ...(cardFactOf(row)?.who === true ? { who: true as const } : {}), weight: weightOf(store, checks, id, day) });
+      facts.push({ id, text: row.body, saidBy: saidByOf(row.said_by), date: row.learned_on ?? null, ...(saysWho(rec, row) ? { who: true as const } : {}), weight: weightOf(store, checks, id, day) });
     }
     // Who they are comes first, then what weighs most; the newest of equals.
     facts.sort((a, b) => Number(b.who === true) - Number(a.who === true) || (b.weight ?? 0) - (a.weight ?? 0) || (a.date === b.date ? 0 : (a.date ?? "") < (b.date ?? "") ? 1 : -1));
@@ -770,8 +773,6 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
       confided ||= checks.confided(b.id);
       best.push({ id: b.id, title });
     }
-    // WHAT A SESSION IS SHOWN: who they are, then the heaviest.
-    if (opts.facts !== undefined) facts.splice(Math.max(0, opts.facts));
     if (facts.length + notes.length + best.length === 0) return null;
     const role = !owner && rec.role !== null && relationStands(checks, rec.role.at, allow) ? rec.role.is : null;
     return { personId, kind: rec.who === "ai" ? "ai" : "person", role, signs: { ...signs, confided }, facts, notes, best };

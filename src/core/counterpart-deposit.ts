@@ -1992,12 +1992,22 @@ function cardFor(cp: Counterpart, memoryId: string, kind: string, sent: readonly
   try {
     for (const old of [...settled, retold]) {
       const took = old === null || old === undefined ? null : placeTaken(cp.store, old, old === retold);
-      if (took !== null && took.heir === memoryId) return { on: true, person: took.person, replaced: old as string };
+      if (took === null) continue;
+      const { heir: _heir, ...said } = took;
+      return said;
     }
     const names = new Set((sent ?? []).filter((x) => typeof x === "string" && x.trim().length > 0).map((x) => x.trim().toLowerCase()));
     if (kind !== "person" || names.size !== 1 || people === null) return null;
     const who = people[0];
-    if (who === undefined || !who.ok || who.id === null) return { on: false, person: null, why: "they have no record" };
+    if (who === undefined || !who.ok || who.id === null) {
+      const why =
+        who?.reason === "held-as-another-kind"
+          ? "that name is a place, a project or another kind of thing here, not a person"
+          : who?.reason === "second-self-refused" || who?.reason === "near-the-owners-name"
+            ? "that is the owner's name or your own, and their card is not written this way"
+            : `nobody's record took that name (${who?.reason ?? "unknown"})`;
+      return { on: false, person: null, name: who?.name ?? null, why };
+    }
     return sayOnCard(cp.store, memoryId, who.id);
   } catch (err) {
     return { on: false, person: null, why: errCode(err) };

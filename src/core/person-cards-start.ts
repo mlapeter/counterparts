@@ -17,7 +17,7 @@
 import type { Counterpart } from "./counterpart.js";
 import type { CardsAtStart } from "./counterpart-types.js";
 import { laneHeading, moreLine, resealed } from "./self/briefing.js";
-import { FACTS_SHOWN, Heard, OWNER_CARD_ID, cardPeople, cardRecord, ownerCoreId, readPersonCard, topLine } from "./person-card.js";
+import { Heard, OWNER_CARD_ID, cardPeople, cardRecord, ownerCoreId, readPersonCard, topLine } from "./person-card.js";
 import type { PersonCard, PersonCardFact, PersonCardNote, Relation } from "./person-card.js";
 import { CARDS_START_HEADER, CARD_LIMITS, contentWords, factLine, noteLine, openHere, ownerNamed, shared, speaksOfOut, usable } from "./person-cards-show.js";
 import type { Picked } from "./person-cards-show.js";
@@ -58,7 +58,7 @@ export function closestPeople(
   const use = new Map(cp.store.peopleUse(cp.store.livedDay() - CARD_LIMITS.RECENT_DAYS).map((p) => [p.id, p]));
   const read = (id: string): ClosePerson | null => {
     const name = cp.schemas.entity(id)?.name.trim() ?? "";
-    const card = name.length === 0 ? null : readPersonCard(cp.store, id, { heard, facts: FACTS_SHOWN, ...(opts.allow === undefined ? {} : { allow: opts.allow }) });
+    const card = name.length === 0 ? null : readPersonCard(cp.store, id, { heard, ...(opts.allow === undefined ? {} : { allow: opts.allow }) });
     if (card === null || card.kind !== "person" || card.signs.out !== null) return null;
     const facts = card.facts.filter((f) => usable(f) && opts.keep?.(f, name) !== false);
     if (facts.length === 0) return null;
@@ -115,7 +115,7 @@ export function startSeats(cp: Counterpart, wake: string, at: CardsAtStart & { r
   const keep = (f: PersonCardFact, name: string): boolean => !said(f, name) && !speaks(f.text);
   const row = ownerCoreId(cp.store);
   const name = row === null ? "" : (cp.schemas.entity(row)?.name.trim() ?? "");
-  const own = name.length === 0 ? [] : (readPersonCard(cp.store, OWNER_CARD_ID, { allow, heard, facts: FACTS_SHOWN })?.facts ?? []).filter((f) => usable(f) && keep(f, name));
+  const own = name.length === 0 ? [] : (readPersonCard(cp.store, OWNER_CARD_ID, { allow, heard })?.facts ?? []).filter((f) => usable(f) && keep(f, name));
   return {
     people: [
       ...(own.length === 0 ? [] : [{ id: OWNER_CARD_ID, name, top: null, facts: own, notes: [] }]),

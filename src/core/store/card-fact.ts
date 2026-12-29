@@ -31,13 +31,16 @@ export function isCardFact(row: Pick<MemoryRow, "meta"> | undefined | null): boo
  * EVERY ID A PERSON'S CARD LISTS AS A FACT (2026-12-29): the night's, and the memories the counterpart wrote on a
  * card in a session (`dream/cards.ts#sayOnCard`). Those are ordinary memories with no mark of their own (their
  * card's record is what says so), recalled as any memory is; the night's duplicate check, a dream and a reflection
- * leave them be, as they do the night's own facts. Read off the records: ids only.
+ * leave them be, as they do the night's own facts. Read off the records: ids only. `shows`: is this record's
+ * person still there to have a card?
  */
-export function idsOnCards(records: ReadonlyMap<string, string>): Set<string> {
+export function idsOnCards(records: ReadonlyMap<string, string>, shows: (key: string) => boolean = () => true): Set<string> {
   const out = new Set<string>();
-  for (const raw of records.values()) {
+  for (const [key, raw] of records) {
     try {
-      const r = JSON.parse(raw) as { facts?: unknown; said?: unknown } | null;
+      const r = JSON.parse(raw) as { facts?: unknown; said?: unknown; who?: unknown } | null;
+      // ONLY A RECORD THAT CAN SHOW A CARD: one a night answered "no" on, or whose person is gone, protects nothing.
+      if ((r?.who !== "person" && r?.who !== "ai" && !key.endsWith(".owner")) || !shows(key)) continue;
       for (const list of [r?.facts, r?.said]) if (Array.isArray(list)) for (const x of list) if (typeof x === "string") out.add(x);
     } catch {
       // Unreadable: it lists nothing.
