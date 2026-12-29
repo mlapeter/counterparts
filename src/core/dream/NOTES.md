@@ -1792,15 +1792,23 @@ only what is told afterwards. "Told since" for the re-read is counted by `create
     name with an ending another language gives it ("Pellin") is not matched, and a sentence all in capitals is
     missed; then the memory's first sentence is shown.
   - In the write ask a fact on the card begins "fact <id>", a memory "- <id>" or "* <id>".
-  - `dream --card` refuses while another run's ask is younger than `ASK_BUSY_MS` and unanswered (`cardsAskBusy`).
-    There is no night-run lock to ask; this reads the ask record itself. A `--card` whose child died lets its own
-    ask go, so the next need not wait.
+  - `dream --card` refuses while a headless night is under way (`nightRunUnderWay`, the night's own row) or while
+    another run's ask is younger than `ASK_BUSY_MS` and unanswered (`cardsAskBusy`, for two `--card` at once). A
+    `--card` lets its own ask go when its child returns, however it ended, so the next need not wait. Still open
+    the other way round: a night that starts while a `--card` child is at work is not held, and the later ask takes
+    the turn (see below).
+  - Measured after these (scripted seats, made-up stores): a person of 60 memories, skim 6,021 characters on the
+    wire in one part, write 909; a person of 1,300 long memories, 454 lines skimmed in five parts (150,270
+    characters), 846 left out, and of each third of the time 150 to 153 lines kept, every one of the owner's; a
+    store of 100 people with relations only in memories, the husband and a son read on the first night, every
+    close one by the fourth; the owner, told of sixteen times a day, read once in twelve nights. A re-read waits
+    behind whoever was never read, so on that store the owner's second read waits for the rest.
   - Open, not changed: a fact may be `FACT_CHARS` (220) characters and the session readers show 200 bytes of one.
 - Known and not built: a skim part served again renders the ids stored at the first serving without checking them
-  again (one deleted or told in confidence in the minutes between is refused when cited, at the write); and two runs
-  at once (a night and `dream --card`) share the one ask record with no lock, so the later ask takes the turn and
-  the earlier run's answer is refused as "nothing was asked in this run". Nothing is written wrongly; one run loses
-  its turn and is read again another night.
+  again (one deleted or told in confidence in the minutes between is refused when cited, at the write); and a night
+  that starts while a `dream --card` child is at work shares the one ask record with it, so the later ask takes the
+  turn and the earlier run's answer is refused as "nothing was asked in this run". Nothing is written wrongly; one
+  run loses its turn. (`dream --card` itself does look before it starts: see the second review's notes above.)
 - `dream --card` refuses under the observer stance however it was set (`--observer` or `COUNTERPARTS_OBSERVER`),
   before it opens the store, and refuses a hidden person by saying so.
 - An answer that takes and keeps nothing leaves the facts as they were and does not count as a read: an empty or

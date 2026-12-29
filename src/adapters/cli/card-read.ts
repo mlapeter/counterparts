@@ -70,7 +70,7 @@ export async function cardReadCommand(input: CardReadCommandInput): Promise<numb
       io.err(`refused: ${person.name}'s card is hidden, and nothing is read for a hidden card. '${BIN.cli} person-cards unhide "${person.name}"' brings it back. Nothing was read.`);
       return EXIT.refused;
     }
-    if (c.dreams.cardsAskBusy()) {
+    if (c.dreams.nightRunUnderWay() || c.dreams.cardsAskBusy()) {
       io.err("refused: a night, or another read, is writing cards on this store right now, and two at once would take each other's turn. Try again in a few minutes. Nothing was read.");
       return EXIT.refused;
     }
@@ -94,10 +94,10 @@ export async function cardReadCommand(input: CardReadCommandInput): Promise<numb
   );
   const after = open();
   try {
+    // Its turn is over, however it ended: the next read, or the night, need not wait for it.
+    after.dreams.cardsAskDrop(run);
     const did = cardsNightOf(after.store, run, person.id);
     if (did === null) {
-      // Its turn is over: the next read, or the night, need not wait for it.
-      after.dreams.cardsAskDrop(run);
       const why = line.skipped !== undefined ? (line.skipped === "no-claude" ? "claude is not on your PATH" : `the child did not start (${line.skipped})`) : line.timedOut === true ? "it ran out of time" : `the child ended without writing the card (exit ${String(line.code)})`;
       io.err(`Nothing was written: ${why}. The card is as it was, and a night will read ${person.name} in full in its turn.`);
       return EXIT.failed;

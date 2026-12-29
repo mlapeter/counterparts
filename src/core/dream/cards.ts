@@ -89,7 +89,7 @@ export const CARDS_TUNABLES = {
   /** The most memories the writer may open whole in one full read. */
   FULL_OPEN: 40,
   /**
-   * The skim's room, every line of it, in characters: at least 380 lines at their longest (title 80, sentence 260), about 1,500 at the hundred or so a line usually is. Past it the person's time is cut into
+   * The skim's room, every line of it, in characters: about 450 memories when they are long (measured: 454 lines of a title of 80 and two sentences, about 330 characters each), some 1,500 when a line is the hundred or so a short memory makes. Past it the person's time is cut into
    * `SKIM_SLICES` equal stretches and each gives the same number of lines, the owner's own words first and then the
    * strongest, and the ask says how many were left out.
    */
@@ -100,7 +100,7 @@ export const CARDS_TUNABLES = {
   SKIM_LINE_CHARS: 260,
   /** The opened memories' room, over all the parts they are served in. */
   OPEN_CHARS: 110_000,
-  /** Someone read in full is read in full again once this many memories were told of them since, AND this share of what was read then, AND this many days have passed. The owner too. */
+  /** Someone read in full is read in full again once this many memories were told of them since, AND this share of what was read then, AND this many days have passed (counted with half a day's give: the seventh night may start a little earlier than the first did). The owner too. */
   REREAD_MIN: 15,
   REREAD_SHARE: 0.25,
   REREAD_REST: 7,
@@ -624,7 +624,7 @@ export function cardsFullDue(ctx: CardsContext, night: Night = new Night(ctx)): 
     if (since !== undefined) {
       const fresh = linked.filter((id) => (night.light.get(id)?.at ?? 0) > since).length;
       // ENOUGH, AND NOT TOO SOON: all three, for the owner too (who is told of every day).
-      if (fresh < T.REREAD_MIN || fresh < Math.ceil(T.REREAD_SHARE * (r.readOf ?? linked.length)) || store.now() - since < T.REREAD_REST * 86_400_000) continue;
+      if (fresh < T.REREAD_MIN || fresh < Math.ceil(T.REREAD_SHARE * (r.readOf ?? linked.length)) || store.now() - since < (T.REREAD_REST - 0.5) * 86_400_000) continue;
     }
     // CLOSEST FIRST, BEFORE ANY CARD SAYS SO: till the record has a relation, the one their memories say in so many
     // words (`statesRelation`, the test the ordinary ask shows a relation's memories by).
@@ -651,9 +651,11 @@ const cut = (text: string, chars: number): string => (text.length > chars ? `${t
 
 /** Whom a name typed at the console means (`dream --card`): by id, name or another name of theirs, whatever the case; "owner" or "me" is the owner. */
 /**
- * IS ANOTHER RUN IN THE MIDDLE OF AN ASK? There is one ask record (`CARDS_ASK_KEY`) and no lock: a read begun now
- * would take the place of an ask a night's child is still answering. So `dream --card` looks first: an ask younger
- * than `ASK_BUSY_MS` whose answer is not written yet is somebody's turn. One whose child died waits that long too.
+ * IS ANOTHER RUN IN THE MIDDLE OF AN ASK? There is one ask record (`CARDS_ASK_KEY`): a read begun now would take
+ * the place of an ask another child is still answering. `dream --card` looks first, at two things: the night's own
+ * row (`nightRunUnderWay`: a headless night that started and has not ended or been lost), and, for another
+ * `dream --card` or a night whose row does not say, this: an ask younger than `ASK_BUSY_MS` whose answer is not
+ * written yet is somebody's turn.
  */
 export function cardsAskBusy(store: Store): boolean {
   const ask = askOf(store);

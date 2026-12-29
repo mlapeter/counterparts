@@ -690,6 +690,17 @@ describe("a full read at scale", () => {
     clock += CARDS_TUNABLES.ASK_BUSY_MS;
     expect((await console_(["dream", "--card", "Pell"], seat)).code).toBe(0);
     expect(card(pell)).toEqual(["Comes by the quay."]);
+    // An answer that took nothing has had its turn all the same: the next read starts at once.
+    const none = seatOf(out, (id) => ({ open: () => [1], card: () => ({ people: [{ id, kind: "person", facts: [{ text: "My neighbour.", from: ["nothing"] }] }] }) }), null);
+    await console_(["dream", "--card", "Pell"], none);
+    expect((await console_(["dream", "--card", "Pell"], seat)).said).not.toContain("refused");
+    // And while a headless night is under way, by its own row, nothing is read.
+    using((c) => c.store.setMeta("dream.night", JSON.stringify({ run: "nrn_now", date: c.store.today(), state: "started", kind: "night", session: "s-night", startedAt: clock, endedAt: null, reason: null, detail: null })));
+    const asked = out.full.length;
+    const night_ = await console_(["dream", "--card", "Oda"], seat);
+    expect(night_.code).toBe(2);
+    expect(night_.said).toContain("is writing cards on this store right now");
+    expect(out.full.length).toBe(asked);
   });
 });
 
