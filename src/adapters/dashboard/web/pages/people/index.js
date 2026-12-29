@@ -78,8 +78,14 @@ export function cardHtml(p) {
     part("What I know", facts) + part("Told lately", notes) + part("Comes to mind first", best) + "</div>";
 }
 
+/** You first, then two groups under their own headings: people, then AIs. A group with nobody has no heading. */
 export function listHtml(d) {
-  return d.people.map(cardHtml).join("");
+  const group = (title, rows) => rows.length === 0 ? "" :
+    '<h2 class="people-group">' + esc(title) + ' <span class="people-count">' + rows.length + "</span></h2>" + rows.map(cardHtml).join("");
+  const others = d.people.filter((p) => !p.owner);
+  return d.people.filter((p) => p.owner).map(cardHtml).join("") +
+    group("People", others.filter((p) => p.kind !== "ai")) +
+    group("AIs", others.filter((p) => p.kind === "ai"));
 }
 
 /** Light the card the address names; scroll to it the first time only, so a live redraw leaves the reader where they are. */
