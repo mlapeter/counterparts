@@ -54,8 +54,7 @@ function snapshot(dir: string): Map<string, string> {
     for (const name of readdirSync(d)) {
       const p = join(d, name);
       if (statSync(p).isDirectory()) walk(p);
-      // SQLite's `-shm` is its readers' shared lock table, rewritten by any open; the database and its log are what hold data.
-      else if (!name.endsWith("-shm")) out.set(p, createHash("sha256").update(readFileSync(p)).digest("hex"));
+      else out.set(p, createHash("sha256").update(readFileSync(p)).digest("hex"));
     }
   };
   walk(dir);
@@ -67,6 +66,8 @@ describe("/api/people over the wire", () => {
     const w = world();
     setCardsWriting(w.c.store, "on");
     w.card(OWNER_CARD_ID, { facts: ["Grows quinces behind the shed."] });
+    // The owner's own row: their card links to its page, and it is no second card.
+    const core = w.c.store.put({ type: "schema", kind: "self", title: "Tamsin", body: "Tamsin", meta: { role: "entity", name: "Tamsin", aliases: [] } });
     const anselm = w.person("Anselm");
     const made = w.card(anselm, {
       role: "friend",
@@ -94,8 +95,8 @@ describe("/api/people over the wire", () => {
     w.c.store.linkSubjects([{ memoryId: note, subjectId: anselm }], "write");
 
     const copy = served(w);
-    const before = snapshot(copy.store);
     const running = await startDashboard({ dir: copy.store, port: 0 });
+    const before = snapshot(copy.store);
     let raw = "";
     let subjectOf: (id: string) => Promise<SubjectPage>;
     try {
@@ -107,19 +108,20 @@ describe("/api/people over the wire", () => {
       subjectOf = async (id) => (await (await fetch(`${running.url}/api/subject?id=${encodeURIComponent(id)}`)).json()) as SubjectPage;
       expect(await subjectOf(anselm)).toMatchObject({ found: true, personCard: anselm });
       expect(await subjectOf(birgit)).toMatchObject({ found: true, personCard: null });
+      expect(await subjectOf(core)).toMatchObject({ found: true, owner: true, personCard: OWNER_CARD_ID });
       // The page and its module are served.
       expect(await (await fetch(`${running.url}/`)).text()).toContain('id="tab-people"');
       expect((await fetch(`${running.url}/pages/people/index.js`)).status).toBe(200);
       expect((await fetch(`${running.url}/pages/people/people.css`)).status).toBe(200);
+      expect(snapshot(copy.store)).toEqual(before);
     } finally {
       await running.stop();
     }
-    expect(snapshot(copy.store)).toEqual(before);
 
     const d = JSON.parse(raw) as PeopleView;
     expect(d.writing).toBe("on");
     expect(d.people.map((p) => [p.name, p.kind, p.owner])).toEqual([
-      ["You", "person", true],
+      ["Tamsin", "person", true],
       ["Anselm", "person", false],
       ["Zenobia", "person", false],
       ["Pell", "ai", false],
@@ -134,7 +136,7 @@ describe("/api/people over the wire", () => {
     expect(a.facts[0]?.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(a.notes).toEqual([{ id: note, text: "Anselm lent out his ladder again.", date: a.notes[0]?.date ?? null }]);
     expect(a.best).toEqual([{ id: made.best[0] as string, title: "The night the hives swarmed" }]);
-    expect(d.people[0]).toMatchObject({ id: OWNER_CARD_ID, relation: null, facts: [{ text: "Grows quinces behind the shed." }] });
+    expect(d.people[0]).toMatchObject({ id: OWNER_CARD_ID, subject: core, relation: null, facts: [{ text: "Grows quinces behind the shed." }] });
     expect(d.people[2]).toMatchObject({ top: "Has died." });
     // Nowhere in the reply: the hidden person, the deleted fact, the fact whose source changed.
     for (const gone of ["Birgit", birgit, "accordions", "brass kettles", made.facts[2] as string, "choir", made.facts[3] as string]) expect(raw).not.toContain(gone);
@@ -206,6 +208,7 @@ describe("the page's words", () => {
     };
     const off = page.noteHtml({ writing: "off", people: [] });
     expect(off).toContain("switched off");
+    expect(off).not.toContain("counterparts ");
     expect(off).toContain('class="empty"');
     const none = page.noteHtml({ writing: "on", people: [] });
     expect(none).toContain("nobody has a card yet");
@@ -230,7 +233,7 @@ describe("the page's words", () => {
     expect(html).toContain("you said · Mar 2nd, 2025");
     expect(html).toContain('href="#subjects/sch_1"');
     expect(html).not.toContain("onclick");
-    expect(page.noteHtml({ writing: "off", people: [p] })).toContain("no longer added to");
+    expect(page.noteHtml({ writing: "off", people: [p] })).toContain("no new ones are written");
     expect(page.noteHtml({ writing: "on", people: [p] })).toBe("");
     expect(page.lede({ writing: "on", people: [p] })).toContain("1 card");
   });

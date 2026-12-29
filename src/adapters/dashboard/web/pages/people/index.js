@@ -40,12 +40,11 @@ export function lede(d) {
 export function noteHtml(d) {
   if (d.people.length === 0) {
     return d.writing === "on"
-      ? emptyBox("(none yet) — nobody has a card yet.", "The first ones are written overnight, about the people you talk about most.")
-      : emptyBox("(none yet) — notes about people are switched off.",
-        "Switched on, I keep a short card about each person you talk about. To switch them on, run: counterparts dream --cards on");
+      ? emptyBox("(none yet) — nobody has a card yet.", "The first ones are written overnight.")
+      : emptyBox("(none yet) — cards about people are switched off.");
   }
   return d.writing === "on" ? "" :
-    '<p class="people-off">Notes about people are switched off, so these cards are no longer added to.</p>';
+    '<p class="people-off">Cards about people are switched off: these stay, and no new ones are written.</p>';
 }
 
 function line(id, text, meta) {
@@ -83,6 +82,7 @@ function land() {
   wanted = null;
   if (!el) return;
   el.scrollIntoView({ block: "start" });
+  for (const lit of document.querySelectorAll(".person.on")) lit.classList.remove("on");
   el.classList.add("on");
 }
 
