@@ -1645,12 +1645,13 @@ What this leaves: with more people waiting than a night asks about and a group t
 picks who of the last group comes round a night sooner. And `askedAt` is written when the answer is applied (for everyone
 the ask showed, answered for or not), so a night whose reader never answers asks about the same people next time.
 
-The commonest refusal on a real store, "not a memory offered for this person", was mostly the night doing as it was told:
+The commonest refusal on a real store, "not a memory offered for this person", is most likely the night doing as it was told (the path is proven in a test, its share of real refusals is not):
 "Best memories on the card" lists each by id, the prompt says to keep what is there, and a best memory is shown whole
 again only if it fits beside the new ones in that person's share (small with twelve people a night). Named in `best`
 without being shown, it was refused, and then counted as not wanted, so it was the first one swapped out. A best memory
 already on the card may now be named whether or not tonight showed it; what is corrected, gone or confided is refused as
-before.
+before. The other candidate, left as it is and refused rightly: a starred memory under another person's heading that
+neither names nor is linked to this one.
 
 Tests: `test/person-cards-night.test.ts` ("asked about again in turn", "asked about at the same moment", "a best memory
 kept by name stays"), each through a whole night and failing on the code before.

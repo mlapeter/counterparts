@@ -897,7 +897,7 @@ describe("who gets a card", () => {
     for (const n of loud) expect(times.get(n)).toBe(where.length / 2);
   }, 30_000);
 
-  test("asked about at the same moment: a card with room for a night's facts comes before a fuller one, whoever has more news", async () => {
+  test("asked about at the same moment: a card with fewer facts than a night may write comes before a fuller one, whoever has more news", async () => {
     switchOn();
     const P = CARDS_TUNABLES.PEOPLE;
     const names = ["Wennick", "Pell", "Birgit", "Corwin", "Anselm", "Tamsin", "Oda", "Rurik", "Signe", "Tomas", "Hedda", "Joost"].slice(0, P);

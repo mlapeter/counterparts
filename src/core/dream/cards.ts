@@ -338,8 +338,8 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
   const turns = waiting.filter((p) => p.guess || p.who.id === OWNER_CARD_ID);
   const first = waiting.filter((p) => p.first);
   // AGAIN, WHOEVER WAS ASKED ABOUT LONGEST AGO (2026-12-29), or whoever most is told of takes that place every night and
-  // a card stays at its first fact. One night's people were asked at the same moment: of those, a card with room for
-  // a night's facts before a fuller one, then most news as before.
+  // a card stays at its first fact. One night's people were asked at the same moment: of those, a card with fewer
+  // facts than a night may write before a fuller one, then most news as before.
   const again = waiting.filter((p) => !p.first && !turns.includes(p)).sort((a, b) => a.asked - b.asked || Number(b.thin) - Number(a.thin));
   while (first.length + again.length > 0) turns.push(...first.splice(0, 2), ...again.splice(0, 1));
   // Only now is each memory looked at closely, for as many people as a night asks about.
