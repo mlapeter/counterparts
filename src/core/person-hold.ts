@@ -32,6 +32,7 @@ import { looksLikeLoss, mayTellOfLoss, namesPerson, saysRole, wayOut } from "./c
 import { CARDS_SHOW_KEY, CardChecks, OWNER_CARD_ID, cardPeople, cardRecord, clearlyAbout, confidenceRow, isCardFact, nameWords, ownerWords, quietPeople, standing } from "./person-card.js";
 import type { Relation } from "./person-card.js";
 import { isReaderHostRow } from "./store/index.js";
+import { heldPairs } from "./reconsolidation.js";
 import type { MemoryRow, Store } from "./store/index.js";
 import { isTold } from "./told.js";
 
@@ -67,7 +68,7 @@ export interface HoldRecord {
   /** What a night read and answered for: each memory, with the words it had. */
   readonly read: Readonly<Record<string, string>>;
   readonly says: Readonly<Record<string, Answered>>;
-  /** Memories that say their name but belong to nobody: it may be them. */
+  /** Memories that say their name but belong to nobody, or were saved as an update of one about them: it may be them. */
   readonly maybe: readonly string[];
   /** Of what was told before the switch, what holds them until it is read (`Holds.keys`), as a night chose it; none before one has. */
   readonly keys?: readonly string[];
@@ -141,6 +142,7 @@ export class Holds {
   private readonly closed: ReadonlySet<string>;
   private readonly givenAway: (text: string, person: string, names: ReadonlySet<string>) => boolean;
   private texts: readonly Told[] | null = null;
+  private updates: readonly { readonly now: string; readonly of: ReadonlySet<string> }[] | null = null;
   private owners: ReadonlySet<string> | null = null;
 
   constructor(store: Store, o: { readonly closed?: ReadonlySet<string>; readonly givenAway?: (text: string, person: string, names: ReadonlySet<string>) => boolean; readonly texts?: readonly Told[] } = {}) {
@@ -257,6 +259,8 @@ export class Holds {
     const mine = new Set(linked.map((m) => m.id));
     // Updated by words that may not name them ("nobody moves those boots now"): about them all the same.
     for (const [old, pairs] of store.contradictionsOf(linked.filter((m) => m.archived === 0).map((m) => m.id))) {
+      // `how: open` leaves both standing: news all the same.
+      for (const p of pairs) if (p.how === "open" && p.source === "write" && p.a === old && !mine.has(p.b)) add(p.b, false);
       if (!pairs.some((p) => p.state === "settled" && p.over === old && p.holds !== null)) continue;
       const now = standing(store, old);
       if (now !== old && !mine.has(now)) add(now, false);
@@ -278,19 +282,34 @@ export class Holds {
         if (now !== m.id && !mine.has(now)) add(now, false);
       }
     }
-    if (!one || out.size === 0) for (const mid of [...rec.maybe, ...this.unlinked(id, names).map((m) => m.id)]) if (!mine.has(mid)) add(mid, false);
+    if (!one || out.size === 0) for (const mid of [...rec.maybe, ...this.unlinked(id, names)]) if (!mine.has(mid)) add(mid, false);
     return [...out.values()].sort((a, b) => (a.row.created_at ?? 0) - (b.row.created_at ?? 0) || (a.id < b.id ? -1 : 1));
   }
 
-  /** Memories that say this name and are linked to nobody it could be: "Sam", when two are called Sam. */
-  unlinked(id: string, names: ReadonlySet<string>): Told[] {
+  /**
+   * Memories that say this name and are linked to nobody it could be: "Sam", when two are called Sam. And any saved with
+   * `updates` on a memory about them that the store found unrelated and left unlinked: "He died on Sunday" has no name in it.
+   */
+  unlinked(id: string, names: ReadonlySet<string>): string[] {
     const words = [...names].filter((n) => n.length > 2);
-    return this.told().filter((m) => {
+    const named = this.told().filter((m) => {
       const text = wordsOf(m);
       const low = text.toLowerCase();
       if (!words.some((n) => low.includes(n)) || !confidenceRow(m) || !namesPerson(text, words)) return false;
       return !this.store.subjectsOf(m.id).some((s) => s === id || [...nameWords(this.store.row(s))].some((n) => names.has(n)));
     });
+    return [...new Set([...named.map((m) => m.id), ...this.declined(id)])];
+  }
+
+  /** What was saved with `updates` on a memory about them, and not linked to it. By the event the store keeps of each; a night notes them as `maybe`. */
+  private declined(id: string): string[] {
+    if (this.updates === null) {
+      const held = heldPairs(this.store);
+      // Through another such one too: "He died", then "The funeral is Friday" as an update of that.
+      const about = (x: string, seen: readonly string[]): string[] => [...this.store.subjectsOf(x), ...held.filter((u) => u.holds === x && !seen.includes(u.over)).flatMap((u) => about(u.over, [...seen, u.over]))];
+      this.updates = held.map((u) => ({ now: u.holds, of: new Set(about(u.over, [u.holds, u.over])) }));
+    }
+    return this.updates.filter((u) => u.of.has(id)).map((u) => u.now);
   }
 }
 

@@ -336,6 +336,53 @@ describe("told of since a night read them", () => {
   }, 120_000);
 });
 
+describe("saved as an update of a memory about them, and the store left the two unlinked", () => {
+  for (const [form, text] of [
+    ["bare", "He died on Sunday, in the evening."],
+    ["and one more", "He died on Sunday, in the evening. The ferry was late on Tuesday."],
+    ["long", `He is gone since Sunday. ${"The rest of the evening went on the garden wall, which needs lime and two more rows of stone before the frost. ".repeat(8)}`],
+  ] as const) {
+    test(`${form}: news of them all the same, named and at the start; a night is asked of it, and its answer decides`, async () => {
+      const { kitto } = await family();
+      const about = await remember("Kitto keeps his canoe in the hallway behind the coats and the skis.");
+      await night(everyone());
+      expect(start()).toContain("Kitto: Plays loud brass");
+      const told = await remember(text, { updates: about });
+      expect([w.c.store.subjectsOf(told), w.c.store.row(about)?.superseded_by]).toEqual([[], null]);
+      expect([say("Has Kitto eaten?").trim(), start().includes("Kitto")]).toEqual([`${CARDS_NAMED_HEADER}\n- ${NEWER}`, false]);
+      expect(say("Has Odalind rung?")).not.toContain("Kitto");
+      // Not answered for, it holds: the event it was found by may be gone by then.
+      const asked = await night(only(kitto));
+      expect(asked.read).toContain(`- ${told} |`);
+      w.sql("delete from events where name = 'contradiction.held'");
+      expect([say("Has Kitto eaten?").includes("loud brass"), start().includes("Kitto")]).toEqual([false, false]);
+      const lost = await night(only(kitto, { changes: [{ id: told, says: "lost" }] }));
+      expect(lost.refused).toEqual([]);
+      expect([say("Has Kitto eaten?").includes("loud brass"), start().includes("Kitto")]).toEqual([false, false]);
+      await night(only(kitto, { changes: [{ id: told, says: "nothing" }] }));
+    }, 120_000);
+  }
+
+  test("left open beside it: news of them too", async () => {
+    await family();
+    const about = await remember("Kitto keeps his canoe in the hallway behind the coats and the skis.");
+    await night(everyone());
+    await remember("He died on Sunday, in the evening.", { updates: about, how: "open" });
+    expect([say("Has Kitto eaten?").includes("loud brass"), start().includes("Kitto")]).toEqual([false, false]);
+  }, 60_000);
+
+  test("an update of an update; and one of a memory about somebody else holds only them", async () => {
+    const { odalind } = await family();
+    const about = await remember("Odalind keeps her canoe in the hallway behind the coats and the skis.");
+    await night(everyone());
+    const first = await remember("She fell on Sunday, in the evening.", { updates: about });
+    await remember("The service is at noon this coming Friday.", { updates: first });
+    expect([start().includes("Kitto: Plays loud brass"), start().includes("Odalind")]).toEqual([true, false]);
+    expect((await night(everyone({ [odalind]: { changes: [{ id: first, says: "nothing" }] } }))).read).toContain("The service is at noon");
+    expect(start()).not.toContain("Odalind");
+  }, 120_000);
+});
+
 describe("asked not to speak of someone, or to keep a thing quiet: no word is judged", () => {
   /** As the owner said it, with a plain sentence after it, and as a long note in the assistant's own style. */
   const forms = (q: string): Record<string, string> => ({

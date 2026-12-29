@@ -740,7 +740,8 @@ function noteStart(store: Store, night: Night): void {
   const holds = new Holds(store, { closed: night.closed, givenAway: (text, person, names) => night.givenAway(text, person, names), texts: store.memoryTextsForCards().filter((m) => m.archived === 0) });
   for (const id of holds.carded()) {
     const r = holdRecord(store, id);
-    const maybe = holds.unlinked(id, nameWords(store.row(id))).map((m) => m.id).filter((x) => r.says[x]?.says !== "nothing" || r.says[x]?.hash !== store.row(x)?.content_hash);
+    // Noted once, it stays until it is answered for or linked: the event an unlinked update was found by isn't kept for good.
+    const maybe = [...new Set([...holds.unlinked(id, nameWords(store.row(id))), ...r.maybe.filter((x) => store.subjectsOf(x).length === 0)])].filter((x) => r.says[x]?.says !== "nothing" || r.says[x]?.hash !== store.row(x)?.content_hash);
     const newest = maybe.sort((a, b) => (store.row(b)?.created_at ?? 0) - (store.row(a)?.created_at ?? 0) || (a < b ? -1 : 1)).slice(0, HOLD_LIMITS.MAYBE).sort();
     // Chosen once: the same ones hold until they are read, whatever is felt or put away later.
     const keys = r.keys ?? holds.keys(id);
