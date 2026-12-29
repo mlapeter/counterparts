@@ -159,7 +159,7 @@ export interface AppOptions {
    * `oauth.recovered`, the same shape. `mcp.client`: a client connected, by `server.ts`'s store tag, with how its
    * sign-in was recognised, its name and whose results it gets.
    */
-  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "mcp.client" | "hooks.setting-unreadable" | ConnectionEvent | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "links.count.failed" | "store.waiting-empty" | "readyz.look.failed" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent | DemoEvent | ResidentEvent, store: string, detail?: string) => void;
+  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "mcp.client" | "hooks.setting-unreadable" | ConnectionEvent | "backup.ensure.failed" | "backup.ensure.finished" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "links.count.failed" | "store.waiting-empty" | "readyz.look.failed" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent | DemoEvent | ResidentEvent, store: string, detail?: string) => void;
   /**
    * Our own and test addresses (globs, `funnel.ts#patternsFrom`), left out of the daily totals of sign-in links
    * (`link-counts.ts`). Absent: the built-in ones.
@@ -1526,6 +1526,18 @@ export function createApp(opts: AppOptions): App {
         retryTimer = setInterval(() => {
           void finishPendingDeletes();
           void finishDueHolds();
+          // A new store whose backup set-up failed isn't backed up until this finishes it (`Backups.finishSetups`).
+          void backups?.finishSetups().then(({ finished, failed }) => {
+            for (const [ids, name] of [[finished, "backup.ensure.finished"], [failed, "backup.ensure.failed"]] as const)
+              for (const id of ids) {
+                if (name === "backup.ensure.finished") accounts.audit(accounts.personOfStore(id), id, name, null);
+                try {
+                  opts.onEvent?.(name, storeTag(id));
+                } catch {
+                  /* a log, not a gate */
+                }
+              }
+          }).catch(() => undefined);
           // A host database made since the last tick (`Backups.refresh`): reloads only when the configuration changed.
           if (backups !== null && (backups.tenantDatabases.length > 0 || backups.serverDatabases.length > 0)) void backups.refresh().catch(() => {
               try {

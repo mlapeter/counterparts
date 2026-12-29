@@ -295,7 +295,7 @@ describe("Backups", () => {
     assert.equal(reloads, 2);
   });
 
-  test("a new store whose key upload fails is left out of the config, so everyone else's backups go on; its next try puts it in", async () => {
+  test("a new store whose key upload fails is left out of the config, so everyone else's backups go on; the ten-minute retry puts it in", async () => {
     const keys = new KeyStore({ path: join(tmp.root, "data", "keys", "keys.sqlite"), wrapper: new EnvKeyWrapper(ring("v1"), "v1") });
     closers.push(() => keys.close());
     const objects = memoryObjectStore();
@@ -306,7 +306,7 @@ describe("Backups", () => {
       if (key === down) throw new Error("R2 answered 503");
       return put(key, body);
     };
-    const backups = new Backups({ dataRoot: join(tmp.root, "data"), keys, objects, sealer: RECOVERY.sealer, bucket: "bkt", endpoint: "https://acct.r2.cloudflarestorage.com", sidecar: null, liveStores: () => [first] });
+    const backups = new Backups({ dataRoot: join(tmp.root, "data"), keys, objects, sealer: RECOVERY.sealer, bucket: "bkt", endpoint: "https://acct.r2.cloudflarestorage.com", sidecar: null, liveStores: () => [first, unlucky, later].filter((id) => keys.wrapped(id) !== null || id === first) });
     await backups.ensureAll();
     /** Every key file the config names, and whether it is there: Litestream stops on one that isn't. */
     const missing = (): string[] => [...readFileSync(backups.configPath, "utf8").matchAll(/sse-customer-key-path: "([^"]+)"/g)].map((m) => m[1]!).filter((f) => !existsSync(f));
@@ -314,11 +314,47 @@ describe("Backups", () => {
     await backups.ensureStore(later);
     assert.deepEqual(missing(), []);
     assert.deepEqual([first, unlucky, later].map((id) => backups.inConfig(id)), [true, false, true]);
+    // The ten-minute timer's part: nothing before start-up has released the hold; then it fails quietly, then finishes it.
+    assert.deepEqual(await backups.finishSetups(), { finished: [], failed: [] });
+    await backups.release();
+    // A start writes the missing key file itself; put it back as a failure while serving leaves it.
+    rmSync(join(tenantDir(join(tmp.root, "data", "tenants"), unlucky), "litestream.key"));
+    await backups.reload();
+    assert.equal(backups.inConfig(unlucky), false);
+    assert.deepEqual(await backups.finishSetups(), { finished: [], failed: [unlucky] });
+    assert.deepEqual(missing(), []);
     down = null;
-    await backups.ensureStore(unlucky);
+    assert.deepEqual(await backups.finishSetups(), { finished: [unlucky], failed: [] });
+    assert.deepEqual(await backups.finishSetups(), { finished: [], failed: [] }, "nothing left to do");
     assert.deepEqual(missing(), []);
     assert.equal(backups.inConfig(unlucky), true);
     assert.deepEqual(RECOVERY.opener.open(objects.objects.get(keyObject(unlucky))!, unlucky), await keys.dek(unlucky), "the key it was given at first");
+  });
+
+  test("an account deleted while the ten-minute retry waits on the bucket never gets a new key", async () => {
+    const keys = new KeyStore({ path: join(tmp.root, "data", "keys", "keys.sqlite"), wrapper: new EnvKeyWrapper(ring("v1"), "v1") });
+    closers.push(() => keys.close());
+    const objects = memoryObjectStore();
+    const gone = storeId();
+    const backups = new Backups({ dataRoot: join(tmp.root, "data"), keys, objects, sealer: RECOVERY.sealer, bucket: "bkt", endpoint: "https://acct.r2.cloudflarestorage.com", sidecar: null, liveStores: () => [gone] });
+    await backups.ensureAll();
+    await backups.release();
+    rmSync(join(tenantDir(join(tmp.root, "data", "tenants"), gone), "litestream.key"));
+    objects.objects.delete(keyObject(gone));
+    const get = objects.get.bind(objects);
+    let deleted = false;
+    objects.get = async (key) => {
+      const found = await get(key);
+      if (!deleted && key.includes(gone)) {
+        deleted = true;
+        keys.delete(gone);
+      }
+      return found;
+    };
+    assert.deepEqual(await backups.finishSetups(), { finished: [], failed: [] });
+    assert.ok(deleted);
+    assert.equal(keys.wrapped(gone), null);
+    assert.equal(objects.objects.has(keyObject(gone)), false);
   });
 });
 

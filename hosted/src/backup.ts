@@ -687,6 +687,32 @@ export class Backups {
   }
 
   /**
+   * SET-UPS LEFT UNFINISHED, FINISHED: every live store with a key and no key file (`config` leaves it out: it is not
+   * backed up) gets `ensureStore` again, with all its checks. One that fails doesn't stop the others. The ids finished and failed.
+   */
+  async finishSetups(): Promise<{ finished: string[]; failed: string[] }> {
+    const finished: string[] = [];
+    const failed: string[] = [];
+    if (!this.released || this.held) return { finished, failed };
+    for (const id of this.opts.liveStores()) {
+      if (this.opts.keys.wrapped(id) === null || existsSync(this.keyFile(id))) continue;
+      try {
+        await this.ensureStoreFrom(id, { reload: false }, async () => {
+          const remote = await this.bucketKey(id);
+          // Its account was deleted while the bucket answered: never a new key for it.
+          if (this.opts.keys.wrapped(id) === null) throw new StoreKeyMissing();
+          return remote;
+        });
+        finished.push(id);
+      } catch {
+        if (this.opts.keys.wrapped(id) !== null) failed.push(id);
+      }
+    }
+    if (finished.length > 0) await this.reload();
+    return { finished, failed };
+  }
+
+  /**
    * The bucket's key objects for an id: the sealed one (WB1), and the old
    * `.wrapped` one, read only when there is no sealed one (a bucket from before
    * `migrate-keys`).
@@ -1398,8 +1424,8 @@ export class Backups {
       // so its first database is replicated from the start.
       if (id !== restoring && this.opts.openedBefore?.(id) === true && !existsSync(join(dir, "store", DATABASE_FILE))) continue;
       // A key with no key file yet: its set-up is under way, or stopped at the upload (`ensureStoreFrom` writes the file
-      // last). Left out: Litestream stops on ONE missing key file, and every backup with it. Its next try lists it
-      // (`onCreated` asks `inConfig`), and a start writes the file first (`syncKeyFiles`).
+      // last). Left out: Litestream stops on ONE missing key file, and every backup with it. `finishSetups`
+      // (every ten minutes) finishes it and lists it; so do its first open and a start.
       if (!existsSync(this.keyFile(id))) continue;
       // A store whose database is being replaced (UP1, `pauseStore`) is out of the configuration until it's back.
       if (this.paused.has(id)) continue;

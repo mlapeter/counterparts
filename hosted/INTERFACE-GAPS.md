@@ -171,8 +171,9 @@
 30. **Export as markdown.** Export is the database file. The readable markdown tree needs an archive format.
 31. **The 2026-07-28 transport** (DESIGN §3), behind a version switch.
 32. **A keyless store heals at the next start, not while serving** (R5). A started-over store whose first open's
-    backup set-up fails serves unbacked until a restart (the RUNBOOK says to force one). A retry on the 10-minute
-    timer, with the same checks and the bucket proven at this process's start, would close it.
+    backup set-up fails before it has a key serves unbacked until a restart (the RUNBOOK says to force one). One that
+    has its key and failed after (its key object's upload) is finished on the ten-minute timer since 12-28
+    (`Backups.finishSetups`). The same timer, with the bucket proven at this process's start, would close the rest.
 33. **`keys-newer` has no way out** (R5). A store left keyless because `keys.sqlite` was rebuilt after it was opened
     stays unbacked: nothing mints for it, and `start-over` refuses while its database is here. An operator command
     (`start-over --rekey`, with the same checks minus that one, after a human has looked) would be the path.
