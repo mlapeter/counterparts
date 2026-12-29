@@ -119,7 +119,7 @@ export function startSeats(cp: Counterpart, wake: string, at: CardsAtStart & { r
     // Held: left out whole, and off everybody else's card, as someone is whose loss no night has read. A confidence told since the
     // switch holds here too, until a night has answered for it: "we had to let him go" is in no list. Named, their card shows.
     for (const id of carded) {
-      if (!quiet.has(id) && holds.toAnswer(id).length > 0) quiet.set(id, { state: "waiting", names: nameWords(cp.store.row(id)), since: 0, why: [], read: false, loss: [], held: false });
+      if (!quiet.has(id) && (holds.toAnswer(id).length > 0 || holds.newer(id))) quiet.set(id, { state: "waiting", names: nameWords(cp.store.row(id)), since: 0, why: [], read: false, loss: [], held: false });
     }
     news = (f, card) => toldSince(cp, f, card, new Set([...carded, row ?? ""]));
   }

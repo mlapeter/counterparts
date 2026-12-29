@@ -6,15 +6,13 @@
  * night has answered for?
  *
  *   - AT THE START they are left out whole, and other cards don't speak of them.
- *   - NAMED, the card comes with all that was told since, whole and dated. If
- *     one of it can't be shown, or it is too much, one line says the card may
- *     not be current, and nothing else, the same whatever the reason.
+ *   - NAMED, one line says there is something newer, and nothing of the card,
+ *     the same whatever was told (`newer`). No words are judged: half the ways
+ *     of saying "don't bring him up" got past every list.
  *
- * A CONFIDENCE HOLDS NO CARD THAT IS NAMED (Mike, 12-28): it is left out, and so is
- * any fact that would give it away; the rest of the card shows. The start waits
- * for a night to have answered for it (one told since the switch). Unless it may tell of a death or
- * a parting, or ask that they not be spoken of: by its words, or by a night's
- * answer (`lost`). The night is asked of each. "Unclear" holds: it may be one.
+ * A CONFIDENCE a night has answered for holds nobody, unless it answered `lost`
+ * or `unclear`: then the card is held, and named, a line says it may not be
+ * current. It is left out always, and so is any fact that would give it away.
  *
  * ONLY WHAT WAS TOLD SINCE THE SWITCH, and the day before it (`startFrom`), is
  * waited for, and of what is older each person's newest and most felt memories
@@ -30,7 +28,7 @@
  *
  * The record keeps ids, a hash of the words and the answer: never the words.
  */
-import { looksLikeLoss, mayTellOfLoss, namesPerson, wayOut } from "./card-words.js";
+import { looksLikeLoss, mayTellOfLoss, namesPerson, saysRole, wayOut } from "./card-words.js";
 import { CARDS_SHOW_KEY, CardChecks, OWNER_CARD_ID, cardPeople, cardRecord, clearlyAbout, confidenceRow, isCardFact, nameWords, ownerWords, quietPeople, standing } from "./person-card.js";
 import type { Relation } from "./person-card.js";
 import { isReaderHostRow } from "./store/index.js";
@@ -171,6 +169,26 @@ export class Holds {
     return this.look(id, false, true);
   }
 
+  /**
+   * WAS ANYTHING TOLD OF THEM THAT NO NIGHT HAS READ, whatever it says? By name, or by what they are to the owner: "don't
+   * bring my cousin up" may be any cousin. Those have no record of being read, so they count from the last night's look.
+   */
+  newer(id: string): boolean {
+    if (this.toAnswer(id).some((n) => n.said === null)) return true;
+    const role = cardRecord(this.store, id).role?.is;
+    if (role === undefined) return false;
+    return this.told().some((m) => {
+      if (!saysRole(wordsOf(m), role) || this.store.subjectsOf(m.id).includes(id)) return false;
+      const row = this.store.row(m.id);
+      return row !== undefined && row.archived === 0 && counts(row) && !this.checks.gone(m.id);
+    });
+  }
+
+  /** What was told since a night last looked for names. */
+  private told(): readonly Told[] {
+    return (this.texts ??= this.store.memoryTextsSince(cardsStart(this.store).looked ?? startFrom(this.store)));
+  }
+
   /** Can a night read this and write from it, for them? */
   private readable(row: MemoryRow, id: string, person: MemoryRow, names: ReadonlySet<string>): boolean {
     return !isReaderHostRow(row) && row.body.length <= HOLD_LIMITS.READ_CHARS && !this.closed.has(row.id) && !this.checks.overtaken(row.id) && clearlyAbout(wordsOf(row), nameOf(person), aliasesOf(person)) && !this.givenAway(row.body, id, names);
@@ -266,9 +284,8 @@ export class Holds {
 
   /** Memories that say this name and are linked to nobody it could be: "Sam", when two are called Sam. */
   unlinked(id: string, names: ReadonlySet<string>): Told[] {
-    this.texts ??= this.store.memoryTextsSince(cardsStart(this.store).looked ?? startFrom(this.store));
     const words = [...names].filter((n) => n.length > 2);
-    return this.texts.filter((m) => {
+    return this.told().filter((m) => {
       const text = wordsOf(m);
       const low = text.toLowerCase();
       if (!words.some((n) => low.includes(n)) || !confidenceRow(m) || !namesPerson(text, words)) return false;
