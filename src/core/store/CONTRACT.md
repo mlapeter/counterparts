@@ -559,7 +559,7 @@ store property is the `VACUUM INTO`, and that is G19. The code's numbering wins.
     doors drop them with a note first); a revise that does not name one keeps it, and the
     version it writes keeps the words' own three. `supersede` / `supersedeInto` carry each
     to a successor that was not given its own. `memory_subjects` links a memory to the
-    entity cards its title and body name (ids only, `via` write / birth / backfill), read
+    entity cards its title and body name (ids only, `via` write / birth / backfill / named; a `named` link is the writer's own and a relink of the words leaves it), read
     both ways (`subjectsOf`, `memoriesNaming`). The store does not know what a name is:
     the composition root installs the finder (`findSubjectsWith`), and every memory `put`
     and every revise of a memory's words relinks in the same transaction, fail-open. The

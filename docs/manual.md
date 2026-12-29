@@ -73,6 +73,7 @@ Both `remember` and each `session_end` entry take these. A field that can't be r
 - `traits`, rare: how you acted, as "bold — what showed it", one pole of careful/bold, agreeable/candid, guarded/open, focused/curious, following/initiating, inward/outward or serious/playful. Shown on the dashboard only.
 - `unresolved: true` only when something is blocked on it: a decision you need from them, a promise, a dated check. Never curiosity about how something went. To close one: `updates` its id with `unresolved: false`. A dated one: `updates` its id with its `eventDate` set to "none". A repeating reminder done just this once: `updates` its id with `status: "done"` and no date.
 - `saidBy` is who said it: owner, self, or inferred (your own reading). `status` is done, planned (decided, not done), proposed (not decided) or asked (a question or request of yours still waiting on them, not one they asked you; while open, it is raised to them). A plan written as done is wrong: it is planned.
+- `people`: the real names or handles of the people or AIs it is about, as written ("mossfinch", "Ember"). Each gets a person record at once, and the memory is theirs. For someone the store hasn't picked up: a handle in lower case, a name that is also a word. Not pronouns or roles. The answer says when a record was made, a near name was joined, or a name was refused.
 
 ## Nights and dreams
 

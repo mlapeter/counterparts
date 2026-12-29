@@ -51,7 +51,7 @@ import type { MemoryPhysics, SupportRoute } from "../physics/index.js";
 import { isReaderHostRow } from "../reader-note.js";
 import { gateAliases } from "../encode/aliases.js";
 import { containsSecret, redactSecrets } from "../encode/secrets.js";
-import { endsInTitle, fromItsTitle, nameRegex, occursAsName, occursAsWholeWord, saysOnlyTitled, saysTitledName } from "../encode/words.js";
+import { endsInTitle, fromItsTitle, nameRegex, occursAsName, occursAsWholeWord, saysOnlyTitled, saysTitledName, unpossessed } from "../encode/words.js";
 import { Store, hashText } from "../store/index.js";
 // The WALKING read — not a `Store` method on purpose (`store/walk-seam.ts`): it
 // skips the archived-read telemetry AND the deny-list, and this module is one of
@@ -63,8 +63,8 @@ import type { BirthRoute, MemoryRow, PutInput } from "../store/index.js";
 import type { Band, Kind, Salience } from "../types.js";
 import { AliasIndex, collision, handleKey } from "./aliases.js";
 import { TUNABLES } from "./tunables.js";
-import { tallyNames } from "./names.js";
-import { clearsTopicBar, isStopTag, tagPartners, tallyTags, topicsNamedIn } from "./tags.js";
+import { longestWord, readsAsWord, tallyNames } from "./names.js";
+import { clearsTopicBar, isStopTag, SUBJECT_KIND_BY_PREFIX, tagPartners, tallyTags, topicsNamedIn } from "./tags.js";
 import { similarity } from "../remember/updates.js";
 import type { NameCount } from "./names.js";
 import {
@@ -72,6 +72,8 @@ import {
   isBirthKind,
 } from "./types.js";
 import type {
+  NamePersonInput,
+  NamePersonOutcome,
   BeliefInput,
   BeliefStanding,
   BeliefOutcome,
@@ -151,6 +153,8 @@ export const PUBLIC_SURFACE = [
   "retireTitleCards",
   // 2026-10-11 (Group 3 part D): the night's name tally offers names to `mention`.
   "birthsFromNames",
+  // 2026-12-29: a person the writer names beside a memory gets a record at once.
+  "namePerson",
   // store v14 (2026-10-21): the card my beliefs about me and us attach to (lane C).
   "ensureSelfSubject",
   // 2026-10-21 (wave 2 lane B): a tag that matters becomes a topic card.
@@ -232,6 +236,10 @@ interface MetaRecord {
   /** entity rows only */
   name?: string;
   aliases?: string[];
+  /** entity rows only: links only where the name is written as given (`Schemas#namePerson`). */
+  exact?: boolean;
+  /** entity rows only: no word links it; only the writer naming the person does. */
+  namedOnly?: boolean;
   /** belief / current-state rows only */
   entityId?: string;
   statedOn?: string;
@@ -264,6 +272,10 @@ export class Schemas {
   private readonly index = new AliasIndex();
   /** Cards the fade archived, by their handles, so a saved memory naming one can bring it back (NOTES §15). */
   private readonly faded = new AliasIndex();
+  /** The cards that link only where their name is written as given (`meta.exact`). */
+  private readonly exact = new Set<string>();
+  /** The cards no word links: only the writer naming them does (`meta.namedOnly`). */
+  private readonly namedOnly = new Set<string>();
   private readonly meta = new Map<string, MetaRecord>();
   private readonly byEntity = new Map<string, Set<string>>();
   private readonly birthsPerChunk = new Map<string, number>();
@@ -533,6 +545,10 @@ export class Schemas {
 
   private remember(id: string, rec: MetaRecord): void {
     this.meta.set(id, rec);
+    if (rec.exact === true) this.exact.add(id);
+    else this.exact.delete(id);
+    if (rec.namedOnly === true) this.namedOnly.add(id);
+    else this.namedOnly.delete(id);
     if (rec.entityId !== undefined) {
       const set = this.byEntity.get(rec.entityId) ?? new Set<string>();
       set.add(id);
@@ -696,11 +712,11 @@ export class Schemas {
     // Live terms first: a card faded by another process moves to `faded` on its
     // first lookup, so the faded pass below can see it.
     const terms = new Map<string, string>();
-    for (const hit of this.index.matchesIn(input.text)) {
+    for (const hit of this.asWritten(input.text, this.index.matchesIn(input.text))) {
       this.liveHolders(hit.term);
       terms.set(handleKey(hit.term), hit.term);
     }
-    for (const hit of this.faded.matchesIn(input.text)) terms.set(handleKey(hit.term), hit.term);
+    for (const hit of this.asWritten(input.text, this.faded.matchesIn(input.text))) terms.set(handleKey(hit.term), hit.term);
 
     const named = new Set<string>();
     const fading = new Set<string>();
@@ -779,7 +795,7 @@ export class Schemas {
     const out = this.settle(
       name,
       kind,
-      { name, kind, source: [name, ...aliases].join("\n"), chunkRef: input.ref, aliases, day: input.day },
+      { name, kind, source: [name, ...aliases].join("\n"), chunkRef: input.ref, aliases, day: input.day, ...howLinked(rec) },
       hashText(handleKey(name)),
       false,
     );
@@ -899,7 +915,7 @@ export class Schemas {
         kind,
         title: name,
         body: stubBody(name, kept, input.day),
-        meta: { role: "entity", name, aliases: kept },
+        meta: { role: "entity", name, aliases: kept, ...howLinked(input) },
         salience: seam.salience,
         physics: { birthDay: input.day, lastUsedDay: input.day },
       },
@@ -915,12 +931,15 @@ export class Schemas {
       this.emit("schema.birth.raced", input.chunkRef, { nameHash, kind, day: input.day });
       return this.settle(name, kind, input, nameHash, false);
     }
-    this.remember(id, { role: "entity", name, aliases: kept });
+    this.remember(id, { role: "entity", name, aliases: kept, ...howLinked(input) });
     this.index.register(id, name, kept);
     this.birthsPerChunk.set(input.chunkRef, (this.birthsPerChunk.get(input.chunkRef) ?? 0) + 1);
     // v12: A NEW CARD LOOKS BACK — the memories already written that name it
     // are linked to it now, as a memory written after it would be at its write.
-    this.linkNamingMemories(id);
+    const lookedBack = this.linkNamingMemories(id, input.liveOnly === true);
+    // A person the writer named looked back over the live memories only, and it ran: the night's
+    // once-only relink (`relinkUnlinked`), which reads every row, leaves this card alone.
+    if (input.liveOnly === true && lookedBack !== null) this.store.setMeta(`${RELINKED_PREFIX}${id}`, String(input.day));
     const priorlyFaded = this.fadedNamed(name, id);
     if (priorlyFaded !== undefined) {
       this.emit("schema.birth.after-fade", id, { nameHash, priorId: priorlyFaded, day: input.day });
@@ -974,8 +993,8 @@ export class Schemas {
       }
       if (!kept.some((k) => handleKey(k) === handleKey(alias))) kept.push(alias);
     });
-    const next: MetaRecord = { role: "entity", name: rec.name ?? "", aliases: kept };
-    this.store.revise(id, { meta: { role: "entity", name: next.name, aliases: kept }, reason: "alias-op" });
+    const next: MetaRecord = { role: "entity", name: rec.name ?? "", aliases: kept, ...howLinked(rec) };
+    this.store.revise(id, { meta: { role: "entity", name: next.name, aliases: kept, ...howLinked(rec) }, reason: "alias-op" });
     this.meta.set(id, next);
     this.index.register(id, next.name ?? "", kept);
     for (const d of dropped) {
@@ -2405,8 +2424,7 @@ export class Schemas {
     // twins, 2026-10-21): a name one of them holds is not offered.
     this.adopt();
     if (!dryRun) this.relinkUnlinked(day);
-    const denied = new Set(this.store.deniedIds());
-    const texts = this.store.liveMemoryTexts().filter((m) => !denied.has(m.id));
+    const texts = this.talliedTexts();
     const tally = tallyNames(texts, {
       minMemories: TUNABLES.BIRTH_TALLY.MIN_MEMORIES,
       minDays: TUNABLES.BIRTH_TALLY.MIN_DAYS,
@@ -2476,6 +2494,150 @@ export class Schemas {
       dryRun,
     });
     return { day, dryRun, memories: texts.length, offered: names.length, born, refused, skippedForLimit, lowerCase: tally.lowerCase, attempts };
+  }
+
+  /**
+   * A PERSON THE WRITER NAMES GETS A RECORD AT ONCE (2026-12-29). The tally
+   * above is mechanical and cannot see everyone: a handle written in lower
+   * case is never a capitalized run, a name that is also a word fails the
+   * case test, and a card the night sorted as a topic is no person's. The
+   * writer knows who a memory is about, so its word is enough: no bar of
+   * memories or days. The gates `mention()` keeps are kept — never a second
+   * self, no secret, no near collision, one card a name — and the name need
+   * not be in the memory's words, because the memory is linked by the ask
+   * itself (`via: named`, which a later relink leaves alone).
+   *
+   * No card holds the name: one is born a person's (`subject_kind` person,
+   * recorded as set by `self`), and it looks back by the linker's rule. A
+   * name with a capital that the store mostly writes as a word
+   * (`names.ts#readsAsWord`) is born `exact`: it links only where it is
+   * written as given, so "Ember" does not name every "ember". A live card
+   * holds it: that card is credited and linked, and one born of a mention
+   * that is unsorted or sorted as a topic is re-filed as a person's. A place,
+   * a project or the identity core is not re-filed (nor a card of any birth
+   * kind but person and entity). A card the owner removed cannot be told by
+   * its name (the tombstone keeps ids only), so naming that person again
+   * makes a fresh record, and its look-back leaves out every memory a removed
+   * card had linked (`namedTexts`). A name that would link more of the store than a correspondent
+   * could (`NAMED_LOOK_BACK_*`) is born `namedOnly`: it links only the
+   * memories that name the person in `people`, and never by its word.
+   */
+  namePerson(input: NamePersonInput): NamePersonOutcome {
+    const name = unpossessed(input.name.trim().replace(/^(?:@|u\/)/iu, ""));
+    const nameHash = hashText(handleKey(name));
+    const chunkRef = `people:${input.memoryId}`;
+    const out = (ok: boolean, reason: NamePersonOutcome["reason"], id: string | null, extra: Partial<NamePersonOutcome> = {}): NamePersonOutcome => {
+      this.emit("schema.person.named", id ?? undefined, { nameHash, ok, reason, day: input.day, ref: input.memoryId });
+      return { name, ok, reason, id, born: false, refiled: false, exact: false, namedOnly: false, joined: null, near: null, ...extra };
+    };
+    if (name.length < TUNABLES.NAME_MIN_CHARS) return out(false, "name-empty", null);
+    if (name.length > TUNABLES.NAMED_PERSON_MAX_CHARS || /[\n\r]/u.test(name)) return out(false, "not-a-name", null);
+    // A pronoun or a role is nobody in particular, and "none" is the writer saying so.
+    if (NOT_ANYBODY.has(handleKey(name))) return out(false, "not-a-name", null);
+    if (containsSecret(name)) return out(false, "name-is-secret", null);
+    // A card another process made since this index was read holds its name.
+    this.adopt();
+    const held = this.liveHolders(name);
+    if (held.length > 1) return out(false, "ambiguous-existing-name", null);
+    let id = held[0] ?? null;
+    let joined: string | null = null;
+    if (id === null) {
+      // A HANDLE'S OTHER FORM IS THE SAME ACCOUNT, when one card holds it:
+      // "mossfinch" beside "mossfinch.bsky.social", either way round. The
+      // memory joins that card and the answer says which. Any other near name
+      // ("Sam" beside "Sam Okafor") is refused with the near card's name, so
+      // the writer can give a fuller one.
+      const twins = this.handleTwins(name);
+      const near = twins.length === 1 ? [] : this.nearCollisions(name);
+      if (twins.length > 1 || near.length > 0) {
+        const hit = (twins.length > 1 ? twins[0] : near[0]) as string;
+        const row = this.store.row(hit);
+        const own = row?.kind === "self" || row?.subject_kind === "self";
+        return out(false, own ? "near-the-owners-name" : "collision-near", hit, { near: own ? null : (this.meta.get(hit)?.name ?? null) });
+      }
+      if (twins[0] !== undefined) {
+        id = twins[0];
+        joined = this.meta.get(id)?.name ?? null;
+      }
+    }
+    let born = false;
+    let refiled = false;
+    let exact = false;
+    let namedOnly = false;
+    if (id !== null) {
+      const row = this.store.row(id);
+      if (row === undefined || row.kind === "self" || row.subject_kind === "self") return out(false, "second-self-refused", id);
+      if ((row.kind !== "person" && row.kind !== "entity") || row.subject_kind === "project" || row.subject_kind === "place") return out(false, "held-as-another-kind", id);
+      this.store.reinforce(id, input.day, TUNABLES.MENTION_TIER);
+      // Only a card that holds the name itself is re-filed: a join says nothing of what the card is.
+      refiled = joined === null && row.subject_kind !== "person";
+      exact = this.exact.has(id);
+      namedOnly = this.namedOnly.has(id);
+    } else {
+      // What the tally reads, less the memories a removed card had linked (`namedTexts`).
+      const texts = this.namedTexts();
+      exact = /\p{Lu}/u.test(name) && readsAsWord(texts, name, TUNABLES.BIRTH_TALLY.LOWER_CASE_SHARE);
+      const re = nameRegex(name, exact ? "u" : "iu");
+      // The regex only where the name's longest word is at all (it is slow over a whole store).
+      const letters = longestWord(name);
+      const saying = texts.filter((t) => {
+        const text = t.title === null || t.title.length === 0 ? t.body : `${t.title}\n${t.body}`;
+        return text.toLowerCase().includes(letters) && re.test(text);
+      });
+      // ONE NAME CANNOT TAKE THE STORE: a name more memories say than a real
+      // correspondent's would be is linked only where the writer names them.
+      namedOnly = saying.length > Math.max(TUNABLES.NAMED_LOOK_BACK_FLOOR, TUNABLES.NAMED_LOOK_BACK_SHARE * texts.length);
+      const birth = this.settle(name, "person", { name, kind: "person", source: name, chunkRef, day: input.day, liveOnly: true, ...(namedOnly ? { namedOnly: true } : exact ? { exact: true } : {}) }, nameHash, false);
+      if (!birth.ok || birth.id === null) return out(false, birth.reason, birth.collidedWith[0] ?? null);
+      id = birth.id;
+      born = birth.born;
+      // Raced: another process gave the name its card first.
+      refiled = !born && this.store.row(id)?.subject_kind !== "person";
+      exact = this.exact.has(id);
+      namedOnly = this.namedOnly.has(id);
+    }
+    if (born || refiled) {
+      const was = this.store.row(id)?.subject_kind ?? null;
+      this.store.setSubjectKind(id, "person");
+      this.store.setMeta(`${SUBJECT_KIND_BY_PREFIX}${id}`, JSON.stringify({ by: "self", at: this.store.today(), kind: "person", was }));
+    }
+    if (this.store.row(input.memoryId) !== undefined) this.store.linkSubjects([{ memoryId: input.memoryId, subjectId: id }], "named");
+    return out(true, born ? "born" : "existing", id, { born, refiled: refiled && !born, exact, namedOnly, joined });
+  }
+
+  /**
+   * The live cards whose name or alias is the same handle in another form:
+   * one is the other's first dot-label ("mossfinch", "mossfinch.bsky.social"),
+   * the `@` and `u/` read off. Never a word inside a name, nor a later label.
+   */
+  private handleTwins(name: string): string[] {
+    const form = handleForm(name);
+    if (form.length < TUNABLES.NAME_MIN_CHARS) return [];
+    const out: string[] = [];
+    for (const [id, rec] of this.meta) {
+      if (rec.role !== "entity" || !this.index.has(id) || this.fadedElsewhere(id)) continue;
+      if ([rec.name ?? "", ...(rec.aliases ?? [])].some((t) => t.length > 0 && handleForm(t) === form && handleKey(t) !== handleKey(name))) out.push(id);
+    }
+    return out.sort();
+  }
+
+  /**
+   * WHAT A PERSON THE WRITER NAMES LOOKS BACK OVER: the tally's memories, less
+   * every memory a card the owner removed had linked (`cardTombstoneLinks`).
+   * Those were detached by the owner and stay detached, so naming a removed
+   * person again starts a record from new memories only. By ids: the
+   * tombstone keeps no name (store CONTRACT, removal).
+   */
+  private namedTexts(): ReturnType<Store["liveMemoryTexts"]> {
+    const detached = new Set(this.store.cardTombstoneLinks().flat());
+    const texts = this.talliedTexts();
+    return detached.size === 0 ? texts : texts.filter((m) => !detached.has(m.id));
+  }
+
+  /** The live memories the name tally reads: lived, not removed by the owner, no card facts (the store's read). */
+  private talliedTexts(): ReturnType<Store["liveMemoryTexts"]> {
+    const denied = new Set(this.store.deniedIds());
+    return this.store.liveMemoryTexts().filter((m) => !denied.has(m.id));
   }
 
   /**
@@ -2807,9 +2969,20 @@ export class Schemas {
    * names it (`linkNamingMemories`). Sorted ids. The store calls this at every
    * memory write (`Store#findSubjectsWith`, installed by `Counterpart`).
    */
-  subjectsIn(text: string): string[] {
+  subjectsIn(text: string, opts: { readonly typed?: boolean } = {}): string[] {
     if (text.trim().length === 0) return [];
-    return this.subjectsFromHits(this.index.matchesIn(text));
+    // `typed`: what somebody types (the owner's words, a recall question) names an `exact` card in any case; only a
+    // stored memory's link is held to how the name is written. A `namedOnly` card is named by no word, typed or stored.
+    return this.subjectsFromHits(this.asWritten(text, this.index.matchesIn(text), opts.typed === true));
+  }
+
+  /**
+   * A card that links only where its name is written as given (`exact`, the
+   * writer's "Ember" in a store that says "an ember") is not named by
+   * the word in another case. Every other hit stands.
+   */
+  private asWritten<T extends { id: string; term: string }>(text: string, hits: readonly T[], typed = false): T[] {
+    return hits.filter((h) => !this.namedOnly.has(h.id) && (typed || !this.exact.has(h.id) || nameRegex(h.term, "u").test(text)));
   }
 
   private subjectsFromHits(hits: readonly { term: string }[]): string[] {
@@ -2850,7 +3023,7 @@ export class Schemas {
     const cards: { id: string; terms: { re: RegExp; lower: string }[] }[] = [];
     for (const cardId of cardIds) {
       const terms = this.index.termsFor(cardId);
-      if (terms === undefined) continue;
+      if (terms === undefined || this.namedOnly.has(cardId)) continue;
       const kept = [terms.name, ...terms.aliases]
         .filter((t) => handleKey(t).length >= TUNABLES.NAME_MIN_CHARS)
         .filter((t) => {
@@ -2858,13 +3031,16 @@ export class Schemas {
           return live.length === 1 && live[0] === cardId;
         })
         // Its longest word: a title before it may be written with a full stop or without.
-        .map((t) => ({ re: nameRegex(t), lower: t.trim().toLowerCase().split(/\s+/u).reduce((a, b) => (b.length > a.length ? b : a)).replace(/\.$/u, "") }));
+        .map((t) => ({ re: nameRegex(t, this.exact.has(cardId) ? "u" : "iu"), lower: t.trim().toLowerCase().split(/\s+/u).reduce((a, b) => (b.length > a.length ? b : a)).replace(/\.$/u, "") }));
       if (kept.length > 0) cards.push({ id: cardId, terms: kept });
     }
     if (cards.length === 0) return { links: 0, memories: 0 };
     const links = new Map<string, { memoryId: string; subjectId: string }[]>();
     try {
+      // As `linkNamingMemories`: a memory a removed card had linked stays detached.
+      const detached = new Set(this.store.cardTombstoneLinks().flat());
       for (const m of this.store.memoryTexts()) {
+        if (detached.has(m.id)) continue;
         const text = m.title === null || m.title.length === 0 ? m.body : `${m.title}\n${m.body}`;
         const lower = text.toLowerCase();
         for (const c of cards) {
@@ -2892,22 +3068,29 @@ export class Schemas {
     return { links: total, memories: onLive.size };
   }
 
-  private linkNamingMemories(cardId: string): number | null {
+  private linkNamingMemories(cardId: string, liveOnly = false): number | null {
     try {
       const terms = this.index.termsFor(cardId);
-      if (terms === undefined) return 0;
+      if (terms === undefined || this.namedOnly.has(cardId)) return 0;
       const res = [terms.name, ...terms.aliases]
         .filter((t) => handleKey(t).length >= TUNABLES.NAME_MIN_CHARS)
         .filter((t) => {
           const live = this.liveHolders(t);
           return live.length === 1 && live[0] === cardId;
         })
-        .map((t) => nameRegex(t));
+        // With its longest word, as `linkNamingMemoriesOf`: the regex runs only where those letters are.
+        .map((t) => ({ re: nameRegex(t, this.exact.has(cardId) ? "u" : "iu"), lower: longestWord(t) }));
       if (res.length === 0) return 0;
       const links: { memoryId: string; subjectId: string }[] = [];
-      for (const m of this.store.memoryTexts()) {
+      // NO LOOK-BACK RE-ATTACHES A MEMORY THE OWNER DETACHED: one a removed card had linked stays out,
+      // whoever looks (a birth, a revival after a fade, the night's relink).
+      const detached = new Set(this.store.cardTombstoneLinks().flat());
+      // `liveOnly` (a person the writer named): what the look-back bound counted, and no more.
+      for (const m of liveOnly ? this.talliedTexts() : this.store.memoryTexts()) {
+        if (detached.has(m.id)) continue;
         const text = m.title === null || m.title.length === 0 ? m.body : `${m.title}\n${m.body}`;
-        if (res.some((re) => re.test(text))) links.push({ memoryId: m.id, subjectId: cardId });
+        const lower = text.toLowerCase();
+        if (res.some((t) => lower.includes(t.lower) && t.re.test(text))) links.push({ memoryId: m.id, subjectId: cardId });
       }
       const added = links.length === 0 ? 0 : this.store.linkSubjects(links, "birth");
       if (added > 0) this.emit("schema.subjects.linked", cardId, { via: "birth", links: added });
@@ -2930,7 +3113,7 @@ export class Schemas {
     let memories = 0;
     for (const m of this.store.memoryTexts()) {
       const text = m.title === null || m.title.length === 0 ? m.body : `${m.title}\n${m.body}`;
-      const subjects = this.subjectsFromHits(scan(text)).filter((s) => s !== m.id);
+      const subjects = this.subjectsFromHits(this.asWritten(text, scan(text))).filter((s) => s !== m.id);
       if (subjects.length === 0) continue;
       memories += 1;
       for (const s of subjects) links.push({ memoryId: m.id, subjectId: s });
@@ -3122,6 +3305,28 @@ function keptIndices(
   return out;
 }
 
+/** A handle without its `@` or `u/` and, when it is one dotted word, without what follows the first dot. */
+function handleForm(term: string): string {
+  const t = term.trim().replace(/^(?:@|u\/)/iu, "");
+  return handleKey(/\s/u.test(t) || !t.includes(".") ? t : (t.split(".")[0] as string));
+}
+
+/** The meta keys that say how a card links, carried wherever its meta is written again. */
+function howLinked(rec: { exact?: boolean; namedOnly?: boolean }): { exact?: true; namedOnly?: true } {
+  return { ...(rec.exact === true ? { exact: true as const } : {}), ...(rec.namedOnly === true ? { namedOnly: true as const } : {}) };
+}
+
+/**
+ * Words that are nobody in particular (`Schemas#namePerson`): pronouns, roles,
+ * and "none". A person called one of these is named by a fuller name.
+ */
+const NOT_ANYBODY: ReadonlySet<string> = new Set([
+  "i", "me", "my", "mine", "myself", "you", "your", "yours", "yourself", "we", "us", "our", "ours", "he", "him", "his", "she", "her", "hers",
+  "they", "them", "their", "theirs", "it", "its", "someone", "somebody", "anyone", "anybody", "everyone", "everybody", "nobody", "no one", "none",
+  "user", "the user", "owner", "the owner", "assistant", "the assistant", "human", "the human", "ai", "the ai", "an ai", "model", "the model",
+  "counterpart", "person", "people", "self", "both", "all", "other", "others", "unknown", "n/a", "na", "null",
+]);
+
 function toMetaRecord(meta: Record<string, unknown>): MetaRecord | null {
   const role = meta["role"];
   if (role !== "entity" && role !== "belief" && role !== "current-state") return null;
@@ -3130,6 +3335,8 @@ function toMetaRecord(meta: Record<string, unknown>): MetaRecord | null {
   if (Array.isArray(meta["aliases"])) {
     rec.aliases = (meta["aliases"] as unknown[]).filter((a): a is string => typeof a === "string");
   }
+  if (meta["exact"] === true) rec.exact = true;
+  if (meta["namedOnly"] === true) rec.namedOnly = true;
   if (typeof meta["entityId"] === "string") rec.entityId = meta["entityId"];
   if (typeof meta["statedOn"] === "string") rec.statedOn = meta["statedOn"];
   if (typeof meta["statedOnDay"] === "number") rec.statedOnDay = meta["statedOnDay"];

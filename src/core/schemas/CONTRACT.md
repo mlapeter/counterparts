@@ -150,10 +150,10 @@ name/alias resolution; birth and death telemetry.
    and a session form beliefs (`addBelief`), and a current state still has none. Found as a gap on 2026-09-04: the pressure
    accumulator had no live caller, and the running store held zero pressure, zero
    `superseded_by` and zero `revision.pressure` events for its whole life.
-2. **[M] Birth requires the name to occur in the source as a whole name**, by the same
+2. **[M] A birth from a text requires the name to occur in it as a whole name**, by the same
    whole-word function preselection uses — a schema whose name the source never said is a
    hallucinated entity.
-3. **[M] At most one birth per chunk, counted by the engine.** A span that appears to
+3. **[M] At most one birth per chunk of text, counted by the engine** (a person the writer names beside a memory is not read from a text: below). A span that appears to
    introduce five new entities is far more likely to be one confused chunk than five
    discoveries. **Since 2026-10-11 (Group 3 part D) the one live birth door is the night's
    name tally** (`Schemas#birthsFromNames` over `names.ts#tallyNames`, run by sleep's
@@ -166,6 +166,13 @@ name/alias resolution; birth and death telemetry.
    title door (`counterpart.ts#mentionFromProposal`, an authored title passed as the name)
    is gone: it refused every authored write `name-not-in-source` (review 12 §3a). A write
    still credits the cards it names and brings a faded one back (G14, NOTES §15).
+   **Since 2026-12-29 the writer can name a person beside a memory** (`Schemas#namePerson`,
+   `people` on `remember` and a `session_end` entry; lightly held): its word stands in for
+   the tally's bar and for guarantee 2 (the memory is linked by the ask, not by its words),
+   at most `NAMED_PEOPLE_MAX` (5) names a memory; never a second self, no secret, one card
+   a name and a word that is nobody still judge it; a handle's other form joins the card
+   that holds it and any other near name is refused; and its look-back never links a memory
+   a removed card had linked. NOTES, "The writer names a person".
    **Since 2026-10-21 (wave 2 lane B) a second door, for TOPICS** (`Schemas#birthsFromTags`,
    in the same `births` phase): a tag (through its merges) on memories weighing
    `TOPIC_MIN_MEMORIES` (5; each used awake counts `TOPIC_USED_WEIGHT` more, each felt

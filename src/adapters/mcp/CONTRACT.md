@@ -821,7 +821,12 @@ calling `submitJot` directly is screened the same. **[M]** A revision by `update
 the tags of the memory it revises unless it sends its own (null or an empty list: none; a
 list that keeps no tag — all blank or all dropped — is read as not sent), recorded `via`
 `carried`; nothing moves off the old memory (`counterpart-deposit.ts#carryTags`). A
-duplicate's answer says its tags were not added. **[A]** Nothing reads tags
+duplicate's answer says its tags were not added. **[M]** Since 2026-12-29 `remember` and
+a `session_end` entry also take `people` (`core/counterpart-types.ts#PEOPLE_FIELD`): names
+or handles the writer says the memory is about, each given a person's card at once and
+linked (`schemas/` CONTRACT guarantee 3; lightly held). Loose first: a name that is refused
+is said in the answer's `people` and the memory lands all the same
+(`test/named-people.test.ts`). **[A]** Nothing reads tags
 yet: no recall result and no wake line changes with them (`test/tags-write.test.ts`); the
 night promotes the ones that matter into subjects (lane B's second PR), and recall reads
 them in lane E. Not stemmed at the write: the stored word is the word as sent. **[M]** The

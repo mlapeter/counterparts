@@ -47,6 +47,7 @@ import type {
   SentFacts,
   DepositFacts,
   DepositTags,
+  DepositPerson,
   FactField,
   ThreadRefusal,
   ReminderCarryPlan,
@@ -55,6 +56,7 @@ import type {
 } from "./counterpart-types.js";
 import { GATE_DEPOSIT_EVENT, gateDepositRecord } from "./counterpart-events.js";
 import type { Counterpart } from "./counterpart.js";
+import { TUNABLES as SCHEMAS_TUNABLES } from "./schemas/index.js";
 
 /** A proposal without its `how`: its declaration links and settles nothing (`revision.ts`). */
 function withoutHow(p: Proposal): Proposal {
@@ -460,6 +462,7 @@ export async function deposit(
   // "737 gate fires" counted fires on proposals that were accepted.
   cp["recordDeposit"](result, ctx, source, mint);
   cp["creditNamedIn"](proposal.title ?? null, proposal.content, proposal.day, mint.id, source);
+  const people = namePeople(cp, ctx.people, mint.id, proposal.day);
   // DONE FOR THIS TIME (2026-10-20): the occurrence open today is closed, and
   // the declared revision does NOT run — the link `mint` wrote is the whole
   // effect. A `changed` settle would fade the reminder ×0.5 under a memory
@@ -545,6 +548,7 @@ export async function deposit(
     ...(thread === null ? {} : { thread }),
     ...(facts === null ? {} : { facts }),
     ...(tags === null ? {} : { tags }),
+    ...(people === null ? {} : { people }),
     ...(about === null ? {} : { aboutCarried: { mark: about.about, from: about.from } }),
     ...(titled.carried === undefined ? {} : { titleCarried: titled.carried }),
     ...(titled.asked ? { titleAsked: true as const } : {}),
@@ -1906,7 +1910,8 @@ export function closeReminderChain(
  * this: a deposit, a sweep, an episode ingestion. Fail-open: the memory has
  * already landed.
  *
- * A write never BIRTHS a card (2026-10-11, Group 3 part D). The title door
+ * A write's WORDS never birth a card (2026-10-11, Group 3 part D; the writer
+ * naming a person beside it does, `namePeople` below). The title door
  * that used to (`mentionFromProposal`) passed the memory's title as the name,
  * and an authored title is a sentence that never occurs verbatim in its own
  * body: 84 entity and person memories, 0 births (review 12 §3a). Cards are
@@ -1939,6 +1944,35 @@ export function creditNamedIn(
   } catch (err) {
     cp["emit"]("counterpart.mention.named.failed", memoryId, { door, code: errCode(err) });
   }
+}
+
+/**
+ * THE PEOPLE THE WRITER NAMED BESIDE A MEMORY (2026-12-29): each gets a
+ * person's record now, or the one it has is re-filed as a person's, and the
+ * memory is linked to it (`Schemas#namePerson`). The night's name tally stays
+ * the backstop for everyone the writer does not name. Fail-open: the memory
+ * has landed, and a name that is refused is said beside it.
+ */
+function namePeople(cp: Counterpart, names: readonly string[] | undefined, memoryId: string, day: number): DepositPerson[] | null {
+  if (names === undefined || names.length === 0 || cp.observer) return null;
+  const out: DepositPerson[] = [];
+  const seen = new Set<string>();
+  for (const raw of names) {
+    if (typeof raw !== "string" || raw.trim().length === 0 || seen.has(raw.trim().toLowerCase())) continue;
+    seen.add(raw.trim().toLowerCase());
+    // Past the limit: not taken, and said.
+    if (seen.size > SCHEMAS_TUNABLES.NAMED_PEOPLE_MAX) {
+      out.push({ name: raw.trim(), ok: false, reason: "too-many-names", id: null, born: false, refiled: false });
+      continue;
+    }
+    try {
+      const r = cp.schemas.namePerson({ name: raw, memoryId, day });
+      out.push({ name: r.name, ok: r.ok, reason: r.reason, id: r.id, born: r.born, refiled: r.refiled, ...(r.namedOnly ? { namedOnly: true } : {}), ...(r.joined === null ? {} : { joined: r.joined }), ...(r.near === null ? {} : { near: r.near }) });
+    } catch (err) {
+      out.push({ name: raw.trim(), ok: false, reason: errCode(err), id: null, born: false, refiled: false });
+    }
+  }
+  return out.length === 0 ? null : out;
 }
 
 /**

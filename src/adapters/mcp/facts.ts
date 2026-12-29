@@ -1328,7 +1328,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
 
   // ── the four ways ───────────────────────────────────────────────────────
   const w = words(rest);
-  const subjectIds = safe(() => ctx.counterpart.schemas?.subjectsIn(rest) ?? [], [] as string[]);
+  const subjectIds = safe(() => ctx.counterpart.schemas?.subjectsIn(rest, { typed: true }) ?? [], [] as string[]);
   // "What's due next week?" names no topic either: "due" matched "Rent due" of another month (`LIST_WORDS`).
   const noTopic = subjectIds.length === 0 && w.tokens.every((t) => LIST_WORDS.has(t));
   // "WHAT DO I HAVE AS OF TODAY?" is today's list (2026-12-26): with no topic, and not about the past, it keeps today's

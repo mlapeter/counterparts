@@ -367,3 +367,36 @@ export function tallyNames(texts: readonly TalliedText[], opts: TallyOptions): N
   names.sort((a, b) => b.memories.length - a.memories.length || b.days - a.days || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   return { names, proposed: proposed.size, lowerCase };
 }
+
+/**
+ * THE CASE TEST, FOR ONE NAME THE WRITER GAVE (2026-12-29, `Schemas#namePerson`):
+ * true when `share` or more of the memories holding it also write it in
+ * another case, in prose — "Ember" the correspondent, in a store that mostly
+ * says "an ember". The same test `tallyNames` drops a word by; here the
+ * name is kept on the writer's word, and the card links only where the name
+ * is written as given. A name given in lower case cannot be told from a word
+ * this way: it reads as a name.
+ */
+/**
+ * A name's longest word, lower case, without a title's full stop: the cheap
+ * look before `nameRegex`, which is slow over a whole store. A text without
+ * these letters cannot say the name, however a title before it is written
+ * ("Dr Lang" and "Dr. Lang" both hold "lang").
+ */
+export function longestWord(term: string): string {
+  return term.trim().toLowerCase().split(/\s+/u).reduce((a, b) => (b.length > a.length ? b : a)).replace(/\.$/u, "");
+}
+
+export function readsAsWord(texts: readonly Pick<TalliedText, "title" | "body">[], name: string, share: number): boolean {
+  const anyCase = nameRegex(name, "iu");
+  const letters = longestWord(name);
+  let holding = 0;
+  let otherCase = 0;
+  for (const t of texts) {
+    const text = t.title === null || t.title.length === 0 ? t.body : `${t.title}\n${t.body}`;
+    if (!text.toLowerCase().includes(letters) || !anyCase.test(text)) continue;
+    holding += 1;
+    if (writesOtherCase(text, name)) otherCase += 1;
+  }
+  return holding > 0 && otherCase >= share * holding;
+}

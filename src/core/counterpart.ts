@@ -5770,6 +5770,7 @@ export class Counterpart {
       ...(ctx.facts === undefined ? {} : { facts: ctx.facts }),
       ...(ctx.saidByUnread === true ? { saidByUnread: true } : {}),
       ...(ctx.tags === undefined ? {} : { tags: ctx.tags }),
+      ...(ctx.people === undefined ? {} : { people: ctx.people }),
       ...(ctx.about === undefined ? {} : { about: ctx.about }),
       ...(ctx.night === true ? { night: true } : {}),
       // A reader host's write (CX2, `reader-note.ts`).

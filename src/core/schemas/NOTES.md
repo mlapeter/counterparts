@@ -1041,3 +1041,79 @@ are spelled again in `encode/words.ts`.
 - **Not covered:** "St.", "Rev.", "Capt." and titles after a name. "Old Prof" as a new nickname gets no card.
   Places with "Dr" in the middle ("Alder Dr Cafe", "Alder Dr Garage") can share one. Surnames that start
   with a small letter ("Mrs. van Dyke", "Mrs. de Wit") still share one called "Mrs", as before. Test: `test/titled-names.test.ts`.
+
+## The writer names a person (2026-12-29)
+
+`Schemas#namePerson`, reached by `people` on `remember` and on a `session_end` entry. Lightly held.
+
+- **Why a second door.** The tally is mechanical on purpose and stays as it was. It cannot see a handle
+  written in lower case (only a capitalized run proposes), it drops a name that is also a word (the case
+  test, or "Will" would name every "will"), and a card the night's kinds ask sorted as a topic is no
+  person's to the person cards. More rules of that sort would each bring their own false names. The
+  writer knows who a memory is about, so it says so and its word is enough: no bar of memories or days.
+- **What each tally rule still protects, and why none was loosened.** Mid-sentence capitals: a
+  sentence's first word is no name. The case test: a word sometimes capitalized is no name. The bar of 3
+  memories on 2 days: one mention is no card. The 10-22 rule that a birth kind is not a kind of subject:
+  one person-kind title made an organisation a person; here the kind is set because the writer said so,
+  and recorded as set by `self` (`schemas.subjectKind.<id>`), which the once-per-store repair leaves alone.
+- **Gates kept:** never a second self (the possessive read as the name), no secret, one card a name,
+  and a pronoun, a role or "none" is nobody. A handle's
+  other form joins the one card that holds it ("mossfinch" beside "mossfinch.bsky.social", `@` and `u/`
+  read off, either way round) and the answer says which; a join never re-files the card. Any other near
+  name ("Sam" beside "Sam Okafor", "Ember" beside "Ember Labs", a later dot-label) is refused with the
+  near card's name, so the writer can give a fuller one; near the owner's own name says so. Not kept: the name in the memory's own words. The memory is linked
+  by the ask (`memory_subjects.via` `named`, free text, no new column), and a relink of its words leaves
+  that link alone.
+- **A name that is also a word is born `exact`** (`meta.exact`, the card's own JSON): a name with a
+  capital that a quarter or more of the memories holding it write in another case (`names.ts#readsAsWord`,
+  the tally's own test and share). Such a card links, is credited and looks back only where the name is
+  written as given, by the same `nameRegex` without its case flag; the matcher is unchanged.
+- **One name cannot take the store** (`NAMED_LOOK_BACK_FLOOR` 12, `NAMED_LOOK_BACK_SHARE` 3%): a new
+  name that more live memories say than the larger of the two is born `namedOnly` (`meta.namedOnly`): no
+  word links it, at birth or at a later write; only a memory that names the person in `people` is theirs,
+  and the answer says so. 3% of 17,000 is 510, several times a correspondent with dozens of mentions and
+  far under "will" or "you"; the floor is for a small store, where 3% of 50 is one memory. Read once, at
+  birth, like the case test. A correspondent a small store says in more than 12 memories before being
+  named is caught by it too: the writer names them where it matters.
+- **What somebody types matches an `exact` card in any case** (`subjectsIn(text, { typed: true })`: the
+  showing of a card, and a recall question in facts and meaning mode): only a stored memory's link is
+  held to how the name is written. A `namedOnly` card is named by no word, typed or stored, so a recall
+  question does not find one by its name: "what did will say" cannot be told from "what will happen".
+  The alias map recall borrows for a turn (`aliasMap`) is as it was, both kinds of card in it.
+- **Naming a removed person again makes a fresh record, from new memories only.** The tombstone keeps
+  the ids a card linked and never its name or a hash of one (store CONTRACT, removal; §16 G9), so a name
+  cannot be refused as removed without also refusing somebody else who shares those memories. Instead
+  the look-back of a named person never links a memory any removed card had linked: those were detached
+  by the owner and stay detached, and the bound is counted without them. The new record holds the naming
+  memory and what is written after, as new memories would give it in time through the night tally. The
+  owner removes it again if they want it gone. A detached memory whose words are later rewritten links
+  by its words again, as for any card.
+- **A named-only person is not found by name in recall questions yet.**
+- **No look-back re-attaches a detached memory**, whoever looks: a birth, a revival after a fade, the
+  twin pass's keepers, the night's relink (`linkNamingMemories`, `linkNamingMemoriesOf`). That holds for
+  the tally's cards too.
+- **A card that comes back after a fade is unsorted** (`subject_kind` null, its birth kind kept), as before
+  this door: a person the writer named is asked about by the person cards all the same (kind person),
+  and the night's kinds ask sorts it again.
+- **The look-back reads what the bound counted** (the tally's live memories), not archived rows or card
+  facts, nor a removed card's memories. A card born here is marked as having looked back, so the
+  night's once-only relink (which reads every row) leaves it alone.
+- **CHECK AFTER 2027-01-29:** the case test and the look-back bound are read once, at birth. On a young
+  store a common word named early ("Will" on a fresh store) is an ordinary card and every later "will"
+  links. Wants a re-check at night that can turn such a card `exact` or `namedOnly`; not built.
+- **Accepted for now.** An older build strips `exact` and `namedOnly` when it rewrites a card's aliases,
+  and may then link the word everywhere; it drops a `named` link when a memory's words are rewritten.
+  A topic re-filed as a person has no way back yet (its record keeps what it was). The write is several
+  steps and not one transaction: a kill between them leaves a card unsorted or a memory unlinked, and
+  nothing damaged.
+- **Known edges.** The case test is read once, at birth: a name first given when the store has not yet
+  used the word much is an ordinary card. A sentence that starts with the word ("Ember days…") reads
+  as the name. A name given in lower case cannot be told from a word by its case; the look-back bound
+  above is what stops `people: ["will"]`, and only once the store says the word more than the bound. Recall's alias map still reads the word in a question
+  in any case. A revision that mints a new memory does not carry the `named` link; its words link it as
+  for any card, and the writer can name the person again.
+- **A topic card born of a tag has no name**, so it is not re-filed: a person named beside it gets
+  their own card and the topic stays.
+- **Not built: the night naming people on older memories.** It would be one more list in the tagging
+  ask's answer (`dream/tags.ts#applyTagsAnswer`, memory id and names) calling this door.
+  Test: `test/named-people.test.ts`.

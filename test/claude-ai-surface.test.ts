@@ -517,8 +517,10 @@ describe("4. the tool words for chat", () => {
     // says leaving feelings out carries them, a correction asks again; the writer must know, or it resends or loses them).
     // 30,870 B on 2026-12-23 (+62 B: `onRequest` on a set-down line, both doors: somebody asked for it to go, so the
     // day's summary is held and the line is never offered back).
+    // 31,150 B on 2026-12-29 (+280 B: `people` on remember and on a session_end entry, so the writer can name
+    // someone the night's name tally cannot see: a handle in lower case, a name that is also a word).
     // A ceiling at the size, so the words do not quietly grow back.
-    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(30_870);
+    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(31_150);
     // Every other host's list keeps what is claude.ai's alone to lose: remember's `remove`, the tagging child.
     for (const host of [false, DESKTOP_HOST] as const) {
       const json = JSON.stringify(toolDefinitions(host));

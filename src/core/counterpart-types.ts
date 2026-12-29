@@ -576,6 +576,25 @@ export interface SentFacts {
 /** The three fields' names, as a writer sends them. */
 export type FactField = "occurredOn" | "saidBy" | "status";
 
+/** The field a writer names people in, on `remember` and on a `session_end` entry. Its one spelling. */
+export const PEOPLE_FIELD = "people";
+
+/** What a deposit did with each person the writer named (`Schemas#namePerson`). */
+export interface DepositPerson {
+  readonly name: string;
+  readonly ok: boolean;
+  readonly reason: string;
+  readonly id: string | null;
+  readonly born: boolean;
+  readonly refiled: boolean;
+  /** Linked by no word: only the memories that name the person. */
+  readonly namedOnly?: true;
+  /** The card with a near name that the memory joined. */
+  readonly joined?: string;
+  /** Refused as near this card's name. */
+  readonly near?: string;
+}
+
 /** What a deposit recorded of its tags (v14, lane B), and where they came from. */
 export interface DepositTags {
   readonly tags: readonly string[];
@@ -626,6 +645,12 @@ export interface DepositContext {
    * memory's over (`carryTags`); `null` or empty: sent as none.
    */
   tags?: readonly string[] | null;
+  /**
+   * The people and AIs the writer says this memory is about, by name or
+   * handle (2026-12-29, `PEOPLE_FIELD`): each gets a person's record at once
+   * and the memory is linked to it (`Schemas#namePerson`).
+   */
+  people?: readonly string[];
   /**
    * What the memory is about, as the writer marked it (`me`, `us`, `owner`,
    * `work`, `world`), or null/absent when unmarked. Read at the mint only for
@@ -775,6 +800,8 @@ export interface DepositResult {
   readonly remindQuieted?: true;
   /** v14, lane B: the tags recorded, and the memory they were carried from when the writer sent none. */
   readonly tags?: DepositTags;
+  /** The people the writer named, and what became of each; absent when none were. */
+  readonly people?: readonly DepositPerson[];
   /**
    * The older memory the slot detector read this one as the newer state of
    * (2026-10-11, Group 2): proposed provisionally, for the writer to confirm

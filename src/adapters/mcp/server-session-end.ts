@@ -26,6 +26,8 @@ import {
   titleEcho,
   factsEcho,
   tagsEcho,
+  readPeople,
+  peopleEcho,
   threadOf,
   holdsEcho,
 } from "./server-args.js";
@@ -308,6 +310,7 @@ export async function depositEntries(
   const traitsOf: TraitsRead[] = [];
   const factsOf: FactsRead[] = [];
   const tagsOf: TagsRead[] = [];
+  const peopleOf: (string[] | undefined)[] = [];
   const relayOf: (string | null)[] = [];
   // FAIL OPEN (2026-11-13): each entry is cleaned before any reader sees it
   // (`server-args.ts#normalizeMemoryFields`). An optional field that cannot be read is dropped
@@ -333,6 +336,7 @@ export async function depositEntries(
       traitsOf.push({ inputs: [] });
       factsOf.push({ sent: {}, dropped: [], notes: [] });
       tagsOf.push({ dropped: [] });
+      peopleOf.push(undefined);
       relayOf.push(null);
       continue;
     }
@@ -376,6 +380,7 @@ export async function depositEntries(
     traitsOf.push(readTraitsLoose(rec["traits"], notes));
     factsOf.push(doneAt.facts);
     tagsOf.push(readTags(rec));
+    peopleOf.push(readPeople(rec));
     // RELAYS POINT HOME (S2): the original this entry relays, checked; a bad one is dropped and said.
     relayOf.push(readRelayedFrom(rec, server.counterpart.store, session, notes));
   }
@@ -469,6 +474,7 @@ export async function depositEntries(
         ...(saidByUnread(facts) ? { saidByUnread: true } : {}),
         ...(reader.readerMeta === undefined ? {} : { readerMeta: reader.readerMeta }),
         ...(tags.sent === undefined ? {} : { tags: tags.sent }),
+        ...(peopleOf[n] === undefined ? {} : { people: peopleOf[n] as string[] }),
         ...(reader.host === undefined ? {} : { host: reader.host }),
         ...(reader.readerSelf === undefined ? {} : { readerSelf: reader.readerSelf }),
         // What it is about sets an unclaimed entry's default floor (2026-10-10).
@@ -544,6 +550,7 @@ export async function depositEntries(
       ...server["sameDatedOf"](result, dated, batch, session),
       ...factsEcho(result, facts),
       ...tagsEcho(result, tags),
+      ...peopleEcho(result, peopleOf[n]),
       ...server["settledOf"](result, draft["how"] !== undefined, scope !== undefined),
       ...threadOf(result),
       ...holdsEcho(server.counterpart.store, result),

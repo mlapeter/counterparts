@@ -175,7 +175,8 @@ export interface PutInput {
 }
 
 /** How a subject link was found (`memory_subjects.via`, v12). */
-export type SubjectLinkVia = "write" | "birth" | "backfill";
+/** `named` (2026-12-29): the writer said who the memory is about (`Schemas#namePerson`); kept when the words are relinked. */
+export type SubjectLinkVia = "write" | "birth" | "backfill" | "named";
 
 export interface StoredMemory {
   doc: ProseDoc;
