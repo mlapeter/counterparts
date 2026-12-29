@@ -12,7 +12,7 @@
  *
  * A CONFIDENCE HOLDS NO CARD THAT IS NAMED (Mike, 12-28): it is left out, and so is
  * any fact that would give it away; the rest of the card shows. The start waits
- * for a night to have answered for it (one told since the switch). Unless it may tell of a death or
+ * for a night to have answered for it. Unless it may tell of a death or
  * a parting, or ask that they not be spoken of: by its words, or by a night's
  * answer (`lost`). The night is asked of each. "Unclear" holds: it may be one.
  *
@@ -179,7 +179,8 @@ export class Holds {
   /**
    * THEIR NEWEST AND MOST FELT MEMORIES from before the switch, whatever their
    * age: "she slipped away in the night" is in no list of words, and it is
-   * nearly always one of these. Only what a night can read, or be asked of.
+   * nearly always one of these. Only what a night can read, or be asked of. The
+   * confidences met on the way are among them, beside the four and not of them.
    */
   keys(id: string): string[] {
     const person = this.store.row(id);
@@ -188,11 +189,15 @@ export class Holds {
     const old = this.store.memoriesFeltOf(id, startFrom(this.store));
     const top = (list: typeof old): string[] => {
       const out: string[] = [];
+      let left: number = HOLD_LIMITS.KEYS;
       for (const m of list) {
-        if (out.length >= HOLD_LIMITS.KEYS) break;
+        if (left === 0) break;
         const row = this.store.row(m.id);
         if (row === undefined || !counts(row) || this.checks.gone(m.id)) continue;
-        if (this.checks.confided(m.id) ? mayTellOfLoss(wordsOf(row)) && !this.closed.has(m.id) : this.readable(row, id, person, names)) out.push(m.id);
+        const secret = this.checks.confided(m.id);
+        if (secret ? this.closed.has(m.id) || wordsOf(row).length + 60 > HOLD_LIMITS.ASK_CHARS : !this.readable(row, id, person, names)) continue;
+        out.push(m.id);
+        if (!secret) left -= 1;
       }
       return out;
     };

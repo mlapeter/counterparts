@@ -116,8 +116,8 @@ export function startSeats(cp: Counterpart, wake: string, at: CardsAtStart & { r
   if (holding(cp.store)) {
     const holds = new Holds(cp.store);
     const carded = holds.carded();
-    // Held: left out whole, and off everybody else's card, as someone is whose loss no night has read. A confidence told since the
-    // switch holds here too, until a night has answered for it: "we had to let him go" is in no list. Named, their card shows.
+    // Held: left out whole, and off everybody else's card, as someone is whose loss no night has read. A confidence
+    // holds here too, until a night has answered for it: "we had to let him go" is in no list. Named, their card shows.
     for (const id of carded) {
       if (!quiet.has(id) && holds.toAnswer(id).length > 0) quiet.set(id, { state: "waiting", names: nameWords(cp.store.row(id)), since: 0, why: [], read: false, loss: [], held: false });
     }

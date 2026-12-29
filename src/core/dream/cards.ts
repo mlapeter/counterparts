@@ -607,7 +607,7 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
     const usual = (doubt ? 1_000 : 0) + recent * 3 + Math.min(unread.length, 30);
     const seat = seats.indexOf(who.id);
     // Held by what a night can settle. What was told longest ago holds nobody, so it is read when no one waits.
-    const waits = hold && carded.has(who.id) && (doubt || asks.some((n) => !n.secret) || news.some((n) => n.plain) || again.size > 0 || r.emptied === true);
+    const waits = hold && carded.has(who.id) && (doubt || asks.length > 0 || news.some((n) => n.plain) || again.size > 0 || r.emptied === true);
     waiting.push({ who, unread, again, doubt, news, asks, rank: who.id === OWNER_CARD_ID ? Infinity : waits ? (seat >= 0 ? 2_000_000 - seat : 1_000_000 + usual) : usual });
   }
   waiting.sort((a, b) => b.rank - a.rank || (a.who.id < b.who.id ? -1 : 1));

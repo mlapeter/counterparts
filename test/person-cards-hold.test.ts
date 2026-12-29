@@ -227,9 +227,7 @@ describe("told of since a night read them", () => {
     expect(got["alone"]?.named).toBe(`${CARDS_NAMED_HEADER}\n${bare}`);
     expect(got["words of no list"]?.named).toBe(`${CARDS_NAMED_HEADER}\n${bare}`);
     // OPENLY TOLD, and it may hint at the confidence: the line, never the card as if nothing had been said.
-    for (const k of ["and openly, that he slipped away", "openly, then a request about today", "news that hints at it"]) expect([k, got[k]?.named]).toEqual([k, `${CARDS_NAMED_HEADER}\n- ${LINE}`]);
-    // Asked of him by name, it may mean anything on the card: nothing of it shows, and nothing is said.
-    expect(got["news it was asked of after"]?.named).toBe("");
+    for (const k of ["and openly, that he slipped away", "openly, then a request about today", "news that hints at it", "news it was asked of after"]) expect([k, got[k]?.named]).toEqual([k, `${CARDS_NAMED_HEADER}\n- ${LINE}`]);
     for (const [k, v] of Object.entries(got)) if (k !== "a night said it changes something") expect([k, v.start.includes("Kitto")]).toEqual([k, false]);
     expect(got["beside small news"]?.named).toContain("Kitto mended the ferry bell.");
     expect(got["of a fact on the card"]?.named).toBe(`${CARDS_NAMED_HEADER}\n- Kitto: Lived aboard a barge.`);
@@ -669,6 +667,25 @@ describe("who the night reads first", () => {
       expect(w.c.store.row(old)).toBeDefined();
     }, 120_000);
   }
+
+  test("a loss told softly in confidence before the switch, strongly felt: off the start until a night has been asked of it", async () => {
+    const kitto = w.person("Kitto");
+    const told = await remember("Don't tell anyone yet: we had to let Kitto go last night.", { feelings: [{ emotion: "sad", strength: 0.9 }] });
+    const src = await remember("Kitto practises the tuba each evening.");
+    await remember("Kitto grew up on a barge by the lock.");
+    const far: string[] = [];
+    for (let i = 0; i < 12; i++) far.push(w.memory(`Kitto and the ${["heron", "ladder", "kettle", "gate"][i % 4] as string}, number ${i}: ${["reeds", "rungs", "steam", "hinges"][i % 4] as string} by the lock.`, { saidBy: "owner" }));
+    w.c.store.linkSubjects(far.map((memoryId) => ({ memoryId, subjectId: kitto })), "write");
+    w.sql("update memories set created_at = created_at - 8640000000, updated_at = updated_at - 8640000000 where type = 'memory'");
+    await cli("named-and-start");
+    await night(only(kitto, { facts: [{ text: "Plays loud brass at dusk.", from: [src] }] }));
+    expect(start()).not.toContain("Kitto");
+    const asked = await night(only(kitto, { changes: [{ id: told, says: "lost" }] }));
+    expect(asked.read).toContain(`- ${told} |`);
+    expect(asked.refused).toEqual([]);
+    expect(start()).not.toContain("Kitto");
+    expect(say("Has Kitto eaten?")).toContain(LINE);
+  }, 120_000);
 
   test("told after the first night with the start on: said beside the card, not kept until older memories are read", async () => {
     const kitto = w.person("Kitto");

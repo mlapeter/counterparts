@@ -50,6 +50,9 @@ const CONDITIONS: readonly RegExp[] = [
   // "hurt if she knew", "if X finds out", "not a word to X", "say nothing to X"
   /\bif (?:[\p{L}'-]+ ){1,4}(?:knew|finds? out|found out|got wind|gets wind)\b/iu,
   /\bonly (?:bring (?:it|this|that) up|raise (?:it|this|that)|mention (?:it|this|that))\b|\b(?:will|should|to|must) hear (?:it|this|that) from (?:him|her|them|me|us)\b|\bnot a (?:word|soul|peep)\b|\b(?:say|tell) (?:\w+ )?nothing (?:to|about)\b|\bnothing (?:gets|goes) out\b/iu,
+  // "the family weren't told", "the diagnosis was not told to his son": somebody doesn't know. Not "I wasn't told", nor "not told to rest".
+  /(?<!\b(?:[Ii]|[Ww]e) )\b(?:wasn't|weren't|(?:hasn't|haven't|hadn't) been) told(?=\s*(?:[.,;:!?)\]]|$)| (?:about|yet|until|till|why|that)\b)/u,
+  /\b(?:(?:was|were|is|are|been) (?:not|never)|wasn't|weren't|(?:not|never) been) told to (?:(?:my|his|her|their|our|the) \p{Ll}|\p{Lu}\p{Ll})/u,
   // "tell X but no one else", "tell X only once it is signed", "told me and nobody else"
   /\b(?:tell|told|shared? (?:it|this|that)? ?with)\b[^.!?\n]{0,40}?\b(?:(?:but|and) (?:no one|nobody|not)|except|other than|apart from|only (?:once|if|when|after)|unless|until i|until he|until she|until they)\b/iu,
   /\bonly (?:going to |want to |planning to )?(?:tell|telling|told|share|sharing) (?!(?:you|me|us|him|her|them) (?:to|that|about)\b)|\b(?:only|first) (?:one|person)(?: \w+)?(?: \w+)?(?:'s| has| have|'ve| had) told\b/iu,
@@ -76,7 +79,7 @@ const CONDITIONS: readonly RegExp[] = [
 ];
 
 /** Changes with the list above, so what an older list found is read again (`dream/cards.ts`). */
-export const CONFIDED_RULES = 4;
+export const CONFIDED_RULES = 5;
 
 /** Every condition above has one of these in it: most sentences have none, and are done with one look. */
 const ANY =

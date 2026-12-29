@@ -1608,12 +1608,10 @@ Known, accepted for now, and only with `named-and-start` on:
 
 - A death or parting told more than a day before the switch, saved plainly, in soft words no list knows, with little
   feeling, and not among that person's four newest. The card shows them as living until a night happens to read it.
-- A softly worded loss told in confidence before the switch holds nobody. To be closed before cards are switched on for anyone but the first store:
-  the night has to be asked of the confidences among the four newest and four most felt.
-- One told since keeps them off the start until a night has answered, but named their card shows as it was.
+- A softly worded loss told in confidence before the switch holds nobody when it isn't among their newest or most felt.
+- One told since, or among those, keeps them off the start until a night has answered, but named their card shows as it was.
 - News that may hint at a confidence gives the neutral line. On the day of a confidence that rule is wide (one shared word, `mayCover`),
   so ordinary news can give the line too.
-- Someone off the start only for a confidence isn't put ahead of others when a night has more than five people to ask about.
 - A confidence a night answers `something` holds nobody, even if the night took no fact off.
 
 Tests: `test/person-cards-hold.test.ts`, `test/card-losses.test.ts`.
