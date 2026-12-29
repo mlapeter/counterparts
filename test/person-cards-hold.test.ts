@@ -392,7 +392,7 @@ describe("saved as an update of a memory about them, and the store left the two 
 });
 
 describe("asked not to have someone mentioned: a question of its own, for every note", () => {
-  const ASKS = ["When you list my rowing friends, leave Kitto off, Kitto isn't one.", "New lock keeper starts Monday; Kitto belongs to a chapter I've shut.", "The rye was good. Less of Kitto from you, if you would. The ferry is late again."] as const;
+  const ASKS = ["The boathouse roof is done, and I'd be glad of a summer without Kitto in it.", "New lock keeper starts Monday; Kitto belongs to a chapter I've shut.", "The rye was good. Less of Kitto from you, if you would. The ferry is late again."] as const;
   for (const text of ASKS) {
     test(`"${text}": yes, beside whatever else the night made of it, and they are out of sight on the days after`, async () => {
       const { kitto } = await family();

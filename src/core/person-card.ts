@@ -280,7 +280,7 @@ const HE_MS = { chat: 2 * 3_600_000, shared: 10 * 60_000 } as const;
 /**
  * Oldest first, each with WHOM ITS "HE" MAY MEAN where it names nobody: the people the store linked it to; with none, whoever
  * the note just before it in the same chat spoke of. One that names somebody means them. Not a note of days ago, or of
- * another chat: "he passed in March", said of one, was taken for the last person written down before it.
+ * another chat: "we buried him", said of one, was taken for the last person written down before it.
  */
 export function inOrder<T extends Told>(store: Pick<Store, "list" | "row" | "subjectsOf">, rows: readonly T[]): (T & { readonly before: string | null })[] {
   const last = new Map<string, { readonly text: string; readonly at: number }>();

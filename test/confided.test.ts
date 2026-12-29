@@ -97,8 +97,8 @@ CONFIDED.push(
 const ORDINARY = [
   "Wennick turns fifty next week.",
   "Wennick turns fifty next week (exact day not told).",
-  "Not told whether Wennick is working on the organ.",
-  "Wennick is learning the organ. Not told how it went.",
+  "Not told whether Wennick is coming to the regatta.",
+  "Wennick sat the pilot's exam. Not told how it went.",
   "Not told when Wennick moves to Bergen.",
   "Wennick is away (not told who with).",
   "Wennick moved house; not told where.",

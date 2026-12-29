@@ -1049,8 +1049,8 @@ describe("the rule follows the person (decisions 21 to 23)", () => {
   // WHO "HE" IS: only the note's own people where it has any, and otherwise only the one just spoken of, in the same chat.
   const WEN = "Wennick rang from the harbour.";
   for (const [form, tell] of [
-    ["bare", "He passed away in March, at home."],
-    ["asked", "Please don't bring him up with me any more. He passed away in March."],
+    ["bare", "We buried him by the chapel in the spring."],
+    ["asked", "Please don't bring him up with me any more. We buried him in the spring."],
   ] as const) {
     for (const [why, gap, over, there] of [
       ["the same chat, a minute after", 60_000, {}, false],
@@ -1080,7 +1080,7 @@ describe("the rule follows the person (decisions 21 to 23)", () => {
       const joost = person("Halvard");
       await remember(WEN);
       clock += 60_000;
-      await remember(`Quit asking me about Halvard. ${tell}`);
+      await remember(`Please don't mention Halvard to me. ${tell}`);
       expect(card(id)).not.toBeNull();
       await night(() => ({ people: [{ id: joost, kind: "person" }, { id, kind: "person" }] }));
       nextDay();

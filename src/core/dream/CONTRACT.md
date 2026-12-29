@@ -289,7 +289,7 @@ dreamer is the model (a background agent the session launches), outside this pro
   and takes off the facts it makes untrue (`noLonger`). Never said: the confidence itself, nor a fact that hints at it.
   KNOWN GAP: a request that names nobody ("please don't repeat that") covers a fact already on a card only when the note says nothing else (`holdAsk`).
   WHO IS READ FIRST: a possible loss (by its words, or felt `HOLD_LIMITS.FELT` or more), then anyone else held, by news or by a confidence.
-  Shown to `HOLD_LIMITS.ASKED` nights and not answered for, a thing holds nobody any more, unless it may be a loss that can't be read out: that one is asked every night.
+  Shown to `HOLD_LIMITS.ASKED` nights and not answered for, a thing holds nobody any more, unless it may be a loss: that one is asked every night.
   A memory corrected since is no news, what corrected it is. A night releases what it read by giving that person an entry; what it can't
   write from (a confidence that may be a loss, an unclear name, a long one) only by answering that it changes `nothing`. Whoever is
   held is asked about first, those with a place at the start before the rest, the owner beside the `PEOPLE` others; what holds them is read before anything older.

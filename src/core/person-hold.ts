@@ -266,9 +266,9 @@ export class Holds {
       if (secret && !secrets) return;
       const plain = linked && said === null && !confided && this.readable(row, id, person, names);
       const grave = mayBeLoss(row) || Math.max(row.feeling_peak ?? 0, row.emotional ?? 0) >= HOLD_LIMITS.FELT;
-      // Nights were shown it and none answered: what may be a loss and can't be read out to one waits still, any other has waited enough.
+      // Nights were shown it and none answered: what may be a loss waits still, any other has waited enough.
       const asked = rec.asked?.[mid];
-      if (said === null && asked?.hash === row.content_hash && asked.nights >= HOLD_LIMITS.ASKED && (plain || !grave)) return;
+      if (said === null && asked?.hash === row.content_hash && asked.nights >= HOLD_LIMITS.ASKED && !grave) return;
       out.set(mid, { id: mid, row, plain, said, secret, grave });
     };
     const linked = store.memoriesNamingAs(id);
