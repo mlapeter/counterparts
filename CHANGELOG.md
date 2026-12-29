@@ -2,7 +2,7 @@
 
 ## 0.4.14 — 2026-12-28
 
-A small release, mostly for person cards: short notes on the people you talk about. They're still an experiment, and off unless you switch them on. If you don't use them, you'll notice little.
+A small release, mostly for person cards: short notes on the people you talk about. They're still an experiment, off by default, and we don't suggest switching them on yet. Without them, you'll notice little.
 
 **To update:** npm: `npm install -g counterparts@latest` (or `bun add -g counterparts@latest`). Plugin or sidebar: in Claude Code, `/plugin` → Marketplaces → counterparts → **Update marketplace**. Then quit every open Claude Code session, and the dashboard and Claude Desktop if you use them, and start them again. You don't need to run `counterparts connect`.
 
@@ -24,6 +24,8 @@ No store-format change, and nothing you've saved is rewritten.
 - **When you've said something new about someone, their card steps aside until that night's dream has read it.**
   Until then your AI sees only a note that there's something newer to look up. "My cousin" counts for every cousin with a card.
 - **Known limit:** on a day when many people have news, someone may stay off the start of a chat for longer than one night.
+- **Known limit:** if you ask your AI not to bring someone up, their card stays away that day, but after the night an old
+  fact about them can sometimes come back.
 - **Known limit:** words like "child" are read broadly, so "the child process exited" can keep your child's card out of
   sight until the next night. It hides too much, and shows nothing it shouldn't.
 
