@@ -77,6 +77,8 @@ export const CARDS_NAMED_HEADER = "Who you just named, from memory:";
 export const notCurrent = (name: string): string => `- What I have on ${name} may not be current. Don't rely on it, ask about it or guess why.`;
 /** Between a card and all that was told since a night read them, when all of it is shown. */
 export const TOLD_SINCE = "  Told since, so what I have above may no longer be so:";
+/** The same with no card above it: all that was on it has been corrected, or can't be shown. */
+export const TOLD_LATELY = "  Told lately:";
 export const CARDS_START_HEADER = "People close by, from memory (background; no need to bring it up):";
 
 /** A turn or a session start that had a card to give: who, what, by id, and whether it fitted. */
@@ -332,7 +334,8 @@ export function namedCards(cp: Counterpart, input: NamedCardsInput): string {
       if (was?.via === "named") continue;
       // Null: nobody with a card (a project, someone famous), or nothing on it may be shown.
       quiet ??= quietPeople(cp.store);
-      const whole = readPersonCard(cp.store, p.id, { allow, quiet });
+      // Emptied (every fact from a memory corrected today): what was told since is still said, by the same rules.
+      const whole = readPersonCard(cp.store, p.id, { allow, quiet, ...(holds === null ? {} : { empty: true as const }) });
       if (whole === null) continue;
       const card = holds === null ? whole : withoutHeld(cp, whole, holds);
       const beside = flat(input.beside ?? "");
@@ -418,7 +421,7 @@ function newsLines(store: Store, id: string, name: string, card: PersonCard, all
     speaksOfQuiet(store, o.quiet, id, row.body, { from: [x], at: row.created_at ?? 0, best: false }) === null;
   if (!news.every(shows)) return alone;
   const own = personLines(name, o.facts, o.memories, Math.min(CARD_LIMITS.NAMED_BYTES, o.room - bytes));
-  return { lines: [...(own?.lines ?? [head]), ...since], facts: own?.facts ?? [], memories: [...(own?.memories ?? []), ...news.map((n) => n.id)] };
+  return { lines: [...(own?.lines ?? [head]), ...(own === null && card.facts.length + card.best.length === 0 ? [TOLD_LATELY, ...since.slice(1)] : since)], facts: own?.facts ?? [], memories: [...(own?.memories ?? []), ...news.map((n) => n.id)] };
 }
 
 /** One person's lines inside `room`: facts first, then what memories still fit. Null when nothing does. */

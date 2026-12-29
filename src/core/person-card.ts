@@ -152,9 +152,13 @@ export interface CardRecord {
   readonly read: readonly string[];
   /** When every memory was last looked through for a confidence that covers this card (epoch ms). */
   readonly checkedAt: number;
+  /** A night's sweep took the last thing off (corrected, deleted, told in confidence since), and no night has written of them again. */
+  readonly emptied?: true;
 }
 
 export interface ReadCardOptions {
+  /** A card with nothing left on it that may be shown, rather than null: news of them is still to be said (`person-cards-show.ts`). */
+  readonly empty?: true;
   /**
    * May this memory be shown here? Asked of each fact, of every source it was
    * written from, and of each best memory: a folder kept to itself, say. One
@@ -197,6 +201,7 @@ export function cardRecord(store: Pick<Store, "getMeta">, personId: string): Car
       facts: Array.isArray(r.facts) ? r.facts.filter((x): x is string => typeof x === "string") : [],
       best: Array.isArray(r.best) ? r.best.filter((b): b is { id: string; since: number } => typeof b?.id === "string") : [],
       checkedAt: typeof r.checkedAt === "number" ? r.checkedAt : 0,
+      ...(r.emptied === true ? { emptied: true as const } : {}),
     };
   } catch {
     return none;
@@ -787,7 +792,7 @@ export function confidedSince(store: CardStore, personId: string, at: number, ch
 export function readPersonCard(store: CardStore, personId: string, opts: ReadCardOptions = {}): PersonCard | null {
   try {
     const rec = cardRecord(store, personId);
-    if (rec.facts.length === 0 && rec.best.length === 0) return null;
+    if (rec.facts.length === 0 && rec.best.length === 0 && !(opts.empty === true && rec.emptied === true)) return null;
     if (personId !== OWNER_CARD_ID && rec.who !== "person" && rec.who !== "ai") return null;
     // The person's own card retired or deleted: nothing is said under it.
     if (personId !== OWNER_CARD_ID) {
@@ -828,7 +833,7 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
       if (speaksOfQuiet(store, quiet, personId, title, { from: [b.id], at: 0, best: true }) !== null) continue;
       best.push({ id: b.id, title });
     }
-    if (facts.length === 0 && best.length === 0) return null;
+    if (facts.length === 0 && best.length === 0 && opts.empty !== true) return null;
     const role = personId !== OWNER_CARD_ID && rec.role !== null && relationStands(checks, rec.role.at, allow) ? rec.role.is : null;
     return { personId, kind: rec.who === "ai" ? "ai" : "person", role, died, over: died || ended, facts, best };
   } catch {

@@ -14,7 +14,7 @@ import { McpServer } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import type { Seat } from "../src/core/counterpart.js";
 import { CARDS_READ_KEY, OWNER_CARD_ID, setCardsWriting, wordsRead } from "../src/core/person-card.js";
-import { CARDS_NAMED_HEADER, CARDS_SHOW_KEY, CARDS_START_HEADER, TOLD_SINCE, notCurrent } from "../src/core/person-cards-show.js";
+import { CARDS_NAMED_HEADER, CARDS_SHOW_KEY, CARDS_START_HEADER, TOLD_LATELY, TOLD_SINCE, notCurrent } from "../src/core/person-cards-show.js";
 import { holdForErased } from "../src/core/dream/index.js";
 import { cardsStart, holdRecord } from "../src/core/person-hold.js";
 import { CardWorld } from "./person-cards-fixture.js";
@@ -733,3 +733,90 @@ for (const told of [
     expect(say("Has Kitto eaten?")).not.toMatch(/brass|barge/u);
   }, 120_000);
 }
+
+/** Said in other words, as the start leaves out what the wake says. Two facts from one memory, the first from another too; and the first memory corrected about the second. */
+async function corrected(more: { news?: string; second?: boolean } = {}): Promise<{ kitto: string; both: string; other: string; news: string }> {
+  const kitto = w.person("Kitto");
+  const both = await remember("Kitto works nights at the lighthouse and keeps his canoe in the hallway.");
+  const other = await remember("Kitto works nights at the lighthouse, so he sleeps until noon.");
+  w.c.store.setMeta(CARDS_SHOW_KEY, "named-and-start");
+  await night(only(kitto, { facts: [{ text: "Has the late shift up on the rocks.", from: more.second === false ? [both] : [both, other] }, { text: "Stores a boat indoors.", from: [both] }] }));
+  expect(start()).toContain("Has the late shift up on the rocks");
+  return { kitto, both, other, news: await remember(more.news ?? "Kitto moved the canoe to the boathouse.", { updates: both }) };
+}
+
+describe("a memory behind every fact is corrected", () => {
+  test("named the same day: what was told is said, and nothing of what it corrects; that night the true fact is read again and comes back", async () => {
+    const { kitto, both, other, news } = await corrected();
+    const named = say("Has Kitto eaten?");
+    expect(named).toBe(`${CARDS_NAMED_HEADER}\n- Kitto:\n${TOLD_LATELY}\n  Told ${w.c.store.row(news)?.learned_on ?? ""} [${news}]: Kitto moved the canoe to the boathouse.`);
+    expect(start()).not.toContain("Kitto");
+    const asked = await night(only(kitto, { facts: [{ text: "Has the late shift up on the rocks.", from: [other] }, { text: "Stores a boat by the water.", from: [news] }] }));
+    expect(asked.refused).toEqual([]);
+    expect(asked.read).toContain(`${other} |`);
+    expect(asked.read).toContain(`${news} |`);
+    expect(asked.read).not.toContain(`${both} |`);
+    for (const said of [start(), say("Has Kitto eaten?")]) {
+      expect(said).toContain("Has the late shift up on the rocks");
+      expect(said).toContain("Stores a boat by the water");
+      expect(said).not.toMatch(/hallway|indoors/u);
+    }
+    // Once: it isn't read over again every night.
+    await remember("Kitto rang about the reeds.");
+    expect((await night(only(kitto))).read).not.toMatch(new RegExp(`^- ${other} `, "mu"));
+  }, 120_000);
+
+  test("a night that gives no answer: still said when named, and read again the next night", async () => {
+    const { kitto, other, news } = await corrected();
+    await night(() => ({ people: [] }));
+    expect(say("Has Kitto eaten?")).toContain(`[${news}]: Kitto moved the canoe to the boathouse.`);
+    expect(start()).not.toContain("Kitto");
+    const asked = await night(only(kitto, { facts: [{ text: "Has the late shift up on the rocks.", from: [other] }] }));
+    expect(asked.read).toContain(`${other} |`);
+    expect(start()).toContain("Has the late shift up on the rocks");
+  }, 120_000);
+
+  test("one fact falls and one stands: the true part is read again", async () => {
+    const kitto = w.person("Kitto");
+    const hall = await remember("Kitto keeps his canoe in the hallway and mends nets for the ferry.");
+    const nets = await remember("Kitto mends nets for the ferry every spring.");
+    const reeds = await remember("Kitto plays the oboe on the quay.");
+    w.c.store.setMeta(CARDS_SHOW_KEY, "named-and-start");
+    await night(only(kitto, { facts: [{ text: "Repairs fishing gear for sailors.", from: [hall, nets] }, { text: "Is a woodwind player.", from: [reeds] }] }));
+    await remember("Kitto moved the canoe to the boathouse.", { updates: hall });
+    expect(say("Has Kitto eaten?")).toMatch(/Is a woodwind player[^]*Told since[^]*boathouse/u);
+    expect((await night(only(kitto, { facts: [{ text: "Repairs fishing gear for sailors.", from: [nets] }] }))).read).toContain(`${nets} |`);
+    expect(start()).toMatch(/Repairs fishing gear/u);
+  }, 120_000);
+
+  for (const [what, news, shows] of [
+    ["a confidence", "Between us, and don't tell anyone: Kitto sold the canoe to pay a debt.", ""],
+    ["a death", "Kitto died this morning, at the lighthouse.", ""],
+    ["a softly told death, in confidence", "Between us, and don't tell anyone: Kitto's heart stopped on the ferry.", "line"],
+    ["a request", "Please don't bring Kitto up again.", ""],
+    ["naming nobody", "The canoe went to the boathouse.", "line"],
+    ["talk of an illness", "Odalind says Kitto has epilepsy and can't use the canoe.", "line"],
+  ] as const) {
+    test(`corrected by ${what}: ${shows === "" ? "nothing" : "the neutral line"}, and never its words`, async () => {
+      await corrected({ news });
+      const named = say("Has Kitto eaten?");
+      expect(named).toBe(shows === "" ? "" : `${CARDS_NAMED_HEADER}\n- ${LINE}`);
+      expect(start()).not.toContain("Kitto");
+    }, 120_000);
+  }
+
+  test("news that hints at a confidence is left out here too", async () => {
+    const { kitto } = await corrected();
+    await remember("Between us, and don't tell anyone: Kitto moved the canoe because he is leaving the lighthouse.");
+    expect(say("Has Kitto eaten?")).not.toMatch(/canoe|boathouse|leaving/u);
+    expect(kitto).toBeDefined();
+  }, 120_000);
+
+  test("`named`: nothing is said the same day, as ever, and a night reads the rest again", async () => {
+    const { kitto, other } = await corrected();
+    await cli("named");
+    expect(say("Has Kitto eaten?")).toBe("");
+    expect((await night(only(kitto, { facts: [{ text: "Has the late shift up on the rocks.", from: [other] }] }))).read).toContain(`${other} |`);
+    expect(say("Has Kitto eaten?")).toContain("Has the late shift up on the rocks");
+  }, 120_000);
+});

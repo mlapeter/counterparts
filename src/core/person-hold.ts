@@ -156,7 +156,7 @@ export class Holds {
   carded(): string[] {
     return cardPeople(this.store).filter((id) => {
       const r = cardRecord(this.store, id);
-      return id !== OWNER_CARD_ID && (r.who === "person" || r.who === "ai") && r.facts.length + r.best.length > 0;
+      return id !== OWNER_CARD_ID && (r.who === "person" || r.who === "ai") && (r.facts.length + r.best.length > 0 || r.emptied === true);
     });
   }
 
