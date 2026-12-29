@@ -21,7 +21,7 @@ afterEach(() => w.done());
 const TALK = "aaaa1111-0000-4000-8000-000000000301";
 const LATER = "aaaa1111-0000-4000-8000-000000000302";
 
-test("remembered, written by the night, shown at the start and when named; a confidence told after comes off", async () => {
+test("remembered, written by the night, shown at the start and when named; what is told after comes with it", async () => {
   const odalys = w.person("Odalys");
   setCardsWriting(w.c.store, "on");
   w.c.revisePage("## Core\n\nI keep the garden ledger.", { reason: "first", by: "owner" });
@@ -65,8 +65,12 @@ test("remembered, written by the night, shown at the start and when named; a con
   const named = w.say(TALK, "Odalys rang about dinner.");
   expect(named.slice(named.indexOf(CARDS_NAMED_HEADER))).toContain("Raised aboard a barge.");
 
-  await remember("Odalys grew up on a barge, raised aboard it, but don't tell anyone she told me.");
-  const after = w.say("aaaa1111-0000-4000-8000-000000000303", "Odalys rang about dinner again.");
-  const at = after.indexOf(CARDS_NAMED_HEADER);
-  expect(at < 0 ? "" : after.slice(at)).not.toContain("barge");
+  // Told since: nothing is held back, and what to know comes first.
+  await remember("Odalys is selling the clock shed, but don't tell anyone.");
+  await remember("Odalys died last night.");
+  const after = w.say("aaaa1111-0000-4000-8000-000000000303", "I keep thinking of Odalys.");
+  const card = after.slice(after.indexOf(CARDS_NAMED_HEADER));
+  expect(card).toMatch(/- Odalys: May have died \(\d\d-\d\d\): check before speaking of them as living\. Some of this was told in confidence\./u);
+  expect(card).toContain("Raised aboard a barge.");
+  expect(card).toMatch(/Newer: \d\d-\d\d "Odalys died last night\."/u);
 }, 120_000);

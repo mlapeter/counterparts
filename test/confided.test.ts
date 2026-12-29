@@ -155,11 +155,6 @@ test("givesAway: the same thing without its condition is still the same thing", 
   // A bare condition points back.
   const bare = all("Wennick is ill again. He sold the boat. It paid for the clinic. Please keep that to yourself. We ate at six.");
   expect(away(bare, "Wennick sold his boat.", "w")).toBe(true);
-  // Told later, in a few words: one that is shared is enough to doubt.
-  const later = all("Please don't mention the surgery to Pell.");
-  expect(later.mayCover(tellingWords("Having heart surgery in the spring.", names), "other", names, 0).length > 0).toBe(true);
-  expect(later.mayCover(tellingWords("Has a red bicycle.", names), "other", names, 0).length > 0).toBe(false);
-  expect(later.mayCover(tellingWords("Having heart surgery in the spring.", names), "other", names, 1).length > 0).toBe(false);
 });
 
 test("statesRelation: said of them, as somebody's, in one sentence", () => {
@@ -199,9 +194,6 @@ test("holdAsk: a request that says only \"that\", and the day it points to", () 
   // About someone by name: a request all the same, of what was told about them (`person-card.ts#Requests`).
   for (const t of ["Please don't repeat what I told you about Pell.", "Keep that about Pell to yourself, please.", "What I said about Pell stays between us.", "That thing about Pell isn't for anyone else.", "Not a word about Pell to anyone, please.", "I told you about Pell earlier. Keep that quiet.", "About Pell: that stays here.", "Sit on that news about Pell until Friday."]) expect([t, holdAsk(t, at)?.about]).toEqual([t, "name"]);
   expect(holdAsk("Please don't repeat what I told you about her.", at)?.about).toBe("them");
-  // Read by a night as one, whatever the words.
-  expect(holdAsk("The walls of this kitchen are thick.", at, new Set(), true)).toEqual({ days: null, about: null });
-  expect(holdAsk("Last month we were at the lake.", at, new Set(), true)?.days).toBe(null);
   // It says what it is about: read by its words instead. Or it asks for nothing.
   for (const t of ["Please don't mention the surgery.", "Don't tell anyone what I said about the boat.", "Keep the receipts.", "Leave it on the porch.", "It came up again.", "Nobody came yesterday.", "Tove told me about the ferry yesterday.", "Keep it warm.", "We talked about Pell on Sunday.", "I like what she said about boats.", "Tove holds on to old letters.", "Tove promised to call on Monday.", "She never says goodbye on the phone.", "She'd rather stay here.", "He would rather not go.", "Nobody came to the talk last night.", "No one else went to the talk."]) expect([t, read(t)]).toEqual([t, null]);
 });

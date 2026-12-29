@@ -17,14 +17,16 @@
 import type { Counterpart } from "./counterpart.js";
 import type { CardsAtStart } from "./counterpart-types.js";
 import { laneHeading, moreLine, resealed } from "./self/briefing.js";
-import { OWNER_CARD_ID, cardPeople, cardRecord, confidenceRow, isCardFact, nameWords, ownerCoreId, quietPeople, readPersonCard } from "./person-card.js";
-import type { PersonCard, PersonCardFact, QuietPeople, Relation } from "./person-card.js";
-import { FAMILY, Holds, holding } from "./person-hold.js";
-import { CARDS_START_HEADER, CARD_LIMITS, contentWords, factLine, openHere, shared, usable } from "./person-cards-show.js";
+import { Heard, OWNER_CARD_ID, cardPeople, cardRecord, ownerCoreId, readPersonCard, topLine } from "./person-card.js";
+import type { PersonCard, PersonCardFact, PersonCardNote, Relation } from "./person-card.js";
+import { CARDS_START_HEADER, CARD_LIMITS, contentWords, factLine, noteLine, openHere, ownerNamed, shared, speaksOfOut, usable } from "./person-cards-show.js";
 import type { Picked } from "./person-cards-show.js";
 import { byteLength } from "./self/identity.js";
 
 // ── who ─────────────────────────────────────────────────────────────────────
+
+/** Who is always near, whatever the month held: partner, then children. */
+const FAMILY: readonly (Relation | null)[] = ["partner", "child"];
 
 export type ClosestRule = "recent" | "all-time";
 
@@ -43,22 +45,21 @@ export interface ClosePerson {
  * the memories are about, by one of two rules a replay can compare: `recent`
  * (written or used in the last four weeks; the default) or `all-time`. Only
  * people whose card has a fact `keep` lets through, so someone with nothing to
- * say gives up the seat. Never an AI, and never the owner, who has a line of
- * their own. A tie goes to the other count, then the id.
+ * say gives up the seat. Never an AI, never someone the owner asked not to hear
+ * about (nobody named them here), and never the owner, who has a line of their own. A tie goes to the other count, then the id.
  */
 export function closestPeople(
   cp: Counterpart,
-  opts: { readonly rule?: ClosestRule; readonly limit?: number; readonly allow?: (id: string) => boolean; readonly keep?: (f: PersonCardFact, name: string) => boolean; readonly quiet?: QuietPeople } = {},
+  opts: { readonly rule?: ClosestRule; readonly limit?: number; readonly allow?: (id: string) => boolean; readonly keep?: (f: PersonCardFact, name: string) => boolean; readonly heard?: Heard } = {},
 ): ClosePerson[] {
   const { rule = "recent", limit = CARD_LIMITS.START_PEOPLE } = opts;
   const owner = ownerCoreId(cp.store);
-  const quiet = opts.quiet ?? quietPeople(cp.store, { atStart: true });
+  const heard = opts.heard ?? new Heard(cp.store);
   const use = new Map(cp.store.peopleUse(cp.store.livedDay() - CARD_LIMITS.RECENT_DAYS).map((p) => [p.id, p]));
   const read = (id: string): ClosePerson | null => {
     const name = cp.schemas.entity(id)?.name.trim() ?? "";
-    const card = name.length === 0 ? null : readPersonCard(cp.store, id, { quiet, ...(opts.allow === undefined ? {} : { allow: opts.allow }) });
-    // Nobody it has ended with, and nobody who has died: not here, where nobody asked (decision 17).
-    if (card === null || card.kind !== "person" || card.over) return null;
+    const card = name.length === 0 ? null : readPersonCard(cp.store, id, { heard, ...(opts.allow === undefined ? {} : { allow: opts.allow }) });
+    if (card === null || card.kind !== "person" || card.signs.out !== null) return null;
     const facts = card.facts.filter((f) => usable(f) && opts.keep?.(f, name) !== false);
     if (facts.length === 0) return null;
     return { id, name, role: card.role, recent: use.get(id)?.recent ?? 0, all: use.get(id)?.all ?? 0, card: { ...card, facts } };
@@ -101,74 +102,62 @@ export interface StartCards {
 
 /** Who may be shown at this start and which facts, before anyone asks how much room there is. */
 export interface StartSeats {
-  readonly people: readonly { readonly id: string; readonly name: string; readonly facts: readonly PersonCardFact[] }[];
+  readonly people: readonly { readonly id: string; readonly name: string; readonly top: string | null; readonly facts: readonly PersonCardFact[]; readonly notes: readonly PersonCardNote[] }[];
 }
 
 /** The owner's seat and the close people's, without a fact `wake` or the whole page already says. */
 export function startSeats(cp: Counterpart, wake: string, at: CardsAtStart & { readonly scope?: string }): StartSeats {
   const allow = openHere(cp.store, at.scope, at.foldersOn);
   const said = saidIn(`${wake}\n${cp.selfPage()?.body ?? ""}`);
-  const keep = (f: PersonCardFact, name: string): boolean => !said(f, name) && fresh?.(f, name) !== true;
+  const heard = new Heard(cp.store);
+  // Nor by way of somebody else's card.
+  const speaks = speaksOfOut(cp.store, heard);
+  const keep = (f: PersonCardFact, name: string): boolean => !said(f, name) && !speaks(f.text);
   const row = ownerCoreId(cp.store);
   const name = row === null ? "" : (cp.schemas.entity(row)?.name.trim() ?? "");
-  const quiet = new Map(quietPeople(cp.store, { atStart: true }));
-  let news: ((f: PersonCardFact, card: string) => boolean) | null = null;
-  if (holding(cp.store)) {
-    const holds = new Holds(cp.store);
-    const carded = holds.carded();
-    // Held: left out whole, and off everybody else's card, as someone is whose loss no night has read. A confidence told since the
-    // switch holds here too, until a night has answered for it: "we had to let him go" is in no list. Named, their card shows.
-    for (const id of carded) {
-      if (!quiet.has(id) && (holds.toAnswer(id).length > 0 || holds.newer(id))) quiet.set(id, { state: "waiting", names: nameWords(cp.store.row(id)), since: 0, why: [], read: false, loss: [], held: false });
-    }
-    news = (f, card) => toldSince(cp, f, card, new Set([...carded, row ?? ""]));
-  }
-  const fresh = news;
-  const own = name.length === 0 ? [] : (readPersonCard(cp.store, OWNER_CARD_ID, { allow, quiet })?.facts ?? []).filter((f) => usable(f) && keep(f, name));
+  const own = name.length === 0 ? [] : (readPersonCard(cp.store, OWNER_CARD_ID, { allow, heard })?.facts ?? []).filter((f) => usable(f) && keep(f, name));
   return {
-    people: [...(own.length === 0 ? [] : [{ id: OWNER_CARD_ID, name, facts: own }]), ...closestPeople(cp, { allow, keep, quiet }).map((p) => ({ id: p.id, name: p.name, facts: p.card.facts }))],
+    people: [
+      ...(own.length === 0 ? [] : [{ id: OWNER_CARD_ID, name, top: null, facts: own, notes: [] }]),
+      ...closestPeople(cp, { allow, keep, heard }).map((p) => ({ id: p.id, name: p.name, top: topLine(p.card.signs, ownerNamed(cp)), facts: p.card.facts, notes: p.card.notes.filter((n) => !speaks(n.text)) })),
+    ],
   };
-}
-
-/** Does this fact name someone with no card of their own, of whom something was told since it was written? No night reads that for them. */
-function toldSince(cp: Counterpart, f: PersonCardFact, name: string, cards: ReadonlySet<string>): boolean {
-  const at = cp.store.row(f.id)?.created_at ?? 0;
-  return cp.schemas.subjectsIn(f.text).some((id) => {
-    const row = cp.store.row(id);
-    if (cards.has(id) || row === undefined || cardRecord(cp.store, id).who === "no" || (row.kind !== "person" && row.subject_kind !== "person") || cp.schemas.entity(id)?.name.trim() === name) return false;
-    return cp.store.memoriesNaming(id).some((m) => {
-      const told = cp.store.row(m);
-      return told !== undefined && confidenceRow(told) && told.source !== "episode" && !isCardFact(told) && Math.max(told.created_at ?? 0, told.updated_at ?? 0) > at;
-    });
-  });
 }
 
 /**
  * The block inside `room` bytes, blank line and all, or null when no fact fits:
- * everyone's first fact, then everyone's second, then the third, so a long
- * first person never costs the last one their line. A fact is whole or not there.
+ * everyone's first fact, with what to know first; then everyone's newest note;
+ * then the second facts and the third, so a long first person never costs the
+ * last one their line. A fact is whole or not there.
  */
 export function startCards(seats: StartSeats, room: number): StartCards | null {
-  const lines = seats.people.map((p) => ({ p, line: `- ${p.name}:`, facts: [] as string[], next: 0 }));
+  const lines = seats.people.map((p) => ({ p, line: `- ${p.name}:${p.top === null ? "" : ` ${p.top}`}`, facts: [] as string[], notes: [] as string[], next: 0 }));
   let used = byteLength(`${CARDS_START_HEADER}\n\n`);
+  const take = (l: (typeof lines)[number], add: string): boolean => {
+    const cost = byteLength(add) + (l.facts.length === 0 ? byteLength(`${l.line}\n`) : 0);
+    if (used + cost > Math.min(room, CARD_LIMITS.START_BYTES)) return false;
+    used += cost;
+    l.line += add;
+    return true;
+  };
   for (let round = 0; round < CARD_LIMITS.FACTS; round++) {
     for (const l of lines) {
       while (l.next < l.p.facts.length) {
         const f = l.p.facts[l.next] as PersonCardFact;
         l.next += 1;
-        const add = ` ${factLine(f)}`;
-        const cost = byteLength(add) + (l.facts.length === 0 ? byteLength(`${l.line}\n`) : 0);
-        if (used + cost > Math.min(room, CARD_LIMITS.START_BYTES)) continue;
-        used += cost;
-        l.line += add;
+        if (!take(l, ` ${factLine(f)}`)) continue;
         l.facts.push(f.id);
         break;
       }
     }
+    for (const l of round === 0 ? lines : []) {
+      const n = l.p.notes[0];
+      if (n !== undefined && l.facts.length > 0 && take(l, ` Newer: ${noteLine(n)}.`)) l.notes.push(n.id);
+    }
   }
   const shown = lines.filter((l) => l.facts.length > 0);
   if (shown.length === 0) return null;
-  return { block: [CARDS_START_HEADER, ...shown.map((l) => l.line)].join("\n"), picked: shown.map((l) => ({ id: l.p.id, facts: l.facts, memories: [] })) };
+  return { block: [CARDS_START_HEADER, ...shown.map((l) => l.line)].join("\n"), picked: shown.map((l) => ({ id: l.p.id, facts: l.facts, memories: l.notes })) };
 }
 
 // ── what gave way ───────────────────────────────────────────────────────────

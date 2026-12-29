@@ -1602,26 +1602,30 @@ longest once on. Intake, not retention.
 
 Test: `test/look-back.test.ts`.
 
-## Person cards: what holding on news doesn't catch (2026-12-28)
+## 2026-12-28 — person cards: shown, with a line, and not held back
 
-Known, accepted for now, and only with `named-and-start` on:
+Many rules had grown in a few days around when NOT to show a card: news no night had read, doubts and their reasons, a death that took
+two nights to say or to lift. Nearly every one was for a case seldom met, each brought the next, and with them on, a card was often away
+for no reason anyone could see. The counterpart can judge what is fitting to say if it is told what to know first, so the card shows,
+and one line at its top says it. The first words for a death were wide, since they only hid a card for a day; a line that says it has to be
+right more often, so it needs a plain verb about this person, and never comes from words for an AI, whose sessions die daily. Unsure, there is no line: the night reads every note and can say it.
 
-- A death or parting told more than a day before the switch, saved plainly, in soft words no list knows, with little
-  feeling, and not among that person's four newest. The card shows them as living until a night happens to read it.
-- A softly worded loss told in confidence before the switch holds nobody. To be closed before cards are switched on for anyone but the first store:
-  the night has to be asked of the confidences among the four newest and four most felt.
-- Named, anyone told of since a night read them gives one line and none of the card. The lists of ways to ask ("don't bring him up")
-  were dropped for this: about half of everyday wordings got past them.
-- A request that names nobody ("please don't repeat that") covers a fact already on a card only when the note says nothing else and
-  is under 600 characters (`holdAsk`). What was told the same day is unread news itself, so it doesn't show. Holding every card
-  for such a request would hide everybody every day in a busy store.
-- A night's answer decides from then on: if it read a request and didn't mark it (`leave`), the card is back.
-- A confidence the night was shown and didn't answer keeps the line until one does. And someone waiting only for that isn't put
-  ahead of others when a night has more than five people to ask about: 3 to 5 nights among twelve others with a backlog, against 1 for plain news.
-- Told of by relation only ("my cousin"), it holds everyone who is that to the owner (`saysRole`), at the start and named. No night is shown such a note as
-  theirs, so it counts until the next night's look, whether or not that night asked about them. "Boss", "client" and other words
-  not in `KIN` hold nobody, nor does a relation no night has written down.
-- With only `named` on there is no hold at all, as before: what a night has read isn't kept to go by.
-- A confidence a night answers `something` holds nobody, even if the night took no fact off.
+- **Still not written from a confidence.** A best guess at the line isn't enough there: a fact in new words has lost "don't tell Pell".
+- **At a start, someone the owner asked not to hear about is left out**, since nobody has named them there.
+- **Fewer, better facts.** The night is asked for what one would want to know before talking with the person, not whatever is true of them.
+- **Whose turn it is:** the owner rests a night after being read; someone judged not to need a card is asked about again after forty new
+  memories, not ten. Two people never asked about go before each one asked again, and one person gets at most three facts a night,
+  or whoever is spoken of most would take every place.
+- **Who they are, first.** A card of true details can still leave out who the person is, so the first fact says that, is marked (`who`), and is
+  always shown. Until there is one, memories stating a relation to the owner lead the ask. The owner's card may say what the self page says
+  too: that is where who they are is.
+- **News is about them.** A memory naming more than three people is news of none of them.
+- **The words for a death are two:** "died" or "passed away", said of their own name, or in the owner's own words of a family word that is one
+  card's alone ("my son", with one son's card). "He died" may be anybody, "my dad died" isn't Mum, and nobody dies of being buried in work.
+- **Going back to 0.4.13** works: a night's record keeps the empty fields that build reads (run against its own code). It has no `person.asked`.
+- **Refused less, and counted:** `counterparts dream` lists the reasons under the night's count. A wrong id among good ones is left off, and a memory about two people may
+  be cited, or chosen as a best one, for either.
+- **Known:** a loss in soft words no list knows has no line until a night reads it; a wrong line stays until a night says "no", or `unhide`.
 
-Tests: `test/person-cards-hold.test.ts`, `test/card-losses.test.ts`.
+Tests: `test/person-cards-night.test.ts`, `test/person-cards-show.test.ts`, `test/person-cards-start.test.ts`, and
+`test/person-cards-both.test.ts` from `remember` through a night to the hooks.

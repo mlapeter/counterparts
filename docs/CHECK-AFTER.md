@@ -4777,29 +4777,27 @@ invented stores three in ten cut excerpts had one added after the note).
 ## Person cards, written at night
 
 2026-12-23, an experiment, off by default (`counterparts dream --cards on`). The night keeps a few facts and up to
-three best memories for each person. What was told in confidence is kept off by a list of English phrases, by word
-overlap with the sentence they caught, and by the night, which is shown the confidences beside the cards.
+three best memories for each person. No fact is written from what was told in confidence, found by a list of English
+phrases and by the night. Since 2026-12-28 nothing hides a card but `person-cards-show hide`: a line at its top says what to know first.
 
-**Look at, after three nights on a copy:** read every fact and best title for one that was told in confidence, or that
-would give one away (any at all: stop); how many facts were refused, and why (`mcp.dream`, phase `cards`); how many
-people were judged `no` who are known; whether a relation is wrong; the cards child's time and tokens. Also whether
-anyone is out of sight, or said to have died or parted, who isn't (`counterparts person-cards-show`, the cards), and
-whether a death or an ending told in passing was missed until the night.
+**Look at, after three nights on a copy:** read every fact for one that was told in confidence (any at all: stop); how many facts were refused, and why (`mcp.dream`, phase `cards`); how many
+people were judged `no` who are known; whether a relation is wrong; the cards child's time and tokens. Also who has
+a line at the top that is wrong (`counterparts person-cards-show`), and whether a death told in passing had none.
 
-**What would change it:** a confidence on a card: off until the way it was put is caught. Most facts refused as giving
-something away: loosen the overlap (`confided.ts#Confidences.givesAway`), linked first.
+**What would change it:** a confidence written as a fact: off until the way it was put is caught. A counterpart that says
+something it shouldn't have, with the line in front of it: make the line plainer first, before hiding anything.
 
 ## Person cards, shown
 
-2026-12-23 (PEOPLE-2). The first time a session's prompt names someone with a card, up to three facts and three
-memories, in room nothing else used (`core/person-cards-show.ts`).
+2026-12-23 (PEOPLE-2). The first time a session's prompt names someone with a card, up to three facts, three
+newer notes and three memories, in room nothing else used (`core/person-cards-show.ts`).
 
 **Look at:** `person.cards.shown` rows: how often a turn shows one, `no-room`, bytes; by hand, whether the first fact
-fits what was said, whether anything there was told in confidence, and whether the wrong person's card came up for a
+fits what was said, whether the counterpart minded the line at the top, and whether the wrong person's card came up for a
 shared first name. At the start (`via: start`, `core/person-cards-start.ts`): `displaced` (open threads and other
 folders' news that gave way, by id), who had a seat, and whether an answer needed something that gave way.
 
-**What would change it:** anything confided shown: off, and fix the read first. Facts that don't fit: `FIT_COSINE`
+**What would change it:** a confidence repeated to somebody else: off, and look at the line first. Facts that don't fit: `FIT_COSINE`
 and `SHARED_WORD` in `CARD_LIMITS`. **Revert:** `counterparts person-cards-show off`.
 
 ## Yesterday's summary, written without the lines taken off the self page
