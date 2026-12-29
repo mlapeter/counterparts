@@ -646,11 +646,11 @@ export function cardPersonNamed(ctx: CardsContext, name: string): { readonly id:
 }
 
 /** What a run did to one person's card, for the console: the facts it put on and took off (ids), and what it refused. Null: it wrote nothing for them. */
-export function cardsNightOf(store: Pick<Store, "getMeta">, run: string, person: string): { readonly on: string[]; readonly off: string[]; readonly kept: number; readonly full: boolean; readonly refused: number; readonly why: string } | null {
+export function cardsNightOf(store: Pick<Store, "getMeta">, run: string, person: string): { readonly on: string[]; readonly off: string[]; readonly kept: number; /** Of those kept, the owner's own that the read left out. */ readonly stayed: number; readonly full: boolean; readonly refused: number; readonly why: string } | null {
   const night = nightOf(store, run);
   const [b, a] = [night?.before[person], night?.after[person]];
   if (night === null || b === undefined || a === undefined) return null;
-  return { on: a.facts.filter((x) => !b.facts.includes(x)), off: b.facts.filter((x) => !a.facts.includes(x)), kept: a.facts.filter((x) => b.facts.includes(x)).length, full: (night.full ?? []).includes(person), refused: night.refused, why: night.why ?? "" };
+  return { on: a.facts.filter((x) => !b.facts.includes(x)), off: b.facts.filter((x) => !a.facts.includes(x)), kept: a.facts.filter((x) => b.facts.includes(x)).length, stayed: (night.stayed ?? []).filter((x) => a.facts.includes(x)).length, full: (night.full ?? []).includes(person), refused: night.refused, why: night.why ?? "" };
 }
 
 /** One memory in a skim: the date, who said it, its title, and THE SENTENCE THAT NAMES THE PERSON (the first, when none does): a title is often about something else. */
@@ -800,7 +800,7 @@ export function askCardFull(ctx: CardsContext, run: string, person: string, opts
   const facts = written === null ? byWeight(store, night.checks, on, r) : [...on].sort((a, b) => written(a.id, b.id, saysWho(r, a), saysWho(r, b)));
   const best = r.best.map((x) => store.row(x.id)).filter((x): x is MemoryRow => x !== undefined);
   const card = [
-    ...(facts.length === 0 ? ["The card has no facts yet."] : ["The card as it stands, in the order it is shown (to keep a fact, name its id in `keep`; one you neither keep nor replace comes off):", ...facts.map((row) => `- ${row.id} | ${row.learned_on ?? "no date"} | ${saidWords(saidByOf(row.said_by), owner)} | ${flat(row.body)}${saysWho(r, row) ? " (who they are)" : ""}`)]),
+    ...(facts.length === 0 ? ["The card has no facts yet."] : ["The card as it stands, in the order it is shown (to keep a fact, name its id in `keep`; one you neither keep nor replace comes off, unless ${owner} said it):", ...facts.map((row) => `- ${row.id} | ${row.learned_on ?? "no date"} | ${saidWords(saidByOf(row.said_by), owner)} | ${flat(row.body)}${saysWho(r, row) ? " (who they are)" : ""}`)]),
     ...(best.length === 0 ? [] : ["Best memories on the card:", ...best.map((row) => `- ${row.id} | ${cardTitle(row)}`)]),
     `The memories you chose, whole (* may be a best memory): ${String(shown.length)}${over === 0 ? "" : ` (${String(over)} more did not fit, or were too long to show whole)`}.`,
   ];
@@ -890,6 +890,8 @@ export interface CardsApplied {
   /** The facts written, and (a full read) the ones taken off for not being kept: ids. */
   readonly wrote: readonly string[];
   readonly off: readonly string[];
+  /** A full read: facts in the owner's words that the answer left out, and that stay on the card. */
+  readonly stayed: readonly string[];
 }
 
 /** The reasons, most frequent first, for the night's record: "3 × one change a night; 1 × already on the card". No id, name or word of a memory. */
@@ -1060,7 +1062,7 @@ export function sayOnCard(store: Store, memoryId: string, person: string): CardS
 export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { readonly run: string; readonly session: string; /** A full read's answer: the whole card of this one person (`askCardFull`). */ readonly card?: string }): CardsApplied {
   const T = CARDS_TUNABLES;
   const { store } = ctx;
-  const nothing = (why: string, on = true): CardsApplied => ({ on, people: 0, facts: 0, best: 0, refused: [why], wrote: [], off: [] });
+  const nothing = (why: string, on = true): CardsApplied => ({ on, people: 0, facts: 0, best: 0, refused: [why], wrote: [], off: [], stayed: [] });
   if (cardsWriting(store) !== "on") return nothing("person cards are switched off", false);
   const full = opts.card;
   const had = nightOf(store, opts.run);
@@ -1073,8 +1075,9 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
   if (full !== undefined && !objects(answer.people).some((x) => typeof x["id"] === "string" && x["id"].trim() === full)) return nothing("answer with one entry in `people`, for this person. Nothing was written yet.");
   const skim = ask.full?.skim ?? [];
   const refused: string[] = [];
-  /** Facts a full read did not keep, taken off. */
+  /** Facts a full read did not keep, taken off; and the owner's own, left on all the same. */
   const off: string[] = [];
+  const stayed: string[] = [];
   let wholeRead = false;
 
   // WHAT THE NIGHT SAYS WAS CONFIDED is marked first, so nothing below is written from it.
@@ -1144,9 +1147,14 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
       if (r.over?.sure === true && r.over.how === "ended" && r.role?.is === "partner") r = { ...r, role: { is: "former-partner", at: r.over.at } };
       // NO LONGER TRUE: off. Named by the memory it came from, every fact from that goes.
       const stale = new Set<string>();
+      const untrue = new Set<string>();
       for (const x of strings(item["noLonger"])) {
-        // A full read says what stays (`keep`): what it leaves out comes off below.
-        if (full !== undefined && x !== "relation") continue;
+        // A full read says what stays (`keep`): what it leaves out comes off below, and what it names here comes off
+        // though the owner said it.
+        if (full !== undefined && x !== "relation") {
+          untrue.add(x);
+          continue;
+        }
         const on = [...r.facts.filter((f) => f === x || cardFactOf(store.row(f))?.sources.includes(x) === true), ...r.best.map((b) => b.id).filter((b) => b === x)];
         if (x === "relation") r = { ...r, role: null };
         else if (on.length === 0) refused.push(`${id}: noLonger ${x}: nothing on this card is that, or comes from it`);
@@ -1354,8 +1362,16 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
         r = { ...r, facts: wasFacts };
         refused.push(`${id}: no fact taken or kept: the card's facts stay as they were, and it is read again another night`);
       } else if (full !== undefined) {
+        // THE OWNER'S OWN WORDS STAY (2026-12-29): a fact the owner said, which the answer neither kept, replaced with
+        // one as sure, nor named in `noLonger`, is left on the card, after the writer's order. Leaving it out is not
+        // saying it is untrue. What the counterpart said or worked out comes off when it is not kept.
         for (const x of pending) {
           const row = store.row(x);
+          if (row !== undefined && row.said_by === "owner" && !untrue.has(x) && !(cardFactOf(row)?.sources ?? []).some((s) => untrue.has(s))) {
+            stayed.push(x);
+            sequence.push(x);
+            continue;
+          }
           if (row !== undefined && row.archived === 0 && isCardFact(row)) store.archive(x, CARD_FACT_REASON);
           off.push(x);
         }
@@ -1445,10 +1461,11 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
       why: [had?.why ?? "", whyRefused(refused)].filter((x) => x.length > 0).join("; "),
       kept: {},
       dropped: {},
+      ...(stayed.length + (had?.stayed ?? []).length === 0 ? {} : { stayed: [...new Set([...(had?.stayed ?? []), ...stayed])] }),
       ...(had?.full === undefined && full === undefined ? {} : { full: [...(had?.full ?? []), ...(wholeRead ? [full as string] : [])], asked: had?.asked === true || full === undefined }),
     } satisfies CardsNight),
   );
-  return { on: true, people, facts, best: bestSet, refused, wrote: added, off };
+  return { on: true, people, facts, best: bestSet, refused, wrote: added, off, stayed };
 }
 
 /** When this headless run started, by its own record (`index.ts#NIGHT_RUN_KEY`); null when the latest is another. */
@@ -1487,6 +1504,8 @@ interface CardsNight {
   /** Whose cards this run read in full, and whether its one ordinary ask was answered too. Absent on a night with no full read: answered. */
   readonly full?: readonly string[];
   readonly asked?: boolean;
+  /** Facts in the owner's words that a full read left out and that stayed on the card. */
+  readonly stayed?: readonly string[];
   readonly undone?: string;
 }
 /** What a run has written so far, or null. */
@@ -1739,14 +1758,14 @@ export function cardFullPrompt(input: { readonly session: string; readonly owner
     `2. Choose which to read whole, at most ${String(T.FULL_OPEN)}: the ones that tell who they are to ${who} and to you, who their family is, what they love and care about, what is happening in their life now, and what it would do harm not to know. From the early ones as well as the late. Not the work notes that only mention them.`,
     `   Call ${call} and \`open\`: their numbers. It shows them whole, with the card as it stands, again in parts if long.`,
     `3. Call ${call}, and your answer:`,
-    '   - `people`: ONE entry, for this person: {"id", "kind", "relation", "relationFrom", "facts", "best", "ended", "endedFrom", "leaveOut"}.',
+    '   - `people`: ONE entry, for this person: {"id", "kind", "relation", "relationFrom", "facts", "best", "noLonger", "ended", "endedFrom", "leaveOut"}.',
     R.kind,
     R.kind2,
     R.relation,
     R.ended,
     R.ended2,
     R.leaveOut,
-    `     - \`facts\`: THE WHOLE CARD, IN ORDER OF WHAT MATTERS MOST about them: it is shown in your order. Up to ${String(T.FACTS_PER_PERSON)}, and fewer, better ones are the aim. Each entry is {"keep": "<the id of a fact on the card>"}, which keeps that fact as it is, at that place; or {"text", "from", "who"}, a new one, with "replaces": "<id>" when it updates a fact on the card. A fact on the card that you neither keep nor replace comes off.`,
+    `     - \`facts\`: THE WHOLE CARD, IN ORDER OF WHAT MATTERS MOST about them: it is shown in your order. Up to ${String(T.FACTS_PER_PERSON)}, and fewer, better ones are the aim. Each entry is {"keep": "<the id of a fact on the card>"}, which keeps that fact as it is, at that place; or {"text", "from", "who"}, a new one, with "replaces": "<id>" when it updates a fact on the card. A fact on the card that you neither keep nor replace comes off, unless ${who} said it: that one stays, after yours, until you name its id in \`noLonger\` because it is no longer true.`,
     R.first,
     R.then,
     R.notEvent,

@@ -366,7 +366,7 @@ export function dreamTool(server: McpServer, args: Record<string, unknown>): Too
         const out = dreams.applyCards({ people: args["people"], confided: args["confided"] }, { run, session, ...(card.length > 0 ? { card } : {}) });
         server["emit"]("mcp.dream", undefined, { phase: "cards", people: out.people, facts: out.facts, best: out.best, refused: out.refused.length, ...(card.length > 0 ? { full: "written", off: out.off.length } : {}) });
         return server["result"](
-          { phase, people: out.people, facts: out.facts, best: out.best, ...(card.length > 0 ? { off: out.off.length } : {}), ...(out.refused.length === 0 ? {} : { refused: out.refused.slice(0, 30) }), said: out.on ? "Recorded. That is all tonight." : "Person cards are switched off; nothing was written." },
+          { phase, people: out.people, facts: out.facts, best: out.best, ...(card.length > 0 ? { off: out.off.length, ...(out.stayed.length === 0 ? {} : { stayed: out.stayed.length, stayedWhy: "said by the owner and not named in noLonger: left on the card, after your order" }) } : {}), ...(out.refused.length === 0 ? {} : { refused: out.refused.slice(0, 30) }), said: out.on ? "Recorded. That is all tonight." : "Person cards are switched off; nothing was written." },
           !out.on,
         );
       }

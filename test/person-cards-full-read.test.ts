@@ -330,12 +330,12 @@ describe("who is read in full, and when", () => {
       card: (read) => ({ people: [{ id, kind: "person", facts: [{ text: "Plays the tuba in the harbour band.", from: [tuba], who: false }, { text: "Lives on a houseboat on the east canal.", from: [opened(read, "houseboat")] }, { keep: "mem_nothing" }] }] }),
     }));
     expect(again.full.map((x) => x.id)).toEqual([pell]);
-    // The card as it stood was shown with the memories, and the fact not kept came off.
+    // The card as it stood was shown with the memories. The fact not kept is in Tove's own words: it stays, after the writer's.
     expect((again.full[0] as Read).write).toContain(`- ${flour} | `);
-    expect((again.full[0] as Read).done["off"]).toBe(1);
+    expect((again.full[0] as Read).done).toMatchObject({ off: 0, stayed: 1 });
     expect((again.full[0] as Read).done["refused"]).toEqual([`${pell}: keep mem_nothing: not a fact on this card`]);
-    expect(card(pell)).toEqual(["Plays the tuba in the harbour band.", "Lives on a houseboat on the east canal."]);
-    using((c) => expect(c.store.row(flour)?.archived).toBe(1));
+    expect(card(pell)).toEqual(["Plays the tuba in the harbour band.", "Lives on a houseboat on the east canal.", "Brings rye flour to the quay."]);
+    using((c) => expect(c.store.row(flour)?.archived).toBe(0));
     // Taken back: the first read's card, exactly.
     const now = record(pell);
     expect((await console_(["dream", "--undo-cards"])).code).toBe(0);
@@ -345,7 +345,40 @@ describe("who is read in full, and when", () => {
     expect(back.readOf).toBe(8);
     expect(back.readAt).toBeLessThan(now.readAt as number);
     expect(card(pell)).toEqual(["Brings rye flour to the quay."]);
-    using((c) => expect(now.facts.every((id) => c.store.row(id)?.archived === 1)).toBe(true));
+    using((c) => expect(now.facts.filter((id) => id !== flour).every((id) => c.store.row(id)?.archived === 1)).toBe(true));
+  });
+
+  test("left out of a full read, what Tove said stays on the card unless it is named as no longer true; what the counterpart said or worked out comes off", async () => {
+    using((c) => setCardsWriting(c.store, "on"));
+    const pell = await known("Pell", 6);
+    const loom = await remember("Pell weaves on a floor loom her grandmother left her.");
+    const boat = await remember("Pell lives on a houseboat on the east canal.");
+    const mine = await remember("Pell seemed glad of the company at the quay, and stayed to talk about the tides.", { saidBy: "self" });
+    const first = await night((id) => ({
+      open: (skim) => [lineOf(skim, "floor loom"), lineOf(skim, "houseboat"), lineOf(skim, "glad of the company")],
+      card: () => ({ people: [{ id, kind: "person", facts: [{ text: "Weaves on a floor loom her grandmother left her.", from: [loom] }, { text: "Lives on a houseboat on the east canal.", from: [boat] }, { text: "Likes to stay and talk about the tides.", from: [mine] }] }] }),
+    }));
+    expect(first.full.map((x) => x.id)).toEqual([pell]);
+    const before = record(pell);
+    const [weaves, lives, talks] = before.facts as [string, string, string];
+    using((c) => expect([weaves, lives, talks].map((id) => c.store.row(id)?.said_by)).toEqual(["owner", "owner", "self"]));
+    nextDay();
+    const flat_ = await remember("Pell has sold the houseboat and moved into a flat above the chandlery.");
+    await remember("Pell came to the quay for candle wax and a word about the regatta.");
+    await remember("Pell came to the quay again for lamp oil before the dark evenings.");
+    // The writer keeps nothing: one new fact, and the houseboat named as no longer true.
+    const again = await night((id) => ({
+      open: (skim) => [lineOf(skim, "chandlery")],
+      card: () => ({ people: [{ id, kind: "person", noLonger: [lives], facts: [{ text: "Lives in a flat above the chandlery.", from: [flat_] }] }] }),
+    }));
+    expect((again.full[0] as Read).done).toMatchObject({ facts: 1, off: 2, stayed: 1 });
+    // What she said and nobody called untrue is still there, after the writer's order.
+    expect(card(pell)).toEqual(["Lives in a flat above the chandlery.", "Weaves on a floor loom her grandmother left her."]);
+    expect(record(pell).ordered?.at(-1)).toBe(weaves);
+    using((c) => expect([weaves, lives, talks].map((id) => c.store.row(id)?.archived)).toEqual([0, 1, 1]));
+    expect((await console_(["dream", "--undo-cards"])).code).toBe(0);
+    expect(card(pell)).toEqual(["Weaves on a floor loom her grandmother left her.", "Lives on a houseboat on the east canal.", "Likes to stay and talk about the tides."]);
+    expect(record(pell).ordered).toEqual(before.ordered as string[]);
   });
 
   test("a read that dies leaves the card and the night as they were, and she is read another night, after the others", async () => {
@@ -505,11 +538,11 @@ describe("counterparts dream --card", () => {
       card: (read) => ({ people: [{ id: wen, kind: "person", facts: [{ text: "Allergic to walnuts.", from: [opened(read, "walnuts")] }, { text: MATTERS[0].fact, from: [opened(read, "sister and godmother")], who: true }, { text: "My favourite person on the quay.", from: [opened(read, "walnuts")] }] }] }),
     }), null);
     const second = await console_(["dream", "--card", wen], seat2);
-    expect(second.said).toContain("1 on, 1 off, 1 kept.");
-    expect(second.said).toContain(`  - ${MATTERS[2].fact}`);
+    // The cello, in Tove's own words and left out, stays; the console says so.
+    expect(second.said).toContain("1 on, 0 off, 2 kept (1 of them in your own words, which the read left out and which stay).");
     expect(second.said).toMatch(/Refused \(1\): 1 × say whose/u);
     // Who she is still comes first, wherever the writer put it.
-    expect(card(wen)).toEqual([MATTERS[0].fact, "Allergic to walnuts."]);
+    expect(card(wen)).toEqual([MATTERS[0].fact, "Allergic to walnuts.", MATTERS[2].fact]);
     expect((await console_(["dream", "--undo-cards"])).code).toBe(0);
     expect(card(wen)).toEqual([MATTERS[0].fact, MATTERS[2].fact]);
     expect((await console_(["dream", "--undo-cards", run])).code).toBe(0);

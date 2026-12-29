@@ -93,7 +93,7 @@ export async function cardReadCommand(input: CardReadCommandInput): Promise<numb
       return EXIT.failed;
     }
     const text = (id: string): string => (after.store.row(id)?.body ?? "").replace(/\s+/gu, " ").trim() || id;
-    io.out(`${person.name}'s card${did.full ? ", read in full" : ""}: ${String(did.on.length)} on, ${String(did.off.length)} off, ${String(did.kept)} kept.`);
+    io.out(`${person.name}'s card${did.full ? ", read in full" : ""}: ${String(did.on.length)} on, ${String(did.off.length)} off, ${String(did.kept)} kept${did.stayed === 0 ? "" : ` (${String(did.stayed)} of them in your own words, which the read left out and which stay)`}.`);
     for (const id of did.on) io.out(`  + ${text(id)}`);
     for (const id of did.off) io.out(`  - ${text(id)}`);
     if (did.refused > 0) io.out(`  Refused (${String(did.refused)}): ${did.why}`);

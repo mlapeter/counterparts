@@ -1762,9 +1762,11 @@ older builds).
 only what is told afterwards. "Told since" for the re-read is counted by `created_at` after `readAt`.
 
 **Decisions made in the build, each lightly held.**
-- What the writer does not keep comes off like `noLonger`, with no sureness check: leaving a fact out is not
-  replacing it with a guess. A `replaces`, or a new who-they-are fact, that is less sure than what it would replace is
-  refused as before, and then the old fact is kept.
+- What the writer does not keep comes off, when the counterpart said it or worked it out. A fact in the owner's
+  words stays on the card, after the writer's order, unless the answer keeps it, replaces it with one as sure, or
+  names it (or its source) in `noLonger` as no longer true (owner's ruling, 2026-12-29: leaving a fact out is not
+  saying it is untrue). The reply and `dream --card` say how many stayed. A `replaces`, or a new who-they-are fact,
+  that is less sure than what it would replace is refused as before, and then the old fact is kept.
 - An answer that takes and keeps nothing leaves the facts as they were and does not count as a read: an empty or
   wholly refused answer should not empty a card. The rest of that answer (kind, relation, an ending) still stands.
 - A full read chooses all three best memories at once; the one-change-a-night rule is the ordinary ask's.
