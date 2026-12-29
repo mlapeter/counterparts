@@ -1613,7 +1613,7 @@ right more often, so it needs a plain verb about this person, and never comes fr
 - **Still not written from a confidence.** A best guess at the line isn't enough there: a fact in new words has lost "don't tell Pell".
 - **At a start, someone the owner asked not to hear about is left out**, since nobody has named them there.
 - **Fewer, better facts.** The night is asked for what one would want to know before talking with the person, not whatever is true of them.
-- **Whose turn it is:** the owner rests a night after being read; someone judged not to need a card is asked about again after forty new
+- **Whose turn it is:** the owner rests a night after being read; someone judged not to need a card is asked about again after twenty new
   memories, not ten. Two people never asked about go before each one asked again, and one person gets at most three facts a night,
   or whoever is spoken of most would take every place.
 - **Who they are, first.** A card of true details can still leave out who the person is, so the first fact says that, is marked (`who`), and is

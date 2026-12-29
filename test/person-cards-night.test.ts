@@ -833,7 +833,7 @@ describe("who gets a card", () => {
     const n = await night(() => ({ people: [{ id: wen, kind: "person", relation: "partner", relationFrom: [says], facts: [{ text: "Tove's wife, who swims across the harbour.", from: [says], who: true }], best: [both] }, { id: pell, kind: "person", best: [both, work, says] }] }));
     expect(n.read).toContain(`- ${work} |`);
     const asked = JSON.stringify(n.asks.at(-1));
-    for (const words of ["If they're family or a partner, say that first.", "Say what sets them apart from others in the same group.", "someone invented or simulated for a test or a story"]) expect(asked).toContain(words);
+    for (const words of ["If they're family or a partner, say that first.", "Say what sets them apart from others in the same group.", "An AI that someone really talks or writes with counts as much as a person does", "a character made up for a test or a story"]) expect(asked).toContain(words);
     const hers = n.read.slice(n.read.indexOf(`(id: ${wen})`)).split("\n## ")[0] as string;
     expect(hers.split("number ").length).toBeLessThan(40);
     expect(hers.slice(hers.indexOf("Memories, whole")).split("\n")[1]).toContain(says);
@@ -874,6 +874,31 @@ describe("who gets a card", () => {
     // Nor after a dozen more.
     for (const t of ["parrots", "sails", "ropes", "maps", "gulls", "storms", "lamps", "anchors", "charts", "barrels", "flags", "bells"]) await remember(`Captain Brill has trouble with ${t} in the new chapter.`);
     expect((await night(() => ({ people: [] }))).read).not.toContain(hero);
+    // A "no" may have been wrong: at twenty since it, one of these days, again. The parrot and the twelve make thirteen.
+    for (const t of ["compasses", "pumps", "biscuits", "rudders", "cannons", "hammocks"]) await remember(`Captain Brill has trouble with ${t} in the new chapter.`);
+    expect((await night(() => ({ people: [] }))).read).not.toContain(hero);
+    await remember("Captain Brill has trouble with whistles in the new chapter.");
+    expect((await night(() => ({ people: [] }))).read).toContain(hero);
+  });
+
+  test("a \"no\" that an older build left, with no date of asking, is asked about again too", async () => {
+    switchOn();
+    const quill = person("Quill");
+    await remember("Quill draws maps of invented towns.");
+    await remember("Quill sent a map of a town of bridges.");
+    await night(() => ({ people: [{ id: quill, kind: "no" }] }));
+    using((c) => {
+      const { askedAt: _askedAt, ...old } = cardRecord(c.store, quill);
+      c.store.setMeta(`person.card.${quill}`, JSON.stringify(old));
+    });
+    nextDay();
+    const towns = ["Aldmoor", "Brineth", "Corvane", "Dunlow", "Estrel", "Farrowby", "Gildmere", "Hollin", "Istrane", "Jarrow", "Kelm", "Lorrick", "Marrow", "Nettle", "Orrin", "Pellam", "Quarrel", "Rushmere", "Saltby"];
+    for (const t of towns) await remember(`Quill drew the harbour of ${t} on a long evening.`);
+    expect((await night(() => ({ people: [] }))).read).not.toContain(quill);
+    await remember("Quill drew the harbour of Tarnwick on a long evening.");
+    const n = await night(() => one(quill, { kind: "ai", facts: [] }));
+    expect(n.read).toContain(quill);
+    expect(using((c) => cardRecord(c.store, quill).who)).toBe("ai");
   });
   test("someone in the counterpart's own life gets a card, and isn't called the owner's family", async () => {
     switchOn();

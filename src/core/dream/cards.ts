@@ -97,7 +97,7 @@ export const CARDS_TUNABLES = {
   /** Nobody with fewer memories than this is asked about. */
   MIN_MEMORIES: 2,
   /** Someone judged not to have a card is asked about again after this many memories told since. */
-  ASK_AGAIN: 40,
+  ASK_AGAIN: 20,
   /** The owner, whom something is told of every day, is asked about every other night. */
   OWNER_REST_MS: 36 * 3_600_000,
   RECENT_DAYS: 7,
@@ -1041,7 +1041,7 @@ export function cardsPrompt(input: { readonly session: string; readonly ownerNam
     `1. Call the dream tool with phase "cards" and session: ${input.session}. It shows a few people, with memories of them you may not have read before.`,
     `2. Call the dream tool once more with phase "cards", session: ${input.session}, and your answer:`,
     '   - `people`: one entry for each person: {"id", "kind", "relation", "relationFrom", "facts", "best", "noLonger", "ended", "endedFrom", "leaveOut"}.',
-    `     - \`kind\`: "person" or "ai" for a real person or AI that ${who} or you actually know or deal with. "no" for anyone else: someone invented or simulated for a test or a story, an author, a historical or famous person, yourself. If you aren't sure, "no". For a "no", leave the rest out.`,
+    `     - \`kind\`: "person" or "ai" for a real person or AI that ${who} or you actually know or deal with. An AI that someone really talks or writes with counts as much as a person does: "ai", never "no". "no" for anyone else: a character made up for a test or a story, an author, a historical or famous person, yourself. If you aren't sure, "no". For a "no", leave the rest out.`,
     `       Your own life counts as much as ${who}'s: if your memories treat someone as family, a friend or anyone else in your life, they are real to this card. Judge "invented" by how the memories themselves speak of someone: as part of a life being lived, or as part of a story, a game or a test that is being talked about.`,
     `     - \`relation\` (not for ${who}): who they are to ${who}, only if a memory says so, with that memory's id in \`relationFrom\`. One of: ${RELATIONS.join(", ")}. Never guess it: leave it out if nobody said it. Someone else's son is not ${who}'s child, nor is "my daughter's teacher". "none" takes a relation off that isn't so any more.`,
     `     - \`ended\`: "died" if they have died, "over" if it has ended between them and ${who} (a break-up, a divorce, no contact any more), with the memories that tell it in \`endedFrom\`: said of this person themself, not only in a memory that names them too. Under MAY HAVE it is asked: "no" if what is quoted there plainly tells of no such thing, or is about somebody else (someone else's loss, a stranger in a letter or a diary, a question of what would happen if); and "no" too where the card already says so and it has turned out not to be so, or they are together again. If you aren't sure, leave it out. A row, or something said in anger, is not an ending. After a break-up or a divorce give \`relation\` "former-partner" too.`,
