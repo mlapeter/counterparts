@@ -9,46 +9,57 @@ and where you left off. What matters sticks and the rest fades unless it comes u
 After the first few sessions, each one opens with a short note Claude wrote itself, so you
 stop re-explaining your projects.
 
+Unlike CLAUDE.md or Claude Code's auto memory, you don't maintain it. Claude writes it,
+it is searched by meaning as you talk, it fades when unused, and what it knows about you
+follows you into every folder.
+
 ```
 npm install -g counterparts@latest
 counterparts
 ```
 
-- **It's yours.** One SQLite file under `~/.counterparts`. No account, no API keys, no
-  server of ours. Read it, search it, export it or delete it.
-- **Nothing new leaves your machine.** Memories reach the model only as context inside the
-  Claude Code session you're already running. [The details](#what-leaves-your-machine).
+- **It's yours.** One SQLite file under `~/.counterparts`. No account and no API keys.
+  Read it, search it, export it or delete it.
+- **It never goes to us.** Memories reach the model only as context inside the Claude Code
+  session you're already running. [The details](#what-leaves-your-machine).
+- **What setup touches.** It adds hooks to `~/.claude/settings.json`, backed up first, and
+  registers a local MCP server with Claude Code. `counterparts uninstall` takes both out
+  and keeps your memory unless you say otherwise.
+- **What it costs.** The opening note is capped at about 9 KB (roughly 2,000 tokens), a
+  prompt gets a few lines when something related comes up, and the nightly tidy-up is one
+  background Claude Code run on your own plan. [You can turn that off](#what-it-does).
 - **It works with** Claude Code on macOS, Linux and Windows, Claude Desktop on macOS, and
   OpenAI's Codex (new). [Other hosts](#install).
 - **Source-available and free to use**, at home or at work.
   [The licence in short](#license-and-contributing).
 
-![The dashboard's home page, on a made-up demo memory](https://raw.githubusercontent.com/mlapeter/counterparts/master/docs/images/dashboard-home.png)
+![Every memory, searchable, in the dashboard](https://raw.githubusercontent.com/mlapeter/counterparts/master/docs/images/dashboard-memories.png)
 
 *The dashboard, on a made-up demo memory. `counterparts dashboard` opens yours, on
 127.0.0.1 only.*
 
 ## What a session starts with
 
-Claude wakes up with a note like this one, which it wrote
-and keeps up itself. (A shortened, made-up example.)
+Claude wakes up with a note like this one, which it wrote and keeps up itself. "I" is
+Claude. (A shortened, made-up example.)
 
 ```
 Counterparts memory, day 30 · 146 memories.
 
 Who I am:
-  I measure a tool by how much hand correction it still needs, and I say the
-  number out loud. When somebody names a day without a date, I ask which one.
+  I work with Sam on the billing service. Sam wants the failing test before the
+  fix, and small commits. I check a migration on a copy before I call it safe.
 
 Where this folder stands:
-  Handoff, yesterday 17:40: the pilot rota went up with two hand edits, down
-  from eleven. Next: the reverse migration, rehearsed on a copy first.
+  Handoff, yesterday 17:40: the invoice rounding fix is merged. The retry queue
+  still drops jobs on deploy; I suspect the shutdown hook. Next: reproduce it
+  with the worker killed mid-batch.
 
 Coming up:
-  Friday · print the rota for the corridor noticeboard
+  Friday · Sam demos the new invoices to finance
 
 Still open:
-  Skill mix is the missing model. Waiting on Rosalind's answer.
+  Whether to keep the old CSV export. Waiting on Sam's answer.
 ```
 
 As you talk, related memories come up quietly beside your prompt, and Claude can look
@@ -60,16 +71,13 @@ things up or save something new with its memory tools.
   what it learned, in its own words. Notes, not transcripts.
 - **It forgets on purpose.** Memories fade unless they come up again. What matters
   sticks; the rest lets go.
-- **It knows who it has been.** Every session opens with a short note it wrote itself:
-  who it is, where the work stands, what's coming up.
 - **It keeps a journal.** Each session becomes a chapter in a first-person account of
   your time together.
 - **It changes its mind slowly.** What it believes about you shifts only under real
   evidence, and it keeps the history of what it used to think.
-- **Things come to mind.** As you talk, related memories surface, the way one thing
-  reminds you of another.
 - **It tidies up overnight.** Once a day, the first session starts a background run that
-  fades, merges and sorts what's there. You can set it to ask first, or turn it off.
+  fades, merges and sorts what's there (a separate `claude -p` run, on your plan).
+  `counterparts dream --setting ask` makes it ask first, and `off` turns it off.
 - **It reaches every folder.** What it knows about you goes everywhere; notes about a
   project's work show up in that project. The first session in a new folder asks whether
   you want memory there.
@@ -93,9 +101,10 @@ is the one Claude Code's hooks and memory tools are wired to.
 
 The first run asks two things, and you can skip either: your name, and whether to connect
 Claude Code. Connecting adds hooks to `~/.claude/settings.json` (it backs the file up
-first), registers the memory tools, and adds one `deniedMcpServers` entry there so the
-hosted Counterparts Online connector never loads into Claude Code as a second memory. Hooks
-and settings from other tools are left alone. Then restart Claude Code and check it:
+first) and registers the memory tools. It also adds one `deniedMcpServers` entry there:
+if you ever use our separate hosted service from claude.ai, this keeps its connector from
+loading into Claude Code as a second memory. Hooks and settings from other tools are left
+alone. Then restart Claude Code and check it:
 
 ```
 counterparts doctor
@@ -112,7 +121,8 @@ Other ways in:
 - **Claude Desktop on macOS:** `counterparts install --host claude-desktop`, then set the
   counterparts tools to **Always allow** in Claude Desktop, so a chat can wake on its own.
 - **Codex (new):** `counterparts connect --host codex`, then approve the hooks in Codex's
-  `/hooks`. Codex reads the memory as itself, and runs no overnight tidy-up.
+  `/hooks`. Codex shares the memory but writes in its own voice, and runs no overnight
+  tidy-up.
 - **VS Code and other apps that run local MCP servers:** add `counterparts-mcp` as a stdio
   server.
 - **Windows:** install with npm, from PowerShell, cmd or Git Bash. Windows is new: tell us
@@ -132,10 +142,10 @@ The full walkthrough, with what differs on Windows and for each host, is in
   itself.
 - **Delete it.** `counterparts remove` deletes one memory for good, and
   `counterparts uninstall` can delete all of it.
-- **Conversation text isn't kept.** The text of a conversation is held only until it's
-  written up: it is deleted 3 days after that and the session's end, or about two weeks
-  after the conversation goes quiet, whichever comes first, the next time Counterparts
-  runs. If transcript search is on, a copy for searching stays as long as Claude Code keeps
+- **Conversation text is deleted once it's written up.** Counterparts holds the text of a
+  conversation only to write it up. It deletes it 3 days after it's written up and the
+  session has ended, or about two weeks after the conversation goes quiet if that comes
+  first. If transcript search is on, a copy for searching stays as long as Claude Code keeps
   its own transcript. Neither is ever in a backup.
 - **Secrets are stripped before anything is kept**: API keys, tokens, private keys,
   passwords, door and backup codes, payment card numbers and US Social Security numbers,
@@ -196,7 +206,7 @@ counterparts export --out <dir>                         # an encrypted copy of e
 counterparts --help             # the rest
 ```
 
-![Every memory, searchable, in the dashboard](https://raw.githubusercontent.com/mlapeter/counterparts/master/docs/images/dashboard-memories.png)
+![The dashboard's home page](https://raw.githubusercontent.com/mlapeter/counterparts/master/docs/images/dashboard-home.png)
 
 ## How it works
 
@@ -238,8 +248,8 @@ your cat. Exact words are strongest, and a short memory matches better than one 
 names and details. A session that ends before it's written up is written up by the next
 session in that project.
 
-If you installed the Claude Code plugin or the sidebar before 0.4.10, update: that version
-fixes a [security problem](https://github.com/mlapeter/counterparts/security/advisories/GHSA-7r8m-p5j4-rhfm)
+If you installed the Claude Code plugin, or its sidebar add-on, before 0.4.10, update: that
+version fixes a [security problem](https://github.com/mlapeter/counterparts/security/advisories/GHSA-7r8m-p5j4-rhfm)
 when Cursor or Grok Build is used on the same computer.
 
 ## Where it's going
