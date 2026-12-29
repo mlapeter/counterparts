@@ -206,24 +206,56 @@ describe("the writer names a person beside a memory", () => {
     expect(none[PEOPLE_FIELD]).toBeUndefined();
   });
 
-  test("a card the owner removed is not born again by naming it", async () => {
-    await remember("fernwick wrote about the weir.", ["fernwick"]);
-    await remember("fernwick wrote again about the sluice.");
-    const card = cardNamed("fernwick");
-    using((c) => ownerRemoval(c.store, { targetId: card?.id as string, actor: "owner", reason: "no card", requestedAt: 0 }));
-    const said = await remember("fernwick sent a third letter.", ["fernwick"]);
-    expect(typeof said["id"]).toBe("string");
-    expect(said[PEOPLE_FIELD]).toEqual([{ name: "fernwick", refused: "removed-by-owner" }]);
+  test("naming a removed person again starts a fresh record, from new memories only", async () => {
+    const first = idOf(await remember("fernwick wrote about the weir.", ["fernwick"]));
+    const byWord = idOf(await remember("fernwick wrote again about the sluice."));
+    const byField = idOf(await remember("They sent a sketch of the lock gates.", ["fernwick"]));
+    // Somebody else, in a memory the removed card had linked.
+    const shared = idOf(await remember("fernwick and Orlaith walked the towpath."));
+    const never = idOf(await remember("Orlaith keeps the lower sluice."));
+    const old = cardNamed("fernwick");
+    for (const id of [first, byWord, byField, shared]) expect(linked(id, old?.id as string)).toBe(true);
+    using((c) => ownerRemoval(c.store, { targetId: old?.id as string, actor: "owner", reason: "no card", requestedAt: 0 }));
     expect(cardNamed("fernwick")).toBeNull();
-    expect(links(idOf(said))).toEqual([]);
+
+    const said = await remember("fernwick sent a third letter.", ["fernwick"]);
+    const fresh = cardNamed("fernwick");
+    expect(said[PEOPLE_FIELD]).toEqual([{ name: "fernwick", record: "new" }]);
+    expect(fresh?.id).not.toBe(old?.id as string);
+    expect(linked(idOf(said), fresh?.id as string)).toBe(true);
+    for (const id of [first, byWord, byField, shared]) expect(links(id)).toEqual([]);
+
+    // A different person who shares one of those memories is named freely; the shared memory stays detached.
+    const other = await remember("Orlaith rang about the flood boards.", ["Orlaith"]);
+    const orlaith = cardNamed("Orlaith");
+    expect(other[PEOPLE_FIELD]).toEqual([{ name: "Orlaith", record: "new" }]);
+    expect(linked(idOf(other), orlaith?.id as string)).toBe(true);
+    expect(linked(never, orlaith?.id as string)).toBe(true);
+    expect(links(shared)).toEqual([]);
+
+    // Nor does the night re-attach them: the tags phase and the births pass leave the old ones detached.
+    nextDay();
+    using((c) => c.schemas.birthsFromNames(c.store.livedDay()));
+    for (const id of [first, byWord, byField, shared]) expect(links(id)).toEqual([]);
   });
 
-  test("a removed card with a title is known whichever way the title is written", async () => {
-    await remember("I saw Dr. Larkspur about the knee.", ["Dr. Larkspur"]);
-    await remember("Then Dr. Larkspur rang with the results.");
-    const card = cardNamed("Dr. Larkspur");
-    using((c) => ownerRemoval(c.store, { targetId: card?.id as string, actor: "owner", reason: "no card", requestedAt: 0 }));
-    expect((await remember("A letter from the surgery.", ["Dr Larkspur"]))[PEOPLE_FIELD]).toEqual([{ name: "Dr Larkspur", refused: "removed-by-owner" }]);
+  test("a card and its memories both removed: a new record with only the new memory", async () => {
+    const a = idOf(await remember("thornapple wrote about the eel run.", ["thornapple"]));
+    const b = idOf(await remember("thornapple counted nine herons."));
+    const old = cardNamed("thornapple");
+    using((c) => {
+      for (const id of [old?.id as string, a, b]) ownerRemoval(c.store, { targetId: id, actor: "owner", reason: "gone", requestedAt: 0 });
+    });
+    const said = await remember("thornapple is back on the river.", ["thornapple"]);
+    const fresh = cardNamed("thornapple");
+    expect(said[PEOPLE_FIELD]).toEqual([{ name: "thornapple", record: "new" }]);
+    expect(using((c) => c.store.memoriesNaming(fresh?.id as string))).toEqual([idOf(said)]);
+  });
+
+  test("the look-back finds a title written either way", async () => {
+    const dotted = idOf(await remember("I saw Dr. Larkspur about the knee."));
+    await remember("The surgery rang with the results.", ["Dr Larkspur"]);
+    expect(linked(dotted, cardNamed("Dr Larkspur")?.id as string)).toBe(true);
   });
 
   test("a word the store says everywhere is linked only where the writer names the person", async () => {

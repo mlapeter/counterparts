@@ -2512,8 +2512,10 @@ export class Schemas {
    * holds it: that card is credited and linked, and one born of a mention
    * that is unsorted or sorted as a topic is re-filed as a person's. A place,
    * a project or the identity core is not re-filed (nor a card of any birth
-   * kind but person and entity), and a card the owner removed is not born
-   * again. A name that would link more of the store than a correspondent
+   * kind but person and entity). A card the owner removed cannot be told by
+   * its name (the tombstone keeps ids only), so naming that person again
+   * makes a fresh record, and its look-back leaves out every memory a removed
+   * card had linked (`namedTexts`). A name that would link more of the store than a correspondent
    * could (`NAMED_LOOK_BACK_*`) is born `namedOnly`: it links only the
    * memories that name the person in `people`, and never by its word.
    */
@@ -2569,26 +2571,16 @@ export class Schemas {
       exact = this.exact.has(id);
       namedOnly = this.namedOnly.has(id);
     } else {
-      // What the tally reads: live, lived, not removed, no card facts.
-      const texts = this.talliedTexts();
+      // What the tally reads, less the memories a removed card had linked (`namedTexts`).
+      const texts = this.namedTexts();
       exact = /\p{Lu}/u.test(name) && readsAsWord(texts, name, TUNABLES.BIRTH_TALLY.LOWER_CASE_SHARE);
       const re = nameRegex(name, exact ? "u" : "iu");
       // The regex only where the name's longest word is at all (it is slow over a whole store).
       const letters = longestWord(name);
-      const saying = texts
-        .filter((t) => {
-          const text = t.title === null || t.title.length === 0 ? t.body : `${t.title}\n${t.body}`;
-          return text.toLowerCase().includes(letters) && re.test(text);
-        })
-        .map((t) => t.id);
-      // A CARD THE OWNER REMOVED STAYS REMOVED, as at the tally: known by the memories it linked.
-      const mine = new Set([...saying, input.memoryId]);
-      const live = new Set(texts.map((t) => t.id));
-      const removed = this.store
-        .cardTombstoneLinks()
-        .map((ids) => ids.filter((x) => live.has(x)))
-        .some((ids) => ids.length > 0 && ids.filter((x) => mine.has(x)).length >= REMOVED_COVER * ids.length);
-      if (removed) return out(false, "removed-by-owner", null);
+      const saying = texts.filter((t) => {
+        const text = t.title === null || t.title.length === 0 ? t.body : `${t.title}\n${t.body}`;
+        return text.toLowerCase().includes(letters) && re.test(text);
+      });
       // ONE NAME CANNOT TAKE THE STORE: a name more memories say than a real
       // correspondent's would be is linked only where the writer names them.
       namedOnly = saying.length > Math.max(TUNABLES.NAMED_LOOK_BACK_FLOOR, TUNABLES.NAMED_LOOK_BACK_SHARE * texts.length);
@@ -2596,6 +2588,8 @@ export class Schemas {
       if (!birth.ok || birth.id === null) return out(false, birth.reason, birth.collidedWith[0] ?? null);
       id = birth.id;
       born = birth.born;
+      // Its look-back ran, on those memories: the night's once-only relink (`relinkUnlinked`) would read every row.
+      if (born) this.store.setMeta(`${RELINKED_PREFIX}${id}`, String(input.day));
       // Raced: another process gave the name its card first.
       refiled = !born && this.store.row(id)?.subject_kind !== "person";
       exact = this.exact.has(id);
@@ -2624,6 +2618,19 @@ export class Schemas {
       if ([rec.name ?? "", ...(rec.aliases ?? [])].some((t) => t.length > 0 && handleForm(t) === form && handleKey(t) !== handleKey(name))) out.push(id);
     }
     return out.sort();
+  }
+
+  /**
+   * WHAT A PERSON THE WRITER NAMES LOOKS BACK OVER: the tally's memories, less
+   * every memory a card the owner removed had linked (`cardTombstoneLinks`).
+   * Those were detached by the owner and stay detached, so naming a removed
+   * person again starts a record from new memories only. By ids: the
+   * tombstone keeps no name (store CONTRACT, removal).
+   */
+  private namedTexts(): ReturnType<Store["liveMemoryTexts"]> {
+    const detached = new Set(this.store.cardTombstoneLinks().flat());
+    const texts = this.talliedTexts();
+    return detached.size === 0 ? texts : texts.filter((m) => !detached.has(m.id));
   }
 
   /** The live memories the name tally reads: lived, not removed by the owner, no card facts (the store's read). */
@@ -3072,7 +3079,7 @@ export class Schemas {
       if (res.length === 0) return 0;
       const links: { memoryId: string; subjectId: string }[] = [];
       // `liveOnly` (a person the writer named): what the look-back bound counted, and no more.
-      for (const m of liveOnly ? this.talliedTexts() : this.store.memoryTexts()) {
+      for (const m of liveOnly ? this.namedTexts() : this.store.memoryTexts()) {
         const text = m.title === null || m.title.length === 0 ? m.body : `${m.title}\n${m.body}`;
         const lower = text.toLowerCase();
         if (res.some((t) => lower.includes(t.lower) && t.re.test(text))) links.push({ memoryId: m.id, subjectId: cardId });

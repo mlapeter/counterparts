@@ -112,7 +112,7 @@ export interface NamePersonInput {
 export interface NamePersonOutcome {
   name: string;
   ok: boolean;
-  reason: BirthReason | "not-a-name" | "held-as-another-kind" | "removed-by-owner" | "near-the-owners-name";
+  reason: BirthReason | "not-a-name" | "held-as-another-kind" | "near-the-owners-name";
   /** The person's card; on a refusal, the card that stood in the way, when one did. */
   id: string | null;
   born: boolean;

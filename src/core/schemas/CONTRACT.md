@@ -170,8 +170,9 @@ name/alias resolution; birth and death telemetry.
    `people` on `remember` and a `session_end` entry; lightly held): its word stands in for
    the tally's bar and for guarantee 2 (the memory is linked by the ask, not by its words),
    at most `NAMED_PEOPLE_MAX` (5) names a memory; never a second self, no secret, one card
-   a name, a card the owner removed and a word that is nobody still judge it, and a near
-   name joins the card that holds it. NOTES, "The writer names a person".
+   a name and a word that is nobody still judge it; a handle's other form joins the card
+   that holds it and any other near name is refused; and its look-back never links a memory
+   a removed card had linked. NOTES, "The writer names a person".
    **Since 2026-10-21 (wave 2 lane B) a second door, for TOPICS** (`Schemas#birthsFromTags`,
    in the same `births` phase): a tag (through its merges) on memories weighing
    `TOPIC_MIN_MEMORIES` (5; each used awake counts `TOPIC_USED_WEIGHT` more, each felt
