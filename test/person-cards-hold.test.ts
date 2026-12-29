@@ -195,10 +195,19 @@ describe("told of since a night read them", () => {
     for (const v of Object.values(got)) expect(v.start).not.toContain("Kitto");
   }, 240_000);
 
-  test("A CONFIDENCE LEAVES OUT ITSELF AND WHAT WOULD GIVE IT AWAY, and the rest of the card shows, with nothing said of it", async () => {
+  test("A CONFIDENCE LEAVES OUT ITSELF AND WHAT WOULD GIVE IT AWAY: named, the rest of the card shows, with nothing said of it; the start waits for a night", async () => {
+    // The card is from weeks ago: a request to keep something quiet is about what was told today.
+    const weeksAgo = (): void => w.sql("update memories set created_at = created_at - 1209600000, updated_at = updated_at - 1209600000, learned_on = date(learned_on, '-14 days') where type = 'memory'");
     const got = await each({
       "alone": () => remember("Between us, and don't tell anyone: Kitto failed the harbour exam."),
       "beside small news": async () => [await remember("Between us, and don't tell anyone: Kitto failed the harbour exam."), await remember("Kitto mended the ferry bell.")],
+      "words of no list": () => remember("Don't tell anyone yet: we had to let Kitto go last night."),
+      "and openly, that he slipped away": async () => [await remember("Between us, and don't tell anyone: Kitto failed the harbour exam."), await remember("Kitto slipped away in the night, after the exam.")],
+      "openly, then a request about today": async () => {
+        weeksAgo();
+        await remember("Kitto slipped away in the night.");
+        await remember("Please don't repeat what I told you today.");
+      },
       "news that hints at it": async (kitto) => {
         const told = await remember("Don't tell anyone, but Kitto is leaving the harbour school in June to join a circus.");
         await night(only(kitto, { changes: [{ id: told, says: "nothing" }] }));
@@ -216,18 +225,18 @@ describe("told of since a night read them", () => {
     });
     const bare = "- Kitto: Plays loud brass at dusk. Lived aboard a barge.";
     expect(got["alone"]?.named).toBe(`${CARDS_NAMED_HEADER}\n${bare}`);
-    expect(got["alone"]?.start).toContain("Kitto: Plays loud brass");
+    expect(got["words of no list"]?.named).toBe(`${CARDS_NAMED_HEADER}\n${bare}`);
+    // OPENLY TOLD, and it may hint at the confidence: the line, never the card as if nothing had been said.
+    for (const k of ["and openly, that he slipped away", "openly, then a request about today", "news that hints at it"]) expect([k, got[k]?.named]).toEqual([k, `${CARDS_NAMED_HEADER}\n- ${LINE}`]);
+    // Asked of him by name, it may mean anything on the card: nothing of it shows, and nothing is said.
+    expect(got["news it was asked of after"]?.named).toBe("");
+    for (const [k, v] of Object.entries(got)) if (k !== "a night said it changes something") expect([k, v.start.includes("Kitto")]).toEqual([k, false]);
     expect(got["beside small news"]?.named).toContain("Kitto mended the ferry bell.");
-    expect(got["news that hints at it"]?.named).toBe(`${CARDS_NAMED_HEADER}\n${bare}`);
-    expect(got["news it was asked of after"]?.named).not.toMatch(/operation|knee|Friday/u);
     expect(got["of a fact on the card"]?.named).toBe(`${CARDS_NAMED_HEADER}\n- Kitto: Lived aboard a barge.`);
-    // At the start too, where a confidence used to keep him out whole.
-    expect(got["of a fact on the card"]?.start).not.toContain("loud brass");
-    expect(got["of a fact on the card"]?.start).toContain("Kitto: Lived aboard a barge");
     expect(got["the fact itself, asked after"]).toEqual({ named: expect.not.stringMatching(/loud brass|barge/u), start: expect.not.stringMatching(/loud brass|barge/u) });
     expect(got["a night said it changes something"]?.named).toBe(`${CARDS_NAMED_HEADER}\n- Kitto: Plays loud brass at dusk.`);
     expect(got["a night said it changes something"]?.start).toContain("Kitto: Plays loud brass");
-    for (const [k, v] of Object.entries(got)) expect([k, /exam|failed|circus|sold|giving up|may not be current|confidence|don't tell/u.test(v.named + v.start)]).toEqual([k, false]);
+    for (const [k, v] of Object.entries(got)) expect([k, /exam|failed|circus|sold|giving up|let Kitto go|slipped|operation|confidence|don't tell/u.test(v.named + v.start)]).toEqual([k, false]);
   }, 240_000);
 
   test("corrected the same day: only what stands is news, and it is shown; a night that reads it is enough", async () => {
@@ -410,12 +419,13 @@ describe("what a night can't write from", () => {
   /** One whose words may tell of a loss: it holds until a night has answered. */
   const GRAVE = "Don't tell anyone, but Kitto's heart stopped on the ferry.";
 
-  for (const [says, there] of [["nothing", true], ["something", true], [null, true], ["lost", false], ["unclear", false]] as const) {
-    test(`told in confidence, and the night says ${says ?? "nothing at all of it"}: ${there ? "the card shows" : "held"}`, async () => {
+  for (const [says, there, shows] of [["nothing", true, true], ["something", true, true], [null, false, true], ["lost", false, false], ["unclear", false, false]] as const) {
+    test(`told in confidence, and the night says ${says ?? "nothing at all of it"}: ${there ? "at the start" : "off the start"}, and named ${shows ? "the card" : "the line"}`, async () => {
       const { kitto } = await family();
       const told = await remember(SECRET);
       const at = (): [boolean, string] => [start().includes("Kitto:"), say("Has Kitto eaten?")];
-      expect(at()).toEqual([true, expect.stringContaining("barge")]);
+      expect(at()).toEqual([false, expect.stringContaining("barge")]);
+      expect(await cli()).toContain(told);
       const asked = await night(only(kitto, says === null ? {} : { changes: [{ id: told, says }] }));
       expect(asked.refused).toEqual([]);
       expect(asked.read).toContain("DOES IT CHANGE THIS CARD?");
@@ -424,7 +434,8 @@ describe("what a night can't write from", () => {
       for (let i = 0; i < 2; i++) {
         const [here, named] = at();
         expect(here).toBe(there);
-        expect(named.includes(LINE)).toBe(!there);
+        expect(named.includes(LINE)).toBe(!shows);
+        expect(named.includes("barge")).toBe(shows);
         expect(named).not.toMatch(/ferryman/u);
         // Seen again another night, and not answered: nothing is released by that.
         await night(() => ({ people: [] }));

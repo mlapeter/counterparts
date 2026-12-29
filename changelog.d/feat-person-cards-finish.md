@@ -6,8 +6,9 @@
   After switching it on, someone appears once a night has read their newest and most strongly felt memories,
   usually the first night; the rest isn't waited for. Anyone who may have died, whom you may have parted
   from, or whom you asked not to be reminded of stays out of sight until a night has judged it.
-- **One thing told in confidence no longer hides a person's whole card.** It's left out, with any fact that would
-  give it away, and the rest shows. If it may be a death or a parting, the card still waits for a night.
+- **One thing told in confidence no longer hides a person's whole card.** When you name them, it's left out,
+  with any fact that would give it away, and the rest shows. They're back at the start of a chat once a night has looked at it. If it may be
+  a death or a parting, the card still waits for a night.
 - **Before going back to 0.4.13 with `named-and-start` on, run `counterparts person-cards-show named`:**
   naming someone you've told news of is slower there on a large memory.
 - **Deleting a memory that asks for something to be kept quiet names it by its id, not its title,** in a

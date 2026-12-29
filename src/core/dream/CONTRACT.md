@@ -284,8 +284,9 @@ dreamer is the model (a background agent the session launches), outside this pro
   Named, the card shows with all that was told since, whole and dated, under words that say it may change the card. When
   one of it can't be shown, or it is over `NEWS_BYTES`, one line instead and nothing else, the same for every reason:
   anything beside it for one reason only would tell which. The news passes what the card does: of an ex nothing from living together.
-  A CONFIDENCE HOLDS NOBODY (Mike, 12-28): it is left out, with what hints at it (`confidencesNow`, `confidedSince`), and nothing says so;
-  the rest of the card shows. One that may tell of a loss holds, by a wide list asked only of confidences (`mayTellOfLoss`), or when a night
+  A CONFIDENCE HOLDS NO CARD THAT IS NAMED (Mike, 12-28): it is left out, with any fact that hints at it, and nothing says so; the rest of the card
+  shows. News that hints at one (`confidencesNow`, `confidedSince`) is the line. One told since the switch keeps them off the start until a night
+  has answered for it (`Holds.toAnswer`). One that may tell of a loss holds, by a wide list asked only of confidences (`mayTellOfLoss`), or when a night
   answers `lost` or `unclear`. Of any other a night says `something` and takes off the facts it makes untrue (`noLonger`). It says whose words it is when not the owner's
   (`whoseNews`, from `said_by`), or was only inferred, as a fact on the card does; what was told as talk is the line, as is illness, trouble or a judgement
   of them on any word but the owner's or their own. With `cards.read` from older confidence rules (after an update) it is the line too, until the

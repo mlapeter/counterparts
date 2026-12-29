@@ -344,7 +344,7 @@ export function namedCards(cp: Counterpart, input: NamedCardsInput): string {
         had = true;
         const top = [...(lines.length === 0 ? [CARDS_NAMED_HEADER] : lines)].join("\n");
         const fit = newsLines(cp.store, p.id, p.name, card, news, { quiet, allow, beside, room: input.room - byteLength(`${top}\n`), facts: facts.map((x) => x.fact), memories: was === undefined ? memories : [] });
-        if (fit === null || fit.lines.length === 0) continue;
+        if (fit === null) continue;
         if (lines.length === 0) lines.push(CARDS_NAMED_HEADER);
         lines.push(...fit.lines);
         picked.push({ id: p.id, facts: fit.facts, memories: fit.memories });
@@ -388,22 +388,18 @@ function whoseNews(row: MemoryRow, names: ReadonlySet<string>, owners: Iterable<
  * under it what was told, which may change it. If not, the line and nothing else, the same whatever the reason: what
  * stood beside it for one reason and not for another would tell which. Null when not even the line fits.
  */
-function newsLines(store: Store, id: string, name: string, card: PersonCard, all: readonly News[], o: { readonly quiet: QuietPeople; readonly allow: (id: string) => boolean; readonly beside: string; readonly room: number; readonly facts: readonly CardFact[]; readonly memories: readonly CardMemory[] }): { lines: string[]; facts: string[]; memories: string[] } | null {
+function newsLines(store: Store, id: string, name: string, card: PersonCard, news: readonly News[], o: { readonly quiet: QuietPeople; readonly allow: (id: string) => boolean; readonly beside: string; readonly room: number; readonly facts: readonly CardFact[]; readonly memories: readonly CardMemory[] }): { lines: string[]; facts: string[]; memories: string[] } | null {
   const line = notCurrent(name);
   if (byteLength(line) > o.room) return null;
   const alone = { lines: [line], facts: [], memories: [] };
-  if (!all.every((n) => n.plain && n.said === null)) return alone;
+  if (!news.every((n) => n.plain && n.said === null)) return alone;
   const names = nameWords(store.row(id));
   const owners = ownerWords(store);
-  // WHAT HINTS AT A CONFIDENCE IS LEFT OUT, like the confidence itself, and nothing says so. With that gone, the card as it is.
-  const covered = confidedSince(store, id, Math.min(cardRecord(store, id).checkedAt, ...all.map((n) => (n.row.created_at ?? 0) - 1)));
+  // OPENLY TOLD, AND IT MAY HINT AT A CONFIDENCE: the line. Left out in silence, "he slipped away" beside a secret showed him as living.
+  const covered = confidedSince(store, id, Math.min(cardRecord(store, id).checkedAt, ...news.map((n) => (n.row.created_at ?? 0) - 1)));
   const held = confidencesNow(store);
   if (held === null) return alone;
-  const news = all.filter(({ row }) => !readsAsHeld(`${row.title ?? ""}\n${row.body}`) && !held.givesAway(tellingWords(row.body, names), id) && !covered([row], `${row.title ?? ""}\n${row.body}`));
-  if (news.length === 0) {
-    const own = personLines(name, o.facts, o.memories, Math.min(CARD_LIMITS.NAMED_BYTES, o.room));
-    return own ?? { lines: [], facts: [], memories: [] };
-  }
+  if (news.some(({ row }) => readsAsHeld(`${row.title ?? ""}\n${row.body}`) || held.givesAway(tellingWords(row.body, names), id) || covered([row], `${row.title ?? ""}\n${row.body}`))) return alone;
   const whose = new Map(news.map((n) => [n.id, whoseNews(n.row, names, owners)]));
   if ([...whose.values()].includes(null)) return alone;
   // One recall just said, on this same turn, is pointed at and not said twice.
