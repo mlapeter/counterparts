@@ -293,7 +293,7 @@ dreamer is the model (a background agent the session launches), outside this pro
   Shown to a night and not answered for, a thing holds still: time releases nothing. It is asked once more that night (`mention`), and first the next (`HOLD_LIMITS.AGAIN`).
   A memory corrected since is no news, what corrected it is. A night releases what it read by giving that person an entry; what it can't
   write from (a confidence that may be a loss, an unclear name, a long one) only by answering that it changes `nothing`. Whoever is
-  held is asked about first, those with a place at the start before the rest, the owner beside the five; what holds them is read before anything older.
+  held is asked about first, those with a place at the start before the rest, the owner beside the `PEOPLE` others; what holds them is read before anything older.
   ONLY WHAT WAS TOLD SINCE THE SWITCH, and the day before it (`startFrom`), holds anyone: on a store of 16,000 memories waiting for
   all of it left the start empty for weeks. And of what is older each person's four newest and four most felt (`Holds.keys`, chosen once, by the
   first night), read before anything else: a softly worded death is nearly always one of those. A death, a parting or a request from any time still hides them until a night has judged it,

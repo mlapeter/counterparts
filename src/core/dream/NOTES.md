@@ -1617,6 +1617,8 @@ Known, accepted for now, and only with `named-and-start` on:
   for such a request would hide everybody every day in a busy store.
 - A night's answer decides from then on. It is asked of every new note, on its own, whether it asks not to have this person mentioned (`mention`):
   read only for facts, a note that asks for that in half a sentence was taken for its other half. A wrong "no" still brings the card back.
+- A night asks about twelve people (`CARDS_TUNABLES.PEOPLE`, five until 2026-12-28), within the same characters read. In a simulated busy store five a night left
+  most cards held by the evening for days on end.
 - Nothing told is let go by time. Shown to a night and not answered for, a note holds as before; only an answer, or the owner, releases it. (For a while two silent nights
   released it, and brought back someone whose death had been told in confidence.) What keeps it from holding for good: the night is asked once more, the same night, for the
   `mention` it left out and for that alone (`answerAgain`), and for the next two nights (`HOLD_LIMITS.AGAIN`) it is asked before anything else. After that it takes its turn, so that
