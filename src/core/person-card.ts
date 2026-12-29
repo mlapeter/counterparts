@@ -17,7 +17,7 @@
  */
 import { CONFIDED_RULES, Confidences, HOLD_REACH_DAYS, holdAsk, soundsConfided, tellingWords } from "./confided.js";
 import { SAME_SAID_SOURCES, unsettledAmong } from "./recall/standing.js";
-import { heardFrom, intimate, looksLikeLoss, mayMean, maySayOf, maySayTurn, namesKin, namesPerson, namesStranger, pastTense, sensitive, unfair, wayOut, unsureWhose } from "./card-words.js";
+import { heardFrom, intimate, looksLikeLoss, mayMean, mayMeanIn, maySayOf, maySayTurn, namesKin, namesPerson, namesStranger, saysHe, pastTense, sensitive, unfair, wayOut, unsureWhose } from "./card-words.js";
 import type { Whom } from "./card-words.js";
 import { cardFactOf } from "./store/card-fact.js";
 import type { SaidBy, Store } from "./store/index.js";
@@ -277,14 +277,14 @@ function notYet(store: Pick<Store, "row" | "deniedIds" | "memoriesNaming">, pers
 
 /**
  * What was said in a memory that names nobody. `before`: the names of those the store linked it to, for its "he".
- * `guess`: linked to nobody, the people last named before it, who it may be about. A guess only holds, till a night has
+ * `guess`: linked to nobody, or saying "he" beside a name, the people last named before it, who it may be about. A guess only holds, till a night has
  * said (`mayGuess`): nothing is written of a death or a request on a card for having been named last.
  */
 export type Said = Told & { readonly before: string | null; readonly guess: readonly string[] };
 /** How long after a note its people may still be who "he" is: in one chat, or under the label many share, in one folder. */
 const HE_MS = 2 * 3_600_000;
-/** Oldest first, each with whom it may mean. One that names somebody means them, and nobody else. */
-export function inOrder<T extends Told>(store: Pick<Store, "list" | "row" | "subjectsOf" | "getMeta">, rows: readonly T[]): (T & Pick<Said, "before" | "guess">)[] {
+/** Oldest first, each with whom it may mean. One that names somebody means them; where it says "he" too, it may also mean whoever was named before. */
+export function inOrder<T extends Told>(store: Pick<Store, "list" | "row" | "subjectsOf" | "getMeta">, rows: readonly T[]): (T & Pick<Said, "before" | "guess"> & { readonly turn: boolean })[] {
   let people: { readonly id: string; readonly names: ReadonlySet<string> }[] | null = null;
   let own: string | null = null;
   const everyone = (): NonNullable<typeof people> => {
@@ -297,6 +297,13 @@ export function inOrder<T extends Told>(store: Pick<Store, "list" | "row" | "sub
   const named = (text: string): string[] => {
     const low = text.toLowerCase();
     return everyone().filter((p) => [...p.names].some((n) => n.length > 2 && low.includes(n)) && namesPerson(text, p.names)).map((p) => p.id);
+  };
+  // Each is asked for again by every "he" after it.
+  const whose = new Map<string, readonly string[]>();
+  const whoIn = (m: T): readonly string[] => {
+    const known = whose.get(m.id) ?? [...new Set([...named(wordsOf(m)), ...linked(m)])];
+    whose.set(m.id, known);
+    return known;
   };
   const linked = (m: T): string[] => store.subjectsOf(m.id).filter((id) => id !== own);
   const sorted = [...rows].sort((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0) || (a.id < b.id ? -1 : 1));
@@ -315,7 +322,7 @@ export function inOrder<T extends Told>(store: Pick<Store, "list" | "row" | "sub
       if (!near && (folder.length > 0 || then <= since)) break;
       const here = near && chat(m) !== null && chat(b) === chat(m);
       if (!here && (folder.length > 0 || then <= since || b.origin_scope !== m.origin_scope)) continue;
-      const who = [...new Set([...named(wordsOf(b)), ...linked(b)])];
+      const who = whoIn(b);
       if (who.length === 0) continue;
       if (here) return who;
       folder = who;
@@ -324,11 +331,12 @@ export function inOrder<T extends Told>(store: Pick<Store, "list" | "row" | "sub
   };
   return sorted.map((m, at) => {
     const text = wordsOf(m);
-    if (!maySayTurn(text)) return { ...m, before: null, guess: [] };
-    if (named(text).length > 0) return { ...m, before: null, guess: [] };
+    if (!maySayTurn(text)) return { ...m, turn: false, before: null, guess: [] };
+    const by = named(text);
     const of = linked(m);
-    if (of.length > 0) return { ...m, before: of.map((id) => [...nameWords(store.row(id))].join(" ")).join(". "), guess: [] };
-    return { ...m, before: null, guess: namesStranger(text) ? [] : guess(at) };
+    // "Odalind told me he passed away": he may be Odalind, or whoever was spoken of before. Both wait for a night.
+    if (by.length + of.length > 0) return { ...m, turn: true, before: by.length > 0 ? null : of.map((id) => [...nameWords(store.row(id))].join(" ")).join(". "), guess: saysHe(text) ? guess(at).filter((id) => !by.includes(id) && !of.includes(id)) : [] };
+    return { ...m, turn: true, before: null, guess: namesStranger(text) && !saysHe(text) ? [] : guess(at) };
   });
 }
 /** Held only by a guess: not a loss a night has read, nor one whose words were erased. */
@@ -431,16 +439,17 @@ export function quietPeople(store: CardStore, opts: { readonly atStart?: boolean
   const looked = cards.map((id) => cardRecord(store, id).checkedAt);
   const waiting = new Map<string, string[]>();
   for (const m of looked.length === 0 ? [] : inOrder(store, store.memoryTextsSince(Math.min(...looked)).filter(confidenceRow))) {
-    if (!maySayTurn(wordsOf(m))) continue;
+    if (!m.turn) continue;
     const row = store.row(m.id);
     if (row === undefined) continue;
     const fell = checks.fell(m.id);
     if (row.archived === 1 && !fell) continue;
     for (const id of store.subjectsOf(m.id)) add(id);
+    const means = mayMeanIn(wordsOf(m));
     for (const [id, p] of people) {
       if ((fell ? (row.created_at ?? 0) : Math.max(row.created_at ?? 0, row.updated_at ?? 0)) <= p.rec.checkedAt) continue;
       if (!fell && mayGuess(p.rec, m, id, { names: p.names, role: p.rec.role?.is ?? null, owners }, row.content_hash) !== null) waiting.set(id, [...(waiting.get(id) ?? []), m.id]);
-      if (!mayMean(wordsOf(m), { names: p.names, role: p.rec.role?.is ?? null, before: m.before })) continue;
+      if (!means({ names: p.names, role: p.rec.role?.is ?? null, before: m.before })) continue;
       if (!fell) p.said.push(m);
       if (lossIn(p.rec, m, { names: p.names, role: p.rec.role?.is ?? null, owners }, row.content_hash) !== null) waiting.set(id, [...(waiting.get(id) ?? []), m.id]);
     }
@@ -477,7 +486,7 @@ export function clearLoss(store: Store, personId: string, listed?: ReadonlySet<s
   if (q === undefined || (q.loss.length === 0 && (rec.over === null || rec.over.how === "no"))) return;
   // Every telling of it, a second one the record never listed too: what stands lifted is what was told, not what is told next.
   const whom = { names: q.names, role: rec.role?.is ?? null, owners: ownerWords(store) };
-  const told = inOrder(store, store.memoryTextsSince(0).filter(confidenceRow)).filter((m) => maySayTurn(wordsOf(m)) && mayMean(wordsOf(m), { ...whom, before: m.before }) && looksLikeLoss(wordsOf(m), { ...whom, before: m.before }) !== null);
+  const told = inOrder(store, store.memoryTextsSince(0).filter(confidenceRow)).filter((m) => m.turn && mayMean(wordsOf(m), { ...whom, before: m.before }) && looksLikeLoss(wordsOf(m), { ...whom, before: m.before }) !== null);
   const before = { ...(rec.over?.how === "no" ? rec.over.at : {}), ...(rec.over?.cleared ?? {}) };
   // Those that hold them only by a guess, too: not named, they hold still, and as a guess.
   const guessed = heldByGuess(rec.over) ? Object.keys(rec.over?.at ?? {}).filter((id) => !told.some((m) => m.id === id)) : [];
@@ -645,6 +654,7 @@ export class CardChecks {
   private readonly denied: ReadonlySet<string>;
   private readonly held: ReadonlySet<string>;
   private readonly verdicts = new Map<string, boolean>();
+  private words: ReturnType<typeof wordsRead> | undefined;
 
   private readonly store: Pick<Store, "row" | "getMeta" | "deniedIds" | "contradictionsOf">;
 
@@ -670,6 +680,12 @@ export class CardChecks {
     return row !== undefined && row.body !== "" && (this.denied.has(id) || (row.archived === 1 && row.superseded_by !== null));
   }
 
+  /** Do its own words say it was? What a night has read since they last changed, by these rules, isn't read again: this is asked on every message that names someone. */
+  saysSo(row: MemoryRow): boolean {
+    if (this.words === undefined) this.words = wordsRead(this.store);
+    return this.words !== null && row.type === "memory" && row.source !== "told" && confidenceRow(row) && Math.max(row.created_at ?? 0, row.updated_at ?? 0) < this.words.at ? this.words.said.has(row.id) : soundsConfided(wordsOf(row));
+  }
+
   /** Told in confidence: its own words, the night's judgement, or a memory it is the newer version of. */
   confided(id: string, read?: { readonly own: boolean; readonly later: number }): boolean {
     const known = this.verdicts.get(id);
@@ -685,7 +701,7 @@ export class CardChecks {
     let said = false;
     for (const at of seen) {
       const row = this.store.row(at);
-      if (this.held.has(at) || (row !== undefined && soundsConfided(wordsOf(row))) || this.verdicts.get(at) === true) {
+      if (this.held.has(at) || (row !== undefined && this.saysSo(row)) || this.verdicts.get(at) === true) {
         said = true;
         break;
       }
@@ -867,7 +883,8 @@ export function confidedSince(store: CardStore, personId: string, at: number, ch
   const names = personId === OWNER_CARD_ID ? new Set<string>() : nameWords(store.row(personId));
   for (const m of store.memoryTextsSince(at)) {
     if (!confidenceRow(m)) continue;
-    asked.add(m, 1);
+    const row = store.row(m.id);
+    asked.add(m, 1, row === undefined ? undefined : checks.saysSo(row));
     if (checks.confided(m.id)) since.add({ id: m.id, text: wordsOf(m), at: 1, subjects: aboutWhom(store, m.id) });
   }
   return (rows, text) => {
