@@ -1065,7 +1065,7 @@ are spelled again in `encode/words.ts`.
   the tally's own test and share). Such a card links, is credited and looks back only where the name is
   written as given, by the same `nameRegex` without its case flag; the matcher is unchanged.
 - **Known edges.** The case test is read once, at birth: a name first given when the store has not yet
-  used the word much is an ordinary card. A sentence that starts with the word ("Hollow trees…") reads
+  used the word much is an ordinary card. A sentence that starts with the word ("Ember days…") reads
   as the name. A name given in lower case cannot be told from a word at all, so `people: ["will"]` would
   link every "will"; the owner can remove the card. Recall's alias map still reads the word in a question
   in any case. A revision that mints a new memory does not carry the `named` link; its words link it as

@@ -19,7 +19,7 @@ import type { Seat } from "../src/core/counterpart.js";
 import { PEOPLE_FIELD } from "../src/core/counterpart-types.js";
 import { setCardsWriting } from "../src/core/person-card.js";
 import { readsAsWord } from "../src/core/schemas/names.js";
-import { nightTagWork } from "../src/core/schemas/index.js";
+import { nightTagWork, TUNABLES as SCHEMAS } from "../src/core/schemas/index.js";
 
 const SCOPE = "/proj/canal";
 const DAY_MS = 86_400_000;
@@ -133,6 +133,23 @@ describe("the writer names a person beside a memory", () => {
     expect(linked(idOf(await remember("They wrote back within the hour.", ["Ember"])), card?.id as string)).toBe(true);
   });
 
+  test("a faded card for such a name comes back only at the name, and still exact", async () => {
+    for (const t of ["The ember of the fire was still warm.", "One ember landed on the rug.", "We watched each ember go out."]) await remember(t);
+    await remember("Ember asked what I made of the last chapter.", ["Ember"]);
+    const first = cardNamed("Ember");
+    expect(first?.exact).toBe(true);
+    using((c) => c.store.archive(first?.id as string, SCHEMAS.FADE_REASON));
+    const word = idOf(await remember("A last ember glowed in the grate."));
+    expect(cardNamed("Ember")).toBeNull();
+    const name = idOf(await remember("I answered Ember this morning."));
+    const back = cardNamed("Ember");
+    expect(back).not.toBeNull();
+    expect(back?.id).not.toBe(first?.id as string);
+    expect(back?.exact).toBe(true);
+    expect(linked(name, back?.id as string)).toBe(true);
+    expect(linked(word, back?.id as string)).toBe(false);
+  });
+
   test("a name the store writes as a name is not exact", async () => {
     await remember("I met Corwen at the lock gates.");
     await remember("Then Corwen showed me the pump house.", ["Corwen"]);
@@ -189,13 +206,13 @@ describe("the writer names a person beside a memory", () => {
 
 describe("through session_end, and on to the person cards' night", () => {
   test("a person named on an entry is someone the cards child is asked about", async () => {
-    await remember("barkmoss answered my letter about the long dark.");
+    await remember("reedwarden answered my letter about the long dark.");
     nextDay();
     const ended = await call("session_end", {
-      memories: [{ content: "barkmoss keeps a list of every book we have both read.", saidBy: "owner", [PEOPLE_FIELD]: ["barkmoss"] }],
+      memories: [{ content: "reedwarden keeps a list of every book we have both read.", saidBy: "owner", [PEOPLE_FIELD]: ["reedwarden"] }],
     });
     expect(JSON.stringify(ended)).toContain('"record":"new"');
-    const card = cardNamed("barkmoss");
+    const card = cardNamed("reedwarden");
     expect(card?.subjectKind).toBe("person");
     using((c) => setCardsWriting(c.store, "on"));
 
@@ -217,7 +234,7 @@ describe("through session_end, and on to the person cards' night", () => {
     };
     await runNight({ open, config: { dataDir: dir, injectionBudgetBytes: 9_000 }, run: "nrn_named1", session: "s-night-1", scope: SCOPE, kind: { kind: "night" }, seat, now: () => clock });
     expect(read).toContain(card?.id as string);
-    expect(read).toContain("barkmoss");
+    expect(read).toContain("reedwarden");
     // The night's own sorting and its repair left the writer's word standing.
     expect(using((c) => c.store.row(card?.id as string)?.subject_kind)).toBe("person");
   });

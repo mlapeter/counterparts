@@ -1910,7 +1910,8 @@ export function closeReminderChain(
  * this: a deposit, a sweep, an episode ingestion. Fail-open: the memory has
  * already landed.
  *
- * A write never BIRTHS a card (2026-10-11, Group 3 part D). The title door
+ * A write's WORDS never birth a card (2026-10-11, Group 3 part D; the writer
+ * naming a person beside it does, `namePeople` below). The title door
  * that used to (`mentionFromProposal`) passed the memory's title as the name,
  * and an authored title is a sentence that never occurs verbatim in its own
  * body: 84 entity and person memories, 0 births (review 12 §3a). Cards are

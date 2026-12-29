@@ -710,7 +710,7 @@ export class Schemas {
       this.liveHolders(hit.term);
       terms.set(handleKey(hit.term), hit.term);
     }
-    for (const hit of this.faded.matchesIn(input.text)) terms.set(handleKey(hit.term), hit.term);
+    for (const hit of this.asWritten(input.text, this.faded.matchesIn(input.text))) terms.set(handleKey(hit.term), hit.term);
 
     const named = new Set<string>();
     const fading = new Set<string>();
@@ -789,7 +789,7 @@ export class Schemas {
     const out = this.settle(
       name,
       kind,
-      { name, kind, source: [name, ...aliases].join("\n"), chunkRef: input.ref, aliases, day: input.day },
+      { name, kind, source: [name, ...aliases].join("\n"), chunkRef: input.ref, aliases, day: input.day, ...(rec.exact === true ? { exact: true } : {}) },
       hashText(handleKey(name)),
       false,
     );
@@ -2504,7 +2504,7 @@ export class Schemas {
    * recorded as set by `self`), and it looks back by the linker's rule. A
    * name with a capital that the store mostly writes as a word
    * (`names.ts#readsAsWord`) is born `exact`: it links only where it is
-   * written as given, so "Hollow" does not name every "hollow". A live card
+   * written as given, so "Ember" does not name every "ember". A live card
    * holds it: that card is credited and linked, and one born of a mention
    * that is unsorted or sorted as a topic is re-filed as a person's. A place,
    * a skill, a project or the identity core is not re-filed.
@@ -2889,7 +2889,7 @@ export class Schemas {
 
   /**
    * A card that links only where its name is written as given (`exact`, the
-   * writer's "Hollow" in a store that says "a hollow tree") is not named by
+   * writer's "Ember" in a store that says "an ember") is not named by
    * the word in another case. Every other hit stands.
    */
   private asWritten<T extends { id: string; term: string }>(text: string, hits: readonly T[]): T[] {

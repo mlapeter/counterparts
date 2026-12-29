@@ -371,8 +371,8 @@ export function tallyNames(texts: readonly TalliedText[], opts: TallyOptions): N
 /**
  * THE CASE TEST, FOR ONE NAME THE WRITER GAVE (2026-12-29, `Schemas#namePerson`):
  * true when `share` or more of the memories holding it also write it in
- * another case, in prose — "Hollow" the correspondent, in a store that mostly
- * says "a hollow tree". The same test `tallyNames` drops a word by; here the
+ * another case, in prose — "Ember" the correspondent, in a store that mostly
+ * says "an ember". The same test `tallyNames` drops a word by; here the
  * name is kept on the writer's word, and the card links only where the name
  * is written as given. A name given in lower case cannot be told from a word
  * this way: it reads as a name.
