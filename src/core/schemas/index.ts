@@ -936,7 +936,10 @@ export class Schemas {
     this.birthsPerChunk.set(input.chunkRef, (this.birthsPerChunk.get(input.chunkRef) ?? 0) + 1);
     // v12: A NEW CARD LOOKS BACK — the memories already written that name it
     // are linked to it now, as a memory written after it would be at its write.
-    this.linkNamingMemories(id, input.liveOnly === true);
+    const lookedBack = this.linkNamingMemories(id, input.liveOnly === true);
+    // A person the writer named looked back over the live memories only, and it ran: the night's
+    // once-only relink (`relinkUnlinked`), which reads every row, leaves this card alone.
+    if (input.liveOnly === true && lookedBack !== null) this.store.setMeta(`${RELINKED_PREFIX}${id}`, String(input.day));
     const priorlyFaded = this.fadedNamed(name, id);
     if (priorlyFaded !== undefined) {
       this.emit("schema.birth.after-fade", id, { nameHash, priorId: priorlyFaded, day: input.day });
@@ -2588,8 +2591,6 @@ export class Schemas {
       if (!birth.ok || birth.id === null) return out(false, birth.reason, birth.collidedWith[0] ?? null);
       id = birth.id;
       born = birth.born;
-      // Its look-back ran, on those memories: the night's once-only relink (`relinkUnlinked`) would read every row.
-      if (born) this.store.setMeta(`${RELINKED_PREFIX}${id}`, String(input.day));
       // Raced: another process gave the name its card first.
       refiled = !born && this.store.row(id)?.subject_kind !== "person";
       exact = this.exact.has(id);
@@ -3036,7 +3037,10 @@ export class Schemas {
     if (cards.length === 0) return { links: 0, memories: 0 };
     const links = new Map<string, { memoryId: string; subjectId: string }[]>();
     try {
+      // As `linkNamingMemories`: a memory a removed card had linked stays detached.
+      const detached = new Set(this.store.cardTombstoneLinks().flat());
       for (const m of this.store.memoryTexts()) {
+        if (detached.has(m.id)) continue;
         const text = m.title === null || m.title.length === 0 ? m.body : `${m.title}\n${m.body}`;
         const lower = text.toLowerCase();
         for (const c of cards) {
@@ -3078,8 +3082,12 @@ export class Schemas {
         .map((t) => ({ re: nameRegex(t, this.exact.has(cardId) ? "u" : "iu"), lower: longestWord(t) }));
       if (res.length === 0) return 0;
       const links: { memoryId: string; subjectId: string }[] = [];
+      // NO LOOK-BACK RE-ATTACHES A MEMORY THE OWNER DETACHED: one a removed card had linked stays out,
+      // whoever looks (a birth, a revival after a fade, the night's relink).
+      const detached = new Set(this.store.cardTombstoneLinks().flat());
       // `liveOnly` (a person the writer named): what the look-back bound counted, and no more.
-      for (const m of liveOnly ? this.namedTexts() : this.store.memoryTexts()) {
+      for (const m of liveOnly ? this.talliedTexts() : this.store.memoryTexts()) {
+        if (detached.has(m.id)) continue;
         const text = m.title === null || m.title.length === 0 ? m.body : `${m.title}\n${m.body}`;
         const lower = text.toLowerCase();
         if (res.some((t) => lower.includes(t.lower) && t.re.test(text))) links.push({ memoryId: m.id, subjectId: cardId });

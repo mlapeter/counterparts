@@ -1089,6 +1089,12 @@ are spelled again in `encode/words.ts`.
   owner removes it again if they want it gone. A detached memory whose words are later rewritten links
   by its words again, as for any card.
 - **A named-only person is not found by name in recall questions yet.**
+- **No look-back re-attaches a detached memory**, whoever looks: a birth, a revival after a fade, the
+  twin pass's keepers, the night's relink (`linkNamingMemories`, `linkNamingMemoriesOf`). That holds for
+  the tally's cards too.
+- **A card that comes back after a fade is unsorted** (`subject_kind` null, its birth kind kept), as before
+  this door: a person the writer named is asked about by the person cards all the same (kind person),
+  and the night's kinds ask sorts it again.
 - **The look-back reads what the bound counted** (the tally's live memories), not archived rows or card
   facts, nor a removed card's memories. A card born here is marked as having looked back, so the
   night's once-only relink (which reads every row) leaves it alone.

@@ -237,6 +237,16 @@ describe("the writer names a person beside a memory", () => {
     nextDay();
     using((c) => c.schemas.birthsFromNames(c.store.livedDay()));
     for (const id of [first, byWord, byField, shared]) expect(links(id)).toEqual([]);
+
+    // Nor a fade and a revival: the card that comes back at the next mention looks back, and leaves them out.
+    using((c) => c.store.archive(fresh?.id as string, SCHEMAS.FADE_REASON));
+    const later = idOf(await remember("fernwick turned up at the lock again."));
+    const back = cardNamed("fernwick");
+    expect(back).not.toBeNull();
+    expect(back?.id).not.toBe(fresh?.id as string);
+    expect(linked(later, back?.id as string)).toBe(true);
+    expect(linked(idOf(said), back?.id as string)).toBe(true);
+    for (const id of [first, byWord, byField, shared]) expect(links(id)).toEqual([]);
   });
 
   test("a card and its memories both removed: a new record with only the new memory", async () => {
