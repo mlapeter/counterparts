@@ -450,7 +450,7 @@ describe("who is read in full, and when", () => {
       const two = seatOf(out, (id) => ({ open: (skim) => [lineOf(skim, "pottery"), lineOf(skim, "bees")], card: () => ({ people: [{ id, kind: "person", facts: [{ text: "Fires her own kiln.", from: [kiln] }, { text: "Keeps bees at the allotment.", from: [bees] }] }] }) }), null);
       const said = (await console_(["dream", "--card", "Pell"], two)).said;
       expect((out.full[0] as Read).done).toMatchObject({ facts: 2, off: 2, stayed: 1, offForRoom: 2 });
-      expect(said).toContain("2 on, 2 off, 1 kept (1 of them in your own words, which the read left out and which stay). 2 more in your own words came off: the card had no room for them.");
+      expect(said).toContain("2 on, 2 off, 1 kept (1 of them in your own words, which the read left out and which stay). 2 of those off were in your own words: the card had no room for them.");
       // Never more than the card holds, the writer's first.
       expect(card(pell).slice(0, 2)).toEqual(["Fires her own kiln.", "Keeps bees at the allotment."]);
       expect(card(pell)).toHaveLength(3);

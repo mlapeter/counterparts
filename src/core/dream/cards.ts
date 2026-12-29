@@ -628,7 +628,7 @@ export function cardsFullDue(ctx: CardsContext, night: Night = new Night(ctx)): 
     }
     // CLOSEST FIRST, BEFORE ANY CARD SAYS SO: till the record has a relation, the one their memories say in so many
     // words (`statesRelation`, the test the ordinary ask shows a relation's memories by).
-    const close = who.id === OWNER_CARD_ID ? -1 : r.role !== null || since !== undefined ? closeness(r.role?.is) : closeness(relationSaid(linked.map((id) => store.row(id)).filter((x): x is MemoryRow => x !== undefined && x.body !== ""), who.names, owners));
+    const close = who.id === OWNER_CARD_ID ? -1 : r.role !== null || since !== undefined ? closeness(r.role?.is) : closeness(relationSaid(linked.map((id) => store.row(id)).filter((x): x is MemoryRow => x !== undefined && x.body !== "" && night.original(x)), who.names, owners));
     waiting.push({ who, n: linked.length, readAt: since ?? null, close, failed: failed[who.id] ?? 0 });
   }
   waiting.sort(
