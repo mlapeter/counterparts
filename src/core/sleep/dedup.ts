@@ -201,6 +201,7 @@ export function runDedup(ctx: PhaseCtx, source?: DedupCandidateSource): DedupRes
 
   const { store, day } = ctx;
   const denied = new Set(store.deniedIds());
+  const onCards = store.onCardIds?.() ?? new Set<string>();
   const live = new Set<string>();
   // Live rows only, in SQL (2026-10-10, Lane 0 / scale review C3): an archived
   // row was read here only to be passed over.
@@ -231,7 +232,8 @@ export function runDedup(ctx: PhaseCtx, source?: DedupCandidateSource): DedupRes
       continue;
     }
     // Nor a fact on a person's card: it may be its source's own sentence, on purpose.
-    if (isCardFact(row)) continue;
+    // Nor a memory the counterpart wrote on a card in a session: a copy joined to it would take it off the card.
+    if (isCardFact(row) || onCards.has(id)) continue;
     live.add(id);
   }
   const liveIds = [...live];

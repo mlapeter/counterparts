@@ -50,6 +50,7 @@ import {
   maybePerson,
   nameWords,
   outOfSight,
+  ownFact,
   ownerCoreId,
   relationStands,
   saveRecord,
@@ -66,6 +67,7 @@ import { isReaderHostRow, saidByOf } from "../store/index.js";
 import type { MemoryRow, SaidBy, Store } from "../store/index.js";
 import { isTold } from "../told.js";
 import { HEALTH_SAID_BY_OWNER, heardFrom, leaveLasts, namesPerson, saysEnded, saysTogetherAgain, saysWhose, sensitive, unfair } from "../card-words.js";
+import { headOf } from "../recall/standing.js";
 import { isNightRow } from "./slices.js";
 
 export const CARDS_TUNABLES = {
@@ -187,6 +189,8 @@ class Night {
     if (row === undefined || row.type !== "memory" || row.archived === 1 || row.body === "") return false;
     if (isNightRow(row) || row.source === "episode" || isTold(row) || isReaderHostRow(row) || isCardFact(row)) return false;
     if (this.closed.has(row.id) || this.checks.gone(row.id) || this.checks.overtaken(row.id)) return false;
+    // One written on a card in a session is a fact already: a fact drawn from it would say it twice.
+    if (this.store.onCardIds().has(row.id)) return false;
     return !this.checks.confided(row.id);
   }
 
@@ -252,19 +256,28 @@ export function sweepCards(store: Store): number {
     const { mark, over } = heard.now(person);
     if (mark !== undefined && JSON.stringify(mark) !== JSON.stringify(outOfSight(store)[person])) setOut(store, person, mark);
     const again = new Set<string>();
-    const facts = r.facts.filter((id) => {
-      if (checks.factBlocked(id) === null) return true;
+    const heirs: string[] = [];
+    const facts = r.facts.flatMap((id) => {
+      const why = checks.factBlocked(id);
+      if (why === null) return [id];
       const row = store.row(id);
       for (const s of cardFactOf(row)?.sources ?? []) again.add(s);
       // Deleted, and on hold until it is erased: already out of every read, and not to be touched.
-      if (row !== undefined && row.archived === 0 && !checks.gone(id)) store.archive(id, CARD_FACT_REASON);
+      // Only what a night wrote is the cards' to archive: a memory written in a session just comes off the card.
+      if (row !== undefined && row.archived === 0 && !checks.gone(id) && isCardFact(row)) store.archive(id, CARD_FACT_REASON);
+      // CHANGED OR CORRECTED (a correction archives what it corrects): the memory that says it now takes its place.
+      const heir = why === "corrected" || why === "archived" ? heirOf(store, checks, person, id, [...r.facts, ...heirs]) : null;
+      if (heir !== null) {
+        heirs.push(heir);
+        return [heir];
+      }
       off += 1;
-      return false;
+      return [];
     });
     // Someone read before `askedAt` was kept counts as asked at their last look.
     const role = r.role !== null && relationStands(checks, r.role.at) ? r.role : null;
     if (role === null && r.role !== null) for (const s of Object.keys(r.role.at)) again.add(s);
-    saveRecord(store, person, { ...r, over, facts, role, best: r.best.filter((b) => checks.bestBlocked(b.id) === null), read: r.read.filter((id) => !again.has(id) && store.row(id) !== undefined), checkedAt: at, ...(r.askedAt === undefined && r.who !== null && r.checkedAt > 0 ? { askedAt: r.checkedAt } : {}) });
+    saveRecord(store, person, { ...r, over, facts, role, best: r.best.filter((b) => checks.bestBlocked(b.id) === null), read: [...new Set([...r.read, ...heirs])].filter((id) => !again.has(id) && store.row(id) !== undefined), checkedAt: at, ...(r.askedAt === undefined && r.who !== null && r.checkedAt > 0 ? { askedAt: r.checkedAt } : {}) });
   }
   return off;
 }
@@ -591,6 +604,106 @@ const SURE: readonly (SaidBy | null)[] = ["inferred", null, "self", "owner"];
 const sureness = (v: SaidBy | null): number => SURE.indexOf(v);
 const weakest = (rows: readonly MemoryRow[]): SaidBy | null => rows.map((r) => saidByOf(r.said_by)).reduce<SaidBy | null>((a, b) => (sureness(b) < sureness(a) ? b : a), "owner");
 
+// ── written in a session ────────────────────────────────────────────────────
+
+/** Why these words may not stand on a card as a fact, or null: what the night's own facts are held to. */
+function factWordsRefused(raw: string, saidBy: SaidBy | null): string | null {
+  if (raw.length === 0 || raw.length > CARDS_TUNABLES.FACT_CHARS) return `a card fact is one line of at most ${String(CARDS_TUNABLES.FACT_CHARS)} characters`;
+  if (FIRST_PERSON.test(raw.replace(QUOTED, " "))) return 'say whose: third person, with a name or "her", never "my" or "I"';
+  if (soundsConfided(raw)) return "told in confidence";
+  return unfair(raw, saidBy);
+}
+
+/** Why a memory may not be a fact on this person's card as it is written, or null. */
+function ownFactRefused(store: Store, checks: CardChecks, row: MemoryRow | undefined, person: string): string | null {
+  if (row === undefined || row.archived === 1 || !ownFact(row) || checks.gone(row.id) || checks.overtaken(row.id)) return "not a memory that stands";
+  if (row.status === "planned" || row.status === "proposed" || row.status === "asked") return "a plan or a question is not a standing fact";
+  const raw = flat(row.body);
+  const why = factWordsRefused(raw, saidByOf(row.said_by));
+  if (why !== null) return why;
+  if (checks.confided(row.id)) return "told in confidence";
+  // Something private that somebody else told has no place on their card (decision 20).
+  if (person !== OWNER_CARD_ID && sensitive(raw) && heardFrom(wordsOf(row), nameWords(store.row(person)), new Set(ownerNames(store).flatMap((n) => n.split(/\s+/u)))) !== null) return "something this private, told by someone else, has no place on their card";
+  return null;
+}
+
+/**
+ * THE MEMORY THAT SAYS IT NOW (2026-12-29): a fact that a newer memory settled over as changed or corrected gives
+ * its place to that memory, where it could stand on a card itself. Null when nothing took its place, or what did
+ * can't: the fact just comes off, as before. `on`: what the card lists already.
+ */
+function heirOf(store: Store, checks: CardChecks, person: string, id: string, on: readonly string[]): string | null {
+  const head = headOf(store, id);
+  if (head === null || on.includes(head)) return null;
+  return ownFactRefused(store, checks, store.row(head), person) === null ? head : null;
+}
+
+/** The same at once, as a session settles a memory over `old`: on whichever card lists it. The card and the heir, or null. */
+export function placeTaken(store: Store, old: string): { readonly person: string; readonly heir: string } | null {
+  if (cardsWriting(store) !== "on") return null;
+  for (const [key, raw] of store.metaWithPrefix(PERSON_CARD_PREFIX)) {
+    if (!raw.includes(`"${old}"`)) continue;
+    const person = key.slice(PERSON_CARD_PREFIX.length);
+    const r = cardRecord(store, person);
+    const checks = new CardChecks(store);
+    const why = r.facts.includes(old) ? checks.factBlocked(old) : null;
+    if (why !== "corrected" && why !== "archived") continue;
+    const heir = heirOf(store, checks, person, old, r.facts);
+    if (heir === null) continue;
+    const row = store.row(old);
+    if (row !== undefined && row.archived === 0 && isCardFact(row)) store.archive(old, CARD_FACT_REASON);
+    saveRecord(store, person, { ...r, facts: r.facts.map((x) => (x === old ? heir : x)), read: [...new Set([...r.read, heir])] });
+    return { person, heir };
+  }
+  return null;
+}
+
+/** What became of a memory written for a person's card in a session. Ids and reasons, never the words. */
+export type CardSaid =
+  | { readonly on: true; readonly person: string; readonly started?: true; readonly displaced?: string; readonly replaced?: string }
+  | { readonly on: false; readonly person: string | null; readonly why: string };
+
+/**
+ * THE COUNTERPART WRITES A FACT ON A CARD ITSELF (2026-12-29): a memory it saved as about one person (`kind: person`
+ * with one name in `people`, `counterpart-deposit.ts`) goes on that person's card at once. The memory IS the fact:
+ * no copy, no mark on its row, an ordinary memory everywhere else. Held to what the night's facts are held to
+ * (one line, third person, fair, not confided), counted in the card's six, and on a full card it takes the
+ * lightest fact's place only when it weighs more and that one is no surer, so the owner's own words give way
+ * only to the owner's. Refused, the memory is saved all the same, and the reason is said.
+ */
+export function sayOnCard(store: Store, memoryId: string, person: string): CardSaid {
+  const T = CARDS_TUNABLES;
+  const off = (why: string): CardSaid => ({ on: false, person, why });
+  if (cardsWriting(store) !== "on") return off("person cards are switched off");
+  const checks = new CardChecks(store);
+  const whose = store.row(person);
+  // A removed person's record is gone for good: naming them again made another (`Schemas#namePerson`).
+  if (whose === undefined || whose.type !== "schema" || whose.archived === 1 || checks.gone(person)) return off("they have no record");
+  const r = cardRecord(store, person);
+  if (r.facts.includes(memoryId)) return { on: true, person };
+  if (r.who === "no") return off("a night judged that they have no card");
+  if (r.who === null && whose.subject_kind !== "person") return off("their record is not a person's");
+  const row = store.row(memoryId);
+  const why = ownFactRefused(store, checks, row, person);
+  if (row === undefined || why !== null) return off(why ?? "not a memory that stands");
+  const day = store.livedDay();
+  const raw = flat(row.body).toLowerCase();
+  const live = r.facts.map((x) => store.row(x)).filter((x): x is MemoryRow => x !== undefined && x.archived === 0 && checks.factBlocked(x.id) === null);
+  if (live.some((x) => flat(x.body).toLowerCase() === raw)) return off("already on the card");
+  let facts = r.facts;
+  let displaced: string | undefined;
+  if (live.length >= T.FACTS_PER_PERSON) {
+    const light = byWeight(store, checks, live.filter((x) => cardFactOf(x)?.who !== true)).at(-1);
+    if (light === undefined || !(strengthOf(store, memoryId, day) > weightOf(store, checks, light.id, day))) return off(`the card is full (${String(T.FACTS_PER_PERSON)}), and this weighs no more than its lightest fact`);
+    if (sureness(saidByOf(row.said_by)) < sureness(saidByOf(light.said_by))) return off(`the card is full (${String(T.FACTS_PER_PERSON)}), and its lightest fact is surer than this`);
+    if (isCardFact(light)) store.archive(light.id, CARD_FACT_REASON);
+    facts = facts.filter((x) => x !== light.id);
+    displaced = light.id;
+  }
+  saveRecord(store, person, { ...r, who: r.who ?? "person", facts: [...facts, memoryId], read: [...new Set([...r.read, memoryId])] });
+  return { on: true, person, ...(r.who === null ? { started: true as const } : {}), ...(displaced === undefined ? {} : { displaced }) };
+}
+
 /** The answer, written: every item taken or refused on its own. One answer a run. */
 export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { readonly run: string; readonly session: string }): CardsApplied {
   const T = CARDS_TUNABLES;
@@ -678,7 +791,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
         else if (on.length === 0) refused.push(`${id}: noLonger ${x}: nothing on this card is that, or comes from it`);
         for (const f of on) stale.add(f);
       }
-      for (const x of r.facts) if (stale.has(x) && store.row(x)?.archived === 0) store.archive(x, CARD_FACT_REASON);
+      for (const x of r.facts) if (stale.has(x) && store.row(x)?.archived === 0 && isCardFact(store.row(x))) store.archive(x, CARD_FACT_REASON);
       r = { ...r, facts: r.facts.filter((x) => !stale.has(x)), best: r.best.filter((b) => !stale.has(b.id)) };
       // NOT TO BE BROUGHT UP, where the owner asked in words the code doesn't know.
       const asks = strings(item["leaveOut"]).filter((x) => showable.has(x)).map((x) => store.row(x)).find((x) => x !== undefined && x.body !== "");
@@ -811,7 +924,8 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
         });
         if (!isOwner) store.linkSubjects([{ memoryId: fid, subjectId: id }], "write");
         for (const s of sources) links.push({ a: fid, b: s });
-        if (over !== undefined) store.archive(over.id, CARD_FACT_REASON);
+        // One the counterpart wrote in a session is a memory of its own: off the card, and it stays.
+        if (over !== undefined && isCardFact(over)) store.archive(over.id, CARD_FACT_REASON);
         if (over !== undefined) replaced[fid] = over.id;
         r = { ...r, facts: [...r.facts.filter((x) => x !== over?.id), fid] };
         added.push(fid);
@@ -1008,7 +1122,7 @@ function putBack(store: Store, { run, night }: { readonly run: string; readonly 
         continue;
       }
       const row = store.row(id);
-      if (row !== undefined && row.archived === 0) store.archive(id, CARD_UNDONE_REASON);
+      if (row !== undefined && row.archived === 0 && isCardFact(row)) store.archive(id, CARD_UNDONE_REASON);
       for (const s of cardFactOf(row)?.sources ?? []) {
         store.restoreEdge(id, s, null);
         store.restoreEdge(s, id, null);
@@ -1020,7 +1134,9 @@ function putBack(store: Store, { run, night }: { readonly run: string; readonly 
     for (const id of b.facts.filter((x) => !a.facts.includes(x) && !facts.includes(x))) {
       const card = cardFactOf(store.row(id));
       const stands = card !== null && !undone.has(card.run) && !taken.has(id) && !checks.gone(id) && checks.sourcesBlocked(card.sources, card.at) === null;
-      if (stands && store.restoreSuperseded(id, CARD_FACT_REASON)) again.push(id);
+      // One written in a session was only taken off the card, never archived: back on while it still stands.
+      if (card === null && !taken.has(id) && checks.factBlocked(id) === null) again.push(id);
+      else if (stands && store.restoreSuperseded(id, CARD_FACT_REASON)) again.push(id);
       else left += 1;
     }
     back += again.length;
@@ -1050,11 +1166,11 @@ function putBack(store: Store, { run, night }: { readonly run: string; readonly 
   return { run, date: night.date, people: Object.keys(night.before).length, off, back, left };
 }
 
-/** A card's facts as it shows them: who they are, then the heaviest (`person-card.ts#factWeight`). */
+/** A card's facts as it shows them: who they are, then the heaviest (`person-card.ts#factWeight`), the newest of equals. The last is the lightest. */
 function byWeight(store: Store, checks: CardChecks, rows: readonly MemoryRow[]): MemoryRow[] {
   const day = store.livedDay();
   const w = new Map(rows.map((x) => [x.id, weightOf(store, checks, x.id, day)]));
-  return [...rows].sort((a, b) => Number(cardFactOf(b)?.who === true) - Number(cardFactOf(a)?.who === true) || (w.get(b.id) ?? 0) - (w.get(a.id) ?? 0) || (a.id < b.id ? -1 : 1));
+  return [...rows].sort((a, b) => Number(cardFactOf(b)?.who === true) - Number(cardFactOf(a)?.who === true) || (w.get(b.id) ?? 0) - (w.get(a.id) ?? 0) || (a.learned_on === b.learned_on ? 0 : (a.learned_on ?? "") < (b.learned_on ?? "") ? 1 : -1));
 }
 
 const order = (list: readonly string[], id: string): number => (list.includes(id) ? list.indexOf(id) : list.length);

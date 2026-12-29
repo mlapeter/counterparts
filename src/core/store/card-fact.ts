@@ -27,5 +27,24 @@ export function isCardFact(row: Pick<MemoryRow, "meta"> | undefined | null): boo
   return cardFactOf(row) !== null;
 }
 
+/**
+ * EVERY ID A PERSON'S CARD LISTS AS A FACT (2026-12-29): the night's, and the memories the counterpart wrote on a
+ * card in a session (`dream/cards.ts#sayOnCard`). Those are ordinary memories with no mark of their own (their
+ * card's record is what says so), recalled as any memory is; the night's duplicate check, a dream and a reflection
+ * leave them be, as they do the night's own facts. Read off the records: ids only.
+ */
+export function idsOnCards(records: ReadonlyMap<string, string>): Set<string> {
+  const out = new Set<string>();
+  for (const raw of records.values()) {
+    try {
+      const facts = (JSON.parse(raw) as { facts?: unknown } | null)?.facts;
+      if (Array.isArray(facts)) for (const x of facts) if (typeof x === "string") out.add(x);
+    } catch {
+      // Unreadable: it lists nothing.
+    }
+  }
+  return out;
+}
+
 /** The same in SQL, for a read of many: not a card fact. Unambiguous over `memories` alone or joined to a table with no `meta` or `source`. */
 export const NOT_CARD_FACT = `NOT (COALESCE(source, '') = 'dreamed' AND instr(meta, '"card":{') > 0)`;

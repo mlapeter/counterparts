@@ -6,7 +6,10 @@
  * A FACT is an ordinary memory: source `dreamed`, `meta.card = {person, run,
  * at}` with the sources' revisions under `at`, `meta.sources` the original
  * memories it was written from. So correcting, fading and deleting one work as
- * they do for any memory. A BEST MEMORY is a link: an id in the person's
+ * they do for any memory. OR IT IS A MEMORY THE COUNTERPART WROTE IN A SESSION
+ * (2026-12-29, `dream/cards.ts#sayOnCard`): that row carries no mark, the
+ * record's list is what puts it on the card, and it stays an ordinary memory
+ * everywhere else. A BEST MEMORY is a link: an id in the person's
  * record, never a copy.
  *
  * THE RECORD is one meta row a person, `person.card.<id>`: ids and times only,
@@ -558,12 +561,14 @@ export class CardChecks {
     return false;
   }
 
-  /** Why a card fact may not be shown, or null when it may. */
+  /** Why a card fact may not be shown, or null when it may. Asked only of what a card's record lists as a fact. */
   factBlocked(id: string, allow: (id: string) => boolean = () => true): string | null {
     const row = this.store.row(id);
     if (row === undefined || this.gone(id)) return "gone";
     if (row.archived === 1) return "archived";
     const card = cardFactOf(row);
+    // WRITTEN ON THE CARD IN A SESSION (`dream/cards.ts#sayOnCard`): a memory of its own, with no sources to stand on.
+    if (card === null && ownFact(row)) return this.overtaken(id) ? "corrected" : allow(id) ? null : "not-allowed";
     if (card === null || card.sources.length === 0) return "not-a-card-fact";
     if (this.overtaken(id)) return "corrected";
     if (!allow(id)) return "not-allowed";
@@ -591,6 +596,14 @@ export class CardChecks {
     if (this.overtaken(id)) return "corrected";
     return allow(id) ? null : "not-allowed";
   }
+}
+
+/**
+ * COULD THIS ROW BE A FACT THE COUNTERPART WROTE ON A CARD ITSELF? A memory it or the owner told, never the night's
+ * own words, a starter memory or a journal. Whether it IS one is its card's record's to say (`CardRecord.facts`).
+ */
+export function ownFact(row: Pick<MemoryRow, "type" | "source" | "origin_ref" | "meta" | "body">): boolean {
+  return row.type === "memory" && row.body !== "" && cardFactOf(row) === null && confidenceRow(row) && row.source !== "episode" && row.source !== "told";
 }
 
 /** One telling, as `Requests` reads it. */
@@ -717,7 +730,7 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
       .filter((x) => x.at > since && x.archived === 0)
       .sort((a, b) => b.at - a.at)
       .map((m) => store.row(m.id))
-      .filter((row): row is MemoryRow => row !== undefined && (row.created_at ?? 0) > since && !rec.read.includes(row.id) && confidenceRow(row) && row.source !== "episode" && !isTold(row) && cardFactOf(row) === null);
+      .filter((row): row is MemoryRow => row !== undefined && (row.created_at ?? 0) > since && !rec.read.includes(row.id) && !rec.facts.includes(row.id) && confidenceRow(row) && row.source !== "episode" && !isTold(row) && cardFactOf(row) === null);
     // One whose title names them is about them; the rest may only mention them.
     const names = nameWords(store.row(personId));
     const titled = new Set(told.filter((row) => row.title !== null && namesPerson(row.title, names)));

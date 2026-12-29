@@ -3029,7 +3029,7 @@ export class Dreams {
     if (isTold(row)) return false;
     // A PERSON CARD'S FACT (`person-card.ts`) stands on its own: never merged,
     // folded or summarised. The cards step looks after it.
-    if (isCardFact(row)) return false;
+    if (isCardFact(row) || this.store.onCardIds().has(row.id)) return false;
     if (this.ctx.closed?.().has(row.id) === true) return false;
     return true;
   }

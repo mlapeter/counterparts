@@ -1,4 +1,5 @@
 /** The composition root's option, input and report shapes (moved out of `counterpart.ts`, 2026-10-11). */
+import type { CardSaid } from "./dream/cards.js";
 import type { FolderOn } from "./dream/slices.js";
 import type { StartCardsShown } from "./person-cards-start.js";
 import type { FlushReport } from "./associate/index.js";
@@ -802,6 +803,14 @@ export interface DepositResult {
   readonly tags?: DepositTags;
   /** The people the writer named, and what became of each; absent when none were. */
   readonly people?: readonly DepositPerson[];
+  /**
+   * A FACT FOR A PERSON'S CARD (2026-12-29, `dream/cards.ts#sayOnCard`): the
+   * memory was saved as about one person (`kind: person`, one name in
+   * `people`), or it settled over a fact a card listed. On the card, with what
+   * it displaced or replaced, or saved as an ordinary memory and why. Absent
+   * when neither was so.
+   */
+  readonly card?: CardSaid;
   /**
    * The older memory the slot detector read this one as the newer state of
    * (2026-10-11, Group 2): proposed provisionally, for the writer to confirm

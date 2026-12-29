@@ -95,7 +95,7 @@ import {
   settingsInForce,
   withBuild,
 } from "./operational.js";
-import { NOT_CARD_FACT, isCardFact } from "./card-fact.js";
+import { NOT_CARD_FACT, idsOnCards, isCardFact } from "./card-fact.js";
 import type { BuildLogLine } from "./operational.js";
 import type {
   ContradictionRow,
@@ -6108,6 +6108,18 @@ export class Store {
    * latest stage": the sweep's own `requested`, appended between the hold and
    * `dark`, must not bring a held memory back for that moment.
    */
+  /**
+   * EVERY ID A PERSON'S CARD LISTS AS A FACT (`card-fact.ts#idsOnCards`), the night's and the ones written in a
+   * session: what the night's duplicate check, a dream and a reflection leave be. Read again only when the
+   * database may have changed (`changeMark`).
+   */
+  onCardIds(): ReadonlySet<string> {
+    const mark = this.changeMark();
+    if (mark === null || this.onCards?.mark !== mark) this.onCards = { mark, ids: idsOnCards(this.metaWithPrefix("person.card.")) };
+    return this.onCards.ids;
+  }
+  private onCards: { readonly mark: string | null; readonly ids: ReadonlySet<string> } | null = null;
+
   /**
    * EVERY PERSON CARD FACT (`card-fact.ts`), live or not: what ordinary recall
    * leaves out in every mode and switch position (PEOPLE-2, decision 8). Their

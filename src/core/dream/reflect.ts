@@ -4171,7 +4171,7 @@ export class Reflections {
     if (row.protected === 1) return false;
     if (row.body === "") return false;
     // A person card's fact is the cards step's (`cards.ts`), never the reflection's.
-    if (isCardFact(row)) return false;
+    if (isCardFact(row) || this.store.onCardIds().has(row.id)) return false;
     if (this.ctx.closed?.().has(row.id) === true) return false;
     return true;
   }

@@ -765,6 +765,26 @@ export function peopleEcho(deposit: DepositResult, sent: readonly string[] | und
   };
 }
 
+/**
+ * What became of a fact written for a person's card (`dream/cards.ts#sayOnCard`): on it, with what it took the place
+ * of, or saved as an ordinary memory and why. Nothing when the write was not one.
+ */
+export function cardEcho(deposit: DepositResult): Record<string, unknown> {
+  const c = deposit.deposited ? deposit.card : undefined;
+  if (c === undefined) return {};
+  const name = (deposit.people ?? []).find((p) => p.id !== null && p.id === c.person)?.name ?? c.person;
+  if (!c.on) return { card: { onCard: false, note: `Saved as an ordinary memory, not on a card: ${c.why}.` } };
+  return {
+    card: {
+      onCard: true,
+      person: name,
+      ...(c.started === true ? { started: "their card begins with this" } : {}),
+      ...(c.displaced === undefined ? {} : { displaced: c.displaced, note: "The card was full: this took the place of its lightest fact." }),
+      ...(c.replaced === undefined ? {} : { replaced: c.replaced, note: "This took the place of the fact it changed." }),
+    },
+  };
+}
+
 /** The tags' half of a deposit's answer (v14, lane B): what was recorded — after a revision's carry-over — and what was dropped. Nothing when nothing was sent, dropped or carried. */
 export function tagsEcho(deposit: DepositResult, read: TagsRead): Record<string, unknown> {
   if (read.sent === undefined && read.dropped.length === 0 && deposit.tags === undefined) return {};
