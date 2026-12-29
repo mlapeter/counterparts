@@ -341,12 +341,13 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
   // a card stays at its first fact. One night's people were asked at the same moment: of those, a card with fewer
   // facts than a night may write before a fuller one, then most news as before.
   const again = waiting.filter((p) => !p.first && !turns.includes(p)).sort((a, b) => a.asked - b.asked || Number(b.thin) - Number(a.thin));
-  while (first.length + again.length > 0) turns.push(...first.splice(0, 2), ...again.splice(0, 1));
   // Only now is each memory looked at closely, for as many people as a night asks about.
   const newer = (a: string, b: string): number => (night.light.get(b)?.at ?? 0) - (night.light.get(a)?.at ?? 0) || (a < b ? -1 : 1);
   const tonight: { who: Known; unread: MemoryRow[]; seen: MemoryRow[]; is: MemoryRow[] }[] = [];
-  for (const { who, unread, guess } of turns) {
-    if (tonight.filter((p) => p.who.id !== OWNER_CARD_ID).length >= T.PEOPLE) break;
+  const full = (): boolean => tonight.filter((p) => p.who.id !== OWNER_CARD_ID).length >= T.PEOPLE;
+  /** Whether they are asked about tonight: not when the night is full, nor with nothing of theirs to read. */
+  const take = ({ who, unread, guess }: (typeof waiting)[number]): boolean => {
+    if (full()) return false;
     const usable = (ids: readonly string[]): MemoryRow[] => {
       const out: MemoryRow[] = [];
       for (const id of ids) {
@@ -359,7 +360,7 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
     const fresh = usable([...unread].sort(newer));
     const mine = new Set(who.memories);
     const seen = usable(cardRecord(store, who.id).read.filter((id) => mine.has(id) && night.light.has(id)));
-    if (!guess && (fresh.length === 0 || fresh.length + seen.length < T.MIN_MEMORIES)) continue;
+    if (!guess && (fresh.length === 0 || fresh.length + seen.length < T.MIN_MEMORIES)) return false;
     // WHO THEY ARE TO THE OWNER, till the card says it: however old the memory that tells it, or often read.
     const r = cardRecord(store, who.id);
     const known = who.id === OWNER_CARD_ID || r.who === "ai" || (r.role !== null && r.facts.some((x) => cardFactOf(store.row(x))?.who === true));
@@ -367,6 +368,17 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
     const there = new Set([...fresh, ...seen].map((x) => x.id));
     seen.push(...is.filter((x) => !there.has(x.id)));
     tonight.push({ who, unread: fresh, seen, is });
+    return true;
+  };
+  for (const p of turns) take(p);
+  // The turns are counted in people asked about: someone with nothing clearly theirs to read takes nobody's place,
+  // or a few such, first in line every night for never being asked, leave no place for anyone asked again.
+  const next = (from: typeof waiting, n: number): void => {
+    for (let got = 0; got < n && from.length > 0 && !full(); ) if (take(from.shift() as (typeof waiting)[number])) got += 1;
+  };
+  while (first.length + again.length > 0 && !full()) {
+    next(first, 2);
+    next(again, 1);
   }
   // Whoever has least to read first, so what they leave goes to who has most.
   const size = (rows: readonly MemoryRow[]): number => rows.reduce((n, r) => n + wordsOf(r).length + 60, 0);

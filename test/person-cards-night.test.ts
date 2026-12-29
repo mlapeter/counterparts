@@ -948,6 +948,55 @@ describe("who gets a card", () => {
     expect(card(wen)?.best.map((b) => b.id)).toEqual([swim]);
   });
 
+  test("a kept best memory the night couldn't show whole is not the one that makes way for a new choice", async () => {
+    switchOn();
+    const long = "with the wind behind the ferry and the gulls making a racket over the fish crates ".repeat(12);
+    const wen = person("Wennick");
+    const swim = await remember(`Wennick and I swam out to the skerry at dawn, ${long}${long}`);
+    const roof = await remember("The night the roof blew off, Wennick and I held the door shut.");
+    const pier = await remember("The long talk on the pier, Wennick and I, until the lamps went out.");
+    // Last on the card: the place a new choice takes when nothing says to keep it.
+    await night(() => one(wen, { best: [roof, pier, swim] }));
+    expect(card(wen)?.best.map((b) => b.id)).toEqual([roof, pier, swim]);
+    nextDay();
+    const names = ["Wennick", "Pell", "Birgit", "Corwin", "Anselm", "Tamsin", "Oda", "Rurik", "Signe", "Tomas", "Hedda", "Joost"].slice(0, CARDS_TUNABLES.PEOPLE);
+    for (const n of names) {
+      if (n !== "Wennick") person(n);
+      for (let i = 0; i < 3; i++) await remember(`${n} told a story, number ${String(i)}, ${long}`);
+    }
+    const skate = await remember("Wennick taught me to skate on the mill pond, and laughed the whole time.");
+    const n = await night(() => one(wen, { best: [swim, skate] }));
+    const hers = n.read.slice(n.read.indexOf(`(id: ${wen})`)).split("\n## ")[0] as string;
+    expect(hers.slice(hers.indexOf("Memories, whole")).includes(swim)).toBe(false);
+    expect(hers.slice(hers.indexOf("Memories, whole")).includes(skate)).toBe(true);
+    expect(n.refused).toEqual([]);
+    expect(card(wen)?.best.map((b) => b.id)).toEqual([swim, skate, roof]);
+  });
+
+  test("someone with nothing clearly theirs to read takes no place from those asked about again", async () => {
+    switchOn();
+    const P = CARDS_TUNABLES.PEOPLE;
+    const names = ["Wennick", "Pell", "Birgit", "Corwin", "Anselm", "Tamsin", "Oda", "Rurik", "Signe", "Tomas", "Hedda", "Joost"].slice(0, P);
+    const all = names.map((n) => [n, person(n)] as const);
+    for (const n of names) for (const what of ["keeps geese by the old harbour", "rows every Sunday past the point"]) await remember(`${n} ${what}.`);
+    const one_ = await night((read) => ({ people: all.filter(([, id]) => read.includes(`(id: ${id})`)).map(([, id]) => ({ id, kind: "person" })) }));
+    expect(all.every(([, id]) => one_.read.includes(`(id: ${id})`))).toBe(true);
+    nextDay();
+    // Half of them: only news of a namesake with a surname, and more of it than anyone has.
+    const stuck = all.slice(0, P / 2);
+    const rest = all.slice(P / 2);
+    for (const [n] of stuck) for (const what of ["won the regatta again", "sold the ferry to a cousin", "was fined for the bonfire"]) await remember(`${n} Aldermoor ${what}, says the paper.`);
+    for (const [n] of rest) await remember(`${n} mended a net on market morning.`);
+    // And more people never asked about than a night has places for.
+    for (const n of ["Mirre", "Sunniva", "Ylva", "Brannoch", "Dagny", "Eskil", "Fenna", "Gorm", "Halvard", "Ingrid", "Kelda", "Lorcan"]) {
+      person(n);
+      for (const what of ["keeps geese by the old harbour", "rows every Sunday past the point"]) await remember(`${n} ${what}.`);
+    }
+    const two = (await night(() => ({ people: [] }))).read;
+    expect(stuck.filter(([, id]) => two.includes(`(id: ${id})`)).length).toBe(0);
+    expect(rest.filter(([, id]) => two.includes(`(id: ${id})`)).length).toBe(P / 3);
+  });
+
   test("an invented character gets none, and isn't asked about again the next night", async () => {
     switchOn();
     const hero = person("Captain Brill");
