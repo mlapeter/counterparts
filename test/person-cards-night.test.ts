@@ -1142,6 +1142,94 @@ describe("the rule follows the person (decisions 21 to 23)", () => {
       expect(using((c) => outOfSight(c.store)[other]?.by)).toBe("asked");
     }
   });
+  // ONE NOTE, TWO PEOPLE: whose death it is, a night says of each.
+  const MANY = "Ximena wrote that they lost their godmother Mavis, heard of another death (in confidence, no name given), and sorted the books into two piles with Chipo at the end of five years.";
+  const ending = (id: string): unknown => using((c) => [cardRecord(c.store, id).over?.how, cardRecord(c.store, id).over?.sure]);
+  test("a death told in a note that names three: written of none, asked of each on their own, and each settled in one night", async () => {
+    const mavis = person("Mavis");
+    const ximena = person("Ximena");
+    const { id: chipo } = await close("Chipo", "friend", "My friend Chipo keeps geese by the canal.");
+    await remember("Mavis keeps the keys of the chapel.");
+    await remember("Mavis lent us the long ladder.");
+    await remember("Ximena mends nets on the quay.");
+    await remember("Ximena has the blue boat.");
+    nextDay();
+    await night(() => ({ people: [mavis, ximena, chipo].map((id) => ({ id, kind: "person" })) }));
+    nextDay();
+    const told = await remember(MANY);
+    expect(card(chipo)).toBeNull();
+    // Read, and not a word said of it.
+    const n = await night(() => ({ people: [mavis, ximena, chipo].map((id) => ({ id, kind: "person" })) }));
+    for (const [name, id] of [["Mavis", mavis], ["Ximena", ximena], ["Chipo", chipo]] as const) {
+      expect([name, n.read.includes(`DID ${name} DIE?`)]).toEqual([name, true]);
+      expect([name, ending(id)]).toEqual([name, ["held", false]]);
+    }
+    expect(n.read).not.toContain("MAY HAVE DIED");
+    nextDay();
+    const m = await night(() => ({ people: [{ id: mavis, kind: "person", died: [{ id: told, died: "yes" }] }, ...[ximena, chipo].map((id) => ({ id, kind: "person", died: [{ id: told, died: "no" }] }))] }));
+    expect(m.refused).toEqual([]);
+    expect([ending(mavis), ending(ximena), ending(chipo)]).toEqual([["died", true], ["no", true], ["no", true]]);
+    expect(card(chipo)).not.toBeNull();
+    nextDay();
+    expect((await night(() => ({ people: [ximena, chipo].map((id) => ({ id, kind: "person" })) }))).read).not.toMatch(/DID (?:Ximena|Chipo|Mavis) DIE/u);
+    expect(card(chipo)).not.toBeNull();
+  });
+  for (const tell of [
+    "Rodrigo rang from the station and told Ximena on the phone that it was over between us. It was the night before Anselmo died.",
+    "Anselmo died on Saturday, in his sleep. Rodrigo ended things on Friday night and it is final.",
+    "Rodrigo and I broke up in the week of the funeral, and Anselmo is buried by the chapel.",
+  ]) {
+    for (const [say, answer, then] of [
+      ["the ending right, and no death", { ended: "over", endedFrom: true, died: "no" }, ["ended", true]],
+      ["\"died\" by mistake beside a no", { ended: "died", endedFrom: true, died: "no" }, null],
+      ["the ending alone", { ended: "over", endedFrom: true }, ["ended", true]],
+    ] as const) {
+      test(`parted from in the note that tells of another's death, ${say}: never "died": ${tell.slice(0, 32)}`, async () => {
+        const { id } = await close("Rodrigo", "partner", "My husband Rodrigo keeps geese by the canal.");
+        const other = person("Anselmo");
+        await remember("Anselmo carves the figureheads.");
+        const told = await remember(tell);
+        const n = await night(() => ({ people: [{ id, kind: "person", ended: answer.ended, endedFrom: [told], ...("died" in answer ? { died: [{ id: told, died: answer.died }] } : {}) }, { id: other, kind: "person", ended: "died", endedFrom: [told], died: [{ id: told, died: "yes" }] }] }));
+        expect(n.read).toContain("DID Rodrigo DIE?");
+        if (then !== null) expect(ending(id)).toEqual([...then]);
+        expect((ending(id) as unknown[])[0]).not.toBe("died");
+        expect(ending(other)).toEqual(["died", true]);
+      });
+    }
+  }
+  test("an ex, and then a note that may tell of their death or another's: a no brings back the ending read before, a yes says died", async () => {
+    for (const died of ["no", "yes"] as const) {
+      rmSync(dir, { recursive: true, force: true });
+      const { id } = await close("Chipo", "partner", "My wife Chipo keeps geese by the canal.");
+      const over = await remember("Chipo and I broke up last week.");
+      await night(() => one(id, { ended: "over", endedFrom: [over] }));
+      expect(ending(id)).toEqual(["ended", true]);
+      nextDay();
+      const told = await remember(MANY);
+      expect(card(id)).toBeNull();
+      const n = await night(() => one(id, { died: [{ id: told, died }] }));
+      expect(n.refused).toEqual([]);
+      expect(ending(id)).toEqual([died === "no" ? "ended" : "died", true]);
+      nextDay();
+      await night(() => one(id, {}));
+      expect(ending(id)).toEqual([died === "no" ? "ended" : "died", true]);
+    }
+  });
+  test("a no to a death told in plain words of them takes two nights, and a yes beside \"no\" settles nothing", async () => {
+    const { id } = await close("Chipo", "friend", "My friend Chipo keeps geese by the canal.");
+    const told = await remember("Chipo died on Saturday, in the night.");
+    const no = { died: [{ id: told, died: "no" }] };
+    await night(() => one(id, no));
+    expect(ending(id)).toEqual(["died", false]);
+    expect(card(id)).toBeNull();
+    nextDay();
+    expect((await night(() => one(id, { ended: "no", endedFrom: [told], died: [{ id: told, died: "yes" }] }))).refused.join()).toContain("still held");
+    expect(ending(id)).toEqual(["died", false]);
+    nextDay();
+    await night(() => one(id, no));
+    expect(ending(id)).toEqual(["no", true]);
+  });
+
   test("an ordinary note that names nobody holds nobody, nor a build that died", async () => {
     const { id } = await close("Wennick", "friend", "My friend Wennick keeps geese by the canal.");
     for (const t of ["He was early for the ferry, for once, with both dogs.", "The build died twice today and I killed the process.", "The deadline passed on Monday, with nobody the wiser.", "Please don't bring that up at the meeting."]) {

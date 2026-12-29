@@ -206,11 +206,14 @@ const OPENS_AS_NAME = /^(?:'s|,? (?:is|was|has|had|and|left|took|went|won't|didn
 const IN_A_PLACE = /\b(?:in|at|from|to|near|on|by|of|the|over|through|outside|around)(?: \p{Lu}[\p{L}'-]*)* $/iu;
 export function namesStranger(text: string): boolean {
   const t = plain(text);
-  const he = SPOKEN_OF.exec(t)?.index ?? Infinity;
+  return namesIn(t, SPOKEN_OF.exec(t)?.index ?? Infinity);
+}
+/** `opens`: what follows a capital that opens a sentence, for it to be a name. */
+function namesIn(t: string, he: number, opens = OPENS_AS_NAME): boolean {
   return [...t.matchAll(new RegExp(`(?<![\\p{L}'-])${NAME}`, "gu"))].some((m) => {
     if (m.index > he || new RegExp(`^(?:${LOSS_NOUN})s?$`, "iu").test(m[0])) return false;
     const before = t.slice(0, m.index);
-    return /(?:^|[.!?\n:]["')\]]?\s*|["'(]\s*)$/u.test(before) ? OPENS_AS_NAME.test(t.slice(m.index + m[0].length)) : !IN_A_PLACE.test(before);
+    return /(?:^|[.!?\n:]["')\]]?\s*|["'(]\s*)$/u.test(before) ? opens.test(t.slice(m.index + m[0].length)) : !IN_A_PLACE.test(before);
   });
 }
 /**
@@ -357,7 +360,7 @@ const PARTED: readonly RegExp[] = [
  * person counts, by name, as "my son", or as "he"; what is plainly somebody
  * else's is let go. Wrong, it hides one card until the night, which can say so.
  */
-export function looksLikeLoss(text: string, whom: Whom): "died" | "ended" | null {
+export function looksLikeLoss(text: string, whom: Whom, but: "death" | null = null): "died" | "ended" | null {
   // Taken back, only the denial is set aside: a mistake is owned to beside a real death as well, and that hides.
   const marked = takesBack(text, whom) ? markWhom(plain(text), whom).replace(DENIED, P) : markWhom(text, whom);
   const parts = sentences(marked);
@@ -366,7 +369,7 @@ export function looksLikeLoss(text: string, whom: Whom): "died" | "ended" | null
   const kin = whom.role === null || whom.role === undefined ? undefined : KIN[whom.role];
   const none = (kin === undefined ? marked : marked.replace(new RegExp(`(?<![\\p{L}])[Tt]he (?:\\p{Ll}+ )?(?:${kin})(?![\\p{L}]|'s)`, "gu"), P)).replace(NO_DEATH, " ").replace(OTHERS, " ");
   const lost = sentences(none).map(withoutThings);
-  if (marked.includes(P) && lost.some((s, i) => DEATH.test(s) && beside(lost, i))) return "died";
+  if (but === null && marked.includes(P) && lost.some((s, i) => DEATH.test(s) && beside(lost, i))) return "died";
   if (marked.includes(P)) {
     if (saysEnded(marked, [P]) || new RegExp(`${P}(?:'s| is| are)(?: now)? (?:my ex\\b|dead to me)|\\bdead to me\\b[^.!?]*${P}|\\b(?:disowned|estranged from) ${P}`, "iu").test(marked)) return "ended";
     const others = new RegExp(`${P}'s (?:\\p{L}+ )?(?:${ANY_KIN})\\b|(?<![\\p{L}])${NAME} and ${NAME}`, "u");
@@ -426,6 +429,18 @@ const PLAIN_LOSS = new RegExp(
 );
 /** A death told in plain words ("he died", "Kitto's funeral"), not guessed from any that may mean one: one night's word isn't enough against it. */
 export const plainLoss = (text: string, whom: Whom): boolean => looksLikeLoss(text, whom) === "died" && PLAIN_LOSS.test(markWhom(plain(text), whom));
+
+/** A death in the note, somebody else named beside this person, and no plain words for whose: "heard of a death, and sorted the books with Kitto". */
+export function unsureWhose(text: string, whom: Whom): boolean {
+  if (looksLikeLoss(text, whom) !== "died" || plainLoss(text, whom)) return false;
+  const others = [...(whom.owners ?? [])].reduce((t, o) => t.replace(new RegExp(`(?<![\\p{L}])${o.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}(?![\\p{L}])`, "giu"), "I"), markWhom(plain(text), whom));
+  // Wide: "Dinner was late" taken for somebody only leaves it to the night.
+  return namesIn(others, Infinity, /^(?:'s|,? \p{Ll})/u);
+}
+/** Is a death of anybody told in this, or someone lost? Wide: it only asks a night whose. */
+export function tellsDeath(text: string): boolean {
+  return sentences(plain(text).replace(NO_DEATH, " ")).map(withoutThings).some((s) => DEATH.test(s) || new RegExp(`\\b(?:lost|losing)(?: (?:[Mm]y|[Oo]ur|[Hh]is|[Hh]er|[Tt]heir)(?: \\p{L}+)?)?,? ${NAME}|\\b(?:lost|losing) (?:my|our|his|her|their) (?:${ANY_KIN})\\b`, "u").test(s));
+}
 
 /** Is it plainly said of then? "Allergic to walnuts." says neither, so it isn't: after a death, nothing doubtful is shown. */
 export function pastTense(text: string, names: Iterable<string> = []): boolean {

@@ -17,7 +17,7 @@
  */
 import { CONFIDED_RULES, Confidences, HOLD_REACH_DAYS, holdAsk, soundsConfided, tellingWords } from "./confided.js";
 import { SAME_SAID_SOURCES, unsettledAmong } from "./recall/standing.js";
-import { heardFrom, intimate, looksLikeLoss, mayMean, maySayOf, maySayTurn, namesKin, namesPerson, namesStranger, pastTense, sensitive, unfair, wayOut } from "./card-words.js";
+import { heardFrom, intimate, looksLikeLoss, mayMean, maySayOf, maySayTurn, namesKin, namesPerson, namesStranger, pastTense, sensitive, unfair, wayOut, unsureWhose } from "./card-words.js";
 import type { Whom } from "./card-words.js";
 import { cardFactOf } from "./store/card-fact.js";
 import type { SaidBy, Store } from "./store/index.js";
@@ -110,7 +110,7 @@ export type SourcesAt = Readonly<Record<string, string | number>>;
 
 /** `since`: when a night read it so. `known`: one has, once, or what told it changed or went before any could; only a memory brings the person back (decision 21). */
 export interface Ending {
-  /** `held`: what looked like a loss was erased before any night read it. No word of it is kept; the card waits for something newer than `heldAt`. Or, with `at` and not `gone`, only a guess: said of nobody by name (`heldByGuess`). */
+  /** `held`: what looked like a loss was erased before any night read it. No word of it is kept; the card waits for something newer than `heldAt`. Or, with `at` and not `gone`, only a guess (`heldByGuess`): said of nobody by name, or in a note that names others too. */
   readonly how: "died" | "ended" | "no" | "held";
   readonly heldAt?: number;
   readonly sure: boolean;
@@ -122,6 +122,8 @@ export interface Ending {
   /** Something that told of a loss was erased or deleted before any night read it. While this stands no line of memory can be found harmless and free them: only something newer, or the owner. */
   readonly gone?: true;
   /** What a night named as its reason to bring them back, against a death told in plain words: a night on another of the owner's days has to say the same. */
+  /** The parting a night had read, while a death told since waits for one: found not to be theirs, it stands again. */
+  readonly earlier?: { readonly at: SourcesAt; readonly since: number };
   readonly doubted?: Readonly<Record<string, { readonly hash: string; readonly run: string; readonly day: string; readonly says: string }>>;
   /** When a night was last asked about it and couldn't settle it, and how many have been. */
   readonly asked?: number;
@@ -191,7 +193,7 @@ export function cardRecord(store: Pick<Store, "getMeta">, personId: string): Car
     return {
       who: r.who === "person" || r.who === "ai" || r.who === "no" ? r.who : null,
       role: role !== null && (RELATIONS as readonly string[]).includes(role.is) && role.at !== null && typeof role.at === "object" ? role : null,
-      over: over !== null && ["died", "ended", "no", "held"].includes(over.how) && over.at !== null && typeof over.at === "object" ? { how: over.how, sure: over.sure === true, at: over.at, ...(typeof over.since === "number" ? { since: over.since } : {}), ...(over.known === true ? { known: true as const } : {}), ...(typeof over.heldAt === "number" ? { heldAt: over.heldAt } : {}), ...(over.cleared !== null && typeof over.cleared === "object" ? { cleared: over.cleared } : {}), ...(over.gone === true ? { gone: true as const } : {}), ...(over.doubted !== null && typeof over.doubted === "object" ? { doubted: over.doubted } : {}), ...(typeof over.asked === "number" ? { asked: over.asked } : {}), ...(typeof over.asks === "number" ? { asks: over.asks } : {}) } : null,
+      over: over !== null && ["died", "ended", "no", "held"].includes(over.how) && over.at !== null && typeof over.at === "object" ? { how: over.how, sure: over.sure === true, at: over.at, ...(typeof over.since === "number" ? { since: over.since } : {}), ...(over.known === true ? { known: true as const } : {}), ...(typeof over.heldAt === "number" ? { heldAt: over.heldAt } : {}), ...(over.cleared !== null && typeof over.cleared === "object" ? { cleared: over.cleared } : {}), ...(over.gone === true ? { gone: true as const } : {}), ...(over.doubted !== null && typeof over.doubted === "object" ? { doubted: over.doubted } : {}), ...(over.earlier !== null && typeof over.earlier === "object" && over.earlier.at !== null && typeof over.earlier.at === "object" ? { earlier: { at: over.earlier.at, since: typeof over.earlier.since === "number" ? over.earlier.since : 0 } } : {}), ...(typeof over.asked === "number" ? { asked: over.asked } : {}), ...(typeof over.asks === "number" ? { asks: over.asks } : {}) } : null,
       doubt: Array.isArray(r.doubt) ? r.doubt.filter((x): x is string => typeof x === "string") : [],
       why: r.why !== null && typeof r.why === "object" ? r.why : {},
       read: Array.isArray(r.read) ? r.read.filter((x): x is string => typeof x === "string") : [],
@@ -484,7 +486,7 @@ export function clearLoss(store: Store, personId: string, listed?: ReadonlySet<s
   const rest = listed === undefined ? [] : [...told.map((m) => m.id), ...guessed].filter((x) => !known.has(x) && before[x] !== store.row(x)?.content_hash);
   if (rest.length > 0) {
     const hashes = (ids: readonly string[]): Record<string, string> => Object.fromEntries(ids.flatMap((id) => (store.row(id) === undefined ? [] : [[id, store.row(id)?.content_hash as string]])));
-    store.setMeta(`${PERSON_CARD_PREFIX}${personId}`, JSON.stringify({ ...rec, over: { how: rest.every((x) => guessed.includes(x)) ? "held" : "died", sure: false, at: hashes(rest), cleared: { ...before, ...hashes([...known]) } } } as CardRecord));
+    store.setMeta(`${PERSON_CARD_PREFIX}${personId}`, JSON.stringify({ ...rec, over: { how: rest.every((x) => guessed.includes(x) || unsureWhose(wordsOf(store.row(x) as MemoryRow), whom)) ? "held" : "died", sure: false, at: hashes(rest), cleared: { ...before, ...hashes([...known]) } } } as CardRecord));
     return;
   }
   const at = Object.fromEntries([...told.map((m) => m.id), ...q.loss].flatMap((id) => (store.row(id) === undefined ? [] : [[id, store.row(id)?.content_hash as string]])));
@@ -565,6 +567,18 @@ export function answered(over: Ending | null): Pick<Ending, "cleared"> {
 
 /** `answered`, and what was erased or deleted unread: every next reading of the same person keeps both. */
 export const carried = (over: Ending | null): Pick<Ending, "cleared" | "gone" | "heldAt"> => ({ ...answered(over), ...(over?.how === "no" || over?.gone !== true ? {} : { gone: true as const, ...(over.heldAt === undefined ? {} : { heldAt: over.heldAt }) }) });
+
+/** The parting to come back to, if what is told now turns out not to be theirs. */
+export const earlierOf = (over: Ending | null): Pick<Ending, "earlier"> => (over?.how === "ended" && over.sure ? { earlier: { at: over.at, since: over.since ?? 0 } } : over?.earlier === undefined ? {} : { earlier: over.earlier });
+/**
+ * WHAT AN ENDING NOT YET READ IS HELD AS, with what was held before it. A death that may be somebody else's who is named
+ * in the same note is only `held`: one note naming two people says "died" of neither, till a night has said of each.
+ */
+export function heldAs(was: Ending | null, how: "died" | "ended", text: string, whom: Whom): "died" | "ended" | "held" {
+  if (was?.how === "died" || (was?.how === "held" && !heldByGuess(was))) return "died";
+  const as = how === "died" && unsureWhose(text, whom) ? "held" : how;
+  return was?.how === "held" && as === "ended" ? "held" : as;
+}
 
 /** Does this tell of a loss this card hasn't been read for? `hash`: its words now, since a night may have read others there. */
 export function lossIn(rec: Pick<CardRecord, "over">, m: { readonly id: string; readonly title: string | null; readonly body: string; readonly before?: string | null }, whom: Whom, hash: string): "died" | "ended" | null {
