@@ -765,7 +765,7 @@ const COMMAND_ARGS: Partial<Record<Command, string>> = {
   about: " <id> [me|us|owner|work|world] [--why \"...\"]",
   "wake-shape": " [on|off|default]",
   "page-form": " [own|default]",
-  "person-cards-show": " [off|named|named-and-start|default|hide <name>|unhide <name> [--not-a-loss]|clear]",
+  "person-cards-show": " [off|named|named-and-start|default|hide <name>|unhide <name> [--not-a-loss [<memory id> ...]]|clear]",
   project: " [list | join <folder> <project name or folder> | leave <folder>]",
   coverage: " [--date YYYY-MM-DD]",
 };
@@ -802,7 +802,7 @@ const NO_DIR_IN_SYNOPSIS: readonly string[] = [
  */
 const FLAG_HELP: Record<string, string> = {
   "not-a-loss":
-    "with unhide: nobody has died and nothing has ended, so show the person again, whether or not a night has read it as a loss.",
+    "with unhide: nobody has died and nothing has ended, so show the person again, whether or not a night has read it as a loss. For what else holds them, give the memory ids person-cards-show lists.",
   dir: "the data directory (default: $COUNTERPARTS_DATA_DIR, else ~/.counterparts/store)",
   observer: "stand down: read-only, and every owner operation refuses",
   help: "this page — it opens nothing and writes nothing",

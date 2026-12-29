@@ -53,6 +53,8 @@ export const HOLD_LIMITS = {
   BEFORE_MS: 86_400_000,
   /** Of what is older, how many of the newest and how many of the most felt a night reads before someone is shown. */
   KEYS: 4,
+  /** Felt as strongly as this, what can't be said may be a loss, whatever its words. */
+  FELT: 0.7,
 } as const;
 
 export const SAYS = ["nothing", "something", "lost", "unclear"] as const;
@@ -135,6 +137,8 @@ export interface News {
   readonly said: Answered | null;
   /** Told in confidence, and no word of a loss in it: a night is asked, and it holds nobody. */
   readonly secret: boolean;
+  /** May it be a loss or a request, by its words or by how strongly it was felt? A night is asked of those first. */
+  readonly grave: boolean;
 }
 
 type Told = ReturnType<Store["memoryTextsSince"]>[number];
@@ -261,10 +265,11 @@ export class Holds {
       const secret = confided && said === null && !mayBeLoss(row);
       if (secret && !secrets) return;
       const plain = linked && said === null && !confided && this.readable(row, id, person, names);
+      const grave = mayBeLoss(row) || Math.max(row.feeling_peak ?? 0, row.emotional ?? 0) >= HOLD_LIMITS.FELT;
       // Nights were shown it and none answered: what may be a loss and can't be read out to one waits still, any other has waited enough.
       const asked = rec.asked?.[mid];
-      if (said === null && asked?.hash === row.content_hash && asked.nights >= HOLD_LIMITS.ASKED && (plain || !mayBeLoss(row))) return;
-      out.set(mid, { id: mid, row, plain, said, secret });
+      if (said === null && asked?.hash === row.content_hash && asked.nights >= HOLD_LIMITS.ASKED && (plain || !grave)) return;
+      out.set(mid, { id: mid, row, plain, said, secret, grave });
     };
     const linked = store.memoriesNamingAs(id);
     const mine = new Set(linked.map((m) => m.id));
@@ -285,7 +290,7 @@ export class Holds {
       else if (rec.says[m.id]?.hash === m.hash && rec.says[m.id]?.lost !== false && m.superseded_by === null) {
         // Faded, and a night had said it changes something: that doesn't fade with it.
         const row = store.row(m.id);
-        if (row !== undefined && row.archived_reason === "pruned" && counts(row) && !checks.gone(m.id)) out.set(m.id, { id: m.id, row, plain: false, said: rec.says[m.id] ?? null, secret: false });
+        if (row !== undefined && row.archived_reason === "pruned" && counts(row) && !checks.gone(m.id)) out.set(m.id, { id: m.id, row, plain: false, said: rec.says[m.id] ?? null, secret: false, grave: true });
       }
       else if (m.superseded_by !== null) {
         // Replaced by words that may not name them ("he ..."): those are about them all the same.
@@ -346,9 +351,9 @@ const aliasesOf = (row: MemoryRow): string[] => {
   return Array.isArray(a) ? a.filter((x): x is string => typeof x === "string") : [];
 };
 
-/** THE OWNER LIFTS IT: what holds this person now changes nothing on their card. A night still reads it. */
-export function liftHold(store: Store, id: string): number {
-  const news = new Holds(store).toAnswer(id);
+/** THE OWNER LIFTS IT: of what holds this person now, these change nothing on their card. Only what they were shown a list of, by id. */
+export function liftHold(store: Store, id: string, only: ReadonlySet<string>): number {
+  const news = new Holds(store).toAnswer(id).filter((n) => only.has(n.id));
   if (news.length === 0) return 0;
   const r = holdRecord(store, id);
   const at = store.now();

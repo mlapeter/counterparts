@@ -1615,12 +1615,18 @@ Known, accepted for now, and only with `named-and-start` on:
 - A request that names nobody ("please don't repeat that") covers a fact already on a card only when the note says nothing else and
   is under 600 characters (`holdAsk`). What was told the same day is unread news itself, so it doesn't show. Holding every card
   for such a request would hide everybody every day in a busy store.
-- A night's answer decides from then on: if it read a request and didn't mark it (`leave`), the card is back.
-- A confidence the night was shown and didn't answer keeps the line until one does. And someone waiting only for that isn't put
-  ahead of others when a night has more than five people to ask about: 3 to 5 nights among twelve others with a backlog, against 1 for plain news.
+- A night's answer decides from then on. It is asked of every new note, on its own, whether it asks not to have this person mentioned (`mention`):
+  read only for facts, "when you list my friends, don't name her any more, she isn't one" was taken for its second half. A wrong "no" still brings the card back.
+- What a night was shown and didn't answer for holds two nights (`HOLD_LIMITS.ASKED`), then no more: on a busy store, silence would hold for good.
+  A possible loss that can't be read out (told in confidence, unclear whose) is asked every night until one answers, or the owner lifts it.
+- "He" in a note that names nobody and is linked to nobody is whoever the note before it spoke of, within two hours in one chat. Many notes share
+  one label instead of a chat's own id (`SHARED_SESSIONS`): there, ten minutes and the same folder. Later than that "he died" holds nobody unless the store linked it
+  or it was saved with `updates`. A death in a note that names somebody else is that person's, never the one spoken of before; if it is linked to both, it is news of both.
+- A host that reads without writing as me (`readerHeld`) and names a core memory in `updates` leaves no event, so such a note is news of nobody it doesn't name.
 - Told of by relation only ("my cousin"), it holds everyone who is that to the owner (`saysRole`), at the start and named. No night is shown such a note as
   theirs, so it counts until the next night's look, whether or not that night asked about them. "Boss", "client" and other words
-  not in `KIN` hold nobody, nor does a relation no night has written down.
+  not in `KIN` hold nobody, nor does a relation no night has written down. "The child", "the parent" and "the partner" count only beside a "he" or "she": they are
+  as often a process or a company.
 - With only `named` on there is no hold at all, as before: what a night has read isn't kept to go by.
 - A confidence a night answers `something` holds nobody, even if the night took no fact off.
 
