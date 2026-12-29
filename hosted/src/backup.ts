@@ -600,18 +600,8 @@ export class Backups {
    * every live store, so a step that failed once is finished later.
    */
   async ensureStore(storeId: string, opts: { reload?: boolean } = {}): Promise<void> {
-    this.ensuring.add(storeId);
-    try {
-      await this.ensureStoreFrom(storeId, opts, () => this.bucketKey(storeId));
-    } finally {
-      this.ensuring.delete(storeId);
-    }
+    await this.ensureStoreFrom(storeId, opts, () => this.bucketKey(storeId));
   }
-
-  /** Stores whose set-up is under way (`ensureStore`): `finishSetups` leaves them to it. */
-  private readonly ensuring = new Set<string>();
-  /** One pass of `finishSetups` at a time: a slow bucket can outlast the timer. */
-  private finishing = false;
 
   /**
    * `ensureStore`, with the bucket's key objects read by `remoteKey` (`ensureAll` hands in the GET it made ahead,
@@ -694,45 +684,6 @@ export class Backups {
     // bucket's checks: a key the bucket says is another one's never gets its file written.
     if (!(await this.keyFileCurrent(storeId))) await this.writeKeyFile(storeId);
     if (opts.reload !== false) await this.reload();
-  }
-
-  /**
-   * SET-UPS LEFT UNFINISHED, FINISHED: every live store with a key and no key file (`config` leaves it out: it is not
-   * backed up) gets `ensureStore`'s steps again, with all its checks, unless its set-up is under way or it is paused.
-   * One that fails doesn't stop the others. Then `refresh`: a store that has its file and isn't in the configuration
-   * (a step after the file failed) goes in too. The ids finished and failed.
-   */
-  async finishSetups(): Promise<{ finished: string[]; failed: string[] }> {
-    const finished: string[] = [];
-    const failed: string[] = [];
-    if (!this.released || this.held || this.finishing) return { finished, failed };
-    this.finishing = true;
-    try {
-      await this.finishEach(finished, failed);
-      await this.refresh();
-    } finally {
-      this.finishing = false;
-    }
-    return { finished, failed };
-  }
-
-  private async finishEach(finished: string[], failed: string[]): Promise<void> {
-    for (const id of this.opts.liveStores()) {
-      if (this.opts.keys.wrapped(id) === null || existsSync(this.keyFile(id)) || this.ensuring.has(id) || this.paused.has(id)) continue;
-      try {
-        await this.ensureStoreFrom(id, { reload: false }, async () => {
-          const remote = await this.bucketKey(id);
-          // Its account was deleted while the bucket answered: never a new key for it.
-          if (this.opts.keys.wrapped(id) === null) throw new StoreKeyMissing();
-          return remote;
-        });
-        finished.push(id);
-      } catch {
-        if (this.opts.keys.wrapped(id) !== null) failed.push(id);
-        // Deleted while its key object was on its way: the delete looked before it landed, so it goes here.
-        else await this.opts.objects.delete(keyObject(id)).catch(() => undefined);
-      }
-    }
   }
 
   /**
@@ -1446,10 +1397,6 @@ export class Backups {
       // missing file at its replica's prefix. A store never opened yet stays in,
       // so its first database is replicated from the start.
       if (id !== restoring && this.opts.openedBefore?.(id) === true && !existsSync(join(dir, "store", DATABASE_FILE))) continue;
-      // A key with no key file yet: its set-up is under way, or stopped at the upload (`ensureStoreFrom` writes the file
-      // last). Left out: Litestream stops on ONE missing key file, and every backup with it. `finishSetups`
-      // (every ten minutes) finishes it and lists it; so do its first open and a start.
-      if (!existsSync(this.keyFile(id))) continue;
       // A store whose database is being replaced (UP1, `pauseStore`) is out of the configuration until it's back.
       if (this.paused.has(id)) continue;
       // Its own state beside the store, never in it (`tenants.ts#LITESTREAM_META`).
@@ -1600,8 +1547,6 @@ export class Backups {
   async reload(): Promise<void> {
     writeFileSync(this.configPath, this.config(), { mode: 0o600 });
     if (!this.held) await this.opts.sidecar?.reload();
-    // Held again by a shutdown (`App.close`): nothing starts, and a delete still waits for the old child's exit before it clears the bucket.
-    else if (this.released) await this.opts.sidecar?.stop();
   }
 
   /** What of a store is still in the bucket: its key object and its replica objects (a count). */

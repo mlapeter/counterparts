@@ -157,9 +157,7 @@ describe("arm(): the hash", () => {
   test("THE END-DATE RULE, live: no arm in the registry is overdue today — read it, rule, then delete the losing path", () => {
     setSystemTime(); // the real date, not the suite's frozen one
     const today = utcDate(Date.now());
-    // `oq4-header`: read 12-15 (kept "new") and removed on master in f88ee8d75. The hosted line, where no arm is ever
-    // switched on, gets that with its next merge of master; drop this exception then.
-    expect(overdueArms(today).map((a) => a.name).filter((name) => name !== "oq4-header")).toEqual([]);
+    expect(overdueArms(today).map((a) => a.name)).toEqual([]);
     for (const a of ARMS) expect(a.start <= a.end).toBe(true);
     expect(new Set(ARMS.map((a) => a.name)).size).toBe(ARMS.length);
   });
