@@ -49,6 +49,14 @@ const TURN =
   /\b(?:(?:bring|mention|talk|speak|hear|think|rais|remind|ask|show|tell|separat|divorc|broke|break|split|leav|mov|marriage|wedding|engagement|bur[iy]|lost|los[se]|griev|mourn|estrang|cremat|widow|kill|drown|murder)\p{L}*|rest in peace|keep|forget|enough|no more|limits|die[ds]?|dying|dead|death|deceased|passed|passing|suicide|life|funeral|wake|memorial|obituary|eulogy|ashes|grave\p{L}*|coffin|hospice|grief|make it|made it|save|gone|longer|late|heaven|left|dumped|walked|wants out|ended|over|parted|ex|cut|together|custody|affair|cheated)\b/iu;
 export const maySayTurn = (text: string): boolean => TURN.test(text);
 
+const GRAVE =
+  /\b(?:di(?:e|es|ed)|dying|dead|deaths?|deceased|fatal(?:ly| \p{L}*(?:crash|accident|illness|fall|stroke|attack))|passed (?:away|on|over|last|this|in|at|yesterday)|(?:his|her|their|'s) passing|funerals?|burials?|bur(?:y|ied|ying)|memorial|obituary|eulogy|ashes|graves?(?:side|yard|stone)?|coffin|hospice|morgue|mortuary|undertaker|coroner|autopsy|suicid\p{L}*|(?:killed|hanged|drowned|(?:was|been|got) shot)|took (?:his|her|their) (?:own )?life|overdos\p{L}*|od'd|cremat\p{L}*|mourn\p{L}*|grie(?:f|v\p{L}*)|widow\p{L}*|bereave\p{L}*|condolences?|heart (?:\p{L}+ )?(?:stopped|gave out|failed)|stopped breathing|switch(?:ed|ing) off the machines?|life support|(?:say|said|saying) goodbye|slipped away|(?:didn't|won't|not going to|not) (?:make it|wake up|come home|coming home|be coming back|coming back)|gone (?:for good|forever|now)|no longer (?:here|with us)|lost (?:him|her|them)|divorc\p{L}*|separat(?:ed|ing|ion)|split(?:ting)? up|br(?:oke|eak|eaking|oken) (?:up|it off)|(?:left|leaving|leaves|dumped|walked out on) (?:me|us|him|her)|mov(?:ed|ing) out|walked out|custody|affair|cheat(?:ed|ing)|estrange\p{L}*|cut (?:off|ties)|no contact|(?:the|her|his) ring off|call(?:ed|ing) (?:it )?off(?: the (?:wedding|engagement|marriage))?|(?:marriage|relationship|engagement|between (?:us|them)|it)(?: is|'s| was) over|back (?:to|at) (?:his|her|their) (?:mother|father|parents|mum|mom|dad)\p{L}*)\b/iu;
+/**
+ * MAY A CONFIDENCE TELL OF A LOSS, whoever's it is? Wider than `looksLikeLoss`, which hides a card outright: a word
+ * anywhere in it, of anyone. Wrong, it holds the card till a night has said; so only asked of what was told in confidence.
+ */
+export const mayTellOfLoss = (text: string): boolean => GRAVE.test(plain(text));
+
 // ── "don't bring them up again" ─────────────────────────────────────────────
 
 /** What may follow the name when nothing narrows the ask: "don't mention Sam at the party" is about the party. */
@@ -404,7 +412,7 @@ export function unfair(text: string, saidBy: string | null): string | null {
 
 const SENSITIVE =
   /\b(?:leav(?:e|es|ing) (?:her|his|their) (?:husband|wife|partner|boyfriend|girlfriend)|divorc\w+|separat(?:ed|ing|ion)|affair|cheat(?:ed|ing|s) on|broke up|debts?|in debt|bankrupt\w*|owes|fired|laid off|sacked|gay|lesbian|bisexual|transgender|trans|came out|coming out|arrest\w*|jail|prison|convict\w*|police|abus\w+|abortion|undocumented|visa|salary|earns|affairs|unhappy|adopted|custody)\b/iu;
-const TOLD_BY = /(?:^|[\s"'(])((?:\p{Lu}[\p{L}'-]+|[Mm]y \p{L}+|[Aa] (?:letter|friend|neighbou?r|colleague|post|message)|[Tt]he (?:letter|neighbou?rs?|others|post|email)|[Ss]omeone|[Ss]omebody|[Pp]eople)) (?:told|says?|said|wrote|writes|claim(?:s|ed)|thinks?|reckons|swears|mentioned|let slip|heard)\b/gu;
+const TOLD_BY = /(?:^|[\s"'(])((?:\p{Lu}[\p{L}'-]+|[Mm]y \p{L}+|[Aa] (?:letter|friend|neighbou?r|colleague|post|message)|[Tt]he (?:letter|neighbou?rs?|others|post|email)|[Ss]omeone|[Ss]omebody|[Pp]eople)) (?:told|tells|says?|said|wrote|writes|claim(?:s|ed)|thinks?|reckons|swears|mention(?:s|ed)|let slip|heard)\b/gu;
 const RUMOUR = /\b(?:apparently|supposedly|allegedly|rumou?rs?|(?:I|we)(?:'ve| have)? heard|word is|according to|gossip)\b/iu;
 
 /**
@@ -427,6 +435,20 @@ export function heardFrom(text: string, names: Iterable<string>, owners: Iterabl
   }
   return null;
 }
+/** Told as talk: "apparently", "I heard", "according to". */
+export const rumoured = (text: string): boolean => RUMOUR.test(plain(text));
+/** Does it judge what someone is like? */
+export const judges = (text: string): boolean => CHARACTER.test(plain(text));
+const SAYING = /(\p{L}[\p{L}'-]*)(?: (?:has|had|have|also|just))? (?:told|tells?|telling|says?|said|saying|wrote|writes|claim(?:s|ed)|thinks?|believes?|reckons|swears|insists|mention(?:s|ed)|heard)\b/giu;
+/**
+ * Is somebody else's word in it: anyone's who isn't the person or the owner?
+ * For what is told of someone's health or trouble, so stricter than `heardFrom`:
+ * "my sister said", "he told me" and "I was told" count, since they may be anyone.
+ */
+export function secondHand(text: string, names: Iterable<string>, owners: Iterable<string>): boolean {
+  const own = new Set(["i", ...[...names, ...owners].flatMap((n) => n.toLowerCase().split(/\s+/u))]);
+  return [...plain(text).matchAll(SAYING)].some((m) => !own.has((m[1] as string).toLowerCase()));
+}
 /** Does a fact say whose claim it is? */
-export const saysWhose = (fact: string): boolean => /\b(?:says?|said|according to|told|claim(?:s|ed)|heard|wrote|writes|thinks?|by (?:his|her|their) own account)\b/iu.test(fact);
+export const saysWhose = (fact: string): boolean => /\b(?:says?|said|according to|told|tells|claim(?:s|ed)|heard|wrote|writes|thinks?|by (?:his|her|their) own account)\b/iu.test(fact);
 export const sensitive = (fact: string): boolean => SENSITIVE.test(plain(fact)) || HEALTH.test(plain(fact));

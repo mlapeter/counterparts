@@ -19,7 +19,7 @@ import type { CardsAtStart } from "./counterpart-types.js";
 import { laneHeading, moreLine, resealed } from "./self/briefing.js";
 import { OWNER_CARD_ID, cardPeople, cardRecord, confidenceRow, isCardFact, nameWords, ownerCoreId, quietPeople, readPersonCard } from "./person-card.js";
 import type { PersonCard, PersonCardFact, QuietPeople, Relation } from "./person-card.js";
-import { FAMILY, Holds, cardsStart, holding } from "./person-hold.js";
+import { FAMILY, Holds, holding } from "./person-hold.js";
 import { CARDS_START_HEADER, CARD_LIMITS, contentWords, factLine, openHere, shared, usable } from "./person-cards-show.js";
 import type { Picked } from "./person-cards-show.js";
 import { byteLength } from "./self/identity.js";
@@ -116,18 +116,17 @@ export function startSeats(cp: Counterpart, wake: string, at: CardsAtStart & { r
   if (holding(cp.store)) {
     const holds = new Holds(cp.store);
     const carded = holds.carded();
-    // Held: left out whole, and off everybody else's card, as someone is whose loss no night has read.
+    // Held: left out whole, and off everybody else's card, as someone is whose loss no night has read. A confidence told since the
+    // switch holds here too, until a night has answered for it: "we had to let him go" is in no list. Named, their card shows.
     for (const id of carded) {
-      if (!quiet.has(id) && holds.of(id, true).length > 0) quiet.set(id, { state: "waiting", names: nameWords(cp.store.row(id)), since: 0, why: [], read: false, loss: [], held: false });
+      if (!quiet.has(id) && holds.toAnswer(id).length > 0) quiet.set(id, { state: "waiting", names: nameWords(cp.store.row(id)), since: 0, why: [], read: false, loss: [], held: false });
     }
     news = (f, card) => toldSince(cp, f, card, new Set([...carded, row ?? ""]));
   }
   const fresh = news;
-  // Nobody but the owner before the nights have read what was told of the people here before the switch (decision 24).
-  const early = news !== null && cardsStart(cp.store).ready === undefined;
   const own = name.length === 0 ? [] : (readPersonCard(cp.store, OWNER_CARD_ID, { allow, quiet })?.facts ?? []).filter((f) => usable(f) && keep(f, name));
   return {
-    people: [...(own.length === 0 ? [] : [{ id: OWNER_CARD_ID, name, facts: own }]), ...(early ? [] : closestPeople(cp, { allow, keep, quiet })).map((p) => ({ id: p.id, name: p.name, facts: p.card.facts }))],
+    people: [...(own.length === 0 ? [] : [{ id: OWNER_CARD_ID, name, facts: own }]), ...closestPeople(cp, { allow, keep, quiet }).map((p) => ({ id: p.id, name: p.name, facts: p.card.facts }))],
   };
 }
 

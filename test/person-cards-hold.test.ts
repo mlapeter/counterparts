@@ -7,12 +7,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { run as cliRun } from "../src/adapters/cli/index.js";
+import { runOnce } from "../src/adapters/claude-code/bin/runner.js";
 import { runNight } from "../src/adapters/claude-code/night-run.js";
 import type { NightAnswer } from "../src/adapters/claude-code/night-run.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import type { Seat } from "../src/core/counterpart.js";
-import { OWNER_CARD_ID, setCardsWriting } from "../src/core/person-card.js";
+import { CARDS_READ_KEY, OWNER_CARD_ID, setCardsWriting, wordsRead } from "../src/core/person-card.js";
 import { CARDS_NAMED_HEADER, CARDS_SHOW_KEY, CARDS_START_HEADER, TOLD_SINCE, notCurrent } from "../src/core/person-cards-show.js";
 import { holdForErased } from "../src/core/dream/index.js";
 import { cardsStart, holdRecord } from "../src/core/person-hold.js";
@@ -106,7 +107,7 @@ async function family(): Promise<{ kitto: string; odalind: string; src: string }
       entry(odalind, { facts: [{ text: "Goes boating with Kitto at weekends.", from: [row] }, { text: "Makes loaves for sailors.", from: [row] }] }),
     ],
   }));
-  expect(cardsStart(w.c.store).ready).toBeDefined();
+  expect(cardsStart(w.c.store).since).toBeDefined();
   return { kitto, odalind, src };
 }
 
@@ -161,36 +162,81 @@ describe("told of since a night read them", () => {
     expect(start()).not.toContain("Kitto");
   }, 120_000);
 
-  test("THE LINE HAS ONE SHAPE, whatever the reason: a confidence, one beside small news, too much, a closed folder, too long, a shared name, what a night said", async () => {
-    const shapes: Record<string, string> = {};
-    const why: Record<string, (kitto: string) => Promise<unknown>> = {
-      confidence: () => remember("Between us, and don't tell anyone: Kitto failed the harbour exam."),
-      "a confidence and small news": async () => [await remember("Between us, and don't tell anyone: Kitto failed the harbour exam."), await remember("Kitto mended the ferry bell.")],
-      "too much": async () => {
-        for (const x of ["heron", "ladder", "kettle", "violin", "gate"]) await remember(`Kitto and the ${x}, told at length: ${`the ${x} and more of the ${x}s. `.repeat(24)}`);
-      },
-      "a closed folder": async () => (w.memory("Kitto left the bakery for good.", { scope: w.there, saidBy: "owner" }), w.scopes({ [w.here]: "on", [w.there]: "off" })),
-      "too long": async (kitto) => w.c.store.linkSubjects([{ memoryId: w.memory(`Kitto and the regatta. ${"The boats went round the island again. ".repeat(140)}`, { saidBy: "owner" }), subjectId: kitto }], "write"),
-      "a hint at a confidence": async (kitto) => {
-        const told = await remember("Don't tell anyone, but Kitto is leaving the harbour school in June to join a circus.");
-        await night(only(kitto, { changes: [{ id: told, says: "nothing" }] }));
-        expect(say("Has Kitto eaten?")).toContain("Plays loud brass");
-        await remember("Kitto bought a circus trunk and gave notice at the harbour school for June.");
-      },
-      "a night said something": async (kitto) => {
-        const told = await remember("Between us, and don't tell anyone: Kitto failed the harbour exam.");
-        await night(only(kitto, { changes: [{ id: told, says: "something" }] }));
-      },
-    };
+  /** What naming him says in a world of its own, after each of these. */
+  async function each(why: Record<string, (kitto: string) => Promise<unknown>>): Promise<Record<string, { named: string; start: string }>> {
+    const out: Record<string, { named: string; start: string }> = {};
     for (const [name, tell] of Object.entries(why)) {
       w.done();
       w = new CardWorld();
       setCardsWriting(w.c.store, "on");
       w.c.self.ensureIdentityCore({ name: "Ottoline" });
       await tell((await family()).kitto);
-      shapes[name] = say("Has Kitto eaten?").trim();
+      out[name] = { named: say("Has Kitto eaten?").trim(), start: start() };
     }
-    expect(shapes).toEqual(Object.fromEntries(Object.keys(why).map((k) => [k, `${CARDS_NAMED_HEADER}\n- ${LINE}`])));
+    return out;
+  }
+
+  test("THE LINE HAS ONE SHAPE, whatever the reason: too much, a closed folder, too long, a confidence that may tell of a loss, or that a night called one", async () => {
+    const why: Record<string, (kitto: string) => Promise<unknown>> = {
+      "too much": async () => {
+        for (const x of ["heron", "ladder", "kettle", "violin", "gate"]) await remember(`Kitto and the ${x}, told at length: ${`the ${x} and more of the ${x}s. `.repeat(24)}`);
+      },
+      "a closed folder": async () => (w.memory("Kitto left the bakery for good.", { scope: w.there, saidBy: "owner" }), w.scopes({ [w.here]: "on", [w.there]: "off" })),
+      "too long": async (kitto) => w.c.store.linkSubjects([{ memoryId: w.memory(`Kitto and the regatta. ${"The boats went round the island again. ".repeat(140)}`, { saidBy: "owner" }), subjectId: kitto }], "write"),
+      "maybe a loss": () => remember("Between us, and don't tell anyone: Kitto's heart stopped on the ferry."),
+      "maybe a loss, beside small news": async () => [await remember("Between us, and don't tell anyone: Kitto's heart stopped on the ferry."), await remember("Kitto mended the ferry bell.")],
+      "a night called it a loss": async (kitto) => {
+        const told = await remember("Between us, and don't tell anyone: the chair where Kitto sat is empty.");
+        await night(only(kitto, { changes: [{ id: told, says: "lost" }] }));
+      },
+    };
+    const got = await each(why);
+    expect(Object.fromEntries(Object.entries(got).map(([k, v]) => [k, v.named]))).toEqual(Object.fromEntries(Object.keys(why).map((k) => [k, `${CARDS_NAMED_HEADER}\n- ${LINE}`])));
+    for (const v of Object.values(got)) expect(v.start).not.toContain("Kitto");
+  }, 240_000);
+
+  test("A CONFIDENCE LEAVES OUT ITSELF AND WHAT WOULD GIVE IT AWAY: named, the rest of the card shows, with nothing said of it; the start waits for a night", async () => {
+    // The card is from weeks ago: a request to keep something quiet is about what was told today.
+    const weeksAgo = (): void => w.sql("update memories set created_at = created_at - 1209600000, updated_at = updated_at - 1209600000, learned_on = date(learned_on, '-14 days') where type = 'memory'");
+    const got = await each({
+      "alone": () => remember("Between us, and don't tell anyone: Kitto failed the harbour exam."),
+      "beside small news": async () => [await remember("Between us, and don't tell anyone: Kitto failed the harbour exam."), await remember("Kitto mended the ferry bell.")],
+      "words of no list": () => remember("Don't tell anyone yet: we had to let Kitto go last night."),
+      "and openly, that he slipped away": async () => [await remember("Between us, and don't tell anyone: Kitto failed the harbour exam."), await remember("Kitto slipped away in the night, after the exam.")],
+      "openly, then a request about today": async () => {
+        weeksAgo();
+        await remember("Kitto slipped away in the night.");
+        await remember("Please don't repeat what I told you today.");
+      },
+      "news that hints at it": async (kitto) => {
+        const told = await remember("Don't tell anyone, but Kitto is leaving the harbour school in June to join a circus.");
+        await night(only(kitto, { changes: [{ id: told, says: "nothing" }] }));
+        await remember("Kitto bought a circus trunk and gave notice at the harbour school for June.");
+      },
+      "news it was asked of after": async () => [await remember("Kitto is having the operation on his knee on Friday."), await remember("Please don't repeat what I told you about Kitto today.")],
+      "of a fact on the card": () => remember("Between us, and don't tell anyone: Kitto hates the loud brass and is giving up at dusk."),
+      "the fact itself, asked after": () => remember("Please don't repeat what I told you about Kitto today."),
+      "a night said it changes something": async (kitto) => {
+        const told = await remember("Between us, and don't tell anyone: Kitto sold the barge.");
+        const fact = w.c.store.metaWithPrefix("person.card.").get(`person.card.${kitto}`) as string;
+        const barge = (JSON.parse(fact) as { facts: string[] }).facts.find((f) => w.c.store.row(f)?.body.includes("barge"));
+        await night(only(kitto, { changes: [{ id: told, says: "something" }], noLonger: [barge] }));
+      },
+    });
+    const bare = "- Kitto: Plays loud brass at dusk. Lived aboard a barge.";
+    expect(got["alone"]?.named).toBe(`${CARDS_NAMED_HEADER}\n${bare}`);
+    expect(got["words of no list"]?.named).toBe(`${CARDS_NAMED_HEADER}\n${bare}`);
+    // OPENLY TOLD, and it may hint at the confidence: the line, never the card as if nothing had been said.
+    for (const k of ["and openly, that he slipped away", "openly, then a request about today", "news that hints at it"]) expect([k, got[k]?.named]).toEqual([k, `${CARDS_NAMED_HEADER}\n- ${LINE}`]);
+    // Asked of him by name, it may mean anything on the card: nothing of it shows, and nothing is said.
+    expect(got["news it was asked of after"]?.named).toBe("");
+    for (const [k, v] of Object.entries(got)) if (k !== "a night said it changes something") expect([k, v.start.includes("Kitto")]).toEqual([k, false]);
+    expect(got["beside small news"]?.named).toContain("Kitto mended the ferry bell.");
+    expect(got["of a fact on the card"]?.named).toBe(`${CARDS_NAMED_HEADER}\n- Kitto: Lived aboard a barge.`);
+    expect(got["the fact itself, asked after"]).toEqual({ named: expect.not.stringMatching(/loud brass|barge/u), start: expect.not.stringMatching(/loud brass|barge/u) });
+    expect(got["a night said it changes something"]?.named).toBe(`${CARDS_NAMED_HEADER}\n- Kitto: Plays loud brass at dusk.`);
+    expect(got["a night said it changes something"]?.start).toContain("Kitto: Plays loud brass");
+    for (const [k, v] of Object.entries(got)) expect([k, /exam|failed|circus|sold|giving up|let Kitto go|slipped|operation|confidence|don't tell/u.test(v.named + v.start)]).toEqual([k, false]);
   }, 240_000);
 
   test("corrected the same day: only what stands is news, and it is shown; a night that reads it is enough", async () => {
@@ -255,6 +301,104 @@ describe("told of since a night read them", () => {
     expect(named).not.toMatch(/bakery|barge|tuba/u);
   }, 120_000);
 
+  test("WHOSE WORDS: said when it wasn't the owner, a guess too; talk, or somebody else's word on an illness or on what he is like is the line", async () => {
+    w.whose = true;
+    const { kitto } = await family();
+    const read = w.c.store.getMeta(`person.hold.${kitto}`) as string;
+    const cases: readonly (readonly [string, string, string | null])[] = [
+      ["Kitto is ill today, so no tuba.", "owner", ""],
+      ["Kitto told me he has asthma and needs a new inhaler.", "owner", ""],
+      ["Odalind told me Kitto won the rowing cup.", "owner", ""],
+      ["I suggested the cello to Kitto, and we chose one together.", "self", " (I said)"],
+      ["Kitto seems depressed lately.", "inferred", null],
+      ["Kitto would probably enjoy a trip to the lighthouse.", "inferred", " (inferred)"],
+      ["Kitto looks depressed to me these days.", "self", null],
+      ["Odalind told me Kitto has cancer.", "owner", null],
+      ["Odalind tells me Kitto has cancer.", "owner", null],
+      ["Odalind mentions Kitto is depressed again.", "owner", null],
+      ["Kitto tells me he has asthma.", "owner", ""],
+      ["My sister said Kitto has epilepsy.", "owner", null],
+      ["I was told Kitto is in rehab.", "owner", null],
+      ["Apparently Kitto is moving to the coast.", "owner", null],
+      ["Odalind says Kitto is a selfish liar.", "owner", null],
+      ["Kitto told me he has epilepsy and hates people knowing.", "owner", "the card, and nothing of it"],
+    ];
+    const got: Record<string, string | null> = {};
+    for (const [text, saidBy] of cases) {
+      const id = await remember(text, { saidBy });
+      const named = say("Has Kitto eaten?").trim();
+      const line = named.split("\n").at(-1) as string;
+      got[text] = named === `${CARDS_NAMED_HEADER}\n- ${LINE}` ? null : !named.includes(TOLD_SINCE) && !named.includes("epilepsy") ? "the card, and nothing of it" : (new RegExp(`^  Told [\\d-]+(.*) \\[${id}\\]: `, "u").exec(line)?.[1] ?? `?? ${named}`);
+      // Answered for, so the next stands alone.
+      const r = JSON.parse(w.c.store.getMeta(`person.hold.${kitto}`) ?? read) as { says: Record<string, unknown> };
+      w.c.store.setMeta(`person.hold.${kitto}`, JSON.stringify({ ...r, says: { ...r.says, [id]: { hash: w.c.store.row(id)?.content_hash, says: "nothing", at: Date.now() } } }));
+    }
+    expect(got).toEqual(Object.fromEntries(cases.map(([t, , want]) => [t, want])));
+  }, 240_000);
+
+  test("AN ORDINARY PERSON, five facts and nothing wrong: the facts, the day after a night and after each ordinary mention", async () => {
+    const said = ["Marta is my aunt and lives in a yellow house in Tromso.", "Marta taught geography for thirty years.", "Aunt Marta is allergic to shellfish.", "Marta gave me her old brass compass when I left home.", "Marta and my mother skied to school together."];
+    const ids: string[] = [];
+    for (const [i, t] of said.entries()) ids.push(await remember(t, { saidBy: i === 3 ? "inferred" : "owner" }));
+    const marta = w.person("Marta");
+    await cli("named-and-start");
+    const facts = ["Has a yellow house up north.", "Was a teacher of maps.", "Can't eat prawns.", "Passed on a compass.", "Went to lessons on skis."];
+    await night(only(marta, { facts: facts.map((text, i) => ({ text, from: [ids[i]] })) }));
+    const shows = (): number => facts.filter((f) => say("Has Marta eaten?").includes(f.slice(0, -1))).length;
+    expect(start()).toContain("Marta:");
+    expect(shows()).toBe(3);
+    for (const [t, saidBy] of [
+      ["Marta called about the train times for Friday.", "owner"],
+      ["Marta seems to enjoy the new kayak.", "inferred"],
+      ["Marta turns seventy next week (her birthday; exact day not told).", "self"],
+      ["I heard from Marta today: the maps are finished.", "owner"],
+      ["Marta said her knee is sore after the hike.", "owner"],
+      ["Marta told us the story of the lost dog again.", "owner"],
+      ["Marta is off to Bergen this morning and is back on Tuesday.", "self"],
+    ] as const) {
+      const id = await remember(t, { saidBy });
+      expect([t, shows(), say("Has Marta eaten?").includes(`[${id}]: ${t}`)]).toEqual([t, 3, true]);
+    }
+    await night(everyone());
+    expect(shows()).toBe(3);
+    expect(say("Has Marta eaten?")).not.toContain(TOLD_SINCE);
+    expect(start()).toContain("Marta:");
+  }, 240_000);
+
+  test("nobody noted who said it: so it says, and an illness is the line", async () => {
+    const { kitto } = await family();
+    const id = w.memory("Kitto swapped the tuba for a violin.");
+    w.c.store.linkSubjects([{ memoryId: id, subjectId: kitto }], "write");
+    expect(say("Has Kitto eaten?")).toMatch(new RegExp(`Told [\\d-]+ \\(speaker unknown\\) \\[${id}\\]: Kitto swapped`, "u"));
+    w.c.store.linkSubjects([{ memoryId: w.memory("Kitto has cancer."), subjectId: kitto }], "write");
+    expect(say("Has Kitto eaten?").trim()).toBe(`${CARDS_NAMED_HEADER}\n- ${LINE}`);
+  }, 120_000);
+
+  test("AFTER AN UPDATE CHANGED THE CONFIDENCE RULES: the line until the job after a reply has read everything again, once, and as of the last night", async () => {
+    await family();
+    const secret = await remember("Between us, and don't tell anyone: Odalind failed the harbour exam.");
+    await night(everyone());
+    const was = wordsRead(w.c.store);
+    expect(was?.said.has(secret)).toBe(true);
+    await remember("Kitto swapped the tuba for a violin.");
+    expect(say("Has Kitto eaten?")).toContain("for a violin");
+    w.c.store.setMeta(CARDS_READ_KEY, JSON.stringify({ rules: 1, at: was?.at, said: [] }));
+    expect(say("Has Kitto eaten?").trim()).toBe(`${CARDS_NAMED_HEADER}\n- ${LINE}`);
+    const job = async (): Promise<string[]> => {
+      const seen: string[] = [];
+      await runOnce({ config: { dataDir: w.store, timeZone: "UTC" }, embedder: null, onEvent: (name) => seen.push(name) });
+      return seen;
+    };
+    // Off, or `named`: nobody asks for it, so it isn't read.
+    w.c.store.setMeta(CARDS_SHOW_KEY, "named");
+    expect(await job()).not.toContain("runner.confidences");
+    w.c.store.setMeta(CARDS_SHOW_KEY, "named-and-start");
+    expect(await job()).toContain("runner.confidences");
+    expect(wordsRead(w.c.store)).toEqual(was);
+    expect(say("Has Kitto eaten?")).toContain("for a violin");
+    expect(await job()).not.toContain("runner.confidences");
+  }, 240_000);
+
   test("under a request nothing is said, not the line either", async () => {
     await family();
     await remember("Kitto rang about the reeds.");
@@ -272,38 +416,37 @@ describe("told of since a night read them", () => {
 
 describe("what a night can't write from", () => {
   const SECRET = "Don't tell anyone, but Kitto gave the tuba to the ferryman.";
+  /** One whose words may tell of a loss: it holds until a night has answered. */
+  const GRAVE = "Don't tell anyone, but Kitto's heart stopped on the ferry.";
 
-  for (const [says, back] of [["nothing", true], ["something", false], ["unclear", false], [null, false]] as const) {
-    test(`told in confidence, and the night says ${says ?? "nothing at all of it"}`, async () => {
+  for (const [says, there, shows] of [["nothing", true, true], ["something", true, true], [null, false, true], ["lost", false, false], ["unclear", false, false]] as const) {
+    test(`told in confidence, and the night says ${says ?? "nothing at all of it"}: ${there ? "at the start" : "off the start"}, and named ${shows ? "the card" : "the line"}`, async () => {
       const { kitto } = await family();
       const told = await remember(SECRET);
       const at = (): [boolean, string] => [start().includes("Kitto:"), say("Has Kitto eaten?")];
-      expect(at()[0]).toBe(false);
-      const before = at()[1];
-      expect(before.trim()).toBe(`${CARDS_NAMED_HEADER}\n- ${LINE}`);
-      expect(before).not.toMatch(/ferryman|gave|confidence|Plays/u);
+      expect(at()).toEqual([false, expect.stringContaining("barge")]);
+      expect(await cli()).toContain(told);
       const asked = await night(only(kitto, says === null ? {} : { changes: [{ id: told, says }] }));
       expect(asked.refused).toEqual([]);
       expect(asked.read).toContain("DOES IT CHANGE THIS CARD?");
       expect(asked.prompt).toContain("`changes`");
-      expect(asked.tool).toContain('"says"');
-      for (let i = 0; i < 3; i++) {
-        const [there, named] = at();
-        expect(there).toBe(back);
-        expect(named.includes(LINE)).toBe(!back);
+      expect(asked.tool).toContain('"lost"');
+      for (let i = 0; i < 2; i++) {
+        const [here, named] = at();
+        expect(here).toBe(there);
+        expect(named.includes(LINE)).toBe(!shows);
+        expect(named.includes("barge")).toBe(shows);
         expect(named).not.toMatch(/ferryman/u);
-        if (says === "something") expect(named.trim().split("\n")).toEqual([CARDS_NAMED_HEADER, `- ${LINE}`]);
         // Seen again another night, and not answered: nothing is released by that.
         await night(() => ({ people: [] }));
       }
       const list = await cli();
-      expect(list.includes(told)).toBe(!back);
+      expect(list.includes(told)).toBe(!there);
       expect(list).not.toContain("ferryman");
-      if (back) return;
+      if (there) return;
       // Something newer: the night looks at both, and only a clear answer releases.
       await remember("Kitto rang about the reeds.");
-      const again = await night(only(kitto));
-      expect(again.read).toContain(told);
+      expect((await night(only(kitto))).read).toContain(told);
       expect(at()[0]).toBe(false);
       await remember("Kitto rang about the gate.");
       await night(only(kitto, { changes: [{ id: told, says: "nothing" }] }));
@@ -311,10 +454,24 @@ describe("what a night can't write from", () => {
     }, 120_000);
   }
 
+  test("maybe a loss, in confidence: held until a night says it is none; an older night's \"something\" could have meant one", async () => {
+    const { kitto } = await family();
+    const told = await remember(GRAVE);
+    expect([start().includes("Kitto"), say("Has Kitto eaten?").includes(LINE)]).toEqual([false, true]);
+    await night(only(kitto));
+    expect(start()).not.toContain("Kitto");
+    await night(only(kitto, { changes: [{ id: told, says: "something" }] }));
+    expect(start()).toContain("Kitto:");
+    const r = holdRecord(w.c.store, kitto);
+    const { lost: _none, ...before } = r.says[told] as NonNullable<(typeof r.says)[string]>;
+    w.c.store.setMeta(`person.hold.${kitto}`, JSON.stringify({ ...r, says: { ...r.says, [told]: before } }));
+    expect([start().includes("Kitto"), say("Has Kitto eaten?").includes(LINE)]).toEqual([false, true]);
+  }, 120_000);
+
   test("the owner lifts it, several nights on; and an answer for what wasn't asked is refused", async () => {
     const { kitto, src } = await family();
-    const told = await remember(SECRET);
-    const first = await night(only(kitto, { changes: [{ id: told, says: "something" }, { id: src, says: "nothing" }, { id: told, says: "perhaps" }] }));
+    const told = await remember(GRAVE);
+    const first = await night(only(kitto, { changes: [{ id: told, says: "lost" }, { id: src, says: "nothing" }, { id: told, says: "perhaps" }] }));
     expect(first.refused.length).toBe(2);
     for (let i = 0; i < 3; i++) {
       await night(everyone());
@@ -394,7 +551,7 @@ describe("what a night can't write from", () => {
 
   test("a night taken back: what it answered for is unanswered again", async () => {
     const { kitto } = await family();
-    const told = await remember(SECRET);
+    const told = await remember(GRAVE);
     await remember("Kitto rang about the reeds.");
     await night(only(kitto, { changes: [{ id: told, says: "nothing" }] }));
     expect(start()).toContain("Kitto:");
@@ -433,26 +590,97 @@ describe("who the night reads first", () => {
     }
   }, 120_000);
 
-  test("what was told before the switch is read first: until then only the owner's is at the start, and naming is as `named` is", async () => {
-    const { kitto } = await family();
-    w.c.store.setMeta(CARDS_SHOW_KEY, "named");
-    for (let i = 0; i < 9; i++) await remember(`Kitto and the ${["heron", "ladder", "kettle", "gate", "violin", "ferry", "lamp", "orchard", "bell"][i] as string}: ${`${["reeds", "rungs", "steam", "hinges", "strings", "ropes", "wicks", "pears", "chimes"][i] as string} again. `.repeat(230)}`);
-    w.card(OWNER_CARD_ID, { facts: [{ text: "Swims before breakfast.", source: "In the lake again at six, cold as iron, and then porridge." }] });
-    w.c.store.updateMeta("people.cards.start", () => null);
-    w.c.store.setMeta(CARDS_SHOW_KEY, "named-and-start");
-    expect(await cli()).toContain("Nobody but you is at the start of a chat yet");
+  test("switched on over years of memories: there after the first night, which reads the newest and most felt; the rest is not waited for", async () => {
+    await family();
+    expect(await cli("named")).toContain("named");
+    const old = (days: number): void => w.sql(`update memories set created_at = created_at - ${days * 86_400_000}, updated_at = updated_at - ${days * 86_400_000}`);
+    old(10);
+    for (let i = 0; i < 40; i++) w.c.store.linkSubjects([{ memoryId: w.memory(`Kitto and the ${["heron", "ladder", "kettle", "gate"][i % 4] as string}, number ${i}: ${`${["reeds", "rungs", "steam", "hinges"][i % 4] as string} again. `.repeat(100)}`, { saidBy: "owner" }), subjectId: kittoId() }], "write");
+    old(10);
+    const on = await cli("named-and-start");
+    expect(on).toContain("Person cards here: named-and-start.");
+    expect(start()).not.toContain("Kitto");
     let nights = 0;
-    while (cardsStart(w.c.store).ready === undefined && nights < 6) {
-      expect(start()).toContain("Swims before breakfast.");
-      expect(start()).not.toContain("Kitto");
-      expect(say("Has Kitto eaten?")).toContain("Plays loud brass");
+    while (!start().includes("Kitto: Plays loud brass") && nights < 4) {
       await night(everyone());
       nights += 1;
     }
-    expect(nights).toBeGreaterThan(1);
-    expect(nights).toBeLessThan(6);
+    expect(nights).toBe(1);
+    expect(Object.keys(holdRecord(w.c.store, kittoId()).read).length).toBeLessThan(30);
+    expect(say("Has Kitto eaten?")).toContain("Plays loud brass");
+    await remember("The chair where Kitto sat is empty now.");
+    expect(start()).not.toContain("Kitto");
+    expect(say("Has Kitto eaten?")).toContain(TOLD_SINCE);
+    // Read at once, before the pile of what is older.
+    expect((await night(everyone())).read).toContain("The chair where Kitto sat is empty now.");
     expect(start()).toContain("Kitto: Plays loud brass");
-    expect(kitto).toBeDefined();
+  }, 120_000);
+  const kittoId = (): string => w.rows<{ id: string }>("select id from memories where type = 'schema' and title = 'Kitto'")[0]?.id as string;
+
+  for (const card of [true, false]) for (const back of [60, 600]) {
+    test(`a death told softly before the switch, strongly felt, ${back} mentions back, ${card ? "a card already there" : "no card yet"}: never shown as living before a night has read it`, async () => {
+      const kitto = card ? (await family()).kitto : w.person("Kitto");
+      if (card) await cli("named");
+      const death = await remember("Kitto slipped off quietly at dawn, and the house is so still.", { feelings: [{ emotion: "sad", strength: 0.95 }] });
+      const link = (id: string): void => void w.c.store.linkSubjects([{ memoryId: id, subjectId: kitto }], "write");
+      let src = "";
+      for (let i = 0; i < back; i++) link((src = w.memory(`Kitto and the ${["heron", "ladder", "kettle", "gate"][i % 4] as string}, number ${i}: ${["reeds", "rungs", "steam", "hinges"][i % 4] as string} by the ${["lock", "weir", "mill"][i % 3] as string}, a long while ago now.`, { saidBy: "owner" })));
+      w.sql("update memories set created_at = created_at - 8640000000, updated_at = updated_at - 8640000000 where type = 'memory'");
+      await cli("named-and-start");
+      expect(start()).not.toContain("Kitto");
+      // Named, never the card alone: with this beside it, or only the line.
+      if (card) expect(say("Has Kitto eaten?")).toMatch(/Kitto slipped off quietly at dawn|may not be current/u);
+      const first = await night((read) => {
+        const died = read.includes(`${death} `);
+        return { people: [entry(kitto, { ...(card ? {} : { facts: [{ text: "Plays loud brass at dusk.", from: [src] }] }), ...(died ? { ended: "died", endedFrom: [death] } : {}) })] };
+      });
+      expect(first.read).toContain("Kitto slipped off quietly at dawn");
+      expect(start()).not.toContain("Kitto");
+      expect(say("Has Kitto eaten?")).not.toMatch(/Kitto: Plays/u);
+    }, 120_000);
+  }
+
+  test("told the evening before the switch, and no night has read it: held all the same", async () => {
+    await family();
+    await cli("named");
+    await remember("The chair where Kitto sat is empty now.");
+    await cli("named-and-start");
+    expect(start()).not.toContain("Kitto");
+    expect(say("Has Kitto eaten?")).toContain("The chair where Kitto sat is empty now.");
+  }, 120_000);
+
+  for (const [what, told] of [
+    ["a death", "Kitto died in the spring, at home."],
+    ["a death told in confidence", "Between us, and don't tell anyone: Kitto died in the spring."],
+    ["a parting", "Kitto and I are estranged; it is over between us."],
+    ["a request", "Please don't bring Kitto up again."],
+  ] as const) {
+    test(`${what} from long before the switch, which no night has judged: never at the start`, async () => {
+      const kitto = w.person("Kitto");
+      const old = await remember(told);
+      const src = await remember("Kitto practises the tuba each evening.");
+      await remember("Kitto grew up on a barge by the lock.");
+      w.sql("update memories set created_at = created_at - 8640000000, updated_at = updated_at - 8640000000 where type = 'memory'");
+      await cli("named-and-start");
+      // A night that is shown him and says nothing of it.
+      await night(only(kitto, { facts: [{ text: "Plays loud brass at dusk.", from: [src] }] }));
+      expect(start()).not.toContain("Kitto");
+      expect(say("Has Kitto eaten?")).not.toContain("loud brass");
+      expect(w.c.store.row(old)).toBeDefined();
+    }, 120_000);
+  }
+
+  test("told after the first night with the start on: said beside the card, not kept until older memories are read", async () => {
+    const kitto = w.person("Kitto");
+    const src = await remember("Kitto practises the tuba each evening.");
+    await remember("Kitto grew up on a barge by the lock.");
+    await cli("named-and-start");
+    await night(only(kitto, { facts: [{ text: "Plays loud brass at dusk.", from: [src] }] }));
+    await remember("Kitto slipped away in the night.");
+    const named = say("Has Kitto eaten?");
+    expect(named).toContain(`${TOLD_SINCE}\n`);
+    expect(named).toContain("Kitto slipped away in the night.");
+    expect(start()).not.toContain("Kitto");
   }, 120_000);
 });
 
@@ -470,3 +698,49 @@ test("`named` is as it was: nothing asked, said, offered or held", async () => {
   // What it read is kept, unseen, so turning the start on doesn't begin from nothing.
   expect(Object.keys(holdRecord(w.c.store, kitto).read).length).toBeGreaterThan(2);
 }, 120_000);
+
+test("a store no night has ever looked at, switched on: no card, no error; news of a card with no `cards.read` is the line, and a night puts it right", async () => {
+  const kitto = w.person("Kitto");
+  const src = await remember("Kitto practises the tuba each evening.");
+  await remember("Kitto grew up on a barge by the lock.");
+  await cli("named-and-start");
+  expect(w.c.store.getMeta(CARDS_READ_KEY)).toBeUndefined();
+  expect([start(), say("Has Kitto eaten?").includes("don't tell")]).toEqual(["", false]);
+  await night(only(kitto, { facts: [{ text: "Plays loud brass at dusk.", from: [src] }] }));
+  expect(start()).toContain("Kitto: Plays loud brass");
+  await remember("Kitto mended the ferry bell.");
+  w.sql(`delete from meta where key = '${CARDS_READ_KEY}'`);
+  expect(start()).not.toContain("Kitto");
+  expect(say("Has Kitto eaten?")).toContain(LINE);
+  await night(only(kitto));
+  expect(start()).toContain("Kitto: Plays loud brass");
+}, 120_000);
+
+test("switched on, then off: a start and a name say what they did before, and the night asks nothing more", async () => {
+  const { kitto } = await family();
+  await cli("off");
+  await remember("Between us, and don't tell anyone: Kitto's heart stopped on the ferry.");
+  const was = [start(), say("Has Kitto eaten?")];
+  expect(was).toEqual(["", ""]);
+  await cli("named-and-start");
+  expect(say("Has Kitto eaten?")).toContain(LINE);
+  await cli("off");
+  expect([start(), say("Has Kitto eaten?")]).toEqual(was);
+  expect(cardsStart(w.c.store).since).toBeUndefined();
+  const asked = await night(only(kitto));
+  expect(`${asked.read}${asked.prompt}${asked.tool}`).not.toMatch(/DOES IT CHANGE|`changes`|"says"/u);
+}, 120_000);
+
+for (const told of [
+  "Between us, and don't tell anyone: Kitto and I are not speaking any more.",
+  "Between us, and don't tell anyone: Kitto and I have split up.",
+  "Between us, and don't tell anyone: I'd rather you didn't bring Kitto up again.",
+  "Don't tell anyone, but please never mention Kitto to me.",
+]) {
+  test(`told today in confidence, and maybe a parting or a request: not one fact of the card until a night has said: ${told}`, async () => {
+    await family();
+    await remember(told);
+    expect(start()).not.toContain("Kitto");
+    expect(say("Has Kitto eaten?")).not.toMatch(/brass|barge/u);
+  }, 120_000);
+}
