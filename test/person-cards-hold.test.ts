@@ -734,7 +734,7 @@ describe("what a night can't write from", () => {
 });
 
 describe("who the night reads first", () => {
-  test("whoever has a place at the start before anyone else, the owner beside the twelve; the thirteenth stays held", async () => {
+  test("whoever has a place at the start before anyone else, the owner beside the five; the rest stay held", async () => {
     const { kitto } = await family();
     const ids: Record<string, string> = {};
     for (const name of ["Birgit", "Corwin", "Anselm", "Rufus", "Halvard", "Ysolde", "Falk", "Gudrun", "Ivo", "Tamsin", "Rurik", "Signe", "Pell"]) {
@@ -753,7 +753,7 @@ describe("who the night reads first", () => {
     expect(shown).toContain(kitto);
     expect(shown.filter((x) => x !== OWNER_CARD_ID).length).toBe(CARDS_TUNABLES.PEOPLE);
     const left = Object.entries(ids).filter(([, id]) => !shown.includes(id)).map(([name]) => name);
-    expect(left.length).toBe(2);
+    expect(left.length).toBe(Object.keys(ids).length + 1 - CARDS_TUNABLES.PEOPLE);
     for (const name of left) {
       expect(start()).not.toContain(name);
       expect(say(`Has ${name} been by?`)).toContain(somethingNewer(name));

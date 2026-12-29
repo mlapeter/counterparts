@@ -201,6 +201,29 @@ export function saysRole(text: string, role: string, owners: Iterable<string> = 
   return bare !== undefined && bareKin(bare).test(t);
 }
 const OF_US = /divorc|separat|marriage|wedding|engagement|relationship|broke|break|split/iu;
+/** A name nobody here has: "Bjorn was ill; he died". Not where a sentence only opens with a capital, nor a place, nor one that comes after the "he". */
+const OPENS_AS_NAME = /^(?:'s|,? (?:is|was|has|had|and|left|took|went|won't|didn't|isn't|wasn't|\p{Ll}+ed|died)\b)/u;
+const IN_A_PLACE = /\b(?:in|at|from|to|near|on|by|of|the|over|through|outside|around)(?: \p{Lu}[\p{L}'-]*)* $/iu;
+export function namesStranger(text: string): boolean {
+  const t = plain(text);
+  const he = SPOKEN_OF.exec(t)?.index ?? Infinity;
+  return [...t.matchAll(new RegExp(`(?<![\\p{L}'-])${NAME}`, "gu"))].some((m) => {
+    if (m.index > he || new RegExp(`^(?:${LOSS_NOUN})s?$`, "iu").test(m[0])) return false;
+    const before = t.slice(0, m.index);
+    return /(?:^|[.!?\n:]["')\]]?\s*|["'(]\s*)$/u.test(before) ? OPENS_AS_NAME.test(t.slice(m.index + m[0].length)) : !IN_A_PLACE.test(before);
+  });
+}
+/**
+ * SAID OF NOBODY BY NAME, does it read as a loss, or as an ask not to speak of someone, if it is of this person: "he
+ * died on Sunday", "the funeral is on Friday"? A guess of who: it holds them for a night to read, and says nothing of them.
+ */
+export function maySayOf(text: string, name: string, whom: Omit<Whom, "before">): "loss" | "ask" | null {
+  // With no "he" in it, "the deadline passed on Monday" is of no one.
+  const then = `${name}. ${SPOKEN_OF.test(text) ? text : text.replace(/\bpassed (?!away\b)/giu, " ")}`;
+  if (looksLikeLoss(text, { ...whom, before: name }) !== null || looksLikeLoss(then, whom) !== null) return "loss";
+  return wayOut(text, { ...whom, before: name })?.out === true || wayOut(then, whom)?.out === true ? "ask" : null;
+}
+
 /** Could this be about them at all? The cheap look, before `wayOut` and `looksLikeLoss`. */
 export function mayMean(text: string, whom: Whom): boolean {
   const has = (t: string): boolean => {

@@ -254,8 +254,9 @@ dreamer is the model (a background agent the session launches), outside this pro
   of every note it reads whether it asks not to have them mentioned, `mention`, and one it leaves unanswered stays unread;
   `person-cards-show hide|unhide`; "again" or "ever" has no end, and a shorter ask never shortens a longer one).
   `waiting`: what looks like a loss (`looksLikeLoss`, wide on purpose: any such word
-  beside them, by name, as "my son", or as "he"; if several fit, all wait. "He", in a note that names nobody, is who the store linked it to, or whoever
-  was spoken of just before in the same chat: `inOrder`), or what told of one was changed, replaced
+  beside them, by name, as "my son", or as "he"; if several fit, all wait. A note means the people it names, and nobody else; naming nobody, those the
+  store linked it to. With neither, a death, a parting or a request may be about whoever was named last: A GUESS (`inOrder`, `mayGuess`), which only holds them
+  (`over.how` `held`, not `gone`) until a night has said whose it is. No code writes "died" or a request on a card by it), or what told of one was changed, replaced
   or deleted, before or after a night read it. `died`, `ended`: as a night read it (`ended`, `endedFrom`; the record's `over`). Out or waiting, their
   card shows nothing and nobody else's mentions them, until the request ends or a night has looked. Died or ended: no
   place at the start; other cards say only what was written after, of the dead in the past tense; their own card is
@@ -292,7 +293,7 @@ dreamer is the model (a background agent the session launches), outside this pro
   Shown to `HOLD_LIMITS.ASKED` nights and not answered for, a thing holds nobody any more, unless it may be a loss: that one is asked every night.
   A memory corrected since is no news, what corrected it is. A night releases what it read by giving that person an entry; what it can't
   write from (a confidence that may be a loss, an unclear name, a long one) only by answering that it changes `nothing`. Whoever is
-  held is asked about first, those with a place at the start before the rest, the owner beside the `PEOPLE` others; what holds them is read before anything older.
+  held is asked about first, those with a place at the start before the rest, the owner beside the five; what holds them is read before anything older.
   ONLY WHAT WAS TOLD SINCE THE SWITCH, and the day before it (`startFrom`), holds anyone: on a store of 16,000 memories waiting for
   all of it left the start empty for weeks. And of what is older each person's four newest and four most felt (`Holds.keys`, chosen once, by the
   first night), read before anything else: a softly worded death is nearly always one of those. A death, a parting or a request from any time still hides them until a night has judged it,

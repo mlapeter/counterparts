@@ -1617,13 +1617,14 @@ Known, accepted for now, and only with `named-and-start` on:
   for such a request would hide everybody every day in a busy store.
 - A night's answer decides from then on. It is asked of every new note, on its own, whether it asks not to have this person mentioned (`mention`):
   read only for facts, a note that asks for that in half a sentence was taken for its other half. A wrong "no" still brings the card back.
-- A night asks about twelve people (`CARDS_TUNABLES.PEOPLE`, five until 2026-12-28), within the same characters read. In a simulated busy store five a night left
-  most cards held by the evening for days on end.
 - What a night was shown and didn't answer for holds two nights (`HOLD_LIMITS.ASKED`), then no more: on a busy store, silence would hold for good.
   A possible loss is asked every night until one answers, or the owner lifts it.
-- "He" in a note that names nobody and is linked to nobody is whoever the note before it spoke of, within two hours in one chat. Many notes share
-  one label instead of a chat's own id (`SHARED_SESSIONS`): there, ten minutes and the same folder. Later than that "he died" holds nobody unless the store linked it
-  or it was saved with `updates`. A death in a note that names somebody else is that person's, never the one spoken of before; if it is linked to both, it is news of both.
+- A death, a parting or a request that names nobody and is linked to nobody holds whoever was named last in the same chat, within two hours (many notes share
+  one label instead of a chat's own id, `SHARED_SESSIONS`: there the folder has to be the same too), or else whoever was named last in that folder since the last
+  night. It may be the wrong one, so it only holds, and a night is asked. Later than that it holds nobody. A name no card or person has counts as naming
+  somebody only before the "he": "Bjorn was ill; he died". Asked three nights running, then weekly (`ASK_HELD`).
+- One note that names two people, one of whom died and one parted from, can still be taken for the death of both, "died" and not sure. To do next:
+  a night answers for each person whether this one died.
 - A host that reads without writing as me (`readerHeld`) and names a core memory in `updates` leaves no event, so such a note is news of nobody it doesn't name.
 - Told of by relation only ("my cousin"), it holds everyone who is that to the owner (`saysRole`), at the start and named. No night is shown such a note as
   theirs, so it counts until the next night's look, whether or not that night asked about them. "Boss", "client" and other words

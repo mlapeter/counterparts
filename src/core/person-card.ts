@@ -17,7 +17,7 @@
  */
 import { CONFIDED_RULES, Confidences, HOLD_REACH_DAYS, holdAsk, soundsConfided, tellingWords } from "./confided.js";
 import { SAME_SAID_SOURCES, unsettledAmong } from "./recall/standing.js";
-import { heardFrom, intimate, looksLikeLoss, mayMean, maySayTurn, namesKin, namesPerson, pastTense, sensitive, unfair, wayOut } from "./card-words.js";
+import { heardFrom, intimate, looksLikeLoss, mayMean, maySayOf, maySayTurn, namesKin, namesPerson, namesStranger, pastTense, sensitive, unfair, wayOut } from "./card-words.js";
 import type { Whom } from "./card-words.js";
 import { cardFactOf } from "./store/card-fact.js";
 import type { SaidBy, Store } from "./store/index.js";
@@ -110,7 +110,7 @@ export type SourcesAt = Readonly<Record<string, string | number>>;
 
 /** `since`: when a night read it so. `known`: one has, once, or what told it changed or went before any could; only a memory brings the person back (decision 21). */
 export interface Ending {
-  /** `held`: what looked like a loss was erased before any night read it. No word of it is kept; the card waits for something newer than `heldAt`. */
+  /** `held`: what looked like a loss was erased before any night read it. No word of it is kept; the card waits for something newer than `heldAt`. Or, with `at` and not `gone`, only a guess: said of nobody by name (`heldByGuess`). */
   readonly how: "died" | "ended" | "no" | "held";
   readonly heldAt?: number;
   readonly sure: boolean;
@@ -273,17 +273,16 @@ function notYet(store: Pick<Store, "row" | "deniedIds" | "memoriesNaming">, pers
   });
 }
 
-/** What was said in a memory, with who "he" or "she" in it may be: `before` is what says their name. */
-export type Said = Told & { readonly before: string | null };
-/** How long after a note "he" may still be who it spoke of: in one conversation, and where many share one label (`SHARED_SESSIONS`), then in the same folder too. */
-const HE_MS = { chat: 2 * 3_600_000, shared: 10 * 60_000 } as const;
 /**
- * Oldest first, each with WHOM ITS "HE" MAY MEAN where it names nobody: the people the store linked it to; with none, whoever
- * the note just before it in the same chat spoke of. One that names somebody means them. Not a note of days ago, or of
- * another chat: "we buried him", said of one, was taken for the last person written down before it.
+ * What was said in a memory that names nobody. `before`: the names of those the store linked it to, for its "he".
+ * `guess`: linked to nobody, the people last named before it, who it may be about. A guess only holds, till a night has
+ * said (`mayGuess`): nothing is written of a death or a request on a card for having been named last.
  */
-export function inOrder<T extends Told>(store: Pick<Store, "list" | "row" | "subjectsOf">, rows: readonly T[]): (T & { readonly before: string | null })[] {
-  const last = new Map<string, { readonly text: string; readonly at: number }>();
+export type Said = Told & { readonly before: string | null; readonly guess: readonly string[] };
+/** How long after a note its people may still be who "he" is: in one chat, or under the label many share, in one folder. */
+const HE_MS = 2 * 3_600_000;
+/** Oldest first, each with whom it may mean. One that names somebody means them, and nobody else. */
+export function inOrder<T extends Told>(store: Pick<Store, "list" | "row" | "subjectsOf" | "getMeta">, rows: readonly T[]): (T & Pick<Said, "before" | "guess">)[] {
   let people: { readonly id: string; readonly names: ReadonlySet<string> }[] | null = null;
   let own: string | null = null;
   const everyone = (): NonNullable<typeof people> => {
@@ -293,26 +292,71 @@ export function inOrder<T extends Told>(store: Pick<Store, "list" | "row" | "sub
     }
     return people;
   };
-  const meant = (m: T, just: string | null): string | null => {
-    const text = wordsOf(m);
-    if (!maySayTurn(text)) return just;
-    const all = everyone();
+  const named = (text: string): string[] => {
     const low = text.toLowerCase();
-    if (all.some((p) => [...p.names].some((n) => n.length > 2 && low.includes(n)) && namesPerson(text, p.names))) return null;
-    const linked = store.subjectsOf(m.id).filter((id) => id !== own);
-    return linked.length === 0 ? just : linked.map((id) => [...nameWords(store.row(id))].join(" ")).join(". ");
+    return everyone().filter((p) => [...p.names].some((n) => n.length > 2 && low.includes(n)) && namesPerson(text, p.names)).map((p) => p.id);
   };
-  return [...rows]
-    .sort((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0) || (a.id < b.id ? -1 : 1))
-    .map((m) => {
-      if (m.origin_session === null) return { ...m, before: meant(m, null) };
-      const shared = SHARED_SESSIONS.includes(m.origin_session);
-      const chat = shared ? `${m.origin_session} ${m.origin_scope ?? ""}` : m.origin_session;
-      const was = last.get(chat);
-      const at = m.created_at ?? 0;
-      last.set(chat, { text: wordsOf(m), at });
-      return { ...m, before: meant(m, was !== undefined && at - was.at <= (shared ? HE_MS.shared : HE_MS.chat) ? was.text : null) };
-    });
+  const linked = (m: T): string[] => store.subjectsOf(m.id).filter((id) => id !== own);
+  const sorted = [...rows].sort((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0) || (a.id < b.id ? -1 : 1));
+  const chat = (m: T): string | null => (m.origin_session === null ? null : SHARED_SESSIONS.includes(m.origin_session) ? `${m.origin_session} ${m.origin_scope ?? ""}` : m.origin_session);
+  const looked = lastLookAt(store);
+  // The people last named: in this chat within the window, or else in this folder since the last night.
+  const guess = (at: number): readonly string[] => {
+    const m = sorted[at] as T;
+    const now = m.created_at ?? 0;
+    const since = looked !== null && looked < now ? looked : now - 86_400_000;
+    let folder: readonly string[] = [];
+    for (let k = at - 1; k >= 0; k -= 1) {
+      const b = sorted[k] as T;
+      const then = b.created_at ?? 0;
+      const near = now - then <= HE_MS;
+      if (!near && (folder.length > 0 || then <= since)) break;
+      const here = near && chat(m) !== null && chat(b) === chat(m);
+      if (!here && (folder.length > 0 || then <= since || b.origin_scope !== m.origin_scope)) continue;
+      const who = [...new Set([...named(wordsOf(b)), ...linked(b)])];
+      if (who.length === 0) continue;
+      if (here) return who;
+      folder = who;
+    }
+    return folder;
+  };
+  return sorted.map((m, at) => {
+    const text = wordsOf(m);
+    if (!maySayTurn(text)) return { ...m, before: null, guess: [] };
+    if (named(text).length > 0) return { ...m, before: null, guess: [] };
+    const of = linked(m);
+    if (of.length > 0) return { ...m, before: of.map((id) => [...nameWords(store.row(id))].join(" ")).join(". "), guess: [] };
+    return { ...m, before: null, guess: namesStranger(text) ? [] : guess(at) };
+  });
+}
+/** Held only by a guess: not a loss a night has read, nor one whose words were erased. */
+export const heldByGuess = (over: Ending | null): boolean => over?.sure === false && over.how === "held" && over.gone !== true && over.known !== true;
+/** Said of nobody by name, and last named was this person: does it hold them, and what for? Not once it is answered for as it reads now. */
+export function mayGuess(rec: Pick<CardRecord, "over">, m: Said, id: string, whom: Omit<Whom, "before">, hash: string): "loss" | "ask" | null {
+  if (!m.guess.includes(id) || rec.over?.cleared?.[m.id] === hash || rec.over?.at[m.id] === hash || (rec.over?.sure === true && rec.over.how !== "no")) return null;
+  const [name] = whom.names;
+  return name === undefined ? null : maySayOf(wordsOf(m), `${name.slice(0, 1).toUpperCase()}${name.slice(1)}`, whom);
+}
+/** Of what holds them by a guess, what asked only for a while that is over ("not tonight"): it holds nobody any more, whoever it was of. */
+export function guessOver(store: Pick<Store, "row" | "now">, over: Ending | null, whom: Omit<Whom, "before">): string[] {
+  const [name] = whom.names;
+  if (over === null || name === undefined || !heldByGuess(over)) return [];
+  const as = `${name.slice(0, 1).toUpperCase()}${name.slice(1)}`;
+  return Object.keys(over.at).filter((x) => {
+    const row = store.row(x);
+    if (row === undefined || maySayOf(wordsOf(row), as, whom) !== "ask") return false;
+    const lasts = (wayOut(wordsOf(row), { ...whom, before: as }) ?? wayOut(`${as}. ${wordsOf(row)}`, whom))?.lasts ?? null;
+    return lasts !== null && (row.created_at ?? 0) + lasts <= store.now();
+  });
+}
+/** When the last night looked, whatever rules it read by. */
+function lastLookAt(store: Pick<Store, "getMeta">): number | null {
+  try {
+    const at = (JSON.parse(store.getMeta(CARDS_READ_KEY) ?? "null") as { at?: unknown } | null)?.at;
+    return typeof at === "number" ? at : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The mark after these, oldest first: each ask and each "you can mention her again", over the mark there was. */
@@ -393,14 +437,16 @@ export function quietPeople(store: CardStore, opts: { readonly atStart?: boolean
     for (const id of store.subjectsOf(m.id)) add(id);
     for (const [id, p] of people) {
       if ((fell ? (row.created_at ?? 0) : Math.max(row.created_at ?? 0, row.updated_at ?? 0)) <= p.rec.checkedAt) continue;
+      if (!fell && mayGuess(p.rec, m, id, { names: p.names, role: p.rec.role?.is ?? null, owners }, row.content_hash) !== null) waiting.set(id, [...(waiting.get(id) ?? []), m.id]);
       if (!mayMean(wordsOf(m), { names: p.names, role: p.rec.role?.is ?? null, before: m.before })) continue;
       if (!fell) p.said.push(m);
       if (lossIn(p.rec, m, { names: p.names, role: p.rec.role?.is ?? null, owners }, row.content_hash) !== null) waiting.set(id, [...(waiting.get(id) ?? []), m.id]);
     }
   }
   for (const [id, p] of people) {
-    const { over } = p.rec;
     const role = p.rec.role?.is ?? null;
+    const past = guessOver(store, p.rec.over, { names: p.names, role, owners });
+    const over = past.length > 0 && past.length === Object.keys(p.rec.over?.at ?? {}).length ? null : p.rec.over;
     const read = over !== null && over.how !== "no" && (over.sure || over.since !== undefined);
     const held = over?.how === "held" || over?.gone === true;
     const loss = [...new Set([...(over !== null && over.how !== "no" && !read ? Object.keys(over.at) : []), ...(waiting.get(id) ?? [])])];
@@ -431,12 +477,14 @@ export function clearLoss(store: Store, personId: string, listed?: ReadonlySet<s
   const whom = { names: q.names, role: rec.role?.is ?? null, owners: ownerWords(store) };
   const told = inOrder(store, store.memoryTextsSince(0).filter(confidenceRow)).filter((m) => maySayTurn(wordsOf(m)) && mayMean(wordsOf(m), { ...whom, before: m.before }) && looksLikeLoss(wordsOf(m), { ...whom, before: m.before }) !== null);
   const before = { ...(rec.over?.how === "no" ? rec.over.at : {}), ...(rec.over?.cleared ?? {}) };
+  // Those that hold them only by a guess, too: not named, they hold still, and as a guess.
+  const guessed = heldByGuess(rec.over) ? Object.keys(rec.over?.at ?? {}).filter((id) => !told.some((m) => m.id === id)) : [];
   // Told again in newer words, it is what was listed still.
   const known = new Set([...(listed ?? [])].flatMap((id) => [id, standing(store, id)]));
-  const rest = listed === undefined ? [] : told.filter((m) => !known.has(m.id) && before[m.id] !== store.row(m.id)?.content_hash);
+  const rest = listed === undefined ? [] : [...told.map((m) => m.id), ...guessed].filter((x) => !known.has(x) && before[x] !== store.row(x)?.content_hash);
   if (rest.length > 0) {
     const hashes = (ids: readonly string[]): Record<string, string> => Object.fromEntries(ids.flatMap((id) => (store.row(id) === undefined ? [] : [[id, store.row(id)?.content_hash as string]])));
-    store.setMeta(`${PERSON_CARD_PREFIX}${personId}`, JSON.stringify({ ...rec, over: { how: "died", sure: false, at: hashes(rest.map((m) => m.id)), cleared: { ...before, ...hashes([...known]) } } } as CardRecord));
+    store.setMeta(`${PERSON_CARD_PREFIX}${personId}`, JSON.stringify({ ...rec, over: { how: rest.every((x) => guessed.includes(x)) ? "held" : "died", sure: false, at: hashes(rest), cleared: { ...before, ...hashes([...known]) } } } as CardRecord));
     return;
   }
   const at = Object.fromEntries([...told.map((m) => m.id), ...q.loss].flatMap((id) => (store.row(id) === undefined ? [] : [[id, store.row(id)?.content_hash as string]])));

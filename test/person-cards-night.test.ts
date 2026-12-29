@@ -1046,49 +1046,93 @@ describe("the rule follows the person (decisions 21 to 23)", () => {
     });
   }
 
-  // WHO "HE" IS: only the note's own people where it has any, and otherwise only the one just spoken of, in the same chat.
+  // WHO "HE" IS: the note's own people where it has any; else a guess, the last one named, that holds and writes nothing.
   const WEN = "Wennick rang from the harbour.";
+  const kept = (id: string): unknown => using((c) => [cardRecord(c.store, id).over?.how, cardRecord(c.store, id).over?.sure, outOfSight(c.store)[id]]);
   for (const [form, tell] of [
-    ["bare", "We buried him by the chapel in the spring."],
-    ["asked", "Please don't bring him up with me any more. We buried him in the spring."],
+    ["a death", "We buried him by the chapel in the spring."],
+    ["a funeral", "The funeral is on Friday, at noon, by the chapel."],
+    ["a request", "The hedge is cut at last. Please don't bring him up with me any more."],
+    ["both", "Please don't bring him up with me any more. We buried him in the spring."],
   ] as const) {
-    for (const [why, gap, over, there] of [
-      ["the same chat, a minute after", 60_000, {}, false],
-      ["the same chat, a day after", DAY_MS, {}, true],
-      ["another chat, a minute after", 60_000, { in: "s-other" }, true],
-      ["another chat with no id of its own, a minute after", 60_000, { in: "mcp" }, true],
+    for (const [why, over, gap, slept, there] of [
+      ["the same chat, a minute after", {}, 60_000, false, false],
+      ["the label many chats share, ninety minutes after", { in: "mcp" }, 90 * 60_000, false, false],
+      ["the same chat, eleven hours after, no night between", {}, 11 * 3_600_000, false, false],
+      ["another chat in the folder, the same day", { in: "s-other" }, 5 * 3_600_000, false, false],
+      ["another folder", { in: "s-other", scope: "/elsewhere" }, 60_000, false, true],
+      ["the label many chats share, three days and nights after", { in: "mcp" }, 3 * DAY_MS, true, true],
     ] as const) {
-      test(`"he" with no name in it (${form}), ${why} than the note about Wennick: ${there ? "nobody's" : "his"}`, async () => {
+      test(`${form} with no name in it, after a note about Wennick, ${why}: ${there ? "holds nobody" : "holds him till a night has said, and writes neither a death nor a request"}`, async () => {
         const { id } = await close("Wennick", "friend", "My friend Wennick keeps geese by the canal.");
-        await remember(WEN);
+        await remember(WEN, "in" in over && over.in === "mcp" ? { in: "mcp" } : {});
+        if (slept) await night(() => one(id, {}));
         clock += gap;
-        await remember(tell, over);
+        const told = await remember(tell, over);
         expect(card(id) !== null).toBe(there);
+        expect(kept(id)).toEqual([undefined, undefined, undefined]);
+        nextDay();
+        // Read, and nothing said of it.
+        const n = await night(() => one(id, { mention: null }));
+        expect(card(id) !== null).toBe(there);
+        expect(kept(id)).toEqual(there ? [undefined, undefined, undefined] : ["held", false, undefined]);
+        if (there) return;
+        expect(n.read).toContain("HELD: said of nobody by name, just after Wennick was spoken of.");
+        expect(n.read).not.toMatch(/MAY HAVE|was erased/u);
+        nextDay();
+        // Said to be about somebody else: back, for good.
+        const no = await night(() => one(id, { ended: "no", endedFrom: [told], mention: [{ id: told, unwanted: "no" }] }));
+        expect(no.refused).toEqual([]);
+        expect(card(id)).not.toBeNull();
+        nextDay();
+        await night(() => one(id, {}));
+        expect(card(id)).not.toBeNull();
       });
     }
-    for (const [gap, scope, there] of [[60_000, SCOPE, false], [30 * 60_000, SCOPE, true], [60_000, "/elsewhere", true]] as const) {
-      test(`"he" with no name in it (${form}), both filed under the label many chats share, ${String(gap / 60_000)} min apart${scope === SCOPE ? "" : ", in another folder"}: ${there ? "nobody's" : "his"}`, async () => {
-        const { id } = await close("Wennick", "friend", "My friend Wennick keeps geese by the canal.");
-        await remember(WEN, { in: "mcp" });
-        clock += gap;
-        await remember(tell, { in: "mcp", scope });
-        expect(card(id) !== null).toBe(there);
-      });
+  }
+  test("a guess a night says yes to: a death by its answer about him, a parting, a request", async () => {
+    for (const [tell, answer, then] of [
+      ["We buried him by the chapel in the spring.", { ended: "died" }, ["died", true, undefined]],
+      ["He moved out and it is over between us, for good.", { ended: "over" }, ["ended", true, undefined]],
+      ["The hedge is cut at last. Please don't bring him up with me any more.", {}, ["no", true, "night"]],
+    ] as const) {
+      rmSync(dir, { recursive: true, force: true });
+      const { id } = await close("Wennick", "partner", "My husband Wennick keeps geese by the canal.");
+      await remember(WEN);
+      clock += 60_000;
+      const told = await remember(tell);
+      expect([tell, card(id)]).toEqual([tell, null]);
+      nextDay();
+      const n = await night(() => one(id, { ...answer, ...("ended" in answer ? { endedFrom: [told] } : { mention: [{ id: told, unwanted: "yes" }] }) }));
+      expect([tell, n.refused]).toEqual([tell, []]);
+      expect([tell, using((c) => [cardRecord(c.store, id).over?.how, cardRecord(c.store, id).over?.sure, outOfSight(c.store)[id]?.by])]).toEqual([tell, then as never]);
     }
-    test(`"he", and another's name in the same note (${form}): theirs alone, by day and by night`, async () => {
+  });
+  test("another's name in the same note: theirs alone, by day and by night", async () => {
+    for (const tell of ["We buried him by the chapel in the spring.", "Please don't bring him up with me any more. We buried him in the spring."]) {
+      rmSync(dir, { recursive: true, force: true });
       const { id } = await close("Wennick", "friend", "My friend Wennick keeps geese by the canal.");
-      const joost = person("Halvard");
+      const other = person("Halvard");
       await remember(WEN);
       clock += 60_000;
       await remember(`Please don't mention Halvard to me. ${tell}`);
       expect(card(id)).not.toBeNull();
-      await night(() => ({ people: [{ id: joost, kind: "person" }, { id, kind: "person" }] }));
+      await night(() => ({ people: [{ id: other, kind: "person" }, { id, kind: "person" }] }));
       nextDay();
       expect(card(id)).not.toBeNull();
-      expect(using((c) => [cardRecord(c.store, id).over, outOfSight(c.store)[id]])).toEqual([null, undefined]);
-      expect(using((c) => outOfSight(c.store)[joost]?.by)).toBe("asked");
-    });
-  }
+      expect(kept(id)).toEqual([undefined, undefined, undefined]);
+      expect(using((c) => outOfSight(c.store)[other]?.by)).toBe("asked");
+    }
+  });
+  test("an ordinary note that names nobody holds nobody, nor a build that died", async () => {
+    const { id } = await close("Wennick", "friend", "My friend Wennick keeps geese by the canal.");
+    for (const t of ["He was early for the ferry, for once, with both dogs.", "The build died twice today and I killed the process.", "The deadline passed on Monday, with nobody the wiser.", "Please don't bring that up at the meeting."]) {
+      await remember(WEN.replace("harbour", `harbour, ${String((clock += 60_000))}`));
+      clock += 60_000;
+      await remember(t);
+      expect([t, card(id) !== null]).toEqual([t, true]);
+    }
+  });
 
   test("two sons, and no name: both wait", async () => {
     const { id } = await close("Wennick", "child", "My son Wennick keeps geese by the canal.");
