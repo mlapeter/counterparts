@@ -70,6 +70,7 @@ import { MANUAL_HANDLE } from "./manual.js";
 import { DELETED_HANDLE } from "../../core/removal-hold.js";
 import { MEET_STEPS } from "../../core/onboarding.js";
 import { DATED_RULE } from "../../core/date-hint.js";
+import { PEOPLE_FIELD } from "../../core/counterpart-types.js";
 import { CLAUDE_AI_HOST, DESKTOP_HOST, LOCAL_APP_HOST } from "../hosts.js";
 
 export type ToolName =
@@ -480,6 +481,17 @@ const TAGS_PROPERTY = {
   description: "3-5 short lowercase topics.",
 } as const;
 
+/**
+ * 2026-12-29: the PEOPLE a `remember` or a `session_end` entry is about, by
+ * name. The writer's word gives each a person's record at once
+ * (`Schemas#namePerson`); the night's name tally is the backstop.
+ */
+const PEOPLE_PROPERTY = {
+  type: "array",
+  items: { type: "string" },
+  description: "People or AIs this is about, by name or handle as written: each gets a person record now. For someone the store hasn't picked up.",
+} as const;
+
 /** The claim `remember` and `session_end` share for the three fields (v12). */
 const WRITE_FACTS_PRIVILEGE: Privilege = {
   claim:
@@ -721,6 +733,7 @@ const REMEMBER: ToolSpec = {
       saidBy: SAID_BY_PROPERTY,
       status: STATUS_PROPERTY,
       tags: TAGS_PROPERTY,
+      [PEOPLE_FIELD]: PEOPLE_PROPERTY,
       feelings: FEELINGS_PROPERTY,
       unresolved: UNRESOLVED_PROPERTY,
       settlesWhen: SETTLES_WHEN_PROPERTY,
@@ -1122,6 +1135,7 @@ const SESSION_END: ToolSpec = {
             saidBy: SAID_BY_PROPERTY,
             status: STATUS_PROPERTY,
             tags: TAGS_PROPERTY,
+            [PEOPLE_FIELD]: PEOPLE_PROPERTY,
             feelings: FEELINGS_PROPERTY,
             unresolved: UNRESOLVED_PROPERTY,
             settlesWhen: SETTLES_WHEN_PROPERTY,

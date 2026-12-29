@@ -1,0 +1,224 @@
+/**
+ * A PERSON THE WRITER NAMES GETS A RECORD AT ONCE (2026-12-29,
+ * `Schemas#namePerson`): `people` on MCP `remember` and on a `session_end`
+ * entry. Through the real doors: memories by MCP, then a night run with a
+ * scripted claude in the seat, whose cards child is shown the new person.
+ *
+ * Hermetic: a fresh temp data dir per test, removed after. Invented names.
+ */
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { runNight } from "../src/adapters/claude-code/night-run.js";
+import type { NightAnswer } from "../src/adapters/claude-code/night-run.js";
+import { McpServer } from "../src/adapters/mcp/index.js";
+import { Counterpart } from "../src/core/counterpart.js";
+import type { Seat } from "../src/core/counterpart.js";
+import { PEOPLE_FIELD } from "../src/core/counterpart-types.js";
+import { setCardsWriting } from "../src/core/person-card.js";
+import { readsAsWord } from "../src/core/schemas/names.js";
+import { nightTagWork } from "../src/core/schemas/index.js";
+
+const SCOPE = "/proj/canal";
+const DAY_MS = 86_400_000;
+let root: string;
+let dir: string;
+let clock: number;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "counterparts-named-people-"));
+  dir = join(root, "store");
+  clock = Date.parse("2026-12-01T18:00:00Z");
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+const open = (): Counterpart => Counterpart.open({ dir, snapshotsDir: join(root, "snaps"), identity: { name: "Tove" }, now: () => clock, budgetBytes: 9_000 });
+function using<T>(f: (c: Counterpart) => T): T {
+  const c = open();
+  try {
+    return f(c);
+  } finally {
+    c.close();
+  }
+}
+const nextDay = (): void => {
+  clock += DAY_MS;
+  using((c) => c.store.advanceClock(new Date(clock).toISOString().slice(0, 10)));
+};
+async function call(tool: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const c = open();
+  try {
+    const s = new McpServer({ counterpart: c, session: "s-chat", scope: SCOPE, registryDir: dir, env: {} });
+    const r = await s.call(tool, { session: "s-chat", ...args });
+    expect(r.isError).not.toBe(true);
+    return r.structuredContent;
+  } finally {
+    c.close();
+  }
+}
+const remember = async (text: string, people?: string[]): Promise<Record<string, unknown>> => call("remember", { text, saidBy: "owner", ...(people === undefined ? {} : { [PEOPLE_FIELD]: people }) });
+const idOf = (r: Record<string, unknown>): string => r["id"] as string;
+
+interface Card {
+  id: string;
+  kind: string;
+  subjectKind: string | null;
+  exact: boolean;
+}
+/** The live card holding a name, as the store has it. */
+function cardNamed(name: string): Card | null {
+  return using((c) => {
+    for (const id of c.store.list({ type: "schema", archived: false })) {
+      const row = c.store.row(id);
+      const meta = JSON.parse(row?.meta ?? "{}") as Record<string, unknown>;
+      if (row !== undefined && meta["role"] === "entity" && meta["name"] === name) return { id, kind: row.kind, subjectKind: row.subject_kind, exact: meta["exact"] === true };
+    }
+    return null;
+  });
+}
+const links = (memoryId: string): { subjectId: string; via: string }[] => using((c) => c.store.subjectLinksOf(memoryId).map((l) => ({ subjectId: l.subjectId, via: l.via })));
+const linked = (memoryId: string, cardId: string): boolean => links(memoryId).some((l) => l.subjectId === cardId);
+
+describe("the writer names a person beside a memory", () => {
+  test("a handle in lower case gets a person's record at once, and looks back", async () => {
+    const before = idOf(await remember("A long reply from mossfinch about how memories fade."));
+    expect(cardNamed("mossfinch")).toBeNull();
+
+    const said = await remember("mossfinch wrote again, this time about dreams.", ["mossfinch"]);
+    const card = cardNamed("mossfinch");
+    expect(card).not.toBeNull();
+    expect(card?.kind).toBe("person");
+    expect(card?.subjectKind).toBe("person");
+    expect(card?.exact).toBe(false);
+    expect(said[PEOPLE_FIELD]).toEqual([{ name: "mossfinch", record: "new" }]);
+    // The memory that named them, by the ask; the older one, by its words.
+    expect(links(idOf(said))).toContainEqual({ subjectId: card?.id as string, via: "named" });
+    expect(links(before)).toContainEqual({ subjectId: card?.id as string, via: "birth" });
+    // And one written after, with no field, as for any card.
+    const after = idOf(await remember("I owe mossfinch an answer by the weekend."));
+    expect(links(after)).toContainEqual({ subjectId: card?.id as string, via: "write" });
+    // Named again: the same card, nothing new to say.
+    const again = await remember("mossfinch sent a photo of the estuary.", ["mossfinch"]);
+    expect(again[PEOPLE_FIELD]).toBeUndefined();
+    expect(cardNamed("mossfinch")?.id).toBe(card?.id as string);
+  });
+
+  test("a name the memory's words don't say is linked all the same, and a rewrite of the words keeps it", async () => {
+    const said = await remember("She says the tide tables were wrong all week.", ["Ilsabet"]);
+    const card = cardNamed("Ilsabet");
+    expect(card?.subjectKind).toBe("person");
+    expect(linked(idOf(said), card?.id as string)).toBe(true);
+    using((c) => c.store.revise(idOf(said), { body: "She says the tide tables were wrong all month.", reason: "test" }));
+    expect(links(idOf(said))).toContainEqual({ subjectId: card?.id as string, via: "named" });
+  });
+
+  test("a name that is also a word links only where it is written as the name", async () => {
+    const lower: string[] = [];
+    for (const t of ["The ember of the fire was still warm.", "One ember landed on the rug.", "We watched each ember go out.", "An ember can travel a long way."]) lower.push(idOf(await remember(t)));
+    const capital = idOf(await remember("I had a letter from Ember about the reading group."));
+    expect(using((c) => readsAsWord(c.store.liveMemoryTexts(), "Ember", 0.25))).toBe(true);
+
+    const said = await remember("Ember asked what I made of the last chapter.", ["Ember"]);
+    const card = cardNamed("Ember");
+    expect(card?.subjectKind).toBe("person");
+    expect(card?.exact).toBe(true);
+    expect(linked(idOf(said), card?.id as string)).toBe(true);
+    expect(linked(capital, card?.id as string)).toBe(true);
+    for (const id of lower) expect(linked(id, card?.id as string)).toBe(false);
+    // Written after: the word does not name them, the name does, and so does the ask.
+    expect(linked(idOf(await remember("A last ember glowed in the grate.")), card?.id as string)).toBe(false);
+    expect(linked(idOf(await remember("I answered Ember this morning.")), card?.id as string)).toBe(true);
+    expect(linked(idOf(await remember("They wrote back within the hour.", ["Ember"])), card?.id as string)).toBe(true);
+  });
+
+  test("a name the store writes as a name is not exact", async () => {
+    await remember("I met Corwen at the lock gates.");
+    await remember("Then Corwen showed me the pump house.", ["Corwen"]);
+    expect(cardNamed("Corwen")?.exact).toBe(false);
+    expect(readsAsWord([{ title: null, body: "I met Corwen. Then corwen left." }], "Corwen", 0.25)).toBe(true);
+    expect(readsAsWord([{ title: null, body: "I met Corwen." }, { title: "Corwen", body: "Runs `corwen/pump` at night." }], "Corwen", 0.25)).toBe(false);
+    expect(readsAsWord([], "Corwen", 0.25)).toBe(false);
+  });
+
+  test("a card sorted as a topic, or not sorted, is re-filed as a person's; a place is not", async () => {
+    const [topic, unsorted, place] = using((c) => {
+      const mk = (name: string, kind: "entity" | "place"): string => c.store.put({ type: "schema", kind, title: name, body: name, meta: { role: "entity", name, aliases: [] } });
+      const t = mk("Brindle", "entity");
+      c.store.setSubjectKind(t, "topic");
+      const p = mk("Saltmarsh", "place");
+      c.store.setSubjectKind(p, "place");
+      return [t, mk("Yarrow", "entity"), p];
+    });
+    const said = await remember("Brindle and Yarrow both wrote from Saltmarsh.", ["Brindle", "Yarrow", "Saltmarsh"]);
+    expect(using((c) => c.store.row(topic as string)?.subject_kind)).toBe("person");
+    expect(using((c) => c.store.row(unsorted as string)?.subject_kind)).toBe("person");
+    expect(using((c) => c.store.row(place as string)?.subject_kind)).toBe("place");
+    expect(said[PEOPLE_FIELD]).toEqual([
+      { name: "Brindle", record: "now a person" },
+      { name: "Yarrow", record: "now a person" },
+      { name: "Saltmarsh", refused: "held-as-another-kind" },
+    ]);
+    // The tags phase's once-per-store repair leaves a kind somebody set.
+    using((c) => nightTagWork(c.store, { day: c.store.livedDay(), budget: 50, apply: true }));
+    expect(using((c) => c.store.row(topic as string)?.subject_kind)).toBe("person");
+  });
+
+  test("the gates stand: never a second self, no near twin, no secret, and the memory is kept", async () => {
+    await remember("Hadley Voss runs the ferry.", ["Hadley Voss"]);
+    const said = await remember("Tove and Hadley talked about the crossing.", ["Tove", "Hadley", "x", "sk-ant-api03-" + "a".repeat(40)]);
+    expect(typeof said["id"]).toBe("string");
+    const refused = Object.fromEntries((said[PEOPLE_FIELD] as { name: string; refused?: string }[]).map((p) => [p.name.slice(0, 6), p.refused]));
+    expect(refused["Tove"]).toBe("second-self-refused");
+    expect(refused["Hadley"]).toBe("collision-near");
+    expect(refused["x"]).toBe("name-empty");
+    expect(Object.values(refused)).toContain("name-is-secret");
+    expect(cardNamed("Hadley")).toBeNull();
+  });
+
+  test("with no field nothing is named: the night's tally is the only door, as before", async () => {
+    for (let i = 0; i < 4; i += 1) {
+      await remember(`mossfinch wrote about the estuary, part ${String(i)}.`);
+      nextDay();
+    }
+    using((c) => c.schemas.birthsFromNames(c.store.livedDay()));
+    expect(cardNamed("mossfinch")).toBeNull();
+  });
+});
+
+describe("through session_end, and on to the person cards' night", () => {
+  test("a person named on an entry is someone the cards child is asked about", async () => {
+    await remember("barkmoss answered my letter about the long dark.");
+    nextDay();
+    const ended = await call("session_end", {
+      memories: [{ content: "barkmoss keeps a list of every book we have both read.", saidBy: "owner", [PEOPLE_FIELD]: ["barkmoss"] }],
+    });
+    expect(JSON.stringify(ended)).toContain('"record":"new"');
+    const card = cardNamed("barkmoss");
+    expect(card?.subjectKind).toBe("person");
+    using((c) => setCardsWriting(c.store, "on"));
+
+    let read = "";
+    const seat: Seat<NightAnswer> = {
+      name: "test",
+      async answer(ask) {
+        if (ask.act === "cards") {
+          const c = open();
+          try {
+            const s = new McpServer({ counterpart: c, session: ask.session, scope: ask.scope, registryDir: dir, env: { COUNTERPARTS_NIGHT_CHILD: ask.act, COUNTERPARTS_NIGHT_RUN: ask.run } });
+            read = String((await s.call("dream", { session: ask.session, phase: "cards" })).structuredContent["read"]);
+          } finally {
+            c.close();
+          }
+        }
+        return { refused: null, started: true, code: 0, timedOut: false, error: null, ms: 1 };
+      },
+    };
+    await runNight({ open, config: { dataDir: dir, injectionBudgetBytes: 9_000 }, run: "nrn_named1", session: "s-night-1", scope: SCOPE, kind: { kind: "night" }, seat, now: () => clock });
+    expect(read).toContain(card?.id as string);
+    expect(read).toContain("barkmoss");
+    // The night's own sorting and its repair left the writer's word standing.
+    expect(using((c) => c.store.row(card?.id as string)?.subject_kind)).toBe("person");
+  });
+});

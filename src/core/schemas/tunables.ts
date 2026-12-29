@@ -89,6 +89,10 @@ export const TUNABLES = {
     LOWER_CASE_SHARE: 0.25,
   },
 
+  /** A name the writer gives for a person (`Schemas#namePerson`) is at most this long; and a memory names at most `NAMED_PEOPLE_MAX`. */
+  NAMED_PERSON_MAX_CHARS: 60,
+  NAMED_PEOPLE_MAX: 5,
+
   /**
    * THE NIGHT'S TAG WORK (wave 2 lane B, 2026-10-21; design §1, lightly held).
    * One switch for all of it: the tags phase (card names as tags, stem

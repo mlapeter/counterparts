@@ -1,4 +1,5 @@
 /** The MCP tools' argument readers — and, since 2026-11-13, the cleaning that makes `remember` and `session_end` fail open (`normalizeMemoryFields`) — kinds, dimensions, reminders, feelings, traits, facts, tags, `about` — and the echoes that say back what was read (moved out of `server.ts`, 2026-10-11). */
+import { PEOPLE_FIELD } from "../../core/counterpart-types.js";
 import type { DepositResult, SentFacts } from "../../core/counterpart.js";
 import { NONE_WORD, isRecurrence, occurrenceOnOrAfter, parseCalendarDate, readLooseDate, readableDate, readableRecurrence } from "../../core/time.js";
 import { ALIASES, CORE_EMOTIONS, FEELINGS_THESAURUS, FEELINGS_WHEEL, V10_CORES, isCoreEmotion, lookupWord } from "../../core/feelings-wheel.js";
@@ -737,6 +738,21 @@ export function readTags(rec: Record<string, unknown>): TagsRead {
   const items: unknown[] = typeof raw === "string" ? raw.split(",") : Array.isArray(raw) ? raw : [raw];
   const { kept, dropped } = screenTags(items, [rec["text"], rec["content"]].filter((t) => typeof t === "string").join("\n"));
   return kept.length === 0 ? { dropped: [...dropped] } : { sent: [...kept], dropped: [...dropped] };
+}
+
+/** The people the writer named beside a memory (`PEOPLE_FIELD`), loose first: a string is read as its comma-separated parts, anything else that is not text is left out. Absent: none. */
+export function readPeople(rec: Record<string, unknown>): string[] | undefined {
+  const raw = rec[PEOPLE_FIELD];
+  const items: unknown[] = typeof raw === "string" ? raw.split(",") : Array.isArray(raw) ? raw : [];
+  const names = items.filter((x): x is string => typeof x === "string").map((x) => x.trim()).filter((x) => x.length > 0);
+  return names.length === 0 ? undefined : names;
+}
+
+/** What became of each person named: said only when one got a record, was re-filed, or was refused. */
+export function peopleEcho(deposit: DepositResult): Record<string, unknown> {
+  const said = (deposit.people ?? []).filter((p) => p.born || p.refiled || !p.ok);
+  if (said.length === 0) return {};
+  return { [PEOPLE_FIELD]: said.map((p) => ({ name: p.name, ...(p.ok ? { record: p.born ? "new" : "now a person" } : { refused: p.reason }) })) };
 }
 
 /** The tags' half of a deposit's answer (v14, lane B): what was recorded — after a revision's carry-over — and what was dropped. Nothing when nothing was sent, dropped or carried. */

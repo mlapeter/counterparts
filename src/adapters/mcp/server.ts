@@ -378,6 +378,8 @@ import {
   undatedReminderWarning,
   factsEcho,
   tagsEcho,
+  readPeople,
+  peopleEcho,
   threadOf,
   holdsEcho,
   addressBlocked,
@@ -2406,6 +2408,7 @@ export class McpServer {
     const traits = readTraitsLoose(args["traits"], notes);
     // v14, lane B: its tags, loose first the same way.
     const tags = readTags(args);
+    const people = readPeople(args);
     // A READER HOST'S WRITE (CX2): its host, and `me` kept as its own note.
     const reader = this.readerDeposit(about.mark, draft["kind"], model, feelings.inputs, facts.sent);
     const ended = noneEndsOf(args, (id) => this.counterpart.store.row(id), (id) => this.counterpart["reminderHolder"](id));
@@ -2426,6 +2429,7 @@ export class McpServer {
         ...(saidByUnread(facts) ? { saidByUnread: true } : {}),
         ...(reader.readerMeta === undefined ? {} : { readerMeta: reader.readerMeta }),
         ...(tags.sent === undefined ? {} : { tags: tags.sent }),
+        ...(people === undefined ? {} : { people }),
         // What it is about sets an unclaimed memory's default floor (2026-10-10).
         about: reader.about,
         ...(model === undefined ? {} : { model }),
@@ -2475,6 +2479,7 @@ export class McpServer {
       ...this.sameDatedOf(deposit, dated, [], session),
       ...factsEcho(deposit, facts),
       ...tagsEcho(deposit, tags),
+      ...peopleEcho(deposit),
       ...this.settledOf(answered, args["how"] !== undefined),
       ...threadOf(deposit),
       ...holdsEcho(this.counterpart.store, deposit),

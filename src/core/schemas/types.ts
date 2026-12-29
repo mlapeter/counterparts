@@ -92,6 +92,30 @@ export interface MentionInput {
   aliases?: readonly string[];
   /** The lived day. Explicit, never read from a wall clock (scar E8). */
   day: number;
+  /** Born linking only where the name is written as given (`Schemas#namePerson`). */
+  exact?: boolean;
+}
+
+/** One person the writer named beside a memory (`Schemas#namePerson`). */
+export interface NamePersonInput {
+  /** As the writer gave it: any case, a handle or a name. */
+  name: string;
+  /** The memory it was named beside; linked to the person's card. */
+  memoryId: string;
+  day: number;
+}
+
+export interface NamePersonOutcome {
+  name: string;
+  ok: boolean;
+  reason: BirthReason | "not-a-name" | "held-as-another-kind";
+  /** The person's card; on a refusal, the card that stood in the way, when one did. */
+  id: string | null;
+  born: boolean;
+  /** An existing card, unsorted or a topic, now a person's. */
+  refiled: boolean;
+  /** Links only where the name is written as given. */
+  exact: boolean;
 }
 
 export interface BirthOutcome {

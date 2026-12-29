@@ -63,8 +63,8 @@ import type { BirthRoute, MemoryRow, PutInput } from "../store/index.js";
 import type { Band, Kind, Salience } from "../types.js";
 import { AliasIndex, collision, handleKey } from "./aliases.js";
 import { TUNABLES } from "./tunables.js";
-import { tallyNames } from "./names.js";
-import { clearsTopicBar, isStopTag, tagPartners, tallyTags, topicsNamedIn } from "./tags.js";
+import { readsAsWord, tallyNames } from "./names.js";
+import { clearsTopicBar, isStopTag, SUBJECT_KIND_BY_PREFIX, tagPartners, tallyTags, topicsNamedIn } from "./tags.js";
 import { similarity } from "../remember/updates.js";
 import type { NameCount } from "./names.js";
 import {
@@ -72,6 +72,8 @@ import {
   isBirthKind,
 } from "./types.js";
 import type {
+  NamePersonInput,
+  NamePersonOutcome,
   BeliefInput,
   BeliefStanding,
   BeliefOutcome,
@@ -151,6 +153,8 @@ export const PUBLIC_SURFACE = [
   "retireTitleCards",
   // 2026-10-11 (Group 3 part D): the night's name tally offers names to `mention`.
   "birthsFromNames",
+  // 2026-12-29: a person the writer names beside a memory gets a record at once.
+  "namePerson",
   // store v14 (2026-10-21): the card my beliefs about me and us attach to (lane C).
   "ensureSelfSubject",
   // 2026-10-21 (wave 2 lane B): a tag that matters becomes a topic card.
@@ -232,6 +236,8 @@ interface MetaRecord {
   /** entity rows only */
   name?: string;
   aliases?: string[];
+  /** entity rows only: links only where the name is written as given (`Schemas#namePerson`). */
+  exact?: boolean;
   /** belief / current-state rows only */
   entityId?: string;
   statedOn?: string;
@@ -264,6 +270,8 @@ export class Schemas {
   private readonly index = new AliasIndex();
   /** Cards the fade archived, by their handles, so a saved memory naming one can bring it back (NOTES §15). */
   private readonly faded = new AliasIndex();
+  /** The cards that link only where their name is written as given (`meta.exact`). */
+  private readonly exact = new Set<string>();
   private readonly meta = new Map<string, MetaRecord>();
   private readonly byEntity = new Map<string, Set<string>>();
   private readonly birthsPerChunk = new Map<string, number>();
@@ -533,6 +541,8 @@ export class Schemas {
 
   private remember(id: string, rec: MetaRecord): void {
     this.meta.set(id, rec);
+    if (rec.exact === true) this.exact.add(id);
+    else this.exact.delete(id);
     if (rec.entityId !== undefined) {
       const set = this.byEntity.get(rec.entityId) ?? new Set<string>();
       set.add(id);
@@ -696,7 +706,7 @@ export class Schemas {
     // Live terms first: a card faded by another process moves to `faded` on its
     // first lookup, so the faded pass below can see it.
     const terms = new Map<string, string>();
-    for (const hit of this.index.matchesIn(input.text)) {
+    for (const hit of this.asWritten(input.text, this.index.matchesIn(input.text))) {
       this.liveHolders(hit.term);
       terms.set(handleKey(hit.term), hit.term);
     }
@@ -899,7 +909,7 @@ export class Schemas {
         kind,
         title: name,
         body: stubBody(name, kept, input.day),
-        meta: { role: "entity", name, aliases: kept },
+        meta: { role: "entity", name, aliases: kept, ...(input.exact === true ? { exact: true } : {}) },
         salience: seam.salience,
         physics: { birthDay: input.day, lastUsedDay: input.day },
       },
@@ -915,7 +925,7 @@ export class Schemas {
       this.emit("schema.birth.raced", input.chunkRef, { nameHash, kind, day: input.day });
       return this.settle(name, kind, input, nameHash, false);
     }
-    this.remember(id, { role: "entity", name, aliases: kept });
+    this.remember(id, { role: "entity", name, aliases: kept, ...(input.exact === true ? { exact: true } : {}) });
     this.index.register(id, name, kept);
     this.birthsPerChunk.set(input.chunkRef, (this.birthsPerChunk.get(input.chunkRef) ?? 0) + 1);
     // v12: A NEW CARD LOOKS BACK — the memories already written that name it
@@ -974,8 +984,9 @@ export class Schemas {
       }
       if (!kept.some((k) => handleKey(k) === handleKey(alias))) kept.push(alias);
     });
-    const next: MetaRecord = { role: "entity", name: rec.name ?? "", aliases: kept };
-    this.store.revise(id, { meta: { role: "entity", name: next.name, aliases: kept }, reason: "alias-op" });
+    const exact = rec.exact === true ? { exact: true } : {};
+    const next: MetaRecord = { role: "entity", name: rec.name ?? "", aliases: kept, ...exact };
+    this.store.revise(id, { meta: { role: "entity", name: next.name, aliases: kept, ...exact }, reason: "alias-op" });
     this.meta.set(id, next);
     this.index.register(id, next.name ?? "", kept);
     for (const d of dropped) {
@@ -2479,6 +2490,70 @@ export class Schemas {
   }
 
   /**
+   * A PERSON THE WRITER NAMES GETS A RECORD AT ONCE (2026-12-29). The tally
+   * above is mechanical and cannot see everyone: a handle written in lower
+   * case is never a capitalized run, a name that is also a word fails the
+   * case test, and a card the night sorted as a topic is no person's. The
+   * writer knows who a memory is about, so its word is enough: no bar of
+   * memories or days. The gates `mention()` keeps are kept — never a second
+   * self, no secret, no near collision, one card a name — and the name need
+   * not be in the memory's words, because the memory is linked by the ask
+   * itself (`via: named`, which a later relink leaves alone).
+   *
+   * No card holds the name: one is born a person's (`subject_kind` person,
+   * recorded as set by `self`), and it looks back by the linker's rule. A
+   * name with a capital that the store mostly writes as a word
+   * (`names.ts#readsAsWord`) is born `exact`: it links only where it is
+   * written as given, so "Hollow" does not name every "hollow". A live card
+   * holds it: that card is credited and linked, and one born of a mention
+   * that is unsorted or sorted as a topic is re-filed as a person's. A place,
+   * a skill, a project or the identity core is not re-filed.
+   */
+  namePerson(input: NamePersonInput): NamePersonOutcome {
+    const name = input.name.trim().replace(/^@/u, "");
+    const nameHash = hashText(handleKey(name));
+    const chunkRef = `people:${input.memoryId}`;
+    const out = (ok: boolean, reason: NamePersonOutcome["reason"], id: string | null, extra: Partial<NamePersonOutcome> = {}): NamePersonOutcome => {
+      this.emit("schema.person.named", id ?? undefined, { nameHash, ok, reason, day: input.day, ref: input.memoryId });
+      return { name, ok, reason, id, born: false, refiled: false, exact: false, ...extra };
+    };
+    if (name.length < TUNABLES.NAME_MIN_CHARS) return out(false, "name-empty", null);
+    if (name.length > TUNABLES.NAMED_PERSON_MAX_CHARS || /[\n\r]/u.test(name)) return out(false, "not-a-name", null);
+    if (containsSecret(name)) return out(false, "name-is-secret", null);
+    // A card another process made since this index was read holds its name.
+    this.adopt();
+    const held = this.liveHolders(name);
+    if (held.length > 1) return out(false, "ambiguous-existing-name", null);
+    let id = held[0] ?? null;
+    let born = false;
+    let refiled = false;
+    let exact = false;
+    if (id !== null) {
+      const row = this.store.row(id);
+      if (row === undefined || row.kind === "self" || row.subject_kind === "self") return out(false, "second-self-refused", id);
+      if ((row.kind !== "person" && row.kind !== "entity") || row.subject_kind === "project" || row.subject_kind === "place") return out(false, "held-as-another-kind", id);
+      this.store.reinforce(id, input.day, TUNABLES.MENTION_TIER);
+      refiled = row.subject_kind !== "person";
+      exact = this.exact.has(id);
+    } else {
+      exact = /\p{Lu}/u.test(name) && readsAsWord(this.store.liveMemoryTexts(), name, TUNABLES.BIRTH_TALLY.LOWER_CASE_SHARE);
+      const birth = this.settle(name, "person", { name, kind: "person", source: name, chunkRef, day: input.day, ...(exact ? { exact: true } : {}) }, nameHash, false);
+      if (!birth.ok || birth.id === null) return out(false, birth.reason, birth.collidedWith[0] ?? null);
+      id = birth.id;
+      born = birth.born;
+      // Raced: another process gave the name its card first.
+      refiled = !born && this.store.row(id)?.subject_kind !== "person";
+    }
+    if (born || refiled) {
+      const was = this.store.row(id)?.subject_kind ?? null;
+      this.store.setSubjectKind(id, "person");
+      this.store.setMeta(`${SUBJECT_KIND_BY_PREFIX}${id}`, JSON.stringify({ by: "self", at: this.store.today(), kind: "person", was }));
+    }
+    if (this.store.row(input.memoryId) !== undefined) this.store.linkSubjects([{ memoryId: input.memoryId, subjectId: id }], "named");
+    return out(true, born ? "born" : "existing", id, { born, refiled: refiled && !born, exact });
+  }
+
+  /**
    * A TAG THAT MATTERS BECOMES A TOPIC (wave 2 lane B, 2026-10-21; design §1,
    * lightly held): the night's tag tally (`tags.ts#tallyTags`, through the
    * merges) offers every tag over the topic bar (`clearsTopicBar`: memories
@@ -2809,7 +2884,16 @@ export class Schemas {
    */
   subjectsIn(text: string): string[] {
     if (text.trim().length === 0) return [];
-    return this.subjectsFromHits(this.index.matchesIn(text));
+    return this.subjectsFromHits(this.asWritten(text, this.index.matchesIn(text)));
+  }
+
+  /**
+   * A card that links only where its name is written as given (`exact`, the
+   * writer's "Hollow" in a store that says "a hollow tree") is not named by
+   * the word in another case. Every other hit stands.
+   */
+  private asWritten<T extends { id: string; term: string }>(text: string, hits: readonly T[]): T[] {
+    return hits.filter((h) => !this.exact.has(h.id) || nameRegex(h.term, "u").test(text));
   }
 
   private subjectsFromHits(hits: readonly { term: string }[]): string[] {
@@ -2858,7 +2942,7 @@ export class Schemas {
           return live.length === 1 && live[0] === cardId;
         })
         // Its longest word: a title before it may be written with a full stop or without.
-        .map((t) => ({ re: nameRegex(t), lower: t.trim().toLowerCase().split(/\s+/u).reduce((a, b) => (b.length > a.length ? b : a)).replace(/\.$/u, "") }));
+        .map((t) => ({ re: nameRegex(t, this.exact.has(cardId) ? "u" : "iu"), lower: t.trim().toLowerCase().split(/\s+/u).reduce((a, b) => (b.length > a.length ? b : a)).replace(/\.$/u, "") }));
       if (kept.length > 0) cards.push({ id: cardId, terms: kept });
     }
     if (cards.length === 0) return { links: 0, memories: 0 };
@@ -2902,7 +2986,7 @@ export class Schemas {
           const live = this.liveHolders(t);
           return live.length === 1 && live[0] === cardId;
         })
-        .map((t) => nameRegex(t));
+        .map((t) => nameRegex(t, this.exact.has(cardId) ? "u" : "iu"));
       if (res.length === 0) return 0;
       const links: { memoryId: string; subjectId: string }[] = [];
       for (const m of this.store.memoryTexts()) {
@@ -2930,7 +3014,7 @@ export class Schemas {
     let memories = 0;
     for (const m of this.store.memoryTexts()) {
       const text = m.title === null || m.title.length === 0 ? m.body : `${m.title}\n${m.body}`;
-      const subjects = this.subjectsFromHits(scan(text)).filter((s) => s !== m.id);
+      const subjects = this.subjectsFromHits(this.asWritten(text, scan(text))).filter((s) => s !== m.id);
       if (subjects.length === 0) continue;
       memories += 1;
       for (const s of subjects) links.push({ memoryId: m.id, subjectId: s });
@@ -3130,6 +3214,7 @@ function toMetaRecord(meta: Record<string, unknown>): MetaRecord | null {
   if (Array.isArray(meta["aliases"])) {
     rec.aliases = (meta["aliases"] as unknown[]).filter((a): a is string => typeof a === "string");
   }
+  if (meta["exact"] === true) rec.exact = true;
   if (typeof meta["entityId"] === "string") rec.entityId = meta["entityId"];
   if (typeof meta["statedOn"] === "string") rec.statedOn = meta["statedOn"];
   if (typeof meta["statedOnDay"] === "number") rec.statedOnDay = meta["statedOnDay"];

@@ -5248,7 +5248,8 @@ export class Store {
       if (!this.hasTable("memory_subjects")) return;
       const want = new Set(finder(title === null || title.length === 0 ? body : `${title}\n${body}`).filter((s) => s !== id));
       const have = this.ops
-        .all<{ subject_id: string }>("SELECT subject_id FROM memory_subjects WHERE memory_id = ?", id)
+        // A link the writer made by name (`via: named`) is not the words' to drop.
+        .all<{ subject_id: string }>("SELECT subject_id FROM memory_subjects WHERE memory_id = ? AND via != 'named'", id)
         .map((r) => r.subject_id);
       for (const s of have) {
         if (!want.has(s)) this.ops.run("DELETE FROM memory_subjects WHERE memory_id = ? AND subject_id = ?", id, s);
@@ -5277,8 +5278,11 @@ export class Store {
   linkSubjects(links: readonly { readonly memoryId: string; readonly subjectId: string }[], via: SubjectLinkVia): number {
     return this.mutate("linkSubjects", () => {
       if (!this.hasTable("memory_subjects")) return 0;
+      // The writer's own naming (`named`) stands over a link the words made.
       const insert = this.ops.prepare(
-        "INSERT OR IGNORE INTO memory_subjects (memory_id, subject_id, via, created_at) VALUES (?, ?, ?, ?)",
+        via === "named"
+          ? "INSERT INTO memory_subjects (memory_id, subject_id, via, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(memory_id, subject_id) DO UPDATE SET via = 'named' WHERE via != 'named'"
+          : "INSERT OR IGNORE INTO memory_subjects (memory_id, subject_id, via, created_at) VALUES (?, ?, ?, ?)",
       );
       const at = this.nowFn();
       let added = 0;

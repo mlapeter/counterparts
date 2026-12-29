@@ -367,3 +367,25 @@ export function tallyNames(texts: readonly TalliedText[], opts: TallyOptions): N
   names.sort((a, b) => b.memories.length - a.memories.length || b.days - a.days || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   return { names, proposed: proposed.size, lowerCase };
 }
+
+/**
+ * THE CASE TEST, FOR ONE NAME THE WRITER GAVE (2026-12-29, `Schemas#namePerson`):
+ * true when `share` or more of the memories holding it also write it in
+ * another case, in prose — "Hollow" the correspondent, in a store that mostly
+ * says "a hollow tree". The same test `tallyNames` drops a word by; here the
+ * name is kept on the writer's word, and the card links only where the name
+ * is written as given. A name given in lower case cannot be told from a word
+ * this way: it reads as a name.
+ */
+export function readsAsWord(texts: readonly Pick<TalliedText, "title" | "body">[], name: string, share: number): boolean {
+  const anyCase = nameRegex(name, "iu");
+  let holding = 0;
+  let otherCase = 0;
+  for (const t of texts) {
+    const text = t.title === null || t.title.length === 0 ? t.body : `${t.title}\n${t.body}`;
+    if (!anyCase.test(text)) continue;
+    holding += 1;
+    if (writesOtherCase(text, name)) otherCase += 1;
+  }
+  return holding > 0 && otherCase >= share * holding;
+}
