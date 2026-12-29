@@ -10,3 +10,7 @@
 .people-text{flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .people-meta{flex:none;color:var(--faint);font-size:12px}
 .people-off{color:var(--faint);font-size:12.5px;margin:0 0 10px}
+
+/* The two groups, people then AIs, each under its own heading. */
+.people-group{margin:28px 0 10px;font-size:15px;font-weight:600;color:var(--dim)}
+.people-count{font-weight:400;opacity:.6;margin-left:4px}

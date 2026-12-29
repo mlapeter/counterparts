@@ -205,6 +205,7 @@ describe("the page's words", () => {
     const page = (await import(join(WEB, "pages/people/index.js"))) as {
       noteHtml: (d: PeopleView) => string;
       cardHtml: (p: PeopleView["people"][number]) => string;
+      listHtml: (d: PeopleView) => string;
       lede: (d: PeopleView) => string;
     };
     const off = page.noteHtml({ writing: "off", people: [] });
@@ -244,6 +245,12 @@ describe("the page's words", () => {
     expect(html).toContain("everything else about Odalys &lt;b&gt; →");
     expect(page.cardHtml({ ...p, facts: [{ ...p.facts[0]!, saidBy: "inferred" }] })).toContain("I worked out · Mar 2nd, 2025");
     expect(page.lede({ writing: "on", people: [p] })).toBe("1 card: the people and AIs you've told me about.");
+    // You first, then people and AIs under their own headings; a group with nobody has no heading.
+    const both = page.listHtml({ writing: "on", people: [{ ...p, id: "owner", owner: true, relation: null }, p, { ...p, id: "sch_ai", kind: "ai" }] });
+    expect(both.indexOf('id="person-owner"')).toBeLessThan(both.indexOf('<h2 class="people-group">People <span class="people-count">1</span></h2>'));
+    expect(both.indexOf('<h2 class="people-group">People ')).toBeLessThan(both.indexOf('<h2 class="people-group">AIs <span class="people-count">1</span></h2>'));
+    expect(both.indexOf('<h2 class="people-group">AIs ')).toBeLessThan(both.indexOf('id="person-sch_ai"'));
+    expect(page.listHtml({ writing: "on", people: [p] })).not.toContain("AIs");
     expect(page.lede({ writing: "on", people: [{ ...p, owner: true }, p] })).toBe("2 cards: you, and the people and AIs you've told me about.");
     expect(page.lede({ writing: "on", people: [{ ...p, owner: true }] })).toBe("1 card: you.");
     expect(page.noteHtml({ writing: "on", people: [p] })).toBe("");
