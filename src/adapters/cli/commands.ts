@@ -1745,7 +1745,7 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
       return EXIT.refused;
     }
     try {
-      return await cardReadEntry(parsed, io, env, opts, named, now);
+      return await cardReadEntry(parsed, io, env, opts, named, now, observer);
     } catch (err) {
       io.err(`dream --card failed: ${describeDirRefusal(err, undefined, env)}`);
       return EXIT.failed;

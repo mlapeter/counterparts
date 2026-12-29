@@ -230,7 +230,7 @@ dreamer is the model (a background agent the session launches), outside this pro
   read (a number, the date, who said it, the title, the sentence that names them; within `SKIM_CHARS`, saying how many were
   left out), answered with which to open (`FULL_OPEN`); then those whole with the card as it stands, answered with the whole
   card in order of what matters most (`applyCards` with `card`: the same checks on every fact; a fact neither kept nor
-  replaced comes off as a replaced one does, except one in the owner's words, which stays after the writer's order unless named in `noLonger`; nothing taken or kept leaves the facts as they were). Either ask comes in parts
+  replaced comes off as a replaced one does, except one in the owner's words, which stays after the writer's order while the card has room (heaviest first) unless named in `noLonger`; a refused fact leaves its `replaces` target as it was; nothing taken or kept leaves the facts as they were). Either ask comes in parts
   past one tool result. After it the record keeps the order (`ordered`, `readAt`, `readOf`) and `readPersonCard` shows it
   (`person-card.ts#writtenOrder`); a card never read in full reads by weight. A read that fails writes nothing, and that
   person waits behind the others (`cards.full.tried`). `counterparts dream --card "<name>"` does one now, by the same door.

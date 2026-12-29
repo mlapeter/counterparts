@@ -1081,8 +1081,13 @@ export async function selfPageCommand(
 }
 
 /** `dream --card "<name>"`: which store and which configuration, as `catch-up` finds them, then the read (`card-read.ts`). */
-export async function cardReadEntry(parsed: Parsed, io: Io, env: Record<string, string | undefined>, opts: RunOptions, named: ConfigChoice | undefined, now: () => number): Promise<number> {
+export async function cardReadEntry(parsed: Parsed, io: Io, env: Record<string, string | undefined>, opts: RunOptions, named: ConfigChoice | undefined, now: () => number, observer = false): Promise<number> {
   const name = parsed.flags["card"];
+  // The stance the console computed (the flag, or COUNTERPARTS_OBSERVER): refused before any store is opened.
+  if (observer || parsed.flags["observer"] === true) {
+    io.err("refused: this console is an observer; it reads and changes nothing. Nothing was read.");
+    return EXIT.refused;
+  }
   const others = ["show", "undo", "setting", "cards", "undo-tags", "undo-twins", "undo-cards", "list", "all"].some((f) => parsed.flags[f] !== undefined);
   if (typeof name !== "string" || name.trim().length === 0 || others || parsed.positional.length > 0) {
     io.err(`usage: ${BIN.cli} dream --card "<name>" [--dir <path>]: one person's name (or "owner"), in quotes when it has a space, and nothing else.`);
@@ -1090,10 +1095,6 @@ export async function cardReadEntry(parsed: Parsed, io: Io, env: Record<string, 
   }
   const found = nightStoreFor(parsed, io, opts, named, "read for a card", "this reads memories and writes a card");
   if (typeof found === "number") return found;
-  if (parsed.flags["observer"] === true) {
-    io.err("refused: this console is an observer; it reads and changes nothing. Nothing was read.");
-    return EXIT.refused;
-  }
   return await cardReadCommand({
     config: found.config,
     ...(found.fromFile === undefined ? {} : { configPath: found.fromFile }),

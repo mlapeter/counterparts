@@ -86,7 +86,7 @@ interface Read {
   first?: Record<string, unknown>;
 }
 /** What a scripted writer does with one person: which lines it opens, and the card it writes. Null: it stops after the skim, as a child that died. */
-type Writer = (id: string) => { open: (skim: string) => (number | string)[]; card: (read: string, skim: string) => Record<string, unknown>; /** A second answer in the same read, after the first. */ again?: (read: string) => Record<string, unknown> } | null;
+type Writer = (id: string) => { open: (skim: string) => (number | string)[]; card: (read: string, skim: string) => Record<string, unknown>; /** A second answer in the same read, after the first. */ again?: (read: string) => Record<string, unknown>; /** What happens in a session once the card is written, before the night goes on. */ after?: () => Promise<void> } | null;
 interface Night {
   /** The people read in full, in the order their children were asked. */
   full: Read[];
@@ -101,7 +101,7 @@ async function whole(call: Call, first: Record<string, unknown>, id: string): Pr
   for (let p = 2; p <= Number(first["parts"] ?? 1); p += 1) texts.push(String((await call({ card: id, part: p }))["read"]));
   return { text: texts.join("\n"), parts: texts.length, chars: texts.reduce((n, t) => n + wireChars(t), 0) };
 }
-function seatOf(out: Night, writer: Writer, cards: ((read: string) => Record<string, unknown>) | null): Seat<NightAnswer> {
+function seatOf(out: Night, writer: Writer, cards: ((read: string) => Record<string, unknown> | Promise<Record<string, unknown>>) | null): Seat<NightAnswer> {
   return {
     name: "test",
     async answer(ask: SeatAsk) {
@@ -124,10 +124,11 @@ function seatOf(out: Night, writer: Writer, cards: ((read: string) => Record<str
             r.first = r.done;
             r.done = await call({ card: id, ...script.again(write.text) });
           }
+          await script.after?.();
         }
         if (ask.act === "cards" && cards !== null) {
           out.read = String((await call({}))["read"]);
-          out.refused = ((await call(cards(out.read)))["refused"] as string[] | undefined) ?? [];
+          out.refused = ((await call(await cards(out.read)))["refused"] as string[] | undefined) ?? [];
         }
       } finally {
         c.close();
@@ -136,7 +137,7 @@ function seatOf(out: Night, writer: Writer, cards: ((read: string) => Record<str
     },
   };
 }
-async function night(writer: Writer, cards: ((read: string) => Record<string, unknown>) | null = () => ({ people: [] })): Promise<Night> {
+async function night(writer: Writer, cards: ((read: string) => Record<string, unknown> | Promise<Record<string, unknown>>) | null = () => ({ people: [] })): Promise<Night> {
   runs += 1;
   const out: Night = { full: [], read: "", refused: [], children: [] };
   const r = await runNight({ open, config: { dataDir: dir, injectionBudgetBytes: 9_000 }, run: `nrn_full${String(runs)}`, session: `s-night-${String(runs)}`, scope: SCOPE, kind: { kind: "night" }, seat: seatOf(out, writer, cards), now: () => clock });
@@ -149,10 +150,10 @@ const lineOf = (skim: string, says: string): number => Number((skim.split("\n").
 const opened = (read: string, says: string): string => ((read.slice(read.indexOf("The memories you chose")).split("\n").find((l) => /^[*-] \S+ \| /u.test(l) && l.includes(says)) ?? "").slice(2).split(" | ")[0] as string);
 const card = (id: string): string[] => using((c) => (readPersonCard(c.store, id)?.facts ?? []).map((f) => f.text));
 const record = (id: string): CardRecord => using((c) => cardRecord(c.store, id));
-const console_ = async (args: string[], seat?: Seat<NightAnswer>): Promise<{ code: number; said: string }> => {
+const console_ = async (args: string[], seat?: Seat<NightAnswer>, env: Record<string, string> = {}): Promise<{ code: number; said: string }> => {
   const said: string[] = [];
   const io = { out: (l: string): void => void said.push(l), err: (l: string): void => void said.push(l), prompt: async (): Promise<string> => "" };
-  return { code: await cliRun([args[0] as string, "--dir", dir, ...args.slice(1)], { io, env: {}, ...(seat === undefined ? {} : { cardSeat: { seat, open } }) }), said: said.join("\n") };
+  return { code: await cliRun([args[0] as string, "--dir", dir, ...args.slice(1)], { io, env, ...(seat === undefined ? {} : { cardSeat: { seat, open } }) }), said: said.join("\n") };
 };
 
 const GOODS = ["rye flour", "lamp oil", "tarred rope", "herring barrels", "sailcloth", "candle wax", "brass hinges", "oak planks", "salt sacks", "copper nails", "wool bales", "tea chests", "clay pipes", "iron hoops"];
@@ -332,6 +333,9 @@ describe("who is read in full, and when", () => {
     expect(again.full.map((x) => x.id)).toEqual([pell]);
     // The card as it stood was shown with the memories. The fact not kept is in Tove's own words: it stays, after the writer's.
     expect((again.full[0] as Read).write).toContain(`- ${flour} | `);
+    // No ask shows a placeholder nobody filled in.
+    for (const text of [(again.full[0] as Read).skim, (again.full[0] as Read).write, again.read]) expect(text).not.toContain("${");
+    expect((again.full[0] as Read).write).toContain("One Tove said stays after yours while there is room");
     expect((again.full[0] as Read).done).toMatchObject({ off: 0, stayed: 1 });
     expect((again.full[0] as Read).done["refused"]).toEqual([`${pell}: keep mem_nothing: not a fact on this card`]);
     expect(card(pell)).toEqual(["Plays the tuba in the harbour band.", "Lives on a houseboat on the east canal.", "Brings rye flour to the quay."]);
@@ -381,6 +385,105 @@ describe("who is read in full, and when", () => {
     expect(record(pell).ordered).toEqual(before.ordered as string[]);
   });
 
+  test("a refused fact leaves what it would have replaced on the card, and an answer that says no kind leaves the kind as it was", async () => {
+    using((c) => setCardsWriting(c.store, "on"));
+    const pell = await known("Pell", 6);
+    const loom = await remember("Pell weaves on a floor loom her grandmother left her.");
+    const boat = await remember("Pell lives on a houseboat on the east canal.");
+    const mine = await remember("Pell seemed glad of the company at the quay, and stayed to talk about the tides.", { saidBy: "self" });
+    await night((id) => ({
+      open: (skim) => [lineOf(skim, "floor loom"), lineOf(skim, "houseboat"), lineOf(skim, "glad of the company")],
+      card: () => ({ people: [{ id, kind: "person", facts: [{ text: "Weaves on a floor loom her grandmother left her.", from: [loom] }, { text: "Lives on a houseboat on the east canal.", from: [boat] }, { text: "Likes to stay and talk about the tides.", from: [mine] }] }] }),
+    }));
+    const [weaves, lives, talks] = record(pell).facts as [string, string, string];
+    nextDay();
+    const kiln = await remember("Pell has taken up pottery and fires her own kiln.");
+    await remember("Pell came to the quay for candle wax and a word about the regatta.");
+    await remember("Pell came to the quay again for lamp oil before the dark evenings.");
+    const said = (await door("remember", { text: "Pell is training for the spring regatta.", saidBy: "self", kind: "person", [PEOPLE_FIELD]: ["Pell"] }))["id"] as string;
+    // One new fact cites a memory that was not opened, one speaks in the first person: both are refused, and name a fact to replace.
+    const again = await night((id) => ({
+      open: (skim) => [lineOf(skim, "floor loom")],
+      card: (read) => ({ people: [{ id, facts: [{ keep: weaves }, { text: "Fires her own kiln.", from: [kiln], replaces: talks }, { text: "My friend who trains hard.", from: [opened(read, "floor loom")], replaces: said }] }] }),
+    }));
+    const done = (again.full[0] as Read).done;
+    expect(done["refused"] as string[]).toHaveLength(2);
+    expect(done).toMatchObject({ facts: 0, off: 0, stayed: 1 });
+    // Both targets are where they were asked to give way, as they were; what Tove said and was left out comes after.
+    expect(record(pell).ordered).toEqual([weaves, talks, said, lives]);
+    expect(record(pell).said).toEqual([said]);
+    using((c) => expect([weaves, lives, talks, said].map((id) => c.store.row(id)?.archived)).toEqual([0, 0, 0, 0]));
+    expect(record(pell).who).toBe("person");
+    expect(card(pell)).toHaveLength(4);
+  });
+
+  test("the writer's facts fill the card first: what Tove said and was left out stays only in the room that remains, and undo brings the rest back", async () => {
+    using((c) => setCardsWriting(c.store, "on"));
+    const most = CARDS_TUNABLES.FACTS_PER_PERSON;
+    try {
+      CARDS_TUNABLES.FACTS_PER_PERSON = 3;
+      const pell = await known("Pell", 6);
+      const loom = await remember("Pell weaves on a floor loom her grandmother left her.");
+      const boat = await remember("Pell lives on a houseboat on the east canal.");
+      const tuba = await remember("Pell plays the tuba in the harbour band.");
+      await night((id) => ({
+        open: (skim) => [lineOf(skim, "floor loom"), lineOf(skim, "houseboat"), lineOf(skim, "tuba")],
+        card: () => ({ people: [{ id, kind: "person", facts: [{ text: "Weaves on a floor loom her grandmother left her.", from: [loom] }, { text: "Lives on a houseboat on the east canal.", from: [boat] }, { text: "Plays the tuba in the harbour band.", from: [tuba] }] }] }),
+      }));
+      const was = record(pell);
+      expect(was.facts).toHaveLength(3);
+      nextDay();
+      const kiln = await remember("Pell has taken up pottery and fires her own kiln.");
+      const bees = await remember("Pell keeps bees at the allotment by the canal.");
+      const out: Night = { full: [], read: "", refused: [], children: [] };
+      const two = seatOf(out, (id) => ({ open: (skim) => [lineOf(skim, "pottery"), lineOf(skim, "bees")], card: () => ({ people: [{ id, kind: "person", facts: [{ text: "Fires her own kiln.", from: [kiln] }, { text: "Keeps bees at the allotment.", from: [bees] }] }] }) }), null);
+      const said = (await console_(["dream", "--card", "Pell"], two)).said;
+      expect((out.full[0] as Read).done).toMatchObject({ facts: 2, off: 2, stayed: 1, offForRoom: 2 });
+      expect(said).toContain("2 on, 2 off, 1 kept (1 of them in your own words, which the read left out and which stay). 2 more in your own words came off: the card had no room for them.");
+      // Never more than the card holds, the writer's first.
+      expect(card(pell).slice(0, 2)).toEqual(["Fires her own kiln.", "Keeps bees at the allotment."]);
+      expect(card(pell)).toHaveLength(3);
+      expect((await console_(["dream", "--undo-cards"])).code).toBe(0);
+      expect(record(pell).facts).toEqual(was.facts);
+      expect(record(pell).ordered).toEqual(was.ordered as string[]);
+      using((c) => expect(was.facts.map((id) => c.store.row(id)?.archived)).toEqual([0, 0, 0]));
+    } finally {
+      CARDS_TUNABLES.FACTS_PER_PERSON = most;
+    }
+  });
+
+  test("taking a night back leaves a fact a session wrote during it, and puts session facts back in the order they were said", async () => {
+    using((c) => setCardsWriting(c.store, "on"));
+    const pell = await known("Pell", 30);
+    const loom = await remember("Pell weaves on a floor loom her grandmother left her.");
+    const s1 = (await door("remember", { text: "Pell is training for the spring regatta.", saidBy: "self", kind: "person", [PEOPLE_FIELD]: ["Pell"] }))["id"] as string;
+    const s2 = (await door("remember", { text: "Pell mends nets for the herring boats.", saidBy: "self", kind: "person", [PEOPLE_FIELD]: ["Pell"] }))["id"] as string;
+    expect(record(pell).said).toEqual([s1, s2]);
+    let between = "";
+    // The full read keeps the second session fact and leaves the first out; then, before the night's ordinary ask is
+    // answered, a session writes a third.
+    const n = await night(
+      (id) => ({
+        open: (skim) => [lineOf(skim, "floor loom")],
+        card: () => ({ people: [{ id, kind: "person", facts: [{ text: "Weaves on a floor loom her grandmother left her.", from: [loom] }, { keep: s2 }] }] }),
+        after: async () => {
+          await remember("Pell has started sculling at dawn before work.");
+          between = (await door("remember", { text: "Pell sings in the quay choir.", saidBy: "self", kind: "person", [PEOPLE_FIELD]: ["Pell"] }))["id"] as string;
+        },
+      }),
+      () => ({ people: [] }),
+    );
+    expect(n.full.map((x) => x.id)).toEqual([pell]);
+    expect(n.read).toContain("Pell");
+    expect(record(pell).said).toEqual([s2, between]);
+    expect((await console_(["dream", "--undo-cards"])).code).toBe(0);
+    // The session's fact is still on the card; the two from before stand in the order they were said.
+    expect(record(pell).said).toEqual([s1, s2, between]);
+    expect(card(pell)).toContain("Pell sings in the quay choir.");
+    using((c) => expect(c.store.row(between)?.archived).toBe(0));
+    expect(record(pell).readAt).toBeUndefined();
+  });
+
   test("a read that dies leaves the card and the night as they were, and she is read another night, after the others", async () => {
     using((c) => setCardsWriting(c.store, "on"));
     const pell = await known("Pell", 12);
@@ -422,9 +525,15 @@ describe("who is read in full, and when", () => {
     using((c) => c.store.archive(gone, "retired"));
     const n = await night(() => plain("Comes by with rye flour."));
     expect(n.full.map((x) => x.id)).toEqual([pell]);
+    const asked: Night = { full: [], read: "", refused: [], children: [] };
+    const hidden = await console_(["dream", "--card", "Signe"], seatOf(asked, () => plain("x"), null));
+    expect(hidden.code).toBe(2);
+    expect(hidden.said).toContain("Signe's card is hidden");
+    expect(asked.full).toEqual([]);
     expect((n.full[0] as Read).skim).not.toContain("bakery is closing");
     expect((n.full[0] as Read).skim).toContain(": 9.");
     using((c) => {
+      // Asked for by name at the console: refused, and it says why.
       // Asked for by id all the same: nothing is read.
       for (const id of [hid, gone]) expect(c.dreams.askCardFull("r", id).stage).toBe("none");
       setCardsWriting(c.store, "off");
@@ -562,6 +671,12 @@ describe("counterparts dream --card", () => {
     expect((await console_(["dream", "--card", "Nobody"], dead)).code).toBe(2);
     expect((await console_(["dream", "--card", "Wennick", "--list"], dead)).code).toBe(1);
     expect((await console_(["dream", "--card", "Wennick", "--observer"], dead)).code).toBe(2);
+    // The stance from the environment refuses the same, before the store is opened to write.
+    const before = record(wen);
+    const stance = await console_(["dream", "--card", "Wennick"], dead, { COUNTERPARTS_OBSERVER: "1" });
+    expect(stance.code).toBe(2);
+    expect(stance.said).toContain("observer");
+    expect(record(wen)).toEqual(before);
     expect(out.full).toEqual([]);
     const died = await console_(["dream", "--card", "Wennick"], dead);
     expect(died.code).toBe(3);

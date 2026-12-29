@@ -1763,10 +1763,28 @@ only what is told afterwards. "Told since" for the re-read is counted by `create
 
 **Decisions made in the build, each lightly held.**
 - What the writer does not keep comes off, when the counterpart said it or worked it out. A fact in the owner's
-  words stays on the card, after the writer's order, unless the answer keeps it, replaces it with one as sure, or
-  names it (or its source) in `noLonger` as no longer true (owner's ruling, 2026-12-29: leaving a fact out is not
-  saying it is untrue). The reply and `dream --card` say how many stayed. A `replaces`, or a new who-they-are fact,
-  that is less sure than what it would replace is refused as before, and then the old fact is kept.
+  words that was left out stays, after the writer's order, in the room that remains up to `FACTS_PER_PERSON`, the
+  heaviest first, unless the answer names it (or its source) in `noLonger`. One beyond the room comes off like any
+  other left out: the night's undo puts it back and its sources are untouched. The ask says so: to be sure an
+  owner's fact stays, keep it. (Owner's ruling, 2026-12-29, revised the same day after review: with no bound a card
+  of 24 owner-said facts could grow to 48, and a re-read could prune nothing.) The reply and `dream --card` say how
+  many stayed and how many came off for room.
+- A new fact that is refused, for any reason, leaves the fact it named in `replaces` (or the who-they-are fact it
+  would have taken the place of) on the card as it was, at that place in the order: one answer a read means the
+  writer cannot send it again.
+- A full-read answer that gives no `kind` leaves the kind as it was (a person never read before: "person"). Only
+  the word "no" takes a card away.
+- Undo takes off only what the run itself wrote (`night.facts`): a fact a session wrote between a night's full read
+  and its ordinary ask stays. Session facts it puts back stand in `said` in the order they were said in. A read taken
+  back clears the person's mark in `cards.full.tried`. Known and left: after a refused answer the memories of that
+  read are un-marked as read by the same rule the ordinary ask has always had, so a later ask may show them again.
+- Known and not built: a skim part served again renders the ids stored at the first serving without checking them
+  again (one deleted or told in confidence in the minutes between is refused when cited, at the write); and two runs
+  at once (a night and `dream --card`) share the one ask record with no lock, so the later ask takes the turn and
+  the earlier run's answer is refused as "nothing was asked in this run". Nothing is written wrongly; one run loses
+  its turn and is read again another night.
+- `dream --card` refuses under the observer stance however it was set (`--observer` or `COUNTERPARTS_OBSERVER`),
+  before it opens the store, and refuses a hidden person by saying so.
 - An answer that takes and keeps nothing leaves the facts as they were and does not count as a read: an empty or
   wholly refused answer should not empty a card. The rest of that answer (kind, relation, an ending) still stands.
 - A full read chooses all three best memories at once; the one-change-a-night rule is the ordinary ask's.

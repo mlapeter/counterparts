@@ -66,6 +66,10 @@ export async function cardReadCommand(input: CardReadCommandInput): Promise<numb
       io.err(`refused: no memory names ${person.name} yet, so there is nothing to write a card from. Nothing was read.`);
       return EXIT.refused;
     }
+    if (c.dreams.cardHidden(person.id)) {
+      io.err(`refused: ${person.name}'s card is hidden, and nothing is read for a hidden card. '${BIN.cli} person-cards unhide "${person.name}"' brings it back. Nothing was read.`);
+      return EXIT.refused;
+    }
     // What no longer stands comes off every card first, as a night does it.
     c.dreams.cardsDue();
   } finally {
@@ -93,7 +97,7 @@ export async function cardReadCommand(input: CardReadCommandInput): Promise<numb
       return EXIT.failed;
     }
     const text = (id: string): string => (after.store.row(id)?.body ?? "").replace(/\s+/gu, " ").trim() || id;
-    io.out(`${person.name}'s card${did.full ? ", read in full" : ""}: ${String(did.on.length)} on, ${String(did.off.length)} off, ${String(did.kept)} kept${did.stayed === 0 ? "" : ` (${String(did.stayed)} of them in your own words, which the read left out and which stay)`}.`);
+    io.out(`${person.name}'s card${did.full ? ", read in full" : ""}: ${String(did.on.length)} on, ${String(did.off.length)} off, ${String(did.kept)} kept${did.stayed === 0 ? "" : ` (${String(did.stayed)} of them in your own words, which the read left out and which stay)`}.${did.crowded === 0 ? "" : ` ${String(did.crowded)} more in your own words came off: the card had no room for them.`}`);
     for (const id of did.on) io.out(`  + ${text(id)}`);
     for (const id of did.off) io.out(`  - ${text(id)}`);
     if (did.refused > 0) io.out(`  Refused (${String(did.refused)}): ${did.why}`);
