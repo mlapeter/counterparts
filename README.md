@@ -1,7 +1,7 @@
 # Counterparts
 
-**Long-term memory for Claude Code, written by Claude itself, kept in one file on your
-computer.**
+**Long-term memory for Claude Code, written by Claude itself, kept in one SQLite database
+on your computer.**
 
 Each Claude Code session starts over. With Counterparts, Claude writes down what it learned
 as it works, in its own words: who you are, how you like to work, what you decided together
@@ -18,7 +18,7 @@ npm install -g counterparts@latest
 counterparts
 ```
 
-- **It's yours.** One SQLite file under `~/.counterparts`. No account and no API keys.
+- **It's yours.** One SQLite database under `~/.counterparts`. No account and no API keys.
   Read it, search it, export it or delete it.
 - **It never goes to us.** Memories reach the model only as context inside the Claude Code
   session you're already running. [The details](#what-leaves-your-machine).
@@ -133,13 +133,13 @@ The full walkthrough, with what differs on Windows and for each host, is in
 
 ## Your memory is yours
 
-- **Where it lives.** One SQLite file under `~/.counterparts`, readable by your account
-  only, with daily snapshots beside it. Search by meaning runs on a small model on your
+- **Where it lives.** One SQLite database under `~/.counterparts`, readable by your account
+  only, with a rebuildable search cache, the journal and daily snapshots beside it. Search by meaning runs on a small model on your
   machine, about 30 MB.
 - **Take it with you.** `counterparts export` writes an encrypted copy of everything, and
-  `counterparts import` reads it back. `counterparts export --markdown` writes it as plain
-  files you can read anywhere: memories, the journal, and the page Claude keeps about
-  itself.
+  `counterparts import` reads it back on any machine (it sets the memory in use aside; it
+  doesn't merge). `counterparts export --markdown --plaintext` writes it as plain files you
+  can read anywhere: every memory, the journal, and what it believes about you.
 - **Delete it.** `counterparts remove` deletes one memory for good, and
   `counterparts uninstall` can delete all of it.
 - **Conversation text is deleted once it's written up.** Counterparts holds the text of a
