@@ -1017,7 +1017,7 @@ function renderCards(ctx: CardsContext, b: CardsBundle, night: Night, beside: Be
     const beside_ = { ...p, told: tellsOf(store, p.id).filter((x) => seen.has(x) || wholeTell(night, x) !== null) };
     // So is a death: one note may tell of somebody else's, and name them both.
     const died = diedAsked(store, p.id, beside_);
-    if (died.length > 0) lines.push(`DID ${flat(p.name)} DIE? For each of these: does it say that ${flat(p.name)}, and nobody else, has died? Answer every one in this person's \`died\`: ${died.join(", ")}`);
+    if (died.length > 0) lines.push(`DID ${flat(p.name)} DIE? For each of these: does it say that ${flat(p.name)} has died, and not only somebody else it speaks of? Answer every one in this person's \`died\`: ${died.join(", ")}`);
     const mention = mentionAsked(store, p.id, beside_);
     if (mention.length > 0) lines.push(`ASKED NOT TO MENTION ${flat(p.name)}? For each of these, whatever else it says, does ${owner} ask not to hear about ${flat(p.name)}, or not to have them mentioned? Answer every one in this person's \`mention\`: ${mention.join(", ")}`);
     lines.push("");

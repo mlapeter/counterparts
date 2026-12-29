@@ -1,0 +1,4 @@
+- **Person cards: whose death it was** (still an experiment, off by default).
+  - A note that names several people and tells of a death no longer marks all of them as perhaps dead. Each night is asked, for each person on their own, whether they are the one who died.
+  - Someone you parted from comes back as that, not as nothing, when a death told in a later note turns out to be somebody else's.
+  - "Halvard and Odalind died" is read as both, not only the second.

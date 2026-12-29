@@ -1175,7 +1175,7 @@ describe("the rule follows the person (decisions 21 to 23)", () => {
     expect(card(chipo)).not.toBeNull();
   });
   for (const tell of [
-    "Rodrigo rang from the station and told Ximena on the phone that it was over between us. It was the night before Anselmo died.",
+    "Rodrigo rang from the station and told Ximena on the phone that it was over. It was the night before Anselmo died.",
     "Anselmo died on Saturday, in his sleep. Rodrigo ended things on Friday night and it is final.",
     "Rodrigo and I broke up in the week of the funeral, and Anselmo is buried by the chapel.",
   ]) {
@@ -1197,6 +1197,15 @@ describe("the rule follows the person (decisions 21 to 23)", () => {
       });
     }
   }
+  test("two who both died, told in one note: both, by a night's yes for each", async () => {
+    switchOn();
+    const ids = [person("Halvard"), person("Odalind")];
+    for (const n of ["Halvard", "Odalind"]) for (const w of ["mends nets on the quay.", "has the blue boat."]) await remember(`${n} ${w}`);
+    const told = await remember("Halvard and Odalind died in the same week of March.");
+    const n = await night(() => ({ people: ids.map((id) => ({ id, kind: "person", died: [{ id: told, died: "yes" }] })) }));
+    expect(n.refused).toEqual([]);
+    expect(ids.map(ending)).toEqual([["died", true], ["died", true]]);
+  });
   test("an ex, and then a note that may tell of their death or another's: a no brings back the ending read before, a yes says died", async () => {
     for (const died of ["no", "yes"] as const) {
       rmSync(dir, { recursive: true, force: true });

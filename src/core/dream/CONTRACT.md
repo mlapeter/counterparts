@@ -257,7 +257,8 @@ dreamer is the model (a background agent the session launches), outside this pro
   beside them, by name, as "my son", or as "he"; if several fit, all wait. A note means the people it names, and nobody else; naming nobody, those the
   store linked it to. With neither, a death, a parting or a request may be about whoever was named last: A GUESS (`inOrder`, `mayGuess`), which only holds them
   (`over.how` `held`, not `gone`) until a night has said whose it is. No code writes "died" or a request on a card by it), or what told of one was changed, replaced
-  or deleted, before or after a night read it. `died`, `ended`: as a night read it (`ended`, `endedFrom`; the record's `over`). Out or waiting, their
+  or deleted, before or after a night read it. `died`, `ended`: as a night read it (`ended`, `endedFrom`; the record's `over`). A note
+  that tells of a death is asked about each person it is shown for, on their own (`diedAsked`): `died`, "yes" or "no", decides over `ended`. Out or waiting, their
   card shows nothing and nobody else's mentions them, until the request ends or a night has looked. Died or ended: no
   place at the start; other cards say only what was written after, of the dead in the past tense; their own card is
   what is plainly past, or, of someone parted from, plain facts and no best memories (`intimate`).

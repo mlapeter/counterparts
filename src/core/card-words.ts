@@ -334,7 +334,8 @@ const withoutThings = (s: string): string => (ANYBODY.test(s) ? s : s.replace(TH
 /** Somebody else's loss, named as theirs: taken out before looking. */
 const OTHERS = new RegExp(
   [
-    `(?<![\\p{L}])${NAME}(?: and ${NAME})?,?${AUX} ${DEATH_VERB}`,
+    // Not "Kitto and Odalind died": both did.
+    `(?<![\\p{L}])(?<!(?:^|[.!?;,:"(\n]\\s*|\\b(?:both|that|when|after|since|before|because|as) )${P},? and )${NAME}(?: and ${NAME})?,?${AUX} ${DEATH_VERB}`,
     `(?<![\\p{L}])${NAME}'s (?:${LOSS_NOUN})`,
     `\\b(?:${LOSS_NOUN}) (?:of|for) (?:${NAME}|(?:my|our|his|her|their) \\p{L}+)`,
     `\\b(?:lost|buried|losing) (?:${NAME}|(?:my|our|his|their|her (?!(?:on|in|at|last|this|yesterday|today|tonight|beside|next|with|by|under|near|there|and|before|after|to|too|the|a|an|so|when|while|from|for|during|again|all|already|early|just|way|because|only)\\b)) ?(?!${P})\\p{L}+)`,
