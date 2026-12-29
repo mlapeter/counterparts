@@ -1345,6 +1345,8 @@ const PRIVATE_HELPERS = new Set([
   "finishTwins",
   "twinBlocker",
   "linkNamingMemoriesOf",
+  // 2026-12-29: a hit on an `exact` card stands only where the name is written as given (a read).
+  "asWritten",
   // SEAMS item K: story() reads the DURABLE increments out of box 2's events
   // table and unions this session's ring on top. A read helper, no new operation.
   "storyIncrements",

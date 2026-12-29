@@ -489,7 +489,7 @@ const TAGS_PROPERTY = {
 const PEOPLE_PROPERTY = {
   type: "array",
   items: { type: "string" },
-  description: "People or AIs this is about, by name or handle as written: each gets a person record now. For someone the store hasn't picked up.",
+  description: "People or AIs it is about, by name or handle: each gets a person record now.",
 } as const;
 
 /** The claim `remember` and `session_end` share for the three fields (v12). */

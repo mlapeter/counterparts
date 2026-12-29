@@ -1041,3 +1041,39 @@ are spelled again in `encode/words.ts`.
 - **Not covered:** "St.", "Rev.", "Capt." and titles after a name. "Old Prof" as a new nickname gets no card.
   Places with "Dr" in the middle ("Alder Dr Cafe", "Alder Dr Garage") can share one. Surnames that start
   with a small letter ("Mrs. van Dyke", "Mrs. de Wit") still share one called "Mrs", as before. Test: `test/titled-names.test.ts`.
+
+## The writer names a person (2026-12-29)
+
+`Schemas#namePerson`, reached by `people` on `remember` and on a `session_end` entry. Lightly held.
+
+- **Why a second door.** The tally is mechanical on purpose and stays as it was. It cannot see a handle
+  written in lower case (only a capitalized run proposes), it drops a name that is also a word (the case
+  test, or "Will" would name every "will"), and a card the night's kinds ask sorted as a topic is no
+  person's to the person cards. More rules of that sort would each bring their own false names. The
+  writer knows who a memory is about, so it says so and its word is enough: no bar of memories or days.
+- **What each tally rule still protects, and why none was loosened.** Mid-sentence capitals: a
+  sentence's first word is no name. The case test: a word sometimes capitalized is no name. The bar of 3
+  memories on 2 days: one mention is no card. The 10-22 rule that a birth kind is not a kind of subject:
+  one person-kind title made an organisation a person; here the kind is set because the writer said so,
+  and recorded as set by `self` (`schemas.subjectKind.<id>`), which the once-per-store repair leaves alone.
+- **Gates kept:** never a second self, no secret, one card a name, no near twin ("Hadley" beside
+  "Hadley Voss" is refused and said). Not kept: the name in the memory's own words. The memory is linked
+  by the ask (`memory_subjects.via` `named`, free text, no new column), and a relink of its words leaves
+  that link alone.
+- **A name that is also a word is born `exact`** (`meta.exact`, the card's own JSON): a name with a
+  capital that a quarter or more of the memories holding it write in another case (`names.ts#readsAsWord`,
+  the tally's own test and share). Such a card links, is credited and looks back only where the name is
+  written as given, by the same `nameRegex` without its case flag; the matcher is unchanged.
+- **Known edges.** The case test is read once, at birth: a name first given when the store has not yet
+  used the word much is an ordinary card. A sentence that starts with the word ("Hollow trees…") reads
+  as the name. A name given in lower case cannot be told from a word at all, so `people: ["will"]` would
+  link every "will"; the owner can remove the card. Recall's alias map still reads the word in a question
+  in any case. A revision that mints a new memory does not carry the `named` link; its words link it as
+  for any card, and the writer can name the person again.
+- **A topic card born of a tag has no name**, so it is not re-filed: a person named beside it gets
+  their own card and the topic stays.
+- **An older build on the same store** reads an `exact` card as an ordinary one, and drops a `named`
+  link when the memory's words are rewritten.
+- **Not built: the night naming people on older memories.** It would be one more list in the tagging
+  ask's answer (`dream/tags.ts#applyTagsAnswer`, memory id and names) calling this door.
+  Test: `test/named-people.test.ts`.
