@@ -2147,7 +2147,7 @@ describe("uninstall, plain — the offer to delete", () => {
     expect(c.asked).toHaveLength(1);
     const said = text(c.out);
     expect(said).toContain("Deleting your memory is not offered right now:");
-    expect(said).toContain("a Claude Code session (session sess-live)");
+    expect(said).toContain("an open chat (session sess-live)");
     expect(fingerprint(base(), true)).toBe(before);
     // The wiring is out all the same: that part was asked for.
     expect(readHost(home, home, ENV).events).toEqual([]);
