@@ -1615,12 +1615,28 @@ Known, accepted for now, and only with `named-and-start` on:
 - A request that names nobody ("please don't repeat that") covers a fact already on a card only when the note says nothing else and
   is under 600 characters (`holdAsk`). What was told the same day is unread news itself, so it doesn't show. Holding every card
   for such a request would hide everybody every day in a busy store.
-- A night's answer decides from then on: if it read a request and didn't mark it (`leave`), the card is back.
-- A confidence the night was shown and didn't answer keeps the line until one does. And someone waiting only for that isn't put
-  ahead of others when a night has more than five people to ask about: 3 to 5 nights among twelve others with a backlog, against 1 for plain news.
+- A night's answer decides from then on. It is asked of every new note, on its own, whether it asks not to have this person mentioned (`mention`):
+  read only for facts, a note that asks for that in half a sentence was taken for its other half. A wrong "no" still brings the card back.
+- A night asks about twelve people (`CARDS_TUNABLES.PEOPLE`, five until 2026-12-28), within the same characters read. In a simulated busy store five a night left
+  most cards held by the evening for days on end.
+- Nothing told is let go by time. Shown to a night and not answered for, a note holds as before; only an answer, or the owner, releases it. (For a while two silent nights
+  released it, and brought back someone whose death had been told in confidence.) What keeps it from holding for good: the night is asked once more, the same night, for the
+  `mention` it left out and for that alone (`answerAgain`), and for the next two nights (`HOLD_LIMITS.AGAIN`) it is asked before anything else. After that it takes its turn, so that
+  one no night answers can't keep the others waiting.
+- A death, a parting or a request that names nobody and is linked to nobody holds whoever was named last in the same chat, within two hours (many notes share
+  one label instead of a chat's own id, `SHARED_SESSIONS`: there the folder has to be the same too), or else whoever was named last in that folder since the last
+  night. It may be the wrong one, so it only holds, and a night is asked. Later than that it holds nobody. A note that names somebody and says "he" as well
+  ("Odalind told me he passed away") may be about either, so it holds whoever would have been guessed without the name, too. Asked three nights running, then weekly (`ASK_HELD`).
+- Naming someone reads what was told since the last night for every card, so its cost is felt on each message. What a night has read isn't read again for a condition
+  (`CardChecks.saysSo`, from `cards.read`), each text is folded once for everybody (`mayMeanIn`), and a guess is weighed only where a word could make it one (`MAY_SAY`: a new way of
+  saying a loss or a request has to be in there too).
+- One note that names two people, one of whom died and one parted from, can still be taken for the death of both, "died" and not sure. To do next:
+  a night answers for each person whether this one died.
+- A host that reads without writing as me (`readerHeld`) and names a core memory in `updates` leaves no event, so such a note is news of nobody it doesn't name.
 - Told of by relation only ("my cousin"), it holds everyone who is that to the owner (`saysRole`), at the start and named. No night is shown such a note as
   theirs, so it counts until the next night's look, whether or not that night asked about them. "Boss", "client" and other words
-  not in `KIN` hold nobody, nor does a relation no night has written down.
+  not in `KIN` hold nobody, nor does a relation no night has written down. "The child", "the parent" and "the partner" count only beside a "he" or "she": they are
+  as often a process or a company.
 - With only `named` on there is no hold at all, as before: what a night has read isn't kept to go by.
 - A confidence a night answers `something` holds nobody, even if the night took no fact off.
 

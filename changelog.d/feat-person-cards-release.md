@@ -1,0 +1,8 @@
+- **Person cards: sooner back, and a few ways past them closed** (still an experiment, off by default).
+  - A note saved as an update of a memory about someone counts as news of them, even when it names nobody ("He died on Sunday") and the two were left unlinked.
+  - Each night now answers, for every new note, whether you asked not to have that person mentioned, also where that is half a sentence in a note about something else.
+  - A death or a request in a note that names somebody is about them only. It could be pinned on the last person written down before it. Where a note names nobody, or says "he" beside a name, the last person named before is held back until a night has read it, and nothing is written on their card.
+  - Someone held back by a confidence is read about as soon as anyone else, after a possible loss. It holds them until a night answers for it. A question a night leaves out is asked once more the same night, and first the next.
+  - "Not told whether she's coming" is no longer taken for a confidence; "the family weren't told" is. The rules for this changed, so every memory is read for them once more after the update, in the background.
+  - A note that says "the user's cousin" holds back your cousins' cards, as "my cousin" does. "The child process", "the oldest row" and "my son Bram" no longer hold back every other child's card.
+  - `person-cards-show unhide <person> --not-a-loss` changes nothing by itself: it lists what holds them, with the command that lifts it. Only the memories you name are lifted.

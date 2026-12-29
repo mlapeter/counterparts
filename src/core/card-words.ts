@@ -62,7 +62,7 @@ export const mayTellOfLoss = (text: string): boolean => GRAVE.test(plain(text));
 /** What may follow the name when nothing narrows the ask: "don't mention Sam at the party" is about the party. */
 const TAIL = "(?=\\s*(?:[.,;:!?)\\u2014-]|$)|\\s+(?:up\\s*(?:[.,;:!?)]|$)|again|any ?more|ever|to me|with me|around me|please|for (?:now|a (?:while|bit|few \\p{L}+)|some time|the moment|the time being)|this (?:week|month|year|morning|evening|weekend)|tonight|tomorrow|right now|now|today|until|till|unless|at all|here|in here|when|while|if|and|because|or|either)\\b)";
 const THEM = `(?:(?:the (?:subject|topic) of |anything (?:more )?about |stuff about |things about |all this about )?${P})(?!'s)`;
-const RAISE = `(?:bring(?:ing)? (?:${THEM} up(?!\\s+(?:to (?!me\\b)|the|there|here|with|on|for (?!now|a |some |the (?:moment|time))))|up ${THEM})|mention(?:ing)? ${THEM}|(?:talk|speak)(?:ing)? (?:to me )?(?:about|of) ${THEM}|ask(?:ing)?(?: me)? about ${THEM}|remind(?:ing)? me (?:of|about) ${THEM}|rais(?:e|ing) ${THEM}|show(?:ing)? me ${THEM}|tell(?:ing)? me about ${THEM})${TAIL}`;
+const RAISE = `(?:bring(?:ing)? (?:${THEM} up(?!\\s+(?:to (?!me\\b)|the|there|here|with(?! (?:me|us)\\b)|on|for (?!now|a |some |the (?:moment|time))))|up ${THEM})|mention(?:ing)? ${THEM}|(?:talk|speak)(?:ing)? (?:to me )?(?:about|of) ${THEM}|ask(?:ing)?(?: me)? about ${THEM}|remind(?:ing)? me (?:of|about) ${THEM}|rais(?:e|ing) ${THEM}|show(?:ing)? me ${THEM}|tell(?:ing)? me about ${THEM})${TAIL}`;
 /** The same, whatever follows. */
 const RAISE_ANY = `(?:bring(?:ing)? (?:${THEM} up|up ${THEM})|mention(?:ing)? ${THEM}|(?:talk|speak|hear|think)(?:ing)? (?:to (?:me|you) )?(?:about|of) ${THEM}|ask(?:ing)?(?: me)? about ${THEM}|remind(?:ing)? me (?:of|about) ${THEM}|rais(?:e|ing) ${THEM}|show(?:ing)? me ${THEM}|tell(?:ing)? me about ${THEM})`;
 /** Where an ask begins: a sentence, a clause, or after "please", "asked me", "I want you". */
@@ -87,7 +87,7 @@ export function asksToLeaveOut(text: string, names: Iterable<string>, owners: It
 function leaveOutIn(marked: string, owners: Iterable<string>): string | null {
   if (!marked.includes(P)) return null;
   const who = [...owners].filter((o) => o.length > 1).map((o) => o.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"));
-  const me = `(?:\\bI|\\b(?:the owner|${["they", ...who].join("|")}))`;
+  const me = `(?:\\bI|\\b(?:the (?:owner|user|human)|${["they", ...who].join("|")}))`;
   const all = [...LEAVE_OUT, `${me}(?: (?:really|just|honestly|simply))? ?${UNWILLING} (?:to )?(?:(?:hear|think|talk|speak|talking|hearing|thinking|speaking|be asked|be reminded)(?: any ?more)?(?: to you)? (?:about|of) ${THEM}${TAIL}|${THEM} (?:brought up|mentioned))`];
   return sentences(marked).find((s) => s.includes(P) && all.some((re) => new RegExp(re, "iu").test(s))) ?? null;
 }
@@ -136,13 +136,18 @@ function theyAre(marked: string): string {
     .join(" ");
 }
 
+/** What a parent or grandparent is called with nothing before it. */
+const BARE: Readonly<Record<string, string>> = { parent: "Dad|Daddy|Mum|Mom|Mam|Mamma|Mama|Papa|Mother|Father", grandparent: "Gran|Granny|Nan|Nana|Grandma|Grandpa|Grandad|Granddad|Grandmother|Grandfather" };
+const bareKin = (words: string): RegExp => new RegExp(`(?<![\\p{L}]|(?:'s|\\b(?:his|her|their|your|the|a|an|my|our|step)) (?:(?:old|late|own|poor|dear|other|elderly|real|birth) )?)(?:${words})(?![\\p{L}]|-in-law)`, "giu");
 /** The text with the person as `§`: by name, as "my son" when that is who they are and no other name follows, or as "he" when they were just spoken of. */
+/** The owner, as a note of an AI says it. */
+const OWNER_SAID = ["the owner's", "the user's", "the human's"];
 function markWhom(text: string, whom: Whom): string {
   let t = markPerson(text, whom.names).replace(new RegExp(`(?<![\\p{L}'])(?:the|my|our) late ${P}`, "giu"), `${P} has died`);
   const kin = whom.role === null || whom.role === undefined ? undefined : KIN[whom.role];
   if (kin !== undefined) {
     const owners = [...(whom.owners ?? [])].filter((o) => o.length > 1).map((o) => `${o.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}'s`);
-    const mine = ["my", "our", "their", "the owner's", ...owners].join("|");
+    const mine = ["my", "our", "their", ...OWNER_SAID, ...owners].join("|");
     // "My late father": the death is in how they are called. "His" is the owner's only where the owner is named.
     const own = owners.some((o) => t.toLowerCase().includes(o.slice(0, -2).toLowerCase())) ? "|his|her" : "";
     t = t.replace(new RegExp(`(?<![\\p{L}'])(?:${mine}${own}) late (?:${kin})(?![\\p{L}]|-in-law)`, "giu"), `${P} has died`);
@@ -151,8 +156,8 @@ function markWhom(text: string, whom: Whom): string {
     );
   }
   // "Dad died" is mine; "his dad", "Rurik's old Dad" are somebody else's. "The night Dad died" is mine again: only a word for the dad himself may stand between.
-  const bare = whom.role === "parent" ? "Dad|Daddy|Mum|Mom|Mam|Mamma|Mama|Papa|Mother|Father" : whom.role === "grandparent" ? "Gran|Granny|Nan|Nana|Grandma|Grandpa|Grandad|Granddad|Grandmother|Grandfather" : null;
-  if (bare !== null) t = t.replace(new RegExp(`(?<![\\p{L}]|(?:'s|\\b(?:his|her|their|your|the|a|an|my|our|step)) (?:(?:old|late|own|poor|dear|other|elderly|real|birth) )?)(?:${bare})(?![\\p{L}]|-in-law)`, "giu"), P);
+  const bare = BARE[whom.role ?? ""];
+  if (bare !== undefined) t = t.replace(bareKin(bare), P);
   const before = whom.before ?? "";
   if (!t.includes(P) && before.length > 0 && SPOKEN_OF.test(t) && markPerson(before, whom.names).includes(P)) t = `${P}. ${t.replace(/\b(?:he|she|him)\b/giu, P)}`;
   return t;
@@ -172,18 +177,86 @@ const LASTS: readonly (readonly [RegExp, number | null])[] = [
 ];
 
 const KIN_SAID = new Map(Object.entries(KIN).map(([role, words]) => [role, new RegExp(`\\b(?:${words})\\b`, "iu")]));
-/** Is a word for what they are to the owner anywhere in this: "my cousin", "the cousin", "Sam's cousin"? */
-export const saysRole = (text: string, role: string): boolean => KIN_SAID.get(role)?.test(plain(text)) === true;
+/** Nobody's relation: what code, trees and companies call their own. "The child process exited", "our parent company". */
+const THINGS_KIN =
+  "process(?:es)?|procs?|pids?|nodes?|elements?|components?|class(?:es)?|tables?|rows?|columns?|records?|entr(?:y|ies)|branch(?:es)?|windows?|pages?|tasks?|issues?|tickets?|threads?|agents?|sessions?|spans?|scopes?|containers?|workflows?|jobs?|themes?|modules?|selectors?|widgets?|views?|frames?|director(?:y|ies)|folders?|files?|paths?|repos?|commits?|compan(?:y|ies)|organi[sz]ations?|programs?|programmes?|keys?|ids?|types?|objects?|items?|blocks?|tags?|categor(?:y|ies)|accounts?|lists?|arrays?|routes?|templates?|packages?|pipelines?|requests?|events?|functions?|tests?|apps?|prs?|menus?|monitors?|models?|servers?|clients?|sites?|versions?|links?|ones?";
+/** After "the" these are as likely a thing's, "the child exited", "the oldest", unless there is a "he" or a "she" too. */
+const MAYBE_THINGS = "child|children|parents?|twins?|partner|youngest|eldest|oldest|firstborn";
+/**
+ * Does this speak of one the owner calls that, without saying who: "my cousin", "our youngest", "the kids", "Mum"? Not
+ * "my son Bram", who is Bram, nor "the child process". `owners`: the words of the owner's name, for a note of mine.
+ */
+export function saysRole(text: string, role: string, owners: Iterable<string> = []): boolean {
+  const kin = KIN[role];
+  if (kin === undefined) return false;
+  const t = plain(text);
+  const own = [...owners].filter((o) => o.length > 1).map((o) => o.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"));
+  const mine = ["my", "our", "their", ...OWNER_SAID, ...own.map((o) => `${o}'s`), ...(own.some((o) => new RegExp(`\\b${o}\\b`, "iu").test(t)) || /\bthe (?:owner|user|human)\b/iu.test(t) ? ["his", "her"] : [])].join("|");
+  const who = (words: string): string => `(?:${words})(?![\\p{L}]|-| (?:${THINGS_KIN})\\b)`;
+  const said = [
+    `(?<![\\p{L}'])(?:${mine}) (?:(?!\\p{L}+'s )(?!${ANY_KIN})[\\p{L}-]+ ){0,2}${who(kin)}`,
+    `(?<![\\p{L}'])the (?:(?:other|little|younger|older|poor) )?${/\b(?:he|she|him|her|his)\b/iu.test(t) ? "" : `(?!(?:${MAYBE_THINGS})\\b)`}${who(kin)}`,
+    `(?<![\\p{L}-])${who(kin)} of (?:mine|ours)\\b`,
+  ].flatMap((re) => [...t.matchAll(new RegExp(re, "giu"))]);
+  if (said.some((m) => !new RegExp(`^,? ${NAME}`, "u").test(t.slice(m.index + m[0].length)))) return true;
+  const bare = BARE[role];
+  return bare !== undefined && bareKin(bare).test(t);
+}
 const OF_US = /divorc|separat|marriage|wedding|engagement|relationship|broke|break|split/iu;
+/** A name nobody here has: "Bjorn was ill; he died". Not where a sentence only opens with a capital, nor a place, nor one that comes after the "he". */
+const OPENS_AS_NAME = /^(?:'s|,? (?:is|was|has|had|and|left|took|went|won't|didn't|isn't|wasn't|\p{Ll}+ed|died)\b)/u;
+const IN_A_PLACE = /\b(?:in|at|from|to|near|on|by|of|the|over|through|outside|around)(?: \p{Lu}[\p{L}'-]*)* $/iu;
+export const saysHe = (text: string): boolean => SPOKEN_OF.test(plain(text));
+export function namesStranger(text: string): boolean {
+  const t = plain(text);
+  const he = SPOKEN_OF.exec(t)?.index ?? Infinity;
+  return [...t.matchAll(new RegExp(`(?<![\\p{L}'-])${NAME}`, "gu"))].some((m) => {
+    if (m.index > he || new RegExp(`^(?:${LOSS_NOUN})s?$`, "iu").test(m[0])) return false;
+    const before = t.slice(0, m.index);
+    return /(?:^|[.!?\n:]["')\]]?\s*|["'(]\s*)$/u.test(before) ? OPENS_AS_NAME.test(t.slice(m.index + m[0].length)) : !IN_A_PLACE.test(before);
+  });
+}
+/** Every way of a loss or a request that is looked for below has one of these in it. A new one there needs its word here (`card-losses.test.ts` checks). */
+const MAY_SAY =
+  /\b(?:di(?:e|es|ed)|dying|dead|death|deceased|killed|suicide|murdered|drowned|life|funeral|bur(?:y|ied|ial)|cremat\p{L}*|ashes|memorial|obituar\p{L}*|eulog\p{L}*|grave\p{L}*|coffin|hospice|make it|made it|sav(?:e|ed)|no longer|heaven|peace|widow\p{L}*|mourn\p{L}*|griev\p{L}*|grief|pass(?:ed|es|ing)|gone|hanged|wake|loss|lost|losing|los[et]|late|slipped away|br(?:oke|oken|eak|eaking|eaks)|split\p{L}*|separat\p{L}*|divorc\p{L}*|end(?:ed|ing|s)?|over|parted|left (?:me|us|him|her|them|\p{Lu}\p{L}+)|dumped|together|couple|item|ex|terms|estranged|disowned|cut|(?:mov|walk)(?:ed|ing) out|wants out|marriage|married|relationship|engagement|wedding|annul\p{L}*|custody|affair|cheat\p{L}*|someone else|finish(?:ed|ing)?|call(?:ed|ing)? \p{L}+ off|call(?:ed|ing) off|bring(?:ing)?|brought|mention(?:ed|ing)?|talk(?:ing)?|speak(?:ing)?|spoken|hear(?:ing)?|think(?:ing)?|ask(?:ing)?|remind(?:ed|ing)?|rais(?:e|ing)|show(?:ing)?|tell(?:ing)?|forget|leave|leaving|keep(?:ing)?|limits|subject|discussion|hurts|stings|upsets|hard|painful|much|enough|no more)\b/iu;
+export const hasSuchWord = (text: string): boolean => MAY_SAY.test(plain(text));
+/**
+ * SAID OF NOBODY BY NAME, does it read as a loss, or as an ask not to speak of someone, if it is of this person: "he
+ * died on Sunday", "the funeral is on Friday"? A guess of who: it holds them for a night to read, and says nothing of them.
+ */
+export function maySayOf(text: string, name: string, whom: Omit<Whom, "before">): "loss" | "ask" | null {
+  // None of the words either has: most notes, and this is asked while somebody waits.
+  if (!hasSuchWord(text)) return null;
+  // With no "he" in it, "the deadline passed on Monday" is of no one.
+  const then = `${name}. ${SPOKEN_OF.test(text) ? text : text.replace(/\bpassed (?!away\b)/giu, " ")}`;
+  if (looksLikeLoss(text, { ...whom, before: name }) !== null || looksLikeLoss(then, whom) !== null) return "loss";
+  return wayOut(text, { ...whom, before: name })?.out === true || wayOut(then, whom)?.out === true ? "ask" : null;
+}
+
 /** Could this be about them at all? The cheap look, before `wayOut` and `looksLikeLoss`. */
-export function mayMean(text: string, whom: Whom): boolean {
-  const has = (t: string): boolean => {
-    const low = t.toLowerCase().normalize("NFKC");
-    for (const n of whom.names) if (low.includes(n.toLowerCase())) return true;
-    return false;
+export const mayMean = (text: string, whom: Whom): boolean => mayMeanIn(text)(whom);
+/** The same of one text for many people: read once, not once for each. */
+export function mayMeanIn(text: string): (whom: Whom) => boolean {
+  const fold = (t: string): string => t.toLowerCase().normalize("NFKC");
+  const low = fold(text);
+  const kin = new Map<string, boolean>();
+  const says = (role: string): boolean => {
+    const known = kin.get(role) ?? (KIN_SAID.get(role)?.test(text) === true || (role === "partner" && OF_US.test(text)));
+    kin.set(role, known);
+    return known;
   };
-  if (has(text) || (whom.role != null && KIN_SAID.get(whom.role)?.test(text) === true) || (whom.role === "partner" && OF_US.test(text))) return true;
-  return whom.before != null && has(whom.before) && SPOKEN_OF.test(text);
+  let he: boolean | undefined;
+  let was: { readonly said: string; readonly low: string } | null = null;
+  return (whom) => {
+    const has = (t: string): boolean => {
+      for (const n of whom.names) if (t.includes(n.toLowerCase())) return true;
+      return false;
+    };
+    if (has(low) || (whom.role != null && says(whom.role))) return true;
+    if (whom.before == null || !(he ??= SPOKEN_OF.test(text))) return false;
+    if (was?.said !== whom.before) was = { said: whom.before, low: fold(whom.before) };
+    return has(was.low);
+  };
 }
 
 /** Said for good, whatever else is in the sentence: "don't bring him up again, today was awful". */

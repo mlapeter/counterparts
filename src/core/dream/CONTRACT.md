@@ -250,10 +250,13 @@ dreamer is the model (a background agent the session launches), outside this pro
   FAIR TO THE PERSON (2026-12-23; the words in `../card-words.ts`, no store and no writes). THE RULE FOLLOWS THE
   PERSON, NOT THE CARD: `../person-card.ts#quietPeople` says once, for every card and the night, who isn't to be
   spoken of. `out`: a plain request ("don't bring them up again"), at once, for as long as it says ("tonight", "for a
-  while") or for good, until a command or the owner's words lift it (`person.out`; `leaveOut` for words of no list;
+  while") or for good, until a command or the owner's words lift it (`person.out`; for words of no list the night is asked
+  of every note it reads whether it asks not to have them mentioned, `mention`, and one it leaves unanswered stays unread;
   `person-cards-show hide|unhide`; "again" or "ever" has no end, and a shorter ask never shortens a longer one).
   `waiting`: what looks like a loss (`looksLikeLoss`, wide on purpose: any such word
-  beside them, by name, as "my son", or as "he"; if several fit, all wait), or what told of one was changed, replaced
+  beside them, by name, as "my son", or as "he"; if several fit, all wait. A note means the people it names; naming nobody, those the
+  store linked it to. With neither, or with a "he" beside the name, a death, a parting or a request may be about whoever was named last: A GUESS (`inOrder`, `mayGuess`), which only holds them
+  (`over.how` `held`, not `gone`) until a night has said whose it is. No code writes "died" or a request on a card by it), or what told of one was changed, replaced
   or deleted, before or after a night read it. `died`, `ended`: as a night read it (`ended`, `endedFrom`; the record's `over`). Out or waiting, their
   card shows nothing and nobody else's mentions them, until the request ends or a night has looked. Died or ended: no
   place at the start; other cards say only what was written after, of the dead in the past tense; their own card is
@@ -282,17 +285,19 @@ dreamer is the model (a background agent the session launches), outside this pro
   NEWS HOLDS THE CARD (decision 24, `person-hold.ts`; only while the switch is `named-and-start`). Someone with a
   memory no night has answered for, as it reads now, is left out of every start, and off other people's cards, there and when those are named.
   Named, one line instead of the card and nothing else: there is something newer, look it up first (`somethingNewer`, `Holds.newer`), the same whatever was
-  told. By name, or by what they are to the owner (`saysRole`: "my cousin" is every cousin, till the next night's look). NO WORDS ARE JUDGED: about half of everyday ways to say "don't bring them up" got past the lists. What a list does find (`quietPeople`) still shows nothing at all.
+  told. By name, or by what they are to the owner (`saysRole`: "my cousin" is every cousin, till the next night's look; "my cousin Bram" is Bram, "the child process" nobody). Or saved with `updates` on a memory about them, linked to it or not: "He died on Sunday" names nobody (the held update's event, noted by the next night in `maybe`). NO WORDS ARE JUDGED: about half of everyday ways to say "don't bring them up" got past the lists. What a list does find (`quietPeople`) still shows nothing at all.
   When a night answered `lost` or `unclear`, the other line, that the card may not be current (`notCurrent`). Of any other confidence a night says `nothing`, or `something`
   and takes off the facts it makes untrue (`noLonger`). Never said: the confidence itself, nor a fact that hints at it.
   KNOWN GAP: a request that names nobody ("please don't repeat that") covers a fact already on a card only when the note says nothing else (`holdAsk`).
+  WHO IS READ FIRST: a possible loss (by its words, or felt `HOLD_LIMITS.FELT` or more), then anyone else held, by news or by a confidence.
+  Shown to a night and not answered for, a thing holds still: time releases nothing. It is asked once more that night (`mention`), and first the next (`HOLD_LIMITS.AGAIN`).
   A memory corrected since is no news, what corrected it is. A night releases what it read by giving that person an entry; what it can't
   write from (a confidence that may be a loss, an unclear name, a long one) only by answering that it changes `nothing`. Whoever is
-  held is asked about first, those with a place at the start before the rest, the owner beside the five; what holds them is read before anything older.
+  held is asked about first, those with a place at the start before the rest, the owner beside the `PEOPLE` others; what holds them is read before anything older.
   ONLY WHAT WAS TOLD SINCE THE SWITCH, and the day before it (`startFrom`), holds anyone: on a store of 16,000 memories waiting for
   all of it left the start empty for weeks. And of what is older each person's four newest and four most felt (`Holds.keys`, chosen once, by the
   first night), read before anything else: a softly worded death is nearly always one of those. A death, a parting or a request from any time still hides them until a night has judged it,
-  found by words over everything told (`quietPeople`, and once more when a card is new). Switching off forgets when it began; `person.hold.<id>` stays. `person.hold.<id>` keeps ids, hashes and answers, no words; `unhide --not-a-loss` lifts it.
+  found by words over everything told (`quietPeople`, and once more when a card is new). Switching off forgets when it began; `person.hold.<id>` stays. `person.hold.<id>` keeps ids, hashes and answers, no words; `unhide <id> --not-a-loss <memory ids>` lifts what it names, and only that; with no ids it lists what holds them.
   `test/card-losses.test.ts` holds the wordings, both sides, and every change runs against all of it. `noLonger` takes
   a fact, or every fact from a memory, or a relation off, holds nothing, and refuses an id it can't place. `unfair`
   refuses character, illness (one switch, `HEALTH_SAID_BY_OWNER`) and former names, when written and again when shown;

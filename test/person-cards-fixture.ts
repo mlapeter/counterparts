@@ -229,3 +229,24 @@ export function withoutWhose(text: string): string {
 export function still(text: string): string {
   return text.replace(/^Now: .*$/mu, "Now:");
 }
+
+/** `ASKED NOT TO MENTION`, answered "no" for whoever a scripted answer doesn't say otherwise of: what a night does that finds no such ask. */
+export function mentioned(read: string, answer: Record<string, unknown>): Record<string, unknown> {
+  const people = answer["people"];
+  if (!Array.isArray(people)) return answer;
+  const ids = (person: unknown): string[] => {
+    const at = read.indexOf(`(id: ${String(person)})`);
+    if (at < 0) return [];
+    const part = read.slice(at).split("\n## ")[0] as string;
+    return /^ASKED NOT TO MENTION .*`mention`: (.*)$/mu.exec(part)?.[1]?.split(", ") ?? [];
+  };
+  return {
+    ...answer,
+    people: people.map((p: Record<string, unknown>) => {
+      if (p === null || typeof p !== "object" || p["mention"] === null) return p;
+      const said = (p["mention"] ?? []) as { id: string }[];
+      const rest = ids(p["id"]).filter((x) => !said.some((m) => m.id === x));
+      return rest.length === 0 ? p : { ...p, mention: [...said, ...rest.map((id) => ({ id, unwanted: "no" }))] };
+    }),
+  };
+}

@@ -50,6 +50,9 @@ const CONDITIONS: readonly RegExp[] = [
   // "hurt if she knew", "if X finds out", "not a word to X", "say nothing to X"
   /\bif (?:[\p{L}'-]+ ){1,4}(?:knew|finds? out|found out|got wind|gets wind)\b/iu,
   /\bonly (?:bring (?:it|this|that) up|raise (?:it|this|that)|mention (?:it|this|that))\b|\b(?:will|should|to|must) hear (?:it|this|that) from (?:him|her|them|me|us)\b|\bnot a (?:word|soul|peep)\b|\b(?:say|tell) (?:\w+ )?nothing (?:to|about)\b|\bnothing (?:gets|goes) out\b/iu,
+  // "the family weren't told", "the diagnosis was not told to his son": somebody doesn't know. Not "I wasn't told", nor "not told to rest".
+  /(?<!\b(?:[Ii]|[Ww]e) )\b(?:wasn't|weren't|(?:hasn't|haven't|hadn't) been) told(?=\s*(?:[.,;:!?)\]]|$)| (?:about|yet|until|till|why|that)\b)/u,
+  /(?:^\s*[Nn]ot|\b(?:(?:was|were|is|are|been) (?:not|never)|wasn't|weren't|(?:not|never) been)) told to (?:(?:my|his|her|their|our|the) \p{Ll}|\p{Lu}\p{Ll})/u,
   // "tell X but no one else", "tell X only once it is signed", "told me and nobody else"
   /\b(?:tell|told|shared? (?:it|this|that)? ?with)\b[^.!?\n]{0,40}?\b(?:(?:but|and) (?:no one|nobody|not)|except|other than|apart from|only (?:once|if|when|after)|unless|until i|until he|until she|until they)\b/iu,
   /\bonly (?:going to |want to |planning to )?(?:tell|telling|told|share|sharing) (?!(?:you|me|us|him|her|them) (?:to|that|about)\b)|\b(?:only|first) (?:one|person)(?: \w+)?(?: \w+)?(?:'s| has| have|'ve| had) told\b/iu,
@@ -76,7 +79,7 @@ const CONDITIONS: readonly RegExp[] = [
 ];
 
 /** Changes with the list above, so what an older list found is read again (`dream/cards.ts`). */
-export const CONFIDED_RULES = 4;
+export const CONFIDED_RULES = 5;
 
 /** Every condition above has one of these in it: most sentences have none, and are done with one look. */
 const ANY =
@@ -89,6 +92,8 @@ const ANY =
  */
 const DETAIL = "(?:days?|dates?|times?|hours?|months?|years?|ages?|names?|surnames?|address(?:es)?|place|locations?|reasons?|details?|numbers?|amounts?|prices?|[Ww]hich one)";
 const NOT_GIVEN: readonly RegExp[] = [
+  // Opening a sentence it is my own note of a gap: "Not told whether she is working on it."
+  /(?:^\s*["'(]*|[;(\u2014]\s*)not told (?:whether|if|how|when|who|whom|whose|why|what|which|where)\b/giu,
   new RegExp(`\\b${DETAIL} (?:(?:was|were|is|are|has been|have been) )?not told(?=\\s*(?:[.,;:!)\\]]|$))|\\b${DETAIL} (?:wasn't|weren't|isn't|aren't) told(?=\\s*(?:[.,;:!)\\]]|$))`, "giu"),
   /\b(?:I|we) (?:(?:was|were) not|wasn't|weren't) told(?=\s*(?:[.;:!)\]]|$)| (?:which|what|when|where|how (?:much|many|long|old)|the exact)\b)/giu,
   /\b(?:[Hh]e|[Ss]he|[Tt]hey|(?!(?:I|We|You|And|But|So|Then|Or|Just|Still)\b)\p{Lu}[\p{L}'-]+) (?:didn't|did not) say (?:why|where)\b(?![^.!?\n]*\bto (?:anyone|anybody|people|him|her|them|me|us|my|his|their|the|\p{Lu}))/gu,
