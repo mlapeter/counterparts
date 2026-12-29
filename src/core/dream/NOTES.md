@@ -1631,3 +1631,26 @@ right more often, so it needs a plain verb about this person, and never comes fr
 
 Tests: `test/person-cards-night.test.ts`, `test/person-cards-show.test.ts`, `test/person-cards-start.test.ts`, and
 `test/person-cards-both.test.ts` from `remember` through a night to the hooks.
+
+## 2026-12-29 — person cards: asked about again in turn
+
+Of the people asked about again, a night took whoever had most news (`rank`), and that is the same few every night: many
+nights run one after another asked about a handful of people almost every time, several with a full card already, while
+most people with a card were asked once and stayed at one fact. `cards.ts#cardsBundle` now takes, among those asked about
+before, whoever was asked longest ago (`askedAt`, already on the record: no new state). One night's people share one
+`askedAt`, so within such a group a card with fewer than `FACTS_EACH` facts comes before a fuller one, and `rank` decides
+only after that. The owner, an ending to ask about, and two never asked for each one again are as they were.
+
+What this leaves: with more people waiting than a night asks about and a group that doesn't divide evenly, `rank` still
+picks who of the last group comes round a night sooner. And `askedAt` is written when the answer is applied (for everyone
+the ask showed, answered for or not), so a night whose reader never answers asks about the same people next time.
+
+The commonest refusal on a real store, "not a memory offered for this person", was mostly the night doing as it was told:
+"Best memories on the card" lists each by id, the prompt says to keep what is there, and a best memory is shown whole
+again only if it fits beside the new ones in that person's share (small with twelve people a night). Named in `best`
+without being shown, it was refused, and then counted as not wanted, so it was the first one swapped out. A best memory
+already on the card may now be named whether or not tonight showed it; what is corrected, gone or confided is refused as
+before.
+
+Tests: `test/person-cards-night.test.ts` ("asked about again in turn", "asked about at the same moment", "a best memory
+kept by name stays"), each through a whole night and failing on the code before.
