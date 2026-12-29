@@ -16,3 +16,4 @@
 - **Cards say who someone is first,** then fewer, better facts: what they love, who matters to them, what's going on in their life. Not
   one-off events, pending arrangements or how you like your answers formatted.
 - **A night gets to more people:** at most three facts for one person, and people it has never asked about come before those it has.
+- **A night asks about up to twelve people instead of five,** reading no more than before, so cards for the people around you are there sooner.

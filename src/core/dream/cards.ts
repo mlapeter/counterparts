@@ -67,8 +67,8 @@ import { HEALTH_SAID_BY_OWNER, heardFrom, leaveLasts, namesPerson, saysEnded, sa
 import { isNightRow } from "./slices.js";
 
 export const CARDS_TUNABLES = {
-  /** The owner comes beside these. */
-  PEOPLE: 5,
+  /** The owner comes beside these. Twelve since 2026-12-28 (five before), within the same characters read. */
+  PEOPLE: 12,
   FACTS_PER_NIGHT: 12,
   /** Of those, for one person: a second person's first fact is worth more than one's fourth. */
   FACTS_EACH: 3,
