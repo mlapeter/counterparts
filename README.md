@@ -1,123 +1,188 @@
 # Counterparts
 
-> **Using the Claude Code plugin or the sidebar? Update to 0.4.10 or later:** it fixes a [security problem](https://github.com/mlapeter/counterparts/security/advisories/GHSA-7r8m-p5j4-rhfm) when Cursor or Grok Build is used on the same computer.
+**Long-term memory for Claude Code, written by Claude itself, kept in one file on your
+computer.**
 
-**Long-term memory for Claude Code, written by Claude itself.**
-
-Agents are great. What you're missing is a counterpart.
-
-Each Claude Code session starts over, apart from your CLAUDE.md files and Claude's short
-MEMORY.md notes. With Counterparts, Claude writes down what it learned as it works and at
-the end of each session, in its own words. What matters sticks and the rest fades unless it
-comes up again. After the first few sessions, each one opens with a short note Claude wrote
-itself: who it is, where the work stands, what's coming up and how yesterday went, so you
-stop re-explaining your projects and how you like to work.
-
-It's for anyone who works with Claude Code every day and wishes it remembered, and for people
-interested in an AI that builds a relationship with them over time. It runs on your machine,
-with Claude Code on macOS, Linux and Windows, and with Claude Desktop on macOS.
-
-## Install
-
-You need [Node](https://nodejs.org) 22.15 or newer, or [bun](https://bun.sh) 1.3 or newer,
-on macOS, Linux and Windows (Windows is new: tell us how it goes). Bun on macOS is the setup
-in daily use; Node and Linux (since 0.3.11) pass a smoke test and an install run but have no
-daily user yet. On Windows, install with npm, from PowerShell, cmd or Git Bash; what differs
-there is in [QUICKSTART](docs/QUICKSTART.md#on-windows). Under WSL it works as on Linux.
+Each Claude Code session starts over. With Counterparts, Claude writes down what it learned
+as it works, in its own words: who you are, how you like to work, what you decided together
+and where you left off. What matters sticks and the rest fades unless it comes up again.
+After the first few sessions, each one opens with a short note Claude wrote itself, so you
+stop re-explaining your projects.
 
 ```
 npm install -g counterparts@latest
 counterparts
 ```
 
-With bun instead: `bun add -g counterparts`, then `counterparts`. Whichever runtime runs the
-setup is the one Claude Code's hooks and memory tools are wired to. Or install it as a Claude
-Code plugin: `/plugin marketplace add mlapeter/counterparts`, then
-`/plugin install counterparts@counterparts`, then restart Claude Code. The plugin sets
-itself up on its first session, with no terminal step; `/counterparts:doctor` checks it.
+- **It's yours.** One SQLite file under `~/.counterparts`. No account, no API keys, no
+  server of ours. Read it, search it, export it or delete it.
+- **Nothing new leaves your machine.** Memories reach the model only as context inside the
+  Claude Code session you're already running. [The details](#what-leaves-your-machine).
+- **It works with** Claude Code on macOS, Linux and Windows, Claude Desktop on macOS, and
+  OpenAI's Codex (new). [Other hosts](#install).
+- **Source-available and free to use**, at home or at work.
+  [The licence in short](#license-and-contributing).
 
-With npm or bun, the first run asks two things, and you can skip either: your name, and
-whether to connect Claude Code. Connecting adds hooks to `~/.claude/settings.json` (it backs
-the file up first), registers the memory tools, and adds one `deniedMcpServers` entry there
-so the hosted Counterparts Online connector never loads into Claude Code as a second memory.
-Hooks and settings from other tools are left alone. No API keys and no account. Then restart
-Claude Code and check it:
+![The dashboard's home page, on a made-up demo memory](https://raw.githubusercontent.com/mlapeter/counterparts/master/docs/images/dashboard-home.png)
+
+*The dashboard, on a made-up demo memory. `counterparts dashboard` opens yours, on
+127.0.0.1 only.*
+
+## What a session starts with
+
+Claude wakes up with a note like this one, which it wrote
+and keeps up itself. (A shortened, made-up example.)
+
+```
+Counterparts memory, day 30 · 146 memories.
+
+Who I am:
+  I measure a tool by how much hand correction it still needs, and I say the
+  number out loud. When somebody names a day without a date, I ask which one.
+
+Where this folder stands:
+  Handoff, yesterday 17:40: the pilot rota went up with two hand edits, down
+  from eleven. Next: the reverse migration, rehearsed on a copy first.
+
+Coming up:
+  Friday · print the rota for the corridor noticeboard
+
+Still open:
+  Skill mix is the missing model. Waiting on Rosalind's answer.
+```
+
+As you talk, related memories come up quietly beside your prompt, and Claude can look
+things up or save something new with its memory tools.
+
+## What it does
+
+- **It writes its own memories.** As it works and at the end of a session it writes down
+  what it learned, in its own words. Notes, not transcripts.
+- **It forgets on purpose.** Memories fade unless they come up again. What matters
+  sticks; the rest lets go.
+- **It knows who it has been.** Every session opens with a short note it wrote itself:
+  who it is, where the work stands, what's coming up.
+- **It keeps a journal.** Each session becomes a chapter in a first-person account of
+  your time together.
+- **It changes its mind slowly.** What it believes about you shifts only under real
+  evidence, and it keeps the history of what it used to think.
+- **Things come to mind.** As you talk, related memories surface, the way one thing
+  reminds you of another.
+- **It tidies up overnight.** Once a day, the first session starts a background run that
+  fades, merges and sorts what's there. You can set it to ask first, or turn it off.
+- **It reaches every folder.** What it knows about you goes everywhere; notes about a
+  project's work show up in that project. The first session in a new folder asks whether
+  you want memory there.
+
+It doesn't read or change your CLAUDE.md files or Claude Code's own auto memory (MEMORY.md),
+so they run side by side. A committed CLAUDE.md stays the place for rules your team shares
+through git. How the two fit together:
+[counterparts.ai/guides/claude-code-memory](https://counterparts.ai/guides/claude-code-memory/).
+
+## Install
+
+You need [Node](https://nodejs.org) 22.15 or newer, or [bun](https://bun.sh) 1.3 or newer.
+
+```
+npm install -g counterparts@latest
+counterparts
+```
+
+With bun: `bun add -g counterparts`, then `counterparts`. Whichever runtime runs the setup
+is the one Claude Code's hooks and memory tools are wired to.
+
+The first run asks two things, and you can skip either: your name, and whether to connect
+Claude Code. Connecting adds hooks to `~/.claude/settings.json` (it backs the file up
+first), registers the memory tools, and adds one `deniedMcpServers` entry there so the
+hosted Counterparts Online connector never loads into Claude Code as a second memory. Hooks
+and settings from other tools are left alone. Then restart Claude Code and check it:
 
 ```
 counterparts doctor
 ```
 
-For Claude Desktop on macOS (since 0.3.9), run `counterparts install --host claude-desktop`,
-then set the counterparts tools to **Always allow** in Claude Desktop, so a chat can wake on
-its own.
+To remove it, run `counterparts uninstall`; your memory is kept unless you ask for it to be
+deleted.
 
-The first session in a new folder asks whether you want memory there. To remove it, run
-`counterparts uninstall`; your memory is kept unless you ask for it to be deleted. The full
-walkthrough is in [`docs/QUICKSTART.md`](docs/QUICKSTART.md).
+Other ways in:
 
-## What it remembers, and where it lives
+- **As a Claude Code plugin:** `/plugin marketplace add mlapeter/counterparts`, then
+  `/plugin install counterparts@counterparts`, then restart Claude Code. It sets itself up
+  on its first session, with no terminal step; `/counterparts:doctor` checks it.
+- **Claude Desktop on macOS:** `counterparts install --host claude-desktop`, then set the
+  counterparts tools to **Always allow** in Claude Desktop, so a chat can wake on its own.
+- **Codex (new):** `counterparts connect --host codex`, then approve the hooks in Codex's
+  `/hooks`. Codex reads the memory as itself, and runs no overnight tidy-up.
+- **VS Code and other apps that run local MCP servers:** add `counterparts-mcp` as a stdio
+  server.
+- **Windows:** install with npm, from PowerShell, cmd or Git Bash. Windows is new: tell us
+  how it goes. Under WSL it works as on Linux.
 
-- Who you are, how you like to work, what you decided together, what's in progress and
-  where you left off. Claude writes these as notes in its own words, not transcripts.
-- What it knows about you reaches every folder. Notes about a project's work show up in that
-  project.
-- The memories live in one SQLite file under `~/.counterparts`, readable by your account
-  only. You can read, export or delete them. Search by meaning runs on a small model on your
+The full walkthrough, with what differs on Windows and for each host, is in
+[`docs/QUICKSTART.md`](docs/QUICKSTART.md).
+
+## Your memory is yours
+
+- **Where it lives.** One SQLite file under `~/.counterparts`, readable by your account
+  only, with daily snapshots beside it. Search by meaning runs on a small model on your
   machine, about 30 MB.
-- Your memory leaves your machine only through Claude Code (or Claude Desktop) itself.
-  Counterparts' one request of its own (since 0.3.39) is a daily check with npm for the
-  newest version number. It sends nothing about you, and you can turn it off (see
-  [Status](#status)).
-- The text of a conversation is kept only until it's written up: since 0.3.21 it is deleted
-  3 days after that and the session's end, or about two weeks after the conversation goes quiet, whichever comes
-  first, the next time Counterparts runs. If transcript search is on, a copy for searching
-  stays as long as Claude Code keeps its own transcript. Neither is ever in a backup.
-- What's stripped before anything is kept, in the memories and in that conversation text:
-  credentials in recognisable shapes (API keys, tokens, private keys, passwords in URLs, a
-  value after a name like `password=` or `api_key:`), and most passwords named in a sentence
-  ("my wifi password is …", "the PIN is …"), and door, lock, lockbox, gate, alarm, keypad,
-  garage and backup codes given with their digits ("the gate code is …"): the value
-  goes, the sentence stays. Memories saved before a release that widens this keep their
-  words; older conversation text and the last exchange read back redacted. Not every
-  secret has a shape, so don't paste things you wouldn't want kept.
-  Payment card numbers and US Social Security numbers go the same way, when they look like one
-  (a card's prefix, length and check digit; an SSN's dashed 3-2-4, or nine digits you call one), and
-  `remember` says when it removed something. Nothing else is covered: email addresses, phone numbers and other contact details
-  aren't removed: they're kept if you or your AI save them, and you can forget any memory.
-- It doesn't read or change your CLAUDE.md files or Claude Code's own auto memory
-  (MEMORY.md), so they run side by side. A committed CLAUDE.md stays the place for rules
-  your team shares through git.
+- **Take it with you.** `counterparts export` writes an encrypted copy of everything, and
+  `counterparts import` reads it back. `counterparts export --markdown` writes it as plain
+  files you can read anywhere: memories, the journal, and the page Claude keeps about
+  itself.
+- **Delete it.** `counterparts remove` deletes one memory for good, and
+  `counterparts uninstall` can delete all of it.
+- **Conversation text isn't kept.** The text of a conversation is held only until it's
+  written up: it is deleted 3 days after that and the session's end, or about two weeks
+  after the conversation goes quiet, whichever comes first, the next time Counterparts
+  runs. If transcript search is on, a copy for searching stays as long as Claude Code keeps
+  its own transcript. Neither is ever in a backup.
+- **Secrets are stripped before anything is kept**: API keys, tokens, private keys,
+  passwords, door and backup codes, payment card numbers and US Social Security numbers,
+  when they're written in a recognisable shape. Not every secret has a shape, so don't
+  paste things you wouldn't want kept.
 
-How Claude Code's own memory works, and where Counterparts fits:
-[counterparts.ai/guides/claude-code-memory](https://counterparts.ai/guides/claude-code-memory/).
-More at [counterparts.ai](https://counterparts.ai). Hosted Counterparts, for claude.ai, is
-open as a free beta: [sign up at app.counterparts.ai](https://app.counterparts.ai/login).
+<details>
+<summary>Exactly what is stripped, and what isn't</summary>
 
-Found a bug? [Open an issue](https://github.com/mlapeter/counterparts/issues). For anything
-else, write to support@counterparts.ai.
+Stripped, in the memories and in the conversation text: credentials in recognisable shapes
+(API keys, tokens, private keys, passwords in URLs, a value after a name like `password=` or
+`api_key:`), most passwords named in a sentence ("my wifi password is …", "the PIN is …"),
+and door, lock, lockbox, gate, alarm, keypad, garage and backup codes given with their
+digits ("the gate code is …"): the value goes, the sentence stays. Payment card numbers and
+US Social Security numbers go the same way, when they look like one (a card's prefix, length
+and check digit; an SSN's dashed 3-2-4, or nine digits you call one), and `remember` says
+when it removed something.
 
-## What it does
+Memories saved before a release that widens this keep their words; older conversation text
+and the last exchange read back redacted.
 
-- **It writes its own memories.** At the end of a session it writes down what it
-  learned, in its own words. Notes, not transcripts.
-- **It forgets on purpose.** Memories fade unless they come up again. What matters
-  sticks; the rest lets go.
-- **It knows who it has been.** After the first few sessions, every session opens with a short
-  note it wrote itself: who it is, where the work stands, what's coming up.
-- **It keeps a journal.** Each session becomes a chapter in a first-person account of
-  your time together.
-- **It changes its mind slowly.** What it believes about you shifts only under real
-  evidence, and it keeps the history of what it used to think.
-- **Things come to mind.** As you talk, related memories surface quietly, the way one
-  thing reminds you of another.
-- **It's yours.** It lives on your machine, and you can read, export or delete it; see
-  [What it remembers, and where it lives](#what-it-remembers-and-where-it-lives).
+Nothing else is covered: email addresses, phone numbers and other contact details aren't
+removed. They're kept if you or your AI save them, and you can forget any memory.
 
-## Where it's going
+</details>
 
-Today's models are frozen, so memory is the only learning they do. Once a real memory
-works on top of a frozen model, the plan is to pair it with an open-weight model whose
-weights can change, so the AI can learn and grow, not just remember.
+### What leaves your machine
+
+- **Your memory leaves only through Claude Code (or Claude Desktop, or Codex) itself.**
+  Counterparts puts memories into the session as context, so they go to the model's
+  provider exactly as the rest of your conversation does, under the account and terms you
+  already have. Counterparts has no server in that path and no API key of its own.
+- **One request of its own.** Once a day, the background worker that Claude Code's hooks
+  start asks registry.npmjs.org for the newest version number. It sends nothing about you
+  or your memory. To stop it, set `"updateCheck": false` in
+  `~/.counterparts/claude-code.json`, or ask Claude to stop the update reminders.
+  `COUNTERPARTS_UPDATE_CHECK=off` or Claude Code's
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` stops it too, set in the environment Claude
+  Code runs in.
+- **Installed as a plugin**, on a Mac or Linux computer with neither Bun nor Node, it
+  downloads one prebuilt Counterparts program from this repository's releases and checks
+  its sha256 first. `COUNTERPARTS_BINARY_DOWNLOAD=off` forbids that.
+- **No telemetry, no analytics, no account.**
+
+Hosted Counterparts, for claude.ai, is a separate service that does keep your memory on
+our server. It is open as a free beta:
+[app.counterparts.ai](https://app.counterparts.ai/login).
 
 ## Using it
 
@@ -131,14 +196,7 @@ counterparts export --out <dir>                         # an encrypted copy of e
 counterparts --help             # the rest
 ```
 
-Export needs `--passphrase` or `--plaintext`; it won't pick for you. No command opens an
-encrypted export yet: the README written beside it gives the format (scrypt and
-AES-256-GCM), so it can be opened by hand.
-
-Memory is on for every directory by default. The first session in a new directory asks
-whether you want it there.
-
-![The dashboard](https://raw.githubusercontent.com/mlapeter/counterparts/master/docs/images/dashboard-overview.png)
+![Every memory, searchable, in the dashboard](https://raw.githubusercontent.com/mlapeter/counterparts/master/docs/images/dashboard-memories.png)
 
 ## How it works
 
@@ -167,31 +225,35 @@ More: [`docs/ELI5.md`](docs/ELI5.md) (the whole system in plain words) and
 
 ## Status
 
-Early. It's been the author's daily memory since September 2026, on bun and macOS; Node
-(22.15+) and Linux pass a smoke test and an install run but have no daily user yet.
-Claude Desktop has no Linux build, so on Linux it is Claude Code only. Expect rough
-edges, and please
-[open an issue](https://github.com/mlapeter/counterparts/issues) when you hit one.
+Early, and used every day. It has been the author's daily memory since September 2026, on
+bun and macOS; Node (22.15+), Linux and Windows pass a smoke test and an install run but
+have no daily user yet. Claude Desktop has no Linux build, so on Linux it is Claude Code
+only. Expect rough edges, and please
+[open an issue](https://github.com/mlapeter/counterparts/issues) when you hit one. For
+anything else, write to support@counterparts.ai.
 
-There are no API keys, and your memory leaves your machine only through Claude Code
-itself. Counterparts makes one request of its own: once a day, the background worker that
-Claude Code's hooks start asks registry.npmjs.org for the newest version number, and sends
-nothing about you or your memory. To stop it, set `"updateCheck": false` in
-`~/.counterparts/claude-code.json`, or ask Claude to stop the update reminders.
-`COUNTERPARTS_UPDATE_CHECK=off` or Claude Code's `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`
-stops it too, set in the environment Claude Code runs in. Search by meaning runs on a small model on your machine, and a session that ends
-before it's written up is written up by the next session in that project.
-
-That small model finds close paraphrases ("my doctor" finds a note about a physician), but
+Search by meaning finds close paraphrases ("my doctor" finds a note about a physician), but
 not a description that never names the thing: "a pet that purrs" won't find a note about
 your cat. Exact words are strongest, and a short memory matches better than one padded with
-names and details.
+names and details. A session that ends before it's written up is written up by the next
+session in that project.
+
+If you installed the Claude Code plugin or the sidebar before 0.4.10, update: that version
+fixes a [security problem](https://github.com/mlapeter/counterparts/security/advisories/GHSA-7r8m-p5j4-rhfm)
+when Cursor or Grok Build is used on the same computer.
+
+## Where it's going
+
+Today's models are frozen, so memory is the only learning they do. Once a real memory
+works on top of a frozen model, the plan is to pair it with an open-weight model whose
+weights can change, so the AI can learn and grow, not just remember.
 
 ## Background
 
 Counterparts is the third version of a memory project. The earlier ones (claude-engram,
 engram, and bansai) were each used daily before the next was written.
-[`CONSTITUTION.md`](CONSTITUTION.md) holds the principles.
+[`CONSTITUTION.md`](CONSTITUTION.md) holds the principles. More at
+[counterparts.ai](https://counterparts.ai).
 
 ## License and contributing
 
