@@ -1689,9 +1689,19 @@ person` is a memory and no fact. Cards code archives only what a night wrote: a 
 just comes off the list. A record with `who: null` starts as a person's card only when its row's `subject_kind` is
 `person`; a night's `no` is kept; with the switch off nothing is written.
 
+The record keeps these ids under `said`, out of the row's `facts` (`saveRecord` splits them, `cardRecord` joins
+them): a build before this one archives whatever it finds in `facts` that is no night-written fact, and that would
+be an ordinary memory. It carries an unknown key along unread, so on such a build the fact is merely not shown.
+Only a session's own write goes on a card this way, never a write-up or a night child's note (`awake`).
+
 **Corrected.** A memory that settles over a fact (changed, corrected, told again) takes its place where it could
-stand on a card itself (`heirOf`): at once in the deposit (`placeTaken`), and in `sweepCards` for a settle made any
-other way. Before, the sweep only dropped the old one.
+stand on a card itself (`heirOf`): at once in the deposit and at `remember`'s settle-only door (`placeTaken`), and in
+`sweepCards` for a settle made any other way. Before, the sweep only dropped the old one. Where the one that holds is
+on the card already, the old one only goes.
+
+**The ask at 24.** `renderCards` lists every fact of every card asked about, and the wire loop shed only memories.
+`askCards` now halves how many facts each card lists (down to `FACTS_SHOWN`, heaviest kept, "and N lighter not
+listed") before any memory gives way; an unlisted lightest fact needs no naming, since a heavier one takes its place.
 
 A spread over the days facts were told on was built and taken out the same day: one evening can rightly fill a card.
 

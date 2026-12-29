@@ -534,7 +534,8 @@ export async function deposit(
   // worker re-renders (`refreshWake`): no model call, ~0.45 s on the
   // owner's store, in the detached worker. A write-up keeps its own name.
   markWakeBehind(cp.store, source === "session-end" ? "write-up" : "memory");
-  const card = cardFor(cp, mint.id, proposal.kind, ctx.people, people, [revision?.targetId, retold?.over]);
+  // The night's own writes (a write-up, a child's note) are not this door's: the cards step is the night's.
+  const card = awake ? cardFor(cp, mint.id, proposal.kind, ctx.people, people, [revision?.targetId], retold?.over ?? null) : null;
   return {
     deposited: true,
     reason: "minted",
@@ -1986,11 +1987,11 @@ function namePeople(cp: Counterpart, names: readonly string[] | undefined, memor
  *   - it was saved as `kind: person` with exactly one name in `people`: a fact about that person.
  * A save with no `people`, or with several names, is what it always was. Fail-open: the memory has landed.
  */
-function cardFor(cp: Counterpart, memoryId: string, kind: string, sent: readonly string[] | undefined, people: readonly DepositPerson[] | null, settled: readonly (string | null | undefined)[]): CardSaid | null {
+function cardFor(cp: Counterpart, memoryId: string, kind: string, sent: readonly string[] | undefined, people: readonly DepositPerson[] | null, settled: readonly (string | null | undefined)[], retold: string | null): CardSaid | null {
   if (cp.observer) return null;
   try {
-    for (const old of settled) {
-      const took = old === null || old === undefined ? null : placeTaken(cp.store, old);
+    for (const old of [...settled, retold]) {
+      const took = old === null || old === undefined ? null : placeTaken(cp.store, old, old === retold);
       if (took !== null && took.heir === memoryId) return { on: true, person: took.person, replaced: old as string };
     }
     const names = new Set((sent ?? []).filter((x) => typeof x === "string" && x.trim().length > 0).map((x) => x.trim().toLowerCase()));

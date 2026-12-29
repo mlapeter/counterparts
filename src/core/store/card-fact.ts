@@ -37,8 +37,8 @@ export function idsOnCards(records: ReadonlyMap<string, string>): Set<string> {
   const out = new Set<string>();
   for (const raw of records.values()) {
     try {
-      const facts = (JSON.parse(raw) as { facts?: unknown } | null)?.facts;
-      if (Array.isArray(facts)) for (const x of facts) if (typeof x === "string") out.add(x);
+      const r = JSON.parse(raw) as { facts?: unknown; said?: unknown } | null;
+      for (const list of [r?.facts, r?.said]) if (Array.isArray(list)) for (const x of list) if (typeof x === "string") out.add(x);
     } catch {
       // Unreadable: it lists nothing.
     }

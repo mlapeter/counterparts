@@ -147,7 +147,14 @@ export interface Ending {
 
 /** What the night keeps for one person. What an older build kept beside it stays in the row, unread. */
 export interface CardRecord {
+  /** Every fact on the card: the night's, and the ones written in a session (`said`). */
   readonly facts: readonly string[];
+  /**
+   * Which of `facts` are memories the counterpart wrote on the card in a session. KEPT UNDER ITS OWN KEY IN THE ROW,
+   * out of the row's `facts` (`saveRecord`): a build before 2026-12-29 archives whatever it finds in `facts` that
+   * is no night-written fact, and that would be an ordinary memory. It keeps a key it doesn't know, unread.
+   */
+  readonly said?: readonly string[];
   readonly best: readonly { readonly id: string; readonly since: number }[];
   /** Who the night judged this to be; `no` is nobody with a card (invented, famous, unsure). Null: not judged yet. */
   readonly who: "person" | "ai" | "no" | null;
@@ -236,7 +243,8 @@ export function cardRecord(store: Pick<Store, "getMeta">, personId: string): Car
       role: role !== null && (RELATIONS as readonly string[]).includes(role.is) && role.at !== null && typeof role.at === "object" ? role : null,
       over: over !== null && ["died", "ended", "no", "held"].includes(over.how) && over.at !== null && typeof over.at === "object" ? { ...over, sure: over.sure === true } : null,
       read: ids(r.read),
-      facts: ids(r.facts),
+      facts: [...new Set([...ids(r.facts), ...ids(r.said)])],
+      said: ids(r.said),
       best: Array.isArray(r.best) ? r.best.filter((b): b is { id: string; since: number } => typeof b?.id === "string") : [],
       checkedAt: typeof r.checkedAt === "number" ? r.checkedAt : 0,
     };
@@ -245,7 +253,9 @@ export function cardRecord(store: Pick<Store, "getMeta">, personId: string): Car
   }
 }
 export function saveRecord(store: Pick<Store, "setMeta">, personId: string, r: CardRecord): void {
-  store.setMeta(`${PERSON_CARD_PREFIX}${personId}`, JSON.stringify(r));
+  const said = (r.said ?? []).filter((x) => r.facts.includes(x));
+  const { said: _was, ...rest } = r;
+  store.setMeta(`${PERSON_CARD_PREFIX}${personId}`, JSON.stringify({ ...rest, facts: r.facts.filter((x) => !said.includes(x)), ...(said.length === 0 ? {} : { said }) }));
 }
 
 /** The people who have a card, as `readPersonCard` takes them. */

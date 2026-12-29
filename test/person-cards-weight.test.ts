@@ -299,6 +299,28 @@ describe("the counterpart writes a fact on a card in a session", () => {
     expect(texts(wen).length).toBe(2);
   });
 
+  test("the record lists it under its own key: a build that knows only the night's facts finds nothing of it to archive", async () => {
+    switchOn();
+    const said = idOf(await say("Wennick keeps bees at the allotment by the canal.", "Wennick"));
+    const wen = named("Wennick") as string;
+    const raw = using((c) => JSON.parse(c.store.getMeta(`person.card.${wen}`) ?? "{}") as { facts: string[]; said: string[] });
+    expect(raw.facts).toEqual([]);
+    expect(raw.said).toEqual([said]);
+    expect(using((c) => cardRecord(c.store, wen).facts)).toEqual([said]);
+  });
+
+  test("said again in other words, both are facts until one is settled over the other: then the one that holds is the fact", async () => {
+    switchOn();
+    const first = idOf(await say("Wennick keeps bees at the allotment by the canal.", "Wennick"));
+    const wen = named("Wennick") as string;
+    nextDay();
+    const again = idOf(await say("Wennick keeps eight hives of bees at the allotment beside the canal.", "Wennick"));
+    expect(texts(wen).length).toBe(2);
+    const settled = await door("remember", { settle: { holds: again, over: first, how: "changed", why: "the newer count" } });
+    expect((settled["settle"] as { card?: unknown }).card).toEqual({ onCard: true, memory: again, replaced: first, note: "It took the place on the person's card of the fact it changed." });
+    expect(texts(wen)).toEqual(["Wennick keeps eight hives of bees at the allotment beside the canal."]);
+  });
+
   test("a save with no people, with several, or of another kind is what it always was", async () => {
     switchOn();
     const wen = person("Wennick");
@@ -483,4 +505,31 @@ describe("the counterpart writes a fact on a card in a session", () => {
     using((c) => ownerRemoval(c.store, { targetId: idOf(said), actor: "owner", reason: "gone", requestedAt: 0 }));
     expect(texts(wen)).toEqual([]);
   });
+});
+
+test("an ask with many full cards still fits one tool result: each lists its heaviest facts, and the memories are shown", async () => {
+  switchOn();
+  const long = (n: number, k: number): string => `Person ${String(n)} fact ${String(k)}: ${"keeps a careful record of the tides at the lower sluice ".repeat(3)}`.slice(0, 200);
+  const people: string[] = [];
+  for (let n = 0; n < 13; n += 1) {
+    const name = `Quillon${"abcdefghijklm"[n] as string}`;
+    const id = person(name);
+    people.push(id);
+    const src = await remember(`${name} keeps a careful record of the tides at the lower sluice.`);
+    await remember(`${name} rang about the ferry strike this morning.`);
+    using((c) => {
+      const hash = c.store.row(src)?.content_hash as string;
+      const facts = Array.from({ length: CARDS_TUNABLES.FACTS_PER_PERSON }, (_, k) =>
+        c.store.put({ type: "memory", kind: "person", body: long(n, k), source: "dreamed", saidBy: "owner", meta: { dreamed: true, sources: [src], card: { person: id, run: "nrn_before", at: { [src]: hash } } } }),
+      );
+      c.store.setMeta(`person.card.${id}`, JSON.stringify({ who: "person", facts, best: [], read: [], role: null, over: null, checkedAt: 0, askedAt: n }));
+    });
+  }
+  const n = await night(() => ({ people: [] }));
+  expect(n.read).toContain("lighter not listed");
+  expect(Buffer.byteLength(JSON.stringify(n.read), "utf8")).toBeLessThanOrEqual(CARDS_TUNABLES.WIRE_CHARS + 2);
+  // The memories were not what gave way.
+  expect(n.read.split("rang about the ferry strike").length - 1).toBeGreaterThanOrEqual(10);
+  // Nothing came off any card for not being listed.
+  for (const id of people) expect(using((c) => cardRecord(c.store, id).facts.length)).toBe(CARDS_TUNABLES.FACTS_PER_PERSON);
 });

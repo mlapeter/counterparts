@@ -54,6 +54,7 @@ import {
   ownerCoreId,
   relationStands,
   saveRecord,
+  FACTS_SHOWN,
   setOut,
   strengthOf,
   weightOf,
@@ -280,7 +281,7 @@ export function sweepCards(store: Store): number {
     // Someone read before `askedAt` was kept counts as asked at their last look.
     const role = r.role !== null && relationStands(checks, r.role.at) ? r.role : null;
     if (role === null && r.role !== null) for (const s of Object.keys(r.role.at)) again.add(s);
-    saveRecord(store, person, { ...r, over, facts, role, best: r.best.filter((b) => checks.bestBlocked(b.id) === null), read: [...new Set([...r.read, ...heirs])].filter((id) => !again.has(id) && store.row(id) !== undefined), checkedAt: at, ...(r.askedAt === undefined && r.who !== null && r.checkedAt > 0 ? { askedAt: r.checkedAt } : {}) });
+    saveRecord(store, person, { ...r, over, facts, role, best: r.best.filter((b) => checks.bestBlocked(b.id) === null), said: [...(r.said ?? []), ...heirs], read: [...new Set([...r.read, ...heirs])].filter((id) => !again.has(id) && store.row(id) !== undefined), checkedAt: at, ...(r.askedAt === undefined && r.who !== null && r.checkedAt > 0 ? { askedAt: r.checkedAt } : {}) });
   }
   return off;
 }
@@ -452,12 +453,19 @@ export function askCards(ctx: CardsContext, run: string): { readonly on: boolean
   const at = store.now();
   let bundle = cardsBundle(ctx, night);
   let read = renderCards(ctx, bundle, night);
+  // A CARD HOLDS MORE THAN AN ASK NEED LIST (24 since 2026-12-29): before any memory gives way, each card lists only
+  // its heaviest facts. The lightest needs no naming: a heavier new fact takes its place by itself.
+  let listed: number = CARDS_TUNABLES.FACTS_PER_PERSON;
+  while (wireChars(read) > CARDS_TUNABLES.WIRE_CHARS && listed > FACTS_SHOWN) {
+    listed = Math.max(FACTS_SHOWN, Math.floor(listed / 2));
+    read = renderCards(ctx, bundle, night, listed);
+  }
   // ONE TOOL RESULT: what doesn't fit isn't shown, and isn't counted as read. The person with most gives up the last.
   while (wireChars(read) > CARDS_TUNABLES.WIRE_CHARS) {
     const most = bundle.people.reduce((a, b) => (b.shown.length > a.shown.length ? b : a));
     if (most.shown.length === 0) break;
     bundle = { ...bundle, people: bundle.people.map((p) => (p === most ? { ...p, shown: p.shown.slice(0, -1), best: p.best.filter((id) => id !== p.shown.at(-1)) } : p)) };
-    read = renderCards(ctx, bundle, night);
+    read = renderCards(ctx, bundle, night, listed);
   }
   store.setMeta(CARDS_ASK_KEY, JSON.stringify({ run, at, people: Object.fromEntries(bundle.people.map((p) => [p.id, { shown: p.shown, best: p.best }])) } satisfies AskRecord));
   return { on: true, people: bundle.people.length, read };
@@ -467,7 +475,7 @@ function saidWords(v: SaidBy | null, owner: string): string {
   return v === "owner" ? `${owner} said` : v === "self" ? "I said" : v === "inferred" ? "a guess" : "not marked who said it";
 }
 
-function renderCards(ctx: CardsContext, b: CardsBundle, night: Night): string {
+function renderCards(ctx: CardsContext, b: CardsBundle, night: Night, listed = Infinity): string {
   if (b.people.length === 0) return "Nobody has anything new to read tonight.";
   const { store } = ctx;
   const owner = ctx.ownerName?.() ?? "the owner";
@@ -490,7 +498,8 @@ function renderCards(ctx: CardsContext, b: CardsBundle, night: Night): string {
     if (r.who !== "no" && !on.some((row) => cardFactOf(row)?.who === true)) lines.push("No fact on the card says who they are yet.");
     // A FULL CARD KEEPS WHAT SAYS MOST: the order tells the night which fact is the lightest.
     const full = on.filter((row) => row.archived === 0).length >= CARDS_TUNABLES.FACTS_PER_PERSON;
-    if (on.length > 0) lines.push(`Facts on the card, the weightiest first${full ? " (it is full, and keeps what says most about them: when a better fact comes, name the lightest, the last here, in `replaces`)" : ""}:`, ...on.map((row) => `- ${row.id} | ${row.learned_on ?? "no date"} | ${saidWords(saidByOf(row.said_by), owner)} | ${flat(row.body)}${cardFactOf(row)?.who === true ? " (who they are)" : ""}`));
+    const more = on.length - listed;
+    if (on.length > 0) lines.push(`Facts on the card, the weightiest first${more > 0 ? ` (and ${String(more)} lighter not listed)` : ""}${full ? " (it is full, and keeps what says most about them: when a better fact comes, name the lightest, the last here, in `replaces`, or name none and the lightest gives way to a heavier one)" : ""}:`, ...on.slice(0, listed).map((row) => `- ${row.id} | ${row.learned_on ?? "no date"} | ${saidWords(saidByOf(row.said_by), owner)} | ${flat(row.body)}${cardFactOf(row)?.who === true ? " (who they are)" : ""}`));
     const best = r.best.map((x) => store.row(x.id)).filter((x): x is MemoryRow => x !== undefined);
     if (best.length > 0) lines.push("Best memories on the card:", ...best.map((row) => `- ${row.id} | ${cardTitle(row)}`));
     lines.push("Memories, whole (* may be a best memory):");
@@ -642,7 +651,7 @@ function heirOf(store: Store, checks: CardChecks, person: string, id: string, on
 }
 
 /** The same at once, as a session settles a memory over `old`: on whichever card lists it. The card and the heir, or null. */
-export function placeTaken(store: Store, old: string): { readonly person: string; readonly heir: string } | null {
+export function placeTaken(store: Store, old: string, retold = false): { readonly person: string; readonly heir: string } | null {
   if (cardsWriting(store) !== "on") return null;
   for (const [key, raw] of store.metaWithPrefix(PERSON_CARD_PREFIX)) {
     if (!raw.includes(`"${old}"`)) continue;
@@ -650,12 +659,16 @@ export function placeTaken(store: Store, old: string): { readonly person: string
     const r = cardRecord(store, person);
     const checks = new CardChecks(store);
     const why = r.facts.includes(old) ? checks.factBlocked(old) : null;
-    if (why !== "corrected" && why !== "archived") continue;
-    const heir = heirOf(store, checks, person, old, r.facts);
+    // TOLD AGAIN in other words (`retold`) changes nothing, so the old one still stands: the newer telling is the fact now.
+    if (why !== "corrected" && why !== "archived" && !(retold && why === null)) continue;
+    // The one that holds may be a fact on this card already: then the old one only goes.
+    const there = headOf(store, old);
+    const heir = there !== null && r.facts.includes(there) ? there : heirOf(store, checks, person, old, r.facts);
     if (heir === null) continue;
     const row = store.row(old);
     if (row !== undefined && row.archived === 0 && isCardFact(row)) store.archive(old, CARD_FACT_REASON);
-    saveRecord(store, person, { ...r, facts: r.facts.map((x) => (x === old ? heir : x)), read: [...new Set([...r.read, heir])] });
+    if (heir === there && r.facts.includes(there)) saveRecord(store, person, { ...r, facts: r.facts.filter((x) => x !== old) });
+    else saveRecord(store, person, { ...r, facts: r.facts.map((x) => (x === old ? heir : x)), said: [...(r.said ?? []), heir], read: [...new Set([...r.read, heir])] });
     return { person, heir };
   }
   return null;
@@ -703,7 +716,7 @@ export function sayOnCard(store: Store, memoryId: string, person: string): CardS
     facts = facts.filter((x) => x !== light.id);
     displaced = light.id;
   }
-  saveRecord(store, person, { ...r, who: r.who ?? "person", facts: [...facts, memoryId], read: [...new Set([...r.read, memoryId])] });
+  saveRecord(store, person, { ...r, who: r.who ?? "person", facts: [...facts, memoryId], said: [...(r.said ?? []), memoryId], read: [...new Set([...r.read, memoryId])] });
   return { on: true, person, ...(r.who === null ? { started: true as const } : {}), ...(displaced === undefined ? {} : { displaced }) };
 }
 
@@ -1134,11 +1147,15 @@ function putBack(store: Store, { run, night }: { readonly run: string; readonly 
     }
     const taken = new Set([...moved].map((id) => night.replaced[id]));
     const again: string[] = [];
+    const mine: string[] = [];
     for (const id of b.facts.filter((x) => !a.facts.includes(x) && !facts.includes(x))) {
       const card = cardFactOf(store.row(id));
       const stands = card !== null && !undone.has(card.run) && !taken.has(id) && !checks.gone(id) && checks.sourcesBlocked(card.sources, card.at) === null;
       // One written in a session was only taken off the card, never archived: back on while it still stands.
-      if (card === null && !taken.has(id) && checks.factBlocked(id) === null) again.push(id);
+      if (card === null && !taken.has(id) && checks.factBlocked(id) === null) {
+        again.push(id);
+        mine.push(id);
+      }
       else if (stands && store.restoreSuperseded(id, CARD_FACT_REASON)) again.push(id);
       else left += 1;
     }
@@ -1156,6 +1173,7 @@ function putBack(store: Store, { run, night }: { readonly run: string; readonly 
       role: same(r.role, a.role) ? b.role : r.role,
       over: same(r.over, a.over) ? (b.over ?? null) : r.over,
       facts: [...facts, ...again],
+      said: [...(r.said ?? []), ...mine],
       best,
       read: r.read.filter((id) => !read.has(id)),
       // What was told since that night began is looked at again.
