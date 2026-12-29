@@ -670,7 +670,11 @@ describe("one wrong answer can't empty the cards (decisions 14 and 15)", () => {
     await night(() => ({ people: [], requests: [wrong] }));
     expect(showing(ids)).toBe(0);
     nextDay();
-    const looked = await night(() => ({ people: [], keep: all }));
+    // Fewer places than people, for this night.
+    const limits = CARDS_TUNABLES as { PEOPLE: number };
+    const places = limits.PEOPLE;
+    limits.PEOPLE = 5;
+    const looked = await night(() => ({ people: [], keep: all })).finally(() => void (limits.PEOPLE = places));
     for (const id of all) expect(looked.read).toContain(id);
     // More people than a night writes about.
     const asked = ids.filter((id) => looked.read.includes(`(id: ${id})`));

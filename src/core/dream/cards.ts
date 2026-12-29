@@ -87,7 +87,8 @@ export const CARDS_TUNABLES = {
   /** Someone held whom a night couldn't settle is asked about again the next nights, this many in all, then after this long with nothing new told. */
   ASK_HELD: 3,
   ASK_HELD_MS: 7 * 86_400_000,
-  PEOPLE: 5,
+  /** How many a night asks about, in the same room: with few notes to read each, five left most of a busy store's held for days. */
+  PEOPLE: 12,
   FACTS_PER_NIGHT: 6,
   /** Live facts one card holds; past it a new one must replace one. */
   FACTS_PER_PERSON: 10,
@@ -577,7 +578,7 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
     }
   };
   const waiting: { who: Known; unread: string[]; doubt: boolean; news: News[]; asks: News[]; rank: number }[] = [];
-  // DECISION 24: whoever is held first, those with a place at the start before the rest, by what each memory says now; the owner beside the five.
+  // DECISION 24: whoever is held first, those with a place at the start before the rest, by what each memory says now; the owner beside them.
   const hold = holding(store);
   const holds = hold ? holdsAt(store, night) : null;
   const carded = new Set(holds?.carded());

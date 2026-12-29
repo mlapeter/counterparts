@@ -4,6 +4,7 @@
  * scripted model, the console, and the real hooks for the start and the prompt.
  * Only for `named-and-start`. Hermetic; everybody is invented.
  */
+import { CARDS_TUNABLES } from "../src/core/dream/cards.js";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { run as cliRun } from "../src/adapters/cli/index.js";
@@ -733,10 +734,10 @@ describe("what a night can't write from", () => {
 });
 
 describe("who the night reads first", () => {
-  test("whoever has a place at the start before anyone else, the owner beside the five; the sixth stays held", async () => {
+  test("whoever has a place at the start before anyone else, the owner beside the twelve; the thirteenth stays held", async () => {
     const { kitto } = await family();
     const ids: Record<string, string> = {};
-    for (const name of ["Birgit", "Corwin", "Anselm", "Rufus", "Halvard", "Ysolde"]) {
+    for (const name of ["Birgit", "Corwin", "Anselm", "Rufus", "Halvard", "Ysolde", "Falk", "Gudrun", "Ivo", "Tamsin", "Rurik", "Signe", "Pell"]) {
       ids[name] = w.person(name);
       const src = await remember(`${name} paints boats by the ${name.length > 5 ? "mill" : "weir"} with ${name}'s own brushes.`);
       await remember(`${name} once lost an oar near the island.`);
