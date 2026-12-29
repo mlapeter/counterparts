@@ -14,7 +14,6 @@
    made in the modal (`counterparts:changed`) re-reads at once. */
 import { api, fail } from "../../shared/api.js";
 import { $, esc, openMemoryAttrs } from "../../shared/dom.js";
-import { emptyBox } from "../../shared/absence.js";
 import { dateWords } from "../../shared/dates.js";
 
 const markup = `
@@ -23,28 +22,35 @@ const markup = `
     <div id="people-list"></div>
   `;
 
-/** The card the address asks for (`#people/<id>`), until it has been shown once. */
+/** The card the address asks for (`#people/<id>`): scrolled to once, lit until the address names another or none. */
 let wanted = null;
+let landed = false;
 
 const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
 
 /** Who said a fact, in the page's voice: "you" is the person reading, "I" is me. */
-const SAID = { owner: "you said", self: "I said", inferred: "inferred" };
+const SAID = { owner: "you said", self: "I said", inferred: "I worked out" };
+
+/** How cards are switched on, as the console takes it. */
+const SWITCH_ON = "counterparts dream --cards on";
 
 export function lede(d) {
-  if (d.people.length === 0) return "People";
-  return plural(d.people.length, "card", "cards") + " about the people in your life";
+  const n = d.people.length;
+  if (n === 0) return "People";
+  const mine = d.people.some((p) => p.owner);
+  return plural(n, "card", "cards") + ": " + (mine ? (n === 1 ? "you." : "you, and the people and AIs you've told me about.") : "the people and AIs you've told me about.");
 }
 
 /** The one line when there is nothing to list, or a quiet one when cards exist and no more are being written. */
 export function noteHtml(d) {
+  const run = "<code>" + esc(SWITCH_ON) + "</code>";
   if (d.people.length === 0) {
-    return d.writing === "on"
-      ? emptyBox("(none yet) — nobody has a card yet.", "The first ones are written overnight.")
-      : emptyBox("(none yet) — cards about people are switched off.");
+    return '<div class="empty">' + (d.writing === "on"
+      ? "Nobody has a card yet. The first ones are written overnight."
+      : "Cards about people are switched off. To start them, run " + run + "; the first ones are written overnight.") + "</div>";
   }
   return d.writing === "on" ? "" :
-    '<p class="people-off">Cards about people are switched off: these stay, and no new ones are written.</p>';
+    '<p class="people-off">Cards about people are switched off: these stay, and no new ones are written. To start them again, run ' + run + ".</p>";
 }
 
 function line(id, text, meta) {
@@ -58,10 +64,10 @@ function part(title, rows) {
 }
 
 export function cardHtml(p) {
-  const chips = '<span class="subj-kind">' + (p.owner ? "you" : p.kind === "ai" ? "an AI" : "person") + "</span>" +
+  const chips = (p.owner || p.kind === "ai" ? '<span class="subj-kind">' + (p.owner ? "you" : "an AI") + "</span>" : "") +
     (p.relation ? '<span class="subj-kind people-rel">' + esc(p.relation.replace(/-/g, " ")) + "</span>" : "");
   const page = p.subject
-    ? '<a class="people-page" href="#subjects/' + encodeURIComponent(p.subject) + '">everything else about ' + esc(p.owner ? "you" : p.name) + " →</a>"
+    ? '<a class="people-page" href="#subjects/' + encodeURIComponent(p.subject) + '">' + (p.owner ? "what I believe about you, and the memories that mention you" : "everything else about " + esc(p.name)) + " →</a>"
     : "";
   const facts = p.facts.map((f) => line(f.id, f.text, [SAID[f.saidBy] || "", dateWords(f.date) || ""].filter(Boolean).join(" · ")));
   const notes = p.notes.map((n) => line(n.id, n.text, dateWords(n.date) || ""));
@@ -76,14 +82,28 @@ export function listHtml(d) {
   return d.people.map(cardHtml).join("");
 }
 
+/** Light the card the address names; scroll to it the first time only, so a live redraw leaves the reader where they are. */
 function land() {
-  if (wanted === null) return;
-  const el = $("person-" + wanted);
-  wanted = null;
-  if (!el) return;
-  el.scrollIntoView({ block: "start" });
   for (const lit of document.querySelectorAll(".person.on")) lit.classList.remove("on");
+  if (wanted === null) return false;
+  const el = $("person-" + wanted);
+  if (!el) return false;
   el.classList.add("on");
+  if (landed) return false;
+  landed = true;
+  el.scrollIntoView({ block: "start" });
+  return true;
+}
+
+function want(id) {
+  if (id !== wanted) landed = false;
+  wanted = id;
+}
+
+/** The card the address names: `#people/<id>` → id. */
+function anchorOf() {
+  const m = /^#people\/([^?]+)/.exec(location.hash || "");
+  return m ? decodeURIComponent(m[1]) : null;
 }
 
 async function draw(force) {
@@ -93,8 +113,7 @@ async function draw(force) {
   $("people-lede").textContent = lede(d);
   $("people-note").innerHTML = noteHtml(d);
   $("people-list").innerHTML = listHtml(d);
-  if (wanted !== null) land();
-  else if (!force && (scrollX !== x || scrollY !== y)) scrollTo(x, y);
+  if (!land() && !force && (scrollX !== x || scrollY !== y)) scrollTo(x, y);
 }
 
 export default {
@@ -104,13 +123,14 @@ export default {
     // A correction or a removal made on a memory's card: re-read now rather than on the next poll.
     addEventListener("counterparts:changed", () => { draw(false); });
   },
-  render: () => draw(true),
+  render: () => { want(anchorOf()); return draw(true); },
   /** The store moved (the pulse): re-read what is on screen. */
   refresh: () => draw(false),
+  /** Back on the tab: the address may name another card, or none. */
+  show: () => { want(anchorOf()); land(); },
   /** `#people/<id>`: that person's card. */
   route({ anchor }) {
-    if (!anchor) return;
-    wanted = decodeURIComponent(anchor);
+    want(anchor ? decodeURIComponent(anchor) : null);
     land();
   },
 };

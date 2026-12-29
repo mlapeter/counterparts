@@ -23,6 +23,7 @@ import { join } from "node:path";
 import { Dashboard } from "../src/adapters/dashboard/index.js";
 import { HOSTED_HOST, HOSTED_VIEWS, LOCAL_HOST, viewReply } from "../src/adapters/dashboard/web/respond.js";
 import { startDashboard } from "../src/adapters/dashboard/web/server.js";
+import { topWords } from "../src/adapters/dashboard/web/views.js";
 import type { PeopleView, SubjectPage } from "../src/adapters/dashboard/web/views.js";
 import { OWNER_CARD_ID, PERSON_CARD_PREFIX, setCardsWriting } from "../src/core/person-card.js";
 import { CardWorld } from "./person-cards-fixture.js";
@@ -137,7 +138,7 @@ describe("/api/people over the wire", () => {
     expect(a.notes).toEqual([{ id: note, text: "Anselm lent out his ladder again.", date: a.notes[0]?.date ?? null }]);
     expect(a.best).toEqual([{ id: made.best[0] as string, title: "The night the hives swarmed" }]);
     expect(d.people[0]).toMatchObject({ id: OWNER_CARD_ID, subject: core, relation: null, facts: [{ text: "Grows quinces behind the shed." }] });
-    expect(d.people[2]).toMatchObject({ top: "Has died." });
+    expect(d.people[2]).toMatchObject({ top: "They have died." });
     // Nowhere in the reply: the hidden person, the deleted fact, the fact whose source changed.
     for (const gone of ["Birgit", birgit, "accordions", "brass kettles", made.facts[2] as string, "choir", made.facts[3] as string]) expect(raw).not.toContain(gone);
   });
@@ -208,10 +209,10 @@ describe("the page's words", () => {
     };
     const off = page.noteHtml({ writing: "off", people: [] });
     expect(off).toContain("switched off");
-    expect(off).not.toContain("counterparts ");
+    expect(off).toContain("To start them, run <code>counterparts dream --cards on</code>; the first ones are written overnight.");
     expect(off).toContain('class="empty"');
     const none = page.noteHtml({ writing: "on", people: [] });
-    expect(none).toContain("nobody has a card yet");
+    expect(none).toContain("Nobody has a card yet. The first ones are written overnight.");
     for (const words of [off, none]) expect(words).not.toMatch(/schema|meta|observer|store|dream\.cards/u);
     const p: PeopleView["people"][number] = {
       id: "sch_1",
@@ -219,7 +220,7 @@ describe("the page's words", () => {
       owner: false,
       kind: "person",
       relation: "former-partner",
-      top: "You may have parted ways.",
+      top: "You two have parted ways.",
       subject: "sch_1",
       facts: [{ id: "mem_f", text: "Keeps bees.", saidBy: "owner", date: "2025-03-02", who: true }],
       notes: [{ id: "mem_n", text: "Rang on Tuesday.", date: null }],
@@ -229,12 +230,41 @@ describe("the page's words", () => {
     for (const id of ["mem_f", "mem_n", "mem_b"]) expect(html).toContain(`data-do="open-memory" data-id="${id}"`);
     expect(html).toContain("Odalys &lt;b&gt;");
     expect(html).toContain("former partner");
-    expect(html).toContain("You may have parted ways.");
+    expect(html).toContain("You two have parted ways.");
     expect(html).toContain("you said · Mar 2nd, 2025");
     expect(html).toContain('href="#subjects/sch_1"');
     expect(html).not.toContain("onclick");
-    expect(page.noteHtml({ writing: "off", people: [p] })).toContain("no new ones are written");
+    expect(page.noteHtml({ writing: "off", people: [p] })).toContain("no new ones are written. To start them again, run <code>counterparts dream --cards on</code>.");
+    // A human card carries no kind chip; an AI's and the owner's do.
+    expect(html).not.toContain('<span class="subj-kind">');
+    expect(page.cardHtml({ ...p, kind: "ai" })).toContain('<span class="subj-kind">an AI</span>');
+    const mine = page.cardHtml({ ...p, id: "owner", owner: true, relation: null });
+    expect(mine).toContain('<span class="subj-kind">you</span>');
+    expect(mine).toContain("what I believe about you, and the memories that mention you →");
+    expect(html).toContain("everything else about Odalys &lt;b&gt; →");
+    expect(page.cardHtml({ ...p, facts: [{ ...p.facts[0]!, saidBy: "inferred" }] })).toContain("I worked out · Mar 2nd, 2025");
+    expect(page.lede({ writing: "on", people: [p] })).toBe("1 card: the people and AIs you've told me about.");
+    expect(page.lede({ writing: "on", people: [{ ...p, owner: true }, p] })).toBe("2 cards: you, and the people and AIs you've told me about.");
+    expect(page.lede({ writing: "on", people: [{ ...p, owner: true }] })).toBe("1 card: you.");
     expect(page.noteHtml({ writing: "on", people: [p] })).toBe("");
-    expect(page.lede({ writing: "on", people: [p] })).toContain("1 card");
+  });
+});
+
+describe("the line on top, said to the person reading", () => {
+  const none = { out: null, ending: null, confided: false } as const;
+  const old = "2025-03-02";
+  test("each sign has its own plain words, with the page's dates", () => {
+    expect(topWords(none)).toBeNull();
+    expect(topWords({ ...none, ending: { how: "died", sure: true, date: old } })).toBe("They have died.");
+    expect(topWords({ ...none, ending: { how: "died", sure: false, date: old } })).toBe("I think they may have died (heard Mar 2nd, 2025). Open a memory below if that's wrong.");
+    expect(topWords({ ...none, ending: { how: "died", sure: false, date: null } })).toBe("I think they may have died. Open a memory below if that's wrong.");
+    expect(topWords({ ...none, ending: { how: "ended", sure: true, date: old } })).toBe("You two have parted ways.");
+    expect(topWords({ ...none, ending: { how: "ended", sure: false, date: old } })).toBe("I think you two may have parted ways (heard Mar 2nd, 2025).");
+    expect(topWords({ ...none, ending: { how: "ended", sure: false, date: null } })).toBe("I think you two may have parted ways.");
+    expect(topWords({ ...none, out: "asked" })).toBe("You asked me not to bring them up.");
+    expect(topWords({ ...none, confided: true })).toBe("You told me some of this in confidence.");
+    // Hidden has no card at all, so no words here.
+    expect(topWords({ ...none, out: "hidden" })).toBeNull();
+    expect(topWords({ out: "asked", confided: true, ending: { how: "ended", sure: true, date: null } })).toBe("You two have parted ways. You asked me not to bring them up. You told me some of this in confidence.");
   });
 });

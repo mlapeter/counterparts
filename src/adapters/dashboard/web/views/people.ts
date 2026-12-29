@@ -2,8 +2,8 @@
  * `/api/people` — the people tab (2026-12-29, a first reading page): every
  * person card, as a card is shown anywhere else.
  *
- * ONLY WHAT `readPersonCard` RETURNS. A card here is that function's answer and
- * `topLine` over its signs, nothing more: the record itself (`cardRecord`) also
+ * ONLY WHAT `readPersonCard` RETURNS. A card here is that function's answer,
+ * with its signs said in this page's words (`topWords`), nothing more: the record itself (`cardRecord`) also
  * lists facts that were corrected, deleted or put out of sight, and is never
  * read for display. Someone whose card reads as null (hidden, retired, nothing
  * left to show) is not listed.
@@ -15,11 +15,15 @@
  * about a person and the memories that mention them stay on their subject page
  * (`views/subjects.ts`); each card carries the link.
  */
-import { Heard, OWNER_CARD_ID, cardPeople, cardsWriting, ownerCoreId, readPersonCard, topLine } from "../../../../core/person-card.js";
-import type { PersonCard, Relation } from "../../../../core/person-card.js";
+import { Heard, OWNER_CARD_ID, cardPeople, cardsWriting, ownerCoreId, readPersonCard } from "../../../../core/person-card.js";
+import type { PersonCard, Relation, Signs } from "../../../../core/person-card.js";
 import type { SaidBy } from "../../../../core/store/index.js";
 import type { DashboardSource } from "../../source.js";
+// @ts-expect-error — a plain browser module, no declarations
+import { dateWords as words } from "../shared/dates.js";
 import { ownerName } from "./overview.js";
+
+const dateWords = words as (iso: string | null) => string | null;
 
 export interface PersonFactLine {
   /** An ordinary memory id: it opens, is corrected and is removed like any memory. */
@@ -39,7 +43,7 @@ export interface PersonCardView {
   readonly owner: boolean;
   readonly kind: "person" | "ai";
   readonly relation: Relation | null;
-  /** What to know first, or null. */
+  /** What to know first, said to the owner (`topWords`), or null. */
   readonly top: string | null;
   /** Their subject page's id (`#subjects/<id>`), or null when there is none. */
   readonly subject: string | null;
@@ -64,6 +68,31 @@ function nameOf(row: { readonly title: string | null; readonly meta: string } | 
     /* the title, then */
   }
   return (row.title ?? "").trim();
+}
+
+/**
+ * THE LINE ON TOP, FOR THE OWNER READING IT. `person-card.ts#topLine` says the
+ * same signs to the counterpart ("check before speaking of them as living");
+ * here I am the one speaking, to the person the card belongs to, with the
+ * page's own date style. Null when there is nothing to say first.
+ */
+export function topWords(s: Signs): string | null {
+  const e = s.ending;
+  const heard = e === null ? "" : ((d) => (d === null ? "" : ` (heard ${d})`))(dateWords(e.date));
+  const says = [
+    e === null
+      ? null
+      : e.how === "died"
+        ? e.sure
+          ? "They have died."
+          : `I think they may have died${heard}. Open a memory below if that's wrong.`
+        : e.sure
+          ? "You two have parted ways."
+          : `I think you two may have parted ways${heard}.`,
+    s.out === "asked" ? "You asked me not to bring them up." : null,
+    s.confided ? "You told me some of this in confidence." : null,
+  ].filter((x): x is string => x !== null);
+  return says.length === 0 ? null : says.join(" ");
 }
 
 function shown(card: PersonCard, name: string, top: string | null, subject: string | null): PersonCardView {
@@ -95,7 +124,7 @@ export function peopleView(src: DashboardSource): PeopleView {
     if (card === null) continue;
     const owner = id === OWNER_CARD_ID;
     const name = owner ? (called ?? "You") : nameOf(store.row(id)) || "(no name)";
-    people.push(shown(card, name, topLine(card.signs, called ?? "The owner"), owner ? core : id));
+    people.push(shown(card, name, topWords(card.signs), owner ? core : id));
   }
   const rank = (p: PersonCardView): number => (p.owner ? 0 : p.kind === "person" ? 1 : 2);
   people.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
