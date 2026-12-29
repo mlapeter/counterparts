@@ -426,7 +426,9 @@ export function sweepCards(ctx: Pick<CardsContext, "store" | "closed">, night: N
     }
     // And one told since waits, showing nothing.
     over = toldSince(store, night, { ...r, over }, names, owners);
-    saveRecord(store, person, { ...r, over, facts, best, role, doubt: [...doubt].filter((id) => on.has(id)), why: Object.fromEntries([...why].filter(([id]) => on.has(id))), read: r.read.filter((id) => !again.has(id) && store.row(id) !== undefined), checkedAt: night.at });
+    const { emptied: _was, ...rest } = r;
+    const emptied = facts.length + best.length === 0 && (r.emptied === true || r.facts.length + r.best.length > 0);
+    saveRecord(store, person, { ...rest, ...(emptied ? { emptied } : {}), over, facts, best, role, doubt: [...doubt].filter((id) => on.has(id)), why: Object.fromEntries([...why].filter(([id]) => on.has(id))), read: r.read.filter((id) => !again.has(id) && store.row(id) !== undefined), checkedAt: night.at });
   }
   // THE RULE FOLLOWS THE PERSON (decision 23): what other cards said of them before the loss was read comes off, and is read again.
   const quiet = new Map([...quietPeople(store)].filter(([, q]) => q.state === "died" || q.state === "ended"));
@@ -576,7 +578,7 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
       return 0;
     }
   };
-  const waiting: { who: Known; unread: string[]; doubt: boolean; news: News[]; asks: News[]; rank: number }[] = [];
+  const waiting: { who: Known; unread: string[]; again: ReadonlySet<string>; doubt: boolean; news: News[]; asks: News[]; rank: number }[] = [];
   // DECISION 24: whoever is held first, those with a place at the start before the rest, by what each memory says now; the owner beside the five.
   const hold = holding(store);
   const holds = hold ? holdsAt(store, night) : null;
@@ -587,7 +589,9 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
     const r = cardRecord(store, who.id);
     const then = hold && who.id !== OWNER_CARD_ID ? holdRecord(store, who.id).read : null;
     const words = then === null ? null : new Map(store.memoriesNamingAs(who.id).map((m) => [m.id, m.hash]));
-    const read = new Set(then === null ? r.read : Object.keys(then).filter((id) => then[id] === words?.get(id)));
+    // A FACT CAME OFF, and what else it was written from still stands: the sweep has it read again, so what is still true comes back.
+    const again = new Set(then === null ? [] : who.memories.filter((id) => then[id] !== undefined && then[id] === words?.get(id) && !r.read.includes(id)));
+    const read = new Set(then === null ? r.read : Object.keys(then).filter((id) => then[id] === words?.get(id) && !again.has(id)));
     const news = carded.has(who.id) ? (holds?.toAnswer(who.id) ?? []) : [];
     const asks = toAsk(news, who, night);
     const unread = who.memories.filter((id) => !read.has(id) && (night.light.get(id)?.chars ?? Infinity) <= T.MEMORY_CHARS);
@@ -595,7 +599,7 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
     if (isOut(store, who.id)) continue;
     const newest = Math.max(0, ...unread.map((id) => night.light.get(id)?.at ?? 0));
     const doubt = r.who !== "no" && r.over?.sure === false && (r.over.asked === undefined || (r.over.asks ?? 0) < T.ASK_HELD || newest > r.over.asked || night.at - r.over.asked >= T.ASK_HELD_MS) || r.who !== "no" && r.over?.sure === true && r.over.doubted !== undefined || r.who !== "no" && r.doubt.some((x) => (r.why[x] ?? []).length > 0 && (r.why[x] ?? []).every((c) => c === ERASED_CAUSE || night.whole(c) !== null));
-    if (!doubt && unread.length === 0 && asks.length === 0) continue;
+    if (!doubt && unread.length === 0 && asks.length === 0 && r.emptied !== true) continue;
     // One with a card already is asked about again as anyone is: a single "no" may be a slip.
     if (r.who === "no" && r.facts.length + r.best.length === 0 && unread.length < T.ASK_AGAIN) continue;
     // A card with something in doubt first, then the people of the last days, then whoever has most nobody has read.
@@ -603,15 +607,17 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
     const usual = (doubt ? 1_000 : 0) + recent * 3 + Math.min(unread.length, 30);
     const seat = seats.indexOf(who.id);
     // Held by what a night can settle. What was told longest ago holds nobody, so it is read when no one waits.
-    const waits = hold && carded.has(who.id) && (doubt || asks.some((n) => !n.secret) || news.some((n) => n.plain));
-    waiting.push({ who, unread, doubt, news, asks, rank: who.id === OWNER_CARD_ID ? Infinity : waits ? (seat >= 0 ? 2_000_000 - seat : 1_000_000 + usual) : usual });
+    const waits = hold && carded.has(who.id) && (doubt || asks.length > 0 || news.some((n) => n.plain) || again.size > 0 || r.emptied === true);
+    // A POSSIBLE LOSS FIRST, whoever it is of: before anyone held by a confidence or by news.
+    const grave = waits && (r.over?.sure === false && doubt || asks.some((n) => n.grave));
+    waiting.push({ who, unread, again, doubt, news, asks, rank: who.id === OWNER_CARD_ID ? Infinity : waits ? (grave ? 3_000_000 : 0) + (seat >= 0 ? 2_000_000 - seat : 1_000_000 + usual) : usual });
   }
   waiting.sort((a, b) => b.rank - a.rank || (a.who.id < b.who.id ? -1 : 1));
   // Only now is each memory looked at closely, for as many people as a night asks about.
   const newer = (a: string, b: string): number => (night.light.get(b)?.at ?? 0) - (night.light.get(a)?.at ?? 0) || (a < b ? -1 : 1);
   const tonight: { who: Known; unread: MemoryRow[]; seen: MemoryRow[]; first: MemoryRow[]; asks: readonly News[] }[] = [];
   const keysOf = (id: string): ReadonlySet<string> => new Set(holds === null || carded.has(id) ? holdRecord(store, id).keys : holds.keys(id));
-  for (const { who, unread, doubt, news, asks } of waiting) {
+  for (const { who, unread, again, doubt, news, asks } of waiting) {
     if ((hold ? tonight.filter((p) => p.who.id !== OWNER_CARD_ID) : tonight).length >= T.PEOPLE) break;
     const usable = (ids: readonly string[]): MemoryRow[] => {
       const out: MemoryRow[] = [];
@@ -622,13 +628,14 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
       }
       return out;
     };
-    const key = keysOf(who.id);
+    const key = new Set([...keysOf(who.id), ...again]);
+    const emptied = cardRecord(store, who.id).emptied === true;
     const fresh = usable([...unread].sort((a, b) => Number(key.has(b)) - Number(key.has(a)) || newer(a, b)));
     const mine = new Set(who.memories);
     const seen = usable(cardRecord(store, who.id).read.filter((id) => mine.has(id) && night.light.has(id)));
-    if (!doubt && asks.length === 0 && (fresh.length === 0 || (fresh.length + seen.length < T.MIN_MEMORIES && !carded.has(who.id)))) continue;
+    if (!doubt && asks.length === 0 && (emptied ? fresh.length + seen.length === 0 : fresh.length === 0 || (fresh.length + seen.length < T.MIN_MEMORIES && !carded.has(who.id)))) continue;
     // With no card yet, what will hold them once there is one.
-    const holds = new Set(news.filter((n) => n.plain).map((n) => n.id));
+    const holds = new Set([...news.filter((n) => n.plain).map((n) => n.id), ...again]);
     const first = !hold || who.id === OWNER_CARD_ID ? [] : fresh.filter((r) => (carded.has(who.id) ? holds.has(r.id) : (night.light.get(r.id)?.at ?? 0) > from || key.has(r.id)));
     tonight.push({ who, unread: fresh, seen, first, asks });
   }
@@ -687,7 +694,9 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
       for (let k = 0; k < p.unread.length; k += 1) for (const row of [newest[k], strong[k]]) show(row, share);
     };
     // Where unread news holds a card, it goes before what was read already.
-    if (hold) news();
+    if (hold || record.emptied === true) news();
+    // Emptied: written again from all of it, as far as it fits.
+    if (record.emptied === true) for (const r of [...p.seen].sort(by)) show(r, share);
     // HELD: what was told since is what may settle it, read before or not.
     if (record.over?.sure === false || record.over?.doubted !== undefined) for (const r of [...p.seen].sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0)).slice(0, T.AGAIN)) show(r, share);
     for (const b of record.best) show(seen.find((r) => r.id === b.id), share - kept);
@@ -709,7 +718,7 @@ function toAsk(news: readonly News[], who: Known, night: Night): News[] {
   const told = (since: number): boolean => who.memories.some((id) => (night.light.get(id)?.at ?? 0) > since) || news.some((n) => (n.row.created_at ?? 0) > since);
   return news
     .filter((n) => !n.plain && night.listable(n.id) && wordsOf(n.row).length + 60 <= HOLD_LIMITS.ASK_CHARS && (n.said === null || told(n.said.at)))
-    .sort((a, b) => Number(a.secret) - Number(b.secret) || Number(a.said !== null) - Number(b.said !== null) || (b.row.created_at ?? 0) - (a.row.created_at ?? 0));
+    .sort((a, b) => Number(b.grave) - Number(a.grave) || Number(a.secret) - Number(b.secret) || Number(a.said !== null) - Number(b.said !== null) || (b.row.created_at ?? 0) - (a.row.created_at ?? 0));
 }
 
 /** As many of those as fit, one for each person in turn. */
@@ -1454,7 +1463,8 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
       }
       r = { ...r, best: best.sort((a, b) => order(wanted, a.id) - order(wanted, b.id)) };
     }
-    saveRecord(store, id, { ...r, read: r.read.filter((x) => !again.has(x)) });
+    const { emptied: _written, ...rest } = r;
+    saveRecord(store, id, { ...rest, read: r.read.filter((x) => !again.has(x)) });
     if (isOwner) continue;
     // DECISION 24: read and answered for, as it read then. Not one the night called a confidence: that needs an answer of its own.
     const before24 = holdRecord(store, id);

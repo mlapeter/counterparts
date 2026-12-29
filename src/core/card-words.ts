@@ -172,6 +172,8 @@ const LASTS: readonly (readonly [RegExp, number | null])[] = [
 ];
 
 const KIN_SAID = new Map(Object.entries(KIN).map(([role, words]) => [role, new RegExp(`\\b(?:${words})\\b`, "iu")]));
+/** Is a word for what they are to the owner anywhere in this: "my cousin", "the cousin", "Sam's cousin"? */
+export const saysRole = (text: string, role: string): boolean => KIN_SAID.get(role)?.test(plain(text)) === true;
 const OF_US = /divorc|separat|marriage|wedding|engagement|relationship|broke|break|split/iu;
 /** Could this be about them at all? The cheap look, before `wayOut` and `looksLikeLoss`. */
 export function mayMean(text: string, whom: Whom): boolean {

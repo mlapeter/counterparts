@@ -6,15 +6,13 @@
  * night has answered for?
  *
  *   - AT THE START they are left out whole, and other cards don't speak of them.
- *   - NAMED, the card comes with all that was told since, whole and dated. If
- *     one of it can't be shown, or it is too much, one line says the card may
- *     not be current, and nothing else, the same whatever the reason.
+ *   - NAMED, one line says there is something newer, and nothing of the card,
+ *     the same whatever was told (`newer`). No words are judged: half the ways
+ *     of saying "don't bring him up" got past every list.
  *
- * A CONFIDENCE HOLDS NO CARD THAT IS NAMED (Mike, 12-28): it is left out, and so is
- * any fact that would give it away; the rest of the card shows. The start waits
- * for a night to have answered for it (one told since the switch). Unless it may tell of a death or
- * a parting, or ask that they not be spoken of: by its words, or by a night's
- * answer (`lost`). The night is asked of each. "Unclear" holds: it may be one.
+ * A CONFIDENCE a night has answered for holds nobody, unless it answered `lost`
+ * or `unclear`: then the card is held, and named, a line says it may not be
+ * current. It is left out always, and so is any fact that would give it away.
  *
  * ONLY WHAT WAS TOLD SINCE THE SWITCH, and the day before it (`startFrom`), is
  * waited for, and of what is older each person's newest and most felt memories
@@ -30,7 +28,7 @@
  *
  * The record keeps ids, a hash of the words and the answer: never the words.
  */
-import { looksLikeLoss, mayTellOfLoss, namesPerson, wayOut } from "./card-words.js";
+import { looksLikeLoss, mayTellOfLoss, namesPerson, saysRole, wayOut } from "./card-words.js";
 import { CARDS_SHOW_KEY, CardChecks, OWNER_CARD_ID, cardPeople, cardRecord, clearlyAbout, confidenceRow, isCardFact, nameWords, ownerWords, quietPeople, standing } from "./person-card.js";
 import type { Relation } from "./person-card.js";
 import { isReaderHostRow } from "./store/index.js";
@@ -52,6 +50,8 @@ export const HOLD_LIMITS = {
   BEFORE_MS: 86_400_000,
   /** Of what is older, how many of the newest and how many of the most felt a night reads before someone is shown. */
   KEYS: 4,
+  /** Felt as strongly as this, what can't be said may be a loss, whatever its words. */
+  FELT: 0.7,
 } as const;
 
 export const SAYS = ["nothing", "something", "lost", "unclear"] as const;
@@ -132,6 +132,8 @@ export interface News {
   readonly said: Answered | null;
   /** Told in confidence, and no word of a loss in it: a night is asked, and it holds nobody. */
   readonly secret: boolean;
+  /** May it be a loss or a request, by its words or by how strongly it was felt? If it can't be said, nor can the card. */
+  readonly grave: boolean;
 }
 
 type Told = ReturnType<Store["memoryTextsSince"]>[number];
@@ -157,7 +159,7 @@ export class Holds {
   carded(): string[] {
     return cardPeople(this.store).filter((id) => {
       const r = cardRecord(this.store, id);
-      return id !== OWNER_CARD_ID && (r.who === "person" || r.who === "ai") && r.facts.length + r.best.length > 0;
+      return id !== OWNER_CARD_ID && (r.who === "person" || r.who === "ai") && (r.facts.length + r.best.length > 0 || r.emptied === true);
     });
   }
 
@@ -171,6 +173,26 @@ export class Holds {
     return this.look(id, false, true);
   }
 
+  /**
+   * WAS ANYTHING TOLD OF THEM THAT NO NIGHT HAS READ, whatever it says? By name, or by what they are to the owner: "don't
+   * bring my cousin up" may be any cousin. Those have no record of being read, so they count from the last night's look.
+   */
+  newer(id: string): boolean {
+    if (this.toAnswer(id).some((n) => n.said === null)) return true;
+    const role = cardRecord(this.store, id).role?.is;
+    if (role === undefined) return false;
+    return this.told().some((m) => {
+      if (!saysRole(wordsOf(m), role) || this.store.subjectsOf(m.id).includes(id)) return false;
+      const row = this.store.row(m.id);
+      return row !== undefined && row.archived === 0 && counts(row) && !this.checks.gone(m.id);
+    });
+  }
+
+  /** What was told since a night last looked for names. */
+  private told(): readonly Told[] {
+    return (this.texts ??= this.store.memoryTextsSince(cardsStart(this.store).looked ?? startFrom(this.store)));
+  }
+
   /** Can a night read this and write from it, for them? */
   private readable(row: MemoryRow, id: string, person: MemoryRow, names: ReadonlySet<string>): boolean {
     return !isReaderHostRow(row) && row.body.length <= HOLD_LIMITS.READ_CHARS && !this.closed.has(row.id) && !this.checks.overtaken(row.id) && clearlyAbout(wordsOf(row), nameOf(person), aliasesOf(person)) && !this.givenAway(row.body, id, names);
@@ -179,7 +201,8 @@ export class Holds {
   /**
    * THEIR NEWEST AND MOST FELT MEMORIES from before the switch, whatever their
    * age: "she slipped away in the night" is in no list of words, and it is
-   * nearly always one of these. Only what a night can read, or be asked of.
+   * nearly always one of these. Only what a night can read, or be asked of. The
+   * confidences met on the way are among them, beside the four and not of them.
    */
   keys(id: string): string[] {
     const person = this.store.row(id);
@@ -188,11 +211,15 @@ export class Holds {
     const old = this.store.memoriesFeltOf(id, startFrom(this.store));
     const top = (list: typeof old): string[] => {
       const out: string[] = [];
+      let left: number = HOLD_LIMITS.KEYS;
       for (const m of list) {
-        if (out.length >= HOLD_LIMITS.KEYS) break;
+        if (left === 0) break;
         const row = this.store.row(m.id);
         if (row === undefined || !counts(row) || this.checks.gone(m.id)) continue;
-        if (this.checks.confided(m.id) ? mayTellOfLoss(wordsOf(row)) && !this.closed.has(m.id) : this.readable(row, id, person, names)) out.push(m.id);
+        const secret = this.checks.confided(m.id);
+        if (secret ? this.closed.has(m.id) || wordsOf(row).length + 60 > HOLD_LIMITS.ASK_CHARS : !this.readable(row, id, person, names)) continue;
+        out.push(m.id);
+        if (!secret) left -= 1;
       }
       return out;
     };
@@ -233,7 +260,7 @@ export class Holds {
       const secret = confided && said === null && !mayBeLoss(row);
       if (secret && !secrets) return;
       const plain = linked && said === null && !confided && this.readable(row, id, person, names);
-      out.set(mid, { id: mid, row, plain, said, secret });
+      out.set(mid, { id: mid, row, plain, said, secret, grave: mayBeLoss(row) || Math.max(row.feeling_peak ?? 0, row.emotional ?? 0) >= HOLD_LIMITS.FELT });
     };
     const linked = store.memoriesNamingAs(id);
     const mine = new Set(linked.map((m) => m.id));
@@ -252,7 +279,7 @@ export class Holds {
       else if (rec.says[m.id]?.hash === m.hash && rec.says[m.id]?.lost !== false && m.superseded_by === null) {
         // Faded, and a night had said it changes something: that doesn't fade with it.
         const row = store.row(m.id);
-        if (row !== undefined && row.archived_reason === "pruned" && counts(row) && !checks.gone(m.id)) out.set(m.id, { id: m.id, row, plain: false, said: rec.says[m.id] ?? null, secret: false });
+        if (row !== undefined && row.archived_reason === "pruned" && counts(row) && !checks.gone(m.id)) out.set(m.id, { id: m.id, row, plain: false, said: rec.says[m.id] ?? null, secret: false, grave: true });
       }
       else if (m.superseded_by !== null) {
         // Replaced by words that may not name them ("he ..."): those are about them all the same.
@@ -266,9 +293,8 @@ export class Holds {
 
   /** Memories that say this name and are linked to nobody it could be: "Sam", when two are called Sam. */
   unlinked(id: string, names: ReadonlySet<string>): Told[] {
-    this.texts ??= this.store.memoryTextsSince(cardsStart(this.store).looked ?? startFrom(this.store));
     const words = [...names].filter((n) => n.length > 2);
-    return this.texts.filter((m) => {
+    return this.told().filter((m) => {
       const text = wordsOf(m);
       const low = text.toLowerCase();
       if (!words.some((n) => low.includes(n)) || !confidenceRow(m) || !namesPerson(text, words)) return false;
@@ -299,9 +325,9 @@ const aliasesOf = (row: MemoryRow): string[] => {
   return Array.isArray(a) ? a.filter((x): x is string => typeof x === "string") : [];
 };
 
-/** THE OWNER LIFTS IT: what holds this person now changes nothing on their card. A night still reads it. */
-export function liftHold(store: Store, id: string): number {
-  const news = new Holds(store).toAnswer(id);
+/** THE OWNER LIFTS IT: of what holds this person now, these change nothing on their card. Only what they were shown a list of, by id. */
+export function liftHold(store: Store, id: string, only: ReadonlySet<string>): number {
+  const news = new Holds(store).toAnswer(id).filter((n) => only.has(n.id));
   if (news.length === 0) return 0;
   const r = holdRecord(store, id);
   const at = store.now();

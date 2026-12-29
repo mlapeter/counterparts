@@ -499,7 +499,7 @@ describe("rollback", () => {
     );
     const live = await cli(["rollback", "--dir", dir, "--yes"]);
     expect(live.code).toBe(EXIT.refused);
-    expect(live.err).toContain("a Claude Code session (session sess-live)");
+    expect(live.err).toContain("an open chat (session sess-live)");
     expect(stampOf(paths.operational(dir))).toBe(NEW);
     rmSync(join(dir, "sessions", "sess-live.json"));
 

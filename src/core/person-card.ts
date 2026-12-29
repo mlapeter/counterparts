@@ -152,9 +152,13 @@ export interface CardRecord {
   readonly read: readonly string[];
   /** When every memory was last looked through for a confidence that covers this card (epoch ms). */
   readonly checkedAt: number;
+  /** A night's sweep took the last thing off (corrected, deleted, told in confidence since), and no night has written of them again. */
+  readonly emptied?: true;
 }
 
 export interface ReadCardOptions {
+  /** A card with nothing left on it that may be shown, rather than null: news of them is still to be said (`person-cards-show.ts`). */
+  readonly empty?: true;
   /**
    * May this memory be shown here? Asked of each fact, of every source it was
    * written from, and of each best memory: a folder kept to itself, say. One
@@ -197,6 +201,7 @@ export function cardRecord(store: Pick<Store, "getMeta">, personId: string): Car
       facts: Array.isArray(r.facts) ? r.facts.filter((x): x is string => typeof x === "string") : [],
       best: Array.isArray(r.best) ? r.best.filter((b): b is { id: string; since: number } => typeof b?.id === "string") : [],
       checkedAt: typeof r.checkedAt === "number" ? r.checkedAt : 0,
+      ...(r.emptied === true ? { emptied: true as const } : {}),
     };
   } catch {
     return none;
@@ -391,15 +396,25 @@ export function quietPeople(store: CardStore, opts: { readonly atStart?: boolean
 
 /**
  * THE OWNER SAYS IT IS NO LOSS (`unhide --not-a-loss`): whatever holds them for one is lifted, read by a night or
- * not, and stays lifted until something new is told. Only this and a night's `no` release anyone.
+ * not, and stays lifted until something new is told. Only this and a night's `no` release anyone. `listed`: the ids the
+ * owner was shown. Another telling, that no list named, holds them still.
  */
-export function clearLoss(store: Store, personId: string): void {
+export function clearLoss(store: Store, personId: string, listed?: ReadonlySet<string>): void {
   const q = quietPeople(store).get(personId);
   const rec = cardRecord(store, personId);
   if (q === undefined || (q.loss.length === 0 && (rec.over === null || rec.over.how === "no"))) return;
   // Every telling of it, a second one the record never listed too: what stands lifted is what was told, not what is told next.
   const whom = { names: q.names, role: rec.role?.is ?? null, owners: ownerWords(store) };
   const told = inOrder(store.memoryTextsSince(0).filter(confidenceRow)).filter((m) => maySayTurn(wordsOf(m)) && mayMean(wordsOf(m), { ...whom, before: m.before }) && looksLikeLoss(wordsOf(m), { ...whom, before: m.before }) !== null);
+  const before = { ...(rec.over?.how === "no" ? rec.over.at : {}), ...(rec.over?.cleared ?? {}) };
+  // Told again in newer words, it is what was listed still.
+  const known = new Set([...(listed ?? [])].flatMap((id) => [id, standing(store, id)]));
+  const rest = listed === undefined ? [] : told.filter((m) => !known.has(m.id) && before[m.id] !== store.row(m.id)?.content_hash);
+  if (rest.length > 0) {
+    const hashes = (ids: readonly string[]): Record<string, string> => Object.fromEntries(ids.flatMap((id) => (store.row(id) === undefined ? [] : [[id, store.row(id)?.content_hash as string]])));
+    store.setMeta(`${PERSON_CARD_PREFIX}${personId}`, JSON.stringify({ ...rec, over: { how: "died", sure: false, at: hashes(rest.map((m) => m.id)), cleared: { ...before, ...hashes([...known]) } } } as CardRecord));
+    return;
+  }
   const at = Object.fromEntries([...told.map((m) => m.id), ...q.loss].flatMap((id) => (store.row(id) === undefined ? [] : [[id, store.row(id)?.content_hash as string]])));
   store.setMeta(`${PERSON_CARD_PREFIX}${personId}`, JSON.stringify({ ...rec, over: { how: "no", sure: true, at: { ...(rec.over?.at ?? {}), ...at }, ...answered(rec.over) } } satisfies CardRecord));
 }
@@ -787,7 +802,7 @@ export function confidedSince(store: CardStore, personId: string, at: number, ch
 export function readPersonCard(store: CardStore, personId: string, opts: ReadCardOptions = {}): PersonCard | null {
   try {
     const rec = cardRecord(store, personId);
-    if (rec.facts.length === 0 && rec.best.length === 0) return null;
+    if (rec.facts.length === 0 && rec.best.length === 0 && !(opts.empty === true && rec.emptied === true)) return null;
     if (personId !== OWNER_CARD_ID && rec.who !== "person" && rec.who !== "ai") return null;
     // The person's own card retired or deleted: nothing is said under it.
     if (personId !== OWNER_CARD_ID) {
@@ -828,7 +843,7 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
       if (speaksOfQuiet(store, quiet, personId, title, { from: [b.id], at: 0, best: true }) !== null) continue;
       best.push({ id: b.id, title });
     }
-    if (facts.length === 0 && best.length === 0) return null;
+    if (facts.length === 0 && best.length === 0 && opts.empty !== true) return null;
     const role = personId !== OWNER_CARD_ID && rec.role !== null && relationStands(checks, rec.role.at, allow) ? rec.role.is : null;
     return { personId, kind: rec.who === "ai" ? "ai" : "person", role, died, over: died || ended, facts, best };
   } catch {

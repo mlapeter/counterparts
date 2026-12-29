@@ -25,19 +25,17 @@
 import type { Counterpart } from "./counterpart.js";
 import type { FolderOn } from "./dream/slices.js";
 import { memoryClosedTo } from "./dream/slices.js";
-import { intimate, judges, namesKin, namesPerson, rumoured, secondHand, sensitive } from "./card-words.js";
-import { soundsConfided, tellingWords } from "./confided.js";
-import { CARDS_SHOW_KEY, OWNER_CARD_ID, cardFactOf, cardRecord, confidedSince, confidencesNow, nameWords, ownerCoreId, ownerWords, quietPeople, readPersonCard, speaksOfQuiet } from "./person-card.js";
+import { namesKin, namesPerson } from "./card-words.js";
+import { soundsConfided } from "./confided.js";
+import { CARDS_SHOW_KEY, OWNER_CARD_ID, cardFactOf, cardRecord, ownerCoreId, quietPeople, readPersonCard } from "./person-card.js";
 import type { PersonCard, PersonCardFact as CardFact, PersonCardMemory as CardMemory, QuietPeople } from "./person-card.js";
 import { stripBoilerplate } from "./recall/cues.js";
 import { STOPWORDS } from "./recall/reference.js";
 import { byteLength, clipTitle } from "./recall/render.js";
 import { CARD_KIND } from "./recall/session.js";
-import { saidByOf } from "./store/index.js";
-import type { MemoryRow, Store } from "./store/index.js";
+import type { Store } from "./store/index.js";
 import { stemTerm } from "./store/stem.js";
 import { Holds, holding } from "./person-hold.js";
-import type { News } from "./person-hold.js";
 import type { StartCardsShown } from "./person-cards-start.js";
 import { isKnownSession } from "./types.js";
 
@@ -52,8 +50,6 @@ export const CARD_LIMITS = {
   /** Named: bytes a person's lines may take, and people a turn. */
   NAMED_BYTES: 500,
   NAMED_PEOPLE: 2,
-  /** What was told of someone since a night read them, whole: bytes for one person (decision 24). */
-  NEWS_BYTES: 2_500,
   /** At the start: the whole block with its blank line, and people beside the owner. */
   START_BYTES: 1_075,
   /** What the block asks for less by, each try, when the wake can't make that room. */
@@ -73,10 +69,10 @@ export const CARD_LIMITS = {
 } as const;
 
 export const CARDS_NAMED_HEADER = "Who you just named, from memory:";
-/** The one line for someone told of what can't all be shown, the same whatever it was (decision 24): it gives nothing away. */
+/** The one line for someone of whom a night answered that something told may change the card (decision 24): it gives nothing away. */
 export const notCurrent = (name: string): string => `- What I have on ${name} may not be current. Don't rely on it, ask about it or guess why.`;
-/** Between a card and all that was told since a night read them, when all of it is shown. */
-export const TOLD_SINCE = "  Told since, so what I have above may no longer be so:";
+/** The one line for someone told of since a night read them, the same whatever was told: no words are judged, so none can be misjudged. */
+export const somethingNewer = (name: string): string => `- There's something newer about ${name} that isn't on this card yet. Look it up with recall before you say anything about them.`;
 export const CARDS_START_HEADER = "People close by, from memory (background; no need to bring it up):";
 
 /** A turn or a session start that had a card to give: who, what, by id, and whether it fitted. */
@@ -292,7 +288,7 @@ function withoutHeld(cp: Counterpart, card: PersonCard, holds: Holds): PersonCar
   const speaks = (text: string, from: readonly string[]): boolean =>
     [...new Set([...cp.schemas.subjectsIn(text), ...(namesKin(text) ? from.flatMap((s) => cp.store.subjectsOf(s)) : [])])].some((id) => {
       if (id === card.personId || cardIdOf(ownerCoreId(cp.store), id) === card.personId) return false;
-      if (!held.has(id)) held.set(id, cardRecord(cp.store, id).facts.length > 0 && holds.of(id, true).length > 0);
+      if (!held.has(id)) held.set(id, cardRecord(cp.store, id).facts.length > 0 && (holds.of(id, true).length > 0 || holds.newer(id)));
       return held.get(id) === true;
     });
   return { ...card, facts: card.facts.filter((f) => !speaks(f.text, cardFactOf(cp.store.row(f.id))?.sources ?? [])), best: card.best.filter((m) => !speaks(m.title, [])) };
@@ -332,22 +328,20 @@ export function namedCards(cp: Counterpart, input: NamedCardsInput): string {
       if (was?.via === "named") continue;
       // Null: nobody with a card (a project, someone famous), or nothing on it may be shown.
       quiet ??= quietPeople(cp.store);
-      const whole = readPersonCard(cp.store, p.id, { allow, quiet });
+      const whole = readPersonCard(cp.store, p.id, { allow, quiet, ...(holds === null ? {} : { empty: true as const }) });
       if (whole === null) continue;
       const card = holds === null ? whole : withoutHeld(cp, whole, holds);
       const beside = flat(input.beside ?? "");
       const facts = byFit(cp.store, card.facts.filter((f) => usable(f) && was?.facts.includes(f.id) !== true && !beside.includes(flat(f.text))), said, names).filter((x) => was === undefined || x.fits);
       const memories = card.best.filter((m) => !beside.includes(m.id) && !readsAsHeld(m.title));
-      // TOLD OF SINCE (decision 24): the card with all of it beside it, whole; when that can't be, the line.
-      const news = holds === null || card.died || p.id === OWNER_CARD_ID ? [] : holds.of(p.id);
-      if (news.length > 0) {
+      // TOLD OF SINCE (decision 24): one line and nothing of the card. A night's own answer that it may not stand comes first.
+      const line = holds === null || p.id === OWNER_CARD_ID ? null : !card.died && holds.of(p.id).some((n) => n.said !== null) ? notCurrent(p.name) : holds.newer(p.id) ? somethingNewer(p.name) : null;
+      if (line !== null) {
         had = true;
-        const top = [...(lines.length === 0 ? [CARDS_NAMED_HEADER] : lines)].join("\n");
-        const fit = newsLines(cp.store, p.id, p.name, card, news, { quiet, allow, beside, room: input.room - byteLength(`${top}\n`), facts: facts.map((x) => x.fact), memories: was === undefined ? memories : [] });
-        if (fit === null) continue;
-        if (lines.length === 0) lines.push(CARDS_NAMED_HEADER);
-        lines.push(...fit.lines);
-        picked.push({ id: p.id, facts: fit.facts, memories: fit.memories });
+        const next = [...(lines.length === 0 ? [CARDS_NAMED_HEADER] : lines), line];
+        if (byteLength(next.join("\n")) > input.room) continue;
+        lines.splice(0, lines.length, ...next);
+        picked.push({ id: p.id, facts: [], memories: [] });
         continue;
       }
       if (was !== undefined && facts.length === 0) continue;
@@ -366,55 +360,6 @@ export function namedCards(cp: Counterpart, input: NamedCardsInput): string {
   } catch {
     return "";
   }
-}
-
-/**
- * WHOSE WORDS THE NEWS IS, as it is said: nothing for the owner's own, or null when it isn't to be said at all: talk,
- * and illness, trouble or a judgement of them on any word but the owner's or their own. What was only inferred says
- * so, as a fact on the card does: one guess that they like the new kayak kept five facts from being said.
- */
-function whoseNews(row: MemoryRow, names: ReadonlySet<string>, owners: Iterable<string>): string | null {
-  const by = saidByOf(row.said_by);
-  const text = `${row.title ?? ""}\n${row.body}`;
-  // "I heard from Marta" is Marta's own word, not talk.
-  const from = [...names].filter((n) => n.length > 1).map((n) => n.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")).join("|");
-  if (rumoured(from.length === 0 ? text : text.replace(new RegExp(`\\bheard (?:back )?from (?:${from})(?![\\p{L}\\p{N}'’])`, "giu"), "spoke to them"))) return null;
-  if ((sensitive(text) || judges(text)) && (by !== "owner" || secondHand(text, names, owners))) return null;
-  return by === "owner" ? "" : by === "self" ? " (I said)" : by === "inferred" ? " (inferred)" : " (speaker unknown)";
-}
-
-/**
- * Someone told of since a night read them. All of it can be shown, whole: the card as ever (`facts`, `memories`), and
- * under it what was told, which may change it. If not, the line and nothing else, the same whatever the reason: what
- * stood beside it for one reason and not for another would tell which. Null when not even the line fits.
- */
-function newsLines(store: Store, id: string, name: string, card: PersonCard, news: readonly News[], o: { readonly quiet: QuietPeople; readonly allow: (id: string) => boolean; readonly beside: string; readonly room: number; readonly facts: readonly CardFact[]; readonly memories: readonly CardMemory[] }): { lines: string[]; facts: string[]; memories: string[] } | null {
-  const line = notCurrent(name);
-  if (byteLength(line) > o.room) return null;
-  const alone = { lines: [line], facts: [], memories: [] };
-  if (!news.every((n) => n.plain && n.said === null)) return alone;
-  const names = nameWords(store.row(id));
-  const owners = ownerWords(store);
-  // OPENLY TOLD, AND IT MAY HINT AT A CONFIDENCE: the line. Left out in silence, "he slipped away" beside a secret showed him as living.
-  const covered = confidedSince(store, id, Math.min(cardRecord(store, id).checkedAt, ...news.map((n) => (n.row.created_at ?? 0) - 1)));
-  const held = confidencesNow(store);
-  if (held === null) return alone;
-  if (news.some(({ row }) => readsAsHeld(`${row.title ?? ""}\n${row.body}`) || held.givesAway(tellingWords(row.body, names), id) || covered([row], `${row.title ?? ""}\n${row.body}`))) return alone;
-  const whose = new Map(news.map((n) => [n.id, whoseNews(n.row, names, owners)]));
-  if ([...whose.values()].includes(null)) return alone;
-  // One recall just said, on this same turn, is pointed at and not said twice.
-  const since = [TOLD_SINCE, ...news.map((n) => `  Told ${n.row.learned_on ?? "since"}${whose.get(n.id) ?? ""} [${n.id}]: ${o.beside.includes(flat(n.row.body)) ? "said above" : flat(n.row.body)}`)];
-  const bytes = byteLength(since.join("\n")) + 1;
-  const head = `- ${name}:`;
-  if (byteLength(since.slice(1).join("\n")) > CARD_LIMITS.NEWS_BYTES || bytes + byteLength(head) > o.room) return alone;
-  // As fair as the card it stands under: of an ex nothing from living together.
-  const shows = ({ id: x, row }: News): boolean =>
-    o.allow(x) &&
-    !(card.over && intimate(row.body)) &&
-    speaksOfQuiet(store, o.quiet, id, row.body, { from: [x], at: row.created_at ?? 0, best: false }) === null;
-  if (!news.every(shows)) return alone;
-  const own = personLines(name, o.facts, o.memories, Math.min(CARD_LIMITS.NAMED_BYTES, o.room - bytes));
-  return { lines: [...(own?.lines ?? [head]), ...since], facts: own?.facts ?? [], memories: [...(own?.memories ?? []), ...news.map((n) => n.id)] };
 }
 
 /** One person's lines inside `room`: facts first, then what memories still fit. Null when nothing does. */
