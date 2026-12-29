@@ -734,7 +734,7 @@ describe("what a night can't write from", () => {
 });
 
 describe("who the night reads first", () => {
-  test("whoever has a place at the start before anyone else, the owner beside the twelve; the thirteenth stays held", async () => {
+  test("whoever has a place at the start before anyone else, the owner beside the five; the rest stay held", async () => {
     const { kitto } = await family();
     const ids: Record<string, string> = {};
     for (const name of ["Birgit", "Corwin", "Anselm", "Rufus", "Halvard", "Ysolde", "Falk", "Gudrun", "Ivo", "Tamsin", "Rurik", "Signe", "Pell"]) {

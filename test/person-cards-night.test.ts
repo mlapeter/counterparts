@@ -1108,6 +1108,24 @@ describe("the rule follows the person (decisions 21 to 23)", () => {
       expect([tell, using((c) => [cardRecord(c.store, id).over?.how, cardRecord(c.store, id).over?.sure, outOfSight(c.store)[id]?.by])]).toEqual([tell, then as never]);
     }
   });
+  for (const unwanted of ["yes", "no"] as const) {
+    test(`a request and a death in one nameless note, only the request answered (${unwanted}): the death isn't settled by it`, async () => {
+      const { id } = await close("Wennick", "friend", "My friend Wennick keeps geese by the canal.");
+      await remember(WEN);
+      clock += 60_000;
+      const told = await remember("Please don't bring him up with me any more. We buried him in the spring.");
+      nextDay();
+      expect((await night(() => one(id, { mention: [{ id: told, unwanted }] }))).refused).toEqual([]);
+      expect(kept(id)).toEqual(["held", false, unwanted === "yes" ? expect.objectContaining({ by: "night" }) : undefined]);
+      expect(card(id)).toBeNull();
+      nextDay();
+      // Out of sight, nobody is asked of them; the hold stands under it, should they come back.
+      if (unwanted === "yes") return;
+      const n = await night(() => one(id, { ended: "died", endedFrom: [told] }));
+      expect(n.read).toContain("HELD: said of nobody by name");
+      expect(using((c) => [cardRecord(c.store, id).over?.how, cardRecord(c.store, id).over?.sure])).toEqual(["died", true]);
+    });
+  }
   test("another's name in the same note: theirs alone, by day and by night", async () => {
     for (const tell of ["We buried him by the chapel in the spring.", "Please don't bring him up with me any more. We buried him in the spring."]) {
       rmSync(dir, { recursive: true, force: true });

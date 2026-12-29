@@ -90,8 +90,7 @@ export const CARDS_TUNABLES = {
   /** Someone held whom a night couldn't settle is asked about again the next nights, this many in all, then after this long with nothing new told. */
   ASK_HELD: 3,
   ASK_HELD_MS: 7 * 86_400_000,
-  /** How many a night asks about, in the same room: with few notes to read each, five left most of a busy store's held for days. */
-  PEOPLE: 12,
+  PEOPLE: 5,
   FACTS_PER_NIGHT: 6,
   /** Live facts one card holds; past it a new one must replace one. */
   FACTS_PER_PERSON: 10,
@@ -595,7 +594,7 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
     }
   };
   const waiting: { who: Known; unread: string[]; doubt: boolean; news: News[]; asks: News[]; rank: number }[] = [];
-  // DECISION 24: whoever is held first, those with a place at the start before the rest, by what each memory says now; the owner beside them.
+  // DECISION 24: whoever is held first, those with a place at the start before the rest, by what each memory says now; the owner beside the five.
   const hold = holding(store);
   const holds = hold ? holdsAt(store, night) : null;
   const carded = new Set(holds?.carded());
@@ -1188,7 +1187,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
     if (r.who !== "no") {
       // AN ENDING (decision 17), as the night read it. Unsaid, what the words tell of waits.
       const whom = { names: who.names, role: r.role?.is ?? null, owners };
-      // WHAT HELD THEM BY A GUESS, answered as a request: "yes" is seen to below, and a "no" settles what only read as one.
+      // WHAT HELD THEM BY A GUESS, answered as a request: "yes" is seen to below. Either settles what only read as one; what may tell of a death too holds until `ended` says.
       if (r.over !== null && heldByGuess(r.over)) {
         const held = r.over;
         const turn = new Map(night.turns.map((m) => [m.id, m]));
@@ -1196,7 +1195,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
           const x = typeof m["id"] === "string" ? m["id"].trim() : "";
           const t = turn.get(x);
           if (shown.told?.includes(x) !== true || held.at[x] === undefined || held.at[x] !== t?.hash) return [];
-          return m["unwanted"] === "yes" || (m["unwanted"] === "no" && maySayOf(wordsOf(t), who.name, whom) === "ask") ? [x] : [];
+          return (m["unwanted"] === "yes" || m["unwanted"] === "no") && maySayOf(wordsOf(t), who.name, whom) !== "loss" ? [x] : [];
         });
         if (done_.length > 0) {
           const at = Object.fromEntries(Object.entries(held.at).filter(([x]) => !done_.includes(x)));
