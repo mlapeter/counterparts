@@ -94,6 +94,8 @@ export interface MentionInput {
   day: number;
   /** Born linking only where the name is written as given (`Schemas#namePerson`). */
   exact?: boolean;
+  /** Born linked by no word, only by the writer naming the person. */
+  namedOnly?: boolean;
 }
 
 /** One person the writer named beside a memory (`Schemas#namePerson`). */
@@ -108,7 +110,7 @@ export interface NamePersonInput {
 export interface NamePersonOutcome {
   name: string;
   ok: boolean;
-  reason: BirthReason | "not-a-name" | "held-as-another-kind";
+  reason: BirthReason | "not-a-name" | "held-as-another-kind" | "removed-by-owner";
   /** The person's card; on a refusal, the card that stood in the way, when one did. */
   id: string | null;
   born: boolean;
@@ -116,6 +118,10 @@ export interface NamePersonOutcome {
   refiled: boolean;
   /** Links only where the name is written as given. */
   exact: boolean;
+  /** Linked by no word: only the memories that name the person in `people`. */
+  namedOnly: boolean;
+  /** The name of the card with a near name that the memory joined, or null. */
+  joined: string | null;
 }
 
 export interface BirthOutcome {

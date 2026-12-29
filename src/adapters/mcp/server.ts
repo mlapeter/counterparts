@@ -2479,7 +2479,7 @@ export class McpServer {
       ...this.sameDatedOf(deposit, dated, [], session),
       ...factsEcho(deposit, facts),
       ...tagsEcho(deposit, tags),
-      ...peopleEcho(deposit),
+      ...peopleEcho(deposit, people),
       ...this.settledOf(answered, args["how"] !== undefined),
       ...threadOf(deposit),
       ...holdsEcho(this.counterpart.store, deposit),

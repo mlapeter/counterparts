@@ -306,7 +306,7 @@ export function namedCards(cp: Counterpart, input: NamedCardsInput): string {
     const said = stripBoilerplate(input.text).text;
     const ownerRow = ownerCoreId(cp.store);
     const people = cp.schemas
-      .subjectsIn(said)
+      .subjectsIn(said, { typed: true })
       .flatMap((id) => {
         const e = cp.schemas.entity(id);
         // Their name, and not somebody else's or a word that looks like it ("Sam Vance", "will this work").

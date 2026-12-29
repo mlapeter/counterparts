@@ -1957,12 +1957,17 @@ function namePeople(cp: Counterpart, names: readonly string[] | undefined, memor
   if (names === undefined || names.length === 0 || cp.observer) return null;
   const out: DepositPerson[] = [];
   const seen = new Set<string>();
-  for (const raw of names.slice(0, SCHEMAS_TUNABLES.NAMED_PEOPLE_MAX)) {
+  for (const raw of names) {
     if (typeof raw !== "string" || raw.trim().length === 0 || seen.has(raw.trim().toLowerCase())) continue;
     seen.add(raw.trim().toLowerCase());
+    // Past the limit: not taken, and said.
+    if (seen.size > SCHEMAS_TUNABLES.NAMED_PEOPLE_MAX) {
+      out.push({ name: raw.trim(), ok: false, reason: "too-many-names", id: null, born: false, refiled: false });
+      continue;
+    }
     try {
       const r = cp.schemas.namePerson({ name: raw, memoryId, day });
-      out.push({ name: r.name, ok: r.ok, reason: r.reason, id: r.id, born: r.born, refiled: r.refiled });
+      out.push({ name: r.name, ok: r.ok, reason: r.reason, id: r.id, born: r.born, refiled: r.refiled, ...(r.namedOnly ? { namedOnly: true } : {}), ...(r.joined === null ? {} : { joined: r.joined }) });
     } catch (err) {
       out.push({ name: raw.trim(), ok: false, reason: errCode(err), id: null, born: false, refiled: false });
     }

@@ -379,11 +379,12 @@ export function tallyNames(texts: readonly TalliedText[], opts: TallyOptions): N
  */
 export function readsAsWord(texts: readonly Pick<TalliedText, "title" | "body">[], name: string, share: number): boolean {
   const anyCase = nameRegex(name, "iu");
+  const letters = name.toLowerCase();
   let holding = 0;
   let otherCase = 0;
   for (const t of texts) {
     const text = t.title === null || t.title.length === 0 ? t.body : `${t.title}\n${t.body}`;
-    if (!anyCase.test(text)) continue;
+    if (!text.toLowerCase().includes(letters) || !anyCase.test(text)) continue;
     holding += 1;
     if (writesOtherCase(text, name)) otherCase += 1;
   }

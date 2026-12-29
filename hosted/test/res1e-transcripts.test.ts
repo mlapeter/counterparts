@@ -675,12 +675,12 @@ describe("RES1e: every host's tool list unchanged", () => {
     r.model.push(() => ({ text: "Noted." }));
     await post(r, "/resident/reel/turn", { k, text: "A kept line." });
     assert.ok(toolNames(r.model.requests.at(-1)!).includes("forget_conversation"), "the diary's tools were built");
-    assert.equal(sha(toolDefinitions("claude-ai")), "04220d4b9fe4f4c7"); // 2026-12-26: occurredOn says to send an update's own, remember and session_end alone (was 62fbe060b59bbdba)
-    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 30860); // #1160: +62 B, `onRequest` on a set-down line, both doors, nothing else (was 30798)
-    assert.equal(sha(toolDefinitions("claude-code")), "3cd62607bfe3e910"); // 2026-12-26: recall's time claim says a time still to come hides no topic, nothing else (was f648b4ba21f28390)
-    assert.equal(sha(toolDefinitions("claude-desktop")), "322e56038195ecc0"); // 2026-12-26: recall's time claim says a time still to come hides no topic, nothing else (was f1b63e3fb06a3b96)
-    assert.equal(sha(toolDefinitions("codex")), "3cd62607bfe3e910"); // 2026-12-26: recall's time claim says a time still to come hides no topic, nothing else (was f648b4ba21f28390)
-    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "c4b7b4dcf2d3f41d"); // 2026-12-26: occurredOn says to send an update's own, remember and session_end alone (was 99fa6b20c1bbb43d)
+    assert.equal(sha(toolDefinitions("claude-ai")), "ef5506c7daabda8a"); // #1201: `people` on remember and a session_end entry, nothing else (was 04220d4b9fe4f4c7)
+    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 31140); // #1201: +280 B, `people` on remember and a session_end entry (was 30860)
+    assert.equal(sha(toolDefinitions("claude-code")), "835d3d2ec79f9875"); // #1201: `people` on remember and a session_end entry, nothing else (was 3cd62607bfe3e910)
+    assert.equal(sha(toolDefinitions("claude-desktop")), "500d7fd65a3f9be7"); // #1201: `people` on remember and a session_end entry, nothing else (was 322e56038195ecc0)
+    assert.equal(sha(toolDefinitions("codex")), "835d3d2ec79f9875"); // #1201: `people` on remember and a session_end entry, nothing else (was 3cd62607bfe3e910)
+    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "29d4a093837fde8f"); // #1201: `people` on remember and a session_end entry, nothing else (was c4b7b4dcf2d3f41d)
     // /mcp's tool list for an account is served from the same definitions: unsigned, it answers 401 as ever.
     const mcp = await fetch(`${r.base}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
     assert.equal(mcp.status, 401);

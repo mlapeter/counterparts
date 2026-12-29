@@ -587,6 +587,10 @@ export interface DepositPerson {
   readonly id: string | null;
   readonly born: boolean;
   readonly refiled: boolean;
+  /** Linked by no word: only the memories that name the person. */
+  readonly namedOnly?: true;
+  /** The card with a near name that the memory joined. */
+  readonly joined?: string;
 }
 
 /** What a deposit recorded of its tags (v14, lane B), and where they came from. */

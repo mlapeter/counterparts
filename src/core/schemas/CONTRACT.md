@@ -150,10 +150,10 @@ name/alias resolution; birth and death telemetry.
    and a session form beliefs (`addBelief`), and a current state still has none. Found as a gap on 2026-09-04: the pressure
    accumulator had no live caller, and the running store held zero pressure, zero
    `superseded_by` and zero `revision.pressure` events for its whole life.
-2. **[M] Birth requires the name to occur in the source as a whole name**, by the same
+2. **[M] A birth from a text requires the name to occur in it as a whole name**, by the same
    whole-word function preselection uses — a schema whose name the source never said is a
    hallucinated entity.
-3. **[M] At most one birth per chunk, counted by the engine.** A span that appears to
+3. **[M] At most one birth per chunk of text, counted by the engine** (a person the writer names beside a memory is not read from a text: below). A span that appears to
    introduce five new entities is far more likely to be one confused chunk than five
    discoveries. **Since 2026-10-11 (Group 3 part D) the one live birth door is the night's
    name tally** (`Schemas#birthsFromNames` over `names.ts#tallyNames`, run by sleep's
@@ -170,7 +170,8 @@ name/alias resolution; birth and death telemetry.
    `people` on `remember` and a `session_end` entry; lightly held): its word stands in for
    the tally's bar and for guarantee 2 (the memory is linked by the ask, not by its words),
    at most `NAMED_PEOPLE_MAX` (5) names a memory; never a second self, no secret, one card
-   a name and no near twin still judge it. NOTES, "The writer names a person".
+   a name, a card the owner removed and a word that is nobody still judge it, and a near
+   name joins the card that holds it. NOTES, "The writer names a person".
    **Since 2026-10-21 (wave 2 lane B) a second door, for TOPICS** (`Schemas#birthsFromTags`,
    in the same `births` phase): a tag (through its merges) on memories weighing
    `TOPIC_MIN_MEMORIES` (5; each used awake counts `TOPIC_USED_WEIGHT` more, each felt

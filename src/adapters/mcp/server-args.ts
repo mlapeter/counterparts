@@ -740,19 +740,28 @@ export function readTags(rec: Record<string, unknown>): TagsRead {
   return kept.length === 0 ? { dropped: [...dropped] } : { sent: [...kept], dropped: [...dropped] };
 }
 
-/** The people the writer named beside a memory (`PEOPLE_FIELD`), loose first: a string is read as its comma-separated parts, anything else that is not text is left out. Absent: none. */
+/** The people the writer named beside a memory (`PEOPLE_FIELD`), loose first: a string is read as its comma-separated parts, anything else that is not text is left out. Absent, empty or "none": none. */
 export function readPeople(rec: Record<string, unknown>): string[] | undefined {
   const raw = rec[PEOPLE_FIELD];
   const items: unknown[] = typeof raw === "string" ? raw.split(",") : Array.isArray(raw) ? raw : [];
-  const names = items.filter((x): x is string => typeof x === "string").map((x) => x.trim()).filter((x) => x.length > 0);
+  const names = items.filter((x): x is string => typeof x === "string").map((x) => x.trim()).filter((x) => x.length > 0 && x.toLowerCase() !== NONE_WORD);
   return names.length === 0 ? undefined : names;
 }
 
-/** What became of each person named: said only when one got a record, was re-filed, or was refused. */
-export function peopleEcho(deposit: DepositResult): Record<string, unknown> {
-  const said = (deposit.people ?? []).filter((p) => p.born || p.refiled || !p.ok);
+/** What became of each person named: said only when one got a record, was re-filed, joined a near name, or was refused; and when the memory was not stored, that nobody was named. */
+export function peopleEcho(deposit: DepositResult, sent: readonly string[] | undefined): Record<string, unknown> {
+  if (!deposit.deposited) return sent === undefined ? {} : { [PEOPLE_FIELD]: { named: false, reason: "memory-not-stored" } };
+  const said = (deposit.people ?? []).filter((p) => p.born || p.refiled || !p.ok || p.joined !== undefined);
   if (said.length === 0) return {};
-  return { [PEOPLE_FIELD]: said.map((p) => ({ name: p.name, ...(p.ok ? { record: p.born ? "new" : "now a person" } : { refused: p.reason }) })) };
+  return {
+    [PEOPLE_FIELD]: said.map((p) => ({
+      name: p.name,
+      ...(!p.ok ? { refused: p.reason } : p.born ? { record: "new" } : p.refiled ? { record: "now a person" } : {}),
+      ...(p.joined === undefined ? {} : { joined: p.joined }),
+      // Born of a word the store says too often to be one person's: only a memory that names them here is theirs.
+      ...(p.born && p.namedOnly === true ? { linked: "only where named here" } : {}),
+    })),
+  };
 }
 
 /** The tags' half of a deposit's answer (v14, lane B): what was recorded — after a revision's carry-over — and what was dropped. Nothing when nothing was sent, dropped or carried. */
