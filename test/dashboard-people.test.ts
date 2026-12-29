@@ -1,0 +1,237 @@
+/**
+ * The people tab (2026-12-29): `/api/people`, through the dashboard's real
+ * HTTP door, and the page's own words.
+ *
+ * What this file proves:
+ *   1. A store with cards answers each one as `readPersonCard` shows it: the
+ *      owner first, then people, then AIs; the line on top; who-they-are first;
+ *      notes and best memories by id. A hidden person, a deleted fact and a
+ *      fact whose source was corrected are nowhere in the reply.
+ *   2. Asking changes nothing: the data dir is byte-identical afterwards.
+ *   3. Cards switched off, and on with nobody yet, are both an empty list that
+ *      says which, and the page has one plain line for each.
+ *   4. A person's subject page links to their card, and only when one shows.
+ *   5. The hosted host neither serves the view nor shows the tab.
+ *
+ * Hermetic: every store is a fresh temp dir, removed after. Invented people.
+ */
+import { afterEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+
+import { Dashboard } from "../src/adapters/dashboard/index.js";
+import { HOSTED_HOST, HOSTED_VIEWS, LOCAL_HOST, viewReply } from "../src/adapters/dashboard/web/respond.js";
+import { startDashboard } from "../src/adapters/dashboard/web/server.js";
+import type { PeopleView, SubjectPage } from "../src/adapters/dashboard/web/views.js";
+import { OWNER_CARD_ID, PERSON_CARD_PREFIX, setCardsWriting } from "../src/core/person-card.js";
+import { CardWorld } from "./person-cards-fixture.js";
+
+const WEB = new URL("../src/adapters/dashboard/web/", import.meta.url).pathname;
+
+let worlds: CardWorld[] = [];
+afterEach(() => {
+  for (const w of worlds) w.done();
+  worlds = [];
+});
+
+function world(): CardWorld {
+  const w = new CardWorld();
+  worlds.push(w);
+  return w;
+}
+
+/** A closed copy to serve, so nothing but the dashboard has the store open. */
+function served(w: CardWorld): CardWorld {
+  const copy = w.copy();
+  worlds.push(copy);
+  return copy;
+}
+
+function snapshot(dir: string): Map<string, string> {
+  const out = new Map<string, string>();
+  const walk = (d: string): void => {
+    for (const name of readdirSync(d)) {
+      const p = join(d, name);
+      if (statSync(p).isDirectory()) walk(p);
+      // SQLite's `-shm` is its readers' shared lock table, rewritten by any open; the database and its log are what hold data.
+      else if (!name.endsWith("-shm")) out.set(p, createHash("sha256").update(readFileSync(p)).digest("hex"));
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+describe("/api/people over the wire", () => {
+  test("each card as it is shown, nobody hidden, nothing corrected or deleted, and nothing written", async () => {
+    const w = world();
+    setCardsWriting(w.c.store, "on");
+    w.card(OWNER_CARD_ID, { facts: ["Grows quinces behind the shed."] });
+    const anselm = w.person("Anselm");
+    const made = w.card(anselm, {
+      role: "friend",
+      facts: ["Keeps bees.", { text: "Anselm is the neighbour with the red van.", who: true, saidBy: "owner" }, "Collects brass kettles.", "Sings bass in the choir."],
+      best: ["The night the hives swarmed"],
+    });
+    // One fact deleted, one whose source was reworded since the night read it.
+    w.c.store.appendRemovalRecord({ memoryId: made.facts[2] as string, stage: "held", actor: "owner", reason: "t" });
+    w.c.store.revise(made.sources[3] as string, { body: "Anselm gave up the choir in spring.", reason: "reworded" });
+    // Hidden by command: no card at all.
+    const birgit = w.person("Birgit");
+    w.card(birgit, { facts: ["Mends accordions in the cellar."] });
+    w.c.store.setMeta("person.out", JSON.stringify({ [birgit]: { by: "command", at: 1 } }));
+    const pell = w.person("Pell");
+    w.card(pell, { who: "ai", facts: ["Answers in rhyme when asked nicely."] });
+    // A night read that Zenobia has died: the line on top.
+    const zenobia = w.person("Zenobia");
+    const z = w.card(zenobia, { facts: ["Taught the owner to whittle."] });
+    const rec = JSON.parse(w.c.store.getMeta(`${PERSON_CARD_PREFIX}${zenobia}`) as string) as Record<string, unknown>;
+    const told = z.sources[0] as string;
+    w.c.store.setMeta(`${PERSON_CARD_PREFIX}${zenobia}`, JSON.stringify({ ...rec, over: { how: "died", sure: true, at: { [told]: w.c.store.row(told)?.content_hash } } }));
+    // Told of Anselm since the night last looked.
+    Bun.sleepSync(5);
+    const note = w.memory("Anselm lent out his ladder again.", { title: "Anselm's ladder" });
+    w.c.store.linkSubjects([{ memoryId: note, subjectId: anselm }], "write");
+
+    const copy = served(w);
+    const before = snapshot(copy.store);
+    const running = await startDashboard({ dir: copy.store, port: 0 });
+    let raw = "";
+    let subjectOf: (id: string) => Promise<SubjectPage>;
+    try {
+      const res = await fetch(`${running.url}/api/people`);
+      expect(res.status).toBe(200);
+      raw = await res.text();
+      // Asked twice: the kept body is the same answer.
+      expect(await (await fetch(`${running.url}/api/people`)).text()).toBe(raw);
+      subjectOf = async (id) => (await (await fetch(`${running.url}/api/subject?id=${encodeURIComponent(id)}`)).json()) as SubjectPage;
+      expect(await subjectOf(anselm)).toMatchObject({ found: true, personCard: anselm });
+      expect(await subjectOf(birgit)).toMatchObject({ found: true, personCard: null });
+      // The page and its module are served.
+      expect(await (await fetch(`${running.url}/`)).text()).toContain('id="tab-people"');
+      expect((await fetch(`${running.url}/pages/people/index.js`)).status).toBe(200);
+      expect((await fetch(`${running.url}/pages/people/people.css`)).status).toBe(200);
+    } finally {
+      await running.stop();
+    }
+    expect(snapshot(copy.store)).toEqual(before);
+
+    const d = JSON.parse(raw) as PeopleView;
+    expect(d.writing).toBe("on");
+    expect(d.people.map((p) => [p.name, p.kind, p.owner])).toEqual([
+      ["You", "person", true],
+      ["Anselm", "person", false],
+      ["Zenobia", "person", false],
+      ["Pell", "ai", false],
+    ]);
+    const a = d.people[1] as PeopleView["people"][number];
+    expect(a).toMatchObject({ id: anselm, relation: "friend", top: null, subject: anselm });
+    expect(a.facts.map((f) => [f.text, f.who, f.saidBy])).toEqual([
+      ["Anselm is the neighbour with the red van.", true, "owner"],
+      ["Keeps bees.", false, null],
+    ]);
+    expect(a.facts.map((f) => f.id)).toEqual([made.facts[1] as string, made.facts[0] as string]);
+    expect(a.facts[0]?.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(a.notes).toEqual([{ id: note, text: "Anselm lent out his ladder again.", date: a.notes[0]?.date ?? null }]);
+    expect(a.best).toEqual([{ id: made.best[0] as string, title: "The night the hives swarmed" }]);
+    expect(d.people[0]).toMatchObject({ id: OWNER_CARD_ID, relation: null, facts: [{ text: "Grows quinces behind the shed." }] });
+    expect(d.people[2]).toMatchObject({ top: "Has died." });
+    // Nowhere in the reply: the hidden person, the deleted fact, the fact whose source changed.
+    for (const gone of ["Birgit", birgit, "accordions", "brass kettles", made.facts[2] as string, "choir", made.facts[3] as string]) expect(raw).not.toContain(gone);
+  });
+
+  test("switched off, and on with nobody yet: an empty list that says which", async () => {
+    const w = world();
+    w.memory("The gate squeaks.");
+    const off = served(w);
+    const running = await startDashboard({ dir: off.store, port: 0 });
+    try {
+      expect(await (await fetch(`${running.url}/api/people`)).json()).toEqual({ writing: "off", people: [] });
+    } finally {
+      await running.stop();
+    }
+    setCardsWriting(w.c.store, "on");
+    // Judged nobody with a card: a record and no card.
+    w.c.store.setMeta(`${PERSON_CARD_PREFIX}${w.person("Corwin")}`, JSON.stringify({ who: "no", role: null, facts: [], best: [], read: [], checkedAt: 1 }));
+    const on = served(w);
+    const again = await startDashboard({ dir: on.store, port: 0 });
+    try {
+      expect(await (await fetch(`${again.url}/api/people`)).json()).toEqual({ writing: "on", people: [] });
+    } finally {
+      await again.stop();
+    }
+  });
+
+  test("off keeps the cards already written", () => {
+    const w = world();
+    w.card(w.person("Odalys"), { facts: ["Keeps bees."] });
+    const copy = served(w);
+    const d = Dashboard.open({ dir: copy.store });
+    try {
+      const reply = viewReply(new URL("http://x.invalid/api/people"), d.source, LOCAL_HOST);
+      expect(JSON.parse(reply?.body ?? "{}")).toMatchObject({ writing: "off", people: [{ name: "Odalys" }] });
+    } finally {
+      d.close();
+    }
+  });
+});
+
+describe("hosted leaves people out", () => {
+  test("the view does not answer there, and the tab is not one it shows", () => {
+    expect(HOSTED_VIEWS.has("/api/people")).toBe(false);
+    const w = world();
+    w.card(w.person("Odalys"), { facts: ["Keeps bees."] });
+    const copy = served(w);
+    const d = Dashboard.open({ dir: copy.store });
+    try {
+      expect(viewReply(new URL("http://x.invalid/api/people"), d.source, HOSTED_HOST)).toBeNull();
+      expect(viewReply(new URL("http://x.invalid/api/people"), d.source, LOCAL_HOST)?.status).toBe(200);
+    } finally {
+      d.close();
+    }
+    const hosted = /hosted: \{[\s\S]*?tabs: (\[[^\]]*\])/u.exec(readFileSync(join(WEB, "shared/host.js"), "utf8"));
+    expect(hosted).not.toBeNull();
+    expect(JSON.parse(hosted?.[1] ?? "[]")).not.toContain("people");
+    // And the local nav has it, after subjects.
+    expect(readFileSync(join(WEB, "shell/pages.js"), "utf8")).toContain("subjects, people, self");
+  });
+});
+
+describe("the page's words", () => {
+  test("one plain line for each absence; every line on a card opens its memory", async () => {
+    const page = (await import(join(WEB, "pages/people/index.js"))) as {
+      noteHtml: (d: PeopleView) => string;
+      cardHtml: (p: PeopleView["people"][number]) => string;
+      lede: (d: PeopleView) => string;
+    };
+    const off = page.noteHtml({ writing: "off", people: [] });
+    expect(off).toContain("switched off");
+    expect(off).toContain('class="empty"');
+    const none = page.noteHtml({ writing: "on", people: [] });
+    expect(none).toContain("nobody has a card yet");
+    for (const words of [off, none]) expect(words).not.toMatch(/schema|meta|observer|store|dream\.cards/u);
+    const p: PeopleView["people"][number] = {
+      id: "sch_1",
+      name: "Odalys <b>",
+      owner: false,
+      kind: "person",
+      relation: "former-partner",
+      top: "You may have parted ways.",
+      subject: "sch_1",
+      facts: [{ id: "mem_f", text: "Keeps bees.", saidBy: "owner", date: "2025-03-02", who: true }],
+      notes: [{ id: "mem_n", text: "Rang on Tuesday.", date: null }],
+      best: [{ id: "mem_b", title: "The long table" }],
+    };
+    const html = page.cardHtml(p);
+    for (const id of ["mem_f", "mem_n", "mem_b"]) expect(html).toContain(`data-do="open-memory" data-id="${id}"`);
+    expect(html).toContain("Odalys &lt;b&gt;");
+    expect(html).toContain("former partner");
+    expect(html).toContain("You may have parted ways.");
+    expect(html).toContain("you said · Mar 2nd, 2025");
+    expect(html).toContain('href="#subjects/sch_1"');
+    expect(html).not.toContain("onclick");
+    expect(page.noteHtml({ writing: "off", people: [p] })).toContain("no longer added to");
+    expect(page.noteHtml({ writing: "on", people: [p] })).toBe("");
+    expect(page.lede({ writing: "on", people: [p] })).toContain("1 card");
+  });
+});
