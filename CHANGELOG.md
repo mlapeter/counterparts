@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.4.14 — 2026-12-28
+
+A small release, mostly for person cards: short notes on the people you talk about. They're still an experiment, and off unless you switch them on. If you don't use them, you'll notice little.
+
+**To update:** npm: `npm install -g counterparts@latest` (or `bun add -g counterparts@latest`). Plugin or sidebar: in Claude Code, `/plugin` → Marketplaces → counterparts → **Update marketplace**. Then quit every open Claude Code session, and the dashboard and Claude Desktop if you use them, and start them again. You don't need to run `counterparts connect`.
+
+No store-format change, and nothing you've saved is rewritten.
+
+**To go back:** `counterparts disconnect`, install 0.4.13, `counterparts connect`. If you switched person cards on, first run `counterparts person-cards-show off`: 0.4.13 doesn't know whom a night here has judged you may have lost, and could show their ordinary card when you name them.
+
+**Person cards**
+
+- **Person cards at the start of a chat wait for a night to catch up** (still an experiment, off by
+  default). With `counterparts person-cards-show named-and-start`, someone you've told of since a
+  night last read about them isn't at the start of a chat until a night has.
+  After switching it on, someone appears once a night has read their newest and most strongly felt memories,
+  usually the first night; the rest isn't waited for. Anyone who may have died, whom you may have parted
+  from, or whom you asked not to be reminded of stays out of sight until a night has judged it.
+- **One thing told in confidence no longer hides a person's whole card for good.** Once a night has looked at it, it's left out,
+  with any fact that would give it away, and the rest shows, named or at the start of a chat. If it may be
+  a death or a parting, the card still waits for a night.
+- **When you've said something new about someone, their card steps aside until that night's dream has read it.**
+  Until then your AI sees only a note that there's something newer to look up. "My cousin" counts for every cousin with a card.
+- **Known limit:** on a day when many people have news, someone may stay off the start of a chat for longer than one night.
+- **Known limit:** words like "child" are read broadly, so "the child process exited" can keep your child's card out of
+  sight until the next night. It hides too much, and shows nothing it shouldn't.
+
+**Everything else**
+
+- **Deleting a memory that asks for something to be kept quiet names it by its id, not its title,** in a
+  few more wordings ("she hates people knowing").
+- **A missing detail isn't read as a secret any more.** "Exact day not told", "which one, I was not told" and
+  "she didn't say where" made person cards treat the memory as told in confidence. "Mum was not told" and "don't tell" still do.
+- **`uninstall` and `rollback` no longer call every open chat "a Claude Code session".** A chat in OpenCode or another app
+  is named as an open chat. `install --no-connect` says its printed steps are for Claude Code, and what to add elsewhere.
+
 ## 0.4.13 — 2026-12-28
 
 Worth updating for. Deleting a memory now deletes exact copies of it too, one part of the start of a chat is more careful with something you asked to keep from someone, recall is better with questions about time ("What do I have to do by Friday?"), and VS Code and other local apps start a chat with your memory.
