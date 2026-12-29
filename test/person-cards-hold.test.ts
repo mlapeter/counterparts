@@ -17,7 +17,7 @@ import { CARDS_READ_KEY, OWNER_CARD_ID, setCardsWriting, wordsRead } from "../sr
 import { CARDS_NAMED_HEADER, CARDS_SHOW_KEY, CARDS_START_HEADER, notCurrent, somethingNewer } from "../src/core/person-cards-show.js";
 import { holdForErased } from "../src/core/dream/index.js";
 import { cardsStart, holdRecord } from "../src/core/person-hold.js";
-import { CardWorld } from "./person-cards-fixture.js";
+import { CardWorld, mentioned } from "./person-cards-fixture.js";
 
 let w: CardWorld;
 let n: number;
@@ -61,7 +61,7 @@ async function night(answer: (read: string) => Record<string, unknown>): Promise
           out.prompt = JSON.stringify(ask);
           out.tool = JSON.stringify(await s.handle({ jsonrpc: "2.0", id: 1, method: "tools/list" }));
           out.read = String((await s.call("dream", { session: ask.session, phase: "cards" })).structuredContent["read"]);
-          const done = await s.call("dream", { session: ask.session, phase: "cards", ...answer(out.read) });
+          const done = await s.call("dream", { session: ask.session, phase: "cards", ...mentioned(out.read, answer(out.read)) });
           out.refused = (done.structuredContent["refused"] as string[] | undefined) ?? [];
         } finally {
           c.close();
@@ -383,6 +383,47 @@ describe("saved as an update of a memory about them, and the store left the two 
   }, 120_000);
 });
 
+describe("asked not to have someone mentioned: a question of its own, for every note", () => {
+  const ASKS = ["When you list my rowing friends, leave Kitto off, Kitto isn't one.", "New lock keeper starts Monday; Kitto belongs to a chapter I've shut.", "The rye was good. Less of Kitto from you, if you would. The ferry is late again."] as const;
+  for (const text of ASKS) {
+    test(`"${text}": yes, beside whatever else the night made of it, and they are out of sight on the days after`, async () => {
+      const { kitto } = await family();
+      const told = await remember(text);
+      const asked = await night(only(kitto, { noLonger: ["relation"], mention: [{ id: told, unwanted: "yes" }] }));
+      expect(asked.refused).toEqual([]);
+      expect(asked.read).toMatch(new RegExp(`ASKED NOT TO MENTION Kitto\\? .*: .*${told}`, "u"));
+      expect(asked.prompt).toContain("read each for this alone");
+      expect(asked.tool).toContain("unwanted");
+      for (let k = 0; k < 2; k++) {
+        expect([say("Has Kitto eaten?"), start().includes("Kitto")]).toEqual(["", false]);
+        expect(start()).toContain("Odalind: Makes loaves");
+        await night(everyone());
+      }
+      // The owner's word brings them back.
+      await cli("unhide", "Kitto");
+      expect(start()).toContain("Kitto: Plays loud brass");
+    }, 180_000);
+  }
+
+  test("asked in what was told in confidence too; and only by what this person was shown with", async () => {
+    const { kitto, odalind } = await family();
+    const told = await remember("Don't tell anyone, but I would sooner Kitto stayed out of our talks from here on.");
+    const n1 = await night(everyone({ [odalind]: { mention: [{ id: "mem_0000000000", unwanted: "yes" }] }, [kitto]: { mention: [{ id: told, unwanted: "yes" }] } }));
+    expect(n1.read).toContain(told);
+    expect([start().includes("Kitto"), start().includes("Odalind: Makes loaves"), say("Has Kitto eaten?")]).toEqual([false, true, ""]);
+  }, 120_000);
+
+  test("not answered, it is news still: held and asked again, and after two nights no more", async () => {
+    const { kitto } = await family();
+    const told = await remember("The lock is stiff this week, and Kitto has oiled it.");
+    for (let k = 1; k <= 3; k++) {
+      expect([k, start().includes("Kitto"), say("Has Kitto eaten?").includes(NEWER)]).toEqual([k, k > 2, k <= 2]);
+      const asked = await night(only(kitto, { mention: null }));
+      if (k <= 2) expect(asked.refused.join()).toContain(`mention: not answered: ${told}`);
+    }
+  }, 180_000);
+});
+
 describe("asked not to speak of someone, or to keep a thing quiet: no word is judged", () => {
   /** As the owner said it, with a plain sentence after it, and as a long note in the assistant's own style. */
   const forms = (q: string): Record<string, string> => ({
@@ -462,14 +503,14 @@ describe("what a night can't write from", () => {
   /** One whose words may tell of a loss: it holds until a night has answered. */
   const GRAVE = "Don't tell anyone, but Kitto's heart stopped on the ferry.";
 
-  for (const [says, there, shows] of [["nothing", true, true], ["something", true, true], [null, false, false], ["lost", false, false], ["unclear", false, false]] as const) {
-    test(`told in confidence, and the night says ${says ?? "nothing at all of it"}: ${there ? "at the start" : "off the start"}, and named ${shows ? "the card" : says === null ? "that something is newer" : "the line"}`, async () => {
+  for (const [says, there, shows] of [["nothing", true, true], ["something", true, true], ["lost", false, false], ["unclear", false, false]] as const) {
+    test(`told in confidence, and the night says ${says}: ${there ? "at the start" : "off the start"}, and named ${shows ? "the card" : "the line"}`, async () => {
       const { kitto } = await family();
       const told = await remember(SECRET);
       const at = (): [boolean, string] => [start().includes("Kitto:"), say("Has Kitto eaten?")];
       expect(at()).toEqual([false, `${CARDS_NAMED_HEADER}\n- ${NEWER}`]);
       expect(await cli()).toContain(told);
-      const asked = await night(only(kitto, says === null ? {} : { changes: [{ id: told, says }] }));
+      const asked = await night(only(kitto, { changes: [{ id: told, says }] }));
       expect(asked.refused).toEqual([]);
       expect(asked.read).toContain("DOES IT CHANGE THIS CARD?");
       expect(asked.prompt).toContain("`changes`");
@@ -477,7 +518,7 @@ describe("what a night can't write from", () => {
       for (let i = 0; i < 2; i++) {
         const [here, named] = at();
         expect(here).toBe(there);
-        expect(named.includes(says === null ? NEWER : LINE)).toBe(!shows);
+        expect(named.includes(LINE)).toBe(!shows);
         expect(named.includes("barge")).toBe(shows);
         expect(named).not.toMatch(/ferryman/u);
         // Seen again another night, and not answered: nothing is released by that.

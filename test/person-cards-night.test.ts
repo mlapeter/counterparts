@@ -22,6 +22,7 @@ import type { Seat, SeatAct, SeatAsk } from "../src/core/counterpart.js";
 import { CARDS_TUNABLES } from "../src/core/dream/index.js";
 import { OWNER_CARD_ID, cardRecord, cardsWriting, isCardFact, quietPeople, readPersonCard, setCardsWriting } from "../src/core/person-card.js";
 import type { PersonCard } from "../src/core/person-card.js";
+import { mentioned } from "./person-cards-fixture.js";
 
 const SCOPE = "/proj/canal";
 const DAY_MS = 86_400_000;
@@ -114,7 +115,7 @@ async function night(answer: ((read: string) => Record<string, unknown>) | null,
         await others[ask.act]?.(call, ask);
         if (ask.act === "cards" && answer !== null) {
           out.read = String((await call("dream", { phase: "cards" }))["read"]);
-          const done = await call("dream", { phase: "cards", ...answer(out.read) });
+          const done = await call("dream", { phase: "cards", ...mentioned(out.read, answer(out.read)) });
           out.refused = (done["refused"] as string[] | undefined) ?? [];
         }
       } finally {

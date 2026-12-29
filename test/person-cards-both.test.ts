@@ -43,7 +43,7 @@ test("remembered, written by the night, shown at the start and when named; a con
           await s.call("dream", {
             session: ask.session,
             phase: "cards",
-            people: [{ id: odalys, kind: "person", relation: "partner", relationFrom: [clocks], facts: [{ text: "Mends clocks.", from: [clocks] }, { text: "Raised aboard a barge.", from: [boat] }], best: [boat] }],
+            people: [{ id: odalys, kind: "person", relation: "partner", relationFrom: [clocks], facts: [{ text: "Mends clocks.", from: [clocks] }, { text: "Raised aboard a barge.", from: [boat] }], best: [boat], mention: [clocks, boat].map((id) => ({ id, unwanted: "no" })) }],
           });
         } finally {
           c.close();

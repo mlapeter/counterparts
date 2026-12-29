@@ -43,6 +43,8 @@ export const CARDS_START_KEY = "people.cards.start";
 export const HOLD_LIMITS = {
   /** A longer memory isn't offered to be written from: the night is only asked whether it changes anything. */
   READ_CHARS: 4_000,
+  /** Shown to this many nights and never answered for, what tells of no loss holds nobody any more. */
+  ASKED: 2,
   /** What a night is asked that of, in characters, everyone together; one longer waits for the owner. */
   ASK_CHARS: 8_000,
   /** Memories kept as maybe meaning someone, the newest. */
@@ -72,6 +74,8 @@ export interface HoldRecord {
   readonly maybe: readonly string[];
   /** Of what was told before the switch, what holds them until it is read (`Holds.keys`), as a night chose it; none before one has. */
   readonly keys?: readonly string[];
+  /** Shown to a night, as it read then, and not answered for: how many nights. */
+  readonly asked?: Readonly<Record<string, { readonly hash: string; readonly nights: number }>>;
 }
 
 const record = (v: unknown): Record<string, never> => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, never>) : {});
@@ -81,7 +85,7 @@ export function holdRecord(store: Pick<Store, "getMeta">, id: string): HoldRecor
     const v = record(JSON.parse(store.getMeta(`${HOLD_PREFIX}${id}`) ?? "null"));
     const maybe = v["maybe"] as unknown;
     const keys = v["keys"] as unknown;
-    return { read: record(v["read"]), says: record(v["says"]), maybe: Array.isArray(maybe) ? maybe.filter((x): x is string => typeof x === "string") : [], ...(Array.isArray(keys) ? { keys: keys.filter((x): x is string => typeof x === "string") } : {}) };
+    return { read: record(v["read"]), says: record(v["says"]), maybe: Array.isArray(maybe) ? maybe.filter((x): x is string => typeof x === "string") : [], ...(v["asked"] === undefined ? {} : { asked: record(v["asked"]) }), ...(Array.isArray(keys) ? { keys: keys.filter((x): x is string => typeof x === "string") } : {}) };
   } catch {
     return { read: {}, says: {}, maybe: [] };
   }
@@ -253,6 +257,9 @@ export class Holds {
       const secret = confided && said === null && !mayBeLoss(row);
       if (secret && !secrets) return;
       const plain = linked && said === null && !confided && this.readable(row, id, person, names);
+      // Nights were shown it and none answered: what may be a loss and can't be read out to one waits still, any other has waited enough.
+      const asked = rec.asked?.[mid];
+      if (said === null && asked?.hash === row.content_hash && asked.nights >= HOLD_LIMITS.ASKED && (plain || !mayBeLoss(row))) return;
       out.set(mid, { id: mid, row, plain, said, secret });
     };
     const linked = store.memoriesNamingAs(id);

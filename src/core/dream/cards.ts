@@ -489,7 +489,7 @@ function forgetErased(store: Store, also: string | null = null): void {
   for (const [key] of store.metaWithPrefix(HOLD_PREFIX)) {
     const id = key.slice(HOLD_PREFIX.length);
     const h = holdRecord(store, id);
-    if ([...Object.keys(h.read), ...Object.keys(h.says), ...h.maybe].some(erased)) saveHold(store, id, { read: cut(h.read), says: cut(h.says), maybe: h.maybe.filter((x) => !erased(x)) });
+    if ([...Object.keys(h.read), ...Object.keys(h.says), ...Object.keys(h.asked ?? {}), ...h.maybe].some(erased)) saveHold(store, id, { read: cut(h.read), says: cut(h.says), ...(h.asked === undefined ? {} : { asked: cut(h.asked) }), maybe: h.maybe.filter((x) => !erased(x)) });
   }
   store.updateMeta(CARDS_ASK_KEY, (v) => {
     if (v === undefined || v === null) return null;
@@ -906,6 +906,11 @@ function tellsOf(store: Store, person: string): string[] {
   return Object.keys(over.at).sort((a, b) => at(b) - at(a) || (a < b ? -1 : 1)).slice(0, CARDS_TUNABLES.ENDING_TELLS);
 }
 
+/** Which of what someone is shown with is asked about on its own: does it ask that they not be mentioned? Not my own guess, nor on the owner's card. */
+function mentionAsked(store: Store, person: string, p: Pick<AskPerson, "shown" | "asks">): string[] {
+  return person === OWNER_CARD_ID ? [] : [...p.shown, ...Object.keys(p.asks ?? {})].filter((x) => (store.row(x)?.body ?? "") !== "" && store.row(x)?.said_by !== "inferred");
+}
+
 function renderCards(ctx: CardsContext, b: CardsBundle, night: Night, beside: Beside): string {
   if (b.people.length === 0) return "Nobody to write about tonight.";
   const { store } = ctx;
@@ -966,6 +971,9 @@ function renderCards(ctx: CardsContext, b: CardsBundle, night: Night, beside: Be
       const asks = night.requests.covering([row], p.id, 0);
       lines.push(`${p.best.includes(id) ? "*" : "-"} ${id} | ${row.learned_on ?? "no date"} | ${saidWords(saidByOf(row.said_by), owner)}${row.title === null ? "" : ` | ${flat(row.title)}`} | ${flat(row.body)}${asks.length === 0 ? "" : ` | MAY BE WHAT ${asks.join(", ")} MEANS`}`);
     }
+    // ASKED OF EACH, on its own: read for facts, a note that also says "don't name him any more" is taken for its other half.
+    const mention = mentionAsked(store, p.id, p);
+    if (mention.length > 0) lines.push(`ASKED NOT TO MENTION ${flat(p.name)}? For each of these, whatever else it says, does ${owner} ask not to hear about ${flat(p.name)}, or not to have them mentioned? Answer every one in this person's \`mention\`: ${mention.join(", ")}`);
     lines.push("");
   }
   return lines.join("\n").trimEnd();
@@ -1123,6 +1131,8 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
   const done = new Set<string>();
   /** What it answered for, per person: what it read, and what it said of the rest, with what was said before (decision 24). */
   const held24: Record<string, { read: Record<string, string>; says: Record<string, Answered>; was: Record<string, Answered | null> }> = {};
+  /** What only the night's own limit left: shown again tomorrow, and still news. */
+  const more24 = new Set<string>();
   const secret = new Set(told);
   /** Left out of sight tonight. */
   const out: string[] = [];
@@ -1246,11 +1256,13 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
       for (const x of r.facts) if (stale.has(x) && store.row(x)?.archived === 0) store.archive(x, CARD_FACT_REASON);
       r = { ...r, facts: r.facts.filter((x) => !stale.has(x)), best: r.best.filter((b) => !stale.has(b.id)), doubt: r.doubt.filter((x) => !stale.has(x)), why: Object.fromEntries(Object.entries(r.why).filter(([x]) => !stale.has(x))) };
       // LEAVE THEM OUT (decision 16), where the owner asked in words the code doesn't know.
-      const asksIt = strings(item["leaveOut"]).find((x) => (showable.has(x) || seen.has(x)) && night.whole(x) !== null);
-      const mark = outOfSight(store)[id];
-      if (!isOwner && asksIt !== undefined && !(mark?.by === "shown" && (store.row(asksIt)?.created_at ?? 0) <= mark.at)) {
+      const unwanted = objects(item["mention"]).flatMap((m) => (m["unwanted"] === "yes" && typeof m["id"] === "string" ? [m["id"].trim()] : []));
+      for (const asksIt of new Set([...strings(item["leaveOut"]), ...unwanted])) {
+        if (isOwner || !(showable.has(asksIt) || seen.has(asksIt) || Object.hasOwn(shown.asks ?? {}, asksIt)) || night.whole(asksIt) === null) continue;
+        const mark = outOfSight(store)[id];
         const asks_ = store.row(asksIt) as MemoryRow;
         const at = asks_.created_at ?? store.now();
+        if (mark?.by === "shown" && at <= mark.at) continue;
         const lasts = leaveLasts(wordsOf(asks_), whom);
         const ends = lasts === null ? Infinity : at + lasts;
         // Not over a longer one: "tonight" never ends "never again".
@@ -1459,7 +1471,12 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
     if (isOwner) continue;
     // DECISION 24: read and answered for, as it read then. Not one the night called a confidence: that needs an answer of its own.
     const before24 = holdRecord(store, id);
-    const read24 = Object.fromEntries(shown.shown.flatMap((x) => (again.has(x) || secret.has(x) || ask?.hash?.[x] === undefined ? [] : [[x, ask.hash[x] as string]])));
+    for (const x of again) more24.add(`${id} ${x}`);
+    // Was each asked about answered? A request read for its other half would bring them back tomorrow.
+    const answered24 = new Set(objects(item["mention"]).flatMap((m) => (m["unwanted"] === "yes" || m["unwanted"] === "no") && typeof m["id"] === "string" ? [m["id"].trim()] : []));
+    const mute = r.who === "no" ? [] : mentionAsked(store, id, shown).filter((x) => !answered24.has(x) && !strings(item["leaveOut"]).includes(x));
+    if (mute.length > 0) refused.push(`${id}: mention: not answered: ${mute.join(", ")}`);
+    const read24 = Object.fromEntries(shown.shown.flatMap((x) => (again.has(x) || secret.has(x) || mute.includes(x) || ask?.hash?.[x] === undefined ? [] : [[x, ask.hash[x] as string]])));
     const says24: Record<string, Answered> = {};
     for (const c of objects(item["changes"])) {
       const x = typeof c["id"] === "string" ? c["id"].trim() : "";
@@ -1470,7 +1487,14 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
     held24[id] = { read: read24, says: says24, was: Object.fromEntries(Object.keys(says24).map((x) => [x, before24.says[x] ?? null])) };
     // What has been erased since leaves no hash behind.
     const here = <V,>(o: Readonly<Record<string, V>>): Record<string, V> => Object.fromEntries(Object.entries(o).filter(([x]) => (store.row(x)?.body ?? "") !== ""));
-    saveHold(store, id, { ...before24, read: here({ ...before24.read, ...read24 }), says: here({ ...before24.says, ...says24 }) });
+    saveHold(store, id, { ...before24, read: here({ ...before24.read, ...read24 }), says: here({ ...before24.says, ...says24 }), ...(before24.asked === undefined ? {} : { asked: here(before24.asked) }) });
+  }
+  // SHOWN AND NOT ANSWERED FOR, night after night: counted, so that what may be no loss doesn't hold them for good (`HOLD_LIMITS.ASKED`).
+  for (const [id, p] of Object.entries(ask.people)) {
+    if (id === OWNER_CARD_ID) continue;
+    const r = holdRecord(store, id);
+    const open = [...p.shown.filter((x) => !more24.has(`${id} ${x}`)).map((x) => [x, ask.hash?.[x]] as const), ...Object.entries(p.asks ?? {})].filter(([x, hash]) => hash !== undefined && r.read[x] !== hash && r.says[x]?.hash !== hash && (store.row(x)?.body ?? "") !== "") as [string, string][];
+    if (open.length > 0) saveHold(store, id, { ...r, asked: { ...r.asked, ...Object.fromEntries(open.map(([x, hash]) => [x, { hash, nights: (r.asked?.[x]?.hash === hash ? r.asked[x].nights : 0) + 1 }])) } });
   }
   // What the ask showed was read, whether or not the answer spoke of them: the next night reads others.
   for (const [id, p] of Object.entries(ask.people)) {
@@ -1707,7 +1731,8 @@ function putBack(store: Store, { run, night }: RunNight, nights: readonly RunNig
       if (was === null || (was.run !== undefined && undoneRuns.has(was.run))) delete says[x];
       else says[x] = was;
     }
-    saveHold(store, person, { ...r, says, read: Object.fromEntries(Object.entries(r.read).filter(([x, hash]) => h.read[x] !== hash || later.has(x))) });
+    const { asked: _nights, ...rest } = r;
+    saveHold(store, person, { ...rest, says, read: Object.fromEntries(Object.entries(r.read).filter(([x, hash]) => h.read[x] !== hash || later.has(x))) });
   }
   let off = 0;
   let back = 0;
@@ -1799,14 +1824,14 @@ export function cardsPrompt(input: { readonly session: string; readonly ownerNam
     "",
     `1. Call the dream tool with phase "cards" and session: ${input.session}. It shows a few people, with memories of them you may not have read before.`,
     `2. Call the dream tool once more with phase "cards", session: ${input.session}, and your answer:`,
-    '   - `people`: one entry for each person: {"id", "kind", "relation", "relationFrom", "facts", "best", "off", "keep", "noLonger", "ended", "endedFrom", "leaveOut"}.',
+    '   - `people`: one entry for each person: {"id", "kind", "relation", "relationFrom", "facts", "best", "off", "keep", "noLonger", "ended", "endedFrom", "mention"}.',
     `     - \`kind\`: "person" or "ai" for a real person or AI that ${who} or you actually know or deal with. "no" for anyone else: an invented character, an author, a historical or famous person, yourself. If you aren't sure, "no". For a "no", leave the rest out.`,
     `       Your own life counts as much as ${who}'s: if your memories treat someone as family, a friend or anyone else in your life, they are real to this card. Judge "invented" by how the memories themselves speak of someone: as part of a life being lived, or as part of a story, a game or a test that is being talked about.`,
     `     - \`relation\` (not for ${who}): who they are to ${who}, only if a memory says so, with that memory's id in \`relationFrom\`. One of: ${RELATIONS.join(", ")}. Never guess it: leave it out if nobody said it. Someone else's son is not ${who}'s child, nor is "my daughter's teacher". "none" takes a relation off that isn't so any more.`,
     `     - \`ended\`, with the memories that tell it in \`endedFrom\`: "died" if they have died; "over" if it has ended between them and ${who}: a break-up, a divorce, no contact any more; "no" to bring someone back, where a line says MAY HAVE, HAD or HELD. It must name its reason in \`endedFrom\`: the memory that raised it, if you read it whole and it plainly tells of no such thing or is about someone else; or a newer one that plainly shows them living these days (they rang today, came for dinner last night) or takes it back as a mistake, or, after a parting, that they are together again. "I miss them" is no reason, nor is what others did. If you aren't sure, leave \`ended\` out: they stay out of sight, and you are asked again. A row, or something said in anger, is not an ending. After a break-up or a divorce give \`relation\` "former-partner" too, and keep to plain facts: nothing from living together, of the bed or the home, or of the parting, and no best memories.`,
     "       After a death every fact is about then: past tense, and only what someone who misses them would be glad to read. If you aren't sure, write nothing. Say nothing of how they died. On other people's cards don't speak of someone who has died or been parted from, unless it is plainly of then.",
     "     - `noLonger`: the ids of facts or best memories that were wrong or aren't so any more, and \"relation\" if the relation isn't. A memory's id takes off every fact that came from it. They come off, nothing is held as a secret, and the right fact may be written tonight.",
-    `     - \`leaveOut\`: the id of the memory in which ${who} asks not to be reminded of this person or not to talk about them, if there is one. Their card is then out of sight, for as long as they asked.`,
+    `     - \`mention\`: [{"id", "unwanted"}], one for every id under ASKED NOT TO MENTION, and read each for this alone, before the facts. "yes" if ${who} asks, in any words, not to hear about this person, not to be asked or reminded of them, or not to have them named or brought up, by you or in some list: also where that is half a sentence in a note about something else ("when you list my friends, don't name her any more, she isn't one"; "leave him out of it"), and also where it is only for now. "no" for anything else, and for a thing about them that others mustn't be told. After a "yes" their card is out of sight, for as long as was asked; one you miss is shown again tomorrow.`,
     `     - \`facts\`: [{"text", "from", "replaces"}]. At most ${String(CARDS_TUNABLES.FACTS_PER_NIGHT)} tonight for everyone together, so choose. Standing things: food and allergies, family, work, what they love, how they like things done, a plan that names them. Not a passing event, nor something said in anger.`,
     "       FAIR TO THEM, as if they might read it: no judgement of their character, " + (HEALTH_SAID_BY_OWNER ? `an illness only if ${who} said it, ` : "no illness, diagnosis or addiction, ") + "no former name, and nothing private that somebody else told. A claim that isn't their own or " + `${who}'s says whose it is ("Tamsin says ..."). Leave out what you wouldn't say with them in the room.`,
     `       \`text\`: one short sentence, up to ${String(CARDS_TUNABLES.FACT_CHARS)} characters, in the third person ("Her sister lives in Bergen", never "my sister"), keeping their own words where you can. If it is about your own family, say "the assistant's". Seen twice or more: "usually". Seen once: say "once".`,
