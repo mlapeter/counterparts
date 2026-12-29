@@ -1,10 +1,10 @@
 {
-  "version": "0.4.16",
-  "url": "https://github.com/mlapeter/counterparts/releases/download/v0.4.16",
+  "version": "0.4.17",
+  "url": "https://github.com/mlapeter/counterparts/releases/download/v0.4.17",
   "platforms": {
-    "darwin-arm64": { "file": "counterparts-0.4.16-darwin-arm64.gz", "bytes": 128164960, "sha256": "46d9cf15547c93c4b1dc0fa6c478cde368f8553959f37c5a4069da56eb41b59d", "gzBytes": 61601371, "gzSha256": "b7a86fa5773c5759301b5568476ff9fa51e8b98b1d9f1c8bc3f9db5e0c7dec98" },
-    "darwin-x64": { "file": "counterparts-0.4.16-darwin-x64.gz", "bytes": 133928240, "sha256": "71b9911f82631035b855ace4dbc3c5f3f3208a0848056d7b78a5c97fca7c3c6d", "gzBytes": 64279679, "gzSha256": "471dde775182977b40e4bc759c1263095dc97ff593d0ded40edd9ea292a3c192" },
-    "linux-x64": { "file": "counterparts-0.4.16-linux-x64.gz", "bytes": 171012092, "sha256": "9de281fc01750e121be7589c2a60cdb80a94e4d1b00930891411b9e98506ca6f", "gzBytes": 78913221, "gzSha256": "ca7a26f4cc52e62620cee05f45c03cc8d05c3880e6bbd8a8b52f26e0218d8d9b" },
-    "linux-arm64": { "file": "counterparts-0.4.16-linux-arm64.gz", "bytes": 168871790, "sha256": "1aa03fc4d525ef47eb497abfb449a3e6e306dfc8ea3427d14873562ace1d4907", "gzBytes": 78990883, "gzSha256": "c322570b3a2b79513d6c9e12c6211700d1544b01f08591542fe83ce5e4f920d5" }
+    "darwin-arm64": { "file": "counterparts-0.4.17-darwin-arm64.gz", "bytes": 128476864, "sha256": "aafc4927077f337f89157b9dd476efb7e3409a0198a1f7d0d0a93bab4752dfc2", "gzBytes": 61684012, "gzSha256": "4e97bdfca112ee48356cf19801fa4a2f4db769c6e8768e455ea4729dcc5e5a2d" },
+    "darwin-x64": { "file": "counterparts-0.4.17-darwin-x64.gz", "bytes": 134241968, "sha256": "34957e35ca785f80e2ee17596b6413ac7ae82d7ce515cfdf2adfc7e053c91589", "gzBytes": 64364100, "gzSha256": "02b919d5ae524f556757bc4363c2a9a24034adcabe5652d2795939b31799f987" },
+    "linux-x64": { "file": "counterparts-0.4.17-linux-x64.gz", "bytes": 171319836, "sha256": "7c5d65033959e5e9923be758b4fad5952220cb806e1619a7e9515478e5eda297", "gzBytes": 78998719, "gzSha256": "e9c59e5fc68538c73c787d478c0444a06e3991a907ba77cca61e9649b04493a5" },
+    "linux-arm64": { "file": "counterparts-0.4.17-linux-arm64.gz", "bytes": 169179534, "sha256": "c4e96ed063e3639cff5d606773e3f8a3f820a80440fe3d1c656f6526317a0b80", "gzBytes": 79077691, "gzSha256": "a908572fef794fda0dcebaf489bf12ffa35aeb36ace289eb1367b44dae525ee5" }
   }
 }
