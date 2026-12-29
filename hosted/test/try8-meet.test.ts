@@ -275,7 +275,7 @@ describe("TRY8: every host's tool list unchanged", () => {
     // GAUNTLET-R2 (item 4b): remember's admission says "nothing here asks", not "nothing on claude.ai asks" (-8 bytes);
     // was 65861f8ef3f2adc6 / 30849.
     assert.equal(sha(toolDefinitions("claude-ai")), "28c3b8c7bec80189"); // #1204: `people` says one name beside kind person is a fact for their card, nothing else (was ef5506c7daabda8a)
-    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 31140); // #1201: +280 B, `people` on remember and a session_end entry (was 30860)
+    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 31240); // #1204: +100 B, `people` says one name beside kind person is a fact for their card (was 31140)
     assert.equal(sha(toolDefinitions("claude-code")), "b72d008965dbaa75"); // #1204: `people` says one name beside kind person is a fact for their card, nothing else (was 835d3d2ec79f9875)
     assert.equal(sha(toolDefinitions("claude-desktop")), "feb1d5ce5978749b"); // #1204: `people` says one name beside kind person is a fact for their card, nothing else (was 500d7fd65a3f9be7)
     assert.equal(sha(toolDefinitions("codex")), "b72d008965dbaa75"); // #1204: `people` says one name beside kind person is a fact for their card, nothing else (was 835d3d2ec79f9875)

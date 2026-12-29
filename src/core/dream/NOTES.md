@@ -1671,11 +1671,6 @@ shown it. A card now holds 24 (a loose bound), and a session is shown who they a
 all (`person-card.ts#FACTS_SHOWN`, `readPersonCard`'s `facts` option; the wake and the named-person reader pass it,
 then pick their three). The dashboard page reads all of them, by weight alone.
 
-**Spread over days.** One evening can fill a card. Choosing what a session is shown, and which fact is the lightest,
-each next place goes to the heaviest fact left, and one whose days (its sources' `learned_on`) are all days of facts
-already placed counts half (`spreadOrder`, `SAME_DAY_WEIGHT`). Days, not source ids: two facts from two memories of the
-same evening are still that evening.
-
 **A full card gives up its lightest.** A new fact that names no `replaces` on a full card takes the lightest one's
 place when it weighs more and that one is no surer; else it is refused as before. The fact that says who they are gives
 way only to another that does. The night's undo restores it (`replaced`).
@@ -1698,8 +1693,9 @@ just comes off the list. A record with `who: null` starts as a person's card onl
 stand on a card itself (`heirOf`): at once in the deposit (`placeTaken`), and in `sweepCards` for a settle made any
 other way. Before, the sweep only dropped the old one.
 
+A spread over the days facts were told on was built and taken out the same day: one evening can rightly fill a card.
+
 What this leaves: a fact a session displaced does not come back if that session's memory is deleted (no undo record
-for session writes); a heir is not marked as the who-they-are fact when it replaces one; the dashboard's order (weight)
-and the lightest (weight, spread) can differ; `people` naming the owner writes nothing on the owner's card.
+for session writes); a heir is not marked as the who-they-are fact when it replaces one; `people` naming the owner writes nothing on the owner's card.
 
 Tests: `test/person-cards-weight.test.ts`, through MCP `remember` and `session_end` and whole nights.

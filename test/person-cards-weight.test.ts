@@ -22,7 +22,7 @@ import type { Seat } from "../src/core/counterpart.js";
 import { CARDS_TUNABLES } from "../src/core/dream/index.js";
 import { ownerRemoval } from "../src/adapters/cli/removal.js";
 import { PEOPLE_FIELD } from "../src/core/counterpart-types.js";
-import { FACTS_SHOWN, SAME_DAY_WEIGHT, cardRecord, factWeight, isCardFact, spreadOrder, readPersonCard, setCardsWriting, strengthOf } from "../src/core/person-card.js";
+import { FACTS_SHOWN, cardRecord, factWeight, isCardFact, readPersonCard, setCardsWriting, strengthOf } from "../src/core/person-card.js";
 import type { PersonCard } from "../src/core/person-card.js";
 
 const SCOPE = "/proj/canal";
@@ -167,20 +167,7 @@ describe("a card holds more than a session is shown", () => {
     expect(FACTS_SHOWN).toBe(6);
   });
 
-  test("spread over the days: one whose days are all taken by heavier facts counts half", () => {
-    const f = (id: string, weight: number, ...days: string[]): { id: string; weight: number; days: string[] } => ({ id, weight, days });
-    const order = (...items: { id: string; weight: number; days: string[] }[]): string[] => spreadOrder(items).map((x) => x.id);
-    expect(SAME_DAY_WEIGHT).toBe(0.5);
-    // One evening's four facts and another day's lighter one: the other day comes second, not last.
-    expect(order(f("a", 0.9, "12-01"), f("b", 0.8, "12-01"), f("c", 0.7, "12-01"), f("d", 0.6, "12-01"), f("e", 0.5, "12-07"))).toEqual(["a", "e", "b", "c", "d"]);
-    // Heavy enough, a second fact of the same day still comes before another day's.
-    expect(order(f("a", 0.9, "12-01"), f("b", 0.8, "12-01"), f("e", 0.3, "12-07"))).toEqual(["a", "b", "e"]);
-    // A source of another day too is news of that day; no day known is never counted less.
-    expect(order(f("a", 0.9, "12-01"), f("b", 0.5, "12-01", "12-03"), f("c", 0.8, "12-01"), f("d", 0.45))).toEqual(["a", "b", "d", "c"]);
-    expect(order()).toEqual([]);
-  });
-
-  test("a session is shown who they are and the heaviest five, a day apiece before a day's second; the page reads them all", async () => {
+  test("a session is shown who they are and the heaviest five; the page reads them all", async () => {
     switchOn();
     const wen = person("Wennick");
     const told = ["keeps bees", "mends clocks", "plays the tuba", "bakes rye bread", "sails a dinghy", "collects maps", "paints fences", "grows leeks"];
@@ -196,14 +183,13 @@ describe("a card holds more than a session is shown", () => {
     const all = card(wen)?.facts ?? [];
     expect(all.length).toBe(9);
     expect(all[0]?.text).toBe("Tove's younger brother.");
-    // The page: by weight alone.
+    // The page: all of them, heaviest first.
     for (let i = 2; i < all.length; i += 1) expect(all[i - 1]?.weight ?? 0).toBeGreaterThanOrEqual(all[i]?.weight ?? 0);
     const shown = using((c) => readPersonCard(c.store, wen, { facts: FACTS_SHOWN }))?.facts ?? [];
     expect(shown.length).toBe(FACTS_SHOWN);
     expect(shown[0]?.text).toBe("Tove's younger brother.");
-    // Each of the three days has a fact among the first three after who they are.
-    expect(new Set(shown.slice(1, 4).map((f) => f.date)).size).toBe(3);
-    for (const f of shown) expect(all.map((x) => x.id)).toContain(f.id);
+    // The same order as the page, cut short.
+    expect(shown.map((f) => f.id)).toEqual(all.slice(0, FACTS_SHOWN).map((f) => f.id));
   });
 });
 

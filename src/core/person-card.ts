@@ -172,8 +172,8 @@ export interface ReadCardOptions {
   /** One reader for several cards. */
   readonly heard?: Heard;
   /**
-   * At most this many facts: who they are, then the heaviest, spread over the days they were told on
-   * (`spreadOrder`). What a session is shown (`FACTS_SHOWN`). Left out: every fact, by weight alone.
+   * At most this many facts: who they are, then the heaviest. What a session is shown (`FACTS_SHOWN`).
+   * Left out: every fact, in the same order.
    */
   readonly facts?: number;
 }
@@ -182,8 +182,6 @@ type CardStore = Pick<Store, "physicsOf" | "livedDay" | "now" | "memoriesNamingA
 
 /** The facts of a card a session may be shown from: who they are and the heaviest. The card itself holds more (`dream/cards.ts#FACTS_PER_PERSON`). */
 export const FACTS_SHOWN = 6;
-/** What a fact weighs beside heavier ones told on the same days (`spreadOrder`). */
-export const SAME_DAY_WEIGHT = 0.5;
 export const BEST_PER_PERSON = 3;
 export const NOTES_PER_PERSON = 3;
 /** A memory naming more people than this is news of none of them. */
@@ -206,38 +204,6 @@ function metaOf(row: Pick<MemoryRow, "meta">): Record<string, unknown> {
  */
 export function factWeight(own: number, sources: readonly number[]): number {
   return [own, ...sources].reduce((a, b) => (Number.isFinite(b) && b > a ? b : a), 0);
-}
-
-/**
- * HEAVIEST FIRST, SPREAD OVER THE DAYS THEY WERE TOLD ON (2026-12-29): one long evening can fill a card. Each next
- * place goes to the heaviest fact left, where one whose days (its sources' days) are all days of facts already
- * placed counts `SAME_DAY_WEIGHT` of its weight. A fact with no day known is never counted less. Ties keep the
- * order given. The last is the lightest: what a full card gives up.
- */
-export function spreadOrder<T extends { readonly weight: number; readonly days: readonly string[] }>(items: readonly T[]): T[] {
-  const left = [...items];
-  const seen = new Set<string>();
-  const out: T[] = [];
-  while (left.length > 0) {
-    let at = 0;
-    let most = -Infinity;
-    for (const [i, x] of left.entries()) {
-      const w = x.weight * (x.days.length > 0 && x.days.every((d) => seen.has(d)) ? SAME_DAY_WEIGHT : 1);
-      if (w > most) [at, most] = [i, w];
-    }
-    const [next] = left.splice(at, 1) as [T];
-    for (const d of next.days) seen.add(d);
-    out.push(next);
-  }
-  return out;
-}
-
-/** The days a fact was told on: its standing sources', or its own when it has none (one written in a session). */
-export function factDays(store: Pick<Store, "row">, checks: CardChecks, id: string): string[] {
-  const row = store.row(id);
-  const sources = (cardFactOf(row)?.sources ?? []).filter((s) => !checks.gone(s));
-  const days = (sources.length > 0 ? sources.map((s) => store.row(s)?.learned_on) : [row?.learned_on]).filter((d): d is string => typeof d === "string" && d.length > 0);
-  return [...new Set(days)];
 }
 
 /** A memory's strength on a day; 0 for one that can't be read. */
@@ -794,11 +760,8 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
       confided ||= checks.confided(b.id);
       best.push({ id: b.id, title });
     }
-    // WHAT A SESSION IS SHOWN: who they are, then the heaviest, no one day taking every place.
-    if (opts.facts !== undefined) {
-      const rest = spreadOrder(facts.filter((f) => f.who !== true).map((f) => ({ f, weight: f.weight ?? 0, days: factDays(store, checks, f.id) }))).map((x) => x.f);
-      facts.splice(0, facts.length, ...[...facts.filter((f) => f.who === true), ...rest].slice(0, Math.max(0, opts.facts)));
-    }
+    // WHAT A SESSION IS SHOWN: who they are, then the heaviest.
+    if (opts.facts !== undefined) facts.splice(Math.max(0, opts.facts));
     if (facts.length + notes.length + best.length === 0) return null;
     const role = !owner && rec.role !== null && relationStands(checks, rec.role.at, allow) ? rec.role.is : null;
     return { personId, kind: rec.who === "ai" ? "ai" : "person", role, signs: { ...signs, confided }, facts, notes, best };
