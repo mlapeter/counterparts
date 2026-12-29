@@ -37,7 +37,6 @@ const WAITS: readonly Row[] = [
   // No word that is theirs alone.
   [kitto, ["My son died this morning.", "Our youngest died in her sleep."]],
   [anselm, ["My dad died in 2015.", "Dad died."], ["mum"]],
-  [{ ...anselm, others: true }, ["My dad died in 2015."], ["dad"]],
   // Somebody's "he".
   [anselm, ["Anselm told me about her brother. He died last spring.", "Anselm was in an accident. He died this morning."]],
   [after(kitto, "Kitto was hit by a van."), ["He died this morning."]],
@@ -49,18 +48,23 @@ const ENDED: readonly Row[] = [
   [
     oda,
     [
-      "Oda has filed for divorce.", "Oda wants a divorce.", "Oda left us.", "Oda moved out for good.", "The flat is so quiet since Oda moved out for good.", "My marriage to Oda is over.", "It's over between Oda and me.", "We called off the wedding.", "Oda's my ex now.", "I'm getting a divorce.", "Oda walked out on us.", "Oda wants out.",
-      "Oda filed for divorce.", "I left Oda.", "We're getting a divorce.", "Oda and I broke up.", "Oda and I split up in June.", "Oda left me last week.", "Oda and I are separated.", "We are getting divorced.", "Our marriage is over.", "My wife has left me.", "Oda and I are no longer together.",
+      "Oda has filed for divorce.", "Oda wants a divorce.", "Oda left us.", "Oda moved out for good.", "The flat is so quiet since Oda moved out for good.", "My marriage to Oda is over.", "It's over between Oda and me.", "Oda's my ex now.", "Oda walked out on us.", "Oda wants out.",
+      "Oda filed for divorce.", "I left Oda.", "Oda and I broke up.", "Oda and I split up in June.", "Oda left me last week.", "Oda and I are separated.", "Oda and I are no longer together.",
     ],
   ],
+  // No name, and one partner's card.
+  [{ ...oda, sole: true, called: ["wife"] }, ["We called off the wedding.", "I'm getting a divorce.", "We're getting a divorce.", "We are getting divorced.", "Our marriage is over.", "My wife has left me."]],
   [rurik, ["Rurik is dead to me.", "I'm estranged from Rurik."]],
 ];
 
 const NOTHING: readonly Row[] = [
+  // It may be somebody else's: two partners' cards, or a word this one isn't called.
+  [oda, ["We called off the wedding.", "Our marriage is over.", "My wife has left me."]],
+  [{ ...oda, sole: true, called: ["wife"] }, ["Our marriage is over, Pell told me."]],
   // Beside their name, and nothing to do with an ending.
   [oda, ["Oda left us a note.", "Oda moved out of the way.", "Oda wants out of the committee.", "The movers called off the job, and Oda laughed.", "Oda told me the wedding was over by nine."]],
   // Not in the owner's words: a diary, a letter, somebody else's children.
-  [{ ...kitto, others: true }, ["Kitto and I read an old diary: my children died that winter.", "Kitto listened as the woman said their children died of fever.", "My son died, the letter began."]],
+  [kitto, ["Kitto and I read an old diary: my children died that winter.", "Kitto listened as the woman said their children died of fever.", "My son died, the letter began."]],
   // A death in the same memory, of somebody else, or only asked about.
   [kitto, ["Kitto read us an old diary where the children died of fever.", "Kitto and I read a stranger's diary. \"My children are dead,\" she wrote.", "Kitto asked what happens when Signe has died.", "What happens to Kitto when I'm dead?", "What if Kitto died?"]],
   [after(kitto, "Kitto went out with Rurik."), ["He died this morning."]],
@@ -94,7 +98,7 @@ const NOTHING: readonly Row[] = [
   [kitto, ["My kids went to grandpa's funeral.", "My son asked what happens when we die.", "My daughter killed the lights.", "Kitto killed the process and went home.", "Kitto says the branch is dead.", "Kitto's agents died when the laptop slept.", "Kitto killed two agents.", "Kitto's session died at noon.", "Kitto asked me to kill the job; three jobs were killed.", "Dead letters pile up, Kitto says.", "Kitto killed that idea.", "Kitto's talk killed.", "Kitto told me the feature died.", "Kitto told me feature flags died in review.", "Kitto and I left the plan for dead."]],
 ];
 
-const how = (who: Whom, t: string, called: readonly string[] = []): string | null => (maySayTurn(t) && mayMean(t, who) ? tellsOfEnding(t, who, called) : null);
+const how = (who: Whom, t: string, called: readonly string[] = who.called ?? []): string | null => (maySayTurn(t) && mayMean(t, who) ? tellsOfEnding(t, { ...who, called }) : null);
 for (const [name, table, says] of [["a death", DIED, true], ["an ending", ENDED, true], ["a death a night has to read", WAITS, false], ["neither", NOTHING, false]] as const) {
   test(name, () => {
     // Which of the two it was, the night says.
@@ -113,9 +117,9 @@ describe("asked to be left out", () => {
       [kitto, ["Please don't bring Kitto up with me again.", "I don't want you to mention Kitto again.", "Please don't bring Kitto up again.", "Please don't bring Kitto up again, today was awful.", "Don't talk to me about Kitto today or ever again.", "Please don't bring Kitto up, today was awful.", "Kitto is off limits.", "It hurts when you mention Kitto.", "Leave Kitto out of it.", "Forget about Kitto.", "I don't want to talk about Kitto any more.", "Please don't bring Kitto up until I say so.", "Please don't bring Kitto up until I'm ready.", "Please don't bring Kitto up until after the funeral.", "Don't bring Kitto up till I can bear it.", "Don't bring Kitto up again tonight or any other night."]],
       [badly, ["Please don't bring him up again."]],
     ],
-    "for a time": [[kitto, ["Don't mention Kitto today, please.", "I'm not ready to talk about Kitto tonight."]], [kitto, ["Please don't bring Kitto up tonight.", "I can't talk about Kitto right now.", "Please don't bring Kitto up for a while.", "Don't mention my son today.", "Don't bring Kitto up tomorrow.", "Please don't bring Kitto up until Friday.", "Please don't bring Kitto up until next week."]], [badly, ["Please don't bring him up tonight."]]],
+    "for a time": [[kitto, ["Don't mention Kitto today, please.", "I'm not ready to talk about Kitto tonight."]], [kitto, ["Please don't bring Kitto up tonight.", "I can't talk about Kitto right now.", "Please don't bring Kitto up for a while.", "Don't bring Kitto up tomorrow.", "Please don't bring Kitto up until Friday.", "Please don't bring Kitto up until next week."]], [badly, ["Please don't bring him up tonight."]], [{ ...kitto, called: ["son"] }, ["Don't mention my son today."]], [{ ...anselm, called: ["mum"] }, ["Don't bring Mum up tonight."]]],
     back: [[kitto, ["You can talk about Kitto again.", "I want to talk about Kitto."]], [kitto, ["You can mention Kitto again.", "I'm ready to talk about Kitto.", "It's fine to bring Kitto up again.", "I'd love to talk about Kitto with you.", "Let's talk about Kitto."]], [oda, ["We're back together, and I'd love to talk about Oda again."]]],
-    nothing: [[kitto, ["Not Kitto, not tonight.", "I'd love to see Kitto again.", "Will I ever hear about Kitto's trip again?", "I don't want to see Kitto ever again.", "Kitto never stops talking about boats.", "I don't want to forget Kitto ever.", "Don't let me forget to ask about Kitto again.", "Don't forget to remind me about Kitto again tomorrow.", "Never mind Kitto.", "Don't bring Kitto to the party again.", "Don't tell me about Kitto's boat again.", "I'd like to talk to you about Kitto and to my mother about the roof."]], [kitto, ["I'd love to see him again. Kitto was in good form.", "Best day ever with Kitto.", "I may talk about Kitto with my therapist.", "I want to talk about Kitto with my doctor.", "Mum may ask about Kitto.", "No, forget Kitto, ask Orla instead.", "Kitto rang about the hedge.", "Can you ask Kitto about the hedge?", "Kitto brought up the bins."]]],
+    nothing: [[kitto, ["Don't mention my son today."]], [{ ...anselm, called: ["mum"] }, ["Don't bring my dad up.", "Please don't mention Dad again."]], [kitto, ["Not Kitto, not tonight.", "I'd love to see Kitto again.", "Will I ever hear about Kitto's trip again?", "I don't want to see Kitto ever again.", "Kitto never stops talking about boats.", "I don't want to forget Kitto ever.", "Don't let me forget to ask about Kitto again.", "Don't forget to remind me about Kitto again tomorrow.", "Never mind Kitto.", "Don't bring Kitto to the party again.", "Don't tell me about Kitto's boat again.", "I'd like to talk to you about Kitto and to my mother about the roof."]], [kitto, ["I'd love to see him again. Kitto was in good form.", "Best day ever with Kitto.", "I may talk about Kitto with my therapist.", "I want to talk about Kitto with my doctor.", "Mum may ask about Kitto.", "No, forget Kitto, ask Orla instead.", "Kitto rang about the hedge.", "Can you ask Kitto about the hedge?", "Kitto brought up the bins."]]],
   };
   for (const [want, table] of Object.entries(TABLE)) test(want, () => expect(table.flatMap(([who, list]) => list.filter((t) => way(who, t) !== want).map((t) => `${way(who, t)}: ${t}`))).toEqual([]));
 });

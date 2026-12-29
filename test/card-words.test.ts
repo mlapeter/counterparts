@@ -65,7 +65,7 @@ test("fair to the person", () => {
   expect(heardFrom("Wennick keeps bees.", W)).toBe(null);
 });
 
-const ODA = { names: ["oda"], role: "partner", owners: ["signe"] };
+const ODA = { names: ["oda"], role: "partner", owners: ["signe"], called: ["wife"] };
 const RURIK = { names: ["rurik"], role: "sibling", owners: ["signe"] };
 
 test("left out, for how long, and spoken of again", () => {

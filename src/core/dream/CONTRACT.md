@@ -235,7 +235,7 @@ dreamer is the model (a background agent the session launches), outside this pro
   NOTHING IS HELD BACK (2026-12-28; before it, a card was hidden for news no night had read, and a loss or a doubt took
   one night or two to lift). A card shows as it is, with one line at its top (`../person-card.ts#topLine`) when a note or the
   record suggests it: they have died, or may have; you have parted ways, or may have; the owner asked not to bring them up; some of
-  this was told in confidence. The words for a death are "died" and "passed away", of their name or, in the owner's words, a family word that is theirs alone (`../card-words.ts`, `tellsOfEnding`,
+  this was told in confidence. The words for a death are "died" and "passed away", of their name or, in the owner's words, a family word that is theirs alone, which goes for the other two lines too (`../card-words.ts`, `tellsOfEnding`,
   `wayOut`; `test/card-losses.test.ts`); unsure, there is no line, and of an AI only a night says it. Told since the last night, `Heard` reads it as it is shown;
   the sweep keeps it in the record's `over` and in `person.out`. The night is asked once whether a death or a parting is so
   (`ended`: "died", "over" or "no"), and until it says, the line says "may". A memory that told of it changed or deleted: "may" again.

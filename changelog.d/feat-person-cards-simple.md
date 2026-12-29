@@ -9,7 +9,7 @@
 - `counterparts person-cards-show hide <name>` still puts a card away. `unhide <name>` brings it back; on a card that
   isn't hidden, it takes off a wrong line, so `--not-a-loss` is gone.
 - **"May have died" needs a note saying "died" or "passed away" of that person,** by name or as your own "my son" when one card is a son's.
-  Anything else waits for a night to read it. An AI friend's card says they're an AI.
+  Anything else waits for a night to read it. "Don't bring my dad up" goes by the same rule, so it never touches your mum's card. An AI friend's card says they're an AI.
 - **Asking not to hear about someone is heard in more wordings** ("don't bring Pell up with me again", "I don't want you to mention Pell"),
   and undoing a night's cards undoes what that night read as such an ask.
 - **A memory deleted in a chat no longer stops the next night's cards** while it waits out its day on hold.

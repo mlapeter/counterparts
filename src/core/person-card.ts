@@ -289,12 +289,12 @@ export function inOrder<T extends Told>(rows: readonly T[]): (T & { readonly bef
 }
 
 /** The mark after these, oldest first: each ask and each "you can mention her again", over the mark there was. */
-export function outAfter(store: Pick<Store, "row" | "deniedIds">, mark: Out | undefined, told: readonly Said[], whom: Omit<Whom, "before">): Out | undefined {
+export function outAfter(store: Pick<Store, "row" | "deniedIds">, mark: Out | undefined, told: readonly Said[], whom: (row: MemoryRow | undefined) => Omit<Whom, "before">): Out | undefined {
   let now = mark !== undefined && stands(store, mark) ? mark : undefined;
   for (const m of told) {
     const at = m.created_at ?? 0;
     if (now !== undefined && (at < now.at || (at === now.at && now.from === undefined))) continue;
-    const way = wayOut(wordsOf(m), { ...whom, before: m.before });
+    const way = wayOut(wordsOf(m), { ...whom(store.row(m.id)), before: m.before });
     if (way === null || (!way.out && (now === undefined || now.by === "shown")) || store.row(m.id)?.said_by === "inferred") continue;
     // A shorter ask never shortens a longer one: "not tonight" after "never again".
     if (way.out && now !== undefined && now.by !== "shown" && (now.until ?? Infinity) > at && (now.until ?? Infinity) >= (way.lasts === null ? Infinity : at + way.lasts)) continue;
@@ -335,6 +335,7 @@ export class Heard {
     return this.turns.filter((m) => (this.store.row(m.id)?.updated_at ?? m.created_at ?? 0) > at || (m.created_at ?? 0) > at);
   }
 
+  private partners = 0;
   private kin: Map<string, Set<string>> | null = null;
   /** The family words that are this person's alone, among everyone with a card. */
   private called(id: string): string[] {
@@ -342,6 +343,7 @@ export class Heard {
       this.kin = new Map();
       for (const p of cardPeople(this.store)) {
         const { role } = cardRecord(this.store, p);
+        if (role?.is === "partner") this.partners += 1;
         const names = nameWords(this.store.row(p));
         for (const x of Object.keys(role?.at ?? {})) for (const w of kinWords(wordsOf(this.store.row(x) ?? { title: null, body: "" }), role?.is ?? "", names, this.owners)) this.kin.set(w, (this.kin.get(w) ?? new Set()).add(p));
       }
@@ -349,10 +351,11 @@ export class Heard {
     return [...this.kin].filter(([, ids]) => ids.size === 1 && ids.has(id)).map(([w]) => w);
   }
 
-  private tells(id: string, row: MemoryRow, whom: Whom): "died" | "ended" | null {
-    const text = wordsOf(row);
-    const theirs = row.said_by === "owner" && whom.role != null && /\b(?:died|passed away)\b/iu.test(text);
-    return tellsOfEnding(text, { ...whom, others: row.said_by !== "owner" }, theirs ? this.called(id) : []);
+  /** Whom a memory may mean without the name: in the owner's own words, and where it can be nobody else. Else the night says. */
+  private whom(id: string, row: MemoryRow | undefined, whom: Whom): Whom {
+    if (row?.said_by !== "owner" || whom.role == null) return whom;
+    const called = this.called(id);
+    return { ...whom, called, sole: whom.role === "partner" && this.partners === 1 };
   }
 
   /** The mark and the ending as they stand now. Neither is written. */
@@ -367,7 +370,7 @@ export class Heard {
     if (over?.sure === false && over.plain !== true) {
       const at = Object.fromEntries(Object.entries(over.at).filter(([x]) => {
         const row = this.store.row(x);
-        return row !== undefined && this.tells(id, row, whom) !== null;
+        return row !== undefined && tellsOfEnding(wordsOf(row), this.whom(id, row, whom)) !== null;
       }));
       over = Object.keys(at).length === 0 ? null : { how: over.how, sure: false, plain: true, at };
     }
@@ -375,12 +378,12 @@ export class Heard {
     if (rec.who === "ai" && over?.sure === false) over = null;
     for (const m of said) {
       const row = this.store.row(m.id);
-      const how = row === undefined || row.archived === 1 || rec.who === "ai" || [over, rec.over].some((o) => o?.at[m.id] === row.content_hash) ? null : this.tells(id, row, whom);
+      const how = row === undefined || row.archived === 1 || rec.who === "ai" || [over, rec.over].some((o) => o?.at[m.id] === row.content_hash) ? null : tellsOfEnding(wordsOf(row), this.whom(id, row, whom));
       if (row === undefined || how === null || (over?.sure === true && (over.how === "died" || over.how === how))) continue;
       const was = over?.sure === false ? over : null;
       over = { how: was?.how === "died" ? "died" : how, sure: false, plain: true, at: { ...(was?.at ?? {}), [m.id]: row.content_hash } };
     }
-    return { mark: outAfter(this.store, this.marks[id], said, whom), over };
+    return { mark: outAfter(this.store, this.marks[id], said, (row) => this.whom(id, row, whom)), over };
   }
 
   /** The same, to say on a card. */

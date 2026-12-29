@@ -1622,6 +1622,8 @@ right more often, so it needs a plain verb about this person, and never comes fr
 - **News is about them.** A memory naming more than three people is news of none of them.
 - **The words for a death are two:** "died" or "passed away", said of their own name, or in the owner's own words of a family word that is one
   card's alone ("my son", with one son's card). "He died" may be anybody, "my dad died" isn't Mum, and nobody dies of being buried in work.
+- **The same rule for the other two lines:** "don't bring my dad up" and "our marriage is over" count at once only where one card alone can be
+  meant (the exact word, or the only partner); else nothing, and a night may say.
 - **Going back to 0.4.13** works: a night's record keeps the empty fields that build reads (run against its own code). It has no `person.asked`.
 - **Refused less, and counted:** `counterparts dream` lists the reasons under the night's count. A wrong id among good ones is left off, and a memory about two people may
   be cited, or chosen as a best one, for either.

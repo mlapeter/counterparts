@@ -87,8 +87,10 @@ export interface Whom {
   readonly role?: string | null;
   readonly owners?: Iterable<string>;
   readonly before?: string | null;
-  /** Not the owner's own words: "my son" in them is somebody else's, a diary's or a letter's. */
-  readonly others?: boolean;
+  /** The family words that are theirs alone among everyone with a card ("dad"), and only in the owner's own words. */
+  readonly called?: readonly string[];
+  /** The one partner there is a card of: whom "our marriage is over" can only mean. The owner's own words again. */
+  readonly sole?: boolean;
 }
 const KIN: Readonly<Record<string, string>> = {
   child: "sons?|daughters?|boys?|girls?|child|children|kids?|baby|toddler|little one|youngest|eldest|oldest|firstborn|twins?",
@@ -103,7 +105,6 @@ const KIN: Readonly<Record<string, string>> = {
   colleague: "colleague|co-?worker",
   neighbour: "neighbou?r",
 };
-const ANY_KIN = [...new Set(Object.values(KIN))].join("|");
 const LOSS_NOUN = "death|passing|loss|funeral|burial|wake|memorial|obituary|eulogy|ashes|grave|gravestone|suicide|coffin";
 /** Words that open a sentence with a capital and are nobody's name. */
 const NOBODY = "(?:I|He|She|It|We|You|They|The|My|Our|His|Her|Their|Its|This|That|These|Those|A|An|And|But|So|Then|When|Since|After|Before|If|Now|Just|Today|Yesterday|Tonight|Last|What|Who|How|Why|Everyone|Everything|Nobody|Someone|Somebody|Still|Also|Because|Only|No|Yes|Oh|God|There|Here|As|At|In|On|For|To|Of|With|Not|Never|(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day|January|February|March|April|May|June|July|August|September|October|November|December|Christmas|Easter)";
@@ -123,20 +124,19 @@ function theyAre(marked: string): string {
     .join(" ");
 }
 
-/** The text with the person as `§`: by name, as "my son" when that is who they are and no other name follows, or as "he" when they were just spoken of. */
+/** The text with the person as `§`: by name, as "my son" when that word is theirs alone and no other name follows, or as "he" when they were just spoken of. */
 function markWhom(text: string, whom: Whom): string {
   let t = markPerson(text, whom.names);
-  const kin = whom.role === null || whom.role === undefined ? undefined : KIN[whom.role];
-  if (kin !== undefined) {
+  const kin = (whom.called ?? []).join("|");
+  if (kin !== "") {
     const owners = [...(whom.owners ?? [])].filter((o) => o.length > 1).map((o) => `${o.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}'s`);
-    const mine = [...(whom.others === true ? [] : ["my", "our"]), "the owner's", ...owners].join("|");
-    t = t.replace(new RegExp(`(?<![\\p{L}'])(?:${mine}) (?:(?!\\p{L}+'s )(?!${ANY_KIN})[\\p{L}-]+ ){0,2}(?:${kin})(?![\\p{L}]|-in-law|'s (?!${LOSS_NOUN}))(,? §)?`, "giu"), (m: string, own: string | undefined, at: number, whole: string) =>
+    const mine = ["my", "our", "the owner's", ...owners].join("|");
+    t = t.replace(new RegExp(`(?<![\\p{L}'])(?:${mine}) (?:(?:dear|poor|sweet|little|old) )?(?:${kin})(?![\\p{L}-]|'s (?!${LOSS_NOUN}))(,? §)?`, "giu"), (m: string, own: string | undefined, at: number, whole: string) =>
       own === undefined && new RegExp(`^,? ${NAME}`, "u").test(whole.slice(at + m.length)) ? m : P,
     );
+    // "Dad" alone is mine; "his dad", "Rurik's old Dad" are somebody else's.
+    if (whom.role === "parent" || whom.role === "grandparent") t = t.replace(new RegExp(`(?<![\\p{L}]|(?:'s|\\b(?:his|her|their|your|the|a|an|my|our|step)) (?:(?:old|late|own|poor|dear|other|elderly|real|birth) )?)(?:${kin})(?![\\p{L}-])`, "giu"), P);
   }
-  // "Dad died" is mine; "his dad", "Rurik's old Dad" are somebody else's. "The night Dad died" is mine again: only a word for the dad himself may stand between.
-  const bare = whom.role === "parent" ? "Dad|Daddy|Mum|Mom|Mam|Mamma|Mama|Papa|Mother|Father" : whom.role === "grandparent" ? "Gran|Granny|Nan|Nana|Grandma|Grandpa|Grandad|Granddad|Grandmother|Grandfather" : null;
-  if (bare !== null && whom.others !== true) t = t.replace(new RegExp(`(?<![\\p{L}]|(?:'s|\\b(?:his|her|their|your|the|a|an|my|our|step)) (?:(?:old|late|own|poor|dear|other|elderly|real|birth) )?)(?:${bare})(?![\\p{L}]|-in-law)`, "giu"), P);
   const before = whom.before ?? "";
   if (!t.includes(P) && before.length > 0 && SPOKEN_OF.test(t) && markPerson(before, whom.names).includes(P)) t = `${P}. ${t.replace(/\b(?:he|she|him)\b/giu, P)}`;
   return t;
@@ -176,7 +176,9 @@ const DAY_TOLD = /\b(?:(?:after|since|because of|given|about|like) (?:today|toni
 const askLasts = (ask: string): number | null => (FOR_GOOD.test(ask) ? null : (LASTS.find(([re]) => re.test(ask.replace(DAY_TOLD, " ")))?.[1] ?? null));
 /** The same for an ask only the night could read: as long as its own sentences about them say, the longest. */
 export function leaveLasts(text: string, whom: Whom): number | null {
-  const lasts = sentences(theyAre(markWhom(text, whom))).filter((s) => s.includes(P)).map(askLasts);
+  // The night has said who is meant: any word for what they are will do.
+  const kin = whom.role == null ? undefined : KIN[whom.role];
+  const lasts = sentences(theyAre(markWhom(text, { ...whom, called: kin === undefined ? [] : [kin] }))).filter((s) => s.includes(P)).map(askLasts);
   return lasts.length === 0 || lasts.includes(null) ? null : Math.max(...(lasts as number[]));
 }
 
@@ -245,10 +247,10 @@ const NOT_SO = /\b(?:nearly|almost|could|might|may|would|thought|feared|afraid|w
  * son's card). Nobody's "he", and no other way of saying it: a line missed for a day is fine, since the night reads every
  * note about them and can say it; a false one on a living friend's card is not.
  */
-export function tellsOfEnding(text: string, whom: Whom, called: Iterable<string> = []): "died" | "ended" | null {
+export function tellsOfEnding(text: string, whom: Whom): "died" | "ended" | null {
   // Somebody else's words in quotes are about somebody else.
   const said = plain(text).replace(/"[^"]*"|“[^”]*”/gu, '""');
-  const who = [P, ...(whom.others === true ? [] : [...called].map((w) => `(?:${w})`))].join("|");
+  const who = [P, ...(whom.called ?? [])].join("|");
   const died = new RegExp(`${CLAUSE}(?:${who})${DIED}`, "iu");
   if (
     sentences(markPerson(said, whom.names)).some((s) => {
@@ -259,10 +261,11 @@ export function tellsOfEnding(text: string, whom: Whom, called: Iterable<string>
   ) return "died";
   const named = new RegExp(`(?<![\\p{L}])${NAME}`, "u");
   const marked = markWhom(said, { ...whom, before: null });
-  // "We're getting divorced", with nobody else named: there is one person it can be.
+  // "We're getting divorced", with nobody else named and one partner's card: there is one person it can be.
   const partner = whom.role === "partner";
-  const alone = partner && new RegExp(`\\b(?:my|our) marriage(?: to ${P})? (?:is|was) over(?=\\s*(?:[.,;!?]|$))|\\b(?:I'm|we're|I am|we are) getting (?:a )?divorced?\\b|\\bcalled off (?:the|our) (?:wedding|engagement)\\b`, "iu").test(marked.replace(new RegExp(`marriage to ${P}`, "gu"), "marriage"));
-  const pair = partner && !marked.includes(P) && !named.test(marked) ? `${P}. ${marked}` : marked;
+  const sole = partner && whom.sole === true && !named.test(marked);
+  const alone = partner && (sole || marked.includes(P)) && new RegExp(`\\b(?:my|our) marriage(?: to ${P})? (?:is|was) over(?=\\s*(?:[.,;!?]|$))|\\b(?:I'm|we're|I am|we are) getting (?:a )?divorced?\\b|\\bcalled off (?:the|our) (?:wedding|engagement)\\b`, "iu").test(marked.replace(new RegExp(`marriage to ${P}`, "gu"), "marriage"));
+  const pair = sole && !marked.includes(P) ? `${P}. ${marked}` : marked;
   return saysEnded(pair, [P]) || alone || PARTED.test(marked) || (partner && LEFT.test(marked)) ? "ended" : null;
 }
 
