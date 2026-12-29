@@ -1617,6 +1617,8 @@ Known, accepted for now, and only with `named-and-start` on:
   for such a request would hide everybody every day in a busy store.
 - A night's answer decides from then on. It is asked of every new note, on its own, whether it asks not to have this person mentioned (`mention`):
   read only for facts, a note that asks for that in half a sentence was taken for its other half. A wrong "no" still brings the card back.
+- A night asks about twelve people (`CARDS_TUNABLES.PEOPLE`, five until 2026-12-28), within the same characters read. In a simulated busy store five a night left
+  most cards held by the evening for days on end.
 - What a night was shown and didn't answer for holds two nights (`HOLD_LIMITS.ASKED`), then no more: on a busy store, silence would hold for good.
   A possible loss is asked every night until one answers, or the owner lifts it.
 - A death, a parting or a request that names nobody and is linked to nobody holds whoever was named last in the same chat, within two hours (many notes share
