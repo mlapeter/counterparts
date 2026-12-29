@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.4.16 — 2026-12-29
+
+Another small release for person cards, which are still an experiment and off unless you switch them on. A card now holds more and puts first what says most about the person, your counterpart can write a fact on a card while you talk, and the People page lists people and AIs apart. The README is also rewritten for someone reading it for the first time.
+
+**To update:** npm: `npm install -g counterparts@latest` (or `bun add -g counterparts@latest`). Plugin or sidebar: in Claude Code, `/plugin` → Marketplaces → counterparts → **Update marketplace**. Then quit every open Claude Code session, and the dashboard and Claude Desktop if you use them, and start them again. You don't need to run `counterparts connect`.
+
+No store-format change, and nothing you've saved is rewritten.
+
+**To go back:** `counterparts disconnect`, install 0.4.15, `counterparts connect`. 0.4.15 opens the same memory and keeps every fact on a card. It doesn't show a fact your counterpart wrote on a card in a session, and its night adds nothing to a card that holds more than six facts unless it names one to replace. A night there can also write again a fact that was written in a session. Everything 0.4.16 wrote is back when you update again.
+
+- **The People page shows people and AIs as two groups.** Your own card stays first, then people, then AIs, each under
+  its own heading with a count.
+- **The README is rewritten for a first-time reader.** It opens with what Counterparts is, the install lines, where
+  the memory lives, what setup touches and what it costs, and it has current pictures of the dashboard. It also says
+  that `counterparts import` reads an encrypted export back.
+- **A person's card keeps what says most about them, and holds more.** Each fact on a card now weighs what the memories it came from weigh today, on average (or its own strength, when it has been used more), and a card lists who the person is first, then its heaviest facts, where it used to go by date alone. A card holds up to 24 facts where it held 6; a session is still shown three at a time, chosen from the whole card. A full card no longer turns a new fact away just because the night named none to replace: a heavier fact that is no less sure takes the lightest one's place, and undoing that night puts it back.
+- **Your counterpart can write a fact on someone's card during a session.** A memory saved as `kind: person` with one name in `people` goes on that person's card at once, if it is one short line not written in the first person; otherwise it is saved as an ordinary memory and the reply says why. It stays an ordinary memory too: recalled, corrected and deleted like any other. When a newer memory changes or corrects a fact on a card, the newer one now takes its place straight away, unless it is a guess replacing something that was said; before, the old fact just dropped off until a night wrote another.
+
 ## 0.4.15 — 2026-12-29
 
 A small release, again mostly for person cards: short notes on the people you talk about, still an experiment and off unless you switch them on. The night now gets round to everyone, the dashboard has a page to read the cards on, and your counterpart can say who a memory is about. That last one works with cards off too: naming someone gives them a record at once.
