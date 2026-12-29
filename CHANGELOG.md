@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.4.14 — 2026-12-29
+
+A small release, mostly for person cards: short notes on the people you talk about. They're still an experiment, and off unless you switch them on. They now always show, with one short note on top when there's something to know first. If you don't use them, you'll notice little.
+
+**To update:** npm: `npm install -g counterparts@latest` (or `bun add -g counterparts@latest`). Plugin or sidebar: in Claude Code, `/plugin` → Marketplaces → counterparts → **Update marketplace**. Then quit every open Claude Code session, and the dashboard and Claude Desktop if you use them, and start them again. You don't need to run `counterparts connect`.
+
+No store-format change, and nothing you've saved is rewritten.
+
+**To go back:** `counterparts disconnect`, install 0.4.13, `counterparts connect`. 0.4.13 opens the same memory. If you switched person cards on, they carry on there by 0.4.13's own rules: it hides a card where this version puts a line on top, and shows nobody but you at the start of a chat until a night or two has caught up.
+
+**Person cards**
+
+- **Naming someone now always shows their card, with a short line at the top when there's something to know first:** that they
+  may have died, that you may have parted ways, that you asked not to bring them up, or that some of it was told in confidence.
+  Before, any of these hid the card, often until a night or two had read it.
+- **The card also shows up to three of the newest things you've told about them since the last night,** short and dated. A note
+  that names more than three people isn't used.
+- **With cards at the start of a chat, the closest people show the same way,** leaving out only someone you've asked not to hear about.
+- **`counterparts person-cards-show hide <name>` still puts a card away,** and nobody hidden shows on somebody else's card.
+  `unhide <name>` brings it back. On a card that isn't hidden, `unhide` takes off a wrong line, so `--not-a-loss` is gone.
+- **"May have died" needs a note saying "died" or "passed away" of that person,** by name, or as your own "my son" when only one card is a son's.
+  Anything else waits for a night to read it. "Don't bring my dad up" goes by the same rule, so it never touches your mum's card.
+- **Asking not to hear about someone is heard in more wordings** ("don't bring Pell up with me again", "I don't want you to mention Pell"),
+  and undoing a night's cards undoes what that night read as such an ask.
+- **Cards say who someone is first,** then fewer, better facts: what they love, who matters to them, what's going on in their life. They leave out
+  one-off events, pending arrangements and how you like your answers formatted. An AI friend's card says they're an AI.
+- **A night asks about up to twelve people instead of five,** without reading more. It writes at most three facts for one person, and
+  starts with people it has never asked about.
+- **A memory deleted in a chat no longer stops the next night's cards** while it waits out its day on hold.
+
+**Everything else**
+
+- **Deleting a memory that asks for something to be kept quiet names it by its id, not its title,** in a
+  few more wordings ("she hates people knowing").
+- **A missing detail isn't read as a secret any more.** "Exact day not told", "which one, I was not told" and
+  "she didn't say where" made person cards treat the memory as told in confidence. "Mum was not told" and "don't tell" still do.
+- **`uninstall` and `rollback` no longer call every open chat "a Claude Code session".** A chat in OpenCode or another app
+  is named as an open chat. `install --no-connect` says its printed steps are for Claude Code, and what to add elsewhere.
+
 ## 0.4.13 — 2026-12-28
 
 Worth updating for. Deleting a memory now deletes exact copies of it too, one part of the start of a chat is more careful with something you asked to keep from someone, recall is better with questions about time ("What do I have to do by Friday?"), and VS Code and other local apps start a chat with your memory.
