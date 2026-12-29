@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.4.15 — 2026-12-29
+
+A small release, again mostly for person cards: short notes on the people you talk about, still an experiment and off unless you switch them on. The night now gets round to everyone, the dashboard has a page to read the cards on, and your counterpart can say who a memory is about. That last one works with cards off too: naming someone gives them a record at once.
+
+**To update:** npm: `npm install -g counterparts@latest` (or `bun add -g counterparts@latest`). Plugin or sidebar: in Claude Code, `/plugin` → Marketplaces → counterparts → **Update marketplace**. Then quit every open Claude Code session, and the dashboard and Claude Desktop if you use them, and start them again. You don't need to run `counterparts connect`.
+
+No store-format change, and nothing you've saved is rewritten.
+
+**To go back:** `counterparts disconnect`, install 0.4.14, `counterparts connect`. 0.4.14 opens the same memory, and keeps the records and links made by naming people. It doesn't know that a name which is also a word ("Will", "Ember") was to be linked only where it is written as the name, so a memory saved there that says "will" or "ember" is linked to that person too, and stays linked when you come back.
+
+- **Person cards: the night now comes back to everyone in turn.** Of the people it had asked about before, it used to pick
+  whoever had the most news, so the same few were read about night after night while most cards stayed at their first
+  fact. It now takes whoever it asked about longest ago, and a card with little on it before a fuller one.
+- **A best memory already on a card is no longer refused, or swapped out, when the night names it to keep it** on a night
+  that had no room to show it in full.
+- **The dashboard has a People page.** If you've switched person cards on, each person's card is there to read: who they
+  are to you, anything to know first, what's kept about them, what you've told lately, and the memories that come to mind
+  first. Click any line to open that memory and correct or remove it. On your own computer only for now.
+- **Your counterpart can say who a memory is about, and that person gets a record at once.** A new
+  `people` field on `remember` and on each `session_end` entry takes names or handles as written.
+  Someone known only by a lower-case handle, or whose name is also an ordinary word, was never picked
+  up by the nightly name count; now naming them once is enough, and a record that had been sorted as a
+  topic becomes a person's. A name that is also a word is linked only where it is written as the name.
+
 ## 0.4.14 — 2026-12-29
 
 A small release, mostly for person cards: short notes on the people you talk about. They're still an experiment, and off unless you switch them on. They now always show, with one short note on top when there's something to know first. If you don't use them, you'll notice little.
