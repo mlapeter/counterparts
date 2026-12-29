@@ -65,6 +65,15 @@ Still open:
 As you talk, related memories come up quietly beside your prompt, and Claude can look
 things up or save something new with its memory tools.
 
+![A Claude Code session in a terminal, with the Counterparts sidebar](https://raw.githubusercontent.com/mlapeter/counterparts/master/docs/images/session-terminal.png)
+
+*A real session, on day 99 of one memory. The optional sidebar (the `counterparts-sidebar`
+plugin) shows what came to mind, what was saved, and last night's dream.*
+
+![The same sidebar in the Claude desktop app](https://raw.githubusercontent.com/mlapeter/counterparts/master/docs/images/session-claude-app.png)
+
+*The same memory in the Claude desktop app's Code tab.*
+
 ## What it does
 
 - **It writes its own memories.** As it works and at the end of a session it writes down
