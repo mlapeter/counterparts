@@ -230,10 +230,10 @@ export class Holds {
       const confided = checks.confided(mid);
       // Of a confidence a night has said it is no loss: left out, like the rest of it.
       if (confided && said?.says === "something" && said.lost === false) return;
-      const secret = confided && said === null && !mayBeLoss(row);
-      if (secret && !secrets) return;
+      const kept = confided && said === null && !mayBeLoss(row);
+      if (kept && !secrets) return;
       const plain = linked && said === null && !confided && this.readable(row, id, person, names);
-      out.set(mid, { id: mid, row, plain, said, secret });
+      out.set(mid, { id: mid, row, plain, said, secret: kept });
     };
     const linked = store.memoriesNamingAs(id);
     const mine = new Set(linked.map((m) => m.id));

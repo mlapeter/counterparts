@@ -83,7 +83,7 @@ const ANY =
   /tell|told|mention|shar|repeat|reveal|disclos|blab|spill|spread|let|say|bring|pass|find|found|wind|get|hear|learn|discuss|announce|talk|speak|know|knew|see|guess|suspect|aware|clue|inkling|idea|behind|dark|word|soul|peep|nothing|confid|between|just|ears|eyes|stay|further|room|lips|secre|hush|wraps|record|quiet|down ?low|mum|silence|surprise|private|sensitive|public|knowledge|official|ke(?:ep|pt)|hid|promis|news|careful|avoid|steer|topic|subject|easy on|leave|ask|pretend|write|put|only|trust|not for|business/iu;
 
 /**
- * A DETAIL NOBODY GAVE is no secret: "exact day not told", "which one, I was not told", "she didn't say where". Only what
+ * A DETAIL NOBODY GAVE isn't told in confidence: "exact day not told", "which one, I was not told", "she didn't say where". Only what
  * can't be read the other way: of a person ("Mum was not told"), with somebody after it ("not told to Mum", "didn't say
  * why to anyone"), with "yet", or of me withholding ("I didn't say why"), it is a condition still.
  */
