@@ -294,6 +294,32 @@ describe("Backups", () => {
     assert.ok(!yml.includes(keys.wrapped(id)!));
     assert.equal(reloads, 2);
   });
+
+  test("a new store whose key upload fails is left out of the config, so everyone else's backups go on; its next try puts it in", async () => {
+    const keys = new KeyStore({ path: join(tmp.root, "data", "keys", "keys.sqlite"), wrapper: new EnvKeyWrapper(ring("v1"), "v1") });
+    closers.push(() => keys.close());
+    const objects = memoryObjectStore();
+    const [first, unlucky, later] = [storeId(), storeId(), storeId()];
+    let down: string | null = keyObject(unlucky);
+    const put = objects.put.bind(objects);
+    objects.put = async (key, body) => {
+      if (key === down) throw new Error("R2 answered 503");
+      return put(key, body);
+    };
+    const backups = new Backups({ dataRoot: join(tmp.root, "data"), keys, objects, sealer: RECOVERY.sealer, bucket: "bkt", endpoint: "https://acct.r2.cloudflarestorage.com", sidecar: null, liveStores: () => [first] });
+    await backups.ensureAll();
+    /** Every key file the config names, and whether it is there: Litestream stops on one that isn't. */
+    const missing = (): string[] => [...readFileSync(backups.configPath, "utf8").matchAll(/sse-customer-key-path: "([^"]+)"/g)].map((m) => m[1]!).filter((f) => !existsSync(f));
+    await assert.rejects(backups.ensureStore(unlucky), /503/);
+    await backups.ensureStore(later);
+    assert.deepEqual(missing(), []);
+    assert.deepEqual([first, unlucky, later].map((id) => backups.inConfig(id)), [true, false, true]);
+    down = null;
+    await backups.ensureStore(unlucky);
+    assert.deepEqual(missing(), []);
+    assert.equal(backups.inConfig(unlucky), true);
+    assert.deepEqual(RECOVERY.opener.open(objects.objects.get(keyObject(unlucky))!, unlucky), await keys.dek(unlucky), "the key it was given at first");
+  });
 });
 
 // ── through the app: sign up, export, delete at once ─────────────────────────

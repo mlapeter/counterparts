@@ -1397,6 +1397,10 @@ export class Backups {
       // missing file at its replica's prefix. A store never opened yet stays in,
       // so its first database is replicated from the start.
       if (id !== restoring && this.opts.openedBefore?.(id) === true && !existsSync(join(dir, "store", DATABASE_FILE))) continue;
+      // A key with no key file yet: its set-up is under way, or stopped at the upload (`ensureStoreFrom` writes the file
+      // last). Left out: Litestream stops on ONE missing key file, and every backup with it. Its next try lists it
+      // (`onCreated` asks `inConfig`), and a start writes the file first (`syncKeyFiles`).
+      if (!existsSync(this.keyFile(id))) continue;
       // A store whose database is being replaced (UP1, `pauseStore`) is out of the configuration until it's back.
       if (this.paused.has(id)) continue;
       // Its own state beside the store, never in it (`tenants.ts#LITESTREAM_META`).
