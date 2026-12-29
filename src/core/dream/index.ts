@@ -36,9 +36,9 @@
  * Arithmetic and bookkeeping only: nothing here calls a model — the dreamer IS
  * the model, outside this process.
  */
-import { applyCards, askCards, cardsDue, undoCardsNight } from "./cards.js";
+import { applyCards, askCardFull, askCards, cardHidden, cardsAskBusy, cardsAskDrop, cardPersonNamed, cardsDue, cardsFullDue, sweepCards, undoCardsNight } from "./cards.js";
 import type { CardsAnswer, CardsApplied, CardsUndone } from "./cards.js";
-import { isCardFact } from "../person-card.js";
+import { cardsWriting, isCardFact } from "../person-card.js";
 import { SELF_TUNABLES } from "../self/tunables.js";
 import { isReaderHostRow, readerWrittenLine } from "../reader-note.js";
 import { NO_RECORD_RULE, daySummaryFor, pageWriterNight } from "../self/writer.js";
@@ -120,7 +120,7 @@ export type { CoreAsk, CoreDecided } from "./core-ask.js";
 // Wave 2 lane B (2026-10-21): the night's tagging ask, a child of its own.
 export { applyTagsAnswer, askTags, renderTagsBundle, tagNights, tagsBundle, tagsPrompt, undoNightTags, undoTagNight, NIGHT_CARD_KINDS, OWN_TAG_VIAS, SUBJECT_KIND_BY_PREFIX, TAGS_ASK_PREFIX, TAGS_NIGHT_PREFIX } from "./tags.js";
 export type { TagNight, TagsAnswer, TagsApplied, TagsBundle } from "./tags.js";
-export { forgetCards, forgetErased, undoCardsNight, cardsNightLines, cardsUndoneLine, CARDS_TUNABLES, CARD_FACT_REASON, CARD_UNDONE_REASON, CARDS_ASK_KEY, CARDS_NIGHT_PREFIX, cardsPrompt } from "./cards.js";
+export { forgetCards, forgetErased, undoCardsNight, cardsNightLines, cardsUndoneLine, CARDS_TUNABLES, CARD_FACT_REASON, CARD_UNDONE_REASON, CARDS_ASK_KEY, CARDS_NIGHT_PREFIX, CARDS_TRIED_KEY, cardFullPrompt, cardsNightOf, cardsPrompt, cardPersonNamed } from "./cards.js";
 export type { CardsAnswer, CardsApplied, CardsUndone } from "./cards.js";
 export { FEELING_WEEKS_TUNABLES, awakeFeelingCounts, feelingWeeks } from "./feeling-weeks.js";
 // The wake's "Last night:" line (2026-10-25, wake polish).
@@ -629,7 +629,7 @@ export function nightTokensWords(usage: NightUsage | undefined): string | null {
 /** One child of a headless run (2026-10-11): ids, codes and times only. */
 export interface NightChildRun {
   /** `tags` (2026-10-21, wave 2 lane B): the tagging child, after the reflection. `writer` (2026-10-23, `self.PAGE_SPLIT`): the page writer's own child, first. */
-  readonly child: "writer" | "dream" | "reflection" | "tags" | "cards";
+  readonly child: "writer" | "dream" | "reflection" | "tags" | "cards" | "card";
   /** Its exit code; null when it was stopped, or never started. */
   readonly code: number | null;
   readonly ms: number;
@@ -758,7 +758,7 @@ function usageOf(raw: unknown): NightUsage | null {
     return { input: r["input"] as number, output: r["output"] as number, cacheRead: r["cacheRead"] as number, cacheCreate: r["cacheCreate"] as number, costUsd: r["costUsd"] as number };
   };
   const per: { [child in NightChildRun["child"]]?: NightTokens | null } = {};
-  for (const child of ["writer", "dream", "reflection", "tags", "cards"] as const) {
+  for (const child of ["writer", "dream", "reflection", "tags", "cards", "card"] as const) {
     const t = tokens((raw as Record<string, unknown>)[child]);
     if (t !== undefined) per[child] = t;
   }
@@ -772,7 +772,7 @@ function childRunOf(raw: unknown): NightChildRun[] {
   // `tags` too (2026-10-22): the tagging child (10-21) was dropped here, so a
   // row read back from meta lost it though the run and the event kept it.
   // `writer` too (2026-10-23): the page writer's own child.
-  if (v.child !== "writer" && v.child !== "dream" && v.child !== "reflection" && v.child !== "tags" && v.child !== "cards") return [];
+  if (v.child !== "writer" && v.child !== "dream" && v.child !== "reflection" && v.child !== "tags" && v.child !== "cards" && v.child !== "card") return [];
   return [
     {
       child: v.child,
@@ -3006,8 +3006,38 @@ export class Dreams {
     return askCards(this.ctx, run);
   }
 
-  applyCards(answer: CardsAnswer, opts: { readonly run: string; readonly session: string }): CardsApplied {
+  applyCards(answer: CardsAnswer, opts: { readonly run: string; readonly session: string; readonly card?: string }): CardsApplied {
     return applyCards(this.ctx, answer, opts);
+  }
+
+  /** Takes off every card what no longer stands, then says who is read in full tonight (`cards.ts#cardsFullDue`). Off, or an observer: nobody. */
+  cardsFullDue(): ReturnType<typeof cardsFullDue> {
+    if (this.ctx.observer || cardsWriting(this.store) !== "on") return [];
+    sweepCards(this.store);
+    return cardsFullDue(this.ctx);
+  }
+
+  askCardFull(run: string, person: string, opts: { readonly open?: unknown; readonly part?: unknown } = {}): ReturnType<typeof askCardFull> {
+    return askCardFull(this.ctx, run, person, opts);
+  }
+
+  /** Who a name typed at the console means, for `dream --card`: ids, or none. */
+  /** Whether another run's ask is still waiting for its answer (`cards.ts#cardsAskBusy`). */
+  cardsAskBusy(): boolean {
+    return cardsAskBusy(this.ctx.store);
+  }
+
+  cardsAskDrop(run: string): void {
+    cardsAskDrop(this.ctx.store, run);
+  }
+
+  /** Whether the owner's command hides this person's card: nothing is read for it. */
+  cardHidden(person: string): boolean {
+    return cardHidden(this.ctx.store, person);
+  }
+
+  cardPersonNamed(name: string): ReturnType<typeof cardPersonNamed> {
+    return cardPersonNamed(this.ctx, name);
   }
 
   // ── internals ─────────────────────────────────────────────────────────────

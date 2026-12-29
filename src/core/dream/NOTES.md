@@ -1737,3 +1737,104 @@ retelling is coded to swap the fact but no test triggers one.
 
 Tests: `test/person-cards-weight.test.ts` (MCP `remember`, `session_end` and whole nights) and
 `test/person-cards-weight-hooks.test.ts` (the real SessionStart and UserPromptSubmit hooks).
+
+## 2026-12-29 — person cards: a person read in full
+
+**Why.** The night asked about twelve people in one call and showed three to six memories of each, so a card was
+whatever few memories happened to be read, however many the person had. Ranking by strength or use picks the wrong
+ones (work notes that mention the person). What worked by hand: skim every linked memory as its title plus the one
+sentence that names the person, choose what to open, read those whole, write the whole card in order of what
+matters. Owner's direction: a handful of people a day, each done properly, the closest first, fewer arbitrary
+limits.
+
+**What it is.** `askCardFull` (skim, then the chosen ones whole) and `applyCards` with `card` (the whole card). One
+child of the night for each person (`SeatAct` `card`, `NIGHT_CARD_READ_*`), before the ordinary ask, whose people
+went from 12 to 5. The ordinary ask is unchanged otherwise, and still adds to every card.
+
+**The order, kept small.** After a full read the record's `ordered` is the writer's order, and the card shows: who
+they are; then anything the counterpart wrote on the card in a session since, newest first (it just judged that worth
+saying); then `ordered`; then what a later ordinary ask added, as added. A fact that updates one in `ordered`
+(`replaces`, a correction's heir) takes its place. A card never read in full has no `readAt` and reads by weight.
+`ordered` is its own key because `facts` cannot hold a session fact's place (`saveRecord` keeps `said` apart for
+older builds).
+
+**What "read" means now.** A full read marks every memory it skimmed as read, so the ordinary ask shows that person
+only what is told afterwards. "Told since" for the re-read is counted by `created_at` after `readAt`.
+
+**Decisions made in the build, each lightly held.**
+- What the writer does not keep comes off, when the counterpart said it or worked it out. A fact in the owner's
+  words that was left out stays, after the writer's order, in the room that remains up to `FACTS_PER_PERSON`, the
+  heaviest first, unless the answer names it (or its source) in `noLonger`. One beyond the room comes off like any
+  other left out: the night's undo puts it back and its sources are untouched. The ask says so: to be sure an
+  owner's fact stays, keep it. (Owner's ruling, 2026-12-29, revised the same day after review: with no bound a card
+  of 24 owner-said facts could grow to 48, and a re-read could prune nothing.) The reply and `dream --card` say how
+  many stayed and how many came off for room.
+- A new fact that is refused, for any reason, leaves the fact it named in `replaces` (or the who-they-are fact it
+  would have taken the place of) on the card as it was, at that place in the order: one answer a read means the
+  writer cannot send it again.
+- A full-read answer that gives no `kind` leaves the kind as it was (a person never read before: "person"). Only
+  the word "no" takes a card away.
+- Undo takes off only what the run itself wrote (`night.facts`): a fact a session wrote between a night's full read
+  and its ordinary ask stays. Session facts it puts back stand in `said` in the order they were said in. A read taken
+  back clears the person's mark in `cards.full.tried`. Known and left: after a refused answer the memories of that
+  read are un-marked as read by the same rule the ordinary ask has always had, so a later ask may show them again.
+- After the second review (2026-12-29, a made-up person of 1,300 memories and a store of 100 people):
+  - The skim over its room is even over time (`SKIM_SLICES` equal stretches, a line from each in turn; within one,
+    on a re-read what no earlier read showed, then the owner's words, then the strongest). The first shape gave two
+    shares of three to the newest and kept one line of the oldest 434. A short last round is spread too.
+  - A re-read needs all three: `REREAD_MIN` new memories, `REREAD_SHARE` of what was read, and `REREAD_REST` days
+    since the read. With "or" the owner was read every night. `dream --card` ignores all three.
+  - Never-read people with no relation on the record are ranked by the relation their memories say in so many
+    words (`relationSaid`, the same `statesRelation` test): every linked memory of each is read for it, with no
+    model, each night until they are read.
+  - A skim line matches the whole name or its first word, with its capital when it has one; shows the next
+    sentence too where both fit `SKIM_LINE_CHARS` (260); and does not end a sentence at "Dr." or "p.m.". Left: a
+    name with an ending another language gives it ("Pellin") is not matched, and a sentence all in capitals is
+    missed; then the memory's first sentence is shown.
+  - In the write ask a fact on the card begins "fact <id>", a memory "- <id>" or "* <id>".
+  - `dream --card` refuses while a headless night is under way (`nightRunUnderWay`, the night's own row) or while
+    another run's ask is younger than `ASK_BUSY_MS` and unanswered (`cardsAskBusy`, for two `--card` at once). A
+    `--card` lets its own ask go when its child returns, however it ended, so the next need not wait. Still open
+    the other way round: a night that starts while a `--card` child is at work is not held, and the later ask takes
+    the turn (see below).
+  - Measured after these (scripted seats, made-up stores): a person of 60 memories, skim 6,021 characters on the
+    wire in one part, write 909; a person of 1,300 long memories, 454 lines skimmed in five parts (150,270
+    characters), 846 left out, and of each third of the time 150 to 153 lines kept, every one of the owner's; a
+    store of 100 people with relations only in memories, the husband and a son read on the first night, every
+    close one by the fourth; the owner, told of sixteen times a day, read once in twelve nights. A re-read waits
+    behind whoever was never read, so on that store the owner's second read waits for the rest.
+  - Open, not changed: a fact may be `FACT_CHARS` (220) characters and the session readers show 200 bytes of one.
+- Known and not built: a skim part served again renders the ids stored at the first serving without checking them
+  again (one deleted or told in confidence in the minutes between is refused when cited, at the write); and a night
+  that starts while a `dream --card` child is at work shares the one ask record with it, so the later ask takes the
+  turn and the earlier run's answer is refused as "nothing was asked in this run". Nothing is written wrongly; one
+  run loses its turn. (`dream --card` itself does look before it starts: see the second review's notes above.)
+- `dream --card` refuses under the observer stance however it was set (`--observer` or `COUNTERPARTS_OBSERVER`),
+  before it opens the store, and refuses a hidden person by saying so.
+- An answer that takes and keeps nothing leaves the facts as they were and does not count as a read: an empty or
+  wholly refused answer should not empty a card. The rest of that answer (kind, relation, an ending) still stands.
+- A full read chooses all three best memories at once; the one-change-a-night rule is the ordinary ask's.
+- One record a run (`cards.night.<run>`): a night's full reads and its ordinary ask merge into it (`full`, `asked`),
+  so undoing the dream or `--undo-cards` takes all of it back. A `dream --card` run has a record of its own. A card
+  written twice in one run keeps the first `before`.
+- A fact written in a session is listed in both asks with the card's other facts, by id. A full read may keep it and
+  place it; left out, it comes off the list only, and the memory stays as it is. The night never archives or
+  rewrites one. Only the same words are refused as "already on the card"; the same thing in other words is the
+  prompt's to prevent, since no word patterns were added.
+- `dream --card` reads whoever is named, with no floor and no "enough told since": the owner asked.
+- A skim line shows a number, not the memory's id (600 ids would be a tenth of the room); `open` takes numbers.
+  The opened memories are shown with their ids, which is what `from` cites.
+- No word patterns were added. The sentence that names the person is found by their name and other names only.
+
+**Seen once with a real child (2026-12-29).** `claudeCodeSeat` with act `card` on a temp store of fourteen made-up
+memories. That run was started by hand with the owner's user settings kept out (`--setting-sources project,local`, as
+anything started from this repository must be; the product's own child passes no such flag and runs with the user's
+settings, as every night child does): three tool calls (skim, `open`,
+the card), four facts from the four memories titled for something else, about 12 seconds. The child's server binds
+the run's own session (`card-<run>`) from its environment, with no registry record.
+
+**Not done, or not seen.** A real read of a person with hundreds of memories (several parts each way) has not been
+run. A memory longer than one part of a tool result is not opened (said in the ask). A dream started in chat, and a
+hosted one, still write no cards.
+
+Tests: `test/person-cards-full-read.test.ts` (whole nights with a scripted seat, and `dream --card` through the CLI).

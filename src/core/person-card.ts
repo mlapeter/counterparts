@@ -106,7 +106,7 @@ export interface PersonCard {
   readonly role: Relation | null;
   /** What to know before speaking of them. */
   readonly signs: Signs;
-  /** Who they are first, then the heaviest (`factWeight`); the newest of equals. */
+  /** Who they are first, then the heaviest (`factWeight`), the newest of equals; or, read in full, as that night ordered them (`writtenOrder`). */
   readonly facts: readonly PersonCardFact[];
   /** Told of them since a night last read them, newest first, at most `NOTES_PER_PERSON`. */
   readonly notes: readonly PersonCardNote[];
@@ -169,6 +169,14 @@ export interface CardRecord {
   readonly checkedAt: number;
   /** When a night was last asked about this person. */
   readonly askedAt?: number;
+  /**
+   * A FULL READ (2026-12-29, `dream/cards.ts#askCardFull`): when a night last skimmed every memory of theirs and
+   * wrote the whole card, how many memories that was, and the order it wrote the facts in, what matters most first.
+   * Under its own key because `facts` cannot hold a session fact's place (`said`). An older build keeps all three, unread.
+   */
+  readonly readAt?: number;
+  readonly readOf?: number;
+  readonly ordered?: readonly string[];
 }
 
 export interface ReadCardOptions {
@@ -231,7 +239,7 @@ export function cardRecord(store: Pick<Store, "getMeta">, personId: string): Car
   try {
     const raw = store.getMeta(`${PERSON_CARD_PREFIX}${personId}`);
     if (raw === undefined) return none;
-    const r = JSON.parse(raw) as Partial<CardRecord>;
+    const { readAt, readOf, ordered, ...r } = JSON.parse(raw) as Partial<CardRecord>;
     const role = r.role ?? null;
     const over = r.over ?? null;
     const ids = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
@@ -243,6 +251,7 @@ export function cardRecord(store: Pick<Store, "getMeta">, personId: string): Car
       read: ids(r.read),
       facts: [...new Set([...ids(r.facts), ...ids(r.said)])],
       said: ids(r.said),
+      ...(typeof readAt === "number" ? { readAt, ordered: ids(ordered), ...(typeof readOf === "number" ? { readOf } : {}) } : {}),
       best: Array.isArray(r.best) ? r.best.filter((b): b is { id: string; since: number } => typeof b?.id === "string") : [],
       checkedAt: typeof r.checkedAt === "number" ? r.checkedAt : 0,
     };
@@ -259,6 +268,28 @@ export function saveRecord(store: Pick<Store, "setMeta">, personId: string, r: C
 /** Does this fact say who they are? The night's mark on its row, or the record's for one written in a session. */
 export function saysWho(r: Pick<CardRecord, "saidWho">, row: Pick<MemoryRow, "id" | "meta"> | undefined): boolean {
   return row !== undefined && (cardFactOf(row)?.who === true || r.saidWho === row.id);
+}
+
+/**
+ * THE ORDER A CARD SHOWS ITS FACTS IN, once a night has read the person in full (`readAt`): who they are; then what
+ * the counterpart wrote on the card in a session since, the newest first (it just judged that worth saying); then
+ * the full read's own order; then what a later night added, as added. Null for a card never read in full: by weight.
+ */
+export function writtenOrder(rec: Pick<CardRecord, "readAt" | "ordered" | "said" | "saidWho" | "facts">): ((a: string, b: string, whoA: boolean, whoB: boolean) => number) | null {
+  if (rec.readAt === undefined) return null;
+  const ordered = rec.ordered ?? [];
+  const said = rec.said ?? [];
+  const place = (id: string, who: boolean): number => {
+    if (who) return -2;
+    const at = ordered.indexOf(id);
+    if (at >= 0) return at;
+    return said.includes(id) ? -1 : ordered.length + rec.facts.indexOf(id);
+  };
+  return (a, b, whoA, whoB) => {
+    const [x, y] = [place(a, whoA), place(b, whoB)];
+    // Two written in a session since: the later one first.
+    return x === -1 && y === -1 ? said.indexOf(b) - said.indexOf(a) : x - y;
+  };
 }
 
 /** The people who have a card, as `readPersonCard` takes them. */
@@ -742,8 +773,10 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
       confided ||= [id, ...(cardFactOf(row)?.sources ?? [])].some((x) => checks.confided(x));
       facts.push({ id, text: row.body, saidBy: saidByOf(row.said_by), date: row.learned_on ?? null, ...(saysWho(rec, row) ? { who: true as const } : {}), weight: weightOf(store, checks, id, day) });
     }
-    // Who they are comes first, then what weighs most; the newest of equals.
-    facts.sort((a, b) => Number(b.who === true) - Number(a.who === true) || (b.weight ?? 0) - (a.weight ?? 0) || (a.date === b.date ? 0 : (a.date ?? "") < (b.date ?? "") ? 1 : -1));
+    // Who they are comes first, then what weighs most; the newest of equals. Read in full: as that night wrote it.
+    const written = writtenOrder(rec);
+    if (written !== null) facts.sort((a, b) => written(a.id, b.id, a.who === true, b.who === true));
+    else facts.sort((a, b) => Number(b.who === true) - Number(a.who === true) || (b.weight ?? 0) - (a.weight ?? 0) || (a.date === b.date ? 0 : (a.date ?? "") < (b.date ?? "") ? 1 : -1));
     const notes: PersonCardNote[] = [];
     const since = rec.askedAt ?? rec.checkedAt;
     const told = (owner ? [] : store.memoriesNamingAs(personId))
