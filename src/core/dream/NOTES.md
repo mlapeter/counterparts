@@ -1609,10 +1609,17 @@ Known, accepted for now, and only with `named-and-start` on:
 - A death or parting told more than a day before the switch, saved plainly, in soft words no list knows, with little
   feeling, and not among that person's four newest. The card shows them as living until a night happens to read it.
 - A softly worded loss told in confidence before the switch holds nobody when it isn't among their newest or most felt.
-- One told since, or among those, keeps them off the start until a night has answered. Named, their card shows with a line that some of it may
-  not be current, unless its words or how strongly it was felt say it may be a loss.
-- News that may hint at a confidence is left out under that same line. On the day of a confidence the rule for it is wide (one shared word,
-  `mayCover`), so ordinary news can be left out too.
+- Named, anyone told of since a night read them gives one line and none of the card. The lists of ways to ask ("don't bring him up")
+  were dropped for this: about half of everyday wordings got past them.
+- A request that names nobody ("please don't repeat that") covers a fact already on a card only when the note says nothing else and
+  is under 600 characters (`holdAsk`). What was told the same day is unread news itself, so it doesn't show. Holding every card
+  for such a request would hide everybody every day in a busy store.
+- A night's answer decides from then on: if it read a request and didn't mark it (`leave`), the card is back.
+- A confidence the night was shown and didn't answer keeps the line until one does.
+- Told of by relation only ("my cousin"), it holds everyone who is that to the owner (`saysRole`), at the start and named. No night is shown such a note as
+  theirs, so it counts until the next night's look, whether or not that night asked about them. "Boss", "client" and other words
+  not in `KIN` hold nobody, nor does a relation no night has written down.
+- With only `named` on there is no hold at all, as before: what a night has read isn't kept to go by.
 - A confidence a night answers `something` holds nobody, even if the night took no fact off.
 
 Tests: `test/person-cards-hold.test.ts`, `test/card-losses.test.ts`.
