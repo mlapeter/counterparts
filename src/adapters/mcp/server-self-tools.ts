@@ -359,7 +359,7 @@ export function dreamTool(server: McpServer, args: Record<string, unknown>): Too
         const out = dreams.applyCards({ people: args["people"], confided: args["confided"], requests: args["requests"], keep: args["keep"] }, { run, session });
         server["emit"]("mcp.dream", undefined, { phase: "cards", people: out.people, facts: out.facts, best: out.best, kept: out.kept, refused: out.refused.length });
         return server["result"](
-          { phase, people: out.people, facts: out.facts, best: out.best, ...(out.refused.length === 0 ? {} : { refused: out.refused.slice(0, 30) }), said: out.on ? "Recorded. That is all tonight." : "Person cards are switched off; nothing was written." },
+          { phase, people: out.people, facts: out.facts, best: out.best, ...(out.refused.length === 0 ? {} : { refused: out.refused.slice(0, 30) }), ...(out.again === undefined ? {} : { again: out.again, how: `Not answered yet, and these people stay out of sight until it is. For each of these ids: does the owner ask not to hear about that person, or not to have them mentioned? Call the dream tool once more with phase "cards", session: ${session} and only \`people\`: [{"id", "mention": [{"id", "unwanted": "yes" or "no"}]}].` }), said: out.on ? (out.again === undefined ? "Recorded. That is all tonight." : "Recorded.") : "Person cards are switched off; nothing was written." },
           !out.on,
         );
       }

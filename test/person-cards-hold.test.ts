@@ -16,7 +16,7 @@ import { Counterpart } from "../src/core/counterpart.js";
 import type { Seat } from "../src/core/counterpart.js";
 import { CARDS_READ_KEY, OWNER_CARD_ID, setCardsWriting, wordsRead } from "../src/core/person-card.js";
 import { CARDS_NAMED_HEADER, CARDS_SHOW_KEY, CARDS_START_HEADER, notCurrent, somethingNewer } from "../src/core/person-cards-show.js";
-import { holdForErased } from "../src/core/dream/index.js";
+import { holdForErased, undoCardsNight } from "../src/core/dream/index.js";
 import { cardsStart, holdRecord } from "../src/core/person-hold.js";
 import { CardWorld, mentioned } from "./person-cards-fixture.js";
 
@@ -42,15 +42,18 @@ async function remember(text: string, more: Record<string, unknown> = {}): Promi
   return r.structuredContent["id"] as string;
 }
 interface Night {
+  run: string;
   read: string;
   prompt: string;
   tool: string;
   refused: string[];
+  again?: { id: string; name: string; mention: string[] }[] | undefined;
+  last?: Record<string, unknown>;
 }
 /** A whole night; `answer` is the cards child's, given what it was shown. */
 async function night(answer: (read: string) => Record<string, unknown>): Promise<Night> {
   n += 1;
-  const out: Night = { read: "", prompt: "", tool: "", refused: [] };
+  const out: Night = { run: `nrn_hold${String(n)}`, read: "", prompt: "", tool: "", refused: [] };
   const open = (): Counterpart => Counterpart.open({ dir: w.store, timeZone: "UTC", budgetBytes: 9_000 });
   const seat: Seat<NightAnswer> = {
     name: "test",
@@ -62,8 +65,12 @@ async function night(answer: (read: string) => Record<string, unknown>): Promise
           out.prompt = JSON.stringify(ask);
           out.tool = JSON.stringify(await s.handle({ jsonrpc: "2.0", id: 1, method: "tools/list" }));
           out.read = String((await s.call("dream", { session: ask.session, phase: "cards" })).structuredContent["read"]);
-          const done = await s.call("dream", { session: ask.session, phase: "cards", ...mentioned(out.read, answer(out.read)) });
+          // `then`: what it answers when it is asked once more for what it left out.
+          const { then, ...first } = mentioned(out.read, answer(out.read));
+          const done = await s.call("dream", { session: ask.session, phase: "cards", ...first });
           out.refused = (done.structuredContent["refused"] as string[] | undefined) ?? [];
+          out.again = done.structuredContent["again"] as Night["again"];
+          if (typeof then === "function") out.last = (await s.call("dream", { session: ask.session, phase: "cards", ...(then as (again: Night["again"]) => Record<string, unknown>)(out.again) })).structuredContent;
         } finally {
           c.close();
         }
@@ -71,7 +78,7 @@ async function night(answer: (read: string) => Record<string, unknown>): Promise
       return { refused: null, started: true, code: 0, timedOut: false, error: null, ms: 1 };
     },
   };
-  await runNight({ open, config: { dataDir: w.store, injectionBudgetBytes: 9_000 }, run: `nrn_hold${String(n)}`, session: `s-night-${String(n)}`, scope: w.here, kind: { kind: "night" }, seat });
+  await runNight({ open, config: { dataDir: w.store, injectionBudgetBytes: 9_000 }, run: out.run, session: `s-night-${String(n)}`, scope: w.here, kind: { kind: "night" }, seat });
   return out;
 }
 const entry = (id: string, more: Record<string, unknown> = {}): Record<string, unknown> => ({ id, kind: "person", ...more });
@@ -421,14 +428,73 @@ describe("asked not to have someone mentioned: a question of its own, for every 
     expect([start().includes("Kitto"), start().includes("Odalind: Makes loaves"), say("Has Kitto eaten?")]).toEqual([false, true, ""]);
   }, 120_000);
 
-  test("not answered, it is news still: held and asked again, and after two nights no more", async () => {
+  const PLAIN = "The lock is stiff this week, and Kitto has oiled it.";
+  for (const [what, text] of [["a request in no listed words", ASKS[0]], ["a confided death", "Don't tell anyone yet: we had to let Kitto go last night."], ["an ordinary note", PLAIN]] as const) {
+    test(`${what}, and the question left out night after night: held and asked again each time; no number of nights releases it, an answer does`, async () => {
+      const { kitto } = await family();
+      const told = await remember(text);
+      for (let k = 1; k <= 5; k++) {
+        const asked = await night(only(kitto, { mention: null }));
+        expect([k, asked.read.includes(told), asked.refused.join().includes(`mention: not answered: ${told}`)]).toEqual([k, true, true]);
+        expect([k, start().includes("Kitto"), say("Has Kitto eaten?").includes("Plays loud brass")]).toEqual([k, false, false]);
+      }
+      const secret = text.startsWith("Don't tell");
+      await night(only(kitto, { mention: [{ id: told, unwanted: "no" }], ...(secret ? { changes: [{ id: told, says: "nothing" }] } : {}) }));
+      expect(start()).toContain("Kitto: Plays loud brass");
+    }, 240_000);
+  }
+
+  test("a \"nothing\" to a confidence whose other question was left out doesn't release it", async () => {
     const { kitto } = await family();
-    const told = await remember("The lock is stiff this week, and Kitto has oiled it.");
-    for (let k = 1; k <= 3; k++) {
-      expect([k, start().includes("Kitto"), say("Has Kitto eaten?").includes(NEWER)]).toEqual([k, k > 2, k <= 2]);
-      const asked = await night(only(kitto, { mention: null }));
-      if (k <= 2) expect(asked.refused.join()).toContain(`mention: not answered: ${told}`);
+    const told = await remember("Don't tell anyone, but I would sooner Kitto stayed out of our talks from here on.");
+    for (let k = 0; k < 3; k++) {
+      await night(only(kitto, { mention: null, changes: [{ id: told, says: "nothing" }] }));
+      expect([start().includes("Kitto"), say("Has Kitto eaten?").includes("Plays loud brass")]).toEqual([false, false]);
     }
+  }, 240_000);
+
+  test("left out, it is asked once more the same night, of that alone: a no brings them back, a yes puts them out of sight, silence holds, and undoing the night undoes both", async () => {
+    for (const unwanted of ["no", "yes", null] as const) {
+      w.done();
+      w = new CardWorld();
+      setCardsWriting(w.c.store, "on");
+      w.c.self.ensureIdentityCore({ name: "Ottoline" });
+      const { kitto, odalind } = await family();
+      const told = await remember(PLAIN);
+      const asked = await night((read) => ({ ...everyone({ [kitto]: { mention: null } })(read), then: () => ({ people: [{ id: kitto, mention: unwanted === null ? [] : [{ id: told, unwanted }] }, { id: odalind, mention: [{ id: told, unwanted: "yes" }] }] }) }));
+      expect(asked.again).toEqual([{ id: kitto, name: "Kitto", mention: [told] }]);
+      expect(asked.last?.["again"]).toBeUndefined();
+      // Never of somebody it wasn't asked of.
+      expect(JSON.stringify(asked.last?.["refused"])).toContain(odalind);
+      expect(start()).toContain("Makes loaves for sailors");
+      expect([unwanted, start().includes("Kitto: Plays loud brass"), say("Has Kitto eaten?").includes(NEWER)]).toEqual([unwanted, unwanted === "no", unwanted === null]);
+      expect(undoCardsNight(w.c.store, { run: asked.run })).not.toBeNull();
+      expect([unwanted, start().includes("Kitto: Plays loud brass")]).toEqual([unwanted, false]);
+    }
+  }, 240_000);
+
+  test("a yes under the wrong person hides nobody: refused, and theirs is still to be answered", async () => {
+    const { kitto, odalind } = await family();
+    const told = await remember(ASKS[0]);
+    const other = await remember("Odalind has the blue boat out again.");
+    const n1 = await night(everyone({ [odalind]: { mention: [{ id: told, unwanted: "yes" }, { id: other, unwanted: "no" }] }, [kitto]: { mention: null } }));
+    expect(n1.refused.join()).toContain(`${odalind}: mention ${told}: not asked of this person`);
+    expect(start()).toContain("Odalind: Makes loaves");
+    expect(start()).not.toContain("Kitto: Plays");
+  }, 120_000);
+
+  test("what a night left out is first in line the next, before twelve others who wait", async () => {
+    const { kitto } = await family();
+    const told = await remember(PLAIN);
+    await night(only(kitto, { mention: null }));
+    const names = ["Anselm", "Birgit", "Corwin", "Dagny", "Edvard", "Falk", "Gudrun", "Halvard", "Ivo", "Jorunn", "Ketil", "Liv", "Maren"];
+    for (const name of names) {
+      w.person(name);
+      await remember(`${name} mends the nets by the quay.`);
+      await remember(`${name} died in the night, on the ferry.`);
+    }
+    expect((await night(everyone())).read).toContain(told);
+    expect(start()).toContain("Kitto: Plays loud brass");
   }, 180_000);
 });
 
@@ -489,6 +555,13 @@ describe("asked not to speak of someone, or to keep a thing quiet: no word is ju
       expect([form, start().includes("Odalind: "), say("Has Odalind rung?").includes("Makes loaves")]).toEqual([form, true, true]);
       await remember(text);
       expect([form, ["", `${CARDS_NAMED_HEADER}\n${somethingNewer("Odalind")}`].includes(say("Has Odalind rung?").trim()), start().includes("Odalind")]).toEqual([form, true, false]);
+      // As an AI writes it of the owner.
+      for (const [k, note] of ["The user's cousin is a sore point, best stepped around.", "Ottoline's cousin is not to come up in our talks.", "The owner's cousin is a closed matter from here on."].entries()) {
+        await night(everyone());
+        expect([k, say("Has Odalind rung?").includes("Makes loaves")]).toEqual([k, true]);
+        await remember(note, { saidBy: "self" });
+        expect([note, say("Has Odalind rung?").includes("Makes loaves"), start().includes("Odalind")]).toEqual([note, false, false]);
+      }
       // A son is no cousin.
       expect([form, start().includes("Kitto: Plays loud brass"), say("Has Kitto eaten?").includes("loud brass")]).toEqual([form, true, true]);
       await night(only(kitto));
@@ -561,22 +634,22 @@ describe("what a night can't write from", () => {
     }, 120_000);
   }
 
-  test("told in confidence, and no night answers for it: held two nights, then no more; one that may be a loss is held, asked and asked", async () => {
+  test("told in confidence, and no night answers for it: held, and asked each night, whatever it tells", async () => {
     const { kitto, odalind } = await family();
     const told = await remember(SECRET);
     const grave = await remember("Don't tell anyone, but Odalind's heart stopped on the ferry.");
     for (let k = 1; k <= 4; k++) {
-      expect([k, start().includes("Kitto"), say("Has Kitto eaten?").includes(NEWER)]).toEqual([k, k > 2, k <= 2]);
+      expect([k, start().includes("Kitto"), say("Has Kitto eaten?").includes(NEWER)]).toEqual([k, false, true]);
       expect([k, start().includes("Odalind"), say("Has Odalind rung?").includes("Makes loaves")]).toEqual([k, false, false]);
       const asked = await night(everyone());
       // Asked of it, not only shown it among the confidences.
       const asks = asked.read.split("DOES IT CHANGE THIS CARD?").slice(1).map((x) => x.split("\n\n")[0]).join();
-      expect([k, asks.includes(`- ${told} |`), asks.includes(`- ${grave} |`)]).toEqual([k, k <= 2, true]);
+      expect([k, asks.includes(`- ${told} |`), asks.includes(`- ${grave} |`)]).toEqual([k, true, true]);
     }
-    expect(say("Has Kitto eaten?")).toContain("Plays loud brass");
     expect(say("Has Kitto eaten?")).not.toMatch(/ferryman/u);
-    expect(await cli()).not.toContain(told);
-    expect(await cli()).toContain(grave);
+    for (const id of [told, grave]) expect(await cli()).toContain(id);
+    await night(everyone({ [kitto]: { changes: [{ id: told, says: "nothing" }] } }));
+    expect(say("Has Kitto eaten?")).toContain("Plays loud brass");
     // Told again in other words, it is asked again.
     await remember("Don't tell anyone, but Kitto gave the tuba and its case to the ferryman.", { updates: told });
     expect([start().includes("Kitto"), say("Has Kitto eaten?").includes(NEWER)]).toEqual([false, true]);
@@ -628,7 +701,10 @@ describe("what a night can't write from", () => {
     const confided = await remember("Don't tell anyone yet: we had to let Kitto go last night.");
     const soft = await remember("Kitto slipped off quietly at dawn, and the house is so still.");
     expect(await cli("unhide", "Kitto")).toContain(alarm);
-    const said = await cli("unhide", "Kitto", "--not-a-loss");
+    const bare = await cli("unhide", "Kitto", "--not-a-loss");
+    for (const id of [alarm, confided, soft]) expect(bare).toContain(id);
+    expect(start()).not.toContain("Kitto");
+    const said = await cli("unhide", "Kitto", "--not-a-loss", alarm);
     for (const id of [confided, soft]) expect(said).toContain(id);
     expect(said).not.toContain(alarm);
     expect(said).not.toContain("shown again");
@@ -640,6 +716,19 @@ describe("what a night can't write from", () => {
     expect(start()).not.toContain("Kitto");
     expect(await cli("unhide", kitto, "--not-a-loss", confided)).toContain("shown again");
     expect(start()).toContain("Kitto: Plays loud brass");
+  }, 120_000);
+
+  test("told after the list was shown, a real death is lifted by neither the bare command nor the one listed", async () => {
+    const { kitto } = await family();
+    const alarm = await remember("Kitto's old horn finally died.");
+    const list = await cli("unhide", "Kitto", "--not-a-loss");
+    expect(list).toContain(`unhide ${kitto} --not-a-loss ${alarm}`);
+    const real = await remember("Kitto died on Tuesday, in the night.");
+    for (const ids of [[], [alarm]]) {
+      expect(await cli("unhide", kitto, "--not-a-loss", ...ids)).toContain(real);
+      expect(start()).not.toContain("Kitto: Plays");
+      expect(say("Has Kitto eaten?")).not.toContain("Plays loud brass");
+    }
   }, 120_000);
 
   test("held only by a confidence, against twelve people nobody has read about yet: asked the first night, after a possible loss", async () => {
@@ -734,7 +823,7 @@ describe("what a night can't write from", () => {
 });
 
 describe("who the night reads first", () => {
-  test("whoever has a place at the start before anyone else, the owner beside the twelve; the thirteenth stays held", async () => {
+  test("whoever has a place at the start before anyone else, the owner beside the five; the rest stay held", async () => {
     const { kitto } = await family();
     const ids: Record<string, string> = {};
     for (const name of ["Birgit", "Corwin", "Anselm", "Rufus", "Halvard", "Ysolde", "Falk", "Gudrun", "Ivo", "Tamsin", "Rurik", "Signe", "Pell"]) {

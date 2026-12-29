@@ -132,6 +132,12 @@ const card = (id: string): PersonCard | null => using((c) => readPersonCard(c.st
 const texts = (id: string): string[] => (card(id)?.facts ?? []).map((f) => f.text);
 const one = (id: string, over: Record<string, unknown>): Record<string, unknown> => ({ people: [{ id, kind: "person", ...over }] });
 
+/** The command that lifts what holds someone, as the console gives it. */
+function liftFrom(said: string): string[] {
+  const all = [...said.matchAll(/person-cards-show (unhide \S+ --not-a-loss(?: (?:mem_\w+|erased))+)/gu)].map((m) => m[1] as string);
+  return (all.at(-1) ?? "unhide nobody").split(" ");
+}
+
 describe("a night with the switch on", () => {
   test("facts are memories of their own: linked to the person and the originals, with who said it", async () => {
     switchOn();
@@ -1077,7 +1083,7 @@ describe("the rule follows the person (decisions 21 to 23)", () => {
         expect(card(id) !== null).toBe(there);
         expect(kept(id)).toEqual(there ? [undefined, undefined, undefined] : ["held", false, undefined]);
         if (there) return;
-        expect(n.read).toContain("HELD: said of nobody by name, just after Wennick was spoken of.");
+        expect(n.read).toContain("HELD: told just after Wennick was spoken of, and not plain of whom.");
         expect(n.read).not.toMatch(/MAY HAVE|was erased/u);
         nextDay();
         // Said to be about somebody else: back, for good.
@@ -1122,24 +1128,42 @@ describe("the rule follows the person (decisions 21 to 23)", () => {
       // Out of sight, nobody is asked of them; the hold stands under it, should they come back.
       if (unwanted === "yes") return;
       const n = await night(() => one(id, { ended: "died", endedFrom: [told] }));
-      expect(n.read).toContain("HELD: said of nobody by name");
+      expect(n.read).toContain("HELD: told just after Wennick was spoken of");
       expect(using((c) => [cardRecord(c.store, id).over?.how, cardRecord(c.store, id).over?.sure])).toEqual(["died", true]);
     });
   }
-  test("another's name in the same note: theirs alone, by day and by night", async () => {
-    for (const tell of ["We buried him by the chapel in the spring.", "Please don't bring him up with me any more. We buried him in the spring."]) {
+  test("another's name in the note and a \"he\": never written of whoever was named before, who is held as a guess till a night says", async () => {
+    for (const tell of ["Halvard told me he passed away on Sunday.", "Please don't mention Halvard to me. We buried him by the chapel in the spring.", "Halvard asked us not to bring him up again."]) {
       rmSync(dir, { recursive: true, force: true });
       const { id } = await close("Wennick", "friend", "My friend Wennick keeps geese by the canal.");
       const other = person("Halvard");
       await remember(WEN);
       clock += 60_000;
-      await remember(`Please don't mention Halvard to me. ${tell}`);
-      expect(card(id)).not.toBeNull();
+      const told = await remember(tell);
+      expect([tell, card(id)]).toEqual([tell, null]);
+      await night(() => ({ people: [{ id: other, kind: "person" }, { id, kind: "person", mention: null }] }));
+      nextDay();
+      expect([tell, card(id), kept(id)]).toEqual([tell, null, ["held", false, undefined]]);
+      const no = await night(() => one(id, { ended: "no", endedFrom: [told], mention: [{ id: told, unwanted: "no" }] }));
+      expect([tell, no.refused]).toEqual([tell, []]);
+      expect([tell, card(id) !== null]).toEqual([tell, true]);
+    }
+  });
+  test("another's name in the note and no \"he\": theirs alone, by day and by night", async () => {
+    for (const tell of ["Please don't mention Halvard to me.", "Halvard died on Tuesday, in the night."]) {
+      rmSync(dir, { recursive: true, force: true });
+      const { id } = await close("Wennick", "friend", "My friend Wennick keeps geese by the canal.");
+      const other = person("Halvard");
+      await remember(WEN);
+      clock += 60_000;
+      await remember(tell);
+      // Nobody waits but Halvard. (A request keeps what was told in its own chat back till the night, whoever that was of: "that" may be any of it.)
+      expect([tell, using((c) => quietPeople(c.store).has(id))]).toEqual([tell, false]);
+      if (tell.includes("died")) expect(card(id)).not.toBeNull();
       await night(() => ({ people: [{ id: other, kind: "person" }, { id, kind: "person" }] }));
       nextDay();
-      expect(card(id)).not.toBeNull();
+      if (tell.includes("died")) expect(card(id)).not.toBeNull();
       expect(kept(id)).toEqual([undefined, undefined, undefined]);
-      expect(using((c) => outOfSight(c.store)[other]?.by)).toBe("asked");
     }
   });
   test("an ordinary note that names nobody holds nobody, nor a build that died", async () => {
@@ -1262,7 +1286,11 @@ describe("the rule follows the person (decisions 21 to 23)", () => {
       expect(plain.said).not.toContain("tonight");
       expect(plain.said).toContain("--not-a-loss");
       expect(card(id)).toBeNull();
-      const un = await show("unhide", "Wennick", "--not-a-loss");
+      // Bare, it only says how; the command it gives does it.
+      const bare = await show("unhide", "Wennick", "--not-a-loss");
+      expect(bare.said).toContain("Nothing was changed.");
+      expect(card(id)).toBeNull();
+      const un = await show(...liftFrom(bare.said));
       expect(un).toMatchObject({ code: 0 });
       expect(un.said).toContain("is shown again");
       expect(texts(id).length).toBe(1);
@@ -1552,6 +1580,8 @@ describe("what releases someone, and what never does", () => {
     await cliRun([a[0] as string, "--dir", dir, ...a.slice(1)], { io: { out: (l) => void said.push(l), err: (l) => void said.push(l), prompt: async () => a.at(-1) ?? "" }, env: {} });
     return said.join("\n");
   };
+  /** As the owner does it: what the bare command lists, named. */
+  const lift = async (who: string): Promise<string> => command("person-cards-show", ...liftFrom(await command("person-cards-show", "unhide", who, "--not-a-loss")));
   const DEATH = "Wennick died on Tuesday.";
   const SECRET = "Between us, and don't tell anyone: Wennick died on Tuesday.";
 
@@ -1638,7 +1668,7 @@ describe("what releases someone, and what never does", () => {
       for (let i = 0; i < 40; i++) nextDay();
     }],
     ["unhide", "", async () => void (await command("person-cards-show", "unhide", "Wennick"))],
-    ["unhide --not-a-loss", "all", async () => void (await command("person-cards-show", "unhide", "Wennick", "--not-a-loss"))],
+    ["unhide --not-a-loss", "all", async () => void (await lift("Wennick"))],
     ["the last night taken back", "", async () => void (await command("dream", "--undo-cards"))],
     ["the last night taken back, and theirs written again", "", async (h) => {
       await command("dream", "--undo-cards");
@@ -1885,7 +1915,7 @@ describe("what releases someone, and what never does", () => {
         nextDay();
       }
     }],
-    ["lifted by the owner", async (h: Held) => void (await command("person-cards-show", "unhide", h.id, "--not-a-loss"))],
+    ["lifted by the owner", async (h: Held) => void (await lift(h.id))],
   ] as const) {
     test(`erased after it was ${what}: neither its id nor a print of its words stays with the cards`, async () => {
       const h = await at(DEATH);
@@ -1942,9 +1972,9 @@ describe("what releases someone, and what never does", () => {
     await night(() => one(id, { relation: "friend", relationFrom: [src], facts: [{ text: "Keeps geese by the canal.", from: [src] }] }));
     nextDay();
     await remember("O'Dell (from the lock) died on Tuesday.");
-    const line = (await command("person-cards-show")).match(/counterparts person-cards-show (unhide \S+ --not-a-loss)/u)?.[1] as string;
-    expect(line).toBe(`unhide ${id} --not-a-loss`);
-    await command("person-cards-show", ...line.split(" "));
+    const line = liftFrom(await command("person-cards-show"));
+    expect(line.slice(0, 3)).toEqual(["unhide", id, "--not-a-loss"]);
+    await command("person-cards-show", ...line);
     expect(using((c) => quietPeople(c.store).has(id))).toBe(false);
   });
 
@@ -1959,7 +1989,7 @@ describe("what releases someone, and what never does", () => {
 
   test("lifted by the owner, and a later loss holds them again; the first is not asked about twice", async () => {
     const h = await readAs(await at(DEATH), "died");
-    await command("person-cards-show", "unhide", "Wennick", "--not-a-loss");
+    await lift("Wennick");
     nextDay();
     await night(answerFor(h));
     expect(card(h.id)?.over).toBe(false);

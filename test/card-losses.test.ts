@@ -6,7 +6,7 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import { livesOn, plainLoss, looksLikeLoss, mayMean, maySayTurn, mayTellOfLoss, wayOut } from "../src/core/card-words.js";
+import { hasSuchWord, livesOn, plainLoss, looksLikeLoss, mayMean, maySayTurn, mayTellOfLoss, wayOut } from "../src/core/card-words.js";
 import type { Whom } from "../src/core/card-words.js";
 
 const kitto: Whom = { names: ["kitto"], role: "child", owners: ["signe"] };
@@ -133,6 +133,17 @@ const WAITS: readonly Row[] = [
   [anselm, ["The last time I saw Dad alive"]],
 ];
 
+const badly = after(kitto, "Kitto rang and it went badly.");
+const REQUESTS: Readonly<Record<string, readonly Row[]>> = {
+  "for good": [[kitto, ["Don't bring Kitto up tonight; ask me again tomorrow.", "Please don't bring Kitto up tonight, I've been crying again.", "Don't talk about Kitto tonight, he's been awful again.", "Don't bring up Kitto this evening, not at all.", "I can't talk about Kitto right now, ever since the row I'm tired.", "Don't bring Kitto up for a while, I'm never good in winter.", "I never want to stop talking about Kitto."]],
+    [kitto, ["Please don't bring Kitto up again.", "Please don't bring Kitto up again, today was awful.", "Don't talk to me about Kitto today or ever again.", "Please don't bring Kitto up, today was awful.", "Kitto is off limits.", "It hurts when you mention Kitto.", "Leave Kitto out of it.", "Forget about Kitto.", "I don't want to talk about Kitto any more.", "Please don't bring Kitto up until I say so.", "Please don't bring Kitto up until I'm ready.", "Please don't bring Kitto up until after the funeral.", "Don't bring Kitto up till I can bear it.", "Don't bring Kitto up again tonight or any other night."]],
+    [badly, ["Please don't bring him up again."]],
+  ],
+  "for a time": [[kitto, ["Don't mention Kitto today, please.", "I'm not ready to talk about Kitto tonight."]], [kitto, ["Please don't bring Kitto up tonight.", "I can't talk about Kitto right now.", "Please don't bring Kitto up for a while.", "Don't mention my son today.", "Don't bring Kitto up tomorrow.", "Please don't bring Kitto up until Friday.", "Please don't bring Kitto up until next week."]], [badly, ["Please don't bring him up tonight."]]],
+  back: [[kitto, ["You can talk about Kitto again.", "I want to talk about Kitto."]], [kitto, ["You can mention Kitto again.", "I'm ready to talk about Kitto.", "It's fine to bring Kitto up again.", "I'd love to talk about Kitto with you.", "Let's talk about Kitto."]], [oda, ["We're back together, and I'd love to talk about Oda again."]]],
+  nothing: [[kitto, ["Not Kitto, not tonight.", "I'd love to see Kitto again.", "Will I ever hear about Kitto's trip again?", "I don't want to see Kitto ever again.", "Kitto never stops talking about boats.", "I don't want to forget Kitto ever.", "Don't let me forget to ask about Kitto again.", "Don't forget to remind me about Kitto again tomorrow.", "Never mind Kitto.", "Don't bring Kitto to the party again.", "Don't tell me about Kitto's boat again.", "I'd like to talk to you about Kitto and to my mother about the roof."]], [kitto, ["I'd love to see him again. Kitto was in good form.", "Best day ever with Kitto.", "I may talk about Kitto with my therapist.", "I want to talk about Kitto with my doctor.", "Mum may ask about Kitto.", "No, forget Kitto, ask Orla instead.", "Kitto rang about the hedge.", "Can you ask Kitto about the hedge?", "Kitto brought up the bins."]]],
+};
+
 const how = (who: Whom, t: string): string | null => (maySayTurn(t) && mayMean(t, who) ? looksLikeLoss(t, who) : null);
 for (const [name, table, hides] of [["a death hides", DIED, true], ["an ending hides", ENDED, true], ["these hide nobody", NOTHING, false], ["these hide for a day, for nothing", FOR_A_DAY, true], ["these wait for the night", WAITS, false]] as const) {
   test(name, () => {
@@ -140,6 +151,14 @@ for (const [name, table, hides] of [["a death hides", DIED, true], ["an ending h
     expect(table.flatMap(([who, list]) => list.filter((t) => (how(who, t) !== null) !== hides))).toEqual([]);
   });
 }
+
+/** The quick look before a guess: it never says no to what the longer ones would find. */
+test("every death, ending and request found by its words has a word the quick look knows", () => {
+  const all = [DIED, ENDED, NOTHING, FOR_A_DAY, WAITS, ...Object.values(REQUESTS)].flat();
+  const found = all.flatMap(([who, list]) => list.filter((t) => looksLikeLoss(t, who) !== null || wayOut(t, who)?.out === true));
+  expect(found.length).toBeGreaterThan(200);
+  expect(found.filter((t) => !hasSuchWord(t))).toEqual([]);
+});
 
 /** Told in confidence, a loss still holds the card: by the words above, or a wider list asked only of confidences (`person-hold.ts`). */
 test("in confidence: every death and ending above holds, and an ordinary secret doesn't", () => {
@@ -155,17 +174,7 @@ describe("asked to be left out", () => {
     const w = maySayTurn(t) && mayMean(t, who) ? wayOut(t, who) : null;
     return w === null ? "nothing" : !w.out ? "back" : w.lasts === null ? "for good" : "for a time";
   };
-  const badly = after(kitto, "Kitto rang and it went badly.");
-  const TABLE: Readonly<Record<string, readonly Row[]>> = {
-    "for good": [[kitto, ["Don't bring Kitto up tonight; ask me again tomorrow.", "Please don't bring Kitto up tonight, I've been crying again.", "Don't talk about Kitto tonight, he's been awful again.", "Don't bring up Kitto this evening, not at all.", "I can't talk about Kitto right now, ever since the row I'm tired.", "Don't bring Kitto up for a while, I'm never good in winter.", "I never want to stop talking about Kitto."]], 
-      [kitto, ["Please don't bring Kitto up again.", "Please don't bring Kitto up again, today was awful.", "Don't talk to me about Kitto today or ever again.", "Please don't bring Kitto up, today was awful.", "Kitto is off limits.", "It hurts when you mention Kitto.", "Leave Kitto out of it.", "Forget about Kitto.", "I don't want to talk about Kitto any more.", "Please don't bring Kitto up until I say so.", "Please don't bring Kitto up until I'm ready.", "Please don't bring Kitto up until after the funeral.", "Don't bring Kitto up till I can bear it.", "Don't bring Kitto up again tonight or any other night."]],
-      [badly, ["Please don't bring him up again."]],
-    ],
-    "for a time": [[kitto, ["Don't mention Kitto today, please.", "I'm not ready to talk about Kitto tonight."]], [kitto, ["Please don't bring Kitto up tonight.", "I can't talk about Kitto right now.", "Please don't bring Kitto up for a while.", "Don't mention my son today.", "Don't bring Kitto up tomorrow.", "Please don't bring Kitto up until Friday.", "Please don't bring Kitto up until next week."]], [badly, ["Please don't bring him up tonight."]]],
-    back: [[kitto, ["You can talk about Kitto again.", "I want to talk about Kitto."]], [kitto, ["You can mention Kitto again.", "I'm ready to talk about Kitto.", "It's fine to bring Kitto up again.", "I'd love to talk about Kitto with you.", "Let's talk about Kitto."]], [oda, ["We're back together, and I'd love to talk about Oda again."]]],
-    nothing: [[kitto, ["Not Kitto, not tonight.", "I'd love to see Kitto again.", "Will I ever hear about Kitto's trip again?", "I don't want to see Kitto ever again.", "Kitto never stops talking about boats.", "I don't want to forget Kitto ever.", "Don't let me forget to ask about Kitto again.", "Don't forget to remind me about Kitto again tomorrow.", "Never mind Kitto.", "Don't bring Kitto to the party again.", "Don't tell me about Kitto's boat again.", "I'd like to talk to you about Kitto and to my mother about the roof."]], [kitto, ["I'd love to see him again. Kitto was in good form.", "Best day ever with Kitto.", "I may talk about Kitto with my therapist.", "I want to talk about Kitto with my doctor.", "Mum may ask about Kitto.", "No, forget Kitto, ask Orla instead.", "Kitto rang about the hedge.", "Can you ask Kitto about the hedge?", "Kitto brought up the bins."]]],
-  };
-  for (const [want, table] of Object.entries(TABLE)) test(want, () => expect(table.flatMap(([who, list]) => list.filter((t) => way(who, t) !== want).map((t) => `${way(who, t)}: ${t}`))).toEqual([]));
+  for (const [want, table] of Object.entries(REQUESTS)) test(want, () => expect(table.flatMap(([who, list]) => list.filter((t) => way(who, t) !== want).map((t) => `${way(who, t)}: ${t}`))).toEqual([]));
 });
 
 /** A newer memory that shows them living, plainly enough for a night to bring them back by it. */

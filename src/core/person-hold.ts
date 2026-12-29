@@ -43,8 +43,8 @@ export const CARDS_START_KEY = "people.cards.start";
 export const HOLD_LIMITS = {
   /** A longer memory isn't offered to be written from: the night is only asked whether it changes anything. */
   READ_CHARS: 4_000,
-  /** Shown to this many nights and never answered for, what tells of no loss holds nobody any more. */
-  ASKED: 2,
+  /** For this many nights after one that left it unanswered, it is asked first of all. Then in its turn, so nobody else is kept waiting; it holds till it is answered. */
+  AGAIN: 2,
   /** What a night is asked that of, in characters, everyone together; one longer waits for the owner. */
   ASK_CHARS: 8_000,
   /** Memories kept as maybe meaning someone, the newest. */
@@ -76,7 +76,7 @@ export interface HoldRecord {
   readonly maybe: readonly string[];
   /** Of what was told before the switch, what holds them until it is read (`Holds.keys`), as a night chose it; none before one has. */
   readonly keys?: readonly string[];
-  /** Shown to a night, as it read then, and not answered for: how many nights. */
+  /** Shown to a night, as it read then, and not answered for: how many nights. It is asked first the next (`skippedLately`). */
   readonly asked?: Readonly<Record<string, { readonly hash: string; readonly nights: number }>>;
 }
 
@@ -139,7 +139,11 @@ export interface News {
   readonly secret: boolean;
   /** May it be a loss or a request, by its words or by how strongly it was felt? A night is asked of those first. */
   readonly grave: boolean;
+  /** Left unanswered by one of the last nights: asked first. */
+  readonly skipped: boolean;
 }
+/** Was it shown to a night, as it reads now, and left unanswered? */
+export const skippedLately = (rec: Pick<HoldRecord, "asked">, id: string, hash: string | undefined): boolean => rec.asked?.[id] !== undefined && rec.asked[id]?.hash === hash && (rec.asked[id]?.nights ?? 0) <= HOLD_LIMITS.AGAIN;
 
 type Told = ReturnType<Store["memoryTextsSince"]>[number];
 
@@ -152,6 +156,7 @@ export class Holds {
   private texts: readonly Told[] | null = null;
   private updates: readonly { readonly now: string; readonly of: ReadonlySet<string> }[] | null = null;
   private owners: ReadonlySet<string> | null = null;
+  private readonly answers = new Map<string, News[]>();
 
   constructor(store: Store, o: { readonly closed?: ReadonlySet<string>; readonly givenAway?: (text: string, person: string, names: ReadonlySet<string>) => boolean; readonly texts?: readonly Told[] } = {}) {
     this.store = store;
@@ -171,12 +176,14 @@ export class Holds {
 
   /** What holds this person, oldest first; `one`: any of it will do. */
   of(id: string, one = false): News[] {
-    return this.look(id, one).filter((n) => !n.secret);
+    return one && !this.answers.has(id) ? this.look(id, one).filter((n) => !n.secret) : this.toAnswer(id).filter((n) => !n.secret);
   }
 
   /** The same, and the confidences a night is still to be asked of: what keeps them off the start. */
   toAnswer(id: string): News[] {
-    return this.look(id, false, true);
+    const known = this.answers.get(id) ?? this.look(id, false, true);
+    this.answers.set(id, known);
+    return known;
   }
 
   /**
@@ -265,11 +272,10 @@ export class Holds {
       const secret = confided && said === null && !mayBeLoss(row);
       if (secret && !secrets) return;
       const plain = linked && said === null && !confided && this.readable(row, id, person, names);
-      const grave = mayBeLoss(row) || Math.max(row.feeling_peak ?? 0, row.emotional ?? 0) >= HOLD_LIMITS.FELT;
-      // Nights were shown it and none answered: what may be a loss waits still, any other has waited enough.
-      const asked = rec.asked?.[mid];
-      if (said === null && asked?.hash === row.content_hash && asked.nights >= HOLD_LIMITS.ASKED && !grave) return;
-      out.set(mid, { id: mid, row, plain, said, secret, grave });
+      // Nights were shown it and none answered: it holds all the same. Only an answer releases it, never time.
+      const skipped = said === null && skippedLately(rec, mid, row.content_hash);
+      // Asked by a night only: looked at when it asks.
+      out.set(mid, { id: mid, row, plain, said, secret, skipped, get grave() { return mayBeLoss(row) || Math.max(row.feeling_peak ?? 0, row.emotional ?? 0) >= HOLD_LIMITS.FELT; } });
     };
     const linked = store.memoriesNamingAs(id);
     const mine = new Set(linked.map((m) => m.id));
@@ -290,7 +296,7 @@ export class Holds {
       else if (rec.says[m.id]?.hash === m.hash && rec.says[m.id]?.lost !== false && m.superseded_by === null) {
         // Faded, and a night had said it changes something: that doesn't fade with it.
         const row = store.row(m.id);
-        if (row !== undefined && row.archived_reason === "pruned" && counts(row) && !checks.gone(m.id)) out.set(m.id, { id: m.id, row, plain: false, said: rec.says[m.id] ?? null, secret: false, grave: true });
+        if (row !== undefined && row.archived_reason === "pruned" && counts(row) && !checks.gone(m.id)) out.set(m.id, { id: m.id, row, plain: false, said: rec.says[m.id] ?? null, secret: false, grave: true, skipped: false });
       }
       else if (m.superseded_by !== null) {
         // Replaced by words that may not name them ("he ..."): those are about them all the same.

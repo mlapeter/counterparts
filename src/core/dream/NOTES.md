@@ -1617,14 +1617,17 @@ Known, accepted for now, and only with `named-and-start` on:
   for such a request would hide everybody every day in a busy store.
 - A night's answer decides from then on. It is asked of every new note, on its own, whether it asks not to have this person mentioned (`mention`):
   read only for facts, a note that asks for that in half a sentence was taken for its other half. A wrong "no" still brings the card back.
-- A night asks about twelve people (`CARDS_TUNABLES.PEOPLE`, five until 2026-12-28), within the same characters read. In a simulated busy store five a night left
-  most cards held by the evening for days on end.
-- What a night was shown and didn't answer for holds two nights (`HOLD_LIMITS.ASKED`), then no more: on a busy store, silence would hold for good.
-  A possible loss is asked every night until one answers, or the owner lifts it.
+- Nothing told is let go by time. Shown to a night and not answered for, a note holds as before; only an answer, or the owner, releases it. (For a while two silent nights
+  released it, and brought back someone whose death had been told in confidence.) What keeps it from holding for good: the night is asked once more, the same night, for the
+  `mention` it left out and for that alone (`answerAgain`), and for the next two nights (`HOLD_LIMITS.AGAIN`) it is asked before anything else. After that it takes its turn, so that
+  one no night answers can't keep the others waiting.
 - A death, a parting or a request that names nobody and is linked to nobody holds whoever was named last in the same chat, within two hours (many notes share
   one label instead of a chat's own id, `SHARED_SESSIONS`: there the folder has to be the same too), or else whoever was named last in that folder since the last
-  night. It may be the wrong one, so it only holds, and a night is asked. Later than that it holds nobody. A name no card or person has counts as naming
-  somebody only before the "he": "Bjorn was ill; he died". Asked three nights running, then weekly (`ASK_HELD`).
+  night. It may be the wrong one, so it only holds, and a night is asked. Later than that it holds nobody. A note that names somebody and says "he" as well
+  ("Odalind told me he passed away") may be about either, so it holds whoever would have been guessed without the name, too. Asked three nights running, then weekly (`ASK_HELD`).
+- Naming someone reads what was told since the last night for every card, so its cost is felt on each message. What a night has read isn't read again for a condition
+  (`CardChecks.saysSo`, from `cards.read`), each text is folded once for everybody (`mayMeanIn`), and a guess is weighed only where a word could make it one (`MAY_SAY`: a new way of
+  saying a loss or a request has to be in there too).
 - One note that names two people, one of whom died and one parted from, can still be taken for the death of both, "died" and not sure. To do next:
   a night answers for each person whether this one died.
 - A host that reads without writing as me (`readerHeld`) and names a core memory in `updates` leaves no event, so such a note is news of nobody it doesn't name.
