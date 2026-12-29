@@ -10,8 +10,9 @@
  *     one of it can't be shown, or it is too much, one line says the card may
  *     not be current, and nothing else, the same whatever the reason.
  *
- * A CONFIDENCE HOLDS NOBODY (Mike, 12-28): it is left out, and so is any fact that
- * would give it away; the rest of the card shows. Unless it may tell of a death or
+ * A CONFIDENCE HOLDS NO CARD THAT IS NAMED (Mike, 12-28): it is left out, and so is
+ * any fact that would give it away; the rest of the card shows. The start waits
+ * for a night to have answered for it (one told since the switch). Unless it may tell of a death or
  * a parting, or ask that they not be spoken of: by its words, or by a night's
  * answer (`lost`). The night is asked of each. "Unclear" holds: it may be one.
  *
@@ -165,7 +166,7 @@ export class Holds {
     return this.look(id, one).filter((n) => !n.secret);
   }
 
-  /** The same, and the confidences a night is still to be asked of. */
+  /** The same, and the confidences a night is still to be asked of: what keeps them off the start. */
   toAnswer(id: string): News[] {
     return this.look(id, false, true);
   }
@@ -300,7 +301,7 @@ const aliasesOf = (row: MemoryRow): string[] => {
 
 /** THE OWNER LIFTS IT: what holds this person now changes nothing on their card. A night still reads it. */
 export function liftHold(store: Store, id: string): number {
-  const news = new Holds(store).of(id);
+  const news = new Holds(store).toAnswer(id);
   if (news.length === 0) return 0;
   const r = holdRecord(store, id);
   const at = store.now();
