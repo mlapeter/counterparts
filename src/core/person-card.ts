@@ -396,15 +396,25 @@ export function quietPeople(store: CardStore, opts: { readonly atStart?: boolean
 
 /**
  * THE OWNER SAYS IT IS NO LOSS (`unhide --not-a-loss`): whatever holds them for one is lifted, read by a night or
- * not, and stays lifted until something new is told. Only this and a night's `no` release anyone.
+ * not, and stays lifted until something new is told. Only this and a night's `no` release anyone. `listed`: the ids the
+ * owner was shown. Another telling, that no list named, holds them still.
  */
-export function clearLoss(store: Store, personId: string): void {
+export function clearLoss(store: Store, personId: string, listed?: ReadonlySet<string>): void {
   const q = quietPeople(store).get(personId);
   const rec = cardRecord(store, personId);
   if (q === undefined || (q.loss.length === 0 && (rec.over === null || rec.over.how === "no"))) return;
   // Every telling of it, a second one the record never listed too: what stands lifted is what was told, not what is told next.
   const whom = { names: q.names, role: rec.role?.is ?? null, owners: ownerWords(store) };
   const told = inOrder(store.memoryTextsSince(0).filter(confidenceRow)).filter((m) => maySayTurn(wordsOf(m)) && mayMean(wordsOf(m), { ...whom, before: m.before }) && looksLikeLoss(wordsOf(m), { ...whom, before: m.before }) !== null);
+  const before = { ...(rec.over?.how === "no" ? rec.over.at : {}), ...(rec.over?.cleared ?? {}) };
+  // Told again in newer words, it is what was listed still.
+  const known = new Set([...(listed ?? [])].flatMap((id) => [id, standing(store, id)]));
+  const rest = listed === undefined ? [] : told.filter((m) => !known.has(m.id) && before[m.id] !== store.row(m.id)?.content_hash);
+  if (rest.length > 0) {
+    const hashes = (ids: readonly string[]): Record<string, string> => Object.fromEntries(ids.flatMap((id) => (store.row(id) === undefined ? [] : [[id, store.row(id)?.content_hash as string]])));
+    store.setMeta(`${PERSON_CARD_PREFIX}${personId}`, JSON.stringify({ ...rec, over: { how: "died", sure: false, at: hashes(rest.map((m) => m.id)), cleared: { ...before, ...hashes([...known]) } } } as CardRecord));
+    return;
+  }
   const at = Object.fromEntries([...told.map((m) => m.id), ...q.loss].flatMap((id) => (store.row(id) === undefined ? [] : [[id, store.row(id)?.content_hash as string]])));
   store.setMeta(`${PERSON_CARD_PREFIX}${personId}`, JSON.stringify({ ...rec, over: { how: "no", sure: true, at: { ...(rec.over?.at ?? {}), ...at }, ...answered(rec.over) } } satisfies CardRecord));
 }

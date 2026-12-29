@@ -79,6 +79,8 @@ export const notCurrent = (name: string): string => `- What I have on ${name} ma
 export const TOLD_SINCE = "  Told since, so what I have above may no longer be so:";
 /** The same with no card above it: all that was on it has been corrected, or can't be shown. */
 export const TOLD_LATELY = "  Told lately:";
+/** Under a card when something told since can't be said, the same whatever it was: as little as `notCurrent` gives away. */
+export const MAY_NOT_BE_CURRENT = "  Some of this may not be current. Don't rely on it, ask about it or guess why.";
 export const CARDS_START_HEADER = "People close by, from memory (background; no need to bring it up):";
 
 /** A turn or a session start that had a card to give: who, what, by id, and whether it fitted. */
@@ -341,8 +343,8 @@ export function namedCards(cp: Counterpart, input: NamedCardsInput): string {
       const beside = flat(input.beside ?? "");
       const facts = byFit(cp.store, card.facts.filter((f) => usable(f) && was?.facts.includes(f.id) !== true && !beside.includes(flat(f.text))), said, names).filter((x) => was === undefined || x.fits);
       const memories = card.best.filter((m) => !beside.includes(m.id) && !readsAsHeld(m.title));
-      // TOLD OF SINCE (decision 24): the card with all of it beside it, whole; when that can't be, the line.
-      const news = holds === null || card.died || p.id === OWNER_CARD_ID ? [] : holds.of(p.id);
+      // TOLD OF SINCE (decision 24): the card with it beside it, and a word when some of it can't be said, a confidence too.
+      const news = holds === null || card.died || p.id === OWNER_CARD_ID ? [] : holds.toAnswer(p.id);
       if (news.length > 0) {
         had = true;
         const top = [...(lines.length === 0 ? [CARDS_NAMED_HEADER] : lines)].join("\n");
@@ -387,37 +389,49 @@ function whoseNews(row: MemoryRow, names: ReadonlySet<string>, owners: Iterable<
 }
 
 /**
- * Someone told of since a night read them. All of it can be shown, whole: the card as ever (`facts`, `memories`), and
- * under it what was told, which may change it. If not, the line and nothing else, the same whatever the reason: what
- * stood beside it for one reason and not for another would tell which. Null when not even the line fits.
+ * Someone told of since a night read them. The card as ever (`facts`, `memories`), and under it what was told, which may
+ * change it. What can't be said (a confidence, a hint at one, talk, a closed folder, too much) is left out, and one line
+ * says the card may not be current, the same whatever the reason. THE LINE ALONE, and no card, when what can't be said
+ * may be a loss or a request (`News.grave`), when a night said it changes something or couldn't tell, or when there is
+ * nothing else to show. Null when not even the line fits.
  */
 function newsLines(store: Store, id: string, name: string, card: PersonCard, news: readonly News[], o: { readonly quiet: QuietPeople; readonly allow: (id: string) => boolean; readonly beside: string; readonly room: number; readonly facts: readonly CardFact[]; readonly memories: readonly CardMemory[] }): { lines: string[]; facts: string[]; memories: string[] } | null {
   const line = notCurrent(name);
   if (byteLength(line) > o.room) return null;
   const alone = { lines: [line], facts: [], memories: [] };
-  if (!news.every((n) => n.plain && n.said === null)) return alone;
+  const held = confidencesNow(store);
+  if (held === null || news.some((n) => n.said !== null)) return alone;
   const names = nameWords(store.row(id));
   const owners = ownerWords(store);
-  // OPENLY TOLD, AND IT MAY HINT AT A CONFIDENCE: the line. Left out in silence, "he slipped away" beside a secret showed him as living.
   const covered = confidedSince(store, id, Math.min(cardRecord(store, id).checkedAt, ...news.map((n) => (n.row.created_at ?? 0) - 1)));
-  const held = confidencesNow(store);
-  if (held === null) return alone;
-  if (news.some(({ row }) => readsAsHeld(`${row.title ?? ""}\n${row.body}`) || held.givesAway(tellingWords(row.body, names), id) || covered([row], `${row.title ?? ""}\n${row.body}`))) return alone;
-  const whose = new Map(news.map((n) => [n.id, whoseNews(n.row, names, owners)]));
-  if ([...whose.values()].includes(null)) return alone;
-  // One recall just said, on this same turn, is pointed at and not said twice.
-  const since = [TOLD_SINCE, ...news.map((n) => `  Told ${n.row.learned_on ?? "since"}${whose.get(n.id) ?? ""} [${n.id}]: ${o.beside.includes(flat(n.row.body)) ? "said above" : flat(n.row.body)}`)];
-  const bytes = byteLength(since.join("\n")) + 1;
-  const head = `- ${name}:`;
-  if (byteLength(since.slice(1).join("\n")) > CARD_LIMITS.NEWS_BYTES || bytes + byteLength(head) > o.room) return alone;
-  // As fair as the card it stands under: of an ex nothing from living together.
-  const shows = ({ id: x, row }: News): boolean =>
-    o.allow(x) &&
-    !(card.over && intimate(row.body)) &&
-    speaksOfQuiet(store, o.quiet, id, row.body, { from: [x], at: row.created_at ?? 0, best: false }) === null;
-  if (!news.every(shows)) return alone;
-  const own = personLines(name, o.facts, o.memories, Math.min(CARD_LIMITS.NAMED_BYTES, o.room - bytes));
-  return { lines: [...(own?.lines ?? [head]), ...(own === null && card.facts.length + card.best.length === 0 ? [TOLD_LATELY, ...since.slice(1)] : since)], facts: own?.facts ?? [], memories: [...(own?.memories ?? []), ...news.map((n) => n.id)] };
+  /** As it is said, or null when it isn't to be: no hint at a confidence, and as fair as the card it stands under. */
+  const asSaid = (n: News): string | null => {
+    const { row } = n;
+    const text = `${row.title ?? ""}\n${row.body}`;
+    if (!n.plain || readsAsHeld(text) || held.givesAway(tellingWords(row.body, names), id) || covered([row], text)) return null;
+    if (!o.allow(n.id) || (card.over && intimate(row.body)) || speaksOfQuiet(store, o.quiet, id, row.body, { from: [n.id], at: row.created_at ?? 0, best: false }) !== null) return null;
+    const whose = whoseNews(row, names, owners);
+    // One recall just said, on this same turn, is pointed at and not said twice.
+    return whose === null ? null : `  Told ${row.learned_on ?? "since"}${whose} [${n.id}]: ${o.beside.includes(flat(row.body)) ? "said above" : flat(row.body)}`;
+  };
+  // The newest first, as much as fits; said oldest first.
+  const said: { id: string; line: string }[] = [];
+  let left = false;
+  const top = `- ${name}:`;
+  const above = card.facts.length + card.best.length === 0 ? TOLD_LATELY : TOLD_SINCE;
+  const bytesOf = (l: readonly string[]): number => byteLength(l.join("\n")) + 1;
+  const spare = o.room - bytesOf([top, above, MAY_NOT_BE_CURRENT]);
+  for (const n of [...news].reverse()) {
+    const words = asSaid(n);
+    if (words !== null && bytesOf([...said.map((x) => x.line), words]) <= Math.min(CARD_LIMITS.NEWS_BYTES + 1, spare)) said.unshift({ id: n.id, line: words });
+    // LEFT OUT, and it may be a loss: nothing of the card, as someone living.
+    else if (n.grave) return alone;
+    else left = true;
+  }
+  const under = [...(said.length === 0 ? [] : [above, ...said.map((x) => x.line)]), ...(left ? [MAY_NOT_BE_CURRENT] : [])];
+  const own = personLines(name, o.facts, o.memories, Math.min(CARD_LIMITS.NAMED_BYTES, o.room - (under.length === 0 ? 0 : bytesOf(under))));
+  if (own === null && said.length === 0) return alone;
+  return { lines: [...(own?.lines ?? [top]), ...under], facts: own?.facts ?? [], memories: [...(own?.memories ?? []), ...said.map((x) => x.id)] };
 }
 
 /** One person's lines inside `room`: facts first, then what memories still fit. Null when nothing does. */

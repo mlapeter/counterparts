@@ -281,24 +281,25 @@ dreamer is the model (a background agent the session launches), outside this pro
   and at the start only once the owner has spoken of them.
   NEWS HOLDS THE CARD (decision 24, `person-hold.ts`; only while the switch is `named-and-start`). Someone with a
   memory no night has answered for, as it reads now, is left out of every start, and off other people's cards, there and when those are named.
-  Named, the card shows with all that was told since, whole and dated, under words that say it may change the card. When
-  one of it can't be shown, or it is over `NEWS_BYTES`, one line instead and nothing else, the same for every reason:
-  anything beside it for one reason only would tell which. The news passes what the card does: of an ex nothing from living together.
-  A CONFIDENCE HOLDS NO CARD THAT IS NAMED (Mike, 12-28): it is left out, with any fact that hints at it, and nothing says so; the rest of the card
-  shows. News that hints at one (`confidencesNow`, `confidedSince`) is the line. One told since the switch, or among their newest and most felt before it, keeps them off the start until a night
-  has answered for it (`Holds.toAnswer`). One that may tell of a loss holds, by a wide list asked only of confidences (`mayTellOfLoss`), or when a night
-  answers `lost` or `unclear`. Of any other a night says `something` and takes off the facts it makes untrue (`noLonger`). It says whose words it is when not the owner's
-  (`whoseNews`, from `said_by`), or was only inferred, as a fact on the card does; what was told as talk is the line, as is illness, trouble or a judgement
+  Named, the card shows with what was told since under it, dated, the newest first where it isn't all short enough (`NEWS_BYTES`), under words that say
+  it may change the card. WHAT CAN'T BE SAID (told in confidence, a hint at a confidence, talk, a closed folder, too much) is left out, and one
+  line under the card says some of it may not be current (`MAY_NOT_BE_CURRENT`), the same whatever the reason. THE NEUTRAL LINE ALONE, and
+  nothing of the card, when that may be a death, a parting or a request (`News.grave`: a wide list, `mayTellOfLoss`, or felt as strongly as `FELT`), when a
+  night said it changes something or couldn't tell, or when nothing else is left to show. Of an ex nothing from living together. A CONFIDENCE is never
+  said, nor any fact that hints at it. It keeps them off the start until a night has answered for it (`Holds.toAnswer`), one from before the switch
+  too if it is among their newest and most felt. A night answers `lost` or `unclear` and the card is held, or `something` and takes off the facts it
+  makes untrue (`noLonger`). It says whose words it is when not the owner's
+  (`whoseNews`, from `said_by`), or was only inferred, as a fact on the card does; what was told as talk is left out, as is illness, trouble or a judgement
   of them on any word but the owner's or their own. With `cards.read` from older confidence rules (after an update) it is the line too, until the
   job after a reply has read every memory again (`readWordsAgain`): once, never while somebody waits, and dated as the last night's look, so the next still sees what was told since.
   A memory corrected since is no news, what corrected it is. When that empties a card, what was told is still said (`TOLD_LATELY`), and a night reads again
   what else the fallen facts were written from (`CardRecord.emptied`), so what is still true comes back. A night releases what it read by giving that person an entry; what it can't
-  write from (a confidence that may be a loss, an unclear name, a long one) only by answering that it changes `nothing`. Whoever is
-  held is asked about first, those with a place at the start before the rest, the owner beside the five; what holds them is read before anything older.
+  write from (a confidence that may be a loss, an unclear name, a long one) only by answering that it changes `nothing`. Whoever may
+  have died or parted is asked about first, then whoever is held, those with a place at the start before the rest, the owner beside the five; what holds them is read before anything older.
   ONLY WHAT WAS TOLD SINCE THE SWITCH, and the day before it (`startFrom`), holds anyone: on a store of 16,000 memories waiting for
   all of it left the start empty for weeks. And of what is older each person's four newest and four most felt (`Holds.keys`, chosen once, by the
   first night), read before anything else: a softly worded death is nearly always one of those. A death, a parting or a request from any time still hides them until a night has judged it,
-  found by words over everything told (`quietPeople`, and once more when a card is new). Switching off forgets when it began; `person.hold.<id>` stays. `person.hold.<id>` keeps ids, hashes and answers, no words; `unhide --not-a-loss` lifts it.
+  found by words over everything told (`quietPeople`, and once more when a card is new). Switching off forgets when it began; `person.hold.<id>` stays. `person.hold.<id>` keeps ids, hashes and answers, no words; `unhide --not-a-loss` lifts a loss, and of the rest only the ids it is given, as the list shows them; what still holds them is said after.
   `test/card-losses.test.ts` holds the wordings, both sides, and every change runs against all of it. `noLonger` takes
   a fact, or every fact from a memory, or a relation off, holds nothing, and refuses an id it can't place. `unfair`
   refuses character, illness (one switch, `HEALTH_SAID_BY_OWNER`) and former names, when written and again when shown;

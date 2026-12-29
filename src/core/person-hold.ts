@@ -6,15 +6,11 @@
  * night has answered for?
  *
  *   - AT THE START they are left out whole, and other cards don't speak of them.
- *   - NAMED, the card comes with all that was told since, whole and dated. If
- *     one of it can't be shown, or it is too much, one line says the card may
- *     not be current, and nothing else, the same whatever the reason.
- *
- * A CONFIDENCE HOLDS NO CARD THAT IS NAMED (Mike, 12-28): it is left out, and so is
- * any fact that would give it away; the rest of the card shows. The start waits
- * for a night to have answered for it. Unless it may tell of a death or
- * a parting, or ask that they not be spoken of: by its words, or by a night's
- * answer (`lost`). The night is asked of each. "Unclear" holds: it may be one.
+ *   - NAMED, the card comes with what was told since, dated. What can't be said
+ *     (a confidence, a hint at one, talk, too much) is left out, and one line
+ *     says some of it may not be current, the same whatever the reason. If that
+ *     may be a loss or a request, by its words, how strongly it was felt, or a
+ *     night's answer (`lost`, `unclear`), that line stands alone: no card.
  *
  * ONLY WHAT WAS TOLD SINCE THE SWITCH, and the day before it (`startFrom`), is
  * waited for, and of what is older each person's newest and most felt memories
@@ -52,6 +48,8 @@ export const HOLD_LIMITS = {
   BEFORE_MS: 86_400_000,
   /** Of what is older, how many of the newest and how many of the most felt a night reads before someone is shown. */
   KEYS: 4,
+  /** Felt as strongly as this, what can't be said may be a loss, whatever its words. */
+  FELT: 0.7,
 } as const;
 
 export const SAYS = ["nothing", "something", "lost", "unclear"] as const;
@@ -132,6 +130,8 @@ export interface News {
   readonly said: Answered | null;
   /** Told in confidence, and no word of a loss in it: a night is asked, and it holds nobody. */
   readonly secret: boolean;
+  /** May it be a loss or a request, by its words or by how strongly it was felt? If it can't be said, nor can the card. */
+  readonly grave: boolean;
 }
 
 type Told = ReturnType<Store["memoryTextsSince"]>[number];
@@ -238,7 +238,7 @@ export class Holds {
       const secret = confided && said === null && !mayBeLoss(row);
       if (secret && !secrets) return;
       const plain = linked && said === null && !confided && this.readable(row, id, person, names);
-      out.set(mid, { id: mid, row, plain, said, secret });
+      out.set(mid, { id: mid, row, plain, said, secret, grave: mayBeLoss(row) || Math.max(row.feeling_peak ?? 0, row.emotional ?? 0) >= HOLD_LIMITS.FELT });
     };
     const linked = store.memoriesNamingAs(id);
     const mine = new Set(linked.map((m) => m.id));
@@ -257,7 +257,7 @@ export class Holds {
       else if (rec.says[m.id]?.hash === m.hash && rec.says[m.id]?.lost !== false && m.superseded_by === null) {
         // Faded, and a night had said it changes something: that doesn't fade with it.
         const row = store.row(m.id);
-        if (row !== undefined && row.archived_reason === "pruned" && counts(row) && !checks.gone(m.id)) out.set(m.id, { id: m.id, row, plain: false, said: rec.says[m.id] ?? null, secret: false });
+        if (row !== undefined && row.archived_reason === "pruned" && counts(row) && !checks.gone(m.id)) out.set(m.id, { id: m.id, row, plain: false, said: rec.says[m.id] ?? null, secret: false, grave: true });
       }
       else if (m.superseded_by !== null) {
         // Replaced by words that may not name them ("he ..."): those are about them all the same.
@@ -304,9 +304,9 @@ const aliasesOf = (row: MemoryRow): string[] => {
   return Array.isArray(a) ? a.filter((x): x is string => typeof x === "string") : [];
 };
 
-/** THE OWNER LIFTS IT: what holds this person now changes nothing on their card. A night still reads it. */
-export function liftHold(store: Store, id: string): number {
-  const news = new Holds(store).toAnswer(id);
+/** THE OWNER LIFTS IT: of what holds this person now, these change nothing on their card. Only what they were shown a list of, by id. */
+export function liftHold(store: Store, id: string, only: ReadonlySet<string>): number {
+  const news = new Holds(store).toAnswer(id).filter((n) => only.has(n.id));
   if (news.length === 0) return 0;
   const r = holdRecord(store, id);
   const at = store.now();

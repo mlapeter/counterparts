@@ -473,8 +473,11 @@ function clearCards(store: Counterpart["store"]): number {
   return ids.length;
 }
 
+/** A memory's id among a command's words: what `unhide` printed, given back. */
+const isMemoryId = (x: string): boolean => /^mem_[0-9a-z]+$/u.test(x);
+
 /** One person's card out of sight or back (decision 16), or every card gone (19). The memories stay as they are. */
-function personCardsChange(dir: string, io: Io, word: "hide" | "unhide" | "clear", who: string, observer: boolean, notALoss: boolean): number {
+function personCardsChange(dir: string, io: Io, word: "hide" | "unhide" | "clear", who: string, observer: boolean, notALoss: boolean, listed: readonly string[] = []): number {
   if ((word === "clear") !== (who.length === 0)) {
     io.err(word === "clear" ? "refused: clear takes no name; it clears every card." : `refused: ${word} needs a name, or the id of the person's own card.`);
     return EXIT.usage;
@@ -512,9 +515,14 @@ function personCardsChange(dir: string, io: Io, word: "hide" | "unhide" | "clear
     }
     // The request is lifted. A loss, read by a night or not, is dropped only when the owner says it isn't one: bringing back
     // someone who has died, as if living, is the worst this could do.
+    // ONLY WHAT WAS LISTED: a false alarm lifted isn't word on what else holds them, which is said after, with how to lift it.
     if (notALoss) {
-      clearLoss(store, id);
-      if (holding(store)) liftHold(store, id);
+      const q = quietPeople(store).get(id);
+      const over = cardRecord(store, id).over;
+      const loss = q === undefined || (q.loss.length === 0 && (over === null || over.how === "no")) ? null : new Set([...q.loss, ...(q.state === "out" ? [] : q.why), ...(over === null || over.how === "no" ? [] : Object.keys(over.at))]);
+      const lifts = loss !== null && (listed.length === 0 || [...loss].every((x) => listed.includes(x)));
+      if (lifts) clearLoss(store, id, loss ?? undefined);
+      if (holding(store)) liftHold(store, id, new Set([...listed, ...(lifts ? loss ?? [] : [])]));
     }
     return sayShown(counterpart, io, id, name);
   } finally {
@@ -553,11 +561,12 @@ function heldBy(store: Counterpart["store"], id: string, name: string): string[]
   const changed = news.filter((n) => n.said?.says === "something" || n.said?.says === "lost");
   const unread = news.filter((n) => n.plain);
   const asked = news.filter((n) => !n.plain && n.said?.says !== "something" && n.said?.says !== "lost");
-  const lift = `  If nothing there changes their card: counterparts person-cards-show unhide ${id} --not-a-loss`;
+  const shown = [unread, changed, asked, secret].flatMap((l) => l.slice(0, 5).map((n) => n.id));
+  const lift = `  If ${shown.length < all.length ? "nothing listed" : "nothing there"} changes their card: counterparts person-cards-show unhide ${id} --not-a-loss ${shown.join(" ")}`;
   const kept = secret.length === 0 ? [] : [`  told in confidence (${some(secret)}). A night looks at it, and never writes it on a card.`];
-  if (news.length === 0) return [`${name} isn't at the start of a chat until a night has looked at what you told me in confidence; when you name them their card shows, without it:`, ...kept, lift];
+  if (news.length === 0) return [`${name} isn't at the start of a chat until a night has looked at what you told me in confidence; when you name them their card shows, with a word that it may not be current:`, ...kept, lift];
   return [
-    unread.length === news.length ? `${name} isn't at the start of a chat, and when you name them their card comes with what you've told me since, or, if that's too much to show, a line saying it may not be current:` : `${name} isn't at the start of a chat, and when you name them I only say that what I have may not be current:`,
+    unread.length === news.length ? `${name} isn't at the start of a chat, and when you name them their card comes with what you've told me since, and, if some of it can't be shown, a word that it may not be current:` : `${name} isn't at the start of a chat, and when you name them I only say that what I have may not be current:`,
     ...(unread.length === 0 ? [] : [`  no night has read these yet (${some(unread)}). A night's reading lifts it.`]),
     ...(changed.length === 0 ? [] : [`  a night read that something changes their card, or may be a loss, in what can't be written there (${some(changed)}).`]),
     ...(asked.length === 0 ? [] : [`  told in confidence and maybe of a loss, or maybe of somebody else (${some(asked)}). A night that can be shown it may say it changes nothing; one too long, or from a closed folder, waits for you.`]),
@@ -614,9 +623,9 @@ export function personCardsShowCommand(dir: string, io: Io, parsed: Parsed, obse
     return EXIT.usage;
   }
   const [word, ...rest] = parsed.positional;
-  if (word === "hide" || word === "unhide" || word === "clear") return personCardsChange(dir, io, word, rest.join(" ").trim(), observer, parsed.flags["not-a-loss"] === true);
+  if (word === "hide" || word === "unhide" || word === "clear") return personCardsChange(dir, io, word, rest.filter((x) => !isMemoryId(x)).join(" ").trim(), observer, parsed.flags["not-a-loss"] === true, rest.filter(isMemoryId));
   if (rest.length > 0 || (word !== undefined && word !== "default" && !(CARDS_SHOW_MODES as readonly string[]).includes(word))) {
-    io.err("refused: counterparts person-cards-show [off|named|named-and-start|default|hide <name>|unhide <name> [--not-a-loss]|clear].");
+    io.err("refused: counterparts person-cards-show [off|named|named-and-start|default|hide <name>|unhide <name> [--not-a-loss [<memory id> ...]]|clear].");
     return EXIT.usage;
   }
   if (word !== undefined && observer) {
