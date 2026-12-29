@@ -139,8 +139,7 @@ function notToName(store: Store, ids: readonly string[]): (row: MemoryRow) => bo
     const people = store.subjectsOf(row.id);
     const since = row.created_at ?? 0;
     if ((people.length === 0 ? [""] : people).some((p) => confidences.givesAway(words, p) || requests.covering([row], p, -1).length > 0)) return true;
-    // One told later, in few words ("don't mention the surgery"): most of what it names is here. A card asks for less
-    // (`Confidences#mayCover`) and has a night to look again; here every title would go for a word in common.
+    // One told later, in few words ("don't mention the surgery"): most of what it names is here.
     return confidences.all.some((h) => {
       if (h.at <= since) return false;
       const says = [...h.words].filter((w) => !names.has(w));

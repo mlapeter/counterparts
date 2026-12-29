@@ -1,7 +1,7 @@
 /** The words behind person cards (`core/card-words.ts`; PEOPLE-2, decisions 16 to 20). Everyone is made up. */
 import { expect, test } from "bun:test";
 
-import { asksToLeaveOut, heardFrom, intimate, looksLikeLoss, mayMean, maySayTurn, namesPerson, pastTense, presentTense, saysDied, saysEnded, unfair, saysTogetherAgain, wayOut } from "../src/core/card-words.js";
+import { heardFrom, namesPerson, saysEnded, unfair, saysTogetherAgain, wayOut } from "../src/core/card-words.js";
 
 const each = (list: readonly string[], f: (t: string) => boolean, want: boolean): void => expect(list.filter((t) => f(t) !== want)).toEqual([]);
 const W = ["Wennick"];
@@ -16,7 +16,7 @@ test("is it this person who is named", () => {
 });
 
 test("asked to leave someone out", () => {
-  const ask = (t: string): boolean => asksToLeaveOut(t, W, ["Tove"]);
+  const ask = (t: string): boolean => wayOut(t, { names: W, owners: ["Tove"] })?.out === true;
   each(
     [
       "Please don't bring Wennick up again.", "Don't bring up Wennick.", "Never mention Wennick to me.", "Leave Wennick out of it.", "Forget about Wennick.", "Just forget Wennick, please.",
@@ -37,11 +37,6 @@ test("asked to leave someone out", () => {
   );
 });
 
-test("a death", () => {
-  each(["Wennick died last night.", "Wennick has died.", "Wennick passed away in May.", "Wennick is dead.", "We lost Wennick in March.", "Wennick's funeral is on Friday.", "The funeral for Wennick was small.", "It has been hard since Wennick died.", "We buried Wennick today."], (t) => saysDied(t, W), true);
-  each(["Wennick's mother died.", "Wennick nearly died laughing.", "Wennick is dead tired.", "Wennick went to a funeral.", "We lost Wennick in the crowd.", "Wennick's phone died.", "Wennick Vance died last night.", "Wennick was dead set on it.", "Wennick planned the funeral."], (t) => saysDied(t, W), false);
-});
-
 test("an ending", () => {
   each(
     ["Wennick and I broke up.", "Wennick came to get the boxes. We broke up.", "Wennick and I split up in June.", "Wennick left me.", "Wennick left me last week.", "Wennick and I are separated.", "Wennick and I got divorced.", "I broke up with Wennick.", "We are getting divorced, Wennick and I. Wennick told the boys.", "Wennick is my ex now.", "Wennick and I don't speak anymore.", "I'm estranged from Wennick.", "I left Wennick in January."],
@@ -51,19 +46,10 @@ test("an ending", () => {
   each(["Wennick left me a note.", "Wennick left me in charge.", "Wennick and I split up the chores.", "Wennick's parents got divorced.", "Wennick and Pell broke up.", "I left Wennick at the station.", "I left Wennick a message.", "Wennick and I are not going.", "We nearly broke up over it, Wennick and I."], (t) => saysEnded(t, W), false);
 });
 
-test("said of the living", () => {
-  each(["Practises brass each evening.", "Lives in Bergen.", "Is allergic to walnuts.", "Her sister lives in Bergen.", "Usually swims on Sundays.", "She keeps bees."], presentTense, true);
-  each(["Practised brass each evening.", "Was a clockmaker.", "Loved the sea.", "Died in May 2026.", "Always wanted a boat.", "Grew up on a barge."], presentTense, false);
-});
-
-test("said of then, and together again", () => {
-  each(["Practised brass each evening.", "He only ate toast cut in triangles.", "Grew up on a barge.", "Was a clockmaker.", "Once swam the bay."], pastTense, true);
-  each(["Allergic to walnuts.", "Vegetarian.", "Keeps bees.", "The red boat."], pastTense, false);
+test("together again", () => {
   each(["Wennick and I are back together.", "Wennick and I got back together in May.", "Wennick rang. We made up."], (t) => saysTogetherAgain(t, W), true);
-  each(["My father Wennick taught me rope.", "Wennick grew up on a barge."], (t) => pastTense(t, W), true);
-  each(["My father Wennick keeps bees and learned it late.", "Wennick makes jam from what she picked."], (t) => pastTense(t, W), false);
-  each(["Don't mention Wennick this week.", "Please don't bring Wennick up for a while."], (t) => asksToLeaveOut(t, W), true);
-  each(["Don't bring Wennick up for the committee post."], (t) => asksToLeaveOut(t, W), false);
+  each(["Don't mention Wennick this week.", "Please don't bring Wennick up for a while."], (t) => wayOut(t, { names: W })?.out === true, true);
+  each(["Don't bring Wennick up for the committee post."], (t) => wayOut(t, { names: W })?.out === true, false);
   each(["Wennick and I are not back together.", "If Wennick and I got back together.", "Wennick and Pell are back together."], (t) => saysTogetherAgain(t, W), false);
 });
 
@@ -79,27 +65,8 @@ test("fair to the person", () => {
   expect(heardFrom("Wennick keeps bees.", W)).toBe(null);
 });
 
-const KITTO = { names: ["kitto"], role: "child", owners: ["signe"] };
-const ODA = { names: ["oda"], role: "partner", owners: ["signe"] };
+const ODA = { names: ["oda"], role: "partner", owners: ["signe"], called: ["wife"] };
 const RURIK = { names: ["rurik"], role: "sibling", owners: ["signe"] };
-const loss = (who: Parameters<typeof looksLikeLoss>[1], want: "died" | "ended" | null, list: readonly string[]): void => {
-  expect(list.filter((t) => looksLikeLoss(t, who) !== want)).toEqual([]);
-  // The cheap look before it lets every one through.
-  if (want !== null) expect(list.filter((t) => !maySayTurn(t) || !mayMean(t, who))).toEqual([]);
-};
-
-test("what looks like a death: by name, as \"my son\", or as \"he\"", () => {
-  loss(KITTO, "died", ["Kitto took his own life.", "Kitto killed himself in March.", "Kitto was killed on his bike.", "Kitto didn't make it.", "Kitto is gone.", "We lost our son Kitto.", "Our boy Kitto, only nine, died in the night.", "Kitto was in an accident. He died this morning.", "I don't know if I can go on since Kitto died.", "Kitto died; his phone keeps ringing.", "My son died this morning.", "We lost our son.", "We scattered Kitto's ashes.", "Signe's son died this morning.", "Our little boy passed away.", "The funeral is Friday. Kitto would have hated the hymns."]);
-  loss({ ...KITTO, before: "Kitto was hit by a van." }, "died", ["He died this morning."]);
-  loss(KITTO, null, ["Kitto lost his keys.", "Kitto is dead tired.", "Kitto passed his exam.", "Kitto's phone died.", "Isaura died last night. Kitto cried.", "My son Rurik died.", "My friend's son died.", "Kitto went to Isaura's funeral.", "Kitto is gone to the shop.", "Kitto's goldfish died.", "Kitto wears a fur coat to every funeral.", "Kitto left for school.", "My father died."]);
-});
-
-test("what looks like an ending", () => {
-  loss(ODA, "ended", ["Oda has filed for divorce.", "Oda wants a divorce.", "Oda left us.", "Oda moved out for good.", "The flat is so quiet since Oda moved out.", "My marriage to Oda is over.", "It's over between Oda and me.", "We called off the wedding.", "Oda's my ex now.", "We are getting divorced.", "Our marriage is over.", "I'm getting a divorce.", "My wife has left me.", "She filed the papers for the divorce today."]);
-  loss(ODA, null, ["Oda left for work.", "Oda left me a note.", "Oda moved the piano.", "Bram is getting divorced.", "Bram rang. He filed for divorce.", "My sister rang. She is getting divorced.", "Oda is over at the pier.", "Oda separated the reeds by size.", "Oda and I went to a wedding."]);
-  loss(RURIK, "ended", ["Rurik is dead to me.", "I'm estranged from Rurik."]);
-  loss(RURIK, null, ["Rurik moved out of the city.", "We had a fight, Rurik and I.", "I never want to see Rurik's stupid face again."]);
-});
 
 test("left out, for how long, and spoken of again", () => {
   const way = (t: string, who: Parameters<typeof wayOut>[1] = ODA): string => {
@@ -118,9 +85,4 @@ test("left out, for how long, and spoken of again", () => {
   expect(way("Please don't bring Oda up for a while.")).toBe("30 days");
   for (const t of ["You can mention Oda again.", "We're back together, and I'd love to talk about Oda again.", "It's fine to bring Oda up again."]) expect(`${t} ${way(t)}`).toBe(`${t} back`);
   for (const t of ["No, forget Oda, ask Orla instead.", "Forget Oda, ask Orla.", "Oda rang about the hedge.", "Can you ask Oda about the hedge?"]) expect(`${t} ${way(t)}`).toBe(`${t} nothing`);
-});
-
-test("an ex's card is plain facts", () => {
-  each(["Loves being read to when she can't sleep.", "It was kind, and it was sad.", "Builds harpsichords at home.", "Sings every morning."], intimate, true);
-  each(["Restores old maps for a living.", "Allergic to shellfish.", "Vegetarian."], intimate, false);
 });

@@ -12,10 +12,9 @@ import { join } from "node:path";
 import { setScope, writeScopes } from "../src/adapters/scopes.js";
 import type { ScopeMode } from "../src/adapters/scopes.js";
 import { Counterpart } from "../src/core/counterpart.js";
-import { CARDS_READ_KEY, OWNER_CARD_ID, PERSON_CARD_PREFIX, readWordsAgain } from "../src/core/person-card.js";
+import { OWNER_CARD_ID, PERSON_CARD_PREFIX } from "../src/core/person-card.js";
 import type { Relation } from "../src/core/person-card.js";
 import { CARDS_SHOW_KEY } from "../src/core/person-cards-show.js";
-import { CARDS_START_KEY, Holds, holdRecord, saveHold } from "../src/core/person-hold.js";
 import type { CardsShow } from "../src/core/person-cards-show.js";
 import { DATABASE_FILE } from "../src/core/store/index.js";
 
@@ -29,7 +28,7 @@ export const WRITER = "bbbb2222-0000-4000-8000-000000000002";
 export interface CardSpec {
   readonly who?: "person" | "ai";
   readonly role?: Relation;
-  readonly facts?: readonly (string | { readonly text: string; readonly source?: string; readonly saidBy?: "owner" | "self" | "inferred"; readonly scope?: string })[];
+  readonly facts?: readonly (string | { readonly text: string; readonly source?: string; readonly saidBy?: "owner" | "self" | "inferred"; readonly scope?: string; readonly who?: true })[];
   readonly best?: readonly string[];
 }
 
@@ -86,20 +85,6 @@ export class CardWorld {
 
   show(mode: CardsShow): void {
     this.c.store.setMeta(CARDS_SHOW_KEY, mode);
-    if (mode === "named-and-start") this.read();
-  }
-
-  /** As after a night that read everything told so far and answered for everyone (decision 24, `person-cards-hold.test.ts`). */
-  read(): void {
-    const { store } = this.c;
-    store.setMeta(CARDS_START_KEY, JSON.stringify({ since: NOW, looked: Date.now() }));
-    // And what was told in confidence so far.
-    store.setMeta(CARDS_READ_KEY, JSON.stringify({ rules: 0, at: Date.now(), said: [] }));
-    readWordsAgain(store);
-    for (const id of new Holds(store).carded()) {
-      const was = holdRecord(store, id);
-      saveHold(store, id, { ...was, read: Object.fromEntries(store.memoriesNamingAs(id).map((m) => [m.id, m.hash])) });
-    }
   }
 
   memory(body: string, more: { title?: string; scope?: string; saidBy?: "owner" | "self" | "inferred"; meta?: Record<string, unknown>; status?: "planned" | "asked"; eventDate?: string } = {}): string {
@@ -128,7 +113,7 @@ export class CardWorld {
     const sources: string[] = [];
     const facts = (spec.facts ?? []).map((f) => {
       const text = typeof f === "string" ? f : f.text;
-      const from: { source?: string; saidBy?: "owner" | "self" | "inferred"; scope?: string } = typeof f === "string" ? {} : f;
+      const from: { source?: string; saidBy?: "owner" | "self" | "inferred"; scope?: string; who?: true } = typeof f === "string" ? {} : f;
       const src = this.memory(from.source ?? `Heard ${String((this.notes += 1))}: ${NOTES[this.notes % NOTES.length] as string}`, from.scope === undefined ? {} : { scope: from.scope });
       sources.push(src);
       const at = { [src]: this.c.store.row(src)?.revision };
@@ -138,7 +123,7 @@ export class CardWorld {
         body: text,
         source: "dreamed",
         ...(from.saidBy === undefined ? {} : { saidBy: from.saidBy }),
-        meta: { sources: [src], card: { person, run: "t", at } },
+        meta: { sources: [src], card: { person, run: "t", at, ...(from.who === undefined ? {} : { who: true }) } },
         about: "owner",
         salience: { relevance: 0.6, emotional: 0.3, predictive: 0.4 },
         origin: { session: WRITER, scope: from.scope ?? this.here },

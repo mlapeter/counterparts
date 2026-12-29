@@ -75,9 +75,6 @@ const CONDITIONS: readonly RegExp[] = [
   /\btrust(?:s|ed|ing)? (?:me|you|us) with (?:it|this|that|something)\b|\bnot for (?:others|anyone|everyone|sharing|public)\b|\bnone of (?:his|her|their) business\b/iu,
 ];
 
-/** Changes with the list above, so what an older list found is read again (`dream/cards.ts`). */
-export const CONFIDED_RULES = 4;
-
 /** Every condition above has one of these in it: most sentences have none, and are done with one look. */
 const ANY =
   /tell|told|mention|shar|repeat|reveal|disclos|blab|spill|spread|let|say|bring|pass|find|found|wind|get|hear|learn|discuss|announce|talk|speak|know|knew|see|guess|suspect|aware|clue|inkling|idea|behind|dark|word|soul|peep|nothing|confid|between|just|ears|eyes|stay|further|room|lips|secre|hush|wraps|record|quiet|down ?low|mum|silence|surprise|private|sensitive|public|knowledge|official|ke(?:ep|pt)|hid|promis|news|careful|avoid|steer|topic|subject|easy on|leave|ask|pretend|write|put|only|trust|not for|business/iu;
@@ -114,13 +111,6 @@ function conditional(sentence: string): boolean {
 export function soundsConfided(text: string | null | undefined): boolean {
   if (text === null || text === undefined || text.length === 0) return false;
   return sentencesOf(plain(text)).some(conditional);
-}
-
-/** The sentences that say so, each with the one before and after: what was confided, in its own words. Empty when none does. */
-export function confidedLines(text: string): string {
-  const parts = sentencesOf(plain(text));
-  const near = new Set(parts.flatMap((p, i) => (conditional(p) ? [i - 1, i, i + 1] : [])));
-  return parts.filter((_, i) => near.has(i)).join(" ");
 }
 
 /** Words that say nothing about what a fact is. */
@@ -173,9 +163,6 @@ interface HeldEntry {
   readonly words: ReadonlySet<string>;
 }
 
-/** The owner's card (`person-card.ts#OWNER_CARD_ID`): every confidence may be about it, so being so says nothing. */
-const ALWAYS = "owner";
-
 /**
  * EVERY CONFIDENCE A STORE HOLDS, asked of many texts: by word, so a text is
  * compared only with the ones it shares a word with.
@@ -220,26 +207,6 @@ export class Confidences {
     });
     for (const [k, n] of shared) if (n >= need && n / text.size >= ((this.parts[k] as { held: HeldEntry }).held.subjects.has(person) ? 0.5 : 0.7)) return true;
     return false;
-  }
-
-  /**
-   * WHICH TOLD AFTER `since` MAY COVER IT, though in few words or others
-   * ("please don't mention the surgery")? One shared word is enough when it is
-   * about this person, or short; two otherwise. And one that names the person
-   * and says nothing else ("what I told you about her") may mean anything.
-   * A doubt: off the card until a night has looked.
-   */
-  mayCover(text: ReadonlySet<string>, person: string, names: ReadonlySet<string>, since: number): string[] {
-    return this.all
-      .filter((h) => {
-        if (h.at <= since) return false;
-        const words = [...h.words].filter((w) => !names.has(w));
-        const linked = h.subjects.has(person);
-        if (linked && person !== ALWAYS && words.length <= 1) return true;
-        const n = words.filter((w) => text.has(w)).length;
-        return n >= (linked || words.length <= 6 ? 1 : 2);
-      })
-      .map((h) => h.id);
   }
 }
 
@@ -288,18 +255,11 @@ export const HOLD_REACH_DAYS = 3;
 /**
  * "DON'T REPEAT WHAT I TOLD YOU YESTERDAY": a request to hold something, said
  * without saying what (PEOPLE-2, decision 13). Null for any other text: one
- * that says what it is about is read by its words (`mayCover`). `flagged`: the
- * night itself read it as such a request, so the phrase needn't be one of ours,
- * and a month it names is not a reach (decision 14): one day at the most.
- * `day` is the day it was said. `confided`: what `soundsConfided` said of the same words, where it's known.
+ * that says what it is about is read by its words (`mayCover`). `day` is the day it was said. `confided`: what `soundsConfided` said of the same words, where it's known.
  */
-export function holdAsk(text: string, at: { readonly day: string; readonly zone: string }, names: ReadonlySet<string> = new Set(), flagged = false, confided?: boolean): HoldAsk | null {
+export function holdAsk(text: string, at: { readonly day: string; readonly zone: string }, names: ReadonlySet<string> = new Set(), confided?: boolean): HoldAsk | null {
   if (text.length > 600) return null;
   const t = plain(text);
-  if (flagged) {
-    const days = daysNamed(t, at);
-    return { days: days !== null && days.from === days.to ? days : null, about: null };
-  }
   // Most say nothing of the kind: known before they are taken apart.
   if (confided === false && !HOLD.test(t)) return null;
   const asks = sentencesOf(t).filter((s) => (conditional(s) || HOLD.test(s)) && !TELLS.test(s));

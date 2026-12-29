@@ -84,8 +84,8 @@ async function readAll(ask: SeatAsk, call: Call, server: McpServer): Promise<str
 }
 
 describe("no reader but the cards' own is given a card fact", () => {
-  for (const hidden of [false, true]) {
-    test(hidden ? "one a confidence took off the card" : "one its card shows", async () => {
+  {
+    test("one its card shows", async () => {
       const c = open();
       setCardsWriting(c.store, "on");
       const mk = (name: string): string => c.store.put({ type: "schema", kind: "person", title: name, body: name, meta: { role: "entity", name, aliases: [] } });
@@ -125,8 +125,7 @@ describe("no reader but the cards' own is given a card fact", () => {
       const day = open();
       day.store.advanceClock("2026-12-02");
       day.close();
-      if (hidden) for (const t of ["Please don't mention the coat or funerals to anyone.", "Don't tell anyone about the boat at the bridge.", "Don't mention the pie to the neighbours."]) await remember(t);
-      expect(on().length).toBe(hidden ? 0 : 3);
+      expect(on().length).toBe(3);
       await remember("Wennick walked the whole length of the frozen canal with me.");
       const given = await night("nrn_two", readAll);
       // It isn't empty talk: they read, and read the originals.
@@ -168,15 +167,13 @@ const READERS: Readonly<Record<string, readonly [number, string]>> = {
   "core/counterpart-sweep.ts": [1, "skips"],
   "core/counterpart-wake-shape.ts": [4, "skips"],
   "core/counterpart.ts": [5, "skips; the last three give no words, or the core's only"],
-  "core/dream/cards.ts": [3, "the cards' own"],
+  "core/dream/cards.ts": [2, "the cards' own"],
   "core/dream/index.ts": [3, "skips, in `showable`"],
   "core/dream/reflect.ts": [2, "skips, in `showable` and by source"],
   "core/dream/slices.ts": [1, "ids only"],
   "core/dream/tags.ts": [3, "skips, in the store's read"],
   "core/other-words.ts": [1, "a delete's answer: only what was told in confidence, originals only; it gives no words"],
-  "core/person-card.ts": [6, "the card's own, who isn't to be spoken of, what was told in confidence since a night, the same for them all once after an update, and every telling of a loss the owner lifts: originals only; the last three give no words"],
-  "core/person-cards-start.ts": [1, "skips them: was something told of someone named in a fact since (isCardFact)"],
-  "core/person-hold.ts": [1, "skips them: what no night has answered for, about one person (isCardFact)"],
+  "core/person-card.ts": [1, "originals only: what may be a loss or an ask since a night looked"],
   "core/recall/activate.ts": [2, "skips"],
   "core/recall/index.ts": [1, "chapters' memories only"],
   "core/reconsolidation.ts": [3, "skips; the last measures vectors"],
