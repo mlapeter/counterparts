@@ -235,6 +235,8 @@ dreamer is the model (a background agent the session launches), outside this pro
   may write one in a session (`sayOnCard`: `kind: person`, one name in `people`): that memory is the fact,
   unmarked, listed by the record under `said`, and archived by no cards code. Code holds it to one line, no
   first person, no planned or asked status, the fairness and confidence checks, an open card, no reader host.
+  A memory that settles over a fact takes its place at once, unless it is a guess over what somebody said.
+  One fact on a card says who they are.
   Facts are what one would want to know before talking with the person; an AI's card says it is one (`calledOnCard`).
   A fact is never written from a memory told in confidence (`../confided.ts`, or the answer's `confided`, kept in
   `person.held`): in a fact's own words the condition would be lost.

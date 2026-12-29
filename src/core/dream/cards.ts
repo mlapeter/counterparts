@@ -55,6 +55,7 @@ import {
   ownerCoreId,
   relationStands,
   saveRecord,
+  factWeight,
   setOut,
   strengthOf,
   weightOf,
@@ -681,8 +682,8 @@ export function cardName(store: Pick<Store, "row">, person: string): string | nu
 
 /**
  * THE MEMORY THAT SAYS IT NOW (2026-12-29): a fact that a newer memory settled over as changed or corrected gives
- * its place to that memory, where it could stand on a card itself and is no less sure than the fact was: a guess
- * never takes the place of what somebody said. Null: nothing holds over it. `why`: something does, and may not stand
+ * its place to that memory, where it could stand on a card itself: a guess never takes the place of what somebody
+ * said. Null: nothing holds over it. `why`: something does, and may not stand
  * here, so the fact just comes off, as before. `there`: the one that holds is on this card already.
  */
 function heirOf(store: Store, checks: CardChecks, person: string, id: string, on: readonly string[]): { readonly id: string; readonly there: boolean } | { readonly why: string } | null {
@@ -691,7 +692,10 @@ function heirOf(store: Store, checks: CardChecks, person: string, id: string, on
   if (on.includes(head)) return { id: head, there: true };
   const why = ownFactRefused(store, checks, store.row(head), person);
   if (why !== null) return { why };
-  if (sureness(saidByOf(store.row(head)?.said_by ?? null)) < sureness(saidByOf(store.row(id)?.said_by ?? null))) return { why: "a less sure memory doesn't take the place of what was said" };
+  // IN A SESSION ONLY A GUESS IS HELD BACK: the counterpart writing down a correction the owner just made is no guess,
+  // so what it says may take the place of what the owner said. The night's own rule is stricter (`applyCards`).
+  const was = saidByOf(store.row(id)?.said_by ?? null);
+  if (saidByOf(store.row(head)?.said_by ?? null) === "inferred" && (was === "owner" || was === "self")) return { why: "a guess doesn't take the place of what was said" };
   return { id: head, there: false };
 }
 
@@ -706,8 +710,6 @@ export type CardSaid =
  * old one still stands and the newer telling is the fact now.
  */
 export function placeTaken(store: Store, old: string, retold = false): (CardSaid & { readonly heir?: string }) | null {
-  // Off, nobody reads a card: a correction is a correction and no more.
-  if (cardsWriting(store) !== "on") return null;
   for (const [key, raw] of store.metaWithPrefix(PERSON_CARD_PREFIX)) {
     if (!raw.includes(`"${old}"`)) continue;
     const person = key.slice(PERSON_CARD_PREFIX.length);
@@ -964,14 +966,22 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
           no("already on the card");
           continue;
         }
+        // ONE FACT SAYS WHO THEY ARE: a new one that names none takes the place of the one that does, on any card,
+        // unless that one is surer. No other fact takes its place unnamed.
+        if (over === undefined && f["who"] === true) {
+          const was = live.find((x) => saysWho(r, x));
+          if (was !== undefined && sureness(saidBy) < sureness(saidByOf(was.said_by))) {
+            no("the card already says who they are, and more surely");
+            continue;
+          }
+          over = was;
+        }
         if (over === undefined && live.length >= T.FACTS_PER_PERSON) {
           // A FULL CARD KEEPS WHAT SAYS MOST (2026-12-29): unnamed, the lightest fact gives way to a heavier one
-          // that is no less sure. A fact saying who they are takes the place of the one that does, whatever
-          // either weighs, and no other fact takes that one's.
-          const was = f["who"] === true ? live.find((x) => saysWho(r, x)) : undefined;
-          const light = was ?? lightOf();
-          const mine = Math.max(...rows.map((x) => strengthOf(store, x.id, day)));
-          if (light === undefined || (was === undefined && !(mine > weightOf(store, night.checks, light.id, day))) || sureness(saidBy) < sureness(saidByOf(light.said_by))) {
+          // that is no less sure. Weighed as it will be once written (`factWeight`): the mean of its sources.
+          const light = lightOf();
+          const mine = factWeight(0, rows.map((x) => strengthOf(store, x.id, day)));
+          if (light === undefined || !(mine > weightOf(store, night.checks, light.id, day)) || sureness(saidBy) < sureness(saidByOf(light.said_by))) {
             no(`the card is full (${String(T.FACTS_PER_PERSON)}): say which fact it replaces`);
             continue;
           }
@@ -1078,7 +1088,7 @@ function nightStarted(store: Store, run: string): number | null {
 // ── a night, put back ───────────────────────────────────────────────────────
 
 /** A card as a night found or left it: ids and times, no words. `read`, after: only what that night read. */
-type CardThen = Pick<CardRecord, "who" | "role" | "over" | "facts" | "best" | "checkedAt" | "askedAt"> & { readonly read?: readonly string[]; readonly doubt?: readonly never[]; readonly why?: Readonly<Record<string, never>> };
+type CardThen = Pick<CardRecord, "who" | "role" | "over" | "facts" | "best" | "checkedAt" | "askedAt" | "saidWho"> & { readonly read?: readonly string[]; readonly doubt?: readonly never[]; readonly why?: Readonly<Record<string, never>> };
 interface CardsNight {
   readonly before: Readonly<Record<string, CardThen>>;
   readonly after: Readonly<Record<string, CardThen>>;
@@ -1100,7 +1110,7 @@ interface CardsNight {
   readonly dropped?: Readonly<Record<string, never>>;
   readonly undone?: string;
 }
-const cardThen = (r: CardRecord): CardThen => ({ who: r.who, role: r.role, over: r.over, facts: r.facts, best: r.best, doubt: [], why: {}, checkedAt: r.checkedAt, ...(r.askedAt === undefined ? {} : { askedAt: r.askedAt }) });
+const cardThen = (r: CardRecord): CardThen => ({ who: r.who, role: r.role, over: r.over, facts: r.facts, best: r.best, doubt: [], why: {}, checkedAt: r.checkedAt, ...(r.askedAt === undefined ? {} : { askedAt: r.askedAt }), ...(r.saidWho === undefined ? {} : { saidWho: r.saidWho }) });
 
 export interface CardsUndone {
   readonly run: string;
@@ -1235,6 +1245,8 @@ function putBack(store: Store, { run, night }: { readonly run: string; readonly 
       // In the order they stood in before that night: the order breaks ties of weight.
       facts: [...facts, ...again].sort((x, y) => order(b.facts, x) - order(b.facts, y)),
       said: [...(r.said ?? []), ...mine],
+      // And the one of them that said who they are says it again.
+      ...(b.saidWho !== undefined && mine.includes(b.saidWho) ? { saidWho: b.saidWho } : {}),
       best,
       read: r.read.filter((id) => !read.has(id)),
       // What was told since that night began is looked at again.

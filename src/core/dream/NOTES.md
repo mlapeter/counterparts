@@ -1675,9 +1675,10 @@ cut inside the read, before their filters, left a card whose heaviest facts were
 was taken out. The dashboard page reads all of them.
 
 **A full card gives up its lightest.** A new fact that names no `replaces` on a full card takes the lightest one's
-place when it weighs more and that one is no surer; else it is refused as before. A new fact that says who they are
-takes the place of the one that did (no less sure), and no other fact takes that one's. The night's undo restores it
-(`replaced`), and puts the record's list back in the order it had.
+place when it weighs more (as it will once written: the mean of its sources) and that one is no surer; else it is
+refused as before. ONE FACT SAYS WHO THEY ARE: a new such fact that names none takes the place of the one that does,
+on any card, full or not, unless that one is surer (then it is refused), and no other fact takes that one's place
+unnamed. The night's undo restores what was replaced (`replaced`), and puts the record's list back in the order it had.
 
 **The ask at 24.** `renderCards` lists every fact of every card asked about, and the wire loop shed only memories.
 `askCards` now halves how many facts each card lists (down to `FACTS_LISTED`, heaviest kept, "and N lighter not
@@ -1716,17 +1717,21 @@ go of their `said` ids (`sweepCards`, `applyCards`; the night's undo puts them b
 night wrote: a session's memory that loses its place just comes off the list.
 
 **Corrected.** A memory that settles over a fact (changed, corrected, told again) takes its place where it could
-stand on a card itself, on a card that is open, and is no less sure than the fact was (`heirOf`): at once in the
+stand on a card itself, on a card that is open, and is not a guess over what somebody said (`heirOf`: only
+`inferred` over owner- or self-said is held back; the counterpart writing down a correction the owner just made may
+take the place of the owner's words, which the night's own stricter rule would not allow): at once in the
 deposit and at `remember`'s settle-only door (`placeTaken`), and in `sweepCards` for a settle made any other way.
 Otherwise the old fact comes off as it always did, the newer one does not go on, and the reply says so. An heir of
-the fact that says who they are says it in its turn. Where the one that holds is on the card already, the old one
-only goes.
+the fact that says who they are says it in its turn (`saidWho`, restored with it by a night's undo). Where the one
+that holds is on the card already, the old one only goes. With the switch off the old fact comes off all the same,
+nothing takes its place, and the reply says that in one line.
 
 A spread over the days facts were told on was built and taken out the same day: one evening can rightly fill a card.
 
 Known limits: a paraphrase of a confidence lands on a card unless the write `updates` the confided memory (the night
 has the same blind spot); a night run by an older build can write a fact from a `said` memory, so after coming back
-up a card may say it twice; a fact a session displaced does not come back if that session's memory is deleted (no
+up a card may say it twice; an older build does not read `saidWho`, so after coming back up a card can show two
+facts saying who they are until the next night's who-fact settles it by the rule above; a fact a session displaced does not come back if that session's memory is deleted (no
 undo record for session writes); `people` naming the owner writes nothing on the owner's card; an engine-made
 retelling is coded to swap the fact but no test triggers one.
 

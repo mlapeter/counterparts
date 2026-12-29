@@ -410,7 +410,8 @@ describe("the counterpart writes a fact on a card in a session", () => {
     nextDay();
     const moved = await door("remember", { text: "Wennick works at the print shop now.", saidBy: "self", updates: idOf(first), how: "changed" });
     expect(moved["card"]).toEqual({ onCard: true, person: "Wennick", replaced: idOf(first), note: "This took the place of the fact it changed." });
-    const fewer = await door("remember", { text: "Wennick keeps four hives of bees at the allotment.", saidBy: "owner", updates: bees, how: "corrected" });
+    // The counterpart writing down a correction is no guess: it may take the place of what the owner said.
+    const fewer = await door("remember", { text: "Wennick keeps four hives of bees at the allotment.", saidBy: "self", updates: bees, how: "corrected" });
     expect((fewer["card"] as { replaced?: string }).replaced).toBe(bees);
     expect([...texts(wen)].sort()).toEqual(["Wennick keeps four hives of bees at the allotment.", "Wennick works at the print shop now."]);
     // And the night's sweep leaves them where they are.
@@ -427,7 +428,7 @@ describe("the counterpart writes a fact on a card in a session", () => {
     const wen = named("Wennick") as string;
     using((c) => setCardsWriting(c.store, "off"));
     const moved = await door("remember", { text: "Wennick works at the print shop now.", saidBy: "self", updates: idOf(first), how: "changed" });
-    expect(moved["card"]).toBeUndefined();
+    expect(moved["card"]).toEqual({ onCard: false, person: "Wennick", off: idOf(first), note: "The fact it changed came off the card, and this did not take its place: person cards are switched off." });
     expect(texts(wen)).toEqual([]);
     switchOn();
     nextDay();
@@ -504,7 +505,7 @@ describe("the counterpart writes a fact on a card in a session", () => {
     const fact = card(wen)?.facts[0] as { id: string; who?: true };
     expect(fact.who).toBe(true);
     const guess = await door("remember", { text: "Wennick is Tove's younger brother, or perhaps her half-brother.", saidBy: "inferred", updates: fact.id, how: "changed" });
-    expect(guess["card"]).toEqual({ onCard: false, person: "Wennick", off: fact.id, note: "The fact it changed came off the card, and this did not take its place: a less sure memory doesn't take the place of what was said." });
+    expect(guess["card"]).toEqual({ onCard: false, person: "Wennick", off: fact.id, note: "The fact it changed came off the card, and this did not take its place: a guess doesn't take the place of what was said." });
     expect(texts(wen)).toEqual([]);
   });
 
@@ -667,4 +668,62 @@ test("a new fact that says who they are takes the place of the one that did, on 
   expect(now.length).toBe(CARDS_TUNABLES.FACTS_PER_PERSON);
   expect(await undoCards()).toBe(0);
   expect(using((c) => cardRecord(c.store, wen).facts)).toEqual(before);
+});
+
+test("unnamed on a full card, a new fact is weighed as it will be: by the mean of its sources, not its loudest", async () => {
+  switchOn();
+  const wen = person("Wennick");
+  await fullCard(wen, 0.7);
+  const before = [...texts(wen)].sort();
+  const loud = await remember("Wennick was at the launch of the new lifeboat, the best day the harbour has had.", { salience: 0.98 });
+  const quiet = using((c) => c.store.put({ type: "memory", kind: "person", body: "Wennick once mentioned a kettle in passing.", source: "authored", saidBy: "owner", salience: { novelty: null, relevance: 0.02, emotional: 0, predictive: 0.02, claimed: 0.02 } }));
+  using((c) => c.store.linkSubjects([{ memoryId: quiet, subjectId: wen }], "write"));
+  const lightest = Math.min(...(card(wen)?.facts ?? []).filter((f) => f.who !== true).map((f) => f.weight ?? 0));
+  const mean = factWeight(0, [powerOf(loud), powerOf(quiet)]);
+  // The loud one alone would carry it past the lightest; the two together do not.
+  expect(powerOf(loud)).toBeGreaterThan(lightest);
+  expect(mean).toBeLessThan(lightest);
+  const n = await night((read) => (read.includes(quiet) ? one(wen, { facts: [{ text: "Was at the lifeboat launch, and has a kettle.", from: [loud, quiet] }] }) : one(wen, {})));
+  expect(n.read).toContain(quiet);
+  expect(n.refused.length).toBe(1);
+  expect([...texts(wen)].sort()).toEqual(before);
+});
+
+test("a card says who they are once: a new such fact takes the place of the one that did on a card with room, unless that one is surer", async () => {
+  switchOn();
+  const wen = person("Wennick");
+  const who = await remember("Wennick is my brother, the younger of the two of us.");
+  await remember("Wennick whistles while he walks to the ferry.");
+  await night(() => one(wen, { facts: [{ text: "Tove's younger brother.", from: [who], who: true }] }));
+  nextDay();
+  const guess = await remember("Wennick may be more of a half-brother, going by the dates.", { saidBy: "inferred" });
+  await remember("Wennick naps on the bench after lunch.");
+  const first = await night(() => one(wen, { facts: [{ text: "Perhaps Tove's half-brother.", from: [guess], who: true }] }));
+  expect(first.refused.length).toBe(1);
+  expect(first.refused[0]).toContain("already says who they are");
+  nextDay();
+  const said = await remember("Wennick is my elder brother, by two years; I had it the wrong way round.");
+  await remember("Wennick rang about the ferry strike this morning.");
+  const second = await night(() => one(wen, { facts: [{ text: "Tove's elder brother, by two years.", from: [said], who: true }] }));
+  expect(second.refused).toEqual([]);
+  expect((card(wen)?.facts ?? []).filter((f) => f.who === true).map((f) => f.text)).toEqual(["Tove's elder brother, by two years."]);
+  expect(texts(wen)).not.toContain("Tove's younger brother.");
+});
+
+test("a night that answers no is taken back: what a session wrote is on the card again, saying who they are as it did", async () => {
+  switchOn();
+  const wen = person("Wennick");
+  const who = await remember("Wennick is my brother, the younger of the two of us.");
+  await remember("Wennick whistles while he walks to the ferry.");
+  await night(() => one(wen, { facts: [{ text: "Tove's younger brother.", from: [who], who: true }] }));
+  const fact = card(wen)?.facts[0] as { id: string };
+  const heir = idOf(await door("remember", { text: "Wennick is Tove's elder brother, by two years.", saidBy: "owner", updates: fact.id, how: "corrected" }));
+  expect(card(wen)?.facts).toMatchObject([{ id: heir, who: true }]);
+  nextDay();
+  await remember("Wennick rang about the ferry strike this morning.");
+  await remember("Wennick naps on the bench after lunch.");
+  await night(() => ({ people: [{ id: wen, kind: "no" }] }));
+  expect(card(wen)).toBeNull();
+  expect(await undoCards()).toBe(0);
+  expect(card(wen)?.facts).toMatchObject([{ id: heir, who: true }]);
 });
