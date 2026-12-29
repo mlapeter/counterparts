@@ -282,7 +282,7 @@ dreamer is the model (a background agent the session launches), outside this pro
   NEWS HOLDS THE CARD (decision 24, `person-hold.ts`; only while the switch is `named-and-start`). Someone with a
   memory no night has answered for, as it reads now, is left out of every start, and off other people's cards, there and when those are named.
   Named, one line instead of the card and nothing else: there is something newer, look it up first (`somethingNewer`, `Holds.newer`), the same whatever was
-  told. NO WORDS ARE JUDGED: about half of everyday ways to say "don't bring them up" got past the lists. What a list does find (`quietPeople`) still shows nothing at all.
+  told. By name, or by what they are to the owner (`saysRole`: "my cousin" is every cousin, till the next night's look). NO WORDS ARE JUDGED: about half of everyday ways to say "don't bring them up" got past the lists. What a list does find (`quietPeople`) still shows nothing at all.
   When a night answered `lost` or `unclear`, the other line, that the card may not be current (`notCurrent`). Of any other confidence a night says `nothing`, or `something`
   and takes off the facts it makes untrue (`noLonger`). Never said: the confidence itself, nor a fact that hints at it.
   KNOWN GAP: a request that names nobody ("please don't repeat that") covers a fact already on a card only when the note says nothing else (`holdAsk`).

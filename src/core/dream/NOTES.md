@@ -1618,6 +1618,9 @@ Known, accepted for now, and only with `named-and-start` on:
 - A night's answer decides from then on: if it read a request and didn't mark it (`leave`), the card is back.
 - A confidence the night was shown and didn't answer keeps the line until one does. And someone waiting only for that isn't put
   ahead of others when a night has more than five people to ask about: 3 to 5 nights among twelve others with a backlog, against 1 for plain news.
+- Told of by relation only ("my cousin"), it holds everyone who is that to the owner (`saysRole`), at the start and named. No night is shown such a note as
+  theirs, so it counts until the next night's look, whether or not that night asked about them. "Boss", "client" and other words
+  not in `KIN` hold nobody, nor does a relation no night has written down.
 - With only `named` on there is no hold at all, as before: what a night has read isn't kept to go by.
 - A confidence a night answers `something` holds nobody, even if the night took no fact off.
 

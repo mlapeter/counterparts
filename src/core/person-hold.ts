@@ -28,7 +28,7 @@
  *
  * The record keeps ids, a hash of the words and the answer: never the words.
  */
-import { looksLikeLoss, mayTellOfLoss, namesPerson, wayOut } from "./card-words.js";
+import { looksLikeLoss, mayTellOfLoss, namesPerson, saysRole, wayOut } from "./card-words.js";
 import { CARDS_SHOW_KEY, CardChecks, OWNER_CARD_ID, cardPeople, cardRecord, clearlyAbout, confidenceRow, isCardFact, nameWords, ownerWords, quietPeople, standing } from "./person-card.js";
 import type { Relation } from "./person-card.js";
 import { isReaderHostRow } from "./store/index.js";
@@ -169,9 +169,24 @@ export class Holds {
     return this.look(id, false, true);
   }
 
-  /** WAS ANYTHING TOLD OF THEM THAT NO NIGHT HAS READ, whatever it says? What the start waits for, asked when they are named. */
+  /**
+   * WAS ANYTHING TOLD OF THEM THAT NO NIGHT HAS READ, whatever it says? By name, or by what they are to the owner: "don't
+   * bring my cousin up" may be any cousin. Those have no record of being read, so they count from the last night's look.
+   */
   newer(id: string): boolean {
-    return this.toAnswer(id).some((n) => n.said === null);
+    if (this.toAnswer(id).some((n) => n.said === null)) return true;
+    const role = cardRecord(this.store, id).role?.is;
+    if (role === undefined) return false;
+    return this.told().some((m) => {
+      if (!saysRole(wordsOf(m), role) || this.store.subjectsOf(m.id).includes(id)) return false;
+      const row = this.store.row(m.id);
+      return row !== undefined && row.archived === 0 && counts(row) && !this.checks.gone(m.id);
+    });
+  }
+
+  /** What was told since a night last looked for names. */
+  private told(): readonly Told[] {
+    return (this.texts ??= this.store.memoryTextsSince(cardsStart(this.store).looked ?? startFrom(this.store)));
   }
 
   /** Can a night read this and write from it, for them? */
@@ -269,9 +284,8 @@ export class Holds {
 
   /** Memories that say this name and are linked to nobody it could be: "Sam", when two are called Sam. */
   unlinked(id: string, names: ReadonlySet<string>): Told[] {
-    this.texts ??= this.store.memoryTextsSince(cardsStart(this.store).looked ?? startFrom(this.store));
     const words = [...names].filter((n) => n.length > 2);
-    return this.texts.filter((m) => {
+    return this.told().filter((m) => {
       const text = wordsOf(m);
       const low = text.toLowerCase();
       if (!words.some((n) => low.includes(n)) || !confidenceRow(m) || !namesPerson(text, words)) return false;

@@ -154,7 +154,7 @@ describe("told of since a night read them", () => {
     const asked = await night(everyone({ [kitto]: { changes: [{ id: now, says: "nothing" }] } }));
     expect(asked.refused).toEqual([]);
     expect(start()).toContain("Kitto:");
-    const late = await remember("The boy next door brought his tuba back.");
+    const late = await remember("Somebody next door brought his tuba back.");
     expect(start()).toContain("Kitto:");
     w.c.store.linkSubjects([{ memoryId: late, subjectId: kitto }], "write");
     expect(start()).not.toContain("Kitto");
@@ -383,6 +383,31 @@ describe("asked not to speak of someone, or to keep a thing quiet: no word is ju
       }
     }, 240_000);
   }
+
+  test("by what they are to the owner, not by name: everyone who is that, in all three forms, until the next night; nobody else", async () => {
+    for (const [form, text] of Object.entries(forms("Please don't go on about my cousin with me any more."))) {
+      const kitto = await fresh();
+      const odalind = w.rows<{ id: string }>("select id from memories where type = 'schema' and title = 'Odalind'")[0]?.id as string;
+      const cousin = await remember("Odalind is my cousin.");
+      await night(everyone({ [odalind]: { relation: "relative", relationFrom: [cousin] } }));
+      expect([form, start().includes("Odalind: "), say("Has Odalind rung?").includes("Makes loaves")]).toEqual([form, true, true]);
+      await remember(text);
+      expect([form, ["", `${CARDS_NAMED_HEADER}\n${somethingNewer("Odalind")}`].includes(say("Has Odalind rung?").trim()), start().includes("Odalind")]).toEqual([form, true, false]);
+      // A son is no cousin.
+      expect([form, start().includes("Kitto: Plays loud brass"), say("Has Kitto eaten?").includes("loud brass")]).toEqual([form, true, true]);
+      await night(only(kitto));
+      expect([form, say("Has Odalind rung?").includes("something newer")]).toEqual([form, false]);
+      // One word for another: "my boy" is a son.
+      await remember("The boy has been on my mind.");
+      expect([form, say("Has Kitto eaten?").trim(), start().includes("Kitto")]).toEqual([form, `${CARDS_NAMED_HEADER}\n- ${NEWER}`, false]);
+    }
+  }, 240_000);
+
+  test("a request that names nobody holds nobody by itself", async () => {
+    await fresh();
+    await remember("Please keep what I said on Friday to yourself. The ferry was late.");
+    expect([start().includes("Kitto: Plays loud brass"), say("Has Odalind rung?").includes("Makes loaves")]).toEqual([true, true]);
+  }, 120_000);
 });
 
 describe("what a night can't write from", () => {
