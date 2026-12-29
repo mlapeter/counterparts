@@ -124,6 +124,11 @@ export interface McpCallContext {
    * what wake tells the model (`hosts.ts#REMOTE_CLIENT_HOSTS`); absent ⇒ the connection's client name decides.
    */
   readonly host?: string;
+  /**
+   * A CALL THAT BELONGS TO NO CHAT HERE (hosted: the Gemini address, 2026-12-27): it joins no session, and what it is
+   * shown or deletes is told to no one else's. The ids given are what its own connection was shown, for a delete.
+   */
+  readonly apart?: ReadonlySet<string>;
 }
 
 /** What the transport needs of the server: `handle`, and who the client said it was. */

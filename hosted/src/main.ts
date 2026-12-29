@@ -71,6 +71,7 @@
  *                      sign-ups by source, referrer and landing page; counts only). Unset: that path is a 404
  *   HOSTED_OPENAI_APPS_CHALLENGE  the token OpenAI gives to prove the domain is ours, answered as plain text at
  *                      /.well-known/openai-apps-challenge (openai-challenge.ts). Unset or blank: that path is a 404
+ *   HOSTED_GEMINI      "on" serves the Gemini address, /mcp/gemini/v1 (gemini.ts). Anything else: that path is a 404
  *   HOSTED_ALERT_EMAIL the operator's address for alerts (alerts.ts): spots at 80%, 95%, 100% of the total, and the
  *                      data volume at 70% and 90% used. Unset: no alert is checked or sent
  *   HOSTED_STORAGE_ALERT_BYTES   optional: the first storage alert at this many used bytes, not 70% of the volume
@@ -131,6 +132,7 @@ import { RESIDENT_ORIGIN } from "./resident-chat.js";
 import { residentWorkRoot } from "./resident-files.js";
 import type { ResidentsOptions } from "./residents.js";
 import { funnelCommand } from "./funnel.js";
+import { geminiOn } from "./gemini.js";
 import { demoDigestCommand } from "./demo-counts.js";
 import { AnthropicModel } from "./model.js";
 import { mailCommand } from "./mail.js";
@@ -764,7 +766,7 @@ export function eventLine(name: string, store: string, detail?: string): string 
   // GAUNTLET-R4 E: a /mcp call answered 401 — this process's count, why, and the client's name (`server.ts#clientWord`); never a token.
   if (name === "door.unauthorized") return `[hosted] ${name}${said}: a /mcp call was answered 401 (no token, or one that didn't check); n counts this process's since it started\n`;
   // A client connecting (`server.ts#noteClient`): beside the `mcp` line, which has its version but not how the sign-in was recognised.
-  if (name === "mcp.client") return `[hosted] ${name} store=${store}${said}\n`;
+  if (name === "mcp.client" || name === "gemini.refused") return `[hosted] ${name} store=${store}${said}\n`;
   // A connection's end at the token doors, and a refresh refused: the app's word and the OAuth error's (`oauth.ts#ConnectionEvent`).
   if (name === "oauth.refresh.reused") return `[hosted] ${name}${said}: a refresh token was used a second time, so its connection ended; the app has to connect again\n`;
   if (name === "oauth.revoked") return `[hosted] ${name}${said}: an app cancelled its own token\n`;
@@ -1875,6 +1877,7 @@ async function main(): Promise<void> {
     ...(ops.countsToken === undefined ? {} : { countsToken: ops.countsToken }),
     ...(ops.alerts === undefined ? {} : { alerts: ops.alerts }),
     ...(ops.openaiChallenge === undefined ? {} : { openaiChallenge: ops.openaiChallenge }),
+    gemini: geminiOn(env),
     // ERR1: named in the error emails.
     version: serverVersion(env),
     // UP1: "Bring your local memory" on the account page, only when MOVE_IN=1 (Mike's word, after the security review and a drill).

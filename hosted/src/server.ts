@@ -40,6 +40,8 @@ import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { CHATGPT_HOST, remoteAiOf } from "../../src/adapters/hosts.js";
 import { ConnectionClients, MAX_CONNECTION_CLIENTS, handleMcpPost } from "../../src/adapters/remote/http.js";
 import type { CallRecord } from "../../src/adapters/remote/http.js";
+import { GEMINI_PATH, GEMINI_PATHS } from "./gemini.js";
+import { ShownThere, geminiServer } from "./gemini-notes.js";
 import type { LimitReason, McpLimits } from "./limits.js";
 import { StoreLocked, StoreNeedsRestore } from "./tenants.js";
 import type { Tenants } from "./tenants.js";
@@ -56,12 +58,14 @@ export interface Caller {
    * wake names the AI that called it, not the door's `claude-ai`. Absent: the connection's client name decides.
    */
   readonly host?: string;
+  /** The sign-in this token came from, which stays through every refresh. Never logged. */
+  readonly grant?: string;
   /** How the sign-in's client was recognised, for the log alone (`oauth.ts#signInWord`): never what it was given or who it is for. */
   readonly signIn?: string;
 }
 
-/** Token → caller, or null. The token is never logged by anything here. */
-export type Authenticate = (token: string) => Promise<Caller | null>;
+/** Token → caller, or null. The token is never logged by anything here. `gemini`: at that address, whose tokens are its own (`gemini.ts`). */
+export type Authenticate = (token: string, gemini?: boolean) => Promise<Caller | null>;
 
 /** Another route's handler: true when it answered. */
 export type Route = (req: IncomingMessage, res: ServerResponse, url: URL) => boolean | Promise<boolean>;
@@ -81,6 +85,8 @@ export interface HostedServerOptions {
   /** Routes tried, in order, before the 404 (accounts, OAuth pages). */
   readonly routes?: readonly Route[];
   readonly maxBodyBytes?: number;
+  /** Serve the Gemini address too (`gemini.ts`). Absent: it is an unknown path. */
+  readonly gemini?: boolean;
   /** The call log: ids and codes only (`http.ts#CallRecord`) plus the hashed store. */
   readonly onCall?: (record: HostedCallRecord) => void;
   /**
@@ -106,7 +112,7 @@ export interface HostedServerOptions {
   /** Per-account limits on `/mcp` (`limits.ts`). Absent ⇒ none (tests of the earlier steps). */
   readonly limits?: McpLimits;
   /** Told each limit refusal and each store refused for a missing restore, with the hashed store tag only. A throw is swallowed. */
-  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "mcp.client", store: string, detail?: string) => void;
+  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "gemini.refused" | "mcp.client", store: string, detail?: string) => void;
   /**
    * Told each error that became a 500 or a JSON-RPC "internal error": where (`call` a tool or method threw,
    * `door` the MCP transport, `tenant` opening or queuing the store, `route` anything else), the hashed store
@@ -168,13 +174,13 @@ export function errorLine(where: ErrorWhere, store: string | null, err: unknown)
 }
 
 /** The Protected Resource Metadata URL the 401 points at (path-inserted, RFC 9728 §3.1). */
-export function resourceMetadataUrl(publicOrigin: string): string {
-  return `${publicOrigin}/.well-known/oauth-protected-resource/mcp`;
+export function resourceMetadataUrl(publicOrigin: string, gemini = false): string {
+  return `${publicOrigin}/.well-known/oauth-protected-resource${gemini ? GEMINI_PATH : "/mcp"}`;
 }
 
 /** The resource people paste, exactly. */
-export function resourceUrl(publicOrigin: string): string {
-  return `${publicOrigin}/mcp`;
+export function resourceUrl(publicOrigin: string, gemini = false): string {
+  return `${publicOrigin}${gemini ? GEMINI_PATH : "/mcp"}`;
 }
 
 const BASE_HEADERS: Record<string, string> = {
@@ -234,11 +240,10 @@ export function createHostedServer(opts: HostedServerOptions): Server {
   // routing (below), so the HTML pages, redirects and the OAuth library's answers carry it
   // too; the explicit spreads into this server's own answers say the same value.
   const hsts: Record<string, string> = origin.startsWith("https://") ? { "Strict-Transport-Security": HSTS } : {};
-  const challenge = (error?: string): Record<string, string> => ({
-    "WWW-Authenticate": `Bearer resource_metadata="${resourceMetadataUrl(origin)}"${error === undefined ? "" : `, error="${error}"`}`,
+  const challengeAt = (gemini: boolean, error?: string): Record<string, string> => ({
+    "WWW-Authenticate": `Bearer resource_metadata="${resourceMetadataUrl(origin, gemini)}"${error === undefined ? "" : `, error="${error}"`}`,
   });
 
-  const unauthorized = { status: 401, headers: challenge("invalid_token") };
   // Who each connection is (GW1): one server per store serves every connection, so the door remembers.
   const clients = new ConnectionClients();
   // How many /mcp calls this process has answered 401 (GAUNTLET-R4 E), said on each one's log line.
@@ -246,14 +251,17 @@ export function createHostedServer(opts: HostedServerOptions): Server {
   let noTokenCount = 0;
   // Which client connected, how its sign-in was recognised, and whose words it gets (`mcp.client`).
   const connected = new ConnectCounts();
-  const noteClient = (caller: Caller, store: string, name: string | null | undefined): void => {
-    const results = remoteAiOf(caller.host, name) === CHATGPT_HOST ? "chatgpt" : "claude-ai";
+  const shownThere = new ShownThere();
+  const noteClient = (caller: Caller, store: string, name: string | null | undefined, gemini: boolean): void => {
+    const results = gemini ? "gemini" : remoteAiOf(caller.host, name) === CHATGPT_HOST ? "chatgpt" : "claude-ai";
     const said = `signin=${caller.signIn ?? "unknown"} name=${clientWord(name)} results=${results}`;
     const n = connected.next(`${store} ${said}`);
     if (saidAt(n)) event("mcp.client", store, `${said} n=${String(n)}`);
   };
 
-  const mcp = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+  const mcp = async (req: IncomingMessage, res: ServerResponse, gemini: boolean): Promise<void> => {
+    const challenge = (error?: string): Record<string, string> => challengeAt(gemini, error);
+    const unauthorized = { status: 401, headers: challenge("invalid_token") };
     // A BROWSER CLIENT ON THE ALLOW-LIST (DIR1: MCP Inspector's web page): its preflight is answered and
     // its answers readable. Nothing for any other origin, and nothing changes for a call with no Origin.
     const from0 = req.headers["origin"];
@@ -283,7 +291,7 @@ export function createHostedServer(opts: HostedServerOptions): Server {
     // to sign in again (review of the OL2 stack, info).
     let caller: Caller | null;
     try {
-      caller = token === null ? null : await opts.authenticate(token);
+      caller = token === null ? null : await opts.authenticate(token, gemini);
     } catch (err) {
       report("auth", null, err);
       req.resume();
@@ -334,7 +342,7 @@ export function createHostedServer(opts: HostedServerOptions): Server {
     req.socket.once("close", release);
     for (const [k, v] of Object.entries(hsts)) res.setHeader(k, v);
     try {
-      await opts.tenants.withTenant(caller.storeId, caller.timeZone === undefined ? {} : { timeZone: caller.timeZone }, (target) =>
+      await opts.tenants.withTenant(caller.storeId, caller.timeZone === undefined ? {} : { timeZone: caller.timeZone }, (target, own) =>
         new Promise<void>((done) => {
           res.once("close", () => done());
           res.once("finish", () => done());
@@ -353,7 +361,7 @@ export function createHostedServer(opts: HostedServerOptions): Server {
             target.serial(async () => {
               let now: Caller | null;
               try {
-                now = await opts.authenticate(token!);
+                now = await opts.authenticate(token!, gemini);
               } catch (err) {
                 report("auth", store, err);
                 throw new RecheckFailed();
@@ -366,8 +374,14 @@ export function createHostedServer(opts: HostedServerOptions): Server {
           const met = typeof conn === "string" && clients.get(conn) !== undefined;
           // GAUNTLET-R1: each message carries the AI its token was issued to, for what wake names (`Caller.host`).
           const host = caller.host;
-          const mcpServer: typeof limited =
-            host === undefined
+          const mcpServer: typeof limited = gemini
+            ? geminiServer(limited, {
+                store: own.counterpart.store,
+                shown: shownThere.of(caller.grant),
+                onRefused: (tool, reason) => event("gemini.refused", store, `tool=${tool} reason=${reason}`),
+                onError: (err) => report("call", store, err),
+              })
+            : host === undefined
               ? limited
               : {
                   handle: (request, context) => limited.handle(request, { ...context, host }),
@@ -389,8 +403,8 @@ export function createHostedServer(opts: HostedServerOptions): Server {
             refusal: (err) => (err instanceof StoreLocked || err instanceof TokenRevoked ? unauthorized : err instanceof RecheckFailed ? { status: 503, headers: { "Retry-After": "30" } } : null),
             onCall: (r) => {
               // A client connecting: its `initialize`, or a tools/list on a connection the door never met.
-              if (r.ok && r.method === "initialize") noteClient(caller, store, r.client);
-              else if (r.ok && r.method === "tools/list" && !met) noteClient(caller, store, null);
+              if (r.ok && r.method === "initialize") noteClient(caller, store, r.client, gemini);
+              else if (r.ok && r.method === "tools/list" && !met) noteClient(caller, store, null, gemini);
               if (r.method === "tools/call") {
                 try {
                   opts.onToolCall?.(caller.personId);
@@ -453,7 +467,7 @@ export function createHostedServer(opts: HostedServerOptions): Server {
       /* a log, not a gate */
     }
   };
-  const event = (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "mcp.client", store: string, detail?: string): void => {
+  const event = (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "gemini.refused" | "mcp.client", store: string, detail?: string): void => {
     try {
       if (detail === undefined) opts.onEvent?.(name, store);
       else opts.onEvent?.(name, store, detail);
@@ -483,7 +497,8 @@ export function createHostedServer(opts: HostedServerOptions): Server {
         text(res, 400, DOOR_WORDS.badTarget);
         return;
       }
-      if (MCP_PATHS.has(url.pathname)) return mcp(req, res);
+      if (MCP_PATHS.has(url.pathname)) return mcp(req, res, false);
+      if (opts.gemini === true && GEMINI_PATHS.has(url.pathname)) return mcp(req, res, true);
       if (url.pathname === "/healthz" && (req.method === "GET" || req.method === "HEAD")) {
         req.resume();
         text(res, 200, "ok\n", hsts);

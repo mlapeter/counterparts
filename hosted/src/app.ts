@@ -157,7 +157,7 @@ export interface AppOptions {
    * `oauth.recovered`, the same shape. `mcp.client`: a client connected, by `server.ts`'s store tag, with how its
    * sign-in was recognised, its name and whose results it gets.
    */
-  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "mcp.client" | "hooks.setting-unreadable" | ConnectionEvent | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "store.waiting-empty" | "readyz.look.failed" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent | DemoEvent | ResidentEvent, store: string, detail?: string) => void;
+  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "door.unauthorized" | "gemini.refused" | "mcp.client" | "hooks.setting-unreadable" | ConnectionEvent | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "store.waiting-empty" | "readyz.look.failed" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent | DemoEvent | ResidentEvent, store: string, detail?: string) => void;
   /** The clock for accounts (a pending delete's deadline, sessions, links), the pages, the limits and the sweeps. */
   readonly now?: () => number;
   /** How often the server finishes deletes while it runs: erases that were cut short, pending deletes now due, and a chat's deletes whose 24-hour hold has passed (HD1). Ten minutes by default. */
@@ -204,6 +204,8 @@ export interface AppOptions {
   readonly countsToken?: string;
   /** The token `GET /.well-known/openai-apps-challenge` answers (`openai-challenge.ts`; `HOSTED_OPENAI_APPS_CHALLENGE`). Absent or blank: that path is a 404. */
   readonly openaiChallenge?: string;
+  /** Serve the Gemini address (`gemini.ts`; `HOSTED_GEMINI=on`). Absent: it is an unknown path. */
+  readonly gemini?: boolean;
   /** AL1 (2026-11-17): the operator's alerts (`alerts.ts`; `HOSTED_ALERT_EMAIL`, `HOSTED_STORAGE_ALERT_BYTES`). Absent: none are checked or sent. */
   readonly alerts?: AlertsConfig;
   /** ERR1 (2026-12-03): the server's version, named in the error emails (`main.ts`: package version and commit). */
@@ -676,6 +678,7 @@ export function createApp(opts: AppOptions): App {
   });
   oauth = createOAuth({
     publicOrigin,
+    gemini: opts.gemini === true,
     accounts,
     pages,
     pluginOffered,
@@ -1357,6 +1360,7 @@ export function createApp(opts: AppOptions): App {
     tenants,
     publicOrigin,
     authenticate: o.authenticate,
+    gemini: opts.gemini === true,
     // THE DASHBOARD (HD2): the local dashboard's page and views, read-only, for the signed-in owner.
     routes: [faviconRoute(), openaiChallengeRoute(opts.openaiChallenge), ...(hooks === null ? [] : [hooks]), ...(demo === null ? [] : [demo.route]), ...(residentChat === null ? [] : [residentChat.route]), adminDemoRoute({ personOf: (req) => pages.personOf(req), isAdmin: adminAllowlist(opts.adminAccounts, (personId) => accounts.person(personId)?.email ?? null), demo, publicOrigin, ...(opts.now === undefined ? {} : { now: opts.now }) }), countsRoute({ accounts, token: opts.countsToken, ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.demo === undefined ? {} : { demo: (at: number) => demoCountsBlock(accounts.dayCounts, accounts.spend, at) }) }), unsubscribeRoute({ accounts, tokens: unsubscribeTokens }), o.route, pages.route, dashboardRoute({ pages, accounts, tenants, connections: (personId: string): Promise<ConnectionView[]> => oauth?.connections.list(personId) ?? Promise.resolve([]), onError: (storeId, err) => onError("route", storeId === null ? null : storeTag(storeId), err) }), notFoundRoute],
     limits,

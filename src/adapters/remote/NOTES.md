@@ -89,3 +89,6 @@
   safety pause, is left to the human run. Thin spot, held lightly: chat 6 chapters a
   one-line chat. A real goodbye closes a longer chat, so the script checks that the chapter
   door works, not what a chapter is like.
+- **A call that belongs to no chat (`McpCallContext.apart`, 2026-12-27).** The hosted Gemini address sends one: it joins no
+  session, what it is shown isn't counted as shown to a chat that names none, and its deletes aren't told in another
+  chat's next recall. The door hands over the ids its own connection was shown, for the delete's check.
