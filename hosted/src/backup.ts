@@ -1600,6 +1600,8 @@ export class Backups {
   async reload(): Promise<void> {
     writeFileSync(this.configPath, this.config(), { mode: 0o600 });
     if (!this.held) await this.opts.sidecar?.reload();
+    // Held again by a shutdown (`App.close`): nothing starts, and a delete still waits for the old child's exit before it clears the bucket.
+    else if (this.released) await this.opts.sidecar?.stop();
   }
 
   /** What of a store is still in the bucket: its key object and its replica objects (a count). */

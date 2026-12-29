@@ -401,6 +401,29 @@ describe("Backups", () => {
     assert.equal(reloads(), stopped);
   });
 
+  test("held by a shutdown, a reload still waits for the old Litestream to exit; held at start-up, it doesn't touch it", async () => {
+    const keys = new KeyStore({ path: join(tmp.root, "data", "keys", "keys.sqlite"), wrapper: new EnvKeyWrapper(ring("v1"), "v1") });
+    closers.push(() => keys.close());
+    const id = storeId();
+    const calls: string[] = [];
+    const sidecar = {
+      reload: () => void calls.push("reload"),
+      stop: async () => {
+        await new Promise((r) => setTimeout(r, 10));
+        calls.push("exited");
+      },
+    };
+    const backups = new Backups({ dataRoot: join(tmp.root, "data"), keys, objects: memoryObjectStore(), sealer: RECOVERY.sealer, bucket: "bkt", endpoint: "https://acct.r2.cloudflarestorage.com", sidecar, liveStores: () => [id] });
+    backups.hold();
+    await backups.reload();
+    assert.deepEqual(calls, []);
+    await backups.release();
+    assert.deepEqual(calls, ["reload"]);
+    backups.hold();
+    await backups.reload();
+    assert.deepEqual(calls, ["reload", "exited"]);
+  });
+
   test("an account deleted while the ten-minute retry waits on the bucket never gets a new key", async () => {
     const keys = new KeyStore({ path: join(tmp.root, "data", "keys", "keys.sqlite"), wrapper: new EnvKeyWrapper(ring("v1"), "v1") });
     closers.push(() => keys.close());
