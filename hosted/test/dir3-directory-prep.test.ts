@@ -198,7 +198,7 @@ describe("DIR3 A: what a reviewer reads, through /mcp as claude.ai", () => {
     // The dated ceiling (`test/claude-ai-surface.test.ts`): 31,591 B on master before DIR3; 30,839 B after MW1; 30,859 B after TRY3's feelings ask.
     // 30,808 B since 2026-12-23: remember's `updates` says leaving feelings out carries them (claude-ai-surface.test.ts's ceiling);
     // 30,870 B with `onRequest` on a set-down line (#1160).
-    assert.ok(Buffer.byteLength(JSON.stringify({ tools }), "utf8") <= 31_150); // 31,150 B with `people` on remember and a session_end entry (#1201)
+    assert.ok(Buffer.byteLength(JSON.stringify({ tools }), "utf8") <= 31_250); // 31,250 B: `people` on remember and a session_end entry (#1201), and one name beside kind person as a card fact (#1204)
 
     // A dream launch's `how`: what `prompt` is and what the hand-back carries, not "Follow `prompt` yourself".
     const session = String(((await rpc(url, "tools/call", { name: "wake", arguments: {} }, bearer(c.access))).body["result"] as { structuredContent: Record<string, unknown> }).structuredContent["session"]);

@@ -1659,3 +1659,47 @@ neither names nor is linked to this one.
 
 Tests: `test/person-cards-night.test.ts` ("asked about again in turn", "asked about at the same moment", "a best memory
 kept by name stays", "a kept best memory the night couldn't show whole", "someone with nothing clearly theirs"), each through a whole night and failing on the code before.
+
+## 2026-12-29 — person cards: weighed, held loosely, and written in a session
+
+**Weight.** A fact weighs what the strongest memory it was written from weighs today, or its own row when that is more
+(`person-card.ts#factWeight`): a card forms from the strength of the memories about the person, not from a separate
+system. A card reads who they are first, then heaviest first; the night's ask lists the facts in that order.
+
+**Holding and showing are two numbers.** `FACTS_PER_PERSON` was 6 only for the bytes a card costs when a session is
+shown it. A card now holds 24 (a loose bound), and a session is shown who they are and the heaviest of the rest, 6 in
+all (`person-card.ts#FACTS_SHOWN`, `readPersonCard`'s `facts` option; the wake and the named-person reader pass it,
+then pick their three). The dashboard page reads all of them, by weight alone.
+
+**Spread over days.** One evening can fill a card. Choosing what a session is shown, and which fact is the lightest,
+each next place goes to the heaviest fact left, and one whose days (its sources' `learned_on`) are all days of facts
+already placed counts half (`spreadOrder`, `SAME_DAY_WEIGHT`). Days, not source ids: two facts from two memories of the
+same evening are still that evening.
+
+**A full card gives up its lightest.** A new fact that names no `replaces` on a full card takes the lightest one's
+place when it weighs more and that one is no surer; else it is refused as before. The fact that says who they are gives
+way only to another that does. The night's undo restores it (`replaced`).
+
+**The limit was holding.** The gate counts the facts the same run added (`r` is rebuilt after each). A card with more
+than six facts dates from the limit of 10 that stood until 2026-12-28; nothing is taken off such a card.
+
+**Written in a session** (`cards.ts#sayOnCard`, called from `counterpart-deposit.ts#cardFor`). A `remember` or
+`session_end` entry with `kind: person` and exactly one name in `people` is a fact about that person, on their card at
+once. The memory IS the fact: its row carries no mark, the record's `facts` lists it, and it stays an ordinary memory
+(recalled, tagged, counted in its day). What a mark would cost is why there is none: `isCardFact` hides a row from
+recall, identity and the day's page. `Store#onCardIds` (every id any record lists) is what the night's duplicate check,
+a dream's and a reflection's `showable`, and the cards night's own `original` ask instead. It is held to the night's
+bars (one line of `FACT_CHARS`, third person, fair, not confided, no plan or question), so a letter saved as `kind:
+person` is a memory and no fact. Cards code archives only what a night wrote: a session's memory that loses its place
+just comes off the list. A record with `who: null` starts as a person's card only when its row's `subject_kind` is
+`person`; a night's `no` is kept; with the switch off nothing is written.
+
+**Corrected.** A memory that settles over a fact (changed, corrected, told again) takes its place where it could
+stand on a card itself (`heirOf`): at once in the deposit (`placeTaken`), and in `sweepCards` for a settle made any
+other way. Before, the sweep only dropped the old one.
+
+What this leaves: a fact a session displaced does not come back if that session's memory is deleted (no undo record
+for session writes); a heir is not marked as the who-they-are fact when it replaces one; the dashboard's order (weight)
+and the lightest (weight, spread) can differ; `people` naming the owner writes nothing on the owner's card.
+
+Tests: `test/person-cards-weight.test.ts`, through MCP `remember` and `session_end` and whole nights.

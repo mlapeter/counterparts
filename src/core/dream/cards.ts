@@ -55,6 +55,8 @@ import {
   relationStands,
   saveRecord,
   setOut,
+  factDays,
+  spreadOrder,
   strengthOf,
   weightOf,
   wordsOf,
@@ -76,8 +78,11 @@ export const CARDS_TUNABLES = {
   FACTS_PER_NIGHT: 12,
   /** Of those, for one person: a second person's first fact is worth more than one's fourth. */
   FACTS_EACH: 3,
-  /** Live facts one card holds; past it a new one must replace one. */
-  FACTS_PER_PERSON: 6,
+  /**
+   * Live facts one card holds: a loose bound (24 since 2026-12-29; 6 before, 10 at first). Past it a new one takes
+   * the place of one named, or of the lightest. What a session is shown of them is fewer (`person-card.ts#FACTS_SHOWN`).
+   */
+  FACTS_PER_PERSON: 24,
   FACT_CHARS: 220,
   /** Memories saying who someone is to the owner, shown before the rest while the card doesn't say. */
   RELATION_FIRST: 2,
@@ -1166,11 +1171,16 @@ function putBack(store: Store, { run, night }: { readonly run: string; readonly 
   return { run, date: night.date, people: Object.keys(night.before).length, off, back, left };
 }
 
-/** A card's facts as it shows them: who they are, then the heaviest (`person-card.ts#factWeight`), the newest of equals. The last is the lightest. */
+/**
+ * A card's facts, who they are first, then the heaviest (`person-card.ts#factWeight`), the newest of equals, spread
+ * over the days they were told on (`spreadOrder`). The last is the lightest: what a full card gives up.
+ */
 function byWeight(store: Store, checks: CardChecks, rows: readonly MemoryRow[]): MemoryRow[] {
   const day = store.livedDay();
   const w = new Map(rows.map((x) => [x.id, weightOf(store, checks, x.id, day)]));
-  return [...rows].sort((a, b) => Number(cardFactOf(b)?.who === true) - Number(cardFactOf(a)?.who === true) || (w.get(b.id) ?? 0) - (w.get(a.id) ?? 0) || (a.learned_on === b.learned_on ? 0 : (a.learned_on ?? "") < (b.learned_on ?? "") ? 1 : -1));
+  const sorted = [...rows].sort((a, b) => (w.get(b.id) ?? 0) - (w.get(a.id) ?? 0) || (a.learned_on === b.learned_on ? 0 : (a.learned_on ?? "") < (b.learned_on ?? "") ? 1 : -1));
+  const who = sorted.filter((x) => cardFactOf(x)?.who === true);
+  return [...who, ...spreadOrder(sorted.filter((x) => cardFactOf(x)?.who !== true).map((row) => ({ row, weight: w.get(row.id) ?? 0, days: factDays(store, checks, row.id) }))).map((x) => x.row)];
 }
 
 const order = (list: readonly string[], id: string): number => (list.includes(id) ? list.indexOf(id) : list.length);

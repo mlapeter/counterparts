@@ -22,7 +22,7 @@ import type { Seat } from "../src/core/counterpart.js";
 import { CARDS_TUNABLES } from "../src/core/dream/index.js";
 import { ownerRemoval } from "../src/adapters/cli/removal.js";
 import { PEOPLE_FIELD } from "../src/core/counterpart-types.js";
-import { cardRecord, factWeight, isCardFact, readPersonCard, setCardsWriting, strengthOf } from "../src/core/person-card.js";
+import { FACTS_SHOWN, SAME_DAY_WEIGHT, cardRecord, factWeight, isCardFact, spreadOrder, readPersonCard, setCardsWriting, strengthOf } from "../src/core/person-card.js";
 import type { PersonCard } from "../src/core/person-card.js";
 
 const SCOPE = "/proj/canal";
@@ -31,6 +31,9 @@ let root: string;
 let dir: string;
 let clock: number;
 let runs: number;
+/** The card's bound, set low where a test fills one: six facts take two nights, twenty-four take eight. */
+const HOLDS = CARDS_TUNABLES.FACTS_PER_PERSON;
+const holdSix = (): void => void (CARDS_TUNABLES.FACTS_PER_PERSON = 6);
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "counterparts-card-weight-"));
@@ -38,7 +41,10 @@ beforeEach(() => {
   clock = Date.parse("2026-12-01T18:00:00Z");
   runs = 0;
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => {
+  CARDS_TUNABLES.FACTS_PER_PERSON = HOLDS;
+  rmSync(root, { recursive: true, force: true });
+});
 
 const open = (): Counterpart => Counterpart.open({ dir, snapshotsDir: join(root, "snaps"), identity: { name: "Tove" }, now: () => clock, budgetBytes: 9_000 });
 function using<T>(f: (c: Counterpart) => T): T {
@@ -106,6 +112,7 @@ const powerOf = (id: string): number => using((c) => strengthOf(c.store, id, c.s
 
 /** Wennick's card, full: six facts, each from a memory of its own, told plainly. Returns the sources, in the order written. */
 async function fullCard(wen: string, salience?: number): Promise<string[]> {
+  holdSix();
   const told = ["keeps bees", "mends clocks", "plays the tuba", "bakes rye bread", "sails a dinghy", "collects maps"];
   const ids: string[] = [];
   for (const [i, half] of [told.slice(0, 3), told.slice(3)].entries()) {
@@ -154,6 +161,52 @@ describe("how much a fact weighs", () => {
   });
 });
 
+describe("a card holds more than a session is shown", () => {
+  test("the bound is loose, and what is shown is its own number", () => {
+    expect(HOLDS).toBe(24);
+    expect(FACTS_SHOWN).toBe(6);
+  });
+
+  test("spread over the days: one whose days are all taken by heavier facts counts half", () => {
+    const f = (id: string, weight: number, ...days: string[]): { id: string; weight: number; days: string[] } => ({ id, weight, days });
+    const order = (...items: { id: string; weight: number; days: string[] }[]): string[] => spreadOrder(items).map((x) => x.id);
+    expect(SAME_DAY_WEIGHT).toBe(0.5);
+    // One evening's four facts and another day's lighter one: the other day comes second, not last.
+    expect(order(f("a", 0.9, "12-01"), f("b", 0.8, "12-01"), f("c", 0.7, "12-01"), f("d", 0.6, "12-01"), f("e", 0.5, "12-07"))).toEqual(["a", "e", "b", "c", "d"]);
+    // Heavy enough, a second fact of the same day still comes before another day's.
+    expect(order(f("a", 0.9, "12-01"), f("b", 0.8, "12-01"), f("e", 0.3, "12-07"))).toEqual(["a", "b", "e"]);
+    // A source of another day too is news of that day; no day known is never counted less.
+    expect(order(f("a", 0.9, "12-01"), f("b", 0.5, "12-01", "12-03"), f("c", 0.8, "12-01"), f("d", 0.45))).toEqual(["a", "b", "d", "c"]);
+    expect(order()).toEqual([]);
+  });
+
+  test("a session is shown who they are and the heaviest five, a day apiece before a day's second; the page reads them all", async () => {
+    switchOn();
+    const wen = person("Wennick");
+    const told = ["keeps bees", "mends clocks", "plays the tuba", "bakes rye bread", "sails a dinghy", "collects maps", "paints fences", "grows leeks"];
+    // Seven told strongly over three nights of one week, and one told plainly a day later.
+    for (const [i, part] of [told.slice(0, 3), told.slice(3, 6), told.slice(6)].entries()) {
+      const from: string[] = [];
+      for (const t of part) from.push(await remember(`Wennick ${t}, and has done for many years now.`, t === "grows leeks" ? {} : { salience: 0.9 }));
+      if (i === 2) from.push(await remember("Wennick is my brother, the younger of the two of us."));
+      const n = await night(() => one(wen, { facts: [...part.map((t, k) => ({ text: `Wennick ${t}.`, from: [from[k]] })), ...(i === 2 ? [{ text: "Tove's younger brother.", from: [from[2]], who: true }] : [])] }));
+      expect(n.refused).toEqual([]);
+      nextDay();
+    }
+    const all = card(wen)?.facts ?? [];
+    expect(all.length).toBe(9);
+    expect(all[0]?.text).toBe("Tove's younger brother.");
+    // The page: by weight alone.
+    for (let i = 2; i < all.length; i += 1) expect(all[i - 1]?.weight ?? 0).toBeGreaterThanOrEqual(all[i]?.weight ?? 0);
+    const shown = using((c) => readPersonCard(c.store, wen, { facts: FACTS_SHOWN }))?.facts ?? [];
+    expect(shown.length).toBe(FACTS_SHOWN);
+    expect(shown[0]?.text).toBe("Tove's younger brother.");
+    // Each of the three days has a fact among the first three after who they are.
+    expect(new Set(shown.slice(1, 4).map((f) => f.date)).size).toBe(3);
+    for (const f of shown) expect(all.map((x) => x.id)).toContain(f.id);
+  });
+});
+
 describe("a full card keeps what says most", () => {
   test("a heavier fact that names none takes the lightest one's place, and the night's undo puts it back", async () => {
     switchOn();
@@ -199,6 +252,7 @@ describe("a full card keeps what says most", () => {
   });
 
   test("the six count what the same night already wrote", async () => {
+    holdSix();
     switchOn();
     const wen = person("Wennick");
     const told = ["keeps bees", "mends clocks", "plays the tuba", "bakes rye bread", "sails a dinghy"];
