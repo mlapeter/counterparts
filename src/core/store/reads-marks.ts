@@ -133,11 +133,12 @@ export function memoriesNaming(store: Store, subjectId: string, opts: { archived
     .map((r) => r.memory_id);
 }
 
-/** The same, archived ones too, each with a hash of its words as they stand: what tells whether a night read it as it reads now. */
-export function memoriesNamingAs(store: Store, subjectId: string): { id: string; hash: string; archived: number; superseded_by: string | null }[] {
+/** The same, archived ones too, each with when it was told or last changed and a hash of its words as they stand: what tells whether a night read it as it reads now. */
+export function memoriesNamingAs(store: Store, subjectId: string): { id: string; hash: string; archived: number; superseded_by: string | null; at: number }[] {
   if (!store["hasTable"]("memory_subjects")) return [];
-  return store["ops"].all<{ id: string; hash: string; archived: number; superseded_by: string | null }>(
-    `SELECT m.id AS id, m.content_hash AS hash, m.archived AS archived, m.superseded_by AS superseded_by
+  return store["ops"].all<{ id: string; hash: string; archived: number; superseded_by: string | null; at: number }>(
+    `SELECT m.id AS id, m.content_hash AS hash, m.archived AS archived, m.superseded_by AS superseded_by,
+            MAX(COALESCE(m.created_at, 0), COALESCE(m.updated_at, 0)) AS at
          FROM memory_subjects s JOIN memories m ON m.id = s.memory_id
         WHERE s.subject_id = ? AND m.type = 'memory' ORDER BY m.id`,
     subjectId,
@@ -159,6 +160,19 @@ export function peopleUse(store: Store, sinceDay: number): { id: string; all: nu
           AND m.type != 'schema'
         GROUP BY c.id ORDER BY c.id`,
     sinceDay,
+  );
+}
+
+/** Live memories about someone told by `until`, each with how strongly it was felt (`person-hold.ts#Holds.keys`). */
+export function memoriesFeltOf(store: Store, subjectId: string, until: number): { id: string; told: number; felt: number }[] {
+  if (!store["hasTable"]("memory_subjects")) return [];
+  const peak = store["hasTable"]("feelings") ? "MAX(COALESCE((SELECT MAX(f.strength) FROM feelings f WHERE f.memory_id = m.id), 0), COALESCE(m.emotional, 0))" : "COALESCE(m.emotional, 0)";
+  return store["ops"].all<{ id: string; told: number; felt: number }>(
+    `SELECT m.id AS id, COALESCE(m.created_at, 0) AS told, ${peak} AS felt
+         FROM memory_subjects s JOIN memories m ON m.id = s.memory_id
+        WHERE s.subject_id = ? AND m.type = 'memory' AND m.archived = 0 AND COALESCE(m.created_at, 0) <= ? ORDER BY told DESC, m.id`,
+    subjectId,
+    until,
   );
 }
 

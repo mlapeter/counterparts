@@ -44,6 +44,8 @@ const CONDITIONS: readonly RegExp[] = [
   // "X doesn't know yet", "nobody knows", "only you know", "X has no clue"
   /n't know (?:yet|that|we|i|he|she|they)\b|\b(?:nobody|no one|none of (?:them|the \w+)|hardly anyone|few people)(?: else)?(?: \w+){0,2} (?:knows?|knew)\b|(?:n't|\bnot)(?: yet| even)? aware (?:that|of)\b/iu,
   /\bonly (?:[\p{L}'-]+ ){0,4}(?:knows?|knew)\b|\bonly (?:[\p{L}'-]+ ){0,3}(?:to|can|may|should) (?:know|hear)\b|\b(?:has|have|had) no (?:clue|inkling|idea) (?:that|about|we|i|he|she|they)\b/iu,
+  // "he hates people knowing", "she doesn't like anyone to know"
+  /(?:\bhat(?:e|es|ed|ing)|\bdislik(?:e|es|ed)|(?:n't|\bnot) (?:like|want)) (?:it when |that |the idea of )?(?:(?:other )?people|others|anyone|anybody|everyone|everybody) (?:to )?know(?:s|ing)?\b/iu,
   /\bbehind [\p{L}'-]+ back\b|\bwithout (?:[\p{L}'-]+ ){1,3}(?:knowing|finding out)\b|\bin the dark about\b/iu,
   // "hurt if she knew", "if X finds out", "not a word to X", "say nothing to X"
   /\bif (?:[\p{L}'-]+ ){1,4}(?:knew|finds? out|found out|got wind|gets wind)\b/iu,
@@ -74,11 +76,23 @@ const CONDITIONS: readonly RegExp[] = [
 ];
 
 /** Changes with the list above, so what an older list found is read again (`dream/cards.ts`). */
-export const CONFIDED_RULES = 2;
+export const CONFIDED_RULES = 4;
 
 /** Every condition above has one of these in it: most sentences have none, and are done with one look. */
 const ANY =
   /tell|told|mention|shar|repeat|reveal|disclos|blab|spill|spread|let|say|bring|pass|find|found|wind|get|hear|learn|discuss|announce|talk|speak|know|knew|see|guess|suspect|aware|clue|inkling|idea|behind|dark|word|soul|peep|nothing|confid|between|just|ears|eyes|stay|further|room|lips|secre|hush|wraps|record|quiet|down ?low|mum|silence|surprise|private|sensitive|public|knowledge|official|ke(?:ep|pt)|hid|promis|news|careful|avoid|steer|topic|subject|easy on|leave|ask|pretend|write|put|only|trust|not for|business/iu;
+
+/**
+ * A DETAIL NOBODY GAVE is no secret: "exact day not told", "which one, I was not told", "she didn't say where". Only what
+ * can't be read the other way: of a person ("Mum was not told"), with somebody after it ("not told to Mum", "didn't say
+ * why to anyone"), with "yet", or of me withholding ("I didn't say why"), it is a condition still.
+ */
+const DETAIL = "(?:days?|dates?|times?|hours?|months?|years?|ages?|names?|surnames?|address(?:es)?|place|locations?|reasons?|details?|numbers?|amounts?|prices?|[Ww]hich one)";
+const NOT_GIVEN: readonly RegExp[] = [
+  new RegExp(`\\b${DETAIL} (?:(?:was|were|is|are|has been|have been) )?not told(?=\\s*(?:[.,;:!)\\]]|$))|\\b${DETAIL} (?:wasn't|weren't|isn't|aren't) told(?=\\s*(?:[.,;:!)\\]]|$))`, "giu"),
+  /\b(?:I|we) (?:(?:was|were) not|wasn't|weren't) told(?=\s*(?:[.;:!)\]]|$)| (?:which|what|when|where|how (?:much|many|long|old)|the exact)\b)/giu,
+  /\b(?:[Hh]e|[Ss]he|[Tt]hey|(?!(?:I|We|You|And|But|So|Then|Or|Just|Still)\b)\p{Lu}[\p{L}'-]+) (?:didn't|did not) say (?:why|where)\b(?![^.!?\n]*\bto (?:anyone|anybody|people|him|her|them|me|us|my|his|their|the|\p{Lu}))/gu,
+];
 
 /** Curly quotes and odd spaces out, so "don’t" is "don't". */
 function plain(text: string): string {
@@ -92,7 +106,8 @@ function conditional(sentence: string): boolean {
   if (!ANY.test(sentence)) return false;
   // Looking forward to something isn't a condition ("can't wait to hear it"); to telling someone, it may be.
   const t = sentence.replace(/\bcan(?:'t|not) wait (?:to (?!tell|share|announce|say)|for\b)/giu, "");
-  return CONDITIONS.some((re) => re.test(t));
+  const said = NOT_GIVEN.reduce((x, re) => x.replace(re, " "), t);
+  return CONDITIONS.some((re) => re.test(said));
 }
 
 /** Does this text say it was told in confidence, or put a condition on who may hear it? Errs toward yes. */

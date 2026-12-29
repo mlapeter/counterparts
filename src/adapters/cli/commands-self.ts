@@ -24,7 +24,7 @@ import { chaseWriteAheadLog } from "./removal.js";
 import { settleListLines } from "./settle.js";
 import { reoweCommand, catchUpCommand } from "./catch-up.js";
 import { cardPeople, cardRecord, cardsWriting, clearLoss, ownerCoreId, quietPeople, readPersonCard, setCardsWriting, setOut } from "../../core/person-card.js";
-import { Holds, cardsStart, holding, liftHold } from "../../core/person-hold.js";
+import { Holds, holding, liftHold, noteSwitch } from "../../core/person-hold.js";
 import type { Quiet } from "../../core/person-card.js";
 import { DREAMING_SETTINGS, NIGHT_RUN_FINISHES, cardsNightLines, cardsUndoneLine, forgetCards, undoCardsNight, undoTagNight } from "../../core/dream/index.js";
 import { EXIT, openCounterpart, openRefusalLine, hostConfigFor } from "./commands-shared.js";
@@ -545,18 +545,24 @@ function sayShown(counterpart: Counterpart, io: Io, id: string, name: string): n
 
 /** What no night has answered for about someone (decision 24), by date and id, and how to lift it. Never its words. */
 function heldBy(store: Counterpart["store"], id: string, name: string): string[] {
-  const news = new Holds(store).of(id);
-  if (news.length === 0) return [];
+  const all = new Holds(store).toAnswer(id);
+  if (all.length === 0) return [];
+  const news = all.filter((n) => !n.secret);
+  const secret = all.filter((n) => n.secret);
   const some = (n: readonly { readonly id: string }[]): string => `${n.slice(0, 5).map((x) => `${store.row(x.id)?.learned_on ?? "no date"}, ${x.id}`).join("; ")}${n.length > 5 ? `; and ${String(n.length - 5)} more` : ""}`;
-  const changed = news.filter((n) => n.said?.says === "something");
+  const changed = news.filter((n) => n.said?.says === "something" || n.said?.says === "lost");
   const unread = news.filter((n) => n.plain);
-  const asked = news.filter((n) => !n.plain && n.said?.says !== "something");
+  const asked = news.filter((n) => !n.plain && n.said?.says !== "something" && n.said?.says !== "lost");
+  const lift = `  If nothing there changes their card: counterparts person-cards-show unhide ${id} --not-a-loss`;
+  const kept = secret.length === 0 ? [] : [`  told in confidence (${some(secret)}). A night looks at it, and never writes it on a card.`];
+  if (news.length === 0) return [`${name} isn't at the start of a chat until a night has looked at what you told me in confidence; when you name them their card shows, without it:`, ...kept, lift];
   return [
     unread.length === news.length ? `${name} isn't at the start of a chat, and when you name them their card comes with what you've told me since, or, if that's too much to show, a line saying it may not be current:` : `${name} isn't at the start of a chat, and when you name them I only say that what I have may not be current:`,
-    ...(unread.length === 0 ? [] : [`  told since a night last read about them (${some(unread)}). A night's reading lifts it.`]),
-    ...(changed.length === 0 ? [] : [`  a night read that something changes their card, in what can't be written there (${some(changed)}).`]),
-    ...(asked.length === 0 ? [] : [`  told in confidence, or maybe of somebody else (${some(asked)}). A night that can be shown it may say it changes nothing; one too long, or from a closed folder, waits for you.`]),
-    `  If nothing there changes their card: counterparts person-cards-show unhide ${id} --not-a-loss`,
+    ...(unread.length === 0 ? [] : [`  no night has read these yet (${some(unread)}). A night's reading lifts it.`]),
+    ...(changed.length === 0 ? [] : [`  a night read that something changes their card, or may be a loss, in what can't be written there (${some(changed)}).`]),
+    ...(asked.length === 0 ? [] : [`  told in confidence and maybe of a loss, or maybe of somebody else (${some(asked)}). A night that can be shown it may say it changes nothing; one too long, or from a closed folder, waits for you.`]),
+    ...kept,
+    lift,
   ];
 }
 
@@ -619,13 +625,16 @@ export function personCardsShowCommand(dir: string, io: Io, parsed: Parsed, obse
   }
   const counterpart = openCounterpart(dir, word === undefined || observer);
   try {
-    if (word !== undefined) counterpart.store.setMeta(CARDS_SHOW_KEY, word === "default" ? "" : word);
+    if (word !== undefined) {
+      const was = holding(counterpart.store);
+      counterpart.store.setMeta(CARDS_SHOW_KEY, word === "default" ? "" : word);
+      noteSwitch(counterpart.store, was);
+    }
     io.out(`Person cards here: ${cardsShow(counterpart.store)}.`);
     const quiet = [...quietPeople(counterpart.store)];
     if (holding(counterpart.store)) {
-      const waits = cardsStart(counterpart.store).ready === undefined;
-      if (waits) io.out(cardsWriting(counterpart.store) === "on" ? "  Nobody but you is at the start of a chat yet: the nights first read what was told of the closest people before now. Until then it is as `named`." : "  Nobody but you is at the start of a chat yet: card writing is off here (counterparts dream --cards on), and a night has to read what was told before now.");
-      else for (const id of new Holds(counterpart.store).carded()) if (!quiet.some(([q]) => q === id)) for (const line of heldBy(counterpart.store, id, counterpart.store.row(id)?.title ?? "someone")) io.out(`  ${line}`);
+      if (cardsWriting(counterpart.store) !== "on") io.out("  Card writing is off here (counterparts dream --cards on), so no night reads what you tell: whoever you tell of stays off the start of a chat.");
+      for (const id of new Holds(counterpart.store).carded()) if (!quiet.some(([q]) => q === id)) for (const line of heldBy(counterpart.store, id, counterpart.store.row(id)?.title ?? "someone")) io.out(`  ${line}`);
     }
     const name = (id: string): string => `${counterpart.store.row(id)?.title ?? "someone"} (${id})`;
     const out = quiet.filter(([, q]) => q.state === "out");

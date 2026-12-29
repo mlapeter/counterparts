@@ -5314,8 +5314,13 @@ export class Store {
   }
 
   /** The same with a hash of each one's words, archived ones too (`person-hold.ts`). */
-  memoriesNamingAs(subjectId: string): { id: string; hash: string; archived: number; superseded_by: string | null }[] {
+  memoriesNamingAs(subjectId: string): { id: string; hash: string; archived: number; superseded_by: string | null; at: number }[] {
     return markReads.memoriesNamingAs(this, subjectId);
+  }
+
+  /** Live memories about someone told by then, the newest first, each with how strongly it was felt. */
+  memoriesFeltOf(subjectId: string, until: number): { id: string; told: number; felt: number }[] {
+    return markReads.memoriesFeltOf(this, subjectId, until);
   }
 
   /** How many memories each live person card has, in all and written or used since `sinceDay` (who is closest, `person-cards-show.ts`). */

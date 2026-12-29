@@ -13,6 +13,9 @@ const CONFIDED = [
   "Wennick is leaving the bakery in spring, and I don't want to tell Pell.",
   "Wennick has been seeing a doctor about his heart, which I do not want to say to my mother.",
   "Pell told me in confidence that she is changing jobs.",
+  "Wennick has asthma and hates people knowing.",
+  "Wennick has asthma. He hated anyone knowing.",
+  "Pell sings at weddings, and doesn't like people knowing.",
   "Between us, Pell is not happy at the school.",
   "Pell is expecting, but nobody knows yet.",
   "Please keep this to yourself: Wennick sold the boat.",
@@ -67,7 +70,36 @@ const CONFIDED = [
   "Wennick lost his place at the bakery. I'd hate for Pell to get wind of it.",
 ];
 
+/** Beside `ORDINARY`'s missing details: who wasn't told, who isn't to be, and anything that could be either. */
+CONFIDED.push(
+  "Wennick turns fifty next week; not to be told.",
+  "Pell turns fifty next week, and she hasn't been told.",
+  "Wennick is ill again. Mum was not told.",
+  "Wennick is ill again. Mum not told.",
+  "Wennick is ill again (the children were not told why).",
+  "Wennick moved house. Don't tell Pell the address.",
+  "Wennick's wedding date is set, but not told yet.",
+  "The date was not told to anyone.",
+  "Wennick rang Pell, and I didn't say why.",
+  "Wennick didn't say why to his mother.",
+  "Wennick told his mother he was away but didn't say where.",
+  "Wennick turns fifty (exact day not told). Don't tell Pell about the party.",
+  "Wennick won't say where he goes on Fridays.",
+);
+
 const ORDINARY = [
+  "Wennick turns fifty next week.",
+  "Wennick turns fifty next week (exact day not told).",
+  "Wennick turns fifty next week (his birthday; exact day not told).",
+  "Wennick moved house (address not told).",
+  "Wennick moved house; the address wasn't told.",
+  "Wennick has a new job. Which one, I was not told.",
+  "Wennick has a new job, but I wasn't told where.",
+  "Wennick has a new dog (name not told).",
+  "Wennick left early. He didn't say why.",
+  "Pell is away until Sunday; she didn't say where.",
+  "Wennick hates not knowing when the ferry goes.",
+  "Pell hates people who know everything.",
   "Wennick is allergic to walnuts.",
   "Pell works at the harbour school and walks there most days.",
   "Wennick's birthday is on the ninth of May.",
