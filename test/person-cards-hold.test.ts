@@ -491,6 +491,21 @@ describe("asked not to speak of someone, or to keep a thing quiet: no word is ju
     }
   }, 240_000);
 
+  test("a word that is somebody's relation elsewhere holds nobody: code, trees, companies, and another they are that to", async () => {
+    await fresh();
+    const bram = w.person("Bram");
+    const src = await remember("My son Bram skis whenever there is snow.");
+    await remember("Bram waxes the skis himself in the shed.");
+    await night(everyone({ [bram]: { relation: "child", relationFrom: [src] } }));
+    for (const text of ["The child process exited with an error again.", "The oldest row in the table is dropped first.", "The child exited before the parent did.", "My child component renders twice on load.", "My son Bram skied the long run today.", "Bram skied all day, and my son was so proud."]) {
+      await remember(text);
+      expect([text, start().includes("Kitto: Plays loud brass"), say("Has Kitto eaten?").includes("loud brass")]).toEqual([text, true, true]);
+    }
+    // A son, and nobody says which: every one of them.
+    await remember("My youngest has been on my mind all day.");
+    expect([start().includes("Kitto"), start().includes("Bram")]).toEqual([false, false]);
+  }, 120_000);
+
   test("a request that names nobody holds nobody by itself", async () => {
     await fresh();
     await remember("Please keep what I said on Friday to yourself. The ferry was late.");

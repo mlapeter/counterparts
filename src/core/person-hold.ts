@@ -183,8 +183,12 @@ export class Holds {
     if (this.toAnswer(id).some((n) => n.said === null)) return true;
     const role = cardRecord(this.store, id).role?.is;
     if (role === undefined) return false;
+    const owners = (this.owners ??= ownerWords(this.store));
     return this.told().some((m) => {
-      if (!saysRole(wordsOf(m), role) || this.store.subjectsOf(m.id).includes(id)) return false;
+      if (!saysRole(wordsOf(m), role, owners)) return false;
+      // One that is about another they are that to means them: "Bram came by, my son is well again".
+      const of = this.store.subjectsOf(m.id);
+      if (of.includes(id) || of.some((x) => cardRecord(this.store, x).role?.is === role)) return false;
       const row = this.store.row(m.id);
       return row !== undefined && row.archived === 0 && counts(row) && !this.checks.gone(m.id);
     });
