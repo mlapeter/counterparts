@@ -96,6 +96,12 @@ export const TUNABLES = {
   NIGHT_CARDS_MAX_TURNS: 8,
   NIGHT_CARDS_MS: 10 * 60_000,
   /**
+   * ONE PERSON'S CARD READ IN FULL (2026-12-29, `core/dream/cards.ts#askCardFull`): a child for each person, before
+   * the one above. A skim and the chosen memories, each in parts, then one write.
+   */
+  NIGHT_CARD_READ_MAX_TURNS: 20,
+  NIGHT_CARD_READ_MS: 15 * 60_000,
+  /**
    * THE PAGE WRITER'S OWN CHILD (2026-10-23, `self.PAGE_SPLIT`): first in the
    * night, on the night's model. One read and one write, a resend past the
    * room and a short version at most; the ceilings are generous for that.

@@ -850,7 +850,7 @@ export class McpServer {
         // server is `small` AND serves Claude Code or Codex (`writer-tier.ts`).
         const tier = withWriterTier(this.writerTier, this.host);
         // The person cards' child alone is served the `cards` phase: every other list is as it was.
-        const served = (this.env[NIGHT_CHILD_ENV] ?? "").trim() === "cards" ? (spec: ToolSpec): ToolSpec => tier(withCards(spec)) : tier;
+        const served = ["cards", "card"].includes((this.env[NIGHT_CHILD_ENV] ?? "").trim()) ? (spec: ToolSpec): ToolSpec => tier(withCards(spec)) : tier;
         const tools = toolDefinitions(this.host, this.transcriptsOffered() ? (spec) => served(withTranscripts(spec)) : served);
         this.emit("mcp.tools.list", undefined, { tools: tools.length });
         return success(id, { tools });

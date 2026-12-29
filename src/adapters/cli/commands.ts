@@ -114,6 +114,7 @@ import {
 } from "./commands-readings.js";
 import {
   catchUpEntry,
+  cardReadEntry,
   selfPageCommand,
   dreamCommand,
   nightCommand,
@@ -623,7 +624,7 @@ export const COMMAND_FLAGS: Record<Command, readonly string[]> = {
   // line is a page in shell history, and prose that is injected into every
   // session does not belong there.
   "self-page": ["write", "file", "stdin", "short", "reason", "versions", "version", "restore", "clear", "if-version"],
-  dream: ["list", "show", "undo", "all", "setting", "cards", "undo-cards", "undo-tags", "undo-twins"],
+  dream: ["list", "show", "undo", "all", "setting", "cards", "card", "undo-cards", "undo-tags", "undo-twins"],
   night: ["all"],
   core: ["list", "demote", "reaffirm", "reason", "reflected-feeling"],
   settle: ["list", "pair", "holds", "against", "how", "why", "undo"],
@@ -758,7 +759,7 @@ const COMMAND_ARGS: Partial<Record<Command, string>> = {
   connect: " [claude-code | --host codex]",
   disconnect: " [claude-code | --host codex]",
   help: " [advanced | <command>]",
-  dream: " [--list [--all] | --show <id> | --undo <id>]",
+  dream: " [--list [--all] | --show <id> | --undo <id> | --cards on|off | --card \"<name>\"]",
   night: " [list [--all] | last | last-reflection | [show] <drm_…|rfl_…>]",
   core: " [--demote <id> --reason \"...\" | --reaffirm <id> --reason \"...\" | --reflected-feeling on|off]",
   settle: " [--list | --pair <id> --holds <id> --how changed|corrected|open --why \"...\" | --undo <pair>]",
@@ -1003,6 +1004,7 @@ const DREAM_FLAG_HELP: Record<string, string> = {
   show: "one dream, by id: its journal and every change it made",
   undo: "reverse one dream's whole batch, by id (the id follows the flag); its journal is kept, marked undone",
   cards: "on or off (off by default): whether the night keeps a small card of facts and best memories for the people you know. Off keeps the cards already written and writes no more",
+  card: "read everything told of one person now and write their whole card, in order of what matters most (a claude -p run of a few minutes; the name, or \"owner\", follows the flag). Prints what went on and came off; --undo-cards takes it back. A night does the same for a few people at a time, the closest first",
   "undo-cards":
     "take back one night's person cards: the newest night's, or the run named after the flag. Facts, best memories and relations go back to what they were; what the night called a confidence stays one. Undoing that night's dream does this too",
   "undo-tags":
@@ -1730,6 +1732,22 @@ export async function run(argv: readonly string[], opts: RunOptions): Promise<nu
       return await catchUpEntry(parsed, io, env, opts, named, now);
     } catch (err) {
       io.err(`catch-up failed: ${describeDirRefusal(err, undefined, env)}`);
+      return EXIT.failed;
+    }
+  }
+
+  // `dream --card "<name>"` (2026-12-29) starts a child as `catch-up` does, and resolves its store the same way.
+  if (command === "dream" && parsed.flags["card"] !== undefined) {
+    const named_ = typeof parsed.flags["dir"] === "string" ? undefined : named;
+    const implicit = named_ === undefined ? null : implicitConfigRefusal(named_, env);
+    if (implicit !== null) {
+      io.err(implicit);
+      return EXIT.refused;
+    }
+    try {
+      return await cardReadEntry(parsed, io, env, opts, named, now);
+    } catch (err) {
+      io.err(`dream --card failed: ${describeDirRefusal(err, undefined, env)}`);
       return EXIT.failed;
     }
   }

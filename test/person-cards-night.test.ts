@@ -39,7 +39,13 @@ beforeEach(() => {
   runs = 0;
   zone = undefined;
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+const ASKED = CARDS_TUNABLES.PEOPLE;
+/** A night that asks about twelve, as one did on 2026-12-28: a room with that many in it is a crowded one. */
+const askTwelve = (): void => void (CARDS_TUNABLES.PEOPLE = 12);
+afterEach(() => {
+  CARDS_TUNABLES.PEOPLE = ASKED;
+  rmSync(root, { recursive: true, force: true });
+});
 
 const open = (): Counterpart => Counterpart.open({ dir, snapshotsDir: join(root, "snaps"), identity: { name: "Tove" }, now: () => clock, budgetBytes: 9_000, ...(zone === undefined ? {} : { timeZone: zone }) });
 function using<T>(f: (c: Counterpart) => T): T {
@@ -920,12 +926,13 @@ describe("who gets a card", () => {
     }
     const second = (await night(() => ({ people: [] }))).read;
     const again = all.filter(([, id]) => second.includes(`(id: ${id})`)).map(([n]) => n);
-    expect(again.length).toBe(P / 3);
+    expect(again.length).toBe(Math.floor(P / 3));
     for (const [n] of full) expect(again).not.toContain(n);
   });
 
   test("a best memory kept by name stays, though tonight's ask had no room to show it whole", async () => {
     switchOn();
+    askTwelve();
     const long = "with the wind behind the ferry and the gulls making a racket over the fish crates ".repeat(12);
     const wen = person("Wennick");
     const swim = await remember(`Wennick and I swam out to the skerry at dawn, ${long}${long}`);
@@ -950,6 +957,7 @@ describe("who gets a card", () => {
 
   test("a kept best memory the night couldn't show whole is not the one that makes way for a new choice", async () => {
     switchOn();
+    askTwelve();
     const long = "with the wind behind the ferry and the gulls making a racket over the fish crates ".repeat(12);
     const wen = person("Wennick");
     const swim = await remember(`Wennick and I swam out to the skerry at dawn, ${long}${long}`);
@@ -994,7 +1002,7 @@ describe("who gets a card", () => {
     }
     const two = (await night(() => ({ people: [] }))).read;
     expect(stuck.filter(([, id]) => two.includes(`(id: ${id})`)).length).toBe(0);
-    expect(rest.filter(([, id]) => two.includes(`(id: ${id})`)).length).toBe(P / 3);
+    expect(rest.filter(([, id]) => two.includes(`(id: ${id})`)).length).toBe(Math.floor(P / 3));
   });
 
   test("an invented character gets none, and isn't asked about again the next night", async () => {

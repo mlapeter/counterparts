@@ -1510,13 +1510,14 @@ export class ClaudeCodeAdapter extends Lifecycle {
           : owedAsNew
             ? { kind: "night", owedAsNew: true }
             : { kind: "night" };
+    const cards = cardsWriting(store) === "on";
     const base = {
       run,
       date: offer.at,
       kind: kind.kind,
       session: input.sessionId,
       startedAt: store.now(),
-      timeoutMs: nightRowTimeoutMs(this.config, kind.kind, cardsWriting(store) === "on"),
+      timeoutMs: nightRowTimeoutMs(this.config, kind.kind, cards),
       endedAt: null,
       reason: null,
       detail: null,
@@ -1550,6 +1551,7 @@ export class ClaudeCodeAdapter extends Lifecycle {
         session: input.sessionId,
         scope: input.scope,
         kind,
+        cards,
         ...(this.configPath === undefined ? {} : { configPath: this.configPath }),
       });
       if (!plan.ok) return couldNot(plan.reason === "NO_RUNNER" ? "runner" : "refused", plan.reason);

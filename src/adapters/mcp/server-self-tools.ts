@@ -66,7 +66,7 @@ export function dreamTool(server: McpServer, args: Record<string, unknown>): Too
   if (tagsChild && phase !== "tags") return refused("tags-child", "This is the nightly run's tagging child: only phase \"tags\" is served here.");
   if (!tagsChild && phase === "tags") return refused("night-run-only", "The tags phase is the nightly run's tagging child's alone.");
   // THE PERSON CARDS' CHILD (2026-12-23), fenced the same, both ways.
-  const cardsChild = (server["env"][NIGHT_CHILD_ENV] ?? "").trim() === "cards";
+  const cardsChild = ["cards", "card"].includes((server["env"][NIGHT_CHILD_ENV] ?? "").trim());
   if (cardsChild && phase !== "cards") return refused("cards-child", "This is the nightly run's person cards child: only phase \"cards\" is served here.");
   if (!cardsChild && phase === "cards") return refused("night-run-only", "The cards phase is the nightly run's own.");
   // THE PAGE WRITER'S OWN CHILD (2026-10-23, `self.PAGE_SPLIT`), fenced as the
@@ -344,6 +344,13 @@ export function dreamTool(server: McpServer, args: Record<string, unknown>): Too
       case "cards": {
         // PERSON CARDS (2026-12-23, `core/dream/cards.ts`): without an answer, who to write about; with one, written.
         const run = (server["env"][NIGHT_RUN_ENV] ?? "").trim() || `session:${session}:${at}`;
+        // ONE PERSON, READ IN FULL (2026-12-29): `card` names them. A skim, then what was chosen whole, then the whole card.
+        const card = typeof args["card"] === "string" ? args["card"].trim() : "";
+        if (card.length > 0 && args["people"] === undefined) {
+          const asked = dreams.askCardFull(run, card, { open: args["open"], part: args["part"] });
+          server["emit"]("mcp.dream", undefined, { phase: "cards", full: asked.stage, part: asked.part, parts: asked.parts, memories: asked.memories, left: asked.left });
+          return server["result"]({ phase, stage: asked.stage, part: asked.part, parts: asked.parts, read: asked.read }, false);
+        }
         if (args["people"] === undefined && args["confided"] === undefined) {
           const asked = dreams.askCards(run);
           server["emit"]("mcp.dream", undefined, { phase: "cards", on: asked.on, people: asked.people });
@@ -356,10 +363,10 @@ export function dreamTool(server: McpServer, args: Record<string, unknown>): Too
         if (!Array.isArray(args["people"]) || args["people"].some((p) => p === null || typeof p !== "object" || Array.isArray(p))) {
           return refused("people-not-read", "`people` is a list of objects, one for each person: send it again, as a list and not as text. Nothing was written yet.");
         }
-        const out = dreams.applyCards({ people: args["people"], confided: args["confided"] }, { run, session });
-        server["emit"]("mcp.dream", undefined, { phase: "cards", people: out.people, facts: out.facts, best: out.best, refused: out.refused.length });
+        const out = dreams.applyCards({ people: args["people"], confided: args["confided"] }, { run, session, ...(card.length > 0 ? { card } : {}) });
+        server["emit"]("mcp.dream", undefined, { phase: "cards", people: out.people, facts: out.facts, best: out.best, refused: out.refused.length, ...(card.length > 0 ? { full: "written", off: out.off.length } : {}) });
         return server["result"](
-          { phase, people: out.people, facts: out.facts, best: out.best, ...(out.refused.length === 0 ? {} : { refused: out.refused.slice(0, 30) }), said: out.on ? "Recorded. That is all tonight." : "Person cards are switched off; nothing was written." },
+          { phase, people: out.people, facts: out.facts, best: out.best, ...(card.length > 0 ? { off: out.off.length } : {}), ...(out.refused.length === 0 ? {} : { refused: out.refused.slice(0, 30) }), said: out.on ? "Recorded. That is all tonight." : "Person cards are switched off; nothing was written." },
           !out.on,
         );
       }

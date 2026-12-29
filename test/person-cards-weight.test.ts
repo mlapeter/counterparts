@@ -41,7 +41,9 @@ beforeEach(() => {
   clock = Date.parse("2026-12-01T18:00:00Z");
   runs = 0;
 });
+const ASKED = CARDS_TUNABLES.PEOPLE;
 afterEach(() => {
+  CARDS_TUNABLES.PEOPLE = ASKED;
   CARDS_TUNABLES.FACTS_PER_PERSON = HOLDS;
   rmSync(root, { recursive: true, force: true });
 });
@@ -606,6 +608,8 @@ describe("the counterpart writes a fact on a card in a session", () => {
 
 test("an ask with many full cards still fits one tool result: each lists its heaviest facts, and the memories are shown", async () => {
   switchOn();
+  // Twelve people a night, as on 2026-12-28: that many full cards is what does not fit.
+  CARDS_TUNABLES.PEOPLE = 12;
   const long = (n: number, k: number): string => `Person ${String(n)} fact ${String(k)}: ${"keeps a careful record of the tides at the lower sluice ".repeat(3)}`.slice(0, 200);
   const people: string[] = [];
   for (let n = 0; n < 13; n += 1) {

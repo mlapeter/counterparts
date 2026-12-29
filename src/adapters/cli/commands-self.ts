@@ -23,6 +23,7 @@ import { dreamingSettingWords, dreamShowLines, dreamListLines, coreListLines } f
 import { chaseWriteAheadLog } from "./removal.js";
 import { settleListLines } from "./settle.js";
 import { reoweCommand, catchUpCommand } from "./catch-up.js";
+import { cardReadCommand } from "./card-read.js";
 import { Heard, bringBack, cardPeople, cardsWriting, outOfSight, ownerCoreId, readPersonCard, setCardsWriting, setOut, topLine } from "../../core/person-card.js";
 import { DREAMING_SETTINGS, NIGHT_RUN_FINISHES, cardsNightLines, cardsUndoneLine, forgetCards, undoCardsNight, undoTagNight } from "../../core/dream/index.js";
 import { EXIT, openCounterpart, openRefusalLine, hostConfigFor } from "./commands-shared.js";
@@ -1079,28 +1080,42 @@ export async function selfPageCommand(
   }
 }
 
-/** `catch-up`: which store and which configuration, then the run (`catch-up.ts`). */
-export async function catchUpEntry(
-  parsed: Parsed,
-  io: Io,
-  env: Record<string, string | undefined>,
-  opts: RunOptions,
-  named: ConfigChoice | undefined,
-  now: () => number,
-): Promise<number> {
+/** `dream --card "<name>"`: which store and which configuration, as `catch-up` finds them, then the read (`card-read.ts`). */
+export async function cardReadEntry(parsed: Parsed, io: Io, env: Record<string, string | undefined>, opts: RunOptions, named: ConfigChoice | undefined, now: () => number): Promise<number> {
+  const name = parsed.flags["card"];
+  const others = ["show", "undo", "setting", "cards", "undo-tags", "undo-twins", "undo-cards", "list", "all"].some((f) => parsed.flags[f] !== undefined);
+  if (typeof name !== "string" || name.trim().length === 0 || others || parsed.positional.length > 0) {
+    io.err(`usage: ${BIN.cli} dream --card "<name>" [--dir <path>]: one person's name (or "owner"), in quotes when it has a space, and nothing else.`);
+    return EXIT.usage;
+  }
+  const found = nightStoreFor(parsed, io, opts, named, "read for a card", "this reads memories and writes a card");
+  if (typeof found === "number") return found;
+  if (parsed.flags["observer"] === true) {
+    io.err("refused: this console is an observer; it reads and changes nothing. Nothing was read.");
+    return EXIT.refused;
+  }
+  return await cardReadCommand({
+    config: found.config,
+    ...(found.fromFile === undefined ? {} : { configPath: found.fromFile }),
+    env,
+    io,
+    now,
+    name: name.trim(),
+    ...(opts.cardSeat === undefined ? {} : { seat: opts.cardSeat.seat, ...(opts.cardSeat.open === undefined ? {} : { open: opts.cardSeat.open }) }),
+  });
+}
+
+/** The store a command that starts a child works on, and the configuration beside it: `--dir` names the store alone. An exit code when there is none to use. */
+function nightStoreFor(parsed: Parsed, io: Io, opts: RunOptions, named: ConfigChoice | undefined, what: string, writes: string): { readonly config: AdapterConfig & { readonly dataDir: string }; readonly fromFile?: string } | number {
   const home_ = opts.home ?? homedir();
   const configPath = named === undefined ? defaultConfigPath(home_) : resolve(named.path);
   let config: AdapterConfig;
   let fromFile: string | undefined;
   if (typeof parsed.flags["dir"] === "string") {
-    // `--dir` IS A NAME: the store alone, no configuration read beside it.
     config = { dataDir: resolve(parsed.flags["dir"]) };
   } else {
     if (!existsSync(configPath)) {
-      io.err(
-        `refused: there is no configuration at ${configPath}, so there is no store here to catch up. ` +
-          `Run '${BIN.cli} install' first, name the configuration with ${CONFIG_FLAG} <absolute path>, or name a store with --dir <path>.`,
-      );
+      io.err(`refused: there is no configuration at ${configPath}, so there is no store here to ${what}. Run '${BIN.cli} install' first, name the configuration with ${CONFIG_FLAG} <absolute path>, or name a store with --dir <path>.`);
       return EXIT.refused;
     }
     const host = hostConfigFor(configPath);
@@ -1108,8 +1123,6 @@ export async function catchUpEntry(
       io.err(`refused: ${configPath} is there and will not be understood, so this will not guess which store to write into. --dir <path> names one directly.`);
       return EXIT.refused;
     }
-    // The hooks' ceiling default (`config.ts#withBudgetDefault`): the run
-    // renders the wake under the ceiling a session start reads it at.
     config = withBudgetDefault({ ...host.config, dataDir: host.config.dataDir ?? join(dirname(configPath), DEFAULT_STORE_DIR) });
     fromFile = configPath;
   }
@@ -1119,9 +1132,25 @@ export async function catchUpEntry(
     return EXIT.failed;
   }
   if (config.observer === true) {
-    io.err("refused: this configuration is an observer's, and a catch-up writes memories.");
+    io.err(`refused: this configuration is an observer's, and ${writes}.`);
     return EXIT.refused;
   }
+  return { config: { ...config, dataDir }, ...(fromFile === undefined ? {} : { fromFile }) };
+}
+
+/** `catch-up`: which store and which configuration, then the run (`catch-up.ts`). */
+export async function catchUpEntry(
+  parsed: Parsed,
+  io: Io,
+  env: Record<string, string | undefined>,
+  opts: RunOptions,
+  named: ConfigChoice | undefined,
+  now: () => number,
+): Promise<number> {
+  const found = nightStoreFor(parsed, io, opts, named, "catch up", "a catch-up writes memories");
+  if (typeof found === "number") return found;
+  const { config, fromFile } = found;
+  const { dataDir } = config;
   // `--dry-run` and `--yes` belong to `--reowe` (review of #435): alone, a
   // typed `catch-up --dry-run` would start a real run that writes memories.
   if (parsed.flags["reowe"] === undefined && (parsed.flags["dry-run"] !== undefined || parsed.flags["yes"] !== undefined)) {

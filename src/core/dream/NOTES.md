@@ -1737,3 +1737,51 @@ retelling is coded to swap the fact but no test triggers one.
 
 Tests: `test/person-cards-weight.test.ts` (MCP `remember`, `session_end` and whole nights) and
 `test/person-cards-weight-hooks.test.ts` (the real SessionStart and UserPromptSubmit hooks).
+
+## 2026-12-29 — person cards: a person read in full
+
+**Why.** The night asked about twelve people in one call and showed three to six memories of each, so a card was
+whatever few memories happened to be read, however many the person had. Ranking by strength or use picks the wrong
+ones (work notes that mention the person). What worked by hand: skim every linked memory as its title plus the one
+sentence that names the person, choose what to open, read those whole, write the whole card in order of what
+matters. Owner's direction: a handful of people a day, each done properly, the closest first, fewer arbitrary
+limits.
+
+**What it is.** `askCardFull` (skim, then the chosen ones whole) and `applyCards` with `card` (the whole card). One
+child of the night for each person (`SeatAct` `card`, `NIGHT_CARD_READ_*`), before the ordinary ask, whose people
+went from 12 to 5. The ordinary ask is unchanged otherwise, and still adds to every card.
+
+**The order, kept small.** After a full read the record's `ordered` is the writer's order, and the card shows: who
+they are; then anything the counterpart wrote on the card in a session since, newest first (it just judged that worth
+saying); then `ordered`; then what a later ordinary ask added, as added. A fact that updates one in `ordered`
+(`replaces`, a correction's heir) takes its place. A card never read in full has no `readAt` and reads by weight.
+`ordered` is its own key because `facts` cannot hold a session fact's place (`saveRecord` keeps `said` apart for
+older builds).
+
+**What "read" means now.** A full read marks every memory it skimmed as read, so the ordinary ask shows that person
+only what is told afterwards. "Told since" for the re-read is counted by `created_at` after `readAt`.
+
+**Decisions made in the build, each lightly held.**
+- What the writer does not keep comes off like `noLonger`, with no sureness check: leaving a fact out is not
+  replacing it with a guess. A `replaces`, or a new who-they-are fact, that is less sure than what it would replace is
+  refused as before, and then the old fact is kept.
+- An answer that takes and keeps nothing leaves the facts as they were and does not count as a read: an empty or
+  wholly refused answer should not empty a card. The rest of that answer (kind, relation, an ending) still stands.
+- A full read chooses all three best memories at once; the one-change-a-night rule is the ordinary ask's.
+- One record a run (`cards.night.<run>`): a night's full reads and its ordinary ask merge into it (`full`, `asked`),
+  so undoing the dream or `--undo-cards` takes all of it back. A `dream --card` run has a record of its own. A card
+  written twice in one run keeps the first `before`.
+- A fact written in a session is listed in both asks with the card's other facts, by id. A full read may keep it and
+  place it; left out, it comes off the list only, and the memory stays as it is. The night never archives or
+  rewrites one. Only the same words are refused as "already on the card"; the same thing in other words is the
+  prompt's to prevent, since no word patterns were added.
+- `dream --card` reads whoever is named, with no floor and no "enough told since": the owner asked.
+- A skim line shows a number, not the memory's id (600 ids would be a tenth of the room); `open` takes numbers.
+  The opened memories are shown with their ids, which is what `from` cites.
+- No word patterns were added. The sentence that names the person is found by their name and other names only.
+
+**Not done, or not seen.** No real `claude -p` child was run for this in the build: the scripted seat goes through
+the MCP door, and the prompt's effect on a real model is unmeasured. A memory longer than one part of a tool result
+is not opened (said in the ask). A dream started in chat, and a hosted one, still write no cards.
+
+Tests: `test/person-cards-full-read.test.ts` (whole nights with a scripted seat, and `dream --card` through the CLI).
