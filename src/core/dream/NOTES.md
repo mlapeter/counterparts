@@ -1780,8 +1780,13 @@ only what is told afterwards. "Told since" for the re-read is counted by `create
   The opened memories are shown with their ids, which is what `from` cites.
 - No word patterns were added. The sentence that names the person is found by their name and other names only.
 
-**Not done, or not seen.** No real `claude -p` child was run for this in the build: the scripted seat goes through
-the MCP door, and the prompt's effect on a real model is unmeasured. A memory longer than one part of a tool result
-is not opened (said in the ask). A dream started in chat, and a hosted one, still write no cards.
+**Seen once with a real child (2026-12-29).** `claudeCodeSeat` with act `card` on a temp store of fourteen made-up
+memories, the owner's user settings kept out (`--setting-sources project,local`): three tool calls (skim, `open`,
+the card), four facts from the four memories titled for something else, about 12 seconds. The child's server binds
+the run's own session (`card-<run>`) from its environment, with no registry record.
+
+**Not done, or not seen.** A real read of a person with hundreds of memories (several parts each way) has not been
+run. A memory longer than one part of a tool result is not opened (said in the ask). A dream started in chat, and a
+hosted one, still write no cards.
 
 Tests: `test/person-cards-full-read.test.ts` (whole nights with a scripted seat, and `dream --card` through the CLI).

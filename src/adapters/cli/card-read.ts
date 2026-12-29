@@ -16,7 +16,7 @@ import type { Counterpart } from "../../core/counterpart.js";
 import { seatAsk } from "../../core/counterpart.js";
 import type { Seat } from "../../core/counterpart.js";
 import { cardsNightOf } from "../../core/dream/index.js";
-import { cardsWriting, readPersonCard } from "../../core/person-card.js";
+import { OWNER_CARD_ID, cardsWriting, readPersonCard } from "../../core/person-card.js";
 import { cardRead, claudeCodeSeat, openNightCounterpart } from "../claude-code/night-run.js";
 import type { NightAnswer } from "../claude-code/night-run.js";
 import { TUNABLES } from "../config.js";
@@ -62,6 +62,10 @@ export async function cardReadCommand(input: CardReadCommandInput): Promise<numb
       return EXIT.refused;
     }
     person = found[0] as { id: string; name: string };
+    if (person.id !== OWNER_CARD_ID && c.store.memoriesNaming(person.id).length === 0) {
+      io.err(`refused: no memory names ${person.name} yet, so there is nothing to write a card from. Nothing was read.`);
+      return EXIT.refused;
+    }
     // What no longer stands comes off every card first, as a night does it.
     c.dreams.cardsDue();
   } finally {
