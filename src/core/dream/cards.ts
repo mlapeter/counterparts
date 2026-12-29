@@ -54,10 +54,12 @@ import {
   relationStands,
   saveRecord,
   setOut,
+  strengthOf,
+  weightOf,
   wordsOf,
 } from "../person-card.js";
 import type { CardRecord, Ending, Relation } from "../person-card.js";
-import { TUNABLES as PHYSICS, strength } from "../physics/index.js";
+import { TUNABLES as PHYSICS } from "../physics/index.js";
 import { wireChars } from "../fit/index.js";
 import { ownerNames } from "../sleep/index.js";
 import { isReaderHostRow, saidByOf } from "../store/index.js";
@@ -307,13 +309,7 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
   const { store } = ctx;
   if (cardsWriting(store) !== "on") return { on: false, people: [] };
   const day = store.livedDay();
-  const power = (r: MemoryRow): number => {
-    try {
-      return strength(store.physicsOf(r.id), day);
-    } catch {
-      return 0;
-    }
-  };
+  const power = (r: MemoryRow): number => strengthOf(store, r.id, day);
   const waiting: { who: Known; unread: string[]; guess: boolean; first: boolean; rank: number; asked: number; thin: boolean }[] = [];
   const all = everyone(ctx, night);
   const owners = all.find((p) => p.id === OWNER_CARD_ID)?.names ?? new Set<string>();
@@ -474,9 +470,11 @@ function renderCards(ctx: CardsContext, b: CardsBundle, night: Night): string {
       lines.push(`MAY HAVE ${over?.how === "died" ? "DIED" : "ENDED"}: is it so? Answer in \`ended\`. It was told in:`);
       for (const row of tells) lines.push(`- ${row.id} | ${row.learned_on ?? "no date"} | ${flat(wordsOf(row)).slice(0, CARDS_TUNABLES.TELL_CHARS)}`);
     }
-    const on = r.facts.map((id) => store.row(id)).filter((x): x is MemoryRow => x !== undefined);
+    const on = byWeight(store, night.checks, r.facts.map((id) => store.row(id)).filter((x): x is MemoryRow => x !== undefined));
     if (r.who !== "no" && !on.some((row) => cardFactOf(row)?.who === true)) lines.push("No fact on the card says who they are yet.");
-    if (on.length > 0) lines.push("Facts on the card:", ...on.map((row) => `- ${row.id} | ${row.learned_on ?? "no date"} | ${saidWords(saidByOf(row.said_by), owner)} | ${flat(row.body)}${cardFactOf(row)?.who === true ? " (who they are)" : ""}`));
+    // A FULL CARD KEEPS WHAT SAYS MOST: the order tells the night which fact is the lightest.
+    const full = on.filter((row) => row.archived === 0).length >= CARDS_TUNABLES.FACTS_PER_PERSON;
+    if (on.length > 0) lines.push(`Facts on the card, the weightiest first${full ? " (it is full, and keeps what says most about them: when a better fact comes, name the lightest, the last here, in `replaces`)" : ""}:`, ...on.map((row) => `- ${row.id} | ${row.learned_on ?? "no date"} | ${saidWords(saidByOf(row.said_by), owner)} | ${flat(row.body)}${cardFactOf(row)?.who === true ? " (who they are)" : ""}`));
     const best = r.best.map((x) => store.row(x.id)).filter((x): x is MemoryRow => x !== undefined);
     if (best.length > 0) lines.push("Best memories on the card:", ...best.map((row) => `- ${row.id} | ${cardTitle(row)}`));
     lines.push("Memories, whole (* may be a best memory):");
@@ -762,7 +760,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
         const saidBy = weakest(rows);
         const date = rows.map((x) => x.learned_on ?? "").reduce((a, b) => (b > a ? b : a), "");
         const live = r.facts.map((x) => store.row(x)).filter((x): x is MemoryRow => x !== undefined && x.archived === 0);
-        const over = typeof f["replaces"] === "string" && f["replaces"].length > 0 ? live.find((x) => x.id === f["replaces"]) : undefined;
+        let over = typeof f["replaces"] === "string" && f["replaces"].length > 0 ? live.find((x) => x.id === f["replaces"]) : undefined;
         if (typeof f["replaces"] === "string" && f["replaces"].length > 0 && over === undefined && !stale.has(f["replaces"])) {
           no("replaces is not a fact on this card");
           continue;
@@ -780,8 +778,15 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
           continue;
         }
         if (over === undefined && live.length >= T.FACTS_PER_PERSON) {
-          no(`the card is full (${String(T.FACTS_PER_PERSON)}): say which fact it replaces`);
-          continue;
+          // A FULL CARD KEEPS WHAT SAYS MOST (2026-12-29): unnamed, the lightest fact gives way to a heavier one
+          // that is no less sure. The fact saying who they are gives way only to another that does.
+          const light = byWeight(store, night.checks, live.filter((x) => f["who"] === true || cardFactOf(x)?.who !== true)).at(-1);
+          const mine = Math.max(...rows.map((x) => strengthOf(store, x.id, day)));
+          if (light === undefined || !(mine > weightOf(store, night.checks, light.id, day)) || sureness(saidBy) < sureness(saidByOf(light.said_by))) {
+            no(`the card is full (${String(T.FACTS_PER_PERSON)}): say which fact it replaces`);
+            continue;
+          }
+          over = light;
         }
         const gated = ctx.gate(raw, opts.session);
         if (!gated.ok) {
@@ -1045,6 +1050,13 @@ function putBack(store: Store, { run, night }: { readonly run: string; readonly 
   return { run, date: night.date, people: Object.keys(night.before).length, off, back, left };
 }
 
+/** A card's facts as it shows them: who they are, then the heaviest (`person-card.ts#factWeight`). */
+function byWeight(store: Store, checks: CardChecks, rows: readonly MemoryRow[]): MemoryRow[] {
+  const day = store.livedDay();
+  const w = new Map(rows.map((x) => [x.id, weightOf(store, checks, x.id, day)]));
+  return [...rows].sort((a, b) => Number(cardFactOf(b)?.who === true) - Number(cardFactOf(a)?.who === true) || (w.get(b.id) ?? 0) - (w.get(a.id) ?? 0) || (a.id < b.id ? -1 : 1));
+}
+
 const order = (list: readonly string[], id: string): number => (list.includes(id) ? list.indexOf(id) : list.length);
 
 /** The cards child's prompt. */
@@ -1070,7 +1082,7 @@ export function cardsPrompt(input: { readonly session: string; readonly ownerNam
     `       ${who}'s own card is the same: who they are, not how they like your work done. Leave out one-off requests, and preferences about tools, formats or answers.`,
     "       FAIR TO THEM, as if they might read it: no judgement of their character, " + (HEALTH_SAID_BY_OWNER ? `an illness only if ${who} said it, ` : "no illness, diagnosis or addiction, ") + "no former name, and nothing private that somebody else told. A claim that isn't their own or " + `${who}'s says whose it is ("Tamsin says ..."). Leave out what you wouldn't say with them in the room.`,
     `       \`text\`: one short sentence, up to ${String(CARDS_TUNABLES.FACT_CHARS)} characters, in the third person ("Her sister lives in Bergen", never "my sister"), keeping their own words where you can. Speaking of yourself, use your own name, or "you" if you have none, never "the assistant". If they do it often: "usually".`,
-    "       `from`: the ids of the memories it comes from, from the whole ones only. `replaces`: the id of a fact on the card that this one updates; on a full card, of the one it is better than.",
+    "       `from`: the ids of the memories it comes from, from the whole ones only. `replaces`: the id of a fact on the card that this one updates; on a full card, of the one it is better than. A full card keeps what says most about the person: its facts are listed weightiest first, so name the lightest when a better fact comes.",
     "       What someone said outranks what you worked out, and their newest word wins. Leave out a guess that disagrees with them.",
     `     - \`best\`: up to ${String(BEST_PER_PERSON)} ids of memories marked *, best first, chosen from what they say in full: the ones that would come to mind first about them. Moments and turning points, not the newest and not tasks. Keep what is there unless another is clearly better.`,
     "   - `confided`: the ids of any memory here that was told in confidence, or with a condition on who may hear it, however it was put. Nothing on a card comes from one of those.",

@@ -28,6 +28,7 @@ import type { ContradictionRow, MemoryRow } from "./store/index.js";
 import { saidByOf } from "./store/index.js";
 import { isDay, localDate } from "./time.js";
 import { isTold } from "./told.js";
+import { strength } from "./physics/index.js";
 
 export { cardFactOf, isCardFact } from "./store/card-fact.js";
 
@@ -75,6 +76,8 @@ export interface PersonCardFact {
   readonly date: string | null;
   /** It says who they are: said first, whatever the talk is about. */
   readonly who?: true;
+  /** How much it weighs (`factWeight`): the order after the who-they-are fact, heaviest first. */
+  readonly weight?: number;
 }
 
 export interface PersonCardMemory {
@@ -100,7 +103,7 @@ export interface PersonCard {
   readonly role: Relation | null;
   /** What to know before speaking of them. */
   readonly signs: Signs;
-  /** Newest first. */
+  /** Who they are first, then the heaviest (`factWeight`); the newest of equals. */
   readonly facts: readonly PersonCardFact[];
   /** Told of them since a night last read them, newest first, at most `NOTES_PER_PERSON`. */
   readonly notes: readonly PersonCardNote[];
@@ -167,7 +170,7 @@ export interface ReadCardOptions {
   readonly heard?: Heard;
 }
 
-type CardStore = Pick<Store, "now" | "memoriesNamingAs" | "getMeta" | "row" | "deniedIds" | "contradictionsOf" | "memoryTextsSince" | "metaWithPrefix" | "list" | "subjectsOf">;
+type CardStore = Pick<Store, "physicsOf" | "livedDay" | "now" | "memoriesNamingAs" | "getMeta" | "row" | "deniedIds" | "contradictionsOf" | "memoryTextsSince" | "metaWithPrefix" | "list" | "subjectsOf">;
 
 export const BEST_PER_PERSON = 3;
 export const NOTES_PER_PERSON = 3;
@@ -182,6 +185,30 @@ function metaOf(row: Pick<MemoryRow, "meta">): Record<string, unknown> {
   } catch {
     return {};
   }
+}
+
+/**
+ * HOW MUCH A FACT WEIGHS (2026-12-29): the strength today of the strongest memory it was written from that
+ * still stands, or its own row's when that is more, so a fact that is used rises. One with no source left to
+ * read weighs what its own row does. A card forms from the strength of the memories about the person.
+ */
+export function factWeight(own: number, sources: readonly number[]): number {
+  return [own, ...sources].reduce((a, b) => (Number.isFinite(b) && b > a ? b : a), 0);
+}
+
+/** A memory's strength on a day; 0 for one that can't be read. */
+export function strengthOf(store: Pick<Store, "physicsOf">, id: string, day: number): number {
+  try {
+    return strength(store.physicsOf(id), day);
+  } catch {
+    return 0;
+  }
+}
+
+/** `factWeight` of a fact on a card, read from the store: its sources that are neither removed nor replaced. */
+export function weightOf(store: Pick<Store, "row" | "physicsOf">, checks: CardChecks, id: string, day: number): number {
+  const sources = (cardFactOf(store.row(id))?.sources ?? []).filter((s) => !checks.gone(s) && !checks.overtaken(s));
+  return factWeight(strengthOf(store, id, day), sources.map((s) => strengthOf(store, s, day)));
 }
 
 export function cardRecord(store: Pick<Store, "getMeta">, personId: string): CardRecord {
@@ -674,15 +701,16 @@ export function readPersonCard(store: CardStore, personId: string, opts: ReadCar
     const signs = heard.signs(personId, allow);
     if (signs.out === "hidden") return null;
     let confided = false;
+    const day = store.livedDay();
     const facts: PersonCardFact[] = [];
     for (const id of rec.facts) {
       const row = store.row(id);
       if (row === undefined || checks.factBlocked(id, allow) !== null || unfair(row.body, row.said_by) !== null) continue;
       confided ||= [id, ...(cardFactOf(row)?.sources ?? [])].some((x) => checks.confided(x));
-      facts.push({ id, text: row.body, saidBy: saidByOf(row.said_by), date: row.learned_on ?? null, ...(cardFactOf(row)?.who === true ? { who: true as const } : {}) });
+      facts.push({ id, text: row.body, saidBy: saidByOf(row.said_by), date: row.learned_on ?? null, ...(cardFactOf(row)?.who === true ? { who: true as const } : {}), weight: weightOf(store, checks, id, day) });
     }
-    // Who they are comes first, then the newest.
-    facts.sort((a, b) => Number(b.who === true) - Number(a.who === true) || (a.date === b.date ? 0 : (a.date ?? "") < (b.date ?? "") ? 1 : -1));
+    // Who they are comes first, then what weighs most; the newest of equals.
+    facts.sort((a, b) => Number(b.who === true) - Number(a.who === true) || (b.weight ?? 0) - (a.weight ?? 0) || (a.date === b.date ? 0 : (a.date ?? "") < (b.date ?? "") ? 1 : -1));
     const notes: PersonCardNote[] = [];
     const since = rec.askedAt ?? rec.checkedAt;
     const told = (owner ? [] : store.memoriesNamingAs(personId))
