@@ -51,7 +51,7 @@ const VIEWPORTS = [
   { width: 1024, height: 768 },
   { width: 390, height: 844 },
 ];
-const TABS = ["home", "memories", "subjects", "self", "flow", "health"];
+const TABS = ["home", "memories", "subjects", "people", "self", "flow", "health"];
 const BRAIN_ON = `<meta name="counterparts-brain" content="on">`;
 const BRAIN_OFF = `<meta name="counterparts-brain" content="off">`;
 /** One clock for both sides, so "3 minutes ago" reads the same on each. */
