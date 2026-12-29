@@ -20,7 +20,7 @@ import { emptyRegistry, setScope, writeScopes } from "../src/adapters/scopes.js"
 import { Counterpart } from "../src/core/counterpart.js";
 import type { Seat, SeatAct, SeatAsk } from "../src/core/counterpart.js";
 import { CARDS_TUNABLES } from "../src/core/dream/index.js";
-import { OWNER_CARD_ID, cardRecord, cardsWriting, isCardFact, quietPeople, readPersonCard, setCardsWriting } from "../src/core/person-card.js";
+import { OWNER_CARD_ID, cardRecord, outOfSight, cardsWriting, isCardFact, quietPeople, readPersonCard, setCardsWriting } from "../src/core/person-card.js";
 import type { PersonCard } from "../src/core/person-card.js";
 import { mentioned } from "./person-cards-fixture.js";
 
@@ -1039,6 +1039,50 @@ describe("the rule follows the person (decisions 21 to 23)", () => {
       clock += 60_000;
       await remember(after);
       expect(card(id)).toBeNull();
+    });
+  }
+
+  // WHO "HE" IS: only the note's own people where it has any, and otherwise only the one just spoken of, in the same chat.
+  const WEN = "Wennick rang from the harbour.";
+  for (const [form, tell] of [
+    ["bare", "He passed away in March, at home."],
+    ["asked", "Please don't bring him up with me any more. He passed away in March."],
+  ] as const) {
+    for (const [why, gap, over, there] of [
+      ["the same chat, a minute after", 60_000, {}, false],
+      ["the same chat, a day after", DAY_MS, {}, true],
+      ["another chat, a minute after", 60_000, { in: "s-other" }, true],
+      ["another chat with no id of its own, a minute after", 60_000, { in: "mcp" }, true],
+    ] as const) {
+      test(`"he" with no name in it (${form}), ${why} than the note about Wennick: ${there ? "nobody's" : "his"}`, async () => {
+        const { id } = await close("Wennick", "friend", "My friend Wennick keeps geese by the canal.");
+        await remember(WEN);
+        clock += gap;
+        await remember(tell, over);
+        expect(card(id) !== null).toBe(there);
+      });
+    }
+    for (const [gap, scope, there] of [[60_000, SCOPE, false], [30 * 60_000, SCOPE, true], [60_000, "/elsewhere", true]] as const) {
+      test(`"he" with no name in it (${form}), both filed under the label many chats share, ${String(gap / 60_000)} min apart${scope === SCOPE ? "" : ", in another folder"}: ${there ? "nobody's" : "his"}`, async () => {
+        const { id } = await close("Wennick", "friend", "My friend Wennick keeps geese by the canal.");
+        await remember(WEN, { in: "mcp" });
+        clock += gap;
+        await remember(tell, { in: "mcp", scope });
+        expect(card(id) !== null).toBe(there);
+      });
+    }
+    test(`"he", and another's name in the same note (${form}): theirs alone, by day and by night`, async () => {
+      const { id } = await close("Wennick", "friend", "My friend Wennick keeps geese by the canal.");
+      const joost = person("Halvard");
+      await remember(WEN);
+      clock += 60_000;
+      await remember(`Quit asking me about Halvard. ${tell}`);
+      expect(card(id)).not.toBeNull();
+      await night(() => ({ people: [{ id: joost, kind: "person" }, { id, kind: "person" }] }));
+      nextDay();
+      expect(card(id)).not.toBeNull();
+      expect(using((c) => [cardRecord(c.store, id).over, outOfSight(c.store)[id]])).toEqual([null, undefined]);
+      expect(using((c) => outOfSight(c.store)[joost]?.by)).toBe("asked");
     });
   }
 

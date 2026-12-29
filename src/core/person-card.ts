@@ -24,6 +24,7 @@ import type { SaidBy, Store } from "./store/index.js";
 import type { ContradictionRow, MemoryRow } from "./store/index.js";
 import { saidByOf } from "./store/index.js";
 import { isDay, localDate } from "./time.js";
+import { SHARED_SESSIONS } from "./types.js";
 
 export { cardFactOf, isCardFact } from "./store/card-fact.js";
 
@@ -272,17 +273,45 @@ function notYet(store: Pick<Store, "row" | "deniedIds" | "memoriesNaming">, pers
   });
 }
 
-/** What was said in a memory, with what was said just before it in the same conversation. */
+/** What was said in a memory, with who "he" or "she" in it may be: `before` is what says their name. */
 export type Said = Told & { readonly before: string | null };
-/** Oldest first, each with the one before it. */
-export function inOrder<T extends Told>(rows: readonly T[]): (T & { readonly before: string | null })[] {
-  const last = new Map<string, string>();
+/** How long after a note "he" may still be who it spoke of: in one conversation, and where many share one label (`SHARED_SESSIONS`), then in the same folder too. */
+const HE_MS = { chat: 2 * 3_600_000, shared: 10 * 60_000 } as const;
+/**
+ * Oldest first, each with WHOM ITS "HE" MAY MEAN where it names nobody: the people the store linked it to; with none, whoever
+ * the note just before it in the same chat spoke of. One that names somebody means them. Not a note of days ago, or of
+ * another chat: "he passed in March", said of one, was taken for the last person written down before it.
+ */
+export function inOrder<T extends Told>(store: Pick<Store, "list" | "row" | "subjectsOf">, rows: readonly T[]): (T & { readonly before: string | null })[] {
+  const last = new Map<string, { readonly text: string; readonly at: number }>();
+  let people: { readonly id: string; readonly names: ReadonlySet<string> }[] | null = null;
+  let own: string | null = null;
+  const everyone = (): NonNullable<typeof people> => {
+    if (people === null) {
+      own = ownerCoreId(store);
+      people = store.list({ type: "schema", kind: "person", archived: false }).filter((id) => id !== own).map((id) => ({ id, names: nameWords(store.row(id)) }));
+    }
+    return people;
+  };
+  const meant = (m: T, just: string | null): string | null => {
+    const text = wordsOf(m);
+    if (!maySayTurn(text)) return just;
+    const all = everyone();
+    const low = text.toLowerCase();
+    if (all.some((p) => [...p.names].some((n) => n.length > 2 && low.includes(n)) && namesPerson(text, p.names))) return null;
+    const linked = store.subjectsOf(m.id).filter((id) => id !== own);
+    return linked.length === 0 ? just : linked.map((id) => [...nameWords(store.row(id))].join(" ")).join(". ");
+  };
   return [...rows]
     .sort((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0) || (a.id < b.id ? -1 : 1))
     .map((m) => {
-      const before = m.origin_session === null ? null : (last.get(m.origin_session) ?? null);
-      if (m.origin_session !== null) last.set(m.origin_session, wordsOf(m));
-      return { ...m, before };
+      if (m.origin_session === null) return { ...m, before: meant(m, null) };
+      const shared = SHARED_SESSIONS.includes(m.origin_session);
+      const chat = shared ? `${m.origin_session} ${m.origin_scope ?? ""}` : m.origin_session;
+      const was = last.get(chat);
+      const at = m.created_at ?? 0;
+      last.set(chat, { text: wordsOf(m), at });
+      return { ...m, before: meant(m, was !== undefined && at - was.at <= (shared ? HE_MS.shared : HE_MS.chat) ? was.text : null) };
     });
 }
 
@@ -355,7 +384,7 @@ export function quietPeople(store: CardStore, opts: { readonly atStart?: boolean
   for (const id of [...cards, ...Object.keys(marks)]) add(id);
   const looked = cards.map((id) => cardRecord(store, id).checkedAt);
   const waiting = new Map<string, string[]>();
-  for (const m of looked.length === 0 ? [] : inOrder(store.memoryTextsSince(Math.min(...looked)).filter(confidenceRow))) {
+  for (const m of looked.length === 0 ? [] : inOrder(store, store.memoryTextsSince(Math.min(...looked)).filter(confidenceRow))) {
     if (!maySayTurn(wordsOf(m))) continue;
     const row = store.row(m.id);
     if (row === undefined) continue;
@@ -399,7 +428,7 @@ export function clearLoss(store: Store, personId: string): void {
   if (q === undefined || (q.loss.length === 0 && (rec.over === null || rec.over.how === "no"))) return;
   // Every telling of it, a second one the record never listed too: what stands lifted is what was told, not what is told next.
   const whom = { names: q.names, role: rec.role?.is ?? null, owners: ownerWords(store) };
-  const told = inOrder(store.memoryTextsSince(0).filter(confidenceRow)).filter((m) => maySayTurn(wordsOf(m)) && mayMean(wordsOf(m), { ...whom, before: m.before }) && looksLikeLoss(wordsOf(m), { ...whom, before: m.before }) !== null);
+  const told = inOrder(store, store.memoryTextsSince(0).filter(confidenceRow)).filter((m) => maySayTurn(wordsOf(m)) && mayMean(wordsOf(m), { ...whom, before: m.before }) && looksLikeLoss(wordsOf(m), { ...whom, before: m.before }) !== null);
   const at = Object.fromEntries([...told.map((m) => m.id), ...q.loss].flatMap((id) => (store.row(id) === undefined ? [] : [[id, store.row(id)?.content_hash as string]])));
   store.setMeta(`${PERSON_CARD_PREFIX}${personId}`, JSON.stringify({ ...rec, over: { how: "no", sure: true, at: { ...(rec.over?.at ?? {}), ...at }, ...answered(rec.over) } } satisfies CardRecord));
 }

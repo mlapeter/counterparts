@@ -221,7 +221,7 @@ class Night {
     const known = wordsRead(ctx.store);
     const said: string[] = [];
     this.lastLook = known?.at ?? null;
-    for (const m of inOrder(ctx.store.memoryTextsForCards())) {
+    for (const m of inOrder(ctx.store, ctx.store.memoryTextsForCards())) {
       if (m.about === "owner" && m.archived === 0) mine.add(m.id);
       if (!confidenceRow(m)) continue;
       if (maySayTurn(wordsOf(m))) {
