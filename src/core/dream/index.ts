@@ -36,7 +36,7 @@
  * Arithmetic and bookkeeping only: nothing here calls a model — the dreamer IS
  * the model, outside this process.
  */
-import { applyCards, askCardFull, askCards, cardHidden, cardPersonNamed, cardsDue, cardsFullDue, sweepCards, undoCardsNight } from "./cards.js";
+import { applyCards, askCardFull, askCards, cardHidden, cardsAskBusy, cardsAskDrop, cardPersonNamed, cardsDue, cardsFullDue, sweepCards, undoCardsNight } from "./cards.js";
 import type { CardsAnswer, CardsApplied, CardsUndone } from "./cards.js";
 import { cardsWriting, isCardFact } from "../person-card.js";
 import { SELF_TUNABLES } from "../self/tunables.js";
@@ -3022,6 +3022,15 @@ export class Dreams {
   }
 
   /** Who a name typed at the console means, for `dream --card`: ids, or none. */
+  /** Whether another run's ask is still waiting for its answer (`cards.ts#cardsAskBusy`). */
+  cardsAskBusy(): boolean {
+    return cardsAskBusy(this.ctx.store);
+  }
+
+  cardsAskDrop(run: string): void {
+    cardsAskDrop(this.ctx.store, run);
+  }
+
   /** Whether the owner's command hides this person's card: nothing is read for it. */
   cardHidden(person: string): boolean {
     return cardHidden(this.ctx.store, person);

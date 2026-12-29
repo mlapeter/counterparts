@@ -225,10 +225,11 @@ dreamer is the model (a background agent the session launches), outside this pro
   --cards on`). First the sweep, with no model: facts whose source was reworded, corrected or
   deleted come off, and their sources are read again. Then A FULL READ of a few people (2026-12-29, `FULL_PEOPLE`, a child
   each, `askCardFull`): whoever never had one, the closest first (the owner; a partner, a child, a parent, a sibling, other
-  family, a friend, the rest; then whoever most is told of), with at least `FULL_MIN` memories; and again whoever has had
-  `REREAD_MIN` memories, or `REREAD_SHARE` of what was read, told since. Two asks: a skim of every memory of theirs a night may
-  read (a number, the date, who said it, the title, the sentence that names them; within `SKIM_CHARS`, saying how many were
-  left out), answered with which to open (`FULL_OPEN`); then those whole with the card as it stands, answered with the whole
+  family, a friend, the rest, by the relation on the record or, till there is one, the one their memories say in so many
+  words; then whoever most is told of), with at least `FULL_MIN` memories; and again whoever has had `REREAD_MIN` memories
+  and `REREAD_SHARE` of what was read told since, no sooner than `REREAD_REST` days after the last read. Two asks: a skim of every memory of theirs a night may
+  read (a number, the date, who said it, the title, a sentence that names them and the next where it fits; within `SKIM_CHARS`, past which
+  the lines are spread evenly over the person's whole time and it says how many were left out), answered with which to open (`FULL_OPEN`); then those whole with the card as it stands, answered with the whole
   card in order of what matters most (`applyCards` with `card`: the same checks on every fact; a fact neither kept nor
   replaced comes off as a replaced one does, except one in the owner's words, which stays after the writer's order while the card has room (heaviest first) unless named in `noLonger`; a refused fact leaves its `replaces` target as it was; nothing taken or kept leaves the facts as they were). Either ask comes in parts
   past one tool result. After it the record keeps the order (`ordered`, `readAt`, `readOf`) and `readPersonCard` shows it

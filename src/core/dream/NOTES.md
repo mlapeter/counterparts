@@ -1778,6 +1778,24 @@ only what is told afterwards. "Told since" for the re-read is counted by `create
   and its ordinary ask stays. Session facts it puts back stand in `said` in the order they were said in. A read taken
   back clears the person's mark in `cards.full.tried`. Known and left: after a refused answer the memories of that
   read are un-marked as read by the same rule the ordinary ask has always had, so a later ask may show them again.
+- After the second review (2026-12-29, a made-up person of 1,300 memories and a store of 100 people):
+  - The skim over its room is even over time (`SKIM_SLICES` equal stretches, a line from each in turn; within one,
+    on a re-read what no earlier read showed, then the owner's words, then the strongest). The first shape gave two
+    shares of three to the newest and kept one line of the oldest 434. A short last round is spread too.
+  - A re-read needs all three: `REREAD_MIN` new memories, `REREAD_SHARE` of what was read, and `REREAD_REST` days
+    since the read. With "or" the owner was read every night. `dream --card` ignores all three.
+  - Never-read people with no relation on the record are ranked by the relation their memories say in so many
+    words (`relationSaid`, the same `statesRelation` test): every linked memory of each is read for it, with no
+    model, each night until they are read.
+  - A skim line matches the whole name or its first word, with its capital when it has one; shows the next
+    sentence too where both fit `SKIM_LINE_CHARS` (260); and does not end a sentence at "Dr." or "p.m.". Left: a
+    name with an ending another language gives it ("Pellin") is not matched, and a sentence all in capitals is
+    missed; then the memory's first sentence is shown.
+  - In the write ask a fact on the card begins "fact <id>", a memory "- <id>" or "* <id>".
+  - `dream --card` refuses while another run's ask is younger than `ASK_BUSY_MS` and unanswered (`cardsAskBusy`).
+    There is no night-run lock to ask; this reads the ask record itself. A `--card` whose child died lets its own
+    ask go, so the next need not wait.
+  - Open, not changed: a fact may be `FACT_CHARS` (220) characters and the session readers show 200 bytes of one.
 - Known and not built: a skim part served again renders the ids stored at the first serving without checking them
   again (one deleted or told in confidence in the minutes between is refused when cited, at the write); and two runs
   at once (a night and `dream --card`) share the one ask record with no lock, so the later ask takes the turn and
@@ -1801,7 +1819,9 @@ only what is told afterwards. "Told since" for the re-read is counted by `create
 - No word patterns were added. The sentence that names the person is found by their name and other names only.
 
 **Seen once with a real child (2026-12-29).** `claudeCodeSeat` with act `card` on a temp store of fourteen made-up
-memories, the owner's user settings kept out (`--setting-sources project,local`): three tool calls (skim, `open`,
+memories. That run was started by hand with the owner's user settings kept out (`--setting-sources project,local`, as
+anything started from this repository must be; the product's own child passes no such flag and runs with the user's
+settings, as every night child does): three tool calls (skim, `open`,
 the card), four facts from the four memories titled for something else, about 12 seconds. The child's server binds
 the run's own session (`card-<run>`) from its environment, with no registry record.
 

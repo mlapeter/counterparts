@@ -94,6 +94,8 @@ interface Night {
   read: string;
   refused: string[];
   children: string[];
+  /** What the run's children spent, a line a kind of child. */
+  usage?: Record<string, unknown>;
 }
 /** Every part of a stage, joined. */
 async function whole(call: Call, first: Record<string, unknown>, id: string): Promise<{ text: string; parts: number; chars: number }> {
@@ -133,7 +135,7 @@ function seatOf(out: Night, writer: Writer, cards: ((read: string) => Record<str
       } finally {
         c.close();
       }
-      return { refused: null, started: true, code: 0, timedOut: false, error: null, ms: 1 };
+      return { refused: null, started: true, code: 0, timedOut: false, error: null, ms: 1, ...(ask.act === "card" ? { usage: { input: 10, output: 5, cacheRead: 1, cacheCreate: 2, costUsd: 0.01 } } : {}) };
     },
   };
 }
@@ -142,6 +144,7 @@ async function night(writer: Writer, cards: ((read: string) => Record<string, un
   const out: Night = { full: [], read: "", refused: [], children: [] };
   const r = await runNight({ open, config: { dataDir: dir, injectionBudgetBytes: 9_000 }, run: `nrn_full${String(runs)}`, session: `s-night-${String(runs)}`, scope: SCOPE, kind: { kind: "night" }, seat: seatOf(out, writer, cards), now: () => clock });
   out.children = (r.children ?? []).map((x) => x.child);
+  if (r.usage !== undefined) out.usage = r.usage as unknown as Record<string, unknown>;
   return out;
 }
 /** The number of the skim line that says this. */
@@ -276,6 +279,11 @@ async function known(name: string, n: number, what = "came by the quay"): Promis
   for (let i = 0; i < n; i += 1) await remember(`${name} ${what} with ${GOODS[i % GOODS.length] as string} for stall ${String(i + 1)}.`);
   return id;
 }
+/** Enough for a second full read: a week on, and fifteen more memories of them. */
+async function muchLater(name: string): Promise<void> {
+  for (let d = 0; d < CARDS_TUNABLES.REREAD_REST; d += 1) nextDay();
+  for (let i = 0; i < CARDS_TUNABLES.REREAD_MIN; i += 1) await remember(`${name} waved from the ferry on crossing ${String(i + 1)}.`);
+}
 /** A writer that opens the first three lines and writes one fact from the first. */
 const plain = (text: string, more: Record<string, unknown>[] = []): ReturnType<Writer> => ({
   open: () => [1, 2, 3],
@@ -293,20 +301,21 @@ describe("who is read in full, and when", () => {
     const few = await known("Fenna", CARDS_TUNABLES.FULL_MIN - 1);
     const wife = await remember("Dag is my husband, and has been for eleven years now.");
     const friend = await remember("Edda is my friend from the rowing club.");
-    // Nobody's relation is known yet: by how much is told of each. The ordinary ask has the others, and learns who two of them are.
-    const one = await night(
-      (id) => plain(`Comes by the quay, ${id === a ? "first" : id === b ? "second" : "third"}.`),
-      () => ({ people: [{ id: dag, kind: "person", relation: "partner", relationFrom: [wife] }, { id: edda, kind: "person", relation: "friend", relationFrom: [friend] }] }),
-    );
-    expect(one.full.map((x) => x.id)).toEqual([a, b, c_]);
+    // No card says who anyone is yet: the memories do, in so many words. The husband first, then the friend, then
+    // whoever most is told of. The ordinary ask has the others.
+    void wife;
+    void friend;
+    const one = await night((id) => plain(`Is ${id === dag ? "married to Tove" : "seen at the quay most weeks"}.`));
+    expect(one.full.map((x) => x.id)).toEqual([dag, edda, a]);
     expect(one.children.filter((x) => x === "card").length).toBe(F);
+    // Three children of one kind: what they spent is one line, added.
+    expect(one.usage?.["card"]).toEqual({ input: 30, output: 15, cacheRead: 3, cacheCreate: 6, costUsd: 0.03 });
     expect(one.children.at(-1)).toBe("cards");
-    expect(record(dag).role?.is).toBe("partner");
     nextDay();
-    // Someone new, told of more than either: the husband is still read first, then the friend, then her.
-    const gro = await known("Gro", 12);
-    const two = await night((id) => plain(`Is ${id === dag ? "married to Tove" : "seen at the quay most weeks"}.`));
-    expect(two.full.map((x) => x.id)).toEqual([dag, edda, gro]);
+    // Someone new, told of more than the two still waiting: by how much is told of each.
+    const gro = await known("Gro", 13);
+    const two = await night((id) => plain(`Comes by the quay, ${id === gro ? "first" : id === b ? "second" : "third"}.`));
+    expect(two.full.map((x) => x.id)).toEqual([gro, b, c_]);
     nextDay();
     // Everyone with enough told is read; Fenna, with a few, never is, and nothing new has been told of the rest.
     const three = await night(() => plain("Keeps to the quay."));
@@ -323,8 +332,10 @@ describe("who is read in full, and when", () => {
     nextDay();
     await remember("Pell has moved to a houseboat on the east canal.");
     expect((await night(() => plain("x"))).full).toEqual([]);
-    nextDay();
-    // A quarter of what was read: two since.
+    // Much told, the day after: too soon. Then a week on, and too little told since.
+    for (let i = 0; i < CARDS_TUNABLES.REREAD_MIN; i += 1) await remember(`Pell rang the quay bell on morning ${String(i + 1)}.`);
+    expect((await night(() => plain("x"))).full).toEqual([]);
+    await muchLater("Pell");
     const tuba = await remember("Pell plays the tuba in the harbour band, every Friday.");
     const again = await night((id) => ({
       open: (skim) => [lineOf(skim, "houseboat"), lineOf(skim, "tuba")],
@@ -332,7 +343,7 @@ describe("who is read in full, and when", () => {
     }));
     expect(again.full.map((x) => x.id)).toEqual([pell]);
     // The card as it stood was shown with the memories. The fact not kept is in Tove's own words: it stays, after the writer's.
-    expect((again.full[0] as Read).write).toContain(`- ${flour} | `);
+    expect((again.full[0] as Read).write).toContain(`fact ${flour} | `);
     // No ask shows a placeholder nobody filled in.
     for (const text of [(again.full[0] as Read).skim, (again.full[0] as Read).write, again.read]) expect(text).not.toContain("${");
     expect((again.full[0] as Read).write).toContain("One Tove said stays after yours while there is room");
@@ -366,7 +377,7 @@ describe("who is read in full, and when", () => {
     const before = record(pell);
     const [weaves, lives, talks] = before.facts as [string, string, string];
     using((c) => expect([weaves, lives, talks].map((id) => c.store.row(id)?.said_by)).toEqual(["owner", "owner", "self"]));
-    nextDay();
+    await muchLater("Pell");
     const flat_ = await remember("Pell has sold the houseboat and moved into a flat above the chandlery.");
     await remember("Pell came to the quay for candle wax and a word about the regatta.");
     await remember("Pell came to the quay again for lamp oil before the dark evenings.");
@@ -396,7 +407,7 @@ describe("who is read in full, and when", () => {
       card: () => ({ people: [{ id, kind: "person", facts: [{ text: "Weaves on a floor loom her grandmother left her.", from: [loom] }, { text: "Lives on a houseboat on the east canal.", from: [boat] }, { text: "Likes to stay and talk about the tides.", from: [mine] }] }] }),
     }));
     const [weaves, lives, talks] = record(pell).facts as [string, string, string];
-    nextDay();
+    await muchLater("Pell");
     const kiln = await remember("Pell has taken up pottery and fires her own kiln.");
     await remember("Pell came to the quay for candle wax and a word about the regatta.");
     await remember("Pell came to the quay again for lamp oil before the dark evenings.");
@@ -507,7 +518,7 @@ describe("who is read in full, and when", () => {
     using((c) => setCardsWriting(c.store, "on"));
     const pell = await known("Pell", 8);
     await night(() => plain("Brings rye flour to the quay."));
-    nextDay();
+    await muchLater("Pell");
     for (const t of ["a kettle", "a ladder"]) await remember(`Pell lent me ${t} for the week.`);
     const n = await night((id) => ({ open: () => [9, 10], card: () => ({ people: [{ id, kind: "person", facts: [{ text: "My neighbour lends things.", from: ["nothing"] }] }] }) }));
     expect(((n.full[0] as Read).done["refused"] as string[]).at(-1)).toContain("no fact taken or kept");
@@ -553,6 +564,132 @@ describe("who is read in full, and when", () => {
     expect(n.full).toEqual([]);
     expect(record(wen).readAt).toBeUndefined();
     expect(card(wen)).toEqual(["Keeps bees at the allotment.", "Mends clocks."]);
+  });
+});
+
+describe("a full read at scale", () => {
+  const T = CARDS_TUNABLES as unknown as Record<string, number>;
+  const kept = { ...T };
+  afterEach(() => Object.assign(T, kept));
+
+  test("asks longer than one tool result come in parts, and every part is read before the card is written", async () => {
+    using((c) => setCardsWriting(c.store, "on"));
+    const wen = person("Wennick");
+    await sixty();
+    const long: string[] = [];
+    for (let i = 0; i < 12; i += 1) long.push(await remember(`Wennick told the story of crossing ${String(i + 1)} to Hesten. ${"The swell ran high past the point and the gulls kept with the boat all the way over. ".repeat(10)}`));
+    T["WIRE_CHARS"] = 8_000;
+    const n = await night((id) => ({
+      open: (skim) => skim.split("\n").filter((l) => /^\d+ \| /u.test(l) && l.includes("told the story of crossing")).map((l) => Number(l.split(" | ")[0])),
+      card: (read) => ({ people: [{ id, kind: "person", facts: [{ text: "Tells the story of every crossing to Hesten.", from: [opened(read, "crossing 12 to Hesten")] }] }] }),
+    }));
+    const r = n.full[0] as Read;
+    expect(r.id).toBe(wen);
+    expect(r.skimParts).toBeGreaterThan(1);
+    expect(r.writeParts).toBeGreaterThan(1);
+    expect(r.skim.split("\n").filter((l) => /^\d+ \| /u.test(l)).length).toBe(72);
+    expect(r.skim).toContain("Part 1 of ");
+    // Every memory chosen is there whole, over the parts, and each part fits the wire.
+    for (const id of long) expect(r.write).toContain(` ${id} | `);
+    expect(r.skimChars / r.skimParts).toBeLessThan(8_000);
+    expect(r.writeChars / r.writeParts).toBeLessThan(8_000);
+    expect(card(wen)).toEqual(["Tells the story of every crossing to Hesten."]);
+  });
+
+  test("a skim over its room is spread evenly over the whole time and says how many were left out: an old thing Tove said is still there", async () => {
+    using((c) => setCardsWriting(c.store, "on"));
+    const pell = person("Pell");
+    await remember("Pell is my sister-in-law, and has been since the spring wedding.", { salience: 0.9 });
+    for (let d = 0; d < 24; d += 1) {
+      for (let i = 0; i < 4; i += 1) await remember(`Pell came by the quay on day ${String(d + 1)} with ${GOODS[i] as string} for stall ${String(i + 1)}.`);
+      nextDay();
+    }
+    T["SKIM_CHARS"] = 3_000;
+    const n = await night((id) => ({ open: (skim) => [lineOf(skim, "sister-in-law")], card: (read) => ({ people: [{ id, kind: "person", facts: [{ text: "Tove's sister-in-law.", from: [opened(read, "sister-in-law")], who: true }] }] }) }));
+    const r = n.full[0] as Read;
+    expect(r.id).toBe(pell);
+    const lines = r.skim.split("\n").filter((l) => /^\d+ \| /u.test(l));
+    const left = 97 - lines.length;
+    expect(left).toBeGreaterThan(40);
+    expect(r.skim).toContain(`(${String(left)} more were left out for room; what is shown is spread evenly over the whole time)`);
+    expect(r.skim).not.toContain("Every memory");
+    // As many from the first half of the time as from the second, give or take, and the oldest thing said of her.
+    const dayOf = (l: string): number => Number(/on day (\d+) /u.exec(l)?.[1] ?? 1);
+    const early = lines.filter((l) => dayOf(l) <= 12).length;
+    expect(Math.abs(early - (lines.length - early))).toBeLessThanOrEqual(3);
+    expect(new Set(lines.map(dayOf)).size).toBeGreaterThanOrEqual(20);
+    expect(lines.some((l) => l.includes("sister-in-law"))).toBe(true);
+    expect(card(pell)).toEqual(["Tove's sister-in-law."]);
+    expect(record(pell).readOf).toBe(lines.length);
+  });
+
+  test("more chosen than may be opened: the write says how many did not fit", async () => {
+    using((c) => setCardsWriting(c.store, "on"));
+    await known("Pell", 9);
+    T["FULL_OPEN"] = 2;
+    const n = await night((id) => ({ open: () => [1, 2, 3, 4, 5], card: (read) => ({ people: [{ id, kind: "person", facts: [{ text: "Comes by the quay.", from: [opened(read, "stall 1.")] }] }] }) }));
+    const r = n.full[0] as Read;
+    expect(r.write).toContain("The memories you chose, whole (* may be a best memory): 2 (3 more did not fit, or were too long to show whole).");
+    expect(r.write.split("\n").filter((l) => /^[*-] \S+ \| /u.test(l)).length).toBe(2);
+    T["FULL_OPEN"] = 40;
+    T["OPEN_CHARS"] = 250;
+    await muchLater("Pell");
+    const again = await night((id) => ({ open: () => [1, 2, 3, 4, 5], card: () => ({ people: [{ id, kind: "person", facts: [{ keep: record(id).facts[0] }] }] }) }));
+    expect((again.full[0] as Read).write).toMatch(/whole \(\* may be a best memory\): [12] \([34] more did not fit/u);
+  });
+
+  test("a skim line: a name that is also a word, a surname in a street, the sentence after, and where a sentence ends", async () => {
+    using((c) => setCardsWriting(c.store, "on"));
+    const will = person("Will Lind");
+    await remember("I will go to Lind Street on Friday. Will mends clocks there. His bench is by the window.", { [PEOPLE_FIELD]: ["Will Lind"] });
+    await remember("The clinic rang. Dr. Will Lind starts at 9 a.m. on Monday and wants the ledger. Nothing else today.", { [PEOPLE_FIELD]: ["Will Lind"] });
+    await remember("市場は混んでいた。Will came early！He bought herring.", { [PEOPLE_FIELD]: ["Will Lind"] });
+    for (let i = 0; i < 6; i += 1) await remember(`Will Lind signed ledger page ${String(i + 1)}.`);
+    const n = await night((id) => ({ open: () => [1], card: (read) => ({ people: [{ id, kind: "person", facts: [{ text: "Mends clocks on Lind Street.", from: [opened(read, "mends clocks")] }] }] }) }));
+    const r = n.full[0] as Read;
+    expect(r.id).toBe(will);
+    const line = (says: string): string => (r.skim.split("\n").find((l) => /^\d+ \| /u.test(l) && l.includes(says)) ?? "").split(" | ").at(-1) as string;
+    expect(line("mends clocks")).toBe("Will mends clocks there. His bench is by the window.");
+    expect(line("Dr. Will Lind")).toBe("Dr. Will Lind starts at 9 a.m. on Monday and wants the ledger. Nothing else today.");
+    expect(line("came early")).toBe("Will came early！ He bought herring.");
+  });
+
+  test("with a hundred people and nobody's relation on a card, the partner and the children are read on the first night", async () => {
+    using((c) => setCardsWriting(c.store, "on"));
+    const put = (name: string, texts: string[]): string => {
+      const id = person(name);
+      using((c) => {
+        const ids = texts.map((t) => c.store.put({ type: "memory", kind: "fact", body: t, saidBy: "owner", physics: { birthDay: c.store.livedDay(), lastUsedDay: c.store.livedDay() }, origin: { session: "s-seed", ref: "seed" } }));
+        c.store.linkSubjects(ids.map((memoryId) => ({ memoryId, subjectId: id })), "write");
+      });
+      return id;
+    };
+    const plainOf = (name: string, n: number): string[] => Array.from({ length: n }, (_, i) => `${name} came by the quay with ${GOODS[i % GOODS.length] as string} for stall ${String(i + 1)}.`);
+    for (let k = 0; k < 97; k += 1) put(`Stallholder${String(k + 1)}`, plainOf(`Stallholder${String(k + 1)}`, 12));
+    const wife = put("Odalys", [...plainOf("Odalys", 8), "Odalys is my wife, and we have kept the stall together for years."]);
+    const son = put("Mio", [...plainOf("Mio", 8), "Mio is my son, nine this winter."]);
+    const girl = put("Runa", [...plainOf("Runa", 9), "Runa is my daughter, and sings in the quay choir."]);
+    const n = await night(() => plain("Is at the quay."));
+    expect(n.full.map((x) => x.id)).toEqual([wife, girl, son]);
+  });
+
+  test("dream --card waits its turn while another run's ask is unanswered", async () => {
+    using((c) => setCardsWriting(c.store, "on"));
+    const pell = await known("Pell", 9);
+    const oda = await known("Oda", 9);
+    // A night's child has been shown Oda's skim and has not answered.
+    using((c) => expect(c.dreams.askCardFull("nrn_other", oda).stage).toBe("skim"));
+    const out: Night = { full: [], read: "", refused: [], children: [] };
+    const seat = seatOf(out, () => plain("Comes by the quay."), null);
+    const busy = await console_(["dream", "--card", "Pell"], seat);
+    expect(busy.code).toBe(2);
+    expect(busy.said).toContain("is writing cards on this store right now");
+    expect(out.full).toEqual([]);
+    using((c) => expect(c.dreams.askCardFull("nrn_other", oda, { part: 1 }).stage).toBe("skim"));
+    // Nobody answers for twenty minutes: the turn is free.
+    clock += CARDS_TUNABLES.ASK_BUSY_MS;
+    expect((await console_(["dream", "--card", "Pell"], seat)).code).toBe(0);
+    expect(card(pell)).toEqual(["Comes by the quay."]);
   });
 });
 
@@ -605,7 +742,7 @@ describe("one run, one record", () => {
     const out: Night = { full: [], read: "", refused: [], children: [] };
     const keeps = seatOf(out, (id) => ({ open: () => [1, 2], card: () => ({ people: [{ id, kind: "person", facts: [{ text: "Plays the tuba in the harbour band.", from: [tuba] }, { keep: said }, { text: "wennick keeps bees at the allotment by the canal.", from: [hives] }] }] }) }), null);
     expect((await console_(["dream", "--card", "Wennick"], keeps)).said).toContain("1 on, 0 off, 1 kept.");
-    expect((out.full[0] as Read).write).toContain(`- ${said} | `);
+    expect((out.full[0] as Read).write).toContain(`fact ${said} | `);
     expect(card(wen)).toEqual(["Plays the tuba in the harbour band.", "Wennick keeps bees at the allotment by the canal."]);
     expect(record(wen).said).toEqual([said]);
     // Left out, it comes off the card and stays the memory it was.

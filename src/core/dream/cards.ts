@@ -88,16 +88,24 @@ export const CARDS_TUNABLES = {
   FULL_MIN: 8,
   /** The most memories the writer may open whole in one full read. */
   FULL_OPEN: 40,
-  /** The skim's room, every line of it, in characters: about 600 memories. Past it the owner's own words, the strongest and the newest are kept in equal shares, and the ask says how many were left out. */
+  /**
+   * The skim's room, every line of it, in characters: at least 380 lines at their longest (title 80, sentence 260), about 1,500 at the hundred or so a line usually is. Past it the person's time is cut into
+   * `SKIM_SLICES` equal stretches and each gives the same number of lines, the owner's own words first and then the
+   * strongest, and the ask says how many were left out.
+   */
   SKIM_CHARS: 150_000,
+  SKIM_SLICES: 24,
   /** In a skim line: the most of the title, and of the sentence that names the person. */
   SKIM_TITLE_CHARS: 80,
-  SKIM_LINE_CHARS: 200,
+  SKIM_LINE_CHARS: 260,
   /** The opened memories' room, over all the parts they are served in. */
   OPEN_CHARS: 110_000,
-  /** Someone read in full is read in full again once this many memories were told of them since, or this share of what was read then. */
+  /** Someone read in full is read in full again once this many memories were told of them since, AND this share of what was read then, AND this many days have passed. The owner too. */
   REREAD_MIN: 15,
   REREAD_SHARE: 0.25,
+  REREAD_REST: 7,
+  /** `dream --card` waits this long on an ask another run has not answered yet (a night's cards step, or another read). */
+  ASK_BUSY_MS: 20 * 60_000,
   FACTS_PER_NIGHT: 12,
   /** Of those, for one person: a second person's first fact is worth more than one's fourth. */
   FACTS_EACH: 3,
@@ -605,6 +613,7 @@ export function cardsFullDue(ctx: CardsContext, night: Night = new Night(ctx)): 
   const { store } = ctx;
   if (cardsWriting(store) !== "on") return [];
   const failed = triedAt(store);
+  const owners = new Set(ownerNames(store).flatMap((n) => n.split(/\s+/u)));
   const waiting: { who: Known; n: number; readAt: number | null; close: number; failed: number }[] = [];
   for (const who of everyone(ctx, night)) {
     const r = cardRecord(store, who.id);
@@ -614,9 +623,13 @@ export function cardsFullDue(ctx: CardsContext, night: Night = new Night(ctx)): 
     const since = r.readAt;
     if (since !== undefined) {
       const fresh = linked.filter((id) => (night.light.get(id)?.at ?? 0) > since).length;
-      if (fresh < T.REREAD_MIN && fresh < Math.max(1, Math.ceil(T.REREAD_SHARE * (r.readOf ?? linked.length)))) continue;
+      // ENOUGH, AND NOT TOO SOON: all three, for the owner too (who is told of every day).
+      if (fresh < T.REREAD_MIN || fresh < Math.ceil(T.REREAD_SHARE * (r.readOf ?? linked.length)) || store.now() - since < T.REREAD_REST * 86_400_000) continue;
     }
-    waiting.push({ who, n: linked.length, readAt: since ?? null, close: who.id === OWNER_CARD_ID ? -1 : closeness(r.role?.is), failed: failed[who.id] ?? 0 });
+    // CLOSEST FIRST, BEFORE ANY CARD SAYS SO: till the record has a relation, the one their memories say in so many
+    // words (`statesRelation`, the test the ordinary ask shows a relation's memories by).
+    const close = who.id === OWNER_CARD_ID ? -1 : r.role !== null || since !== undefined ? closeness(r.role?.is) : closeness(relationSaid(linked.map((id) => store.row(id)).filter((x): x is MemoryRow => x !== undefined && x.body !== ""), who.names, owners));
+    waiting.push({ who, n: linked.length, readAt: since ?? null, close, failed: failed[who.id] ?? 0 });
   }
   waiting.sort(
     (a, b) =>
@@ -637,6 +650,29 @@ export function cardsFullDue(ctx: CardsContext, night: Night = new Night(ctx)): 
 const cut = (text: string, chars: number): string => (text.length > chars ? `${text.slice(0, chars - 1).trimEnd()}…` : text);
 
 /** Whom a name typed at the console means (`dream --card`): by id, name or another name of theirs, whatever the case; "owner" or "me" is the owner. */
+/**
+ * IS ANOTHER RUN IN THE MIDDLE OF AN ASK? There is one ask record (`CARDS_ASK_KEY`) and no lock: a read begun now
+ * would take the place of an ask a night's child is still answering. So `dream --card` looks first: an ask younger
+ * than `ASK_BUSY_MS` whose answer is not written yet is somebody's turn. One whose child died waits that long too.
+ */
+export function cardsAskBusy(store: Store): boolean {
+  const ask = askOf(store);
+  if (ask === null || store.now() - ask.at >= CARDS_TUNABLES.ASK_BUSY_MS) return false;
+  const night = nightOf(store, ask.run);
+  return ask.full === undefined ? !answered(night) : night?.full?.includes(ask.full.person) !== true;
+}
+
+/** A read that ended without its answer gives the turn back: its own ask, and no other's, is let go. */
+export function cardsAskDrop(store: Store, run: string): void {
+  store.updateMeta(CARDS_ASK_KEY, (now) => {
+    try {
+      return now !== undefined && (JSON.parse(now) as { run?: unknown }).run === run ? null : now;
+    } catch {
+      return now;
+    }
+  });
+}
+
 /** Hidden by the owner's command: nothing is read for the card (`askCardFull` answers the same). */
 export function cardHidden(store: Store, person: string): boolean {
   return outOfSight(store)[person]?.by === "command" && isOut(store, person);
@@ -658,30 +694,77 @@ export function cardsNightOf(store: Pick<Store, "getMeta">, run: string, person:
   return { on: a.facts.filter((x) => !b.facts.includes(x)), off: b.facts.filter((x) => !a.facts.includes(x)), kept: a.facts.filter((x) => b.facts.includes(x)).length, stayed: (night.stayed ?? []).filter((x) => a.facts.includes(x)).length, crowded: (night.crowded ?? []).filter((x) => b.facts.includes(x)).length, full: (night.full ?? []).includes(person), refused: night.refused, why: night.why ?? "" };
 }
 
+/**
+ * A NAME IN A SENTENCE, for the skim. The whole name, or its first word alone: never its last word alone ("Lind
+ * Street" is not Signe Lind). A name written with a capital is matched with it ("Will", not "I will go"; a sentence
+ * all in capitals is missed, and so is a name with an ending another language gives it). The owner is matched by
+ * each word of their names, as everywhere.
+ */
+function namedBy(who: Pick<Known, "id" | "name" | "aliases" | "names">): RegExp[] {
+  const forms = who.id === OWNER_CARD_ID ? [...who.names] : [who.name, ...who.aliases].map((n) => n.trim()).filter((n) => n.length > 0).flatMap((n) => [n, n.split(/\s+/u)[0] as string]);
+  return [...new Set(forms)].map((n) => new RegExp(`(?<![\\p{L}\\p{N}])${n.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&").replace(/\s+/gu, "\\s+")}(?![\\p{L}\\p{N}])`, /^\p{Lu}/u.test(n) ? "u" : "iu"));
+}
+
+const ABBREVIATED = /(?:(?<![\p{L}])(?:Dr|Mr|Mrs|Ms|e\.g|i\.e)|[ap]\.m)\.$/u;
+/** A body in sentences: split after . ! ? and after 。！？, and at a new line; not after "Dr." or "p.m.". */
+function sentences(body: string): string[] {
+  const out: string[] = [];
+  for (const para of body.split(/\n+/u)) {
+    let held = "";
+    for (const piece of para.split(/(?<=[.!?])\s+|(?<=[。！？])/u)) {
+      held = held.length === 0 ? piece : `${held} ${piece}`;
+      if (ABBREVIATED.test(held)) continue;
+      out.push(held);
+      held = "";
+    }
+    if (held.length > 0) out.push(held);
+  }
+  return out.map(flat).filter((x) => x.length > 0);
+}
+
 /** One memory in a skim: the date, who said it, its title, and THE SENTENCE THAT NAMES THE PERSON (the first, when none does): a title is often about something else. */
-function skimLine(row: MemoryRow, names: ReadonlySet<string>, owner: string): string {
+function skimLine(row: MemoryRow, who: Pick<Known, "id" | "name" | "aliases" | "names">, owner: string): string {
   const T = CARDS_TUNABLES;
-  const named = names.size === 0 ? null : new RegExp(`(?<![\\p{L}\\p{N}])(?:${wordSource(names)})(?![\\p{L}\\p{N}])`, "iu");
-  const said = row.body.split(/(?<=[.!?])\s+|\n+/u).map(flat).filter((x) => x.length > 0);
-  const sentence = (named === null ? undefined : said.find((x) => named.test(x))) ?? said[0] ?? "";
+  const named = namedBy(who);
+  const said = sentences(row.body);
+  const at = Math.max(0, said.findIndex((x) => named.some((n) => n.test(x))));
+  const first = said[at] ?? "";
+  const next = said[at + 1];
+  // The fact is often in the sentence after the one that names them: both, where both fit.
+  const sentence = next !== undefined && first.length + 1 + next.length <= T.SKIM_LINE_CHARS ? `${first} ${next}` : first;
   return `${row.learned_on ?? "no date"} | ${saidWords(saidByOf(row.said_by), owner)} | ${cut(flat(row.title ?? ""), T.SKIM_TITLE_CHARS)} | ${cut(sentence, T.SKIM_LINE_CHARS)}`;
 }
 
-/** What a skim shows: all of it, or within `SKIM_CHARS` the owner's own words, the strongest and the newest in equal shares, and how many were left out. */
-function skimOf(ctx: CardsContext, night: Night, who: Known): { readonly rows: MemoryRow[]; readonly left: number } {
+/**
+ * What a skim shows: all of it, or within `SKIM_CHARS` A SHARE THAT IS EVEN OVER THE WHOLE TIME (2026-12-29, after a
+ * review: two shares of three went to the newest, and of the oldest third of 1,300 memories one line was kept). The
+ * time from their first memory to their last is cut into `SKIM_SLICES` equal stretches, and each gives a line in
+ * turn: on a read after the first, one no earlier read showed (`seen`); then the owner's own words; then the
+ * strongest. A stretch with nothing left gives its turn to the others. And how many were left out.
+ */
+function skimOf(ctx: CardsContext, night: Night, who: Known, seen: ReadonlySet<string> | null = null): { readonly rows: MemoryRow[]; readonly left: number } {
   const { store } = ctx;
+  const T = CARDS_TUNABLES;
   const owner = ctx.ownerName?.() ?? "the owner";
   const all = linkedRows(night, who);
-  const cost = new Map(all.map((row) => [row.id, wireChars(skimLine(row, who.names, owner)) + 8]));
-  if ([...cost.values()].reduce((a, b) => a + b, 0) <= CARDS_TUNABLES.SKIM_CHARS) return { rows: all, left: 0 };
+  const cost = new Map(all.map((row) => [row.id, wireChars(skimLine(row, who, owner)) + 8]));
+  if ([...cost.values()].reduce((a, b) => a + b, 0) <= T.SKIM_CHARS) return { rows: all, left: 0 };
   const day = store.livedDay();
   const power = new Map(all.map((row) => [row.id, strengthOf(store, row.id, day)]));
-  const newest = [...all].reverse();
-  const lists = [newest.filter((row) => row.said_by === "owner"), [...all].sort((a, b) => (power.get(b.id) ?? 0) - (power.get(a.id) ?? 0)), newest];
+  const [from, to] = [all[0]?.created_at ?? 0, all.at(-1)?.created_at ?? 0];
+  const slices: MemoryRow[][] = Array.from({ length: T.SKIM_SLICES }, () => []);
+  // One instant for all of them (an import): by their place in the list.
+  all.forEach((row, i) => (slices[Math.min(T.SKIM_SLICES - 1, Math.floor((to > from ? ((row.created_at ?? from) - from) / (to - from) : i / all.length) * T.SKIM_SLICES))] as MemoryRow[]).push(row));
+  const lists = slices.map((rows) => rows.sort((a, b) => Number(seen?.has(a.id) ?? false) - Number(seen?.has(b.id) ?? false) || Number(b.said_by === "owner") - Number(a.said_by === "owner") || (power.get(b.id) ?? 0) - (power.get(a.id) ?? 0)));
   const taken = new Set<string>();
-  let room = CARDS_TUNABLES.SKIM_CHARS;
+  let room = T.SKIM_CHARS;
+  // A last round that the room cuts short is spread over the time too, not spent on the oldest stretches.
+  const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+  let step = Math.max(1, Math.round(lists.length * 0.618));
+  while (gcd(step, lists.length) !== 1) step -= 1;
+  const turns = lists.map((_, i) => lists[(i * step) % lists.length] as MemoryRow[]);
   for (let k = 0; k < all.length; k += 1) {
-    for (const list of lists) {
+    for (const list of turns) {
       const row = list[k];
       const c = row === undefined ? Infinity : (cost.get(row.id) ?? Infinity);
       if (row === undefined || taken.has(row.id) || c > room) continue;
@@ -757,14 +840,14 @@ export function askCardFull(ctx: CardsContext, run: string, person: string, opts
   const skimPages = (ids: readonly string[], left: number): string[] => {
     const lines = ids.map((id, i) => {
       const row = store.row(id);
-      return row === undefined ? `${String(i + 1)} | gone` : `${String(i + 1)} | ${skimLine(row, who.names, owner)}`;
+      return row === undefined ? `${String(i + 1)} | gone` : `${String(i + 1)} | ${skimLine(row, who, owner)}`;
     });
-    const says = `Every memory that names them, oldest first: ${String(ids.length)}${left === 0 ? "" : ` (${String(left)} more were left out for room: these are ${owner}'s own words, the strongest and the newest)`}. Each line: its number | the date | who said it | its title | the sentence that names them.`;
+    const says = `${left === 0 ? "Every memory" : "Memories"} that may tell of them, oldest first: ${String(ids.length)}${left === 0 ? "" : ` (${String(left)} more were left out for room; what is shown is spread evenly over the whole time)`}. Each line: its number | the date | who said it | its title | a sentence from it: the one that names them, when one does, and the next where it fits.`;
     return inParts([...head, says], lines, (part, parts) => (part < parts ? more(part, parts) : `${parts === 1 ? "" : `Part ${String(part)} of ${String(parts)}, the last. `}Now choose which to read whole, at most ${String(T.FULL_OPEN)}: answer with \`card\` and \`open\`, their numbers.`));
   };
 
   if (opts.open === undefined && (mine === null || opts.part === undefined)) {
-    const skim = skimOf(ctx, night, who);
+    const skim = skimOf(ctx, night, who, r.readAt === undefined ? null : new Set(r.read));
     if (skim.rows.length === 0) return none("Nothing of theirs to read.");
     const ids = skim.rows.map((x) => x.id);
     const at = store.now();
@@ -779,6 +862,7 @@ export function askCardFull(ctx: CardsContext, run: string, person: string, opts
   // THE WRITE: what was chosen, whole. By number or by id, in the order chosen; only what the skim listed.
   const skimmed = mine.full.skim;
   const chosen = opts.open === undefined ? (mine.people[person]?.shown ?? []) : [...new Set((Array.isArray(opts.open) ? opts.open : [opts.open]).map((x) => (typeof x === "number" || (typeof x === "string" && /^\d+$/u.test(x.trim())) ? skimmed[Number(x) - 1] : typeof x === "string" && skimmed.includes(x.trim()) ? x.trim() : undefined)).filter((x): x is string => x !== undefined))];
+  // A memory's line begins "* " or "- "; a fact on the card begins "fact ": the two are not to be mistaken.
   const line = (row: MemoryRow, star: boolean): string => `${star ? "*" : "-"} ${row.id} | ${row.learned_on ?? "no date"} | ${saidWords(saidByOf(row.said_by), owner)}${row.title === null ? "" : ` | ${flat(row.title)}`} | ${flat(row.body)}`;
   const moment = (x: MemoryRow): boolean => x.about !== "work" && x.status !== "planned" && x.status !== "proposed" && x.status !== "asked";
   const shown: MemoryRow[] = [];
@@ -805,7 +889,7 @@ export function askCardFull(ctx: CardsContext, run: string, person: string, opts
   const facts = written === null ? byWeight(store, night.checks, on, r) : [...on].sort((a, b) => written(a.id, b.id, saysWho(r, a), saysWho(r, b)));
   const best = r.best.map((x) => store.row(x.id)).filter((x): x is MemoryRow => x !== undefined);
   const card = [
-    ...(facts.length === 0 ? ["The card has no facts yet."] : [`The card as it stands, in the order it is shown (to keep a fact, name its id in \`keep\`; one you neither keep nor replace comes off. One ${owner} said stays after yours while there is room, heaviest first: to be sure it stays, keep it):`, ...facts.map((row) => `- ${row.id} | ${row.learned_on ?? "no date"} | ${saidWords(saidByOf(row.said_by), owner)} | ${flat(row.body)}${saysWho(r, row) ? " (who they are)" : ""}`)]),
+    ...(facts.length === 0 ? ["The card has no facts yet."] : [`The card as it stands, in the order it is shown (to keep a fact, name its id in \`keep\`; one you neither keep nor replace comes off. One ${owner} said stays after yours while there is room, heaviest first: to be sure it stays, keep it):`, ...facts.map((row) => `fact ${row.id} | ${row.learned_on ?? "no date"} | ${saidWords(saidByOf(row.said_by), owner)} | ${flat(row.body)}${saysWho(r, row) ? " (who they are)" : ""}`)]),
     ...(best.length === 0 ? [] : ["Best memories on the card:", ...best.map((row) => `- ${row.id} | ${cardTitle(row)}`)]),
     `The memories you chose, whole (* may be a best memory): ${String(shown.length)}${over === 0 ? "" : ` (${String(over)} more did not fit, or were too long to show whole)`}.`,
   ];
@@ -831,6 +915,18 @@ const RELATION_WORDS: Readonly<Record<Relation, RegExp>> = {
 };
 
 const SAYS_RELATION = new RegExp(Object.values(RELATION_WORDS).map((w) => w.source).join("|"), "iu");
+/** The closest relation their memories say in so many words, or undefined. */
+function relationSaid(rows: readonly MemoryRow[], names: ReadonlySet<string>, owners: ReadonlySet<string>): Relation | undefined {
+  let best: Relation | undefined;
+  for (const row of rows) {
+    const text = wordsOf(row);
+    if (row.said_by === "inferred" || !SAYS_RELATION.test(text)) continue;
+    const is = RELATIONS.find((x) => RELATION_WORDS[x].test(text) && statesRelation(text, x, names, owners, row.said_by === "owner"));
+    if (is !== undefined && (best === undefined || closeness(is) < closeness(best))) best = is;
+  }
+  return best;
+}
+
 /** The memories that say who they are to the owner: a partner or family before a friend or a colleague, and the owner's own words first. */
 function relationFirst(rows: readonly MemoryRow[], names: ReadonlySet<string>, owners: ReadonlySet<string>): MemoryRow[] {
   const said = rows.flatMap((row) => {
@@ -1786,7 +1882,7 @@ export function cardFullPrompt(input: { readonly session: string; readonly owner
   return [
     `You are the counterpart of ${who}, at night, writing the whole card of one person you both know: ${input.name}${input.id === OWNER_CARD_ID ? `, ${who}'s own card` : ""}. A card is what someone close would just know about them, what matters most first.`,
     "",
-    `1. Call ${call}. It lists every memory that names them, oldest first, a line each: a number, the date, who said it, the title, and the sentence that names them. A long list comes in parts: call again with \`part\` until you have read them all.`,
+    `1. Call ${call}. It lists the memories that may tell of them, oldest first, a line each: a number, the date, who said it, the title, and a sentence from it: the one that names them, when one does. It says so when some were left out for room. A long list comes in parts: call again with \`part\` until you have read them all.`,
     "   Read the sentences, not the titles: what matters most about a person is often said in passing, in a memory titled for something else.",
     `2. Choose which to read whole, at most ${String(T.FULL_OPEN)}: the ones that tell who they are to ${who} and to you, who their family is, what they love and care about, what is happening in their life now, and what it would do harm not to know. From the early ones as well as the late. Not the work notes that only mention them.`,
     `   Call ${call} and \`open\`: their numbers. It shows them whole, with the card as it stands, again in parts if long.`,
