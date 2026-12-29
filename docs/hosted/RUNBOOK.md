@@ -1011,9 +1011,10 @@ Deploy → Custom Start Command, deploy once, read the log, then **clear it**. T
   `CONTROL_ASIDE` above, and every `*.pre-restore-*` file that a `--force` restore moved aside. Every start deletes any
   that are more than a day old, and logs `deleted N copies set aside…`. Check one within the day if you need to,
   then let it go, or delete it by hand sooner (`rm -rf /data/control.aside-1`).
-- **`backup.ensure.failed storeTag=<tag>: this store is NOT backed up yet`** (not a refusal; the server runs): a store
-  started over on the running server couldn't get its key or its place in `litestream.yml`. It serves, unbacked,
-  until the next start. That start gives it a key when the bucket holds nothing of it (the next entry). To heal it
+- **`backup.ensure.failed storeTag=<tag>: this store is NOT backed up yet`** (not a refusal; the server runs): a new store,
+  or one started over on the running server, couldn't get its key or its place in `litestream.yml`. It serves, unbacked.
+  If it has its key, it is tried again every ten minutes, and `backup.ensure.finished` says when it worked. If it has
+  none, it waits for the next start. That start gives it a key when the bucket holds nothing of it (the next entry). To heal it
   sooner, restart the service (Railway → the deployment → Restart; unverified here). `storeTag=` is the tag the `restore` and
   `start-over` commands print (SHA-256 of the id); `store=` in the limit and `store.needs-restore` lines is a
   different, per-process tag, which can't be matched across restarts.

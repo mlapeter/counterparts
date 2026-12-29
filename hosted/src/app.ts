@@ -1602,6 +1602,8 @@ export function createApp(opts: AppOptions): App {
       if (uploadsTimer !== null) clearInterval(uploadsTimer);
       uploadsTimer = null;
       await tenants.closeAll();
+      // A retry still waiting on the bucket must not start the sidecar again (`Backups.reload`).
+      backups?.hold();
       await opts.backup?.sidecar?.stop();
       demo?.close();
       o.close();

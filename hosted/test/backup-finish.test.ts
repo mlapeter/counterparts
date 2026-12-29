@@ -1,7 +1,7 @@
 /**
  * A new account whose backup set-up fails while the server runs, through the real app: a person signs up at the
- * sign-in page with the bucket refusing their key object. Everyone else's place in Litestream's configuration holds,
- * and the ten-minute timer backs the new one up once the bucket answers (`Backups.finishSetups`, 2026-12-28).
+ * sign-in page with the bucket refusing their key object. `backup.test.ts` proves
+ * the others' backups go on; here the ten-minute timer backs the new one up once the bucket answers (`Backups.finishSetups`, 2026-12-28).
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";

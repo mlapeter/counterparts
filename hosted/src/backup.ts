@@ -600,8 +600,18 @@ export class Backups {
    * every live store, so a step that failed once is finished later.
    */
   async ensureStore(storeId: string, opts: { reload?: boolean } = {}): Promise<void> {
-    await this.ensureStoreFrom(storeId, opts, () => this.bucketKey(storeId));
+    this.ensuring.add(storeId);
+    try {
+      await this.ensureStoreFrom(storeId, opts, () => this.bucketKey(storeId));
+    } finally {
+      this.ensuring.delete(storeId);
+    }
   }
+
+  /** Stores whose set-up is under way (`ensureStore`): `finishSetups` leaves them to it. */
+  private readonly ensuring = new Set<string>();
+  /** One pass of `finishSetups` at a time: a slow bucket can outlast the timer. */
+  private finishing = false;
 
   /**
    * `ensureStore`, with the bucket's key objects read by `remoteKey` (`ensureAll` hands in the GET it made ahead,
@@ -688,14 +698,27 @@ export class Backups {
 
   /**
    * SET-UPS LEFT UNFINISHED, FINISHED: every live store with a key and no key file (`config` leaves it out: it is not
-   * backed up) gets `ensureStore` again, with all its checks. One that fails doesn't stop the others. The ids finished and failed.
+   * backed up) gets `ensureStore`'s steps again, with all its checks, unless its set-up is under way or it is paused.
+   * One that fails doesn't stop the others. Then `refresh`: a store that has its file and isn't in the configuration
+   * (a step after the file failed) goes in too. The ids finished and failed.
    */
   async finishSetups(): Promise<{ finished: string[]; failed: string[] }> {
     const finished: string[] = [];
     const failed: string[] = [];
-    if (!this.released || this.held) return { finished, failed };
+    if (!this.released || this.held || this.finishing) return { finished, failed };
+    this.finishing = true;
+    try {
+      await this.finishEach(finished, failed);
+      await this.refresh();
+    } finally {
+      this.finishing = false;
+    }
+    return { finished, failed };
+  }
+
+  private async finishEach(finished: string[], failed: string[]): Promise<void> {
     for (const id of this.opts.liveStores()) {
-      if (this.opts.keys.wrapped(id) === null || existsSync(this.keyFile(id))) continue;
+      if (this.opts.keys.wrapped(id) === null || existsSync(this.keyFile(id)) || this.ensuring.has(id) || this.paused.has(id)) continue;
       try {
         await this.ensureStoreFrom(id, { reload: false }, async () => {
           const remote = await this.bucketKey(id);
@@ -706,10 +729,10 @@ export class Backups {
         finished.push(id);
       } catch {
         if (this.opts.keys.wrapped(id) !== null) failed.push(id);
+        // Deleted while its key object was on its way: the delete looked before it landed, so it goes here.
+        else await this.opts.objects.delete(keyObject(id)).catch(() => undefined);
       }
     }
-    if (finished.length > 0) await this.reload();
-    return { finished, failed };
   }
 
   /**

@@ -331,6 +331,76 @@ describe("Backups", () => {
     assert.deepEqual(RECOVERY.opener.open(objects.objects.get(keyObject(unlucky))!, unlucky), await keys.dek(unlucky), "the key it was given at first");
   });
 
+  /** Two live stores; the second's set-up is left with a key and no key file. */
+  async function half(): Promise<{ keys: KeyStore; objects: ReturnType<typeof memoryObjectStore>; backups: Backups; ok: string; stuck: string; keyFile: string; reloads: () => number }> {
+    const keys = new KeyStore({ path: join(tmp.root, "data", "keys", "keys.sqlite"), wrapper: new EnvKeyWrapper(ring("v1"), "v1") });
+    closers.push(() => keys.close());
+    const objects = memoryObjectStore();
+    const [ok, stuck] = [storeId(), storeId()];
+    let n = 0;
+    const sidecar = { reload: () => void (n += 1), stop: async () => undefined };
+    const backups = new Backups({ dataRoot: join(tmp.root, "data"), keys, objects, sealer: RECOVERY.sealer, bucket: "bkt", endpoint: "https://acct.r2.cloudflarestorage.com", sidecar, liveStores: () => [ok, stuck] });
+    await backups.ensureAll();
+    await backups.release();
+    const keyFile = join(tenantDir(join(tmp.root, "data", "tenants"), stuck), "litestream.key");
+    rmSync(keyFile);
+    await backups.reload();
+    return { keys, objects, backups, ok, stuck, keyFile, reloads: () => n };
+  }
+
+  test("an account deleted while its retry's key object is on its way leaves nothing in the bucket", async () => {
+    const { keys, objects, backups, stuck } = await half();
+    objects.objects.delete(keyObject(stuck));
+    const put = objects.put.bind(objects);
+    objects.put = async (key, body) => {
+      keys.delete(stuck); // the whole delete ran, and found no object yet
+      return put(key, body);
+    };
+    assert.deepEqual(await backups.finishSetups(), { finished: [], failed: [] });
+    assert.equal(objects.objects.has(keyObject(stuck)), false);
+    assert.equal(backups.inConfig(stuck), false);
+  });
+
+  test("the retry leaves a set-up under way and a paused store alone, runs once at a time, and nothing restarts after a stop", async () => {
+    const { objects, backups, stuck, reloads } = await half();
+    const get = objects.get.bind(objects);
+    let open: () => void = () => undefined;
+    let gate = new Promise<void>((r) => (open = r));
+    objects.get = async (key) => {
+      await gate;
+      return get(key);
+    };
+    const signUp = backups.ensureStore(stuck, { reload: false });
+    assert.deepEqual(await backups.finishSetups(), { finished: [], failed: [] }, "its own set-up is under way");
+    open();
+    await signUp;
+    // Its key file is there and it isn't in the configuration (a step after the file failed): the pass lists it.
+    assert.equal(backups.inConfig(stuck), false);
+    assert.deepEqual(await backups.finishSetups(), { finished: [], failed: [] });
+    assert.equal(backups.inConfig(stuck), true);
+    const settled = reloads();
+    await backups.finishSetups();
+    assert.equal(reloads(), settled, "nothing to do: the sidecar isn't restarted");
+
+    const keyFile = join(tenantDir(join(tmp.root, "data", "tenants"), stuck), "litestream.key");
+    rmSync(keyFile);
+    await backups.pauseStore(stuck);
+    assert.deepEqual(await backups.finishSetups(), { finished: [], failed: [] }, "paused");
+    assert.equal(existsSync(keyFile), false);
+    await backups.resumeStore(stuck);
+    assert.equal(backups.inConfig(stuck), true);
+
+    rmSync(keyFile);
+    gate = new Promise<void>((r) => (open = r));
+    const slow = backups.finishSetups();
+    assert.deepEqual(await backups.finishSetups(), { finished: [], failed: [] }, "a pass is running");
+    backups.hold(); // what `App.close` does before it stops the sidecar
+    const stopped = reloads();
+    open();
+    assert.deepEqual(await slow, { finished: [stuck], failed: [] });
+    assert.equal(reloads(), stopped);
+  });
+
   test("an account deleted while the ten-minute retry waits on the bucket never gets a new key", async () => {
     const keys = new KeyStore({ path: join(tmp.root, "data", "keys", "keys.sqlite"), wrapper: new EnvKeyWrapper(ring("v1"), "v1") });
     closers.push(() => keys.close());
