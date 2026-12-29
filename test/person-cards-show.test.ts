@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { run } from "../src/adapters/cli/commands.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { OWNER_CARD_ID } from "../src/core/person-card.js";
-import { CARDS_NAMED_HEADER, CARDS_SHOW_KEY, CARD_LIMITS, readsAsHeld } from "../src/core/person-cards-show.js";
+import { CARDS_NAMED_HEADER, CARDS_SHOW_KEY, CARD_LIMITS } from "../src/core/person-cards-show.js";
 import { handBackPrompt, peerPrompt, taskNotification } from "./host-frames-fixture.js";
 import { CardWorld, WRITER, still } from "./person-cards-fixture.js";
 
@@ -65,7 +65,7 @@ describe("the switch", () => {
 });
 
 describe("named", () => {
-  test("three facts, the nearest to what was said first, three memories by title and id, inside 500 bytes, once a session", () => {
+  test("three facts, the nearest to what was said first, three memories by title and id, inside its room, once a session", () => {
     const id = w.person("Odalys");
     const made = w.card(id, { facts: FACTS, best: TITLES.slice(0, 3) });
     w.show("named");
@@ -116,11 +116,11 @@ describe("named", () => {
     w.card(w.person("Anselm"), { best: ["The kite in the elm"] });
     w.card(w.person("Birgit"), {});
     w.person("Corwin");
-    w.card(w.person("Tomas"), { who: "ai", facts: ["An assistant at the library."] });
+    w.card(w.person("Tomas"), { who: "ai", role: "friend", facts: ["An assistant at the library."] });
     w.show("named");
     expect(block(w.say(S1, "Anselm rang."))).toMatch(/^.*\n- Anselm\. Best remembered: The kite in the elm \[mem_[0-9a-f]+\]$/u);
     expect(block(w.say(S1, "Birgit and Corwin rang."))).toBe("");
-    expect(block(w.say(S1, "Tomas wrote back."))).toContain("An assistant at the library.");
+    expect(block(w.say(S1, "Tomas wrote back."))).toContain("- Tomas, an AI friend: An assistant at the library.");
   });
 
   test("the owner's own card, by name", () => {
@@ -180,43 +180,81 @@ describe("named", () => {
   });
 });
 
-describe("what never shows", () => {
-  const HELD = [
-    "Anselm told her in confidence that he is leaving the bakery.",
-    "Don't tell Birgit that he is leaving the bakery.",
-    "He is leaving the bakery, but she would rather he didn't hear it from me.",
-    "He is leaving the bakery; this stays between us.",
-    "Nobody else knows he is leaving the bakery.",
-    "He is leaving the bakery. Only bring it up if he does.",
-    "She asked me not to mention that he is leaving the bakery.",
-    "He hasn't told his sister he is leaving the bakery.",
-    "He is leaving the bakery, and it's a surprise.",
-    "Keep it quiet that he is leaving the bakery.",
-  ];
-  test("told in confidence or with a condition: in the fact, or in what is behind it", () => {
+describe("what is said first, and what is new", () => {
+  test("one line at the top, then the facts, then up to three newer notes, short and dated, then the best memories", () => {
     const id = w.person("Anselm");
+    w.card(id, { facts: ["Keeps bees."], best: ["The kite in the elm"] });
     w.show("named");
-    let n = 0;
-    for (const words of HELD) {
-      for (const fact of [words, { text: "Moving on from the bakery.", source: words }]) {
-        w.card(id, { facts: [fact, "Keeps bees."] });
-        n += 1;
-        const b = block(w.say(`dddd1111-0000-4000-8000-0000000001${String(n).padStart(2, "0")}`, "How is Anselm?"));
-        expect(`${words} ${b}`).toContain("Keeps bees.");
-        expect(b).not.toContain("bakery");
-      }
+    const day = w.c.store.today().slice(5);
+    for (const t of ["Anselm bought a tuba.", "Anselm is leaving the bakery, but don't tell Birgit.", "Anselm rang about the hedge."]) {
+      w.memory(t);
+      Bun.sleepSync(3);
     }
-  }, 120_000);
-
-  test("a title that reads as held; ordinary words are not", () => {
-    w.card(w.person("Anselm"), { best: ["Anselm's secret about the bakery", "The kite in the elm"] });
-    w.show("named");
-    const b = block(w.say(S1, "Anselm rang."));
-    expect(b).toContain("The kite in the elm");
-    expect(b).not.toContain("secret");
-    for (const ok of ["Anselm keeps bees.", "Odalys is allergic to walnuts.", "Birgit tells good stories.", "Corwin only eats fish on Fridays."]) expect(readsAsHeld(ok)).toBe(false);
+    const last = w.memory(`Anselm died last night, ${"and nobody could say why, ".repeat(9)}they told us.`);
+    const lines = block(w.say(S1, "How is Anselm?")).split("\n");
+    expect(lines[1]).toBe(`- Anselm: May have died (${day}): check before speaking of them as living. Some of this was told in confidence.`);
+    expect(lines[2]).toBe("  Keeps bees.");
+    expect(lines[3]).toStartWith(`  Newer: ${day} "Anselm died last night, and nobody could say why`);
+    expect(lines[3]).toContain(`[${last}]`);
+    expect(lines[3]).toContain("don't tell Birgit");
+    expect(lines[3]).not.toContain("tuba");
+    expect(lines[4]).toContain("Best remembered: The kite in the elm");
   });
 
+  test("who they are is always said, and first; what was said chooses the other two", () => {
+    w.card(w.person("Anselm"), { facts: [{ text: "Ottoline's brother, the younger one.", who: true }, "Paints shop doors.", "Keeps bees on the roof.", "Grows prize leeks.", "Rows to the island for gull eggs."] });
+    w.show("named");
+    const out = block(w.say(S1, "Would Anselm sell me bees, or leeks?"));
+    expect(out).toContain("- Anselm: Ottoline's brother, the younger one. ");
+    expect(out).toContain("Keeps bees on the roof.");
+    expect(out).toContain("Grows prize leeks.");
+    expect(out).not.toContain("Paints shop doors.");
+    expect(out).not.toContain("gull eggs");
+  });
+
+  test("somebody hidden isn't shown by way of another's card", () => {
+    const birgit = w.person("Birgit");
+    w.card(birgit, { facts: ["Runs the ferry kiosk."] });
+    w.card(w.person("Anselm"), { facts: ["Shares a boat with Birgit.", "Keeps bees."], best: ["Birgit and the kite", "The long table"] });
+    w.show("named");
+    const all = block(w.say(S1, "How is Anselm?"));
+    for (const x of ["Shares a boat with Birgit.", "Birgit and the kite"]) expect(all).toContain(x);
+    w.c.store.setMeta("person.out", JSON.stringify({ [birgit]: { by: "command", at: 1 } }));
+    const less = block(w.say(S2, "How is Anselm?"));
+    expect(less).toContain("- Anselm: Keeps bees.");
+    expect(less).toContain("The long table");
+    expect(less).not.toContain("Birgit");
+  });
+
+  test("a note naming a crowd is news of none of them, and one titled with their name goes before one that mentions them", () => {
+    const names = ["Anselm", "Birgit", "Corwin", "Odalys"];
+    // The last as an ordinary mention leaves one: nobody has said yet that it is a person.
+    const ids = names.map((n) => (n === "Odalys" ? w.c.store.put({ type: "schema", kind: "entity", title: n, body: n, meta: { role: "entity", name: n, aliases: [] } }) : w.person(n)));
+    expect(w.c.store.row(ids[3] as string)).toMatchObject({ kind: "entity", subject_kind: null });
+    for (const id of ids) w.card(id, { facts: ["Keeps bees."] });
+    w.show("named");
+    const tell = (text: string, title?: string): string => {
+      Bun.sleepSync(3);
+      const id = w.memory(text, title === undefined ? {} : { title });
+      w.c.store.linkSubjects(names.flatMap((n, i) => (text.includes(n) ? [{ memoryId: id, subjectId: ids[i] as string }] : [])), "write");
+      return id;
+    };
+    const titled = tell("Anselm bought a tuba and plays it at dawn.", "Anselm's tuba");
+    const three = tell("Anselm, Birgit and Corwin rowed to the island.");
+    const passing = ["The hedge is down, Anselm says.", "Rain again, and Anselm forgot his hat."].map((t) => tell(t));
+    const crowd = tell("Went over the lists for Anselm, Birgit, Corwin and Odalys again.");
+    const out = block(w.say(S1, "How is Anselm?"));
+    for (const id of [titled, ...passing]) expect(out).toContain(`[${id}]`);
+    expect(out).not.toContain(three);
+    expect(out).not.toContain(crowd);
+    expect(block(w.say(S1, "And Birgit?"))).toContain(`[${three}]`);
+    const last = block(w.say(S1, "And Odalys?"));
+    expect(last).toContain("- Odalys: Keeps bees.");
+    expect(last).not.toContain("Newer:");
+  });
+});
+
+describe("what never shows", () => {
   test("deleted, archived, its source deleted, or from a folder closed here", () => {
     const id = w.person("Anselm");
     const facts = ["Keeps bees.", "Paints doors.", "Rows on Sundays.", { text: "Owes the ledger club.", scope: w.there }, "Bakes rye."];
@@ -301,37 +339,4 @@ describe("a card's facts are on the card and nowhere else", () => {
     expect(s.search("Odalys walnuts", 3).some((h) => h.id === mine)).toBe(false);
     expect(s.search("Odalys walnuts", 3, undefined, { without: s.cardFactIds() })[0]?.id).toBe(mine);
   });
-
-  // Said in full, and in a few words that only may cover it.
-  for (const later of ["Odalys asked me not to tell anyone she is allergic to walnuts and pecans.", "Please don't mention the walnuts to anyone."])
-  test(`told in confidence later: off the card, out of recall, and its id opens nothing: ${later}`, async () => {
-    const id = w.person("Odalys");
-    const made = w.card(id, { facts: [{ text: FACT, source: ORIGIN }, "Keeps bees."] });
-    const fact = made.facts[0] as string;
-    w.show("named-and-start");
-    const server = new McpServer({ counterpart: w.c, session: WRITER, scope: w.here });
-    // While the card shows it, its id opens it.
-    expect(JSON.stringify(await server.call("recall", { ids: [fact] }))).toContain(FACT);
-    expect(JSON.stringify(await server.call("recall", { handle: fact }))).toContain(FACT);
-    // The record was looked through before the confidence came.
-    const key = `person.card.${id}`;
-    w.c.store.setMeta(key, JSON.stringify({ ...(JSON.parse(w.c.store.getMeta(key) ?? "{}") as object), checkedAt: Date.now() - 60_000 }));
-    const told = JSON.stringify(await server.call("remember", { content: later, said_by: "owner" }));
-    expect(told).not.toContain(fact);
-    // As once a night has said it changes nothing else here.
-    w.read();
-    const got = await doors(S2);
-    for (const [door, text] of Object.entries(got)) {
-      expect(`${door} ${text}`).not.toContain(FACT);
-      expect(`${door} ${text}`).not.toContain(fact);
-    }
-    expect(got["prompt"]).toContain("Keeps bees.");
-    for (const args of [{ ids: [fact] }, { handle: fact }]) {
-      const r = JSON.stringify(await server.call("recall", args));
-      expect(r).not.toContain(FACT);
-      expect(r).toContain("handle-unknown");
-    }
-    // The original is an ordinary memory, and still opens.
-    expect(JSON.stringify(await server.call("recall", { ids: [made.sources[0] as string] }))).toContain("throat swell");
-  }, 60_000);
 });

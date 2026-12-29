@@ -94,7 +94,6 @@ import { join } from "node:path";
 import { Counterpart, MCP_SPILLED_EVENT, seatAsk } from "../../core/counterpart.js";
 import type { CounterpartEvent, Seat, SeatAnswer, SeatAsk, SeatTool } from "../../core/counterpart.js";
 import { cardsWriting } from "../../core/person-card.js";
-import { holding } from "../../core/person-hold.js";
 import { CATCH_UP_ONLY_REASONS, DREAM_TUNABLES, cardsPrompt, nightUsageOf, tagsBundle, tagsPrompt } from "../../core/dream/index.js";
 import type { NightTokens } from "../../core/dream/index.js";
 import { addDays, isDay, localDate } from "../../core/time.js";
@@ -1471,7 +1470,7 @@ async function cardsAfter(open: () => Counterpart, seat: Seat<NightAnswer>, ask:
       if (cardsWriting(c.store) !== "on") return null;
       if (configPath !== undefined && configPath.length > 0) c.fenceNight(foldersOn(scopesPath(configPath)));
       if (!c.dreams.cardsDue()) return null;
-      prompt = cardsPrompt({ session, ownerName: c.ownerDisplayName(), hold: holding(c.store) });
+      prompt = cardsPrompt({ session, ownerName: c.ownerDisplayName() });
     } finally {
       c.close();
     }

@@ -222,79 +222,32 @@ dreamer is the model (a background agent the session launches), outside this pro
   with tonight's dream id, reading the dream from the store with a fresh context.
 - PERSON CARDS (2026-12-23, an experiment, off by default; `cards.ts`, read by `../person-card.ts`): a
   last child of the headless night, only where the store's `dream.cards` is `on` (`counterparts dream
-  --cards on`). First the sweep, with no model: facts whose source was reworded, corrected, deleted or
-  confided come off, and their sources are read again. Then one ask (up to `PEOPLE`, the owner first;
-  originals only, whole, within one tool result) and one answer, bounded by what the ask showed. Six
-  facts a night, each a memory of its own (`source: dreamed`, `meta.card`, linked to the person and its
+  --cards on`). First the sweep, with no model: facts whose source was reworded, corrected or
+  deleted come off, and their sources are read again. Then one ask (the owner and up to `PEOPLE` others;
+  originals only, whole, within one tool result) and one answer, bounded by what the ask showed. Up to
+  twelve facts a night and three a person, the first saying who they are (`meta.card.who`, shown first); each a memory of its own (`source: dreamed`, `meta.card`, linked to the person and its
   sources, who said it the weakest source's); three best memories a person, chosen from their whole text,
   as links in the person's record (`person.card.<id>`), one changed a night.
-  TOLD IN CONFIDENCE, two guards. The code (`../confided.ts`): stated conditions, and what shares half its
-  words with the sentence that states one or its neighbours. Something a later confidence may cover in
-  other words goes in doubt: off the card at once, and off for good unless the night says it may stay.
-  A request that says only "that" ("don't repeat what I told you yesterday", `holdAsk`, read more loosely
-  since it only raises a doubt) reaches what was learned on the day it points to, or else in its own
-  session and the one before (`person-card.ts#Requests`). Each doubt keeps what raised it (`why`); the
-  night is shown that whole, and a `keep` without it is refused and the fact stays in doubt. What was kept,
-  and despite what, is on the run's row (`kept`, and `dropped` for what was let go; ids only), and `counterparts
-  night` and `dream --show` print it. What is let go only for a request that said "that" has its memories
-  read again. Short things the owner said lately of nobody asked about are shown too, for a request in words the code doesn't know.
-  Then the night's model, shown the confidences beside each card, takes off what they cover; what it takes
-  off or flags is remembered (`person.held`), and so is what it reads as "don't repeat that" in words of no
-  list (`person.asked`, the answer's `requests`): that
-  reaches its own talk and the one before, or one day it names, never a month; what it took off is on
-  the run's row and printed, and is listed whole the next night, on every card, for the night to `keep`. The run's row keeps what each changed card was
-  and became (`before`, `after`: ids only), and `undoCardsNight` puts one back: with its night's dream
-  (`dream --undo`) or alone (`dream --undo-cards [run]`). What a later night changed stays; what the night
-  called a confidence stays one, and nothing one gives away comes back; what it read as a request no longer
-  is one. All of it or none; what was deleted since is skipped and counted.
-  FAIR TO THE PERSON (2026-12-23; the words in `../card-words.ts`, no store and no writes). THE RULE FOLLOWS THE
-  PERSON, NOT THE CARD: `../person-card.ts#quietPeople` says once, for every card and the night, who isn't to be
-  spoken of. `out`: a plain request ("don't bring them up again"), at once, for as long as it says ("tonight", "for a
-  while") or for good, until a command or the owner's words lift it (`person.out`; `leaveOut` for words of no list;
-  `person-cards-show hide|unhide`; "again" or "ever" has no end, and a shorter ask never shortens a longer one).
-  `waiting`: what looks like a loss (`looksLikeLoss`, wide on purpose: any such word
-  beside them, by name, as "my son", or as "he"; if several fit, all wait), or what told of one was changed, replaced
-  or deleted, before or after a night read it. `died`, `ended`: as a night read it (`ended`, `endedFrom`; the record's `over`). Out or waiting, their
-  card shows nothing and nobody else's mentions them, until the request ends or a night has looked. Died or ended: no
-  place at the start; other cards say only what was written after, of the dead in the past tense; their own card is
-  what is plainly past, or, of someone parted from, plain facts and no best memories (`intimate`).
-  ONE RULE FOR EVERY HOLD (2026-12-23): two things release someone. The owner's `unhide --not-a-loss`, read by a night or
-  not. Or a night's `ended: "no"` naming, in `endedFrom`, a memory it was shown whole: what holds them, found to be no loss
-  (never once a night has read one there; each that isn't named still holds), or one newer than everything told of the
-  loss, that plainly shows them living these days or takes it back (`livesOn`, a short list on purpose: "he rang this
-  morning"; not "I miss him", "his cousin came", "I dreamed he rang") or, after a parting, that they are together again.
-  A DEATH IN PLAIN WORDS (`plainLoss`: "he died", "his funeral"), one a night has read, and one whose words are gone take
-  two nights on two of the owner's own days that say the same (`doubted`), and so does a plain death read as "over". A loss erased or deleted is always
-  written down (`gone`, no word of it): while it stands, no other line found harmless frees them. Of an erased
-  memory no hash stays with the cards, and its id leaves the card records and the nights' before and after (`forgetErased`);
-  at most a bare id is left, in the last ask, the list of what was read, beside a night's counts, and in `person.out`
-  when the memory that asked to leave someone out is erased. A relation stands
-  while one memory that told it does; a doubt whose reason was erased is judged once more, and settled. Known: a change
-  of time zone can make two days of one evening. No answer, nothing named,
-  an edit, a deletion, an undo, `clear` and words in chat release nobody; `test/person-cards-night.test.ts` ("what releases
-  someone, and what never does") has each against each, and every real loss beside every harmless line. Someone held is
-  asked about `ASK_HELD` nights running, then every `ASK_HELD_MS`, sooner with news; a confidence that holds them comes first
-  in the night's list of confidences. Plain `unhide` lifts only a
-  request, and says what still holds someone (`person-cards-show` lists who, since when, why, by memory id, and the command that lifts it). When unsure, hide:
-  talk of things that die ("killed the process") counts for nothing only in a sentence with nobody in it.
-  Such a memory erased before any night (`holdForErased`): the card stays held, with no word kept of why, by the same rule. "Until I'm ready" has no end; "for a while" does, and then the person is back when named,
-  and at the start only once the owner has spoken of them.
-  NEWS HOLDS THE CARD (decision 24, `person-hold.ts`; only while the switch is `named-and-start`). Someone with a
-  memory no night has answered for, as it reads now, is left out of every start, and off other people's cards, there and when those are named.
-  Named, one line instead of the card and nothing else: there is something newer, look it up first (`somethingNewer`, `Holds.newer`), the same whatever was
-  told. By name, or by what they are to the owner (`saysRole`: "my cousin" is every cousin, till the next night's look). NO WORDS ARE JUDGED: about half of everyday ways to say "don't bring them up" got past the lists. What a list does find (`quietPeople`) still shows nothing at all.
-  When a night answered `lost` or `unclear`, the other line, that the card may not be current (`notCurrent`). Of any other confidence a night says `nothing`, or `something`
-  and takes off the facts it makes untrue (`noLonger`). Never said: the confidence itself, nor a fact that hints at it.
-  KNOWN GAP: a request that names nobody ("please don't repeat that") covers a fact already on a card only when the note says nothing else (`holdAsk`).
-  A memory corrected since is no news, what corrected it is. A night releases what it read by giving that person an entry; what it can't
-  write from (a confidence that may be a loss, an unclear name, a long one) only by answering that it changes `nothing`. Whoever is
-  held is asked about first, those with a place at the start before the rest, the owner beside the five; what holds them is read before anything older.
-  ONLY WHAT WAS TOLD SINCE THE SWITCH, and the day before it (`startFrom`), holds anyone: on a store of 16,000 memories waiting for
-  all of it left the start empty for weeks. And of what is older each person's four newest and four most felt (`Holds.keys`, chosen once, by the
-  first night), read before anything else: a softly worded death is nearly always one of those. A death, a parting or a request from any time still hides them until a night has judged it,
-  found by words over everything told (`quietPeople`, and once more when a card is new). Switching off forgets when it began; `person.hold.<id>` stays. `person.hold.<id>` keeps ids, hashes and answers, no words; `unhide --not-a-loss` lifts it.
-  `test/card-losses.test.ts` holds the wordings, both sides, and every change runs against all of it. `noLonger` takes
-  a fact, or every fact from a memory, or a relation off, holds nothing, and refuses an id it can't place. `unfair`
+  Two people never asked about go before each one asked again.
+  Facts are what one would want to know before talking with the person; an AI's card says it is one (`calledOnCard`).
+  A fact is never written from a memory told in confidence (`../confided.ts`, or the answer's `confided`, kept in
+  `person.held`): in a fact's own words the condition would be lost.
+  NOTHING IS HELD BACK (2026-12-28; before it, a card was hidden for news no night had read, and a loss or a doubt took
+  one night or two to lift). A card shows as it is, with one line at its top (`../person-card.ts#topLine`) when a note or the
+  record suggests it: they have died, or may have; you have parted ways, or may have; the owner asked not to bring them up; some of
+  this was told in confidence. The words for a death are "died" and "passed away", of their name or, in the owner's words, a family word that is theirs alone, which goes for the other two lines too (`../card-words.ts`, `tellsOfEnding`,
+  `wayOut`; `test/card-losses.test.ts`); unsure, there is no line, and of an AI only a night says it. Told since the last night, `Heard` reads it as it is shown;
+  the sweep keeps it in the record's `over` and in `person.out`. The night is asked once whether a death or a parting is so
+  (`ended`: "died", "over" or "no"), and until it says, the line says "may". A memory that told of it changed or deleted: "may" again.
+  `person-cards-show hide` is the one thing that puts a card away; `unhide` brings it back; on a card that isn't hidden it takes off
+  any line but the confidence. At a start, someone the owner asked not to hear about has no place, and nobody hidden or asked out shows by way of another's card (`speaksOfOut`).
+  Of an erased memory neither its id nor its hash stays with the cards (`forgetErased`), which also clears what builds up to 0.4.14
+  kept to hold cards back (`person.hold.<id>`, `people.cards.start`, `cards.read`, `person.asked`).
+  The run's row keeps what each changed card was and became (`before`, `after`: ids only), and `undoCardsNight` puts one back: with
+  its night's dream (`dream --undo`) or alone (`dream --undo-cards [run]`). What a later night changed stays, and so does what the night
+  called a confidence; an ask it read in odd words (`person.out`, `run`) is lifted. Each card in the row keeps an empty `doubt` and `why`, and the
+  row `kept` and `dropped`: 0.4.13 can't read a night without them. All of it or none; what was deleted since is skipped and counted.
+  `noLonger` takes a fact, or every fact from a memory, or a relation off, and refuses an id it can't place. `unfair`
   refuses character, illness (one switch, `HEALTH_SAID_BY_OWNER`) and former names, when written and again when shown;
   a claim that is somebody else's says whose, and a private one is refused. `person-cards-show clear` erases every
   card fact (`forgetCards` for the rest). A card fact is never merged, folded, reflected on or

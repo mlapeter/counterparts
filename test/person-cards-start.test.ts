@@ -204,99 +204,25 @@ describe("endings, and who said it (decisions 16, 17, 20)", () => {
     const out = shows(w.start(S(1), { budget: BUDGET }));
     expect(out).toMatch(/- Odalys: Mends clocks in a shed \(you said, \p{L}+ \d{4}\)\.$/u);
   });
-  test("once a night has read it: no seat at the start for either, and by name only what is past", () => {
-    w.whose = true;
-    const ended = (name: string, role: "partner" | "child", how: "died" | "ended", said: string, facts: string[]): void => {
-      const id = w.person(name);
-      w.card(id, { role, facts });
-      const why = w.memory(said, { saidBy: "owner" });
-      const key = `person.card.${id}`;
-      const rec = JSON.parse(w.c.store.getMeta(key) as string) as Record<string, unknown>;
-      w.c.store.setMeta(key, JSON.stringify({ ...rec, checkedAt: Date.now() + 1, over: { how, sure: true, at: { [why]: w.c.store.row(why)?.content_hash } } }));
-    };
-    w.card(w.person("Birgit"), { facts: ["Runs the ferry kiosk."] });
-    for (let i = 0; i < 3; i++) w.memory(`Birgit came round, visit ${String(i)}, and talked a while.`);
-    ended("Odalys", "partner", "ended", "Odalys and I broke up.", ["Mends clocks in a shed."]);
-    ended("Pia", "child", "died", "Pia died in the spring.", ["Collects sea glass.", "Loved the red boat."]);
-    lived();
-    w.show("named-and-start");
-    const out = shows(w.start(S(1), { budget: BUDGET }));
-    expect(out).toContain("Birgit");
-    for (const gone of ["Odalys", "Pia"]) expect(out).not.toContain(gone);
-    const named = w.say(S(2), "I was thinking of Pia today.");
-    expect(named).toContain("- Pia (has died): Loved the red boat");
-    expect(named).not.toContain("Collects sea glass");
-  });
-
-  test("the owner's own card doesn't speak of them either", () => {
+  test("the closest people with the line that comes first, and the newest note; nobody the owner asked not to hear about, by any card", () => {
     w.c.self.ensureIdentityCore({ name: "Ottoline" });
-    w.card(w.person("Kitto"), { role: "child", facts: ["Collects sea glass."] });
-    w.card(OWNER_CARD_ID, { facts: ["Walks Kitto to school every morning.", "Afraid of geese."] });
+    const pia = w.person("Pia");
+    w.card(pia, { role: "child", facts: ["Collects sea glass."] });
+    const oda = w.person("Odalys");
+    w.card(oda, { role: "partner", facts: ["Mends clocks in a shed."] });
+    w.card(w.person("Kitto"), { role: "child", facts: ["Walks the geese with Odalys.", "Afraid of kites."] });
     lived();
     w.show("named-and-start");
-    expect(shows(w.start(S(1), { budget: BUDGET }))).toContain("Walks Kitto to school");
-    w.memory("Kitto died on Tuesday.", { saidBy: "owner" });
-    const after = shows(w.start(S(2), { budget: BUDGET }));
-    expect(after).toContain("Afraid of geese.");
-    expect(after).not.toContain("Kitto");
+    expect(cards(w.start(S(1), { budget: BUDGET }))).toContain("- Odalys: Mends clocks");
+    w.memory("Pia died last night.", { saidBy: "owner" });
+    w.memory("Please don't bring Odalys up again.", { saidBy: "owner" });
+    const out = cards(w.start(S(2), { budget: BUDGET }));
+    expect(out).toMatch(/- Pia: May have died \(\d\d-\d\d\): check before speaking of them as living\. Collects sea glass\./u);
+    expect(out).toContain("- Kitto: Afraid of kites.");
+    expect(out).not.toContain("Odalys");
+    // Named, her card shows, with what was asked at its top.
+    expect(w.say(S(3), "What does Odalys do again?")).toContain("- Odalys: Ottoline asked not to bring them up.\n  Mends clocks in a shed.");
   });
-
-  test("asked for a while: once it is over, back when named, and at the start only after the owner has spoken of them", () => {
-    const id = w.person("Kitto");
-    w.card(id, { role: "partner", facts: ["Mends clocks in a shed."] });
-    w.card(w.person("Odalind"), { role: "child", facts: ["Rows with Kitto on Sundays.", "Afraid of geese."] });
-    const day = 86_400_000;
-    const mark = { by: "asked", at: Date.now() - 31 * day, until: Date.now() - day };
-    w.c.store.setMeta("person.out", JSON.stringify({ [id]: mark }));
-    for (const p of [id]) { const k = `person.card.${p}`; w.c.store.setMeta(k, JSON.stringify({ ...JSON.parse(w.c.store.getMeta(k) as string), checkedAt: Date.now() + 1 })); }
-    lived();
-    w.show("named-and-start");
-    const start = shows(w.start(S(1), { budget: BUDGET }));
-    expect(start).toContain("Afraid of geese.");
-    expect(start).not.toContain("Kitto");
-    expect(w.say(S(2), "Has Kitto rung?")).toContain("Mends clocks");
-    w.memory("Kitto rang, and it was good to hear them.", { saidBy: "owner" });
-    w.read();
-    expect(shows(w.start(S(3), { budget: BUDGET }))).toContain("Kitto: Mends clocks");
-    // A night out, "tonight", is no such thing: they are back the day after.
-    w.c.store.setMeta("person.out", JSON.stringify({ [id]: { by: "asked", at: Date.now() - 2 * day, until: Date.now() - day } }));
-    expect(shows(w.start(S(4), { budget: BUDGET }))).toContain("Kitto");
-  });
-
-  for (const [how, role, said, later] of [["died", "child", "Kitto died on Tuesday.", "Kitto died on Tuesday after the accident; the funeral is Friday."], ["ended", "partner", "Kitto and I broke up.", "Kitto and I broke up; the piano goes on Friday."]] as const) {
-    test(`the memory of it replaced never seats them again (${how})`, () => {
-      const id = w.person("Kitto");
-      w.card(id, { role, facts: ["Loved the red boat."] });
-      w.card(w.person("Odalind"), { role: "child", facts: ["Takes Kitto swimming on Saturdays.", "Bakes rye."] });
-      const why = w.memory(said, { saidBy: "owner" });
-      const key = `person.card.${id}`;
-      const rec = JSON.parse(w.c.store.getMeta(key) as string) as Record<string, unknown>;
-      w.c.store.setMeta(key, JSON.stringify({ ...rec, checkedAt: Date.now() + 1, over: { how, sure: true, known: true, since: Date.now() + 1, at: { [why]: w.c.store.row(why)?.content_hash } } }));
-      lived();
-      w.show("named-and-start");
-      const first = shows(w.start(S(1), { budget: BUDGET }));
-      expect(first).toContain("Odalind: Bakes rye.");
-      expect(first).not.toContain("Kitto");
-      w.c.store.supersede(why, { type: "memory", kind: "fact", body: later, about: "owner", saidBy: "owner", salience: { relevance: 0.6, emotional: 0.3, predictive: 0.4 } }, "update");
-      expect(shows(w.start(S(2), { budget: BUDGET }))).not.toContain("Kitto");
-      expect(w.say(S(3), "What did Kitto love?")).not.toContain("Who you just named");
-    });
-  }
-
-  for (const [said, seat] of [["Odalys died last night.", false], ["Odalys and I broke up.", false], ["Odalys left me.", false], ["Please don't bring Odalys up again.", false], ["Odalys rang about the hedge.", true]] as const) {
-    test(`from the moment it is said, at the start and when named: ${said}`, () => {
-      const id = w.person("Odalys");
-      w.card(id, { role: "partner", facts: ["Mends clocks in a shed."] });
-      lived();
-      w.show("named-and-start");
-      expect(shows(w.start(S(1), { budget: BUDGET }))).toContain("Odalys");
-      w.memory(said, { saidBy: "owner" });
-      // Not for being unread: what holds it is what was said.
-      w.read();
-      expect(shows(w.start(S(2), { budget: BUDGET })).includes("Odalys")).toBe(seat);
-      expect(w.say(S(3), "What does Odalys do again?").includes("Who you just named")).toBe(seat);
-    });
-  }
 });
 
 describe("beside a reminder", () => {
@@ -380,8 +306,8 @@ describe("who is closest", () => {
 });
 
 describe("who doesn't get them", () => {
-  test("a confided fact, a closed folder's fact; an observer writes nothing", () => {
-    w.card(w.person("Odalys"), { role: "partner", facts: ["Leaving the bakery, but don't tell Anselm.", { text: "Owes the ledger club.", scope: w.there }, "Bakes rye."] });
+  test("a closed folder's fact; an observer writes nothing", () => {
+    w.card(w.person("Odalys"), { role: "partner", facts: [{ text: "Owes the ledger club.", scope: w.there }, "Bakes rye."] });
     w.c.revisePage("## Core\n\nI keep the garden ledger.", { reason: "first", by: "owner" });
     lived();
     w.show("named-and-start");
