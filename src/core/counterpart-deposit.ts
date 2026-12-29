@@ -1967,7 +1967,7 @@ function namePeople(cp: Counterpart, names: readonly string[] | undefined, memor
     }
     try {
       const r = cp.schemas.namePerson({ name: raw, memoryId, day });
-      out.push({ name: r.name, ok: r.ok, reason: r.reason, id: r.id, born: r.born, refiled: r.refiled, ...(r.namedOnly ? { namedOnly: true } : {}), ...(r.joined === null ? {} : { joined: r.joined }) });
+      out.push({ name: r.name, ok: r.ok, reason: r.reason, id: r.id, born: r.born, refiled: r.refiled, ...(r.namedOnly ? { namedOnly: true } : {}), ...(r.joined === null ? {} : { joined: r.joined }), ...(r.near === null ? {} : { near: r.near }) });
     } catch (err) {
       out.push({ name: raw.trim(), ok: false, reason: errCode(err), id: null, born: false, refiled: false });
     }

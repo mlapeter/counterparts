@@ -591,6 +591,8 @@ export interface DepositPerson {
   readonly namedOnly?: true;
   /** The card with a near name that the memory joined. */
   readonly joined?: string;
+  /** Refused as near this card's name. */
+  readonly near?: string;
 }
 
 /** What a deposit recorded of its tags (v14, lane B), and where they came from. */

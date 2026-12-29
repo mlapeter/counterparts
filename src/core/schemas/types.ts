@@ -96,6 +96,8 @@ export interface MentionInput {
   exact?: boolean;
   /** Born linked by no word, only by the writer naming the person. */
   namedOnly?: boolean;
+  /** The birth's look-back reads the live memories the name tally reads, not every row. */
+  liveOnly?: boolean;
 }
 
 /** One person the writer named beside a memory (`Schemas#namePerson`). */
@@ -110,7 +112,7 @@ export interface NamePersonInput {
 export interface NamePersonOutcome {
   name: string;
   ok: boolean;
-  reason: BirthReason | "not-a-name" | "held-as-another-kind" | "removed-by-owner";
+  reason: BirthReason | "not-a-name" | "held-as-another-kind" | "removed-by-owner" | "near-the-owners-name";
   /** The person's card; on a refusal, the card that stood in the way, when one did. */
   id: string | null;
   born: boolean;
@@ -122,6 +124,8 @@ export interface NamePersonOutcome {
   namedOnly: boolean;
   /** The name of the card with a near name that the memory joined, or null. */
   joined: string | null;
+  /** On `collision-near`: the near card's name, so the writer can give a fuller one. */
+  near: string | null;
 }
 
 export interface BirthOutcome {

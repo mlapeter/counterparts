@@ -1058,9 +1058,11 @@ are spelled again in `encode/words.ts`.
   and recorded as set by `self` (`schemas.subjectKind.<id>`), which the once-per-store repair leaves alone.
 - **Gates kept:** never a second self (the possessive read as the name), no secret, one card a name, a
   card the owner removed stays removed (known by the memories it linked, as at the tally; a removed card
-  that no live memory's words name can be born again), and a pronoun, a role or "none" is nobody. A near
-  name joins the one card that holds it ("mossfinch.bsky.social" beside "mossfinch", either way round)
-  and the answer says which; two near cards refuse. Not kept: the name in the memory's own words. The memory is linked
+  that no live memory's words name can be born again), and a pronoun, a role or "none" is nobody. A handle's
+  other form joins the one card that holds it ("mossfinch" beside "mossfinch.bsky.social", `@` and `u/`
+  read off, either way round) and the answer says which; a join never re-files the card. Any other near
+  name ("Sam" beside "Sam Okafor", "Ember" beside "Ember Labs", a later dot-label) is refused with the
+  near card's name, so the writer can give a fuller one; near the owner's own name says so. Not kept: the name in the memory's own words. The memory is linked
   by the ask (`memory_subjects.via` `named`, free text, no new column), and a relink of its words leaves
   that link alone.
 - **A name that is also a word is born `exact`** (`meta.exact`, the card's own JSON): a name with a
@@ -1074,8 +1076,20 @@ are spelled again in `encode/words.ts`.
   far under "will" or "you"; the floor is for a small store, where 3% of 50 is one memory. Read once, at
   birth, like the case test. A correspondent a small store says in more than 12 memories before being
   named is caught by it too: the writer names them where it matters.
-- **What the owner types matches in any case** (`subjectsIn(text, { typed: true })`, the showing of a
-  card): only a stored memory's link is held to how the name is written.
+- **What somebody types matches an `exact` card in any case** (`subjectsIn(text, { typed: true })`: the
+  showing of a card, and a recall question in facts and meaning mode): only a stored memory's link is
+  held to how the name is written. A `namedOnly` card is named by no word, typed or stored, so a recall
+  question does not find one by its name: "what did will say" cannot be told from "what will happen".
+  The alias map recall borrows for a turn (`aliasMap`) is as it was, both kinds of card in it.
+- **Removed stays removed is known by ids, as at the tally, and no better.** The tombstone keeps the ids
+  a card linked and never its name or a hash of one (store CONTRACT, removal; §16 G9), so: links made
+  only by `people` dilute the cover, a card removed together with its memories can be born again, and a
+  name that shares a removed card's few memories is refused in its place. Open, the owner's call.
+- **The look-back reads what the bound counted** (the tally's live memories), not archived rows or card
+  facts. The night's once-only relink of a card with no `birth` link still reads every row.
+- **CHECK AFTER 2027-01-29:** the case test and the look-back bound are read once, at birth. On a young
+  store a common word named early ("Will" on a fresh store) is an ordinary card and every later "will"
+  links. Wants a re-check at night that can turn such a card `exact` or `namedOnly`; not built.
 - **Accepted for now.** An older build strips `exact` and `namedOnly` when it rewrites a card's aliases,
   and may then link the word everywhere; it drops a `named` link when a memory's words are rewritten.
   A topic re-filed as a person has no way back yet (its record keeps what it was). The write is several

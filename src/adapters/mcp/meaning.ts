@@ -460,7 +460,7 @@ export function meaningRecall(ctx: MeaningContext, question: string, opts: { pag
     if (name === null) return null;
     return { id, name, ids: safe(() => store.memoriesNaming(id), [] as string[]).filter((m) => usable(m) !== null) };
   };
-  const cards = safe(() => c.schemas.subjectsIn(question), [] as string[])
+  const cards = safe(() => c.schemas.subjectsIn(question, { typed: true }), [] as string[])
     .map(cardOf)
     .filter((x): x is NamedCard => x !== null)
     .sort((a, b) => b.ids.length - a.ids.length || a.name.localeCompare(b.name));

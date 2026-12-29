@@ -53,7 +53,7 @@ async function call(tool: string, args: Record<string, unknown>): Promise<Record
   try {
     const s = new McpServer({ counterpart: c, session: "s-chat", scope: SCOPE, registryDir: dir, env: {} });
     const r = await s.call(tool, { session: "s-chat", ...args });
-    expect(r.isError).not.toBe(true);
+    if (r.isError === true) throw new Error(JSON.stringify(r.structuredContent));
     return r.structuredContent;
   } finally {
     c.close();
@@ -189,7 +189,8 @@ describe("the writer names a person beside a memory", () => {
     const refused = Object.fromEntries((said[PEOPLE_FIELD] as { name: string; refused?: string }[]).map((p) => [p.name, p.refused]));
     // The possessive is read as the name, so "Tove's" is "Tove" said twice.
     expect(refused["Tove"]).toBe("second-self-refused");
-    expect(refused["Tove Lindqvist"]).toBe("second-self-refused");
+    // A real person who shares the name is told why, truthfully.
+    expect(refused["Tove Lindqvist"]).toBe("near-the-owners-name");
     expect(refused["x"]).toBe("name-empty");
     expect(Object.values(refused)).toContain("name-is-secret");
     expect(cardNamed("Tove Lindqvist")).toBeNull();
@@ -217,6 +218,14 @@ describe("the writer names a person beside a memory", () => {
     expect(links(idOf(said))).toEqual([]);
   });
 
+  test("a removed card with a title is known whichever way the title is written", async () => {
+    await remember("I saw Dr. Larkspur about the knee.", ["Dr. Larkspur"]);
+    await remember("Then Dr. Larkspur rang with the results.");
+    const card = cardNamed("Dr. Larkspur");
+    using((c) => ownerRemoval(c.store, { targetId: card?.id as string, actor: "owner", reason: "no card", requestedAt: 0 }));
+    expect((await remember("A letter from the surgery.", ["Dr Larkspur"]))[PEOPLE_FIELD]).toEqual([{ name: "Dr Larkspur", refused: "removed-by-owner" }]);
+  });
+
   test("a word the store says everywhere is linked only where the writer names the person", async () => {
     const before: string[] = [];
     for (let i = 0; i < 14; i += 1) before.push(idOf(await remember(`The lock ${["opens", "closes", "floods", "drains"][i % 4] as string} when the keeper will allow it, round ${String(i)}.`)));
@@ -235,18 +244,54 @@ describe("the writer names a person beside a memory", () => {
     expect(using((c) => c.store.memoriesNaming(cardNamed("mossfinch")?.id as string).length)).toBe(12);
   });
 
-  test("a near name joins the card that holds it, either way round", async () => {
+  test("a handle's other form joins the card that holds it, either way round, and never re-files it", async () => {
     await remember("mossfinch wrote about the estuary.", ["mossfinch"]);
     const dotted = await remember("A post about fog on the water.", ["mossfinch.bsky.social"]);
     const card = cardNamed("mossfinch");
     expect(dotted[PEOPLE_FIELD]).toEqual([{ name: "mossfinch.bsky.social", joined: "mossfinch" }]);
     expect(links(idOf(dotted))).toEqual([{ subjectId: card?.id as string, via: "named" }]);
     expect(cardNamed("mossfinch.bsky.social")).toBeNull();
+    expect((await remember("The heron stood on the mudflat all afternoon.", ["@mossfinch"]))[PEOPLE_FIELD]).toBeUndefined();
+    expect((await remember("Somebody asked how deep the channel runs at neap tide.", ["u/mossfinch"]))[PEOPLE_FIELD]).toBeUndefined();
 
     await remember("A reply came overnight.", ["reedwarden.bsky.social"]);
     const bare = await remember("The same account, a week later.", ["reedwarden"]);
     expect(bare[PEOPLE_FIELD]).toEqual([{ name: "reedwarden", joined: "reedwarden.bsky.social" }]);
     expect(cardNamed("reedwarden")).toBeNull();
+    // A later label is not the handle.
+    for (const part of ["social", "bsky"]) {
+      const said = await remember(`Something about ${part} in general.`, [part]);
+      expect(said[PEOPLE_FIELD]).toEqual([{ name: part, refused: "collision-near", near: "reedwarden.bsky.social" }]);
+      expect(links(idOf(said))).toEqual([]);
+    }
+
+    // A join says nothing of what the card is: a topic that is a handle's other form stays a topic.
+    const topic = using((c) => {
+      const id = c.store.put({ type: "schema", kind: "entity", title: "saltwort.example", body: "saltwort.example", meta: { role: "entity", name: "saltwort.example", aliases: [] } });
+      c.store.setSubjectKind(id, "topic");
+      return id;
+    });
+    const joined = await remember("saltwort posted the tide tables.", ["saltwort"]);
+    expect(joined[PEOPLE_FIELD]).toEqual([{ name: "saltwort", joined: "saltwort.example" }]);
+    expect(using((c) => c.store.row(topic)?.subject_kind)).toBe("topic");
+  });
+
+  test("any other near name is refused with the near card's name, and nothing is joined or re-filed", async () => {
+    const labs = using((c) => {
+      const id = c.store.put({ type: "schema", kind: "entity", title: "Ember Labs", body: "Ember Labs", meta: { role: "entity", name: "Ember Labs", aliases: [] } });
+      c.store.setSubjectKind(id, "topic");
+      return id;
+    });
+    const short = await remember("Ember wrote about the reading group.", ["Ember"]);
+    expect(short[PEOPLE_FIELD]).toEqual([{ name: "Ember", refused: "collision-near", near: "Ember Labs" }]);
+    expect(using((c) => c.store.row(labs)?.subject_kind)).toBe("topic");
+    expect(linked(idOf(short), labs)).toBe(false);
+
+    await remember("Sorrel Okafor runs the ferry.", ["Sorrel Okafor"]);
+    expect((await remember("Sorrel was late today.", ["Sorrel"]))[PEOPLE_FIELD]).toEqual([{ name: "Sorrel", refused: "collision-near", near: "Sorrel Okafor" }]);
+    await remember("Hadley mended the winch.", ["Hadley"]);
+    expect((await remember("Hadley Voss signed the log.", ["Hadley Voss"]))[PEOPLE_FIELD]).toEqual([{ name: "Hadley Voss", refused: "collision-near", near: "Hadley" }]);
+    expect(cardNamed("Hadley Voss")).toBeNull();
   });
 
   test("names past the fifth are not taken and said; a memory already stored names nobody and says so", async () => {
@@ -272,6 +317,14 @@ describe("the writer names a person beside a memory", () => {
     expect(card?.exact).toBe(true);
     expect(using((c) => c.schemas.subjectsIn("what did ember say about the chapter", { typed: true }))).toEqual([card?.id as string]);
     expect(using((c) => c.schemas.subjectsIn("what did ember say about the chapter"))).toEqual([]);
+    // The look-back read the live memories only: one archived before the naming is not linked.
+    const gone = idOf(await remember("The old minutes arrived from Ember by post."));
+    using((c) => c.store.archive(gone, "test"));
+    await remember("Quillon keeps the eel traps below the weir.");
+    const old = idOf(await remember("The ledger says Quillon paid for the new rope in March."));
+    using((c) => c.store.archive(old, "test"));
+    await remember("Quillon wants the skiff back before the frost.", ["Quillon"]);
+    expect(linked(old, cardNamed("Quillon")?.id as string)).toBe(false);
   });
 
   test("with no field nothing is named: the night's tally is the only door, as before", async () => {

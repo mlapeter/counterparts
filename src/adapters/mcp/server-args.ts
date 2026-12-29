@@ -758,6 +758,7 @@ export function peopleEcho(deposit: DepositResult, sent: readonly string[] | und
       name: p.name,
       ...(!p.ok ? { refused: p.reason } : p.born ? { record: "new" } : p.refiled ? { record: "now a person" } : {}),
       ...(p.joined === undefined ? {} : { joined: p.joined }),
+      ...(p.near === undefined ? {} : { near: p.near }),
       // Born of a word the store says too often to be one person's: only a memory that names them here is theirs.
       ...(p.born && p.namedOnly === true ? { linked: "only where named here" } : {}),
     })),

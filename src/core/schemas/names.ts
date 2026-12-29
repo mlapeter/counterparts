@@ -377,9 +377,19 @@ export function tallyNames(texts: readonly TalliedText[], opts: TallyOptions): N
  * is written as given. A name given in lower case cannot be told from a word
  * this way: it reads as a name.
  */
+/**
+ * A name's longest word, lower case, without a title's full stop: the cheap
+ * look before `nameRegex`, which is slow over a whole store. A text without
+ * these letters cannot say the name, however a title before it is written
+ * ("Dr Lang" and "Dr. Lang" both hold "lang").
+ */
+export function longestWord(term: string): string {
+  return term.trim().toLowerCase().split(/\s+/u).reduce((a, b) => (b.length > a.length ? b : a)).replace(/\.$/u, "");
+}
+
 export function readsAsWord(texts: readonly Pick<TalliedText, "title" | "body">[], name: string, share: number): boolean {
   const anyCase = nameRegex(name, "iu");
-  const letters = name.toLowerCase();
+  const letters = longestWord(name);
   let holding = 0;
   let otherCase = 0;
   for (const t of texts) {
