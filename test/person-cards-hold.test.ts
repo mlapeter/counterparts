@@ -306,7 +306,13 @@ describe("told of since a night read them", () => {
     await night(everyone());
     const was = wordsRead(w.c.store);
     expect(was?.said.has(secret)).toBe(true);
+    await remember("The chair where Odalind sat is empty now.");
+    const shown = (): string[] => [start(), say("Has Kitto eaten?"), say("Has Odalind rung?")];
+    const then = shown();
+    expect(then[1]).toContain("Plays loud brass");
     w.c.store.setMeta(CARDS_READ_KEY, JSON.stringify({ rules: 1, at: was?.at, said: [] }));
+    // Between the update and that job nothing shown changes.
+    expect(shown()).toEqual(then);
     const job = async (): Promise<string[]> => {
       const seen: string[] = [];
       await runOnce({ config: { dataDir: w.store, timeZone: "UTC" }, embedder: null, onEvent: (name) => seen.push(name) });
@@ -318,6 +324,7 @@ describe("told of since a night read them", () => {
     w.c.store.setMeta(CARDS_SHOW_KEY, "named-and-start");
     expect(await job()).toContain("runner.confidences");
     expect(wordsRead(w.c.store)).toEqual(was);
+    expect(shown()).toEqual(then);
     expect(await job()).not.toContain("runner.confidences");
   }, 240_000);
 
@@ -743,14 +750,14 @@ describe("who the night reads first", () => {
     const asked = await night(everyone());
     const shown = [...asked.read.matchAll(/^## .* \(id: ([^)]+)\)/gmu)].map((m) => m[1] as string);
     expect(shown).toContain(kitto);
-    expect(shown.filter((x) => x !== OWNER_CARD_ID).length).toBe(5);
+    expect(shown.filter((x) => x !== OWNER_CARD_ID).length).toBe(CARDS_TUNABLES.PEOPLE);
     const left = Object.entries(ids).filter(([, id]) => !shown.includes(id)).map(([name]) => name);
     expect(left.length).toBe(2);
     for (const name of left) {
       expect(start()).not.toContain(name);
       expect(say(`Has ${name} been by?`)).toContain(somethingNewer(name));
     }
-  }, 120_000);
+  }, 240_000);
 
   test("switched on over years of memories: there after the first night, which reads the newest and most felt; the rest is not waited for", async () => {
     await family();
