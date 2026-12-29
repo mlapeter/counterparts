@@ -380,6 +380,7 @@ import {
   tagsEcho,
   readPeople,
   peopleEcho,
+  cardEcho,
   threadOf,
   holdsEcho,
   addressBlocked,
@@ -409,6 +410,7 @@ import type { NormalizeContext } from "./server-args.js";
 import * as sessionEndPart from "./server-session-end.js";
 import * as selfTools from "./server-self-tools.js";
 import { isCardFact } from "../../core/store/card-fact.js";
+import { placeTaken } from "../../core/dream/cards.js";
 
 // What moved to the server-*.ts parts, re-exported so every import of this file still resolves.
 export {
@@ -2480,6 +2482,7 @@ export class McpServer {
       ...factsEcho(deposit, facts),
       ...tagsEcho(deposit, tags),
       ...peopleEcho(deposit, people),
+      ...cardEcho(deposit),
       ...this.settledOf(answered, args["how"] !== undefined),
       ...threadOf(deposit),
       ...holdsEcho(this.counterpart.store, deposit),
@@ -2964,9 +2967,26 @@ export class McpServer {
         // From a reader host the core refuses any settle touching the counterpart's identity (option B).
         ...(this.readerHost() ? { readerHost: true } : {}),
       });
-      return this.settled({ ...out });
+      return this.settled({ ...out, ...this.cardAfterSettle(out) });
     } catch (err) {
       return { ok: false, reason: "threw", detail: String((err as Error).message ?? err) };
+    }
+  }
+
+  /**
+   * A settle over a fact on a person's card (changed or corrected): the memory that holds takes its place at once
+   * (`dream/cards.ts#placeTaken`), and the answer says so. Nothing when it was no card's fact. Never throws.
+   */
+  private cardAfterSettle(out: { readonly ok: boolean; readonly over?: string | null }): Record<string, unknown> {
+    try {
+      if (!out.ok || typeof out.over !== "string" || this.observer) return {};
+      const took = placeTaken(this.counterpart.store, out.over);
+      if (took === null) return {};
+      const person = took.name === null || took.name === undefined ? {} : { person: took.name };
+      if (!took.on) return { card: { onCard: false, ...person, off: out.over, note: `The fact it changed came off the card, and nothing took its place: ${took.why}.` } };
+      return { card: { onCard: true, ...person, memory: took.heir, replaced: out.over, note: "It took the place on the person's card of the fact it changed." } };
+    } catch {
+      return {};
     }
   }
 

@@ -675,12 +675,12 @@ describe("RES1e: every host's tool list unchanged", () => {
     r.model.push(() => ({ text: "Noted." }));
     await post(r, "/resident/reel/turn", { k, text: "A kept line." });
     assert.ok(toolNames(r.model.requests.at(-1)!).includes("forget_conversation"), "the diary's tools were built");
-    assert.equal(sha(toolDefinitions("claude-ai")), "ef5506c7daabda8a"); // #1201: `people` on remember and a session_end entry, nothing else (was 04220d4b9fe4f4c7)
-    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 31140); // #1201: +280 B, `people` on remember and a session_end entry (was 30860)
-    assert.equal(sha(toolDefinitions("claude-code")), "835d3d2ec79f9875"); // #1201: `people` on remember and a session_end entry, nothing else (was 3cd62607bfe3e910)
-    assert.equal(sha(toolDefinitions("claude-desktop")), "500d7fd65a3f9be7"); // #1201: `people` on remember and a session_end entry, nothing else (was 322e56038195ecc0)
-    assert.equal(sha(toolDefinitions("codex")), "835d3d2ec79f9875"); // #1201: `people` on remember and a session_end entry, nothing else (was 3cd62607bfe3e910)
-    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "29d4a093837fde8f"); // #1201: `people` on remember and a session_end entry, nothing else (was c4b7b4dcf2d3f41d)
+    assert.equal(sha(toolDefinitions("claude-ai")), "28c3b8c7bec80189"); // #1204: `people` says one name beside kind person is a fact for their card, nothing else (was ef5506c7daabda8a)
+    assert.equal(Buffer.byteLength(JSON.stringify(toolDefinitions("claude-ai"))), 31240); // #1204: +100 B, `people` says one name beside kind person is a fact for their card (was 31140)
+    assert.equal(sha(toolDefinitions("claude-code")), "b72d008965dbaa75"); // #1204: `people` says one name beside kind person is a fact for their card, nothing else (was 835d3d2ec79f9875)
+    assert.equal(sha(toolDefinitions("claude-desktop")), "feb1d5ce5978749b"); // #1204: `people` says one name beside kind person is a fact for their card, nothing else (was 500d7fd65a3f9be7)
+    assert.equal(sha(toolDefinitions("codex")), "b72d008965dbaa75"); // #1204: `people` says one name beside kind person is a fact for their card, nothing else (was 835d3d2ec79f9875)
+    assert.equal(sha([DEMO_OFFER_SAVE_TOOL, ...engineTools(DEMO_TOOLS)]), "e66f40138eff700b"); // #1204: `people` says one name beside kind person is a fact for their card, nothing else (was 29d4a093837fde8f)
     // /mcp's tool list for an account is served from the same definitions: unsigned, it answers 401 as ever.
     const mcp = await fetch(`${r.base}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
     assert.equal(mcp.status, 401);

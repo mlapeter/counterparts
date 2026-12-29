@@ -484,12 +484,14 @@ const TAGS_PROPERTY = {
 /**
  * 2026-12-29: the PEOPLE a `remember` or a `session_end` entry is about, by
  * name. The writer's word gives each a person's record at once
- * (`Schemas#namePerson`); the night's name tally is the backstop.
+ * (`Schemas#namePerson`); the night's name tally is the backstop. One name
+ * beside `kind: person` is a fact about that person, and goes on their card
+ * at once (`dream/cards.ts#sayOnCard`).
  */
 const PEOPLE_PROPERTY = {
   type: "array",
   items: { type: "string" },
-  description: "Real names or handles of people or AIs only: each gets a person record.",
+  description: "Real names or handles of people or AIs only: each gets a person record. One name with kind person: a fact for their card.",
 } as const;
 
 /** The claim `remember` and `session_end` share for the three fields (v12). */

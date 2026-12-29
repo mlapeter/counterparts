@@ -57,6 +57,8 @@ import type {
 import { GATE_DEPOSIT_EVENT, gateDepositRecord } from "./counterpart-events.js";
 import type { Counterpart } from "./counterpart.js";
 import { TUNABLES as SCHEMAS_TUNABLES } from "./schemas/index.js";
+import { placeTaken, sayOnCard } from "./dream/cards.js";
+import type { CardSaid } from "./dream/cards.js";
 
 /** A proposal without its `how`: its declaration links and settles nothing (`revision.ts`). */
 function withoutHow(p: Proposal): Proposal {
@@ -532,6 +534,8 @@ export async function deposit(
   // worker re-renders (`refreshWake`): no model call, ~0.45 s on the
   // owner's store, in the detached worker. A write-up keeps its own name.
   markWakeBehind(cp.store, source === "session-end" ? "write-up" : "memory");
+  // The night's own writes (a write-up, a child's note) are not this door's: the cards step is the night's.
+  const card = awake ? cardFor(cp, mint.id, proposal.kind, ctx.people, people, [revision?.targetId], retold?.over ?? null) : null;
   return {
     deposited: true,
     reason: "minted",
@@ -549,6 +553,7 @@ export async function deposit(
     ...(facts === null ? {} : { facts }),
     ...(tags === null ? {} : { tags }),
     ...(people === null ? {} : { people }),
+    ...(card === null ? {} : { card }),
     ...(about === null ? {} : { aboutCarried: { mark: about.about, from: about.from } }),
     ...(titled.carried === undefined ? {} : { titleCarried: titled.carried }),
     ...(titled.asked ? { titleAsked: true as const } : {}),
@@ -1973,6 +1978,40 @@ function namePeople(cp: Counterpart, names: readonly string[] | undefined, memor
     }
   }
   return out.length === 0 ? null : out;
+}
+
+/**
+ * A FACT FOR A PERSON'S CARD, WRITTEN IN A SESSION (2026-12-29, `dream/cards.ts`). Two ways onto a card, both
+ * after every settle of this write has landed:
+ *   - it settled over a fact a card lists (changed, corrected, or told again): it takes that fact's place;
+ *   - it was saved as `kind: person` with exactly one name in `people`: a fact about that person.
+ * A save with no `people`, or with several names, is what it always was. Fail-open: the memory has landed.
+ */
+function cardFor(cp: Counterpart, memoryId: string, kind: string, sent: readonly string[] | undefined, people: readonly DepositPerson[] | null, settled: readonly (string | null | undefined)[], retold: string | null): CardSaid | null {
+  if (cp.observer) return null;
+  try {
+    for (const old of [...settled, retold]) {
+      const took = old === null || old === undefined ? null : placeTaken(cp.store, old, old === retold);
+      if (took === null) continue;
+      const { heir: _heir, ...said } = took;
+      return said;
+    }
+    const names = new Set((sent ?? []).filter((x) => typeof x === "string" && x.trim().length > 0).map((x) => x.trim().toLowerCase()));
+    if (kind !== "person" || names.size !== 1 || people === null) return null;
+    const who = people[0];
+    if (who === undefined || !who.ok || who.id === null) {
+      const why =
+        who?.reason === "held-as-another-kind"
+          ? "that name is a place, a project or another kind of thing here, not a person"
+          : who?.reason === "second-self-refused" || who?.reason === "near-the-owners-name"
+            ? "that is the owner's name or your own, and their card is not written this way"
+            : `nobody's record took that name (${who?.reason ?? "unknown"})`;
+      return { on: false, person: null, name: who?.name ?? null, why };
+    }
+    return sayOnCard(cp.store, memoryId, who.id);
+  } catch (err) {
+    return { on: false, person: null, why: errCode(err) };
+  }
 }
 
 /**
