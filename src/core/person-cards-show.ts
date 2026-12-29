@@ -175,10 +175,19 @@ export function factLine(f: CardFact): string {
 
 /** A newer note: the day, and its opening words. */
 export const noteLine = (n: CardNote): string => `${n.date === null ? "" : `${n.date.slice(5)} `}"${clipTitle(flat(n.text), CARD_LIMITS.NOTE_BYTES)}"`;
-/** Does a text name somebody whom the owner hid or asked not to hear about? For a card that isn't theirs (`but`). */
-export function speaksOfOut(store: Store, heard: Heard, but?: string): (text: string) => boolean {
-  const out = [...new Set([...cardPeople(store), ...Object.keys(outOfSight(store))])].filter((id) => id !== but && heard.signs(id).out !== null).map((id) => nameWords(store.row(id)));
-  return (text) => out.some((names) => namesPerson(text, names));
+/**
+ * Does a text name somebody whom the owner hid or asked not to hear about? For a card that isn't theirs (`but`). Their
+ * names are looked for first: working out how somebody stands reads what was told of late, too much to do for every card.
+ */
+export function speaksOfOut(store: Store, heard: Heard): (text: string, but?: string) => boolean {
+  const people = new Map([...cardPeople(store), ...Object.keys(outOfSight(store))].map((id) => [id, nameWords(store.row(id))]));
+  const out = new Map<string, boolean>();
+  const isOut = (id: string): boolean => {
+    const known = out.get(id) ?? heard.signs(id).out !== null;
+    out.set(id, known);
+    return known;
+  };
+  return (text, but) => [...people].some(([id, names]) => id !== but && namesPerson(text, names) && isOut(id));
 }
 
 /** How a card names them: an AI is said to be one ("Quill, an AI friend"). */
@@ -313,6 +322,7 @@ export function namedCards(cp: Counterpart, input: NamedCardsInput): string {
     const picked: Picked[] = [];
     let had = false;
     const heard = new Heard(cp.store);
+    const speaks = speaksOfOut(cp.store, heard);
     for (const p of people) {
       if (picked.length >= CARD_LIMITS.NAMED_PEOPLE) break;
       const was = before.get(p.id);
@@ -321,10 +331,9 @@ export function namedCards(cp: Counterpart, input: NamedCardsInput): string {
       const card = readPersonCard(cp.store, p.id, { allow, heard });
       if (card === null) continue;
       const beside = flat(input.beside ?? "");
-      const speaks = speaksOfOut(cp.store, heard, p.id);
-      const facts = byFit(cp.store, card.facts.filter((f) => usable(f) && !speaks(f.text) && was?.facts.includes(f.id) !== true && !beside.includes(flat(f.text))), said, names).filter((x) => was === undefined || x.fits);
-      const memories = card.best.filter((m) => !beside.includes(m.id) && !speaks(m.title));
-      const notes = was !== undefined ? [] : card.notes.filter((n) => !speaks(n.text));
+      const facts = byFit(cp.store, card.facts.filter((f) => usable(f) && !speaks(f.text, p.id) && was?.facts.includes(f.id) !== true && !beside.includes(flat(f.text))), said, names).filter((x) => was === undefined || x.fits);
+      const memories = card.best.filter((m) => !beside.includes(m.id) && !speaks(m.title, p.id));
+      const notes = was !== undefined ? [] : card.notes.filter((n) => !speaks(n.text, p.id));
       const top = topLine(card.signs, ownerNamed(cp));
       if (facts.length + (was === undefined ? notes.length + memories.length + (top === null ? 0 : 1) : 0) === 0) continue;
       had = true;

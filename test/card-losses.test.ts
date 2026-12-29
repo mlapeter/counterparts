@@ -24,6 +24,7 @@ const DIED: readonly Row[] = [
       "Kitto died on Tuesday after the accident; the funeral is Friday at the chapel.", "Kitto died; his phone keeps ringing.", "Kitto passed away.", "Kitto has died.", "Kitto died while the build was running.",
       "I was fixing dead code when the hospital rang: Kitto had died.", "The day Kitto died the server was down.", "I killed the session because Kitto died.", "The build died and then I heard Kitto died.",
       "The app told me Kitto died.", "An email said Kitto died.", "My sweet Kitto died.", "Kitto suddenly died, and nobody could say why.",
+      "My friend Kitto died last night.", "My dad Kitto died last night.", "I heard that my dear friend Kitto has died.",
     ],
   ],
   [oda, ["Oda died on the ward."]],
@@ -41,7 +42,7 @@ const WAITS: readonly Row[] = [
   [anselm, ["Anselm told me about her brother. He died last spring.", "Anselm was in an accident. He died this morning."]],
   [after(kitto, "Kitto was hit by a van."), ["He died this morning."]],
   // Said another way, or not of them.
-  [kitto, ["Kitto is buried in work.", "Kitto was killed at chess again.", "Kitto drowned in paperwork.", "Kitto is dead.", "The late Kitto", "We scattered Kitto's ashes on the lake.", "The nurse who raised Kitto died.", "A friend of Kitto died.", "Kitto's dog died."]],
+  [kitto, ["Kitto is buried in work.", "Kitto was killed at chess again.", "Kitto drowned in paperwork.", "Kitto is dead.", "The late Kitto", "We scattered Kitto's ashes on the lake.", "The nurse who raised Kitto died.", "A friend of Kitto died.", "My friend and Kitto's nurse died.", "The son of my friend Kitto died.", "Kitto's dog died."]],
 ];
 
 const ENDED: readonly Row[] = [
@@ -66,7 +67,7 @@ const NOTHING: readonly Row[] = [
   // Not in the owner's words: a diary, a letter, somebody else's children.
   [kitto, ["Kitto and I read an old diary: my children died that winter.", "Kitto listened as the woman said their children died of fever.", "My son died, the letter began."]],
   // A death in the same memory, of somebody else, or only asked about.
-  [kitto, ["Kitto read us an old diary where the children died of fever.", "Kitto and I read a stranger's diary. \"My children are dead,\" she wrote.", "Kitto asked what happens when Signe has died.", "What happens to Kitto when I'm dead?", "What if Kitto died?"]],
+  [kitto, ["Kitto read us an old diary where the children died of fever.", "Kitto and I read a stranger's diary. \"My children are dead,\" she wrote.", "Kitto asked what happens when Signe has died.", "What happens to Kitto when I'm dead?", "What if Kitto died?", "I dreamt that my friend Kitto died."]],
   [after(kitto, "Kitto went out with Rurik."), ["He died this morning."]],
   [kitto, ["The boiler inspection passed. Kitto signed for it.", "Kitto's van passed its test, and the old one was scrapped.", "Kitto says the motion passed on Tuesday."]],
   [

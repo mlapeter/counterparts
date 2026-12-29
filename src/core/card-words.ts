@@ -42,7 +42,12 @@ export function markPerson(text: string, names: Iterable<string>): string {
   });
 }
 
-export const namesPerson = (text: string, names: Iterable<string>): boolean => markPerson(text, names).includes(P);
+export function namesPerson(text: string, names: Iterable<string>): boolean {
+  // A cheap first look: most texts name nobody asked about.
+  const low = plain(text).toLowerCase();
+  const own = [...names];
+  return own.some((n) => low.includes(plain(n).trim().toLowerCase())) && markPerson(text, own).includes(P);
+}
 
 /** Every way out, back or ending below has one of these: a cheap first look, so most memories are done with it. */
 const TURN =
@@ -223,6 +228,8 @@ export function saysEnded(text: string, names: Iterable<string>): boolean {
 
 /** Where a clause begins, so the name after it is who the verb is about: not "the nurse who raised Kitto died". */
 const CLAUSE = "(?:^[\"'(]*|[,;:(\\u2014-]\\s*|\\b(?:that|when|since|after|before|because|but|then|heard|said|says|me|ago|the (?:day|night|morning|evening|week|month|year)) )(?:(?:my|our|dear|poor|sweet|little) ){0,3}";
+/** "My friend Kitto died": the word for them, straight before the name. */
+const MY = `(?:(?<=\\b(?:my|our) (?:(?:dear|poor|sweet|little) )?)(?:${Object.values(KIN).join("|")}) )?`;
 const DIED = "(?: (?:\\p{L}+ly|has|had|just))* (?:died|passed away)\\b(?! (?:laughing|of (?:laughter|embarrassment|boredom)|down|out|off|on (?:me|us)|a little|a bit|inside|in the game|(?:his|her|their) \\p{L}+))";
 /** What a family member is called, one of each: "son", never "sons". */
 const FAMILY = new Set(["partner", "child", "parent", "sibling", "grandparent", "grandchild", "relative"]);
@@ -250,7 +257,7 @@ const NOT_SO = /\b(?:nearly|almost|could|might|may|would|thought|feared|afraid|w
 export function tellsOfEnding(text: string, whom: Whom): "died" | "ended" | null {
   // Somebody else's words in quotes are about somebody else.
   const said = plain(text).replace(/"[^"]*"|“[^”]*”/gu, '""');
-  const who = [P, ...(whom.called ?? [])].join("|");
+  const who = [`${MY}${P}`, ...(whom.called ?? [])].join("|");
   const died = new RegExp(`${CLAUSE}(?:${who})${DIED}`, "iu");
   if (
     sentences(markPerson(said, whom.names)).some((s) => {
