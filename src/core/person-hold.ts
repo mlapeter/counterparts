@@ -6,15 +6,13 @@
  * night has answered for?
  *
  *   - AT THE START they are left out whole, and other cards don't speak of them.
- *   - NAMED, the card comes with all that was told since, whole and dated. If
- *     one of it can't be shown, or it is too much, one line says the card may
- *     not be current, and nothing else, the same whatever the reason.
+ *   - NAMED, one line says there is something newer, and nothing of the card,
+ *     the same whatever was told (`newer`). No words are judged: half the ways
+ *     of saying "don't bring him up" got past every list.
  *
- * A CONFIDENCE HOLDS NO CARD THAT IS NAMED (Mike, 12-28): it is left out, and so is
- * any fact that would give it away; the rest of the card shows. The start waits
- * for a night to have answered for it (one told since the switch). Unless it may tell of a death or
- * a parting, or ask that they not be spoken of: by its words, or by a night's
- * answer (`lost`). The night is asked of each. "Unclear" holds: it may be one.
+ * A CONFIDENCE a night has answered for holds nobody, unless it answered `lost`
+ * or `unclear`: then the card is held, and named, a line says it may not be
+ * current. It is left out always, and so is any fact that would give it away.
  *
  * ONLY WHAT WAS TOLD SINCE THE SWITCH, and the day before it (`startFrom`), is
  * waited for, and of what is older each person's newest and most felt memories
@@ -169,6 +167,11 @@ export class Holds {
   /** The same, and the confidences a night is still to be asked of: what keeps them off the start. */
   toAnswer(id: string): News[] {
     return this.look(id, false, true);
+  }
+
+  /** WAS ANYTHING TOLD OF THEM THAT NO NIGHT HAS READ, whatever it says? What the start waits for, asked when they are named. */
+  newer(id: string): boolean {
+    return this.toAnswer(id).some((n) => n.said === null);
   }
 
   /** Can a night read this and write from it, for them? */

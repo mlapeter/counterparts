@@ -281,16 +281,11 @@ dreamer is the model (a background agent the session launches), outside this pro
   and at the start only once the owner has spoken of them.
   NEWS HOLDS THE CARD (decision 24, `person-hold.ts`; only while the switch is `named-and-start`). Someone with a
   memory no night has answered for, as it reads now, is left out of every start, and off other people's cards, there and when those are named.
-  Named, the card shows with all that was told since, whole and dated, under words that say it may change the card. When
-  one of it can't be shown, or it is over `NEWS_BYTES`, one line instead and nothing else, the same for every reason:
-  anything beside it for one reason only would tell which. The news passes what the card does: of an ex nothing from living together.
-  A CONFIDENCE HOLDS NO CARD THAT IS NAMED (Mike, 12-28): it is left out, with any fact that hints at it, and nothing says so; the rest of the card
-  shows. News that hints at one (`confidencesNow`, `confidedSince`) is the line. One told since the switch keeps them off the start until a night
-  has answered for it (`Holds.toAnswer`). One that may tell of a loss holds, by a wide list asked only of confidences (`mayTellOfLoss`), or when a night
-  answers `lost` or `unclear`. Of any other a night says `something` and takes off the facts it makes untrue (`noLonger`). It says whose words it is when not the owner's
-  (`whoseNews`, from `said_by`), or was only inferred, as a fact on the card does; what was told as talk is the line, as is illness, trouble or a judgement
-  of them on any word but the owner's or their own. With `cards.read` from older confidence rules (after an update) it is the line too, until the
-  job after a reply has read every memory again (`readWordsAgain`): once, never while somebody waits, and dated as the last night's look, so the next still sees what was told since.
+  Named, one line instead of the card and nothing else: there is something newer, look it up first (`somethingNewer`, `Holds.newer`), the same whatever was
+  told. NO WORDS ARE JUDGED: about half of everyday ways to say "don't bring them up" got past the lists. What a list does find (`quietPeople`) still shows nothing at all.
+  When a night answered `lost` or `unclear`, the other line, that the card may not be current (`notCurrent`). Of any other confidence a night says `nothing`, or `something`
+  and takes off the facts it makes untrue (`noLonger`). Never said: the confidence itself, nor a fact that hints at it.
+  KNOWN GAP: a request that names nobody ("please don't repeat that") covers a fact already on a card only when the note says nothing else (`holdAsk`).
   A memory corrected since is no news, what corrected it is. A night releases what it read by giving that person an entry; what it can't
   write from (a confidence that may be a loss, an unclear name, a long one) only by answering that it changes `nothing`. Whoever is
   held is asked about first, those with a place at the start before the rest, the owner beside the five; what holds them is read before anything older.
