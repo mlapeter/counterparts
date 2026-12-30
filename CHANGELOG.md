@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.4.17 — 2026-12-29
+
+A third small release for person cards, which are still an experiment and off unless you switch them on. Each night now reads a few people in full, the closest first, and writes their whole card in order of what matters most, and `counterparts dream --card "<name>"` does that for one person when you ask. With cards on, a night can start up to three more model runs, one for each person it reads in full. Nothing changes for anyone with cards off.
+
+**To update:** npm: `npm install -g counterparts@latest` (or `bun add -g counterparts@latest`). Plugin or sidebar: in Claude Code, `/plugin` → Marketplaces → counterparts → **Update marketplace**. Then quit every open Claude Code session, and the dashboard and Claude Desktop if you use them, and start them again. You don't need to run `counterparts connect`.
+
+No store-format change, and nothing you've saved is rewritten.
+
+**To go back:** `counterparts disconnect`, install 0.4.16, `counterparts connect`. 0.4.16 opens the same memory and keeps every fact on a card, and it keeps the order a full read wrote, though it shows a card by weight and not in that order. Its night and your counterpart go on adding to a card as before, and the order is there again when you update. One thing to know: undoing a full read's night from 0.4.16 puts the facts back as they were but leaves the card marked as read, so 0.4.17 doesn't read that person in full again until enough new has been said. `counterparts dream --card "<name>"` reads them when you ask.
+
+- **A person's card is now written from everything you've said about them.** With person cards on, each night
+  reads a few people in full, the closest first (you, then a partner, children, parents, siblings, other family,
+  friends, then whoever you talk about most): it skims every memory that names them, opens the ones that say who
+  they are, and writes the whole card in order of what matters most. The card is shown in that order. Someone is
+  read in full again once enough new has been said about them, and no sooner than a week later; in between, the nightly pass keeps adding, for five
+  people a night where it was twelve. `counterparts dream --card "<name>"` does one person now and prints what went
+  on and came off; `counterparts dream --undo-cards` takes it back.
+
 ## 0.4.16 — 2026-12-29
 
 Another small release for person cards, which are still an experiment and off unless you switch them on. A card now holds more and puts first what says most about the person, your counterpart can write a fact on a card while you talk, and the People page lists people and AIs apart. The README is also rewritten for someone reading it for the first time.
