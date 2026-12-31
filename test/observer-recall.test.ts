@@ -95,6 +95,9 @@ function moved(before: Map<string, string>, after: Map<string, string>): string[
   return [...names].filter((n) => before.get(n) !== after.get(n)).sort().map((n) => `${n}: ${before.get(n) ?? "(absent)"} -> ${after.get(n) ?? "(absent)"}`);
 }
 
+/** The nth id of a list this test filled. */
+const at = (ids: readonly string[], n: number): string => ids[n] as string;
+
 /** How many durable event rows the store holds. */
 function eventCount(dir: string): number {
   const db = new Database(join(dir, "counterparts.sqlite"), { readonly: true });
@@ -225,7 +228,7 @@ function observerCalls(w: World): Record<string, unknown>[] {
     INIT,
     tool(2, "recall", { question: "when does the Thursday ferry leave", mode: "facts" }),
     tool(3, "recall", { question: "how did the hedge go", mode: "meaning" }),
-    tool(4, "recall", { ids: [w.ids[0], w.ids[2]] }),
+    tool(4, "recall", { ids: [at(w.ids, 0), at(w.ids, 2)] }),
     tool(5, "recall", { handle: "The ferry timetable" }),
     tool(6, "recall", { handle: "Manual for the boiler" }),
     tool(7, "recall", { handle: "manual" }),
@@ -242,7 +245,7 @@ function expectObserverAnswers(w: World, a: Map<number, Record<string, unknown>>
   // A question, facts: the memory comes back in the answer, and the answer says what kind of read it was.
   expect(a.get(2)?.["path"]).toBe("question");
   expect(String(a.get(2)?.["answer"])).toContain("07:40");
-  expect(a.get(2)?.["ids"]).toContain(w.ids[1]);
+  expect(a.get(2)?.["ids"]).toContain(at(w.ids, 1));
   expect(a.get(2)?.["observerRead"]).toBe(OBSERVER_READ_NOTE);
   expect(a.get(2)?.["stoodDown"]).toBeUndefined();
   // A question, meaning: answered, not refused.
@@ -251,14 +254,14 @@ function expectObserverAnswers(w: World, a: Map<number, Record<string, unknown>>
   expect(a.get(3)?.["observerRead"]).toBe(OBSERVER_READ_NOTE);
   // Ids: both bodies.
   const byId = (a.get(4)?.["memories"] ?? []) as { id: string; excerpt: string }[];
-  expect(byId.map((m) => m.id).sort()).toEqual([w.ids[0], w.ids[2]].sort());
-  expect(byId.find((m) => m.id === w.ids[2])?.excerpt).toContain("juniper hedge");
+  expect(byId.map((m) => m.id).sort()).toEqual([at(w.ids, 0), at(w.ids, 2)].sort());
+  expect(byId.find((m) => m.id === at(w.ids, 2))?.excerpt).toContain("juniper hedge");
   expect(a.get(4)?.["observerRead"]).toBe(OBSERVER_READ_NOTE);
   // A title.
-  expect(((a.get(5)?.["memories"] ?? []) as { id: string }[]).map((m) => m.id)).toEqual([w.ids[1]]);
+  expect(((a.get(5)?.["memories"] ?? []) as { id: string }[]).map((m) => m.id)).toEqual([at(w.ids, 1)]);
   // A memory titled like the manual opens as a memory; the manual itself still lists its sections.
   const boiler = (a.get(6)?.["memories"] ?? []) as { id: string; excerpt: string }[];
-  expect(boiler.map((m) => m.id)).toEqual([w.ids[0]]);
+  expect(boiler.map((m) => m.id)).toEqual([at(w.ids, 0)]);
   expect(boiler[0]?.excerpt).toContain("brass lever");
   expect(a.get(7)?.["reason"]).toBe("manual");
   expect(Number(a.get(7)?.["sections"])).toBeGreaterThan(0);
@@ -288,7 +291,7 @@ describe("the real door: an observer folder's recall reads, and the store is as 
     expectObserverAnswers(w, a);
     // The session ends as it really would: its hooks, under the same stance,
     // handed a transcript that opened two memories by id and quoted them.
-    const transcript = transcriptOpening(w, [w.ids[0], w.ids[1]]);
+    const transcript = transcriptOpening(w, [at(w.ids, 0), at(w.ids, 1)]);
     hook(w, "Stop", "5e55-observer", { transcript_path: transcript, stop_hook_active: false }, w.observerConfig);
     hook(w, "SessionEnd", "5e55-observer", { transcript_path: transcript, reason: "other" }, w.observerConfig);
 
@@ -310,7 +313,7 @@ describe("the real door: an observer folder's recall reads, and the store is as 
       const names = (db.query("SELECT name, payload FROM events ORDER BY rowid").all() as { name: string; payload: string }[]).slice(eventsBefore);
       expect(names.filter((r) => r.name === "mcp.recall").length).toBe(4);
       const credit = names.find((r) => r.name === "recall.credit");
-      expect((JSON.parse(credit?.payload ?? "{}") as { expandedIds?: string[] }).expandedIds?.sort()).toEqual([w.ids[0], w.ids[1]].sort());
+      expect((JSON.parse(credit?.payload ?? "{}") as { expandedIds?: string[] }).expandedIds?.sort()).toEqual([at(w.ids, 0), at(w.ids, 1)].sort());
     } finally {
       db.close();
     }
@@ -326,7 +329,7 @@ describe("the real door: an observer folder's recall reads, and the store is as 
     hook(w, "SessionStart", "5e55-folder");
     const a = serve(w, observerCalls(w));
     expectObserverAnswers(w, a);
-    const transcript = transcriptOpening(w, [w.ids[0], w.ids[1]]);
+    const transcript = transcriptOpening(w, [at(w.ids, 0), at(w.ids, 1)]);
     hook(w, "Stop", "5e55-folder", { transcript_path: transcript, stop_hook_active: false });
     hook(w, "SessionEnd", "5e55-folder", { transcript_path: transcript, reason: "other" });
 
@@ -387,8 +390,8 @@ describe("in process: every handle an observer's recall has", () => {
         { question: "how did the hedge go", mode: "meaning" },
         { question: "what's still open" },
         { ids },
-        { ids: [ids[0]], part: 1 },
-        { handle: ids[1] },
+        { ids: [at(ids, 0)], part: 1 },
+        { handle: at(ids, 1) },
         { handle: "Manual for the boiler" },
         { handle: "manual" },
         { handle: "still open" },
@@ -411,7 +414,7 @@ describe("in process: every handle an observer's recall has", () => {
       }
       // What came back is the memory, not a shell of an answer.
       expect(String((await rpc(s, 100, "recall", { question: "when does the Thursday ferry leave" })).structuredContent["answer"])).toContain("07:40");
-      expect(((await rpc(s, 101, "recall", { handle: "Manual for the boiler" })).structuredContent["memories"] as { id: string }[])[0]?.id).toBe(ids[0]);
+      expect(((await rpc(s, 101, "recall", { handle: "Manual for the boiler" })).structuredContent["memories"] as { id: string }[])[0]?.id).toBe(at(ids, 0));
       expect(Number((await rpc(s, 102, "recall", { handle: "still open" })).structuredContent["total"])).toBeGreaterThan(0);
       expect(Number((await rpc(s, 103, "recall", { handle: "deleted" })).structuredContent["total"])).toBe(1);
       expect(Number((await rpc(s, 104, "recall", { handle: "handoffs" })).structuredContent["total"])).toBe(1);
@@ -473,7 +476,7 @@ describe("in process: every handle an observer's recall has", () => {
     const before = snapshot(dir);
     const s = openServer({ dir, session: SESSION, scope: SCOPE });
     try {
-      const body = (await rpc(s, 1, "recall", { ids: [ids[0]] })).structuredContent;
+      const body = (await rpc(s, 1, "recall", { ids: [at(ids, 0)] })).structuredContent;
       expect(body["observerRead"]).toBeUndefined();
       expect(s.events("mcp.observer.read")).toHaveLength(0);
     } finally {
