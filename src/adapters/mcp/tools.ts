@@ -871,7 +871,7 @@ const RECALL: ToolSpec = {
     {
       // 2026-12-31: it stood down whole until then, so a wake's footnotes named ids nothing opened.
       claim:
-        "Under observer stance it reads and leaves no trace, and the answer says so (`observerRead`): no count row, no quotable record, no handle resolution, nothing marked shown, so the session's end credits nothing. A session's own log (`transcripts`, `log:`) and `last exchange` stand down there and say so.",
+        "Under observer stance it reads and leaves no trace, and the answer says so (`observerRead`): the read itself records nothing (no count row, no quotable record, no handle resolution, nothing marked shown). A session's own log (`transcripts`, `log:`) and `last exchange` stand down there and say so.",
       mechanizedBy: "src/adapters/mcp/server.ts#observerRead, noteRecall, noteAsked, noteHandleResolution, noteIdResolutions, lookupsFromIndex, markSeen (each skips on `observer`) + src/adapters/mcp/server.ts#standDown",
     },
   ],

@@ -3582,8 +3582,8 @@ export class McpServer {
 
   /**
    * AN OBSERVER'S RECALL SAYS IT WAS ONE (2026-12-31): one field on every
-   * answer that ran, so the model does not expect an open or a quote to be
-   * credited, and one ring event (the path and reason, never an id or a word)
+   * answer that ran, saying the read recorded nothing (what the session's end
+   * does is the hooks', and not promised here), and one ring event (the path and reason, never an id or a word)
    * so an observer read is told from an ordinary one. A stand-down already
    * says so and is left as it is.
    */
@@ -4683,7 +4683,7 @@ export class McpServer {
    * seam is known to carry.
    */
   private noteHandleResolution(handle: unknown, result: DeliberateResult): boolean {
-    // An observer's open is credited nowhere, so it records no resolution: the
+    // An observer's read records nothing, a resolution included: the
     // line is a file beside the store, which no store seam would refuse.
     if (this.observer) return false;
     if (typeof handle !== "string" || handle.trim().length === 0) return false;

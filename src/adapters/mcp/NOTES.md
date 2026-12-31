@@ -3135,7 +3135,8 @@ sees (the test caught it being written under the store's bit too).
 - `markSeen`, `giveIds`: nothing counted as shown or given (process memory, and `giveIds`' meta key).
 - `lookupsFromIndex`: `noteLookups` marks what it counts, so it is not asked.
 - `noteDreamTouched`, `noteOpened`: were already guarded. `withinCeiling`: no oversize row.
-- The session's end credits nothing: the hooks stand down there, and there is no resolution or `asked` record to read.
+- So the read leaves the session's end no resolution and no `asked` record. What the ending pass does is the hooks':
+  where they are observers it stands down (below).
 
 The answer carries `observerRead` (one sentence), added in `dispatch` so every path has it. The ring gets
 `mcp.observer.read` with the path and reason. No durable row: the store's own bit refuses one at the seam, so the other
@@ -3161,13 +3162,16 @@ is a write and stands down. `still open`'s `check` line (look in the log first) 
   named by `COUNTERPARTS_CONFIG`) or the folder's setting. The test's first run had only the variable, and its hooks
   wrote the session, spans and a credit row as any session's do. So "the session's end credits nothing" holds where the
   hooks are observers too, which is the setup the folders use (LAUNCH-STATUS G42). In a folder with the variable alone
-  the ending pass runs as a writer and reads opened ids off the transcript, as it did before this change (recall
-  refused then, so there was nothing to read). Not changed here.
+  the ending pass runs as a writer and reads opened ids off the transcript. It did before this change as well: the
+  pass takes the ids from the recall call's INPUT (`claude-code/transcript.ts`, `expansionIdsOf(b["input"])`), not its
+  result, so a recall that stood down was credited the same (the reviewer of #1212 ran it on master). This change is no
+  worse per call. Not changed here; the hooks reading the variable is its own change.
 - **Held by a test, each shown to fail it when removed:** `noteRecall`, `noteAsked`, `noteHandleResolution`, the
   `last exchange` stand-down. The `transcripts` stand-down is asserted directly.
 - **Not held by a test, by reading only:** `giveIds` (needs a memory deleted without being named), `noteIdResolutions`
   (a superseded id), `lookupsFromIndex` (a dream's index open), the oversize row (an answer past the ceiling), and
-  `markSeen` (process memory, which no snapshot sees). `elsewhere`, `last dream` and `set down` ran on empty lists;
+  `markSeen` (process memory, which no snapshot sees), and `sinceNewestHere` behind `handoffs` (the store had nothing
+  after its one handoff). `elsewhere`, `last dream` and `set down` ran on empty lists;
   their paths were read and write nothing but what is guarded above.
 
 Tests: `test/observer-recall.test.ts`.

@@ -278,7 +278,7 @@ function expectObserverAnswers(w: World, a: Map<number, Record<string, unknown>>
 }
 
 describe("the real door: an observer folder's recall reads, and the store is as it was", () => {
-  test("the environment variable: answers come back, nothing moves, and the session's end credits nothing", () => {
+  test("the environment variable: answers come back, nothing moves, and the observer hooks' ending credits nothing", () => {
     const w = world();
     // The setup a folder really has: its hooks on an observer configuration, its server told by the variable.
     const observer = { COUNTERPARTS_OBSERVER: "1", COUNTERPARTS_CONFIG: w.observerConfig };
