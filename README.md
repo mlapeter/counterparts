@@ -18,7 +18,8 @@ npm install -g counterparts@latest
 counterparts
 ```
 
-Use claude.ai or ChatGPT? There's a hosted version with nothing to install: https://counterparts.ai
+Use claude.ai or ChatGPT? There's a hosted version with nothing to install (a separate
+memory, kept on our server): https://counterparts.ai
 
 - **It's yours.** One SQLite database under `~/.counterparts`. No account and no API keys.
   Read it, search it, export it or delete it.
@@ -201,8 +202,8 @@ removed. They're kept if you or your AI save them, and you can forget any memory
   its sha256 first. `COUNTERPARTS_BINARY_DOWNLOAD=off` forbids that.
 - **No telemetry, no analytics, no account.**
 
-Hosted Counterparts, for claude.ai, is a separate service that does keep your memory on
-our server. It is open as a free beta:
+Hosted Counterparts, for claude.ai and ChatGPT, is a separate service that does keep your
+memory on our server. It is open as a free beta:
 [app.counterparts.ai](https://app.counterparts.ai/login).
 
 ## Using it
