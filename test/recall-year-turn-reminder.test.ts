@@ -164,6 +164,45 @@ describe("a yearly reminder for December 31, read after the year turned", () => 
   });
 });
 
+describe("however it was saved, the two agree", () => {
+  const LEDGER = { title: "Orchard ledger", text: "Close the orchard ledger for the year and file the zqledger receipts.", eventDate: "2026-12-31", recurring: "yearly" };
+
+  for (const [name, more] of [["the tool's defaults (no remind, no status)", {}], ["a plain reminder", { remind: "plain" }]] as const) {
+    test(`${name}: overdue in both on Jan 1 and Jan 4, in neither on Jan 8`, async () => {
+      const a = adapter();
+      const s = new McpServer({ counterpart: a.counterpart, session: "sess_year_turn", scope: SCOPE });
+      await seed(a, s);
+      dayOf(a, "2026-12-12");
+      const id = await remember(s, { ...LEDGER, ...more });
+      dayOf(a, "2027-01-01");
+      expect(await comingUp(a)).toContain("1 day overdue");
+      expect(await dueSaid(s, "zqledger receipts", id)).toContain("due Thu 2026-12-31, every December 31, 1 day overdue, next Fri 2027-12-31");
+      dayOf(a, "2027-01-04");
+      expect(await comingUp(a)).toContain("4 days overdue");
+      expect(await dueSaid(s, "zqledger receipts", id)).toContain("4 days overdue, next Fri 2027-12-31");
+      dayOf(a, "2027-01-08");
+      expect(await comingUp(a)).not.toContain("overdue");
+      expect(await dueSaid(s, "zqledger receipts", id)).toContain("due Fri 2027-12-31, every December 31");
+    });
+  }
+
+  test("a yearly date saved a few days after it went by: the wake counts it overdue, and so does recall, to the same day", async () => {
+    const a = adapter();
+    const s = new McpServer({ counterpart: a.counterpart, session: "sess_year_turn", scope: SCOPE });
+    await seed(a, s);
+    dayOf(a, "2027-01-02");
+    const id = await remember(s, { title: "Press serviced", text: "The zqpress is serviced every year on December 29.", eventDate: "2026-12-29", recurring: "yearly" });
+    expect(await comingUp(a)).toContain("4 days overdue");
+    expect(await dueSaid(s, "zqpress serviced", id)).toContain("due Tue 2026-12-29, every December 29, 4 days overdue, next Wed 2027-12-29");
+    dayOf(a, "2027-01-05");
+    expect(await comingUp(a)).toContain("7 days overdue");
+    expect(await dueSaid(s, "zqpress serviced", id)).toContain("7 days overdue");
+    dayOf(a, "2027-01-06");
+    expect(await comingUp(a)).not.toContain("overdue");
+    expect(await dueSaid(s, "zqpress serviced", id)).toContain("due Wed 2027-12-29, every December 29");
+  });
+});
+
 describe("monthly and weekly repeats, across the year turn and at ordinary times", () => {
   test("a monthly reminder for the 28th: overdue in both for its week, then next month's; the same in June", async () => {
     const a = adapter();

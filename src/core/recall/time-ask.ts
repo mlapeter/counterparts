@@ -30,14 +30,14 @@
  *   - **years** (2026-12-31, lightly held): "last year" (the calendar year
  *     before this one), "this year" (the whole year; asked about the past,
  *     January 1 to today, as "this month" is: `yearAsked`), "next year", "in
- *     2026" / "during 2026" / "from 2026" / "back in 2025" / "the year 2026"
- *     / "my goals for 2027", a year that is the whole question ("2026"),
+ *     2026" / "during 2026" / "from 2026" / "back in 2025" / "the year
+ *     2026", a year that is the whole question ("2026"),
  *     "earlier this year", "later this year", and rolling from today "the
  *     past year", "in the last year", "the past two years", "the next year".
  *     EXACT, no stretch: New Year's Day is not last year. A bound word bounds
  *     one ("since last year", "before 2026"). A four-digit number is a year
  *     only after one of those words (`yearAsk` lists what is refused: a
- *     price, an amount, an id, "the 2026 budget"). And a month named from
+ *     price, an amount, an id, "the 2026 budget", "last year's taxes"). And a month named from
  *     today (`relativeMonth`): "last December" is the most recent December
  *     before the month we are in (asked in January 2027, December 2026; asked
  *     in December 2026, December 2025), "this March", "next March", "October
@@ -1272,6 +1272,11 @@ function onOrAfter(w: DayWindow, from: string): DayWindow | null {
   return isDay(moved.from) && isDay(moved.to) ? moved : null;
 }
 
+/** Not followed by a possessive: "last year's taxes", "2026's budget" and "last December's trip" name a thing. */
+const NOT_POSSESSIVE = "(?!['’]s\\b)";
+/** Not the last or next year OF something: "the last year of school", "my last year at the mill", "her next year". */
+const NOT_OF_SOMETHING = "(?<!\\b(?:the|my|his|her|their|our|your|its|a|that|whose|final|first)\\s)";
+
 /** The first and last day of a calendar year. */
 function yearDays(year: number): DayWindow {
   const y = String(year).padStart(4, "0");
@@ -1300,12 +1305,11 @@ const BARE_YEAR_FIRST = 1990;
 /**
  * The words that make a four-digit number a year when they stand right before
  * it: "in 2026", "during 2026", "throughout 2026", "from 2026", "back in
- * 2025", "the year 2026". A closed list. "For" is one only for a year from
- * last year on ("my goals for 2027"; "sold it for 2000" is a price), and a
- * word that bounds a date is one too (`BOUND_ALT`, but "up to", which counts).
+ * 2025", "the year 2026". A closed list. A word that bounds a date is one too
+ * (`BOUND_ALT`, but "up to", which counts). Not "for": "taxes for 2026" and
+ * "sold it for 2000" name a thing or a price.
  */
 const YEAR_LEAD = /\b(?:back\s+in|in|during|throughout|from|(?:the\s+)?year)\s+(?:the\s+year\s+)?$/i;
-const YEAR_LEAD_FOR = /\bfor\s+$/i;
 const YEAR_LEAD_BOUND = /\b(?:prior to|up until|as of|as at|through|thru|before|after|since|until|till|by)\s+(?:the\s+)?$/i;
 
 /**
@@ -1317,13 +1321,14 @@ const YEAR_LEAD_BOUND = /\b(?:prior to|up until|as of|as at|through|thru|before|
  * only inside that month, where "in December" is the one we are in. "This
  * March" is this calendar year's; "next March" the first March after the
  * month we are in. "October last year", "March of this year" and "June next
- * year" name the year outright. "may" asks a capital, as everywhere, and
- * "the last March" is the last of something else. Stretched as a month is.
+ * year" name the year outright. "may" asks a capital, as everywhere; "the
+ * last March" is the last of something else, and "last December's trip" names
+ * a thing. Stretched as a month is; one wholly still to come is exact.
  */
 function relativeMonth(text: string, today: string): TimeAsk | null {
   const [ty, tm] = today.split("-").map(Number) as [number, number];
-  const ofYear = new RegExp(`\\b(${MONTH_ALT})\\b\\.?,?\\s+(?:of\\s+)?(last|this|next)\\s+year\\b`, "i").exec(text);
-  const lead = new RegExp(`(?<!\\bthe\\s)\\b(last|this|next)\\s+(${MONTH_ALT})\\b(?!\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?\\b)`, "i").exec(text);
+  const ofYear = new RegExp(`\\b(${MONTH_ALT})\\b\\.?,?\\s+(?:of\\s+)?(last|this|next)\\s+year\\b${NOT_POSSESSIVE}`, "i").exec(text);
+  const lead = new RegExp(`${NOT_OF_SOMETHING}\\b(last|this|next)\\s+(${MONTH_ALT})\\b(?!\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?\\b)${NOT_POSSESSIVE}`, "i").exec(text);
   const m = ofYear !== null && (lead === null || ofYear.index <= lead.index) ? ofYear : lead;
   if (m === null) return null;
   const name = (m === ofYear ? m[1] : m[2]) as string;
@@ -1334,7 +1339,9 @@ function relativeMonth(text: string, today: string): TimeAsk | null {
     m === ofYear
       ? word === "last" ? ty - 1 : word === "next" ? ty + 1 : ty
       : word === "last" ? (month < tm ? ty : ty - 1) : word === "next" ? (month > tm ? ty : ty + 1) : ty;
-  return ask(m[0], partDays(year, month, undefined), FUZZY_STRETCH_DAYS, without(text, m[0]));
+  const days = partDays(year, month, undefined);
+  // A month wholly still to come is exact, as "next month" is: nothing is learned in it yet.
+  return ask(m[0], days, days.from > today ? 0 : FUZZY_STRETCH_DAYS, without(text, m[0]));
 }
 
 /**
@@ -1344,8 +1351,8 @@ function relativeMonth(text: string, today: string): TimeAsk | null {
  * (today to December 31); rolling, as "the past month" is, "the past year",
  * "in the last year", "the past two years" (back from today) and "the next
  * year", "the coming year" (ahead from today); and a year written out: "in
- * 2026", "during 2026", "from 2026", "back in 2025", "the year 2026", "my
- * goals for 2027", "since 2025", or the whole question ("2026"). EXACT: a
+ * 2026", "during 2026", "from 2026", "back in 2025", "the year 2026", "since
+ * 2025", or the whole question ("2026"). EXACT: a
  * year is a line people hold to, and a stretch would put New Year's Day in
  * "last year".
  *
@@ -1354,8 +1361,11 @@ function relativeMonth(text: string, today: string): TimeAsk | null {
  * (or alone), never a price ("$2026"), a number with a unit after it ("in
  * 2000 words", `QUANTITY_AFTER`), part of a longer number, id, date or time
  * ("#2026", "12/2026", "2026-27", "2026.1"), the start of a span of numbers
- * ("from 2000 to 3500"), or an amount after a word of quantity ("cut it by
- * 2000"). "The 2026 budget" opens no window: it names a thing.
+ * ("from 2000 to 3500"), an amount after a word of quantity ("cut it by
+ * 2000"), or a count of what follows ("in 2000 characters"). "The 2026
+ * budget", "2026's budget" and "last year's taxes" open no window: each names
+ * a thing, and what was said about it since is part of the answer. Nor does
+ * "the last year of school".
  */
 function yearAsk(text: string, today: string, whole = text): TimeAsk | null {
   const ty = Number(today.slice(0, 4));
@@ -1365,7 +1375,7 @@ function yearAsk(text: string, today: string, whole = text): TimeAsk | null {
     const n = Math.max(1, numberOf(pastYears[1] as string) ?? 2);
     return ask(pastYears[0], { from: monthsBack(today, 12 * n), to: today }, 0, without(text, pastYears[0]));
   }
-  const pastYear = /\b(?:in|over|within|during|for)\s+the\s+(?:past|last)\s+year\b(?!\s+of\b)|\b(?:the\s+)?past\s+year\b(?!\s+of\b)/i.exec(text);
+  const pastYear = /\b(?:(?:in|over|within|during|for)\s+)?the\s+(?:past|last)\s+year\b(?!\s+of\b)(?!['’]s\b)|\bpast\s+year\b(?!\s+of\b)(?!['’]s\b)/i.exec(text);
   if (pastYear !== null) return ask(pastYear[0], { from: monthsBack(today, 12), to: today }, 0, without(text, pastYear[0]));
   const comingYear = /\b(?:in|over|within|during|for)\s+the\s+(?:next|coming)\s+year\b(?!\s+of\b)|\bthe\s+(?:next|coming)\s+year\b(?!\s+of\b)/i.exec(text);
   if (comingYear !== null) return ask(comingYear[0], { from: today, to: monthsBack(today, -12) }, 0, without(text, comingYear[0]));
@@ -1375,9 +1385,11 @@ function yearAsk(text: string, today: string, whole = text): TimeAsk | null {
   const later = /\blater\s+this\s+year\b|\bthe\s+rest\s+of\s+(?:this|the)\s+year\b/i.exec(text);
   if (later !== null) return ask(later[0], { from: today, to: yearDays(ty).to }, 0, without(text, later[0]));
   // The calendar years.
-  if (/\blast year\b/i.test(text)) return ask("last year", yearDays(ty - 1), 0, without(text, "last year"));
-  if (/\bthis year\b/i.test(text)) return ask("this year", yearAsked(ty, whole, today), 0, without(text, "this year"));
-  if (/(?<!\bthe\s)\bnext year\b/i.test(text)) return ask("next year", yearDays(ty + 1), 0, without(text, "next year"));
+  // Not a possessive ("last year's taxes" names a thing, and what was said about it since is the answer), nor the
+  // last year of something ("my last year at the mill", "the last year of school").
+  if (new RegExp(`${NOT_OF_SOMETHING}\\blast year\\b${NOT_POSSESSIVE}`, "i").test(text)) return ask("last year", yearDays(ty - 1), 0, without(text, "last year"));
+  if (new RegExp(`\\bthis year\\b${NOT_POSSESSIVE}`, "i").test(text)) return ask("this year", yearAsked(ty, whole, today), 0, without(text, "this year"));
+  if (new RegExp(`${NOT_OF_SOMETHING}\\bnext year\\b${NOT_POSSESSIVE}`, "i").test(text)) return ask("next year", yearDays(ty + 1), 0, without(text, "next year"));
   // A year written out.
   const re = /\b((?:19|20)\d{2})\b(?![-/:.,]\d)/g;
   for (let m = re.exec(text); m !== null; m = re.exec(text)) {
@@ -1387,6 +1399,11 @@ function yearAsk(text: string, today: string, whole = text): TimeAsk | null {
     const after = text.slice(m.index + m[0].length);
     // Part of a price, an id, a longer number, a date or a time.
     if (/[$£€#\d.,/:_-]$/.test(before) || QUANTITY_AFTER.test(after)) continue;
+    // A possessive names a thing ("2026's budget"); a noun right after it counts something ("in 2000 characters",
+    // "from 2000 customers"). A year ends where the text does, before punctuation, or before a word that goes on
+    // with the question, as a range's year end does (`coarseRange`).
+    if (/^['’]s\b/i.test(after)) continue;
+    if (!/^\s*(?:$|[^\w\s])/.test(after) && !RANGE_GOES_ON.test(after)) continue;
     // The whole question is the year.
     if (/^\W*$/.test(before) && /^\W*$/.test(after)) {
       if (y < BARE_YEAR_FIRST) continue;
@@ -1405,7 +1422,7 @@ function yearAsk(text: string, today: string, whole = text): TimeAsk | null {
       const days = yearDays(y);
       return dated(text, m[0], days.from, days.to, 0, today);
     }
-    const lead = YEAR_LEAD.exec(before) ?? (y >= ty - 1 ? YEAR_LEAD_FOR.exec(before) : null);
+    const lead = YEAR_LEAD.exec(before);
     if (lead === null) continue;
     const found = `${lead[0]}${m[0]}`;
     return ask(found.replace(/\s+/g, " "), yearAsked(y, whole, today), 0, without(text, found));

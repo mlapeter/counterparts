@@ -2211,8 +2211,10 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     before.length === 0 &&
     window !== null &&
     ahead !== null &&
-    // A window that began before today ("in December", asked in it) may ask about the past: only when it holds nothing.
-    (planTime || matched === 0) &&
+    // A window that began before today ("in December", asked in it) may ask about the past: only when it holds nothing,
+    // or when the question is not about the past ("my goals this year", asked in January: most of what bears on them
+    // was told in December; 2026-12-31).
+    (planTime || matched === 0 || !PAST_ASK.test(question)) &&
     !onlyTime &&
     page === 1 &&
     outside > 0 &&

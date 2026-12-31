@@ -905,7 +905,8 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   none, the learned date (the line says which); weeks and months stretch two days each
   side, "N days ago" one, dates stay exact, and so does a year ("last year", "this year",
   "in 2026": 2026-12-31, `time-ask.ts`'s header; a stated year is the person's fence, as a
-  stated month is, with the count outside it and the best few from before it); matches outside are counted as distinct facts,
+  stated month is, with the count outside it and the best few from before it; a year that names a thing, "last
+  year's taxes", "the 2026 budget", opens none); matches outside are counted as distinct facts,
   after the same folds and without the weak tail. "Last Saturday" (any weekday; "this
   past Saturday" too) is the most recent one strictly before today — asked on a Saturday,
   a week back — and exact; "this Saturday" and "on Saturday" are not read, since either
@@ -1031,8 +1032,9 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
     outside count's weak bar, never a near-duplicate of a result, a repeat, or one with a reminder date on or after the
     window's first day (`beforeWindow`). A memory with no date is dated by the day it was told, so it is there too, never
     an unlabelled result. Never in `matched`; in `ids` when shown; page 1 only; not for a question that is only time. A
-    window that began before today and runs past it ("in December", asked in mid-December) shows it only when it holds
-    no match, and then `FACTS_FROM_BEFORE_SIZE` (3): it may ask about the past. On
+    window that began before today and runs past it ("in December", asked in mid-December; "my goals this year") shows
+    it when it holds no match, or when the question is not about the past (`PAST_ASK`; 2026-12-31), and then
+    `FACTS_FROM_BEFORE_SIZE` (3): it may ask about the past. On
     the result `fromBefore: { items, of, ahead: true }`; the recall event logs `time: "told-before"`, `matched` beside it.
     A match inside it is weak by the best score anywhere, not the window's own, so something else dated then never
     leads for want of a better one; what that drops is under "also due" when it is due then, else counted as weak.

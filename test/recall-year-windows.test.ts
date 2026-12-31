@@ -48,7 +48,6 @@ describe("the year readings, in three zones", () => {
         // Asked any other way it is the whole year, so a plan or a reminder later in it is inside.
         expect(read("my goals this year", clock)).toBe("2027-01-01..2027-12-31 s0 this year");
         expect(read("what's due in 2027", clock)).toBe("2027-01-01..2027-12-31 s0 in 2027");
-        expect(read("my goals for 2027", clock)).toBe("2027-01-01..2027-12-31 s0 for 2027");
         expect(read("what's planned next year", clock)).toBe("2028-01-01..2028-12-31 s0 next year");
         // The month named with "last": the December just gone, stretched as a month is, and the same one "in December" names.
         expect(read("what happened last December", clock)).toBe("2026-12-01..2026-12-31 s2 last December");
@@ -74,9 +73,10 @@ describe("the year readings, in three zones", () => {
       // The month we are in: "last July" is a year back, where "in July" is this one.
       expect(read("what happened last July", clock)).toBe("2026-07-01..2026-07-31 s2 last July");
       expect(read("what happened in July", clock)).toBe("2027-07-01..2027-07-31 s2 in July");
-      expect(read("what's on this December", clock)).toBe("2027-12-01..2027-12-31 s2 this December");
-      expect(read("what's on next March", clock)).toBe("2028-03-01..2028-03-31 s2 next March");
-      expect(read("what's on next September", clock)).toBe("2027-09-01..2027-09-30 s2 next September");
+      // A month wholly still to come is exact, as "next month" is.
+      expect(read("what's on this December", clock)).toBe("2027-12-01..2027-12-31 s0 this December");
+      expect(read("what's on next March", clock)).toBe("2028-03-01..2028-03-31 s0 next March");
+      expect(read("what's on next September", clock)).toBe("2027-09-01..2027-09-30 s0 next September");
     });
   }
 
@@ -98,6 +98,7 @@ describe("the rest of the year words", () => {
   test("rolling years run from today, not by the calendar", () => {
     expect(read("what changed in the last year", clock)).toBe("2026-01-04..2027-01-04 s0 in the last year");
     expect(read("what changed over the past year", clock)).toBe("2026-01-04..2027-01-04 s0 over the past year");
+    expect(read("what changed the last year", clock)).toBe("2026-01-04..2027-01-04 s0 the last year");
     expect(read("what changed in the past two years", clock)).toBe("2025-01-04..2027-01-04 s0 the past two years");
     expect(read("what is coming in the next year", clock)).toBe("2027-01-04..2028-01-04 s0 in the next year");
     expect(read("what did we do earlier this year", clock)).toBe("2027-01-01..2027-01-04 s0 earlier this year");
@@ -149,6 +150,19 @@ describe("the rest of the year words", () => {
       "invoice 12/2026",
       "may I ask about last may",
       "the last March of the band",
+      // A count of what follows, as a range's year end refuses it.
+      "write it in 2000 characters",
+      "we grew from 2000 customers",
+      // A thing a year names, not the year: what was said about it since is part of the answer.
+      "what do I owe on last year's taxes",
+      "this year's goals",
+      "2026's budget",
+      "last December's trip",
+      "the taxes for 2026",
+      "my goals for 2027",
+      // The last year of something.
+      "my last year at the mill",
+      "the last year of school",
     ]) {
       expect([q, read(q, clock)]).toEqual([q, "none"]);
     }
@@ -182,7 +196,7 @@ describe("through the doors, in January 2027", () => {
     clock = noon(at, ZONE).now;
     const text = String((await s.call("recall", { question, mode: "facts" })).structuredContent["answer"]);
     const lines = text.split("\n");
-    const cut = lines.findIndex((l) => /outside the window|not dated in the time asked|told before/.test(l));
+    const cut = lines.findIndex((l) => /outside the window|not dated in the time asked|not in the time asked|told before/.test(l));
     const main = cut < 0 ? lines : lines.slice(0, cut);
     return {
       text,
@@ -271,6 +285,22 @@ describe("through the doors, in January 2027", () => {
     expect(got.ids).not.toContain(m.november);
   });
 
+  test("\"my goals this year\", asked on Jan 4: what was told in December with no date follows, under its own label", async () => {
+    await seed();
+    const december = await told("2026-12-28", "A zqcellar goal: dig the root cellar out before the first frost.");
+    const january = await told("2027-01-02", "Measured the zqcellar wall for the new shelves.", { occurredOn: "2027-01-02", status: "done" });
+    const got = await ask("my zqcellar goals this year", "2027-01-04");
+    expect(got.time).toStartWith("time: this year → 01-01..12-31");
+    expect(got.ids).toEqual([january]);
+    // Not dropped: the December goal is shown after the year's own, labelled as told before it.
+    expect(got.before).toContain(december);
+    // Asked about the past, the year is a fence up to today, with the best few from before it.
+    const past = await ask("what did we decide about the zqcellar this year", "2027-01-04");
+    expect(past.time).toStartWith("time: this year → 01-01..01-04");
+    expect(past.ids).toEqual([january]);
+    expect(past.before).toContain(december);
+  });
+
   test("\"last December\": December 2026, stretched two days each side as a month is", async () => {
     const m = await seed();
     const got = await ask("what happened in the zqorchard last December", "2027-01-04");
@@ -281,14 +311,18 @@ describe("through the doors, in January 2027", () => {
     expect(got.ids).not.toContain(m.november);
   });
 
-  test("a year that holds no match for the topic keeps its fence, and says what lies outside it", async () => {
+  test("a year that holds no match for the topic is not a bare empty answer: the best from outside it follows, labelled", async () => {
     await seed();
     const only2027 = await told("2027-01-02", "Hung the zqlantern in the barn doorway.", { occurredOn: "2027-01-02", status: "done" });
     const got = await ask("where is the zqlantern last year", "2027-01-04");
     expect(got.time).toStartWith("time: last year → 2026-01-01..2026-12-31");
     expect(got.ids).toEqual([]);
     expect(got.time).toContain("1 more match outside it");
-    expect(got.text).not.toContain(`1. `);
+    // A stated year is the person's fence, as a stated month is, and an empty one hides nothing: the header counts
+    // what matched outside it, and the best of it follows under a label that says it is not from the time asked.
+    expect(got.text).toContain("Nothing matched inside the time asked.");
+    expect(got.text).toContain("nothing from the time asked; from after it instead (the best 1 of 1; not in the time asked):");
+    expect(got.before).toContain(only2027);
     // Asked without the year, it is there.
     expect((await ask("where is the zqlantern", "2027-01-04")).ids).toEqual([only2027]);
   });

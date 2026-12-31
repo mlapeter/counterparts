@@ -2712,17 +2712,26 @@ P1 follow-ups name "<month> last year" as not yet read). Now read (`yearAsk`, `r
   December" is the one we are in. So "last March" asked in June is this year's March, not last year's: some people
   mean the other, and "March last year" says it outright.
 - **A four-digit number is a year only after a word that makes it one** ("in", "during", "throughout", "from", "back
-  in", "the year", a bound word; "for" only from last year on, so "sold it for 2000" is a price), or as the whole
-  question. Never a price, a number with a unit, part of an id, a longer number or a date, the start of a span of
-  numbers, or "cut it by 2000". "The 2026 budget" opens no window: it names a thing, and a window would hide what was
-  said about that budget in 2025.
+  in", "the year", a bound word), or as the whole question. Never a price, a number with a unit, part of an id, a
+  longer number or a date, the start of a span of numbers, "cut it by 2000", or a count of what follows ("in 2000
+  characters": a year ends where the text does, before punctuation, or before a word that goes on with the question,
+  as a range's year end does).
+- **A year that names a thing opens no window**: "the 2026 budget", "2026's budget", "last year's taxes", "this
+  year's goals", "last December's trip", "taxes for 2026", "my goals for 2027". Asked on January 4, what was said
+  this month about last year's taxes is part of the answer, and an exact fence would hide it (nothing after a past
+  window is shown while it holds a match). Nor "the last year of school" or "my last year at the mill".
 - **Read after every narrower time**: "yesterday", "last week" or "December 2026" in the same question is the time.
-- **A stated year is the person's fence**, as a stated month is (review of #985): a year holding nothing for the
-  topic is not lifted. The header counts what matched outside it, and the best few from before it follow. The lift
-  (`FACTS_THIN_INSIDE`) stays for windows the system guessed.
+- **A stated year is the person's fence**, as a stated month is (review of #985): the lift (`FACTS_THIN_INSIDE`)
+  stays for windows the system guessed. It still hides nothing whole. A year with matches: the header counts what
+  matched outside it and the best three from before it follow. A year with none: "Nothing matched inside the time
+  asked", then the best few from before or after it under a label that says so (P4(ii)'s block, unchanged).
+- **"My goals this year", asked in January**: most of what bears on them was told in December. `mcp/facts.ts` showed
+  what was told before a window that began before today and reaches past it only when the window held nothing; now
+  also when the question is not about the past (`PAST_ASK`), whatever the window ("what's on in December", asked
+  mid-month, too).
 - **Not built:** "a year ago" and "N years ago" (around this day then, not a calendar year); "early last year", "the
   end of 2026"; a day with "last year" after it ("5 December last year" is still read by `yearFor`); "between last
-  year and this year"; "the summer of 2026". The benchmarks were not replayed: their questions that say "in 2023"
+  year and this year"; "the summer of 2026"; "for 2027" as a time. The benchmarks were not replayed: their questions that say "in 2023"
   now open a window where they opened none.
 
 Tests: `test/recall-year-windows.test.ts` (three zones at 2027-01-01, 01-04 and mid-year, one instant where the zones
