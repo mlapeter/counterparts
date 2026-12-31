@@ -854,7 +854,9 @@ export class ClaudeCodeAdapter extends Lifecycle {
       // here (the index file exists), where a person reads the reply, and only
       // when it fits under the same room rule as the update lines.
       const checkLog =
-        resumed || !watched || !transcriptIndexExists(this.counterpart.store.dir)
+        // Not under observer: recall's `transcripts` mode stands down there, and a
+        // wake may not name a door that will not open.
+        resumed || !watched || this.observer || !transcriptIndexExists(this.counterpart.store.dir)
           ? null
           : ((line: string): string | null => (fitsUnder([stale, urgent, meaning, update, held])(line) ? line : null))(CHECK_LOG_WAKE_LINE);
       const leadLines = [codeTab, stale, urgent, meaning, update, held, checkLog].filter((l): l is string => l !== null);

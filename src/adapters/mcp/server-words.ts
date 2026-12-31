@@ -393,6 +393,9 @@ export const RECALL_MODE_WORDS =
 /** The line on an answer whose question named no mode (`modeDefaulted`, #847). */
 export const RECALL_MODE_DEFAULTED = 'No mode given, so this is a facts search; mode "meaning" answers how something went or felt.';
 
+/** The line on every `recall` answer an observer session reads (`observerRead`, 2026-12-31). */
+export const OBSERVER_READ_NOTE = "This session is an observer: this was read, and the read recorded nothing.";
+
 /** At most this many still-dated memories are listed beside a close (2026-10-14). */
 export const STILL_DATED_SHOWN = 5;
 

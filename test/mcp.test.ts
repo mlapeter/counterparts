@@ -2002,7 +2002,7 @@ describe("`updates` is a field on `note`, not prose", () => {
 // ── observer ────────────────────────────────────────────────────────────────
 
 describe("observer stands down over the wire", () => {
-  test("every tool stands down and SAYS so, and nothing durable moves", async () => {
+  test("every tool that writes stands down and SAYS so, recall reads, and nothing durable moves", async () => {
     // An observer no longer mints an absent store (cli INTERFACE-GAPS §7).
     Store.open({ dir }).close();
     const s = server({ observer: true });
@@ -2010,7 +2010,6 @@ describe("observer stands down over the wire", () => {
 
     const calls: [string, Record<string, unknown>][] = [
       ["note", { text: "An instrument must not deposit this." }],
-      ["recall", { question: "anything at all", mode: "facts" }],
       ["status", {}],
       ["session_end", { session: SESSION, memories: [{ content: "Nor this." }] }],
       ["chapter", { session: SESSION, text: "Nor an instrument's own first-person reflection." }],
@@ -2022,10 +2021,20 @@ describe("observer stands down over the wire", () => {
       expect(body["stance"]).toBe("observer");
       expect(result.isError).toBe(true);
     }
+    // `recall` READS under observer (2026-12-31; `test/observer-recall.test.ts`
+    // holds every door and the whole data dir): answered, marked as an
+    // observer's read, and nothing written.
+    const read = await s.call("recall", { question: "anything at all", mode: "facts" });
+    expect(payload(read)["stoodDown"]).toBeUndefined();
+    expect(payload(read)["path"]).toBe("question");
+    expect(typeof payload(read)["observerRead"]).toBe("string");
+    expect(read.isError).toBeUndefined();
     expect(fingerprint(dir)).toBe(before);
     // A stood-down tool is DISTINGUISHABLE from a broken one (scar §2.4): the
-    // telemetry says which tool stood down, every time.
+    // telemetry says which tool stood down, every time. And an observer's
+    // read is told from an ordinary one.
     expect(s.events("mcp.observer.standdown").length).toBe(calls.length);
+    expect(s.events("mcp.observer.read").length).toBe(1);
   });
 
 });

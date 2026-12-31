@@ -73,7 +73,8 @@ load-bearing, and this adapter is designed on the assumption that it will be use
   wrong for an aggregation question. [v1] §9.1 G3.
 - **A census surface exists and includes what was removed** — counts and dates, never
   bodies or hashes. [v1] §9.1 G6, scar §2.20.
-- **Observer stands down over the wire.** [v1] test-triage `mcp.test.ts`, scar E7.
+- **Observer stands down over the wire.** [v1] test-triage `mcp.test.ts`, scar E7. Every
+  write; `recall` reads there without a trace since 2026-12-31 (§5 G5).
 
 ## 4. Drops / simplifies
 
@@ -258,8 +259,21 @@ actually wrote (chapter), the written self page or the version a write to it pro
    count is unchanged. What `recall` writes is bookkeeping: its durable count row, the
    handle-resolution line, and (2026-10-03) the `asked` gate records that let a QUOTE of
    an answer's words be credited at the boundary — the credit itself is the boundary's.
-5. **[M] Under observer, every tool stands down over the wire and says so** (scars E7,
-   §2.4).
+5. **[M] Under observer, every write stands down over the wire and says so** (scars E7,
+   §2.4), **and `recall` reads without a trace** (2026-12-31; observer-mode §3, "reads
+   normally" beside "strengthens nothing, deposits nothing"). A question (facts or meaning),
+   `ids`, a handle that is an id or an exact title, and the listing handles (`still open`,
+   `coming up`, `handoffs`, `elsewhere`, `last dream`, `set down`, `deleted`, `manual`)
+   answer as in any session, each with `observerRead` saying nothing was recorded. None of
+   guarantee 4's bookkeeping is written: no count row, no handle-resolution line, no `asked`
+   record or question cues, no seen set, no lookup mark, no dream marked recalled, no
+   oversize row. The server skips each itself, on its own `observer`, because a launch
+   directory's or Desktop's observer has a writable store. The only record is a ring event,
+   `mcp.observer.read` (path and reason, never an id or a word). Lexical only: an observer
+   opens no embedder. Still stood down there: `transcripts`, `log:` and `last exchange`
+   (the folder's own session words, not the memory an observer reads), `status`, `wake`,
+   and every tool that writes. Held by `test/observer-recall.test.ts`: the real stdio
+   server and hooks, the whole data dir compared before and after.
 6. **RETIRED 2026-10-21.** Confidential material was returned only in the owner's own
    session (§4 says why it was dropped). The reasons `handle-confidential-withheld` and
    `confidential-withheld` are no longer produced; old event rows keep them.
@@ -1229,7 +1243,8 @@ Working defaults, held lightly; the revisit (a few days of daily use) checks the
   boundary that withheld a night from a non-owner was retired 2026-10-21, §5 G6.)
   Nights share the by-id answer's room (`RECALL_ID_RESULT_CHARS`, weighed as `boundById`
   weighs): one past it waits by id in `waiting`, as a memory does. An unknown night id is
-  `handle-unknown`. Under observer recall stands down, as for a memory. Every dream in
+  `handle-unknown`. Under observer a night opens as a memory does (§5 G5), and the dream is
+  not marked recalled. Every dream in
   `nights` carries `label: "[dream]"` and `dreamed: "dreamed, not lived: …"` (D1,
   2026-10-27), and opening one notes it recalled (a `dream.recalled` event, so it keeps its
   reach — `dream/recalled.ts`); no memory is credited.
