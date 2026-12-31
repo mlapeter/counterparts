@@ -20,9 +20,11 @@ import {
   resumeTarget,
   scopesPath,
   setScope,
+  effectiveStance,
   stanceOfMode,
   writeScopes,
 } from "../scopes.js";
+import { OBSERVER_ENV } from "../stance-env.js";
 import type { ScopeMode, ScopeRegistry } from "../scopes.js";
 import { redactSecrets } from "../../core/encode/index.js";
 import { EXIT, openCounterpart } from "./commands-shared.js";
@@ -244,12 +246,20 @@ export function scopeCommand(
     }
     const verdict = lookupScope(read.registry, dir);
     io.out(`${dir} — ${verdict.mode === "unset" ? "unset" : verdict.mode}`);
+    // THE VARIABLE, SAID (2026-12-31): the hooks and the memory server read
+    // `COUNTERPARTS_OBSERVER` too, so with it set a session started from this
+    // shell is an observer whatever the registry says, short of `off`. `observer`
+    // here is that same reading (`run`'s `observerFromEnv`), not a second one.
+    // A value nobody could read was already named on stderr, and reads as set.
+    const byVariable = observer && effectiveStance(true, verdict.mode) === "observer";
+    const variableLine = `  Stance: observer, from ${OBSERVER_ENV} in this shell: a session started from it reads here and records nothing.`;
     if (verdict.entry === null) {
       io.out("  Nothing is set for it or for any parent, so it is on (the default).");
+      if (byVariable) io.out(variableLine);
       io.out(`  Registry: ${file}`);
       return EXIT.ok;
     }
-    io.out(`  Stance: ${stanceOfMode(verdict.mode)}.`);
+    io.out(byVariable && stanceOfMode(verdict.mode) !== "observer" ? `${variableLine} The registry says ${stanceOfMode(verdict.mode)}.` : `  Stance: ${stanceOfMode(verdict.mode)}.`);
     io.out(
       verdict.matched === dir
         ? `  Decided by its own entry, set ${verdict.entry.since}.`

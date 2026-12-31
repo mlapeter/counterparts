@@ -3546,4 +3546,13 @@ observer hook does not start it.
 Someone who exports the variable in their shell for every folder now gets observer hooks everywhere, which is what the
 variable says.
 
-Tests: `test/hooks-observer-env.test.ts` (the real hook and server processes, the whole data dir compared).
+Codex's entry reads the environment it was handed (`env`, not `process.env`: the review of #1214 ran it and the
+injected variable was ignored) and says an unreadable value on its `out.stderr`.
+
+`counterparts scope <dir>` says so: with the variable set in the console's shell, a folder that is on or unset reads
+"Stance: observer, from COUNTERPARTS_OBSERVER in this shell", by the same reading (`run`'s `observerFromEnv`). It can
+only speak for the shell it runs in: a variable set in a project's `.claude/settings.json` `env` block is not visible
+to it. `doctor` does not say it yet (a finding of its own, more than a few lines; left).
+
+Tests: `test/hooks-observer-env.test.ts` (the real hook and server processes, the whole data dir compared),
+`test/codex.test.ts` (the injected environment), `test/scopes.test.ts` (the console's line).
