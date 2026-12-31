@@ -667,7 +667,8 @@ export class Tenants {
       // NO PERSON CARDS ON HOSTED (2026-12-31), whatever a store's own settings say: a store that came with its
       // switches on (a raw store file taken by the move-in before staging left them behind) reads them as unset
       // here, so no start shows a card, a save for someone's card is an ordinary memory, and no night writes one.
-      // Nothing in the store is changed. Undo, when hosted has cards: drop this line and the one in `config`.
+      // Nothing in the store is changed. The dashboard and the readable download open their own read-only
+      // copy without this; neither reads a switch. Undo, when hosted has cards: drop this line and the one in `config`.
       personCards: "off",
       // Its wakes are the published bundle, which a write must not leave behind (`refresh.ts`).
       ...(budget === undefined ? { keepsWakeFresh: true } : {}),

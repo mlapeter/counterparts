@@ -26,7 +26,8 @@ import { openServer } from "../../src/adapters/mcp/index.js";
 import type { McpServer } from "../../src/adapters/mcp/index.js";
 import type { SpawnPlan } from "../../src/adapters/spawn.js";
 import { CARDS_SHOW_KEY, CARDS_WRITING_KEY, cardsWriting, isCardFact } from "../../src/core/person-card.js";
-import { cardsShow } from "../../src/core/person-cards-show.js";
+import { CARDS_NAMED_HEADER, cardsShow } from "../../src/core/person-cards-show.js";
+import { HOOKS_VERSION, HOOKS_WAKE_PATH } from "../src/hooks-door.js";
 import { openDb } from "../../src/core/store/db.js";
 import { localDate } from "../../src/core/time.js";
 import { tenantDir } from "../src/tenants.js";
@@ -57,7 +58,7 @@ afterEach(async () => {
 /** The words only a card has: each night's fact, less its full stop (a card's line at a start drops it). */
 const NIGHT_WORDS = [FACT_ORSOLYA, FACT_BENEDEK, FACT_RIDES].map((f) => f.slice(0, -1));
 /** Anything that reads as a card being shown or offered. */
-const CARD_WORDS = /People close by|person cards? (?:is|are) on|'s card\b|their card\b/i;
+const CARD_WORDS = new RegExp(`People close by|${CARDS_NAMED_HEADER}|person cards? (?:is|are) on|'s card\\b|their card\\b`, "i");
 
 /** Everything of person cards a store's file holds: the switches, the records, a night's bookkeeping, the facts' rows, the shown-card log. */
 function cardsIn(file: string): string {
@@ -124,7 +125,7 @@ test("a store that arrived with person cards on shows none on hosted, writes non
   assert.ok(open.start.includes("People close by, from memory") && open.start.includes(NIGHT_WORDS[0] as string), open.start);
   assert.deepEqual(open.card, { onCard: true, person: "Orsolya" });
 
-  const r: Rig = await rig(tmp.root, { moveIn: true });
+  const r: Rig = await rig(tmp.root, { moveIn: true, hooksDoor: true });
   closers.push(() => r.close());
   const me = await connect(r, { email: "owner@example.com", invite: r.app.accounts.createInvite().code });
   const personId = r.app.accounts.sessionPerson([...me.browser.jar].find(([k]) => k.startsWith("cp_session|"))?.[1].v ?? null)!;
@@ -157,6 +158,17 @@ test("a store that arrived with person cards on shows none on hosted, writes non
   assert.doesNotMatch(String(woke["wake"]), /People close by/);
   assert.ok(String(woke["wake"]).includes("Orsolya"), "what was remembered about her is still said");
   await call("wake");
+
+  // THE HOOKS DOOR'S START (the cloud plugin's; it takes no prompt, so nobody is ever "just named" on hosted).
+  const hooksKey = r.app.accounts.hooksKeys.issue(personId, "test");
+  assert.ok(hooksKey.ok);
+  for (const event of ["SessionStart", "UserPromptSubmit"]) {
+    const res = await fetch(`${r.origin}${HOOKS_WAKE_PATH}`, { method: "POST", headers: { "content-type": "application/json", ...bearer(hooksKey.key) }, body: JSON.stringify({ v: HOOKS_VERSION, event, budgetMs: 5000 }) });
+    const text = await res.text();
+    assert.equal(res.status, 200, text);
+    said.push(`hooks ${event}: ${text}`);
+  }
+  assert.ok(said.some((a) => a.startsWith("hooks ") && a.includes("Counterparts memory")), "the hooks door gave a start");
 
   // RECALL, by question in each mode: the memories are found, a night's fact is not.
   const questions = ["what is Orsolya's trade, is she a baker at the Quillfeather?", "who is the organ tuner by the harbour?", "how does Orsolya get about, by bicycle?", "Orsolya", "Benedek"];
@@ -199,7 +211,10 @@ test("a store that arrived with person cards on shows none on hosted, writes non
   for (const [view, body] of viewed) assert.doesNotMatch(body, CARD_WORDS, view);
   for (const view of ["meta", "overview", "activity", "mind"]) for (const words of NIGHT_WORDS) assert.ok(!(viewed.get(view) as string).includes(words), `${view}: ${words}`);
 
-  // BOTH DOWNLOADS. The readable one says nothing of cards; the other is the store's own file, as it arrived.
+  // BOTH DOWNLOADS. The readable one says nothing of cards; the other is the store's own file, with what arrived in it.
+  const whole = await me.browser.form("/account/export", { csrf: csrfOf(account) });
+  assert.equal(whole.status, 200);
+  assert.ok(Buffer.from(await whole.arrayBuffer()).length > 4096, "the store's file");
   const readable = await me.browser.form("/account/export-readable", { csrf: csrfOf(account) });
   assert.equal(readable.status, 200);
   const files = unzip(Buffer.from(await readable.arrayBuffer()));

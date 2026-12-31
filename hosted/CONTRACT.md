@@ -1219,10 +1219,13 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       links to them do; the answer counts the cards left behind and the page says so, with how many fewer
       memories it counts than the computer did (the computer counted each such fact). A memory that corrected
       one of those facts comes as a memory of its own, without its pointer at the fact (`meta.updates`).
-      **And a store that already has them shows none** (2026-12-31): every store is opened with
-      `personCards: "off"` (`tenants.ts`, and the worker's `config.json`), so its two switches read as unset
-      here whatever it holds (`StoreOptions.personCards`): no card at a chat's start, a save for someone's card
-      is an ordinary memory and says so, no night writes one. Nothing in the store is changed or removed. A
+      **And a store that already has them shows none** (2026-12-31): a store's server (`tenants.ts`: `/mcp`,
+      the hooks door) and its worker (`config.json`) open it with `personCards: "off"`, so its two switches
+      read as unset there whatever it holds (`StoreOptions.personCards`): no card at a chat's start, a save for
+      someone's card is an ordinary memory and says so, no night writes one. The dashboard's views and the
+      readable download open a read-only copy without it and read neither switch (the people and subjects
+      views are not served here). Nothing in the store is changed or removed; undoing a night that wrote
+      cards on the computer still takes that night's card writes back, as any undo does. A
       fact a night wrote, still in such a store, is a row that opens by its id and is listed on the dashboard
       and in the readable download, as before; a delete of the memory it was written from takes it too
       (`test/cards-off.test.ts`, `test/cards-delete-hold.test.ts`).
