@@ -5607,6 +5607,15 @@ capture); spans' own observer-set-later and wandered-into-an-off-subfolder cases
 - It is written by the memory server, the one place that knows the app's name, at the end of the call, from the core's
   own events, so every road to a write is covered. The `counterparts` command leaves none.
 
+### Decided by the hosted leftovers builder, 2026-12-23, lightly held (undoing a night without its id)
+
+- The `undo` phase needed the dream's id from its first version (#450); the PR, the contract and the notes give no
+  reason. The id did keep two things safe: which night was meant, and a repeated call. There is no redo, so both are
+  kept by never guessing: with no id it is the last finished night or none, never the one before it, however long ago
+  that last one was undone, and none while a night is running or a newer one stopped half-way with changes standing. The answer names the other night, by date and id.
+- A delete counts when this conversation was shown the memory, or for 15 minutes in any conversation, because what a
+  conversation was shown is lost when the server restarts.
+
 ### Also noted
 
 - **A read-without-crediting mode for audits.** A way to read memories (a review, a rules
