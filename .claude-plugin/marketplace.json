@@ -4,7 +4,7 @@
     "name": "Mike LaPeter",
     "url": "https://counterparts.ai"
   },
-  "description": "Counterparts: local-first memory for Claude Code.",
+  "description": "Counterparts: a memory Claude keeps across sessions, on your own computer.",
   "plugins": [
     {
       "name": "counterparts",
@@ -13,7 +13,7 @@
         "url": "https://github.com/counterparts-ai/counterparts-plugin.git",
         "ref": "v0.4.17"
       },
-      "description": "Memory that turns Claude into a counterpart. Local-first; everything stays on your computer.",
+      "description": "A memory Claude keeps across sessions, so the next one picks up where you left off. Claude writes it. Everything stays on your computer.",
       "category": "memory"
     },
     {

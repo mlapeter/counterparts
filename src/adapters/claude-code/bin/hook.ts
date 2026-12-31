@@ -83,6 +83,7 @@ import {
   twiceNoticePath,
 } from "../../plugin.js";
 import { claimDelivery, deliveryClaimKey, finishClaim, firesOnce } from "../claim.js";
+import { OBSERVER_ENV, observerFromEnv, unreadableStanceLine } from "../../stance-env.js";
 
 /**
  * The host's own spellings of the two events that carry a notice — one
@@ -962,8 +963,17 @@ async function runHook(
   // by folding the registry's `observer` into the config the adapter opens on).
   // It only ever adds restriction, which is why the three private directories
   // running on an observer CONFIG are untouched by any of this.
+  //
+  // AND THE VARIABLE (2026-12-31). `COUNTERPARTS_OBSERVER` stood the MCP
+  // server and the console down and this entry point never read it, so a folder
+  // that set only the variable had a server that wrote nothing beside hooks
+  // that captured, credited and started the worker. Read as those two read it
+  // (`stance-env.ts`): on, or a value nobody can read, is observer. It only
+  // ever adds restriction, like the registry.
+  const fromEnv = observerFromEnv(process.env);
+  if (fromEnv.malformed !== null) process.stderr.write(`${unreadableStanceLine(OBSERVER_ENV, fromEnv.malformed, "standing down to observer stance")}\n`);
   const config: AdapterConfig =
-    verdict.mode === "observer" ? { ...loaded, observer: true } : loaded;
+    verdict.mode === "observer" || fromEnv.on ? { ...loaded, observer: true } : loaded;
   // THE PROCESS LOG (`adapters/log/`) is opened once the store has, below: a
   // store this build refuses gets no lines (its stand-down marker, stderr and
   // `systemMessage` say so), and every line lands where SessionStart prunes.

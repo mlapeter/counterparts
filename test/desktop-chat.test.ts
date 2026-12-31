@@ -742,8 +742,16 @@ describe("the place: `claude-desktop:` is a name, not a directory", () => {
     expect(s.observer).toBe(true);
     expect(payload(await s.call("remember", { session, text: "An observer writes nothing." }))["stoodDown"]).toBe(true);
     expect(payload(await s.call("wake", {}))["stoodDown"]).toBe(true);
+    // Its recall reads there (2026-12-31), with no row behind it: the store is a writer's, so the server skips it.
+    const rows = s.counterpart.store.eventLog({ limit: 100_000 }).length;
+    const read = payload(await s.call("recall", { session, question: "anything an observer may ask" }));
+    expect(read["stoodDown"]).toBeUndefined();
+    expect(read["path"]).toBe("question");
+    expect(typeof read["observerRead"]).toBe("string");
+    expect(s.counterpart.store.eventLog({ limit: 100_000 }).length).toBe(rows);
     expect(payload(await s.call("scope", { mode: "on" }))["set"]).toBe(true);
     expect(s.observer).toBe(false);
+    expect(payload(await s.call("recall", { session, question: "anything an observer may ask" }))["observerRead"]).toBeUndefined();
     expect(payload(await s.call("remember", { session, text: "Back on: this note lands in Desktop's place." }))["stored"]).toBe(true);
   });
 

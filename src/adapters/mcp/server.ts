@@ -43,9 +43,10 @@
  *      doors — because, measured, the Code tab's counterparts tools ARE this
  *      server's (`claudeCodeSessionNamed`).
  *   2. **Stand-down over the wire** (§5 G5, scar E7/§2.4). Under observer every
- *      tool returns a result that SAYS it stood down, plus telemetry. A silent
- *      no-op would be indistinguishable from a broken server, which is the
- *      exact failure §2.4 records.
+ *      tool that writes returns a result that SAYS it stood down, plus
+ *      telemetry. A silent no-op would be indistinguishable from a broken
+ *      server, which is the exact failure §2.4 records. `recall` reads there
+ *      and leaves no trace (2026-12-31), and says that too (`observerRead`).
  *   3. **No yours/guest split** (removed 2026-10-21, Mike: "for 1, i agree,
  *      lets remove it"). Every session the server serves — a Claude Code
  *      session, a Desktop chat, the night run — is answered the same way;
@@ -346,6 +347,7 @@ import {
   cacheAheadRefusal,
   uninstallRouteWords,
   memoryHomeWords,
+  OBSERVER_READ_NOTE,
   RECALL_MODE_DEFAULTED,
   RECALL_MODE_WORDS,
   STILL_DATED_HINT,
@@ -1388,7 +1390,7 @@ export class McpServer {
       case "remember":
         return this.rememberTool(args);
       case "recall":
-        return this.withHeldNotice(this.noteOpened(await this.recallTool(args)));
+        return this.withHeldNotice(this.observerRead(this.noteOpened(await this.recallTool(args))));
       case "status":
         return this.statusTool();
       case "session_end":
@@ -2641,6 +2643,8 @@ export class McpServer {
   }
 
   private giveIds(named: readonly string[], unnamed: readonly string[]): void {
+    // An observer's read gives nothing: no delete or undo follows it there.
+    if (this.observer) return;
     const key = this.seenKey();
     const had = this.givenHere();
     for (const x of named) if (!had.has(x)) had.set(x, false);
@@ -2659,7 +2663,8 @@ export class McpServer {
 
   /** Remember that the calling session was shown these memories. */
   private markSeen(ids: readonly string[], key?: string): void {
-    if (ids.length === 0) return;
+    // Nor under observer: what it read is not "shown" to any later write.
+    if (ids.length === 0 || this.observer) return;
     key ??= this.seenKey();
     const set = this.seenBySession.get(key) ?? new Set<string>();
     for (const id of ids) set.add(id);
@@ -3661,6 +3666,25 @@ export class McpServer {
     return out;
   }
 
+  /**
+   * AN OBSERVER'S RECALL SAYS IT WAS ONE (2026-12-31): one field on every
+   * answer that ran, saying the read recorded nothing (what the session's end
+   * does is the hooks', and not promised here), and one ring event (the path and reason, never an id or a word)
+   * so an observer read is told from an ordinary one. A stand-down already
+   * says so and is left as it is.
+   */
+  private observerRead(out: ToolResult): ToolResult {
+    if (!this.observer) return out;
+    const body = out.structuredContent;
+    if (body["stoodDown"] === true) return out;
+    this.emit("mcp.observer.read", undefined, {
+      tool: "recall",
+      path: typeof body["path"] === "string" ? body["path"] : null,
+      reason: typeof body["reason"] === "string" ? body["reason"] : null,
+    });
+    return this.result({ ...body, observerRead: OBSERVER_READ_NOTE }, out.isError === true);
+  }
+
   private nightReading(): boolean {
     if (this.nightRun()) return true;
     const session = this.session;
@@ -3676,17 +3700,26 @@ export class McpServer {
   }
 
   private async recallTool(sent: Record<string, unknown>): Promise<ToolResult> {
-    // THE MANUAL (H1, 2026-11-03): before the stand-down, because it reads no
-    // memory, and an observer folder is where "how do I turn this back on?" is asked.
+    // THE MANUAL (H1, 2026-11-03): first, because it reads no memory, and an
+    // observer folder is where "how do I turn this back on?" is asked.
     // Every other handle is one exact name; "manual <words>" is a family, so a
     // memory titled "Manual for the boiler" would lose its exact-title door.
     // Words that name no section go the ordinary way first, and come back as
     // the manual's unknown section only when no memory has that title (review
-    // of #730). Under observer the manual answers, since recall stands down.
+    // of #730). The same under observer (2026-12-31): recall reads there now,
+    // so a memory titled like the manual opens by its title there too.
     const manualAlone = sent["question"] === undefined && sent["query"] === undefined && sent["ids"] === undefined;
     const manual = manualAlone ? manualAsk(sent["handle"]) : null;
-    if (manual !== null && (manual.kind === "index" || this.observer || this.manualNames(manual.asked))) return this.manualTool(manual);
-    if (this.observer) return this.standDown("recall");
+    if (manual !== null && (manual.kind === "index" || this.manualNames(manual.asked))) return this.manualTool(manual);
+    // UNDER OBSERVER RECALL READS AND LEAVES NO TRACE (2026-12-31; observer-mode
+    // §3 "Reads normally", CONTRACT §5 G5). Until then the whole tool stood
+    // down, so a wake's footnotes named ids nothing would open. Every write on
+    // the way is skipped where it is made (`noteRecall`, `noteAsked`,
+    // `markSeen`, `noteHandleResolution`, `noteIdResolutions`,
+    // `lookupsFromIndex`, `giveIds`, `noteOpened`, `noteDreamTouched`,
+    // `withinCeiling`'s row), by `this.observer`: a launch-directory or Desktop
+    // observer has a writable store, so the store's own seam is not the guard.
+    // The session logs and `last exchange` still stand down, just below.
     // `query` IS `question` (2026-10-14, lightly held): the model sent `query`
     // about twice a day and was refused `no-argument`. Read at the root rather
     // than refused; `question` wins when both are sent.
@@ -3701,11 +3734,14 @@ export class McpServer {
     // its two handles, before any other handle or mode is read.
     // Only where it is offered: anywhere else these calls answer exactly as
     // before (a memory titled "transcripts" opens by its handle; the mode is unknown).
-    const logAsk = this.transcriptsOffered() ? transcriptsAsk(args) : null;
-    if (logAsk !== null) return this.transcriptsTool(args, logAsk);
+    // Under observer it stands down where it would have been offered: the
+    // folder's session logs are not the memory an observer reads.
+    const logAsk = this.transcriptsWired() ? transcriptsAsk(args) : null;
+    if (logAsk !== null) return this.observer ? this.standDown("recall") : this.transcriptsTool(args, logAsk);
     // THE LAST EXCHANGE (2026-10-11): a read of this directory's span buffer.
-    // It stands down under observer like the rest of recall (G5, review of #392).
+    // It stands down under observer (G5, review of #392), as the session logs do.
     if (typeof handle === "string" && handle.trim().toLowerCase() === LAST_EXCHANGE_HANDLE && args["question"] === undefined && args["ids"] === undefined) {
+      if (this.observer) return this.standDown("recall");
       return this.lastExchangeTool();
     }
     // THIS FOLDER'S HANDOFFS (WK1, 2026-10-30): the door the wake's line counts
@@ -3877,7 +3913,12 @@ export class McpServer {
    * `initialize`), and never under observer.
    */
   private transcriptsOffered(): boolean {
-    return this.transcripts !== null && (this.host === DEFAULT_HOST || this.host === LOCAL_APP_HOST) && !this.observer;
+    return this.transcriptsWired() && !this.observer;
+  }
+
+  /** `transcriptsOffered` but for the stance: where an observer's ask for the log stands down, not reads a title. */
+  private transcriptsWired(): boolean {
+    return this.transcripts !== null && (this.host === DEFAULT_HOST || this.host === LOCAL_APP_HOST);
   }
 
   /**
@@ -3917,7 +3958,7 @@ export class McpServer {
    * points at, from the same reader (`Counterpart#lastExchange`). Read at the
    * call and never stored: no memory, no credit, no seen set, no durable row
    * — a ring event only. Never another directory's: the buffer it reads is
-   * this one's. Never reached under observer (recall stands down, G5). Any
+   * this one's. Never reached under observer (it stands down, G5). Any
    * session in the folder reads it (owner-only until 2026-10-21, when the
    * yours/guest split was removed).
    */
@@ -3977,7 +4018,7 @@ export class McpServer {
    * Reads only, like `last exchange`: no recall row, no credit, no seen set,
    * no quotable record — a ring event alone. Being listed is not a touch
    * (`self/identity.ts#openCarry`), so asking cannot keep a thread carried.
-   * Never reached under observer (G5): recall stands down first.
+   * Under observer it reads the same (G5): there is nothing here to skip.
    */
   /**
    * THE NEWEST NIGHT, WHOLE (2026-10-26, OL1b item 3): its dream — title,
@@ -4607,7 +4648,8 @@ export class McpServer {
    * Never throws.
    */
   private noteAsked(ids: readonly string[], key?: string, question?: string): void {
-    if (ids.length === 0) return;
+    // Not under observer, whose store may be writable (a launch directory's, Desktop's).
+    if (ids.length === 0 || this.observer) return;
     const session = key ?? this.seenKey();
     if (session === UNBOUND_SESSION) return;
     this.telemetry(() => {
@@ -4653,6 +4695,9 @@ export class McpServer {
     session: string,
     fromIndex: Partial<Record<FitMechanism, number>> = {},
   ): void {
+    // An observer's read leaves no row, whichever way it is an observer: the
+    // store's own bit refuses it at the seam, a launch directory's does not.
+    if (this.observer) return;
     const byAddress = row.path === "handle";
     const shown = row.shown ?? 0;
     const listed = row.tail === undefined ? null : boundedIds(row.tail);
@@ -4758,6 +4803,9 @@ export class McpServer {
    * seam is known to carry.
    */
   private noteHandleResolution(handle: unknown, result: DeliberateResult): boolean {
+    // An observer's read records nothing, a resolution included: the
+    // line is a file beside the store, which no store seam would refuse.
+    if (this.observer) return false;
     if (typeof handle !== "string" || handle.trim().length === 0) return false;
     if (result.path !== "handle") return false;
     const reached = resolvedIdOf(result);
@@ -4786,7 +4834,7 @@ export class McpServer {
    * Returns how many were written. Never throws.
    */
   private noteIdResolutions(result: DeliberateResult): number {
-    if (result.path !== "handle" || result.perId === undefined) return 0;
+    if (this.observer || result.path !== "handle" || result.perId === undefined) return 0;
     let n = 0;
     for (const p of result.perId) {
       if (p.credits === undefined) continue;
@@ -4804,6 +4852,8 @@ export class McpServer {
    */
   private lookupsFromIndex(delivered: readonly { id: string; whole: boolean }[]): Partial<Record<FitMechanism, number>> {
     let counted: Partial<Record<FitMechanism, number>> = {};
+    // `noteLookups` marks what it counts, so an observer's read is not counted.
+    if (this.observer) return counted;
     this.telemetry(() => {
       counted = noteLookups(this.counterpart.store, delivered);
     });
@@ -6667,6 +6717,8 @@ export class McpServer {
     }
     this.emit("mcp.result.oversize", undefined, { tool: name, phase, chars: measured, cutTo });
     // The cut already happened; a lost row costs doctor's amber, never the answer.
+    // None under observer (its recall reads now, so a result can be this long there).
+    if (this.observer) return out;
     this.telemetry(() => {
       this.counterpart.noteAdapterEvent(MCP_OVERSIZE_EVENT, {
         tool: name,

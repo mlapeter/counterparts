@@ -44,6 +44,7 @@ import { openCodexAdapter } from "../index.js";
 import { readCodexTranscript } from "../transcript.js";
 import type { CodexTranscriptRead } from "../transcript.js";
 import { attendedOfOriginator, codexStandDown } from "../words.js";
+import { OBSERVER_ENV, observerFromEnv, unreadableStanceLine } from "../../stance-env.js";
 
 async function readStdin(): Promise<string> {
   const chunks: Buffer[] = [];
@@ -138,7 +139,11 @@ export async function runCodexHook(
   const scope = sessionScope(loaded.dataDir, payload, env);
   const verdict = mostRestrictiveVerdict(lookupScope(read.registry, scope), eventVerdict);
   if (stanceOfMode(verdict.mode) === "off") return { outcome: "scope-off" };
-  const config: AdapterConfig = verdict.mode === "observer" ? { ...loaded, observer: true } : loaded;
+  // And `COUNTERPARTS_OBSERVER`, as Claude Code's hook entry reads it (2026-12-31).
+  // From the environment this run was handed, and an unreadable value said on stderr.
+  const fromEnv = observerFromEnv(env as Record<string, string | undefined>);
+  if (fromEnv.malformed !== null) out.stderr(`${unreadableStanceLine(OBSERVER_ENV, fromEnv.malformed, "standing down to observer stance")}\n`);
+  const config: AdapterConfig = verdict.mode === "observer" || fromEnv.on ? { ...loaded, observer: true } : loaded;
 
   let log: ProcessLog | null = null;
   const toLog = (e: LogEvent): void => log?.event(e);
