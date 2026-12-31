@@ -2344,3 +2344,44 @@ test("the suite's own registry never leaves the temp directory", () => {
   const registry: ScopeRegistry = setScope(null, work, "off", { at: "t" });
   expect(Object.keys(registry.scopes).every((k) => k.startsWith("/"))).toBe(true);
 });
+
+// ═══════════════════════════════════════════════════════════════════════════
+// `scope <dir>` says when the variable makes a session an observer (2026-12-31)
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe("scope <dir> names COUNTERPARTS_OBSERVER when it decides the stance", () => {
+  const LINE = "Stance: observer, from COUNTERPARTS_OBSERVER in this shell";
+
+  test("an `on` folder and an unset one read as observer with the variable set, and as before without it", async () => {
+    const project = join(work, "project");
+    const unset = await cli(["scope", project], { COUNTERPARTS_OBSERVER: "1" });
+    expect(unset.out).toContain("so it is on (the default)");
+    expect(unset.out).toContain(LINE);
+    expect((await cli(["scope", project])).out).not.toContain(LINE);
+
+    expect((await cli(["scope", project, "--on"])).code).toBe(EXIT.ok);
+    const on = await cli(["scope", project], { COUNTERPARTS_OBSERVER: "1" });
+    expect(on.out).toContain(LINE);
+    expect(on.out).toContain("The registry says on.");
+    expect(on.out).not.toContain("Stance: on.");
+    expect((await cli(["scope", project])).out).toContain("Stance: on.");
+  });
+
+  test("an unreadable value is named and reads as observer; `off` stays off; an observer folder needs no second line", async () => {
+    const project = join(work, "project");
+    expect((await cli(["scope", project, "--on"])).code).toBe(EXIT.ok);
+    const junk = await cli(["scope", project], { COUNTERPARTS_OBSERVER: "maybe" });
+    expect(junk.err).toContain("COUNTERPARTS_OBSERVER is set to 'maybe'");
+    expect(junk.out).toContain(LINE);
+
+    expect((await cli(["scope", project, "--observer"])).code).toBe(EXIT.ok);
+    const observer = await cli(["scope", project], { COUNTERPARTS_OBSERVER: "1" });
+    expect(observer.out).toContain("Stance: observer.");
+    expect(observer.out).not.toContain(LINE);
+
+    expect((await cli(["scope", project, "--off"])).code).toBe(EXIT.ok);
+    const off = await cli(["scope", project], { COUNTERPARTS_OBSERVER: "1" });
+    expect(off.out).toContain("Stance: off.");
+    expect(off.out).not.toContain(LINE);
+  });
+});
