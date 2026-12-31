@@ -246,7 +246,7 @@ describe("a new user's store, with no notes files", () => {
     expect(stands).toContain("recall sch_");
     expect(stands).not.toContain("whole:");
     expect(stands).toContain("Since, here:\n");
-    expect(stands).toContain("- Clay delivery moved to Tuesday (2 hours)");
+    expect(stands).toContain("- Clay delivery moved to Tuesday … (2 hours)");
     // What's owed is Still open's, not Since's: each section one question.
     expect(section(wake, "Still open:")).toContain("Ask about iron-rich clay");
     expect(stands).not.toContain("iron-rich");
@@ -455,7 +455,7 @@ describe("Elsewhere", () => {
     const { wake } = hook();
     holds(wake);
     const block = section(wake, "Elsewhere:");
-    expect(block).toContain("bakery: Oven runs cool, it was the probe (1 hour)");
+    expect(block).toContain("bakery: Oven runs cool, it was the probe … (1 hour)");
     expect(block).not.toContain("Oven runs hot");
     expect(wake).not.toContain("zqshut");
     expect(wake).not.toContain("ledger");
@@ -933,7 +933,7 @@ describe("Coming up", () => {
     expect(lines[1]).toContain("Ask about the hinge.");
     expect(wake).toContain(made.plain.replace(/\s+/g, " ").trim());
     // Open, so it says when it was last written (P8 §4).
-    expect(lines[2]).toMatch(/Cut the release · updated \d\d-\d\d · settles when the release is cut/);
+    expect(lines[2]).toMatch(/Cut the release … · updated \d\d-\d\d · settles when the release is cut/);
     expect(lines.filter((l) => l.startsWith("- Due today"))).toHaveLength(1 + SHAPE.DUE_TODAY_SHOWN);
     // The bakery's due thing is its folder's work (FS1): counted in other folders, not due here.
     expect(block).toContain(`(4 more due today, 1 in other folders; recall "coming up")`);
@@ -1039,7 +1039,7 @@ describe("Coming up", () => {
     c.close();
     const block = section(hook().wake, "Coming up:");
     expect(block).not.toContain("overdue");
-    expect(block).toContain(`- Was ${addDays(today, -2).slice(5)} · Maybe move the kiln [${proposed}]`);
+    expect(block).toContain(`- Was ${addDays(today, -2).slice(5)} · Maybe move the kiln … [${proposed}]`);
     // WK1 (2026-12-03): one passed line, the newest; the rest counted as passed, never overdue.
     expect(block).not.toContain(`[${shownId}]`);
     expect(block).toContain(`(2 passed; recall "coming up")`);
@@ -1106,7 +1106,7 @@ describe("Still open", () => {
     const newer = localDate(NOW - 2 * HOUR, "UTC") === localDate(NOW, "UTC") ? "(2 hours)" : `(updated ${localDate(NOW - 2 * HOUR, "UTC").slice(5)})`;
     expect(lines[1]).toStartWith(`- Newer open here ${newer} · settles when the supplier answers [mem_`);
     // Written on an earlier day and never since: its age is said as that day.
-    expect(lines[2]).toMatch(/^- Older open here \(updated \d\d-\d\d\) \[mem_/);
+    expect(lines[2]).toMatch(/^- Older open here … \(updated \d\d-\d\d\) \[mem_/);
     expect(lines[3]).toContain("Personal thread");
     expect(block).not.toContain("Due and open");
     expect(section(wake, "Coming up:")).toContain("Due and open");
@@ -1363,7 +1363,7 @@ describe("reminder folding (RF1, WK3): a plain reminder told earlier today is a 
     expect(coming2.split("\n")).toContain(`(1 in other folders (bakery: Rfold bakery oven); recall "coming up")`);
     expect(coming2).toContain(`- Due today · Rfold gate hinge: bring the long ladder round to the east wall. [${n}]`);
     // Told in wake 1, another session: by title and id here, its words not again.
-    expect(coming2.split("\n")).toContain(`- Due today · Rfold ladder [${a}]`);
+    expect(coming2.split("\n")).toContain(`- Due today · Rfold ladder … [${a}]`);
     expect(w2.wake).not.toContain(b);
     expect(w2.wake).not.toContain("Rfold ladder: bring");
     expect(w2.wake).not.toContain("shown earlier");
@@ -1383,7 +1383,7 @@ describe("reminder folding (RF1, WK3): a plain reminder told earlier today is a 
     expect(w3.person).not.toContain("Rfold ladder");
     // A second session in the bakery names it by title.
     const w4 = start("eeee5555-0000-4000-8000-000000000005", THERE, { zone });
-    expect(section(w4.wake, "Coming up:")).toStartWith(`Coming up:\n- Due today · Rfold bakery oven [${b}]\n(2 in other folders (garden: Rfold `);
+    expect(section(w4.wake, "Coming up:")).toStartWith(`Coming up:\n- Due today · Rfold bakery oven … [${b}]\n(2 in other folders (garden: Rfold `);
 
     // The door still lists them whole.
     const after = brain();
@@ -1449,7 +1449,7 @@ describe("reminder folding (RF1, WK3): a plain reminder told earlier today is a 
     const first = await text();
     expect(first).toContain(`- Due today · Rfold web: bring the long ladder round to the east wall. [${id}]`);
     const second = await text();
-    expect(second).toContain(`- Due today · Rfold web [${id}]`);
+    expect(second).toContain(`- Due today · Rfold web … [${id}]`);
     expect(second).not.toContain("shown earlier");
   });
 
@@ -1461,10 +1461,10 @@ describe("reminder folding (RF1, WK3): a plain reminder told earlier today is a 
     expect(section(start(READER).wake, "Coming up:")).toContain(`[${id}]`);
     const compacted = start(READER, HERE, { source: "compact" });
     // By title and id (WK3): told once to the person, named again for the model.
-    expect(section(compacted.wake, "Coming up:")).toContain(`- Due today · Rfold compact [${id}]`);
+    expect(section(compacted.wake, "Coming up:")).toContain(`- Due today · Rfold compact … [${id}]`);
     expect(compacted.wake).not.toContain("shown earlier");
     // A /clear empties the context too (WK3): by title, not "shown earlier".
-    expect(section(start(READER, HERE, { source: "clear" }).wake, "Coming up:")).toBe(`Coming up:\n- Due today · Rfold compact [${id}]`);
+    expect(section(start(READER, HERE, { source: "clear" }).wake, "Coming up:")).toBe(`Coming up:\n- Due today · Rfold compact … [${id}]`);
   });
 
   test("told in another session, it is a title line beside the door's other words, never a fold", () => {
@@ -1477,7 +1477,7 @@ describe("reminder folding (RF1, WK3): a plain reminder told earlier today is a 
     memory(again.c, "Rfold later: the kiln's shelf brackets arrive from the smith.", { title: "Rfold later", eventDate: addDays(today, 3) });
     again.c.close();
     const coming = section(start(READER).wake, "Coming up:");
-    expect(coming.split("\n")[1]).toStartWith("- Due today · Rfold first [mem_");
+    expect(coming.split("\n")[1]).toStartWith("- Due today · Rfold first … [mem_");
     expect(coming).not.toContain("shown earlier");
   });
 });

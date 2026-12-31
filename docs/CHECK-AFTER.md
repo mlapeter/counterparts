@@ -37,6 +37,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 
 | Experiment | Started | Check | Section / source |
 |---|---|---|---|
+| Coming up names what is ahead (hosted only): trying the next 3 dated plans within 60 days, by date and title, in a hosted briefing, to see whether a new person's later chats know a plan they mentioned once without raising it unasked | the hosted push carrying it | ship + 14 days: do chats use the plan when it fits, and leave it alone when it doesn't | [below](#coming-up-names-what-is-ahead) |
 | Person cards, shown (PEOPLE-2): meta `people.cards.show`, `off` / `named` / `named-and-start` (`counterparts person-cards-show`) | not released; off by default | after the three-arm test, before any store turns it on | [below](#person-cards-shown) |
 | Whole sentences where a memory is shown in part: an excerpt closes on a sentence, brings a short or sharing-limiting one beside it, and says what it leaves out; one excerpt may run past its room (700 to at most 1,100, 300 to 600, 150 to 300, 60 to 120), a memory with under 300 left is whole instead when there's room (so up to about 1,400), a request left out adds up to about 240, and 600 and 500 steps sit between 700 and 300 | built (fix/excerpt-ends-on-a-sentence) | **two weeks after install** (dated reminder set at merge): the length of recall answers, facts and meaning, against the two weeks before (expected about +8% and +11%, ceiling unchanged); how often an answer steps below 700; how often "cut mid-sentence" is said (about 4% of excerpts expected) | "Whole sentences in excerpts" below; `src/core/excerpt.ts`; `src/adapters/mcp/NOTES.md` 2026-12-22 |
 | An old memory keeps its label after its replacement is forgotten or corrected: `Earlier (now [id])`, or `Earlier (its replacement [id] has faded)` (`recall/standing.ts#labelHead`); labels only | built (fix/earlier-label-after-fade) | **~2 weeks after the release carrying it** (dated reminder set at merge), on a copy: (1) live replaced memories with no label, by why (was 159 of 2,031; expect only deleted ones, fold parts and near-copies); (2) facts answers with a replaced memory printed `CURRENT` (was 24 of 262 since 12-07; expect ~0); (3) how many `has faded` labels show, and by hand whether the old memory really was out of date. **What would change it:** many that still held true (a softer wording, or none for that settle source). Revert: `labelHead` returns `headOf`'s answer | `src/core/recall/NOTES.md`, 2026-12-22 |
@@ -4759,6 +4760,31 @@ or more answered, with some "no": keep. Under 30%, or still all yes: revert the 
 the pinned tests in `stop-ask-quiet.test.ts`, `footnote-ratings.test.ts`), and drop the 1,000-character ceiling back to
 970. **Dated reminder:** set at merge, a week after the release, for the coordinator.
 
+## Coming up names what is ahead
+
+2026-12-22, the coordinator's revision of the 2026-10-16 rule, lightly held (`docs/IMPROVEMENTS.md`). Hosted only.
+
+**Trying** the next 3 dated items within 60 days, by date and title, under "Coming up" in a hosted briefing, **to see**
+whether a new person's later chats know a plan mentioned once, without bringing it up when it doesn't fit. The line above
+them: "(Ahead, each by the date it's for: good to know, not a reminder. Don't bring it up unless it fits the chat.)".
+The rest are counted; past 60 days, with the nearest date. Naming is a read: nothing is told, fired or strengthened by it.
+
+**Read, ship + 14 days** (date to be set at the push). On test accounts and with people who agree to say, never by opening
+someone's store:
+
+- **Before the push:** a new chat given the briefing of chat 2 and of chat 3, before and after, with an opening message
+  that has nothing to do with the plan, and one that does.
+- **Good:** asked about that week, the chat knows the plan; on anything else it isn't mentioned; moved and called-off
+  plans are never named by their old date.
+- **Bad:** the plan raised in chats where it doesn't fit, or in chat after chat; someone says it nags; a plan named after
+  it was called off, moved, finished or deleted; a wake noticeably slower on a store with very many dated plans.
+
+**What would change it:** raised unasked: try the other wording ("(Further off, for context only; no need to mention these
+yet.)"), then fewer named, or a shorter look-ahead (`COMING_UP_AHEAD`, `src/core/self/tunables.ts`). Good for two weeks:
+ask whether local installs should have it.
+
+**Revert:** drop the `comingUpAhead` line in `hosted/src/tenants.ts` (the briefing and the recall handles both go back), or
+revert the briefing's own commit and keep the handles. Nothing is stored.
 ## Whole sentences in excerpts
 
 2026-12-22 (#1101). An excerpt that stopped inside a sentence could lose the half that changes what it says. It now

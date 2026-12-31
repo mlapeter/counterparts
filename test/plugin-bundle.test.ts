@@ -97,6 +97,8 @@ const FILE_MARGIN = 510;
 // under the limit.
 // 2026-12-23: person cards (six modules: confided, person-card, its two showings, the night step, card-fact) took the
 // directory to 452; its margin moved to 460, 52 under the limit.
+// 2026-12-26: what ChatGPT gets back (chatgpt-results.ts) took the directory to 451 on the hosted line before person
+// cards reached it; the same 460 held there.
 // 2026-12-23, later: core reached 420 on master, and person cards take it over: what came since 12-04 is ordinary
 // modules, a few a week, person cards among them (`card-words.ts` the latest). Its margin moved to 440, 72 under the
 // real limit of 512. WHEN IT REACHES 440, don't add 20 again: first see which small modules belong together (the

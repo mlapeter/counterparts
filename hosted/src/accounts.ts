@@ -44,6 +44,7 @@ import { dirname } from "node:path";
 import { openDb } from "../../src/core/store/db.js";
 import type { Db } from "../../src/core/store/db.js";
 import { HOOKS_KEYS_SCHEMA, HooksKeys } from "./hooks-keys.js";
+import type { LinkFacts } from "./link-counts.js";
 import { ResidentRegistry } from "./resident-registry.js";
 import { DayCounts, SpendLedger } from "./spend.js";
 
@@ -1317,6 +1318,36 @@ export class Accounts {
       noteOther(personId);
       return { ok: true, personId, created: true, linkId: row.id };
     });
+  }
+
+  /**
+   * For the daily totals (`link-counts.ts`): what one link's row says, as yes or no and the time it was asked for. The
+   * address is compared in SQL and never read out. `ours` are LIKE patterns (`\\` escaping); a person with a `kind` (a
+   * reviewer) is ours too. "That day" is the UTC day this link was asked for, and "the same address" is new and known
+   * apart. A refused ask's row holds no address, so it is no one's earlier ask. Null: no such row.
+   */
+  linkFacts(linkId: string, ours: readonly string[]): LinkFacts | null {
+    const day = 24 * 60 * 60 * 1000;
+    const same = `o.email = l.email AND (o.identity_id IS NULL) = (l.identity_id IS NULL) AND o.created_at / ${String(day)} = l.created_at / ${String(day)}`;
+    const row = this.db.get<{ asked_at: number; fresh: number; ours: number; earlier: number; other_used: number }>(
+      `SELECT l.created_at AS asked_at, l.identity_id IS NULL AS fresh,
+         (${["0", ...ours.map(() => "l.email LIKE ? ESCAPE '\\'")].join(" OR ")}
+           OR EXISTS (SELECT 1 FROM identities i JOIN people p ON p.id = i.person_id WHERE i.id = l.identity_id AND p.kind IS NOT NULL)) AS ours,
+         EXISTS (SELECT 1 FROM login_links o WHERE ${same} AND o.rowid < l.rowid) AS earlier,
+         EXISTS (SELECT 1 FROM login_links o WHERE ${same} AND o.id != l.id AND o.used_at IS NOT NULL) AS other_used
+       FROM login_links l WHERE l.id = ?`,
+      ...ours,
+      linkId,
+    );
+    if (row === undefined) return null;
+    return { askedAt: row.asked_at, fresh: row.fresh === 1, ours: row.ours === 1, firstAsk: row.earlier === 0, firstUse: row.other_used === 0 };
+  }
+
+  /** Is this person one of ours (an address matching `ours`, or a `kind`)? Compared in SQL, as `linkFacts` does. */
+  isOurs(personId: string, ours: readonly string[]): boolean {
+    const like = ["0", ...ours.map(() => "i.value LIKE ? ESCAPE '\\'")].join(" OR ");
+    const row = this.db.get<{ ours: number }>(`SELECT (p.kind IS NOT NULL OR EXISTS (SELECT 1 FROM identities i WHERE i.person_id = p.id AND i.kind = 'email' AND (${like}))) AS ours FROM people p WHERE p.id = ?`, ...ours, personId);
+    return row?.ours === 1;
   }
 
   // ── other ways in (JS1, 2026-11-13) ───────────────────────────────────────

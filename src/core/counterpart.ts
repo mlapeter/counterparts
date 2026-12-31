@@ -158,6 +158,7 @@ import { CLAIM_CHAPTER, askFromStretch, chapterClaims, claimUnwritten, sessionSt
 import { DAY_SUMMARY_HELD_EVENT, ELSEWHERE_TITLES_MAX, elsewhereNamedIn, LAST_HERE_LIFE_DAYS, LAST_HERE_NOROOM_EVENT, chaptersBySession, chaptersHere, chaptersOn, chaptersWrittenOn, elsewhereLine, LATER_HERE_TRIED, sinceElsewhereLines, stampWords, todayElsewhereLines, todaySoFarForms, todaySoFarSummaryForms, YESTERDAY_UNDATED_AT_START, yesterdayLine, yesterdayShorter, yesterdaySummaryForms } from "./handoff/last-here.js";
 import type { DaySummaryHeldWhat, DaySummaryHeldWhy } from "./handoff/last-here.js";
 import type { ChaptersOnDate, TodayChapter } from "./handoff/last-here.js";
+import { CONDITION_LINE, quoted, sharingAsks } from "./said-line.js";
 import type { ChapterHere, HereSession, LastHere, LaterHere, MemoryHere, SinceElsewhere, TodayElsewhere } from "./handoff/last-here.js";
 import { LAST_EXCHANGE_HANDLE, LAST_EXCHANGE_LINE_MAX_BYTES, exchangeLikely, lastExchange, quoteOf } from "./handoff/last-exchange.js";
 import type { LastExchange } from "./handoff/last-exchange.js";
@@ -207,6 +208,7 @@ import {
   threadPlace,
   folderName,
   WAKE_CATCH_UP_MAX_MEMORIES,
+  STILL_OPEN_TITLE_CHARS,
 } from "./self/index.js";
 import type {
   BriefingResult,
@@ -234,11 +236,11 @@ import { acceptsReflectedFeeling, keepCore, ownerNames, retireCore } from "./sle
 import { DAYS_END_JOURNAL_SHARE, MERGE_DEPTH, WRITER_JOURNAL_CHARS, WRITER_JOURNAL_SHARE, daySummaries, isOfDay, journalBlockChars } from "./self/writer.js";
 import { chapterSummaries } from "./self/summaries.js";
 import { claimKey, cutSentences, pageClaims } from "./self/page.js";
-import { MENTION_CUT_BODY, MENTION_CUT_REASON, MENTION_CUT_REVISE_REASON, NO_MENTIONS, dropMentions, holdsKey, findMentions, markMentions, pendingKeys, pendingMentions, readMentionItems, recordMentions, shownBody } from "./self/mentions.js";
+import { carryHandoffMentions, MENTION_CUT_BODY, MENTION_CUT_REASON, MENTION_CUT_REVISE_REASON, NO_MENTIONS, dropMentions, holdsKey, findMentions, markMentions, pendingKeys, pendingMentions, readMentionItems, recheckEarlierHandoffs, recordMentions, shownBody } from "./self/mentions.js";
 import type { DayTold, MentionItem, Mentions, PendingKeys } from "./self/mentions.js";
 import { TITLE_CUT_REASON, TITLE_RESTORE_REASON, isChapterRow, memoryTitleOf, readTitleCuts, rowsQuotingTitle, titleBeforeCut, titleCutRows, writeTitleCuts } from "./self/deleted-titles.js";
 import { intactSetDowns, setDownHolds, setDownNote } from "./self/set-down.js";
-import { withNightLine, withTodaySoFar } from "./self/briefing.js";
+import { listsAsMany, withNightLine, withTodaySoFar } from "./self/briefing.js";
 import type { WriterJournal } from "./self/writer.js";
 import type { SetDownTouched } from "./self/set-down.js";
 import { dayJournal } from "./dream/slices.js";
@@ -246,12 +248,15 @@ import { NOTHING_CLOSED, closedToNight, isNightRow, memoryClosedTo, memoryFolder
 import type { FolderOn } from "./dream/slices.js";
 import { DREAM_TUNABLES } from "./dream/tunables.js";
 import { SELF_TUNABLES } from "./self/tunables.js";
-import { UNDATED_LAST, WAKE_SHAPE_KEY, headlessOf, owedForTurn, readCues, readElsewhere, shapedDelivery, sinceHere, summaryLessPage } from "./counterpart-wake-shape.js";
+import { UNDATED_LAST, WAKE_SHAPE_KEY, headlessOf, owedForTurn, readCues, readElsewhere, shapedDelivery, sinceHere, readCuesAhead, summaryLessPage } from "./counterpart-wake-shape.js";
+import { listedCues } from "./counterpart-coming-up.js";
+import { comingUpAt } from "./counterpart-coming-up-lane.js";
+import type { AheadListed } from "./counterpart-coming-up.js";
 import { happenedAlready } from "./counterpart-wake-news.js";
 import type { Cue, ElsewhereListed, SinceItem } from "./counterpart-wake-shape.js";
 import type { CoreDecision, CoreDecisionActor } from "./sleep/index.js";
 import type { CyclePartial, CycleReport } from "./sleep/index.js";
-import { ABOUT_MARKS, CORE_ABOUT_MARKS, Store, aboutMarkOf, assertSafeDataDir, rowTombstoned, hashText, indexTextOf } from "./store/index.js";
+import { earlierHandoffOf, ABOUT_MARKS, CORE_ABOUT_MARKS, Store, aboutMarkOf, assertSafeDataDir, rowTombstoned, hashText, indexTextOf } from "./store/index.js";
 import type {
   AboutMark,
   AddFeelingsResult,
@@ -266,6 +271,7 @@ import { TUNABLES as PHYSICS, band as bandOf, fadeOf } from "./physics/index.js"
 import type { UseTier } from "./physics/index.js";
 import type { Kind } from "./types.js";
 import { settlesWhenOf } from "./types.js";
+import { withNewer } from "./recall/standing.js";
 import { isKnownSession, livedOn } from "./types.js";
 import {
   SELF_BRIEFING_EVENT,
@@ -513,6 +519,8 @@ export class Counterpart {
   private readonly pageWriterModeOpt: PageWriterMode;
   /** "Same as" links on (S2; `CounterpartOptions.sameLinks`): false on a host that set them off. */
   readonly sameLinksOn: boolean;
+  /** "Coming up" names the next dated items (`CounterpartOptions.comingUpAhead`): false everywhere but hosted. */
+  readonly comingUpAhead: boolean;
   /** The package version this process runs, when the adapter said (`CounterpartOptions.build`). */
   private readonly build: string | null;
   private reportedBudget: number | null;
@@ -569,6 +577,7 @@ export class Counterpart {
     this.observer = isObserver(opts);
     this.pageWriterModeOpt = opts.pageWriterMode ?? "session";
     this.sameLinksOn = opts.sameLinks !== "off";
+    this.comingUpAhead = opts.comingUpAhead === true;
     this.build = typeof opts.build === "string" && opts.build.length > 0 ? opts.build : null;
     this.onEvent = opts.onEvent;
     this.nowFn = opts.now ?? ((): number => Date.now());
@@ -586,6 +595,7 @@ export class Counterpart {
       ...(opts.retentionDays === undefined ? {} : { retentionDays: opts.retentionDays }),
       ...(opts.snapshotsDir === undefined ? {} : { snapshotsDir: opts.snapshotsDir }),
       ...(opts.timeZone === undefined ? {} : { timeZone: opts.timeZone }),
+      ...(opts.personCards === "off" ? { personCards: "off" as const } : {}),
       onEvent: (e: StoreEvent) => this.relay("store", e),
     });
 
@@ -975,7 +985,9 @@ export class Counterpart {
       // same "Might be relevant" read as the assembly: a chapter's summary
       // from a folder this reader may not be shown is taken out. A delivery
       // that names no folder fails closed (`hintKeptOut` with nothing known).
-      const keptOut = (id: string): boolean => this.hintKeptOut(id, here ?? {});
+      // What "Coming up" names (`comingUpAhead`) is said there, not under "Might be relevant" too.
+      const coming = this.comingUpAhead && assembled === null && delivery?.date !== undefined ? comingUpAt(this, delivery.date, here) : null;
+      const keptOut = (id: string): boolean => coming?.named.has(id) === true || this.hintKeptOut(id, here ?? {});
       // And its Yesterday line (review of P1; self INTERFACE-GAPS §14): the
       // published one names every folder's chapters, for no reader; this
       // reader's gated line takes its place (`yesterdayFor` with a reader, the
@@ -985,7 +997,13 @@ export class Counterpart {
         const y = this.yesterdayFor(delivery?.date, { here });
         return y.yesterday === undefined ? [] : [y.yesterday, ...(y.yesterdayShorter ?? [])];
       };
-      let result = delivery === undefined ? this.self.wake() : this.self.wake(delivery, assembled?.text, keptOut, dayForms);
+      let result = delivery === undefined ? this.self.wake() : this.self.wake(delivery, assembled?.text, keptOut, dayForms, coming?.lane);
+      const lean = delivery === undefined || assembled === null ? null : this.leanerWake(result, assembled, delivery, here, relaxed);
+      if (delivery !== undefined && lean !== null) {
+        assembled = lean;
+        this.namesAlone = true;
+        result = this.self.wake(delivery, lean.text);
+      }
       this.deliveredThreads = assembled === null ? null : new Set(assembled.kept.threads);
       // AT LEAST ONCE (review of #536): the Yesterday line left its newest
       // episode to "Last here", but when the splice will carry no "Last here"
@@ -997,7 +1015,7 @@ export class Counterpart {
         // The line's own no-room row, as the splice would have left it.
         this.noteLastHereNoRoom(this.yesterdayLeftOut, { budget: this.reportedBudget, was: result.bytes, besideHandoff: false });
         this.yesterdayKeepsNewest = true;
-        const again = this.assembleWake(delivery, here, relaxed);
+        const again = this.namesAlone ? this.self.withNamesAlone(() => this.assembleWake(delivery, here, relaxed)) : this.assembleWake(delivery, here, relaxed);
         if (again !== null) {
           assembled = again;
           result = this.self.wake(delivery, again.text);
@@ -1045,6 +1063,7 @@ export class Counterpart {
       }
     } finally {
       this.deliveredThreads = null;
+      this.namesAlone = false;
       this.delivering = false;
       this.deliveryWalk = null;
       this.yesterdayLeftOut = null;
@@ -1411,9 +1430,16 @@ export class Counterpart {
     const chosen = new Map<string, MemoryHere[]>();
     for (const [key, held] of out) {
       held.sort((a, b) => a.tier - b.tier || b.at - a.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-      chosen.set(key, held.slice(0, ELSEWHERE_TITLES_MAX).map(({ id, title, at }) => ({ id, title, at })));
+      chosen.set(key, held.slice(0, ELSEWHERE_TITLES_MAX).map(({ id, title, at }) => this.memoryHere(id, title, at)));
     }
     return chosen;
+  }
+
+  /** A memory another folder's or session's line names, and what the line may say of it (`core/said-line.ts`). */
+  private memoryHere(id: string, title: string, at: number): MemoryHere {
+    const found = this.store.row(id);
+    const row = found === undefined ? undefined : withNewer(this.store, id, found);
+    return { id, title, at, ...(row === undefined ? {} : { says: (words: string) => (this.namesAlone && quoted(row, words) !== CONDITION_LINE ? words : quoted(row, words)) }) };
   }
 
   /**
@@ -1468,7 +1494,7 @@ export class Counterpart {
         model: s.model ?? null,
         startedAt: opts.startedSince && s.startedAt < since ? null : s.startedAt,
         lastAt: s.lastAt,
-        titles: held.slice(0, ELSEWHERE_TITLES_MAX).map(({ id: mid, title, at }) => ({ id: mid, title, at })),
+        titles: held.slice(0, ELSEWHERE_TITLES_MAX).map(({ id: mid, title, at }) => this.memoryHere(mid, title, at)),
       });
     }
     return out;
@@ -1641,6 +1667,66 @@ export class Counterpart {
     }
   }
 
+  /** This delivery says its lines as short as they go (`leanerWake`). */
+  private namesAlone = false;
+
+  /**
+   * NO LINE LOST TO A LONGER ONE, AT THE DELIVERY (2026-12-23): the bundle is
+   * composed before the folder's block and "Work here" are spliced in, so a "…"
+   * or an id in it could cost one of theirs. Near the ceiling the wake is
+   * assembled again with its items said as short as they go, and that one is
+   * taken when it lists more, keeps more of the page or leaves room for more of
+   * what is spliced. Null: the first stands. Reads only (rings aside); never throws.
+   */
+  private leanerWake(result: WakeResult, first: BriefingResult, delivery: WakeDelivery, here: WakeHere | undefined, relaxed: boolean): BriefingResult | null {
+    const budget = this.reportedBudget;
+    if (budget === null || !result.ok || budget - result.bytes >= this.self.tunables.HINTS_FILL_LEAVES) return null;
+    const alone = <T>(make: () => T): T => {
+      this.namesAlone = true;
+      try {
+        return make();
+      } finally {
+        this.namesAlone = false;
+      }
+    };
+    // What the preface and its counts add is the same for both.
+    const added = result.bytes - first.bytes;
+    const carries = (b: BriefingResult): { rung: number; work: number; all: boolean } => {
+      this.reportedBudget = budget - added;
+      try {
+        const plan = this.pointerPlan({ ...result, text: b.text, bytes: b.bytes }, here);
+        if (plan.kind === "as-found") return { rung: 0, work: 0, all: true };
+        const rungs = plan.kind === "full" ? plan.rungs : [];
+        const at = plan.kind === "full" ? rungs.findIndex((r) => plan.fits(r.block) !== null) : -1;
+        const block = rungs[at]?.block;
+        const fits = (k: number): boolean => {
+          const shown = workHereBlock(plan.work.lines.slice(0, k));
+          const s = spliceBeforeSentinel(b.text, block === undefined ? shown : `${shown}\n\n${block}`);
+          return s.applied && (plan.budget === null || s.bytes <= plan.budget);
+        };
+        let work = plan.work.lines.length;
+        while (work > 0 && !fits(work)) work -= 1;
+        return { rung: at < 0 ? rungs.length : at, work, all: at <= 0 && (at === 0 || rungs.length === 0) && work === plan.work.lines.length };
+      } finally {
+        this.reportedBudget = budget;
+      }
+    };
+    try {
+      const a = carries(first);
+      // Nothing trimmed and all of it fits: no second assembly.
+      if (a.all && first.trimmed.length === 0) return null;
+      const lean = alone(() => this.self.withNamesAlone(() => this.assembleWake(delivery, here, relaxed)));
+      if (lean === null || lean.text === first.text) return null;
+      // Taken for an item more only when it costs none (review of ed2c1db23).
+      if (!listsAsMany(lean, first)) return null;
+      if (!listsAsMany(first, lean)) return lean;
+      const b = alone(() => carries(lean));
+      return b.rung < a.rung || (b.rung === a.rung && b.work > a.work) ? lean : null;
+    } catch {
+      return null;
+    }
+  }
+
   /**
    * WHAT THE POINTER'S SPLICE WILL TRY, widest first, and how it fits — reads
    * only (the ring aside), shared by `addHandoffPointer`, which then records
@@ -1745,6 +1831,7 @@ export class Counterpart {
       day: this.store.livedDay(),
       reader,
       named,
+      names: this.namesAlone,
     });
     // THIS DIRECTORY'S WORK (2026-10-01, lane 8): the craft lane, composed
     // here because the stored bundle has no directory. It goes ABOVE whatever
@@ -1831,7 +1918,7 @@ export class Counterpart {
    * 2026-10-26): the folder asking and the host's setting, read as the wake
    * there reads them (`threadReader`); absent, every folder's threads.
    */
-  stillOpen(here?: { scope?: string; exportsFrom?: (scope: string) => boolean }): { items: StillOpenItem[]; parked: number; comingUp: ComingUpItem[] } {
+  stillOpen(here?: { scope?: string; exportsFrom?: (scope: string) => boolean }, closed: ReadonlySet<string> = NOTHING_CLOSED): { items: StillOpenItem[]; parked: number; comingUp: ComingUpItem[]; ahead?: AheadListed } {
     let open: { items: StillOpenItem[]; parked: number };
     try {
       const day = this.store.livedDay();
@@ -1839,7 +1926,7 @@ export class Counterpart {
     } catch {
       open = { items: [], parked: 0 };
     }
-    return { ...open, comingUp: this.comingUpList(here) };
+    return { ...open, ...(this.comingUpAhead ? this.comingUpAheadList(here, closed) : { comingUp: this.comingUpList(here) }) };
   }
 
   /**
@@ -1850,10 +1937,11 @@ export class Counterpart {
    * counted. Each by whole title. Reads only; empty on a store that cannot
    * answer; never throws.
    */
-  comingUp(here?: { scope?: string; exportsFrom?: (scope: string) => boolean }): { today: Cue[]; overdue: Cue[]; passed: Cue[]; later: Cue[]; otherFolders: Cue[] } {
+  comingUp(here?: { scope?: string; exportsFrom?: (scope: string) => boolean }, closed: ReadonlySet<string> = NOTHING_CLOSED): { today: Cue[]; overdue: Cue[]; passed: Cue[]; later: Cue[]; otherFolders: Cue[]; ahead?: AheadListed } {
     try {
       // A told plain reminder past its day is still owed here (2026-11-18): the lookup lists it, the wake doesn't.
-      const all = readCues(this, this.store.today(), here, { includeTold: true });
+      const at = this.store.today();
+      const { cues: all, ahead } = this.comingUpAhead ? this.aheadListed(at, here, closed, false) : { cues: readCues(this, at, here, { includeTold: true }), ahead: undefined };
       const by = (c: Cue): string => c.due ?? UNDATED_LAST;
       const lastBy = (c: Cue): string => (c.due === null ? UNDATED_LAST : (daySpan(c.due)?.last ?? c.due));
       return {
@@ -1862,8 +1950,9 @@ export class Counterpart {
         // Only what someone owes is overdue (`Cue#owed`, 2026-11-18); a dated fact whose day went by is `passed`, in the same order.
         overdue: all.filter((c) => c.past && c.mine && c.owed).sort((a, b) => lastBy(b).localeCompare(lastBy(a))),
         passed: all.filter((c) => c.past && c.mine && !c.owed).sort((a, b) => lastBy(b).localeCompare(lastBy(a))),
-        later: all.filter((c) => !c.today && !c.past && c.mine).sort((a, b) => by(a).localeCompare(by(b))),
+        later: all.filter((c) => !c.today && !c.past && c.mine).sort((a, b) => (ahead === undefined ? by(a).localeCompare(by(b)) : 0)),
         otherFolders: all.filter((c) => !c.mine),
+        ...(ahead === undefined ? {} : { ahead }),
       };
     } catch {
       return { today: [], overdue: [], passed: [], later: [], otherFolders: [] };
@@ -1928,6 +2017,34 @@ export class Counterpart {
       return list.filter((c) => open.has(c.id));
     } catch {
       return [];
+    }
+  }
+
+  /** What a handle lists with `comingUpAhead`, read once and bounded (`listedCues`); `closed`: what this night may not read. */
+  private aheadListed(at: string, here: { scope?: string; exportsFrom?: (scope: string) => boolean } | undefined, closed: ReadonlySet<string>, far: boolean): { cues: Cue[]; ahead: AheadListed } {
+    const read = readCuesAhead(this, at, here, { includeTold: true });
+    return listedCues({ cues: read.cues.filter((c) => !closed.has(c.id)), rest: read.rest }, at, { far });
+  }
+
+  /** `comingUpList` with `comingUpAhead` (2026-12-22): the overdue, then what passed, then today's, then the nearest ahead, past the look-ahead too. */
+  private comingUpAheadList(here: { scope?: string; exportsFrom?: (scope: string) => boolean } | undefined, closed: ReadonlySet<string>): { comingUp: ComingUpItem[]; ahead?: AheadListed } {
+    try {
+      const { cues, ahead } = this.aheadListed(this.store.today(), here, closed, true);
+      const lastDay = (c: Cue): string => daySpan(c.due)?.last ?? c.due ?? "";
+      const past = cues.filter((c) => c.past).sort((a, b) => lastDay(a).localeCompare(lastDay(b)) || (a.id < b.id ? -1 : 1));
+      const inOrder = [...past.filter((c) => c.owed), ...past.filter((c) => !c.owed), ...cues.filter((c) => c.today), ...cues.filter((c) => !c.today && !c.past)];
+      const comingUp = inOrder.map((c) => ({
+        id: c.id,
+        title: c.title.length <= STILL_OPEN_TITLE_CHARS ? c.title : `${c.title.slice(0, STILL_OPEN_TITLE_CHARS - 1).trimEnd()}…`,
+        ...(c.due === null ? {} : { due: c.due }),
+        ...(c.every === null ? {} : { every: c.every }),
+        ...(c.past && c.owed ? { overdue: true as const } : {}),
+        ...(c.past && !c.owed ? { passed: true as const } : {}),
+        ...(c.unconfirmed === true ? { unconfirmed: true as const } : {}),
+      }));
+      return { comingUp, ahead };
+    } catch {
+      return { comingUp: [] };
     }
   }
 
@@ -2394,7 +2511,7 @@ export class Counterpart {
         // Nor an earlier version whose replacement was deleted (2026-12-23).
         if (replacementGone(this.store, id)) continue;
         // Nor one whose request about who may be told the quote would drop: the next newest, or none (2026-12-23).
-        const quote = laterQuote(row);
+        const quote = laterQuote(withNewer(this.store, id, row));
         if (quote === null) {
           unquoted = true;
           continue;
@@ -3121,6 +3238,13 @@ export class Counterpart {
    */
   private handoffBehind(out: HandoffWrite): HandoffWrite {
     if (out.written) markWakeBehind(this.store, "handoff");
+    if (out.earlier !== undefined && out.id !== null) {
+      try {
+        carryHandoffMentions(this.store, out.id, out.earlier, this.nowFn());
+      } catch (err) {
+        this.emit("counterpart.handoff.mentions.failed", out.earlier, { error: errCode(err) });
+      }
+    }
     return out;
   }
 
@@ -3186,6 +3310,7 @@ export class Counterpart {
     if (this.observer) return out;
     try {
       const want = opts.ids === undefined ? null : new Set(opts.ids);
+      if (opts.night) recheckEarlierHandoffs(this.store, this.nowFn());
       const pending = pendingMentions(this.store).filter((i) => want === null || want.has(i.id));
       if (pending.length === 0) return out;
       // Looked for again while the words are there (a hold's window): the record only adds.
@@ -3229,10 +3354,13 @@ export class Counterpart {
           /* one summary that will not read is left as it was */
         }
       }
+      const cutHandoffs = new Set<string>();
       for (const [row, keys] of merge((i) => i.handoffs)) {
         if (denied.has(row)) continue;
         const live = liveHandoffRows(this.store).find((r) => r.id === row);
-        if (live === undefined) continue;
+        // An earlier version of one is cut in place: it is archived already, and in no wake.
+        const of = live === undefined ? this.earlierHandoffOf(row) : null;
+        if (live === undefined && of === null) continue;
         try {
           const body = this.store.readProse(row).body;
           const cut = cutSentences(body, (x) => keys.has(claimKey(x)));
@@ -3241,9 +3369,11 @@ export class Counterpart {
           const model = this.store.row(row)?.model ?? null;
           const empty = cut.body.trim().length === 0;
           this.store.revise(row, { body: empty ? MENTION_CUT_BODY : cut.body, reason, ...(model === null ? {} : { model }) });
-          if (empty) this.retireHandoff(row, { scope: live.scope, ...(opts.session === undefined ? {} : { session: opts.session }) });
-          else markWakeBehind(this.store, "handoff");
-          out.handoffs += 1;
+          if (live !== undefined && empty) this.retireHandoff(row, { scope: live.scope, ...(opts.session === undefined ? {} : { session: opts.session }) });
+          else if (live !== undefined) markWakeBehind(this.store, "handoff");
+          // Counted once with its earlier versions, as the delete's answer names it.
+          cutHandoffs.add(of ?? row);
+          out.handoffs = cutHandoffs.size;
         } catch {
           /* one handoff that will not read is left as it was */
         }
@@ -3295,10 +3425,19 @@ export class Counterpart {
     }
   }
 
+  /** The handoff this row is an earlier version of (`EARLIER_OF_META`), or null. */
+  private earlierHandoffOf(id: string): string | null {
+    const row = this.store.row(id);
+    return row === undefined ? null : earlierHandoffOf(row);
+  }
+
   /** Does this summary or handoff, live and readable, still hold one of `keys`? An unreadable one does, for safety. */
   private placeHolds(row: string, keys: readonly string[], summary: boolean): boolean {
     try {
       const r = this.store.row(row);
+      if (!summary && this.earlierHandoffOf(row) !== null) {
+        return !this.store.deniedIds().includes(row) && holdsKey(this.store.readProse(row).body, new Set(keys));
+      }
       if (r === undefined || r.archived === 1) return false;
       if (!summary && liveHandoffRows(this.store).every((h) => h.id !== row)) return false;
       return holdsKey(this.store.readProse(row).body, new Set(keys));
@@ -4002,13 +4141,16 @@ export class Counterpart {
         // the shop that launched a day early did; nobody is told it's today.
         if (happenedAlready(this.store, due.memoryId, input.at, { open }) !== null) continue;
         let what = "";
+        let asks: readonly string[] = [];
         try {
-          what = plainWhat(this.store.readProse(due.memoryId), due.eventDate);
+          const doc = this.store.readProse(due.memoryId);
+          what = plainWhat(doc, due.eventDate);
+          asks = sharingAsks(withNewer(this.store, due.memoryId, doc));
         } catch {
           continue;
         }
         if (what.length === 0) continue;
-        out.push({ ...due, what });
+        out.push({ ...due, what, ...(asks.length === 0 ? {} : { asks }) });
       }
     } catch (err) {
       this.emit("counterpart.prospective.plain.failed", undefined, { code: errCode(err) });
@@ -4118,11 +4260,13 @@ export class Counterpart {
         if (livedSince(due.lastDay) < PLAIN_CROSS_AFTER_LIVED_DAYS) continue;
         let title = "";
         let what = "";
+        let asks: readonly string[] = [];
         let settles = "";
         try {
           const doc = this.store.readProse(due.memoryId);
           title = doc.title?.trim() ?? "";
           what = plainWhat(doc, due.eventDate);
+          asks = sharingAsks(withNewer(this.store, due.memoryId, doc));
           settles = settlesWhenOf(doc.meta) ?? "";
         } catch {
           continue;
@@ -4131,7 +4275,7 @@ export class Counterpart {
         if (MY_CHECK.test(title) || MY_CHECK.test(settles)) continue;
         if (happenedAlready(this.store, due.memoryId, input.at, {}) !== null) continue;
         const folder = this.memoryFolder(row) ?? row.origin_scope ?? "";
-        out.push({ ...due, what, crossFrom: folderName(folder) });
+        out.push({ ...due, what, ...(asks.length === 0 ? {} : { asks }), crossFrom: folderName(folder) });
       }
     } catch (err) {
       this.emit("counterpart.prospective.plain.failed", undefined, { code: errCode(err) });
@@ -5839,8 +5983,9 @@ export class Counterpart {
      *  it writes up (`coverage/`); without it, a chapter claims nothing.
      *  `about`: what the session was about, carried to the chapter's summary
      *  (2026-10-01, `self/index.ts#appendChapter`). `summary`: the chapter's
-     *  summary memory in the session's words (2026-10-15), gated by `self/`. */
-    opts: { day?: number; title?: string; happenedOn?: string; model?: string; scope?: string; about?: AboutMark; summary?: string; host?: string } = {},
+     *  summary memory in the session's words (2026-10-15), gated by `self/`.
+     *  `newDayOpens`: `self/episodes.ts#appendChapter`. */
+    opts: { day?: number; title?: string; happenedOn?: string; model?: string; scope?: string; about?: AboutMark; summary?: string; host?: string; newDayOpens?: boolean } = {},
   ): ChapterResult {
     const verdict = episodeGate()({ text, handles: [], sessionId });
     if (!verdict.ok) {

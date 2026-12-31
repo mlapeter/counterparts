@@ -108,7 +108,7 @@ the volume, and what leaves for R2 is sealed to a recovery key whose private hal
    | `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` | `60`, so Litestream's last sync finishes before a redeploy kills the old container (unverified; check Railway's current name for it) |
    | `HOSTED_COUNTS_TOKEN` | optional: the bearer token for `GET /ops/counts` ("The counts endpoint" below). `openssl rand -hex 32`; 24+ characters, no spaces. Unset: that path is a 404 |
    | `HOSTED_OPENAI_APPS_CHALLENGE` | optional: the token OpenAI gives when you verify the domain for ChatGPT's directory, answered at `/.well-known/openai-apps-challenge`. One token, no spaces. Unset or blank: that path is a 404 |
-   | `HOSTED_FUNNEL_OURS` | optional: our own addresses the `funnel` command leaves out, comma-separated, `*` for any run of characters (Mike's and Katie's; the public ones are built in). Read by `funnel` and `mail`. Unset: only the built-in ones are left out, and `funnel` says so |
+   | `HOSTED_FUNNEL_OURS` | optional: our own addresses the `funnel` command leaves out, comma-separated, `*` for any run of characters (Mike's and Katie's; the public ones are built in). Read by `funnel` and `mail`, and by the server at its start for the daily totals of sign-in links. Unset: only the built-in ones are left out, and `funnel` says so |
    | `HOSTED_ALERT_EMAIL` | optional: your address for the alerts ("Alerts to you" below). Unset: no alert is sent |
    | `HOSTED_STORAGE_ALERT_BYTES` | optional: the first storage alert at this many used bytes instead of 70% of the volume. Leave unset |
    | `DEMO_ANTHROPIC_API_KEY` | optional: the /try/ demo's own Anthropic key ("The /try/ demo" below). Unset or empty: the demo's doors answer "off" and no model is called |
@@ -288,7 +288,14 @@ opened once, no AI connected), **connected** (an AI allowed, by a connection now
 tool call), **used** (a tool call on record, the last over 7 days ago) and **used 7d**. Then how many of the used made
 their last tool call on a later day than they signed up, and which AI the connected and used picked (claude.ai, Claude
 Code, ChatGPT, Gemini, other; unknown when the connection and its event are both gone). A link asked for and never
-clicked isn't counted: those rows are erased a day after they expire.
+used is in none of these: no account was made, and its row is erased a day after it expires.
+
+At the end, **sign-in emails asked for, and used** (12-28), the last 14 UTC days, new people first: **asked** (addresses
+sent a link that day, Send again not counted twice), **used** (signed in with one of that day's links or codes, even
+after midnight), **emails** (every one sent) and **failed** (the mail service refused it). A low **used %** for new
+people means they are lost before the first click: look for mail landing in spam. Day totals only, tied to no one. The
+first day is a part day, and so is one with a `links.count.failed` line in the log. Our own addresses are left out as
+they are counted, so a change to `HOSTED_FUNNEL_OURS` doesn't change past days, and `--include-ours` doesn't add them.
 
 Last, where each sign-up came from (DIR1, 2026-12-20), approximate and from what control already keeps: **site** (the
 site's landing page was recorded, kept since 2026-12-07), **conn claude** (no landing, and the first Allow was
@@ -297,9 +304,9 @@ upper bound), **conn other** (the same from another AI), **none** (the rest). A 
 who pressed Allow and closed the page after it without its button (their `oauth.allowed` event stays; nothing works).
 
 **Two DIR1 switches, both off by default** (Railway variables; a redeploy picks them up, and unsetting one goes back):
-- `HOSTED_ARRIVAL_PAGE`: after Allow, a claude.ai connect from someone who didn't come through the site and hasn't
-  finished setup sees "Two quick things so it works well" (the instructions with Copy, Always allow) and a "Done, take
-  me back to Claude" button, instead of going straight back. Three values: unset (or empty, or `off`) is off; `all` is
+- `HOSTED_ARRIVAL_PAGE`: after Allow, a claude.ai connect from someone who hasn't finished setup (a site sign-up too, since 12-28)
+  sees "Two quick things so it works well" (the instructions with Copy, Always allow) and a "Connect
+  and go back to Claude" button, always in view, instead of going straight back. Three values: unset (or empty, or `off`) is off; `all` is
   everyone; anything else is a comma-separated list of email globs, matched against the signed-in person's email at
   Allow (whole address, any case, `*` any run of characters, the style of `HOSTED_FUNNEL_OURS`), for example
   `*gauntlet3*` for a walk account alone. Turn it on for everyone only after a walk inside claude.ai's real connect
@@ -439,8 +446,9 @@ each takes effect at the next request, no restart):
 
 **How the money works:** replies are Claude Sonnet 5.5 until the day's spend (spent plus calls still out) reaches 80% of
 the cap, then Claude Haiku 5.5. Every model call reserves its worst case before it is sent and settles to the real
-cost after; a call that fails (a timeout, a dropped connection) is counted at its whole worst case, and the demo's
-model never retries by itself. So the day's spend stays under the cap, short of a worst case estimated too low (the
+cost after; a call that fails (a timeout, a dropped connection) is counted at its whole worst case. A call that lost its
+connection before any answer came is made once more, with its own reservation (logged `[hosted] demo.retry
+call=<reply|check> worked=<yes|no>`, counted in the digest as `retried`); nothing else is retried. So the day's spend stays under the cap, short of a worst case estimated too low (the
 input is counted at three characters a token; a message is at most 600). A new visitor's store is made only after a
 first call's worth is reserved, so a day at its cap makes no stores. The switch is read again before every call,
 between a turn's rounds too. Server-side model fallbacks are off: a refused reply gets the demo's own line. At the cap
@@ -458,7 +466,7 @@ switch refused is recorded `failed` but is the demo resting, not the check down 
 
 **Limits** (loose; tighten only on a real problem): 12 messages and 3 new conversations per visitor a UTC day, 600
 characters a message, 10 new visitors and 40 messages per network address in 24 hours (an IPv6 address counts by its
-/64), 400 new visitors a day in all, none while the volume has under 1 GB free (logged `demo.disk-low`), 8 MB a demo
+/64), 100 new visitors a day in all, none while the volume has under 1 GB free (logged `demo.disk-low`), 8 MB a demo
 store (its WAL counts, as on `/mcp`).
 
 **What the bot guard is, plainly:** the proof-of-work puzzle, the Origin check and the honeypot stop browsers and lazy
@@ -611,6 +619,26 @@ server errors (500s) by KIND only: what failed and where, never who, never what 
   `server.<where>.<Error>` is a 500 or an MCP internal error; the container log has a `[hosted] error where=...`
   line for each, with its code and code locations. `demo.crisis.<reason>` is the /try/ demo's crisis check failing
   (above, the demo). A day with no errors sends nothing.
+- **Why a connect was refused**: the container log has a line for each, for example
+  `[hosted] oauth.refused step=return client=claude reason=already-finished n=1`. Search the log for `oauth.refused`.
+  - `step`: `register`, `authorize` (the app asks), `sign-in` (the form, code or emailed link), `allow`, `return` (after
+    Allow, on the way back to the app), `token`. `client`: `claude`, `claude-code`, `chatgpt`, `gemini`, `cursor`,
+    `vscode`, `local` (an app on the person's computer), `other`, `unknown`.
+  - `reason`, the ones a person can cause: `already-finished` (Back or a reload after it worked: often connected),
+    `cookie-missing` (still waiting, but in another browser, or cookies were lost), `expired-or-finished` (over an
+    hour, or finished before the last restart), `link-elsewhere` (the emailed link was opened in another browser, which says to go back),
+    `link-used`, `link-expired`, `code-wrong`, `form-expired`, `person-declined`, `stuck-after-allow`. The rest name what the
+    app sent (`pkce-missing`, `redirect-uri`, `resource`, `prompt`...): the full list is `hosted/src/oauth-refusals.ts`.
+  - **How often going back works**: each connect whose link was opened elsewhere is one `reason=link-elsewhere` line; if
+    the person then types the code where they started and finishes, one `[hosted] oauth.recovered step=return ...
+    reason=link-elsewhere`. Compare them by `n`, not by counting lines, which are thinned: `n` counts within an hour
+    and starts again at 1, so for each app add up the last `n` before each restart at 1. Past 5 in an hour the true
+    number can be a little higher than the last `n` said. A mail scanner opening the link counts in the first only, and a restart
+    between the two loses the second.
+  - A bare `step=authorize client=unknown reason=client-id-missing` is usually a scanner opening the address.
+  - Never who: no email, id, address or anything the request said. The first five an hour of one step, app and
+    reason are each said, then the 10th, 100th and every 1,000th (`n`). The steps on our own pages (`sign-in`, `allow`)
+    and `rate-limit` are in the log only, not in the counts.
 - **The hourly alert**: when a kind happens 20 times within an hour, an email at once ("server.route.TypeError
   20 times in the last hour", or "5 kinds of error past their line in the last hour", listing each with its
   count). One email names every kind past its line, and at most one goes an hour. An app's expired refresh
@@ -983,9 +1011,11 @@ Deploy → Custom Start Command, deploy once, read the log, then **clear it**. T
   `CONTROL_ASIDE` above, and every `*.pre-restore-*` file that a `--force` restore moved aside. Every start deletes any
   that are more than a day old, and logs `deleted N copies set aside…`. Check one within the day if you need to,
   then let it go, or delete it by hand sooner (`rm -rf /data/control.aside-1`).
-- **`backup.ensure.failed storeTag=<tag>: this store is NOT backed up yet`** (not a refusal; the server runs): a store
-  started over on the running server couldn't get its key or its place in `litestream.yml`. It serves, unbacked,
-  until the next start. That start gives it a key when the bucket holds nothing of it (the next entry). To heal it
+- **`backup.ensure.failed storeTag=<tag>: this store is NOT backed up yet`** (not a refusal; the server runs): a new store,
+  or one started over on the running server, couldn't get its key or its place in `litestream.yml`. It serves, unbacked.
+  If it has its key, it is tried again every ten minutes, and the line stops coming once it worked (`backup.ensure.finished`
+  says so, unless only its place in `litestream.yml` was missing). If it has
+  none, it waits for the next start. That start gives it a key when the bucket holds nothing of it (the next entry). To heal it
   sooner, restart the service (Railway → the deployment → Restart; unverified here). `storeTag=` is the tag the `restore` and
   `start-over` commands print (SHA-256 of the id); `store=` in the limit and `store.needs-restore` lines is a
   different, per-process tag, which can't be matched across restarts.

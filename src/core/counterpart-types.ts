@@ -374,6 +374,15 @@ export interface CounterpartOptions extends Stance {
    * Hosted sets `off` unless `HOSTED_SAME_LINKS=1`.
    */
   sameLinks?: "on" | "off";
+  /** Person cards off on this host, whatever the store's own settings say (`StoreOptions.personCards`). The hosted service sets it. Absent: the store decides. */
+  personCards?: "off";
+  /**
+   * "COMING UP" NAMES WHAT IS AHEAD (2026-12-22, an experiment; `counterpart-coming-up.ts`): a wake delivered from the
+   * published bundle names the next few dated items weeks out, as something to know, and counts the rest; `recall
+   * "coming up"` and `"still open"` look as far. Reads only: when a reminder fires and what fades are untouched.
+   * Absent: the lane and the handles as before. Only hosted sets it, on its stores with no wake budget.
+   */
+  comingUpAhead?: boolean;
   /**
    * At most this many morning shares offered a week — by the reflections dated
    * in the last 7 calendar days, in the store's zone
@@ -731,6 +740,8 @@ export type DepositReason =
  */
 export interface PlainReminder extends PlainDue {
   readonly what: string;
+  /** What the memory says of who may be told (`said-line.ts#sharingAsks`): said after `what`, which the host cuts. */
+  readonly asks?: readonly string[];
   /**
    * CROSSED (SO1 step 3 fix round): another folder's work reminder that went
    * unsaid past its last day, told once wherever the person is, with its folder
@@ -950,6 +961,8 @@ export interface ReminderCarryPlan {
   readonly from: string | null;
   readonly inherited: readonly ("eventDate" | "remind" | "recurring")[];
   readonly recurringDropped?: boolean;
+  /** It was done, or closed in words: the date it had is recorded as done, not cancelled (`DATE_WAS_META`). */
+  readonly done?: true;
   /** The date a close in words spent while still ahead (2026-11-19; `DepositReminder.droppedAhead`). */
   readonly droppedAhead?: string;
   /** Its mode then (`DepositReminder.droppedRemind`). */

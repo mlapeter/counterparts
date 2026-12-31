@@ -225,14 +225,21 @@ export const PAGE_STYLE = [
   // ACC1: a connection that signed out says so in its row.
   ".cp-conns{padding-left:1.2rem}.cp-conns>li{margin:.6rem 0}.cp-dead{margin:.2rem 0 .4rem;color:var(--danger);font-weight:600}",
   ".cp-tabbed .cp-tabs~.cp-wiz>h2{display:none}",
+  // DIR1's page after Allow: its one button stays in view at the bottom of the window while the steps scroll above it.
+  ".cp-arrival-bar{position:sticky;bottom:0;margin:1rem 0 0;padding:.75rem 0;background:var(--panel);border-top:1px solid var(--line)}.cp-arrival-bar p{margin:0 0 .5rem;font-weight:700}",
+  // So a link reached by Tab scrolls clear of the bar, not behind it.
+  "html:has(.cp-arrival-bar){scroll-padding-bottom:9rem}",
   ".cp-steps{list-style:none;margin:0 0 1rem;padding:0}.cp-steps>li{padding:.6rem 0}",
   ".cp-step-h{display:flex;align-items:center;gap:.6rem;margin:0 0 .6rem;font-size:1.05rem}",
   ".cp-num{flex:none;display:inline-flex;align-items:center;justify-content:center;width:1.7rem;height:1.7rem;border-radius:999px;background:var(--tint);border:1px solid var(--line);font:800 13px/1 var(--sans)}",
   ".cp-next{display:none}.cp-js .cp-next{display:inline-flex}",
+  ".cp-notyet{margin:0 0 .75rem;scroll-margin:1rem}.cp-notyet p{margin:0 0 .4rem}",
   ".cp-js .cp-step{display:none}.cp-js .cp-step.cp-on,.cp-js .cp-step.cp-done{display:block}",
   ".cp-optional{margin:.5rem 0 1rem;padding-top:.6rem;border-top:1px solid var(--line)}.cp-js .cp-optional{display:none}.cp-js.cp-reached .cp-optional{display:block}",
   ".cp-js .cp-done .cp-step-b{display:none}.cp-js .cp-done .cp-step-h{margin:0;color:var(--ink-2);cursor:pointer}",
   ".cp-js .cp-done .cp-num{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-size:0}.cp-js .cp-done .cp-num::before{content:\"\\2713\";font-size:13px}",
+  // The Allow passed with no connection seen (12-27): the same folded line, with its number, not the tick.
+  ".cp-js .cp-unseen .cp-num{background:var(--tint);border-color:var(--line);color:inherit;font-size:13px}.cp-js .cp-unseen .cp-num::before{content:none}",
   // The OAuth error's code, small, under the human words.
   ".cp-err{font:12px/1.5 var(--mono);color:var(--ink-2);overflow-wrap:anywhere}",
   ":focus-visible{outline:3px solid var(--accent);outline-offset:3px}",

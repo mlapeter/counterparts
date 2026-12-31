@@ -38,6 +38,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
 5. **At most one worker per store, and at most `max` in all.** Extra boundaries coalesce into one more run.
 6. **The call log holds ids and codes only**, plus the store as an HMAC under a per-process salt: matchable, not
    nameable. It never holds a token.
+   - **A client connecting leaves one `[hosted] mcp.client` line** (2026-12-26, `server.ts`, thinned by `saidAt` per store
+     and client): how its sign-in was recognised (`oauth.ts#signInWord`), its name and whose results it gets. Only an
+     app we don't know that signs in by address has its address's host said.
 7. **`/mcp` refuses** anything but POST (`405`), a foreign `Origin` (`403`), and a body that is not
    `application/json` (`415`). The last closes the local door's `text/plain` simple-request hole.
    - Each refusal is one plain sentence (DIR1, `server.ts#DOOR_WORDS`): what happened and what to do,
@@ -74,11 +77,15 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     - The press ends any session the pressing browser carries. When that session is someone else's, the page says so
       before the press: "You're signed in here as X; this signs you in as Y instead" (a forwarded link is otherwise a
       silent login CSRF).
-    - Finished in another browser, an `/oauth/…` `next` lands on `/account?from=elsewhere` instead, which says
-      "Signed in here. To finish connecting Claude, go back to the browser where you started": the Allow page lives
-      in the browser that started the connect.
+    - A CONNECT's link (an `/oauth/…` `next`) opened in another browser has no sign-in button (12-26): it says to go back
+      to the app or window where the connect started and type the email's code there (`pages.ts#CONNECT_ELSEWHERE_WORDS`).
+      The Allow page lives in the browser that started, the code works only there (§10a), and a press elsewhere would
+      use it up; so the page spends nothing and signs no one in, and a press sent anyway gets the same page. One quiet
+      link goes on to the ordinary page above, for the account page.
     - The single-use claim is one `UPDATE … WHERE used_at IS NULL`; a second press, from any browser, is refused.
     - A link finished in another browser is audited `login.link.other-browser` (no detail), counted by §40.
+    - The email for a connect puts the code first, to type where the connect started, and the link second (12-26;
+      `email.ts#signInMail`, `connecting`). Any other sign-in's email is unchanged, byte for byte (`test/connect-email.test.ts`).
 10a. **The email also carries a 6-digit code, which works only in the browser that asked** (11-25, PR B): read the
     mail on a phone, type the code on the laptop. Typed in the "check your email" page's box (`POST /login/code`,
     CSRF- and Origin-checked; the box rides on every sent page, whatever the ask's outcome). The page leads with one
@@ -173,7 +180,8 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     finish holds them.
 15c. **A host's evening and its wakes** (2026-11-16; defaults unchanged): `AppOptions.sessionTtlMs` reaches each
     store's server, so a host that closes the evening hours later (the journal's ~03:00 night) still names a live
-    session; absent, 4 hours. `AppOptions.wakeBudgetBytes` is written into each store's `config.json` as
+    session; absent, 4 hours (since 2026-12-23 a NAMED id is taken for a week either way, mcp CONTRACT question 5;
+    this still sets which chat a call naming none files under). `AppOptions.wakeBudgetBytes` is written into each store's `config.json` as
     `injectionBudgetBytes`, so every `wake` is composed for its moment rather than delivered as the last published
     bundle, and the worker publishes to that budget too; absent, no key, and wakes are delivered as published.
     Under `storeClock` the worker child is handed the clock's offset (`STORE_CLOCK_OFFSET_ENV`) and opens its
@@ -331,6 +339,13 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     same read-only open, fixed refusals) and opens no person's store. Our own, test and reviewer accounts are left
     out as one count: `OUR_ADDRESSES` plus `HOSTED_FUNNEL_OURS` (comma-separated globs), matched in SQL, so no
     address reaches the process.
+    Under its tables, the last 14 UTC days of sign-in emails asked for against links used, new people first
+    (`src/link-counts.ts`, 12-28): day totals in `day_counts`, pot `sign-in`, on the day the link was ASKED FOR, one
+    address once a day, by link or by code. Counted by the sign-in page as it happens, an ask only after the answer is
+    out (its time must not say whether a link was sent, §12); a count that fails is swallowed and said once
+    (`links.count.failed`). Our own addresses and reviewers are not counted at all. Test: `link-counts.test.ts`.
+    One line more: how often the page after Allow was shown, and how often that connect then finished, on the day it
+    was shown (pages, not people). What ties the two is held in memory only, so a restart loses a finish.
 
     `mail [--include-ours]` (`src/mail.ts`, MAIL1) is the same read-only open (`funnel.ts#readFile`) over the same two
     files: per account not ours, the address masked in-process (`m***@host`; the only command here that reads an
@@ -838,7 +853,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     with `(none)` for those with none, each sum to `accounts`.
     `otherBrowser7d` (11-25) is the sign-in links finished in a browser other than the one that asked, sign-ups and
     sign-ins alike, in the last 7 days: the `login.link.other-browser` audit rows (§10) of the same people (no
-    tombstone, no reviewer's account). A missing
+    tombstone, no reviewer's account). Since 12-26 a connect's link isn't finished elsewhere (§10), so it isn't in this. A missing
     or wrong token is `401`; with no token configured the path is a `404`, as any unknown path. `no-store`.
     "Used" and "active" read `people.last_seen_on`: the UTC day (`YYYY-MM-DD`) of the person's last MCP
     `tools/call` that reached their store, any tool, answered or refused (`server.ts#onToolCall`,
@@ -865,6 +880,10 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       (§40), beside the day of its last chat (§37).
     - When the sign-up link carried them: a short campaign tag, the referring site's address (its origin only, such
       as `https://www.reddit.com`: no page or search terms) and the path of the counterparts.ai page it landed on.
+    - Per day, how many sign-in emails were asked for, how many the mail service refused, and how many links and codes
+      were used, for addresses with an account and without one: totals only, no address, hash or id, kept with no end
+      (12-28). The same for how often the page after Allow was shown and the claude.ai connect then finished. The
+      site's privacy page lists both (12-28).
     - No full URL, query string, IP or device is kept for this. They live with the account, are read only as counts
       by the operator (§40), and are erased with the account (§31c); a login link's copy goes with the link (a day
       past its expiry, or at the erase).
@@ -893,8 +912,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     script (§15); the boxes are selectable without it. With a connection, the steps are gone.
     **SU2 (12-02, the stranger walk):** the steps follow the site's SITE1 wording (claude.ai/plugins; every tool on
     Always allow except Delete a memory). With no connected AI (a new account, or a returning one that disconnected
-    its last AI) the page leads with "One thing left: connect Counterparts to your AI" ("Your Counterparts account"
-    on `?from=elsewhere`), then the steps, a folded ChatGPT section (it uses the memory only when named with
+    its last AI) the page leads with "One thing left: connect Counterparts to your AI", then the steps, a folded ChatGPT section (it uses the memory only when named with
     @Counterparts), and the dashboard as a plain link, not the button; the order below is a connected account's.
     (WARM2: the sign-up page, "Check your email" and the emails no longer carry NX1's next-step line; the account
     page itself is the next step.)
@@ -912,7 +930,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     **EXP1 (12-06, Mike / ROADMAP 12-05):** the claude.ai block is the site's v2 block word for word
     (`content.ts#INSTRUCTIONS` at site 101968c): point 5 checks Counterparts (recall) as well as the built-in
     memory and says which one answered, and no line asks to keep tool notices back (it could swallow the night's
-    question). Gemini gets a permissions step before "Say hi": on gemini.google.com/customize/connectors, under
+    question). **v3 (12-23)** replaced it with one paragraph, the site's `content.ts#INSTRUCTIONS` word for word; the
+    ChatGPT block is unchanged. v3 keeps the first meeting for a plain "hi", so step 4 says to just say hi.
+    Gemini gets a permissions step before "Say hi": on gemini.google.com/customize/connectors, under
     App actions, every tool on Always allow except Delete a memory; "Say hi" names @Counterparts. Still no Gemini
     block (one tried 12-05 brought no wake).
     **The page's order** (11-25, Mike: "a weird wall of text"): what a returning person came for first. "Signed in
@@ -1016,6 +1036,11 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     - **Logged too:** the library's own `server_error` is also told to `onError` as `auth` (counted once, as
       `server.oauth.<Name>`), so every counted server error has its `[hosted] error` line. A kind is computed inside
       its own guard (an error whose `name` getter throws is `Other`), so it never costs the log line.
+    - **Why a connect was refused** (12-26, `src/oauth-refusals.ts`): each refusal from registering to trading the code,
+      our own pages' included (which raise no library error), is one `[hosted] oauth.refused step= client= reason= n=`
+      line, every word from a fixed list, thinned by the hour. The library's description is compared, never passed on.
+      A refused refresh keeps `oauth.refresh.refused`. The counts and the emails' lines are unchanged. Tested through
+      the door with values planted in everything a request carries (`test/oauth-refusals.test.ts`).
 
 48. **The hooks key** (PLG1 piece 1, 2026-12-03; `src/hooks-keys.ts`, `src/pages.ts`, `src/accounts.ts`). A
     per-person key a Claude plugin's hook sends to the hooks door (§49), so a hook in a cloud session can say
@@ -1187,6 +1212,23 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       CHECK, `sqlite_stat*` or unknown table of the file's exists afterwards: the store's schema equals a fresh
       store's, row for row. Same schema version only (older: update and export again; newer: wait). Every
       `meta` row travels but the stamp and hosted's night setting (`dream.setting*`, absent = hosted's default).
+      Person cards don't travel (2026-12-31; hosted has none): not their two switches (`dream.cards`,
+      `people.cards.show`), a card's record (`person.card.*`), the night's notes of its card runs (`cards.ask`,
+      `cards.full.tried`, `cards.night.*`), nor the facts a night wrote for a card (`cardFactOf`) with every row
+      that goes with one (`ROWS_OF_A_MEMORY`). The memories they were written from, the people's records and the
+      links to them do; the answer counts the cards left behind and the page says so, with how many fewer
+      memories it counts than the computer did (the computer counted each such fact). A memory that corrected
+      one of those facts comes as a memory of its own, without its pointer at the fact (`meta.updates`).
+      **And a store that already has them shows none** (2026-12-31): a store's server (`tenants.ts`: `/mcp`,
+      the hooks door) and its worker (`config.json`) open it with `personCards: "off"`, so its two switches
+      read as unset there whatever it holds (`StoreOptions.personCards`): no card at a chat's start, a save for
+      someone's card is an ordinary memory and says so, no night writes one. The dashboard's views and the
+      readable download open a read-only copy without it and read neither switch (the people and subjects
+      views are not served here). Nothing in the store is changed or removed; undoing a night that wrote
+      cards on the computer still takes that night's card writes back, as any undo does. A
+      fact a night wrote, still in such a store, is a row that opens by its id and is listed on the dashboard
+      and in the readable download, as before; a delete of the memory it was written from takes it too
+      (`test/cards-off.test.ts`, `test/cards-delete-hold.test.ts`).
       `gate_session` doesn't travel. Then the rebuilt rows: memory ids and kinds, nights' ids and the core
       vocabularies (type, band, source, subject kind, birth route) checked, then `quick_check`, then the word
       index and vectors built there. An encrypted export is refused (the service would need its passphrase).
@@ -1231,8 +1273,10 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   The page shows a few plain words in its place, the same on the answer and on a reload. Test: `demo-secrets.test.ts`.
 - **Spend fails closed.** Each model call reserves its worst case against the day's cap (`spend.ts`, pot `demo`,
   the UTC day, in the control database) before it is sent, and settles to the real usage after; a call that throws
-  is settled at its whole reservation, and the demo's model never retries by itself. The switch is asked again
-  before every call (`SpendClosed`). A new visitor's store is made only after a first call's worth is held. The turn's model
+  is settled at its whole reservation, and the demo's model never retries by itself. A call that lost its connection
+  before any answer came is made once more by the demo (`Demo#create`), with its own reservation and inside the first
+  try's clock; a timeout, an error the API answered or an answer cut off half-way is not. Test: `try-retry.test.ts`.
+  The switch is asked again before every call (`SpendClosed`). A new visitor's store is made only after a first call's worth is held. The turn's model
   is chosen once at its start: Sonnet 5.5 below `DEMO_SWITCH_SHARE` (80%) of the cap, Haiku 5.5 from there. At
   the cap the demo answers "resting" and sends one email a day. The switch (`settings` row `demo`, `main.ts demo`)
   is read on every request, and an unreadable row reads as off.
@@ -1310,6 +1354,29 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
     share as it was. `/demo/state` says `devicesJoined: true` to every browser of a visitor a link has joined, while
     sharing is on. Test: `demo2-keep.test.ts`.
   - The erase drops the link and every joined browser.
+  - **A write names its chat (TRY-CHAT-ID, 12-23).** A browser's tabs share one cookie, and a join in one tab moves it
+    under the others. `chat`, in the answers of `/demo/state`, `/demo/turn`, `/demo/new` and `/demo/adopt` (absent with
+    no visitor), names the visitor, so both browsers of a shared chat read the same one and it outlives a restart. It is
+    a labelled one-way hash of the person id (128 random bits, never sent to a visitor's browser), needs no column,
+    opens nothing and is only compared. The page sends it with turn, new, erase, keep and share.
+    - Another chat's id, or an id that isn't a string, while the cookie names a live visitor: 409
+      `{error: "chat-changed", reply}`, no Set-Cookie, nothing done or counted. It comes before the off, resting, proof
+      and limit answers, with no await up to the door's `busy`.
+    - The cookie names no live visitor (expired, erased, sharing turned off): the id is not looked at and each door
+      answers as before, so the page starts again by itself. A request whose own cookie a join has just replaced is
+      still refused: that browser has another chat.
+    - No id (a page from before the check): as before, until a link of the chat lives or has joined a browser; then the
+      same 409, from the browser that made the chat too.
+    - An answer still out when its browser joins sets no cookie, not the old one again, a new visitor's (an expired chat
+      starting again) or the erase's clearing one: `adopt` remembers the replaced cookie's hash in memory for
+      `DEMO_REPLACED_COOKIE_MS`, past the longest turn. A `/demo/state` that arrives with that cookie and finds no
+      visitor forgets it: the join's answer was lost, and the browser may start again.
+    - `/demo/adopt` isn't checked: a tab behind a join that opens another link with `replace` ends that join. It writes
+      into no chat.
+    - Not closed: a browser's FIRST message ever still out when that browser joins. The join's request carries no cookie to
+      tie the two together, so the message's new cookie can land over the joined one. The joined tab's writes are then
+      refused, never misdelivered.
+    - Test: `try-chat-id.test.ts`.
   - The token is never in a log, event, count, email, error or debug field.
 
   Test: `try6d-share.test.ts`.
@@ -1353,8 +1420,12 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
 - **A forget takes the earlier versions with it (TRY gauntlet).** When a turn deletes a memory, or the reconcile finds
   one held, every listed memory that gave way to it, down the chain (`earlierVersionsOf`: replaced, corrected, or
   changed by an update, through any pair that names it), goes on the same 24-hour hold (`holdForRemoval`, the model's
-  own door: hidden now, erased by the timer; audited `removal.held` as the engine's hold is) and off the panel, with one "forgotten" row for the thing forgotten. An undo brings back the one deleted,
-  not its earlier versions. Test: `try11-gauntlet.test.ts`.
+  own door: hidden now, erased by the timer; audited `removal.held` as the engine's hold is) and off the panel, with one "forgotten" row for the thing forgotten. An undo brings back the one deleted and
+  the versions its forget took along, each released as the engine's undo releases one and marked as it was
+  (`forgotten.state`); not one that another memory still forgotten had replaced too,
+  nor one asked for by itself as well (it has its own row, and its own undo). A second forget takes them all again,
+  for its own 24 hours. A read of the store that fails leaves both to the next turn's (`forgotten.owed`, kept until one
+  succeeds). Tests: `try11-gauntlet.test.ts`, `try12-undo.test.ts`.
 - **`inView`: what each turn's prompt carried (TRY gauntlet).** `/demo/turn`, `/demo/new` and `/demo/state` (the last
   turn's, with that `turn` beside it) answer `inView: {carriedIn, keptHere, ambient}`, memory ids read off the blocks actually sent (the wake's
   list; the block kept since; the engine's per-turn recall), kept per turn on `came.view`. Presence, never use.

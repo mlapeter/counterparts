@@ -208,14 +208,14 @@ async function through(args: Record<string, unknown>, readAt = "2026-10-14T12:00
 describe("through the real doors: remember, the session-start wake, recall `coming up`", () => {
   test("the journal's memory, untitled, two days ahead: Coming up and the door say the Marisol sentence", async () => {
     const r = await through({ text: REAL, eventDate: DAY });
-    expect(r.coming).toContain(`- 10-16 · ${MARISOL} [${r.id}]`);
+    expect(r.coming).toContain(`- 10-16 · ${MARISOL} … [${r.id}]`);
     expect(r.coming).not.toContain("CR-V");
     expect(r.door["later"]?.find((x) => x.id === r.id)).toMatchObject({ title: MARISOL, due: DAY });
   });
 
   test("past its day: the line says the Marisol sentence too (a fact nobody owes reads Was, not overdue)", async () => {
     const r = await through({ text: REAL, eventDate: DAY }, "2026-10-19T12:00:00Z");
-    expect(r.coming).toContain(`- Was 10-16 · ${MARISOL} [${r.id}]`);
+    expect(r.coming).toContain(`- Was 10-16 · ${MARISOL} … [${r.id}]`);
     expect(r.coming).not.toContain("overdue");
     expect(r.door["passed"]?.find((x) => x.id === r.id)?.title).toBe(MARISOL);
     expect(r.door["overdue"]?.find((x) => x.id === r.id)).toBeUndefined();
@@ -223,19 +223,19 @@ describe("through the real doors: remember, the session-start wake, recall `comi
 
   test("a real title stands", async () => {
     const r = await through({ title: "Marisol's visit", text: "She's bringing the kids and the dog. Arrives Friday 16 October around noon.", eventDate: DAY });
-    expect(r.coming).toContain(`- 10-16 · Marisol's visit [${r.id}]`);
+    expect(r.coming).toContain(`- 10-16 · Marisol's visit … [${r.id}]`);
     expect(r.door["later"]?.find((x) => x.id === r.id)?.title).toBe("Marisol's visit");
   });
 
   test("an untitled lead with no date is the subject and stands", async () => {
     const r = await through({ text: "Tomás has a stress test with Dr. Okafor. It is on Friday 16 October at 9:30.", eventDate: DAY });
-    expect(r.coming).toContain(`- 10-16 · Tomás has a stress test with Dr. Okafor. [${r.id}]`);
+    expect(r.coming).toContain(`- 10-16 · Tomás has a stress test with Dr. Okafor. … [${r.id}]`);
     expect(r.door["later"]?.find((x) => x.id === r.id)?.title).toBe("Tomás has a stress test with Dr. Okafor.");
   });
 
   test("lines with no full stops: the line that names the day", async () => {
     const r = await through({ text: "CR-V listed for $9,500 on 1 Oct\nMarisol home Fri 16 Oct to Sun 18 Oct", eventDate: DAY });
-    expect(r.coming).toContain(`- 10-16 · Marisol home Fri 16 Oct to Sun 18 Oct [${r.id}]`);
+    expect(r.coming).toContain(`- 10-16 · Marisol home Fri 16 Oct to Sun 18 Oct … [${r.id}]`);
     expect(r.door["later"]?.find((x) => x.id === r.id)?.title).toBe("Marisol home Fri 16 Oct to Sun 18 Oct");
   });
 

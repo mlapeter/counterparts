@@ -104,6 +104,8 @@ export interface ClaudeAiWakeParts {
   readonly lead: string;
   /** The wake itself, as composed. */
   readonly wake: string;
+  /** ChatGPT's: the newest handoff in its own words (`leftOffWords`), under the wake. Absent or null: none. */
+  readonly leftOff?: string | null;
   readonly sameYou: string | null;
   readonly notices: readonly string[];
   /** The night this conversation runs or asks about (HN1), or null: not owed, or another conversation has the day. */
@@ -119,11 +121,29 @@ export function claudeAiWakeText(p: ClaudeAiWakeParts): string {
     ...(p.sameYou === null ? [] : [p.sameYou]),
     ...(p.share.length === 0 ? [] : [p.share.join("\n")]),
     `${p.lead}\n${chatLanesFirst(p.wake)}`.trimEnd(),
+    ...(p.leftOff === undefined || p.leftOff === null ? [] : [p.leftOff]),
     ...(p.notices.length === 0 ? [] : [p.notices.join("\n")]),
     ...(p.night === null ? [] : [p.night]),
     ...(p.meet === null ? [] : [p.meet]),
   ];
   return parts.join("\n\n");
+}
+
+/**
+ * THE NEWEST HANDOFF, IN PLAIN WORDS (2026-12-26, a ChatGPT wake's): what was left for next time, whole, so what it
+ * asks to be kept private comes with it. Not which conversation left it, nor where, nor its size. Its lines are set
+ * in, so none can pass for a line of the wake's. `newestFirst` as `Counterpart#readHandoffs` gives them: sentences
+ * waiting for a delete are already out.
+ */
+export function leftOffWords(newestFirst: readonly { readonly body: string; readonly writtenOn: string }[]): string | null {
+  const newest = newestFirst[0];
+  if (newest === undefined || newest.body.trim().length === 0) return null;
+  const more = newestFirst.length - 1;
+  return [
+    newest.writtenOn.length === 0 ? "Where you left off:" : `Where you left off (written ${newest.writtenOn}):`,
+    ...newest.body.trim().split("\n").map((l) => (l.trim().length === 0 ? "" : `  ${l}`)),
+    ...(more === 0 ? [] : [`(+${String(more)} earlier; recall "handoffs")`]),
+  ].join("\n");
 }
 
 /**

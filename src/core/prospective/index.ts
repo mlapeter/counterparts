@@ -36,7 +36,7 @@ import { strength } from "../physics/index.js";
 import type { UseTier } from "../physics/index.js";
 import type { ProseDoc, ProspectiveInput, ProspectiveRow, Store } from "../store/index.js";
 import { RECURRING_META, statusOf } from "../store/index.js";
-import { addDays, daySpan, daysBetween, isDay, isRecurrence, occurrenceBetween, occurrenceOnOrAfter } from "../time.js";
+import { addDays, aheadKey, daySpan, daysBetween, isDay, isRecurrence, occurrenceBetween, occurrenceOnOrAfter } from "../time.js";
 import type { Recurrence } from "../time.js";
 import { derive } from "./derive.js";
 import type { DerivableMemory, DeriveReason, ExtractedDate, Prospectivity } from "./derive.js";
@@ -264,6 +264,67 @@ export function recurrenceOf(doc: Pick<ProseDoc, "eventDate"> & { readonly meta?
  */
 export const DATE_FROM_META = "reminderFrom";
 export const DATE_MOVED_TO_META = "reminderMovedTo";
+
+/**
+ * THE DATE A MEMORY HAD, KEPT ON IT FOR GOOD (2026-12-26). A date that moves
+ * on, is cancelled or is done leaves its column, so nothing can fire it, list
+ * it or match a window by it; the row's version holds it only as long as
+ * versions are kept. So the write that takes it off also records it here: the
+ * date, what became of it and the memory that said so. A list, oldest first,
+ * since a date can come back to a memory and leave again. Read by
+ * `recall/standing.ts` for a memory asked for by its id, and by nothing that
+ * schedules: no reader here or in `windows.ts` looks at it.
+ *
+ *   carried    the newer memory has the same date
+ *   moved      the newer memory has another date
+ *   left       the newer memory names another day in its words, and has none
+ *   cancelled  taken off, with nothing in its place
+ *   done       it was done, or closed
+ */
+export const DATE_WAS_META = "reminderWas";
+
+export type ReminderEnd = "carried" | "moved" | "left" | "cancelled" | "done";
+
+export interface ReminderWas {
+  readonly date: string;
+  readonly how: ReminderEnd;
+  /** The memory that took it off. */
+  readonly by: string;
+}
+
+const REMINDER_ENDS: ReadonlySet<unknown> = new Set<ReminderEnd>(["carried", "moved", "left", "cancelled", "done"]);
+
+/** The dates a memory had, oldest first. Anything that is not one is passed over. */
+export function datesWas(meta: Readonly<Record<string, unknown>>): ReminderWas[] {
+  const raw = meta[DATE_WAS_META];
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((r): r is ReminderWas => {
+    const w = r as Partial<ReminderWas> | null;
+    return typeof w === "object" && w !== null && typeof w.date === "string" && REMINDER_ENDS.has(w.how) && typeof w.by === "string";
+  });
+}
+
+/** The meta a clear writes with it: `id`'s date as it stands, added to what it had. Nothing for an undated or unreadable one. */
+export function dateWasPatch(store: Pick<Store, "row" | "readProse">, id: string, how: ReminderEnd, by: string): Record<string, unknown> {
+  try {
+    const date = store.row(id)?.event_date ?? null;
+    if (date === null) return {};
+    return { [DATE_WAS_META]: [...datesWas(store.readProse(id).meta), { date, how, by }] };
+  } catch {
+    return {};
+  }
+}
+
+/** The meta an undo writes as it puts `date` back: the newest record of it goes. */
+export function dateBackPatch(store: Pick<Store, "readProse">, id: string, date: string): Record<string, unknown> {
+  try {
+    const had = datesWas(store.readProse(id).meta);
+    if (had.at(-1)?.date !== date) return {};
+    return { [DATE_WAS_META]: had.length === 1 ? null : had.slice(0, -1) };
+  } catch {
+    return {};
+  }
+}
 
 /** How many occurrences `movedOccurrence` walks toward the new day before it stops (a daily repeat over ~3 years). */
 const MOVE_WALK_MAX = 1200;
@@ -498,6 +559,17 @@ export type HorizonReason =
   /** The horizon beat is suppressed WHOLESALE after a high-affect previous
    *  session (§12 G7). A window is days wide; deferring costs nothing. */
   | "high-affect-previous-session";
+
+/** How many closed occurrences `Prospective#ahead` steps over to find a repeat's next open one. */
+const AHEAD_OCCURRENCES = 8;
+
+/** A dated memory still ahead (`Prospective#ahead`): the date it comes on, a repeat's next occurrence. */
+export interface DatedAhead {
+  readonly memoryId: string;
+  readonly eventDate: string;
+  readonly anchor?: string;
+  readonly recurring?: Recurrence;
+}
 
 export interface HorizonInput extends ArrivalInput {
   readonly previousSessionHighAffect?: boolean;
@@ -919,6 +991,69 @@ export class Prospective {
       ids: items.map((i) => i.memoryId).join(","),
     });
     return { items, more, told: toldArrivals.sort(byArrivingOrder(input.at)), reason, suppressedWholesale: false, considered };
+  }
+
+  /**
+   * WHAT IS STILL AHEAD OF `at`, HOWEVER FAR (2026-12-22, an experiment; `CounterpartOptions.comingUpAhead`): the dated
+   * memories whose day comes after today and aren't in the horizon yet, each as the date it will come on. A READ, and
+   * not an arrival: no window opens, nothing is offered, fired or recorded, and `LEAD_DAYS` stays what it is.
+   *
+   *   - a day or a range that hasn't opened; a month that isn't over (`horizon` never takes one);
+   *   - a repeat once, at its next open occurrence after `at` (a daily one never);
+   *   - not one the predicate refuses, nor a window retired or closed (`firingRowsFor`).
+   *
+   * BOUNDED: ordered by date off the index, and only the nearest `limit` are read; `rest` says some later ones weren't.
+   * Every one left out is dated no earlier than any given. `skip`: ids the caller has already (the horizon's).
+   */
+  ahead(input: { at: string; limit: number; day?: number; skip?: Iterable<string> }): { items: DatedAhead[]; rest: boolean } {
+    if (!isDay(input.at)) return { items: [], rest: false };
+    const at = input.at;
+    const day = input.day ?? this.store.livedDay();
+    const skip = new Set([...this.store.deniedIds(), ...(input.skip ?? [])]);
+    const tomorrow = addDays(at, 1);
+    const queue: { id: string; key: string; repeat?: { eventDate: string; recurring: Recurrence } }[] = this.store
+      .datedAhead(at, input.limit + 1, skip)
+      .map((d) => ({ id: d.id, key: aheadKey(d.eventDate, at) }));
+    for (const r of this.store.recurringMemories()) {
+      if (skip.has(r.id) || r.recurring === "daily") continue;
+      const next = occurrenceOnOrAfter(r.eventDate, r.recurring, tomorrow);
+      if (next !== null) queue.push({ id: r.id, key: next.date, repeat: r });
+    }
+    queue.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : a.id < b.id ? -1 : 1));
+    const beyond = queue[input.limit]?.key ?? null;
+    let rest = beyond !== null;
+    const items: DatedAhead[] = [];
+    for (const { id, repeat } of queue.slice(0, input.limit)) {
+      const loaded = this.load(id, [], day);
+      if (loaded === null) continue;
+      const p = derive(loaded.memory, loaded.dates, at, this.tunables);
+      if (!p.eligible) continue;
+      let rows: Map<string, ProspectiveRow> | null = null;
+      const closed = (key: string): boolean => {
+        rows ??= this.firingRowsFor(id);
+        return ["suppressed", "expired"].includes(rows.get(key)?.state ?? "");
+      };
+      if (repeat !== undefined) {
+        // The next occurrence nobody closed or moved (`closeOccurrence`, a one-time move).
+        let from = tomorrow;
+        for (let i = 0; i < AHEAD_OCCURRENCES; i += 1) {
+          const next = occurrenceOnOrAfter(repeat.eventDate, repeat.recurring, from);
+          const w = next === null ? null : windowFor(next.date, "day", this.tunables, id);
+          if (next === null || w === null) break;
+          if (!closed(w.key)) {
+            // Put off past the first one not read: it belongs with the rest.
+            if (beyond !== null && next.date > beyond) rest = true;
+            else items.push({ memoryId: id, eventDate: next.date, anchor: repeat.eventDate, recurring: repeat.recurring });
+            break;
+          }
+          from = addDays(next.date, 1);
+        }
+        continue;
+      }
+      const w = p.windows.find((x) => (x.precision === "month" ? x.lastDay >= at : x.phase === "pending") && !closed(x.key));
+      if (w !== undefined) items.push({ memoryId: id, eventDate: w.eventDate });
+    }
+    return { items, rest };
   }
 
   // ── plain items: the one exception to "a cue, not a command" ──────────────

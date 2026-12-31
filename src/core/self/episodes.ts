@@ -46,6 +46,7 @@ import type { ProseDoc, Store } from "../store/index.js";
 import { hashText } from "../store/index.js";
 import type { SelfTunables } from "./tunables.js";
 import { readableDate } from "./calendar.js";
+import { chaptersOf } from "../handoff/last-here.js";
 
 // ── the input shape (a SEAM, not an import — INTERFACE-GAPS #1) ─────────────
 
@@ -644,13 +645,21 @@ export function chapterTitleLine(title: string, text: string): { title: string; 
   return { title: cut, text: body.length === 0 ? t : `${t}\n\n${body}` };
 }
 
+/** Is `date` after the day the episode's last chapter is headed? False when either has no date. */
+function onALaterDay(store: Store, episodeId: string, date: string | undefined): boolean {
+  const last = chaptersOf(store.readProse(episodeId).body).at(-1)?.date ?? null;
+  return last !== null && date !== undefined && date > last;
+}
+
 export function appendChapter(
   store: Store,
   state: EpisodeState,
   text: string,
-  opts: { day: number; date?: string; model?: string; title?: string; happenedOn?: string; scope?: string; about?: string; host?: string },
+  /** `newDayOpens` (2026-12-23): for a host with no Stop ask, an append on a later calendar day (`date`) than the last
+   *  chapter's heading opens a new chapter, as an ask would. */
+  opts: { day: number; date?: string; model?: string; title?: string; happenedOn?: string; scope?: string; about?: string; host?: string; newDayOpens?: boolean },
 ): { episodeId: string; chapter: number; created: boolean; heading: boolean } {
-  const opens = state.episodeId === null || state.asks > state.appendedAtAsk;
+  const opens = state.episodeId === null || state.asks > state.appendedAtAsk || (opts.newDayOpens === true && onALaterDay(store, state.episodeId, opts.date));
   const chapter = opens ? state.chapters + 1 : Math.max(1, state.chapters);
   const model = isModelId(opts.model) ? opts.model : undefined;
   const heading = chapterHeading(chapter, opts.day, opts.date, model);

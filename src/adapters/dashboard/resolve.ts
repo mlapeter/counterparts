@@ -14,7 +14,7 @@
  * in an instrument, and an instrument that crashes on a broken store is the one
  * moment the owner most needs it to render (`observer-mode.md`, scar E7).
  */
-import { REMOVAL_HOLD_MS, StoreError } from "../../core/store/index.js";
+import { REMOVAL_HOLD_MS, StoreError, earlierHandoffOf } from "../../core/store/index.js";
 import type { ProseDoc, ReadOnlyStore } from "../../core/store/index.js";
 import { localClock } from "../../core/time.js";
 import { truncate } from "./layout.js";
@@ -195,7 +195,10 @@ export function resolveRef(
  */
 function heldLabel(store: ReadOnlyStore, id: string): string | null {
   try {
-    const hold = store.holdState(id);
+    const row = store.row(id);
+    const of = row === undefined ? null : earlierHandoffOf(row);
+    // Its own hold; else, for a handoff's earlier version, the handoff's.
+    const hold = store.holdState(id) ?? (of === null ? null : store.holdState(of));
     if (hold === null) return null;
     if (hold.claims > 0) return ABSENCE.held;
     const when = localClock(hold.at + REMOVAL_HOLD_MS, store.zone());

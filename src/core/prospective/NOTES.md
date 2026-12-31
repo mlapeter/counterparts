@@ -1011,3 +1011,10 @@ fresh, like a reschedule"; the `remember` claim in `tools.ts`), so it stays reac
   stop coffee from Dec 18." at a Dec 20 reminder), still lose the date (the hint names the day).
   "rescheduled from 03-20; new date unknown" (11q10) names only the old day. Dates already
   moved in live stores are not restored.
+
+## 2026-12-22: `ahead`, a read past the lead window
+
+- "Coming up" on hosted looks weeks out (`CounterpartOptions.comingUpAhead`). `ahead({at, limit})` lists the nearest `limit`
+  the horizon doesn't hold yet, and says when there are more: a pending day or range, a month that isn't over, a
+  repeat's next open occurrence. It offers nothing and writes nothing, and `LEAD_DAYS` is untouched, so what fires and
+  what is held from fading are as they were.

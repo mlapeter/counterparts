@@ -261,16 +261,14 @@ describe("signing up and signing in", () => {
     assert.doesNotMatch(await (await victim.go(own.link!)).text(), /signed in here as/);
   });
 
-  test("an OAuth connect finished in another browser lands on the account page, which says to go back to the browser that started it", async () => {
+  test("an OAuth connect's link opened in another browser says to go back, and signs no one in", async () => {
     const r = await rig();
     const { code } = r.accounts.createInvite({ maxUses: 3 });
     const a = await askLink(r, new Browser(r.base), "oauth-elsewhere@example.com", code, "/oauth/allow/abc123");
     const phone = new Browser(r.base);
     const pressed = await pressLink(phone, a.link!);
-    assert.equal(pressed.headers.get("location"), "/account?from=elsewhere");
-    const page = await (await phone.go(pressed.headers.get("location")!)).text();
-    assert.match(page, /Signed in here\. To finish connecting, go back to the browser where you started\./);
-    assert.doesNotMatch(await (await phone.go("/account")).text(), /go back to the browser where you started/);
+    assert.match(await pressed.text(), /<h1>Go back to where you started<\/h1>/);
+    assert.equal((await phone.go("/account")).status, 303);
   });
 
   test("an expired link: refused at the open and at the press", async () => {
@@ -726,7 +724,7 @@ describe("G4: the beta note, and the bare address", () => {
   // Mike's paragraph (2026-11-06), copied here by hand: importing the page's
   // constant would let a changed word through.
   const NOTE =
-    "Hosted Counterparts is a free beta. We store what your AI writes through Counterparts' tools (your memories, their earlier versions, a journal, dreams, reflections and a self page) and your account details: your email, time zone, connected AIs, sign-in sessions, which invite you used, if any (a reference, not the code), and a record of account events (kept for 12 months, then erased). We also keep the day you last started a chat with Counterparts and the day you last used Counterparts' tools (just the dates), to tell quiet accounts from active ones and count them. If the link you signed up through carried it, we keep where you came from: a campaign tag, the referring site's address (no page or search terms) and the page you landed on. We keep no transcript of your chats. Our hosting provider encrypts its disks (AES-256 at rest), and backups of your memories that leave our server are encrypted with a key that belongs to your account. Our hosting provider also keeps short-term snapshots of its disks for its own recovery, and rotates them on its own schedule. Counterparts strips credentials (API keys, tokens, passwords) before a memory is saved. It does not remove email addresses, phone numbers or other contact details: those are kept if you or your AI save them, and you can forget any memory. You can delete a single memory by asking your AI, and you can delete your whole account any time: it locks at once and is erased after 24 hours unless you keep it, or you can delete everything now. You can download your whole memory any time as one SQLite file (not encrypted: keep it somewhere safe). Found a bug? Open an issue at https://github.com/mlapeter/counterparts/issues (please don't paste memories into it). For anything else, write to support@counterparts.ai.";
+    "Hosted Counterparts is a free beta. We store what your AI writes through Counterparts' tools (your memories, their earlier versions, a journal, dreams, reflections and a self page) and your account details: your email, time zone, connected AIs, sign-in sessions, which invite you used, if any (a reference, not the code), and a record of account events (kept for 12 months, then erased). We also keep the day you last started a chat with Counterparts and the day you last used Counterparts' tools (just the dates), to tell quiet accounts from active ones and count them. If the link you signed up through carried it, we keep where you came from: a campaign tag, the referring site's address (no page or search terms) and the page you landed on. We keep no transcript of your chats. Our hosting provider encrypts its disks (AES-256 at rest), and backups of your memories that leave our server are encrypted with a key that belongs to your account. Our hosting provider also keeps short-term snapshots of its disks for its own recovery, and rotates them on its own schedule. Counterparts strips credentials (API keys, tokens, passwords) before a memory is saved. It does not remove email addresses, phone numbers or other contact details: those are kept if you or your AI save them, and you can forget any memory. When your AI saves a memory, it may note who the memory is about, and we keep a short record for each name. Those records are in your download and are erased when you delete your account. Deleting a single memory does not yet delete the record of a person it named; ask your AI to delete that record too. You can delete a single memory by asking your AI, and you can delete your whole account any time: it locks at once and is erased after 24 hours unless you keep it, or you can delete everything now. You can download your whole memory any time as one SQLite file (not encrypted: keep it somewhere safe). Found a bug? Open an issue at https://github.com/mlapeter/counterparts/issues (please don't paste memories into it). For anything else, write to support@counterparts.ai.";
   // The page splits the note into short paragraphs at sentence ends (11-25): the words
   // between tags are compared with runs of whitespace made one space.
   const visible = (html: string): string =>
@@ -776,7 +774,7 @@ describe("G4: the beta note, and the bare address", () => {
 });
 
 describe("PR B: the 6-digit code, only in the browser that asked", () => {
-  const codeOf = (r: Rig): string => /in that same browser: (\d{6})/.exec(r.mail.sent.at(-1)!.text)![1]!;
+  const codeOf = (r: Rig): string => /(?:in that same browser|where you started): (\d{6})/.exec(r.mail.sent.at(-1)!.text)![1]!;
   const notIt = (code: string, by = 1): string => String((Number(code) + by) % 1_000_000).padStart(6, "0");
   /** Type `code` in the code box of `body` (a "check your email" page), as `browser`. */
   const typeCode = async (browser: Browser, body: string, code: string, extra: Record<string, string> = {}): Promise<Response> =>

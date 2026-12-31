@@ -29,6 +29,7 @@ import { DREAM_TUNABLES } from "../../core/dream/tunables.js";
 import { STOPWORDS } from "../../core/recall/reference.js";
 import { rowTombstoned } from "../../core/store/index.js";
 import type { DreamChangeRow, DreamRow, ReflectionRow, Store } from "../../core/store/index.js";
+import { addDays } from "../../core/time.js";
 
 /** How many memory ids a summary names per kind of change before it counts the rest. */
 export const NIGHT_IDS_PER_KIND = 12;
@@ -429,6 +430,101 @@ export function readableDreams(store: Store, readable: DreamReadable | undefined
     const kept = rows.filter((d) => readableBy(readable, d.scope));
     if (kept.length >= n || rows.length < limit) return kept.slice(0, n);
   }
+}
+
+/** The newest night `want` takes that finished or was undone; never one the engine closed because it changed nothing (marked undone too). */
+function newestFinished(store: Store, readable: DreamReadable | undefined, want: (d: DreamRow) => boolean): DreamRow | undefined {
+  for (let limit = 20; ; limit *= 4) {
+    const rows = store.dreams({ limit });
+    const found = rows.find((d) => (d.state === "journaled" || (d.state === "undone" && (d.finished_at !== null || store.dreamChanges(d.id).length > 0))) && readableBy(readable, d.scope) && want(d));
+    if (found !== undefined || rows.length < limit) return found;
+  }
+}
+
+/**
+ * THE NIGHT "UNDO THAT DREAM" MEANS when no id is given (2026-12-23), by the
+ * folder rule: only ever the newest that finished. There is no redo, so when
+ * that one is undone already, however long ago, nothing else is taken for it:
+ * `standing` is the one before that still stands, for the answer to name.
+ * `halfDone` is a newer one left unfinished whose changes stand: it is as
+ * likely the one meant, so the caller takes back neither until one is named.
+ */
+export function nightToUndo(store: Store, readable?: DreamReadable, running?: string | null): { newest?: DreamRow; standing?: DreamRow; halfDone?: DreamRow } {
+  const newest = newestFinished(store, readable, (d) => d.id !== running);
+  const standing = newest?.state === "journaled" ? newest : newestFinished(store, readable, (d) => d.id !== running && d.state === "journaled");
+  // Only the few newest: an unfinished one is resumed or closed by the next night's `begin`.
+  const halfDone = store
+    .dreams({ limit: 20 })
+    .find((d) => d.state === "begun" && d.id !== running && (newest === undefined || d.started_at > newest.started_at) && readableBy(readable, d.scope) && store.dreamChanges(d.id).some((c) => c.undone === 0));
+  return { ...(newest === undefined ? {} : { newest }), ...(standing === undefined ? {} : { standing }), ...(halfDone === undefined ? {} : { halfDone }) };
+}
+
+/**
+ * IS A NIGHT RUNNING, and its dream's id once it has one: a dream or its
+ * reflection begun and not finished, a windowless run started, or a night
+ * launched whose dream has not begun. Each lets go when it is left behind
+ * (`ABANDONED_AFTER_MS`, or the windowless run's own limit), so one that
+ * crashed stops nothing for good.
+ */
+export function nightRunning(counterpart: Counterpart): { dream: string | null } | null {
+  const { store, dreams } = counterpart;
+  const quiet = store.now() - DREAM_TUNABLES.ABANDONED_AFTER_MS;
+  const newest = store.dreams({ limit: 1 })[0];
+  if (dreams.busyAnywhere()) return { dream: store.dreams({ limit: 5 }).find((d) => d.state === "begun")?.id ?? null };
+  const reflecting = store.reflections({ limit: 5 }).find((r) => r.state === "begun" && r.dream_id !== null && r.started_at >= quiet);
+  if (reflecting !== undefined) return { dream: reflecting.dream_id };
+  const run = dreams.nightRunUnderWay() ? dreams.nightRun() : null;
+  if (run !== null) return { dream: newest !== undefined && newest.started_at >= run.startedAt ? newest.id : null };
+  // Yesterday's too: a night launched just before midnight.
+  const launched = [store.today(), addDays(store.today(), -1)].map((d) => store.dreamAsk(d)).some((a) => a?.state === "launched" && a.at >= quiet && !(newest !== undefined && newest.started_at >= a.at));
+  return launched ? { dream: null } : null;
+}
+
+/** What a reflection changed beyond its own entry, share and page, as its row counts them. */
+const REFLECTION_CHANGES = ["feelings", "about", "core", "traits", "selfClosed", "beliefBirths", "beliefFilings", "beliefRetired", "beliefAdopted"] as const;
+
+/**
+ * WHAT STAYS WHEN A NIGHT IS UNDONE, in one sentence naming only the parts
+ * this night had; read after the undo. An undo reverses the dream's own
+ * changes, never the reflection's or the page's, but one exception: a memory
+ * the night made is archived, and what the reflection added to it goes too.
+ * "" when the night had neither.
+ */
+export function staysAfterUndo(counterpart: Counterpart, night: DreamRow): string {
+  const store = counterpart.store;
+  const reflections = store.reflections({ dreamId: night.id }).filter((r) => r.state === "reflected");
+  const ids = new Set(reflections.map((r) => r.id));
+  const details = reflections.map((r): Record<string, unknown> => {
+    try {
+      return JSON.parse(r.detail) as Record<string, unknown>;
+    } catch {
+      return {};
+    }
+  });
+  const settles = ids.size === 0 ? [] : store.contradictionSettles({ sinceAt: night.started_at }).filter((x) => x.actor === "reflection" && x.actor_id !== null && ids.has(x.actor_id) && x.undone === 0);
+  const counted = details.some((d) => REFLECTION_CHANGES.some((k) => Number((d["counts"] as Record<string, unknown> | undefined)?.[k] ?? 0) > 0));
+  const changed = counted || settles.length > 0;
+  const lost = changed && addedToMade(store, night, details, settles.map((x) => x.pair_id));
+  const page = reflections.some((r) => r.page_version !== null) || (night.date !== null && counterpart.pageWriterRuns({}).some((r) => r.on === night.date && r.outcome === "revised"));
+  if (ids.size === 0) return page ? "What I wrote on my page that night stays." : "";
+  const aside = lost ? ", except what it added to a memory that night had made" : changed ? ", with what it changed" : "";
+  return `My reflection stays${aside}${page ? `${aside === "" ? "" : ","} and so does my page` : ""}.`;
+}
+
+/** Did the reflection put anything on a memory this night made, which its undo has archived: a feeling, a trait, a mark, a core decision, a settle, a thread closed? */
+function addedToMade(store: Store, night: DreamRow, details: readonly Record<string, unknown>[], pairs: readonly string[]): boolean {
+  const made = store
+    .dreamChanges(night.id)
+    .filter((c) => (c.action === "merge" || c.action === "gist") && c.undone === 1 && c.ref !== null)
+    .map((c) => c.ref as string);
+  if (made.length === 0) return false;
+  const isMade = new Set(made);
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+  const recorded = new Set(details.flatMap((d) => Object.values((d["recorded"] ?? {}) as Record<string, unknown>).flatMap(list)));
+  if ([...store.feelingsOn(made).values(), ...store.traitsOn(made).values()].flat().some((x) => recorded.has(x.id))) return true;
+  if (made.some((id) => store.coreEvents({ memoryId: id, sinceAt: night.started_at }).some((e) => e.actor === "reflection"))) return true;
+  if (pairs.map((id) => store.contradiction(id)).some((p) => p !== undefined && (isMade.has(p.a) || isMade.has(p.b)))) return true;
+  return details.some((d) => [...list(d["selfClosed"]).map((x) => (x as { id?: unknown }).id), ...list(d["holdsMarked"])].some((id) => typeof id === "string" && isMade.has(id)));
 }
 
 /** The newest reflection this session may read, by the same rule. */

@@ -44,7 +44,7 @@ import { StoreError } from "./errors.js";
 import { hashText } from "./prose.js";
 import { unfade } from "../physics/index.js";
 import type { Db } from "./db.js";
-import { CARD_TOMBSTONE_PREFIX, clearDepositHashes } from "./operational.js";
+import { CARD_TOMBSTONE_PREFIX, EARLIER_OF_META, clearDepositHashes, earlierHandoffOf } from "./operational.js";
 import { BELIEF_SUPPORT_META_PREFIX, recountSupport } from "./wave2.js";
 import { SAME_SAID } from "./joined-copies.js";
 import type { MemoryRow } from "./operational.js";
@@ -441,19 +441,24 @@ export function chaseRemoved(store: Store, id: string, actor: OwnerRemovalReques
       // went missing (`MEMORY_BODY_MISSING`) rather than as a removal, and
       // `Schemas.load`'s skip — the thing that keeps the next session starting
       // after a removal — is keyed on the pair.
+      // AN EARLIER VERSION OF A HANDOFF KEEPS WHOSE IT WAS (2026-12-26): an
+      // address, like `superseded_by`, so what lists removals counts it with
+      // its handoff and not as a memory of its own.
+      const of = earlierHandoffOf(row);
       db.run(
         `UPDATE memories
             SET novelty = NULL, relevance = 0, emotional = 0, predictive = 0, claimed = NULL,
                 uses = 0, reinforced_days = 0, consolidated = 0, promoted_identity = 0,
                 protected = 0, pressure = 0, last_challenged_day = NULL,
                 archived = 1, archived_reason = ?, content_hash = '',
-                title = NULL, body = '', meta = '{}',
+                title = NULL, body = '', meta = ?,
                 learned_on = '', happened_on = NULL,
                 created_at = NULL, updated_at = NULL, model = NULL, event_date = NULL,
                 returns = 0, return_days = 0, first_return_day = NULL, last_return_day = NULL,
                 last_dream_day = NULL, about = NULL, about_by = NULL
           WHERE id = ?`,
         REMOVED_REASON,
+        of === null ? "{}" : JSON.stringify({ [EARLIER_OF_META]: of }),
         id,
       );
       try {
