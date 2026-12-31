@@ -402,10 +402,15 @@ describe("recall opens the manual", () => {
     }
   }, 30_000);
 
-  test("under observer it still opens: it reads no memory", () => {
-    const answers = stdio([INIT, call(2, { handle: "manual" }), call(3, { question: "anything", mode: "facts" })], { COUNTERPARTS_OBSERVER: "1" });
+  test("under observer it opens as anywhere, and a question beside it is read, not refused", () => {
+    const answers = stdio([INIT, call(2, { handle: "manual" }), call(3, { question: "anything", mode: "facts" }), call(4, { handle: "manual zzzz" })], { COUNTERPARTS_OBSERVER: "1" });
     expect(structured(answers.get(2))["reason"]).toBe("manual");
-    expect(String(structured(answers.get(3))["reason"])).toContain("observer");
+    // An observer's recall reads (2026-12-31): the question is answered as a question.
+    expect(structured(answers.get(3))["path"]).toBe("question");
+    expect(structured(answers.get(3))["stoodDown"]).toBeUndefined();
+    expect(String(structured(answers.get(3))["observerRead"])).toContain("observer");
+    // Words that name no section and no memory: the manual's own refusal, as in any session.
+    expect(structured(answers.get(4))["reason"]).toBe("manual-section-unknown");
   }, 30_000);
 
   test("claude.ai's HTTP door: the hosted section opens, and the tools list names the handle", async () => {
