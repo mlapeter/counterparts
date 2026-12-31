@@ -9,13 +9,13 @@
     "source": "github"
   },
   "icons": [{ "src": "https://counterparts.ai/icon.svg", "mimeType": "image/svg+xml", "sizes": ["any"] }],
-  "version": "0.4.17",
+  "version": "0.4.18",
   "remotes": [{ "type": "streamable-http", "url": "https://app.counterparts.ai/mcp" }],
   "packages": [
     {
       "registryType": "npm",
       "identifier": "counterparts",
-      "version": "0.4.17",
+      "version": "0.4.18",
       "runtimeHint": "npx",
       "runtimeArguments": [
         { "type": "positional", "value": "-y" },

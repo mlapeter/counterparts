@@ -1,7 +1,7 @@
 {
   "name": "counterparts",
   "displayName": "Counterparts",
-  "version": "0.4.17",
+  "version": "0.4.18",
   "description": "A memory Claude keeps across sessions, so the next one picks up where you left off. Claude writes it. Everything stays on your computer.",
   "author": {
     "name": "Mike LaPeter",
