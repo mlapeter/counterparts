@@ -26,7 +26,7 @@ import type { Counterpart } from "./counterpart.js";
 import type { FolderOn } from "./dream/slices.js";
 import { memoryClosedTo } from "./dream/slices.js";
 import { namesPerson } from "./card-words.js";
-import { CARDS_SHOW_KEY, Heard, NOTES_PER_PERSON, OWNER_CARD_ID, cardPeople, nameWords, outOfSight, ownerCoreId, readPersonCard, topLine } from "./person-card.js";
+import { CARDS_SHOW_KEY, Heard, NOTES_PER_PERSON, OWNER_CARD_ID, cardPeople, nameWords, outOfSight, ownerCoreId, readPersonCard, topLine, withoutNote } from "./person-card.js";
 import type { PersonCard, PersonCardFact as CardFact, PersonCardMemory as CardMemory, PersonCardNote as CardNote } from "./person-card.js";
 import { stripBoilerplate } from "./recall/cues.js";
 import { STOPWORDS } from "./recall/reference.js";
@@ -197,7 +197,8 @@ export const ownerNamed = (cp: Counterpart): string => cp.ownerDisplayName() ?? 
 
 /** Short enough to say whole. */
 export function usable(f: CardFact): boolean {
-  const t = flat(f.text);
+  // The note that it is not for the public is not counted: it never costs a fact its place, and is never cut off.
+  const t = withoutNote(flat(f.text));
   return t.length > 0 && byteLength(t) <= CARD_LIMITS.FACT_BYTES;
 }
 

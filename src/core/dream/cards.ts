@@ -56,7 +56,9 @@ import {
   maybePerson,
   nameWords,
   outOfSight,
+  NOT_PUBLIC_NOTE,
   ownFact,
+  withoutNote,
   saysWho,
   ownerCoreId,
   relationStands,
@@ -234,6 +236,11 @@ class Night {
     // One written on a card in a session is a fact already: a fact drawn from it would say it twice.
     if (this.store.onCardIds().has(row.id)) return false;
     return !this.checks.secret(row.id);
+  }
+
+  /** An original that is not personal either: a relation or an ending carries no note, so it is read from these only, as before 2026-12-31. */
+  plain(row: MemoryRow | undefined): row is MemoryRow {
+    return this.original(row) && !this.checks.confided(row.id);
   }
 
   /** The memories a guess at an ending rests on that may be shown tonight, newest first. */
@@ -424,7 +431,7 @@ export function cardsBundle(ctx: CardsContext, night: Night = new Night(ctx)): C
     // WHO THEY ARE TO THE OWNER, till the card says it: however old the memory that tells it, or often read.
     const r = cardRecord(store, who.id);
     const known = who.id === OWNER_CARD_ID || r.who === "ai" || (r.role !== null && r.facts.some((x) => saysWho(r, store.row(x))));
-    const is = known ? [] : relationFirst(who.memories.filter((id) => (night.light.get(id)?.chars ?? Infinity) <= T.MEMORY_CHARS).sort(newer).map((id) => store.row(id)).filter((x): x is MemoryRow => night.original(x) && clearlyAbout(wordsOf(x), who.name, who.aliases)), who.names, owners);
+    const is = known ? [] : relationFirst(who.memories.filter((id) => (night.light.get(id)?.chars ?? Infinity) <= T.MEMORY_CHARS).sort(newer).map((id) => store.row(id)).filter((x): x is MemoryRow => night.plain(x) && clearlyAbout(wordsOf(x), who.name, who.aliases)), who.names, owners);
     const there = new Set([...fresh, ...seen].map((x) => x.id));
     seen.push(...is.filter((x) => !there.has(x.id)));
     tonight.push({ who, unread: fresh, seen, is });
@@ -628,7 +635,7 @@ export function cardsFullDue(ctx: CardsContext, night: Night = new Night(ctx)): 
     }
     // CLOSEST FIRST, BEFORE ANY CARD SAYS SO: till the record has a relation, the one their memories say in so many
     // words (`statesRelation`, the test the ordinary ask shows a relation's memories by).
-    const close = who.id === OWNER_CARD_ID ? -1 : r.role !== null || since !== undefined ? closeness(r.role?.is) : closeness(relationSaid(linked.map((id) => store.row(id)).filter((x): x is MemoryRow => x !== undefined && x.body !== "" && night.original(x)), who.names, owners));
+    const close = who.id === OWNER_CARD_ID ? -1 : r.role !== null || since !== undefined ? closeness(r.role?.is) : closeness(relationSaid(linked.map((id) => store.row(id)).filter((x): x is MemoryRow => x !== undefined && x.body !== "" && night.plain(x)), who.names, owners));
     waiting.push({ who, n: linked.length, readAt: since ?? null, close, failed: failed[who.id] ?? 0 });
   }
   waiting.sort(
@@ -1025,18 +1032,16 @@ const weakest = (rows: readonly MemoryRow[]): SaidBy | null => rows.map((r) => s
 // ── written in a session ────────────────────────────────────────────────────
 
 /**
- * WHAT A FACT FROM A PERSONAL MEMORY ENDS WITH (2026-12-31). A memory that says it is private or not public, and
- * keeps nothing from anyone by name (`confided.ts#notPublicOnly`), may be a card's fact; in the night's words its
- * note would be lost, so code adds this sentence to the fact's own text. It is there wherever the fact is read:
- * on the card, opened by its id, on the dashboard, and by a build before this one, whose word list reads these
- * words as told in confidence and says so at the card's top. A fact the counterpart writes in a session is the
- * memory itself, with the note in its own words.
+ * A FACT FROM A PERSONAL MEMORY KEEPS ITS NOTE (2026-12-31). A memory that only says it is private or not public
+ * (`confided.ts#notPublicOnly`) may be a card's fact; in the night's words its note would be lost, so code ends the
+ * fact's own text with `NOT_PUBLIC_NOTE`: once, whatever form the writer already put it in. A fact the counterpart
+ * writes in a session is the memory itself, with the note in its own words.
  */
-export const NOT_PUBLIC_NOTE = "Not for public sharing.";
-/** The fact with the note: once, at its end. */
 function withNote(raw: string): string {
-  return raw.toLowerCase().endsWith(NOT_PUBLIC_NOTE.toLowerCase()) ? raw : `${/[.!?…]$/u.test(raw) ? raw : `${raw}.`} ${NOT_PUBLIC_NOTE}`;
+  const bare = withoutNote(raw);
+  return `${/[.!?…]$/u.test(bare) ? bare : `${bare}.`} ${NOT_PUBLIC_NOTE}`;
 }
+export { NOT_PUBLIC_NOTE };
 
 /** Why these words may not stand on a card as a fact, or null: what the night's own facts are held to. */
 function factWordsRefused(raw: string, saidBy: SaidBy | null): string | null {
@@ -1263,7 +1268,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
         if (item["ended"] !== undefined && item["ended"] !== "") refused.push(`${id}: ended is died, over or no`);
         if (r.over?.sure === false && night.tells(r.over).length > 0) r = { ...r, over: { ...r.over, asked: ask.at } };
       } else {
-        const from = strings(item["endedFrom"]).map((x) => (shown.shown.includes(x) ? store.row(x) : undefined)).filter((x): x is MemoryRow => x !== undefined && x.body !== "");
+        const from = strings(item["endedFrom"]).map((x) => (shown.shown.includes(x) ? store.row(x) : undefined)).filter((x): x is MemoryRow => x !== undefined && x.body !== "" && !night.checks.notPublic(x.id));
         // What was found to tell of no ending tells of none now.
         const at = { ...(how !== "no" && r.over?.how === "no" ? {} : r.over?.at), ...atOf(from) };
         if (how !== "no" && Object.keys(at).length === 0) refused.push(`${id}: ended: name the memory that tells it, in endedFrom`);
@@ -1301,7 +1306,7 @@ export function applyCards(ctx: CardsContext, answer: CardsAnswer, opts: { reado
       else if (!isOwner && typeof item["relation"] === "string" && item["relation"].length > 0) {
         const is = item["relation"] as Relation;
         const from = strings(item["relationFrom"]).map(usable);
-        const rows = from.filter((x): x is MemoryRow => x !== null);
+        const rows = from.filter((x): x is MemoryRow => x !== null && !night.checks.notPublic(x.id));
         const says = rows.filter((x) => x.said_by !== "inferred" && statesRelation(wordsOf(x), is, who.names, owners, x.said_by === "owner"));
         const before = r.role === null ? null : weakest(Object.keys(r.role.at).map((x) => store.row(x)).filter((x): x is MemoryRow => x !== undefined));
         if (!(RELATIONS as readonly string[]).includes(is)) refused.push(`${id}: relation is one of ${RELATIONS.join(", ")}`);

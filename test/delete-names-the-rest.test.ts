@@ -226,6 +226,32 @@ describe("in chat", () => {
     expect((await ask({ id: held }))["reason"]).toBe("not-shown");
   });
 
+  // The word list was loosened on 2026-12-31 for a few false alarms; each of these is a secret of nearly the same words.
+  for (const told of [
+    "Ottoline has got a surprise party planned for Bram at the boathouse.",
+    "We had a surprise trip booked for Bram.",
+    "I'm getting a surprise gift for Bram.",
+    "It's a surprise: Bram thinks it's the dentist.",
+    "Planning the surprise this week for Bram.",
+    "Ottoline has bought Bram a dinghy. He won't know till we tell him on Saturday.",
+    "Bram can't know until I've told her mum.",
+    "I'd rather Bram not know until I tell him myself.",
+    "Ottoline has a secret key to Bram's flat.",
+    "Her client secret is that the firm is going under.",
+    "It was a secret token of love.",
+    "She keeps a secret gist of Bram's mistakes.",
+    "Ottoline is selling the kiln. Don't tell Bram or share it online.",
+    "Ottoline is expecting a baby. It's not public yet.",
+    "Ottoline is selling the kiln. That's private, even from Bram.",
+  ]) {
+    test(`still not named after a delete: ${told}`, async () => {
+      const secret = await save(told);
+      const plain = await save(LINES[0]!);
+      const merged = night({ action: "merge", ids: [plain, secret], text: MERGED });
+      expect(((await remove(merged))["stillHere"] as { unnamed: string[] }).unnamed).toEqual([secret]);
+    });
+  }
+
   for (const why of ["told in confidence", "a folder switched off"] as const) {
     test(`one not named (${why}): another chat's list and undo don't name it either, and the owner's console does`, async () => {
       const scopesFile = join(root, "scopes.json");

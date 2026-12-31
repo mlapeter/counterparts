@@ -66,6 +66,15 @@ export const PERSON_CARD_PREFIX = "person.card.";
 export const CARDS_SHOW_KEY = "people.cards.show";
 /** Memories the night judged confided that the words alone don't show (a JSON list of ids). */
 export const HELD_KEY = "person.held";
+/**
+ * WHAT A FACT FROM A PERSONAL MEMORY ENDS WITH (2026-12-31, `dream/cards.ts#withNote`): the fact's own last
+ * sentence, so it is there wherever the fact is read.
+ */
+export const NOT_PUBLIC_NOTE = "Not for public sharing.";
+/** A fact's words without the note, in whatever form it was put: for its length, and for saying it once. */
+export function withoutNote(text: string): string {
+  return text.replace(/(?:[\s.]*[([]?\bnot for public sharing\b[)\]]?\.?)+\s*$/iu, "").trim();
+}
 /** Who is kept out of sight, by person id (decision 16): `Out`. */
 export const OUT_KEY = "person.out";
 

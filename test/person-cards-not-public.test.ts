@@ -101,8 +101,9 @@ test("through remember and a night: the personal fact is on the card with its no
   const fid = card?.facts[1]?.id as string;
   expect(w.c.store.row(fid)?.body).toBe(`Putting money by for a narrowboat. ${NOT_PUBLIC_NOTE}`);
 
-  // Said again by a later night, with or without the note: one fact, one note.
-  await night([{ id: ottoline, kind: "person", facts: [{ text: "Putting money by for a narrowboat.", from: [boat] }, { text: `Putting money by for a narrowboat. ${NOT_PUBLIC_NOTE}`, from: [boat] }] }]);
+  // Said again by a later night, with the note, without it, or with it put another way: one fact, one note.
+  const again = ["Putting money by for a narrowboat.", `Putting money by for a narrowboat. ${NOT_PUBLIC_NOTE}`, "Putting money by for a narrowboat. Not for public sharing", "Putting money by for a narrowboat (not for public sharing)."];
+  await night([{ id: ottoline, kind: "person", facts: again.map((text) => ({ text, from: [boat] })) }]);
   expect(facts(ottoline).filter((t) => t.includes("narrowboat"))).toEqual([`Putting money by for a narrowboat. ${NOT_PUBLIC_NOTE}`]);
 }, 120_000);
 
@@ -151,4 +152,79 @@ test("a correction over a night's fact that carries the note doesn't take its pl
   const fid = readPersonCard(w.c.store, ottoline)?.facts.find((f) => f.text.includes("narrowboat"))?.id as string;
   await door({ text: "Ottoline is putting money by for a wide-beam boat.", saidBy: "self", updates: fid });
   expect(facts(ottoline).filter((t) => t.includes("boat") && !t.endsWith(NOT_PUBLIC_NOTE))).toEqual([]);
+}, 120_000);
+
+/** Each reads as private and is a secret all the same: somebody is named, or it waits for a day. With an EMPTY `confided` answer, code is the only gate. */
+const SECRETS = [
+  "Ottoline is selling the clock shed. Don't tell Brannoch or share it online.",
+  "Ottoline is expecting a baby. It's not public yet.",
+  "Ottoline has taken the post at the cannery. It isn't yet public.",
+  "Ottoline is moving to the lighthouse. It's not public until Friday.",
+  "Ottoline has bought a loom. That's private, even from Brannoch.",
+  "Ottoline is learning the oboe. That's private. Brannoch doesn't know.",
+  "Ottoline sold the dinghy. That's private from Brannoch.",
+  "Ottoline is writing a novel. Not for sharing with Brannoch.",
+  "Ottoline won the allotment prize. Don't share it online or with her mum.",
+  "Ottoline has a new greenhouse. It's private between her and Brannoch.",
+  "Ottoline is closing the bindery. It's not public and under embargo.",
+];
+const MARKS = /clock shed|baby|cannery|lighthouse|loom|oboe|dinghy|novel|allotment|greenhouse|bindery/u;
+
+test("a secret that reads as private stays off: shown to no night, cited by none, with the night answering an empty confided list", async () => {
+  const ottoline = w.person("Ottoline");
+  w.person("Brannoch");
+  setCardsWriting(w.c.store, "on");
+  const plain = await remember("Ottoline keeps bees behind the harbour.");
+  await remember("Ottoline restores church organs in the winter.");
+  await remember("Ottoline plays the cello on Thursdays with two neighbours.");
+  const ids: string[] = [];
+  for (const text of SECRETS) ids.push(await remember(text));
+  const asked = await night([{ id: ottoline, kind: "person", facts: [{ text: "Keeps bees behind the harbour.", from: [plain] }, ...ids.slice(0, 2).map((id, i) => ({ text: i === 0 ? "Selling the clock shed." : "Expecting a baby.", from: [id] }))] }]);
+  expect(asked).not.toMatch(MARKS);
+  for (const id of ids) expect(asked).not.toContain(id);
+  expect(facts(ottoline)).toEqual(["Keeps bees behind the harbour."]);
+  w.show("named");
+  const said = w.say(TALK, "Ottoline rang about Sunday.");
+  // Told since the night they'd be notes; this was all told before it, and none is on the card.
+  expect(said.slice(said.indexOf(CARDS_NAMED_HEADER)).split("Newer:")[0]).not.toMatch(MARKS);
+}, 120_000);
+
+test("written in a session: the same secrets are saved and never go on the card", async () => {
+  const ottoline = w.person("Ottoline");
+  w.person("Brannoch");
+  setCardsWriting(w.c.store, "on");
+  for (const text of SECRETS) expect(typeof (await door({ text, saidBy: "self", kind: "person", [PEOPLE_FIELD]: ["Ottoline"] }))["id"]).toBe("string");
+  expect(facts(ottoline)).toEqual([]);
+}, 120_000);
+
+test("a relation is not read from a personal memory: it would carry no note", async () => {
+  const ottoline = w.person("Ottoline");
+  setCardsWriting(w.c.store, "on");
+  const sister = await remember("Ottoline is my sister. That's private.");
+  await remember("Ottoline restores church organs in the winter.");
+  await remember("Ottoline plays the cello on Thursdays with two neighbours.");
+  const bees = await remember("Ottoline keeps bees behind the harbour.");
+  await night([{ id: ottoline, kind: "person", relation: "sibling", relationFrom: [sister], facts: [{ text: "Keeps bees behind the harbour.", from: [bees] }] }]);
+  expect(facts(ottoline)).toEqual(["Keeps bees behind the harbour."]);
+  expect(readPersonCard(w.c.store, ottoline)?.role).toBeNull();
+  // Said plainly, it is read.
+  const plainly = await remember("Ottoline is my sister, the younger of us two.");
+  await night([{ id: ottoline, kind: "person", relation: "sibling", relationFrom: [plainly] }]);
+  expect(readPersonCard(w.c.store, ottoline)?.role).toBe("sibling");
+}, 120_000);
+
+test("the note never costs a fact its place on a session's card, and is never cut off it", async () => {
+  const ottoline = w.person("Ottoline");
+  setCardsWriting(w.c.store, "on");
+  const boat = await remember("Ottoline is saving for a narrowboat with a green roof and brass lamps. That's private.");
+  await remember("Ottoline restores church organs in the winter.");
+  await remember("Ottoline plays the cello on Thursdays with two neighbours.");
+  const long = "Putting money by, a little every month since the spring before last, for a narrowboat with a green roof, brass lamps, a coal stove, a rope fender and room for the organ pipes she mends.";
+  expect(Buffer.byteLength(long)).toBeLessThanOrEqual(200);
+  expect(Buffer.byteLength(`${long} ${NOT_PUBLIC_NOTE}`)).toBeGreaterThan(200);
+  await night([{ id: ottoline, kind: "person", facts: [{ text: long, from: [boat] }] }]);
+  expect(facts(ottoline)).toEqual([`${long} ${NOT_PUBLIC_NOTE}`]);
+  w.show("named");
+  const said = w.say(TALK, "Ottoline rang about Sunday.");
+  expect(said.slice(said.indexOf(CARDS_NAMED_HEADER))).toContain(`${long} Not for public sharing`);
 }, 120_000);
